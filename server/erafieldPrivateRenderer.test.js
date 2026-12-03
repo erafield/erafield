@@ -140,14 +140,14 @@ for (const [mode, kind] of [["erafield-desktop", "desktop"], ["web", "web"]]) {
 test("private renderer startup and shared game entrypoints enforce capability before network or state changes", () => {
   const read = relative => fs.readFileSync(path.join(ROOT, relative), "utf8");
   const shared = read("src/multiplayer/client/sharedGame.js");
-  assert.match(shared, /export const hostSharedGame = async [^\n]+\n  assertMultiplayerAvailable\(\);/);
-  assert.match(shared, /export const joinSharedGame = async [^\n]+\n  assertMultiplayerAvailable\(\);/);
-  assert.match(shared, /export const resumeHosting = async [^\n]+\n  if \(PRIVATE_BUILD\) return false;/);
+  assert.match(shared, /export const hostSharedGame = async [^\n]+\n {2}assertMultiplayerAvailable\(\);/);
+  assert.match(shared, /export const joinSharedGame = async [^\n]+\n {2}assertMultiplayerAvailable\(\);/);
+  assert.match(shared, /export const resumeHosting = async [^\n]+\n {2}if \(PRIVATE_BUILD\) return false;/);
   const remote = read("src/multiplayer/client/remoteRuntime.js");
-  assert.match(remote, /export const installRemoteRuntime = [^\n]+\n  if \(PRIVATE_BUILD \|\| installed/);
-  assert.match(remote, /export const startRemoteRuntime = [^\n]+\n  assertMultiplayerAvailable\(\);/);
+  assert.match(remote, /export const installRemoteRuntime = [^\n]+\n {2}if \(PRIVATE_BUILD \|\| installed/);
+  assert.match(remote, /export const startRemoteRuntime = [^\n]+\n {2}assertMultiplayerAvailable\(\);/);
   assert.match(read("src/multiplayer/host/engineMain.js"), /if \(!PRIVATE_BUILD\) boot\(\)/);
-  assert.match(read("src/App.jsx"), /const resumeHostingIfAny = \(\) => \{\n  if \(PRIVATE_BUILD\) return;/);
+  assert.match(read("src/App.jsx"), /const resumeHostingIfAny = \(\) => \{\n {2}if \(PRIVATE_BUILD\) return;/);
   assert.match(read("src/main.jsx"), /if \(import\.meta\.env\.VITE_OH_NATIVE \|\| PRIVATE_BUILD\) return;/);
   assert.match(read("electron/erafieldDesktopMain.cjs"), /verifyPrivateRenderer\(path\.join\(appRoot, "dist", "index\.html"\), "desktop"\)/);
   assert.match(read("scripts/erafield-web-preview.mjs"), /verifyPrivateRenderer\(path\.join\(out, "play", "index\.html"\), "web"\)/);

@@ -1,5 +1,5 @@
-// Candidate independent entrypoint. PACKAGE-1 will select this entrypoint
-// only after desktop runtime and geography acceptance. The hard gate remains.
+// Independent package entrypoint. The hard boot gate remains until reviewed
+// desktop runtime and geography acceptance.
 require("./erafieldDesktopGate.cjs").assertDesktopBootAllowed();
 
 const { app, BrowserWindow, dialog, Menu, systemPreferences } = require("electron");
@@ -33,6 +33,7 @@ function createWindow(origin) {
   const win = new BrowserWindow({
     title: "erafield", width: 1440, height: 900, minWidth: 1024, minHeight: 640,
     autoHideMenuBar: true, show: false, backgroundColor: "#162c32",
+    icon: path.join(appRoot, "build-erafield", "icon.png"),
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false },
   });
   try {

@@ -11,6 +11,8 @@ node_modules
 dist
 dist-web
 /dist-erafield-private/
+/dist-erafield-compile-only/
+/release-erafield/
 # The Android bundle (npm run build:android) and the verified map data
 # mobile/scripts/stage-map-assets.mjs downloads for it.
 dist-android

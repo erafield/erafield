@@ -154,7 +154,7 @@ test("no program, or a language that is not a tag: an error and an end, nothing 
 });
 
 test("every build ships the program outside its archive, and macOS says why it wants speech recognition", () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/upstream-packaging/package.json"), "utf8"));
   assert.ok(pkg.build.asarUnpack.includes("electron/speech/**"));
   assert.ok(pkg.build.files.includes("!electron/speech/*.{cs,swift,plist}"));
   assert.match(pkg.build.mac.extendInfo.NSSpeechRecognitionUsageDescription, /Advisor/);

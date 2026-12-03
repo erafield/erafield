@@ -24,7 +24,7 @@
 // Best-effort: it never exits non-zero, so it can never block a launch or an
 // update. On any problem it warns and leaves the existing file in place.
 import { createHash } from "node:crypto";
-import { createReadStream, realpathSync } from "node:fs";
+import { createReadStream, realpathSync, existsSync } from "node:fs";
 import { open, readFile, writeFile, stat, mkdir, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -254,6 +254,7 @@ const isMain = (() => {
   }
 })();
 if (isMain) {
+  if (existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ERAFIELD_IMPORT.md"))) throw new Error("Inherited map acquisition is disabled in erafield.");
   try {
     await main();
   } catch (error) {

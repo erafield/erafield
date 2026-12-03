@@ -5,6 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { releaseBlockers, REQUIRED_SEEDS, ACCEPTANCE_RECORD, RUNTIME_ACCEPTANCE } from "../scripts/erafield-release-preflight.mjs";
 
+import { packagingBlockers, ASSEMBLY_BLOCKER } from "../scripts/erafield-package.mjs";
+
 const root = new URL("../", import.meta.url);
 const workflowPath = ".github/workflows/erafield-private-release.yml";
 const read = relative => fs.readFileSync(new URL(relative, root), "utf8").replace(/\r\n/g, "\n");
@@ -13,10 +15,10 @@ test("only the two manually dispatched Erafield workflows are active", () => {
   assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-deploy-website.yml", "erafield-private-release.yml"]);
   const text = read(workflowPath);
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
-  assert.match(triggers, /^\non:\n  workflow_dispatch:/);
+  assert.match(triggers, /^\non:\n {2}workflow_dispatch:/);
   assert.doesNotMatch(triggers, /^\s{2}(push|pull_request|schedule|release|workflow_run):/m);
   assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
-  assert.match(text, /^permissions:\n  contents: read$/m);
+  assert.match(text, /^permissions:\n {2}contents: read$/m);
   assert.match(text, /persist-credentials: false/);
   assert.doesNotMatch(text, /secrets\.|gh release|wrangler|signpath|contents: write|continue-on-error:|--publish (always|onTag|onTagOrDraft)/i);
   assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
@@ -29,16 +31,16 @@ test("installer branch preserves release gates and cannot publish an update", ()
     assert.ok(i >= 0, part);
     return i;
   };
-  assert.ok(at("run: node scripts/erafield-release-preflight.mjs") < at("run: npm ci"));
-  assert.ok(at("run: npm ci") < at("run: npm test"));
-  assert.ok(at("run: npm test") < at("run: node scripts/fetch-fmg.mjs --required"));
-  assert.ok(at("run: node scripts/fetch-fmg.mjs --required") < at("run: npm run build"));
-  assert.ok(at("run: node scripts/build-speech-helpers.mjs --win --required") < at("run: node scripts/package-desktop.mjs --win --publish never"));
-  assert.ok(at("run: npm run build") < at("run: node scripts/package-desktop.mjs --win --publish never"));
+  assert.ok(at("run: node scripts/erafield-release-preflight.mjs") < at("run: node scripts/erafield-package.mjs --win"));
+  assert.ok(at("run: node scripts/erafield-package.mjs --win") < at("run: npm ci"));
+  assert.match(text, /if: inputs.target == 'validate'\n {8}run: npm ci --no-audit --no-fund --ignore-scripts/);
+  assert.match(text, /node scripts\/erafield-compile-desktop\.mjs/);
+  assert.doesNotMatch(text, /fetch-fmg|fetch-map-assets|stamp-channel|build-speech-helpers|package-desktop\.mjs|electron-builder|release\/.*\.exe/);
   assert.match(text, /default: validate/);
   assert.match(text, /name: Upload compilation receipt \(not a runnable game\)/);
   assert.match(text, /runtimeAccepted = \$false/);
-  assert.match(text, /name: Upload unsigned private installer/);
+  assert.equal((text.match(/uses: actions\/upload-artifact@/g) || []).length, 1);
+  assert.match(text, /path: erafield-build-receipt\.json/);
   assert.match(text, /if-no-files-found: error/);
 });
 
@@ -57,17 +59,17 @@ test("release prerequisites fail closed and can be evaluated independently of ex
     fs.writeFileSync(file, value);
   };
   assert.equal(releaseBlockers(dir).length, 8);
-  const pkg = { name: "erafield", build: {
-    appId: "io.github.erafield.erafield", productName: "Erafield", publish: null,
-    nsis: { artifactName: "Erafield-Setup.${ext}" }, directories: { output: "release" },
-  }};
+  const pkg = JSON.parse(read("package.json"));
   write("package.json", JSON.stringify(pkg));
+  write("package-lock.json", JSON.stringify({ name: "erafield", packages: { "": { name: "erafield" } } }));
+  for (const relative of ["build-erafield/icon.png", "build-erafield/installer.nsh", "scripts/erafield-before-pack.cjs"]) write(relative, "synthetic resource");
   for (const file of REQUIRED_SEEDS) write(file, "{}");
   write(RUNTIME_ACCEPTANCE, "// controlled prerequisite fixture only");
   write(ACCEPTANCE_RECORD, JSON.stringify({
     status: "approved", reviewedBy: "fixture", evidence: { runtime: "fixture", geography: "fixture", packaging: "fixture" },
   }));
   assert.deepEqual(releaseBlockers(dir), []);
+  assert.deepEqual(packagingBlockers(dir), [ASSEMBLY_BLOCKER]);
   write("electron/erafieldDesktopGate.cjs", "// quarantine fixture");
   assert.match(releaseBlockers(dir).join("\n"), /Desktop boot remains quarantined/);
   fs.rmSync(path.join(dir, "electron/erafieldDesktopGate.cjs"));
@@ -84,9 +86,9 @@ test("release prerequisites fail closed and can be evaluated independently of ex
 test("website publication is manual and confined to the independent Pages project", () => {
   const text = read(".github/workflows/erafield-deploy-website.yml");
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
-  assert.match(triggers, /^\non:\n  workflow_dispatch:\n*$/);
+  assert.match(triggers, /^\non:\n {2}workflow_dispatch:\n*$/);
   assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
-  assert.match(text, /^permissions:\n  contents: read$/m);
+  assert.match(text, /^permissions:\n {2}contents: read$/m);
   assert.match(text, /persist-credentials: false/);
   assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
   assert.doesNotMatch(text, /contents: write|deployments: write|continue-on-error:|npm run build|fetch-map-assets|dist-site|open-historia/i);

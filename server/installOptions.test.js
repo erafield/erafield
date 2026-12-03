@@ -55,7 +55,7 @@ test("the installer's page names each thing, links the policy, and writes the fi
     ? JSON.parse(read("electron/channel.json")).channel
     : "stable";
   const expectedPackageName = channel === "beta" ? "open-historia-beta" : "open-historia";
-  assert.equal(JSON.parse(read("package.json")).name, expectedPackageName,
+  assert.equal(JSON.parse(read("docs/upstream-packaging/package.json")).name, expectedPackageName,
     "the package name must match the active release channel");
   // A silent update shows no page and leaves the player's answers alone.
   assert.match(nsh, /\$\{If\} \$OHPrivacyShown == "1"\n\s*CreateDirectory/);

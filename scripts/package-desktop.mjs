@@ -61,6 +61,7 @@ export const buildScenarioDiplomacyServerBundle = (outfile) => buildSync({
 });
 
 const main = () => {
+  if (fs.existsSync(path.join(ROOT, "ERAFIELD_IMPORT.md"))) throw new Error("Inherited desktop packaging is disabled in erafield.");
   ensureSpeechHelper(process.argv.slice(2));
   const file = path.join(ROOT, "package.json");
   const original = fs.readFileSync(file, "utf8");

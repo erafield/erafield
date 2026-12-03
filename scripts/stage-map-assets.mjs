@@ -111,6 +111,7 @@ export const layMapAssets = (staged, outDir, { missingOnly = false } = {}) => {
 };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (existsSync(path.join(repoRoot, "ERAFIELD_IMPORT.md"))) throw new Error("Inherited web map acquisition is disabled in erafield.");
   const args = process.argv.slice(2);
   const missingOnly = args.includes("--missing-only");
   const outArg = args.find((arg) => !arg.startsWith("--"));

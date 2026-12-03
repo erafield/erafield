@@ -182,6 +182,7 @@ const route = async (request, url) => {
   // fetch, which is why the reply is fail-open — a browser that CORS-blocks it
   // simply sees no update, exactly as it does today.
   if (domain === "app-update") {
+    if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) return jsonResponse({});
     const track = url.searchParams.get("track") || "stable";
     const handover = url.searchParams.get("of") !== "app" && await isHandoverBuild();
     const manifest = (handover ? HANDOVER_UPDATE_MANIFESTS : APP_UPDATE_MANIFESTS)[track];
@@ -194,6 +195,7 @@ const route = async (request, url) => {
   }
 
   if (domain === "hub") {
+    if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) return errorResponse("Community services are unavailable in the private preview.", 503);
     const base = (import.meta.env.VITE_OH_HUB_URL || "").replace(/\/$/, "");
     // Community bundle downloads (/api/hub/file?url=…) are the only hub call
     // there is. The bundles are files on GitHub, which sends no CORS header on

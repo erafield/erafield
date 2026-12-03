@@ -66,7 +66,7 @@ const download = async (url, filePath) => {
 
 // Every file of the list, present in the cache and verified. Returns the
 // entries with the cached file's path.
-export const stageMapAssets = async ({ log = console.log, cacheDir = MAP_CACHE_DIR } = {}) => {
+export const stageMapAssets = async ({ log = console.log, cacheDir = MAP_CACHE_DIR, offline = false } = {}) => {
   const manifest = readWebMapManifest();
   mkdirSync(cacheDir, { recursive: true });
   const staged = [];
@@ -77,6 +77,7 @@ export const stageMapAssets = async ({ log = console.log, cacheDir = MAP_CACHE_D
       staged.push({ ...entry, file: target });
       continue;
     }
+    if (offline) throw new Error(`Missing or invalid local map asset: ${entry.asset}. Offline staging will not download it.`);
     const url = `${RELEASE_BASE}/${manifest.release}/${entry.asset}`;
     log(`  ${entry.asset}: downloading ${entry.bytes} bytes…`);
     rmSync(target, { force: true });

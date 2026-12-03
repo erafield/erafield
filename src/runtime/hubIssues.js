@@ -48,6 +48,7 @@ export const nextPageUrl = (link) => {
 // that fails fails the read: a post's comments are read to the end or not at
 // all, so nobody records a count of comments it has not seen.
 export const fetchHubPages = async (url, { maxPages = MAX_HUB_PAGES } = {}) => {
+  if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) throw new Error("Community services are unavailable in the private preview.");
   const items = [];
   let next = url;
   for (let page = 0; next && page < maxPages; page += 1) {

@@ -29,7 +29,7 @@ import "./Game/GameUI/mainMenuV2.css";
 // stage-www.mjs leaves sw.js out of the APK as website-only, so registering it
 // there was a 404 and a "registration failed" line opening every phone's log.
 const registerServiceWorker = () => {
-    if (import.meta.env.VITE_OH_NATIVE) return;
+    if (import.meta.env.VITE_OH_NATIVE || import.meta.env.VITE_ERAFIELD_PRIVATE_WEB) return;
     if (!import.meta.env.DEV && "serviceWorker" in navigator) {
         window.addEventListener("load", () => {
             navigator.serviceWorker.register("/sw.js").catch((error) => {

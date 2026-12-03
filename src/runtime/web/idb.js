@@ -3,7 +3,7 @@
 // web-mode store that replaces the local Express server's file stores. Only ever
 // bundled into the web build (dynamically imported behind import.meta.env.VITE_OH_WEB).
 
-const DB_NAME = "open-historia-web";
+const DB_NAME = import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB ? "erafield-web" : "open-historia-web";
 const DB_VERSION = 5;
 
 // Object stores mirror the server's on-disk stores (see server/libraryStore.js,

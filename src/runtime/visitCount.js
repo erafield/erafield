@@ -63,7 +63,7 @@ export const visitNeedsKind = (env = {}, hostname = "") =>
 // `kind`: the reply of GET /api/app-kind, { app: "desktop", channel } | { app: "local" }.
 export const visitTagOf = ({ env = {}, kind = null, hostname = "" } = {}) => {
   // Checked first: the Android build is a web build too (VITE_OH_WEB is set).
-  if (env.VITE_OH_NATIVE || env.DEV) return "";
+  if (env.VITE_ERAFIELD_PRIVATE_WEB || env.VITE_OH_NATIVE || env.DEV) return "";
   if (env.VITE_OH_WEB) return VISIT_TAGS.website;
   if (!isThisComputer(hostname)) return "";
   if (kind?.app === "desktop") return DESKTOP_TAGS[kind.channel] ?? VISIT_TAGS.stable;

@@ -233,6 +233,7 @@ export const knownHubMusic = () => {
 //   - The hub could not be asked (no connection, a timeout, an answer that is
 //     not the file at all): the last list known, or a list of nothing.
 export const fetchHubMusic = async ({ force = false } = {}) => {
+  if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) return normalizeHubMusic(null);
   if (!force && cache.list && cache.at && Date.now() - cache.at < CACHE_TTL_MS) return cache.list;
   if (cache.pending) return cache.pending;
   const pending = (async () => {

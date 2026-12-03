@@ -10,6 +10,7 @@ test("only the website's browser demo is the website build", () => {
   assert.equal(isWebsiteBuild({ VITE_OH_WEB: "1", VITE_OH_NATIVE: "1" }), false, "the Android app");
   assert.equal(isWebsiteBuild({}), false, "the desktop app");
   assert.equal(isWebsiteBuild(), false);
+  assert.equal(isWebsiteBuild({ VITE_OH_WEB: true, VITE_ERAFIELD_PRIVATE_WEB: true }), false, "full browser edition is not the inherited demo");
 });
 
 // "make it so the theme picker and the vault door dont appear on the website demo" (the owner, 2026-11-09).

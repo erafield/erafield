@@ -217,6 +217,7 @@ let cache = { at: 0, index: null, pending: null };
 // lists nothing (hubIndexProblem says why), and whoever needed a post or a
 // file from it fails with that reason.
 export const fetchHubIndex = async ({ force = false } = {}) => {
+  if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) return UNREAD_INDEX;
   if (!force && cache.index && Date.now() - cache.at < CACHE_TTL_MS) return cache.index;
   if (cache.pending) return cache.pending;
   const pending = (async () => {

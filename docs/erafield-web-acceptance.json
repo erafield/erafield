@@ -1,0 +1,8 @@
+{
+  "status": "blocked",
+  "reviewedBy": null,
+  "geographyEvidence": null,
+  "manifestSha256": null,
+  "seedSha256": {},
+  "note": "Local geographic inputs must be explicitly reviewed and hash-bound. This record does not authorize distribution."
+}

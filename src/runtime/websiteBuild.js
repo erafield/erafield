@@ -8,4 +8,4 @@
 // (updates/updateNotices.js), the vault door and the theme pickers ("make it
 // so the theme picker and the vault door dont appear on the website demo", the
 // owner, 2026-11-09): App.jsx, FirstSetup.jsx, settings.jsx.
-export const isWebsiteBuild = (env = {}) => Boolean(env.VITE_OH_WEB && !env.VITE_OH_NATIVE);
+export const isWebsiteBuild = (env = {}) => Boolean(env.VITE_OH_WEB && !env.VITE_OH_NATIVE && !env.VITE_ERAFIELD_PRIVATE_WEB);

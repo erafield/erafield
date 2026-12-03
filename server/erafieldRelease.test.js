@@ -9,8 +9,8 @@ const root = new URL("../", import.meta.url);
 const workflowPath = ".github/workflows/erafield-private-release.yml";
 const read = relative => fs.readFileSync(new URL(relative, root), "utf8").replace(/\r\n/g, "\n");
 
-test("only the manually dispatched private release workflow is active", () => {
-  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)), ["erafield-private-release.yml"]);
+test("only the two manually dispatched Erafield workflows are active", () => {
+  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-deploy-website.yml", "erafield-private-release.yml"]);
   const text = read(workflowPath);
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
   assert.match(triggers, /^\non:\n  workflow_dispatch:/);
@@ -75,4 +75,34 @@ test("release prerequisites fail closed and can be evaluated independently of ex
   assert.match(releaseBlockers(dir).join("\n"), /Missing required geographic seed/);
   write(ACCEPTANCE_RECORD, "{malformed");
   assert.match(releaseBlockers(dir).join("\n"), /acceptance is not recorded/);
+});
+
+test("website publication is manual and confined to the independent Pages project", () => {
+  const text = read(".github/workflows/erafield-deploy-website.yml");
+  const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
+  assert.match(triggers, /^\non:\n  workflow_dispatch:\n*$/);
+  assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
+  assert.match(text, /^permissions:\n  contents: read$/m);
+  assert.match(text, /persist-credentials: false/);
+  assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
+  assert.doesNotMatch(text, /contents: write|deployments: write|continue-on-error:|npm run build|fetch-map-assets|dist-site|open-historia/i);
+  assert.match(text, /node --test server\/erafieldRelease\.test\.js/);
+  assert.match(text, /wrangler@4\.170\.0/);
+  assert.match(text, /CLOUDFLARE_ACCOUNT_ID: \$\{\{ secrets\.CLOUDFLARE_ACCOUNT_ID \}\}/);
+  assert.match(text, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);
+  assert.match(text, /wrangler pages deploy "\$GITHUB_WORKSPACE\/erafield-site" --project-name=erafield --branch=main/);
+  assert.ok(text.indexOf("node --test server/erafieldRelease.test.js") < text.indexOf("wrangler pages deploy"));
+  assert.ok(text.indexOf("Install deployment CLI") < text.indexOf("CLOUDFLARE_API_TOKEN:"));
+});
+
+test("only the explicitly approved standalone landing page can enter the public upload", () => {
+  const dir = new URL("erafield-site/", root);
+  assert.ok(fs.lstatSync(new URL("erafield-site", root)).isDirectory());
+  const files = fs.readdirSync(dir, { withFileTypes: true });
+  assert.deepEqual(files.map(file => file.name), ["index.html"]);
+  assert.ok(files[0].isFile(), "public index must be a regular file, not a symlink");
+  const html = read("erafield-site/index.html");
+  assert.match(html, /^\s*<!doctype html>/i);
+  assert.match(html, /<\/html>\s*$/i);
+  assert.ok(fs.statSync(new URL("index.html", dir)).size <= 25 * 1024 * 1024);
 });

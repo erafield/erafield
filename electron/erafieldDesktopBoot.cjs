@@ -31,22 +31,32 @@ function waitForOwnedListener(server, timeoutMs = 10000) {
 }
 
 function startDesktop({ app, env = process.env, platform = process.platform,
-  verifyGeography, startServer, createWindow, onFatal }) {
+  configureBeforeReady = () => {}, prepareShell = async () => {}, verifyGeography, startServer, createWindow, onFatal }) {
   // Electron requires this to be synchronous and before ready/instance lock.
   const paths = prepareDesktopProfile(app, { env, platform });
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return Promise.resolve({ started: false, reason: "already-running" });
   }
+  configureBeforeReady(paths);
   let server;
   let window;
   let failed = false;
+  let quitting = false;
+  const closeListener = () => {
+    if (server?.listening) server.close();
+  };
+  const stopped = () => ({ started: false, reason: failed ? "boot-failed" : "quitting" });
+  app.on("before-quit", () => {
+    quitting = true;
+    closeListener();
+  });
   function fail(error) {
-    if (failed) return { started: false, reason: "boot-failed" };
+    if (failed || quitting) return stopped();
     failed = true;
     try {
       if (window && !window.isDestroyed()) window.destroy();
-      if (server?.listening) server.close();
+      closeListener();
       onFatal(error);
     } finally { app.quit(); }
     return { started: false, reason: "boot-failed" };
@@ -60,17 +70,24 @@ function startDesktop({ app, env = process.env, platform = process.platform,
   app.on("window-all-closed", () => app.quit());
 
   return app.whenReady().then(async () => {
+    if (quitting) return stopped();
+    await prepareShell(paths);
+    if (quitting) return stopped();
     await verifyGeography(paths);
+    if (quitting) return stopped();
     server = await startServer(paths, fail);
-    if (failed) {
-      if (server?.listening) server.close();
-      return { started: false, reason: "boot-failed" };
+    if (failed || quitting) {
+      closeListener();
+      return stopped();
     }
     const origin = await waitForOwnedListener(server);
-    if (failed) return { started: false, reason: "boot-failed" };
+    if (failed || quitting) {
+      closeListener();
+      return stopped();
+    }
     window = createWindow(origin, paths);
     await window.loadURL(origin);
-    if (failed) return { started: false, reason: "boot-failed" };
+    if (failed || quitting) return stopped();
     window.show();
     return { started: true, origin };
   }).catch(fail);

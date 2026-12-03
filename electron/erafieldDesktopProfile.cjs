@@ -66,7 +66,15 @@ function ensureOwnedProfile(appData) {
       throw new Error("Existing desktop profile ownership marker does not match.");
     }
   }
-  for (const child of [paths.session, paths.data, paths.assets]) ensureChild(paths.root, child);
+  const logs = path.join(paths.data, "logs");
+  for (const child of [paths.session, paths.data, paths.assets, logs]) ensureChild(paths.root, child);
+  // The shared log store appends, rotates, reads and clears these names.
+  // Refuse pre-existing links/nonregular entries before any writer opens them.
+  for (const name of fs.readdirSync(logs)) {
+    if (!/^app\.log(\.\d+)?$/.test(name)) continue;
+    const stat = fs.lstatSync(path.join(logs, name));
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("Non-regular private diagnostic log: " + name);
+  }
   return paths;
 }
 

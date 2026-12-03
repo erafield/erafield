@@ -131,7 +131,10 @@ export const pickSpeechEngine = ({
   skipSystem = false,
   browserBroken = false,
   onDevice = false,
+  privateBuild = false,
 } = {}) => {
+  // Private mode never chooses a browser or OS cloud recognition service.
+  if (privateBuild) return onDevice ? onDeviceEngineFor(language) : null;
   // A model download is no thing to put on a phone that has a recogniser of
   // its own, and the Android WebView has no Web Speech API.
   if (native) return nativeRecognizer ? SPEECH_ENGINES.ANDROID : null;

@@ -888,7 +888,7 @@ app.post("/api/desktop/display-mode", jsonParser, (req, res) => {
 // write guard keeps other websites from opening the microphone; and only for
 // this machine's own window, as another device's microphone is not this one.
 app.post("/api/desktop/speech/listen", jsonParser, (req, res) => {
-  const bridge = isLoopbackAddress(req.socket?.remoteAddress) ? globalThis.__ohSystemSpeech || null : null;
+  const bridge = !PRIVATE_ERAFIELD && isLoopbackAddress(req.socket?.remoteAddress) ? globalThis.__ohSystemSpeech || null : null;
   res.status(200);
   res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
@@ -1703,20 +1703,23 @@ app.post("/api/ai/relay", largeJsonParser, async (req, res) => {
 // a call without that token. Both sides are this machine only: the game's page
 // and the Agent the player opened in the folder.
 const AGENT_FOLDER = path.join(DATA_DIR, "agent");
-const AGENT_TOKEN = crypto.randomBytes(32).toString("base64url");
-const agentQueue = createAgentQueue({
+const AGENT_TOKEN = PRIVATE_ERAFIELD ? null : crypto.randomBytes(32).toString("base64url");
+const agentQueue = PRIVATE_ERAFIELD ? null : createAgentQueue({
   folder: path.join(AGENT_FOLDER, AGENT_REQUESTS_DIR),
   waitMs: Number(process.env.OH_AGENT_WAIT_MS) || AGENT_WAIT_MS,
   ...(process.env.OH_AGENT_FOLLOW_UP_MS ? { followUpMs: Number(process.env.OH_AGENT_FOLLOW_UP_MS) } : {}),
   log: (event, data) => appendLog({ level: "info", source: "server", event, message: event, data }),
 });
-try {
-  writeAgentFolder(AGENT_FOLDER, { url: `http://127.0.0.1:${PORT}/api/agent/mcp`, token: AGENT_TOKEN });
-} catch (error) {
-  console.warn(`[agent] could not write the Agent folder: ${error.message}`);
+if (!PRIVATE_ERAFIELD) {
+  try {
+    writeAgentFolder(AGENT_FOLDER, { url: `http://127.0.0.1:${PORT}/api/agent/mcp`, token: AGENT_TOKEN });
+  } catch (error) {
+    console.warn(`[agent] could not write the Agent folder: ${error.message}`);
+  }
 }
 
 const agentLocalOnly = (req, res, next) => {
+  if (PRIVATE_ERAFIELD) return sendError(res, 503, new Error("Agent connections are unavailable in private erafield."));
   if (isLoopbackAddress(req.socket?.remoteAddress)) return next();
   return sendError(res, 403, new Error("The Agent queue only answers this computer."));
 };

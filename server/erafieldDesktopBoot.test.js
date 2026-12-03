@@ -153,3 +153,52 @@ test("wrong listener prevents any renderer load; failed load closes only owned l
   assert.equal(g.server.listening, false);
   assert.deepEqual(g.calls.slice(-3), ["destroy", "fatal:load failed", "quit"]);
 });
+
+test("shell configuration occurs only after ownership lock, before ready and before native server", async t => {
+  const f = lifecycle(t);
+  f.options.configureBeforeReady = paths => {
+    f.calls.push("graphics");
+    assert.equal(f.env.OH_DATA_DIR, paths.data);
+  };
+  f.options.prepareShell = async paths => {
+    f.calls.push("shell");
+    assert.equal(f.env.OH_DATA_DIR, paths.data);
+  };
+  assert.equal((await startDesktop(f.options)).started, true);
+  assert.deepEqual(f.calls, ["name","userData","sessionData","id","lock","graphics","ready","shell","geography","server","window","load:"+ORIGIN,"show"]);
+  f.options.app.emit("before-quit");
+  assert.equal(f.server.listening, false);
+  const duplicate = lifecycle(t, { lock: false });
+  duplicate.options.configureBeforeReady = () => assert.fail("duplicate configured graphics");
+  duplicate.options.prepareShell = () => assert.fail("duplicate prepared shell");
+  assert.equal((await startDesktop(duplicate.options)).reason, "already-running");
+});
+
+test("quit during preparation or late server import does not open a window", async t => {
+  const f = lifecycle(t);
+  f.options.prepareShell = async () => f.options.app.emit("before-quit");
+  assert.deepEqual(await startDesktop(f.options), { started: false, reason: "quitting" });
+  assert.equal(f.calls.includes("geography"), false);
+  const g = lifecycle(t);
+  g.options.startServer = async () => {
+    g.options.app.emit("before-quit");
+    return g.server;
+  };
+  assert.deepEqual(await startDesktop(g.options), { started: false, reason: "quitting" });
+  assert.equal(g.server.listening, false);
+  assert.equal(g.calls.includes("window"), false);
+});
+
+test("a listener that becomes ready after quit is closed without opening a window", async t => {
+  const server = listener({ listening: false });
+  const f = lifecycle(t, { server });
+  const starting = startDesktop(f.options);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(server.listenerCount("listening"), 1);
+  f.options.app.emit("before-quit");
+  server.listening = true;
+  server.emit("listening");
+  assert.deepEqual(await starting, { started: false, reason: "quitting" });
+  assert.equal(server.listening, false);
+  assert.equal(f.calls.includes("window"), false);
+});

@@ -2,17 +2,31 @@
 // only after desktop runtime and geography acceptance. The hard gate remains.
 require("./erafieldDesktopGate.cjs").assertDesktopBootAllowed();
 
-const { app, BrowserWindow, dialog } = require("electron");
+const { app, BrowserWindow, dialog, Menu, systemPreferences } = require("electron");
 
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { startDesktop } = require("./erafieldDesktopBoot.cjs");
 const { attachZoomKeys } = require("./zoomKeys.cjs");
+const { createDisplayMode, installPrivateMicrophone, attachEditingMenu, attachRecovery, configureGraphics, installGpuDiagnostics } = require("./erafieldDesktopShell.cjs");
 
 const appRoot = path.join(__dirname, "..");
 let networkPolicy;
 let installRendererNetworkPolicy;
-const showFatal = error => dialog.showErrorBox("erafield could not start", String(error?.message || error));
+let log = () => {};
+let displayMode;
+let graphics;
+let revokeMicrophone;
+let quitting = false;
+const showFatal = error => {
+  log("error", "main.bootFailed", String(error?.message || error));
+  dialog.showErrorBox("erafield could not start", String(error?.message || error));
+};
+app.on("before-quit", () => {
+  quitting = true;
+  revokeMicrophone?.();
+  if (globalThis.__ohDisplayMode === displayMode) delete globalThis.__ohDisplayMode;
+});
 
 function createWindow(origin) {
   if (!networkPolicy || !installRendererNetworkPolicy) throw new Error("Private network policy is missing.");
@@ -31,19 +45,45 @@ function createWindow(origin) {
   // No OS external-link dispatch in the private candidate.
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   const allowNavigation = (event, url) => {
-    try { if (new URL(url).origin === origin) return; } catch { /* deny */ }
+    try {
+      const target = new URL(url);
+      if (target.protocol === "http:" && target.origin === origin && !target.username && !target.password) return;
+    } catch { /* deny */ }
     event.preventDefault();
   };
   win.webContents.on("will-navigate", allowNavigation);
   win.webContents.on("will-redirect", allowNavigation);
-  win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  win.webContents.session.setPermissionCheckHandler(() => false);
-  return win;
+  try {
+    revokeMicrophone = installPrivateMicrophone(win, { origin, dialog, systemPreferences });
+    attachEditingMenu(win, Menu);
+    attachRecovery(win, { app, dialog, log, isQuitting: () => quitting });
+    displayMode.attach(win);
+    win.once("show", () => log("info", "window.shown", "Private game window shown.", displayMode.get()));
+    return win;
+  } catch (error) {
+    revokeMicrophone?.();
+    win.destroy();
+    throw error;
+  }
 }
 
 try {
   void startDesktop({
     app,
+    configureBeforeReady: paths => { graphics = configureGraphics(app, paths.root); },
+    prepareShell: async paths => {
+      // The profile and environment have already been selected and locked.
+      const { appendLog } = await import("../server/logStore.js");
+      if (quitting) return;
+      log = (level, event, message, data) => appendLog({ level, source: "main", event, message, data });
+      // Monitor without replacing Node's default fatal-exception behavior.
+      process.on("uncaughtExceptionMonitor", error => log("error", "main.uncaughtException", String(error?.message || error), { stack: error?.stack }));
+      log("info", "main.start", "Independent desktop startup.");
+      log(graphics.valid ? "info" : "warn", "gpu.mode", "Graphics preference selected.", graphics);
+      displayMode = createDisplayMode(paths.root, { log });
+      globalThis.__ohDisplayMode = displayMode;
+      installGpuDiagnostics(app, log);
+    },
     verifyGeography: async paths => {
       const { verifyDesktopGeography } = await import("./erafieldDesktopGeography.mjs");
       verifyDesktopGeography({ appRoot, profileRoot: paths.root });

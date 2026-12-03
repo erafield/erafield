@@ -91,13 +91,18 @@ for (const [mode, kind] of [["erafield-desktop", "desktop"], ["web", "web"]]) {
       'import { fetchHubPages } from "../../src/runtime/hubIssues.js";',
       'import { fetchHubMusic, knownHubMusic, playableAddressOf } from "../../src/runtime/hubMusic.js";',
       'import { countHubImport, fetchImportCounts, installCountKey } from "../../src/runtime/hubImportCount.js";',
-      'globalThis.__erafieldRendererFixture = { PRIVATE_BUILD, createPeer, probeNetwork, createNostrChannel, configuredServer, listPublicRooms, readSignalingClock, fetchHubIndex, fetchHubFile, fetchHubRelease, hubFileAddress, fetchHubPages, fetchHubMusic, knownHubMusic, playableAddressOf, countHubImport, fetchImportCounts, installCountKey };',
+      'import { createAgentClient, readAgentFolder, openAgentFolder } from "../../src/Game/AI/agentConnection.js";',
+      'import { providerOptionsFor, entryServesCall } from "../../src/Game/AI/providerConfig.js";',
+      'import { speechEngineFor, downloadSpeechModel, startSpeech, SPEECH_ENGINES } from "../../src/runtime/speechInput.js";',
+      'globalThis.__erafieldRendererFixture = { PRIVATE_BUILD, createPeer, probeNetwork, createNostrChannel, configuredServer, listPublicRooms, readSignalingClock, fetchHubIndex, fetchHubFile, fetchHubRelease, hubFileAddress, fetchHubPages, fetchHubMusic, knownHubMusic, playableAddressOf, countHubImport, fetchImportCounts, installCountKey, createAgentClient, readAgentFolder, openAgentFolder, providerOptionsFor, entryServesCall, speechEngineFor, downloadSpeechModel, startSpeech, SPEECH_ENGINES };',
     ].join("\n"));
     const result = await build({
       root: dir, configFile: false, publicDir: false, mode, logLevel: "silent",
       define: config.define, plugins: [plugin],
       build: { write: false, modulePreload: false, minify: false,
-        rollupOptions: { input: path.join(dir, "index.html"), output: { inlineDynamicImports: true } } },
+        // The private-mode refusal tests must never load the speech worker.
+        // Its full production compilation is a separate acceptance check.
+        rollupOptions: { input: path.join(dir, "index.html"), external: id => id === "./speechOnDevice.js", output: { inlineDynamicImports: true } } },
     });
     const output = result.output;
     const html = output.find(part => part.fileName === "index.html");
@@ -133,6 +138,23 @@ for (const [mode, kind] of [["erafield-desktop", "desktop"], ["web", "web"]]) {
     assert.equal(await f.countHubImport(123), null);
     assert.equal(await f.fetchImportCounts({ force: true }), null);
     assert.equal(await f.installCountKey(), null);
+    const agent = f.createAgentClient({ fetch: forbidden });
+    await agent.dropStaleSkips();
+    await assert.rejects(agent.call("fixture", []), /Agent connections are unavailable/);
+    await assert.rejects(f.readAgentFolder(), /Agent connections are unavailable/);
+    assert.equal(await f.openAgentFolder(), false);
+    assert.equal(f.providerOptionsFor({ localServer: true }).some(option => option.value === "agent"), false);
+    assert.equal(f.entryServesCall({ provider: "agent" }, { agentKind: "advisor" }), false);
+    assert.equal(f.entryServesCall({ provider: "gemini" }), true);
+    for (const engine of [f.SPEECH_ENGINES.SYSTEM, f.SPEECH_ENGINES.BROWSER, f.SPEECH_ENGINES.ANDROID]) {
+      const errors = [];
+      const finals = [];
+      const turn = f.startSpeech({ engine, language: "en", onError: error => errors.push(error.code), onFinal: (...args) => finals.push(args) });
+      assert.deepEqual(errors, ["failed"]);
+      assert.deepEqual(finals, [["", { send: false }]]);
+      turn.stop();
+    }
+    await assert.rejects(f.downloadSpeechModel(f.SPEECH_ENGINES.WHISPER), { code: "private-model" });
     assert.equal(touches, 0);
   });
 }

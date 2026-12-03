@@ -167,7 +167,7 @@ test("every build ships the program outside its archive, and macOS says why it w
   assert.match(plist, /<key>NSSpeechRecognitionUsageDescription<\/key>/);
   assert.match(plist, /<key>NSMicrophoneUsageDescription<\/key>/);
   for (const workflow of ["desktop-beta.yml", "desktop-installer.yml"]) {
-    const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", workflow), "utf8");
+    const yml = fs.readFileSync(path.join(ROOT, "docs", "upstream-workflows", workflow), "utf8");
     assert.match(yml, /node scripts\/build-speech-helpers\.mjs \$\{\{ matrix\.args \}\} --required/, workflow);
   }
 });

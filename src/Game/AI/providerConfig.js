@@ -1,4 +1,5 @@
 /*! Open Historia — portions (reasoning-effort toggle persistence) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { logDebugEvent, logSettingMessage, setDebugLogContext } from "../../runtime/debugLog.js";
 import { SHARED_GAME_NEEDS_AI_MESSAGE, SHARED_GAME_AGENT_MESSAGE, entryStatus } from "./fallbackRunner.js";
 import { FORMER_TASK_KEYS, readUnderTaskKey } from "./formerTaskKeys.js";
@@ -92,7 +93,7 @@ export const AGENT_KINDS = Object.freeze(["skip", "advisor", "diplomacy", "gameM
 // The provider choices a build can offer. Without a local server (the web
 // build, the Android app) an Agent Connection could never be answered.
 export const providerOptionsFor = ({ localServer }) =>
-    PROVIDER_OPTIONS.filter((option) => localServer || option.value !== AGENT_PROVIDER);
+    PROVIDER_OPTIONS.filter((option) => (localServer && !PRIVATE_BUILD) || option.value !== AGENT_PROVIDER);
 
 // Whether an entry answers this call at all (fallbackRunner `serves`). An Agent
 // entry answers only what the player started, of a kind it ticks, while it is
@@ -104,7 +105,7 @@ export const providerOptionsFor = ({ localServer }) =>
 // (Use API key).
 export function entryServesCall(entry, { agentKind = "", spender = "", requestKind = "", sharedGame = false, skipPassedOn = false } = {}) {
     if (entry?.provider !== AGENT_PROVIDER) return true;
-    if (entry.paused === true || sharedGame) return false;
+    if (PRIVATE_BUILD || entry.paused === true || sharedGame) return false;
     // The game's own follow-up to a skip (a first stat-sheet reading as it
     // lands) is still the skip the player started; anything else in the
     // background has nobody at the terminal.

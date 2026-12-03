@@ -50,6 +50,10 @@ The native server and candidate Electron session now share a fail-closed private
 
 The desktop candidate requires a compiled private desktop renderer (Vite mode erafield-desktop); the private browser preview requires its separate mode marker. Both private renderer modes refuse inherited multiplayer connection constructors, discovery, host/join/resume, engine boot, community file/music/index calls and import counts. The native policy refuses the multiplayer API and hidden engine page as well. See docs/ERAFIELD_PRIVATE_NETWORK.md for precise boundaries, including remaining agent configuration, model-worker and external dependency review. These are source and fixture-tested controls, not actual browser/OS egress acceptance. The hard launch and installer quarantine remains in place.
 
+## Native shell (DESKTOP-4, 2026-12-03)
+
+Independent display bridge, local graphics preference and diagnostics, editing menu, explicit audio-only native permission, bounded renderer recovery and shutdown cleanup are wired into the quarantined candidate. The existing shared diagnostic log store is used within the owned profile. Private speech selection permits only a present local Whisper model, without downloads or OS/cloud recognition. Private Agent queue/configuration, routes and provider choice are disabled pending independent reviewed integration. See docs/ERAFIELD_DESKTOP_SHELL.md for details, partial parity and acceptance limits. No package main change, gate removal, actual gameplay or speech acceptance.
+
 ## Upstream references
 
 All six inherited workflow files are archived unchanged under docs/upstream-workflows/. They are NOT executable Actions workflows. Original source-level packaging tests now refer to these historical copies; their assertions are unchanged. The new tests cover the active Erafield workflow. Do not restore the old files under .github/workflows. Existing code, licenses, and historical documentation retain their provenance.

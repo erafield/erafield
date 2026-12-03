@@ -114,3 +114,22 @@ test("late profile initialization fails before any path access", () => {
     getPath: () => { throw new Error("path access must not happen"); },
   }), /before Electron ready/);
 });
+
+test("owned diagnostics do not follow a linked log directory or nonregular log file", t => {
+  const dir = fixture(t);
+  const paths = ensureOwnedProfile(dir);
+  const logs = path.join(paths.data, "logs");
+  const other = path.join(dir, "foreign-logs");
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, "sentinel"), "unchanged");
+  fs.rmdirSync(logs);
+  const type = process.platform === "win32" ? "junction" : "dir";
+  fs.symlinkSync(other, logs, type);
+  assert.throws(() => ensureOwnedProfile(dir), /Non-regular profile directory/);
+  fs.unlinkSync(logs);
+  fs.mkdirSync(logs);
+  fs.symlinkSync(other, path.join(logs, "app.log"), type);
+  assert.throws(() => ensureOwnedProfile(dir), /Non-regular private diagnostic log/);
+  assert.deepEqual(fs.readdirSync(other), ["sentinel"]);
+  assert.equal(fs.readFileSync(path.join(other, "sentinel"), "utf8"), "unchanged");
+});

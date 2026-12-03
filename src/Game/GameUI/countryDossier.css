@@ -1,0 +1,844 @@
+/* OpenHistoria Country Dossier — presentation-only shell for the existing
+ * canonical Politics, Diplomacy, National and Ranking views.
+ * Keep all selectors scoped to the standalone Country drawer. */
+.oh-country-dossier {
+  --dossier-ink: var(--oh-ui-bg, #111924);
+  --dossier-surface: var(--oh-ui-surface, #182332);
+  --dossier-line: var(--oh-ui-line, rgba(156, 188, 211, 0.13));
+  --dossier-text: var(--oh-ui-text, #eef3f7);
+  --dossier-muted: var(--oh-ui-muted, #91a3b4);
+  --dossier-accent: var(--oh-ui-accent, #8acde6);
+  background: var(--oh-ui-bg, #151c27);
+}
+.oh-country-dossier *,
+.oh-country-dossier *::before,
+.oh-country-dossier *::after { box-sizing: border-box; }
+.oh-country-dossier-toolbar {
+  position: relative;
+  z-index: 2;
+  min-height: 48px;
+  background: var(--oh-ui-header, rgba(10, 16, 25, .74));
+  border-bottom: 1px solid var(--dossier-line) !important;
+  backdrop-filter: blur(12px);
+}
+.oh-country-dossier-scroll {
+  background: var(--oh-ui-bg, #141c27);
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(148, 187, 209, .3) transparent;
+}
+.oh-country-hero {
+  position: relative;
+  isolation: isolate;
+  margin: 0 -1rem 0;
+  padding: 1.25rem 1.02rem 1.2rem;
+  background: var(--oh-ui-surface, #1b3248);
+  border-bottom: 1px solid var(--oh-ui-line, rgba(128, 180, 213, .25));
+  overflow: hidden;
+}
+.oh-country-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .25;
+  background: rgba(159, 208, 232, .16);
+  clip-path: polygon(78% 0, 100% 0, 100% 100%, 95% 100%);
+}
+.oh-country-hero::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  pointer-events: none;
+  background: var(--oh-ui-accent, #78bedc);
+  width: 42%;
+}
+.oh-country-hero-flag {
+  box-shadow: 0 8px 20px rgba(0,0,0,.3);
+  background: rgba(1, 9, 18, .35) !important;
+}
+.oh-country-hero-title {
+  color: var(--dossier-text);
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+.oh-country-dossier-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 !important;
+  margin: 0 -1rem;
+  padding: 0 .65rem;
+  background: var(--oh-ui-header, rgba(14, 20, 30, .97));
+  box-shadow: 0 6px 20px rgba(0,0,0,.25);
+  border-bottom: 1px solid rgba(143, 183, 210, .17);
+  backdrop-filter: blur(14px);
+}
+.oh-country-dossier-tabs button {
+  min-width: 0;
+  white-space: nowrap;
+}
+.oh-country-dossier-tabs button:hover {
+  background: rgba(115, 165, 198, .1) !important;
+  color: #e7f3fa !important;
+}
+.oh-country-dossier-tabs button:focus-visible,
+.oh-country-dossier button:focus-visible,
+.oh-country-dossier input:focus-visible,
+.oh-country-dossier select:focus-visible {
+  outline: 2px solid var(--oh-ui-focus, #91ddf5);
+  outline-offset: -2px;
+}
+.oh-country-content {
+  padding-bottom: 1rem;
+}
+.oh-country-content[data-view="diplomacy"] {
+  padding-top: .9rem;
+}
+.oh-country-content [data-no-translate] {
+  font-variant-numeric: tabular-nums;
+}
+.oh-country-content .oh-country-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  margin: 1.26rem 0 .32rem;
+  padding: 0 0 .45rem;
+  border-bottom: 1px solid var(--dossier-line);
+  font-size: .65rem;
+  font-weight: 850;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #a9c4d7;
+}
+.oh-country-diplomacy-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  background: var(--oh-ui-surface, #1b2b3b);
+  border-top: 1px solid rgba(145, 195, 220, .28);
+  border-bottom: 1px solid var(--dossier-line);
+}
+.oh-country-diplomacy-metric {
+  min-width: 0;
+  padding: .67rem .64rem .7rem;
+  border-right: 1px solid var(--dossier-line);
+}
+.oh-country-diplomacy-metric:last-child { border-right: 0; }
+.oh-country-ledger-section { margin-top: 1.05rem; }
+.oh-country-ledger-section + .oh-country-ledger-section { margin-top: .95rem; }
+.oh-country-relation-tools {
+  padding: 0.75rem 0.65rem 0.8rem;
+}
+.oh-country-ledger-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .55rem;
+  padding: .5rem 0 .45rem;
+  border-bottom: 1px solid rgba(144, 181, 207, .28);
+  color: #d2e0ec;
+  font-size: .75rem;
+  font-weight: 800;
+}
+.oh-country-ledger-section [data-country-record] {
+  transition: background-color .14s ease;
+}
+.oh-country-ledger-section [data-country-record]:hover {
+  background-color: rgba(129, 183, 216, .055);
+}
+.oh-country-relation-row {
+  position: relative;
+  border-bottom: 1px solid rgba(156, 188, 211, .095);
+}
+.oh-country-relation-row button:first-child:hover {
+  background: rgba(103, 170, 210, .085) !important;
+}
+.oh-country-relation-signal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: .12rem;
+  flex: 0 0 2.6rem;
+}
+.oh-country-relation-signal .oh-country-relation-meter {
+  width: 42px;
+  margin: 0;
+  height: 3px;
+}
+.oh-country-relation-detail {
+  margin-left: .7rem;
+  border-left: 2px solid rgba(138, 205, 230, .55);
+}
+.oh-country-ledger-section input,
+.oh-country-ledger-section select {
+  transition: border-color .15s, background-color .15s;
+}
+.oh-country-ledger-section input:focus,
+.oh-country-ledger-section select:focus {
+  border-color: rgba(135, 201, 233, .5) !important;
+  background-color: var(--oh-ui-surface, #1e2a39) !important;
+}
+.oh-country-agreement {
+  position: relative;
+  padding: .66rem .25rem .66rem .68rem !important;
+  border-bottom: 1px solid var(--dossier-line) !important;
+  border-top: none !important;
+}
+.oh-country-agreement::before {
+  content: "";
+  position: absolute;
+  top: .77rem;
+  bottom: .77rem;
+  left: .05rem;
+  width: 2px;
+  background: rgba(129, 170, 191, .42);
+}
+.oh-country-economic-datum,
+.oh-country-index-datum {
+  transition: background-color .16s ease;
+}
+.oh-country-economic-datum:hover,
+.oh-country-index-datum:hover {
+  background-color: rgba(95, 160, 192, .075) !important;
+}
+.oh-country-index-datum [data-no-translate] {
+  letter-spacing: -.01em;
+}
+.oh-country-politics-page {
+  padding-top: .05rem;
+}
+.oh-country-landscape {
+  background: none !important;
+  border: 0 !important;
+  padding: .25rem 0 0 !important;
+  border-radius: 0 !important;
+}
+.oh-country-landscape-party-list {
+  border: 0 !important;
+  border-radius: 0 !important;
+  margin-top: .1rem !important;
+}
+.oh-country-landscape-party-list button:hover {
+  background: rgba(122, 180, 214, .07) !important;
+}
+.oh-country-politics-secondary {
+  background: none !important;
+  border: 0 !important;
+  border-top: 1px solid var(--dossier-line) !important;
+  border-radius: 0 !important;
+  padding: .8rem .1rem !important;
+}
+/* The live espionage rating belongs in the National ledger, not the
+ * pre-dossier boxed stats card. Preserve the canonical value and meter. */
+.oh-country-intelligence-stat {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--dossier-line);
+  padding: .58rem .48rem .85rem;
+}
+.oh-country-intelligence-stat-heading {
+  align-items: center;
+  display: flex;
+  gap: .5rem;
+  justify-content: space-between;
+  margin-bottom: .58rem;
+}
+.oh-country-intelligence-stat-label {
+  color: var(--dossier-muted);
+  font-size: .66rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.oh-country-intelligence-stat-value {
+  color: var(--dossier-text);
+  flex-shrink: 0;
+  font-size: .95rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+/* Each author-defined stat group gets a visible break; neither the group
+ * sequence nor the metrics it contains are changed. */
+.oh-country-content[data-view="economy"] .oh-country-stat-category {
+  margin-top: 1.9rem;
+  margin-bottom: 0.9rem;
+  padding-bottom: .62rem;
+}
+.oh-country-content[data-view="economy"] .oh-country-stat-category[data-first="true"] {
+  margin-top: 1.55rem;
+}
+
+/* Canonical memberships as a ledger, not a stack of interchangeable cards. */
+.oh-country-institution-ledger {
+  margin: 1.4rem 0 .35rem;
+  padding: 0 .1rem 0 .2rem;
+}
+.oh-country-institution-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .15rem 0 .78rem;
+  border-bottom: 1px solid rgba(156, 188, 211, .24);
+}
+.oh-country-institution-count {
+  color: #9bcfe7;
+  font-size: .86rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+  padding: 0 .18rem 0 .65rem;
+  border-left: 1px solid rgba(156, 188, 211, .2);
+}
+.oh-country-institution-list {
+  margin: .18rem 0 0 .28rem;
+  border-left: 1px solid rgba(137, 184, 210, .22);
+}
+.oh-country-institution-row {
+  display: grid;
+  grid-template-columns: .75rem minmax(0, 1fr) minmax(0, 6.5rem);
+  align-items: start;
+  gap: .43rem;
+  min-width: 0;
+  margin-left: -.33rem;
+  padding: .78rem .12rem .76rem 0;
+  border-bottom: 1px solid rgba(156, 188, 211, .12);
+}
+.oh-country-institution-dot {
+  width: 7px;
+  height: 7px;
+  margin: .38rem 0 0;
+  border-radius: 50%;
+  background: #80cda6;
+  box-shadow: 0 0 0 3px #141c27;
+}
+.oh-country-institution-row[data-active="false"] .oh-country-institution-dot {
+  background: #8192a6;
+}
+.oh-country-institution-main { min-width: 0; }
+.oh-country-institution-name {
+  color: #e1ebf3;
+  font-size: .74rem;
+  font-weight: 825;
+  line-height: 1.37;
+  overflow-wrap: anywhere;
+}
+.oh-country-institution-meta {
+  color: #8396a8;
+  font-size: .61rem;
+  line-height: 1.45;
+  margin-top: .2rem;
+}
+.oh-country-institution-pending {
+  color: #a2b9c8;
+  font-size: .61rem;
+  line-height: 1.45;
+  margin-top: .3rem;
+}
+.oh-country-institution-status {
+  color: #83d5aa;
+  font-size: .59rem;
+  font-weight: 800;
+  letter-spacing: .025em;
+  line-height: 1.4;
+  text-align: right;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.oh-country-institution-row[data-active="false"] .oh-country-institution-status {
+  color: #99a7b7;
+}
+.oh-country-institution-more {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: #9bdbf3;
+  cursor: pointer;
+  font-size: .69rem;
+  font-weight: 750;
+  margin-top: .7rem;
+  padding: .35rem .2rem;
+  text-align: left;
+}
+.oh-country-institution-more:hover { color: #d5f0fa; }
+.oh-country-content[data-view="ranking"] {
+  padding-top: .45rem;
+}
+
+/* Country ranking: one exhaustive metric selector, then an editorial ledger.
+ * Row order, ties, values, eligibility and selections remain engine-owned. */
+.oh-country-ranking-dossier {
+  padding-top: .6rem;
+}
+.oh-country-ranking-picker {
+  padding-bottom: .95rem;
+}
+.oh-country-ranking-label {
+  display: block;
+  color: #a7c5d8;
+  font-size: .65rem;
+  font-weight: 850;
+  letter-spacing: .1em;
+  margin-bottom: .5rem;
+  text-transform: uppercase;
+}
+.oh-country-ranking-select {
+  appearance: auto;
+  background: var(--oh-ui-surface, #213245);
+  border: 1px solid rgba(147, 194, 221, .28);
+  border-radius: 7px;
+  color: #edf5fb;
+  cursor: pointer;
+  display: block;
+  font-family: inherit;
+  font-size: .9rem;
+  font-weight: 800;
+  max-width: 100%;
+  padding: .54rem .65rem;
+  width: 100%;
+}
+.oh-country-ranking-select:hover {
+  border-color: rgba(147, 207, 236, .65);
+}
+.oh-country-ranking-context {
+  background: var(--oh-ui-surface, #1c2e40);
+  border-top: 1px solid rgba(143, 187, 212, .29);
+  border-bottom: 1px solid rgba(143, 187, 212, .15);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.oh-country-ranking-summary-item {
+  min-width: 0;
+  padding: .75rem .7rem .8rem;
+}
+.oh-country-ranking-summary-item + .oh-country-ranking-summary-item {
+  border-left: 1px solid rgba(143, 187, 212, .16);
+}
+.oh-country-ranking-summary-value {
+  color: #f0f6fa;
+  font-size: 1.65rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.045em;
+  line-height: 1.14;
+}
+.oh-country-ranking-summary-item:first-child .oh-country-ranking-summary-value {
+  color: var(--oh-ui-accent, #8fd3f1);
+}
+.oh-country-ranking-total {
+  color: #8b9eaf;
+  font-size: .89rem;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.oh-country-ranking-summary-label {
+  color: #9bb1c2;
+  font-size: .62rem;
+  font-weight: 750;
+  letter-spacing: .05em;
+  margin-top: .3rem;
+  text-transform: uppercase;
+}
+.oh-country-ranking-column-head {
+  align-items: center;
+  color: #8fa5b7;
+  display: grid;
+  font-size: .61rem;
+  font-weight: 850;
+  gap: .42rem;
+  grid-template-columns: 2.2rem 1.75rem minmax(0, 1fr) auto;
+  letter-spacing: .09em;
+  padding: 1rem .38rem .46rem;
+  text-transform: uppercase;
+}
+.oh-country-ranking-column-head span:first-child { grid-column: 1; }
+.oh-country-ranking-column-head span:nth-child(2) { grid-column: 3; }
+.oh-country-ranking-column-head span:last-child { grid-column: 4; }
+.oh-country-ranking-list {
+  border-top: 1px solid rgba(143, 187, 212, .23);
+}
+.oh-country-ranking-row {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(145, 179, 202, .14);
+  border-radius: 0;
+  color: #eef3f7;
+  cursor: pointer;
+  display: grid;
+  gap: .42rem;
+  grid-template-columns: 2.2rem 1.75rem minmax(0, 1fr) auto;
+  min-height: 3.28rem;
+  padding: .56rem .38rem;
+  text-align: left;
+  transition: background-color .15s;
+  width: 100%;
+}
+.oh-country-ranking-row:hover {
+  background: rgba(119, 174, 208, .1);
+}
+.oh-country-ranking-row[data-rank-tier="top"] .oh-country-ranking-rank {
+  color: #e6c67b;
+}
+.oh-country-ranking-row[data-rank="2"] .oh-country-ranking-rank { color: #c3d4e1; }
+.oh-country-ranking-row[data-rank="3"] .oh-country-ranking-rank { color: #d0a58d; }
+.oh-country-ranking-row[data-mine="true"] {
+  background: rgba(46, 107, 145, .17);
+  border-left: 3px solid var(--oh-ui-accent, #8acde6);
+  padding-left: calc(.38rem - 3px);
+}
+.oh-country-ranking-row[aria-current="true"] {
+  background: var(--oh-ui-active, #244055);
+  box-shadow: inset 0 0 0 1px rgba(132, 204, 238, .48);
+}
+.oh-country-ranking-rank {
+  color: #94a8b9;
+  font-size: .81rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+  letter-spacing: .02em;
+}
+.oh-country-ranking-flag {
+  align-items: center;
+  display: flex;
+  height: 1.3rem;
+  justify-content: center;
+  min-width: 0;
+  width: 1.75rem;
+}
+.oh-country-ranking-name {
+  color: #e5edf5;
+  font-size: .76rem;
+  font-weight: 700;
+  line-height: 1.35;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.oh-country-ranking-value {
+  color: #d5e8f3;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+  line-height: 1.35;
+  padding-left: .2rem;
+  text-align: right;
+  white-space: nowrap;
+}
+.oh-country-ranking-row[aria-current="true"] .oh-country-ranking-name,
+.oh-country-ranking-row[aria-current="true"] .oh-country-ranking-value {
+  color: #fff;
+}
+@media (max-width: 375px) {
+  .oh-country-ranking-row,
+  .oh-country-ranking-column-head {
+    gap: .28rem;
+    grid-template-columns: 1.65rem 1.35rem minmax(0, 1fr) auto;
+  }
+  .oh-country-ranking-flag { width: 1.35rem; }
+  .oh-country-ranking-row { padding: .55rem .23rem; }
+  .oh-country-ranking-name { font-size: .72rem; }
+  .oh-country-ranking-value { font-size: .72rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oh-country-ranking-row { transition: none; }
+}
+@media (max-width: 375px) {
+  .oh-country-institution-row { grid-template-columns: .75rem minmax(0, 1fr); }
+  .oh-country-institution-status { grid-column: 2; text-align: left; margin-top: -.1rem; }
+  .oh-country-hero { padding: 1rem .74rem; }
+  .oh-country-dossier-tabs { padding: 0 .15rem; }
+  .oh-country-dossier-tabs button { font-size: .59rem !important; padding: .48rem .16rem !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oh-country-dossier .oh-country-economic-datum,
+  .oh-country-dossier .oh-country-index-datum,
+  .oh-country-dossier .oh-country-relation-row { transition: none !important; }
+}
+
+/* Two public political rosters, one canonical representation model. */
+.oh-country-landscape-switch {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  gap: .18rem;
+  margin: .58rem auto .68rem;
+  padding: 3px;
+  background: var(--oh-ui-surface, #1b2c3c);
+  border: 1px solid rgba(142, 188, 215, .2);
+  border-radius: 6px;
+}
+.oh-country-landscape-switch button {
+  appearance: none;
+  min-width: 0;
+  min-height: 2.1rem;
+  padding: .32rem .75rem;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: #91a8ba;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: .67rem;
+  font-weight: 800;
+  text-align: center;
+}
+.oh-country-landscape-switch button:hover { color: #e1edf7; }
+.oh-country-landscape-switch button[aria-pressed="true"] {
+  background: var(--oh-ui-active, #28475e);
+  box-shadow: inset 0 -2px var(--oh-ui-accent, #89d2ed);
+  color: #f4faff;
+}
+.oh-country-bloc-ledger {
+  border-top: 1px solid rgba(142, 188, 215, .24);
+  margin-top: .68rem;
+}
+.oh-country-bloc-entry {
+  border-bottom: 1px solid rgba(142, 188, 215, .16);
+}
+.oh-country-bloc-entry[data-expanded="true"] {
+  background: rgba(60, 127, 166, .09);
+}
+.oh-country-bloc-button {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: #dce8f1;
+  cursor: pointer;
+  display: block;
+  font-family: inherit;
+  padding: .83rem .25rem .8rem;
+  text-align: left;
+  width: 100%;
+}
+.oh-country-bloc-button:hover { background: rgba(121, 180, 214, .055); }
+.oh-country-bloc-heading {
+  align-items: baseline;
+  display: flex;
+  justify-content: space-between;
+  gap: .6rem;
+  line-height: 1.42;
+}
+.oh-country-bloc-name {
+  color: #e7eff6;
+  font-size: .79rem;
+  font-weight: 850;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.oh-country-bloc-value {
+  color: #a6d9ee;
+  flex: 0 0 auto;
+  font-size: .77rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 850;
+  text-align: right;
+}
+.oh-country-bloc-track {
+  background: var(--oh-ui-bg, #2a3645);
+  border-radius: 999px;
+  height: 6px;
+  margin: .52rem 0 .46rem;
+  overflow: hidden;
+}
+.oh-country-bloc-fill {
+  border-radius: 999px;
+  height: 100%;
+  max-width: 100%;
+}
+.oh-country-bloc-qualitative {
+  color: #879bad;
+  font-size: .62rem;
+  margin-top: .23rem;
+}
+.oh-country-bloc-meta {
+  color: #8ea2b5;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: .62rem;
+  gap: .2rem .65rem;
+  margin-top: .36rem;
+}
+.oh-country-bloc-meta span + span::before {
+  color: #688399;
+  content: "·";
+  margin-right: .65rem;
+}
+.oh-country-bloc-approximate {
+  color: #d5bb79;
+  font-size: .57rem;
+  font-weight: 800;
+  letter-spacing: .035em;
+  margin-top: .35rem;
+  text-transform: uppercase;
+}
+.oh-country-bloc-entry > div:not(.oh-country-bloc-button) {
+  margin: .1rem .22rem .9rem;
+}
+@media (max-width: 375px) {
+  .oh-country-bloc-heading { align-items: flex-start; }
+  .oh-country-bloc-value { max-width: 40%; overflow-wrap: anywhere; }
+  .oh-country-landscape-switch button { font-size: .68rem; }
+}
+
+/* Country Politics V2. Executive facts, legislative power and popular
+   support are separate surfaces, with theme-owned chrome. */
+.oh-country-politics-page {
+  display:grid;
+  gap:.85rem;
+  color:var(--dossier-text);
+  min-width:0;
+}
+.oh-country-politics-kicker,.oh-country-politics-page .oh-country-executive small,.oh-country-legislature-body small {
+  color:var(--oh-ui-muted,#a8b7c5);
+  font-size:.65rem;
+  font-weight:750;
+  letter-spacing:.055em;
+  text-transform:uppercase;
+}
+.oh-country-politics-kicker { color:var(--oh-ui-accent,#8acde6); letter-spacing:.1em; }
+.oh-country-politics-section-head {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.3rem .6rem;
+  padding:0 0 .45rem;
+  margin-bottom:.55rem;
+  border-bottom:1px solid var(--dossier-line);
+  color:var(--dossier-muted);
+  font-size:.72rem;
+}
+.oh-country-executive-body,.oh-country-legislature-body {
+  padding:.8rem;
+  border:1px solid var(--dossier-line);
+  border-radius:8px;
+  background:var(--dossier-surface);
+  min-width:0;
+}
+.oh-country-executive-offices,.oh-country-executive-bottom {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:.7rem;
+}
+.oh-country-executive-offices>div,.oh-country-executive-bottom>div {
+  display:grid;
+  align-content:start;
+  gap:.25rem;
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.oh-country-executive-offices strong {font-size:1rem;line-height:1.28;color:var(--dossier-text);}
+.oh-country-executive-bottom {
+  border-top:1px solid var(--dossier-line);
+  margin-top:.75rem;
+  padding-top:.7rem;
+}
+.oh-country-executive-bottom strong {font-size:.84rem;line-height:1.3;}
+.oh-country-coalition-names {display:flex;flex-wrap:wrap;gap:.35rem .65rem;font-size:.73rem;font-weight:650;}
+.oh-country-coalition-names span {display:flex;gap:.3rem;align-items:center;}
+.oh-country-coalition-names i {width:.48rem;height:.48rem;border-radius:50%;flex:none;}
+.oh-country-legislature-top {display:flex;align-items:start;justify-content:space-between;gap:.5rem;}
+.oh-country-legislature-value {display:flex;align-items:baseline;gap:.4rem;color:var(--dossier-muted);}
+.oh-country-legislature-value strong {font-size:1.8rem;line-height:1.18;color:var(--dossier-text);font-variant-numeric:tabular-nums;}
+.oh-country-legislature-threshold {text-align:right;display:grid;gap:.25rem;max-width:52%;}
+.oh-country-legislature-threshold strong {color:#e6c67b;font-size:.78rem;}
+.oh-country-legislature-threshold small {font-size:.65rem;text-transform:none;letter-spacing:0;}
+.oh-country-legislature-threshold [data-majority="majority"],.oh-country-majority-note[data-majority="majority"] {color:var(--oh-ui-accent,#8acde6);}
+.oh-country-seat-track {position:relative;display:flex;align-items:stretch;height:.72rem;background:var(--oh-ui-bg,#151923);margin:.7rem 0 .65rem;border-radius:3px;}
+.oh-country-seat-track>span {min-width:0;display:block;}
+.oh-country-seat-track>span[data-kind="unspecified"] {opacity:.55;}
+.oh-country-seat-track>span[data-kind="vacant"] {border:1px solid var(--oh-ui-muted,#a0a9b5);}
+.oh-country-seat-track>i {position:absolute;width:1px;background:#e6c67b;top:-.27rem;bottom:-.27rem;pointer-events:none;}
+.oh-country-legislature-footer {display:flex;gap:.5rem;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--dossier-muted);font-size:.73rem;}
+.oh-country-legislature-footer strong {color:var(--dossier-text);font-size:.83rem;margin-left:.25rem;}
+.oh-country-politics-button {appearance:none;background:var(--oh-ui-active,#233748);border:1px solid var(--oh-ui-accent,#8acde6);border-radius:5px;color:var(--oh-ui-text,#eef3f7);font:inherit;font-weight:700;font-size:.74rem;cursor:pointer;padding:.48rem .7rem;min-height:2.1rem;}
+.oh-country-politics-button:hover {filter:brightness(1.13);}
+.oh-country-politics-page .oh-country-landscape {margin-top:0!important;}
+.oh-country-politics-page .oh-country-landscape-overview {
+  display:block;
+  padding:.5rem 0 .7rem;
+  border-bottom:1px solid var(--dossier-line);
+}
+.oh-country-support-heading {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.3rem;font-size:.72rem;color:var(--dossier-muted);margin-bottom:.4rem;}
+.oh-country-support-heading strong {color:var(--dossier-text);}
+.oh-country-support-track {display:flex;align-items:stretch;min-height:.78rem;background:var(--oh-ui-surface,#182332);border-radius:3px;}
+.oh-country-support-track button {min-width:0;padding:0;border:0;cursor:pointer;border-right:1px solid var(--oh-ui-bg,#111924);}
+.oh-country-support-track button:first-child {border-radius:3px 0 0 3px;}
+.oh-country-support-track button:last-child {border-radius:0 3px 3px 0;border-right:0;}
+.oh-country-support-track button:hover,.oh-country-support-track button[aria-pressed=true] {outline:1px solid var(--oh-ui-text,#fff);outline-offset:1px;z-index:1;}
+.oh-country-support-unavailable {font-size:.72rem;color:var(--dossier-muted);}
+.oh-country-party-table-heading {display:grid;grid-template-columns:minmax(0,1fr) 3.2rem 3.5rem;gap:.4rem;padding:.3rem .65rem .45rem;color:var(--dossier-muted);font-size:.65rem;font-weight:650;}
+.oh-country-party-table-heading>span:not(:first-child) {text-align:right;}
+.oh-country-party-row {border-top:1px solid var(--dossier-line);}
+.oh-country-party-values {display:grid;grid-template-columns:3.2rem 3.5rem;gap:.4rem;text-align:right;font-size:.78rem;font-weight:750;color:var(--dossier-text);font-variant-numeric:tabular-nums;flex:none;}
+.oh-country-party-role {display:block;font-size:.62rem;font-weight:650;margin-top:.18rem;}
+.oh-country-politics-page .oh-country-politics-secondary {margin-top:0!important;}
+.oh-country-parliament-dialog {
+  box-sizing:border-box;
+  width:min(760px,calc(100vw - 2rem));
+  max-width:calc(100vw - 2rem);
+  max-height:calc(100dvh - 2rem);
+  padding:0;
+  overflow:hidden;
+  color:var(--oh-ui-text,#eef3f7);
+  background:var(--oh-ui-bg,#111924);
+  border:1px solid var(--oh-ui-line,#445066);
+  border-radius:12px;
+  box-shadow:0 14px 60px #0009;
+}
+.oh-country-parliament-dialog[open] {display:flex;flex-direction:column;}
+.oh-country-parliament-dialog::backdrop {background:#08090dbb;}
+.oh-country-parliament-heading {
+  display:flex;justify-content:space-between;align-items:center;gap:1rem;
+  padding:1rem 1.25rem;background:var(--oh-ui-header,#182332);border-bottom:1px solid var(--oh-ui-line,#445066);
+}
+.oh-country-parliament-heading h2 {margin:.3rem 0;font-size:1.5rem;line-height:1.25;overflow-wrap:anywhere;}
+.oh-country-parliament-heading p {margin:0;color:var(--oh-ui-muted,#a8b7c5);font-size:.8rem;}
+.oh-country-parliament-scroll {overflow:auto;padding:1rem 1.25rem;min-height:0;}
+.oh-country-parliament-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.5rem;}
+.oh-country-parliament-summary>div {display:grid;gap:.28rem;padding:.65rem .8rem;background:var(--oh-ui-surface,#182332);border:1px solid var(--oh-ui-line,#445066);border-radius:7px;}
+.oh-country-parliament-summary small {font-size:.7rem;color:var(--oh-ui-muted,#a8b7c5);}
+.oh-country-parliament-summary strong {font-size:1.45rem;font-variant-numeric:tabular-nums;}
+.oh-country-hemicycle {width:100%;max-width:610px;display:block;margin:.7rem auto 0;height:auto;}
+.oh-country-hemicycle circle {cursor:pointer;}
+.oh-country-majority-note {text-align:center;margin:.2rem 0 .9rem;font-size:.76rem;color:var(--oh-ui-muted,#a8b7c5);}
+.oh-country-parliament-table {display:grid;border-top:1px solid var(--oh-ui-line,#445066);}
+.oh-country-parliament-row {
+  appearance:none;border:0;border-bottom:1px solid var(--oh-ui-line,#445066);padding:.55rem .5rem;background:transparent;
+  display:grid;grid-template-columns:minmax(0,1fr) 4rem;gap:.6rem;align-items:center;text-align:left;color:inherit;font:inherit;width:100%;
+}
+button.oh-country-parliament-row {cursor:pointer;}
+.oh-country-parliament-row[aria-pressed=true],button.oh-country-parliament-row:hover {background:var(--oh-ui-active,#233748);}
+.oh-country-parliament-row>span:first-child {display:flex;align-items:center;gap:.55rem;min-width:0;overflow-wrap:anywhere;}
+.oh-country-parliament-row>span:first-child>span {display:grid;gap:.18rem;}
+.oh-country-parliament-row i {display:block;width:.64rem;height:.64rem;border-radius:50%;flex:none;}
+.oh-country-parliament-row i[data-kind=vacant],.oh-country-parliament-row i[data-kind=unspecified] {border:1px solid var(--oh-ui-muted,#a8b7c5);}
+.oh-country-parliament-row strong {font-size:.8rem;}
+.oh-country-parliament-row>strong,.oh-country-parliament-row>span:last-child {text-align:right;}
+.oh-country-parliament-row small {color:var(--oh-ui-muted,#a8b7c5);font-size:.68rem;}
+.oh-country-parliament-table-head {color:var(--oh-ui-muted,#a8b7c5);font-size:.7rem;font-weight:750;}
+.oh-country-parliament-party-detail {border:1px solid var(--oh-ui-line,#445066);background:var(--oh-ui-surface,#182332);border-radius:8px;padding:.7rem;margin-top:.8rem;}
+.oh-country-parliament-party-detail h3 {font-size:.9rem;margin:0 0 .5rem;}
+.oh-country-parliament-dialog :focus-visible,.oh-country-politics-page :focus-visible {outline:2px solid var(--oh-ui-accent,#8acde6);outline-offset:2px;}
+@media (max-width:375px) {
+  .oh-country-executive-offices,.oh-country-executive-bottom {grid-template-columns:minmax(0,1fr);}
+  .oh-country-party-values,.oh-country-party-table-heading {gap:.2rem;}
+  .oh-country-party-values {grid-template-columns:2.2rem 2.8rem;}
+  .oh-country-party-table-heading {grid-template-columns:minmax(0,1fr) 2.2rem 2.8rem;}
+  .oh-country-parliament-dialog {width:calc(100vw - 1rem);max-width:calc(100vw - 1rem);}
+  .oh-country-parliament-scroll,.oh-country-parliament-heading {padding:.75rem;}
+}
+@media (pointer:coarse) {
+ .oh-country-politics-button,button.oh-country-parliament-row {min-height:44px;}
+}
+
+.oh-country-party-subline {display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .45rem;margin-top:.18rem;}
+.oh-country-party-subline .oh-country-party-role {display:inline;margin:0;}
+.oh-country-party-native {color:var(--dossier-muted);font-size:.64rem;font-style:italic;}
+.oh-country-party-estimate {color:#e6c67b;font-size:.57rem;}
+.oh-country-party-extra {display:grid;gap:.25rem;font-size:.69rem;color:var(--oh-ui-muted,#a8b7c5);padding:.35rem 0 .45rem;}
+.oh-country-parliament-dialog {color-scheme:dark;}

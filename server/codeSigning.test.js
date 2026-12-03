@@ -105,7 +105,7 @@ test("the Windows beta's product name is Open Historia, and nothing else of it c
   assert.match(beta, /^appId: io\.github\.arkniem\.openhistoria\.beta$/m, "its own uninstall entry");
   assert.match(beta, /^ {2}shortcutName: Open Historia Beta$/m);
   assert.match(beta, /^ {2}uninstallDisplayName: Open Historia Beta$/m);
-  const workflow = read(".github/workflows/desktop-beta.yml");
+  const workflow = read("docs/upstream-workflows/desktop-beta.yml");
   assert.match(workflow, /- os: windows-latest\n {12}args: --win\n(?: *#.*\n)* {12}config: electron-builder\.beta-win\.yml\n/);
   assert.match(workflow, /- os: macos-latest\n {12}args: --mac\n {12}config: electron-builder\.beta\.yml\n/);
   assert.match(workflow, /- os: ubuntu-latest\n {12}args: --linux\n {12}config: electron-builder\.beta\.yml\n/);
@@ -114,8 +114,8 @@ test("the Windows beta's product name is Open Historia, and nothing else of it c
 });
 
 for (const [workflow, program] of [
-  [".github/workflows/desktop-installer.yml", "Open Historia.exe"],
-  [".github/workflows/desktop-beta.yml", "Open Historia Beta.exe"],
+  ["docs/upstream-workflows/desktop-installer.yml", "Open Historia.exe"],
+  ["docs/upstream-workflows/desktop-beta.yml", "Open Historia Beta.exe"],
 ]) test(`${workflow}: every signed file says product Open Historia and the build's version, checked before SignPath sees it`, () => {
   const text = read(workflow);
   // One version everywhere: the program's product version is written back to the installer's 0.0.N (not 0.0.N.0).
@@ -133,8 +133,8 @@ for (const [workflow, program] of [
 });
 
 for (const [workflow, installer, config, firstConfig = config] of [
-  [".github/workflows/desktop-installer.yml", "Open-Historia-Setup.exe", ""],
-  [".github/workflows/desktop-beta.yml", "Open-Historia-Beta-Setup.exe", " --config electron-builder.beta-win.yml", " --config ${{ matrix.config }}"],
+  ["docs/upstream-workflows/desktop-installer.yml", "Open-Historia-Setup.exe", ""],
+  ["docs/upstream-workflows/desktop-beta.yml", "Open-Historia-Beta-Setup.exe", " --config electron-builder.beta-win.yml", " --config ${{ matrix.config }}"],
 ]) {
   test(`${workflow}: signing is Windows-only, off without the owner's settings, and done before anything is hashed`, () => {
     const text = read(workflow);

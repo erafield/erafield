@@ -7,7 +7,7 @@
 //   electron-builder.beta.yml      what is installed, and where it looks for updates
 //   electron/main.cjs              what the running app thinks it is, and where the
 //                                  update BANNER polls
-//   .github/workflows/desktop-beta.yml  where the build is actually published
+//   docs/upstream-workflows/desktop-beta.yml  where the build is actually published
 //   package.json                   the stable build, which none of this may touch
 //
 // Every way they can disagree fails silently on a player's machine: a tester is
@@ -24,7 +24,7 @@ const read = (relative) => fs.readFileSync(new URL(`../${relative}`, import.meta
 
 const builderYml = read("electron-builder.beta.yml");
 const mainCjs = read("electron/main.cjs");
-const workflow = read(".github/workflows/desktop-beta.yml");
+const workflow = read("docs/upstream-workflows/desktop-beta.yml");
 const packageJson = JSON.parse(read("package.json"));
 const gitignore = read(".gitignore");
 

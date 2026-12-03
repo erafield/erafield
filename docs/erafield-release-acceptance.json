@@ -1,0 +1,15 @@
+{
+  "status": "blocked",
+  "date": "2026-12-03",
+  "reviewedBy": null,
+  "evidence": {
+    "runtime": null,
+    "geography": null,
+    "packaging": null
+  },
+  "blockers": [
+    "Application identity, storage, updater, telemetry, Hub and runtime service isolation not accepted.",
+    "Geographic asset provenance and migration not accepted; required seed files withheld.",
+    "Independent Windows packaging configuration is not accepted. Installed gameplay is a separate post-build gate."
+  ]
+}

@@ -77,7 +77,7 @@ test("every build goes through the packing step", () => {
     assert.match(script, /node scripts\/package-desktop\.mjs --(?:win|mac|linux)/, name);
     assert.doesNotMatch(script, /&& electron-builder/, name);
   }
-  for (const workflow of [".github/workflows/desktop-installer.yml", ".github/workflows/desktop-beta.yml"]) {
+  for (const workflow of ["docs/upstream-workflows/desktop-installer.yml", "docs/upstream-workflows/desktop-beta.yml"]) {
     const text = read(workflow);
     assert.match(text, /run: node scripts\/package-desktop\.mjs \$\{\{ matrix\.args \}\}/, workflow);
     assert.doesNotMatch(text, /npx electron-builder/, workflow);

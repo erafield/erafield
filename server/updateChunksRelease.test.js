@@ -162,8 +162,8 @@ test("the app starts at the bootstrap, and the release workflows publish chunks 
   // The override is for a release served from this machine only.
   assert.match(main, /if \(\/\^http:\\\/\\\/\(\?:127\\\.0\\\.0\\\.1\|localhost\)\(\?::\\d\+\)\?\\\/\/\.test\(override\)\)/);
   for (const [workflow, channel, tag] of [
-    [".github/workflows/desktop-installer.yml", "stable", "desktop-stable"],
-    [".github/workflows/desktop-beta.yml", "beta", "desktop-beta"],
+    ["docs/upstream-workflows/desktop-installer.yml", "stable", "desktop-stable"],
+    ["docs/upstream-workflows/desktop-beta.yml", "beta", "desktop-beta"],
   ]) {
     const text = read(workflow);
     assert.match(text, new RegExp(`node scripts/build-update-chunks\\.mjs --app "\\$app" --out update-chunks --platform "\\$platform" --channel ${channel}\\n`), workflow);

@@ -8,9 +8,9 @@
 //   mobile/android/app/build.gradle        the channel: application id, name, icon
 //   mobile/android/app/src/main/AndroidManifest.xml   uses what the channel picks
 //   mobile/android/app/src/main/res/mipmap-*          the BETA icons it names
-//   .github/workflows/android-apk-beta.yml where the beta is published, and with
+//   docs/upstream-workflows/android-apk-beta.yml where the beta is published, and with
 //                                          which channel and update track
-//   .github/workflows/android-apk.yml      the stable app, which none of this may touch
+//   docs/upstream-workflows/android-apk.yml      the stable app, which none of this may touch
 //   src/runtime/web/router.js              where each track's update banner looks
 //
 // Every way they can disagree fails on a player's phone, silently: a beta built
@@ -27,8 +27,8 @@ const exists = (relative) => fs.existsSync(new URL(`../${relative}`, import.meta
 
 const gradle = read("mobile/android/app/build.gradle");
 const manifest = read("mobile/android/app/src/main/AndroidManifest.xml");
-const betaWorkflow = read(".github/workflows/android-apk-beta.yml");
-const stableWorkflow = read(".github/workflows/android-apk.yml");
+const betaWorkflow = read("docs/upstream-workflows/android-apk-beta.yml");
+const stableWorkflow = read("docs/upstream-workflows/android-apk.yml");
 const router = read("src/runtime/web/router.js");
 
 const STABLE_ID = JSON.parse(read("mobile/capacitor.config.json")).appId;

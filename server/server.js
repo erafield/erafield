@@ -145,9 +145,19 @@ import { createClockOffsetCache } from "./clockOffset.js";
 import { createStandInLeases } from "./standInLeases.js";
 import { ENGINE_CREDENTIAL_HEADER, hostedWriteRefusal } from "./oneWriter.js";
 import { createDiscordPresence, DISCORD_APPLICATION_ID, normalizePresence } from "./discordPresence.js";
+import { HOST as PRIVATE_HOST, loadPrivateNetworkPolicy } from "./erafieldNetworkPolicy.js";
 const app = express();
 const PORT = process.env.PORT || 3000;
 const distDir = path.join(__dirname, "../dist");
+
+// Only the independent desktop profile selects this policy. Preserve the
+// existing server contract for the other historical runtime modes.
+const PRIVATE_ERAFIELD = process.env.OH_CHANNEL === "erafield";
+if (PRIVATE_ERAFIELD && `${process.env.OH_HOST}:${PORT}` !== PRIVATE_HOST) {
+  throw new Error("Private erafield requires its dedicated loopback listener.");
+}
+export const erafieldNetworkPolicy = PRIVATE_ERAFIELD ? loadPrivateNetworkPolicy(DATA_DIR) : null;
+if (erafieldNetworkPolicy) app.use(erafieldNetworkPolicy.middleware);
 
 // WHERE THIS LISTENS is the real access control. Every /api route is
 // unauthenticated by design — it is a personal game server, and the app has no
@@ -629,13 +639,14 @@ const APP_UPDATE_MANIFESTS = {
 // straight through globalThis — no IPC, and no preload on the game window. It is
 // absent everywhere else, which is what makes these routes inert in the zip build
 // and on the website.
-const desktopUpdater = () => globalThis.__ohAutoUpdate || null;
+const desktopUpdater = () => PRIVATE_ERAFIELD ? null : globalThis.__ohAutoUpdate || null;
 
 // Discord's "Playing Open Historia" (server/discordPresence.js). This server runs
 // on the player's computer, beside their Discord app; the page says what is on
 // screen and the presence client passes it on. OH_DISCORD_APP_ID overrides the
 // application (for testing another one); OH_DISCORD_PRESENCE=0 turns it off.
 const discordPresence = createDiscordPresence({
+  ...(PRIVATE_ERAFIELD ? { enabled: false } : {}),
   applicationId: process.env.OH_DISCORD_APP_ID || DISCORD_APPLICATION_ID,
   log: (level, message) => (level === "warn" ? console.warn : console.log)(`[discord] ${message}`),
 });
@@ -685,6 +696,7 @@ app.get("/api/app-update", async (req, res) => {
   const manifestUrl = APP_UPDATE_MANIFESTS[track];
   // The player switched update checks off on the Windows installer's privacy
   // page (electron/installOptions.cjs): the app's own capability, no feed.
+  if (PRIVATE_ERAFIELD) return appUpdateReply(res);
   if (String(process.env.OH_UPDATE_CHECKS ?? "") === "0") {
     appUpdateReply(res);
     return;
@@ -757,7 +769,7 @@ app.post("/api/app-update/restart", (req, res) => {
 // host's page opens it when the host shares its game, and closes it when the host
 // stops. Like the updater, the handle is on globalThis because this server runs
 // inside the desktop app's own process; everywhere else there is none.
-const sharedGameEngine = () => globalThis.__ohSharedGameEngine || null;
+const sharedGameEngine = () => PRIVATE_ERAFIELD ? null : globalThis.__ohSharedGameEngine || null;
 
 // While the engine window is open this computer is hosting, and the game it
 // hosts stays the open one (libraryStore.js setActiveGameHold): no page this
@@ -787,7 +799,9 @@ const theOpenGame = (key = "") => () => ({ gameId: String(getGameCatalog().activ
 // How far this computer's clock is from the signaling relays' (clockOffset.js):
 // { offsetMs, sources }. A shared game asks before it joins or hosts, and
 // stamps its signaling by the relays' time (src/multiplayer/client/clock.js).
-const clockOffset = createClockOffsetCache();
+const clockOffset = createClockOffsetCache(PRIVATE_ERAFIELD
+  ? { measure: async () => ({ offsetMs: 0, sources: 0 }) }
+  : {});
 app.get("/api/multiplayer/clock", async (_req, res) => {
   try {
     res.json(await clockOffset());
@@ -1415,6 +1429,7 @@ const HUB_TRANSIENT_CODES = new Set([
 // can take far longer than that to arrive on a slow link, and a body that stalls
 // is caught by the download's own idle timer (tiledBasemaps.js).
 const fetchHubHop = async (url, signal) => {
+  if (PRIVATE_ERAFIELD) throw new Error("Inherited hub downloads are disabled in private erafield.");
   for (let attempt = 0; ; attempt += 1) {
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(new DOMException("Timed out", "TimeoutError")), HUB_HOP_TIMEOUT_MS);
@@ -1470,11 +1485,11 @@ const setHubFileGuards = (res) => {
 //   3. Caller headers filtered, redirects not followed, response size and time
 //      bounded, so it cannot be aimed at an internal service and used to walk a
 //      redirect chain or stream something unbounded back.
-const ALLOW_REMOTE_RELAY = process.env.OH_ALLOW_REMOTE_RELAY === "1";
-let RELAY_FOR_LAN = readNetworkSettings().relayForLan;
+const ALLOW_REMOTE_RELAY = !PRIVATE_ERAFIELD && process.env.OH_ALLOW_REMOTE_RELAY === "1";
+let RELAY_FOR_LAN = !PRIVATE_ERAFIELD && readNetworkSettings().relayForLan;
 const relaySettingState = () => ({
   relayForLan: ALLOW_REMOTE_RELAY || RELAY_FOR_LAN,
-  relayLockedByEnv: ALLOW_REMOTE_RELAY,
+  relayLockedByEnv: PRIVATE_ERAFIELD || ALLOW_REMOTE_RELAY,
 });
 // Marks the relay's own refusal, so the page can tell it from an AI endpoint
 // that answered 403 itself (src/Game/AI/relayResponse.js isRelayRefusal). And,
@@ -1554,6 +1569,10 @@ app.post("/api/ai/relay", largeJsonParser, async (req, res) => {
     }
 
     const requestMethod = method === "GET" ? "GET" : "POST";
+    if (erafieldNetworkPolicy && !erafieldNetworkPolicy.allowsProvider(target, method)) {
+      res.setHeader(RELAY_REFUSED_HEADER, "refused");
+      return sendError(res, 403, new Error("AI provider origin is not approved for private erafield."));
+    }
     const body = requestMethod === "GET" ? undefined : JSON.stringify(payload ?? {});
     // Lowercased and merged by name, because http.request sends this object's
     // keys verbatim: a caller passing "content-type" beside our "Content-Type"
@@ -1801,7 +1820,7 @@ app.get("/api/server/network", (req, res) => {
     host: HOST,
     port: Number(PORT),
     lockedByEnv: Boolean(HOST_FROM_ENV),
-    addresses: local ? lanAddresses() : [],
+    addresses: local && !PRIVATE_ERAFIELD ? lanAddresses() : [],
     ...relaySettingState(),
   });
 });

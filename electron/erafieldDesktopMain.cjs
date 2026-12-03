@@ -10,17 +10,25 @@ const { startDesktop } = require("./erafieldDesktopBoot.cjs");
 const { attachZoomKeys } = require("./zoomKeys.cjs");
 
 const appRoot = path.join(__dirname, "..");
+let networkPolicy;
+let installRendererNetworkPolicy;
 const showFatal = error => dialog.showErrorBox("erafield could not start", String(error?.message || error));
 
 function createWindow(origin) {
+  if (!networkPolicy || !installRendererNetworkPolicy) throw new Error("Private network policy is missing.");
   const win = new BrowserWindow({
     title: "erafield", width: 1440, height: 900, minWidth: 1024, minHeight: 640,
     autoHideMenuBar: true, show: false, backgroundColor: "#162c32",
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false },
   });
+  try {
+    installRendererNetworkPolicy(win.webContents.session, networkPolicy);
+  } catch (error) {
+    win.destroy();
+    throw error;
+  }
   attachZoomKeys(win.webContents);
-  // No OS external-link dispatch in the private candidate. Network requests
-  // from the page/server are a separate NETWORK-1 acceptance requirement.
+  // No OS external-link dispatch in the private candidate.
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   const allowNavigation = (event, url) => {
     try { if (new URL(url).origin === origin) return; } catch { /* deny */ }
@@ -46,7 +54,9 @@ try {
       // The native server's EADDRINUSE handler reports via this callback.
       // Set before import; orchestration handles an early failure once.
       globalThis.__ohFatal = onFatal;
-      const { httpServer } = await import(pathToFileURL(path.join(appRoot, "server", "server.js")).href);
+      ({ installRendererNetworkPolicy } = await import("../server/erafieldNetworkPolicy.js"));
+      const { httpServer, erafieldNetworkPolicy } = await import(pathToFileURL(path.join(appRoot, "server", "server.js")).href);
+      networkPolicy = erafieldNetworkPolicy;
       return httpServer;
     },
     createWindow,

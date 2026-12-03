@@ -42,6 +42,10 @@ electron/erafieldDesktopGeography.mjs verifies the blocked-by-default electron/e
 
 Remaining: NETWORK-1 audit of actual server/renderer/IPC services and browser networking; native shell parity (display mode, microphone/speech, editing context menus, crash recovery, diagnostics, GPU setup); PACKAGE-1 selects the independent entry and includes its verifier/record in the packaged files. Do not remove quarantine or select the candidate as the package entry until these are reconciled and real runtime acceptance is authorized. No live Electron, native game server, map data, gameplay or packaging acceptance yet. Fixture regression tests exercise orchestration and hashes, not actual Electron networking or window behavior.
 
+## Private network boundary (NETWORK-1A, 2026-12-03)
+
+The native server and candidate Electron session now share a fail-closed private HTTP/provider policy selected by the independent profile. Known inherited download, update, presence and clock services are refused; network sharing and remote relay overrides are disabled. The default provider approval set is empty. See docs/ERAFIELD_PRIVATE_NETWORK.md for the precise review contract, audit and limitations. NETWORK-1 is not closed: WebRTC/STUN, remaining renderer/agent/build dependencies and real egress acceptance are outstanding. All launch and packaging gates remain closed.
+
 ## Upstream references
 
 All six inherited workflow files are archived unchanged under docs/upstream-workflows/. They are NOT executable Actions workflows. Original source-level packaging tests now refer to these historical copies; their assertions are unchanged. The new tests cover the active Erafield workflow. Do not restore the old files under .github/workflows. Existing code, licenses, and historical documentation retain their provenance.

@@ -22,6 +22,7 @@
 // is the SHA-256 of [0, pubkey, created_at, kind, tags, content] as compact
 // JSON, sig a BIP-340 Schnorr signature of the id.
 
+import { assertMultiplayerAvailable } from "../../runtime/privateBuild.js";
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -128,6 +129,7 @@ export const createNostrChannel = ({
   reachBackSeconds = 300,
   timers = globalThis,
 } = {}) => {
+  assertMultiplayerAvailable();
   if (!/^[0-9a-f]{32}$/.test(String(topic))) throw new TypeError("A signaling topic is 32 hex characters.");
   if (!(key instanceof Uint8Array) || key.length !== 32) throw new TypeError("A signaling key is 32 bytes.");
   if (typeof WebSocketImpl !== "function") throw new Error("This device has no WebSocket to reach the relays with.");

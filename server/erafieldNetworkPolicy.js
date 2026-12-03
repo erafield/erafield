@@ -48,7 +48,7 @@ export function createPrivateNetworkPolicy(record = null) {
     catch { return true; }
     const under = prefix => pathname === prefix || pathname.startsWith(prefix + "/");
     return under("/api/hub/file") || pathname.startsWith("/api/music/") ||
-      under("/api/basemaps/official") || under("/api/multiplayer/clock") ||
+      under("/api/basemaps/official") || under("/api/multiplayer") || pathname === "/engine.html" ||
       under("/api/presence") || (pathname === "/api/server/network" && !["GET", "HEAD"].includes(method));
   }
   function allowsRendererRequest({ url: target, method, resourceType }) {

@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { PRIVATE_BUILD } from "./runtime/privateBuild.js";
 import { installUiTheme } from "./runtime/uiTheme.js";
 import { installAppHeight } from "./runtime/mobileUi.js";
 import { installScrollHoverFreeze } from "./runtime/scrollHoverFreeze.js";
@@ -29,7 +30,7 @@ import "./Game/GameUI/mainMenuV2.css";
 // stage-www.mjs leaves sw.js out of the APK as website-only, so registering it
 // there was a 404 and a "registration failed" line opening every phone's log.
 const registerServiceWorker = () => {
-    if (import.meta.env.VITE_OH_NATIVE || import.meta.env.VITE_ERAFIELD_PRIVATE_WEB) return;
+    if (import.meta.env.VITE_OH_NATIVE || PRIVATE_BUILD) return;
     if (!import.meta.env.DEV && "serviceWorker" in navigator) {
         window.addEventListener("load", () => {
             navigator.serviceWorker.register("/sw.js").catch((error) => {
@@ -65,7 +66,7 @@ const mount = () => {
     // Listen in kept the feeds it had shown in IndexedDB (oh-listen-in). Rostra,
     // the social network, took its place on 2026-11-02 and nothing reads them now.
     try {
-        globalThis.indexedDB?.deleteDatabase("oh-listen-in");
+        if (!PRIVATE_BUILD) globalThis.indexedDB?.deleteDatabase("oh-listen-in");
     } catch {
         // Storage refused: there is nothing kept to clear.
     }
@@ -86,7 +87,7 @@ setDebugLogContext({
     build: buildLabel(import.meta.env),
     language: typeof navigator !== "undefined" ? navigator.language : "",
 });
-logDebugEvent("app", "Open Historia started.");
+logDebugEvent("app", PRIVATE_BUILD ? "erafield started." : "Open Historia started.");
 
 // Counts the visit, and under which application (runtime/visitCount.js). Nothing
 // waits for it, and a development run counts nothing. The Android app loads no

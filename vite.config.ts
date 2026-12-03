@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { privateRendererKind, stampPrivateRendererHtml } from './electron/erafieldRendererIdentity.mjs'
 import { reactMapMountGuard, reactMapMountGuardOptimizer } from './scripts/react-map-mount-guard.mjs'
 
 // The big map binaries live in public/ so the dev server and the Express server can
@@ -153,6 +154,8 @@ const transformersRuntimeAliases = [
 // local/desktop app that ships in "Download for Windows".
 export default defineConfig(({ mode }) => ({
   define: {
+    'import.meta.env.VITE_ERAFIELD_PRIVATE_DESKTOP': JSON.stringify(privateRendererKind(mode, process.env) === 'desktop'),
+    'import.meta.env.VITE_ERAFIELD_PRIVATE_WEB': JSON.stringify(privateRendererKind(mode, process.env) === 'web'),
     // Empty off the web, which is what keeps the banner inert on desktop/dev.
     'import.meta.env.VITE_WEB_BUILD': JSON.stringify(mode === 'web' ? WEB_BUILD_ID : ''),
     // Make the web flag a COMPILE-TIME literal so Rollup dead-code-eliminates
@@ -182,6 +185,13 @@ export default defineConfig(({ mode }) => ({
   },
   optimizeDeps: { esbuildOptions: { plugins: [reactMapMountGuardOptimizer()] } },
   plugins: [
+    {
+      name: 'erafield-private-renderer-identity',
+      apply: 'build',
+      transformIndexHtml(html) {
+        return stampPrivateRendererHtml(html, privateRendererKind(mode, process.env))
+      },
+    },
     reactMapMountGuard(),
     react({
       babel: {

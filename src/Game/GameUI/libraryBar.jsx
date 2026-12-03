@@ -399,11 +399,13 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
 // The main menu's pages, in the order the rail shows them (the owner,
 // 2026-10-14: "restyle this ui so the tabs that are currently on top appear as
 // semi square buttons on a menu on the left side of the screen").
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+
 const MENU_TABS = Object.freeze([
   Object.freeze({ id: "games", label: "Games" }),
   Object.freeze({ id: "scenarios", label: "Scenarios" }),
   Object.freeze({ id: "community", label: "Community" }),
-  Object.freeze({ id: "lobbies", label: "Lobbies" }),
+  ...(!PRIVATE_BUILD ? [Object.freeze({ id: "lobbies", label: "Lobbies" })] : []),
 ]);
 const MENU_RAIL_WIDTH = "10.5rem";
 const MENU_RAIL_ICON = 17;
@@ -2109,7 +2111,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   _enterActiveGame = enterActiveGame;
   // Bridge for outside callers: open the main menu on a library tab.
   _openLibraryTab = (tab) => {
-    setActiveTab(tab);
+    setActiveTab(PRIVATE_BUILD && tab === "lobbies" ? "games" : tab);
     if (!menuOpenDefault) setMenuOverGame(true);
     setMenuOpen(true);
   };

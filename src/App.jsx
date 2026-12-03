@@ -1,6 +1,7 @@
 /*! Open Historia — portions (standalone map-editor mode) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import UI from "./Game/GameUI/main.jsx";
+import { PRIVATE_BUILD } from "./runtime/privateBuild.js";
 import { useDiscordPresence } from "./runtime/discordPresence.js";
 import { enterActiveGameFromOutside } from "./Game/GameUI/libraryBar.jsx";
 
@@ -14,6 +15,7 @@ const DiscordInvites = lazy(() => import("./multiplayer/ui/DiscordInvites.jsx"))
 // host's screen (multiplayer/client/sharedGame.js resumeHosting). Desktop only:
 // nowhere else hosts, and the module is fetched only where one was hosted.
 const resumeHostingIfAny = () => {
+  if (PRIVATE_BUILD) return;
   try {
     if (!sessionStorage.getItem("oh:mp:hosting")) return;
   } catch {
@@ -353,10 +355,10 @@ function App() {
       <ErrorBoundary>
         <GameApp />
       </ErrorBoundary>
-      <Suspense fallback={null}>
+      {!PRIVATE_BUILD && <Suspense fallback={null}>
         <SharedGameOverlay />
         <DiscordInvites />
-      </Suspense>
+      </Suspense>}
     </>
   );
 }

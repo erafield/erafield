@@ -46,6 +46,10 @@ Remaining: NETWORK-1 audit of actual server/renderer/IPC services and browser ne
 
 The native server and candidate Electron session now share a fail-closed private HTTP/provider policy selected by the independent profile. Known inherited download, update, presence and clock services are refused; network sharing and remote relay overrides are disabled. The default provider approval set is empty. See docs/ERAFIELD_PRIVATE_NETWORK.md for the precise review contract, audit and limitations. NETWORK-1 is not closed: WebRTC/STUN, remaining renderer/agent/build dependencies and real egress acceptance are outstanding. All launch and packaging gates remain closed.
 
+## Private renderer capability (NETWORK-1B, 2026-12-03)
+
+The desktop candidate requires a compiled private desktop renderer (Vite mode erafield-desktop); the private browser preview requires its separate mode marker. Both private renderer modes refuse inherited multiplayer connection constructors, discovery, host/join/resume, engine boot, community file/music/index calls and import counts. The native policy refuses the multiplayer API and hidden engine page as well. See docs/ERAFIELD_PRIVATE_NETWORK.md for precise boundaries, including remaining agent configuration, model-worker and external dependency review. These are source and fixture-tested controls, not actual browser/OS egress acceptance. The hard launch and installer quarantine remains in place.
+
 ## Upstream references
 
 All six inherited workflow files are archived unchanged under docs/upstream-workflows/. They are NOT executable Actions workflows. Original source-level packaging tests now refer to these historical copies; their assertions are unchanged. The new tests cover the active Erafield workflow. Do not restore the old files under .github/workflows. Existing code, licenses, and historical documentation retain their provenance.

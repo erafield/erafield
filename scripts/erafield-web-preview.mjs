@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { stageMapAssets, layMapAssets } from "./stage-map-assets.mjs";
 import { REQUIRED_SEEDS } from "./erafield-release-preflight.mjs";
+import { verifyPrivateRenderer } from "../electron/erafieldRendererIdentity.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const OUTPUT = "dist-erafield-private";
@@ -77,6 +78,7 @@ async function main() {
   if (args[0] === "--serve") {
     const out = path.join(ROOT, OUTPUT);
     if (!fs.existsSync(path.join(out, ".local-preview-ready"))) throw new Error("No completed local preview.");
+    verifyPrivateRenderer(path.join(out, "play", "index.html"), "web");
     const { preview } = await import("vite");
     const server = await preview(localPreviewOptions(ROOT));
     server.printUrls();
@@ -91,6 +93,7 @@ async function main() {
   const env = { ...process.env, VITE_ERAFIELD_PRIVATE_WEB: "1", VITE_OH_HUB_URL: "" };
   run(["scripts/seed-web-defaults.mjs"], env);
   run(["node_modules/vite/bin/vite.js", "build", "--mode", "web", "--base", "/play/", "--outDir", path.join(out, "play")], env);
+  verifyPrivateRenderer(path.join(out, "play", "index.html"), "web");
   layMapAssets(staged, path.join(out, "play"));
   const landing = fs.readFileSync(path.join(ROOT, "erafield-site/index.html"), "utf8");
   if (!landing.includes("</header>")) throw new Error("Landing page layout changed; review preview entry.");

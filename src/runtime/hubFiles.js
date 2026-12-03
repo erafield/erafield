@@ -47,6 +47,8 @@
 import { HUB_OWNER, HUB_REPO, hubReleaseUrl } from "../../server/hubProvenance.js";
 import { MAX_SCENARIO_LANGUAGES, scenarioLanguageCode } from "../../server/scenarioLanguages.js";
 
+import { PRIVATE_BUILD, isPrivateBuild } from "./privateBuild.js";
+
 export const HUB_INDEX_URL = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/hub-index/index.json`;
 const HUB_POST_URL = `https://github.com/${HUB_OWNER}/${HUB_REPO}/issues/`;
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -217,7 +219,7 @@ let cache = { at: 0, index: null, pending: null };
 // lists nothing (hubIndexProblem says why), and whoever needed a post or a
 // file from it fails with that reason.
 export const fetchHubIndex = async ({ force = false } = {}) => {
-  if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) return UNREAD_INDEX;
+  if (PRIVATE_BUILD) return UNREAD_INDEX;
   if (!force && cache.index && Date.now() - cache.at < CACHE_TTL_MS) return cache.index;
   if (cache.pending) return cache.pending;
   const pending = (async () => {
@@ -323,6 +325,7 @@ const proxied = (url) => fetch(`/api/hub/file?url=${encodeURIComponent(url)}`);
 // request never passes through that: so there the address is the hub proxy's
 // own, the one the router would have asked. "" where no proxy is configured.
 export const hubFileAddress = (url, env = import.meta.env ?? {}) => {
+  if (PRIVATE_BUILD || isPrivateBuild(env)) return "";
   const query = `?url=${encodeURIComponent(url)}`;
   if (!env.VITE_OH_WEB) return `/api/hub/file${query}`;
   const base = String(env.VITE_OH_HUB_URL || "").replace(/\/$/, "");
@@ -334,6 +337,7 @@ export const hubFileAddress = (url, env = import.meta.env ?? {}) => {
 // of its music list (hubMusic.js; fetched once to be kept, keptMusic.js). The
 // address is held to the hub's releases here as it is where the list is read.
 export const fetchHubRelease = async (releaseUrl) => {
+  if (PRIVATE_BUILD) throw new Error("Community services are unavailable in private erafield.");
   const release = hubReleaseUrl(releaseUrl);
   if (!release) throw new Error(HUB_FILE_TEXTS.notReleased);
   return proxied(release);
@@ -348,6 +352,7 @@ export const fetchHubRelease = async (releaseUrl) => {
 // scenario a player has: the copy's update copy where the hub has one
 // (updateCopyOf), so the download is not counted as an import.
 export const fetchHubFile = async (fileUrl, { copy = true, update = false } = {}) => {
+  if (PRIVATE_BUILD) throw new Error("Community services are unavailable in private erafield.");
   if (copy) {
     const release = await requireReleaseCopy(fileUrl);
     const updateCopy = update ? updateCopyOf(await fetchHubIndex(), release) : null;

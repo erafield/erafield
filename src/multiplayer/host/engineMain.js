@@ -14,6 +14,7 @@
 // The host's screen opens the game with a control ("open", with its settings);
 // until then this page waits.
 
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { getLibraryState, refreshLibraryCatalog } from "../../runtime/library.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
@@ -852,6 +853,6 @@ const boot = async () => {
   report();
 };
 
-boot().catch((error) => {
+if (!PRIVATE_BUILD) boot().catch((error) => {
   console.error("[shared game] the engine window could not start:", error);
 });

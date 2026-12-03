@@ -13,6 +13,8 @@
 // all. With a TURN relay configured, `relayOnly` forces every connection through
 // it and neither side sees the other's address.
 
+import { PRIVATE_BUILD, assertMultiplayerAvailable } from "../../runtime/privateBuild.js";
+
 export const DEFAULT_ICE_SERVERS = Object.freeze([
   { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] },
 ]);
@@ -78,7 +80,7 @@ export const probeNetwork = async ({
   timeoutMs = 6000,
   timers = globalThis,
 } = {}) => {
-  if (typeof RTCPeerConnectionImpl !== "function") return "unknown";
+  if (PRIVATE_BUILD || typeof RTCPeerConnectionImpl !== "function") return "unknown";
   let connection = null;
   try {
     connection = new RTCPeerConnectionImpl({ iceServers });
@@ -121,6 +123,7 @@ export const createPeer = ({
   onClose = () => {},
   timers = globalThis,
 } = {}) => {
+  assertMultiplayerAvailable();
   if (typeof RTCPeerConnectionImpl !== "function") throw new Error("This device cannot make WebRTC connections.");
   const connection = new RTCPeerConnectionImpl({
     iceServers,

@@ -81,7 +81,7 @@ test("native middleware refuses inherited services and alternate origins before 
     policy.middleware({ path: pathname, method, headers, socket: { remoteAddress } }, res, () => { out.next = true; });
     return out;
   };
-  for (const route of ["/api/hub/file", "/API/HUB/FILE/", "/api/music/abc", "/api/basemaps/official", "/api/basemaps/official/install", "/api/multiplayer/clock", "/api/presence/inbox"]) {
+  for (const route of ["/api/hub/file", "/API/HUB/FILE/", "/api/music/abc", "/api/basemaps/official", "/api/basemaps/official/install", "/api/multiplayer/clock", "/api/multiplayer/engine", "/api/multiplayer/engine/open", "/engine.html", "/api/presence/inbox"]) {
     assert.equal(response(route).status, 503, route);
   }
   assert.equal(response("/api/server/network", { method: "POST" }).status, 503);

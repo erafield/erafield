@@ -3,7 +3,7 @@
 require("./erafieldDesktopGate.cjs").assertDesktopBootAllowed();
 
 const { app, BrowserWindow, dialog } = require("electron");
-const fs = require("node:fs");
+
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { startDesktop } = require("./erafieldDesktopBoot.cjs");
@@ -47,8 +47,8 @@ try {
     verifyGeography: async paths => {
       const { verifyDesktopGeography } = await import("./erafieldDesktopGeography.mjs");
       verifyDesktopGeography({ appRoot, profileRoot: paths.root });
-      const index = fs.statSync(path.join(appRoot, "dist", "index.html"));
-      if (!index.isFile() || index.size === 0) throw new Error("Compiled game is missing.");
+      const { verifyPrivateRenderer } = await import("./erafieldRendererIdentity.mjs");
+      verifyPrivateRenderer(path.join(appRoot, "dist", "index.html"), "desktop");
     },
     startServer: async (_paths, onFatal) => {
       // The native server's EADDRINUSE handler reports via this callback.

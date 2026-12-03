@@ -9,6 +9,9 @@
 // would be ESM, and Electron's main process is most predictable as CJS. The
 // server is ESM and is pulled in with a dynamic import().
 
+// Must precede Electron imports, profile access and inherited boot services.
+require("./erafieldDesktopGate.cjs").assertDesktopBootAllowed();
+
 const { app, BrowserWindow, dialog, ipcMain, shell, Menu, MenuItem } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");

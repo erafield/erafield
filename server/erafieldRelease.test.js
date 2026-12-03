@@ -68,6 +68,10 @@ test("release prerequisites fail closed and can be evaluated independently of ex
     status: "approved", reviewedBy: "fixture", evidence: { runtime: "fixture", geography: "fixture", packaging: "fixture" },
   }));
   assert.deepEqual(releaseBlockers(dir), []);
+  write("electron/erafieldDesktopGate.cjs", "// quarantine fixture");
+  assert.match(releaseBlockers(dir).join("\n"), /Desktop boot remains quarantined/);
+  fs.rmSync(path.join(dir, "electron/erafieldDesktopGate.cjs"));
+  assert.deepEqual(releaseBlockers(dir), []);
   pkg.build.publish = [{ provider: "generic", url: "https://example.invalid" }];
   write("package.json", JSON.stringify(pkg));
   assert.match(releaseBlockers(dir).join("\n"), /Inherited installer update/);

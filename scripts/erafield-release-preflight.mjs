@@ -2,13 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { REQUIRED_SEEDS } from "./erafield-desktop-assets.mjs";
+export { REQUIRED_SEEDS };
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-export const REQUIRED_SEEDS = [
-  "server/seed/default/regions.geojson",
-  "server/seed/default/cities.geojson",
-  "server/seed/earlier/fault-lines-2014-v1.geojson",
-];
 export const RUNTIME_ACCEPTANCE = "server/erafieldRuntimeAcceptance.test.js";
 export const ACCEPTANCE_RECORD = "docs/erafield-release-acceptance.json";
 
@@ -30,6 +27,11 @@ const nonempty = (root, relative) => {
 
 export function releaseBlockers(root = ROOT) {
   const blockers = [];
+  // The quarantined desktop cannot produce a usable installer even if an
+  // acceptance record is accidentally marked approved.
+  if (fs.existsSync(path.join(root, "electron/erafieldDesktopGate.cjs"))) {
+    blockers.push("Desktop boot remains quarantined; independent runtime acceptance is pending.");
+  }
   const pkg = json(root, "package.json");
   if (pkg?.name !== "erafield" ||
       pkg?.build?.appId !== "io.github.erafield.erafield" ||

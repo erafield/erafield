@@ -142,10 +142,23 @@ test("a fresh data directory gets the whole seed", () => {
   assert.equal(statSync(path.join(dir, "regions.geojson")).size, seedRegionsBytes);
   assert.equal(readJson(path.join(dir, "cities.geojson")).features.length, readJson(path.join(SEED_DIR, "cities.geojson")).features.length);
   assert.ok(existsSync(path.join(dir, "colors.json")));
-  assert.ok(existsSync(path.join(dir, "cover-image.bin")));
+  assert.equal(existsSync(path.join(dir, "cover-image.bin")), existsSync(path.join(SEED_DIR, "cover-image.bin")), "optional cover must not be fabricated");
+  if (!existsSync(path.join(SEED_DIR, "cover-image.bin"))) assert.equal(readJson(path.join(dir,"scenario.json")).coverImageContentType,null);
   assert.ok(!existsSync(path.join(dir, "prompts.json")), "prompts are the code's current defaults, not the seed's snapshot");
   const meta = readJson(path.join(dir, "scenario.json"));
   assert.equal(meta.createdAt, meta.updatedAt, "seeded is untouched");
+});
+
+test("an explicitly supplied seed cover is still copied byte-for-byte", () => {
+  const seed = path.join(freshRoot(),"seed");
+  cpSync(SEED_DIR,seed,{recursive:true});
+  const cover=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6foAAAAASUVORK5CYII=","base64");
+  writeFileSync(path.join(seed,"cover-image.bin"),cover);
+  writeJson(path.join(seed,"scenario.json"),{...readJson(path.join(seed,"scenario.json")),coverImageContentType:"image/png"});
+  const root=freshRoot();
+  runStore(root,`store.ensureScenarioStore(); ${report("{}")}`,{seed});
+  assert.deepEqual(readFileSync(path.join(root,"scenarios","default","cover-image.bin")),cover);
+  assert.equal(readJson(path.join(root,"scenarios","default","scenario.json")).coverImageContentType,"image/png");
 });
 
 test("an older install keeps its campaigns on the previous map and moves the stock file into place", () => {

@@ -128,6 +128,16 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   assert.match(landing.body.toString(),/erafield-private-renderer/);
   assert.match(landing.res.headers.get("content-security-policy"),/connect-src 'self' blob: data:;/);
   assert.equal(landing.res.headers.get("x-robots-tag"),"noindex, nofollow");
+  const flag=await request("/flags/fr.svg");
+  assert.match(flag.res.headers.get("content-type"),/^image\/svg\+xml/);
+  assert.match(flag.body.toString(),/<svg\b/);
+  const relief=await request("/offline-relief/0/0/0.jpg");
+  assert.match(relief.res.headers.get("content-type"),/^image\/jpeg/);
+  assert.deepEqual([...relief.body.subarray(0,2)],[255,216]);
+  await request("/flags/nonexistent-qa.svg",404);
+  await request("/offline-relief/0/7/7.jpg",404);
+  assert.ok((await request("/flags/README.md")).body.length);
+  assert.ok((await request("/offline-relief/SOURCE.txt")).body.length);
   assert.deepEqual((await request("/api/app-kind")).json(),{app:"uncounted"});
   assert.equal((await request("/api/app-update")).json().autoUpdate,false);
   const network=(await request("/api/server/network")).json();

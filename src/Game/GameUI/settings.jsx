@@ -492,6 +492,7 @@ const GameBasemapField = () => {
                     ? "This scenario has one map."
                     : "The maps this scenario offers. Your pick is kept for this game only, and applies at once."}
             </div>
+            {PRIVATE_BUILD && <div style={helperStyle}>Built-in remote basemaps use offline relief in private mode. Authored local maps remain available.</div>}
         </div>
     );
 };
@@ -556,6 +557,7 @@ const DefaultBasemapField = () => {
                         ? "Games start on this map wherever their scenario offers it, and on the scenario's starting map elsewhere. Each game's own settings can still pick another."
                         : "Off: every game starts on its scenario's starting map. Each game's own settings can pick another."}
                 </div>
+                {PRIVATE_BUILD && <div style={helperStyle}>Built-in selections are retained; private mode draws the bundled offline relief.</div>}
             </div>
         </>
     );
@@ -3279,7 +3281,8 @@ const SettingsWorkspace = ({
                 <SettingsSection title="3D map" description="Globe and terrain rendering are presentation features; they do not change world state.">
                     <ExperimentalPill />
                     <GlobeToggle enabled={isGlobeEnabled} onToggle={onToggleGlobe} />
-                    <Toggle label="3D Terrain" enabled={isTerrainEnabled} onToggle={onToggleTerrain} />
+                    <Toggle label="3D Terrain" enabled={!PRIVATE_BUILD && isTerrainEnabled} disabled={PRIVATE_BUILD} onToggle={onToggleTerrain} />
+                    {PRIVATE_BUILD && <div style={settingsHelper}>Private mode uses bundled offline relief. Remote 3D terrain is unavailable.</div>}
                 </SettingsSection>
                 <SettingsSection title="Camera behavior" description="Fine-grained controls for automatic map movement.">
                     <Toggle label="Disable idle globe rotation" enabled={systemReducedMotion || mapSettings.disableIdleRotation} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, !mapSettings.disableIdleRotation)} />

@@ -31,6 +31,7 @@ import {
 } from "../../runtime/assets.js";
 import { configureMapRuntime, ensureBasemapProtocol } from "./mapLibreSetup.js";
 import { useBrowserOnline } from "../../runtime/networkStatus.js";
+import { remoteMapsAvailable } from "../../runtime/privateBuild.js";
 import { SETTLE_MARGIN_MS, awaitingSettledIdle, markMapIdle } from "../../runtime/mapReadiness.js";
 import { imageQuad } from "../../../server/mapProjection.js";
 import { cameraMaxBounds } from "./cameraBounds.js";
@@ -753,7 +754,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   // the user never sees a bright or politically-labelled flash.
   // No network at all: buildWorldStyle draws the bundled relief instead of any
   // remote basemap, and the NatGeo vector style is not fetched.
-  const online = useBrowserOnline();
+  const online = remoteMapsAvailable(useBrowserOnline());
   const natGeoDarkActive = effectiveBasemap === "natgeo-dark"
     && !effectiveCustomBg
     && !effectiveBgDeclared

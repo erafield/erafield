@@ -20,6 +20,7 @@ import { bundledFlagUrl, flagImageUrlFromGid, gidToAlpha2 } from "../../runtime/
 import { loadRegionLabelGeometry } from "../../runtime/countryLabels.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { isBrowserOnline } from "../../runtime/networkStatus.js";
+import { remoteMapsAvailable } from "../../runtime/privateBuild.js";
 import { SCREEN_HEIGHT, isTouchPrimary, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { createPickerHover } from "./countryPickerHover.js";
@@ -183,7 +184,7 @@ const buildBaseLayer = (customBackground) => {
   }
   // No network at all: the game's bundled relief (public/offline-relief), dimmed
   // toward the dark canvas, instead of tile requests that can only fail.
-  if (!isBrowserOnline()) {
+  if (!remoteMapsAvailable(isBrowserOnline())) {
     return new TileLayer({ source: new XYZ({ url: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3, wrapX: false }), opacity: 0.4 });
   }
   return new TileLayer({ source: new XYZ({ url: ESRI_OCEAN_TILES, maxZoom: 13, wrapX: false }), opacity: 0.6 });

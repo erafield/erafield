@@ -2452,6 +2452,8 @@ if (MAP_ASSETS_DIR && path.resolve(MAP_ASSETS_DIR) !== path.resolve(distDir, "as
 // A file under /assets that is nowhere is a 404, never the app's own page: the
 // page came back with a 200 where the city list was asked for.
 app.use("/assets", (_req, res) => { res.status(404).type("text/plain").send("Not found"); });
+// Missing offline images must not masquerade as successful SPA HTML responses.
+if (PRIVATE_ERAFIELD) app.use(["/flags", "/offline-relief"], (_req,res) => { res.status(404).type("text/plain").send("Not found"); });
 
 app.get("*splat", (_req, res) => {
   res.sendFile(path.join(distDir, "index.html"));

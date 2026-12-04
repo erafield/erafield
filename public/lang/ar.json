@@ -19875,5 +19875,9 @@
   "ef-picker ef-workspace": "ef-picker ef-workspace",
   "erafield": "erafield",
   "erafield:collection-mode:": "erafield:collection-mode:",
-  "{{abs}} BCE": "{{abs}} BCE"
+  "{{abs}} BCE": "{{abs}} BCE",
+  "Built-in remote basemaps use offline relief in private mode. Authored local maps remain available.": "Built-in remote basemaps use offline relief in private mode. Authored local maps remain available.",
+  "Built-in selections are retained; private mode draws the bundled offline relief.": "Built-in selections are retained; private mode draws the bundled offline relief.",
+  "Private mode uses bundled offline relief. Remote 3D terrain is unavailable.": "Private mode uses bundled offline relief. Remote 3D terrain is unavailable.",
+  "Private mode uses the bundled offline relief for these maps. Your authored map selection is retained.": "Private mode uses the bundled offline relief for these maps. Your authored map selection is retained."
 }

@@ -29,6 +29,7 @@ import { splitRegionFeature } from "./regionScissors.js";
 import { toolForHotkey } from "./editorToolHotkeys.js";
 import { editorShortcutKey,editorShortcutBlocked,isEditorTextInput } from "../runtime/editorShortcutKey.js";
 import { useBrowserOnline } from "../runtime/networkStatus.js";
+import { remoteMapsAvailable } from "../runtime/privateBuild.js";
 import { alertDialog, hasOpenUiDialog } from "../runtime/uiDialog.js";
 import VectorLayer from "ol/layer/Vector";
 import VectorImageLayer from "ol/layer/VectorImage";
@@ -4126,7 +4127,7 @@ const OlMap = ({
 
   // No network at all: the ESRI services cannot answer, so the editor draws the
   // game's bundled relief instead (public/offline-relief, levels 0-3).
-  const online = useBrowserOnline();
+  const online = remoteMapsAvailable(useBrowserOnline());
 
   useEffect(() => {
     const map = mapRef.current;
@@ -4141,14 +4142,15 @@ const OlMap = ({
     const usingStreetReference = streetReferenceActive({ enabled: streetReference, online, background: customBackground });
     const esri = customActive || usingStreetReference ? null : editorBasemapById(basemap);
     let base = null;
-    fitBackgroundsRef.current.tiles = esri && !online
+    const useOfflineRelief = !customActive && !online && (esri || basemap === "osm" || basemap === "light");
+    fitBackgroundsRef.current.tiles = useOfflineRelief
       ? { kind: "tiles", template: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3 }
       : esri
         ? { kind: "tiles", template: esriXyzUrl(esri.service), maxZoom: esri.maxZoom }
         : !customActive && (usingStreetReference || basemap === "osm")
           ? { kind: "tiles", template: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxZoom: 19 }
           : null;
-    if (esri && !online) {
+    if (useOfflineRelief) {
       base = new TileLayer({
         source: new XYZ({ url: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3 }),
         opacity: 0.72,

@@ -146,6 +146,7 @@ import { createStandInLeases } from "./standInLeases.js";
 import { ENGINE_CREDENTIAL_HEADER, hostedWriteRefusal } from "./oneWriter.js";
 import { createDiscordPresence, DISCORD_APPLICATION_ID, normalizePresence } from "./discordPresence.js";
 import { HOST as PRIVATE_HOST, loadPrivateNetworkPolicy } from "./erafieldNetworkPolicy.js";
+import { verifyPrivateFmg } from "./erafieldFmgAssets.js";
 const app = express();
 const PORT = process.env.PORT || 3000;
 const distDir = path.join(__dirname, "../dist");
@@ -2429,13 +2430,19 @@ app.delete("/api/basemaps/:id", (req, res) => {
 // finds no generator and hides the drawer.
 // Mounted before the SPA fallback so /fmg/* isn't swallowed by index.html.
 const fmgDistDir = path.join(__dirname, "../fmg/dist");
-if (fs.existsSync(fmgDistDir)) {
+let fmgAvailable = fs.existsSync(fmgDistDir);
+if (fmgAvailable && PRIVATE_ERAFIELD) {
+  try { verifyPrivateFmg(path.join(__dirname, ".."), fmgDistDir); }
+  catch (error) { fmgAvailable = false; console.warn("Private FMG unavailable: " + error.message); }
+}
+if (fmgAvailable) {
   app.use("/fmg", express.static(fmgDistDir));
   // A file the copy does not carry is a 404, not the app's own page: the
   // generator asks for an image or two the game leaves out, and the SPA
   // fallback would answer each with index.html and a 200.
-  app.use("/fmg", (_req, res) => { res.status(404).type("text/plain").send("Not found"); });
 }
+// In private mode an absent or unverified vendor never falls into SPA HTML.
+if (PRIVATE_ERAFIELD || fmgAvailable) app.use("/fmg", (_req, res) => { res.status(404).type("text/plain").send("Not found"); });
 
 app.use(express.static(distDir));
 

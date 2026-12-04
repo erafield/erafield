@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import vm from "node:vm";
+import {createHash} from "node:crypto";
+import {fileURLToPath} from "node:url";
+import {readFmgPin,verifyFmgTree,validateFmgEntries} from "./erafieldFmgAssets.js";
+import {SYNC_TEMPLATES} from "../src/Editor/fmg/fmgDriver.js";
+const ROOT=fileURLToPath(new URL("../",import.meta.url));
+const sha=b=>createHash("sha256").update(b).digest("hex");
+const bridge=fs.readFileSync(path.join(ROOT,"scripts/erafield-fmg-bridge.js"));
+test("complete source and prepared pins preserve all vendor files except explicit transformations",()=>{
+ const p=readFmgPin(ROOT);
+ assert.equal(p.historical.length,147);assert.equal(p.privateEntries.length,148);
+ assert.equal(p.privateEntries.find(e=>e.path==="erafield-bridge.js").sha256,sha(bridge));
+ assert.equal(sha(fs.readFileSync(path.join(ROOT,"docs/third-party/PMTiles-4.4.0-LICENSE.txt"))),"0371c38f338835f7fc13ed71176f3d92144e22c8b736a31cced57adbbeb647b3");
+});
+test("private FMG rejects missing, modified, extra and unsafe files",t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"ef-fmg-test-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const data=Buffer.from("exact"),entry={path:"a.js",bytes:data.length,sha256:sha(data)};
+ assert.throws(()=>verifyFmgTree(dir,[entry]),/Missing FMG files/);
+ fs.writeFileSync(path.join(dir,"a.js"),data);assert.equal(verifyFmgTree(dir,[entry]),true);
+ fs.writeFileSync(path.join(dir,"a.js"),"wrong");assert.throws(()=>verifyFmgTree(dir,[entry]),/mismatch/);
+ fs.writeFileSync(path.join(dir,"a.js"),data);fs.writeFileSync(path.join(dir,"extra.js"),"extra");
+ assert.throws(()=>verifyFmgTree(dir,[entry]),/Unexpected FMG file/);
+ assert.throws(()=>validateFmgEntries([{...entry,path:"../a.js"}]),/Invalid/);
+ assert.throws(()=>validateFmgEntries([entry,{...entry,path:"A.js"}]),/duplicate/);
+});
+function fixture(generate){
+ const nodes=new Map(),locks=[];
+ const win={localStorage:{getItem:()=>{throw Error("host storage accessed");}}};
+ const context={window:win,document:{readyState:"complete",getElementById(id){if(!nodes.has(id))nodes.set(id,{dispatchEvent(){}});return nodes.get(id);}},Event:class{},
+ generate,pack:{cells:{i:[0]},vertices:{p:[[0,0]]},states:[{},{}],burgs:[{}]},biomesData:{},mapCoordinates:{lonT:1,latT:1},graphWidth:1920,graphHeight:1080,d3:{},changeCellsDensity(){},lock:id=>locks.push(id),applyOption:(el,v)=>{el.value=v;}};
+ vm.runInNewContext(bridge.toString(),context);
+ return {win,api:win.erafieldFmgBridge,nodes,locks};
+}
+const params={width:1920,height:1080,states:6,cultures:4,towns:9,density:3,template:"continents"};
+const tick=()=>new Promise(r=>setImmediate(r));
+test("static bridge isolates preferences, validates configuration and completes a single flight",async()=>{
+ let calls=0,resolve;
+ const {win,api,nodes,locks}=fixture(()=>{calls++;return new Promise(r=>{resolve=r;});});
+ assert.deepEqual([...api.templates],SYNC_TEMPLATES);assert.equal(api.ready(),true);
+ win.localStorage.setItem("key","value");assert.equal(win.localStorage.getItem("key"),"value");win.localStorage.clear();assert.equal(win.localStorage.length,0);
+ assert.throws(()=>api.read(),/not complete/);
+ assert.throws(()=>api.configure({...params,template:"precreated"}),/Invalid/);
+ api.configure(params);assert.equal(nodes.get("statesNumber").value,6);assert.ok(locks.includes("template"));
+ assert.throws(()=>api.configure(params),/not ready/);
+ assert.throws(()=>api.start("a"),/Invalid/);
+ api.start("174920");assert.throws(()=>api.start("174920"),/repeated/);await tick();assert.equal(calls,1);assert.equal(api.status().phase,"running");
+ resolve();await tick();assert.equal(api.status().phase,"complete");assert.equal(api.read().graphWidth,1920);
+});
+test("generation rejection cannot be reported as completion",async()=>{
+ const {api}=fixture(()=>{throw Error("fixture generator failure");});
+ api.configure(params);api.start("");await tick();assert.equal(api.status().phase,"error");assert.match(api.status().error,/fixture generator failure/);assert.throws(()=>api.read(),/not complete/);
+});

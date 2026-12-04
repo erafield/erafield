@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { runtimePlan, PRIVATE_RUNTIME_ENTRY_FILES } from "./erafield-runtime-manifest.mjs";
 import { REQUIRED_SEEDS } from "./erafield-desktop-assets.mjs";
 import { PREPARED_MARK } from "./fmg-vendor.mjs";
+import { readFmgPin, FMG_PIN_PATH, FMG_BRIDGE_MARK } from "../server/erafieldFmgAssets.js";
 import { verifyPrivateRenderer } from "../electron/erafieldRendererIdentity.mjs";
 import { verifyDesktopGeography } from "../electron/erafieldDesktopGeography.mjs";
 
@@ -69,6 +70,7 @@ function jsonBytes(value) { return Buffer.from(JSON.stringify(value, null, 2) + 
 
 const fixedSource = [
   "LICENSE", "ERAFIELD_IMPORT.md", "docs/ERAFIELD_UPSTREAM_RECONCILIATION.md",
+  "docs/third-party/PMTiles-4.4.0-LICENSE.txt", "docs/third-party/PMTiles-4.4.0-PROVENANCE.md", FMG_PIN_PATH,
   "electron/erafieldDesktopMain.cjs", "electron/erafieldDesktopBoot.cjs",
   "electron/erafieldDesktopProfile.cjs", "electron/erafieldDesktopShell.cjs",
   "electron/erafieldDesktopGeography.mjs", "electron/erafieldRendererIdentity.mjs",
@@ -202,7 +204,16 @@ export function prepareReviewedPayload({ sourceRoot, inputRoot, geographyRoot, w
   // separate runtime assets. The asset root is never copied into app.asar.
   verifyDesktopGeography({appRoot:source,profileRoot:geography});
   verifyPrivateRenderer(path.join(input,"dist","index.html"),"desktop");
-  if (!regularBytes(input,"fmg/dist/index.html").toString("utf8").includes(PREPARED_MARK)) throw new Error("FMG preparation marker missing.");
+  const fmg = readFmgPin(source).privateEntries;
+  const fmgRows = entries.filter(e=>e.path.startsWith("fmg/dist/"));
+  if (fmgRows.length !== fmg.length) throw Error("FMG reviewed inventory count mismatch.");
+  for (const e of fmg) {
+    const reviewed = entriesByPath.get("fmg/dist/"+e.path);
+    if (!reviewed || reviewed.sha256 !== e.sha256 || reviewed.bytes !== e.bytes) throw Error("FMG reviewed inventory mismatch: "+e.path);
+  }
+  verifyPayloadTree(path.join(input,"fmg","dist"),fmg);
+  const fmgHtml = regularBytes(input,"fmg/dist/index.html").toString("utf8");
+  if (!fmgHtml.includes(PREPARED_MARK) || !fmgHtml.includes(FMG_BRIDGE_MARK)) throw Error("FMG preparation marker missing.");
   // Only after every input is verified: create an exclusive, new workspace.
   const workspace = fs.mkdtempSync(path.join(parent,"erafield-payload-"));
   const app = path.join(workspace,"app");

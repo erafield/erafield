@@ -12,6 +12,7 @@ import { verifyPayloadArchive, createVerifiedPayloadArchive } from "../scripts/e
 import { readPayloadApproval, PAYLOAD_ACCEPTANCE } from "../scripts/erafield-payload-command.mjs";
 import { REQUIRED_SEEDS, DESKTOP_ASSET_PATHS } from "../scripts/erafield-desktop-assets.mjs";
 import { PREPARED_MARK } from "../scripts/fmg-vendor.mjs";
+import { FMG_PIN_PATH, FMG_UPSTREAM_COMMIT, FMG_BRIDGE_MARK } from "./erafieldFmgAssets.js";
 import { buildScenarioDiplomacyServerBundle } from "../scripts/package-desktop.mjs";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -62,9 +63,13 @@ function fixture(t) {
   inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"></head>');
   inp("dist/assets/main.js","// fixture");
   inp("dist/lang/prompts/fr.json",json({fixture:"translation"}));
-  inp("fmg/dist/index.html","<!-- "+PREPARED_MARK+" -->");
+  inp("fmg/dist/index.html","<!-- "+PREPARED_MARK+" "+FMG_BRIDGE_MARK+" -->");
   inp("fmg/dist/main.js","// fixture");
   inp("fmg/dist/LICENSE","fixture notice");
+  const historical=[...inputRows.values()].filter(e=>e.path.startsWith("fmg/dist/")).map(e=>({...e,path:e.path.slice(9)}));
+  inp("fmg/dist/erafield-bridge.js","// synthetic bridge");
+  const privateEntries=[...inputRows.values()].filter(e=>e.path.startsWith("fmg/dist/")).map(e=>({...e,path:e.path.slice(9)}));
+  src(FMG_PIN_PATH,json({schemaVersion:1,upstreamCommit:FMG_UPSTREAM_COMMIT,upstreamTreeSha256:"0".repeat(64),historical,privateEntries}));
   inp("server/scenarioDiplomacyReview.generated.mjs","export const fixture = true;");
   const review={status:"approved-private-payload",reviewedBy:"synthetic fixture only",sourceEvidence:"fixture",dependencyEvidence:"fixture",rendererEvidence:"fixture",vendorEvidence:"fixture",packageSha256:packageHash,lockSha256:lockHash};
   const args=(change=()=>{})=>{
@@ -229,4 +234,15 @@ test("real preparation command refuses before touching supplied directories, eve
     reviewSha256:"a".repeat(64),asarVersion:"3.4.1",asarEntrySha256:"b".repeat(64),asarEvidence:"fixture only"};
   write(f.source,PAYLOAD_ACCEPTANCE,json(record));
   assert.deepEqual(readPayloadApproval(f.source),record);
+});
+
+test("FMG assembly refuses changed, omitted and extra vendor files even with a rewritten review",t=>{
+  const f=fixture(t);
+  assert.throws(()=>prepareReviewedPayload(f.args(r=>{r.entries=r.entries.filter(e=>e.path!=="fmg/dist/erafield-bridge.js");})),/FMG reviewed inventory count/);
+  f.inp("fmg/dist/main.js","// changed vendor");
+  assert.throws(()=>prepareReviewedPayload(f.args()),/FMG reviewed inventory mismatch/);
+  f.inp("fmg/dist/main.js","// fixture");
+  write(f.input,"fmg/dist/extra.js","// unexpected");
+  assert.throws(()=>prepareReviewedPayload(f.args()),/Unexpected payload file/);
+  assert.deepEqual(fs.readdirSync(f.parent),[]);
 });

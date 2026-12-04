@@ -91,6 +91,9 @@ test("actual lock resolves only the native runtime and its locked transitive clo
   const source=requiredPayloadSourcePaths(ROOT);
   assert.ok(source.has("server/server.js"));
   assert.ok(source.has("server/erafieldNetworkPolicy.js"));
+  assert.ok(source.has("server/seed/default/world.json"));
+  assert.ok(!source.has("server/seed/default/storage/world.json"));
+  for (const p of source) if (!REQUIRED_SEEDS.includes(p)) assert.ok(fs.statSync(path.join(ROOT,p)).isFile(),p);
   assert.ok(!source.has("server/testPmtiles.js"));
   assert.ok(!source.has("server/erafieldPayloadStage.test.js"));
 });

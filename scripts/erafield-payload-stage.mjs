@@ -77,7 +77,8 @@ const fixedSource = [
   "build-erafield/icon.png",
   "server/seed/default/colors.json", "server/seed/default/game.json",
   "server/seed/default/prompts.json", "server/seed/default/scenario.json",
-  ...["actions", "advisor", "chat", "events", "world"].map(n => "server/seed/default/storage/" + n + ".json"),
+  "server/seed/default/world.json",
+  ...["actions", "advisor", "chat", "events"].map(n => "server/seed/default/storage/" + n + ".json"),
   ...REQUIRED_SEEDS,
 ];
 export function requiredPayloadSourcePaths(root) {

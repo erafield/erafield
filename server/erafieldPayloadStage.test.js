@@ -61,6 +61,7 @@ function fixture(t) {
   inp("THIRD_PARTY_NOTICES.txt","synthetic fixture notices, not a licence clearance");
   inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"></head>');
   inp("dist/assets/main.js","// fixture");
+  inp("dist/lang/prompts/fr.json",json({fixture:"translation"}));
   inp("fmg/dist/index.html","<!-- "+PREPARED_MARK+" -->");
   inp("fmg/dist/main.js","// fixture");
   inp("fmg/dist/LICENSE","fixture notice");
@@ -113,6 +114,7 @@ test("private payload copies only reviewed files into a newly owned workspace, p
   write(f.input,"dist/assets/regions.pmtiles","not reviewed");
   const a=f.args();
   const result=prepareReviewedPayload(a);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(result.app,"dist/lang/prompts/fr.json"))),{fixture:"translation"});
   assert.equal(result.receipt.status,"quarantined-payload-only");
   assert.equal(result.receipt.installerProduced,false);
   assert.equal(result.receipt.runtimeAccepted,false);

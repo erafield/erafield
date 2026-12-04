@@ -1,0 +1,8 @@
+.ef-campaign-loading { position:fixed; inset:0; z-index:2147483200; display:grid; place-items:center; overflow:hidden; background:var(--ef-bg); color:var(--ef-text); text-align:center; }
+.ef-loading-globe { width:min(72vmin,620px); position:absolute; color:var(--ef-accent); opacity:.24; }
+.ef-loading-longitudes { animation:ef-longitude-motion 5s linear infinite; }
+@keyframes ef-longitude-motion { to { transform:translateX(40px); } }
+.ef-loading-copy { z-index:1; max-width:min(90vw,54rem); padding:24px; overflow-wrap:anywhere; background:var(--ef-bg); border:1px solid var(--ef-border); border-radius:var(--ef-radius); }
+.ef-loading-copy h1 { margin:.6rem 0; font:500 clamp(26px,5vmin,48px)/1.15 var(--ef-font-editorial); }
+.ef-loading-copy p { margin:1.4rem 0 0; color:var(--ef-text-secondary); font:14px/1.5 var(--ef-font-ui); }
+@media(prefers-reduced-motion:reduce) { .ef-loading-longitudes { animation:none; } }

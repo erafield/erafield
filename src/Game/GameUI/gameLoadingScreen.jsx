@@ -9,6 +9,8 @@ import {
   politiesReady,
   politiesSettled,
 } from "../../runtime/mapReadiness.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasCampaignLoading from "./AtlasCampaignLoading.jsx";
 import { useGameEntered } from "../../runtime/gameEntry.js";
 
 // The screen a game opens under: the logo turning over a dark ground until the
@@ -61,12 +63,13 @@ export const useGameLoading = () => {
       if (settled || !knownRef.current) return;
       if (politiesSettled()) finish();
       else if (politiesReady()) setPhase((current) => (current === "done" ? current : "settling"));
+      else if (PRIVATE_BUILD) setPhase((current) => current === "world" ? "polities" : current);
     };
     // The status line moves on its own after a moment; the world read is quick.
     // Armed on every opening, so a redraw (the globe switched) gets its own
     // ceiling rather than whatever was left of the first one's.
     const arm = () => {
-      later(() => setPhase((current) => (current === "world" ? "polities" : current)), 1200);
+      if (!PRIVATE_BUILD) later(() => setPhase((current) => (current === "world" ? "polities" : current)), 1200);
       later(finish, LOADING_CEILING_MS);
     };
     const reopen = (event) => {
@@ -98,6 +101,7 @@ export const useGameLoading = () => {
     const timer = setTimeout(() => {
       if (politiesSettled()) setPhase("done");
       else if (politiesReady()) setPhase((current) => (current === "done" ? current : "settling"));
+      else if (PRIVATE_BUILD) setPhase((current) => current === "world" ? "polities" : current);
     }, 0);
     return () => clearTimeout(timer);
   }, [entered, phase, worldKnown]);
@@ -117,7 +121,9 @@ const textShadow = "0 2px 14px rgba(0,0,0,0.7)";
 // The scenario's cover, full bleed, with the logo turning in the bottom corner
 // and the name and status beside it on a flat dark strip: the picture is the
 // screen, and the strip stays legible whatever the picture is.
-export const GameLoadingScreen = ({ gameName = "", scenarioName = "", countryName = "", coverUrl = "", phase = "world" }) => (
+export const GameLoadingScreen = ({ gameName = "", scenarioName = "", countryName = "", coverUrl = "", phase = "world" }) => PRIVATE_BUILD ? (
+  <AtlasCampaignLoading gameName={gameName} scenarioName={scenarioName} countryName={countryName} status={PHASES[phase] ?? PHASES.world} />
+) : (
   <div
     className="oh-loading-screen"
     role="status"

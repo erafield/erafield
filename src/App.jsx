@@ -39,6 +39,7 @@ const WorldMap = lazy(() => import("./Game/Map/World.jsx"));
 const UpdateNotice = lazy(() => import("./Game/GameUI/updates/UpdateNotice.jsx"));
 // The first-time setup (language, then theme), before the door: once a device.
 const FirstSetup = lazy(() => import("./Game/GameUI/FirstSetup.jsx"));
+import LivingMosaicStartup from "./runtime/LivingMosaicStartup.jsx";
 import StartupScreen from "./runtime/StartupScreen.jsx";
 import ErrorBoundary from "./runtime/ErrorBoundary.jsx";
 import AppUpdateBanner from "./runtime/AppUpdateBanner.jsx";
@@ -117,7 +118,7 @@ function GameApp() {
   // The website's demo has no door (runtime/websiteBuild.js): it opens on the
   // menu, and its music is never held.
   const [door, setDoor] = useState(() => {
-    if (isWebsiteBuild(import.meta.env)) return "open";
+    if (PRIVATE_BUILD || isWebsiteBuild(import.meta.env)) return "open";
     holdMusicBehindDoor(true);
     return "deciding";
   });
@@ -320,7 +321,7 @@ function GameApp() {
       <VaultDoor onOpening={letMusicIn} onOpened={doorOpened} />
       </DoorFrame>
     )}
-    {!menuReady && <StartupScreen {...startupState} />}
+    {!menuReady && (PRIVATE_BUILD ? <LivingMosaicStartup /> : <StartupScreen {...startupState} />)}
     </>
   );
 }

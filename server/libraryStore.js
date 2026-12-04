@@ -2102,6 +2102,8 @@ const buildScenarioCatalogEntry = (scenarioId, { gameCount = 0, canDelete = true
   // used (getScenarioDetails, readScenarioLanguagePack).
   const meta = withoutScenarioLanguages(readScenarioMeta(scenarioId));
   const assetStatus = getScenarioAssetStatus(scenarioId);
+  const game = missing ? null : readJsonFile(getScenarioJsonPath(scenarioId, "game"), {});
+  const startDate = String(game?.startDate || game?.gameDate || "").trim();
   // A scenario that is not there has no updatedAt of its own — readScenarioMeta
   // mints one per read — so its token is fixed, or it would differ on every call.
   const cacheToken = missing ? `${scenarioId}-missing` : `${scenarioId}-${meta.updatedAt}`;
@@ -2109,6 +2111,7 @@ const buildScenarioCatalogEntry = (scenarioId, { gameCount = 0, canDelete = true
     ...meta,
     assetStatus,
     cacheToken,
+    startDate,
     canDelete,
     coverImageUrl: assetStatus.cover
       ? buildScenarioAssetUrl(scenarioId, COVER_IMAGE_ASSET_KEY, cacheToken)

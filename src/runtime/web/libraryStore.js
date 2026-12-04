@@ -90,6 +90,7 @@ const projectScenarioMeta = (record) => ({
   meta: withoutScenarioLanguages(record.meta ?? {}),
   cover: record.cover ?? null,
   assetStatus: getScenarioAssetStatus(record),
+  startDate: String(record.json?.game?.startDate || record.json?.game?.gameDate || "").trim(),
 });
 const projectGameMeta = (record) => {
   const game = jsonAsset(record, "game");
@@ -443,6 +444,7 @@ const getScenarioCatalog = async (scenarioMetas, gameMetas) => {
       ...(Array.isArray(languageCodes) && languageCodes.length ? { languageCodes } : {}),
       assetStatus,
       cacheToken,
+      startDate: proj.startDate || "",
       canDelete: true,
       coverImageUrl: assetStatus.cover ? await coverUrl("scenario", id, cacheToken, proj.cover) : null,
       gameCount: usage.get(id) ?? 0,

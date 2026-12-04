@@ -25,7 +25,7 @@ test("library landing uses one meaningful browse collection instead of duplicate
   // keeps its divider.
   assert.match(source, /const MenuRow = \(\{ action, children, description, emptyText, icon, title, layout = "grid" \}\) =>/);
   assert.match(source, /<div style=\{\{ background: "var\(--oh-ui-line, rgba\(255,255,255,0\.08\)\)", flex: 1, height: 1 \}\} \/>/);
-  assert.match(source, /const LibraryCollection = \(\{ children, controls, description, emptyText, title, kind = "scenario" \}\) =>/);
+  assert.match(source, /const LibraryCollection = \(\{ children, controls, description, emptyText, title, kind = "scenario", dossier \}\) =>/);
   assert.match(source, /const LIBRARY_GRID_TEMPLATE = "repeat\(auto-fill, minmax\(min\(100%, 16\.5rem\), 1fr\)\)"/);
   assert.match(source, /gridTemplateColumns: LIBRARY_GRID_TEMPLATE/);
   assert.doesNotMatch(source, /LIBRARY_GRID_MAX_WIDTH/);
@@ -221,7 +221,7 @@ test("the UI refresh intentionally leaves the decorative page background for lat
 // buttons on a menu on the left side of the screen. restyle all 4 main menu
 // pages to fit better like this." (the owner, 2026-10-14)
 test("STATS8 desktop menu uses balanced themed page tiles and compact utilities", () => {
-  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+\]\);/);
+  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+\.\.\.\(!PRIVATE_BUILD \? \[Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\)\] : \[\]\),\s+\]\);/);
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   const css = fs.readFileSync(new URL("./mainMenuV2.css", import.meta.url), "utf8");
   // Utilities retain compact labelled rows; page navigation uses themed tiles.
@@ -258,7 +258,7 @@ test("each page has a header of its own on a wide screen: its name and its actio
   const menu = source.slice(source.indexOf("{/* The Main Menu: a full page over everything in-game."), source.indexOf("<EditorDrawer"));
   assert.match(menu, /flexDirection: isMobile \? "column" : "row",/);
   assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onOpenDebugConsole=\{onOpenDebugConsole\} onTab=\{setActiveTab\} \/>/);
-  assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
+  assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{PRIVATE_BUILD && activeTab === "games" \? "The Cabinet" : PRIVATE_BUILD && activeTab === "scenarios" \? "The Scenario Atlas" : MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
   assert.match(menu, /\{tabActions\.map\(\(\{ icon, label, run, disabled, primary \}\) => \(/);
   // A phone: the pages across the top, the actions heading the page by name.
   // A phone's header stands on a solid backdrop, so its row of pages reads over the library scrolling under it.

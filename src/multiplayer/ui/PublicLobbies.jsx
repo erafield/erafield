@@ -24,15 +24,10 @@ const isolate = { unicodeBidi: "isolate" };
 // The list while it is still "Coming soon": there, out of focus, not for use.
 const VEILED = { filter: "blur(2px) saturate(0.6)", opacity: 0.5, pointerEvents: "none" };
 
-const SAMPLE = [
-  { roomId: "sample-1", name: "The Baltic Question", scenario: { name: "Fault Lines" }, players: 4, seats: 8, round: { minutes: 20 }, language: "en", cheats: "off", payment: "host", password: false },
-  { roomId: "sample-2", name: "Weltpolitik 1914", scenario: { name: "The Great War" }, players: 6, seats: 8, round: { minutes: 45 }, language: "de", cheats: "vote", payment: "host", password: false },
-  { roomId: "sample-3", name: "Cold War, slow rounds", scenario: { name: "Modern Day" }, players: 2, seats: 6, round: { minutes: 1440 }, language: "en", cheats: "off", payment: "host", password: true },
-];
 
 export default function PublicLobbies({ comingSoon = true }) {
   const [filters, setFilters] = useState({ q: "", language: "", cheats: "", minOpen: "", password: "" });
-  const [result, setResult] = useState({ rooms: comingSoon ? SAMPLE : [], total: 0, error: "" });
+  const [result, setResult] = useState({ rooms: [], total: 0, error: "" });
   const server = configuredServer();
 
   useEffect(() => {
@@ -57,6 +52,7 @@ export default function PublicLobbies({ comingSoon = true }) {
   }, [comingSoon, server, filters]);
 
   const set = (key) => (event) => setFilters((previous) => ({ ...previous, [key]: event.target.value }));
+  if (comingSoon || !server) return <section style={card} aria-label="Public lobbies"><h3>Public lobbies</h3><p>Public lobby discovery is not available.</p></section>;
 
   return (
     <section style={card} aria-label="Public lobbies">

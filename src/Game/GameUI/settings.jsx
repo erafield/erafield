@@ -114,6 +114,7 @@ import { DEFAULT_BASEMAP_ID, ESRI_BASEMAPS, decodeAllowedBasemaps, decodeOwnBase
 import { DEFAULT_BASEMAP_KEY, DEFAULT_BASEMAP_ON_KEY, basemapShownFor, scenarioMapsOfWorld } from "../../runtime/basemapPick.js";
 import { useGameBasemapPick } from "../Map/useBasemapPick.js";
 import UiThemeSettings from "./UiThemeSettings.jsx";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import ErafieldAbout from "./ErafieldAbout.jsx";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
 import { formatBytes, subscribeTiledBasemaps } from "../../runtime/tiledBasemaps.js";
@@ -2799,6 +2800,14 @@ const PolityLabelVisibilitySetting = ({ hidden }) => {
 };
 
 const SoundSection = ({ musicOn, onToggleMusic, effectsOn, onToggleEffects }) => {
+    return PRIVATE_BUILD ? (
+        <SettingsSection title="Sound" description="Sound effects and playback preferences.">
+            <Toggle label="Sound effects" enabled={effectsOn} onToggle={onToggleEffects} />
+        </SettingsSection>
+    ) : <LegacySoundSection musicOn={musicOn} onToggleMusic={onToggleMusic} effectsOn={effectsOn} onToggleEffects={onToggleEffects} />;
+};
+
+const LegacySoundSection = ({ musicOn, onToggleMusic, effectsOn, onToggleEffects }) => {
     const stored = useMapSettingValue(MAP_SETTING_KEYS.musicVolume, "");
     const volume = musicVolumeOf(stored);
     const nowPlaying = useSyncExternalStore(subscribeNowPlaying, getNowPlaying, getNowPlaying);
@@ -3133,7 +3142,7 @@ const SettingsWorkspace = ({
                     <DisplayModeSelector isFullscreenEnabled={isFullscreenEnabled} onToggleFullscreen={onToggleFullscreen} />
                     {forGame && <EconomicDisplayCurrencySetting />}
                     {/* The website's demo has no vault door and no themes (runtime/websiteBuild.js). */}
-                    {!isWebsiteBuild(import.meta.env) && (
+                    {!PRIVATE_BUILD && !isWebsiteBuild(import.meta.env) && (
                     <>
                         {/* The vault door shows the first time the game opens after an
                             update (runtime/vaultDoorDue.js); this shows it at every
@@ -3675,7 +3684,7 @@ const SettingsMenu = ({
             <QuickMenuPanel title="Settings" description="Jump straight into the options category you want.">
                 <div style={grid}>
                     <QuickAction title="General" description="Language, display, accessibility, sound and privacy" symbol="◫" onClick={() => openSettingsSection("general")} />
-                    <QuickAction title="Sound" description="The game's music and sound effects." symbol="♫" onClick={() => openSettingsSection("sound")} />
+                    <QuickAction title="Sound" description={PRIVATE_BUILD ? "Sound effects" : "The game's music and sound effects."} symbol="♫" onClick={() => openSettingsSection("sound")} />
                     <QuickAction title="Map" description="Basemap, labels, globe and camera" symbol="◇" onClick={() => openSettingsSection("map")} />
                     <QuickAction title="AI" description="Models, backups, keys and reasoning" symbol="✦" onClick={() => openSettingsSection("ai")} />
                     <QuickAction title="Advanced" description="Per-task models and expert controls" symbol="⌘" onClick={() => openSettingsSection("advanced")} />

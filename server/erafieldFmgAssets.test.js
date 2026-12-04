@@ -28,19 +28,19 @@ test("private FMG rejects missing, modified, extra and unsafe files",t=>{
  assert.throws(()=>validateFmgEntries([{...entry,path:"../a.js"}]),/Invalid/);
  assert.throws(()=>validateFmgEntries([entry,{...entry,path:"A.js"}]),/duplicate/);
 });
-function fixture(generate){
+function fixture(generate,applyStyleOnLoad=async()=>{}){
  const nodes=new Map(),locks=[];
  const win={localStorage:{getItem:()=>{throw Error("host storage accessed");}}};
  const context={window:win,document:{readyState:"complete",getElementById(id){if(!nodes.has(id))nodes.set(id,{dispatchEvent(){}});return nodes.get(id);}},Event:class{},
- generate,pack:{cells:{i:[0]},vertices:{p:[[0,0]]},states:[{},{}],burgs:[{}]},biomesData:{},mapCoordinates:{lonT:1,latT:1},graphWidth:1920,graphHeight:1080,d3:{},changeCellsDensity(){},lock:id=>locks.push(id),applyOption:(el,v)=>{el.value=v;}};
+ generate,applyStyleOnLoad,pack:{cells:{i:[0]},vertices:{p:[[0,0]]},states:[{},{}],burgs:[{}]},biomesData:{},mapCoordinates:{lonT:1,latT:1},graphWidth:1920,graphHeight:1080,d3:{},changeCellsDensity(){},lock:id=>locks.push(id),applyOption:(el,v)=>{el.value=v;}};
  vm.runInNewContext(bridge.toString(),context);
  return {win,api:win.erafieldFmgBridge,nodes,locks};
 }
 const params={width:1920,height:1080,states:6,cultures:4,towns:9,density:3,template:"continents"};
 const tick=()=>new Promise(r=>setImmediate(r));
 test("static bridge isolates preferences, validates configuration and completes a single flight",async()=>{
- let calls=0,resolve;
- const {win,api,nodes,locks}=fixture(()=>{calls++;return new Promise(r=>{resolve=r;});});
+ let calls=0,resolve,styled=false;
+ const {win,api,nodes,locks}=fixture(()=>{assert.equal(styled,true);calls++;return new Promise(r=>{resolve=r;});},async()=>{styled=true;});
  assert.deepEqual([...api.templates],SYNC_TEMPLATES);assert.equal(api.ready(),true);
  win.localStorage.setItem("key","value");assert.equal(win.localStorage.getItem("key"),"value");win.localStorage.clear();assert.equal(win.localStorage.length,0);
  assert.throws(()=>api.read(),/not complete/);

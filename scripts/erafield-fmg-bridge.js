@@ -2,7 +2,7 @@
  * The generator retains its original notices. Trusted same-origin integration,
  * not a security sandbox for hostile code.
  */
-/* global generate, pack, biomesData, mapCoordinates, graphWidth, graphHeight, d3, changeCellsDensity, lock, applyOption */
+/* global generate, pack, biomesData, mapCoordinates, graphWidth, graphHeight, d3, changeCellsDensity, lock, applyOption, applyStyleOnLoad */
 (() => {
   "use strict";
   // Ordinary FMG preferences are ephemeral and never use the game storage.
@@ -20,7 +20,7 @@
   let phase = "idle", error = "";
   const ready = () => document.readyState !== "loading" &&
     typeof generate === "function" && typeof d3 !== "undefined" && typeof pack !== "undefined" &&
-    typeof changeCellsDensity === "function" && typeof lock === "function" && typeof applyOption === "function";
+    typeof changeCellsDensity === "function" && typeof lock === "function" && typeof applyOption === "function" && typeof applyStyleOnLoad === "function";
   const valid = () => Boolean(pack?.cells?.i?.length && pack?.vertices?.p?.length &&
     pack?.states?.length > 1 && pack?.burgs?.length && mapCoordinates?.lonT > 0 &&
     mapCoordinates?.latT > 0 && graphWidth > 0 && graphHeight > 0);
@@ -52,7 +52,7 @@
     if (phase !== "configured" || typeof seed !== "string" || !/^\d{0,32}$/.test(seed)) throw Error("Invalid or repeated FMG generation.");
     phase = "running";
     // Single flight; the frame observes the actual generator promise.
-    void Promise.resolve().then(() => generate(seed ? { seed } : undefined)).then(() => {
+    void Promise.resolve().then(() => applyStyleOnLoad()).then(() => generate(seed ? { seed } : undefined)).then(() => {
       if (!valid()) throw Error("FMG returned incomplete world data.");
       phase = "complete";
     }).catch(failure => {

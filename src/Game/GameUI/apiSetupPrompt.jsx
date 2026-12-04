@@ -19,6 +19,7 @@ import {
 import { endpointIsLocal } from "../AI/localEndpoint.js";
 import { setNoRequestLimit } from "../AI/requestBudget.js";
 import { useBrowserOnline } from "../../runtime/networkStatus.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 
 // Shown when a game starts and the selected AI provider has nothing to call
 // with — no key for a hosted provider, no endpoint for a self-hosted one. The
@@ -313,7 +314,8 @@ export const saveSetupChoice = (choice, { provider, apiKey = "", endpoint = "", 
     ? applyQuickAiSetup({ provider: "gemini", apiKey, model })
     : applyQuickAiSetup({ provider, apiKey, endpoint, model });
   const noLimit = noRequestLimitFor(choice, { provider, endpoint });
-  if (noLimit !== null) setNoRequestLimit(noLimit);
+  // Private setup never infers unlimited generation from a provider or plan.
+  if (!PRIVATE_BUILD && noLimit !== null) setNoRequestLimit(noLimit);
   return saved;
 };
 
@@ -426,7 +428,9 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
 
   const chooser = (
     <>
-      {lead ? (
+      {PRIVATE_BUILD ? (
+        <div style={{ ...helperStyle, marginTop: "0.5rem" }} data-private-provider-notice="">Provider connections can be configured locally. Requests require a separately reviewed provider origin; saving a connection does not authorize network access.</div>
+      ) : lead ? (
         <>
           <div style={{ color: "rgba(255,255,255,0.64)", fontSize: "0.8rem", lineHeight: 1.55, marginTop: "0.5rem" }}>{lead}</div>
           {note ? <div data-setup-note="" style={{ color: "rgba(255,255,255,0.64)", fontSize: "0.8rem", lineHeight: 1.55, marginTop: "0.4rem" }}>{note}</div> : null}
@@ -445,9 +449,9 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
           marginTop: isMobile ? "1.2rem" : "1.4rem",
         }}
       >
-        <ChoiceCard choice="gemini" stacked={isMobile} onChoose={open} mark={<BrandMark file="gemini.png" />} name="Gemini" brand label="Best free option" />
-        <ChoiceCard choice="commandcode" stacked={isMobile} onChoose={open} mark={<BrandMark file="commandcode.svg" />} name={COMMANDCODE_TEMPLATE.name} brand label="Best quality option" />
-        <ChoiceCard choice="custom" stacked={isMobile} onChoose={open} mark={<MoreMark />} name="Custom" label="Configure any provider and any model, or a local model" />
+        <ChoiceCard choice="gemini" stacked={isMobile} onChoose={open} mark={<BrandMark file="gemini.png" />} name="Gemini" brand label={PRIVATE_BUILD ? "Gemini connection" : "Best free option"} />
+        <ChoiceCard choice="commandcode" stacked={isMobile} onChoose={open} mark={<BrandMark file="commandcode.svg" />} name={COMMANDCODE_TEMPLATE.name} brand label={PRIVATE_BUILD ? "Command Code connection" : "Best quality option"} />
+        <ChoiceCard choice="custom" stacked={isMobile} onChoose={open} mark={<MoreMark />} name="Custom" label={PRIVATE_BUILD ? "Configure a model and endpoint" : "Configure any provider and any model, or a local model"} />
       </div>
     </>
   );
@@ -491,7 +495,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
   const geminiSteps = (
     <>
       {stepHeading(<BrandMark file="gemini.png" size={28} />, "Gemini")}
-      <div style={panelStyle}>
+      {!PRIVATE_BUILD && <div style={panelStyle}>
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
           <div>
             <div style={{ fontSize: "0.86rem", fontWeight: 800 }}>New to API keys?</div>
@@ -528,7 +532,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
             Show the video tutorial
           </button>
         )}
-      </div>
+      </div>}
       <div style={{ display: "grid", gap: "0.75rem", marginTop: "0.95rem" }}>
         {keyField(`${meta.label} API key`, `Paste your ${meta.label} API key`, `Stored only in this browser. It is sent to ${meta.label} and nowhere else.`)}
         {modelField}
@@ -539,7 +543,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
   const commandCodeSteps = (
     <>
       {stepHeading(<BrandMark file="commandcode.svg" size={28} />, COMMANDCODE_TEMPLATE.name)}
-      <div style={{ ...panelStyle, display: "grid", gap: "0.7rem" }}>
+      {!PRIVATE_BUILD && <div style={{ ...panelStyle, display: "grid", gap: "0.7rem" }}>
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
           <div style={{ fontSize: "0.84rem", fontWeight: 800 }}>1. Get the GOAT plan, $10 a month</div>
           <a href={COMMANDCODE_PRICING_URL} target="_blank" rel="noopener noreferrer" className="oh-tap-row" style={greyLinkStyle} data-setup-link="pricing">
@@ -552,14 +556,14 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
             Open the API keys page ↗
           </a>
         </div>
-      </div>
+      </div>}
       <div style={{ display: "grid", gap: "0.75rem", marginTop: "0.95rem" }}>
         {keyField(`${commandCode.label} API key`, `Paste your ${commandCode.label} API key`, `Stored only in this browser. It is sent to ${commandCode.label} and nowhere else.`)}
         <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
           <span style={{ ...labelStyle, display: "inline", marginBottom: 0 }}>Model</span>
           <span data-no-translate style={{ fontSize: "0.84rem", fontWeight: 750 }}>GLM 5.3 Flash</span>
         </div>
-        <NoRequestLimitRow />
+        {!PRIVATE_BUILD && <NoRequestLimitRow />}
       </div>
     </>
   );
@@ -614,7 +618,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
           `Stored only in this browser. It is sent to ${meta.label} and nowhere else.`,
         )}
         {modelField}
-        {noRequestLimitFor("custom", { provider, endpoint }) && <NoRequestLimitRow />}
+        {!PRIVATE_BUILD && noRequestLimitFor("custom", { provider, endpoint }) && <NoRequestLimitRow />}
       </div>
     </>
   );
@@ -671,6 +675,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
           <div style={{ fontSize: "1.05rem", fontWeight: 900 }}>Set up your AI provider</div>
         )}
 
+        {PRIVATE_BUILD && choice !== null && <div data-private-provider-notice="" style={helperStyle}>Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy.</div>}
         {choice === null && chooser}
         {choice === "gemini" && geminiSteps}
         {choice === "commandcode" && commandCodeSteps}
@@ -701,9 +706,9 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
               onClick={save}
               disabled={!canSave}
               style={{ ...primaryButtonStyle, cursor: canSave ? "pointer" : "not-allowed", opacity: canSave ? 1 : 0.5 }}
-              title={canSave ? "Save these settings and start playing" : selfHosted ? "Enter the server endpoint first" : "Paste an API key first"}
+              title={canSave ? (PRIVATE_BUILD ? "Save local connection settings" : "Save these settings and start playing") : selfHosted ? "Enter the server endpoint first" : "Paste an API key first"}
             >
-              Save and play
+              {PRIVATE_BUILD ? "Save connection" : "Save and play"}
             </button>
           )}
         </div>

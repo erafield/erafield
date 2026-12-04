@@ -138,6 +138,14 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   await request("/offline-relief/0/7/7.jpg",404);
   assert.ok((await request("/flags/README.md")).body.length);
   assert.ok((await request("/offline-relief/SOURCE.txt")).body.length);
+  const gemini=await request("/brands/gemini.png");
+  assert.match(gemini.res.headers.get("content-type"),/^image\/png/);
+  assert.equal(gemini.body.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+  const commandcode=await request("/brands/commandcode.svg");
+  assert.match(commandcode.res.headers.get("content-type"),/^image\/svg\+xml/);
+  assert.match(commandcode.body.toString(),/^<svg\b/);
+  assert.ok((await request("/brands/README.md")).body.length);
+  await request("/brands/missing-qa.png",404);
   assert.deepEqual((await request("/api/app-kind")).json(),{app:"uncounted"});
   assert.equal((await request("/api/app-update")).json().autoUpdate,false);
   const network=(await request("/api/server/network")).json();

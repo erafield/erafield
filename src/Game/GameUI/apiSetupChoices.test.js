@@ -51,7 +51,7 @@ if (!hadWindow) {
 
 // One bundle for the prompt and the engine, so both read and write the same
 // Connections and Fallback list.
-const loaded = (() => {
+const loadSetup = (privateBuild = false) => {
   const { outputFiles } = buildSync({
     stdin: {
       contents: [
@@ -68,14 +68,15 @@ const loaded = (() => {
     write: false,
     loader: { ".js": "jsx", ".jsx": "jsx" },
     jsx: "automatic",
-    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test" }) },
+    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test", VITE_ERAFIELD_PRIVATE_DESKTOP: privateBuild ? "1" : "0" }) },
     external: ["react", "react-dom"],
     logLevel: "error",
   });
   const module = { exports: {} };
   new Function("require", "module", "exports", outputFiles[0].text)(require, module, module.exports);
   return module.exports;
-})();
+};
+const loaded=loadSetup();
 const { ApiSetupPrompt, SETUP_CHOICES, saveSetupChoice } = loaded;
 
 const render = (props = {}) => renderToStaticMarkup(h(ApiSetupPrompt, { onConfigure: () => {}, onDismiss: () => {}, ...props }));
@@ -85,6 +86,27 @@ const cards = (html) => [...html.matchAll(/<button type="button" class="oh-tap-r
 const words = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 test.beforeEach(() => { store.clear(); store.set("ai_gemini_default_chain_v3", "1"); phoneScreen = false; });
+
+test("private setup retains provider configuration without claiming network approval or increasing the request budget", () => {
+  const local=loadSetup(true);
+  const draw=props=>renderToStaticMarkup(h(local.ApiSetupPrompt,{onConfigure:()=>{},onDismiss:()=>{},...props}));
+  const home=draw({});
+  assert.match(home,/data-private-provider-notice/);
+  assert.match(words(home),/saving a connection does not authorize network access/i);
+  assert.doesNotMatch(home,/Best free option|Best quality option/);
+  for (const initialChoice of ["gemini","commandcode","custom"]) {
+    const html=draw({initialChoice});
+    assert.match(html,/data-private-provider-notice/);
+    assert.match(words(html),/Save connection/);
+    assert.doesNotMatch(html,/youtube|aistudio\.google|data-setup-link|GOAT plan|Save and play|data-setup-no-request-limit/i);
+  }
+  store.set("ai_no_request_limit","0");
+  local.saveSetupChoice("commandcode",{apiKey:"fake-private-qa-key"});
+  assert.equal(store.get("ai_no_request_limit"),"0");
+  local.saveSetupChoice("custom",{provider:"openai-compatible",endpoint:"http://localhost:11434/v1",model:"qa"});
+  assert.equal(store.get("ai_no_request_limit"),"0");
+  assert.equal(local.getResolvedFallbackList()[0].model,"qa");
+});
 
 test("the prompt opens on three cards: Gemini, Command Code, Custom", () => {
   assert.deepEqual([...SETUP_CHOICES], ["gemini", "commandcode", "custom"]);

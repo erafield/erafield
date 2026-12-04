@@ -2,13 +2,13 @@
 // desktop runtime and geography acceptance.
 require("./erafieldDesktopGate.cjs").assertDesktopBootAllowed();
 
-const { app, BrowserWindow, dialog, Menu, systemPreferences } = require("electron");
+const { app, BrowserWindow, dialog, Menu, systemPreferences, nativeImage } = require("electron");
 
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { startDesktop } = require("./erafieldDesktopBoot.cjs");
 const { attachZoomKeys } = require("./zoomKeys.cjs");
-const { createDisplayMode, installPrivateMicrophone, attachEditingMenu, attachRecovery, configureGraphics, installGpuDiagnostics } = require("./erafieldDesktopShell.cjs");
+const { loadDesktopIcon, createDisplayMode, installPrivateMicrophone, attachEditingMenu, attachRecovery, configureGraphics, installGpuDiagnostics } = require("./erafieldDesktopShell.cjs");
 
 const appRoot = path.join(__dirname, "..");
 let networkPolicy;
@@ -33,7 +33,7 @@ function createWindow(origin) {
   const win = new BrowserWindow({
     title: "erafield", width: 1440, height: 900, minWidth: 1024, minHeight: 640,
     autoHideMenuBar: true, show: false, backgroundColor: "#162c32",
-    icon: path.join(appRoot, "build-erafield", "icon.png"),
+    icon: loadDesktopIcon(appRoot, nativeImage),
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false },
   });
   try {

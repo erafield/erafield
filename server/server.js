@@ -2453,7 +2453,7 @@ if (MAP_ASSETS_DIR && path.resolve(MAP_ASSETS_DIR) !== path.resolve(distDir, "as
 // page came back with a 200 where the city list was asked for.
 app.use("/assets", (_req, res) => { res.status(404).type("text/plain").send("Not found"); });
 // Missing offline images must not masquerade as successful SPA HTML responses.
-if (PRIVATE_ERAFIELD) app.use(["/flags", "/offline-relief"], (_req,res) => { res.status(404).type("text/plain").send("Not found"); });
+if (PRIVATE_ERAFIELD) app.use(["/flags", "/offline-relief", "/brands"], (_req,res) => { res.status(404).type("text/plain").send("Not found"); });
 
 app.get("*splat", (_req, res) => {
   res.sendFile(path.join(distDir, "index.html"));

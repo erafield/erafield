@@ -2,7 +2,20 @@
 // agent launch, or renderer preload. The main entry remains quarantined.
 const fs = require("node:fs");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { randomUUID, createHash } = require("node:crypto");
+
+// A missing/incorrect native icon must not quietly fall back to Electron branding.
+function loadDesktopIcon(appRoot, nativeImage) {
+  const file = path.join(appRoot, "build-erafield", "icon.png");
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) throw Error("Invalid erafield application icon.");
+  const bytes = fs.readFileSync(file);
+  if (createHash("sha256").update(bytes).digest("hex") !== "41540434846a6ebd8dd9c5c3d69456eca6c292a56cece688663a41bd559962f3") throw Error("Unreviewed erafield application icon.");
+  const icon = nativeImage.createFromBuffer(bytes);
+  const size = icon.getSize();
+  if (icon.isEmpty() || size.width !== 256 || size.height !== 256) throw Error("erafield application icon could not be decoded.");
+  return icon;
+}
 
 const MODES = Object.freeze(["windowed", "maximized", "fullscreen"]);
 const DISPLAY_FILE = "display-mode.json";
@@ -219,4 +232,4 @@ function installGpuDiagnostics(app, log) {
     if (details?.type === "GPU") log("warn", "gpu.processGone", "Graphics process stopped.", { reason: details.reason, exitCode: details.exitCode });
   });
 }
-module.exports = { MODES, DISPLAY_FILE, createDisplayMode, installPrivateMicrophone, editingItems, attachEditingMenu, attachRecovery, configureGraphics, installGpuDiagnostics };
+module.exports = { loadDesktopIcon, MODES, DISPLAY_FILE, createDisplayMode, installPrivateMicrophone, editingItems, attachEditingMenu, attachRecovery, configureGraphics, installGpuDiagnostics };

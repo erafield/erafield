@@ -19870,5 +19870,12 @@
   "Built-in remote basemaps use offline relief in private mode. Authored local maps remain available.": "Built-in remote basemaps use offline relief in private mode. Authored local maps remain available.",
   "Built-in selections are retained; private mode draws the bundled offline relief.": "Built-in selections are retained; private mode draws the bundled offline relief.",
   "Private mode uses bundled offline relief. Remote 3D terrain is unavailable.": "Private mode uses bundled offline relief. Remote 3D terrain is unavailable.",
-  "Private mode uses the bundled offline relief for these maps. Your authored map selection is retained.": "Private mode uses the bundled offline relief for these maps. Your authored map selection is retained."
+  "Private mode uses the bundled offline relief for these maps. Your authored map selection is retained.": "Private mode uses the bundled offline relief for these maps. Your authored map selection is retained.",
+  "Command Code connection": "Command Code connection",
+  "Configure a model and endpoint": "Configure a model and endpoint",
+  "Gemini connection": "Gemini connection",
+  "Provider connections can be configured locally. Requests require a separately reviewed provider origin; saving a connection does not authorize network access.": "Provider connections can be configured locally. Requests require a separately reviewed provider origin; saving a connection does not authorize network access.",
+  "Save connection": "Save connection",
+  "Save local connection settings": "Save local connection settings",
+  "Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy.": "Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy."
 }

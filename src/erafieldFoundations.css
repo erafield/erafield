@@ -1,0 +1,113 @@
+/* erafield shared visual vocabulary. Opt-in component classes: do not restyle
+   protected authoring screens or canonical map/party colours. The existing
+   theme owner supplies overrides; no second preference or storage system. */
+:root {
+  --ef-bg: var(--oh-ui-bg, #101D20);
+  --ef-surface: var(--oh-ui-surface, #162C32);
+  --ef-surface-raised: var(--oh-ui-raised, #1D353A);
+  --ef-surface-inset: var(--oh-ui-header, #132327);
+  --ef-border: var(--oh-ui-line, #385356);
+  --ef-border-strong: var(--oh-grey-border-strong, #64847F);
+  --ef-text: var(--oh-ui-text, #E9E1D2);
+  --ef-text-secondary: var(--oh-ui-muted, #B6C7C2);
+  --ef-text-muted: var(--oh-ui-muted, #92ACA8);
+  --ef-accent: var(--oh-ui-accent, #D4B46A);
+  --ef-accent-hover: color-mix(in srgb, var(--ef-accent) 85%, white);
+  --ef-accent-ink: var(--oh-ui-bg, #162C32);
+  --ef-focus: var(--oh-ui-focus, #E2C680);
+  --ef-selection: var(--oh-ui-active, #28484B);
+  --ef-sage: #75A69B;
+  --ef-terracotta: #BB6949;
+  --ef-positive: #90C5A4;
+  --ef-warning: #E0BB73;
+  --ef-danger: #E79B91;
+  --ef-info: #91C3D0;
+  --ef-font-ui: "Segoe UI", system-ui, sans-serif;
+  --ef-font-editorial: "EB Garamond", Georgia, serif;
+  --ef-space-1: 4px;
+  --ef-space-2: 8px;
+  --ef-space-3: 12px;
+  --ef-space-4: 16px;
+  --ef-space-5: 20px;
+  --ef-space-6: 24px;
+  --ef-space-8: 32px;
+  --ef-space-12: 48px;
+  --ef-space-16: 64px;
+  --ef-radius: 6px;
+  --ef-control-height: 38px;
+  --ef-icon-size: 18px;
+  --ef-motion: 150ms;
+}
+/* The original theme defines --oh-grey-border-strong even with no overrides. */
+:root:not([data-oh-ui-theme]), :root[data-oh-ui-theme="default"] {
+  --ef-border-strong: #64847F;
+  --ef-accent-hover: #E2C680;
+}
+:root[data-oh-ui-theme="atlas"] {
+  --ef-text-secondary: #B6C7C2;
+  --ef-accent-hover: #E2C680;
+  --ef-accent-ink: #162C32;
+  --ef-focus: #E2C680;
+}
+.ef-wordmark {
+  font-family: var(--ef-font-ui);
+  font-weight: 750;
+  letter-spacing: -.025em;
+  text-transform: none;
+}
+.ef-workspace {
+  color: var(--ef-text);
+  background: var(--ef-bg);
+  font: 14px/1.5 var(--ef-font-ui);
+}
+.ef-panel {
+  background: var(--ef-surface);
+  color: var(--ef-text);
+  border: 1px solid var(--ef-border);
+  border-radius: var(--ef-radius);
+  min-width: 0;
+}
+.ef-heading {
+  font: 500 26px/1.2 var(--ef-font-editorial);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ef-section-title { font: 600 17px/1.3 var(--ef-font-ui); margin: 0; }
+.ef-caption { color: var(--ef-text-muted); font: 12px/1.45 var(--ef-font-ui); }
+.ef-number { font-variant-numeric: tabular-nums; }
+.ef-icon { width: var(--ef-icon-size); height: var(--ef-icon-size); flex: none; }
+.ef-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--ef-space-2); min-height: var(--ef-control-height);
+  min-width: 0; padding: 6px 12px; border: 1px solid var(--ef-border-strong);
+  border-radius: var(--ef-radius); background: var(--ef-surface);
+  color: var(--ef-text); font: 600 13px/1.35 var(--ef-font-ui);
+  cursor: pointer; overflow-wrap: anywhere;
+  transition: background-color var(--ef-motion), border-color var(--ef-motion);
+}
+.ef-button:not(:disabled):hover { background: var(--ef-selection); }
+.ef-button[data-variant="primary"] {
+  background: var(--ef-accent); color: var(--ef-accent-ink); border-color: var(--ef-accent);
+}
+.ef-button[data-variant="primary"]:not(:disabled):hover { background: var(--ef-accent-hover); }
+.ef-button:disabled { opacity: .55; cursor: not-allowed; }
+.ef-workspace :is(button,a,input,select,textarea,summary):focus-visible,
+.ef-button:focus-visible { outline: 2px solid var(--ef-focus); outline-offset: 2px; }
+@media (pointer: coarse) { .ef-button { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .ef-button { transition: none; } }
+
+/* First live consumer; future workspaces opt into the same components. */
+.ef-about {
+  padding: var(--ef-space-3);
+  font: 13px/1.5 var(--ef-font-ui);
+}
+.ef-about-brand { display: flex; align-items: center; gap: var(--ef-space-2); min-width: 0; }
+.ef-about-brand img { object-fit: contain; flex: none; }
+.ef-about-brand > div { flex: 1; min-width: 0; }
+.ef-about-brand .ef-wordmark { font-size: 19px; }
+.ef-about-brand .ef-icon { color: var(--ef-accent); }
+.ef-about p { margin: var(--ef-space-2) 0 0; overflow-wrap: anywhere; }
+.ef-panel[data-selected] { --ef-text-muted: var(--ef-text-secondary); border-color: var(--ef-accent); background: var(--ef-selection); }
+:root[data-oh-ui-theme]:not([data-oh-ui-theme="default"]):not([data-oh-ui-theme="atlas"]) {
+  --ef-border-strong: color-mix(in srgb, var(--ef-text) 65%, var(--ef-surface));
+}

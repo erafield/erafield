@@ -71,10 +71,11 @@ export async function readRuntimeTarball(bytes,integrity,location,expected) {
   return {files,omitted:omitted.sort(compare)};
 }
 
-// Explicit static candidate scope: code/data, local fonts and owned logo only.
+// Explicit static candidate scope: code/data, local fonts and reviewed erafield identity assets only.
 // Geographic flags/relief, models, audio, inherited brand art and website excluded.
 export function staticCandidatePath(p) {
   if(p==="build-erafield/icon.png") return "dist/logo.png";
+  if(["public/manifest.json","public/icon-16.png","public/icon-32.png","public/icon-48.png","public/icon-192.png","public/icon-512.png"].includes(p)) return "dist/"+p.slice(7);
   if(p==="public/assets/colors.json"||/^public\/lang\/(?:prompts\/)?[A-Za-z0-9_-]+\.json$/.test(p)||
     /^public\/fonts\/(?:[A-Za-z0-9_-]+\.woff2|OFL-[A-Za-z0-9_-]+\.txt|fonts\.css)$/.test(p)) return "dist/"+p.slice(7);
   return null;

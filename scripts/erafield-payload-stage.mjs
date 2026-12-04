@@ -106,7 +106,7 @@ function dependencyOwner(relative, packages) {
 
 function allowedInput(relative, packages) {
   if (["server/scenarioDiplomacyReview.generated.mjs", "THIRD_PARTY_NOTICES.txt"].includes(relative)) return true;
-  if (/^dist\/(?:index\.html|assets\/.+|lang\/(?:prompts\/)?[A-Za-z0-9_-]+\.json|flags\/.+|audio\/.+|brands\/.+|fonts\/.+|logo\.png|icon-192\.png|icon-512\.png|manifest\.json|loading_screen\.jpg)$/.test(relative)) {
+  if (/^dist\/(?:index\.html|assets\/.+|lang\/(?:prompts\/)?[A-Za-z0-9_-]+\.json|flags\/.+|audio\/.+|brands\/.+|fonts\/.+|logo\.png|icon-16\.png|icon-32\.png|icon-48\.png|icon-192\.png|icon-512\.png|manifest\.json|loading_screen\.jpg)$/.test(relative)) {
     return !/\.(?:pmtiles|geojson|map|exe|dll|node)$/i.test(relative) &&
       !/(?:^|\/)cities-seed\.json$/i.test(relative);
   }

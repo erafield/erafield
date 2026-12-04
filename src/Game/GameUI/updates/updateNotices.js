@@ -26,6 +26,7 @@
 // Pure but for the storage, which is handed in; no React.
 
 import { NOTICE_UPDATES, UPDATES } from "./notes.js";
+import { isPrivateBuild } from "../../../runtime/privateBuild.js";
 
 export const UPDATE_NOTE_KEY = "oh-update-note-seen";
 export const UPDATE_NOTICE_PARAM = "updateNotice";
@@ -88,7 +89,7 @@ export const rememberUpdate = (id, storage = browserStorage()) => {
 // (VITE_OH_NATIVE) and keeps its notices like the desktop app. A preview asked
 // for by the address (?updateNotice=) is shown all the same. Pure: App.jsx hands
 // in import.meta.env.
-export const buildShowsUpdateNotices = (env = {}) => !(env.VITE_OH_WEB && !env.VITE_OH_NATIVE);
+export const buildShowsUpdateNotices = (env = {}) => !isPrivateBuild(env) && !(env.VITE_OH_WEB && !env.VITE_OH_NATIVE);
 
 // The updates to show at this opening, newest first ([] for none; none where nothing can be kept).
 export const pendingUpdates = ({ updates = NOTICE_UPDATES, seen = seenUpdate(), keeps = canRememberUpdates() } = {}) => {

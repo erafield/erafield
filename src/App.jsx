@@ -152,6 +152,7 @@ function GameApp() {
   // the door opens onto it; shown as the leaves part (or at once, with the door off). ?updateNotice=<id> shows
   // one whatever was seen, and keeps nothing. The website shows none (buildShowsUpdateNotices).
   const [notice, setNotice] = useState(() => {
+    if (PRIVATE_BUILD) return { updates: [], preview: false };
     const asked = typeof window === "undefined" ? null : previewedUpdates(window.location.search);
     if (asked) return { updates: asked, preview: true };
     return { updates: buildShowsUpdateNotices(import.meta.env) ? pendingUpdates() : [], preview: false };

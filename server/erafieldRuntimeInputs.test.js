@@ -48,7 +48,8 @@ test("static candidates include translated prompt packs, but not unreviewed maps
   assert.equal(staticCandidatePath("public/assets/colors.json"),"dist/assets/colors.json");
   assert.equal(staticCandidatePath("public/fonts/OFL-Cinzel.txt"),"dist/fonts/OFL-Cinzel.txt");
   assert.equal(staticCandidatePath("build-erafield/icon.png"),"dist/logo.png");
-  for(const p of ["public/flags/fr.svg","public/offline-relief/0/0/0.jpg","public/models/model.onnx","public/assets/regions.pmtiles","public/audio/song.mp3","public/logo.png","public/manifest.json","public/lang/prompts/../../private.json"]) assert.equal(staticCandidatePath(p),null,p);
+  for(const name of ["manifest.json","icon-16.png","icon-32.png","icon-48.png","icon-192.png","icon-512.png"]) assert.equal(staticCandidatePath("public/"+name),"dist/"+name);
+  for(const p of ["public/flags/fr.svg","public/offline-relief/0/0/0.jpg","public/models/model.onnx","public/assets/regions.pmtiles","public/audio/song.mp3","public/logo.png","public/icon-64.png","public/lang/prompts/../../private.json"]) assert.equal(staticCandidatePath(p),null,p);
 });
 async function electronZip(extra={}){
   const zip=new JSZip();

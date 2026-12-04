@@ -19806,5 +19806,19 @@
   "Imported custom statistics. Save the scenario to keep your changes.": "Zaimportowano statystyki niestandardowe. Zapisz scenariusz, aby zachować zmiany.",
   "Exported custom statistics with layout and connections.": "Wyeksportowano statystyki niestandardowe wraz z układem i połączeniami.",
   "This is not a supported custom statistics export.": "To nie jest obsługiwany eksport statystyk niestandardowych.",
-  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Plik zawiera nieprawidłowe lub nieobsługiwane definicje. Niczego nie zaimportowano."
+  "The statistics file contains invalid or unsupported definitions. Nothing was imported.": "Plik zawiera nieprawidłowe lub nieobsługiwane definicje. Niczego nie zaimportowano.",
+  "A living world across time.": "A living world across time.",
+  "A local speech model is not available. Private erafield does not download speech models automatically.": "A local speech model is not available. Private erafield does not download speech models automatically.",
+  "About erafield": "About erafield",
+  "Agent connections are unavailable in private erafield.": "Agent connections are unavailable in private erafield.",
+  "Based on Open Historia by Nicholas Krol and contributors. Source code is licensed under AGPL-3.0-or-later; other materials retain their own licenses.": "Based on Open Historia by Nicholas Krol and contributors. Source code is licensed under AGPL-3.0-or-later; other materials retain their own licenses.",
+  "Independent historical and alternate-history strategy project.": "Independent historical and alternate-history strategy project.",
+  "Inherited Open Historia update archive, newest first.": "Inherited Open Historia update archive, newest first.",
+  "Keep the original interface or choose six themed palettes or your own. Map and gameplay colors are not affected.": "Keep the original interface or choose six themed palettes or your own. Map and gameplay colors are not affected.",
+  "Local speech model is unavailable.": "Local speech model is unavailable.",
+  "The first /answer asks which models to use for erafield. The game never starts your Agent and never reads its sign-in.": "The first /answer asks which models to use for erafield. The game never starts your Agent and never reads its sign-in.",
+  "Update history: inherited Open Historia archive": "Update history: inherited Open Historia archive",
+  "erafield writes every turn, advisor reply and diplomatic message with an AI model, and": "erafield writes every turn, advisor reply and diplomatic message with an AI model, and",
+  "erafield writes every turn, advisor reply and diplomatic message with an AI model, and {{providerLabel}} has {{missing}} missing. Until it is set, time skips fall back to canned events and the advisor cannot answer.": "erafield writes every turn, advisor reply and diplomatic message with an AI model, and {{providerLabel}} has {{missing}} missing. Until it is set, time skips fall back to canned events and the advisor cannot answer.",
+  "erafield — {{sender}}": "erafield — {{sender}}"
 }

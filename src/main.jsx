@@ -23,6 +23,7 @@ import App from "./App.jsx";
 import { installRemoteRuntime } from "./multiplayer/client/remoteRuntime.js";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
+import "./erafieldFoundations.css";
 import "./Game/GameUI/mainMenuV2.css";
 
 // The website and the local server (a normal browser tab that can be installed

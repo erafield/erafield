@@ -100,7 +100,7 @@ async function main() {
   const link = '<div style="text-align:center;padding:12px"><a class="btn" href="/play/">Local browser preview</a></div>';
   fs.writeFileSync(path.join(out, "index.html"), landing.replace("</header>", "</header>" + link));
   // These assets are addressed at the origin root by the existing game entry.
-  for (const name of ["logo.png", "icon-192.png", "icon-512.png", "manifest.json"]) {
+  for (const name of ["logo.png", "icon-16.png", "icon-32.png", "icon-48.png", "icon-192.png", "icon-512.png", "manifest.json"]) {
     const source = path.join(out, "play", name);
     if (fs.existsSync(source)) fs.copyFileSync(source, path.join(out, name));
   }

@@ -89,6 +89,7 @@ test("normal packaging and legacy acquisition commands cannot invoke the old pip
   assert.deepEqual(Object.keys(pkg.scripts).filter(k => k.startsWith("dist:")), ["dist:win"]);
   assert.equal(pkg.scripts["dist:win"], "node scripts/erafield-package.mjs --win");
   assert.equal(pkg.scripts["package:check"], "node scripts/erafield-package.mjs --check");
+  assert.equal(pkg.scripts["package:prepare"], "node scripts/erafield-package.mjs --prepare");
   assert.equal(pkg.scripts.build, "node scripts/erafield-compile-desktop.mjs");
   assert.equal(pkg.scripts["build:web"], "node scripts/erafield-web-preview.mjs --build");
   assert.equal(pkg.scripts["preview:web"], "node scripts/erafield-web-preview.mjs --serve");

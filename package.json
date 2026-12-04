@@ -24,7 +24,8 @@
     "test": "node --test \"server/**/*.test.js\" \"src/**/*.test.js\"",
     "electron": "electron .",
     "dist:win": "node scripts/erafield-package.mjs --win",
-    "package:check": "node scripts/erafield-package.mjs --check"
+    "package:check": "node scripts/erafield-package.mjs --check",
+    "package:prepare": "node scripts/erafield-package.mjs --prepare"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.1",

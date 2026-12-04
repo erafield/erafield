@@ -1,0 +1,9 @@
+{
+  "status": "blocked",
+  "reviewedBy": null,
+  "reviewSha256": null,
+  "asarVersion": null,
+  "asarEntrySha256": null,
+  "asarEvidence": null,
+  "note": "Separate owner approval is required for actual quarantined payload preparation. This is not a release approval, geography approval, toolchain acceptance or permission to launch. Never create an approval from synthetic fixtures."
+}

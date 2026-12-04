@@ -29,3 +29,7 @@ scripts/erafield-payload-archive.mjs uses the locally installed ASAR library onl
 ## Remaining
 
 PACKAGE-1C: reviewed offline Electron/NSIS binaries and supporting toolchain, compiler-output materialization/inventory from exact source, complete third-party notices and corresponding-source plan, approved FMG/geo input acquisition and review (GEO-1 deferred), actual staged dependency/module resolution, installer assembly and post-build inspection. Restore mandatory full regression and production build before a real installer. Retain source beforePack and boot quarantine, installer approval, network/runtime and installed-gameplay acceptance. No public activation or private remote push. The real payload approval record is still blocked, and no real archive or installer has been produced.
+
+## PACKAGE-1C update (2026-12-04)
+
+Actual private visible-only renderer and native diplomacy compiler outputs are materialized and hash-inventoried in a separate QA workspace. All four existing local Windows toolchain archives match the installed checksum references; actual NSIS synthetic fixture compiled and exact extracted inventory verified. See docs/ERAFIELD_OFFLINE_BUILD_PREPARATION.md. No real application payload or installer assembled, no release/toolchain/geographic approval. Static and runtime dependency input completeness, original PMTiles notice, full renderer/toolchain provenance, real app-image and installer assembly remain outstanding. Quarantine and package approval records remain blocked.

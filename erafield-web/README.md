@@ -1,18 +1,43 @@
-# Erafield website development
+# Erafield Website Development
 
-EWI-01 v0.1 / WP-01. Baseline: `befdbb51827783f515640418ba05ebaa4121e859`.
+This is our shared space for developing Erafield's website, creating new ways to get involved and experimenting with interactive experiences.
 
-This directory is development source only. The existing `erafield-site/index.html` remains the production artifact. Neither production workflow nor game source is part of this work.
+## Getting involved
 
-## Layout
+We're looking for developers to help expand our technical capabilities, build new features and explore what's possible with Erafield's website.
 
-- `assets/`, `styles/`: recovered visual assets and shared styles (WP-02).
-- `components/`, `templates/`, `content/actions/`, `interactions/`: modular website source (WP-03/04).
-- `scripts/`, `tests/`: website-only build and verification (WP-05).
-- `dist/`: reserved local generated output, ignored by Git.
+There are also opportunities to contribute through design, content, testing and creative experimentation.
 
-No game dependencies, game builds, credentials, external app installations or deployment changes are required for this initial scaffold. Production remains manual and main-only. Do not upload this source directory. Hosted previews and live submissions are separate work packages requiring their own configuration.
+We encourage independent initiative, experimentation and collaboration.
 
-## Status
+## Visual identity
 
-WP-01 establishes the directory boundary only. No functional site generator or preview is implemented yet. Follow repository conventions and communicate material scope changes in the existing Dev–Ops discussion. No visual change.
+We've made some of Erafield's existing design elements available for everyone to use:
+
+- `assets/logo.png` — Erafield's original logo.
+- `styles/erafield.css` — Shared colors, typography and styling.
+- `components/header.html` — Shared branding and navigation.
+
+These provide a common visual foundation without limiting what we can create.
+
+## Working on the website
+
+Website development takes place in `erafield-web/`. You don't need to install or run the game.
+
+Shared design elements are available. Website build and preview tools are still in development.
+
+Keep locally generated website files in `dist/` and communicate work that may affect other contributors.
+
+## Publishing changes
+
+Our live website, [erafield.net](https://erafield.net), is maintained separately in `erafield-site/`.
+
+Development changes do not automatically appear on the live website. Do not publish the development directory directly to the live website.
+
+Publishing follows our existing deployment process and safeguards.
+
+## Artwork and assets
+
+Our shared visual elements come from the existing Erafield website at commit `befdbb5`.
+
+Please preserve existing credits and licensing information. The origins and usage rights of historical artwork have not yet been independently verified.

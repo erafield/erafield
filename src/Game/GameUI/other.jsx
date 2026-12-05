@@ -8,6 +8,7 @@ import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { bundledFlagUrl, flagEmojiFromGid, flagImageUrlFromGid } from "../../runtime/countryFlags.js";
 import { resolveChosenPolityFlag, resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { useLibraryState } from "../../runtime/library.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 
 const baseStyle = {
     position: "fixed",
@@ -175,7 +176,8 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
             // the Actions/Projects/chat panels (9998); an open panel stays on top.
             zIndex: 9997,
             height: "4rem",
-            width: "4rem",
+            width: PRIVATE_BUILD ? "min(12rem, 26vw)" : "4rem",
+            gap: PRIVATE_BUILD ? "0.5rem" : 0,
             padding: "0.48rem",
             boxSizing: "border-box",
             overflow: "hidden",
@@ -188,6 +190,8 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
             transition: `${dockStyle.transition || ""}${dockStyle.transition ? ", " : ""}background 0.15s ease`,
         }}
         >
+        {PRIVATE_BUILD && <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontFamily: "var(--ef-font-ui)", color: "var(--ef-text)", fontSize: "0.75rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayName}</span>}
+        <span style={{ width: PRIVATE_BUILD ? "3rem" : "100%", height: "100%", display: "grid", placeItems: "center", flexShrink: 0 }}>
         {flagUrl && !imageFailed ? (
             <img
             src={bundledFlagUrl(flagUrl)}
@@ -200,6 +204,7 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
         ) : (
             <FallbackBadge label={displayName} />
         )}
+        </span>
         </button>
     );
 });

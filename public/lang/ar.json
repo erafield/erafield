@@ -19886,5 +19886,13 @@
   "Provider connections can be configured locally. Requests require a separately reviewed provider origin; saving a connection does not authorize network access.": "Provider connections can be configured locally. Requests require a separately reviewed provider origin; saving a connection does not authorize network access.",
   "Save connection": "Save connection",
   "Save local connection settings": "Save local connection settings",
-  "Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy.": "Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy."
+  "Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy.": "Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy.",
+  "Advance time": "Advance time",
+  "Choose a duration": "Choose a duration",
+  "Current date is unavailable.": "Current date is unavailable.",
+  "Custom duration": "Custom duration",
+  "Duration unit": "Duration unit",
+  "Landing date is determined during Auto-jump.": "Landing date is determined during Auto-jump.",
+  "The Dispatch": "The Dispatch",
+  "The Horizon": "The Horizon"
 }

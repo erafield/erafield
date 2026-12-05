@@ -1,6 +1,8 @@
 /*! Open Historia — portions (defensive date rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./eventsWorkspace.css";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import HorizonChooser from "./HorizonChooser.jsx";
 import { createEventFlagLookup, eventMatchesSearch, eventReaderMode } from "./eventsWorkspace.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import dayjs from "dayjs";
@@ -1034,15 +1036,18 @@ const PanelChrome = ({
     onClose,
     eventMode = null,
     eventToolbar = null,
+    horizonDockStyle = null,
+    eventFooter = null,
 }) => {
     const hasHeaderText = Boolean(eyebrow || title || subtitle);
 
     return (
         <div
-        className={eventMode ? "oh-events-workspace" : undefined}
+        className={eventMode ? "oh-events-workspace" : horizonDockStyle ? "ef-horizon-panel" : undefined}
+        data-erafield-dispatch={PRIVATE_BUILD && eventMode ? "" : undefined}
         data-reading-mode={eventMode || undefined}
-        data-open={eventMode ? isOpen : undefined}
-        inert={eventMode && !isOpen ? true : undefined}
+        data-open={eventMode || horizonDockStyle ? isOpen : undefined}
+        inert={(eventMode || horizonDockStyle) && !isOpen ? true : undefined}
         style={{
             ...panelSurface,
             bottom: isOpen ? `calc(4.9rem + ${SAFE_BOTTOM})` : "-34rem",
@@ -1059,10 +1064,11 @@ const PanelChrome = ({
             opacity: isOpen ? 1 : 0,
             pointerEvents: isOpen ? "auto" : "none",
             transition: "bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease",
+            ...(horizonDockStyle ? { ...horizonDockStyle, left: "auto", bottom: "auto", top: `calc(${topOffset} + 4rem)`, height: "auto", minHeight: 0, maxHeight: `calc(${APP_HEIGHT} - ${topOffset} - 5rem - ${SAFE_BOTTOM})`, maxWidth: `calc(100vw - 1rem - ${SAFE_LEFT} - ${SAFE_RIGHT} - var(--oh-right-drawer-safe-offset, 0px))`, transition: horizonDockStyle.transition } : null),
         }}
         >
         <div
-        className={eventMode ? "oh-events-heading" : undefined}
+        className={horizonDockStyle ? "ef-horizon-heading" : eventMode ? "oh-events-heading" : undefined}
         style={{
             borderBottom: hasHeaderText ? "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))" : "none",
             flexShrink: 0,
@@ -1078,7 +1084,7 @@ const PanelChrome = ({
                 </div>
             )}
             {title && (
-                <div className={eventMode ? "oh-events-heading-title" : undefined} style={{ color: "rgba(255,255,255,0.96)", fontSize: "1rem", fontWeight: 700 }}>
+                <div className={horizonDockStyle ? "ef-horizon-heading-title" : eventMode ? "oh-events-heading-title" : undefined} style={{ color: "rgba(255,255,255,0.96)", fontSize: "1rem", fontWeight: 700 }}>
                 {title}
                 </div>
             )}
@@ -1121,9 +1127,10 @@ const PanelChrome = ({
         </div>
 
         {eventToolbar}
-        <div className={eventMode ? "oh-events-scroll" : undefined} style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.85rem", minHeight: 0, overflowY: "auto", padding: "0.95rem 1.25rem 1.25rem", scrollbarWidth: "none" }}>
+        <div className={horizonDockStyle ? "ef-horizon-scroll" : eventMode ? "oh-events-scroll" : undefined} style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.85rem", minHeight: 0, overflowY: "auto", padding: "0.95rem 1.25rem 1.25rem", scrollbarWidth: "none" }}>
         {children}
         </div>
+        {eventFooter}
         </div>
     );
 };
@@ -1579,6 +1586,9 @@ const TimelineSkipPanel = ({
     // lengths no page of a shared game can run (each answered with a line of
     // text before).
     sharedRound = null,
+    horizonDockStyle = null,
+    selectionKey = "",
+    validDate = true,
     topOffset,
     undoCount,
 }) => {
@@ -1635,7 +1645,8 @@ const TimelineSkipPanel = ({
         eyebrow=""
         isOpen={isOpen}
         onClose={onClose}
-        title="Timeline"
+        title={PRIVATE_BUILD ? "The Horizon" : "Timeline"}
+        horizonDockStyle={PRIVATE_BUILD ? horizonDockStyle : null}
         topOffset={topOffset}
         >
         <div
@@ -1731,6 +1742,14 @@ const TimelineSkipPanel = ({
             )}
             <div>In a shared game the host's timer ends each round, or enough players pressing Ready on the round bar at the top.</div>
             </div>
+            </>
+        ) : PRIVATE_BUILD ? (
+            <>
+            {isOpen && <HorizonChooser key={selectionKey} options={jumpOptions} validDate={validDate}
+                blocked={blocked || isApplyingParked || !validDate} customValue={customValue} customUnit={customUnit}
+                onValue={setCustomValue} onUnit={setCustomUnit}
+                landingLabel={days => jumpLandingLabel(currentDate, days)} onJump={onJump} onAutoJump={onAutoJump} />}
+            <RequestsTodayCaption />
             </>
         ) : (
         <>
@@ -2296,6 +2315,105 @@ const TimelineHistoryPanel = ({
         return () => clearTimeout(timer);
     }, [markedEventId]);
 
+    // One exact native reveal control set, placed outside the scroll area in erafield.
+    const revealControls = (
+                <>
+                <button
+                type="button"
+                className="oh-tap-row"
+                onClick={() => onRevealNextEvent()}
+                style={{
+                    ...ghostButtonStyle,
+                    minHeight: isTouch ? undefined : "2.5rem",
+                    width: "100%",
+                }}
+                >
+                <ChevronDownIcon />
+                <span>Next event</span>
+                </button>
+                {/* The interrupt: fast-forwards the reveal (and the staged map)
+                    to the final state. Nothing is truncated — every event stays. */}
+                <button
+                type="button"
+                className="oh-tap-row"
+                onClick={() => onRevealAll?.()}
+                style={{
+                    ...ghostButtonStyle,
+                    minHeight: isTouch ? undefined : "1.9rem",
+                    opacity: 0.75,
+                    width: "100%",
+                }}
+                >
+                <span>Skip to end ({remainingEvents} more)</span>
+                </button>
+                {/* Intervene: stop the round HERE. The revealed events are canon,
+                    the rest never happened, and the game's date is the last
+                    revealed event's — so the player's orders go out before what
+                    came next. Costs no request (AI/intervene.js). Only offered
+                    with no category filter on: the count is by reveal order. */}
+                {canIntervene && !categoryFilter && typeof onIntervene === "function" && (
+                    intervening === "asking" ? (
+                        <div
+                        style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "0.4rem",
+                            padding: "0.6rem 0.7rem",
+                            borderRadius: "0.6rem",
+                            border: "1px solid rgba(251,191,36,0.55)",
+                            background: "rgba(251,191,36,0.10)",
+                            fontSize: "0.78rem",
+                            lineHeight: 1.4,
+                        }}
+                        >
+                        {/* One whole sentence per count, the date read as the event
+                            cards read it ("Mar 1, 218 BC"), never the stored text. */}
+                        <span>
+                            {totalEvents - visibleEvents.length === 1
+                                ? `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The 1 event not yet revealed will be discarded — it never happens — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`
+                                : `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The ${totalEvents - visibleEvents.length} events not yet revealed will be discarded — they never happen — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`}
+                        </span>
+                        <div style={{ display: "flex", gap: "0.4rem" }}>
+                            <button
+                            type="button"
+                            className="oh-tap-row"
+                            onClick={handleInterveneClick}
+                            style={{ ...ghostButtonStyle, flex: 1, minHeight: isTouch ? undefined : "2rem", border: "1px solid rgba(251,191,36,0.8)", background: "rgba(251,191,36,0.22)" }}
+                            >
+                            <span>Stop here</span>
+                            </button>
+                            <button
+                            type="button"
+                            className="oh-tap-row"
+                            onClick={() => setInterveneState({ recordId: record.id, state: "idle" })}
+                            style={{ ...ghostButtonStyle, flex: 1, minHeight: isTouch ? undefined : "2rem", opacity: 0.8 }}
+                            >
+                            <span>Keep going</span>
+                            </button>
+                        </div>
+                        </div>
+                    ) : (
+                        <button
+                        type="button"
+                        className="oh-tap-row"
+                        onClick={handleInterveneClick}
+                        disabled={intervening === "working"}
+                        title="Stop the round here: what is revealed happened, what is not never does, and you act before it."
+                        style={{
+                            ...ghostButtonStyle,
+                            minHeight: isTouch ? undefined : "1.9rem",
+                            opacity: intervening === "working" ? 0.7 : 0.9,
+                            width: "100%",
+                            cursor: intervening === "working" ? "default" : "pointer",
+                        }}
+                        >
+                        <span>{intervening === "working" ? "Stopping the round…" : "✋ Intervene here"}</span>
+                        </button>
+                    )
+                )}
+                </>
+    );
+
     return (
         <PanelChrome
         eyebrow=""
@@ -2311,9 +2429,10 @@ const TimelineHistoryPanel = ({
             rangeLabel={record.rangeLabel || ""}
             />
         ) : (record?.rangeLabel || "")}
-        title="Events"
+        title={PRIVATE_BUILD ? "The Dispatch" : "Events"}
         topOffset={topOffset}
         eventMode={mode}
+        eventFooter={PRIVATE_BUILD && !archiveMode && record && totalEvents > 0 && hasMoreEvents ? <div className="ef-dispatch-reveal">{revealControls}</div> : null}
         eventToolbar={
             <div className="oh-events-toolbar">
                 <div className="oh-events-mode-row" role="group" aria-label="Reading mode">
@@ -2503,103 +2622,7 @@ const TimelineHistoryPanel = ({
             })}
             </div>
             </div>
-            {hasMoreEvents && (
-                <>
-                <button
-                type="button"
-                className="oh-tap-row"
-                onClick={() => onRevealNextEvent()}
-                style={{
-                    ...ghostButtonStyle,
-                    minHeight: isTouch ? undefined : "2.5rem",
-                    width: "100%",
-                }}
-                >
-                <ChevronDownIcon />
-                <span>Next event</span>
-                </button>
-                {/* The interrupt: fast-forwards the reveal (and the staged map)
-                    to the final state. Nothing is truncated — every event stays. */}
-                <button
-                type="button"
-                className="oh-tap-row"
-                onClick={() => onRevealAll?.()}
-                style={{
-                    ...ghostButtonStyle,
-                    minHeight: isTouch ? undefined : "1.9rem",
-                    opacity: 0.75,
-                    width: "100%",
-                }}
-                >
-                <span>Skip to end ({remainingEvents} more)</span>
-                </button>
-                {/* Intervene: stop the round HERE. The revealed events are canon,
-                    the rest never happened, and the game's date is the last
-                    revealed event's — so the player's orders go out before what
-                    came next. Costs no request (AI/intervene.js). Only offered
-                    with no category filter on: the count is by reveal order. */}
-                {canIntervene && !categoryFilter && typeof onIntervene === "function" && (
-                    intervening === "asking" ? (
-                        <div
-                        style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "0.4rem",
-                            padding: "0.6rem 0.7rem",
-                            borderRadius: "0.6rem",
-                            border: "1px solid rgba(251,191,36,0.55)",
-                            background: "rgba(251,191,36,0.10)",
-                            fontSize: "0.78rem",
-                            lineHeight: 1.4,
-                        }}
-                        >
-                        {/* One whole sentence per count, the date read as the event
-                            cards read it ("Mar 1, 218 BC"), never the stored text. */}
-                        <span>
-                            {totalEvents - visibleEvents.length === 1
-                                ? `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The 1 event not yet revealed will be discarded — it never happens — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`
-                                : `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The ${totalEvents - visibleEvents.length} events not yet revealed will be discarded — they never happen — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`}
-                        </span>
-                        <div style={{ display: "flex", gap: "0.4rem" }}>
-                            <button
-                            type="button"
-                            className="oh-tap-row"
-                            onClick={handleInterveneClick}
-                            style={{ ...ghostButtonStyle, flex: 1, minHeight: isTouch ? undefined : "2rem", border: "1px solid rgba(251,191,36,0.8)", background: "rgba(251,191,36,0.22)" }}
-                            >
-                            <span>Stop here</span>
-                            </button>
-                            <button
-                            type="button"
-                            className="oh-tap-row"
-                            onClick={() => setInterveneState({ recordId: record.id, state: "idle" })}
-                            style={{ ...ghostButtonStyle, flex: 1, minHeight: isTouch ? undefined : "2rem", opacity: 0.8 }}
-                            >
-                            <span>Keep going</span>
-                            </button>
-                        </div>
-                        </div>
-                    ) : (
-                        <button
-                        type="button"
-                        className="oh-tap-row"
-                        onClick={handleInterveneClick}
-                        disabled={intervening === "working"}
-                        title="Stop the round here: what is revealed happened, what is not never does, and you act before it."
-                        style={{
-                            ...ghostButtonStyle,
-                            minHeight: isTouch ? undefined : "1.9rem",
-                            opacity: intervening === "working" ? 0.7 : 0.9,
-                            width: "100%",
-                            cursor: intervening === "working" ? "default" : "pointer",
-                        }}
-                        >
-                        <span>{intervening === "working" ? "Stopping the round…" : "✋ Intervene here"}</span>
-                        </button>
-                    )
-                )}
-                </>
-            )}
+            {!PRIVATE_BUILD && hasMoreEvents && revealControls}
             {/* Once the whole turn is revealed: what was written but kept off
                 the timeline, so no card watched arriving just disappears. */}
             {!live && !hasMoreEvents && <FiledEventsSection events={record.filedEvents ?? []} />}
@@ -4145,6 +4168,9 @@ const DateWidget = ({
         progressStartedAt={progressStartedAt}
         sceneInProgress={sceneInProgress}
         sharedRound={sharedDays > 0 || inSharedGame() ? { days: sharedDays } : null}
+        horizonDockStyle={dockStyle}
+        selectionKey={`${activeGame?.id || ""}:${currentDate}:${gameData?.round || 0}`}
+        validDate={hasValidGameDate}
         topOffset={topOffset}
         undoCount={undoCount}
         />
@@ -4192,6 +4218,20 @@ const DateWidget = ({
         restorePointMissing={restorePointMissing && !olderTurnRecord}
         />
 
+        {PRIVATE_BUILD ? (
+        <div className="ef-timeline-strip" style={{ ...widgetSurface, ...dockStyle, top: topOffset, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : "min(29rem, calc(100vw - 8rem))", height: isMobile ? "3.2rem" : "3.5rem" }}>
+            <CountryStack className="ef-timeline-date" {...(countryButton ? { type: "button", onClick: onToggleCountry, "aria-expanded": countryOpen } : null)}>
+                {isMobile && playerCountry && <span className="ef-timeline-country">{playerCountry}</span>}
+                <span>{displayDate}</span>
+            </CountryStack>
+            <button type="button" className="ef-button" aria-expanded={openPanel === "history"} onClick={() => togglePanel("history")}>Events</button>
+            <button type="button" className="ef-button" data-variant="primary" aria-expanded={openPanel === "skip"}
+                onClick={() => { if (isLoading) setPanel("skip"); else togglePanel("skip"); }}>
+                {isLoading ? <SpinnerRing size={15} tone="currentColor" /> : null}
+                <span>{sharedDays > 0 || inSharedGame() ? "Timeline" : "Advance time"}</span>
+            </button>
+        </div>
+        ) : (
         <div
         style={{
             ...widgetSurface,
@@ -4303,6 +4343,7 @@ const DateWidget = ({
         {isLoading ? <SpinnerRing size={15} tone="rgba(255,255,255,0.28)" /> : "\u00BB"}
         </button>
         </div>
+        )}
         </>
     );
 };

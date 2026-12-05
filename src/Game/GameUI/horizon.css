@@ -1,0 +1,31 @@
+/* Private gameplay surfaces only; authoring and inherited UI remain intact. */
+.ef-timeline-strip { box-sizing:border-box; gap: .45rem !important; color:var(--ef-text) !important; font-family:var(--ef-font-ui) !important; }
+.ef-timeline-strip .ef-button { min-height:2.2rem; white-space:normal; padding:.35rem .65rem; }
+.ef-timeline-date { min-width:0; flex:1; text-align:center; font-variant-numeric:tabular-nums; font-size:.88rem; font-weight:650; overflow-wrap:anywhere; }
+.ef-timeline-date[role="button"], button.ef-timeline-date { background:none; border:0; color:inherit; font-family:inherit; cursor:pointer; padding:0; }
+.ef-timeline-country { display:block; font-size:.67rem; font-weight:700; color:var(--ef-accent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ef-timeline-strip .ef-button[aria-expanded="true"], .ef-horizon-chooser .ef-button[aria-pressed="true"] { border-color:var(--ef-accent); background:var(--ef-selection); color:var(--ef-text); }
+.ef-timeline-strip .ef-button[data-variant="primary"][aria-expanded="true"] { background:var(--ef-accent); color:var(--ef-accent-ink); }
+.ef-horizon-panel { box-sizing:border-box; border-radius:var(--ef-radius) !important; background:var(--ef-surface) !important; color:var(--ef-text) !important; font-family:var(--ef-font-ui) !important; }
+.ef-horizon-panel[data-open="false"] { visibility:hidden; }
+.ef-horizon-panel .ef-horizon-heading { padding:.65rem .85rem !important; background:var(--ef-surface-inset); }
+.ef-horizon-heading-title { font:500 1.45rem/1.1 var(--ef-font-editorial) !important; color:var(--ef-text) !important; }
+.ef-horizon-panel .ef-horizon-scroll { padding:.7rem .85rem .85rem !important; scrollbar-width:thin !important; }
+.ef-horizon-chooser { display:grid; gap:.65rem; width:100%; min-width:0; }
+.ef-horizon-presets { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.35rem; }
+.ef-horizon-preset { display:flex; flex-direction:column; gap:.15rem; min-height:3.2rem; padding:.45rem .25rem; }
+.ef-horizon-preset .ef-caption { font-size:.66rem; font-variant-numeric:tabular-nums; }
+.ef-horizon-custom { display:grid; gap:.25rem; }
+.ef-horizon-custom-inputs { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:.35rem; }
+.ef-horizon-custom-inputs :is(input,select) { background:var(--ef-surface-inset); color:var(--ef-text); border:1px solid var(--ef-border); border-radius:var(--ef-radius); font:inherit; min-width:0; padding:.4rem; }
+.ef-horizon-auto { justify-content:space-between; }
+.ef-horizon-confirmation { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; border-top:1px solid var(--ef-border); padding-top:.65rem; font-size:.82rem; }
+.ef-horizon-confirmation > div { flex:1; min-width:7rem; }
+.ef-horizon-panel :is(button,input,select):focus-visible,.ef-timeline-strip :is(button):focus-visible { outline:2px solid var(--ef-focus); outline-offset:2px; }
+@media (max-width:640px) {
+  .ef-horizon-presets { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ef-timeline-strip { gap:.25rem !important; }
+  .ef-timeline-strip .ef-button { font-size:.72rem; padding:.3rem .4rem; }
+  .ef-timeline-date { font-size:.73rem; }
+}
+@media (prefers-reduced-motion:reduce) { .ef-horizon-panel,.ef-timeline-strip { transition:none !important; } }

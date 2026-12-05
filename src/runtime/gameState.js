@@ -4921,9 +4921,11 @@ export const readWorldStateView = async ({ force = false } = {}) => {
   return normalized;
 };
 
-export const readWorldState = async ({ force = false } = {}) => {
+export const readWorldState = async ({ force = false, strict = false } = {}) => {
+  const raw=await readJson(JSON_URLS.world, strict?{force}:{defaultValue:WORLD_DEFAULTS,force});
+  if(strict&&(!raw||typeof raw!=="object"||Array.isArray(raw)))throw new Error("The world could not be read; nothing was changed.");
   const world = withMapClaims(
-    normalizeWorldState(await readJson(JSON_URLS.world, { defaultValue: WORLD_DEFAULTS, force })),
+    normalizeWorldState(raw),
     getPrimedScenarioRegionCatalog(),
   );
   noteMapMeasure(world);
@@ -5377,7 +5379,7 @@ export const mutateCanonicalTurnState = (mutator, {
 // changed after the call was made. `fence`: see underFence.
 const RUNTIME_DOCUMENTS = {
   world: {
-    read: () => readWorldState({ force: true }),
+    read: ({strictRead=false}={}) => readWorldState({ force: true,strict:strictRead }),
     write: (value, options) => writeWorldState(value, options),
   },
   chats: {
@@ -5430,6 +5432,7 @@ const RUNTIME_DOCUMENTS = {
 export const mutateRuntimeDocument = (key, mutator, {
   guardRuntimeGeneration = true,
   fence = null,
+  strictRead = false,
   ...writeOptions
 } = {}) => {
   const document = RUNTIME_DOCUMENTS[key];
@@ -5447,7 +5450,7 @@ export const mutateRuntimeDocument = (key, mutator, {
     assertRuntimeGeneration();
     if (writeOptions.expectedActor) assertActorIdentity(writeOptions.expectedActor,
       normalizeGameData(await readJson(JSON_URLS.game,{force:true})));
-    const current = await document.read();
+    const current = await document.read({strictRead});
     const next = await apply(current);
     assertRuntimeGeneration();
     if (next === null || next === undefined) return null;

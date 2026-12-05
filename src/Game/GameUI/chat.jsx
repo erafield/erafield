@@ -25,7 +25,7 @@ import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { assertNoTurnRunning, isChatGenerationLikely, subscribeChatGeneration } from "../AI/simulationStatus.js";
 import {
     COLLECTION_FOCI, MAX_ACTIVE_SPIES, OPERATION_INSTRUCTIONS_MAX, OPERATION_KINDS, activeSpies, cancelOperation, deploySpy, expelSpy,
-    foreignSpies, intelligenceOf, normalizeIntercepts, normalizeSpies, operationCaptureChance, operationSuccessChance, orderOperation,
+    foreignSpies, intelligenceOf, ratedIntelligenceOf, normalizeIntercepts, normalizeSpies, operationCaptureChance, operationSuccessChance, orderOperation,
     recallSpy, redactExchange, setCoverStory, setSpyFocus, signalClarity, turnSpy,
 } from "../../runtime/spycraft.js";
 import { isSeal, newSeal, openExchange, openPoliticalAssessment } from "../../runtime/spySeal.js";
@@ -50,7 +50,7 @@ import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { fetchCommunityFlags, loadCommunityFlagDataUrl } from "../../runtime/communityFlags.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, writeWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
+import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, writeWorldState, mutateWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
 import { describeRole, livePuppetsFor, puppetKindLabel } from "../../runtime/puppets.js";
 import { buildThreadCatchUp } from "../AI/conversationCatchUp.js";
 import { spyOperationOps } from "../../runtime/projects.js";
@@ -58,7 +58,7 @@ import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { chatTextDirection } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
 import { compareGameDates, formatGameDateReadable, normalizeGameDate, parseGameDate } from "../../runtime/gameDates.js";
-import { getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
+import { deepEqual, getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { hasActorControl, playerChatsFor, playerWriteOptions, mergeActorChatSnapshot } from "../../runtime/playerControlActions.js";
 import { UNSEEN_EVENTS_CHANGED, withoutUnseenChats, withoutUnseenIntercepts, withoutUnseenMessages } from "../../runtime/unseenEvents.js";
@@ -83,6 +83,13 @@ import "./diplomacyInbox.css";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { correspondenceSendKey, localCorrespondenceStorage, readCorrespondenceLayout, remainingUnreadAfterContacts, writeCorrespondenceLayout } from "./correspondencePresentation.js";
 import "./notificationInbox.css";
+import IntelligenceArchive from "./IntelligenceArchive.jsx";
+import { admittedIntercepts, admittedDocuments, buildIntelligenceArchive, intelligenceReceiptScope } from "./intelligenceArchiveModel.js";
+import { applyBureauCommand } from "./intelligenceCommands.js";
+import { assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { controlSessionIsCurrent } from "../../runtime/playerControlSession.js";
+import { useTurnRunning } from "./useTurnRunning.js";
+import "./intelligenceBureau.css";
 import {chatMessageCount,isChatUnread,isIncomingDiplomaticMessage,foreignChatSender,notificationPreview,unreadNotificationItems,markNotificationItemsRead} from "./notificationInbox.js";
 
 // Who the player is and when it is: all this panel reads of game.json.
@@ -3324,16 +3331,17 @@ const ClarityMeter = ({ clarity }) => {
     );
 };
 
-const InterceptView = ({ target, exchange, clarity, seal, onBack }) => {
-    const [opened, setOpened] = useState(null);
+const InterceptView = ({ target, exchange, clarity, seal, onBack, receiptRead, onReceipt }) => {
+    const [openedSnapshot,setOpenedSnapshot]=useState(null);
+    const opened=openedSnapshot?.exchange===exchange&&openedSnapshot.seal===seal?openedSnapshot.value:null;
     useEffect(() => {
         let live = true;
         // No seal (a record from before sealing) reads as-is; otherwise open it here
         // and nowhere else. The plaintext lives in this component's state only for
         // as long as the view is on screen.
         (isSeal(seal) ? openExchange(seal, exchange) : Promise.resolve(exchange))
-            .then((value) => { if (live) setOpened(value); })
-            .catch(() => { if (live) setOpened(exchange); });
+            .then((value) => { if (live) setOpenedSnapshot({exchange,seal,value}); })
+            .catch(() => { if (live) setOpenedSnapshot({exchange,seal,value:{...exchange,messages:[]}}); });
         return () => { live = false; };
     }, [exchange, seal]);
     const shown = useMemo(() => redactExchange(opened ?? { ...exchange, messages: [] }, clarity), [opened, exchange, clarity]);
@@ -3347,6 +3355,7 @@ const InterceptView = ({ target, exchange, clarity, seal, onBack }) => {
         </div>
         </div>
         <div style={{ padding: "0.6rem 1rem 0.2rem", flexShrink: 0 }}><ClarityMeter clarity={clarity} /></div>
+        {onReceipt && <div className="ef-intel-receipt-controls"><button type="button" className="ef-intel-btn" disabled={!receiptRead&&(!opened||!opened.messages?.length||opened.messages.some(message=>!message.text||message.text==="[unreadable]"))} onClick={()=>onReceipt(!receiptRead)}>{receiptRead?"Mark unread":"Mark read"}</button></div>}
         <div style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: "0.6rem 1rem 1rem", display: "flex", flexDirection: "column", gap: "0.55rem" }}>
         {shown.messages.map((message, index) => {
             const mine = message.speaker === target;
@@ -3380,7 +3389,7 @@ const intelCard = ({ tone = "neutral" } = {}) => {
 const IntelligenceStatCard = ({ label, value, hint = "", tone = "neutral" }) => {
     const colors = intelCard({ tone });
     return (
-        <div style={{ minWidth: 0, padding: ".7rem .8rem", borderRadius: 10, background: colors.bg, border: `1px solid ${colors.border}` }}>
+        <div className={PRIVATE_BUILD?"ef-intel-stat":undefined} style={{ minWidth: 0, padding: ".7rem .8rem", borderRadius: 10, background: colors.bg, border: `1px solid ${colors.border}` }}>
             <div style={{ fontSize: ".58rem", letterSpacing: ".08em", textTransform: "uppercase", color: "rgba(255,255,255,.38)", fontWeight: 750 }}>{label}</div>
             <div style={{ marginTop: ".22rem", fontSize: ".9rem", fontWeight: 800, color: colors.value }}>{value}</div>
             {hint && <div style={{ marginTop: ".2rem", fontSize: ".6rem", color: "rgba(255,255,255,.34)", lineHeight: 1.35 }}>{hint}</div>}
@@ -3475,7 +3484,7 @@ const IntelligenceAssessmentPanel = ({ assessment }) => {
         );
     }
     return (
-        <div style={{ fontSize: ".68rem", lineHeight: 1.5, color: "rgba(255,255,255,.66)" }}>
+        <div className={PRIVATE_BUILD?"ef-intel-assessment":undefined} style={{ fontSize: ".68rem", lineHeight: 1.5, color: "rgba(255,255,255,.66)" }}>
             {assessment.summary && <div>{assessment.summary}</div>}
             {(assessment.confidence || assessment.source || assessment.gatheredAt) && (
                 <div style={{ marginTop: ".35rem", color: "rgba(255,255,255,.42)", fontSize: ".61rem" }}>
@@ -3484,8 +3493,8 @@ const IntelligenceAssessmentPanel = ({ assessment }) => {
             )}
             {Array.isArray(assessment.findings) && assessment.findings.length > 0 && (
                 <div style={{ marginTop: ".4rem", display: "flex", flexDirection: "column", gap: ".22rem" }}>
-                    {assessment.findings.slice(0, 6).map((finding, index) => (
-                        <div key={`${finding.topic || "finding"}-${index}`}>- {finding.topic ? <><strong style={{ color: "rgba(255,255,255,.78)" }}>{finding.topic}: </strong>{finding.text}</> : finding.text}</div>
+                    {assessment.findings.slice(0, PRIVATE_BUILD ? 12 : 6).map((finding, index) => (
+                        <div key={`${finding.topic || "finding"}-${index}`}>- {finding.topic ? <><strong style={{ color: "rgba(255,255,255,.78)" }}>{finding.topic}: </strong>{finding.text}</> : finding.text}{PRIVATE_BUILD&&finding.confidence&&<span className="ef-intel-muted"> · {finding.confidence}</span>}</div>
                     ))}
                 </div>
             )}
@@ -3548,7 +3557,7 @@ const operationTone = (record) => {
     return "rgba(255,255,255,.55)";
 };
 
-const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onOrder, onCancel, inputStyle }) => {
+const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onOrder, onCancel, inputStyle, disabled = false }) => {
     const kind = draft?.kind || "sabotage";
     const text = draft?.text || "";
     const assets = spy.assets?.length ?? 0;
@@ -3556,10 +3565,10 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
     const capture = operationCaptureChance(kind, myIntel, targetIntel, { succeeded: true, assets });
     const selectStyle = { ...inputStyle, width: "auto", flexShrink: 0, cursor: "pointer" };
     return (
-        <div style={{ marginTop: ".5rem", paddingTop: ".5rem", borderTop: "1px solid rgba(255,255,255,.06)", display: "flex", flexDirection: "column", gap: ".42rem" }}>
+        <div className={PRIVATE_BUILD?"ef-intel-network-orders":undefined} style={{ marginTop: ".5rem", paddingTop: ".5rem", borderTop: "1px solid rgba(255,255,255,.06)", display: "flex", flexDirection: "column", gap: ".42rem" }}>
             <label style={{ display: "flex", alignItems: "center", gap: ".45rem", fontSize: ".62rem", color: "rgba(255,255,255,.5)" }}>
-                <span style={{ flexShrink: 0 }}>Collect on</span>
-                <select value={spy.focus || "diplomacy"} onChange={(e) => onFocus(e.target.value)} style={selectStyle}>
+                <span style={{ flexShrink: 0 }}>{PRIVATE_BUILD?"Standing collection focus":"Collect on"}</span>
+                <select disabled={disabled} value={spy.focus || "diplomacy"} onChange={(e) => onFocus(e.target.value)} style={selectStyle}>
                     {COLLECTION_FOCI.map((focus) => <option key={focus} value={focus}>{FOCUS_LABELS[focus]}</option>)}
                 </select>
             </label>
@@ -3568,29 +3577,30 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
                     Recruited sources: <span data-no-translate>{spy.assets.map((asset) => asset.who).join(" · ")}</span>
                 </div>
             )}
+            {PRIVATE_BUILD&&<div className="ef-intel-kicker">Pending mission</div>}
             {spy.mission ? (
                 <div style={{ display: "flex", alignItems: "center", gap: ".5rem", padding: ".42rem .5rem", borderRadius: 7, background: "rgba(245,158,11,.07)", border: "1px solid rgba(245,158,11,.22)" }}>
                     <div style={{ flex: 1, minWidth: 0, fontSize: ".62rem", lineHeight: 1.45, color: "rgba(255,255,255,.7)" }}>
                         <strong style={{ color: "#fde68a" }}>{OPERATION_LABELS[spy.mission.kind]}</strong>{" — "}<span data-no-translate>{spy.mission.instructions}</span>
                         <div style={{ color: "rgba(255,255,255,.4)" }}>Carried out during the next time skip.</div>
                     </div>
-                    <button className="oh-tap-row" onClick={onCancel} style={spyBtn(false)}>Cancel order</button>
+                    <button className="oh-tap-row" onClick={onCancel} disabled={disabled} style={spyBtn(false)}>Cancel order</button>
                 </div>
             ) : (
                 <>
-                    <div style={{ display: "flex", gap: ".4rem", alignItems: "center", flexWrap: "wrap" }}>
-                        <select aria-label="Operation" value={kind} onChange={(e) => onDraft({ kind: e.target.value, text })} style={selectStyle}>
+                    <div className={PRIVATE_BUILD?"ef-intel-mission":undefined} style={{ display: "flex", gap: ".4rem", alignItems: "center", flexWrap: "wrap" }}>
+                        <select disabled={disabled} aria-label="Operation" value={kind} onChange={(e) => onDraft({ kind: e.target.value, text })} style={selectStyle}>
                             {OPERATION_KINDS.map((option) => <option key={option} value={option}>{OPERATION_LABELS[option]}</option>)}
                         </select>
-                        <input
+                        {PRIVATE_BUILD ? <><textarea aria-label="Mission instructions" disabled={disabled} rows={3} value={text} maxLength={OPERATION_INSTRUCTIONS_MAX} onChange={e=>onDraft({kind,text:e.target.value})} placeholder={OPERATION_PLACEHOLDERS[kind]} style={inputStyle}/><div className="ef-intel-count" data-no-translate="">{text.length} / {OPERATION_INSTRUCTIONS_MAX}</div><div className="ef-intel-muted">One mission for the next time skip. Standing collection continues independently.</div></> : <input
                             value={text}
                             maxLength={OPERATION_INSTRUCTIONS_MAX}
                             onChange={(e) => onDraft({ kind, text: e.target.value })}
                             onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) { e.preventDefault(); onOrder(); } }}
                             placeholder={OPERATION_PLACEHOLDERS[kind]}
                             style={{ ...inputStyle, flex: "1 1 10rem", width: "auto", minWidth: 0 }}
-                        />
-                        <button className="oh-tap-row" onClick={onOrder} disabled={!text.trim()} style={{ ...spyBtn(true), ...(text.trim() ? {} : { opacity: .45, cursor: "default" }) }}>Give the order</button>
+                        />}
+                        <button className="oh-tap-row" onClick={onOrder} disabled={disabled||!text.trim()} style={{ ...spyBtn(true), ...(text.trim() ? {} : { opacity: .45, cursor: "default" }) }}>Give the order</button>
                     </div>
                     <div style={{ display: "flex", gap: ".3rem", flexWrap: "wrap", fontSize: ".58rem", color: "rgba(255,255,255,.38)" }}>
                         <span>Odds of success:</span><strong style={{ color: "rgba(255,255,255,.62)" }}>{successLabel(success)}</strong>
@@ -3603,12 +3613,48 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
     );
 };
 
-const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOpen = true }) => {
+const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOpen = true, identity, campaignId }) => {
     const world                       = useRuntimeState("world");
     const filedIntercepts             = useRuntimeState("intercepts", normalizeIntercepts);
     const unseen                      = useUnseenEventIds();
-    const intercepts                  = useMemo(() => withoutUnseenIntercepts(filedIntercepts, unseen), [filedIntercepts, unseen]);
-    const [openedAssessments, setOpenedAssessments] = useState({});
+    const intercepts = useMemo(() => PRIVATE_BUILD ? admittedIntercepts(filedIntercepts,unseen) : withoutUnseenIntercepts(filedIntercepts, unseen), [filedIntercepts, unseen]);
+    const [assessmentSnapshot,setAssessmentSnapshot]=useState(null);
+    const openedAssessments=assessmentSnapshot?.source===intercepts&&assessmentSnapshot.seal===world?.spySeal&&(!PRIVATE_BUILD||panelOpen)?assessmentSnapshot.table:{};
+    const [archiveRequest,setArchiveRequest]=useState(null);
+    const [networkMode,setNetworkMode]=useState("field");
+    const [networkId,setNetworkId]=useState("");
+    const [countryFilter,setCountryFilter]=useState("all");
+    const [commandBusy,setCommandBusy]=useState(false);
+    const [scopeReady,setScopeReady]=useState(false);
+    const [scopeError,setScopeError]=useState("");
+    const [scopeRetry,setScopeRetry]=useState(0);
+    const actorRevision=identity?.playerControl?.revision??0;
+    useEffect(()=>{
+        if(!PRIVATE_BUILD||!panelOpen||!campaignId||!playerCountry)return undefined;
+        let live=true;
+        const verify=async()=>{
+            if(!controlSessionIsCurrent(campaignId,actorRevision))throw new Error("Intelligence access is no longer current.");
+            const captured=playerWriteOptions(identity,campaignId);
+            assertActorStamp(captured.expectedActor,await readJson(JSON_URLS.game,{force:true}));
+            // Confirm the current page's native sidecar before admitting records.
+            // A failed read must not validate a previous actor's cached table.
+            const [filed,checkedWorld]=await Promise.all([readJson(JSON_URLS.intercepts,{force:true}).catch(err=>{if(err?.status===404)return {};throw err;}),readWorldState({force:true,strict:true})]);
+            if(!filed||typeof filed!=="object"||Array.isArray(filed))throw new Error("Intelligence records could not be read.");
+            await refreshRuntimeState(["world","intercepts"]);
+            assertActorStamp(captured.expectedActor,await readJson(JSON_URLS.game,{force:true}));
+            const liveWorld=getRuntimeSlice("world");
+            if(!liveWorld||!deepEqual(getRuntimeSlice("intercepts",normalizeIntercepts),normalizeIntercepts(filed))||!deepEqual([liveWorld.spySeal,normalizeSpies(liveWorld.spies),liveWorld.reports],[checkedWorld.spySeal,normalizeSpies(checkedWorld.spies),checkedWorld.reports]))throw new Error("Intelligence records changed during the read.");
+            if(live&&getLibraryState()?.activeGameId===campaignId&&controlSessionIsCurrent(campaignId,actorRevision)){setScopeError("");setScopeReady(true);}
+        };
+        void verify().catch(()=>{if(live){setScopeReady(false);setScopeError("Intelligence records could not be verified. Retry the read.");}});
+        return()=>{live=false;};
+        // Scope is remounted for a different actor/campaign. Clock changes are
+        // handled by native reveal/record subscriptions, not a second archive.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    },[campaignId,playerCountry,actorRevision,panelOpen,scopeRetry]);
+    const commandLock=useRef(false);
+    const turnRunning=useTurnRunning(panelOpen&&PRIVATE_BUILD);
+    const disabled=PRIVATE_BUILD&&(turnRunning||commandBusy||!scopeReady||!identity?.country||!world);
     const [open, setOpen]             = useState(null); // { target, exchange }
     const [choosing, setChoosing]     = useState(false);
     const landHolders = useLandHolders(choosing);
@@ -3626,9 +3672,10 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const isMobile = useIsMobile();
 
     useEffect(() => { void refreshRuntimeState(["world", "intercepts"]); }, []);
-    useEffect(() => { void ensureCountryAssessed(playerCountry, { reason: "intelligence workspace" }); }, [playerCountry]);
+    useEffect(() => { if(!PRIVATE_BUILD)void ensureCountryAssessed(playerCountry, { reason: "intelligence workspace" }); }, [playerCountry]);
 
     useEffect(() => {
+        if(PRIVATE_BUILD&&(!panelOpen||!scopeReady))return undefined;
         let live = true;
         const openAssessments = async () => {
             const next = {};
@@ -3637,34 +3684,34 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                 if (politicalAssessment && isSeal(world?.spySeal)) {
                     politicalAssessment = await openPoliticalAssessment(world.spySeal, entry.reportId, politicalAssessment);
                 }
-                next[target] = { ...entry, ...(politicalAssessment ? { politicalAssessment } : {}) };
+                const {politicalAssessment:_raw,...rest}=entry;
+                if(PRIVATE_BUILD&&(politicalAssessment?.cipher||politicalAssessment?.summary==="[unreadable]"))politicalAssessment=null;
+                next[target] = { ...rest, ...(politicalAssessment ? { politicalAssessment } : {}) };
             }
-            if (live) setOpenedAssessments(next);
+            if (live) setAssessmentSnapshot({source:intercepts,seal:world?.spySeal,table:next});
         };
-        void openAssessments();
+        void openAssessments().catch(()=>{if(live)setAssessmentSnapshot(null);});
         return () => { live = false; };
-    }, [intercepts, world?.spySeal]);
+    }, [intercepts, world?.spySeal,panelOpen,scopeReady]);
 
     const myIntel = intelligenceOf(world, playerCountry);
     const spies = activeSpies(world).filter((spy) => !spy.owner || spy.owner === playerCountry);
     const foreign = foreignSpies(world, playerCountry);
     const visibleForeign = foreign.filter((spy) => spy.status !== "active");
-    const history = normalizeSpies(world?.spies).filter((spy) => (!spy.owner || spy.owner === playerCountry) && (spy.status === "exposed" || spy.status === "dead")).slice(-3);
+    const history = normalizeSpies(world?.spies).filter((spy) => (!spy.owner || spy.owner === playerCountry) && (spy.status === "exposed" || spy.status === "dead")).slice(PRIVATE_BUILD?0:-3);
     const caughtUnknown = normalizeSpies(world?.spies).filter((spy) => sameCountry(spy.target, playerCountry) && spy.status === "dead").slice(-3);
     const operationLog = normalizeSpies(world?.spies)
         .filter((spy) => !spy.owner || spy.owner === playerCountry)
         .flatMap((spy) => (spy.operations || []).map((record) => ({ ...record, target: spy.target, spyId: spy.id })))
         .sort((a, b) => (b.round - a.round) || String(b.date).localeCompare(String(a.date)))
-        .slice(0, 8);
-    const readableReports = useMemo(() => documentsReadableBy(world?.reports, playerCountry).slice(0, 36), [world?.reports, playerCountry]);
+        .slice(0, PRIVATE_BUILD?undefined:8);
+    const readableReports = useMemo(() => PRIVATE_BUILD?admittedDocuments(world?.reports,playerCountry,unseen):documentsReadableBy(world?.reports, playerCountry).slice(0,36), [world?.reports, playerCountry,unseen]);
     const [storyDraft, setStoryDraft] = useState({});
     const [orderDraft, setOrderDraft] = useState({});
     const [savedFlash, setSavedFlash] = useState("");
 
     const countryByName = (name) => countries.find((country) => sameCountry(country.name, name)) || { name };
-    const countryRows = useMemo(() => countries
-        .filter((country) => !sameCountry(country.name, playerCountry))
-        .sort((a, b) => String(a.name).localeCompare(String(b.name))), [countries, playerCountry]);
+    const countryRows = useMemo(() => {const rows=countries.filter(country=>!sameCountry(country.name,playerCountry));if(PRIVATE_BUILD){for(const name of Object.keys(intercepts||{}))if(!sameCountry(name,playerCountry)&&!rows.some(country=>sameCountry(country.name,name)))rows.push({name,retainedOnly:true});}return rows.sort((a,b)=>String(a.name).localeCompare(String(b.name)));},[countries,playerCountry,intercepts]);
 
     useEffect(() => {
         if (selectedCountry && countryRows.some((country) => sameCountry(country.name, selectedCountry))) return;
@@ -3682,6 +3729,23 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         const answer = await requestFromHost("agent", { target: "", spy: "", story: "", ...fields });
         if (!answer.ok) throw new Error(answer.error || "The host did not take the order.");
     };
+    const commitPrivateAgent = async (fields) => {
+        if(commandLock.current||disabled)throw new Error("Intelligence orders are unavailable while another command or turn is running.");
+        commandLock.current=true;setCommandBusy(true);
+        try{
+            assertNoTurnRunning();
+            if(inSharedGame()){await askHostForAgent(fields);return;}
+            const options=playerWriteOptions(identity,campaignId);
+            const expected=normalizeSpies(world?.spies).find(spy=>spy.id===fields.spy);
+            await mutateWorldState(async fresh=>{
+                assertNoTurnRunning();
+                assertActorStamp(options.expectedActor,await readGameData({force:true}));
+                if(getLibraryState()?.activeGameId!==campaignId||!controlSessionIsCurrent(campaignId,options.expectedActor.revision))throw new Error("Active campaign changed.");
+                assertNoTurnRunning();
+                return applyBureauCommand(fresh,fields,{viewer:playerCountry,date:gameDate,known:name=>candidates.some(country=>sameCountry(country.name,name)),expected});
+            },{...options,strictRead:true});
+        }finally{commandLock.current=false;setCommandBusy(false);}
+    };
     const commitSpies = async (next) => {
         assertNoTurnRunning();
         const fresh = await readWorldState({ force: true });
@@ -3696,7 +3760,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const handleExpel = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "expel", spy: spy.id });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"expel",spy:spy.id});
+            else if (inSharedGame()) await askHostForAgent({ op: "expel", spy: spy.id });
             else await commitSpies(expelSpy(world, spy.id, { date: gameDate }));
             void ensureCountryAssessed(spy.owner, { reason: "foreign agent expelled" });
         } catch (err) { setError(err?.message || String(err)); }
@@ -3704,7 +3769,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const handleTurn = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "turn", spy: spy.id, story: String(storyDraft[spy.id] || "").slice(0, 300) });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"turn",spy:spy.id,story:String(storyDraft[spy.id]||"").slice(0,300)});
+            else if (inSharedGame()) await askHostForAgent({ op: "turn", spy: spy.id, story: String(storyDraft[spy.id] || "").slice(0, 300) });
             else await commitSpies(turnSpy(world, spy.id, { date: gameDate, coverStory: storyDraft[spy.id] || "" }));
             void ensureCountryAssessed(spy.owner, { reason: "foreign agent turned" });
         } catch (err) { setError(err?.message || String(err)); }
@@ -3712,7 +3778,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const handleStory = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "story", spy: spy.id, story: String(storyDraft[spy.id] ?? spy.coverStory ?? "").slice(0, 300) });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"story",spy:spy.id,story:String(storyDraft[spy.id]??spy.coverStory??"").slice(0,300)});
+            else if (inSharedGame()) await askHostForAgent({ op: "story", spy: spy.id, story: String(storyDraft[spy.id] ?? spy.coverStory ?? "").slice(0, 300) });
             else await commitSpies(setCoverStory(world, spy.id, storyDraft[spy.id] ?? spy.coverStory));
             setSavedFlash(spy.id);
             setTimeout(() => setSavedFlash((current) => (current === spy.id ? "" : current)), 1800);
@@ -3722,24 +3789,27 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         setChoosing(false); setError("");
         const target = selected?.[0]?.name;
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "deploy", target: String(target || "") });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"deploy",target:String(target||"")});
+            else if (inSharedGame()) await askHostForAgent({ op: "deploy", target: String(target || "") });
             else await commitSpies(deploySpy(world, target, { date: gameDate, playerPolity: playerCountry }));
             setSelectedCountry(target || "");
-            setSection("countries");
+            setSection(PRIVATE_BUILD?"operations":"countries");setNetworkId("");
             void ensureCountryAssessed(target, { reason: "agent deployed" });
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleRecall = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "recall", spy: spy.id });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"recall",spy:spy.id});
+            else if (inSharedGame()) await askHostForAgent({ op: "recall", spy: spy.id });
             else await commitSpies(recallSpy(world, spy.id));
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleFocus = async (spy, focus) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "focus", spy: spy.id, target: focus });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"focus",spy:spy.id,target:focus});
+            else if (inSharedGame()) await askHostForAgent({ op: "focus", spy: spy.id, target: focus });
             else await commitSpies(setSpyFocus(world, spy.id, focus));
         } catch (err) { setError(err?.message || String(err)); }
     };
@@ -3749,7 +3819,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         const kind = draft.kind || "sabotage";
         const instructions = String(draft.text || "").trim().slice(0, OPERATION_INSTRUCTIONS_MAX);
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: kind, story: instructions });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"mission",spy:spy.id,target:kind,story:instructions});
+            else if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: kind, story: instructions });
             else await commitSpies(orderOperation(world, spy.id, { kind, instructions, date: gameDate }));
             setOrderDraft((current) => ({ ...current, [spy.id]: { kind, text: "" } }));
         } catch (err) { setError(err?.message || String(err)); }
@@ -3757,22 +3828,29 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const handleCancelOrder = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: "" });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"mission",spy:spy.id,target:""});
+            else if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: "" });
             else await commitSpies(cancelOperation(world, spy.id));
         } catch (err) { setError(err?.message || String(err)); }
     };
 
-    if (open) {
+    if(PRIVATE_BUILD&&(!scopeReady||!controlSessionIsCurrent(campaignId,actorRevision)))return <div data-ef-intelligence="" className="ef-intel-muted" style={{padding:"1rem"}}>{scopeError?<><p role="alert">{scopeError}</p><button className="ef-intel-btn" onClick={()=>setScopeRetry(n=>n+1)}>Retry</button></>:"Waiting for current intelligence records."}</div>;
+    if (open && !PRIVATE_BUILD) {
         const clarity = signalClarity(myIntel, intelligenceOf(world, open.target));
         return <InterceptView target={open.target} exchange={open.exchange} clarity={clarity} seal={world?.spySeal} onBack={() => setOpen(null)} />;
     }
 
-    const candidates = pickableCountries(countryRows, landHolders)
+    const candidates = pickableCountries(countryRows.filter(country=>!country.retainedOnly), landHolders)
         .filter((country) => !spies.some((spy) => sameCountry(spy.target, country.name)));
     const storyOf = (spy) => (storyDraft[spy.id] !== undefined ? storyDraft[spy.id] : spy.coverStory);
     const inputStyle = { width: "100%", boxSizing: "border-box", padding: "0.45rem 0.6rem", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.12)", background: "rgba(0,0,0,0.25)", color: "white", fontSize: "0.76rem", fontFamily: "sans-serif" };
     const full = spies.length >= MAX_ACTIVE_SPIES;
     const assessedEntries = Object.entries(openedAssessments).filter(([, entry]) => entry?.politicalAssessment);
+    const assessments=Object.fromEntries(assessedEntries.map(([target])=>[target,buildPlayerPoliticalKnowledgeView(world,target,{viewerPolity:playerCountry,intercepts:openedAssessments})?.intelligence]).filter(([,a])=>a));
+    const archive=PRIVATE_BUILD?buildIntelligenceArchive({intercepts,assessments,documents:readableReports,operations:operationLog,losses:history,viewer:playerCountry}):[];
+    const scope=intelligenceReceiptScope(campaignId,playerCountry,identity?.playerControl?.revision??0,inSharedGame());
+    const openArchive=(record,kind="all")=>{setArchiveRequest(old=>({key:record?.key||"",kind,seq:(old?.seq||0)+1}));setSection("reports");};
+    const network=spies.find(spy=>spy.id===networkId)||spies.find(spy=>sameCountry(spy.target,selectedCountry))||spies[0];
     const interceptedDocuments = readableReports.filter((report) => report.interceptedBy?.some((name) => sameCountry(name, playerCountry)));
     const currentReportCount = assessedEntries.length + interceptedDocuments.length;
     const warnings = [
@@ -3793,8 +3871,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     operationLog.slice(0, 3).forEach((record) => recentItems.push({ kind: "operation", title: `${OPERATION_LABELS[record.kind]} · ${record.target}`, meta: record.date || "", text: operationOutcomeText(record) }));
     recentItems.sort((a, b) => String(b.meta || "").localeCompare(String(a.meta || "")));
 
-    const filteredCountries = countryRows.filter((country) => String(country.name || "").toLowerCase().includes(countryQuery.trim().toLowerCase()));
-    const selectedCountryRecord = countryByName(selectedCountry || filteredCountries[0]?.name || "");
+    const filteredCountries = countryRows.filter(country=>String(country.name||"").toLowerCase().includes(countryQuery.trim().toLowerCase())&&(countryFilter==="all"||(countryFilter==="network"?spies.some(spy=>sameCountry(spy.target,country.name)):archive.some(row=>sameCountry(row.target,country.name)||sameCountry(row.counterpart,country.name)))));
+    const selectedCountryRecord = countryByName(PRIVATE_BUILD&&(countryQuery||countryFilter!=="all")?(filteredCountries.find(country=>sameCountry(country.name,selectedCountry))?.name||filteredCountries[0]?.name||""):(selectedCountry || filteredCountries[0]?.name || ""));
     const selectedSpy = spies.find((spy) => sameCountry(spy.target, selectedCountryRecord?.name));
     const selectedRawEntry = intercepts[selectedCountryRecord?.name] || Object.entries(intercepts).find(([target]) => sameCountry(target, selectedCountryRecord?.name))?.[1] || null;
     const selectedClarity = selectedSpy ? signalClarity(myIntel, intelligenceOf(world, selectedSpy.target)) : 0;
@@ -3810,7 +3888,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
     const panel = { border: "1px solid rgba(255,255,255,.08)", borderRadius: 10, background: "var(--oh-ui-overlay-card, rgba(255,255,255,.025))" };
     const subhead = { fontSize: ".58rem", letterSpacing: ".09em", textTransform: "uppercase", color: "rgba(255,255,255,.37)", fontWeight: 800 };
-    const navItems = [["overview", "Overview"], ["countries", "Countries"], ["operations", "Operations"], ["reports", "Reports"]];
+    const navItems = PRIVATE_BUILD ? [["overview","Briefing"],["countries","Dossiers"],["operations","Operations"],["reports","Archives"]] : [["overview", "Overview"], ["countries", "Countries"], ["operations", "Operations"], ["reports", "Reports"]];
 
     const renderCounterintelCase = (spy) => (
         <div key={spy.id} style={{ ...panel, padding: ".65rem .7rem" }}>
@@ -3821,16 +3899,16 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         {spy.status === "discovered" ? "agent in custody — decide what to do" : `double agent since ${spy.turnedAt || "capture"} — ${spy.owner} still trusts them`}
                     </div>
                 </div>
-                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleExpel(spy)} style={spyBtn(false)}>Expel</button>}
-                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleTurn(spy)} style={spyBtn(true)}>{storyOf(spy) ? "Turn & plant story" : "Turn"}</button>}
+                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleExpel(spy)} disabled={disabled} style={spyBtn(false)}>Expel</button>}
+                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleTurn(spy)} disabled={disabled} style={spyBtn(true)}>{storyOf(spy) ? "Turn & plant story" : "Turn"}</button>}
             </div>
             {spy.status !== "exposed" && (
                 <div style={{ marginTop: ".5rem", display: "flex", gap: ".4rem", alignItems: "center" }}>
-                    <input value={storyOf(spy)} onChange={(e) => setStoryDraft((draft) => ({ ...draft, [spy.id]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter" && spy.status === "turned") { e.preventDefault(); handleStory(spy); } }} placeholder={spy.status === "discovered" ? "Cover story to feed them if turned (optional)" : `What your double agent tells ${spy.owner}`} style={inputStyle} />
+                    <input disabled={disabled} maxLength={PRIVATE_BUILD?300:undefined} value={storyOf(spy)} onChange={(e) => setStoryDraft((draft) => ({ ...draft, [spy.id]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter" && spy.status === "turned") { e.preventDefault(); handleStory(spy); } }} placeholder={spy.status === "discovered" ? "Cover story to feed them if turned (optional)" : `What your double agent tells ${spy.owner}`} style={inputStyle} />
                     {spy.status === "turned" && (() => {
                         const unchanged = storyOf(spy) === spy.coverStory;
                         const justSaved = savedFlash === spy.id;
-                        return <button className="oh-tap-row" onClick={() => handleStory(spy)} disabled={unchanged && !justSaved} style={{ ...spyBtn(true), ...(unchanged && !justSaved ? { opacity: .45, cursor: "default" } : {}) }}>{justSaved ? "Saved ✓" : "Save"}</button>;
+                        return <button className="oh-tap-row" onClick={() => handleStory(spy)} disabled={disabled||(unchanged && !justSaved)} style={{ ...spyBtn(true), ...(unchanged && !justSaved ? { opacity: .45, cursor: "default" } : {}) }}>{justSaved ? "Saved ✓" : "Save"}</button>;
                     })()}
                 </div>
             )}
@@ -3839,25 +3917,27 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
     return (
         <>
-        <Presence open={choosing}>
+        <Presence open={choosing&&(!PRIVATE_BUILD||panelOpen)}>
             <CountrySelectorModal countries={candidates} loading={loadingCountries} onStart={handleDeploy} onCancel={() => setChoosing(false)} single title="Deploy a Network" subtitle="Choose a country for a persistent HUMINT network" selectedLabel="Target" emptyLabel="No target chosen yet" confirmLabel={(n) => (n === 0 ? "Choose a target" : "Deploy the network")} />
         </Presence>
-        <div data-intelligence-workspace="restored" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", gap: ".35rem", alignItems: "center", padding: ".65rem 1rem .55rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0 }}>
+        <div data-intelligence-workspace="restored" data-ef-intelligence={PRIVATE_BUILD?"":undefined} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+            {PRIVATE_BUILD&&<div className="ef-intel-heading"><div><div className="ef-intel-kicker">National security</div><h2>The Intelligence Bureau</h2></div><span className="ef-intel-muted" data-no-translate="">{playerCountry}</span></div>}
+            <div className={PRIVATE_BUILD?"ef-intel-nav":undefined} style={{ display: "flex", gap: ".35rem", alignItems: "center", padding: ".65rem 1rem .55rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0 }}>
                 {navItems.map(([key, label]) => (
-                    <button key={key} className="oh-tap-row" onClick={() => setSection(key)} style={{ padding: isMobile ? ".35rem .5rem" : ".35rem .75rem", border: 0, borderBottom: section === key ? "2px solid rgba(231,231,234,.72)" : "2px solid transparent", background: "transparent", color: section === key ? "white" : "rgba(255,255,255,.46)", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif" }}>{label}</button>
+                    <button key={key} className="oh-tap-row" aria-pressed={section===key} onClick={() => {setArchiveRequest(null);setSection(key);}} style={{ padding: isMobile ? ".35rem .5rem" : ".35rem .75rem", border: 0, borderBottom: section === key ? "2px solid rgba(231,231,234,.72)" : "2px solid transparent", background: "transparent", color: section === key ? "white" : "rgba(255,255,255,.46)", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif" }}>{label}</button>
                 ))}
             </div>
 
             {section === "overview" && (
                 <div data-intelligence-section="overview" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".8rem 1rem", display: "flex", flexDirection: "column", gap: ".75rem" }}>
-                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: ".55rem" }}>
-                        <IntelligenceStatCard label="Service capability" value={intelligenceCapabilityLabel(myIntel)} hint="National intelligence capability" tone="neutral" />
+                    <div className={PRIVATE_BUILD?"ef-intel-summary-grid":undefined} style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: ".55rem" }}>
+                        <IntelligenceStatCard label="Service capability" value={PRIVATE_BUILD&&ratedIntelligenceOf(world,playerCountry)===null?"Not assessed":intelligenceCapabilityLabel(myIntel)} hint="National intelligence capability" tone="neutral" />
                         <IntelligenceStatCard label="Active networks" value={spies.length} hint={`${MAX_ACTIVE_SPIES - spies.length} field slots available`} tone="green" />
-                        <IntelligenceStatCard label="Current reports" value={currentReportCount} hint="Latest political assessments retained" />
+                        <IntelligenceStatCard label={PRIVATE_BUILD?"Retained records":"Current reports"} value={PRIVATE_BUILD?archive.length:currentReportCount} hint={PRIVATE_BUILD?"Admitted archive records":"Latest political assessments retained"} />
                         <IntelligenceStatCard label="Counterintel alerts" value={visibleForeign.length} hint="Detected or turned foreign agents" tone={visibleForeign.length ? "amber" : "neutral"} />
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "1fr 1fr", gap: ".65rem" }}>
+                    {PRIVATE_BUILD&&<div className="ef-intel-tasklist"><div className="ef-intel-deploy"><strong>Field networks</strong><button className="ef-intel-btn ef-intel-primary" disabled={disabled||full} onClick={()=>{setSection("operations");setNetworkMode("field");setChoosing(true);}}>Deploy a network</button></div>{spies.length?spies.map(spy=><div className="ef-intel-task" key={spy.id}><strong data-no-translate="">{spy.target}</strong><span>{FOCUS_LABELS[spy.focus||"diplomacy"]} · {spy.mission?OPERATION_LABELS[spy.mission.kind]:"No pending mission"}</span><button className="ef-intel-btn" onClick={()=>{setNetworkId(spy.id);setNetworkMode("field");setSection("operations");}}>Tasking</button></div>):<div className="ef-intel-muted">No networks are currently in the field.</div>}<button className="ef-intel-btn" onClick={()=>{setNetworkMode("counterintel");setSection("operations");}}>Counterintelligence cases</button><button className="ef-intel-btn" disabled={disabled} onClick={()=>void ensureCountryAssessed(playerCountry,{reason:"intelligence workspace"})}>Assess service capability</button></div>}
+                    <div className={PRIVATE_BUILD?"ef-intel-brief-grid":undefined} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "1fr 1fr", gap: ".65rem" }}>
                         <div style={{ ...panel, padding: ".7rem .8rem" }}>
                             <div style={{ fontSize: ".75rem", fontWeight: 750 }}>Strategic warnings</div>
                             <div style={{ marginTop: ".55rem", display: "flex", flexDirection: "column", gap: ".3rem" }}>
@@ -3867,7 +3947,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         <div style={{ ...panel, padding: ".7rem .8rem" }}>
                             <div style={{ fontSize: ".75rem", fontWeight: 750 }}>Recent intelligence</div>
                             <div style={{ marginTop: ".45rem", display: "flex", flexDirection: "column", gap: ".38rem" }}>
-                                {recentItems.length ? recentItems.slice(0, 4).map((item, index) => (
+                                {PRIVATE_BUILD ? (archive.length?archive.slice(0,5).map(row=><button type="button" key={row.key} className="ef-intel-record" onClick={()=>openArchive(row)}><strong data-no-translate="">{row.title}</strong><small data-no-translate="">{row.subtitle} · {row.date?formatGameDateReadable(row.date):"Undated"}</small></button>):<div className="ef-intel-muted">No private reporting has been collected yet.</div>) : recentItems.length ? recentItems.slice(0, 4).map((item, index) => (
                                     <button key={`${item.kind}-${item.title}-${index}`} className="oh-tap-row" onClick={() => { if (item.kind === "intercept") setOpen({ target: item.target, exchange: item.exchange }); else if (item.kind === "assessment") { setSelectedCountry(item.target); setSection("countries"); } else if (item.kind === "operation") setSection("operations"); else { setExpandedReport(item.report?.id || ""); setSection("reports"); } }} style={{ padding: ".42rem .5rem", borderRadius: 7, border: "1px solid rgba(255,255,255,.06)", background: "rgba(255,255,255,.02)", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
                                         <div style={{ display: "flex", gap: ".45rem", alignItems: "baseline" }}><strong style={{ fontSize: ".65rem", flex: 1 }}>{item.title}</strong>{item.meta && <span style={{ fontSize: ".55rem", color: "rgba(255,255,255,.3)" }}>{item.meta}</span>}</div>
                                         <div style={{ marginTop: ".15rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.text}</div>
@@ -3882,8 +3962,10 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
             {section === "countries" && (
                 <div data-intelligence-section="countries" style={{ flex: 1, minHeight: 0, display: "grid", ...(isMobile ? { gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 14rem) minmax(0, 1fr)" } : { gridTemplateColumns: "minmax(16rem, .95fr) minmax(0, 1.9fr)" }), gap: ".65rem", padding: ".65rem" }}>
                     <div style={{ ...panel, minHeight: 0, padding: ".55rem", display: "flex", flexDirection: "column" }}>
-                        <input value={countryQuery} onChange={(e) => setCountryQuery(e.target.value)} placeholder="Search countries" style={{ ...inputStyle, marginBottom: ".45rem" }} />
+                        <input aria-label="Search countries" value={countryQuery} onChange={(e) => setCountryQuery(e.target.value)} placeholder="Search countries" style={{ ...inputStyle, marginBottom: ".45rem" }} />
+                        {PRIVATE_BUILD&&<div className="ef-intel-dossier-filters">{[["all","All"],["network","Networks"],["reports","Reports on file"]].map(([key,label])=><button key={key} className="ef-intel-btn" aria-pressed={countryFilter===key} onClick={()=>setCountryFilter(key)}>{label}</button>)}</div>}
                         <div style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", display: "flex", flexDirection: "column", gap: ".25rem" }}>
+                            {PRIVATE_BUILD&&!filteredCountries.length&&<div className="ef-intel-muted">No matching countries.</div>}
                             {filteredCountries.map((country) => {
                                 const active = sameCountry(country.name, selectedCountryRecord?.name);
                                 const network = spies.some((spy) => sameCountry(spy.target, country.name));
@@ -3897,7 +3979,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         </div>
                     </div>
                     <div style={{ ...panel, minHeight: 0, padding: ".8rem", overflowY: "auto", scrollbarWidth: "none" }}>
-                        <IntelligenceCountryHeader country={selectedCountryRecord} subtitle={selectedSpy ? `Active network · since ${selectedSpy.deployedAt || "an earlier date"}` : "No active network · public sources only"} />
+                        <IntelligenceCountryHeader country={selectedCountryRecord} subtitle={selectedSpy ? `Active network · since ${selectedSpy.deployedAt || "an earlier date"}` : PRIVATE_BUILD&&selectedAssessment?"No active network · retained assessment":"No active network · public sources only"} />
                         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: ".45rem", marginTop: ".75rem" }}>
                             <IntelligenceStatCard label="Network" value={selectedNetworkLabel} tone="neutral" />
                             <IntelligenceStatCard label="Political" value={selectedPoliticalLabel} tone="neutral" />
@@ -3924,6 +4006,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         <div style={{ ...panel, padding: ".65rem .7rem", marginTop: ".55rem" }}>
                             <div style={subhead}>Intelligence assessment</div>
                             <div style={{ marginTop: ".42rem" }}><IntelligenceAssessmentPanel assessment={selectedAssessment} /></div>
+                            {PRIVATE_BUILD&&archive.filter(row=>row.kind==="assessment"&&sameCountry(row.target,selectedCountryRecord?.name)).map(row=><button className="ef-intel-btn" key={row.key} onClick={()=>openArchive(row)}>Open archived assessment</button>)}
                         </div>
                     </div>
                 </div>
@@ -3931,16 +4014,18 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
             {section === "operations" && (
                 <div data-intelligence-section="operations" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".75rem .8rem", display: "flex", flexDirection: "column", gap: ".65rem" }}>
-                    <div style={{ ...panel, padding: ".55rem .7rem", background: "rgba(255,255,255,.035)", borderColor: "var(--oh-grey-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                        <div><div style={{ fontSize: ".72rem", fontWeight: 750 }}>Field networks</div><div style={{ fontSize: ".58rem", color: "rgba(255,255,255,.35)" }}>Persistent HUMINT networks also appear as covert Projects.</div></div>
-                        <div style={{ fontSize: ".7rem", fontWeight: 800 }}>{spies.length}/{MAX_ACTIVE_SPIES}</div>
+                    {PRIVATE_BUILD&&<><div className="ef-intel-deploy"><div><strong>Field networks</strong><div className="ef-intel-muted" data-no-translate="">{spies.length}/{MAX_ACTIVE_SPIES}</div>{full&&<div className="ef-intel-muted">All field slots occupied. Recall a network first.</div>}{turnRunning&&<div role="status">A turn is running.</div>}</div><button className="ef-intel-btn ef-intel-primary" disabled={disabled||full} onClick={()=>setChoosing(true)}>Deploy a network</button></div><div className="ef-intel-modes"><button className="ef-intel-btn" aria-pressed={networkMode==="field"} onClick={()=>setNetworkMode("field")}>Field tasking</button><button className="ef-intel-btn" aria-pressed={networkMode==="counterintel"} onClick={()=>setNetworkMode("counterintel")}>Counterintelligence cases</button><button className="ef-intel-btn" onClick={()=>openArchive(null,"operation")}>Operations archive</button></div>{networkMode==="field"&&spies.length>0&&<div className="ef-intel-modes">{spies.map(spy=><button className="ef-intel-btn" key={spy.id} aria-pressed={network?.id===spy.id} onClick={()=>setNetworkId(spy.id)} data-no-translate="">{spy.target}</button>)}</div>}</>}
+                    {(!PRIVATE_BUILD||networkMode==="field")&&<>
+                    <div className={PRIVATE_BUILD?"ef-intel-field-note":undefined} style={{ ...panel, padding: ".55rem .7rem", background: "rgba(255,255,255,.035)", borderColor: "var(--oh-grey-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div>{!PRIVATE_BUILD&&<div style={{ fontSize: ".72rem", fontWeight: 750 }}>Field networks</div>}<div style={{ fontSize: ".58rem", color: "rgba(255,255,255,.35)" }}>Persistent HUMINT networks also appear as covert Projects.</div></div>
+                        {!PRIVATE_BUILD&&<div style={{ fontSize: ".7rem", fontWeight: 800 }}>{spies.length}/{MAX_ACTIVE_SPIES}</div>}
                     </div>
-                    {spies.length === 0 ? <div style={{ fontSize: ".68rem", color: "rgba(255,255,255,.34)", padding: ".25rem" }}>No networks are currently in the field.</div> : spies.map((spy) => (
+                    {spies.length === 0 ? <div style={{ fontSize: ".68rem", color: "rgba(255,255,255,.34)", padding: ".25rem" }}>No networks are currently in the field.</div> : (PRIVATE_BUILD?(network?[network]:[]):spies).map((spy) => (
                         <div key={spy.id} style={{ ...panel, padding: ".55rem .7rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
                                 <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: ".76rem", fontWeight: 750 }}>{spy.target}</div><div style={{ marginTop: ".12rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)" }}>since {spy.deployedAt || "an earlier date"} · network {networkQualityLabel(signalClarity(myIntel, intelligenceOf(world, spy.target)), true).toLowerCase()}{spy.suspected ? " · source integrity concern" : ""}</div></div>
                                 <button className="oh-tap-row" onClick={() => { setSelectedCountry(spy.target); setSection("countries"); }} style={spyBtn(false)}>Dossier</button>
-                                <button className="oh-tap-row" onClick={() => handleRecall(spy)} style={spyBtn(false)}>Recall</button>
+                                <button className="oh-tap-row" onClick={() => handleRecall(spy)} disabled={disabled} style={spyBtn(false)}>Recall</button>
                             </div>
                             <NetworkOrders
                                 spy={spy}
@@ -3952,9 +4037,12 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                                 onOrder={() => handleOrder(spy)}
                                 onCancel={() => handleCancelOrder(spy)}
                                 inputStyle={inputStyle}
+                                disabled={disabled}
                             />
                         </div>
                     ))}
+                    </>}
+                    {!PRIVATE_BUILD&&<>
                     {history.length > 0 && (
                         <div style={{ display: "flex", flexDirection: "column", gap: ".2rem", fontSize: ".61rem", color: "rgba(255,255,255,.34)", fontStyle: "italic" }}>
                             {history.map((spy) => (
@@ -3977,6 +4065,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             <div style={{ marginTop: ".18rem", fontSize: ".6rem", color: operationTone(record) }}>{operationOutcomeText(record)}</div>
                         </div>
                     )) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No operations have been carried out yet. Give a network an order and it acts during the next time skip.</div>}
+                    </>}
+                    {(!PRIVATE_BUILD||networkMode==="counterintel")&&<>
                     <div style={{ ...subhead, marginTop: ".15rem" }}>Counterintelligence cases</div>
                     {visibleForeign.length ? visibleForeign.map(renderCounterintelCase) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No detected foreign agents currently require action.</div>}
                     {caughtUnknown.map((spy) => (
@@ -3984,12 +4074,14 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             {`A foreign agent caught${spy.exposedAt ? ` on ${spy.exposedAt}` : ""} died under interrogation. Who sent them was never learned.`}
                         </div>
                     ))}
-                    {error && <div style={{ fontSize: ".66rem", color: "#fca5a5" }}>{error}</div>}
-                    <button className="oh-tap-row" onClick={() => setChoosing(true)} disabled={full} style={{ width: "100%", marginTop: ".1rem", padding: ".65rem", borderRadius: 8, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", fontSize: ".72rem", fontWeight: 750, cursor: full ? "not-allowed" : "pointer", fontFamily: "sans-serif", opacity: full ? .5 : 1 }}>♟ Deploy a network</button>
+                    </>}
+                    {error && <div role="alert" style={{ fontSize: ".75rem", color: "#fca5a5" }}>{error}</div>}
+                    {!PRIVATE_BUILD&&<button className="oh-tap-row" onClick={() => setChoosing(true)} disabled={full} style={{ width: "100%", marginTop: ".1rem", padding: ".65rem", borderRadius: 8, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", fontSize: ".72rem", fontWeight: 750, cursor: full ? "not-allowed" : "pointer", fontFamily: "sans-serif", opacity: full ? .5 : 1 }}>♟ Deploy a network</button>}
                 </div>
             )}
 
-            {section === "reports" && (
+            {PRIVATE_BUILD&&section==="reports"&&panelOpen&&<IntelligenceArchive key={JSON.stringify([scope||"session",archiveRequest?.seq||0])} rows={archive} scope={scope} request={archiveRequest} renderIntercept={(row,props)=><InterceptView key={row.key} {...props} target={row.target} exchange={row.exchange} clarity={signalClarity(myIntel,intelligenceOf(world,row.target))} seal={world?.spySeal}/>} renderAssessment={assessment=><IntelligenceAssessmentPanel assessment={assessment}/>} renderOperation={row=>row.loss?<p>{row.subtitle}</p>:<div className="ef-intel-document"><strong>{OPERATION_LABELS[row.operation.kind]}</strong><p data-no-translate="">{row.operation.instructions}</p><p style={{color:operationTone(row.operation)}}>{operationOutcomeText(row.operation)}</p></div>}/>}
+            {!PRIVATE_BUILD&&section === "reports" && (
                 <div data-intelligence-section="reports" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".75rem .85rem", display: "flex", flexDirection: "column", gap: ".7rem" }}>
                     <div style={subhead}>Political assessments</div>
                     {assessedEntries.length ? assessedEntries.map(([target, entry]) => (
@@ -4926,7 +5018,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 <>
                 {!PRIVATE_BUILD && workspaceHeader}
                 {currentView === "spy" ? (
-                    <SpyView playerCountry={playerCountry} gameDate={gameDate} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} />
+                    <SpyView key={PRIVATE_BUILD?JSON.stringify([campaignId,identity?.country,identity?.playerControl?.revision??0]):undefined} playerCountry={PRIVATE_BUILD?identity?.country||"":playerCountry} gameDate={PRIVATE_BUILD?identity?.gameDate||"":gameDate} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} identity={identity} campaignId={campaignId} />
                 ) : currentView === "institutions" ? (
                     <InstitutionsWorkspace
                         panelOpen={isOpen}

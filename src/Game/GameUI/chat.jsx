@@ -1,7 +1,6 @@
 /*! Open Historia — portions (era diplomacy + mobile panel sizing) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, isTouchPrimary, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
-import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { dedupeByName, landHolderNames, pickableCountries } from "../../runtime/countryList.js";
@@ -81,6 +80,8 @@ import { askHostForInstitution } from "../../runtime/sharedInstitutions.js";
 import { setOpenConversation } from "../../runtime/openConversation.js";
 import { chatInboxSignature, holdChatsInListOrder, nextChatActivityOrdinal, promoteChatActivity, sortChatsForInbox } from "../../runtime/chatInboxOrder.js";
 import "./diplomacyInbox.css";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { correspondenceSendKey, localCorrespondenceStorage, readCorrespondenceLayout, remainingUnreadAfterContacts, writeCorrespondenceLayout } from "./correspondencePresentation.js";
 import "./notificationInbox.css";
 import {chatMessageCount,isChatUnread,isIncomingDiplomaticMessage,foreignChatSender,notificationPreview,unreadNotificationItems,markNotificationItemsRead} from "./notificationInbox.js";
 
@@ -1339,6 +1340,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // said of it shows under it (SharedThreadNotes.jsx) until the thread moves on.
     const lastThreadLine = [...messages].reverse().find((message) => message?.id && message?.role !== "error") ?? null;
     const [playerInput, setPlayerInput]         = useState("");
+    const [letterMode,setLetterMode]=useState(false);
+    const letterAvailable=PRIVATE_BUILD && !embeddedInstitution && !isInstitutional && !isLifecycleConversation;
+    const focusedLetter=letterAvailable && letterMode;
     // The composer of a shared game, whose lines the host takes (handlePlayerSubmit).
     const sharedComposer = inSharedGame();
     const draftFromRef = useRef("");
@@ -2626,7 +2630,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         </div>
                     ) : (
                         <div style={{ display: "flex", alignItems: "center", gap: ".4rem" }}>
-                            <div style={{ fontWeight: 750, fontSize: ".93rem", color: "rgba(255,255,255,.95)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayThreadTitle}</div>
+                            <div className={PRIVATE_BUILD ? "ef-correspondence-subject" : undefined} style={{ fontWeight: 750, fontSize: ".93rem", color: "rgba(255,255,255,.95)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayThreadTitle}</div>
                             {!isInstitutional && !isLifecycleConversation && (
                                 <button
                                     className="oh-tap"
@@ -2645,6 +2649,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     <div style={{ marginTop: ".12rem", color: "rgba(255,255,255,.34)", fontSize: ".62rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {isLifecycleConversation ? (lifecycleNegotiationConcluded ? "Institution membership negotiation · concluded" : "Institution membership negotiation") : isGroup ? `${participantCount}-party diplomatic channel` : "Direct diplomatic channel"}
                     </div>
+                    {PRIVATE_BUILD && !isInstitutional && <div className="ef-correspondence-participants" data-no-translate="">{counterparts.map(country=>country.name||country.code).filter(Boolean).join(" · ")}</div>}
                 </div>
                 {!isInstitutional && !isLifecycleConversation && availableCountries.length > 0 && (
                     <button
@@ -2665,7 +2670,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 </div>
             )}
 
-            <div ref={messagesScrollRef} data-institution-council-scroll={isInstitutionCouncil ? "messages" : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "visible", scrollbarWidth: "none", padding: isInstitutionCouncil ? ".75rem" : "1rem 1.15rem", display: "flex", flexDirection: "column", gap: isInstitutionCouncil ? "1rem" : ".86rem" }}>
+            <div ref={messagesScrollRef} className={PRIVATE_BUILD && !embeddedInstitution ? "ef-correspondence-history" : undefined} data-institution-council-scroll={isInstitutionCouncil ? "messages" : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "visible", scrollbarWidth: "none", padding: isInstitutionCouncil ? ".75rem" : "1rem 1.15rem", display: "flex", flexDirection: "column", gap: isInstitutionCouncil ? "1rem" : ".86rem" }}>
             {messages.length === 0 && !isLoading && (
                 <p style={{ fontSize: "0.85rem", color: "rgba(255,255,255,0.35)", fontStyle: "italic", textAlign: "center", marginTop: "2rem" }}>
                 {isInstitutionCouncil ? "The council floor is quiet. Address the institution when you are ready." : isLifecycleConversation ? "The accession table is open." : "Begin the diplomatic conversation."}
@@ -2777,7 +2782,8 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     Your advisor brings you what your government learns in secret. Act on it with your orders.
                 </div>
             ) : !isLoading ? (
-                <div data-diplomacy-composer="modern" style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
+                <div data-diplomacy-composer="modern" data-ef-letter-mode={letterAvailable ? focusedLetter : undefined} style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
+                {letterAvailable && <div className="ef-letter-toolbar"><span>{focusedLetter ? "Letter composition" : "Diplomatic message"}</span><button type="button" className="ef-correspondence-control" aria-pressed={focusedLetter} onClick={()=>setLetterMode(value=>!value)}>{focusedLetter ? "Compact composer" : "Expand letter"}</button></div>}
                 {isInstitutionCouncil && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".6rem", marginBottom: ".38rem" }}>
                     <span style={{ fontSize: ".52rem", fontWeight: 850, letterSpacing: ".07em", color: "rgba(255,255,255,.4)", textTransform: "uppercase" }}>Council message</span>
                     <button type="button" className="oh-tap-row" onClick={() => onInstitutionNavigate?.("agenda")} style={{ border: 0, background: "transparent", color: "rgba(231,231,234,.72)", cursor: "pointer", fontSize: ".58rem", fontWeight: 800 }}>Formal business →</button>
@@ -2853,6 +2859,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     {treatyCounterpart && <ProposeDealButton open={proposalOpen} disabled={isLoading} onToggle={() => setProposalOpen((open) => !open)} />}
                     <textarea
                     ref={composerRef}
+                    aria-label={letterAvailable ? "Diplomatic message" : undefined}
                     placeholder={canDemand && makeDemand ? `Your demand of ${countries[0]?.name}…` : isInstitutionCouncil ? "Address the council…" : isLifecycleConversation ? "Address the accession table…" : "Send a diplomatic message…"}
                     rows={1} value={playerInput}
                     // A shared game's line is held to what the host's request
@@ -2860,7 +2867,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     maxLength={sharedComposer ? SAY_MAX_CHARS : undefined}
                     enterKeyHint="enter"
                     onChange={e => setPlayerInput(e.target.value)}
-                    onKeyDown={e => { if (isComposerSendKey(e, { touch: isTouch })) { e.preventDefault(); handlePlayerSubmit(); } }}
+                    onKeyDown={e => { if (correspondenceSendKey(e, { letter: focusedLetter, touch: isTouch })) { e.preventDefault(); handlePlayerSubmit(); } }}
                     onInput={fitComposer}
                     // On a touch screen the keyboard takes up to half the screen,
                     // and the panel shrinks with it: a composer grown to 12rem then
@@ -2877,7 +2884,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     style={{ backgroundColor: playerInput.trim() ? (isInstitutionCouncil ? "var(--oh-grey-raised)" : "var(--oh-ui-active, rgba(96,165,250,.24))") : (isInstitutionCouncil ? "rgba(255,255,255,.04)" : "var(--oh-ui-overlay-card, rgba(255,255,255,.05))"), border: isInstitutionCouncil ? "1px solid var(--oh-grey-border-strong)" : "none", borderRadius: "10px", minWidth: isInstitutionCouncil ? "4.3rem" : isTouch ? "2.75rem" : "2.5rem", height: "2.5rem", padding: isInstitutionCouncil ? "0 .7rem" : 0, display: "flex", alignItems: "center", justifyContent: "center", cursor: playerInput.trim() ? "pointer" : "not-allowed", flexShrink: 0, fontSize: isInstitutionCouncil ? ".66rem" : "1rem", fontWeight: 800, color: "white", transition: "background-color 0.2s" }}
                     >{isInstitutionCouncil ? "Send ↗" : <SendIcon />}</button>
                 </div>
-                <div style={{ marginTop: ".28rem", fontSize: isInstitutionCouncil ? ".5rem" : ".54rem", color: "rgba(255,255,255,.26)" }}><span>Enter to send · Shift+Enter for a new line</span>{sharedComposer && playerInput.length > SAY_MAX_CHARS * 0.8 ? <span aria-live="polite">{` · ${playerInput.length}/${SAY_MAX_CHARS}`}</span> : null}</div>
+                <div style={{ marginTop: ".28rem", fontSize: isInstitutionCouncil ? ".5rem" : ".54rem", color: "rgba(255,255,255,.26)" }}><span>{focusedLetter ? "Ctrl+Enter to send · Enter for a new line" : "Enter to send · Shift+Enter for a new line"}</span>{sharedComposer && playerInput.length > SAY_MAX_CHARS * 0.8 ? <span aria-live="polite">{` · ${playerInput.length}/${SAY_MAX_CHARS}`}</span> : null}</div>
                 </div>
             ) : null}
 
@@ -3194,7 +3201,7 @@ const ChatListItem = ({ chat, playerCountry, onClick, onDelete, onToggleRead, un
     // screen: there they are always drawn, and the row's text stops short of
     // them rather than running underneath.
     const canHover = useCanHover();
-    const showActions = hovered || !canHover;
+    const showActions = PRIVATE_BUILD || hovered || !canHover;
     const counterparts = diplomaticCounterparts(chat?.countries, playerCountry);
     const previewCountries = counterparts.slice(0, 4);
     const flagUrlMap = useCountryFlagUrls(previewCountries);
@@ -3209,8 +3216,8 @@ const ChatListItem = ({ chat, playerCountry, onClick, onDelete, onToggleRead, un
     const chatMarker = counterparts.map((country) => puppetMarkers[country.name]?.label).find(Boolean) || "";
 
     return (
-        <div onMouseEnter={() => setHovered(true)} onMouseLeave={() => { setHovered(false); setConfirming(false); }} style={{ position: "relative" }}>
-        <button data-diplomacy-thread-row="modern" className="oh-diplomacy-inbox-row" onClick={onClick} style={{
+        <div className={PRIVATE_BUILD ? "ef-correspondence-row" : undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => { setHovered(false); setConfirming(false); }} style={{ position: "relative" }}>
+        <button data-diplomacy-thread-row="modern" data-ef-unread={PRIVATE_BUILD ? unread : undefined} aria-current={PRIVATE_BUILD && selected ? "true" : undefined} className="oh-diplomacy-inbox-row" onClick={onClick} style={{
             width: "100%", padding: canHover ? ".79rem 3rem .79rem .9rem" : ".79rem 6.7rem .79rem .9rem", borderRadius: 10,
             border: `1px solid ${selected || hovered ? "var(--oh-ui-accent, rgba(133,203,230,.5))" : unread ? "var(--oh-ui-line, rgba(96,165,250,.15))" : "var(--oh-ui-line, rgba(255,255,255,.07))"}`,
             background: selected ? "var(--oh-ui-active, rgba(96,165,250,.16))" : hovered ? "var(--oh-ui-hover, rgba(255,255,255,.065))" : unread ? "var(--oh-ui-overlay-card, rgba(59,130,246,.035))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))",
@@ -3239,7 +3246,7 @@ const ChatListItem = ({ chat, playerCountry, onClick, onDelete, onToggleRead, un
                 </div>
             </div>
         </button>
-        <div style={{ position: "absolute", top: "50%", right: ".72rem", transform: "translateY(-50%)", display: "flex", alignItems: "center", gap: ".28rem" }}>
+        <div className={PRIVATE_BUILD ? "ef-correspondence-row-tools" : undefined} style={{ position: "absolute", top: "50%", right: ".72rem", transform: "translateY(-50%)", display: "flex", alignItems: "center", gap: ".28rem" }}>
             {!showActions && <span aria-hidden="true" style={{ color: "rgba(255,255,255,.2)", fontSize: "1rem", lineHeight: 1 }}>›</span>}
             {showActions && (
                 <>
@@ -4021,6 +4028,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onConsumeRequest, requestedChatId = "", onConsumeRequestedChat, isGenerating = false }) => {
     // "chats" is the diplomacy the player is party to; "spy" is everyone else's.
     const [view, setView] = useState("chats");
+    const [contactsLayout,setContactsLayout]=useState(()=>readCorrespondenceLayout(localCorrespondenceStorage()));
+    const chooseContactsLayout=layout=>{setContactsLayout(layout);writeCorrespondenceLayout(localCorrespondenceStorage(),layout);};
     const [institutionFocusRequest, setInstitutionFocusRequest] = useState(null);
     // The Spy tab exists only where espionage does (the scenario's Features tab,
     // or this game's own override); a view left on it shows the diplomacy list.
@@ -4222,7 +4231,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         const seen = { ...(readSeen() || {}) };
         for (const chat of openChats) seen[String(chat.id)] = chatMessageCount(chat);
         writeSeen(seen);
-        setUnreadIds(new Set());
+        setUnreadIds(previous=>remainingUnreadAfterContacts(previous,openChats));
+        if(openChats.some(chat=>String(chat.id)===heldUnreadId))setHeldUnreadId(null);
     };
 
     // The id of a chat the player has DELIBERATELY marked unread while reading it
@@ -4240,6 +4250,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // The list row is the thread as shown; the conversation gets the stored one,
     // which is what it writes back.
     const openChatFromList = (chat) => {
+        if(PRIVATE_BUILD)setView("chats");
         setActiveChat(chats.find((entry) => sameChatId(entry.id, chat.id)) ?? chat);
         setHeldUnreadId(null);
         setChatReadState(chat, true);
@@ -4257,11 +4268,11 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // read yet, and marks the thread new when it arrives.
     const shownActiveCount = shownVersion(activeChat)?.messages?.length ?? 0;
     useEffect(() => {
-        if (!activeChat) return;
+        if (!isOpen || !activeChat) return;
         if (heldUnreadId === String(activeChat.id)) return;
         setChatReadState(shownVersion(activeChat), true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeChat?.id, shownActiveCount, heldUnreadId]);
+    }, [isOpen, activeChat?.id, shownActiveCount, heldUnreadId]);
 
     // Leaving a chat ends the hold — the next visit is an ordinary read.
     useEffect(() => {
@@ -4807,6 +4818,39 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             if (activeDiplomaticChatId === activeChatIdForWatcher) activeDiplomaticChatId = "";
         };
     }, [isOpen, activeChatIdForWatcher]);
+    const activeContact=Boolean(activeChat && (!activeChat.institutionId || (activeChat.lifecycleInstitutionId && activeChat.lifecycleCaseIds?.length)) && Array.isArray(activeChat.countries) && activeChat.countries.length > 0);
+    const workspaceHeader=(
+                <div data-diplomacy-workspace-header="modern" style={{ padding: isTouch ? ".35rem .85rem .3rem" : ".7rem .85rem .65rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", background: "var(--oh-ui-overlay-header, transparent)", flexShrink: 0 }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: ".75rem" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: ".55rem", minWidth: 0 }}>
+                            <div aria-hidden="true" style={{ width: "1.65rem", height: "1.65rem", borderRadius: 7, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><WorkspaceTabIcon type="contacts" size={15} /></div>
+                            <div style={{ minWidth: 0 }}>
+                                <div className={PRIVATE_BUILD ? "ef-correspondence-heading" : undefined} style={{ fontSize: ".98rem", fontWeight: 800, lineHeight: 1.1 }}>{PRIVATE_BUILD ? "The Correspondence Desk" : "Diplomacy"}</div>
+                                <div style={{ marginTop: ".13rem", fontSize: ".56rem", color: "rgba(255,255,255,.32)" }}>Conversations, institutions and statecraft</div>
+                            </div>
+                        </div>
+                        <button className="oh-tap" aria-label="Close diplomacy panel" onClick={onClose} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.5)", cursor: "pointer", fontSize: "1.1rem", lineHeight: 1, padding: "0.15rem 0.3rem", borderRadius: "6px" }}
+                        onMouseEnter={e => { e.currentTarget.style.color = "white"; e.currentTarget.style.background = "rgba(255,255,255,0.08)"; }}
+                        onMouseLeave={e => { e.currentTarget.style.color = "rgba(255,255,255,0.5)"; e.currentTarget.style.background = "none"; }}>✕</button>
+                    </div>
+                    {/* Three tabs are wider than a phone's header: there they
+                        stay one row that scrolls sideways, not two. */}
+                    <div style={{ display: "flex", gap: ".35rem", marginTop: isTouch ? ".4rem" : ".55rem", ...(isTouch ? { flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>
+                        {[
+                            ["chats", "contacts", "Contacts", chatUnreadCount],
+                            ["institutions", "institutions", "Institutions", institutionUnreadCount],
+                            ...(espionageOn ? [["spy", "intelligence", "Intelligence", 0]] : []),
+                        ].map(([key, iconType, label, count]) => (
+                            <button key={key} className="oh-tap-row" aria-pressed={PRIVATE_BUILD ? (activeContact ? key==="chats" : currentView===key) : undefined} onClick={() => {if(PRIVATE_BUILD && activeContact && key!=="chats")leaveActiveChat();setView(key);}} style={{ flex: "0 0 auto", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: ".38rem", padding: isTouch ? ".3rem .58rem" : ".34rem .68rem", borderRadius: "8px", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif", border: "1px solid " + (currentView === key ? "var(--oh-grey-border-strong)" : "var(--oh-ui-line, rgba(255,255,255,.07))"), background: currentView === key ? "var(--oh-ui-active, var(--oh-grey-selected))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))", color: currentView === key ? "white" : "rgba(255,255,255,0.48)" }}>
+                                <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}><WorkspaceTabIcon type={iconType} size={13} /></span>
+                                <span>{label}</span>
+                                {Number(count) > 0 && <span style={{ minWidth: "1.05rem", height: "1.05rem", padding: "0 .25rem", borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: currentView === key ? "rgba(255,255,255,.14)" : "rgba(96,165,250,.16)", color: currentView === key ? "#fff" : "#93c5fd", fontSize: ".57rem", fontWeight: 800 }}>{count}</span>}
+                            </button>
+                        ))}
+                        {PRIVATE_BUILD && (activeContact || currentView==="chats") && <button type="button" className="ef-correspondence-control" aria-pressed={contactsLayout==="list"} onClick={()=>chooseContactsLayout(contactsLayout==="list"?"split":"list")}>{contactsLayout==="list"?"Split view":"Full-width list"}</button>}
+                    </div>
+                </div>
+    );
 
         return (
             <>
@@ -4826,7 +4870,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 frame), so the two meet with the same 0.5rem gap and never stack.
                 Nothing else is held back: the panel shrinks only once the drawer
                 would really reach it, not the moment the drawer opens. */}
-            <div className="oh-diplomacy-shell" style={{ position: "fixed", bottom: isOpen ? "4.25rem" : "-52rem", left: "0.5rem", width: "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))", height: "min(50rem, calc(100vh - 8rem))", minHeight: "24rem", backgroundColor: "var(--oh-ui-overlay, rgba(24,24,27,0.95))", backdropFilter: "blur(8px)", borderRadius: "16px", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", boxShadow: "-4px 0 24px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.06)", zIndex: 9998, overflow: "hidden", transition: "bottom 0.35s cubic-bezier(0.4,0,0.2,1),opacity 0.35s ease", opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? "auto" : "none", fontFamily: "sans-serif", color: "white", display: "flex", flexDirection: "column",
+            <div className="oh-diplomacy-shell" data-ef-correspondence={PRIVATE_BUILD ? "" : undefined} inert={PRIVATE_BUILD && !isOpen ? true : undefined} style={{ position: "fixed", bottom: isOpen ? "4.25rem" : "-52rem", left: "0.5rem", width: "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))", height: "min(50rem, calc(100vh - 8rem))", minHeight: "24rem", backgroundColor: "var(--oh-ui-overlay, rgba(24,24,27,0.95))", backdropFilter: "blur(8px)", borderRadius: "16px", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", boxShadow: "-4px 0 24px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.06)", zIndex: 9998, overflow: "hidden", transition: "bottom 0.35s cubic-bezier(0.4,0,0.2,1),opacity 0.35s ease", opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? "auto" : "none", fontFamily: "sans-serif", color: "white", display: "flex", flexDirection: "column",
                 ...(isTouch ? { width: `min(58rem, calc(100vw - 1.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT}))`, height: `min(50rem, calc(${APP_HEIGHT} - 10.25rem - ${SAFE_TOP} - ${SAFE_BOTTOM}))`, minHeight: "10rem" } : {}) }}>
 
             {chatsLoadFailed ? (
@@ -4842,70 +4886,45 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
             <Presence open={showSelector}><CountrySelectorModal countries={availableCountries} groups={pickableGroups} loading={loadingCountries} onStart={handleStartChat} onCancel={() => setShowSelector(false)} /></Presence>
 
-            {activeChat && (!activeChat.institutionId || (activeChat.lifecycleInstitutionId && activeChat.lifecycleCaseIds?.length)) && Array.isArray(activeChat.countries) && activeChat.countries.length > 0 ? (
-                <div className="oh-diplomacy-split" data-diplomacy-layout="responsive-split">
+            {PRIVATE_BUILD && workspaceHeader}
+            {activeContact || (PRIVATE_BUILD && currentView==="chats") ? (
+                <div className="oh-diplomacy-split" data-diplomacy-layout="responsive-split" data-ef-layout={PRIVATE_BUILD ? contactsLayout : undefined} data-ef-active={PRIVATE_BUILD ? activeContact : undefined}>
                     <aside className="oh-diplomacy-active-sidebar" aria-label="Diplomatic correspondence">
-                        <div className="oh-diplomacy-sidebar-heading">
+                        {!PRIVATE_BUILD && <div className="oh-diplomacy-sidebar-heading">
                             <span className="oh-diplomacy-sidebar-kicker">Foreign affairs</span>
                             <span className="oh-diplomacy-sidebar-title">Correspondence</span>
                             <span className="oh-diplomacy-sidebar-subtitle">Governments and diplomatic channels</span>
-                        </div>
+                        </div>}
                         <div className="oh-diplomacy-sidebar-controls">
                             <input className="oh-diplomacy-search" type="search" value={contactQuery} onChange={(e) => setContactQuery(e.target.value)} placeholder="Search contacts or subjects" aria-label="Search diplomatic conversations" />
                             <span className="oh-diplomacy-inbox-heading">Recent activity <span className="oh-diplomacy-inbox-count">· {searchedChats.length}</span></span>
+                            {PRIVATE_BUILD && <div className="ef-correspondence-filter"><button type="button" className="ef-correspondence-control" aria-pressed={showUnreadOnly} onClick={()=>setShowUnreadOnly(value=>!value)}>Unread{chatUnreadCount>0 ? ` (${chatUnreadCount})` : ""}</button>{chatUnreadCount>0 && <button type="button" className="ef-correspondence-control" onClick={markAllRead}>Mark all read</button>}</div>}
                             {inboxHasNewActivity && <button className="oh-diplomacy-activity-top" onClick={revealLatestInbox}>↑ New activity — return to latest</button>}
                         </div>
                         <div className="oh-diplomacy-active-list" ref={sidebarListRef} onScroll={handleInboxScroll}>
+                            {PRIVATE_BUILD && isGenerating && <GeneratingBanner />}
                             {searchedChats.map((chat) => (
                                 <ChatListItem key={chat.id} chat={chat} selected={sameChatId(activeChat?.id, chat.id)} playerCountry={playerCountry} puppetMarkers={puppetMarkers} unread={unreadIds.has(String(chat.id))} onClick={() => openChatFromList(chat)} onDelete={() => handleDeleteChat(chat.id)} onToggleRead={() => setChatReadState(chat, unreadIds.has(String(chat.id)))} />
                             ))}
-                            {searchedChats.length === 0 && <div className="oh-diplomacy-sidebar-subtitle">No matching correspondence.</div>}
+                            {searchedChats.length === 0 && <div className="oh-diplomacy-sidebar-subtitle">{PRIVATE_BUILD && !hasLoadedInitialData ? "Loading correspondence…" : PRIVATE_BUILD && openChats.length===0 ? "No diplomatic conversations yet." : PRIVATE_BUILD && showUnreadOnly && !contactQuery ? "No unread chats" : "No matching correspondence."}</div>}
                         </div>
                         <div className="oh-diplomacy-sidebar-footer">
                             <button type="button" className="oh-diplomacy-new-chat" onClick={() => setShowSelector(true)}>+ New diplomatic channel</button>
                         </div>
                     </aside>
                     <section className="oh-diplomacy-active-thread" aria-label="Active diplomatic conversation">
-                <ConversationView key={String(activeChat.id)} chat={activeChat} puppetMarkers={puppetMarkers} playerCountry={playerCountry} gameDate={gameDate} world={worldSnapshot} onDelete={() => handleDeleteChat(activeChat.id)} onBack={leaveActiveChat} onSharedThreadOpened={followThreadFromAck} onMessagesUpdate={handleMessagesUpdate} onThreadUpdate={handleThreadUpdate}
+                {activeContact ? <ConversationView key={String(activeChat.id)} chat={activeChat} puppetMarkers={puppetMarkers} playerCountry={playerCountry} gameDate={gameDate} world={worldSnapshot} onDelete={() => handleDeleteChat(activeChat.id)} onBack={leaveActiveChat} onSharedThreadOpened={followThreadFromAck} onMessagesUpdate={handleMessagesUpdate} onThreadUpdate={handleThreadUpdate}
                 unread={unreadIds.has(String(activeChat.id))} onToggleRead={() => toggleActiveChatRead(activeChat)}
                 draft={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.text : ""}
                 draftFrom={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.fromDraft || "" : ""}
                 onDraftApplied={() => setComposerDraft(null)}
                 availableCountries={availableCountries}
-                onInstitutionNavigate={(section) => { const institutionId = activeChat.institutionId || activeChat.lifecycleInstitutionId; if (institutionId) navigateInstitution(institutionId, section); }} onLifecycleResult={adoptInstitutionalResult} onInstitutionBusinessOpened={runInstitutionCouncilTurn} />
+                onInstitutionNavigate={(section) => { const institutionId = activeChat.institutionId || activeChat.lifecycleInstitutionId; if (institutionId) navigateInstitution(institutionId, section); }} onLifecycleResult={adoptInstitutionalResult} onInstitutionBusinessOpened={runInstitutionCouncilTurn} /> : <div className="ef-correspondence-empty"><WorkspaceTabIcon type="contacts" size={32} /><h3>Choose a conversation</h3><p>Select correspondence to read it, or open a new diplomatic channel.</p></div>}
                     </section>
                 </div>
             ) : (
                 <>
-                <div data-diplomacy-workspace-header="modern" style={{ padding: isTouch ? ".35rem .85rem .3rem" : ".7rem .85rem .65rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", background: "var(--oh-ui-overlay-header, transparent)", flexShrink: 0 }}>
-                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: ".75rem" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: ".55rem", minWidth: 0 }}>
-                            <div aria-hidden="true" style={{ width: "1.65rem", height: "1.65rem", borderRadius: 7, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><WorkspaceTabIcon type="contacts" size={15} /></div>
-                            <div style={{ minWidth: 0 }}>
-                                <div style={{ fontSize: ".98rem", fontWeight: 800, lineHeight: 1.1 }}>Diplomacy</div>
-                                <div style={{ marginTop: ".13rem", fontSize: ".56rem", color: "rgba(255,255,255,.32)" }}>Conversations, institutions and statecraft</div>
-                            </div>
-                        </div>
-                        <button className="oh-tap" aria-label="Close diplomacy panel" onClick={onClose} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.5)", cursor: "pointer", fontSize: "1.1rem", lineHeight: 1, padding: "0.15rem 0.3rem", borderRadius: "6px" }}
-                        onMouseEnter={e => { e.currentTarget.style.color = "white"; e.currentTarget.style.background = "rgba(255,255,255,0.08)"; }}
-                        onMouseLeave={e => { e.currentTarget.style.color = "rgba(255,255,255,0.5)"; e.currentTarget.style.background = "none"; }}>✕</button>
-                    </div>
-                    {/* Three tabs are wider than a phone's header: there they
-                        stay one row that scrolls sideways, not two. */}
-                    <div style={{ display: "flex", gap: ".35rem", marginTop: isTouch ? ".4rem" : ".55rem", ...(isTouch ? { flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>
-                        {[
-                            ["chats", "contacts", "Contacts", chatUnreadCount],
-                            ["institutions", "institutions", "Institutions", institutionUnreadCount],
-                            ...(espionageOn ? [["spy", "intelligence", "Intelligence", 0]] : []),
-                        ].map(([key, iconType, label, count]) => (
-                            <button key={key} className="oh-tap-row" onClick={() => setView(key)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: ".38rem", padding: isTouch ? ".3rem .58rem" : ".34rem .68rem", borderRadius: "8px", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif", border: "1px solid " + (currentView === key ? "var(--oh-grey-border-strong)" : "var(--oh-ui-line, rgba(255,255,255,.07))"), background: currentView === key ? "var(--oh-ui-active, var(--oh-grey-selected))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))", color: currentView === key ? "white" : "rgba(255,255,255,0.48)" }}>
-                                <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}><WorkspaceTabIcon type={iconType} size={13} /></span>
-                                <span>{label}</span>
-                                {Number(count) > 0 && <span style={{ minWidth: "1.05rem", height: "1.05rem", padding: "0 .25rem", borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: currentView === key ? "rgba(255,255,255,.14)" : "rgba(96,165,250,.16)", color: currentView === key ? "#fff" : "#93c5fd", fontSize: ".57rem", fontWeight: 800 }}>{count}</span>}
-                            </button>
-                        ))}
-                    </div>
-                </div>
+                {!PRIVATE_BUILD && workspaceHeader}
                 {currentView === "spy" ? (
                     <SpyView playerCountry={playerCountry} gameDate={gameDate} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} />
                 ) : currentView === "institutions" ? (
@@ -5701,7 +5720,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
             <>
             {notificationPortal}
             {hasOpened && <ChatPanel isOpen={isOpen} onClose={onToggle} requestedCountry={pendingCountry} requestedDraft={pendingDraft} requestedChatId={pendingChatId} onConsumeRequestedChat={() => setPendingChatId("")} onConsumeRequest={() => { setPendingCountry(null); setPendingDraft(""); }} isGenerating={isGenerating} />}
-            <button type="button" title={isGenerating ? "Chat — diplomacy in progress" : "Chat"} style={{
+            <button type="button" title={PRIVATE_BUILD ? "Correspondence Desk" : isGenerating ? "Chat — diplomacy in progress" : "Chat"} style={{
                 alignItems: "center",
                 background: isOpen
                 ? "var(--oh-ui-glass-active, rgba(59,130,246,0.16))"
@@ -5792,7 +5811,7 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, onSetPanel, m
             the advisor opens it there with actionsTab. */}
         <Actions onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} requestedTab={actionsTab} hovered={canHover && hoveredActions} setHovered={setHoveredActions} isOpen={activePanel === "actions"} onToggle={() => onTogglePanel("actions")} />
         {/* Rostra, the social network (social.jsx), in the slot Projects had. */}
-        {dock.launchers.includes("social") && <Social hovered={canHover && hoveredSocial} setHovered={setHoveredSocial} isOpen={activePanel === "social"} onToggle={() => onTogglePanel("social")} />}
+        {dock.launchers.includes("social") && <Social key={PRIVATE_BUILD ? actorEpoch : undefined} hovered={canHover && hoveredSocial} setHovered={setHoveredSocial} isOpen={activePanel === "social"} onToggle={() => onTogglePanel("social")} />}
         {/* DOM and keyboard order follow the visual dock order. The notification
             state stays owned by Chat; the target itself adds no flex item. */}
         <span ref={setNotificationDockTarget} style={{ display: "contents" }} />

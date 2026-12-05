@@ -18,6 +18,7 @@ import { toCountryName } from "../../runtime/ownerNames.js";
 import { bundledFlagUrl, countryGidFromIdentity } from "../../runtime/countryFlags.js";
 import { requestDiplomaticChat } from "../GameUI/chat.jsx";
 import { openRostraPlace } from "../GameUI/rostraOpen.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { OPEN_COUNTRY_STATS_EVENT, openCountryPanel } from "./CountryPanel.jsx";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useShortTouchScreen, useTouchPrimary } from "../../runtime/mobileUi.js";
@@ -1043,7 +1044,7 @@ const RegionPopup = () => {
             }}
             >
             <RostraGlyph />
-            <span>Check in Rostra</span>
+            <span>{PRIVATE_BUILD ? "Check in Vox" : "Check in Rostra"}</span>
             </button>
         )}
 

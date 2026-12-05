@@ -63,6 +63,10 @@ import EmptyFeedRefresh from "./rostraRefresh.jsx";
 import { RS, rostraFrame, rostraLookVars } from "./rostraLooks.js";
 import { LookMark, LookMaterial, LookRule, NewspaperMasthead, ScrollRoll, ensureLookStyles } from "./rostraDress.jsx";
 import { useRostraLook } from "../../runtime/gameFeatures.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { playerWriteOptions } from "../../runtime/playerControlActions.js";
+import { isSimulationBusy } from "../AI/simulationStatus.js";
+import { VOX_PHONE_VARS } from "./rostraLooks.js";
 
 // Rostra's own colours, from the look the scenario gives it (rostraLooks.js):
 // on a phone, the game's grey and the accent for what is the player's and what
@@ -84,6 +88,19 @@ const ensureStyles = () => {
   .rostra-action:hover { color: ${ACCENT}; }
   .rostra-composer::placeholder { color: ${INK_FAINT}; }
   @media (prefers-reduced-motion: reduce) { .rostra-post { animation: none; } }
+  [data-ef-vox] .rostra-scroll { overscroll-behavior:contain; }
+  [data-ef-vox] .rostra-post { padding:.85rem 1rem !important; }
+  [data-ef-vox] .rostra-author, [data-ef-vox] .rostra-byline > span[data-no-translate] { white-space:normal!important;overflow-wrap:anywhere; }
+  [data-ef-vox] .rostra-text { font-size:.9rem!important;line-height:1.55!important; }
+  [data-ef-vox] .rostra-post > div > div { flex-wrap:wrap; }
+  [data-ef-vox] [role=tablist] { gap:.2rem; }
+  [data-ef-vox] [role=tab] { border-radius:6px;min-height:2.7rem;padding:.38rem .1rem!important; }
+  [data-ef-vox] [role=tab][aria-selected=true] { color:var(--rs-accent)!important;background:var(--rs-accent-soft)!important; }
+  [data-ef-vox] :focus-visible { outline:2px solid var(--rs-accent)!important;outline-offset:2px; }
+  [data-ef-vox] textarea.rostra-composer { min-height:4rem; }
+  [data-ef-vox][data-rostra-look=phone] .rostra-btn {border-color:var(--rs-edge);}
+  @media(pointer:coarse) { [data-ef-vox] .rostra-btn {min-width:44px;min-height:44px} }
+
   `;
   document.head.appendChild(style);
 };
@@ -459,6 +476,7 @@ const selectGame = (game) => ({
   country: String(game?.country ?? ""),
   gameDate: String(game?.gameDate ?? ""),
   round: Number(game?.round) || 0,
+  playerControl: game?.playerControl,
 });
 const selectFeed = (world) => (Array.isArray(world?.socialFeed) ? world.socialFeed : []);
 const selectPolities = (world) => world?.polityOverrides ?? {};
@@ -604,17 +622,18 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
       } else {
         // Read and written in the save's own queue, so nothing written meanwhile is lost.
         let refusal = "";
-        await mutateWorldState((world) => {
+        const saved=await mutateWorldState((world) => {
+          if(PRIVATE_BUILD && isSimulationBusy()) {refusal="You can post again once the time skip has ended.";return null;}
           const made = withPlayerPost(world, { by: country, text, quote: quoting?.id || "", date: game.gameDate, round: game.round, choices: poll });
           refusal = made.error || "";
           return made.error ? null : made.world;
-        });
-        if (refusal) {
-          setError(refusal);
+        }, PRIVATE_BUILD ? playerWriteOptions(game,getLibraryState()?.activeGameId) : undefined);
+        if (refusal || (PRIVATE_BUILD && !saved)) {
+          setError(refusal || "The post could not be saved. Try again.");
           return;
         }
       }
-      logDebugEvent("action", `Posted on Rostra${quoting ? ` (quoting ${quoting.id})` : ""}${poll ? ` (a poll: ${poll.join(" / ")})` : ""}: ${text}`);
+      logDebugEvent("action", `Posted on ${PRIVATE_BUILD ? "Vox" : "Rostra"}${quoting ? ` (quoting ${quoting.id})` : ""}${poll ? ` (a poll: ${poll.join(" / ")})` : ""}: ${text}`);
       setDraft("");
       setQuoting(null);
       setChoices(null);
@@ -698,7 +717,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
       type="button"
       className="oh-tap rostra-btn"
       onClick={composing ? closeComposer : openComposer}
-      disabled={!country}
+      disabled={!country || (PRIVATE_BUILD && posting)}
       aria-label={composing ? "Put the post away" : "Write a post"}
       aria-pressed={composing}
       title={composing ? "Put the post away" : "Write a post"}
@@ -710,7 +729,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
       type="button"
       className="oh-tap rostra-btn"
       onClick={onClose}
-      aria-label="Close Rostra"
+      aria-label={PRIVATE_BUILD ? "Close Vox" : "Close Rostra"}
       style={{ alignItems: "center", background: WASH, border: "none", borderRadius: "999px", color: INK_SOFT, cursor: "pointer", display: "inline-flex", flex: "0 0 auto", height: "2rem", justifyContent: "center", padding: 0, width: "2rem" }}
     >
       <CloseIcon />
@@ -719,7 +738,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
   );
 
   return (
-    <div role="dialog" aria-label="Rostra" data-rostra-look={look} style={{ ...rostraLookVars(look), ...frameStyle }}>
+    <div role="dialog" aria-label={PRIVATE_BUILD ? "Vox" : "Rostra"} data-rostra-look={look} data-ef-vox={PRIVATE_BUILD ? "" : undefined} inert={PRIVATE_BUILD && !shown ? true : undefined} style={{ ...rostraLookVars(look), ...(PRIVATE_BUILD && phone ? VOX_PHONE_VARS : {}), ...frameStyle, ...(PRIVATE_BUILD ? {maxWidth:"calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px))", minWidth:0,minHeight:0,width:framed ? "min(29rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))" : frameStyle.width,...(phone && !framed ? {backgroundColor:SCREEN}: {})} : {}) }}>
       {/* What the look is made of (rostraDress.jsx), and a scroll's two rolls. */}
       {!phone && <LookMaterial look={look} frame={frame} />}
       {frame?.rolls && ["top", "bottom"].map((end) => <ScrollRoll key={end} end={end} />)}
@@ -735,11 +754,11 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
         {framed && phone && <StatusBar date={postDate(game.gameDate)} />}
 
         {/* The app's header: the mark, the name, and put away; a newspaper's masthead. */}
-        {look === "newspaper" ? <NewspaperMasthead date={postDate(game.gameDate)} round={game.round} actions={headerButtons} /> : (
+        {look === "newspaper" ? <NewspaperMasthead name={PRIVATE_BUILD ? "Vox" : "Rostra"} date={postDate(game.gameDate)} round={game.round} actions={headerButtons} /> : (
         <div style={{ alignItems: "center", borderBottom: phone ? `1px solid ${LINE}` : "none", display: "flex", flexShrink: 0, gap: "0.6rem", padding: framed ? "0.25rem 0.95rem 0.6rem" : isTouch ? "0.6rem 0.9rem 0.55rem" : "0.85rem 1.1rem 0.65rem" }}>
           {phone ? <RostraMark /> : <LookMark look={look} />}
           <div style={{ minWidth: 0 }}>
-            <div data-no-translate style={{ color: INK, fontFamily: TITLE_FONT, fontSize: phone ? "1.05rem" : look === "scroll" ? "1.55rem" : "1.35rem", fontWeight: phone ? 900 : look === "scroll" ? 400 : 700, letterSpacing: "0.04em", lineHeight: 1.05, textTransform: look === "tablet" ? "uppercase" : undefined }}>Rostra</div>
+            <div data-no-translate style={{ color: INK, fontFamily: TITLE_FONT, fontSize: phone ? "1.05rem" : look === "scroll" ? "1.55rem" : "1.35rem", fontWeight: phone ? 900 : look === "scroll" ? 400 : 700, letterSpacing: "0.04em", lineHeight: 1.05, textTransform: look === "tablet" ? "uppercase" : undefined }}>{PRIVATE_BUILD ? "Vox" : "Rostra"}</div>
             <div style={{ color: INK_FAINT, fontSize: "0.62rem", marginTop: "0.1rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>What the world is saying</div>
           </div>
           {/* In the frame the day is on the status bar. */}
@@ -763,8 +782,9 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
               <textarea
                 ref={boxRef}
                 className="rostra-composer"
+                aria-label={PRIVATE_BUILD ? "Post text" : undefined}
                 value={draft}
-                disabled={!canPost}
+                disabled={!canPost || (PRIVATE_BUILD && posting)}
                 onChange={(event) => { setDraft(event.target.value); setPosted(false); }}
                 onKeyDown={onKeyDown}
                 placeholder={!canPost ? "You can post again once the time skip has ended." : choices ? "Ask the public a question" : "What would you like to tell the world?"}
@@ -794,7 +814,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                         className="rostra-composer"
                         value={choice}
                         maxLength={POLL_CHOICE_MAX_CHARS}
-                        disabled={!canPost}
+                        disabled={!canPost || (PRIVATE_BUILD && posting)}
                         onChange={(event) => setChoices((all) => all.map((entry, at) => (at === index ? event.target.value : entry)))}
                         placeholder={`Choice ${index + 1}`}
                         aria-label={`Choice ${index + 1}`}
@@ -804,6 +824,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                         <button
                           type="button"
                           className="oh-tap"
+                          disabled={PRIVATE_BUILD && posting}
                           onClick={() => setChoices((all) => all.filter((_, at) => at !== index))}
                           aria-label={`Remove choice ${index + 1}`}
                           style={{ alignItems: "center", background: "none", border: "none", color: INK_FAINT, cursor: "pointer", display: "inline-flex", padding: "0.2rem" }}
@@ -815,7 +836,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                   ))}
                   <div style={{ alignItems: "center", display: "flex", gap: "0.6rem", justifyContent: "space-between" }}>
                     {choices.length < POLL_CHOICES_MAX ? (
-                      <button type="button" className="oh-tap-row" onClick={() => setChoices((all) => [...all, ""])} style={{ background: "none", border: "none", color: ACCENT, cursor: "pointer", fontFamily: FONT, fontSize: "0.72rem", fontWeight: 700, padding: "0.2rem 0", whiteSpace: "nowrap" }}>
+                      <button type="button" className="oh-tap-row" disabled={PRIVATE_BUILD && posting} onClick={() => setChoices((all) => [...all, ""])} style={{ background: "none", border: "none", color: ACCENT, cursor: "pointer", fontFamily: FONT, fontSize: "0.72rem", fontWeight: 700, padding: "0.2rem 0", whiteSpace: "nowrap" }}>
                         Add a choice
                       </button>
                     ) : <span />}
@@ -829,6 +850,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                   <button
                     type="button"
                     className="oh-tap"
+                    disabled={PRIVATE_BUILD && posting}
                     onClick={() => setQuoting(null)}
                     aria-label="Remove the quote"
                     title="Remove the quote"
@@ -845,7 +867,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                   type="button"
                   className="oh-tap"
                   onClick={() => setChoices((all) => (all ? null : [...NEW_CHOICES]))}
-                  disabled={!canPost}
+                  disabled={!canPost || (PRIVATE_BUILD && posting)}
                   aria-pressed={Boolean(choices)}
                   aria-label={choices ? "Remove the poll" : "Add a poll"}
                   title={choices ? "Remove the poll" : "Add a poll"}
@@ -899,7 +921,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                   flags={flags}
                   mine={post.kind === "player" && String(post.by || post.country).toLocaleLowerCase() === country.toLocaleLowerCase()}
                   onQuote={startQuote}
-                  canPost={canPost}
+                  canPost={canPost && (!PRIVATE_BUILD || !posting)}
                 />
               )}
             />
@@ -918,7 +940,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
               flags={flags}
               mine={post.kind === "player" && String(post.by || post.country).toLocaleLowerCase() === country.toLocaleLowerCase()}
               onQuote={startQuote}
-              canPost={canPost}
+              canPost={canPost && (!PRIVATE_BUILD || !posting)}
             />
           ))}
         </div>
@@ -1045,8 +1067,8 @@ const Social = ({ hovered, isOpen, onToggle, setHovered }) => {
       {hasOpened && <SocialPanel isOpen={isOpen} onClose={onToggle} onSeen={markSeen} />}
       <button
         type="button"
-        title="Rostra"
-        aria-label={unseen > 0 ? `Rostra, ${unseen} new post${unseen === 1 ? "" : "s"}` : "Rostra"}
+        title={PRIVATE_BUILD ? "Vox" : "Rostra"}
+        aria-label={unseen > 0 ? `${PRIVATE_BUILD ? "Vox" : "Rostra"}, ${unseen} new post${unseen === 1 ? "" : "s"}` : PRIVATE_BUILD ? "Vox" : "Rostra"}
         style={{
           alignItems: "center",
           background: isOpen

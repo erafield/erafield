@@ -782,8 +782,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 612072,
-      "sha256": "98a806dcd9cd3e81e132a17b252c7de5a9bc366e02df580b6fbb5e5754ddd5d4"
+      "bytes": 612043,
+      "sha256": "3eded4e422cf5b2d6ed319c280a4a301a3245202f47d0c78672c14273446c28d"
     },
     {
       "path": "libs/alea.min.js",
@@ -1367,8 +1367,8 @@
     },
     {
       "path": "styles/default.json",
-      "bytes": 13906,
-      "sha256": "2842241897210dc7690674324cfd443d75da161427268c1ec7384024b3731e56"
+      "bytes": 13887,
+      "sha256": "175d44289c021010e8f9c4241716ca31558d15bf88c81d6dd2e23a828f84b480"
     },
     {
       "path": "styles/gloom.json",

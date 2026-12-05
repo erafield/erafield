@@ -30,7 +30,7 @@ export function readFmgPin(appRoot){
  if(next.size!==old.size+1||old.has("erafield-bridge.js"))throw Error("Invalid FMG private preparation inventory.");
  for(const [p,e] of old){
   const n=next.get(p);
-  if(!n||(!["index.html","main.js"].includes(p)&&(n.sha256!==e.sha256||n.bytes!==e.bytes)))throw Error("Unexpected FMG vendor change: "+p);
+  if(!n||(!["index.html","main.js","styles/default.json"].includes(p)&&(n.sha256!==e.sha256||n.bytes!==e.bytes)))throw Error("Unexpected FMG vendor change: "+p);
  }
  return pin;
 }

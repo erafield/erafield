@@ -16,7 +16,17 @@ export function privateFmgIndex(bytes){
  if(!s.includes(PREPARED_MARK)||s.includes(FMG_BRIDGE_MARK))throw Error("Expected original prepared FMG index.");
  const meta='<meta http-equiv="Content-Security-Policy" content="'+FMG_CONTENT_SECURITY_POLICY+'" />';
  s=once(s,meta,meta.replace(" 'unsafe-eval'","")+'\n    <!-- '+FMG_BRIDGE_MARK+' -->\n    <script src="erafield-bridge.js"></script>');
+ // This frame produces geometry only. The inherited vendor preparation already
+ // excludes images/; the decorative ocean raster must not fetch a missing file.
+ s=once(s,'<image id="oceanicPattern" href="./images/pattern1.png" opacity="0.2"></image>','<image id="oceanicPattern" opacity="0.2"></image>');
  return Buffer.from(s);
+}
+export function privateFmgDefaultStyle(bytes){
+ // Preserve every other style attribute (including the ocean layer depths
+ // required by generation). d3.attr(name, null) removes the absent raster href.
+ const s=Buffer.from(bytes).toString("utf8");
+ const before='"#oceanicPattern": {\n    "href": "./images/pattern1.png",\n    "opacity": 0.2\n  }';
+ return Buffer.from(once(s,before,before.replace('"./images/pattern1.png"',"null")));
 }
 export function privateFmgMain(bytes){
  let s=Buffer.from(bytes).toString("utf8");
@@ -46,7 +56,7 @@ export function materializePrivateFmg({sourceRoot=ROOT,historicalRoot,workspaceP
  verifyPayloadTree(historical,pin.historical);
  const prepared=new Map(pin.historical.map(e=>{
   const b=fs.readFileSync(path.join(historical,e.path));
-  return [e.path,e.path==="index.html"?privateFmgIndex(b):e.path==="main.js"?privateFmgMain(b):b];
+  return [e.path,e.path==="index.html"?privateFmgIndex(b):e.path==="main.js"?privateFmgMain(b):e.path==="styles/default.json"?privateFmgDefaultStyle(b):b];
  }));
  prepared.set("erafield-bridge.js",fs.readFileSync(path.join(source,"scripts/erafield-fmg-bridge.js")));
  const entries=[...prepared].map(([p,b])=>row(p,b)).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);

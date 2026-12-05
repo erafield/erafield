@@ -8,6 +8,8 @@ import {createHash} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {readFmgPin,verifyFmgTree,validateFmgEntries} from "./erafieldFmgAssets.js";
 import {SYNC_TEMPLATES} from "../src/Editor/fmg/fmgDriver.js";
+import {privateFmgIndex,privateFmgDefaultStyle} from "../scripts/erafield-fmg-inputs.mjs";
+import {PREPARED_MARK,FMG_CONTENT_SECURITY_POLICY} from "../scripts/fmg-vendor.mjs";
 const ROOT=fileURLToPath(new URL("../",import.meta.url));
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const bridge=fs.readFileSync(path.join(ROOT,"scripts/erafield-fmg-bridge.js"));
@@ -16,6 +18,18 @@ test("complete source and prepared pins preserve all vendor files except explici
  assert.equal(p.historical.length,147);assert.equal(p.privateEntries.length,148);
  assert.equal(p.privateEntries.find(e=>e.path==="erafield-bridge.js").sha256,sha(bridge));
  assert.equal(sha(fs.readFileSync(path.join(ROOT,"docs/third-party/PMTiles-4.4.0-LICENSE.txt"))),"0371c38f338835f7fc13ed71176f3d92144e22c8b736a31cced57adbbeb647b3");
+});
+test("headless FMG drops only the omitted decorative raster reference, not generation style data",()=>{
+ const html='<head><!-- '+PREPARED_MARK+' --><meta http-equiv="Content-Security-Policy" content="'+FMG_CONTENT_SECURITY_POLICY+'" /></head><image id="oceanicPattern" href="./images/pattern1.png" opacity="0.2"></image>';
+ const result=privateFmgIndex(Buffer.from(html)).toString();
+ assert.ok(result.includes('<image id="oceanicPattern" opacity="0.2"></image>'));
+ assert.ok(!result.includes("pattern1.png"));
+ assert.ok(!result.includes("unsafe-eval"));
+ assert.throws(()=>privateFmgIndex(Buffer.from(html.replace("pattern1.png","other.png"))),/preparation anchor/);
+ const original={"#oceanLayers":{layers:"-6,-3,-1"},"#oceanicPattern":{href:"./images/pattern1.png",opacity:0.2},"#oceanBase":{fill:"#466eab"}};
+ const raw=Buffer.from(JSON.stringify(original,null,2));
+ assert.deepEqual(JSON.parse(privateFmgDefaultStyle(raw)),{...original,"#oceanicPattern":{href:null,opacity:0.2}});
+ assert.throws(()=>privateFmgDefaultStyle(Buffer.from(JSON.stringify({...original,"#oceanicPattern":{href:"different.png",opacity:0.2}},null,2))),/preparation anchor/);
 });
 test("private FMG rejects missing, modified, extra and unsafe files",t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"ef-fmg-test-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));

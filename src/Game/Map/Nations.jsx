@@ -1105,20 +1105,24 @@ const WorldMap = ({ isGlobe = false }) => {
 
     if (mode.kind === "admin-place") {
       clearInteractionMode();
+      const cleared = getInteractionMode();
       // The Force Manager's hand placement (forces.jsx): one that could not be
       // saved stays armed and says so, as a deploy does.
-      void placeUnitAdmin(mode.unitId, clicked.lng, clicked.lat).then((unit) => {
-        if (!unit && getInteractionMode().kind === "idle") setInteractionMode({ ...mode, error: UNIT_NOT_SAVED });
+      void placeUnitAdmin(mode.unitId, clicked.lng, clicked.lat, mode.target).then((unit) => {
+        if (getInteractionMode() !== cleared || cleared.kind !== "idle") return;
+        if (!unit) setInteractionMode({ ...mode, error: UNIT_NOT_SAVED });
+        else if (mode.target) setInteractionMode({kind:"idle",adminPlacementReceipt:{unitId:unit.id,target:mode.target}});
       });
       return;
     }
 
     if (mode.kind === "deploy") {
       clearInteractionMode();
+      const cleared = getInteractionMode();
       // A deploy that could not be saved stays armed and says so in the
       // Forces banner, for another tap (unitsController.js deployUnit).
       void deployUnit({ ...mode.params, lng: clicked.lng, lat: clicked.lat }).then((result) => {
-        if (!result?.ok && getInteractionMode().kind === "idle") setInteractionMode({ ...mode, error: result?.error });
+        if (!result?.ok && getInteractionMode() === cleared && cleared.kind === "idle") setInteractionMode({ ...mode, error: result?.error });
       });
       return;
     }

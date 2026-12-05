@@ -47,9 +47,9 @@ test("Edit Preview is compact, keeps the old preview while editing and only repl
   assert.match(consoleSource, /rows=\{3\}/);
   const call = consoleSource.indexOf("const result = await previewGameMasterRevision(gmPreview, gmEditText.trim())");
   assert.ok(call > 0);
-  const continuation = consoleSource.slice(call, call + 320);
+  const continuation = consoleSource.slice(call, call + 1000);
   assert.match(continuation, /setGmPreview\(result\)/);
   assert.doesNotMatch(continuation, /setGmPreview\(null\)/);
-  assert.match(consoleSource, /disabled=\{busy \|\| !gmEditText\.trim\(\)\}/);
+  assert.match(consoleSource, /disabled=\{gmBlocked \|\| !gmEditText\.trim\(\)\}/);
   assert.match(consoleSource, /const result = await applyGameMasterPreview\(gmPreview\)/, "still applies only the displayed transaction");
 });

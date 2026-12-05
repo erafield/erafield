@@ -6,6 +6,8 @@ import { APP_HEIGHT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { CheatsWorkspace } from "./CheatsWorkspace.jsx";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasIcon from "./AtlasIcon.jsx";
 import { subscribeUnits, getInteractionMode, clearInteractionMode } from "../Map/unitsController.js";
 import {
     JSON_URLS,
@@ -19,10 +21,10 @@ import {
     applyEventImpactsToWorld,
     MARKER_STATUSES,
     mutateWorldState,
+    mutateCanonicalTurnState,
     readEventsState,
     readGameData,
     readWorldState,
-    writeEventsState,
     writeGameData,
     writeWorldState,
 } from "../../runtime/gameState.js";
@@ -41,7 +43,8 @@ import {
     normalizeGroupName,
     normalizeGroups,
 } from "../../runtime/groups.js";
-import { cityPopulationKey, hasPopulationByYear } from "../../runtime/cityPopulation.js";
+import { mapAdminRegion, mapAdminRegionKey, prepareRegionImpact, mapAdminCoordinates, prepareMapMarkerImpact, assertMapAdminMarker, markerNameReserved, readScenarioCityCollection, citySelection, cityIdentity, resolveScenarioCity, assertCityNameAvailable, cityProminenceTier, cityPopulationDraft, prepareScenarioCityEdit } from "./worldwrightMapAdmin.js";
+import { getMarkerPresentation } from "../Map/vnext/presentationPolicy.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { PUPPET_COUP_LOYALTY, puppetKindLabel } from "../../runtime/puppets.js";
 import { PUPPET_KIND_OPTIONS, PUPPET_SECRECY_OPTIONS } from "../../Editor/scenarioPuppets.js";
@@ -49,7 +52,9 @@ import { applyGmPuppetChange, gmPuppetRows } from "./puppetStatesTool.js";
 import { DIFFICULTY_LEVELS, normalizeDifficulty } from "../../runtime/difficulty.js";
 import { applyGameMasterPreview, previewGameMasterCommand, previewGameMasterRevision, rollBackToSnapshot } from "../AI/gameplayLazy.js";
 import { HISTORY_CONSOLIDATION, countWords, describeHistoryConsolidation, seedHistoryDocumentText } from "../AI/historyConsolidation.js";
-import { normalizeCanonFacts } from "../../runtime/historyTiers.js";
+import { normalizeCanonFacts, hasHistoryTiers } from "../../runtime/historyTiers.js";
+import { historyEditBasis, prepareHistoryEdit, prepareReminderChange, prepareSceneOffer, prepareEventEditorChange } from "./worldwrightHistory.js";
+import { unseenEventIdsFor } from "./useUnseenEvents.js";
 import {
     POLITICAL_TRAIT_REGISTRY,
     canonicalPoliticalTraitKey,
@@ -66,9 +71,13 @@ import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { compareGameDates, formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
 import { restorePointsFor, undoableTurns } from "../../runtime/turnCommit.js";
 import { eventImpactCounts } from "../../runtime/eventImpactKeys.js";
-import { syncManualEventTimelineHistory } from "../../runtime/manualEventTimeline.js";
-import { applyEventRowChange } from "../../runtime/eventEditorRows.js";
-import { isSimulationBusy } from "../AI/simulationStatus.js";
+import { beginSimulation, endSimulation, isSimulationBusy } from "../AI/simulationStatus.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { playerWriteOptions } from "../../runtime/playerControlActions.js";
+import { assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { isDissolvedPolity } from "../../runtime/ownerNames.js";
+import { getPoliticalProfile } from "../../runtime/politicalActors.js";
+import { countryDraftReview, countryReviewInputKey, countryReviewStateKey, assertCountryReviewContext } from "./countryEditorReview.js";
 import { switchPlayerControl } from "../../runtime/playerControlSwitch.js";
 import { createSerialQueue } from "../../runtime/serialQueue.js";
 import { annexationImpacts, regionOwnerNow, regionsHeldBy } from "../../runtime/gmAnnex.js";
@@ -78,6 +87,7 @@ import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { isIntelligenceRated } from "../../runtime/spycraft.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
+import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { economicCurrencySymbol, economicDisplayUnitLabel, fromDisplayCurrency, normalizeEconomicDisplayCurrency, toDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import {
     COUNTRY_CAPABILITY_FIELDS,
@@ -86,24 +96,24 @@ import {
     countryCapabilityPatchFromForm,
 } from "../../runtime/countryCapabilities.js";
 import { collectImpactOps, countImpactOps, otherImpactFamilies } from "./gmPreviewOps.js";
+import { gmRevisionDiff, assertGmReviewBasis } from "../AI/gmReview.js";
+import { GmTransactionInspector, GmApplyReceipt } from "./GmTransactionInspector.jsx";
+import { useTurnRunning } from "./useTurnRunning.js";
 // The feature types, with the glyph the map draws for each (mapFeatureKinds.js).
 import { GM_MAP_FEATURE_FAMILIES, GM_MAP_FEATURE_KINDS as MAP_FEATURE_KINDS, gmFeatureFamily } from "./mapFeatureKinds.js";
 import { applyPoliticalEditorStateToWorld, politicalActorToEditorState, politicalDebugSnapshotFromWorld, politicalEditorStateFromWorld, politicalEditorComposition } from "./countryEditorPolitical.js";
 import { PARTY_ROLE_LABELS } from "../../runtime/politics.js";
 import {
+    GM_CHANGES_NARRATED_MAX,
     REMINDERS_LIMIT,
     REMINDER_MAX_CHARS,
-    addReminder,
-    editReminder,
     gmChangeKindLabel,
     gmChangesForRound,
     normalizeReminders,
     recordGmChange,
-    removeReminder,
 } from "../../runtime/gmChanges.js";
 
 const PANEL_TOP = "4.75rem";
-const EMPTY_FEATURES = { type: "FeatureCollection", features: [] };
 
 const capitalize = (text) => String(text ?? "").replace(/^./, (first) => first.toUpperCase());
 
@@ -300,8 +310,8 @@ const rgbToHex = (rgb) =>
 // them, else the stock catalog), each resolved to its display NAME. On a fantasy
 // map this yields the invented nations only, never real-Earth countries; a country
 // you just created shows up too (it's in polityOverrides).
-const loadPolities = async () => {
-    const world = await readWorldState({ force: false });
+const loadPolities = async (providedWorld = null) => {
+    const world = providedWorld ?? await readWorldState({ force: false });
     const overrides = world.regionOwnershipOverrides ?? {};
     const polityOverrides = world.polityOverrides ?? {};
 
@@ -325,9 +335,7 @@ const loadPolities = async () => {
         const code = region.countryCode ? String(region.countryCode) : "";
         const owner =
             overrides[region.id] ??
-            region.country ??
-            COUNTRY_NAMES[code] ??
-            code;
+            (Object.hasOwn(region,"bakedOwner") ? region.bakedOwner : region.country ?? COUNTRY_NAMES[code] ?? code);
         if (owner) owners.add(String(owner));
     }
 
@@ -356,6 +364,7 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
     const [visitedCountry, setVisitedCountry] = useState(false);
     const [forceMode, setForceMode] = useState(() => getInteractionMode().kind);
     const [busy, setBusy] = useState(false);
+    const busyRef = useRef(false);
     // What the last action said, and whether it failed: setStatus(text, "error")
     // carries the kind with the words, so their colour is never read back out of
     // them (a line starting "Failed" was red, and the same failure in any other
@@ -378,7 +387,7 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
     useEffect(() => subscribeUnits(() => setForceMode(getInteractionMode().kind)), []);
     // Disarm a map placement when explicitly leaving its administrative tool or campaign.
     useEffect(() => () => {
-        if (tool === "forces" && ["deploy", "admin-place"].includes(getInteractionMode().kind)) clearInteractionMode();
+        if (tool === "forces" && ["idle", "deploy", "admin-place"].includes(getInteractionMode().kind)) clearInteractionMode();
     }, [tool]);
 
     const refresh = async () => {
@@ -438,6 +447,8 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
     useBackToClose(Boolean(clickMode), endClickMode);
 
     const runBusy = async (work, doneMessage) => {
+        if (busyRef.current) return;
+        busyRef.current = true;
         setBusy(true);
         setStatus("");
         try {
@@ -446,6 +457,7 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
         } catch (error) {
             setStatus(`Failed: ${error.message}`, "error");
         } finally {
+            busyRef.current = false;
             setBusy(false);
         }
     };
@@ -485,15 +497,21 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
             .filter(entry=>entry && (entry.id!=="groups" || groupsOn) && (entry.id!=="forces" || typeof onForceHost==="function"))
             .filter(entry=>!query || [entry.title, entry.subtitle, group.title,uiString(entry.title),uiString(entry.subtitle),uiString(group.title)].join(" ").toLocaleLowerCase().includes(query))}))
         .filter(group=>group.entries.length);
+    const groupIcons = {"overview":"globe","gm-history":"book","countries-territory":"diplomatic","military":"military","simulation":"info","map":"settlement"};
+    const activeGroup = !query ? directory.find(group => group.id === category) : null;
     const navigation = (
         <nav className="oh-cheats-nav" aria-label="Cheats">
             <input className="oh-cheats-search" type="search" placeholder="Search tools" aria-label="Search tools" disabled={busy} value={toolQuery}
                 onChange={event=>{setToolQuery(event.target.value);setTool(null);setStatus("");}} />
             {[{id:"overview",title:"Overview",icon:"▦"},...TOOL_GROUPS].map(group=>(
                 <button key={group.id} type="button" className="oh-cheats-nav-button" aria-current={!query && category===group.id} disabled={busy} onClick={()=>chooseCategory(group.id)}>
-                    <span aria-hidden="true">{group.icon}</span><span>{uiString(group.title)}</span>
+                    <span aria-hidden="true">{PRIVATE_BUILD ? <AtlasIcon name={groupIcons[group.id]}/> : group.icon}</span><span>{uiString(group.title)}</span>
                 </button>
             ))}
+            {PRIVATE_BUILD && activeGroup && <div className="ef-worldwright-tool-nav">
+                <small>{uiString(activeGroup.title)}</small>
+                {activeGroup.entries.map(entry => <button key={entry.id} type="button" className="ef-worldwright-tool-link" aria-current={tool===entry.id ? "page" : undefined} disabled={busy || tool===entry.id} onClick={()=>chooseTool(entry.id)}>{uiString(entry.title)}</button>)}
+            </div>}
         </nav>
     );
     const toolProps = {header,busy,status,statusFailed,game,polities,refresh,runBusy,beginClickMode,endClickMode,setStatus,
@@ -519,7 +537,7 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
                             {(query || category==="overview") && <><h3>{group.title}</h3><p>{group.subtitle}</p></>}
                             <div className="oh-cheats-directory-grid">{group.entries.map(entry=>(
                                 <button key={entry.id} type="button" className="oh-cheats-card" disabled={busy} onClick={()=>chooseTool(entry.id)}>
-                                    <span className="oh-cheats-card-icon" aria-hidden="true">{entry.icon}</span>
+                                    <span className="oh-cheats-card-icon" aria-hidden="true">{PRIVATE_BUILD ? <AtlasIcon name={groupIcons[group.id]}/> : entry.icon}</span>
                                     <span className="oh-cheats-card-copy"><strong>{uiString(entry.title)}</strong><small>{uiString(entry.subtitle)}</small></span>
                                     <span className="oh-cheats-card-arrow" aria-hidden="true">›</span>
                                 </button>
@@ -625,12 +643,18 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     const [decisionContextText, setDecisionContextText] = useState("");
     const [baseline, setBaseline] = useState(null);
     const [reloadKey, setReloadKey] = useState(0);
+    const [review, setReview] = useState(null);
+    const applying = useRef(false);
+    const reviewEpoch = useRef(0);
+    const reviewRef = useRef(null);
     const touch = useTouchPrimary();
 
     const nameOf = useMemo(
         () => new Map(polities.map((polity) => [polity.code, polity.name])),
         [polities],
     );
+    const nameOfRef = useRef(nameOf);
+    useEffect(() => { nameOfRef.current = nameOf; }, [nameOf]);
 
     useEffect(() => {
         if (!target) {
@@ -641,14 +665,21 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             setPoliticsDebug(null);
             setDecisionContextText("");
             setBaseline(null);
+            setLoading(false);
             return undefined;
         }
 
         let cancelled = false;
+        const campaignId = getLibraryState()?.activeGameId;
+        const gameUrl = JSON_URLS.game;
+        const epoch = reviewEpoch.current;
+        const loadedName = nameOfRef.current.get(target) || target;
         setLoading(true);
+        setBaseline(null);
+        setReview(null);
 
         Promise.all([
-            readWorldState({ force: true }),
+            readWorldState({ force: true, strict: true }),
             readGameData({ force: true }),
             readJson(JSON_URLS.colors, { defaultValue: {}, force: true }).catch(() => ({})),
             // A Stats-definition fetch failure must not prevent editing this
@@ -661,22 +692,24 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         ])
             .then(([world, gameData, colors, statsRead]) => {
                 const statsDefinition = statsRead.definition;
-                if (cancelled) return;
+                if (cancelled || epoch !== reviewEpoch.current) return;
+                if (!campaignId || campaignId !== getLibraryState()?.activeGameId || gameUrl !== JSON_URLS.game) throw new Error("The campaign changed. Reload the country before editing.");
+                const writeOptions = playerWriteOptions(gameData, campaignId);
                 const polity = world?.polityOverrides?.[target] ?? {};
                 const sheet = world?.countryStats?.[target] ?? null;
                 const liveIntelligence = isIntelligenceRated(world, target) ? Number(world.intelligence[target]) : null;
                 const displayCurrency = normalizeEconomicDisplayCurrency(gameData?.economicDisplayCurrency);
                 const rgb = colors?.[target];
                 const color = polity.color || (Array.isArray(rgb) ? rgbToHex(rgb) : "");
-                const population = Number(sheet?.population?.total);
-                const gdp = Number(sheet?.economy?.gdp);
-                const perCapita = Number(sheet?.economy?.gdpPerCapita);
+                const population = sheet?.population?.total;
+                const gdp = sheet?.economy?.gdp;
+                const perCapita = sheet?.economy?.gdpPerCapita;
 
                 const treasuryCash = countryEditorTreasuryText(nationalTreasuryView(world, gameData, { target, shared: isSharedGame(gameData) }), gameData?.gameDate);
                 const loadedCapabilities = countryCapabilityFormFromWorld(world, target);
                 const loadedPolitics = politicalEditorStateFromWorld(world, target);
                 const loadedForm = {
-                    name: polity.name || nameOf.get(target) || target,
+                    name: polity.name || loadedName,
                     color,
                     capital: sheet?.capital || "",
                     continent: sheet?.continent || "",
@@ -705,6 +738,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 // What the form loaded with, so a Save writes only what the
                 // player changed (countryEditorStats.js).
                 setBaseline({
+                    target, reloadKey, gameUrl, writeOptions, epoch,
                     sheet,
                     componentCount: Array.isArray(sheet?.territorialComponents) ? sheet.territorialComponents.length : 0,
                     statsDefinition,
@@ -735,8 +769,26 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         return () => {
             cancelled = true;
         };
-    }, [target, reloadKey, nameOf, setStatus]);
+    }, [target, reloadKey, setStatus]);
 
+    useEffect(() => {
+        const changed = () => { reviewEpoch.current += 1; setBaseline(null); setReview(null); setTarget(""); setLoading(false); };
+        window.addEventListener("oh:active-game-changed", changed);
+        return () => { reviewEpoch.current += 1; window.removeEventListener("oh:active-game-changed", changed); };
+    }, []);
+    const ready = Boolean(baseline && baseline.target === target && baseline.reloadKey === reloadKey && !loading);
+    const draft = useMemo(() => ({ form, customStatForm, capabilityForm, politicsForm }), [form, customStatForm, capabilityForm, politicsForm]);
+    const reviewRows = useMemo(() => ready ? countryDraftReview(draft, baseline) : [], [draft, baseline, ready]);
+    const draftKey = ready ? countryReviewInputKey(draft, baseline) : "";
+    const reviewCurrent = Boolean(review && draftKey && review.draftKey === draftKey);
+    const discardDraft = () => !reviewRows.length || window.confirm(uiString("Discard unsaved country edits?"));
+    const selectTarget = code => {
+        if (code === target) return true;
+        if (busy || !discardDraft()) return false;
+        reviewEpoch.current += 1; setBaseline(null); setReview(null); pageScroll.current = {}; setTarget(code);
+        return true;
+    };
+    const resetDraft = () => { if (!busy && discardDraft()) { reviewEpoch.current += 1; setBaseline(null); setReview(null); setReloadKey(value => value + 1); } };
     const change = (key, value) => setForm((current) => ({ ...current, [key]: value }));
     const changeCustomStat = (key, value) => setCustomStatForm((current) => ({ ...current, [key]: value }));
     const changeCapability = (key, value) => setCapabilityForm((current) => ({ ...current, [key]: value }));
@@ -854,16 +906,23 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         catch (error) { return { error: error?.message || "Invalid political landscape." }; }
     }, [politicsForm, baseline]);
 
-    const save = () => runBusy(async () => {
-        if (!target) throw new Error("Pick a country first.");
-
-        const world = await readWorldState({ force: true });
+    const assertContext = async () => {
+        if (!ready) throw new Error("Reload the country before editing.");
+        const liveGame = await readGameData({ force: true });
+        assertCountryReviewContext(baseline, target, reloadKey, getLibraryState()?.activeGameId, JSON_URLS.game, reviewEpoch.current);
+        assertActorStamp(baseline.writeOptions.expectedActor, liveGame);
+        if (isSharedGame(liveGame)) throw new Error("Country review is unavailable in shared campaigns.");
+        return liveGame;
+    };
+    // Detached preview and serialized application use the very same native edit preparation.
+    const prepareCountryEdit = async (world, liveGame) => {
+        if (isDissolvedPolity(world, target) || !(await loadPolities(world)).polities.some(polity => polity.code === target)) throw new Error("This polity is no longer editable. Reload the country.");
+        const beforeKey = countryReviewStateKey(world, target, getPoliticalProfile(world, target), countryCapabilityFormFromWorld(world, target));
         const existing = world.polityOverrides?.[target] ?? {};
         // Only what the player changed since the form loaded: a turn may have
         // moved the rest meanwhile, and writing the form back undid it.
         const changed = changedEditorFields(form, baseline?.form);
         if (changed.has("gdpB")) {
-            const liveGame = await readGameData({ force: true });
             if (normalizeEconomicDisplayCurrency(liveGame?.economicDisplayCurrency) !== baseline?.economicDisplayCurrency) {
                 throw new Error("GDP display currency changed while the Country Editor was open. Reload before editing GDP.");
             }
@@ -871,6 +930,10 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         const politicsChanged = editorStateChanged(politicsForm, baseline?.politics);
         const requestedName = changed.has("name") ? String(form.name ?? "").trim() : "";
         const colorHex = changed.has("color") ? String(form.color ?? "").trim() : "";
+        if (changed.has("name") && !requestedName) throw new Error("Display name cannot be cleared.");
+        if (changed.has("color") && !hexToRgb(colorHex)) throw new Error("Enter a valid six-digit hex color.");
+        if (changed.has("name") && String(existing.name || nameOf.get(target) || target) !== baseline.form.name) throw new Error("The country name changed while this editor was open. Reset and try again.");
+        if (politicsChanged && editorStateChanged(politicalEditorStateFromWorld(world, target), baseline.politics)) throw new Error("Political World changed while this editor was open. Reset and try again.");
         const nextName = requestedName || existing.name || nameOf.get(target) || target;
         const aliases = [...new Set([
             ...(Array.isArray(existing.aliases) ? existing.aliases : []),
@@ -886,7 +949,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             name: nextName,
             ...(hexToRgb(colorHex) ? { color: colorHex.startsWith("#") ? colorHex : `#${colorHex}` } : {}),
         };
-        world.polityOverrides = { ...(world.polityOverrides || {}), [target]: nextOverride };
+        const identityChanged = Boolean(requestedName || colorHex);
+        if (identityChanged) world.polityOverrides = { ...(world.polityOverrides || {}), [target]: nextOverride };
 
         // Political World v2 is the sole political authority. The editor writes
         // directly into world.politicalActors and never creates a parallel
@@ -894,8 +958,6 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         // exposed by this surface are preserved by the bridge. Left alone when
         // the political form was not touched.
         const nextPoliticalActor = politicsChanged ? applyPoliticalEditorStateToWorld(world, target, politicsForm) : null;
-        setPoliticsDebug(politicalDebugSnapshotFromWorld(world, target));
-        setDecisionContextText(buildPoliticalDecisionContext(world, target, { maxChars: 12000 })?.text || "");
 
         // Before the patch, for the one-line note the next time skip is given.
         const previousName = String(existing.name || nameOf.get(target) || target).trim();
@@ -938,6 +1000,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 changed, politicalActor: nextPoliticalActor,
             })
             : null;
+        if (patch && JSON.stringify(sheetBefore) !== JSON.stringify(baseline.sheet)) throw new Error("The national statistics changed while this editor was open. Reset and try again.");
         if (patch) {
             nextSheet = applyCountryStatPatchToWorld(world, target, patch);
             const reputation = Number(nextSheet?.indices?.internationalReputation);
@@ -956,13 +1019,18 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             };
         }
         if (capabilityPatch) applyCountryCapabilityPatchToWorld(world, target, capabilityPatch);
-        await writeWorldState(world);
-
         const rgb = hexToRgb(colorHex);
-        if (rgb) {
-            const colors = await readJson(JSON_URLS.colors, { defaultValue: {}, force: true });
-            await writeJson(JSON_URLS.colors, { ...colors, [target]: rgb }, { pretty: true });
-        }
+        if (patch && !nextSheet) throw new Error("The native statistics edit could not be applied.");
+        if (!identityChanged && !politicsChanged && !patch && customEdit.intelligenceRating == null && !capabilityPatch) throw new Error("No writable changes were found.");
+        const colorUrl = JSON_URLS.colors;
+        const colors = rgb ? await readJson(colorUrl, { force: true }) : null;
+        if (rgb && (!colors || typeof colors !== "object" || Array.isArray(colors))) throw new Error("Could not read the current color registry.");
+        if (rgb && (existing.color || (Array.isArray(colors[target]) ? rgbToHex(colors[target]) : "")) !== baseline.form.color) throw new Error("The country color changed while this editor was open. Reset and try again.");
+        const effective = { identity: identityChanged ? { name: nextName, ...(rgb ? { color: colorHex } : {}) } : null, politicalWorld: Boolean(nextPoliticalActor), statistics: patch, intelligence: customEdit.intelligenceRating, capabilities: capabilityPatch };
+        const afterKey = countryReviewStateKey(world, target, politicsChanged ? nextPoliticalActor : getPoliticalProfile(world, target), countryCapabilityFormFromWorld(world, target));
+        const colorBeforeKey = rgb ? JSON.stringify(colors[target] ?? null) : null;
+        if (beforeKey === afterKey && (!rgb || colorBeforeKey === JSON.stringify(rgb))) throw new Error("No writable changes were found.");
+        const planKey = JSON.stringify([beforeKey, afterKey, effective, colorBeforeKey]);
 
         const nativeUpdates = Object.entries(customEdit.patch || {}).filter(([key]) => key !== "customStats").flatMap(([key, value]) =>
             typeof value === "object" ? Object.entries(value).map(([field, reading]) => [key + "." + field, reading]) : [[key, value]]);
@@ -989,18 +1057,9 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             nextPoliticalActor?.government?.ideology,
         ].map((value) => String(value || "").trim()).filter(Boolean).join(" · ");
         const wroteStats = Boolean(patch || customEdit.intelligenceRating != null || capabilityPatch);
-        await noteGmChange(wroteStats || (!hasCustomStatDefinition && hasComponentBaseline) ? "stats" : "polity",
-            `Edited ${nextName} in the country editor${edits.length ? `: ${edits.join("; ")}` : ""}${politicalSummary ? `${edits.length ? "; " : ": "}Political World ${politicalSummary}` : ""}.`);
-
-        if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("oh:country-stats-updated", {
-                detail: { country: target },
-            }));
-        }
-
-        await refresh();
-        setReloadKey((value) => value + 1);
-        return capabilityPatch
+        const kind = wroteStats || (!hasCustomStatDefinition && hasComponentBaseline) ? "stats" : "polity";
+        const summary = `Edited ${nextName} in the country editor${edits.length ? `: ${edits.join("; ")}` : ""}${politicalSummary ? `${edits.length ? "; " : ": "}Political World ${politicalSummary}` : ""}.`;
+        const message = capabilityPatch
             ? `${nextName} live intelligence/military capabilities updated. Future simulation may change them naturally.`
             : hasCustomStatDefinition
             ? wroteStats
@@ -1009,7 +1068,66 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             : hasComponentBaseline
                 ? `${nextName} updated. These values are the current baseline; future simulation can change them naturally.`
                 : `${nextName} identity updated. Generate a Stats baseline before editing standard national statistics.`;
+        return { world, planKey, effective, rgb, colorUrl, colorBeforeKey, kind, summary, message };
+    };
+    const reviewChanges = () => runBusy(async () => {
+        setReview(null);
+        if (isSimulationBusy()) throw new Error("Finish the current turn before reviewing country changes.");
+        if (!reviewRows.length) throw new Error("No writable changes were found.");
+        const liveGame = await assertContext();
+        const world = await readWorldState({ force: true, strict: true });
+        const plan = await prepareCountryEdit(world, liveGame);
+        await assertContext();
+        setReview({ draftKey, planKey: plan.planKey, rows: reviewRows, effective: plan.effective });
+        return "Review ready. Nothing has been written.";
     });
+    useEffect(() => { if (reviewCurrent && !busy) reviewRef.current?.focus(); }, [reviewCurrent, busy]);
+    const save = () => {
+        if (applying.current) return;
+        return runBusy(async () => {
+        if (applying.current) throw new Error("A country edit is already being applied.");
+        if (PRIVATE_BUILD && !reviewCurrent) throw new Error("Review the current changes before applying them.");
+        if (isSimulationBusy()) throw new Error("Finish the current turn before applying country changes.");
+        applying.current = true;
+        beginSimulation();
+        let plan;
+        let worldSaved = false;
+        try {
+            await assertContext();
+            const saved = await mutateWorldState(async world => {
+                const liveGame = await assertContext();
+                plan = await prepareCountryEdit(world, liveGame);
+                if (PRIVATE_BUILD && plan.planKey !== review.planKey) throw new Error("Canonical country state changed after review. Review again before applying.");
+                await assertContext();
+                return recordGmChange(plan.world, { kind: plan.kind, summary: plan.summary, round: liveGame.round, date: liveGame.gameDate });
+            }, { strictRead: true, ...baseline.writeOptions });
+            if (!saved) throw new Error("The country edit was not saved.");
+            worldSaved = true;
+            if (plan.rgb) {
+                await assertContext();
+                if (plan.colorUrl !== JSON_URLS.colors) throw new Error("The color registry changed.");
+                const colors = await readJson(plan.colorUrl, { force: true });
+                if (!colors || typeof colors !== "object" || Array.isArray(colors)) throw new Error("Could not read the current color registry.");
+                if (JSON.stringify(colors[target] ?? null) !== plan.colorBeforeKey) throw new Error("The separate color registry changed after review.");
+                await assertContext();
+                if (plan.colorUrl !== JSON_URLS.colors) throw new Error("The color registry changed.");
+                await writeJson(JSON_URLS.colors, { ...colors, [target]: plan.rgb }, { pretty: true });
+            }
+            await assertContext();
+            window.dispatchEvent(new CustomEvent("oh:country-stats-updated", { detail: { country: target } }));
+            await refresh();
+            return plan.message;
+        } catch (error) {
+            if (worldSaved) throw new Error("The canonical world edit was saved, but a separate follow-up failed. Reload before retrying. " + error.message);
+            throw error;
+        } finally {
+            setReview(null);
+            if (worldSaved) { reviewEpoch.current += 1; setBaseline(null); setReloadKey(value => value + 1); }
+            applying.current = false;
+            endSimulation();
+        }
+        });
+    };
 
     const previewPopulation = Number(form.populationM) * 1e6;
     const previewGdp = Number(form.gdpB) * 1e9;
@@ -1058,7 +1176,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     return (
         <>
         {header(meta.title, "Identity, Political World, national baseline, and present-state administration")}
-        <div ref={scrollRef} className="oh-cheats-country-scroll" style={{ overflowY: "auto", paddingRight: "0.12rem" }}>
+        <div ref={scrollRef} className="oh-cheats-country-scroll" inert={busy || undefined} aria-busy={busy} style={{ overflowY: "auto", paddingRight: "0.12rem" }}>
             <div style={{
                 background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))",
                 border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.12))",
@@ -1107,8 +1225,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 return;
                             }
 
-                            pageScroll.current = {};
-                            setTarget(match.code);
+                            if (!selectTarget(match.code)) { endClickMode(); return; }
                             setStatus(`Selected ${match.name}.`);
                             endClickMode();
                         },
@@ -1132,9 +1249,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                         polities={polities}
                         value={target}
                         onChange={(code) => {
-                            pageScroll.current = {};
-                            setTarget(code);
-                            setStatus("");
+                            if (selectTarget(code)) setStatus("");
                         }}
                     />
                 </div>
@@ -1146,7 +1261,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 </div>
             )}
 
-            {target && !loading && (
+            {target && !loading && !ready && <div role="status" className="oh-cheats-info">Country state is unavailable. <button type="button" disabled={busy} onClick={resetDraft} style={buttonStyle}>Reload country</button></div>}
+            {target && ready && (
                 <>
                     <div className="oh-cheats-country-tabs" role="group" aria-label="Country Editor">
                         {[["identity","Identity"],["politics","Politics"],["economy","Economy & Treasury"],["stats","Stats"],["military","Military"]].map(([id,label])=><button type="button" key={id} aria-pressed={page===id} onClick={()=>selectPage(id)}>{uiString(label)}</button>)}
@@ -1665,15 +1781,27 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     )}
 
                     </div>
+                    {PRIVATE_BUILD && reviewCurrent && <section className="ef-country-review" data-ef-country-review="" tabIndex={-1} ref={reviewRef} aria-label="Review country changes">
+                        <h3>Review country changes</h3>
+                        <p data-no-translate="">{nameOf.get(target) || target} / {target} / {baseline.writeOptions.expectedActor.gameDate}</p>
+                        <p>These are edited inputs. Native validation and derived values govern the actual world update. Nothing has been written.</p>
+                        <div className="ef-country-review-grid"><strong>Field</strong><strong>Loaded value</strong><strong>Proposed value</strong>
+                        {review.rows.map(row => <React.Fragment key={row.id}><div><small>{uiString(row.group)}</small><span data-no-translate="">{row.label}</span></div><pre data-no-translate={row.before ? "" : undefined}>{row.before || uiString("Unset / blank")}</pre><pre data-no-translate={row.after ? "" : undefined}>{row.after || uiString("Unset / blank")}</pre></React.Fragment>)}
+                        </div>
+                        <details><summary>Validated native inputs</summary><pre data-no-translate="" className="ef-country-native-review">{JSON.stringify(review.effective, null, 2)}</pre></details>
+                        {review.effective.identity?.color && <p>Color registry updates are saved separately from the canonical world edit.</p>}
+                        <button type="button" style={buttonStyle} onClick={()=>setReview(null)} disabled={busy}>Back to editing</button>
+                    </section>}
+                    {PRIVATE_BUILD && review && !reviewCurrent && <p role="status">Draft changed. Review again before applying.</p>}
                     <div className="oh-cheats-country-save" style={{ display: "flex", gap: "0.45rem", marginTop: "0.72rem" }}>
-                        <button type="button" className="oh-tap-row" disabled={busy} onClick={save} style={{ ...primaryButtonStyle, flex: 1 }}>
-                            Save present-state edit
-                        </button>
+                        {PRIVATE_BUILD && !reviewCurrent ? <button type="button" className="oh-tap-row" disabled={busy || !reviewRows.length} onClick={reviewChanges} style={{ ...primaryButtonStyle, flex: 1 }}>Review changes</button> : <button type="button" className="oh-tap-row" disabled={busy || !reviewRows.length} onClick={save} style={{ ...primaryButtonStyle, flex: 1 }}>
+                            {PRIVATE_BUILD ? "Apply reviewed changes" : "Save present-state edit"}
+                        </button>}
                         <button
                             type="button"
                             className="oh-tap-row"
                             disabled={busy}
-                            onClick={() => setReloadKey((value) => value + 1)}
+                            onClick={resetDraft}
                             style={buttonStyle}
                         >
                             Reset
@@ -1735,21 +1863,6 @@ const manualEventId = () => {
     return `event-manual-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 };
 
-const sortEventsChronologically = (events) => events
-    .map((event, index) => ({ event, index }))
-    .sort((left, right) => {
-        const leftDate = cleanEventText(left.event?.date);
-        const rightDate = cleanEventText(right.event?.date);
-        if (leftDate && rightDate && leftDate !== rightDate) return compareGameDates(leftDate, rightDate);
-        if (leftDate && !rightDate) return -1;
-        if (!leftDate && rightDate) return 1;
-        const leftCreated = cleanEventText(left.event?.createdAt);
-        const rightCreated = cleanEventText(right.event?.createdAt);
-        if (leftCreated && rightCreated && leftCreated !== rightCreated) return leftCreated.localeCompare(rightCreated);
-        return left.index - right.index;
-    })
-    .map(({ event }) => event);
-
 const eventBadgeStyle = (tone = "rgba(255,255,255,0.55)") => ({
     background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))",
     border: `1px solid ${tone}`,
@@ -1783,57 +1896,46 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
     const [editingId, setEditingId] = useState(null);
     const [editText, setEditText] = useState("");
 
-    const load = async () => {
-        const next = await readWorldState({ force: true });
-        setWorld(next);
-        return next;
+    const [context,setContext]=useState(null);
+    const [loadError,setLoadError]=useState("");
+    const [editBasis,setEditBasis]=useState(null);
+    const epoch=useRef(0);
+    const turnRunning=useTurnRunning();
+    const blocked=busy||turnRunning||!context;
+    const load=async()=>{
+        const at=epoch.current,captured=await captureMapAdminContext();
+        const next=await readWorldState({force:true,strict:true});
+        await assertMapAdminContext(captured);
+        if(at!==epoch.current)throw Error("The campaign changed. Reload the inspector.");
+        setWorld(next);setContext(captured);setLoadError("");
     };
-    // Loaded once on entry; every action below reloads it.
-    useEffect(() => {
-        let cancelled = false;
-        readWorldState({ force: true })
-            .then((next) => { if (!cancelled) setWorld(next); })
-            .catch(() => { if (!cancelled) setWorld({}); });
-        return () => { cancelled = true; };
-    }, []);
-
-    const round = Number(game?.round) || 0;
-    const date = String(game?.gameDate || game?.startDate || "");
-    const reminders = normalizeReminders(world?.simulationReminders);
-    const pending = world ? gmChangesForRound(world, round) : [];
-    const readable = (value) => (value ? formatGameDateReadable(value) : "");
-
-    const issue = () => runBusy(async () => {
-        const text = draft.trim();
-        if (!text) throw new Error("Write the reminder first.");
-        const current = await readWorldState({ force: true });
-        if (normalizeReminders(current.simulationReminders).length >= REMINDERS_LIMIT) {
-            throw new Error(`There can be ${REMINDERS_LIMIT} reminders at once. Withdraw one that no longer holds first.`);
-        }
-        await writeWorldState(addReminder(current, { text, round, date }));
-        setDraft("");
-        await load();
-        return "Reminder issued. Every AI in the game is told it from its next call.";
-    });
-
-    const saveEdit = (id) => runBusy(async () => {
-        const text = editText.trim();
-        if (!text) throw new Error("A reminder cannot be empty — withdraw it instead.");
-        const current = await readWorldState({ force: true });
-        await writeWorldState(editReminder(current, id, text));
-        setEditingId(null);
-        await load();
-        return "Reminder updated. The next call is told the new wording.";
-    });
-
-    const withdraw = (id) => runBusy(async () => {
-        const current = await readWorldState({ force: true });
-        await writeWorldState(removeReminder(current, id, { round, date }));
-        if (editingId === id) setEditingId(null);
-        await load();
-        return "Reminder withdrawn. The next time skip is told it no longer holds.";
-    });
-
+    useEffect(()=>{
+        const reset=()=>{epoch.current++;setWorld(null);setContext(null);setDraft("");setEditText("");setEditingId(null);setEditBasis(null);setLoadError("The campaign changed. Reload the inspector.");};
+        window.addEventListener("oh:active-game-changed",reset);
+        const invalidate=()=>{epoch.current++;};
+        Promise.resolve().then(load).catch(error=>{setContext(null);setLoadError(error.message);});
+        return ()=>{invalidate();window.removeEventListener("oh:active-game-changed",reset);};
+    },[]);
+    const reminders=normalizeReminders(world?.simulationReminders);
+    const pending=world?gmChangesForRound(world,Number(context?.writeOptions?.expectedActor?.round??game?.round)||0):[];
+    const readable=value=>value?formatGameDateReadable(value):"";
+    const perform=(change,message)=>runBusy(()=>withMapAdminLock(async()=>{
+        const at=epoch.current,live=await assertMapAdminContext(context);
+        const saved=await mutateWorldState(async fresh=>{
+            await assertMapAdminContext(context);
+            if(at!==epoch.current)throw Error("The campaign changed. Reload the inspector.");
+            return prepareReminderChange(fresh,change,live);
+        },{strictRead:true,...context.writeOptions});
+        if(!saved)throw Error("The reminder change was not saved.");
+        if(at!==epoch.current)return message;
+        setEditingId(null);setEditBasis(null);
+        if(change.kind==="issue")setDraft("");
+        try{await load();}catch(error){setContext(null);setLoadError(error.message);throw Error("The reminder change was saved, but refreshing failed. "+error.message);}
+        return message;
+    }));
+    const issue=()=>perform({kind:"issue",text:draft},"Reminder issued. Every AI in the game is told it from its next call.");
+    const saveEdit=()=>perform({kind:"edit",shown:editBasis,text:editText},"Reminder updated. The next call is told the new wording.");
+    const withdraw=entry=>{if(window.confirm(uiString("Withdraw this standing reminder?")))perform({kind:"withdraw",shown:entry},"Reminder withdrawn. The next time skip is told it no longer holds.");};
     const cardStyle = { background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: 8, padding: "0.5rem 0.6rem" };
     const noteStyle = { color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.68rem", lineHeight: 1.45 };
     const statusLine = status && (
@@ -1845,13 +1947,15 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
     return (
         <>
         {header(meta.title, meta.subtitle)}
+        <button type="button" disabled={busy||turnRunning} onClick={()=>runBusy(async()=>{await load();setEditingId(null);setEditBasis(null);return "Reminders reloaded.";})} style={buttonStyle}>Reload reminders</button>
+        {loadError&&<p role="alert" className="ef-gm-hint">{loadError}</p>}
         <div style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.55rem", minHeight: 0, overflowY: "auto", paddingRight: "0.12rem" }}>
             <div style={noteStyle}>
                 A reminder is a fact you declare for this game — "the Kerch bridge is down", "the harvest has failed across the south". The time skip, the checks after it, the advisor and every leader are told it on each call, ahead of the lore and the starting borders, until you withdraw it. Every AI sees every reminder, so keep secrets out of them.
             </div>
 
             <div style={editorFieldStyle}>
-                <div style={editorSectionLabelStyle}>Issue a reminder</div>
+                <div style={editorSectionLabelStyle}>Issue a reminder</div><small>{draft.length} / {REMINDER_MAX_CHARS}</small>
                 <textarea
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
@@ -1860,14 +1964,14 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
                     maxLength={REMINDER_MAX_CHARS}
                     style={{ ...inputStyle, fontFamily: "inherit", resize: "vertical", width: "100%" }}
                 />
-                <button type="button" className="oh-tap-row" disabled={busy || !draft.trim()} onClick={issue} style={{ ...primaryButtonStyle, marginTop: "0.45rem", width: "100%" }}>
+                <button type="button" className="oh-tap-row" disabled={blocked || !draft.trim() || reminders.length>=REMINDERS_LIMIT} onClick={issue} style={{ ...primaryButtonStyle, marginTop: "0.45rem", width: "100%" }}>
                     Issue reminder
                 </button>
             </div>
 
             <div style={editorFieldStyle}>
                 <div style={editorSectionLabelStyle}>Standing reminders · {reminders.length} of {REMINDERS_LIMIT}</div>
-                {world === null && <div style={noteStyle}>Loading…</div>}
+                {world === null && !loadError && <div style={noteStyle}>Loading…</div>}
                 {world !== null && reminders.length === 0 && <div style={noteStyle}>None. Every AI is working from the record alone.</div>}
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
                     {reminders.map((entry) => (
@@ -1882,8 +1986,8 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
                                     style={{ ...inputStyle, fontFamily: "inherit", resize: "vertical", width: "100%" }}
                                 />
                                 <div style={{ display: "flex", gap: "0.35rem", marginTop: "0.4rem" }}>
-                                    <button type="button" className="oh-tap-row" disabled={busy} onClick={() => saveEdit(entry.id)} style={{ ...primaryButtonStyle, flex: 1 }}>Save</button>
-                                    <button type="button" className="oh-tap-row" disabled={busy} onClick={() => setEditingId(null)} style={{ ...buttonStyle, flex: 1 }}>Cancel</button>
+                                    <button type="button" className="oh-tap-row" disabled={blocked} onClick={() => saveEdit()} style={{ ...primaryButtonStyle, flex: 1 }}>Save</button>
+                                    <button type="button" className="oh-tap-row" disabled={blocked} onClick={() => setEditingId(null)} style={{ ...buttonStyle, flex: 1 }}>Cancel</button>
                                 </div>
                                 </>
                             ) : (
@@ -1894,8 +1998,8 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
                                         {entry.date ? `since ${readable(entry.date)}` : ""}{entry.round ? ` · round ${entry.round}` : ""}
                                     </span>
                                     <span style={{ display: "flex", gap: "0.3rem" }}>
-                                        <button type="button" className="oh-tap-row" disabled={busy} onClick={() => { setEditingId(entry.id); setEditText(entry.text); }} style={{ ...buttonStyle, fontSize: "0.64rem", padding: "0.22rem 0.45rem" }}>Edit</button>
-                                        <button type="button" className="oh-tap-row" disabled={busy} onClick={() => withdraw(entry.id)} style={{ ...buttonStyle, borderColor: "rgba(244,63,94,0.32)", color: "#fda4af", fontSize: "0.64rem", padding: "0.22rem 0.45rem" }}>Withdraw</button>
+                                        <button type="button" className="oh-tap-row" disabled={blocked} onClick={() => { setEditingId(entry.id); setEditBasis(entry); setEditText(entry.text); }} style={{ ...buttonStyle, fontSize: "0.64rem", padding: "0.22rem 0.45rem" }}>Edit</button>
+                                        <button type="button" className="oh-tap-row" disabled={blocked} onClick={() => withdraw(entry)} style={{ ...buttonStyle, borderColor: "rgba(244,63,94,0.32)", color: "#fda4af", fontSize: "0.64rem", padding: "0.22rem 0.45rem" }}>Withdraw</button>
                                     </span>
                                 </div>
                                 </>
@@ -1910,6 +2014,7 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
                 <div style={{ ...noteStyle, marginBottom: "0.4rem" }}>
                     Every change made by hand this round — here, in the GM console or with any other tool in this panel. The skip hears them once, as acts of authority it must not undo.
                 </div>
+                {pending.length>GM_CHANGES_NARRATED_MAX&&<p className="ef-gm-hint">Only the latest {GM_CHANGES_NARRATED_MAX} changes are narrated individually; earlier changes are counted.</p>}
                 {pending.length === 0
                     ? <div style={noteStyle}>Nothing has been changed by hand this round.</div>
                     : (
@@ -1948,6 +2053,7 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
     // A scene starts from what the player has seen, so an event the reveal has
     // not reached cannot be offered yet (gameplay.js createInteractive).
     const unseen = useUnseenEventIds();
+    const turnRunning=useTurnRunning();
 
     const sceneInProgress = isSceneInProgress(world?.activeInteractive);
     const offer = world?.interactiveOffer ?? null;
@@ -1967,20 +2073,22 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
         closePanel?.();
     };
 
-    const offerEvent = (event) => runBusy(async () => {
-        const id = cleanEventText(event?.id);
-        if (!id) throw new Error("That event has no id, so a scene cannot be opened on it.");
-        const current = await readWorldState({ force: true });
-        await writeWorldState({ ...current, interactiveOffer: { eventId: id, round: Math.max(0, Math.trunc(Number(game?.round) || 0)) } });
-        openScene();
-        return `Offered "${cleanEventText(event?.title) || id}". Play it out in the panel that just opened.`;
-    });
-
-    const clearOffer = () => runBusy(async () => {
-        const current = await readWorldState({ force: true });
-        await writeWorldState({ ...current, interactiveOffer: null });
-        return "The offer is gone. Nothing else changed.";
-    });
+    const changeOffer=(event,clear=false)=>runBusy(()=>withMapAdminLock(async()=>{
+        const context=await captureMapAdminContext();
+        const live=await assertMapAdminContext(context);
+        if(game?.country&&game.country!==live.country||game?.gameDate&&game.gameDate!==live.gameDate||game?.round!=null&&game.round!==live.round)throw Error("The campaign context changed. Reload the record.");
+        const saved=await mutateWorldState(async fresh=>{
+            const freshEvents=await readEventsState({force:true,strict:true});
+            await assertMapAdminContext(context);
+            return prepareSceneOffer(fresh,freshEvents,live,{shown:event,expectedOffer:offer,unseen:unseenEventIdsFor(fresh),clear});
+        },{strictRead:true,...context.writeOptions});
+        if(!saved)throw Error("The interactive offer was not saved.");
+        await assertMapAdminContext(context);
+        if(!clear)openScene();
+        return clear?"The offer is gone. Nothing else changed.":"Moment offered. Starting the scene is a separate AI request.";
+    }));
+    const offerEvent=event=>{if(!offer||window.confirm(uiString("Replace the current interactive offer?")))changeOffer(event);};
+    const clearOffer=()=>changeOffer(null,true);
 
     const noteStyle = { color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.68rem", lineHeight: 1.45 };
     const warnStyle = { background: "rgba(250,204,21,0.08)", border: "1px solid rgba(250,204,21,0.32)", borderRadius: 8, color: "#fde68a", fontSize: "0.68rem", lineHeight: 1.45, padding: "0.5rem 0.6rem" };
@@ -2011,7 +2119,7 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
                     <span data-no-translate>&quot;{offeredTitle || cleanEventText(offer.eventId)}&quot;</span> is offered now.
                     <div style={{ display: "flex", gap: "0.35rem", marginTop: "0.4rem" }}>
                         <button type="button" className="oh-tap-row" onClick={openScene} style={{ ...primaryButtonStyle, flex: 1 }}>Play it out</button>
-                        <button type="button" className="oh-tap-row" disabled={busy} onClick={clearOffer} style={{ ...buttonStyle, flex: 1 }}>Clear the offer</button>
+                        <button type="button" className="oh-tap-row" disabled={busy||turnRunning} onClick={clearOffer} style={{ ...buttonStyle, flex: 1 }}>Clear the offer</button>
                     </div>
                 </div>
             )}
@@ -2043,14 +2151,14 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
                             <button
                                 type="button"
                                 className="oh-tap-row"
-                                disabled={busy || revealing || sceneInProgress}
+                                disabled={busy || turnRunning || unseen.size>0 || revealing || sceneInProgress || !id || !isGameDate(event.date) || compareGameDates(event.date,game?.gameDate)>0}
                                 onClick={() => offerEvent(event)}
                                 title={revealing
                                     ? "Finish revealing the last time skip first: a scene starts from what you have seen."
                                     : "Offer this moment and open the scene"}
                                 style={{ ...primaryButtonStyle, marginTop: "0.45rem", opacity: busy || revealing || sceneInProgress ? 0.5 : 1, width: "100%" }}
                             >
-                                {revealing ? "Not revealed yet" : "Play this out"}
+                                {revealing ? "Not revealed yet" : "Offer moment"}
                             </button>
                         </div>
                     );
@@ -2076,6 +2184,13 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
     const [limit, setLimit] = useState(80);
     const [editingKey, setEditingKey] = useState(null);
     const [editForm, setEditForm] = useState({});
+    const [editBasis,setEditBasis]=useState(null);
+    const [draftContext,setDraftContext]=useState(null);
+    const [context,setContext]=useState(null);
+    const [loadError,setLoadError]=useState("");
+    const epoch=useRef(0);
+    const turnRunning=useTurnRunning();
+    const blocked=busy||turnRunning||!context;
     const [creating, setCreating] = useState(false);
     const [createForm, setCreateForm] = useState({});
     const [reactionQueue, setReactionQueue] = useState([]);
@@ -2084,7 +2199,6 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
     const touch = useTouchPrimary();
 
     const currentDate = cleanEventText(game?.gameDate || game?.startDate);
-    const NPC_REACTION_GRACE_MS = 12000;
     const eventReactionIdentity = (event) => [
         cleanEventText(event?.id),
         cleanEventText(event?.createdAt),
@@ -2102,135 +2216,50 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
         }
     };
 
-    const refreshReactionQueue = async () => {
-        const world = await readWorldState({ force: true });
-        const queue = Array.isArray(world?.pendingEventOutreach) ? world.pendingEventOutreach : [];
-        setReactionQueue(queue);
-        return { world, queue };
+    const load=async()=>{
+        const at=epoch.current,captured=await captureMapAdminContext();
+        const [list,world]=await Promise.all([readEventsState({force:true,strict:true}),readWorldState({force:true,strict:true})]);
+        await assertMapAdminContext(captured);
+        if(at!==epoch.current)throw Error("The campaign changed. Reload the inspector.");
+        setContext(captured);setEvents(list);setReactionQueue(world.pendingEventOutreach??[]);setLoadError("");
     };
-
-    const syncVisibleTimeline = async (eventList) => {
-        const world = await readWorldState({ force: true });
-        const synced = syncManualEventTimelineHistory(world, eventList, game);
-        if (synced.changed) await writeWorldState(synced.world);
-        return synced.changed;
-    };
-
-    const load = async () => {
-        const next = await readEventsState({ force: true });
-        const list = Array.isArray(next) ? next : [];
-        // A turn being generated writes the world too; the repair waits for
-        // the next open or save rather than race it.
-        if (!isSimulationBusy()) await syncVisibleTimeline(list);
-        await refreshReactionQueue();
-        setEvents(list);
-        return list;
-    };
-
-    useEffect(() => {
-        let cancelled = false;
-        load()
-            .then((next) => { if (!cancelled) setEvents(Array.isArray(next) ? next : []); })
-            .catch((error) => {
-                console.warn("[cheats] event/timeline load failed:", error);
-                if (!cancelled) setEvents([]);
-            });
-        return () => { cancelled = true; };
-        // This is a one-time editor-entry repair pass for legacy manual events.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    useEffect(() => {
-        if (reactionQueue.length === 0) return undefined;
-        const timer = setInterval(() => setReactionClock(Date.now()), 500);
-        return () => clearInterval(timer);
-    }, [reactionQueue.length]);
-
-    useEffect(() => {
-        const refresh = () => {
-            Promise.all([readEventsState({ force: true }), refreshReactionQueue()])
-                .then(([nextEvents]) => setEvents(Array.isArray(nextEvents) ? nextEvents : []))
-                .catch(() => {});
-        };
-        // A time skip (or anything else) that writes the ledger while the
-        // editor is open shows up in the list at once.
-        const onRuntimeJson = (event) => {
-            if (event?.detail?.url !== JSON_URLS.events) return;
-            readEventsState()
-                .then((nextEvents) => setEvents(Array.isArray(nextEvents) ? nextEvents : []))
-                .catch(() => {});
-        };
-        window.addEventListener("oh:event-outreach-evaluated", refresh);
-        window.addEventListener("oh:event-outreach-queue-changed", refresh);
-        window.addEventListener("oh:runtime-json-updated", onRuntimeJson);
-        return () => {
-            window.removeEventListener("oh:event-outreach-evaluated", refresh);
-            window.removeEventListener("oh:event-outreach-queue-changed", refresh);
-            window.removeEventListener("oh:runtime-json-updated", onRuntimeJson);
-        };
-    }, []);
-
-    // One add, edit or delete (runtime/eventEditorRows.js), applied to the
-    // ledger as it is now rather than to this view's copy of it: writing the
-    // copy back erased every event written since the editor opened. Refused
-    // while a turn is being generated, since the turn writes the ledger too.
-    const persist = async (change) => {
-        if (isSimulationBusy()) throw new Error("A turn is being generated; wait for it to finish.");
-        const freshRaw = await readEventsState({ force: true });
-        const fresh = Array.isArray(freshRaw) ? freshRaw : [];
-        const nextEvents = applyEventRowChange(fresh, change);
-        if (!nextEvents) {
-            setEvents(fresh);
-            throw new Error("That event is no longer in the record. The list has been refreshed.");
+    useEffect(()=>{
+        const reset=()=>{epoch.current++;setContext(null);setEvents(null);setReactionQueue([]);setEditingKey(null);setEditBasis(null);setCreating(false);setCreateForm({});setEditForm({});setLoadError("The campaign changed. Reload the inspector.");};
+        const refresh=()=>load().catch(error=>{setContext(null);setLoadError(error.message);});
+        const onJson=event=>{if([JSON_URLS.events,JSON_URLS.world].includes(event?.detail?.url))refresh();};
+        window.addEventListener("oh:active-game-changed",reset);
+        window.addEventListener("oh:event-outreach-evaluated",refresh);
+        window.addEventListener("oh:event-outreach-queue-changed",refresh);
+        window.addEventListener("oh:runtime-json-updated",onJson);
+        refresh();
+        const invalidate=()=>{epoch.current++;};
+        return ()=>{invalidate();window.removeEventListener("oh:active-game-changed",reset);window.removeEventListener("oh:event-outreach-evaluated",refresh);window.removeEventListener("oh:event-outreach-queue-changed",refresh);window.removeEventListener("oh:runtime-json-updated",onJson);};
+    },[]);
+    useEffect(()=>{if(!reactionQueue.length)return undefined;const timer=setInterval(()=>setReactionClock(Date.now()),500);return()=>clearInterval(timer);},[reactionQueue.length]);
+    const persist=(change,reviewContext=context)=>withMapAdminLock(async()=>{
+        const context=reviewContext;
+        const at=epoch.current;
+        await assertMapAdminContext(context);
+        const saved=await mutateCanonicalTurnState(async latest=>{
+            await assertMapAdminContext(context);
+            assertActorStamp(context.writeOptions.expectedActor,latest.game);
+            if(at!==epoch.current)throw Error("The campaign changed. Reload the inspector.");
+            return prepareEventEditorChange(latest,change,{outreachId:"event-outreach-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)});
+        },{strictRead:true,preserveApprovedEvents:true,expectedGameId:context.writeOptions.expectedGameId});
+        if(saved?.skipped)throw Error("The event edit was not saved.");
+        if(at!==epoch.current)throw Error("Event change committed in the previous campaign. Reload the inspector.");
+        if(at===epoch.current){
+            try{await load();announceReactionQueueChange();}catch(error){setContext(null);setLoadError(error.message);throw Error("The event change was saved, but refreshing failed. "+error.message);}
         }
-        const ordered = sortEventsChronologically(nextEvents);
-        await writeEventsState(ordered);
-        const persistedRaw = await readEventsState({ force: true });
-        const persisted = Array.isArray(persistedRaw) ? persistedRaw : ordered;
-        await syncVisibleTimeline(persisted);
-        setEvents(persisted);
-        return persisted;
-    };
-
-    const syncReactionQueueForEvent = async (event, enabled, { restart = false } = {}) => {
-        const world = await readWorldState({ force: true });
-        const queue = Array.isArray(world?.pendingEventOutreach) ? [...world.pendingEventOutreach] : [];
-        const key = eventReactionIdentity(event);
-        const existingIndex = queue.findIndex((entry) => queueReactionIdentity(entry) === key);
-        let nextQueue = queue;
-
-        if (!enabled || event?.npcReaction?.evaluatedAt) {
-            if (existingIndex >= 0) nextQueue = queue.filter((_, index) => index !== existingIndex);
-        } else if (existingIndex < 0) {
-            nextQueue = [...queue, {
-                id: `event-outreach-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-                sourceEventId: cleanEventText(event.id),
-                sourceEventCreatedAt: cleanEventText(event.createdAt),
-                queuedAt: new Date().toISOString(),
-                deliverAfter: new Date(Date.now() + NPC_REACTION_GRACE_MS).toISOString(),
-                attempts: 0,
-                lastError: "",
-            }];
-        } else if (restart) {
-            nextQueue = queue.map((entry, index) => index === existingIndex
-                ? { ...entry, queuedAt: new Date().toISOString(), deliverAfter: new Date(Date.now() + NPC_REACTION_GRACE_MS).toISOString(), attempts: 0, lastError: "" }
-                : entry);
-        }
-
-        if (JSON.stringify(nextQueue) !== JSON.stringify(queue)) {
-            await writeWorldState({ ...world, pendingEventOutreach: nextQueue });
-            setReactionQueue(nextQueue);
-            announceReactionQueueChange();
-        } else {
-            setReactionQueue(queue);
-        }
-        return nextQueue;
-    };
+        return saved.events;
+    });
 
     const beginCreate = () => {
+        if((creating||editingKey)&&!window.confirm(uiString("Discard the event draft?")))return;
         setEditingKey(null);
         setEditForm({});
         setCreating(true);
+        setDraftContext(context);
         setCreateForm({
             date: currentDate,
             title: "",
@@ -2247,8 +2276,12 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
     };
 
     const beginEdit = (event, editorKey) => {
+        if((events??[]).filter(e=>e.id===event.id).length!==1){window.alert(uiString("The selected event ID is ambiguous."));return;}
+        if((creating||editingKey)&&!window.confirm(uiString("Discard the event draft?")))return;
         setCreating(false);
         setEditingKey(editorKey);
+        setEditBasis(event);
+        setDraftContext(context);
         setEditForm({
             title: event.title || "",
             date: event.date || "",
@@ -2266,7 +2299,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
 
     const sourceGroup = (event) => {
         const source = cleanEventText(event?.source).toLowerCase();
-        if (source.includes("manual") || source.includes("gm")) return "manual";
+        if (source.includes("manual") || source.includes("gm") || source==="game-master") return "manual";
         if (source === "scenario") return "scenario";
         return "campaign";
     };
@@ -2464,6 +2497,99 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
         </div>
     );
 
+    const renderSelectedEvent=()=>{
+        if(!editingKey||!editBasis)return <p className="ef-gm-hint">Select an event to inspect and edit its metadata. Applied state effects are read-only here.</p>;
+        const event=editBasis,impact=eventImpactSummary(event),source=cleanEventText(event.source)||"scenario";
+        const pendingReaction=pendingReactionFor(event);
+        const candidates=(events??[]).filter(e=>e.id===event.id);
+        const stale=candidates.length!==1||JSON.stringify(candidates[0])!==JSON.stringify(editBasis)||JSON.stringify(draftContext)!==JSON.stringify(context);
+        return <><h3>{event.title}</h3>{stale&&<p role="alert" className="ef-gm-hint">The selected event or campaign context changed. Reload the ledger and reopen the draft.</p>}
+                                <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", marginTop: "0.55rem", paddingTop: "0.5rem" }}>
+                                    <label>
+                                        <span style={labelStyle}>Date</span>
+                                        <input type="text" placeholder="YYYY-MM-DD" style={inputStyle} value={editForm.date ?? ""} onChange={(e) => setEditForm({ ...editForm, date: e.target.value })} />
+                                    </label>
+                                    <label style={{ display: "block", marginTop: "0.45rem" }}>
+                                        <span style={labelStyle}>Title</span>
+                                        <input style={inputStyle} value={editForm.title ?? ""} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} />
+                                    </label>
+                                    <label style={{ display: "block", marginTop: "0.45rem" }}>
+                                        <span style={labelStyle}>Description</span>
+                                        <textarea rows={5} style={{ ...inputStyle, lineHeight: 1.4, resize: "vertical" }} value={editForm.description ?? ""} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
+                                    </label>
+                                    {renderQuoteEditor(editForm, setEditForm)}
+                                    {renderMetadataEditor(editForm, setEditForm)}
+                                    {renderNpcReactionEditor(editForm, setEditForm)}
+                                    {pendingReaction && (
+                                        <div style={{ color: "rgba(167,243,208,0.72)", fontSize: "0.61rem", lineHeight: 1.4, marginTop: "0.45rem" }}>
+                                            Reaction evaluation is pending. Saving text/date changes does not reset the timer; the worker will re-read this exact event before delivery.
+                                        </div>
+                                    )}
+                                    {impact.count > 0 && (
+                                        <div style={{ background: "rgba(127,29,29,0.13)", border: "1px solid rgba(248,113,113,0.2)", borderRadius: 8, color: "rgba(254,202,202,0.78)", fontSize: "0.62rem", lineHeight: 1.4, marginTop: "0.5rem", padding: "0.45rem 0.52rem" }}>
+                                            <strong>Structured state already applied:</strong> {impact.text}. Saving this editor changes the canonical event record only; those effects are preserved exactly as they are.
+                                        </div>
+                                    )}
+                                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.56rem", marginTop: "0.45rem", overflowWrap: "anywhere" }}>
+                                        ID {event.id} · source {source}
+                                    </div>
+                                    <div style={{ display: "flex", gap: "0.45rem", marginTop: "0.55rem" }}>
+                                        <button
+                                            type="button"
+                                            className="oh-tap-row"
+                                            disabled={blocked||stale}
+                                            onClick={() => runBusy(async () => {
+                                                const title = cleanEventText(editForm.title);
+                                                const description = cleanEventBody(editForm.description);
+                                                const date = cleanEventText(editForm.date);
+                                                const quote = eventQuoteFromForm(editForm);
+                                                if (!isGameDate(date)) throw new Error("Events need a date.");
+                                                if (!title) throw new Error("Events need a title.");
+                                                const wasEnabled = Boolean(editBasis?.npcReaction?.enabled);
+                                                const enabled = Boolean(editForm.allowNpcReactions);
+                                                const deliberatelyReenabled = enabled && !wasEnabled;
+                                                // Built on the row as it is in the ledger now, so a
+                                                // reaction result that landed meanwhile is kept.
+                                                const nextReaction = (entry) => (enabled
+                                                    ? deliberatelyReenabled
+                                                        ? { enabled: true }
+                                                        : { ...(entry?.npcReaction || {}), enabled: true }
+                                                    : { ...(entry?.npcReaction || {}), enabled: false });
+                                                await persist({
+                                                    shown: editBasis,
+                                                    restart:deliberatelyReenabled,
+                                                    summary:cleanEventText(editBasis?.title)!==title||cleanEventText(editBasis?.date)!==date||cleanEventBody(editBasis?.description)!==description?"Edited the event "+title+" by hand.":null,
+                                                    update: (entry) => ({
+                                                        ...entry,
+                                                        date,
+                                                        description,
+                                                        importance: cleanEventText(editForm.importance) || entry.importance || "minor",
+                                                        kind: cleanEventText(editForm.kind) || entry.kind || "world",
+                                                        notable: Boolean(editForm.notable),
+                                                        playerRelated: Boolean(editForm.playerRelated),
+                                                        quote: quote || null,
+                                                        npcReaction: nextReaction(entry),
+                                                        title,
+                                                        // The one-line digest later skips read
+                                                        // (runtime/gameState.js normalizeEventDigest)
+                                                        // was the old story's: a rewritten event
+                                                        // drops it, and is read by its own opening.
+                                                        ...(cleanEventBody(entry.description) !== description || cleanEventText(entry.title) !== title ? { digest: "" } : {}),
+                                                    }),
+                                                },draftContext);
+                                                setEditingKey(null);
+                                                setEditForm({});
+                                                return `Canonical event updated: ${title}`;
+                                            })}
+                                            style={{ ...primaryButtonStyle, flex: 1 }}
+                                        >
+                                            Save canonical edit
+                                        </button>
+                                        <button type="button" className="oh-tap-row" disabled={blocked} onClick={() => { setEditingKey(null); setEditForm({}); }} style={buttonStyle}>Cancel</button>
+                                    </div>
+                                </div></>;
+    };
+
     const statusLine = status && (
         <div style={{ color: statusFailed ? "#fca5a5" : "rgba(191,219,254,0.9)", fontSize: "0.72rem", marginTop: "0.55rem" }}>
             {status}
@@ -2473,6 +2599,8 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
     return (
         <>
         {header(meta.title, meta.subtitle)}
+        <button type="button" disabled={busy||turnRunning} onClick={()=>runBusy(async()=>{if(editingKey||creating){if(!window.confirm(uiString("Discard the event draft and reload?")))return;}await load();setEditingKey(null);setEditBasis(null);setCreating(false);return "Event ledger reloaded.";})} style={buttonStyle}>Reload event ledger</button>
+        {loadError&&<p role="alert" className="ef-gm-hint">{loadError}</p>}
         <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflowY: "auto", paddingRight: "0.12rem" }}>
             <div style={{
                 background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.045))",
@@ -2500,7 +2628,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                 ))}
             </div>
 
-            <button type="button" className="oh-tap-row" disabled={busy} onClick={beginCreate} style={{ ...primaryButtonStyle, marginTop: "0.55rem", width: "100%" }}>
+            <button type="button" className="oh-tap-row" disabled={blocked} onClick={beginCreate} style={{ ...primaryButtonStyle, marginTop: "0.55rem", width: "100%" }}>
                 + Add exact event
             </button>
 
@@ -2512,7 +2640,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                     </div>
                     <label style={{ display: "block", marginTop: "0.55rem" }}>
                         <span style={labelStyle}>Date</span>
-                        <input type="date" style={{ ...inputStyle, colorScheme: "dark" }} value={createForm.date ?? ""} onChange={(e) => setCreateForm({ ...createForm, date: e.target.value })} />
+                        <input type="text" placeholder="YYYY-MM-DD" style={inputStyle} value={createForm.date ?? ""} onChange={(e) => setCreateForm({ ...createForm, date: e.target.value })} />
                     </label>
                     <label style={{ display: "block", marginTop: "0.45rem" }}>
                         <span style={labelStyle}>Title</span>
@@ -2529,13 +2657,13 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                         <button
                             type="button"
                             className="oh-tap-row"
-                            disabled={busy}
+                            disabled={blocked}
                             onClick={() => runBusy(async () => {
                                 const title = cleanEventText(createForm.title);
                                 const description = cleanEventBody(createForm.description);
                                 const date = cleanEventText(createForm.date);
                                 const quote = eventQuoteFromForm(createForm);
-                                if (!date) throw new Error("Exact events need a date.");
+                                if (!isGameDate(date)) throw new Error("Exact events need a date.");
                                 if (!title) throw new Error("Exact events need a title.");
                                 if (!description) throw new Error("Exact events need a description.");
                                 const nextEvent = {
@@ -2552,12 +2680,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                     source: "manual",
                                     title,
                                 };
-                                const persisted = await persist({ add: nextEvent });
-                                const persistedEvent = persisted.find((event) => eventReactionIdentity(event) === eventReactionIdentity(nextEvent)) || nextEvent;
-                                if (createForm.allowNpcReactions) {
-                                    await syncReactionQueueForEvent(persistedEvent, true);
-                                }
-                                await noteGmChange("timeline", `Wrote the event "${title}" (${date}) into the record by hand.`);
+                                await persist({add:nextEvent,summary:"Wrote the event "+title+" ("+date+") into the record by hand."},draftContext);
                                 setCreating(false);
                                 setCreateForm({});
                                 setFilter("all");
@@ -2571,7 +2694,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                         >
                             Add to canonical history
                         </button>
-                        <button type="button" className="oh-tap-row" disabled={busy} onClick={() => { setCreating(false); setCreateForm({}); }} style={buttonStyle}>Cancel</button>
+                        <button type="button" className="oh-tap-row" disabled={blocked} onClick={() => { setCreating(false); setCreateForm({}); }} style={buttonStyle}>Cancel</button>
                     </div>
                 </div>
             )}
@@ -2606,12 +2729,12 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                 </span>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.5rem" }}>
-                {events === null && <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.74rem", padding: "0.5rem" }}>Loading canonical timeline…</div>}
+            <div className="ef-event-registry"><div className="ef-event-list" style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.5rem" }}>
+                {events === null && !loadError && <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.74rem", padding: "0.5rem" }}>Loading canonical timeline…</div>}
                 {events !== null && filtered.length === 0 && <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.74rem", padding: "0.5rem" }}>No matching events.</div>}
 
-                {filtered.slice(0, limit).map(({ event, sourceIndex, editorKey }) => {
-                    const isEditing = editingKey === editorKey;
+                {filtered.slice(0, limit).map(({ event, editorKey }) => {
+                    const isEditing = editingKey !== null && eventReactionIdentity(event)===eventReactionIdentity(editBasis) && (events??[]).filter(e=>e.id===event.id).length===1;
                     const impact = eventImpactSummary(event);
                     const major = cleanEventText(event.importance).toLowerCase() === "major";
                     const manual = sourceGroup(event) === "manual";
@@ -2637,11 +2760,11 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                     <div style={{ fontSize: "0.78rem", fontWeight: 780, lineHeight: 1.28, marginTop: "0.08rem" }}>{event.title || "(untitled)"}</div>
                                 </div>
                                 <div style={{ display: "flex", flexShrink: 0, gap: "0.3rem" }}>
-                                    <button type="button" className="oh-tap-row" disabled={busy} style={{ ...buttonStyle, padding: "0.28rem 0.5rem" }} onClick={() => isEditing ? setEditingKey(null) : beginEdit(event, editorKey)}>{isEditing ? "Close" : "Edit"}</button>
+                                    <button type="button" className="oh-tap-row" disabled={blocked} style={{ ...buttonStyle, padding: "0.28rem 0.5rem" }} onClick={() => isEditing ? setEditingKey(null) : beginEdit(event, editorKey)}>{isEditing ? "Close" : "Edit"}</button>
                                     <button
                                         type="button"
                                         className="oh-tap"
-                                        disabled={busy}
+                                        disabled={blocked}
                                         aria-label="Delete event"
                                         title="Delete event from canonical history"
                                         style={{ ...buttonStyle, borderColor: "rgba(244,63,94,0.32)", color: "#fda4af", padding: "0.28rem 0.48rem" }}
@@ -2651,9 +2774,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                                 : `Delete “${event.title || "this event"}” from canonical history?`;
                                             if (!window.confirm(warning)) return;
                                             void runBusy(async () => {
-                                                await persist({ shown: event, index: sourceIndex, remove: true });
-                                                await syncReactionQueueForEvent(event, false);
-                                                await noteGmChange("timeline", `Deleted the event "${cleanEventText(event.title) || "untitled"}"${cleanEventText(event.date) ? ` (${cleanEventText(event.date)})` : ""} from the record${impact.count ? "; what it changed on the map was left as it is" : ""}.`);
+                                                await persist({shown:event,remove:true,summary:"Deleted the event "+cleanEventText(event.title)+" from the record; applied state effects were not undone."});
                                                 if (editingKey === editorKey) setEditingKey(null);
                                                 return pendingReaction
                                                     ? "Event removed from canonical history and its pending diplomatic reaction was cancelled. Existing world state was left untouched."
@@ -2700,15 +2821,12 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                     <button
                                         type="button"
                                         className="oh-tap-row"
-                                        disabled={busy}
+                                        disabled={blocked}
                                         onClick={() => runBusy(async () => {
-                                            const persisted = await persist({
+                                            await persist({
                                                 shown: event,
-                                                index: sourceIndex,
                                                 update: (entry) => ({ ...entry, npcReaction: { ...(entry?.npcReaction || {}), enabled: false } }),
                                             });
-                                            const persistedEvent = persisted.find((candidate) => eventReactionIdentity(candidate) === eventReactionIdentity(event)) || event;
-                                            await syncReactionQueueForEvent(persistedEvent, false);
                                             return "Pending NPC reaction cancelled. The event remains canonical.";
                                         })}
                                         style={{ ...buttonStyle, flexShrink: 0, fontSize: "0.62rem", padding: "0.3rem 0.45rem" }}
@@ -2730,15 +2848,9 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                     <button
                                         type="button"
                                         className="oh-tap-row"
-                                        disabled={busy}
+                                        disabled={blocked}
                                         onClick={() => runBusy(async () => {
-                                            // A fresh request, as if the reaction had just been switched on.
-                                            const next = (events ?? []).map((entry, index) => index === sourceIndex
-                                                ? { ...entry, npcReaction: { enabled: true } }
-                                                : entry);
-                                            const persisted = await persist(next);
-                                            const persistedEvent = persisted.find((candidate) => eventReactionIdentity(candidate) === eventReactionIdentity(event));
-                                            if (persistedEvent) await syncReactionQueueForEvent(persistedEvent, true, { restart: true });
+                                            await persist({shown:event,restart:true,update:entry=>({...entry,npcReaction:{enabled:true}})});
                                             return "NPC reaction queued again. It is checked after the grace window.";
                                         })}
                                         style={{ ...buttonStyle, flexShrink: 0, fontSize: "0.62rem", padding: "0.3rem 0.45rem" }}
@@ -2770,105 +2882,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                 </div>
                             )}
 
-                            {isEditing && (
-                                <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", marginTop: "0.55rem", paddingTop: "0.5rem" }}>
-                                    <label>
-                                        <span style={labelStyle}>Date</span>
-                                        <input type="date" style={{ ...inputStyle, colorScheme: "dark" }} value={editForm.date ?? ""} onChange={(e) => setEditForm({ ...editForm, date: e.target.value })} />
-                                    </label>
-                                    <label style={{ display: "block", marginTop: "0.45rem" }}>
-                                        <span style={labelStyle}>Title</span>
-                                        <input style={inputStyle} value={editForm.title ?? ""} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} />
-                                    </label>
-                                    <label style={{ display: "block", marginTop: "0.45rem" }}>
-                                        <span style={labelStyle}>Description</span>
-                                        <textarea rows={5} style={{ ...inputStyle, lineHeight: 1.4, resize: "vertical" }} value={editForm.description ?? ""} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
-                                    </label>
-                                    {renderQuoteEditor(editForm, setEditForm)}
-                                    {renderMetadataEditor(editForm, setEditForm)}
-                                    {renderNpcReactionEditor(editForm, setEditForm)}
-                                    {pendingReaction && (
-                                        <div style={{ color: "rgba(167,243,208,0.72)", fontSize: "0.61rem", lineHeight: 1.4, marginTop: "0.45rem" }}>
-                                            Reaction evaluation is pending. Saving text/date changes does not reset the timer; the worker will re-read this exact event before delivery.
-                                        </div>
-                                    )}
-                                    {impact.count > 0 && (
-                                        <div style={{ background: "rgba(127,29,29,0.13)", border: "1px solid rgba(248,113,113,0.2)", borderRadius: 8, color: "rgba(254,202,202,0.78)", fontSize: "0.62rem", lineHeight: 1.4, marginTop: "0.5rem", padding: "0.45rem 0.52rem" }}>
-                                            <strong>Structured state already applied:</strong> {impact.text}. Saving this editor changes the canonical event record only; those effects are preserved exactly as they are.
-                                        </div>
-                                    )}
-                                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.56rem", marginTop: "0.45rem", overflowWrap: "anywhere" }}>
-                                        ID {event.id} · source {source}
-                                    </div>
-                                    <div style={{ display: "flex", gap: "0.45rem", marginTop: "0.55rem" }}>
-                                        <button
-                                            type="button"
-                                            className="oh-tap-row"
-                                            disabled={busy}
-                                            onClick={() => runBusy(async () => {
-                                                const title = cleanEventText(editForm.title);
-                                                const description = cleanEventBody(editForm.description);
-                                                const date = cleanEventText(editForm.date);
-                                                const quote = eventQuoteFromForm(editForm);
-                                                if (!date) throw new Error("Events need a date.");
-                                                if (!title) throw new Error("Events need a title.");
-                                                const wasEnabled = Boolean(event?.npcReaction?.enabled);
-                                                const enabled = Boolean(editForm.allowNpcReactions);
-                                                const deliberatelyReenabled = enabled && !wasEnabled;
-                                                // Built on the row as it is in the ledger now, so a
-                                                // reaction result that landed meanwhile is kept.
-                                                const nextReaction = (entry) => (enabled
-                                                    ? deliberatelyReenabled
-                                                        ? { enabled: true }
-                                                        : { ...(entry?.npcReaction || {}), enabled: true }
-                                                    : { ...(entry?.npcReaction || {}), enabled: false });
-                                                const persisted = await persist({
-                                                    shown: event,
-                                                    index: sourceIndex,
-                                                    update: (entry) => ({
-                                                        ...entry,
-                                                        date,
-                                                        description,
-                                                        importance: cleanEventText(editForm.importance) || entry.importance || "minor",
-                                                        kind: cleanEventText(editForm.kind) || entry.kind || "world",
-                                                        notable: Boolean(editForm.notable),
-                                                        playerRelated: Boolean(editForm.playerRelated),
-                                                        quote: quote || null,
-                                                        npcReaction: nextReaction(entry),
-                                                        title,
-                                                        // The one-line digest later skips read
-                                                        // (runtime/gameState.js normalizeEventDigest)
-                                                        // was the old story's: a rewritten event
-                                                        // drops it, and is read by its own opening.
-                                                        ...(cleanEventBody(entry.description) !== description || cleanEventText(entry.title) !== title ? { digest: "" } : {}),
-                                                    }),
-                                                });
-                                                const persistedEvent = persisted.find((candidate) => eventReactionIdentity(candidate) === eventReactionIdentity(event));
-                                                if (persistedEvent) {
-                                                    await syncReactionQueueForEvent(persistedEvent, enabled, { restart: deliberatelyReenabled });
-                                                }
-                                                // Only what the record now SAYS differently — a badge or a
-                                                // reaction switch is not news to the simulation.
-                                                const rewritten = [
-                                                    cleanEventText(event.title) !== title ? `retitled it "${title}"` : "",
-                                                    cleanEventText(event.date) !== date ? `redated it to ${date}` : "",
-                                                    cleanEventBody(event.description) !== description ? "rewrote what it says" : "",
-                                                ].filter(Boolean);
-                                                if (rewritten.length) {
-                                                    await noteGmChange("timeline", `Edited the event "${cleanEventText(event.title) || title}" by hand: ${rewritten.join(", ")}.`);
-                                                }
-                                                setEditingKey(null);
-                                                setEditForm({});
-                                                return `Canonical event updated: ${title}`;
-                                            })}
-                                            style={{ ...primaryButtonStyle, flex: 1 }}
-                                        >
-                                            Save canonical edit
-                                        </button>
-                                        <button type="button" className="oh-tap-row" disabled={busy} onClick={() => { setEditingKey(null); setEditForm({}); }} style={buttonStyle}>Cancel</button>
-                                    </div>
-                                </div>
-                            )}
+
                         </div>
                     );
                 })}
@@ -2879,6 +2893,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                     </button>
                 )}
             </div>
+            <section className="ef-event-inspector" aria-label="Event inspector">{renderSelectedEvent()}</section></div>
             {statusLine}
         </div>
         </>
@@ -3408,6 +3423,33 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
     );
 };
 
+// An inspector belongs to the campaign and clock it read, not whichever
+// campaign happens to be active by the time the map click or PUT completes.
+const assertMapAdminContext = async context => {
+    if (!context?.writeOptions?.expectedGameId || context.writeOptions.expectedGameId !== getLibraryState()?.activeGameId || context.gameUrl !== JSON_URLS.game)
+        throw new Error("The campaign changed. Reload the inspector.");
+    const liveGame = await readGameData({ force: true, strict:true });
+    if (context.writeOptions.expectedGameId !== getLibraryState()?.activeGameId || context.gameUrl !== JSON_URLS.game)
+        throw new Error("The campaign changed. Reload the inspector.");
+    assertActorStamp(context.writeOptions.expectedActor, liveGame);
+    if (isSharedGame(liveGame)||isSharedMultiplayerSession()) throw new Error("Worldwright administration is unavailable in shared campaigns.");
+    return liveGame;
+};
+const captureMapAdminContext = async () => {
+    const campaignId = getLibraryState()?.activeGameId, gameUrl = JSON_URLS.game;
+    const liveGame = await readGameData({ force: true, strict:true });
+    const context = { gameUrl, writeOptions: playerWriteOptions(liveGame, campaignId) };
+    await assertMapAdminContext(context);
+    return context;
+};
+const withMapAdminLock = async work => {
+    if (isSimulationBusy()) throw new Error("Finish the current turn before making an administrative change.");
+    beginSimulation();
+    try { return await work(); } finally { endSimulation(); }
+};
+const regionGeometryName = feature => String(feature?.properties?.name ?? feature?.properties?.NAME_1 ?? "").trim();
+const regionGeometryMatches = (geojson, id) => (Array.isArray(geojson?.features) ? geojson.features : []).filter(entry => String(entry?.properties?.id ?? entry?.properties?.GID_1 ?? entry?.id ?? "") === id);
+
 const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, refresh, runBusy, beginClickMode, endClickMode, setStatus, navigateTool, closePanel }) => {
     const meta = TOOLS.find((entry) => entry.id === tool);
     const [text, setText] = useState("");
@@ -3417,11 +3459,22 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
     const [gmEditText, setGmEditText] = useState("");
     const [gmApplyResult, setGmApplyResult] = useState(null);
     const [gmExpandedSections, setGmExpandedSections] = useState({});
+    const [gmRevisionRows,setGmRevisionRows]=useState([]);
+    const [gmAdvancedMode,setGmAdvancedMode]=useState(false);
+    const gmEpoch=useRef(0);
+    const gmTurnRunning=useTurnRunning(tool==="master-ai"||tool==="history-document");
+    const gmLiveGame=useRuntimeState("game");
     const [target, setTarget] = useState("");
     const [fields, setFields] = useState({});
     const [items, setItems] = useState(null);
     const [search, setSearch] = useState("");
     const [editingId, setEditingId] = useState(null);
+    const [regionReview, setRegionReview] = useState(null);
+    const [featureRecord,setFeatureRecord] = useState(null);
+    const [featureBaseline,setFeatureBaseline] = useState(null);
+    const [featureFamily,setFeatureFamily] = useState("");
+    const [featureStatus,setFeatureStatus] = useState("");
+    const [cityTierFilter,setCityTierFilter] = useState("");
     const isMobile = useIsMobile();
     const touch = useTouchPrimary();
     // Groups switched off for this game (server/gameFeatures.js): no hand
@@ -3429,14 +3482,15 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
     const groupsOn = useActiveFeatures().groups?.enabled !== false;
 
     const loadMapFeatureData = async () => {
-        const [world, geojson] = await Promise.all([
-            readWorldState({ force: true }),
-            readJson(JSON_URLS.citiesGeojson, { defaultValue: EMPTY_FEATURES, force: true }).catch(() => EMPTY_FEATURES),
-        ]);
+        const context = await captureMapAdminContext();
+        const world = await readWorldState({ force:true, strict:true });
+        const cityUrl = JSON_URLS.citiesGeojson;
+        const collection = world.customCities ? readScenarioCityCollection(await readJson(cityUrl,{force:true})) : null;
+        await assertMapAdminContext(context);
+        if (cityUrl !== JSON_URLS.citiesGeojson) throw new Error("The campaign changed. Reload the inspector.");
         const data = {
-            customCities: Boolean(world?.customCities),
-            markers: Array.isArray(world?.markers) ? world.markers : [],
-            cities: Array.isArray(geojson?.features) ? geojson.features : [],
+            context, cityUrl, collection, customCities:Boolean(world.customCities), markers:world.markers ?? [], cities:collection?.features ?? [],
+            cityWorld:{cityPopulations:world.cityPopulations,cityRenames:world.cityRenames},
         };
         setItems(data);
         return data;
@@ -3446,55 +3500,66 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
     // where the next pass stands. Every read is forced: this tool exists to show
     // what the save says right now.
     const loadHistoryDocument = async () => {
-        const [world, events, chats, actions] = await Promise.all([
-            readWorldState({ force: true }),
-            readEventsState({ force: true }),
-            readJson(JSON_URLS.chat, { defaultValue: [], force: true }).catch(() => []),
-            readJson(JSON_URLS.actions, { defaultValue: [], force: true }).catch(() => []),
+        const epoch=gmEpoch.current,context=await captureMapAdminContext();
+        const [world,events,chats,actions]=await Promise.all([
+            readWorldState({force:true,strict:true}),readEventsState({force:true,strict:true}),
+            readJson(JSON_URLS.chat,{force:true}),readJson(JSON_URLS.actions,{force:true}),
         ]);
-        const bundle = { world, events, chats, actions, game };
-        const data = {
-            document: world?.historyDocument ?? null,
-            // The document as the panel shows it (in tiers its own text is only
-            // what was added since the last fold), and the canon beside it.
-            seeded: world?.historyDocument ? seedHistoryDocumentText(world) : "",
-            canon: normalizeCanonFacts(world?.canonFacts),
-            passes: Array.isArray(world?.consolidatedHistory) ? world.consolidatedHistory : [],
-            status: describeHistoryConsolidation(bundle),
-            totalEvents: Array.isArray(events) ? events.length : 0,
-        };
-        setItems(data);
-        // In tiers (runtime/historyTiers.js), the eras and years as one text:
-        // saved by hand, it is one document again, and the next fold makes it
-        // the first era.
-        setFields({ document: data.seeded });
+        if(!Array.isArray(chats)||!Array.isArray(actions))throw new Error("The campaign history inputs could not be read.");
+        const liveGame=await assertMapAdminContext(context);
+        if(epoch!==gmEpoch.current)throw new Error("The campaign changed. Reload the inspector.");
+        const data={context,basis:historyEditBasis(world),document:world.historyDocument??null,
+            seeded:world.historyDocument?seedHistoryDocumentText(world):"",passSeed:world.historyDocument?"":seedHistoryDocumentText(world),
+            canon:normalizeCanonFacts(world.canonFacts),passes:world.consolidatedHistory??[],
+            status:describeHistoryConsolidation({world,events,chats,actions,game:liveGame}),totalEvents:events.length};
+        setItems(data);setFields({document:data.seeded});setEditingId(null);
         return data;
     };
 
-    const saveScenarioCities = async (features) => {
-        const cityNames = (list) => new Set((Array.isArray(list) ? list : [])
-            .map((feature) => String(feature?.properties?.name ?? "").trim()).filter(Boolean));
-        const before = cityNames((await readJson(JSON_URLS.citiesGeojson, { defaultValue: EMPTY_FEATURES, force: true }).catch(() => EMPTY_FEATURES))?.features);
-        await writeJson(JSON_URLS.citiesGeojson, { type: "FeatureCollection", features }, { pretty: true });
-        notifyCitiesUpdated();
-        const after = cityNames(features);
-        const added = [...after].filter((name) => !before.has(name));
-        const removed = [...before].filter((name) => !after.has(name));
-        const listed = (names) => `${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""}`;
-        const parts = [
-            added.length ? `added the cit${added.length === 1 ? "y" : "ies"} ${listed(added)}` : "",
-            removed.length ? `removed the cit${removed.length === 1 ? "y" : "ies"} ${listed(removed)}` : "",
-        ].filter(Boolean);
-        await noteGmChange("feature", parts.length
-            ? `${capitalize(parts.join("; "))} on the map by hand.`
-            : "Edited the details of the map's cities by hand.");
-        return loadMapFeatureData();
-    };
+    // The scenario collection and World population overrides have distinct
+    // native owners. Read the actual collection before constructing a patch.
+    const saveScenarioCities = async edit => withMapAdminLock(async () => {
+        const context=items?.context;
+        const liveGame=await assertMapAdminContext(context);
+        const world=await readWorldState({force:true,strict:true});
+        if (!items?.customCities || !world.customCities || items.cityUrl !== JSON_URLS.citiesGeojson) throw new Error("The active scenario city layer changed. Reload the registry.");
+        const url=items.cityUrl;
+        const collection=readScenarioCityCollection(await readJson(url,{force:true}));
+        const plan=edit(collection,world,liveGame);
+        const next=readScenarioCityCollection(plan.collection);
+        let accepted=false;
+        try {
+            if (JSON.stringify(next)!==JSON.stringify(collection)) {
+                await assertMapAdminContext(context);
+                if (url !== JSON_URLS.citiesGeojson) throw new Error("The campaign changed. Reload the inspector.");
+                await writeJson(JSON_URLS.citiesGeojson,next,{pretty:true});
+                accepted=true;
+                notifyCitiesUpdated();
+            }
+            const saved=await mutateWorldState(async fresh=>{
+                await assertMapAdminContext(context);
+                if (!fresh.customCities) throw new Error("The active scenario city layer changed. Reload the registry.");
+                if (plan.populationPatch) {
+                    if (JSON.stringify(cityPopulationDraft(plan.populationFeature,fresh,liveGame.gameDate))!==JSON.stringify(plan.populationPatch.expected)) throw new Error("The live city population changed. Reload the registry.");
+                    fresh.cityPopulations={...(fresh.cityPopulations ?? {}),[plan.populationPatch.key]:plan.populationPatch.value};
+                }
+                return recordGmChange(fresh,{kind:"feature",summary:plan.summary,round:liveGame.round,date:liveGame.gameDate});
+            },{strictRead:true,...context.writeOptions});
+            if (!saved) throw new Error("The city change receipt was not saved.");
+            accepted=true;
+            await assertMapAdminContext(context);
+            await loadMapFeatureData();
+            return plan;
+        } catch(error) {
+            if (accepted) {setItems({loadError:"Reload the registry before continuing."});setEditingId(null);setFields({});throw new Error("Part of the city change was saved, but a separate follow-up failed. Reload the registry. " + error.message);}
+            throw error;
+        }
+    });
 
     // One line for the next time skip, from the operations themselves.
     const describeAdminMarkerOps = (markerOps) => {
         const ops = Array.isArray(markerOps) ? markerOps : [];
-        const named = (op) => String(op?.name ?? op?.markerId ?? "a feature").trim();
+        const named = (op) => String(op?.marker?.name ?? op?.newName ?? op?.name ?? op?.markerId ?? "a feature").trim();
         const group = (verb, list) => {
             if (!list.length) return "";
             const names = list.map(named);
@@ -3502,7 +3567,8 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
         };
         const byOp = (kind) => ops.filter((op) => String(op?.op ?? "").toLowerCase() === kind);
         const parts = [
-            group("placed", byOp("add").concat(byOp("create"))),
+            group("placed", byOp("build")),
+            group("renamed", byOp("rename")),
             group("changed", byOp("update")),
             group("removed", byOp("remove").concat(byOp("delete"))),
         ].filter(Boolean);
@@ -3511,29 +3577,45 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             : "Edited the map's features by hand.";
     };
 
-    const applyAdminMarkerOps = async (markerOps) => {
-        const world = await readWorldState({ force: true });
-        const result = applyEventImpactsToWorld({
-            world,
-            game,
-            events: [{
-                id: `admin-map-feature-${Date.now().toString(36)}`,
-                date: game?.gameDate || game?.startDate || "",
-                title: "Map Feature Editor administrative change",
-                description: "Structured administrative mutation from the Map Feature Editor.",
-                importance: "minor",
-                kind: "world",
-                notable: false,
-                playerRelated: false,
-                impacts: { markerOps },
-                source: "manual-admin",
-            }],
-        });
-        await writeWorldState(result.world);
-        await noteGmChange("feature", describeAdminMarkerOps(markerOps));
-        await refresh();
-        return loadMapFeatureData();
-    };
+    const applyAdminMarkerOps = async markerOps => withMapAdminLock(async () => {
+        const context=items?.context;
+        const liveGame=await assertMapAdminContext(context);
+        const catalog=await loadRegionCatalog();
+        const eventId="admin-map-feature-" + Date.now().toString(36);
+        let accepted=false;
+        try {
+            const saved=await mutateWorldState(async world=>{
+                await assertMapAdminContext(context);
+                if (Boolean(world.customCities)!==items.customCities) throw new Error("The active scenario city layer changed. Reload the registry.");
+                const next=prepareMapMarkerImpact({world,catalog,ops:markerOps,expectedMarkers:items.markers,removeAll:tool==="clear-features",game:liveGame,eventId});
+                await assertMapAdminContext(context);
+                return recordGmChange(next,{kind:"feature",summary:describeAdminMarkerOps(markerOps),round:liveGame.round,date:liveGame.gameDate});
+            },{strictRead:true,...context.writeOptions});
+            if (!saved) throw new Error("The runtime feature edit was not saved.");
+            accepted=true;
+            await assertMapAdminContext(context);
+            await refresh();
+            return await loadMapFeatureData();
+        } catch(error) {
+            if (accepted) {setItems({loadError:"Reload the registry before continuing."});setEditingId(null);setFields({});throw new Error("The runtime feature edit was saved, but refreshing the registry failed. Reload the registry. " + error.message);}
+            throw error;
+        }
+    });
+
+    useEffect(()=>{
+        if(!["regions","edit-feature","add-feature","clear-features"].includes(tool))return undefined;
+        const changed=()=>{setFields({});setEditingId(null);setRegionReview(null);setFeatureRecord(null);setFeatureBaseline(null);setItems({loadError:"The campaign changed. Reload the inspector."});};
+        window.addEventListener("oh:active-game-changed",changed);
+        return ()=>window.removeEventListener("oh:active-game-changed",changed);
+    },[tool]);
+
+    useEffect(()=>{
+        if(!["master-ai","history-document"].includes(tool))return undefined;
+        const changed=()=>{gmEpoch.current++;setGmPreview(null);setGmEditOpen(false);setGmEditText("");setGmApplyResult(null);setGmRevisionRows([]);setGmExpandedSections({});setText("");setItems({loadError:"The campaign changed. Reload the inspector."});setFields({});setEditingId(null);};
+        window.addEventListener("oh:active-game-changed",changed);
+        const invalidate=()=>{gmEpoch.current++;};
+        return ()=>{invalidate();window.removeEventListener("oh:active-game-changed",changed);};
+    },[tool]);
 
     // Tools that browse existing data load it on entry.
     useEffect(() => {
@@ -3544,6 +3626,9 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
         setGmEditText("");
         setGmApplyResult(null);
         setGmExpandedSections({});
+        setGmRevisionRows([]);setGmAdvancedMode(false);
+        setRegionReview(null);
+        setFeatureRecord(null);setFeatureBaseline(null);setFeatureFamily("");setFeatureStatus("");setCityTierFilter("");
         setSearch("");
         setFields({});
         setTarget("");
@@ -3566,12 +3651,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 .catch(() => setItems([]));
         }
         if (tool === "edit-feature" || tool === "add-feature" || tool === "clear-features") {
-            loadMapFeatureData().catch(() => setItems({ customCities: false, markers: [], cities: [] }));
+            loadMapFeatureData().catch(error => setItems({ loadError:error.message }));
         }
         if (tool === "history-document") {
-            loadHistoryDocument().catch((error) => setItems({ document: null, passes: [], status: { text: `Could not read the campaign: ${error.message}` }, totalEvents: 0 }));
+            loadHistoryDocument().catch(error=>setItems({loadError:error.message}));
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tool]);
 
     const statusLine = status && (
@@ -3584,6 +3668,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
     const nameOf = (code) => politiesByCode.get(code)?.name || code || "unclaimed land";
 
     // ----- individual tools -----
+    if (["edit-feature","add-feature","clear-features"].includes(tool) && !items?.context) return <>{header(meta.title,meta.subtitle)}<div className="oh-cheats-info" role="status">{items?.loadError ? <><p>Map registry is unavailable.</p><p data-no-translate="">{items.loadError}</p><button type="button" disabled={busy} style={buttonStyle} onClick={()=>runBusy(async()=>{await loadMapFeatureData();return "Registry reloaded.";})}>Reload registry</button></> : "Loading map registry."}{statusLine}</div></>;
 
     if (tool === "groups" && !groupsOn) {
         return (
@@ -3692,6 +3777,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
     if (tool === "master-ai") {
         const transaction = gmPreview?.transaction ?? null;
         const gmApplied = Boolean(gmApplyResult?.applied);
+        const gmUncertain=Boolean(gmApplyResult?.uncertain);
+        let gmStale=false;
+        if(gmPreview){try{assertGmReviewBasis(gmPreview.reviewBasis,String(getLibraryState()?.activeGameId??""),String(JSON_URLS.game),gmLiveGame?.country&&gmLiveGame?.gameDate?gmLiveGame:undefined);}catch{gmStale=true;}}
+        const gmBlocked=busy||gmTurnRunning;
+        const assertGmResponse=(epoch,preview)=>{if(epoch!==gmEpoch.current)throw new Error("The campaign changed. Generate a fresh preview.");assertGmReviewBasis(preview.reviewBasis,String(getLibraryState()?.activeGameId??""),String(JSON_URLS.game));};
         const events = Array.isArray(transaction?.events) ? transaction.events : [];
         const statPatches = Array.isArray(transaction?.countryStatPatches) ? transaction.countryStatPatches : [];
         const storylineUpdates = Array.isArray(transaction?.storylineUpdates) ? transaction.storylineUpdates : [];
@@ -3826,7 +3916,8 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
         return (
             <>
             {header(meta.title, "Unified GM · natural-language canonical transaction planner")}
-            <div style={{ overflowY: "auto", paddingRight: "0.15rem" }}>
+            <div className="ef-gm-workspace" style={{ overflowY: "auto", paddingRight: "0.15rem" }}>
+              <section className="ef-gm-request" aria-label="GM transaction request" inert={busy||undefined}>
                 <div style={{
                     background: "rgba(30,64,175,0.09)",
                     border: "1px solid rgba(96,165,250,0.18)",
@@ -3840,18 +3931,19 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     <strong style={{ color: "#bfdbfe" }}>Preview → Apply.</strong> Generate a transaction, inspect every canonical operation, then apply that exact preview. Apply performs no second AI call, revalidates the live world immediately before writing, and never advances the date or round.
                 </div>
 
-                <label style={labelStyle}>Mode</label>
+                <div className="ef-gm-mode-heading"><strong>{uiString("Transaction mode")}: {modeOptions.find(option=>option.id===gmMode)?.title}</strong><button type="button" disabled={gmBlocked} aria-expanded={gmAdvancedMode} onClick={()=>setGmAdvancedMode(value=>!value)} style={buttonStyle}>{gmAdvancedMode?"Hide advanced modes":"Advanced modes"}</button></div>
                 {/* One per row on a phone: a third of the panel squeezed each
                     mode's description into a column a word or two wide. */}
-                <div style={{ display: "grid", gap: "0.4rem", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))", marginBottom: "0.7rem" }}>
+                {gmAdvancedMode&&<div className="ef-gm-mode-grid" style={{ display: "grid", gap: "0.4rem", gridTemplateColumns: "minmax(0, 1fr)", marginBottom: "0.7rem" }}>
                     {modeOptions.map((option) => {
                         const active = gmMode === option.id;
                         return (
                             <button
                                 key={option.id}
                                 type="button"
-                                disabled={busy}
-                                onClick={() => { setGmMode(option.id); setGmPreview(null); setGmEditOpen(false); setGmEditText(""); setGmApplyResult(null); setGmExpandedSections({}); }}
+                                disabled={gmBlocked}
+                                aria-pressed={active}
+                                onClick={() => { if(gmPreview&&!gmApplied&&!window.confirm(uiString("Discard the current GM preview?")))return;setGmMode(option.id); setGmPreview(null); setGmEditOpen(false); setGmEditText(""); setGmApplyResult(null); setGmExpandedSections({});setGmRevisionRows([]); }}
                                 style={{
                                     ...buttonStyle,
                                     alignItems: "flex-start",
@@ -3870,12 +3962,14 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             </button>
                         );
                     })}
-                </div>
+                </div>}
 
-                <label style={labelStyle}>GM request</label>
+                <label style={labelStyle} htmlFor="ef-gm-request">GM request</label>
                 <textarea
+                    id="ef-gm-request"
                     value={text}
-                    onChange={(event) => { setText(event.target.value); setGmPreview(null); setGmEditOpen(false); setGmEditText(""); setGmApplyResult(null); setGmExpandedSections({}); }}
+                    disabled={gmBlocked}
+                    onChange={(event) => { setText(event.target.value); setGmPreview(null); setGmEditOpen(false); setGmEditText(""); setGmApplyResult(null); setGmExpandedSections({});setGmRevisionRows([]); }}
                     placeholder={gmMode === "auto"
                         ? 'Example: "A major Berlin bank collapses, triggering a prolonged financial panic. Let the game reflect the consequences over time."'
                         : gmMode === "direct"
@@ -3889,9 +3983,12 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 <button
                     type="button"
                     className="oh-tap-row"
-                    disabled={busy || !text.trim()}
+                    disabled={gmBlocked || !text.trim()}
                     onClick={() => runBusy(async () => {
+                        const epoch=gmEpoch.current;
                         const result = await previewGameMasterCommand(text.trim(), { mode: gmMode });
+                        assertGmResponse(epoch,result);
+                        setGmRevisionRows([]);
                         setGmPreview(result);
                         setGmEditOpen(false);
                         setGmEditText("");
@@ -3909,6 +4006,10 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     AI interpretation is constrained by the live native GM schema. Wars, relations, agreements and subordinations are structured objects now — no encoded string mini-language and no turn simulation path.
                 </div>
 
+                {gmTurnRunning&&<p className="ef-gm-hint">Finish the running or held turn before generating, revising or applying a GM transaction.</p>}
+              </section>
+              <section className="ef-gm-review" aria-label="GM transaction review" inert={busy||undefined}>
+                {!gmPreview&&<p className="ef-gm-hint">Generate a preview to inspect its exact operations here. A preview is an AI request, not a world write.</p>}
                 {gmPreview && (
                     <div style={{
                         background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.18))",
@@ -3919,13 +4020,13 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     }}>
                         <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between" }}>
                             <div>
-                                <div style={{ color: gmApplied ? "#86efac" : "#93c5fd", fontSize: "0.65rem", fontWeight: 800, letterSpacing: "0.08em" }}>{gmApplied ? "APPLIED · CANON UPDATED" : "PREVIEW ONLY · NOTHING CHANGED"}</div>
+                                <div style={{ color: gmApplied ? "#86efac" : "#93c5fd", fontSize: "0.65rem", fontWeight: 800, letterSpacing: "0.08em" }}>{gmUncertain ? "APPLICATION STATUS UNCERTAIN" : gmStale&&!gmApplied ? "STALE PREVIEW" : gmApplied ? "APPLIED · CANON UPDATED" : "PREVIEW ONLY · NOTHING CHANGED"}</div>
                                 <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.62rem", marginTop: "0.16rem" }}>
                                     {gmPreview.date || "Current date"} · {gmPreview.mode} · source {gmPreview?.generation?.source || "unknown"}
                                 </div>
                             </div>
                             <span style={{ border: `1px solid ${gmNotes.length ? "rgba(251,191,36,0.4)" : "rgba(74,222,128,0.25)"}`, borderRadius: 999, color: gmNotes.length ? "#fbbf24" : "#86efac", fontSize: "0.62rem", padding: "0.2rem 0.42rem" }}>
-                                {gmApplied ? (gmNotes.length ? "APPLIED · PARTIAL" : "APPLIED") : (gmNotes.length ? "VALIDATED · PARTIAL" : "VALIDATED")}
+                                {gmUncertain ? "RECEIPT UNCONFIRMED" : gmStale&&!gmApplied ? "STALE" : gmApplied ? (gmNotes.length ? "APPLIED · PARTIAL" : "APPLIED") : (gmNotes.length ? "VALIDATED · PARTIAL" : "VALIDATED")}
                             </span>
                         </div>
 
@@ -3940,13 +4041,15 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             </div>
                         )}
 
-                        {!gmApplied && (
+                        {gmUncertain&&<p role="alert" className="ef-gm-hint">Apply did not return a confirmed receipt. Inspect the canonical audit and any separate flag writes before generating another preview.</p>}
+                        {gmStale&&!gmApplied&&<p role="alert" className="ef-gm-hint">This preview belongs to an earlier campaign context. Generate a fresh preview.</p>}
+                        {!gmApplied && !gmUncertain && !gmStale && (
                             <div style={{ marginTop: "0.65rem" }}>
                                 <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", justifyContent: "space-between" }}>
                                     <button
                                         type="button"
                                         className="oh-tap-row"
-                                        disabled={busy}
+                                        disabled={gmBlocked}
                                         onClick={() => { setGmEditOpen((open) => !open); setGmEditText(""); }}
                                         style={{ ...buttonStyle, fontSize: "0.68rem", padding: "0.38rem 0.65rem" }}
                                     >
@@ -3976,9 +4079,12 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         <button
                                             type="button"
                                             className="oh-tap-row"
-                                            disabled={busy || !gmEditText.trim()}
+                                            disabled={gmBlocked || !gmEditText.trim()}
                                             onClick={() => runBusy(async () => {
+                                                const epoch=gmEpoch.current;
                                                 const result = await previewGameMasterRevision(gmPreview, gmEditText.trim());
+                                                assertGmResponse(epoch,result);
+                                                setGmRevisionRows(gmRevisionDiff(gmPreview.transaction,result.transaction));
                                                 setGmPreview(result);
                                                 setGmEditOpen(false);
                                                 setGmEditText("");
@@ -4025,6 +4131,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             {impactCounts.other > 0 && countChip("other", impactCounts.other)}
                         </div>
 
+                        <GmTransactionInspector key={gmPreview.id+":"+String(gmPreview.revisionCount??0)} preview={gmPreview} revisionDiff={gmRevisionRows}/>
                         {events.length > 0 && (
                             <div style={{ marginTop: "0.7rem" }}>
                                 <div style={{ ...labelStyle, marginBottom: "0.3rem", marginTop: 0 }}>Authored events</div>
@@ -4374,7 +4481,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         <button
                             type="button"
                             className="oh-tap-row"
-                            disabled={busy || gmApplied}
+                            disabled={gmBlocked || gmApplied || gmUncertain || gmStale}
                             title={gmApplied ? "This exact transaction has already been applied." : "Apply exactly the validated preview above. No second AI call."}
                             onClick={() => runBusy(async () => {
                                 // Native validation of the retained operations is not
@@ -4383,14 +4490,18 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                 if (gmNotes.length > 0 && !window.confirm("Some requested operations were left out of this preview. Apply the partial transaction anyway?")) {
                                     return "Partial transaction not applied.";
                                 }
-                                const result = await applyGameMasterPreview(gmPreview);
+                                const epoch=gmEpoch.current;
+                                assertGmResponse(epoch,gmPreview);
+                                const result = await applyGameMasterPreview(gmPreview).catch(error=>{if(epoch===gmEpoch.current)setGmApplyResult({uncertain:true});throw error;});
+                                if(!result?.applied){if(epoch===gmEpoch.current)setGmApplyResult({uncertain:true});throw new Error("No confirmed GM application receipt was returned.");}
+                                if(epoch!==gmEpoch.current)return "GM application finished in the previous campaign. Inspect its audit before retrying.";
                                 setGmApplyResult(result);
                                 // world.json writes already emit the canonical update consumed by
                                 // the map. Do not make the first post-Apply frames compete with a
                                 // heavyweight admin-panel refresh; refresh this panel when idle.
-                                const refreshLater = () => Promise.resolve(refresh()).catch((error) => {
+                                const refreshLater = () => epoch===gmEpoch.current?Promise.resolve(refresh()).catch((error) => {
                                     console.warn("[GM] deferred admin refresh failed:", error);
-                                });
+                                }):undefined;
                                 if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
                                     window.requestIdleCallback(refreshLater, { timeout: 1200 });
                                 } else {
@@ -4419,9 +4530,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                 ? `Applied as ${gmApplyResult.transactionId}. Date and round were not advanced.`
                                 : "Apply uses this exact preview, revalidates current canon, writes through native seams, and records a persistent GM audit entry."}
                         </div>
+                        <GmApplyReceipt receipt={gmApplyResult}/>
                     </div>
                 )}
-                {statusLine}
+              </section>
+                <div className="ef-gm-status">{statusLine}</div>
             </div>
             </>
         );
@@ -4437,50 +4550,36 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
         const dirty = draft !== savedText;
         const draftWords = countWords(draft);
         const confirmingReset = editingId === "reset-history";
-        // Reads the save again before writing, so a hand edit never clobbers a
-        // document a turn rewrote while the panel was open.
-        const saveDocument = async () => {
-            const world = await readWorldState({ force: true });
-            const current = world?.historyDocument ?? null;
-            const text = draft.trim();
-            if (current && text === seedHistoryDocumentText(world).trim()) {
-                return "The history document is unchanged.";
-            }
-            const next = text
-                ? {
-                    text,
-                    revision: (current?.revision ?? 0) + 1,
-                    updatedAt: new Date().toISOString(),
-                    source: "manual",
-                    throughDate: current?.throughDate ?? "",
-                    throughEventId: current?.throughEventId ?? "",
-                    throughRound: current?.throughRound ?? 0,
-                }
-                : null;
-            await writeWorldState({ ...world, historyDocument: next });
-            if ((current ? seedHistoryDocumentText(world) : "").trim() !== text) {
-                await noteGmChange("history", next
-                    ? "Rewrote the history document by hand; it is the account of the past to go by."
-                    : "Cleared the history document by hand.");
-            }
-            await loadHistoryDocument();
-            return next
-                ? `History document saved (revision ${next.revision}, ${countWords(text)} words). The AI reads it from its next call.`
-                : "History document cleared. The AI is shown the pass summaries below until the next pass writes a new document.";
+        const locked=busy||gmTurnRunning||!data?.context;
+        const writeHistory=(reset=false,flatten=false)=>withMapAdminLock(async()=>{
+            const epoch=gmEpoch.current,liveGame=await assertMapAdminContext(data.context);
+            const saved=await mutateWorldState(async world=>{
+                await assertMapAdminContext(data.context);
+                if(epoch!==gmEpoch.current)throw new Error("The campaign changed. Reload the inspector.");
+                return prepareHistoryEdit(world,data.basis,draft,liveGame,{reset,flatten});
+            },{strictRead:true,...data.context.writeOptions});
+            if(!saved)throw new Error("The history change was not saved.");
+            if(epoch!==gmEpoch.current)return "History change saved in the previous campaign.";
+            try{await loadHistoryDocument();}
+            catch(error){setItems({loadError:"Reload the inspector before continuing."});throw new Error("History change saved, but the inspector could not be refreshed. "+error.message);}
+            if(reset)return "Compression reset. The timeline and standing canon facts are retained.";
+            const next=saved.historyDocument;
+            return next?"History document saved (revision "+next.revision+", "+countWords(next.text)+" words). The AI reads it from its next call.":"History document cleared. The AI reads the retained pass summaries until the next pass.";
+        });
+        const saveDocument=()=>{
+            const flatten=hasHistoryTiers(doc);
+            if(flatten&&!window.confirm(uiString("Saving this manual draft replaces the year and era tiers with one document. Keep the standing facts and pass ledger?")))return;
+            if(doc&&!draft.trim()&&!window.confirm(uiString("Clear the history document? The timeline, pass ledger and standing facts are retained.")))return;
+            runBusy(()=>writeHistory(false,flatten));
         };
-        const resetCompression = async () => {
-            const world = await readWorldState({ force: true });
-            await writeWorldState({ ...world, historyDocument: null, consolidatedHistory: [] });
-            setEditingId(null);
-            await loadHistoryDocument();
-            return "Compression reset: the document and its pass ledger are gone. Every event is still in the timeline, and the AI is shown all of them in full until the next pass.";
-        };
+        const reload=()=>{if(dirty&&!window.confirm(uiString("Discard unsaved history edits?")))return;runBusy(async()=>{try{await loadHistoryDocument();return "History inspector reloaded.";}catch(error){setItems({loadError:error.message});throw error;}});};
+        if(data?.loadError)return <>{header(meta.title,meta.subtitle)}<div className="oh-cheats-info" role="alert">{data.loadError}<button type="button" disabled={busy} onClick={reload} style={buttonStyle}>Reload inspector</button></div>{statusLine}</>;
         return (
             <>
             {header(meta.title, meta.subtitle)}
             {/* Scrolls on a phone: a sixteen-row document under the notes is
                 taller than a phone's panel, which cut off the Save buttons. */}
-            <div style={{ display: "flex", flexDirection: "column", minHeight: 0, ...(isMobile || touch ? { overflowY: "auto" } : null) }}>
+            <div className="ef-history-workspace" inert={busy||undefined} style={{ display: "flex", flexDirection: "column", minHeight: 0, overflowY:"auto" }}>
             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.76rem", marginBottom: "0.5rem" }}>
             Every event stays in the timeline in full. When enough have piled up, a pass folds the older ones into this document — the first pass writes it, every later one rewrites it with the new period added and unimportant older material condensed to stay near {HISTORY_CONSOLIDATION.documentWordBudget} words — and the AI is shown the document in their place, plus the newest {HISTORY_CONSOLIDATION.retainEvents} events one by one.
             </div>
@@ -4489,18 +4588,22 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             )}
             {data !== null && (
                 <div style={{ ...editorFieldStyle, color: "var(--oh-ui-text, rgba(255,255,255,0.72))", fontSize: "0.74rem", lineHeight: 1.45, marginBottom: "0.5rem" }}>
-                <div>{data.totalEvents} events in the timeline. {data.status.text}</div>
+                <div className="ef-history-metrics">{[[data.totalEvents,"Timeline events"],[data.status.eventsSinceLastPass,"Events since last pass"],[passes.length,"Compression passes"],[canon.length,"Standing facts"]].map(([value,label])=><div key={label}><strong>{value}</strong><small>{uiString(label)}</small></div>)}</div>
+                <p>{data.status.text}</p>
+                <p>{doc?uiString("Document revision")+": "+doc.revision+" · "+uiString("Through date")+": "+(doc.throughDate||uiString("Not recorded")):uiString("No authored history document")}</p>
+                {hasHistoryTiers(doc)&&<p>{uiString("Native history tiers")}: {doc.years?.length??0} {uiString("years")} · {doc.eras?.length??0} {uiString("eras")}</p>}
+                <p>{uiString("Draft budget")}: {draftWords} / {HISTORY_CONSOLIDATION.documentWordBudget} {uiString("words")} · {data.status.dueNow?uiString("Compression due"):uiString("Compression not due")}</p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.45rem" }}>
                 {confirmingReset ? (
                     <>
-                    <button type="button" className="oh-tap-row" disabled={busy} style={{ ...primaryButtonStyle, padding: "0.3rem 0.6rem" }} onClick={() => runBusy(resetCompression)}>Confirm reset</button>
+                    <button type="button" className="oh-tap-row" disabled={locked} style={{ ...primaryButtonStyle, padding: "0.3rem 0.6rem" }} onClick={()=>{if(dirty&&!window.confirm(uiString("Discard the draft and reset compression?")))return;runBusy(()=>writeHistory(true));}}>Confirm reset</button>
                     <button type="button" className="oh-tap-row" disabled={busy} style={{ ...buttonStyle, padding: "0.3rem 0.6rem" }} onClick={() => setEditingId(null)}>Keep</button>
                     </>
                 ) : (
                     <button
                     type="button"
                     className="oh-tap-row"
-                    disabled={busy || (!doc && passes.length === 0)}
+                    disabled={locked || (!doc && passes.length === 0)}
                     title="Deletes the document and the pass ledger; every event is shown to the AI in full again until the next pass"
                     style={{ ...buttonStyle, opacity: busy || (!doc && passes.length === 0) ? 0.55 : 1, padding: "0.3rem 0.6rem" }}
                     onClick={() => setEditingId("reset-history")}
@@ -4508,6 +4611,8 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     Reset compression
                     </button>
                 )}
+                <button type="button" disabled={busy} onClick={reload} style={buttonStyle}>Reload inspector</button>
+                {!doc&&data.passSeed&&<button type="button" disabled={locked} style={buttonStyle} onClick={()=>{if(!dirty||window.confirm(uiString("Replace the draft with the retained pass summaries?")))setFields({document:data.passSeed});}}>Seed from pass summaries</button>}
                 </div>
                 </div>
             )}
@@ -4516,6 +4621,8 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 <div style={editorSectionLabelStyle}>The document{doc || draft ? ` · ${draftWords} words${dirty ? " · unsaved changes" : ""}` : ""}</div>
                 <textarea
                 value={draft}
+                aria-label="History document draft"
+                disabled={locked}
                 onChange={(event) => setFields({ document: event.target.value })}
                 rows={16}
                 placeholder="No history document yet. The first pass writes it — or type one here and save it."
@@ -4525,16 +4632,17 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 <button
                 type="button"
                 className="oh-tap-row"
-                disabled={busy || !dirty}
-                style={{ ...primaryButtonStyle, opacity: busy || !dirty ? 0.55 : 1, padding: "0.3rem 0.6rem" }}
-                onClick={() => runBusy(saveDocument)}
+                disabled={locked || !dirty}
+                style={{ ...primaryButtonStyle, opacity: locked || !dirty ? 0.55 : 1, padding: "0.3rem 0.6rem" }}
+                onClick={saveDocument}
                 >
                 Save document
                 </button>
-                <button type="button" className="oh-tap-row" disabled={busy || !dirty} style={{ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1, padding: "0.3rem 0.6rem" }} onClick={() => setFields({ document: savedText })}>Revert</button>
+                <button type="button" className="oh-tap-row" disabled={locked || !dirty} style={{ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1, padding: "0.3rem 0.6rem" }} onClick={() => setFields({ document: savedText })}>Revert</button>
                 </div>
                 </>
             )}
+            <p className="ef-gm-hint">Manual editing does not rewrite the timeline, replay events, or run an AI request. Reset compression removes the document and its pass ledger, not standing canon facts.</p>
             {canon.length > 0 && (
                 <details style={{ marginTop: "0.6rem" }}>
                 <summary style={{ cursor: "pointer", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", fontSize: "0.74rem", ...(touch ? TOUCH_SUMMARY : null) }}>{canon.length} standing fact{canon.length === 1 ? "" : "s"} the AI is always shown</summary>
@@ -4974,133 +5082,66 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
         const stateLabel = !controller ? "Unclaimed" : isOccupied ? "Occupied" : isContested ? "Disputed" : "Held";
         const stateTone = isOccupied ? "#fcd34d" : isContested ? "#e4e4e7" : controller ? "#86efac" : "rgba(255,255,255,0.55)";
 
-        const normalizeClaimants = (raw, currentOwner = "") => [...new Set(
-            (Array.isArray(raw)
-                ? raw
-                : raw && typeof raw === "object"
-                    ? Object.keys(raw).filter((key) => raw[key])
-                    : [])
-                .map((value) => String(value ?? "").trim())
-                .filter((value) => value && value !== currentOwner),
-        )];
-
-        const countryNameFromBaseCode = (code) => {
-            const raw = String(code ?? "").trim();
-            if (!raw) return "";
-            return COUNTRY_NAMES[raw]
-                || COUNTRY_NAMES[raw.toLowerCase?.()]
-                || COUNTRY_NAMES[raw.toUpperCase?.()]
-                || raw;
-        };
-
-        const readRegionState = async ({ id, rawProps = null, fallback = fields } = {}) => {
-            const resolvedId = String(id ?? rawProps?.GID_1 ?? rawProps?.id ?? fallback?.id ?? "").trim();
+        const countryNameFromBaseCode = code => COUNTRY_NAMES[String(code ?? "").trim()] || String(code ?? "").trim();
+        const reviewCurrent = regionReview && regionReview.draftKey === JSON.stringify(fields);
+        const readRegionState = async ({ id, rawProps = null } = {}) => {
+            const resolvedId = String(id ?? rawProps?.GID_1 ?? rawProps?.id ?? "").trim();
             if (!resolvedId) throw new Error("That map click did not resolve to a region id.");
-
-            const world = await readWorldState({ force: true });
-            const ownership = world?.regionOwnershipOverrides ?? {};
-            const sovereignty = world?.regionSovereigntyOverrides ?? {};
-            const claims = world?.regionClaimants ?? {};
-
-            const rawBaseGid0 = String(
-                rawProps?.gid0
-                ?? rawProps?.GID_0
-                ?? fallback?.baseGid0
-                ?? "",
-            ).trim();
-            const rawBaseOwner = String(
-                rawProps?.owner
-                ?? rawProps?.COUNTRY
-                ?? fallback?.baseOwner
-                ?? "",
-            ).trim();
-            const baseOwner = rawBaseOwner || countryNameFromBaseCode(rawBaseGid0);
-
-            const currentOwner = Object.prototype.hasOwnProperty.call(ownership, resolvedId)
-                ? String(ownership[resolvedId] ?? "").trim()
-                : baseOwner;
-            // The sovereignty map is sparse: no row means the controller is the sovereign.
-            const currentSovereign = Object.prototype.hasOwnProperty.call(sovereignty, resolvedId)
-                ? String(sovereignty[resolvedId] ?? "").trim()
-                : currentOwner;
-            const currentClaimants = normalizeClaimants(claims[resolvedId], currentOwner);
-            const groupRegistry = normalizeGroups(world?.groups);
-            const currentGroup = normalizeGroupAreas(world?.groupAreas, groupRegistry)[resolvedId] ?? "";
-
-            const geojson = await readJson(JSON_URLS.regionsGeojson, { defaultValue: null, force: true }).catch(() => null);
-            const customFeature = geojson?.features?.find((entry) =>
-                String(entry?.properties?.id ?? entry?.properties?.GID_1 ?? entry?.id ?? "") === resolvedId
-            );
-            const displayName = String(
-                customFeature?.properties?.name
-                ?? customFeature?.properties?.NAME_1
-                ?? rawProps?.NAME_1
-                ?? fallback?.name
-                ?? resolvedId,
-            ).trim();
-
-            const next = {
-                ...fallback,
-                id: resolvedId,
-                name: displayName,
-                baseGid0: rawBaseGid0,
-                baseOwner,
-                owner: currentOwner,
-                controller: currentOwner,
-                sovereign: currentSovereign,
-                claimants: currentClaimants,
-                group: currentGroup,
-                groupRegistry,
-                groupTarget: "",
-                canRename: Boolean(customFeature),
-                ownerTarget: currentOwner,
-                controllerTarget: currentOwner,
-                sovereignTarget: currentSovereign,
-                claimantTarget: "",
-            };
-            setFields(next);
-            return { world, geojson, customFeature, next };
-        };
-
-        // Every edit goes through the same event-impact seam the simulation uses,
-        // so ownership and claims land exactly as an AI event would land them.
-        const applyTerritoryImpacts = async (impacts, message) => {
-            const world = await readWorldState({ force: true });
-            const result = applyEventImpactsToWorld({
-                world,
-                round: game?.round || 0,
-                events: [{
-                    id: `admin-region-${Date.now().toString(36)}`,
-                    date: game?.gameDate || game?.startDate || "",
-                    title: "Region Inspector administrative change",
-                    description: "Structured administrative mutation from the Region Inspector.",
-                    importance: "minor",
-                    kind: "world",
-                    notable: false,
-                    playerRelated: false,
-                    impacts,
-                    source: "manual-admin",
-                }],
+            const context = await captureMapAdminContext();
+            const [world, catalog] = await Promise.all([readWorldState({ force: true, strict: true }), loadRegionCatalog()]);
+            const view = mapAdminRegion(world, catalog, resolvedId);
+            const geojson = view.custom ? await readJson(JSON_URLS.regionsGeojson, { force: true }).catch(() => null) : null;
+            const matches = regionGeometryMatches(geojson, resolvedId);
+            const feature = matches.length === 1 ? matches[0] : null;
+            const displayName = regionGeometryName(feature) || view.name;
+            await assertMapAdminContext(context);
+            setRegionReview(null);
+            setFields({
+                ...view, name: displayName, renameName: displayName, recordedGeometryName: regionGeometryName(feature),
+                context, regionKey: mapAdminRegionKey(view), owner: view.controller,
+                groupRegistry: normalizeGroups(world.groups), groupTarget: "", canRename: Boolean(feature),
+                controllerTarget: view.controller, sovereignTarget: view.sovereign, claimantTarget: "",
             });
-            await writeWorldState(result.world);
-            const region = String(fields.name || regionId || "a region");
-            const was = (code) => (code ? ` (was ${nameOf(code)})` : "");
-            const edits = [
-                ...(impacts.regionControlOps ?? []).filter((op) => op.op === "control")
-                    .map((op) => `${region} is now held by ${nameOf(op.toCode)}${was(op.fromCode)}`),
-                ...(impacts.regionTransfers ?? [])
-                    .map((op) => `${region} now belongs legally to ${nameOf(op.toCode)}${was(op.fromCode)}`),
-                ...(impacts.regionClaims ?? [])
-                    .map((op) => `${nameOf(op.claimantCode)} ${op.drop ? "no longer claims" : "now claims"} ${region}`),
-                ...(impacts.groupOps ?? [])
-                    .map((op) => `${op.name} ${op.op === "release" ? "no longer controls" : "now controls"} ${region}`),
-            ];
-            if (edits.length) await noteGmChange("territory", `${edits.join("; ")} — set by hand.`);
-            await refresh();
-            await readRegionState({ id: regionId, fallback: fields });
-            return message;
         };
-
+        const applyReviewedTerritory = async pending => withMapAdminLock(async () => {
+            let accepted = false;
+            try {
+                const liveGame = await assertMapAdminContext(pending.context);
+                const catalog = await loadRegionCatalog();
+                const saved = await mutateWorldState(async world => {
+                    await assertMapAdminContext(pending.context);
+                    const plan = prepareRegionImpact({ world, catalog, id: pending.id, impacts: pending.impacts, game: liveGame, eventId: pending.eventId, expectedKey: pending.beforeKey });
+                    if (mapAdminRegionKey(plan.after) !== pending.afterKey) throw new Error("The native region result changed after review. Review again.");
+                    await assertMapAdminContext(pending.context);
+                    return recordGmChange(plan.world, { kind:"territory", summary: pending.summary, round:liveGame.round, date:liveGame.gameDate });
+                }, { strictRead:true, ...pending.context.writeOptions });
+                if (!saved) throw new Error("The regional edit was not saved.");
+                accepted = true;
+                await assertMapAdminContext(pending.context);
+                await refresh();
+                await readRegionState({ id:pending.id });
+                return pending.message;
+            } catch (error) {
+                if (accepted) { setFields({}); throw new Error("The regional edit was saved, but refreshing the inspector failed. Pick the region again. " + error.message); }
+                throw error;
+            } finally { setRegionReview(null); }
+        });
+        // Preparing a review never writes the world or sends a model request.
+        const applyTerritoryImpacts = async (impacts, message) => {
+            setRegionReview(null);
+            if (isSimulationBusy()) throw new Error("Finish the current turn before editing the map.");
+            const liveGame = await assertMapAdminContext(fields.context);
+            const [world, catalog] = await Promise.all([readWorldState({ force:true, strict:true }), loadRegionCatalog()]);
+            const eventId = "admin-region-" + Date.now().toString(36);
+            const plan = prepareRegionImpact({ world, catalog, id:regionId, impacts, game:liveGame, eventId, expectedKey:fields.regionKey });
+            await assertMapAdminContext(fields.context);
+            const pending = { id:regionId, context:fields.context, impacts, eventId, draftKey:JSON.stringify(fields),
+                before:plan.before, after:plan.after, beforeKey:mapAdminRegionKey(plan.before), afterKey:mapAdminRegionKey(plan.after),
+                message, summary:"Edited " + (fields.name || regionId) + " by hand: " + message };
+            if (!PRIVATE_BUILD) return applyReviewedTerritory(pending);
+            setRegionReview(pending);
+            return "Regional review ready. Nothing has been written.";
+        };
         const infoRow = (label, value, tone = "rgba(255,255,255,0.86)") => (
             <div style={{ display: "grid", gap: "0.45rem", gridTemplateColumns: "7.4rem minmax(0, 1fr)", alignItems: "start" }}>
                 <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.66rem", fontWeight: 750, textTransform: "uppercase" }}>{label}</div>
@@ -5111,7 +5152,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
         return (
             <>
             {header(meta.title, meta.subtitle)}
-            <div style={{ overflowY: "auto", paddingRight: "0.08rem" }}>
+            <div inert={busy || undefined} aria-busy={busy} style={{ overflowY: "auto", paddingRight: "0.08rem" }}>
                 <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.08))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.17))", borderRadius: 10, color: "#e4e4e7", fontSize: "0.68rem", lineHeight: 1.45, padding: "0.55rem 0.65rem" }}>
                     <strong style={{ color: "#f4f4f5" }}>Canonical now · evolvable later.</strong> Region edits change the present territorial state only. Future wars, treaties and simulated events remain free to move it again.
                 </div>
@@ -5123,8 +5164,9 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     onClick={() => beginClickMode("Click a region on the map to inspect it", async (props) => {
                         try {
                             setStatus("");
-                            await readRegionState({ rawProps: props, fallback: {} });
+                            await readRegionState({ rawProps: props });
                         } catch (error) {
+                            setRegionReview(null); setFields({});
                             setStatus(`Failed: ${error.message}`, "error");
                         } finally {
                             endClickMode();
@@ -5148,14 +5190,30 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             </span>
                         </div>
                         <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", display: "grid", gap: "0.38rem", marginTop: "0.52rem", paddingTop: "0.52rem" }}>
-                            {infoRow("Base geography", nameOf(fields.baseOwner) || countryNameFromBaseCode(fields.baseGid0))}
+                            {infoRow("Base geography", fields.baseGeography || countryNameFromBaseCode(fields.baseGid0))}
+                            {infoRow("Seed political owner", fields.baseOwner ? nameOf(fields.baseOwner) : "Unclaimed")}
                             {fields.baseGid0 && infoRow("Base GID₀", fields.baseGid0, "rgba(255,255,255,0.58)")}
                             {infoRow("Controller", nameOf(controller), isOccupied ? "#fcd34d" : "#d1fae5")}
                             {infoRow("Sovereign", nameOf(sovereign), isOccupied ? "#fde68a" : "rgba(255,255,255,0.86)")}
                             {infoRow("Claimants", claimants.length ? claimants.map(nameOf).join(", ") : "None", claimants.length ? "#f4f4f5" : "rgba(255,255,255,0.55)")}
+                            {infoRow("Group control", fields.group || "None")}
                         </div>
                     </div>
 
+                    {PRIVATE_BUILD && reviewCurrent && <section className="ef-country-review" data-ef-region-review="" aria-label="Review regional changes">
+                        <h3>Review regional changes</h3>
+                        <p data-no-translate="">{fields.name} / {regionId} / {regionReview.context.writeOptions.expectedActor.gameDate}</p>
+                        <p>Native territorial preview. Other territorial component or accounting effects are governed by the engine. Nothing has been written.</p>
+                        <div className="ef-country-review-grid"><strong>Field</strong><strong>Current value</strong><strong>Proposed value</strong>
+                            {[["Controller","controller"],["Sovereign","sovereign"],["Claimants","claimants"],["Group control","group"]].map(([label,key])=>{
+                                const display = value => Array.isArray(value) ? value.map(nameOf).join(", ") : key === "group" ? value : value ? nameOf(value) : "";
+                                return <React.Fragment key={key}><div>{uiString(label)}</div><pre data-no-translate="">{display(regionReview.before[key]) || uiString("None")}</pre><pre data-no-translate="">{display(regionReview.after[key]) || uiString("None")}</pre></React.Fragment>;
+                            })}
+                        </div>
+                        <div style={{display:"flex",gap:8}}><button type="button" disabled={busy} style={buttonStyle} onClick={()=>setRegionReview(null)}>Cancel review</button>
+                        <button type="button" disabled={busy} style={{...primaryButtonStyle,flex:1}} onClick={()=>runBusy(()=>applyReviewedTerritory(regionReview))}>Apply reviewed region change</button></div>
+                    </section>}
+                    {PRIVATE_BUILD && regionReview && !reviewCurrent && <p role="status">Draft changed. Review again before applying.</p>}
                     <div style={{ ...editorFieldStyle, marginTop: "0.55rem" }}>
                         <div style={editorSectionLabelStyle}>De-facto control</div>
                         <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.65rem", lineHeight: 1.4, marginBottom: "0.45rem" }}>
@@ -5178,7 +5236,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             }, `Controller → ${nameOf(fields.controllerTarget)}.`))}
                             style={{ ...primaryButtonStyle, marginTop: "0.45rem", width: "100%" }}
                         >
-                            Apply controller change
+                            {PRIVATE_BUILD ? "Review controller change" : "Apply controller change"}
                         </button>
                         {isOccupied && (
                             <button
@@ -5208,7 +5266,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                 }, `Control restored to sovereign ${nameOf(sovereign)}.`))}
                                 style={{ ...buttonStyle, marginTop: "0.4rem", width: "100%" }}
                             >
-                                Restore sovereign control
+                                {PRIVATE_BUILD ? "Review sovereign restoration" : "Restore sovereign control"}
                             </button>
                         )}
                     </div>
@@ -5234,7 +5292,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             }, `Legal sovereignty → ${nameOf(fields.sovereignTarget)}.`))}
                             style={{ ...primaryButtonStyle, marginTop: "0.45rem", width: "100%" }}
                         >
-                            Transfer legal sovereignty
+                            {PRIVATE_BUILD ? "Review sovereignty transfer" : "Transfer legal sovereignty"}
                         </button>
                     </div>
 
@@ -5242,7 +5300,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     <div style={{ ...editorFieldStyle, marginTop: "0.55rem" }}>
                         <div style={editorSectionLabelStyle}>Claims & disputed state</div>
                         <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.65rem", lineHeight: 1.4, marginBottom: "0.45rem" }}>
-                            A claim marks the region disputed — striped in the claimant's colour — without moving the border.
+                            A claim marks the region disputed — striped in the claimant's colour — without moving the border. The legal sovereign's occupation stripe is retained when other claims are withdrawn.
                         </div>
                         {claimants.length ? (
                             <div style={{ display: "flex", flexDirection: "column", gap: "0.32rem" }}>
@@ -5252,7 +5310,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         <button
                                             type="button"
                                             className="oh-tap-row"
-                                            disabled={busy}
+                                            disabled={busy || (isOccupied && claimant===sovereign)}
                                             onClick={() => runBusy(() => applyTerritoryImpacts({
                                                 regionClaims: [{
                                                     regionId,
@@ -5264,7 +5322,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                             }, `${nameOf(claimant)}'s claim withdrawn.`))}
                                             style={{ ...buttonStyle, flexShrink: 0, fontSize: "0.66rem", padding: "0.24rem 0.42rem" }}
                                         >
-                                            Withdraw
+                                            {isOccupied && claimant===sovereign ? "Legal sovereign" : PRIVATE_BUILD ? "Review withdrawal" : "Withdraw"}
                                         </button>
                                     </div>
                                 ))}
@@ -5291,27 +5349,21 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                 }, `${nameOf(fields.claimantTarget)} now claims the region.`))}
                                 style={{ ...primaryButtonStyle, flexShrink: 0, padding: "0.5rem 0.7rem" }}
                             >
-                                Add
+                                {PRIVATE_BUILD ? "Review claim" : "Add"}
                             </button>
                         </div>
 
-                        {claimants.length > 0 && (
+                        {claimants.some(claimant=>!isOccupied || claimant!==sovereign) && (
                             <button
                                 type="button"
                                 className="oh-tap-row"
                                 disabled={busy}
                                 onClick={() => runBusy(() => applyTerritoryImpacts({
-                                    regionClaims: claimants.map((claimant) => ({
-                                        regionId,
-                                        regionName: fields.name || "",
-                                        claimantCode: claimant,
-                                        drop: true,
-                                        note: "Region Inspector clears all claims",
-                                    })),
-                                }, "All claims withdrawn."))}
+                                    regionClaims: [{regionId,regionName:fields.name||"",drop:true,allClaimants:true,note:"Region Inspector clears all claims"}],
+                                }, "All other claims withdrawn; legal sovereignty is unchanged."))}
                                 style={{ ...buttonStyle, marginTop: "0.42rem", width: "100%" }}
                             >
-                                Withdraw all claims
+                                {PRIVATE_BUILD ? "Review all claim withdrawals" : "Withdraw all claims"}
                             </button>
                         )}
                     </div>
@@ -5337,7 +5389,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     }, `${fields.group} no longer controls the region.`))}
                                     style={{ ...buttonStyle, flexShrink: 0, fontSize: "0.66rem", padding: "0.24rem 0.42rem" }}
                                 >
-                                    Release
+                                    {PRIVATE_BUILD ? "Review release" : "Release"}
                                 </button>
                             </div>
                         ) : (
@@ -5364,7 +5416,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     }, `${fields.groupTarget} now controls the region.`))}
                                     style={{ ...primaryButtonStyle, flexShrink: 0, padding: "0.5rem 0.7rem" }}
                                 >
-                                    Set
+                                    {PRIVATE_BUILD ? "Review group control" : "Set"}
                                 </button>
                             </div>
                         )}
@@ -5377,9 +5429,9 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             <label style={labelStyle}>Region name</label>
                             <input
                                 style={inputStyle}
-                                value={fields.name ?? ""}
-                                disabled={!fields.canRename}
-                                onChange={(event) => setFields({ ...fields, name: event.target.value })}
+                                value={fields.renameName ?? ""}
+                                disabled={!fields.canRename || busy}
+                                onChange={(event) => setFields({ ...fields, renameName: event.target.value })}
                             />
                             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.62rem", lineHeight: 1.4, marginTop: "0.3rem" }}>
                                 {fields.canRename
@@ -5390,22 +5442,25 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                 <button
                                     type="button"
                                     className="oh-tap-row"
-                                    disabled={busy || !String(fields.name ?? "").trim()}
-                                    onClick={() => runBusy(async () => {
-                                        const geojson = await readJson(JSON_URLS.regionsGeojson, { defaultValue: null, force: true });
-                                        const feature = geojson?.features?.find((entry) =>
-                                            String(entry?.properties?.id ?? entry?.properties?.GID_1 ?? entry?.id ?? "") === regionId
-                                        );
-                                        if (!feature) throw new Error("The editable region geometry disappeared; pick the region again.");
-                                        const formerName = String(feature.properties?.name ?? "").trim();
-                                        feature.properties = { ...(feature.properties ?? {}), name: String(fields.name).trim() };
-                                        await writeJson(JSON_URLS.regionsGeojson, geojson, { pretty: true });
-                                        if (formerName && formerName !== String(fields.name).trim()) {
-                                            await noteGmChange("territory", `Renamed the region ${formerName} to ${String(fields.name).trim()} by hand; it is the same place.`);
-                                        }
-                                        await readRegionState({ id: regionId, fallback: fields });
-                                        return `Region name → ${String(fields.name).trim()}.`;
-                                    })}
+                                    disabled={busy || !String(fields.renameName ?? "").trim() || fields.renameName.trim() === fields.name}
+                                    onClick={() => runBusy(() => withMapAdminLock(async () => {
+                                        const liveGame = await assertMapAdminContext(fields.context);
+                                        const url = JSON_URLS.regionsGeojson;
+                                        const geojson = await readJson(url, { force: true });
+                                        const matches = regionGeometryMatches(geojson, regionId);
+                                        if (matches.length !== 1 || regionGeometryName(matches[0]) !== fields.recordedGeometryName) throw new Error("The editable region geometry changed; pick the region again.");
+                                        const feature = matches[0], formerName = regionGeometryName(feature), nextName = String(fields.renameName).trim();
+                                        feature.properties = { ...(feature.properties ?? {}), name:nextName };
+                                        await assertMapAdminContext(fields.context);
+                                        if (url !== JSON_URLS.regionsGeojson) throw new Error("The campaign changed. Reload the inspector.");
+                                        await writeJson(JSON_URLS.regionsGeojson, geojson, { pretty:true });
+                                        try {
+                                            await assertMapAdminContext(fields.context);
+                                            await mutateWorldState(world=>recordGmChange(world,{kind:"territory",summary:"Renamed the region " + (formerName || regionId) + " to " + nextName + " by hand; it is the same place.",round:liveGame.round,date:liveGame.gameDate}),{strictRead:true,...fields.context.writeOptions});
+                                            await readRegionState({ id:regionId });
+                                        } catch (error) { setRegionReview(null); setFields({}); throw new Error("The region name was saved, but a separate follow-up failed. Reload the inspector. " + error.message); }
+                                        return "Region name updated: " + nextName;
+                                    }))}
                                     style={{ ...primaryButtonStyle, marginTop: "0.45rem", width: "100%" }}
                                 >
                                     Save region name
@@ -5413,7 +5468,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             )}
                             <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.5rem", paddingTop: "0.45rem" }}>
                                 Region ID: <code>{regionId}</code><br />
-                                Base geography: {nameOf(fields.baseOwner) || countryNameFromBaseCode(fields.baseGid0) || "unknown"}
+                                Base geography: {fields.baseGeography || countryNameFromBaseCode(fields.baseGid0) || "unknown"}
                                 {fields.baseGid0 ? <> · GID₀ <code>{fields.baseGid0}</code></> : null}
                             </div>
                         </div>
@@ -5451,31 +5506,39 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             fontSize: "0.68rem",
             padding: "0.38rem 0.45rem",
         });
-        const setFeatureTab = (featureTab) => {
-            setEditingId(null);
-            setFields({ featureTab });
-            setSearch("");
+        const discardDraft = () => !editingId || JSON.stringify(fields)===JSON.stringify(featureBaseline) || window.confirm(uiString("Discard unsaved feature edits?"));
+        const clearSelection = featureTab => {setEditingId(null);setFeatureRecord(null);setFeatureBaseline(null);setFields({featureTab});};
+        const selectRecord = (record,key,form) => {
+            if (busy || !discardDraft()) return;
+            if (editingId===key) {clearSelection(form.featureTab);return;}
+            try {
+                if (form.featureTab==="runtime") assertMapAdminMarker(markers,record);
+                else resolveScenarioCity(cities,citySelection(record.feature));
+                setEditingId(key);setFeatureRecord(record);setFeatureBaseline(form);setFields(form);
+            } catch(error) {setStatus("Failed: " + error.message,"error");}
         };
-        const markerRows = markers
-            .filter((marker) => !q || [marker?.name, marker?.kind, marker?.ownerCode, marker?.status, marker?.note].some((value) => String(value ?? "").toLowerCase().includes(q)))
-            .slice(0, 80);
-        const cityRows = cities
-            .map((feature, index) => ({ feature, index }))
-            .filter(({ feature }) => !q || [feature?.properties?.city, feature?.properties?.name].some((value) => String(value ?? "").toLowerCase().includes(q)))
-            .slice(0, 80);
+        const setFeatureTab = featureTab => {
+            if (!discardDraft()) return;
+            clearSelection(featureTab);setSearch("");setFeatureFamily("");setFeatureStatus("");setCityTierFilter("");
+        };
+        const filteredMarkers = markers.filter(marker => (!featureFamily || getMarkerPresentation(marker).family===featureFamily) && (!featureStatus || marker.status===featureStatus) && (!q || [marker.name,marker.id,marker.kind,nameOf(marker.ownerCode),marker.ownerCode,marker.status,marker.note,...(marker.aliases ?? [])].some(value=>String(value??"").toLowerCase().includes(q))));
+        const filteredCities = cities.map((feature,index)=>({feature,index})).filter(({feature}) => (!cityTierFilter || String(cityProminenceTier(feature))===cityTierFilter) && (!q || [feature?.id,feature?.properties?.id,feature?.properties?.city,feature?.properties?.name].some(value=>String(value??"").toLowerCase().includes(q))));
+        const markerRows=filteredMarkers.slice(0,80),cityRows=filteredCities.slice(0,80);
 
         // How the map draws it: its type's family, or the one picked for a type
         // of the player's own (mapFeatureKinds.js), never a family left over
         // from before its type changed.
-        const formFamily = (marker) => gmFeatureFamily(
-            fields.kind ?? (MAP_FEATURE_KINDS.some((entry) => entry.id === marker.kind) ? marker.kind : "other"),
-            fields.family ?? marker.family,
-        ) || undefined;
+        const formFamily = marker => {
+            const original=MAP_FEATURE_KINDS.some(entry=>entry.id===marker.kind)?marker.kind:"other";
+            const choice=fields.kind ?? original;
+            if (choice===original && (choice!=="other" || (String(fields.customKind??"").trim()===marker.kind && String(fields.family??"")===String(marker.family??"")))) return marker.family;
+            return gmFeatureFamily(choice,fields.family ?? marker.family) || "landmark";
+        };
         const markerFromForm = (marker, coords = null) => ({
             ...marker,
             id: marker.id,
             name: String(fields.name ?? marker.name ?? "").trim(),
-            kind: (fields.kind === "other" ? String(fields.customKind ?? "").trim() : String(fields.kind ?? marker.kind ?? "landmark").trim()) || "landmark",
+            kind: ((fields.kind === "other" ? String(fields.customKind ?? "").trim() : String(fields.kind ?? marker.kind ?? "landmark").trim()) || "landmark").toLowerCase(),
             family: formFamily(marker),
             ownerCode: String(fields.ownerCode ?? marker.ownerCode ?? "").trim(),
             lng: Number(coords?.lng ?? fields.lng ?? marker.lng),
@@ -5491,12 +5554,12 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
         const saveMarker = async (marker, coords = null) => {
             const nextMarker = markerFromForm(marker, coords);
             if (!nextMarker.name) throw new Error("Give the feature a name.");
-            if (markers.some((entry) => entry.id !== marker.id && String(entry.name || "").trim().toLowerCase() === nextMarker.name.toLowerCase())) {
+            if (markerNameReserved(markers,nextMarker.name,marker.id)) {
                 throw new Error(`Another runtime feature is already named “${nextMarker.name}”. Use a unique name so stable marker identities never become ambiguous.`);
             }
-            if (!Number.isFinite(nextMarker.lng) || !Number.isFinite(nextMarker.lat) || (nextMarker.lng === 0 && nextMarker.lat === 0)) {
-                throw new Error("The feature needs valid map coordinates.");
-            }
+            mapAdminCoordinates(coords?.lng ?? fields.lng ?? marker.lng,coords?.lat ?? fields.lat ?? marker.lat);
+            if (fields.kind === "other" && !String(fields.customKind ?? "").trim()) throw new Error("Give the custom feature type a name.");
+            if (nextMarker.foundedAt && !isGameDate(nextMarker.foundedAt) && nextMarker.foundedAt !== marker.foundedAt) throw new Error("Enter a valid established date.");
             const markerOps = [];
             if (String(nextMarker.name).trim() !== String(marker.name || "").trim()) {
                 markerOps.push({
@@ -5507,186 +5570,28 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     note: "Map Feature Editor rename",
                 });
             }
-            markerOps.push({
-                op: "update",
-                markerId: marker.id,
-                name: nextMarker.name,
-                kind: nextMarker.kind,
-                ownerCode: nextMarker.ownerCode,
-                status: nextMarker.status,
-                lng: nextMarker.lng,
-                lat: nextMarker.lat,
-                note: nextMarker.note,
-                foundedAt: nextMarker.foundedAt,
-                // Said every time, so a type changed to one with no family of its own is a landmark again.
-                family: nextMarker.family || "landmark",
-            });
+            const changes={};
+            for (const key of ["kind","ownerCode","status","lng","lat","note","foundedAt"]) if(nextMarker[key]!==marker[key]) changes[key]=nextMarker[key];
+            if (nextMarker.family!==marker.family || nextMarker.kind!==marker.kind) changes.family=nextMarker.family || "landmark";
+            if (Object.hasOwn(changes,"lng") || Object.hasOwn(changes,"lat")) {changes.lng=nextMarker.lng;changes.lat=nextMarker.lat;}
+            if (Object.keys(changes).length) markerOps.push({op:"update",markerId:marker.id,name:nextMarker.name,...changes});
+            if (!markerOps.length) throw new Error("No writable changes were found.");
             const refreshed = await applyAdminMarkerOps(markerOps);
             return (refreshed?.markers ?? []).find((entry) => entry.id === marker.id) || nextMarker;
         };
 
-        const editCity = async (index, coords = null) => {
-            const current = cities[index];
-            if (!current) throw new Error("That scenario city no longer exists.");
-            const tier = Math.max(1, Math.min(4, Number(fields.tier) || Number(current?.properties?.tier) || 2));
-            const populationRaw = fields.population;
-            const population = Number(populationRaw);
-            const name = String(fields.name ?? current?.properties?.city ?? current?.properties?.name ?? "").trim();
-            if (!name) throw new Error("Give the city a name.");
-            const nextCities = cities.map((entry, i) => {
-                if (i !== index) return entry;
-                const coordinates = coords
-                    ? [Number(coords.lng), Number(coords.lat)]
-                    : entry?.geometry?.coordinates;
-                return {
-                    ...entry,
-                    geometry: { ...(entry.geometry || {}), type: "Point", coordinates },
-                    properties: {
-                        ...(entry.properties || {}),
-                        city: name,
-                        name,
-                        tier,
-                        capital: tier === 4 ? "primary" : "",
-                        ...(String(populationRaw ?? "").trim() && Number.isFinite(population) && population >= 0
-                            ? { population: Math.round(population) }
-                            : { population: 0 }),
-                    },
-                };
+        const editCity = async (feature, coords = null) => {
+            const selection=citySelection(feature);
+            const loadedPopulation=fields.loadedPopulation;
+            const placement=coords?mapAdminCoordinates(coords.lng,coords.lat,{allowOrigin:true}):null;
+            return saveScenarioCities((collection,world,liveGame)=>{
+                const plan=prepareScenarioCityEdit({collection,world,selection,fields,coords:placement,date:liveGame.gameDate,loadedPopulation});
+                return {...plan,populationFeature:feature,summary:"Edited the scenario city " + plan.name + " by hand."};
             });
-            await saveScenarioCities(nextCities);
-            // A city the scenario gives by year is read off its series
-            // (runtime/cityPopulation.js) until someone sets it by hand — as a
-            // changed figure here does, just as the AI's population op would.
-            const previous = Number(current?.properties?.population);
-            if (hasPopulationByYear(current?.properties) && String(populationRaw ?? "").trim()
-                && Number.isFinite(population) && population >= 0 && Math.round(population) !== previous) {
-                await mutateWorldState((world) => ({ ...world, cityPopulations: { ...(world?.cityPopulations || {}), [cityPopulationKey(name)]: Math.round(population) } }));
-            }
-            return { name, tier };
         };
 
-        return (
-            <>
-            {header(meta.title, "Runtime world features + scenario-authored cities")}
-            {/* On a phone the whole tool scrolls as one, the list with it: with
-                the notes, tabs and search held in place, a phone held sideways
-                had no room left for the list at all. */}
-            <div style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden", ...(isMobile || touch ? { overflow: "auto" } : null) }}>
-                <div style={{
-                    background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))",
-                    border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",
-                    borderRadius: 10,
-                    color: "var(--oh-ui-muted, rgba(255,255,255,0.55))",
-                    fontSize: "0.66rem",
-                    lineHeight: 1.45,
-                    marginBottom: "0.55rem",
-                    padding: "0.55rem 0.62rem",
-                }}>
-                    <strong style={{ color: "#f4f4f5" }}>Two native layers, one editor.</strong> Runtime features live in the canonical world and coexist with cities. Scenario cities are the authored historical city set used when this scenario has custom cities enabled.
-                </div>
-
-                <button
-                    type="button"
-                    className="oh-tap-row"
-                    onClick={() => navigateTool?.("add-feature")}
-                    style={{ ...primaryButtonStyle, marginBottom: "0.5rem", width: "100%" }}
-                >
-                    + Add new map feature
-                </button>
-
-                <div style={{ display: "grid", gap: "0.4rem", gridTemplateColumns: "1fr 1fr", marginBottom: "0.5rem" }}>
-                    <button type="button" className="oh-tap-row" onClick={() => setFeatureTab("runtime")} style={choiceButton(activeTab === "runtime")}>
-                        World features · {markers.length}
-                    </button>
-                    <button type="button" className="oh-tap-row" onClick={() => setFeatureTab("cities")} style={choiceButton(activeTab === "cities")}>
-                        Scenario cities · {cities.length}
-                    </button>
-                </div>
-
-                <input
-                    style={inputStyle}
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder={activeTab === "runtime" ? "Search name, type, owner, status…" : "Search scenario cities…"}
-                />
-
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.38rem", marginTop: "0.5rem", overflowY: isMobile || touch ? "visible" : "auto", paddingRight: "0.08rem" }}>
-                {activeTab === "runtime" && markerRows.length === 0 && (
-                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.72rem", lineHeight: 1.45, padding: "0.55rem 0" }}>
-                        No runtime world features match this view. Use + Add new map feature above to create HQs, ports, landmarks, temporary markers, and more without replacing the city layer.
-                    </div>
-                )}
-
-                {activeTab === "runtime" && markerRows.map((marker) => {
-                    const key = `marker:${marker.id}`;
-                    const isEditing = editingId === key;
-                    return (
-                        <div key={key} style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))", border: isEditing ? "1px solid rgba(0,0,0,0.5)" : "1px solid rgba(255,255,255,0.09)", borderRadius: 10, padding: "0.55rem 0.62rem" }}>
-                            <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
-                                <div style={{ minWidth: 0 }}>
-                                    <div style={{ alignItems: "center", display: "flex", gap: "0.36rem", minWidth: 0 }}>
-                                        <span style={{ color: "#f4f4f5", fontSize: "0.8rem", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{marker.name}</span>
-                                        <span style={{ ...badgeStyle, color: "#e4e4e7" }}>RUNTIME</span>
-                                        <span style={{ ...badgeStyle, color: mapFeatureStatusMeta(marker.status).color }}>
-                                            {mapFeatureStatusMeta(marker.status).label}
-                                        </span>
-                                    </div>
-                                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.63rem", marginTop: "0.1rem" }}>
-                                        {kindLabel(marker.kind)}{marker.ownerCode ? ` · ${nameOf(marker.ownerCode)}` : ""}
-                                    </div>
-                                </div>
-                                <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
-                                    <button
-                                        type="button"
-                                        className="oh-tap-row"
-                                        onClick={() => {
-                                            if (isEditing) {
-                                                setEditingId(null);
-                                                setFields({ featureTab: "runtime" });
-                                                return;
-                                            }
-                                            const knownKind = MAP_FEATURE_KINDS.some((entry) => entry.id === marker.kind) ? marker.kind : "other";
-                                            setEditingId(key);
-                                            setFields({
-                                                featureTab: "runtime",
-                                                name: marker.name || "",
-                                                kind: knownKind,
-                                                customKind: knownKind === "other" ? marker.kind || "" : "",
-                                                family: knownKind === "other" ? marker.family || "" : "",
-                                                ownerCode: marker.ownerCode || "",
-                                                status: marker.status || "active",
-                                                note: marker.note || "",
-                                                foundedAt: marker.foundedAt || "",
-                                                lng: String(marker.lng ?? ""),
-                                                lat: String(marker.lat ?? ""),
-                                            });
-                                        }}
-                                        style={{ ...buttonStyle, padding: "0.25rem 0.5rem" }}
-                                    >
-                                        {isEditing ? "Close" : "Edit"}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="oh-tap-row"
-                                        disabled={busy}
-                                        onClick={() => {
-                                            if (!window.confirm(`Delete “${marker.name}” from the canonical world?`)) return;
-                                            runBusy(async () => {
-                                                await applyAdminMarkerOps([{ op: "remove", markerId: marker.id, name: marker.name, note: "Map Feature Editor delete" }]);
-                                                setEditingId(null);
-                                                setFields({ featureTab: "runtime" });
-                                                return `${marker.name} deleted.`;
-                                            });
-                                        }}
-                                        style={{ ...buttonStyle, color: "#fda4af", padding: "0.25rem 0.5rem" }}
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
-                            </div>
-
-                            {isEditing && (
-                                <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", marginTop: "0.5rem", paddingTop: "0.5rem" }}>
+        const renderMarkerEditor = marker => (
+            <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", marginTop: "0.5rem", paddingTop: "0.5rem" }}>
                                     <label style={{ ...labelStyle, marginTop: 0 }}>Name</label>
                                     <input style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} />
 
@@ -5745,11 +5650,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                                 beginClickMode(`Click the new map position for “${marker.name}”`, async (props) => {
                                                     try {
                                                         if (!props?.lngLat) throw new Error("That click did not contain map coordinates.");
-                                                        await saveMarker(marker, props.lngLat);
+                                                        await assertMapAdminContext(data.context);
+                                                        const coords=mapAdminCoordinates(props.lngLat.lng,props.lngLat.lat);
+                                                        setFields(current=>({...current,lng:String(coords.lng),lat:String(coords.lat)}));
                                                         endClickMode();
-                                                        setEditingId(null);
-                                                        setFields({ featureTab: "runtime" });
-                                                        setStatus(`${marker.name} moved authoritatively.`);
+                                                        setStatus("Map position selected. Save to apply the placement.");
                                                     } catch (error) {
                                                         endClickMode();
                                                         setStatus(`Failed: ${error.message}`, "error");
@@ -5784,7 +5689,191 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         </div>
                                     </details>
                                 </div>
-                            )}
+        );
+        const renderCityEditor = ({feature,index}) => {
+            const props=feature.properties ?? {},coords=feature.geometry?.coordinates ?? [];
+            return (
+                <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", marginTop: "0.5rem", paddingTop: "0.5rem" }}>
+                                    <label style={{ ...labelStyle, marginTop: 0 }}>Name</label>
+                                    <input style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} />
+
+                                    <label style={labelStyle}>Prominence</label>
+                                    <div style={{ display: "grid", gap: "0.3rem", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))" }}>
+                                    {CITY_PROMINENCE.map((entry) => (
+                                        <button key={entry.tier} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, tier: String(entry.tier) })} style={choiceButton(Number(fields.tier) === entry.tier)}>
+                                            {entry.label}
+                                        </button>
+                                    ))}
+                                    </div>
+
+                                    <label style={labelStyle}>Population</label>
+                                    <p className="ef-feature-hint">{fields.loadedPopulation?.source==="live"?"Live population override":fields.loadedPopulation?.source==="series"?"Historical series at the campaign date; edits set a live override.":"Authored population"}</p>
+                                    <input type="number" min="0" step="1000" style={inputStyle} value={fields.population ?? ""} onChange={(event) => setFields({ ...fields, population: event.target.value })} />
+
+                                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.4rem" }}>
+                                        Tier controls historical-map visibility: Town → City → Major city → Capital. Capital uses the renderer's canonical <code>primary</code> flag.
+                                    </div>
+
+                                    <div style={{ display: "grid", gap: "0.38rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.55rem" }}>
+                                        <button
+                                            type="button"
+                                            className="oh-tap-row"
+                                            disabled={busy}
+                                            onClick={() => {
+                                                const oldName = props.city || props.name || `City ${index + 1}`;
+                                                beginClickMode(`Click the new map position for “${oldName}”`, async (clickProps) => {
+                                                    try {
+                                                        if (!clickProps?.lngLat) throw new Error("That click did not contain map coordinates.");
+                                                        await assertMapAdminContext(data.context);
+                                                        const position=mapAdminCoordinates(clickProps.lngLat.lng,clickProps.lngLat.lat,{allowOrigin:true});
+                                                        setFields(current=>({...current,placement:position}));
+                                                        endClickMode();
+                                                        setStatus("Map position selected. Save to apply the placement.");
+                                                    } catch (error) {
+                                                        endClickMode();
+                                                        setStatus(`Failed: ${error.message}`, "error");
+                                                    }
+                                                });
+                                            }}
+                                            style={buttonStyle}
+                                        >
+                                            Place on map →
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="oh-tap-row"
+                                            disabled={busy}
+                                            onClick={() => runBusy(async () => {
+                                                const saved = await editCity(feature,fields.placement);
+                                                setEditingId(null);
+                                                setFields({ featureTab: "cities" });
+                                                return `${saved.name} saved and refreshed on the map.`;
+                                            })}
+                                            style={primaryButtonStyle}
+                                        >
+                                            Save city
+                                        </button>
+                                    </div>
+                                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.6rem", marginTop: "0.35rem" }}>
+                                        Coordinates: {Number(fields.placement?.lng ?? coords[0]).toFixed?.(4) ?? "—"}, {Number(fields.placement?.lat ?? coords[1]).toFixed?.(4) ?? "—"}
+                                    </div>
+                                </div>
+            );
+        };
+
+        return (
+            <>
+            {header(PRIVATE_BUILD ? "Map Feature Registry" : meta.title, "Runtime world features + scenario-authored cities")}
+            {/* On a phone the whole tool scrolls as one, the list with it: with
+                the notes, tabs and search held in place, a phone held sideways
+                had no room left for the list at all. */}
+            <div inert={busy || undefined} aria-busy={busy} className="ef-feature-registry-root">
+                <div style={{
+                    background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))",
+                    border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",
+                    borderRadius: 10,
+                    color: "var(--oh-ui-muted, rgba(255,255,255,0.55))",
+                    fontSize: "0.66rem",
+                    lineHeight: 1.45,
+                    marginBottom: "0.55rem",
+                    padding: "0.55rem 0.62rem",
+                }}>
+                    <strong style={{ color: "#f4f4f5" }}>Two native layers, one editor.</strong> Runtime features live in the canonical world and coexist with cities. Scenario cities are the authored historical city set used when this scenario has custom cities enabled.
+                </div>
+
+                <button
+                    type="button"
+                    className="oh-tap-row"
+                    disabled={busy} onClick={() => {if(discardDraft())navigateTool?.("add-feature");}}
+                    style={{ ...primaryButtonStyle, marginBottom: "0.5rem", width: "100%" }}
+                >
+                    + Add new map feature
+                </button>
+
+                <div style={{ display: "grid", gap: "0.4rem", gridTemplateColumns: "1fr 1fr", marginBottom: "0.5rem" }}>
+                    <button type="button" className="oh-tap-row" onClick={() => setFeatureTab("runtime")} style={choiceButton(activeTab === "runtime")}>
+                        World features · {markers.length}
+                    </button>
+                    <button type="button" className="oh-tap-row" onClick={() => setFeatureTab("cities")} style={choiceButton(activeTab === "cities")}>
+                        Scenario cities · {cities.length}
+                    </button>
+                </div>
+
+                <input
+                    style={inputStyle}
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder={activeTab === "runtime" ? "Search name, type, owner, status…" : "Search scenario cities…"}
+                />
+
+                <button type="button" disabled={busy} style={buttonStyle} onClick={()=>{if(!discardDraft())return;runBusy(async()=>{clearSelection(activeTab);try{await loadMapFeatureData();return "Registry reloaded.";}catch(error){setItems({loadError:error.message});throw error;}});}}>Reload registry</button>
+                <div className="ef-feature-filters">
+                    {activeTab==="runtime" ? <>
+                        <select aria-label="Feature family" value={featureFamily} onChange={event=>setFeatureFamily(event.target.value)} style={inputStyle}><option value="">All feature families</option>{GM_MAP_FEATURE_FAMILIES.map(family=><option key={family.id} value={family.id}>{family.label}</option>)}</select>
+                        <select aria-label="Feature status" value={featureStatus} onChange={event=>setFeatureStatus(event.target.value)} style={inputStyle}><option value="">All statuses</option>{MARKER_STATUSES.map(value=><option key={value} value={value}>{mapFeatureStatusMeta(value).label}</option>)}</select>
+                    </> : <select aria-label="City prominence" value={cityTierFilter} onChange={event=>setCityTierFilter(event.target.value)} style={inputStyle}><option value="">All prominence tiers</option>{CITY_PROMINENCE.map(tier=><option key={tier.tier} value={tier.tier}>{tier.label}</option>)}</select>}
+                </div>
+                <p className="ef-feature-hint" aria-live="polite">{activeTab==="runtime"?markerRows.length:cityRows.length} / {activeTab==="runtime"?filteredMarkers.length:filteredCities.length} {uiString("matching records")}</p>
+                <div className="ef-feature-registry-grid">
+                <div className="ef-feature-list" aria-label="Map feature records">
+                {activeTab === "runtime" && markerRows.length === 0 && (
+                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.72rem", lineHeight: 1.45, padding: "0.55rem 0" }}>
+                        No runtime world features match this view. Use + Add new map feature above to create HQs, ports, landmarks, temporary markers, and more without replacing the city layer.
+                    </div>
+                )}
+
+                {activeTab === "runtime" && markerRows.map((marker,rowIndex) => {
+                    const key = `marker:${marker.id}`;
+                    const isEditing = editingId === key && featureRecord===marker;
+                    return (
+                        <div key={key+":"+rowIndex} style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))", border: isEditing ? "1px solid var(--ef-accent,#aaa)" : "1px solid rgba(255,255,255,0.09)", borderRadius: 10, padding: "0.55rem 0.62rem" }}>
+                            <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
+                                <div style={{ minWidth: 0 }}>
+                                    <div style={{ alignItems: "center", display: "flex", gap: "0.36rem", minWidth: 0 }}>
+                                        <span style={{ color: "#f4f4f5", fontSize: "0.8rem", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{marker.name}</span>
+                                        <span style={{ ...badgeStyle, color: "#e4e4e7" }}>RUNTIME</span>
+                                        <span style={{ ...badgeStyle, color: mapFeatureStatusMeta(marker.status).color }}>
+                                            {mapFeatureStatusMeta(marker.status).label}
+                                        </span>
+                                    </div>
+                                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.63rem", marginTop: "0.1rem" }}>
+                                        <span aria-hidden="true">{getMarkerPresentation(marker).glyph}</span> {kindLabel(marker.kind)}{marker.ownerCode ? ` · ${nameOf(marker.ownerCode)}` : ""}
+                                    </div>
+                                </div>
+                                <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
+                                    <button
+                                        type="button"
+                                        className="oh-tap-row"
+                                        onClick={() => {
+                                            const knownKind=MAP_FEATURE_KINDS.some(entry=>entry.id===marker.kind)?marker.kind:"other";
+                                            selectRecord(marker,key,{featureTab:"runtime",name:marker.name||"",kind:knownKind,customKind:knownKind==="other"?marker.kind||"":"",family:knownKind==="other"?marker.family||"":"",ownerCode:marker.ownerCode||"",status:marker.status||"active",note:marker.note||"",foundedAt:marker.foundedAt||"",lng:String(marker.lng??""),lat:String(marker.lat??"")});
+                                        }}
+                                        style={{ ...buttonStyle, padding: "0.25rem 0.5rem" }}
+                                    >
+                                        {isEditing ? "Close" : "Inspect"}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="oh-tap-row"
+                                        disabled={busy}
+                                        onClick={() => {
+                                            if (!discardDraft()) return;
+                                            if (!window.confirm(`Delete “${marker.name}” from the canonical world?`)) return;
+                                            runBusy(async () => {
+                                                await applyAdminMarkerOps([{ op: "remove", markerId: marker.id, name: marker.name, note: "Map Feature Editor delete" }]);
+                                                setEditingId(null);
+                                                setFields({ featureTab: "runtime" });
+                                                return `${marker.name} deleted.`;
+                                            });
+                                        }}
+                                        style={{ ...buttonStyle, color: "#fda4af", padding: "0.25rem 0.5rem" }}
+                                    >
+                                        Delete
+                                    </button>
+                                </div>
+                            </div>
+
+
                         </div>
                     );
                 })}
@@ -5804,11 +5893,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 {activeTab === "cities" && data.customCities && cityRows.map(({ feature, index }) => {
                     const props = feature?.properties ?? {};
                     const coords = feature?.geometry?.coordinates ?? [];
-                    const key = `city:${index}`;
-                    const isEditing = editingId === key;
-                    const tier = Math.max(1, Math.min(4, Number(props.tier) || (props.capital === "primary" || props.capital === true ? 4 : 2)));
+                    const key = "city:" + cityIdentity(feature);
+                    const isEditing = editingId === key && featureRecord?.feature===feature;
+                    const tier = cityProminenceTier(feature);
                     return (
-                        <div key={key} style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))", border: isEditing ? "1px solid rgba(255,255,255,0.28)" : "1px solid rgba(255,255,255,0.09)", borderRadius: 10, padding: "0.55rem 0.62rem" }}>
+                        <div key={key+":"+index} style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.04))", border: isEditing ? "1px solid var(--ef-accent,#aaa)" : "1px solid rgba(255,255,255,0.09)", borderRadius: 10, padding: "0.55rem 0.62rem" }}>
                             <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
                                 <div style={{ minWidth: 0 }}>
                                     <div style={{ alignItems: "center", display: "flex", gap: "0.36rem", minWidth: 0 }}>
@@ -5824,32 +5913,23 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         type="button"
                                         className="oh-tap-row"
                                         onClick={() => {
-                                            if (isEditing) {
-                                                setEditingId(null);
-                                                setFields({ featureTab: "cities" });
-                                            } else {
-                                                setEditingId(key);
-                                                setFields({
-                                                    featureTab: "cities",
-                                                    name: props.city || props.name || "",
-                                                    tier: String(tier),
-                                                    population: String(props.population ?? ""),
-                                                });
-                                            }
+                                            const loadedPopulation=cityPopulationDraft(feature,data.cityWorld,data.context.writeOptions.expectedActor.gameDate);
+                                            selectRecord({feature,index},key,{featureTab:"cities",name:props.city||props.name||"",tier:String(tier),population:loadedPopulation.value,loadedPopulation});
                                         }}
                                         style={{ ...buttonStyle, padding: "0.25rem 0.5rem" }}
                                     >
-                                        {isEditing ? "Close" : "Edit"}
+                                        {isEditing ? "Close" : "Inspect"}
                                     </button>
                                     <button
                                         type="button"
                                         className="oh-tap-row"
                                         disabled={busy}
                                         onClick={() => {
+                                            if (!discardDraft()) return;
                                             const name = props.city || props.name || `City ${index + 1}`;
-                                            if (!window.confirm(`Delete scenario city “${name}”?`)) return;
+                                            if (!window.confirm(`Delete scenario city “${name}”?` + " Existing live population, rename and capital references are not rewritten.")) return;
                                             runBusy(async () => {
-                                                await saveScenarioCities(cities.filter((_, i) => i !== index));
+                                                await saveScenarioCities(collection=>{const selected=resolveScenarioCity(collection.features,citySelection(feature));return {collection:{...collection,features:collection.features.filter((_,i)=>i!==selected.index)},summary:"Removed the scenario city " + name + " by hand."};});
                                                 setEditingId(null);
                                                 setFields({ featureTab: "cities" });
                                                 return `${name} deleted from the scenario city layer.`;
@@ -5862,75 +5942,14 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                 </div>
                             </div>
 
-                            {isEditing && (
-                                <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", marginTop: "0.5rem", paddingTop: "0.5rem" }}>
-                                    <label style={{ ...labelStyle, marginTop: 0 }}>Name</label>
-                                    <input style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} />
 
-                                    <label style={labelStyle}>Prominence</label>
-                                    <div style={{ display: "grid", gap: "0.3rem", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))" }}>
-                                    {CITY_PROMINENCE.map((entry) => (
-                                        <button key={entry.tier} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, tier: String(entry.tier) })} style={choiceButton(Number(fields.tier) === entry.tier)}>
-                                            {entry.label}
-                                        </button>
-                                    ))}
-                                    </div>
-
-                                    <label style={labelStyle}>Population</label>
-                                    <input type="number" min="0" step="1000" style={inputStyle} value={fields.population ?? ""} onChange={(event) => setFields({ ...fields, population: event.target.value })} />
-
-                                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.4rem" }}>
-                                        Tier controls historical-map visibility: Town → City → Major city → Capital. Capital uses the renderer's canonical <code>primary</code> flag.
-                                    </div>
-
-                                    <div style={{ display: "grid", gap: "0.38rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.55rem" }}>
-                                        <button
-                                            type="button"
-                                            className="oh-tap-row"
-                                            disabled={busy}
-                                            onClick={() => {
-                                                const oldName = props.city || props.name || `City ${index + 1}`;
-                                                beginClickMode(`Click the new map position for “${oldName}”`, async (clickProps) => {
-                                                    try {
-                                                        if (!clickProps?.lngLat) throw new Error("That click did not contain map coordinates.");
-                                                        const saved = await editCity(index, clickProps.lngLat);
-                                                        endClickMode();
-                                                        setEditingId(null);
-                                                        setFields({ featureTab: "cities" });
-                                                        setStatus(`${saved.name} moved on the scenario city layer.`);
-                                                    } catch (error) {
-                                                        endClickMode();
-                                                        setStatus(`Failed: ${error.message}`, "error");
-                                                    }
-                                                });
-                                            }}
-                                            style={buttonStyle}
-                                        >
-                                            Place on map →
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="oh-tap-row"
-                                            disabled={busy}
-                                            onClick={() => runBusy(async () => {
-                                                const saved = await editCity(index);
-                                                setEditingId(null);
-                                                setFields({ featureTab: "cities" });
-                                                return `${saved.name} saved and refreshed on the map.`;
-                                            })}
-                                            style={primaryButtonStyle}
-                                        >
-                                            Save city
-                                        </button>
-                                    </div>
-                                    <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.6rem", marginTop: "0.35rem" }}>
-                                        Coordinates: {Number(coords[0]).toFixed?.(4) ?? "—"}, {Number(coords[1]).toFixed?.(4) ?? "—"}
-                                    </div>
-                                </div>
-                            )}
                         </div>
                     );
                 })}
+                </div>
+                <section className="ef-feature-inspector" aria-label="Selected map feature">
+                    {editingId && featureRecord ? activeTab==="runtime" ? <><div className="ef-feature-inspector-heading"><h3 data-no-translate="">{featureRecord.name}</h3><code data-no-translate="">{featureRecord.id}</code><p><span aria-hidden="true">{getMarkerPresentation(featureRecord).glyph}</span> {GM_MAP_FEATURE_FAMILIES.find(family=>family.id===getMarkerPresentation(featureRecord).family)?.label || getMarkerPresentation(featureRecord).family}</p><p data-no-translate="">{featureRecord.updatedDate || featureRecord.foundedAt || ""} / {featureRecord.lng}, {featureRecord.lat}</p></div>{renderMarkerEditor(featureRecord)}</> : <><div className="ef-feature-inspector-heading"><h3 data-no-translate="">{featureRecord.feature.properties?.city || featureRecord.feature.properties?.name}</h3><p>{featureRecord.feature.id != null || featureRecord.feature.properties?.id != null ? "Authored city ID" : "Legacy city record"}</p>{featureRecord.feature.id != null || featureRecord.feature.properties?.id != null ? <code data-no-translate="">{String(featureRecord.feature.id ?? featureRecord.feature.properties.id)}</code> : null}</div>{renderCityEditor(featureRecord)}</> : <p className="ef-feature-hint">Select a record to inspect and edit its native fields.</p>}
+                </section>
                 </div>
                 {statusLine}
             </div>
@@ -5956,83 +5975,52 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
 
 
         const beginPlacement = () => {
-            const name = String(fields.name ?? "").trim();
-            if (!name) {
-                setStatus("Failed: Give the feature a name first.", "error");
-                return;
-            }
-            if (type === "other" && !customKind) {
-                setStatus("Failed: Give the custom feature type a name.", "error");
-                return;
-            }
-            const tier = Math.max(1, Math.min(4, Number(fields.tier) || 2));
-            const population = Number(fields.population);
-            const ownerCode = String(fields.ownerCode ?? "").trim();
-            const markerStatusRaw = String(fields.status ?? "active").trim().toLowerCase();
-            const markerStatus = MARKER_STATUSES.includes(markerStatusRaw) ? markerStatusRaw : "active";
-            const note = String(fields.note ?? "").trim();
-            const foundedAt = String(fields.foundedAt ?? game?.gameDate ?? "").trim();
-
-            beginClickMode(`Click the map where “${name}” goes`, async (props) => {
+            const name=String(fields.name ?? "").trim();
+            if (!name || (type==="other" && !customKind)) {setStatus("Give the feature and its custom type a name.","error");return;}
+            beginClickMode("Choose the map position for " + name,async props=>{
                 try {
                     if (!props?.lngLat) throw new Error("That click did not contain map coordinates.");
-                    const lng = Number(props.lngLat.lng);
-                    const lat = Number(props.lngLat.lat);
-
-                    if (isCity && currentUsesCustomCities) {
-                        const latest = await readJson(JSON_URLS.citiesGeojson, { defaultValue: EMPTY_FEATURES, force: true });
-                        const nextCities = [...(latest?.features ?? []), {
-                            type: "Feature",
-                            geometry: { type: "Point", coordinates: [lng, lat] },
-                            properties: {
-                                city: name,
-                                name,
-                                tier,
-                                capital: tier === 4 ? "primary" : "",
-                                ...(Number.isFinite(population) && population >= 0 ? { population: Math.round(population) } : { population: 0 }),
-                            },
-                        }];
-                        await saveScenarioCities(nextCities);
-                        endClickMode();
-                        setFields({ addType: "city" });
-                        setStatus(`${name} added to the scenario city layer and refreshed live.`);
-                        return;
-                    }
-
-                    const latestWorld = await readWorldState({ force: true });
-                    if ((latestWorld?.markers ?? []).some((entry) => String(entry?.name ?? "").trim().toLowerCase() === name.toLowerCase())) {
-                        throw new Error(`A runtime feature named “${name}” already exists. Edit the existing feature or choose a unique name.`);
-                    }
-                    await applyAdminMarkerOps([{
-                        op: "build",
-                        marker: {
-                            name,
-                            kind: isCity ? "city" : customKind,
-                            ...(family ? { family } : {}),
-                            ownerCode,
-                            status: markerStatus,
-                            lng,
-                            lat,
-                            note,
-                            foundedAt,
-                        },
-                    }]);
-                    endClickMode();
-                    setFields({ addType: type, status: "active" });
-                    setStatus(`${name} added as a persistent world feature.`);
-                } catch (error) {
-                    endClickMode();
-                    setStatus(`Failed: ${error.message}`, "error");
-                }
+                    await assertMapAdminContext(items.context);
+                    const placement=mapAdminCoordinates(props.lngLat.lng,props.lngLat.lat,{allowOrigin:isCity && currentUsesCustomCities});
+                    setFields(current=>({...current,placement}));
+                    setStatus("Map position selected. Review the draft, then create the feature.");
+                } catch(error) {setStatus("Failed: " + error.message,"error");}
+                finally {endClickMode();}
             });
         };
+        const createFeature = () => runBusy(async()=>{
+            const name=String(fields.name ?? "").trim();
+            if (!name) throw new Error("Give the feature a name.");
+            if (type==="other" && !customKind) throw new Error("Give the custom feature type a name.");
+            await assertMapAdminContext(items.context);
+            const {lng,lat}=mapAdminCoordinates(fields.placement?.lng,fields.placement?.lat,{allowOrigin:isCity && currentUsesCustomCities});
+            if (isCity && currentUsesCustomCities) {
+                const tier=Number(fields.tier ?? 2), typed=String(fields.population ?? "").trim(), population=Number(typed);
+                if (!Number.isInteger(tier) || tier<1 || tier>4) throw new Error("Choose a valid city prominence.");
+                if (typed && (!Number.isSafeInteger(population) || population<0)) throw new Error("Enter an explicit nonnegative whole city population.");
+                await saveScenarioCities(collection=>{
+                    assertCityNameAvailable(collection.features,name);
+                    const feature={type:"Feature",geometry:{type:"Point",coordinates:[lng,lat]},properties:{city:name,name,tier,capital:tier===4?"primary":"",...(typed?{population}:{})}};
+                    return {collection:{...collection,features:[...collection.features,feature]},summary:"Added the scenario city " + name + " by hand."};
+                });
+                setFields({addType:"city"});
+                return name + " added to the scenario city layer and refreshed live.";
+            }
+            const foundedAt=String(fields.foundedAt ?? items.context.writeOptions.expectedActor.gameDate).trim();
+            if (foundedAt && !isGameDate(foundedAt)) throw new Error("Enter a valid established date.");
+            const markerStatus=String(fields.status ?? "active").trim().toLowerCase();
+            if (!MARKER_STATUSES.includes(markerStatus)) throw new Error("Choose a valid feature status.");
+            await applyAdminMarkerOps([{op:"build",marker:{name,kind:isCity?"city":customKind,...(family?{family}:{}),ownerCode:String(fields.ownerCode??"").trim(),status:markerStatus,lng,lat,note:String(fields.note??"").trim(),foundedAt}}]);
+            setFields({addType:type,status:"active"});
+            return name + " added as a persistent world feature.";
+        });
 
         const kindChoices = MAP_FEATURE_KINDS;
 
         return (
             <>
             {header(meta.title, "Create a persistent city or world feature without replacing unrelated map data")}
-            <div style={{ overflowY: "auto", paddingRight: "0.08rem" }}>
+            <div inert={busy || undefined} aria-busy={busy} style={{ overflowY: "auto", paddingRight: "0.08rem" }}>
                 <button
                     type="button"
                     className="oh-tap"
@@ -6113,13 +6101,19 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     <label style={labelStyle}>Note (optional)</label>
                     <textarea style={{ ...inputStyle, minHeight: "4.2rem", resize: "vertical" }} value={fields.note ?? ""} onChange={(event) => setFields({ ...fields, note: event.target.value })} placeholder="Purpose, status, or short description…" />
                     <label style={labelStyle}>Founded / established date (optional)</label>
-                    <input style={inputStyle} value={fields.foundedAt ?? game?.gameDate ?? ""} onChange={(event) => setFields({ ...fields, foundedAt: event.target.value })} placeholder="YYYY-MM-DD" />
+                    <input style={inputStyle} value={fields.foundedAt ?? items.context.writeOptions.expectedActor.gameDate} onChange={(event) => setFields({ ...fields, foundedAt: event.target.value })} placeholder="YYYY-MM-DD" />
                     </>
                 )}
 
-                <button type="button" className="oh-tap-row" disabled={busy || !String(fields.name ?? "").trim()} onClick={beginPlacement} style={{ ...primaryButtonStyle, marginTop: "0.72rem", width: "100%" }}>
-                    Place on map →
-                </button>
+                <section className="ef-feature-placement">
+                    <div className="ef-feature-hint">{fields.placement ? <><strong>Selected map position</strong> <span data-no-translate="">{fields.placement.lng.toFixed(5)}, {fields.placement.lat.toFixed(5)}</span></> : "No map position selected."}</div>
+                    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                        <button type="button" disabled={busy || !String(fields.name ?? "").trim()} onClick={beginPlacement} style={buttonStyle}>{fields.placement?"Choose another position":"Choose position on map"}</button>
+                        {fields.placement && <button type="button" disabled={busy} onClick={()=>setFields(current=>({...current,placement:null}))} style={buttonStyle}>Clear placement draft</button>}
+                        <button type="button" disabled={busy || !fields.placement || !String(fields.name??"").trim()} onClick={createFeature} style={{...primaryButtonStyle,flex:1}}>Create feature</button>
+                    </div>
+                </section>
+
                 <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.38rem" }}>
                     Placement changes the present canonical world only. Normal future simulation remains free to rename or lifecycle-update the same stable feature; historical damage/destruction changes status rather than deleting its identity.
                 </div>
@@ -6172,9 +6166,9 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         className="oh-tap-row"
                         disabled={busy || cityCount === 0}
                         onClick={() => {
-                            if (!window.confirm(`Delete all ${cityCount} scenario-authored cities? The historical city layer will become empty.`)) return;
+                            if (!window.confirm(`Delete all ${cityCount} scenario-authored cities? The historical city layer will become empty.` + " Existing live population, rename and capital references are not rewritten.")) return;
                             runBusy(async () => {
-                                await saveScenarioCities([]);
+                                await saveScenarioCities(collection=>{if(JSON.stringify(collection)!==JSON.stringify(data.collection))throw new Error("The scenario city registry changed. Reload before clearing it.");return {collection:{...collection,features:[]},summary:"Cleared the scenario city layer by hand."};});
                                 return "Scenario city layer cleared.";
                             });
                         }}
@@ -6193,14 +6187,21 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         type="button"
                         className="oh-tap-row"
                         disabled={busy || !data.customCities}
-                        onClick={() => runBusy(async () => {
-                            const world = await readWorldState({ force: true });
-                            await writeWorldState({ ...world, customCities: false });
-                            await noteGmChange("feature", "Replaced the scenario's own cities with the standard world city list, by hand.");
-                            await refresh();
-                            await loadMapFeatureData();
-                            return "Scenario city layer disabled; stock world cities restored.";
-                        })}
+                        onClick={() => {
+                            if (!window.confirm(uiString("Disable the historical city layer and restore stock cities? Authored city rows will be retained."))) return;
+                            runBusy(()=>withMapAdminLock(async()=>{
+                                const context=data.context, liveGame=await assertMapAdminContext(context);
+                                const saved=await mutateWorldState(async world=>{
+                                    await assertMapAdminContext(context);
+                                    if(!world.customCities)throw new Error("The active scenario city layer changed. Reload the registry.");
+                                    return recordGmChange({...world,customCities:false},{kind:"feature",summary:"Restored the standard world city list by hand.",round:liveGame.round,date:liveGame.gameDate});
+                                },{strictRead:true,...context.writeOptions});
+                                if(!saved)throw new Error("The scenario city source was not saved.");
+                                try {await assertMapAdminContext(context);await refresh();await loadMapFeatureData();}
+                                catch(error){setItems({loadError:"Reload the registry before continuing."});throw new Error("The city source was saved, but refreshing the registry failed. Reload the registry. " + error.message);}
+                                return "Scenario city layer disabled; stock world cities restored.";
+                            }));
+                        }}
                         style={{ ...buttonStyle, marginTop: "0.45rem", width: "100%" }}
                     >
                         Use standard world cities instead

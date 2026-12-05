@@ -55,3 +55,19 @@ test("Force Manager is a single embedded panel; saves do not dismiss it and map-
   assert.match(cheats,/visitedCountry && <div className="oh-cheats-tool" hidden=\{tool!=="edit-country"\}/);
   assert.match(cheats,/pageScroll\.current\[page\]/);
 });
+
+test("private Worldwright keeps the existing tool admission and native deployment semantics",()=>{
+  const read=f=>readFileSync(new URL(f,import.meta.url),"utf8");
+  const shell=read("./CheatsWorkspace.jsx"), cheats=read("./cheats.jsx"), forces=read("./forces.jsx"), css=read("./cheatsWorkspace.css");
+  assert.match(shell,/data-ef-worldwright=\{PRIVATE_BUILD \? "" : undefined\}/);
+  assert.match(shell,/PRIVATE_BUILD \? "Worldwright" : "Cheats"/);
+  assert.match(cheats,/const activeGroup = !query \? directory.find/);
+  assert.match(cheats,/PRIVATE_BUILD && activeGroup &&/);
+  assert.match(cheats,/activeGroup.entries.map\(entry/);
+  assert.match(cheats,/disabled=\{busy \|\| tool===entry.id\} onClick=\{\(\)=>chooseTool\(entry.id\)\}/);
+  assert.match(css,/\[data-ef-worldwright\]\[data-compact=true\] \.ef-worldwright-tool-nav\{display:none\}/);
+  assert.match(forces,/PRIVATE_BUILD \? "Request a deployment" : "Deploy a unit"/);
+  assert.match(forces,/Creates a pending player formation and order/);
+  assert.match(forces,/onClick=\{startDeploy\}\s+disabled=\{turnRunning\|\|readOnly\|\|!availableTypes\.length\|\|saving\}/);
+  assert.match(forces,/kind: "deploy"/);
+});

@@ -53,9 +53,11 @@ const ALLOWED = {
     "writeCanonicalTurnState": 2, "writeJson(snapshots)": 2, "writeJson(flags)": 2,
   },
   // The player's own panels. Phase 0 step 2 turns these into intents.
-  // alpha: annexing by hand goes through annexByHand (one more world write).
+  // Worldwright moves reviewed world changes into the native mutation queue,
+  // and event metadata plus reaction links into the canonical generation.
+  // Three guarded but separate asset writes remain visible here (color, cities, region).
   "Game/GameUI/cheats.jsx": {
-    "writeWorldState": 18, "writeGameData": 1, "writeEventsState": 1,
+    "writeWorldState": 5, "writeGameData": 1,
     "writeJson(citiesGeojson)": 1, "writeJson(colors)": 2, "writeJson(regionsGeojson)": 1,
   },
   // Unit commands now use the canonical mutation queue and paired atomic commits.

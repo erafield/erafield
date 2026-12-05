@@ -492,6 +492,7 @@ import {
   readEventsState,
   readGameData,
   readGameStateBundle,
+  readStrictCanonicalBundle,
   readCountryStatsBundle,
   readWorldStateView,
   primeCountryStatsWorkerCommit,
@@ -633,6 +634,7 @@ import { describeGoalForSimulation, describeGoalForSuggestions, describeGoalsFor
 import { describeFormerGovernmentGoals } from "../../runtime/playerControlGoals.js";
 import { hasActorControl, playerActionsFor, playerChatsFor, playerWriteOptions, scopedActionBundle, assertActorActionReferences, settleActorActions } from "../../runtime/playerControlActions.js";
 import { actorStamp } from "../../../server/runtimeActorTransition.js";
+import { captureGmReviewBasis, assertGmReviewBasis, assertGmCommitBasis } from "./gmReview.js";
 import { createSkipPhases, describeReviewJobs, formatSkipPhases } from "./skipPhases.js";
 import { createStreamedEventReader } from "./streamedEvents.js";
 import { deliveryEventId, documentExchange, documentNotices, isDocumentExchange, markIntercepted, planReportDeliveries, withoutOrphanedDocuments, withoutOrphanedNotices } from "../../runtime/reportDelivery.js";
@@ -21140,12 +21142,14 @@ export const previewGameMasterCommand = async (requestText, { mode = GM_AUTO_MOD
     throw new Error(`Unsupported GM mode "${selectedMode}".`);
   }
 
+  assertNoTurnRunning();
+  const campaignId=activeCampaignId(),gameUrl=String(JSON_URLS.game);
+  if(!campaignId)throw new Error("GM review requires an active campaign.");
   beginSimulation();
   try {
-    const [bundle, colors] = await Promise.all([
-      readGameStateBundle({ force: true }),
-      readJson(JSON_URLS.colors, { defaultValue: {}, force: true }),
-    ]);
+    const {bundle,colors}=await readStrictCanonicalBundle();
+    const reviewBasis=captureGmReviewBasis(campaignId,gameUrl,bundle.game);
+    assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game));
     const baseGeographyCatalog = await loadGameMasterBaseGeographyCatalog(bundle.world);
     // What could not be made and was left out of the preview, in the
     // administrator's words (validateGameMasterPreviewPayload).
@@ -21213,8 +21217,11 @@ export const previewGameMasterCommand = async (requestText, { mode = GM_AUTO_MOD
     const puppetUpdates = bindPuppetUpdatesToEvents(decodePuppetUpdates(payload?.puppetUpdates), events);
     const countryStatPatches = normalizeGameMasterStatPatches(payload?.countryStatPatches, bundle.world);
 
+    assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game),await readGameData({force:true,strict:true}));
+    assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game));
     return {
       id: transactionId,
+      reviewBasis,
       mode: effectiveMode,
       requestedMode: selectedMode,
       modeReason: normalizeString(payload?.modeReason).slice(0, 240),
@@ -21264,14 +21271,13 @@ export const previewGameMasterRevision = async (previousPreview, requestedEdit) 
     throw new Error("The previous GM preview is missing its validated transaction. Generate a fresh preview.");
   }
   if (!GAME_MASTER_MODE_SET.has(mode)) throw new Error("The previous GM preview mode is invalid.");
+  assertGmReviewBasis(prior.reviewBasis,activeCampaignId(),String(JSON_URLS.game));
   assertNoTurnRunning();
 
   beginSimulation();
   try {
-    const [bundle, colors] = await Promise.all([
-      readGameStateBundle({ force: true }),
-      readJson(JSON_URLS.colors, { defaultValue: {}, force: true }),
-    ]);
+    const {bundle,colors}=await readStrictCanonicalBundle();
+    assertGmReviewBasis(prior.reviewBasis,activeCampaignId(),String(JSON_URLS.game),bundle.game);
     const liveFingerprint = gameMasterStateFingerprint({
       game: bundle.game, world: bundle.world, events: bundle.events, colors,
     });
@@ -21358,6 +21364,8 @@ Retain all unaffected operations and the original authored event. Output only yo
     // on a regenerated full transaction. Keep original event and transaction
     // identity so Apply's existing id/fingerprint safeguards still apply.
     const transaction = applyGameMasterPreviewEdits(prior.transaction, payload);
+    assertGmReviewBasis(prior.reviewBasis,activeCampaignId(),String(JSON_URLS.game),await readGameData({force:true,strict:true}));
+    assertGmReviewBasis(prior.reviewBasis,activeCampaignId(),String(JSON_URLS.game));
     return {
       ...prior,
       request: `${normalizeString(prior.request)}\n[GM preview revision ${revisionCount}]: ${amendment}`,
@@ -21395,6 +21403,10 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
   if (!normalizeString(preview?.baseFingerprint)) {
     throw new Error("This preview carries no safety fingerprint. Generate a fresh preview before applying.");
   }
+  const reviewBasis=preview.reviewBasis;
+  assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game));
+  const expectedGameId=String(getLibraryState()?.activeGameId??"").trim();
+  if(!expectedGameId)throw new Error("GM review requires an active campaign.");
   // A turn running or held writes back the world and events it read, and this
   // transaction would be gone when it landed.
   assertNoTurnRunning();
@@ -21409,10 +21421,8 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
   };
   fence?.onClose?.(giveBack);
   try {
-    const [bundle, colors] = await Promise.all([
-      readGameStateBundle({ force: true }),
-      readJson(JSON_URLS.colors, { defaultValue: {}, force: true }),
-    ]);
+    const {bundle,colors,basis:applyBasis}=await readStrictCanonicalBundle();
+    assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game),bundle.game);
     const liveWorld = normalizeWorldState(bundle.world);
 
     if (normalizeArray(liveWorld.gmAudit).some((entry) => normalizeString(entry?.transactionId) === transactionId)) {
@@ -21488,7 +21498,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
     if (renamedPolities.length) {
       const regions = filterToRenderedRegions(await loadRegionCatalog().catch(() => []), nextWorld);
       let game = bundle.game;
-      let allChats = normalizeChats(await readChatsState({ force: true }));
+      let allChats = normalizeChats(cloneValue(bundle.chats));
       for (const { from, to } of renamedPolities) {
         nextWorld = expandBakedRegionsForRename(nextWorld, regions, from, to);
         game = renamePolityInGame(game, from, to);
@@ -21513,7 +21523,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
     for (const event of events) {
       const lifecycleOps = normalizeArray(event?.impacts?.institutionLifecycleOps);
       if (!lifecycleOps.length) continue;
-      if (!lifecycleChats) lifecycleChats = normalizeChats(await readChatsState({ force: true }));
+      if (!lifecycleChats) lifecycleChats = normalizeChats(cloneValue(bundle.chats));
       const batch = applyInstitutionLifecycleImpactBatchCore({
         world: nextWorld,
         chats: lifecycleChats,
@@ -21687,7 +21697,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
     // generated chat goes through).
     let chatsToWrite = null;
     if (generatedChats.length) {
-      const liveChats = renamedChats ?? normalizeChats(await readChatsState({ force: true }));
+      const liveChats = renamedChats ?? normalizeChats(cloneValue(bundle.chats));
       chatsToWrite = foldGeneratedChatsIntoStorage(liveChats, generatedChats, {
         stampTime: bundle.game.gameDate || bundle.game.startDate || "",
       });
@@ -21764,12 +21774,21 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
     // back if the generation does not commit: put back only while they are still
     // what this wrote, so a flag anyone set since stands (and, the entry let go
     // in a shared game, nothing of this one is left behind).
-    if (renamedFlags) await mutateFlagsState(() => renamedFlags, { pretty: true, fence });
+    assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game),await readGameData({force:true,strict:true}));
+    assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game));
+    if (renamedFlags) await mutateFlagsState(current => {
+      assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game));
+      if(JSON.stringify(current)!==JSON.stringify(flagsBefore))throw new Error("Flags changed since this GM transaction was prepared.");
+      return renamedFlags;
+    }, { pretty: true, fence });
     try {
       // One journaled generation (all or nothing), queued behind every other
       // canonical write. The fingerprint is checked again against the state it
       // commits onto: anything written since the preview's check refuses it.
+      assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game));
       await mutateCanonicalTurnState((latest) => {
+        assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game),latest.game);
+        assertGmCommitBasis(applyBasis,latest.canonicalReadBasis,{touchesChats:touchedChats});
         const latestFingerprint = gameMasterStateFingerprint({
           game: latest.game,
           world: normalizeWorldState(latest.world),
@@ -21787,19 +21806,26 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
           // The one game write the GM console makes: the player's own polity was renamed.
           ...(renamedGame ? { game: renamedGame } : {}),
         };
-      }, { preserveApprovedEvents: true, fence });
+      }, { preserveApprovedEvents: true, fence, expectedGameId, strictRead:true });
     } catch (error) {
       // If the host's queue fence closed while the canonical write was in flight
       // (OVERDUE), the server may already have persisted the rename; do not issue
       // an unfenced flag rollback that would orphan the renamed polity's flags.
-      if (renamedFlags && error?.code !== "OVERDUE") {
-        await mutateFlagsState((current) => (JSON.stringify(current) === JSON.stringify(renamedFlags) ? (flagsBefore ?? {}) : null), { pretty: true })
-          .catch((restoreError) => console.error("[GM] flags could not be restored.", restoreError));
+      let flagsUncertain=false;
+      if(renamedFlags){
+        if(error?.code==="OVERDUE" || activeCampaignId()!==reviewBasis.campaignId || String(JSON_URLS.game)!==reviewBasis.gameUrl) flagsUncertain=true;
+        else try{
+          const restored=await mutateFlagsState(current=>{
+            assertGmReviewBasis(reviewBasis,activeCampaignId(),String(JSON_URLS.game));
+            return JSON.stringify(current)===JSON.stringify(renamedFlags)?(flagsBefore??{}):null;
+          },{pretty:true});
+          flagsUncertain=!restored;
+        }catch(restoreError){flagsUncertain=true;console.error("[GM] flags could not be restored.",restoreError);}
       }
-      throw new Error(`GM persistence failed; nothing was applied: ${error?.message || error}`);
+      throw new Error("GM persistence failed: "+String(error?.message||error)+(flagsUncertain?" The separate flag write may have persisted; inspect flags before retrying.":" Check the canonical receipt before retrying."));
     }
 
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && activeCampaignId()===reviewBasis.campaignId && String(JSON_URLS.game)===reviewBasis.gameUrl) {
       window.dispatchEvent(new CustomEvent("oh:gm-transaction-applied", { detail: { transactionId } }));
       if (events.some((event) => normalizeArray(event?.impacts?.markerOps).length > 0)) {
         window.dispatchEvent(new Event("oh:cities-updated"));

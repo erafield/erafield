@@ -5010,8 +5010,11 @@ export const writeWorldState = async (world, options = {}) => {
   return writeJson(JSON_URLS.world, normalized, { pretty: true, ...options, normalized: true });
 };
 
-export const readGameData = async ({ force = false } = {}) =>
-  normalizeGameData(await readJson(JSON_URLS.game, { defaultValue: GAME_DEFAULTS, force }));
+export const readGameData = async ({ force = false, strict = false } = {}) => {
+  const raw=await readJson(JSON_URLS.game,strict?{force}:{defaultValue:GAME_DEFAULTS,force});
+  if(strict&&(!raw||typeof raw!=="object"||Array.isArray(raw)))throw new Error("The game record could not be read.");
+  return normalizeGameData(raw);
+};
 
 export const writeGameData = async (game, options = {}) =>
   writeJson(JSON_URLS.game, normalizeGameData(game), { pretty: true, ...options });
@@ -5022,8 +5025,11 @@ export const readActionsState = async ({ force = false } = {}) =>
 export const writeActionsState = async (actions, options = {}) =>
   writeJson(JSON_URLS.actions, normalizeActions(actions), { pretty: true, ...options });
 
-export const readEventsState = async ({ force = false } = {}) =>
-  normalizeEvents(await readJson(JSON_URLS.events, { defaultValue: [], force }));
+export const readEventsState = async ({ force = false, strict = false } = {}) => {
+  const raw=await readJson(JSON_URLS.events,strict?{force}:{defaultValue:[],force});
+  if(strict&&!Array.isArray(raw))throw new Error("The canonical event ledger could not be read.");
+  return normalizeEvents(raw);
+};
 
 export const writeEventsState = async (events, options = {}) => {
   const { preserveApprovedEvents = false, ...writeOptions } = options || {};
@@ -5288,6 +5294,7 @@ export const mutateCanonicalTurnState = (mutator, {
   preserveApprovedEvents = false,
   fence = null,
   expectedActor = null,
+  strictRead = false,
 } = {}) => {
   if (typeof mutator !== "function") {
     return Promise.reject(new TypeError("mutateCanonicalTurnState requires a mutator function."));
@@ -5304,7 +5311,7 @@ export const mutateCanonicalTurnState = (mutator, {
   return underFence(fence, mutator, (apply) => enqueueCanonicalGenerationWrite(async () => {
     assertRuntimeGeneration();
     const transitionBase={};
-    const strictRead = async (url, expectsArray, key) => {
+    const strictDocument = async (url, expectsArray, key) => {
       const value = await readJson(url, { force: true });
       if (expectsArray ? !Array.isArray(value) : !value || typeof value !== "object" || Array.isArray(value)) {
         throw new Error("Invalid canonical document during actor transition.");
@@ -5312,13 +5319,13 @@ export const mutateCanonicalTurnState = (mutator, {
       transitionBase[key]=cloneValue(value);
       return value;
     };
-    const [actions, chats, events, game, world, colors] = await Promise.all(expectedActor ? [
-      strictRead(JSON_URLS.actions, true, "actions").then(normalizeActions),
-      strictRead(JSON_URLS.chat, true, "chat").then(normalizeChats),
-      strictRead(JSON_URLS.events, true, "events").then(normalizeEvents),
-      strictRead(JSON_URLS.game, false, "game").then(normalizeGameData),
-      strictRead(JSON_URLS.world, false, "world").then(raw => withMapClaims(normalizeWorldState(raw), getPrimedScenarioRegionCatalog())),
-      strictRead(JSON_URLS.colors, false, "colors"),
+    const [actions, chats, events, game, world, colors] = await Promise.all(expectedActor || strictRead ? [
+      strictDocument(JSON_URLS.actions, true, "actions").then(normalizeActions),
+      strictDocument(JSON_URLS.chat, true, "chat").then(normalizeChats),
+      strictDocument(JSON_URLS.events, true, "events").then(normalizeEvents),
+      strictDocument(JSON_URLS.game, false, "game").then(normalizeGameData),
+      strictDocument(JSON_URLS.world, false, "world").then(raw => withMapClaims(normalizeWorldState(raw), getPrimedScenarioRegionCatalog())),
+      strictDocument(JSON_URLS.colors, false, "colors"),
     ] : [
       readActionsState({ force: true }),
       readChatsState({ force: true }),
@@ -5328,6 +5335,7 @@ export const mutateCanonicalTurnState = (mutator, {
       readJson(JSON_URLS.colors, { defaultValue: {}, force: true }),
     ]);
     const current = { actions, chats, events, game, world, colors };
+    if(strictRead) current.canonicalReadBasis=transitionBase;
     if (expectedActor) {
       assertActorStamp(expectedActor, game);
       if (!String(expectedGameId).trim()) throw new Error("Actor transition requires an expected campaign.");
@@ -5620,6 +5628,23 @@ export const readCountryStatsBundle = async ({ force = false } = {}) => {
     game,
     world,
   };
+};
+
+// Explicit strict snapshot for the GM planner and other reviewed administrative
+// transactions. Keep raw basis separate from the normalized model-facing bundle.
+// A failed/malformed document read cannot masquerade as an empty ledger.
+export const readStrictCanonicalBundle = async () => {
+  const gameUrl=String(JSON_URLS.game);
+  const specs=[["actions",JSON_URLS.actions,true],["chat",JSON_URLS.chat,true],["events",JSON_URLS.events,true],["game",JSON_URLS.game,false],["world",JSON_URLS.world,false],["colors",JSON_URLS.colors,false]];
+  const entries=await Promise.all(specs.map(async ([key,url,array])=>{
+    const value=await readJson(url,{force:true});
+    if(array?!Array.isArray(value):!value||typeof value!=="object"||Array.isArray(value))throw new Error("Invalid canonical document: "+key);
+    return [key,cloneValue(value)];
+  }));
+  if(gameUrl!==String(JSON_URLS.game))throw new Error("Active campaign changed during canonical read.");
+  const basis=Object.fromEntries(entries);
+  const bundle={actions:normalizeActions(cloneValue(basis.actions)),chats:normalizeChats(cloneValue(basis.chat)),events:normalizeEvents(cloneValue(basis.events)),game:normalizeGameData(cloneValue(basis.game)),world:withMapClaims(normalizeWorldState(cloneValue(basis.world)),getPrimedScenarioRegionCatalog())};
+  return {bundle,colors:cloneValue(basis.colors),basis};
 };
 
 export const readGameStateBundle = async ({ force = false } = {}) => {

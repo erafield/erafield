@@ -48,6 +48,19 @@ after(() => {
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
 });
 
+test("fresh built-in scenario and campaign expose the canonical empty event array", async () => {
+  const seed = JSON.parse(fs.readFileSync(new URL("./seed/default/storage/events.json", import.meta.url), "utf8"));
+  assert.deepEqual(seed, []);
+  const scenario = path.join(DATA_DIR, "scenarios", "default", "storage", "events.json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(scenario, "utf8")), []);
+  assert.deepEqual(await get("events"), []);
+  const { createGame } = await import("./libraryStore.js");
+  const created = createGame({ name: "Event Ledger QA", scenarioId: "default", setActive: true });
+  const ledger = path.join(DATA_DIR, "games", created.game.id, "storage", "events.json");
+  assert.deepEqual(JSON.parse(fs.readFileSync(ledger, "utf8")), []);
+  assert.deepEqual(await get("events"), []);
+});
+
 test("intercepts is an object asset and round-trips", async () => {
   const intercepts = {
     Germany: {

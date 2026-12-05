@@ -1,10 +1,19 @@
 /*! Open Historia — Forces panel © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   subscribeUnits,
-  getUnits,
-  getPlayerCode,
+  getUnitOwnershipView,
+  getUnitOwnerCode,
+  getUnitOwnerKey,
+  getUnitById,
+  getUnitOrder,
+  unitAdminContextKey,
+  unitAdminReadOnly,
+  captureUnitAdminTarget,
+  unitAdminTargetCurrent,
+  reloadUnitAdminView,
+  pendingPlayerFormation,
   getAllowedUnitTypes,
   getInteractionMode,
   setInteractionMode,
@@ -15,13 +24,14 @@ import {
   UNIT_NOT_SAVED,
 } from "../Map/unitsController.js";
 import { UNIT_STATUSES, UNIT_TYPES } from "../../runtime/gameState.js";
-import { mayFieldUnitType } from "../../runtime/unitTypes.js";
+import { OWN_TYPE, projectForceRegistry, forceOwners, formationDraft, formationDraftDirty, formationTypeChoices, prepareFormationRepair } from "./forceRegistry.js";
 import { uiString } from "../../runtime/translator.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { ensurePolityNames, polityDisplayName, subscribePolityNames } from "../../runtime/polityNames.js";
 import { SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
-import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
+import { TURN_RUNNING_NOTE, isSimulationBusy } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "./useTurnRunning.js";
 
 const TYPE_LABEL = {
@@ -97,7 +107,7 @@ const surface = {
 // The label is the player's word for it, not the schema's token — "Holding
 // position", not "holding" — matching the unit popup, which reads POSTURE_LABEL
 // from here.
-const unitActivity = (unit) => POSTURE_LABEL[unit.posture] || unit.posture || unit.status;
+const unitActivity = (unit) => POSTURE_LABEL[unit.posture] || unit.posture || STATUS_LABEL[unit.status] || unit.status;
 
 // What the row and the unit card call a unit's kind, and the mark they show it with: one of the scenario's own unit
 // types by its name and icon (runtime/unitTypes.js), every other unit by its kind. Shared with the unit popup
@@ -105,9 +115,11 @@ const unitActivity = (unit) => POSTURE_LABEL[unit.posture] || unit.posture || un
 export const unitKindLabel = (unit) => getUnitTypeOf(unit)?.name || (TYPE_LABEL[unit?.type] ?? unit?.type);
 export const unitKindGlyph = (unit) => getUnitTypeOf(unit)?.icon || (TYPE_GLYPH[unit?.type] ?? "🛡");
 
-const UnitRow = ({ unit, dimmed, onClick }) => (
+const UnitRow = ({ unit, selected, onClick }) => (
   <button
-    className="oh-tap-row"
+    type="button"
+    className="oh-tap-row ef-force-row"
+    aria-pressed={selected}
     onClick={onClick}
     style={{
       display: "flex",
@@ -122,16 +134,16 @@ const UnitRow = ({ unit, dimmed, onClick }) => (
       cursor: "pointer",
       color: "var(--oh-ui-text, white)",
       textAlign: "left",
-      opacity: dimmed ? 0.65 : 1,
+      opacity: 1,
     }}
   >
     <span style={{ fontSize: "1.1rem", lineHeight: 1 }}>{unitKindGlyph(unit)}</span>
     <div style={{ minWidth: 0, flex: 1 }}>
-      <div style={{ fontSize: "12px", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+      <div data-no-translate="" style={{ fontSize: "12px", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
         {unit.name}
       </div>
       <div style={{ fontSize: "10px", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))" }}>
-        {unitKindLabel(unit)} · {polityDisplayName(unit.ownerCode)} · {unitActivity(unit)}
+        {unitKindLabel(unit)} · {polityDisplayName(getUnitOwnerCode(unit)||unit.ownerCode)} · {unitActivity(unit)}
       </div>
     </div>
     <span style={{ fontSize: "12px", fontWeight: 700, color: strengthColor(unit.strength) }}>
@@ -160,113 +172,81 @@ const smallButtonStyle = {
   padding: "4px 8px",
 };
 
-// The Force Manager's repair form (Cheats → Force Manager opens this panel):
-// what a unit is called, what it is, how strong, its status and its note,
-// written straight to the unit (updateUnitAdmin) — no order, no AI step — and
-// a hand placement anywhere on the map (the admin-place mode Nations.jsx
-// handles with placeUnitAdmin).
-// (A unit's kind may be one of the scenario's own unit types: OWN_TYPE before its id, apart from the kinds.)
-// i18n-ignore
-const OWN_TYPE = "own:";
-const UNIT_TYPES_GROUP_LABEL = "Unit types";
-const UnitEditor = ({ unit, onPlace, onClose }) => {
-  const [name, setName] = useState(unit.name);
-  const [type, setType] = useState(() => (getUnitTypeOf(unit) ? `${OWN_TYPE}${unit.unitType}` : unit.type));
-  // The scenario's own unit types the unit may be: those its owner may field, and the one it is.
-  const ownTypes = getUnitTypes().filter((entry) => entry.id === unit.unitType || mayFieldUnitType(entry, unit.ownerCode));
-  const [strength, setStrength] = useState(unit.strength);
-  const [status, setStatus] = useState(unit.status);
-  const [note, setNote] = useState(unit.note || "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [savedNotice, setSavedNotice] = useState(false);
-
-  const save = async () => {
-    if (saving) return;
-    setSaving(true);
-    setError("");
-    setSavedNotice(false);
-    let saved = null;
-    const own = type.startsWith(OWN_TYPE) ? ownTypes.find((entry) => `${OWN_TYPE}${entry.id}` === type) : null;
-    try {
-      saved = await updateUnitAdmin(unit.id, {
-        name: name.trim() || unit.name,
-        ...(own ? { type: own.base, unitType: own.id } : { type: type.startsWith(OWN_TYPE) ? unit.type : type, unitType: "" }),
-        strength: Math.max(1, Math.min(100, Number(strength) || unit.strength)),
-        status,
-        note: note.trim(),
-      });
-    } catch (failure) {
-      console.error("Failed to edit unit:", failure);
-    }
-    setSaving(false);
-    if (saved) {
-      setName(saved.name);
-      setType(getUnitTypeOf(saved) ? `${OWN_TYPE}${saved.unitType}` : saved.type);
-      setStrength(saved.strength);
-      setStatus(saved.status);
-      setNote(saved.note || "");
-      setSavedNotice(true);
-    } else setError(UNIT_NOT_SAVED);
-  };
-
+// The editor is a draft over the selected canonical unit. Native repairs
+// retain the same existing fields and the same authoritative mutation seam.
+const UnitEditor = ({ unit, draft, setDraft, allowedTypes, disabled, stale, saving, dirty, savedNotice, error, onSave, onPlace, onReload, onClose }) => {
+  const choices=formationTypeChoices(unit,getUnitTypes(),allowedTypes,getUnitOwnerCode(unit));
+  const field=(key,value)=>setDraft({...draft,[key]:value});
   return (
-    <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", margin: "-2px 0 7px", display: "flex", flexDirection: "column", gap: "5px" }}>
-      <input className="oh-tap-row" type="text" value={name} aria-label="Unit name" onChange={(e) => setName(e.target.value)} style={fieldStyle} />
-      <div style={{ display: "flex", gap: "5px" }}>
-        <select className="oh-tap-row" value={type} aria-label="Unit type" onChange={(e) => setType(e.target.value)} style={{ ...fieldStyle, flex: 1 }}>
-          {UNIT_TYPES.map((entry) => (
-            <option key={entry} value={entry} style={{ color: "black" }}>{TYPE_LABEL[entry] ?? entry}</option>
-          ))}
-          {ownTypes.length > 0 && (
-            <optgroup label={uiString(UNIT_TYPES_GROUP_LABEL)} style={{ color: "black" }}>
-              {ownTypes.map((entry) => (
-                <option key={entry.id} value={`${OWN_TYPE}${entry.id}`} data-no-translate="" style={{ color: "black" }}>{entry.icon ? `${entry.icon} ${entry.name}` : entry.name}</option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-        <input
-          className="oh-tap-row"
-          type="number"
-          min={1}
-          max={100}
-          value={strength}
-          aria-label="Strength"
-          title="Strength, as a percentage of the formation's established strength"
-          onChange={(e) => setStrength(e.target.value)}
-          style={{ ...fieldStyle, width: "4rem" }}
-        />
+    <div className="ef-force-editor">
+      {stale && <p role="alert">The selected formation changed. Reload the inspector before editing.</p>}
+      <fieldset disabled={disabled || stale || saving} className="ef-force-fields">
+        <label>Unit name<input className="oh-tap-row" type="text" value={draft.name} aria-label="Unit name" onChange={e=>field("name",e.target.value)} style={fieldStyle}/></label>
+        <div className="ef-force-field-grid">
+          <label>Unit type<select className="oh-tap-row" value={draft.type} aria-label="Unit type" onChange={e=>field("type",e.target.value)} style={fieldStyle}>
+            {choices.base.map(entry=><option key={entry} value={entry}>{TYPE_LABEL[entry]??entry}</option>)}
+            {choices.custom.length>0&&<optgroup label={uiString("Unit types")}>{choices.custom.map(entry=><option key={entry.id} value={OWN_TYPE+entry.id} data-no-translate="">{entry.icon?entry.icon+" "+entry.name:entry.name}</option>)}</optgroup>}
+          </select></label>
+          <label>Strength (%)<input className="oh-tap-row" type="number" min={0} max={100} step={1} value={draft.strength} aria-label="Strength" title="Strength, as a percentage of the formation's established strength" onChange={e=>field("strength",e.target.value)} style={fieldStyle}/></label>
+        </div>
+        <label>Unit status<select className="oh-tap-row" value={draft.status} aria-label="Unit status" onChange={e=>field("status",e.target.value)} style={fieldStyle}>
+          {UNIT_STATUSES.filter(entry=>entry!=="pending"||unit.status==="pending").map(entry=><option key={entry} value={entry}>{STATUS_LABEL[entry]??entry}</option>)}
+        </select></label>
+        <label>Note (optional)<textarea className="oh-tap-row" value={draft.note} aria-label="Note" onChange={e=>field("note",e.target.value)} style={{...fieldStyle,minHeight:"3.6rem",resize:"vertical"}}/></label>
+      </fieldset>
+      {error && <div role="alert" className="ef-force-error" data-no-translate="">{error}</div>}
+      {savedNotice&&!error&&<div role="status" className="ef-force-hint">Saved</div>}
+      <div className="ef-force-editor-actions">
+        <button type="button" className="oh-tap-row" onClick={onSave} disabled={disabled||stale||saving||!dirty} style={{...smallButtonStyle,flex:1,fontWeight:700}}>{saving?"Saving.":"Save"}</button>
+        <button type="button" className="oh-tap-row" onClick={onPlace} disabled={disabled||stale||saving||dirty} style={{...smallButtonStyle,flex:1}}>Relocate on map</button>
+        <button type="button" className="oh-tap-row" onClick={onReload} disabled={disabled||saving} style={smallButtonStyle}>Reload inspector</button>
+        <button type="button" className="oh-tap-row" onClick={onClose} disabled={saving} style={smallButtonStyle}>Close</button>
       </div>
-      <select className="oh-tap-row" value={status} aria-label="Unit status" onChange={(e) => setStatus(e.target.value)} style={fieldStyle}>
-        {UNIT_STATUSES.map((entry) => (
-          <option key={entry} value={entry} style={{ color: "black" }}>{STATUS_LABEL[entry] ?? entry}</option>
-        ))}
-      </select>
-      <input className="oh-tap-row" type="text" value={note} placeholder="Note (optional)" aria-label="Note" onChange={(e) => setNote(e.target.value)} style={fieldStyle} />
-      {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "11px" }}>{error}</div>}
-      {savedNotice && !error && <div role="status" style={{ color: "var(--oh-ui-muted)", fontSize: "0.75rem" }}>Saved ✓</div>}
-      <div style={{ display: "flex", gap: "5px" }}>
-        <button className="oh-tap-row" onClick={save} disabled={saving} style={{ ...smallButtonStyle, flex: 1, background: "var(--oh-ui-active, rgba(59,130,246,0.35))", fontWeight: 600 }}>
-          {saving ? "Saving…" : "Save"}
-        </button>
-        <button className="oh-tap-row" onClick={onPlace} style={{ ...smallButtonStyle, flex: 1 }}>Move on map</button>
-        <button className="oh-tap-row" onClick={onClose} style={smallButtonStyle}>Cancel</button>
-      </div>
+      <p className="ef-force-hint">Repair saves affect the existing formation directly, not the player order queue. Relocation saves the selected position immediately; it is not a movement order. Save or discard draft edits before relocating.</p>
     </div>
   );
+};
+
+const FormationDetails = ({ unit, mine, onFocus }) => {
+  const standing=getUnitOrder(unit.id),kind=getUnitTypeOf(unit);
+  const row=(label,value,raw=false)=><div className="ef-force-detail" key={label}><dt>{uiString(label)}</dt><dd data-no-translate={raw?"":undefined}>{value==null||value===""?uiString("Not recorded"):value}</dd></div>;
+  return <section className="ef-force-dossier" aria-label="Formation details">
+    <div className="ef-force-inspector-heading"><span aria-hidden="true">{unitKindGlyph(unit)}</span><div><h3 data-no-translate="">{unit.name}</h3><p data-no-translate="">{polityDisplayName(getUnitOwnerCode(unit)||unit.ownerCode)} · {unitKindLabel(unit)}</p></div></div>
+    <div className="ef-force-strength"><span>Established strength</span><strong style={{color:strengthColor(unit.strength)}}>{unit.strength}%</strong></div>
+    <div className="ef-force-meter" role="meter" aria-label="Strength" aria-valuemin={0} aria-valuemax={100} aria-valuenow={unit.strength}><div style={{width:Math.max(0,Math.min(100,unit.strength))+"%",background:strengthColor(unit.strength)}}/></div>
+    <dl className="ef-force-details">
+      {row("Ownership",mine?uiString("Your unit"):uiString("Other force"))}
+      {row("Unit status",STATUS_LABEL[unit.status]??unit.status)}
+      {row("Posture",unit.posture?POSTURE_LABEL[unit.posture]??unit.posture:"")}
+      {row("Composition",unit.composition,true)}
+      {row("Standing order",standing?.kind,true)}
+      {row("Scenario unit type",kind?.name,true)}
+      {row("Formation ID",unit.id,true)}
+      {row("Coordinates",Number.isFinite(unit.lng)&&Number.isFinite(unit.lat)?unit.lng.toFixed(4)+", "+unit.lat.toFixed(4):"",true)}
+      {row("Note",unit.note,true)}
+    </dl>
+    <button type="button" className="oh-tap-row" style={smallButtonStyle} onClick={onFocus}>Focus on map</button>
+  </section>;
 };
 
 // Controlled panel: the launcher button lives in the bottom toolbar (chat.jsx
 // Toolbar) alongside Chat and Actions; main.jsx owns the open state.
 export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
-  const [units, setUnits] = useState(getUnits());
+  const [ownership,setUnitOwnership] = useState(getUnitOwnershipView);
+  const {myUnits,otherUnits}=ownership;
   const [mode, setMode] = useState(getInteractionMode());
   const [allowedTypes, setAllowedTypes] = useState(getAllowedUnitTypes());
   const [deployType, setDeployType] = useState("infantry");
   const [deployStrength, setDeployStrength] = useState(100);
   const [deployComposition, setDeployComposition] = useState("");
   const [deployName, setDeployName] = useState("");
+  const [deployError,setDeployError]=useState("");
+  const [filters,setFilters]=useState({query:"",ownership:"all",owner:"",type:"",status:""});
+  const [selection,setSelection]=useState(null);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState("");
+  const [savedNotice,setSavedNotice]=useState(false);
+  const savingRef=useRef(false);
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
   // The workspace hosts both the deploy form and the scrollable unit list.
@@ -276,12 +256,22 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
 
   useEffect(() => {
     const unsubscribe = subscribeUnits(() => {
-      setUnits(getUnits());
+      setUnitOwnership(getUnitOwnershipView());
       setMode(getInteractionMode());
       setAllowedTypes(getAllowedUnitTypes());
     });
     return unsubscribe;
   }, []);
+
+  useEffect(()=>{
+    const changed=()=>{
+      setSelection(null);setFilters({query:"",ownership:"all",owner:"",type:"",status:""});
+      setDeployType("infantry");setDeployStrength(100);setDeployName("");setDeployComposition("");setDeployError("");
+      setError("");setSavedNotice(false);
+    };
+    window.addEventListener("oh:active-game-changed",changed);
+    return ()=>window.removeEventListener("oh:active-game-changed",changed);
+  },[]);
 
   // A placement waiting for its tap on the map is the thing on top: on a phone,
   // Back cancels it, as the banner's Cancel does.
@@ -297,24 +287,25 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
     return unsubscribe;
   }, []);
 
-  // The scenario may restrict deployable troop types (e.g. no air in 1200).
-  const availableTypes =
-    Array.isArray(allowedTypes) && allowedTypes.length
-      ? UNIT_TYPES.filter((t) => allowedTypes.includes(t))
-      : UNIT_TYPES;
-
-  useEffect(() => {
-    if (availableTypes.length && !availableTypes.includes(deployType)) {
-      setDeployType(availableTypes[0]);
-    }
-  }, [availableTypes, deployType]);
-
-  const playerCode = getPlayerCode();
-  const myUnits = units.filter((u) => u.ownerCode && u.ownerCode === playerCode);
-  const otherUnits = units.filter((u) => !playerCode || u.ownerCode !== playerCode);
+  // Null is unrestricted; an empty effective list is not. A scenario that
+  // admits no formation types must not receive the unrestricted choices.
+  const availableTypes = Array.isArray(allowedTypes)?UNIT_TYPES.filter(type=>allowedTypes.includes(type)):UNIT_TYPES;
+  const selectedDeployType=availableTypes.includes(deployType)?deployType:availableTypes[0]??"";
+  const context=unitAdminContextKey(),readOnly=unitAdminReadOnly();
+  const selected=selection?.context===context?selection:null;
+  const selectedRows=selected?[...myUnits,...otherUnits].filter(unit=>unit.id===selected.unit.id):[];
+  const live=selectedRows.length===1?selectedRows[0]:null;
+  const dirty=Boolean(selected&&formationDraftDirty(selected.unit,selected.draft));
+  const stale=Boolean(selected?.target&&!unitAdminTargetCurrent(selected.target));
+  const labels={ownerKey:getUnitOwnerKey,owner:unit=>polityDisplayName(getUnitOwnerCode(unit)||unit.ownerCode),kind:unitKindLabel,activity:unitActivity};
+  const owners=forceOwners(ownership,labels);
+  const activeFilters={...filters,owner:owners.some(owner=>owner.key===filters.owner)?filters.owner:"",type:UNIT_TYPES.includes(filters.type)||getUnitTypes().some(type=>OWN_TYPE+type.id===filters.type)?filters.type:""};
+  const registry=projectForceRegistry(ownership,activeFilters,labels);
+  const setFilter=(key,value)=>setFilters(current=>({...current,[key]:value}));
 
   const flyTo = useCallback(
     (unit) => {
+      if(!Number.isFinite(unit?.lng)||!Number.isFinite(unit?.lat))return;
       const map = mapRef?.current?.getMap?.() ?? mapRef?.current;
       map?.flyTo?.({ center: [unit.lng, unit.lat], zoom: Math.max(map.getZoom?.() ?? 4, 4.5) });
     },
@@ -322,49 +313,53 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
   );
 
   const startDeploy = () => {
-    if (turnRunning) return;
-    const name = deployName.trim() || `${TYPE_LABEL[deployType]} ${myUnits.length + 1}`;
-    setInteractionMode({
-      kind: "deploy",
-      params: {
-        type: deployType,
-        // Percent of established strength, not an abstract score.
-        strength: Math.max(1, Math.min(100, Number(deployStrength) || 100)),
-        name,
-        composition: deployComposition.trim(),
-      },
-    });
+    if (turnRunning||isSimulationBusy()||readOnly||savingRef.current||!selectedDeployType) return;
+    const strength=Number(deployStrength);
+    if(!String(deployStrength).trim()||!Number.isInteger(strength)||strength<1||strength>100){setDeployError("Enter a whole strength percentage from 1 to 100.");return;}
+    setDeployError("");
+    const name=deployName.trim()||TYPE_LABEL[selectedDeployType]+" "+(myUnits.length+1);
+    setInteractionMode({kind: "deploy",params:{type:selectedDeployType,strength,name,composition:deployComposition.trim()}});
   };
-
-  // Each row flies to its unit; the pencil opens the Force Manager's repair
-  // form under it (UnitEditor).
-  const [editingId, setEditingId] = useState("");
-  const renderUnit = (u, dimmed) => (
-    <div key={u.id}>
-      <div style={{ display: "flex", gap: "5px", marginBottom: "5px" }}>
-        <UnitRow unit={u} dimmed={dimmed} onClick={() => flyTo(u)} />
-        <button
-          className="oh-tap"
-          aria-label="Edit this unit"
-          title="Edit this unit"
-          aria-expanded={editingId === u.id}
-          onClick={() => setEditingId((current) => (current === u.id ? "" : u.id))}
-          style={{ ...smallButtonStyle, flexShrink: 0, width: "2rem", padding: 0 }}
-        >
-          ✎
-        </button>
-      </div>
-      {editingId === u.id && (
-        <UnitEditor
-          unit={u}
-          onClose={() => setEditingId("")}
-          onPlace={() => {
-            setInteractionMode({ kind: "admin-place", unitId: u.id });
-          }}
-        />
-      )}
-    </div>
-  );
+  const discardDraft=()=>!dirty||window.confirm(uiString("Discard unsaved formation edits?"));
+  const selectUnit=unit=>{
+    if(savingRef.current)return false;
+    if(selected?.unit.id===unit.id && live===unit)return true;
+    if(!discardDraft())return false;
+    setSelection({context,unit,target:captureUnitAdminTarget(unit),draft:formationDraft(unit)});
+    setError("");setSavedNotice(false);return true;
+  };
+  const closeSelection=()=>{if(!savingRef.current&&discardDraft()){setSelection(null);setError("");setSavedNotice(false);}};
+  const changeDraft=draft=>{setSelection(current=>current?.context===context?{...current,draft}:current);setSavedNotice(false);setError("");};
+  const saveSelection=async()=>{
+    if(savingRef.current||turnRunning||isSimulationBusy()||!selected?.target||!unitAdminTargetCurrent(selected.target))return;
+    savingRef.current=true;setSaving(true);setError("");setSavedNotice(false);
+    try{
+      const patch=prepareFormationRepair(selected.unit,selected.draft,getUnitTypes(),allowedTypes,UNIT_STATUSES,getUnitOwnerCode(selected.unit));
+      const saved=await updateUnitAdmin(selected.unit.id,patch,selected.target);
+      if(!saved)throw new Error(UNIT_NOT_SAVED+" Reload the inspector if the formation changed.");
+      if(context!==unitAdminContextKey())return;
+      setSelection({context,unit:saved,target:captureUnitAdminTarget(saved),draft:formationDraft(saved)});
+      setSavedNotice(true);
+    }catch(failure){if(context===unitAdminContextKey())setError(String(failure?.message||UNIT_NOT_SAVED));}
+    finally{savingRef.current=false;setSaving(false);}
+  };
+  const reloadSelection=async()=>{
+    if(savingRef.current||turnRunning||!selected||!discardDraft())return;
+    savingRef.current=true;setSaving(true);setError("");setSavedNotice(false);
+    try{
+      if(!await reloadUnitAdminView())throw new Error("The formation registry could not be reloaded.");
+      if(context!==unitAdminContextKey())return;
+      const unit=getUnitById(selected.unit.id);
+      if(!unit){setSelection(null);setError("The selected formation no longer exists.");return;}
+      setSelection({context,unit,target:captureUnitAdminTarget(unit),draft:formationDraft(unit)});
+    }catch(failure){if(context===unitAdminContextKey())setError(String(failure?.message||UNIT_NOT_SAVED));}
+    finally{savingRef.current=false;setSaving(false);}
+  };
+  const relocate=()=>{
+    if(savingRef.current||turnRunning||isSimulationBusy()||dirty||!selected?.target||!unitAdminTargetCurrent(selected.target))return;
+    setError("");setSavedNotice(false);setInteractionMode({kind:"admin-place",unitId:selected.unit.id,target:selected.target});
+  };
+  const renderUnit=(unit,index)=> <UnitRow key={unit.id+":"+index} unit={unit} selected={live===unit} onClick={()=>{if(selectUnit(unit))flyTo(unit);}}/>;
 
   return (
     <>
@@ -394,6 +389,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
           {/* A placement that could not be saved stays armed and says why. */}
           <span role={mode.error ? "alert" : undefined} style={mode.error ? { color: "#fca5a5" } : undefined}>
             {mode.error || ((isTouch ? TOUCH_MODE_HINT : MODE_HINT)[mode.kind] ?? "Select a target")}
+            {mode.error && mode.kind==="admin-place" && <small> If the formation changed, cancel and reload the inspector.</small>}
           </span>
           <button
             className="oh-tap-row"
@@ -417,11 +413,13 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
         <div className="oh-cheats-forces" data-oh-force-manager="">
           {/* Deploy controls */}
           <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
-            <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", marginBottom: "6px" }}>Deploy a unit</div>
+            <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", marginBottom: "6px" }}>{PRIVATE_BUILD ? "Request a deployment" : "Deploy a unit"}</div>
             <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
               <select
                 className="oh-tap-row"
-                value={deployType}
+                value={selectedDeployType}
+                aria-label="Deployment unit type"
+                disabled={turnRunning||readOnly||!availableTypes.length}
                 onChange={(e) => setDeployType(e.target.value)}
                 style={{ flex: 1, background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
               >
@@ -437,6 +435,8 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
                 min={1}
                 max={100}
                 value={deployStrength}
+                aria-label="Deployment strength"
+                disabled={turnRunning||readOnly}
                 onChange={(e) => setDeployStrength(e.target.value)}
                 title="Strength, as a percentage of the formation's established strength"
                 style={{ width: "4rem", background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
@@ -446,6 +446,8 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
               type="text"
               className="oh-tap-row"
               value={deployName}
+              aria-label="Deployment name"
+              disabled={turnRunning||readOnly}
               placeholder="Unit name (optional)"
               onChange={(e) => setDeployName(e.target.value)}
               style={{ width: "100%", boxSizing: "border-box", background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
@@ -456,6 +458,8 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
               type="text"
               className="oh-tap-row"
               value={deployComposition}
+              aria-label="Deployment composition"
+              disabled={turnRunning||readOnly}
               placeholder="Composition, e.g. 2 frigates (optional)"
               onChange={(e) => setDeployComposition(e.target.value)}
               style={{ width: "100%", boxSizing: "border-box", background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
@@ -463,11 +467,14 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
             <button
               className="oh-tap-row"
               onClick={startDeploy}
-              disabled={turnRunning}
+              disabled={turnRunning||readOnly||!availableTypes.length||saving}
               style={{ width: "100%", background: "var(--oh-ui-active, rgba(59,130,246,0.35))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", color: turnRunning ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
             >
               Place on map →
             </button>
+            {PRIVATE_BUILD && <p className="ef-worldwright-deploy-note">Creates a pending player formation and order. The next time advance can confirm, reposition, or reject it.</p>}
+            {deployError&&<p role="alert" className="ef-force-error">{deployError}</p>}
+            {!availableTypes.length&&<p className="ef-force-hint">No formation types are available for deployment in this scenario.</p>}
             {turnRunning && (
               <div style={{ fontSize: "10px", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", marginTop: "5px" }}>
                 {TURN_RUNNING_NOTE}
@@ -475,26 +482,34 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
             )}
           </div>
 
-          <div className="oh-cheats-force-list">
-            <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", margin: "0 0 5px" }}>
-              Your units ({myUnits.length})
-            </div>
-            {myUnits.length === 0 && (
-              <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", marginBottom: "8px" }}>
-                None yet — deploy a unit above, or jump time to let the war unfold.
+          <section className="ef-force-registry" aria-label="Formation registry">
+            <div className="ef-force-filters">
+              <input type="search" aria-label="Search formations" placeholder="Search formations, owners, composition..." value={filters.query} onChange={e=>setFilter("query",e.target.value)} style={fieldStyle}/>
+              <div className="ef-force-filter-grid">
+                <select aria-label="Formation ownership" value={filters.ownership} onChange={e=>setFilter("ownership",e.target.value)} style={fieldStyle}><option value="all">All forces</option><option value="own">Your units</option><option value="other">Other forces</option></select>
+                <select aria-label="Formation owner" value={activeFilters.owner} onChange={e=>setFilter("owner",e.target.value)} style={fieldStyle}><option value="">All owners</option>{owners.map(owner=><option key={owner.key} value={owner.key} data-no-translate="">{owner.label}</option>)}</select>
+                <select aria-label="Formation type filter" value={activeFilters.type} onChange={e=>setFilter("type",e.target.value)} style={fieldStyle}><option value="">All unit types</option>{UNIT_TYPES.map(type=><option key={type} value={type}>{TYPE_LABEL[type]??type}</option>)}{getUnitTypes().map(type=><option key={type.id} value={OWN_TYPE+type.id} data-no-translate="">{type.name}</option>)}</select>
+                <select aria-label="Formation status filter" value={filters.status} onChange={e=>setFilter("status",e.target.value)} style={fieldStyle}><option value="">All statuses</option>{UNIT_STATUSES.map(status=><option key={status} value={status}>{STATUS_LABEL[status]??status}</option>)}</select>
               </div>
-            )}
-            {myUnits.map((u) => renderUnit(u, false))}
-
-            {otherUnits.length > 0 && (
-              <>
-                <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", margin: "8px 0 5px" }}>
-                  Other forces ({otherUnits.length})
-                </div>
-                {otherUnits.map((u) => renderUnit(u, true))}
-              </>
-            )}
-          </div>
+              <p className="ef-force-hint" aria-live="polite">{registry.myRows.length+registry.otherRows.length} / {registry.myCount+registry.otherCount} {uiString("matching formations")} · {registry.total} {uiString("total")}</p>
+            </div>
+            <div className="ef-force-grid">
+              <div className="oh-cheats-force-list" aria-label="Formation records">
+                {filters.ownership!=="other"&&<><h4>{uiString("Your units")} ({registry.myCount})</h4>{registry.myRows.map(renderUnit)}</>}
+                {filters.ownership!=="own"&&<><h4>{uiString("Other forces")} ({registry.otherCount})</h4>{registry.otherRows.map(renderUnit)}</>}
+                {!registry.myCount&&!registry.otherCount&&<p className="ef-force-hint">No formations match this view.</p>}
+              </div>
+              <section className="ef-force-inspector" aria-label="Selected formation">
+                {!selected?<p className="ef-force-hint">Select a formation to inspect its identity, composition, posture and repair fields.</p>:!live?<><p role="alert">The selected formation disappeared or is ambiguous.</p><button type="button" onClick={closeSelection} style={smallButtonStyle}>Close</button></>:<>
+                  <FormationDetails unit={live} mine={myUnits.some(row=>row===live)} onFocus={()=>flyTo(live)}/>
+                  {mode.adminPlacementReceipt?.target===selected.target && mode.adminPlacementReceipt?.unitId===live.id && <p role="status" className="ef-force-hint">Relocation saved. Reload the inspector before making further repairs.</p>}
+                  {readOnly||pendingPlayerFormation(live)||!selected.target?<><p className="ef-force-hint">{readOnly?"Formation repair is unavailable in this read-only view.":pendingPlayerFormation(live)?"This formation is a pending deployment. Its queued player order must be resolved or withdrawn through the native order flow.":"Reload the inspector to establish a valid formation identity."}</p>{!readOnly&&!pendingPlayerFormation(live)&&<button type="button" onClick={reloadSelection} disabled={turnRunning||saving} style={smallButtonStyle}>Reload inspector</button>}<button type="button" onClick={closeSelection} disabled={saving} style={smallButtonStyle}>Close</button>{error&&<p role="alert" className="ef-force-error">{error}</p>}</>:
+                    <UnitEditor unit={selected.unit} draft={selected.draft} setDraft={changeDraft} allowedTypes={allowedTypes} disabled={turnRunning||readOnly} stale={stale} saving={saving} dirty={dirty} savedNotice={savedNotice} error={error} onSave={saveSelection} onPlace={relocate} onReload={reloadSelection} onClose={closeSelection}/>}
+                </>}
+                {!selected&&error&&<p role="alert" className="ef-force-error">{error}</p>}
+              </section>
+            </div>
+          </section>
         </div>, embeddedHost
       )}
     </>

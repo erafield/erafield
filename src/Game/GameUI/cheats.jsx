@@ -7,6 +7,7 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { CheatsWorkspace } from "./CheatsWorkspace.jsx";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import GmDiscussion from "./GmDiscussion.jsx";
 import AtlasIcon from "./AtlasIcon.jsx";
 import { subscribeUnits, getInteractionMode, clearInteractionMode } from "../Map/unitsController.js";
 import {
@@ -3917,6 +3918,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             <>
             {header(meta.title, "Unified GM · natural-language canonical transaction planner")}
             <div className="ef-gm-workspace" style={{ overflowY: "auto", paddingRight: "0.15rem" }}>
+              {PRIVATE_BUILD&&<GmDiscussion busy={busy} turnRunning={gmTurnRunning} runBusy={runBusy} onDraft={draft=>{
+                if(gmBlocked)return;
+                if((text.trim()||gmPreview)&&!window.confirm(uiString("Replace the current GM request and discard its preview?")))return;
+                setText(draft);setGmPreview(null);setGmEditOpen(false);setGmEditText("");setGmApplyResult(null);setGmExpandedSections({});setGmRevisionRows([]);
+              }}/>}
               <section className="ef-gm-request" aria-label="GM transaction request" inert={busy||undefined}>
                 <div style={{
                     background: "rgba(30,64,175,0.09)",

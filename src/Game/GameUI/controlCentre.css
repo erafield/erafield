@@ -1,5 +1,5 @@
 /* erafield Control Centre: native controls in a compact operational shell. */
-[data-ef-control]{font-family:var(--ef-font-ui)!important;color:var(--ef-text);container-type:inline-size}
+[data-ef-control]{font-family:var(--ef-font-ui)!important;color:var(--ef-text);container:control-centre / inline-size}
 [data-ef-control] :focus-visible,[data-ef-quick-menu] :focus-visible{outline:2px solid var(--ef-focus);outline-offset:2px}
 [data-ef-control] .ef-control-section{background:var(--ef-surface)!important;border:1px solid var(--ef-border)!important;border-radius:var(--ef-radius)!important;padding:.85rem!important;min-width:0}
 [data-ef-control] .ef-control-section h2{font:600 1rem var(--ef-font-ui);margin:0 0 .4rem}
@@ -10,7 +10,7 @@
 .ef-control-search,.ef-control-toolbar input,.ef-control-toolbar select,.ef-routing-row select,.ef-model-row select{padding:.48rem;font:inherit;font-size:.78rem}
 .ef-control-nav{display:flex;flex-direction:column;gap:.22rem;padding:.65rem}
 .ef-control-nav button,.ef-control-button{border:1px solid var(--ef-border);background:var(--ef-surface);color:var(--ef-text);border-radius:var(--ef-radius);padding:.45rem .65rem;font:600 .78rem/1.35 var(--ef-font-ui);text-align:left;cursor:pointer;min-width:0;overflow-wrap:anywhere}
-.ef-control-nav button[aria-current=page],.ef-model-row[aria-selected=true]{border-color:var(--ef-accent);background:var(--ef-selection);color:var(--ef-accent)}
+.ef-control-nav button[aria-current=page],.ef-model-row[data-selected=true]{border-color:var(--ef-accent);background:var(--ef-selection);color:var(--ef-accent)}
 .ef-control-button:disabled{opacity:.5;cursor:default}
 .ef-control-title{font:500 1.5rem var(--ef-font-editorial)!important;color:var(--ef-accent)!important}
 .ef-control-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.5rem 0;font-size:.77rem}
@@ -35,7 +35,8 @@
 [data-ef-quick-menu]{font-family:var(--ef-font-ui)!important;min-height:0!important}
 .ef-control-shortcuts{display:grid;gap:.4rem}
 .ef-control-shortcuts button{display:flex;justify-content:space-between;align-items:center}
-@container(max-width:740px){.ef-routing-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ef-routing-row select{grid-column:1/-1}.ef-model-row{grid-template-columns:auto minmax(0,1fr)}.ef-model-row>div:last-child{grid-column:2}.ef-control-nav{flex-direction:row;flex-wrap:wrap}.ef-control-nav button{flex:1 1 7rem}}
+@container control-content (max-width:640px){.ef-routing-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ef-routing-row select{grid-column:1/-1}.ef-model-row{grid-template-columns:auto minmax(0,1fr)}.ef-model-row>div:last-child{grid-column:2}}
+@container control-centre (max-width:740px){.ef-control-body{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto minmax(0,1fr)!important}.ef-control-nav{flex-direction:row;flex-wrap:wrap}.ef-control-nav button{flex:1 1 7rem}}
 @media(pointer:coarse){.ef-control-button,.ef-control-nav button{min-height:44px}}
 
 .ef-control-nav-group{display:grid;gap:.22rem}
@@ -49,4 +50,11 @@
 [data-ef-debug] .ef-debug-title{font:500 1.3rem var(--ef-font-editorial)!important;letter-spacing:0!important;text-transform:none!important;color:var(--ef-accent)!important}
 [data-ef-debug] button[aria-pressed=true]{background:var(--ef-selection)!important;color:var(--ef-accent)!important}
 [data-ef-debug] :focus-visible{outline:2px solid var(--ef-focus);outline-offset:2px}
-@container(max-width:740px){.ef-control-rail{max-height:30vh;overflow-y:auto!important}.ef-control-nav-group{display:flex;flex-wrap:wrap;gap:.2rem;width:100%}.ef-control-nav-group>.ef-control-kicker{flex:1 0 100%}}
+@container control-centre (max-width:740px){.ef-control-rail{max-height:30vh;overflow-y:auto!important}.ef-control-nav-group{display:flex;flex-wrap:wrap;gap:.2rem;width:100%}.ef-control-nav-group>.ef-control-kicker{flex:1 0 100%}}
+
+/* Measure the usable editor, not the card plus its navigation rail. */
+.ef-control-main{min-width:0;container:control-content / inline-size}
+.ef-model-row>div:last-child{min-width:0;margin:0}
+.ef-model-title{min-width:0}
+.ef-model-title[aria-pressed=true]{color:var(--ef-accent)}
+@container control-content (max-width:400px){.ef-routing-row{grid-template-columns:minmax(0,1fr)}.ef-model-row>div:last-child{grid-column:1/-1}.ef-control-toolbar input[type=search]{min-width:min(9rem,100%)}}

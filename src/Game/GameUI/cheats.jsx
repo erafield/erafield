@@ -501,7 +501,7 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
     const groupIcons = {"overview":"globe","gm-history":"book","countries-territory":"diplomatic","military":"military","simulation":"info","map":"settlement"};
     const activeGroup = !query ? directory.find(group => group.id === category) : null;
     const navigation = (
-        <nav className="oh-cheats-nav" aria-label="Cheats">
+        <nav className="oh-cheats-nav" aria-label={PRIVATE_BUILD?"Worldwright tools":"Cheats"}>
             <input className="oh-cheats-search" type="search" placeholder="Search tools" aria-label="Search tools" disabled={busy} value={toolQuery}
                 onChange={event=>{setToolQuery(event.target.value);setTool(null);setStatus("");}} />
             {[{id:"overview",title:"Overview",icon:"▦"},...TOOL_GROUPS].map(group=>(

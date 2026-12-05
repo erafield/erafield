@@ -51,7 +51,8 @@
 .oh-cheats-workspace input:not([type=range]):not([type=checkbox]):not([type=radio]),.oh-cheats-workspace select,.oh-cheats-workspace textarea {font-size:.85rem!important;min-height:34px;color:var(--oh-ui-text,#f4f4f5)!important;border-color:var(--oh-ui-line,rgba(255,255,255,.13))!important;background:var(--oh-ui-overlay-strong,#19191d)!important}
 .oh-cheats-workspace input[readonly] {opacity:.72}
 .oh-cheats-workspace select option,.oh-cheats-workspace select optgroup {background:var(--oh-ui-bg,#202023);color:var(--oh-ui-text,#f4f4f5)!important}
-.oh-cheats-workspace summary {padding:6px 0}
+.oh-cheats-workspace summary {padding:6px 0;cursor:pointer}
+.oh-cheats-workspace summary:focus-visible {outline:2px solid var(--ef-focus,var(--oh-ui-accent));outline-offset:2px}
 .oh-cheats-resize {position:absolute;touch-action:none;z-index:2}
 [data-oh-cheats-resize="n"],[data-oh-cheats-resize="s"] {left:12px;right:12px;height:7px;cursor:ns-resize}
 [data-oh-cheats-resize="n"] {top:-3px}[data-oh-cheats-resize="s"] {bottom:-3px}
@@ -92,6 +93,7 @@
 
 /* Private Worldwright shell: retain native geometry and tool ownership. */
 [data-ef-worldwright]{font-family:var(--ef-font-ui);background:var(--ef-surface);border-color:var(--ef-border);border-radius:var(--ef-radius)}
+.oh-cheats-content{container:worldwright-content / inline-size}
 [data-ef-worldwright] .oh-cheats-titlebar,[data-ef-worldwright] .oh-cheats-nav{background:var(--ef-surface-inset);border-color:var(--ef-border)}
 [data-ef-worldwright] .oh-cheats-titlebar{border-radius:var(--ef-radius) var(--ef-radius) 0 0}
 [data-ef-worldwright] .oh-cheats-drag strong{font:500 1.65rem/1.1 var(--ef-font-editorial);color:var(--ef-accent)}
@@ -117,7 +119,7 @@
 .ef-country-review-grid>strong{font-weight:650;color:var(--ef-accent)}
 .ef-country-review-grid>div small{display:block;color:var(--ef-text-secondary);font-size:.65rem;margin-bottom:3px}
 .ef-country-native-review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto;background:var(--ef-surface-inset);padding:10px;font-size:.7rem}
-@container(max-width:760px){.ef-country-review-grid>div,.ef-country-review-grid>pre,.ef-country-review-grid>strong{font-size:.7rem;padding:5px}.ef-country-review{padding:9px}}
+@container worldwright-content (max-width:560px){.ef-country-review-grid>div,.ef-country-review-grid>pre,.ef-country-review-grid>strong{font-size:.7rem;padding:5px}.ef-country-review{padding:9px}}
 
 /* Two native map layers share a bounded list and independent selected editor. */
 .ef-feature-registry-root{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:auto;gap:4px}
@@ -128,7 +130,7 @@
 .ef-feature-inspector-heading h3{margin:0 0 6px;font:500 1.18rem var(--ef-font-editorial,inherit);overflow-wrap:anywhere;color:var(--ef-accent,var(--oh-ui-text))}
 .ef-feature-inspector-heading code,.ef-feature-inspector-heading p,.ef-feature-hint{font-size:.72rem;color:var(--ef-text-secondary,var(--oh-ui-muted));line-height:1.45;overflow-wrap:anywhere;margin:4px 0}
 .ef-feature-placement{margin-top:12px;padding:12px;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,10px);background:var(--ef-surface-raised,var(--oh-ui-overlay-card));display:grid;gap:8px}
-@container(max-width:900px){.ef-feature-registry-grid{grid-template-columns:minmax(0,1fr)}.ef-feature-list{max-height:35vh}.ef-feature-inspector{min-height:0}}
+@container worldwright-content (max-width:650px){.ef-feature-registry-grid{grid-template-columns:minmax(0,1fr)}.ef-feature-list{max-height:35vh}.ef-feature-inspector{min-height:0}}
 
 /* Force Manager: bounded admitted registry and independent native repair inspector. */
 .ef-force-registry{min-width:0;display:grid;gap:10px}
@@ -160,7 +162,7 @@
 .ef-force-editor-actions{display:flex;flex-wrap:wrap;gap:6px}
 .ef-force-editor-actions>button{min-height:32px}
 .ef-force-error{font-size:.73rem;line-height:1.45;color:var(--ef-danger,#fca5a5);overflow-wrap:anywhere}
-@container(max-width:900px){.ef-force-grid{grid-template-columns:minmax(0,1fr)}.ef-force-grid .oh-cheats-force-list{max-height:34vh}.ef-force-inspector{min-height:0}}
+@container worldwright-content (max-width:650px){.ef-force-grid{grid-template-columns:minmax(0,1fr)}.ef-force-grid .oh-cheats-force-list{max-height:34vh}.ef-force-inspector{min-height:0}}
 /* Worldwright approved transaction and history inspectors. */
 .ef-gm-workspace{display:grid!important;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:14px;align-items:start;min-width:0}
 .ef-gm-request,.ef-gm-review,.ef-event-inspector,.ef-event-list{min-width:0}
@@ -181,7 +183,7 @@
 .ef-gm-receipt li{font-size:.68rem;overflow-wrap:anywhere}
 .ef-history-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.ef-history-metrics>div{display:grid;gap:4px;padding:8px;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:6px}.ef-history-metrics small{font-size:.65rem;overflow-wrap:anywhere}
 .ef-event-registry{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:10px;align-items:start}.ef-event-list{max-height:55vh;overflow:auto;scrollbar-width:thin}.ef-event-inspector{min-height:120px}
-@container(max-width:900px){.ef-gm-workspace,.ef-event-registry{grid-template-columns:minmax(0,1fr)}.ef-event-list{max-height:36vh}.ef-history-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container worldwright-content (max-width:650px){.ef-gm-workspace,.ef-event-registry{grid-template-columns:minmax(0,1fr)}.ef-event-list{max-height:36vh}.ef-history-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* Explicit, read-only GM discussion above the separate transaction planner. */
 .ef-gm-discussion{grid-column:1/-1;min-width:0;border:1px solid var(--ef-border,var(--oh-ui-line));background:var(--ef-surface-raised,var(--oh-ui-overlay-card));border-radius:var(--ef-radius,8px);padding:10px}
@@ -190,7 +192,7 @@
 .ef-gm-discussion-label,.ef-gm-discussion-dates label{display:grid;gap:4px;min-width:0;color:var(--ef-text-secondary,var(--oh-ui-muted));font-size:.73rem}
 .ef-gm-discussion-input{box-sizing:border-box;width:100%;min-width:0;color:var(--ef-text,var(--oh-ui-text));background:var(--ef-surface-inset,var(--oh-ui-overlay-strong));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,6px);padding:7px;font:inherit;resize:vertical}
 .ef-gm-discussion-context,.ef-gm-discussion-source,.ef-gm-discussion-draft{display:grid;gap:6px;min-width:0;padding:9px;margin:9px 0;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,6px);font-size:.75rem;overflow-wrap:anywhere}
-.ef-gm-discussion-context pre{max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.68rem}
+.ef-gm-discussion-context pre,.ef-gm-discussion-source pre{min-width:0;max-width:100%;max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.72rem}
 .ef-gm-discussion-context [role=alert]{color:var(--ef-warning)}
 .ef-gm-discussion-transcript{display:grid;gap:8px;max-height:42vh;overflow:auto;min-width:0;overscroll-behavior:contain}
 .ef-gm-discussion-transcript article{display:grid;gap:5px;min-width:0}
@@ -200,7 +202,7 @@
 .ef-gm-discussion-refs,.ef-gm-discussion-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .ef-gm-discussion-actions span{font-size:.7rem;color:var(--ef-text-secondary,var(--oh-ui-muted))}
 .ef-gm-discussion .ef-button{min-height:32px;font-size:.72rem}
-@container(max-width:760px){.ef-gm-discussion-dates{grid-template-columns:repeat(2,minmax(0,1fr))}.ef-gm-discussion-dates>button{grid-column:1/-1}.ef-gm-discussion-question,.ef-gm-discussion-answer{margin-inline:0}}
+@container worldwright-content (max-width:560px){.ef-gm-discussion-dates{grid-template-columns:repeat(2,minmax(0,1fr))}.ef-gm-discussion-dates>button{grid-column:1/-1}.ef-gm-discussion-question,.ef-gm-discussion-answer{margin-inline:0}}
 
 /* Explicit administrative spawn review; separate from player deployment. */
 .ef-admin-formation{margin:0 0 12px;padding:10px;min-width:0;background:var(--ef-surface-raised,var(--oh-ui-overlay-card));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,8px)}
@@ -211,3 +213,9 @@
 .ef-admin-formation-review h3{margin:0 0 6px;font:500 1.05rem var(--ef-font-editorial,inherit)}
 .ef-admin-formation-review pre{max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.68rem}
 .ef-admin-formation .ef-button{min-height:32px;font-size:.73rem}
+
+/* Compact fields and disclosures remain reachable at enlarged text sizes. */
+[data-ef-worldwright] .oh-cheats-country-tabs button{min-width:0;overflow-wrap:anywhere}
+[data-ef-worldwright] .oh-cheats-window-button{flex:none}
+@container worldwright-content (max-width:400px){.ef-force-filter-grid,.ef-force-field-grid,.ef-gm-diff-values,.ef-gm-discussion-dates{grid-template-columns:minmax(0,1fr)}.ef-history-metrics{grid-template-columns:minmax(0,1fr)}}
+@media(pointer:coarse){[data-ef-worldwright] .oh-cheats-window-button{width:44px;height:44px}[data-ef-worldwright] .ef-button,[data-ef-worldwright] summary,[data-ef-worldwright] .ef-worldwright-tool-link{min-height:44px;box-sizing:border-box}}

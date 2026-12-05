@@ -20802,5 +20802,9 @@
   "Review administrative formation": "Review administrative formation",
   "Select a polity": "Select a polity",
   "Select a type": "Select a type",
-  "Tap the map to set the draft formation position": "Tap the map to set the draft formation position"
+  "Tap the map to set the draft formation position": "Tap the map to set the draft formation position",
+  "Close Worldwright": "Close Worldwright",
+  "Task routing can prefer a model for a particular request. Otherwise, requests follow the saved priority list. Busy or spent models move behind available models until their retry time, but may still be tried if nothing else answers. Models that cannot serve or fit the request are skipped. The saved order does not change, and there is no rotation to spread usage.": "Task routing can prefer a model for a particular request. Otherwise, requests follow the saved priority list. Busy or spent models move behind available models until their retry time, but may still be tried if nothing else answers. Models that cannot serve or fit the request are skipped. The saved order does not change, and there is no rotation to spread usage.",
+  "Window position and size. Arrow keys move; Shift plus arrow keys resize.": "Window position and size. Arrow keys move; Shift plus arrow keys resize.",
+  "Worldwright tools": "Worldwright tools"
 }

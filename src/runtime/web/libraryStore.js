@@ -1590,6 +1590,8 @@ const createGame = async (body = {}) => {
   // Deliberate seedGameId duplicates retain their save history; new campaigns
   // from scenarios must never inherit a former run's fiscal journal.
   if (sourceScenarioSummary) {
+    // Match desktop scenario-copy initialization without changing save clones.
+    if (!Object.hasOwn(record.json.game, "round")) record.json.game = {...record.json.game, round: 1};
     assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
     const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
     record.json.world=seedScenarioStatBaselines(record.json.world,sourceTreasuryWorld,statsDefinition??null);

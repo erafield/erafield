@@ -2518,7 +2518,11 @@ const createGame = ({
   // fiscal settlement or start an activated ledger on a different date.
   if (!cloning) {
     const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
-    const freshDate = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate;
+    const freshGamePath = getGameJsonPath(resolvedGameId, "game");
+    const freshGame = readJsonFile(freshGamePath, JSON_ASSET_DEFAULTS.game);
+    // Materialize the opening round on new scenario copies, not save clones.
+    if (!Object.hasOwn(freshGame, "round")) writeJsonFile(freshGamePath, {...freshGame, round: 1});
+    const freshDate = freshGame?.gameDate;
     assertFreshScenarioTreasurySeed(freshWorld, freshDate);
     const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
     const openingWorld = seedScenarioStatBaselines(freshWorld, readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);

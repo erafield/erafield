@@ -2270,3 +2270,28 @@ test("N023 web authored political scenario rows and applied outcome receipts sur
   assert.equal(getPoliticalProfile(normalizeWorldState(ok(await runtime("GET","world"))),country).parties[0].seats,60);
   assert.deepEqual(ok(await runtime("GET","game")).scriptedEventState,{});
 });
+
+test("web scenario copy persists round before first actor-scoped recipient save",async()=>{
+ await reset();
+ const source=db.get("scenarios").get("default");
+ const before=structuredClone(source.json.game);
+ assert.equal(Object.hasOwn(before,"round"),false);
+ const id=await newGame("Opening clock QA");
+ const game=ok(await runtime("GET","game"));
+ assert.equal(game.round,1);
+ const rows=[{role:"advisor-contact",id:"advisor-qa",name:"QA Finance",title:"Minister of Finance"}];
+ const query=new URLSearchParams({expectedGameId:id,expectedActor:JSON.stringify({country:game.country,revision:0,round:1,gameDate:game.gameDate}),controlSession:JSON.stringify({gameId:id,revision:0})});
+ ok(await store.handleRuntimeJson({method:"PUT",segments:["json","advisor"],body:rows,query}));
+ assert.deepEqual(ok(await runtime("GET","advisor")),rows);
+ assert.deepEqual(db.get("scenarios").get("default").json.game,before);
+ const {round,...legacy}=game;
+ assert.equal(round,1);
+ db.get("games").get(id).json.game=structuredClone(legacy);
+ const revised=[...rows,{role:"advisor-contact",id:"advisor-trade-qa",name:"QA Trade",title:"Minister of Trade"}];
+ ok(await store.handleRuntimeJson({method:"PUT",segments:["json","advisor"],body:revised,query}));
+ assert.deepEqual(ok(await runtime("GET","advisor")),revised);
+ assert.deepEqual(ok(await runtime("GET","game")),legacy);
+ ok(await runtime("PUT","game",{...game,round:3}));
+ const clone=await newGame("Opening clone",{seedGameId:id});
+ assert.equal(db.get("games").get(clone).json.game.round,3);
+});

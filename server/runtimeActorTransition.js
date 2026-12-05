@@ -21,8 +21,13 @@ export const actorStamp = game => {
     if (!Array.isArray(former) || former.some(name=>!clean(name) || !nameKey(name) || same(name,country))
         || new Set(former.map(nameKey)).size!==former.length) fail("invalid former controlling actors");
   }
-  const round=Number(game?.round);
   const gameDate=clean(game?.gameDate);
+  // Older scenario copies omitted round entirely. Only infer the opening
+  // round at the unchanged start date, before any recorded actor transition.
+  // Never repair explicit bad round values or missing clocks in advanced saves.
+  const legacyOpening=record(game) && !Object.hasOwn(game,"round") && control===undefined
+    && gameDate===clean(game.startDate) && /^-?\d{4,6}-\d{2}-\d{2}$/.test(gameDate);
+  const round=legacyOpening ? 1 : Number(game?.round);
   if (!Number.isSafeInteger(round) || round<1 || !gameDate) fail("invalid campaign clock");
   return {country,revision,round,gameDate};
 };

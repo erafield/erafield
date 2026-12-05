@@ -24,6 +24,7 @@ import { intelligenceOf, ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import COUNTRY_NAMES from "../../runtime/generated/countryNames.js";
 import { REGION_SELECTED_EVENT } from "../Selection/Regions.jsx";
+import { openCountryPanel } from "../Selection/CountryPanel.jsx";
 import { requestDiplomaticChat } from "./chat.jsx";
 import { EffectList } from "./treatyCards.jsx";
 import { relationBetween } from "../../runtime/groupParties.js";
@@ -2764,6 +2765,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             {PRIVATE_BUILD && <div className="ef-register-identity">
                 {flagUrl && !flagFailed && <img alt="" src={bundledFlagUrl(flagUrl)} onError={() => setFlagFailed(true)} />}
                 <span title={polity?.name || displayName || targetCountry}>{polity?.name || displayName || targetCountry}</span>
+                <button type="button" className="ef-inspector-button" disabled={!resolvedTargetKey} onClick={()=>openCountryPanel(flagArgs.polity)}>Country details</button>
             </div>}
             <div className="oh-country-dossier-tabs" role="navigation" aria-label="Country" style={{ display: "flex", gap: 0, marginTop: 0 }}>
             <button

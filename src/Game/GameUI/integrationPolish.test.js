@@ -24,6 +24,15 @@ test("editor-width and card-width queries have different named containers",()=>{
   assert.ok(world.includes("@container worldwright-content (max-width:650px){."+cls),cls);
  assert.match(world,/@container worldwright-content \(max-width:400px\)\{\.ef-force-filter-grid/);
 });
+test("compact Control Centre uses the same filtered section registry and guarded selection without duplicating navigation focus",()=>{
+ const css=read("./controlCentre.css"),settings=read("./settings.jsx");
+ assert.match(settings,/className="ef-control-compact-select" aria-label="Settings section" value=\{matchingSections.some\(s=>s.key===activeSection\)\?activeSection:""\}/);
+ assert.match(settings,/disabled=\{!matchingSections.length\} onChange=\{e=>\{const key=e.target.value;if\(matchingSections.some\(s=>s.key===key\)\)\{onSectionChange\(key\);setSettingsQuery\(""\);\}\}\}/);
+ assert.match(settings,/<optgroup key=\{title\} label=\{uiString\(title\)\}>\{pages.map\(s=><option key=\{s.key\} value=\{s.key\}>\{uiString\(s.label\)\}<\/option>\)\}/);
+ assert.match(css,/\.ef-control-compact-select\{display:none\}/);
+ assert.match(css,/\.ef-control-nav-group,\.ef-control-no-matches\{display:none\}/);
+ assert.match(css,/\.ef-control-compact-select\{display:block;width:100%/);
+});
 test("Worldwright disclosures, source inspection and keyboard window controls have bounded and discoverable presentation",()=>{
  const css=read("./cheatsWorkspace.css"),shell=read("./CheatsWorkspace.jsx");
  assert.match(css,/\.oh-cheats-workspace summary:focus-visible \{outline:2px solid/);

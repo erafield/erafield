@@ -25,7 +25,8 @@ const importedPackages = () => {
   const sources = [...packedCode("server"), ...packedCode("electron"), read("scripts/fetch-map-assets.mjs")];
   for (const source of sources) {
     for (const [, specifier] of source.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\brequire\(\s*|^import\s+)["']([^"'./][^"']*)["']/gm)) {
-      if (specifier.startsWith("node:") || specifier === "electron") continue;
+      // original-fs is supplied by Electron itself, not by an npm runtime package.
+      if (specifier.startsWith("node:") || specifier === "electron" || specifier === "original-fs") continue;
       const parts = specifier.split("/");
       const name = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
       if (!builtinModules.includes(name)) names.add(name);

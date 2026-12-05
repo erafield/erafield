@@ -42,3 +42,14 @@ test("Worldwright disclosures, source inspection and keyboard window controls ha
  assert.match(shell,/aria-label=\{PRIVATE_BUILD\?"Close Worldwright":"Close cheats"\}/);
  assert.match(shell,/commit\(changeCheatsGeometry\(geometry,event.shiftKey\?"se":"move"/);
 });
+test("desktop session and time controls share the drawer-aware width budget",()=>{
+ const css=read("./horizon.css"),time=read("./time.jsx"),library=read("./libraryBar.jsx");
+ assert.match(css,/--ef-hud-available:calc\(100vw - var\(--oh-right-drawer-safe-offset,0px\)/);
+ assert.match(css,/--ef-hud-stack:max\(0,sign\(52rem - var\(--ef-hud-available\)\)\)/);
+ assert.match(css,/--ef-hud-session-budget:calc\(var\(--ef-hud-available\) - 4.8rem - 29rem \* \(1 - var\(--ef-hud-stack\)\)\)/);
+ assert.match(css,/\.ef-session-cluster \{ max-width:var\(--ef-hud-session-budget\)/);
+ assert.match(library,/className=\{PRIVATE_BUILD \? "ef-session-cluster" : undefined\}/);
+ assert.match(time,/horizonDockStyle=\{PRIVATE_BUILD \? privateTimelineDock : dockStyle\}/);
+ assert.match(time,/topOffset=\{PRIVATE_BUILD \? privateTimelineTop : topOffset\}/);
+ assert.match(time,/\.\.\.privateTimelineDock, top: privateTimelineTop/);
+});

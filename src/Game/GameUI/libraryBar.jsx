@@ -4273,6 +4273,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           desktop advisor drawer (9997) so a wide drawer covers it too. */}
       {!menuOpen && !isMobile && (
         <div
+          className={PRIVATE_BUILD ? "ef-session-cluster" : undefined}
           style={{
             alignItems: "center",
             display: "flex",
@@ -4296,7 +4297,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               height: "2.85rem",
               // Shrinks to nothing before it can reach under the date widget
               // on narrow desktop windows (the widget owns the top right).
-              maxWidth: "min(34rem, max(0rem, calc(100vw - 44rem)))",
+              maxWidth: PRIVATE_BUILD ? undefined : "min(34rem, max(0rem, calc(100vw - 44rem)))",
+              ...(PRIVATE_BUILD ? { minWidth: 0, flex: "0 1 auto" } : null),
               overflow: "hidden",
               padding: "0 0.75rem",
             }}
@@ -4320,6 +4322,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               height: "2.85rem",
               minHeight: "2.85rem",
               padding: "0 0.85rem",
+              ...(PRIVATE_BUILD ? { flexShrink: 0, whiteSpace: "nowrap" } : null),
             }}
           >
             ⌂ Exit Game

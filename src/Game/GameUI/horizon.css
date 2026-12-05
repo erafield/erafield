@@ -1,4 +1,16 @@
 /* Private gameplay surfaces only; authoring and inherited UI remain intact. */
+/* The remaining map width is shared by the independent session and timeline
+   controls. Stack the timeline below the session row when both cannot fit.
+   sign() gives an exact binary threshold, including during drawer resize. */
+[data-oh-hud] {
+  --ef-hud-available:calc(100vw - var(--oh-right-drawer-safe-offset,0px) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
+  --ef-hud-stack:max(0,sign(52rem - var(--ef-hud-available)));
+  --ef-hud-stacked-offset:calc(3.35rem * var(--ef-hud-stack));
+  --ef-hud-timeline-width:min(29rem,calc(var(--ef-hud-available) - 1rem));
+  --ef-hud-session-budget:calc(var(--ef-hud-available) - 4.8rem - 29rem * (1 - var(--ef-hud-stack)));
+}
+.ef-session-cluster { max-width:var(--ef-hud-session-budget); min-width:0; }
+.ef-session-cluster > div { max-width:min(34rem,100%); }
 .ef-timeline-strip { box-sizing:border-box; gap: .45rem !important; color:var(--ef-text) !important; font-family:var(--ef-font-ui) !important; }
 .ef-timeline-strip .ef-button { min-height:2.2rem; white-space:normal; padding:.35rem .65rem; }
 .ef-timeline-date { min-width:0; flex:1; text-align:center; font-variant-numeric:tabular-nums; font-size:.88rem; font-weight:650; overflow-wrap:anywhere; }

@@ -2809,6 +2809,11 @@ const DateWidget = ({
     const [undoCount, setUndoCount] = useRestorePointReading(loadRollbackSnapshotCount, 0, [gameData?.round,gameData?.playerControl?.revision,gameData?.country]);
     const openPanel = typeof onSetPanel === "function" ? activePanel : localOpenPanel;
     const isMobile = useIsMobile();
+    // The private top controls share a width budget. Place both rows against
+    // the current drawer edge in one layout update, not at an intermediate
+    // transform that can cross the session or Exit Game controls.
+    const privateTimelineTop = !isMobile ? "calc(" + topOffset + " + var(--ef-hud-stacked-offset, 0px))" : topOffset;
+    const privateTimelineDock = !isMobile ? { right: "calc(var(--oh-right-drawer-safe-offset, 0px) + 0.5rem + " + SAFE_RIGHT + ")", transform: "none", transition: "none" } : dockStyle;
     // Wherever the « » are finger-sized (a touch screen, a phone either way
     // up), the country sits over the date: beside it, it was cut to its first
     // letters.
@@ -4168,10 +4173,10 @@ const DateWidget = ({
         progressStartedAt={progressStartedAt}
         sceneInProgress={sceneInProgress}
         sharedRound={sharedDays > 0 || inSharedGame() ? { days: sharedDays } : null}
-        horizonDockStyle={dockStyle}
+        horizonDockStyle={PRIVATE_BUILD ? privateTimelineDock : dockStyle}
         selectionKey={`${activeGame?.id || ""}:${currentDate}:${gameData?.round || 0}`}
         validDate={hasValidGameDate}
-        topOffset={topOffset}
+        topOffset={PRIVATE_BUILD ? privateTimelineTop : topOffset}
         undoCount={undoCount}
         />
         <TimelineHistoryPanel
@@ -4219,7 +4224,7 @@ const DateWidget = ({
         />
 
         {PRIVATE_BUILD ? (
-        <div className="ef-timeline-strip" style={{ ...widgetSurface, ...dockStyle, top: topOffset, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : `min(29rem, calc(100vw - 5.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT} - var(--oh-right-drawer-safe-offset, 0px)))`, height: isMobile ? "3.2rem" : "3.5rem" }}>
+        <div className="ef-timeline-strip" style={{ ...widgetSurface, ...privateTimelineDock, top: privateTimelineTop, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : "var(--ef-hud-timeline-width, 29rem)", height: isMobile ? "3.2rem" : "3.5rem" }}>
             <CountryStack className="ef-timeline-date" {...(countryButton ? { type: "button", onClick: onToggleCountry, "aria-expanded": countryOpen } : null)}>
                 {isMobile && playerCountry && <span className="ef-timeline-country">{playerCountry}</span>}
                 <span>{displayDate}</span>

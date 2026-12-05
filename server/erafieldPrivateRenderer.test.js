@@ -171,6 +171,6 @@ test("private renderer startup and shared game entrypoints enforce capability be
   assert.match(read("src/multiplayer/host/engineMain.js"), /if \(!PRIVATE_BUILD\) boot\(\)/);
   assert.match(read("src/App.jsx"), /const resumeHostingIfAny = \(\) => \{\n {2}if \(PRIVATE_BUILD\) return;/);
   assert.match(read("src/main.jsx"), /if \(import\.meta\.env\.VITE_OH_NATIVE \|\| PRIVATE_BUILD\) return;/);
-  assert.match(read("electron/erafieldDesktopMain.cjs"), /verifyPrivateRenderer\(path\.join\(appRoot, "dist", "index\.html"\), "desktop"\)/);
+  assert.match(read("electron/erafieldDesktopRuntime.cjs"), /verifyPrivateRenderer\(path\.join\(appRoot, "dist", "index\.html"\), "desktop"\)/);
   assert.match(read("scripts/erafield-web-preview.mjs"), /verifyPrivateRenderer\(path\.join\(out, "play", "index\.html"\), "web"\)/);
 });

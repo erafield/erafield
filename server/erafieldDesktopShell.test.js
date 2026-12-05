@@ -243,7 +243,7 @@ test("private speech selection never chooses a browser or OS recognizer", () => 
 
 test("actual native shell and private agent/speech routes retain their boundaries", () => {
   const read = relative => fs.readFileSync(new URL("../" + relative, import.meta.url), "utf8");
-  const main = read("electron/erafieldDesktopMain.cjs");
+  const main = read("electron/erafieldDesktopRuntime.cjs");
   const server = read("server/server.js");
   const policy = read("server/erafieldNetworkPolicy.js");
   const agent = read("src/Game/AI/agentConnection.js");

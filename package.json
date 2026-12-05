@@ -119,6 +119,7 @@
       "!server/**/*.test.js",
       "!server/seed/default/cover-image.bin",
       "electron/erafieldDesktopMain.cjs",
+      "electron/erafieldDesktopRuntime.cjs",
       "electron/erafieldDesktopGate.cjs",
       "electron/erafieldDesktopBoot.cjs",
       "electron/erafieldDesktopProfile.cjs",

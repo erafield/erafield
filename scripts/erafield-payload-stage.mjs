@@ -71,7 +71,7 @@ function jsonBytes(value) { return Buffer.from(JSON.stringify(value, null, 2) + 
 const fixedSource = [
   "LICENSE", "ERAFIELD_IMPORT.md", "docs/ERAFIELD_UPSTREAM_RECONCILIATION.md",
   "docs/third-party/PMTiles-4.4.0-LICENSE.txt", "docs/third-party/PMTiles-4.4.0-PROVENANCE.md", FMG_PIN_PATH,
-  "electron/erafieldDesktopMain.cjs", "electron/erafieldDesktopBoot.cjs",
+  "electron/erafieldDesktopMain.cjs", "electron/erafieldDesktopRuntime.cjs", "electron/erafieldDesktopBoot.cjs",
   "electron/erafieldDesktopProfile.cjs", "electron/erafieldDesktopShell.cjs",
   "electron/erafieldDesktopGeography.mjs", "electron/erafieldRendererIdentity.mjs",
   "electron/erafield-desktop-geography.json", "electron/zoomKeys.cjs",

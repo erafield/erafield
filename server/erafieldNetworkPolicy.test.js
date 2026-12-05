@@ -108,7 +108,7 @@ test("session listener uses the same policy for each request and refuses a redir
 
 test("actual native server uses the middleware before routes, and guards provider transport and inherited fetch", () => {
   const server = fs.readFileSync(new URL("./server.js", import.meta.url), "utf8");
-  const main = fs.readFileSync(new URL("../electron/erafieldDesktopMain.cjs", import.meta.url), "utf8");
+  const main = fs.readFileSync(new URL("../electron/erafieldDesktopRuntime.cjs", import.meta.url), "utf8");
   const middleware = server.indexOf("app.use(erafieldNetworkPolicy.middleware)");
   const route = server.indexOf('app.get("/api/ui-settings"');
   assert.ok(middleware >= 0 && route > middleware);

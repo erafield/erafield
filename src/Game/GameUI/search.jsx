@@ -3,6 +3,7 @@ import React, { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { useWorldState } from "../Map/useWorldState.js";
 import { dismissFeaturePopup, focusFeature } from "../Selection/Features.jsx";
 import { focusUnit } from "../Selection/Units.jsx";
@@ -45,6 +46,8 @@ const buildSearchParams = (query, limit) =>
   });
 
 const fetchPlaces = async (query, limit, { signal } = {}) => {
+  // Private erafield searches the indexed campaign world, never inherited geocoders.
+  if (PRIVATE_BUILD) return [];
   const trimmedQuery = query.trim();
   const cacheKey = `${trimmedQuery.toLowerCase()}::${limit}`;
   if (SEARCH_RESULT_CACHE.has(cacheKey)) {
@@ -194,7 +197,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   useEffect(() => {
     // A fictional world has no real places: asking the geocoder for "Valyria"
     // only buries the world's own places under towns in Iowa and Ontario.
-    if (fictionalWorld || !query.trim() || query.length < 2) {
+    if (PRIVATE_BUILD || fictionalWorld || !query.trim() || query.length < 2) {
       clearTimeout(debounceRef.current);
       searchAbortRef.current?.abort();
       setRemote(NO_REMOTE_RESULTS);
@@ -313,6 +316,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   };
 
   const flyToQuery = async (place) => {
+    if (PRIVATE_BUILD) { setStatus("error"); return; }
     setStatus("loading");
     setRemote(NO_REMOTE_RESULTS);
 

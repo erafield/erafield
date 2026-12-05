@@ -19885,5 +19885,15 @@
   "Duration unit": "Duration unit",
   "Landing date is determined during Auto-jump.": "Landing date is determined during Auto-jump.",
   "The Dispatch": "The Dispatch",
-  "The Horizon": "The Horizon"
+  "The Horizon": "The Horizon",
+  "Chief advisor{{value}}": "Chief advisor{{value}}",
+  "Clear search to reorder contacts.": "Clear search to reorder contacts.",
+  "Find selected country": "Find selected country",
+  "Group chat{{value}}": "Group chat{{value}}",
+  "No matching recipients.": "No matching recipients.",
+  "Recipient directory": "Recipient directory",
+  "Search ranked countries": "Search ranked countries",
+  "Search recipients": "Search recipients",
+  "The Council": "The Council",
+  "The State Register": "The State Register"
 }

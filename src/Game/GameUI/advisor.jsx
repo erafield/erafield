@@ -38,6 +38,8 @@ import { applyAdvisorGroupProjectBatch } from "./advisorProjectRouting.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import "./advisorDossier.css";
+import "./council.css";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { buildCatchUpNote } from "../AI/conversationCatchUp.js";
 import { publicCharacterEvents } from "../AI/characterConversations.js";
 import { splitAdvisorMemory, stripAdvisorMemory } from "../AI/advisorMemory.js";
@@ -2212,7 +2214,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     return (
         <>
         <MarkdownStyleInjector />
-        <div className="oh-advisor-drawer" style={{
+        <div className="oh-advisor-drawer" data-erafield-council={PRIVATE_BUILD ? "" : undefined} inert={PRIVATE_BUILD && !isAdvisorOpen ? true : undefined} style={{
             // Pinned to the top and the bottom rather than given a height. 100vh
             // is the height a phone shows with its address bar HIDDEN, so while
             // the bar showed, a 100vh drawer anchored at the bottom ran off the
@@ -2275,7 +2277,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         {/* Advisor is its own system. Country/Stats lives in the separate flag drawer. */}
         <div className="oh-advisor-header">
         <span className="oh-advisor-header-mark" aria-hidden="true">◇</span>
-        <span className="oh-advisor-header-title">Advisor</span>
+        <span className="oh-advisor-header-title">{PRIVATE_BUILD ? "The Council" : "Advisor"}</span>
         <div style={{ flex: 1 }} />
         <button
         className="oh-tap"
@@ -2313,6 +2315,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         )}
         </div>
 
+        <div className={PRIVATE_BUILD ? "ef-council-body" : undefined} style={PRIVATE_BUILD ? undefined : { display: "contents" }}>
         <AdvisorRecipients
             contacts={contacts}
             groups={groups}
@@ -2333,6 +2336,11 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             onResetChief={restoreChiefProfile}
         />
 
+        <div className={PRIVATE_BUILD ? "ef-council-conversation" : undefined} style={PRIVATE_BUILD ? undefined : { display: "contents" }}>
+        {PRIVATE_BUILD && <div className="ef-council-conversation-heading">
+            <strong>{selectedGroup?.name || selectedContact?.name || chiefProfile?.name || "Chief advisor"}</strong>
+            <div className="ef-caption">{selectedGroup ? "Group chat" : selectedContact?.title || chiefProfile?.title || "Chief advisor"}{(selectedGroup?.archived || selectedContact?.archived) && <span> (retired)</span>}</div>
+        </div>}
         {loadFailed ? (
             <StorageProblemNotice title="Could not load your conversation with the advisor." detail="Nothing new is saved until it loads." onRetry={retryLoad} retrying={storageRetrying} retryIcon={<RetryIcon />} />
         ) : saveFailed ? (
@@ -2419,6 +2427,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             <path d="M12 19V5m-7 7 7-7 7 7" />
           </svg>
         </button>
+        </div>
+        </div>
         </div>
         </div>
         </div>

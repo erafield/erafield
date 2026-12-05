@@ -4219,7 +4219,7 @@ const DateWidget = ({
         />
 
         {PRIVATE_BUILD ? (
-        <div className="ef-timeline-strip" style={{ ...widgetSurface, ...dockStyle, top: topOffset, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : "min(29rem, calc(100vw - 8rem))", height: isMobile ? "3.2rem" : "3.5rem" }}>
+        <div className="ef-timeline-strip" style={{ ...widgetSurface, ...dockStyle, top: topOffset, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : `min(29rem, calc(100vw - 5.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT} - var(--oh-right-drawer-safe-offset, 0px)))`, height: isMobile ? "3.2rem" : "3.5rem" }}>
             <CountryStack className="ef-timeline-date" {...(countryButton ? { type: "button", onClick: onToggleCountry, "aria-expanded": countryOpen } : null)}>
                 {isMobile && playerCountry && <span className="ef-timeline-country">{playerCountry}</span>}
                 <span>{displayDate}</span>

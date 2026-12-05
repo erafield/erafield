@@ -50,6 +50,8 @@ import { unseenEvents } from "../../runtime/unseenEvents.js";
 import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { filteredRankRows } from "./councilDirectory.js";
 import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
 import { RESOURCES_SHORT_FROM } from "../../runtime/warResources.js";
 import { attritionOf } from "../../runtime/attrition.js";
@@ -1646,6 +1648,9 @@ const formatRankingValue = (metric, value, displayCurrency) => {
 const RankingSection = ({ world, definition, index, playerCode, targetCountry, onPick, flags, touch, displayCurrency }) => {
     const [metricKey, setMetricKey] = useState("");
     const [showAll, setShowAll] = useState(false);
+    const [rankQuery, setRankQuery] = useState("");
+    const selectedRowRef = useRef(null);
+    const revealSelectedRef = useRef(null);
     const metrics = useMemo(
         () => rankingMetricsFor({ definition, rows: definition?.custom ? flattenStatSheetRows(definition) : [], world }),
         [definition, world],
@@ -1660,6 +1665,16 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
         [world, countries, metrics],
     );
     const metric = metrics.find((entry) => entry.key === metricKey) ?? opening;
+    const jumpToSelected = () => {
+        if (selectedRowRef.current) selectedRowRef.current.scrollIntoView({ block: "nearest" });
+        else { revealSelectedRef.current = { targetCountry, metricKey: metric?.key }; setRankQuery(""); setShowAll(true); }
+    };
+    useEffect(() => {
+        const pending = revealSelectedRef.current;
+        if (!pending) return;
+        revealSelectedRef.current = null;
+        if (pending.targetCountry === targetCountry && pending.metricKey === metric?.key) selectedRowRef.current?.scrollIntoView({ block: "nearest" });
+    }, [showAll, rankQuery, metric?.key, targetCountry]);
     // (One index of who is who for every row's flag: building it reads every region's owner.)
     const flagIdentityIndex = useMemo(() => (world ? buildPolityIdentityIndex(world) : null), [world]);
     const ranking = useMemo(
@@ -1690,6 +1705,8 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
     }, [unratedKey]);
     if (!metric || !ranking) return null;
     const shown = showAll ? ranking.rows : ranking.rows.slice(0, RANKING_ROWS_FIRST);
+    const searching = PRIVATE_BUILD && Boolean(rankQuery.trim());
+    const displayedRows = searching ? filteredRankRows(ranking.rows, rankQuery) : shown;
     const selectedRank = ranking.rows.find((row) => row.key === targetCountry);
     return (
         <div className="oh-country-ranking-dossier">
@@ -1713,6 +1730,7 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                 <div className="oh-country-ranking-summary-item">
                     <div data-no-translate className="oh-country-ranking-summary-value">{selectedRank ? `#${selectedRank.rank}` : "—"}</div>
                     <div className="oh-country-ranking-summary-label">Selected country</div>
+                    {PRIVATE_BUILD && selectedRank && <div className="ef-caption" data-no-translate="">{formatRankingValue(metric, selectedRank.value, displayCurrency)}</div>}
                 </div>
                 <div className="oh-country-ranking-summary-item">
                     <div data-no-translate className="oh-country-ranking-summary-value">{ranking.rows.length}<span className="oh-country-ranking-total"> / {ranking.total}</span></div>
@@ -1720,11 +1738,15 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                 </div>
             </div>
 
+            {PRIVATE_BUILD && <div className="ef-register-ranking-tools">
+                <input type="search" aria-label="Search ranked countries" placeholder="Search ranked countries" value={rankQuery} onChange={event => { revealSelectedRef.current = null; setRankQuery(event.target.value); }} />
+                {selectedRank && <button type="button" className="ef-button" onClick={jumpToSelected}>Find selected country</button>}
+            </div>}
             <div className="oh-country-ranking-column-head" aria-hidden="true">
                 <span>Rank</span><span>Country</span><span>Value</span>
             </div>
             <div className="oh-country-ranking-list">
-                {shown.map((row) => {
+                {displayedRows.map((row) => {
                     // Resolve the same canonical flag as every other country view.
                     const flagUrl = resolvePolityFlag({ polity: { name: row.label, code: row.key }, world: world || {}, flags: flags || {}, identityIndex: flagIdentityIndex }).imageUrl;
                     const mine = Boolean(playerCode) && row.key === playerCode;
@@ -1734,6 +1756,7 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                             key={row.key}
                             type="button"
                             className="oh-country-ranking-row oh-tap-row"
+                            ref={PRIVATE_BUILD && open ? selectedRowRef : null}
                             data-rank-tier={row.rank <= 3 ? "top" : undefined}
                             data-rank={row.rank}
                             data-mine={mine ? "true" : undefined}
@@ -1751,7 +1774,8 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                     );
                 })}
             </div>
-            {ranking.rows.length > shown.length && (
+            {searching && displayedRows.length === 0 && <p className="ef-caption">No matching countries.</p>}
+            {!searching && ranking.rows.length > shown.length && (
                 <button type="button" className="oh-tap-row" onClick={() => setShowAll(true)} style={{ ...refreshMenuButtonStyle, marginTop: "0.6rem", width: "100%" }}>Show every country</button>
             )}
             {ranking.rows.length === 0 && (
@@ -2736,6 +2760,11 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </div>
             )}
 
+            <div className={PRIVATE_BUILD ? "ef-register-sticky" : undefined} style={PRIVATE_BUILD ? undefined : { display: "contents" }}>
+            {PRIVATE_BUILD && <div className="ef-register-identity">
+                {flagUrl && !flagFailed && <img alt="" src={bundledFlagUrl(flagUrl)} onError={() => setFlagFailed(true)} />}
+                <span title={polity?.name || displayName || targetCountry}>{polity?.name || displayName || targetCountry}</span>
+            </div>}
             <div className="oh-country-dossier-tabs" role="navigation" aria-label="Country" style={{ display: "flex", gap: 0, marginTop: 0 }}>
             <button
             type="button"
@@ -2763,6 +2792,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             >🏆 Ranking</button>
             </div>
 
+            </div>
             <div className="oh-country-content" data-view={statsView}>
             {/* Only a real Statistics hold needs a visible notice. Routine
                 progression dates and mechanics do not belong between the

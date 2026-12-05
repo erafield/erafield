@@ -30,7 +30,7 @@ function runDesktop({ verifyGeography } = {}) {
     if (!networkPolicy || !installRendererNetworkPolicy) throw new Error("Private network policy is missing.");
     const win = new BrowserWindow({
       title: "erafield", width: 1440, height: 900, minWidth: 1024, minHeight: 640,
-      autoHideMenuBar: true, show: false, backgroundColor: "#162c32",
+      autoHideMenuBar: true, show: false, paintWhenInitiallyHidden: false, backgroundColor: "#101D20",
       icon: loadDesktopIcon(appRoot, nativeImage),
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false },
     });

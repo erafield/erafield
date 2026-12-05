@@ -121,8 +121,8 @@ test("the app shows the door once the startup screen is done, over the menu, and
   assert.ok(app.indexOf("{menuReady && (\r\n      <UI") > 0 || app.indexOf("{menuReady && (\n      <UI") > 0);
   // Whether this opening shows the door is decided before the startup screen
   // ends, so the menu never shows for a moment before a door shuts over it.
-  assert.match(app, /const menuReady = isReady && door !== "deciding";/);
-  assert.match(app, /\{!menuReady && \(PRIVATE_BUILD \? <LivingMosaicStartup \/> : <StartupScreen \{\.\.\.startupState\} \/>\)\}/);
+  assert.match(app, /const menuReady = isReady && introComplete && door !== "deciding";/);
+  assert.match(app, /\{!menuReady && \(PRIVATE_BUILD \? <LivingMosaicStartup libraryReady=\{isReady\} onComplete=\{finishIntro\} \/> : <StartupScreen \{\.\.\.startupState\} \/>\)\}/);
   assert.match(app, /decideVaultDoor\(\{\s+always: vaultDoorAlways\(\),\s+resolveBuild: \(\) => appBuildId\(\{ env: import\.meta\.env \}\),\s+\}\)/);
   // The menu's music waits behind the door and begins as it opens; with the
   // door not shown this time, there is no door and nothing waits.

@@ -99,6 +99,8 @@ function GameApp() {
   const worldIdleRef = useRef(false);
   const [startupState] = useState(createMenuStartupState);
   const [isReady, setIsReady] = useState(false);
+  const [introComplete, setIntroComplete] = useState(!PRIVATE_BUILD);
+  const finishIntro = useCallback(() => setIntroComplete(true), []);
   // The page starts on the main menu with no game loaded behind it: no map,
   // none of a game's regions, tiles, borders or labels. The map is mounted when
   // the player opens a game (runtime/gameEntry.js says who counts as opening
@@ -262,7 +264,7 @@ function GameApp() {
   // never shows for a moment before a door shuts over it. The decision takes
   // no time on the website and in the Android app, and one request to this
   // computer's own server in the desktop app (at most a second and a half).
-  const menuReady = isReady && door !== "deciding";
+  const menuReady = isReady && introComplete && door !== "deciding";
   const setupShown = menuReady && setupDue;
   const setupDone = useCallback(() => setSetupDue(false), []);
   // What the update brings is shown once the menu is ready and the door is open or opening; it is kept as shown the
@@ -321,7 +323,7 @@ function GameApp() {
       <VaultDoor onOpening={letMusicIn} onOpened={doorOpened} />
       </DoorFrame>
     )}
-    {!menuReady && (PRIVATE_BUILD ? <LivingMosaicStartup /> : <StartupScreen {...startupState} />)}
+    {!menuReady && (PRIVATE_BUILD ? <LivingMosaicStartup libraryReady={isReady} onComplete={finishIntro} /> : <StartupScreen {...startupState} />)}
     </>
   );
 }

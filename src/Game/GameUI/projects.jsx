@@ -20,6 +20,8 @@
 // that lets a government touch its own programmes only.
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { arrangePortfolio, localStorageOrNull, movePortfolioProject, normalizePortfolioPreferences, portfolioPreferenceKey, readPortfolioPreferences, togglePortfolioPin, writePortfolioPreferences } from "./portfolioPresentation.js";
 
 import { getNationFlags } from "../../runtime/assets.js";
 import { economicDisplayUnitLabel, formatEconomicDisplayValue, getActiveEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
@@ -536,7 +538,7 @@ const Milestones = ({ plan }) => {
 
 // ---- one card --------------------------------------------------------------
 
-const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurrency, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
+const ProjectCard = memo(({ project, inspector = false, fundingProjection, fundingMode, displayCurrency, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
   const flags = deriveProjectFlags(project);
   const open = isProjectOpen(project);
   const mine = isPlayerProject(project, playerCountry);
@@ -544,7 +546,12 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
   const tone = STATUS_TONES[toneKey] || STATUS_TONES.active;
   const toneLabel = project.status === "stalled" ? (STALL_REASON_LABELS[project.stallReason] || tone.label) : tone.label;
   const [confirmingAbandon, setConfirmingAbandon] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(Boolean(financeFocus));
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(financeFocus || inspector));
+  const [inspectorTab,setInspectorTab]=useState(financeFocus ? "funding" : "overview");
+  const showOverview=!inspector || inspectorTab==="overview";
+  const showFunding=!inspector || inspectorTab==="funding";
+  const showActivity=!inspector || inspectorTab==="activity";
+  const chooseInspectorTab=tab=>{setInspectorTab(tab);setConfirmingAbandon(false);if(tab==="activity" && project.eventIds.length && !expanded)onToggleExpand(project.id);};
   const cardRef=useRef(null);
   useEffect(()=>{
     if(financeFocus)cardRef.current?.scrollIntoView({block:"nearest"});
@@ -587,11 +594,11 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
     <article ref={cardRef} className="oh-project-card" style={cardStyle}>
       <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem", minWidth: 0, flex: "1 1 13rem" }}>
-          <button type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
+          {inspector ? <h3 className="ef-directorate-heading" data-no-translate="">{project.name}</h3> : <button type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
             <span aria-hidden="true">{project.kind === "operation" ? "⚔" : "🔬"}</span>
             <span data-no-translate style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{project.name}</span>
             <TagMenuChevron open={detailsOpen} />
-          </button>
+          </button>}
           {secrecy && <span title={project.secrecy}>{secrecy}</span>}
           {VERIFICATION_BADGE[project.verification] && (
             <span
@@ -626,6 +633,8 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         />
       )}
 
+      {inspector && <nav aria-label="Project inspector sections" className="ef-portfolio-controls ef-project-inspector-tabs">{[["overview","Overview"],["funding","Funding"],["activity","Activity"]].map(([key,label])=><button type="button" key={key} aria-pressed={inspectorTab===key} onClick={()=>chooseInspectorTab(key)}>{uiString(label)}</button>)}</nav>}
+      {showOverview && <>
       {detailsOpen && project.summary && (
         <p style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.75rem", lineHeight: 1.45, margin: "0.4rem 0 0" }}>
           {project.summary}
@@ -646,6 +655,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         </div>
       )}
 
+      </>}
       {!flags.planning && (
         <div style={{ marginTop: "0.55rem" }}>
           <div style={{ color: "rgba(255,255,255,0.5)", display: "flex", fontSize: "0.66rem", gap: "0.5rem", justifyContent: "space-between", marginBottom: "0.25rem" }}>
@@ -656,6 +666,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         </div>
       )}
 
+      {showFunding && <>
       {project.plan && fundingMode === "nonmonetary" && (
         <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.7rem", marginTop: "0.45rem" }}>
           {uiString("Time and effort only; no financial payments recorded")}
@@ -679,6 +690,8 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         </div>
       )}
 
+      </>}
+      {showOverview && <>
       {!detailsOpen && mine && open && project.plan && <PlannedEffects plan={project.plan} owner={ownerKey} statDefinition={statDefinition} settled={Boolean(project.effectsAppliedAt)} compact />}
       {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} statDefinition={statDefinition} owner={ownerKey} plan={project.plan} settled={Boolean(project.effectsAppliedAt)} />}
       {mine && <BenefitResults project={project} owner={ownerKey} statDefinition={statDefinition} compact={!detailsOpen} />}
@@ -709,13 +722,15 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
             📍 Show on map
           </button>
         )}
-        {project.eventIds.length > 0 && (
+        {!inspector && project.eventIds.length > 0 && (
           <button type="button" className="oh-tap-row" style={ghostButtonStyle} onClick={() => onToggleExpand(project.id)}>
             {expanded ? "▾" : "▸"} Activity ({project.eventIds.length})
           </button>
         )}
       </div>}
 
+      </>}
+      {showFunding && <>
       {detailsOpen && open && mine && (
         <div style={{
           alignItems: "center",
@@ -775,8 +790,11 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
               reason in a shared game, a failed save alone. */}
         </div>
       )}
+      </>}
       {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem", marginTop: "0.5rem" }}>{error}</div>}
 
+      {showActivity && <>
+      {inspector && project.eventIds.length===0 && <p className="ef-caption">No linked events.</p>}
       {detailsOpen && expanded && (
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.07)", marginTop: "0.6rem", paddingTop: "0.5rem" }}>
           {activity.length === 0 ? (
@@ -791,9 +809,10 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
           ))}
         </div>
       )}
-      <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={detailsOpen} onClick={toggleDetails} style={{ marginTop: "0.45rem" }}>
+      </>}
+      {!inspector && <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={detailsOpen} onClick={toggleDetails} style={{ marginTop: "0.45rem" }}>
         {detailsOpen ? uiString("Collapse") : uiString("Project details")} <TagMenuChevron open={detailsOpen} />
-      </button>
+      </button>}
     </article>
   );
 });
@@ -1456,7 +1475,16 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   );
 
   const [query, setQuery] = useState("");
-  const [sortKey, setSortKey] = useState("updated");
+  const [legacySortKey, setLegacySortKey] = useState("updated");
+  const prefKey=portfolioPreferenceKey(activeGameId,country,playerRevision);
+  const storedPrefs=useMemo(()=>readPortfolioPreferences(localStorageOrNull(),prefKey),[prefKey]);
+  const [prefState,setPrefState]=useState(null);
+  const prefs=prefState?.key===prefKey ? prefState.value : storedPrefs;
+  const updatePrefs=next=>{if(!prefKey)return;const value=normalizePortfolioPreferences(next);setPrefState({key:prefKey,value});writePortfolioPreferences(localStorageOrNull(),prefKey,value);};
+  const sortKey=PRIVATE_BUILD ? prefs.sort : legacySortKey;
+  const setSortKey=key=>PRIVATE_BUILD ? updatePrefs({...prefs,sort:key,...(key==="manual" ? {order:[...new Set([...prefs.order,...sortProjects(known,sortKey==="manual" ? "updated" : sortKey).map(row=>row.id)])]} : {})}) : setLegacySortKey(key);
+  const [projectSelection,setProjectSelection]=useState(null);
+  const [draggedProject,setDraggedProject]=useState(null);
   const [activeTags, setActiveTags] = useState([]);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
@@ -1552,10 +1580,17 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   const visible = useMemo(() => {
     const filtered = filterProjects(known, { owner: "all", playerCountry, query, tags: activeTags });
     const scoped = filtered.filter((project) => (showClosed ? isProjectClosed(project) : !isProjectClosed(project)));
-    return sortProjects(scoped, sortKey);
-  }, [known, playerCountry, query, activeTags, showClosed, sortKey]);
+    const sorted=sortKey==="manual" ? scoped : sortProjects(scoped,sortKey);
+    return PRIVATE_BUILD ? arrangePortfolio(sorted,prefs) : sorted;
+  }, [known, playerCountry, query, activeTags, showClosed, sortKey,prefs]);
   const mine = useMemo(() => visible.filter((project) => isPlayerProject(project, playerCountry)), [visible, playerCountry]);
   const abroad = useMemo(() => visible.filter((project) => !isPlayerProject(project, playerCountry)), [visible, playerCountry]);
+  const selectedProject=PRIVATE_BUILD && projectSelection?.key===prefKey ? visible.find(project=>project.id===projectSelection.id) : null;
+  const chooseProject=id=>{setProjectSelection({key:prefKey,id});setExpandedId(current=>current===id?current:null);};
+  const pinned=project=>prefs.pinned.includes(project.id);
+  const pinProject=id=>updatePrefs(togglePortfolioPin(prefs,id,known));
+  const canReorder=PRIVATE_BUILD && Boolean(prefKey) && sortKey==="manual" && !query.trim() && activeTags.length===0;
+  const moveProject=(group,id,target)=>{if(canReorder)updatePrefs(movePortfolioProject(prefs,known,group,id,target));};
 
   const closedCount = useMemo(() => known.filter(isProjectClosed).length, [known]);
   // Only what the player knows of: the button never betrays a foreign power's closed covert work.
@@ -1763,9 +1798,10 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   }, [mapRef]);
 
   const nearLimit = projects.length >= PROJECT_BOARD_LIMIT - 10;
-  const card = (project) => (
+  const card = (project, inspector = false) => (
     <ProjectCard
       key={JSON.stringify([project.id,financeFocus?.id===project.id?financeFocus.serial:0])}
+      inspector={inspector}
       financeFocus={financeFocus?.id===project.id?financeFocus.serial:0}
       project={project}
       fundingMode={means.mode}
@@ -1792,6 +1828,29 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
     />
   );
 
+  const compactRow=(project,group)=>{
+    const peers=group.filter(row=>pinned(row)===pinned(project));
+    const index=peers.findIndex(row=>row.id===project.id);
+    const flags=deriveProjectFlags(project);
+    const status=STATUS_TONES[flags.running ? "running" : project.status] || STATUS_TONES.active;
+    return <div key={project.id} className="ef-project-row" data-selected={selectedProject?.id===project.id}
+      onDragOver={event=>{if(canReorder && draggedProject?.key===prefKey && peers.some(row=>row.id===draggedProject.id)){event.preventDefault();event.dataTransfer.dropEffect="move";}}}
+      onDrop={event=>{if(canReorder && draggedProject?.key===prefKey){event.preventDefault();moveProject(group,draggedProject.id,project.id);}setDraggedProject(null);}}>
+      <button type="button" className="ef-project-select" aria-current={selectedProject?.id===project.id ? "true" : undefined} onClick={()=>chooseProject(project.id)}>
+        <strong data-no-translate="">{project.name}</strong>
+        {!isPlayerProject(project,playerCountry) && <small data-no-translate="">{ownerNames[project.ownerCode] || project.ownerCode}</small>}
+        <small>{project.status==="stalled" ? STALL_REASON_LABELS[project.stallReason] || status.label : status.label}{!flags.planning && <span data-no-translate=""> · {Math.floor(Number(project.progress)||0)}%</span>}</small>
+        {!flags.planning && <Bar value={project.progress} color={progressColor(project)} />}
+        {project.plan && means.mode!=="nonmonetary" && isProjectOpen(project) && <small>{uiString("Planned cost: {{amount}} per month",{amount:formatMoney(dailyCostOf(project)*DAYS_PER_MONTH,displayCurrency)})}</small>}
+      </button>
+      <div className="ef-portfolio-controls">
+        <button type="button" disabled={!prefKey} aria-pressed={pinned(project)} onClick={()=>pinProject(project.id)}>{pinned(project) ? "Unpin" : "Pin"}</button>
+        {sortKey==="manual" && <><button type="button" draggable={canReorder} disabled={!canReorder} aria-label="Drag project to reorder" onDragStart={event=>{if(!canReorder){event.preventDefault();return;}setDraggedProject({key:prefKey,id:project.id});event.dataTransfer.setData("text/plain",project.id);event.dataTransfer.effectAllowed="move";}} onDragEnd={()=>setDraggedProject(null)}>↕</button><button type="button" aria-label="Move project up" disabled={!canReorder || index<=0} onClick={()=>moveProject(group,project.id,peers[index-1].id)}>↑</button><button type="button" aria-label="Move project down" disabled={!canReorder || index>=peers.length-1} onClick={()=>moveProject(group,project.id,peers[index+1].id)}>↓</button></>}
+      </div>
+    </div>;
+  };
+  const renderPortfolioGroup=group=>PRIVATE_BUILD ? <>{group.some(pinned) && <SectionTitle>{uiString("Pinned projects")}</SectionTitle>}{group.filter(pinned).map(project=>compactRow(project,group))}{group.some(pinned) && group.some(project=>!pinned(project)) && <SectionTitle>{uiString("Other projects")}</SectionTitle>}{group.filter(project=>!pinned(project)).map(project=>compactRow(project,group))}</> : group.map(project=>card(project));
+  const FinanceSummary=PRIVATE_BUILD ? "details" : "div";
   const showFinance = isOpen && financeOpen && !sharedSession && means.mode !== "nonmonetary" && playerCountry;
 
   return (
@@ -1801,12 +1860,13 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
         existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition}
         writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}
       {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} onAskAdvisor={askAdvisor}
-        onOpenProject={id=>{const project=known.find(row=>row.id===id);if(!project)return;setQuery("");setActiveTags([]);setShowClosed(isProjectClosed(project));setExpandedId(id);setFinanceFocus(previous=>({id,serial:(previous?.serial??0)+1}));closeFinance();}} />}
+        onOpenProject={id=>{const project=known.find(row=>row.id===id);if(!project)return;setQuery("");setActiveTags([]);setShowClosed(isProjectClosed(project));if(PRIVATE_BUILD)chooseProject(id);setExpandedId(id);setFinanceFocus(previous=>({id,serial:(previous?.serial??0)+1}));closeFinance();}} />}
+      <div className={PRIVATE_BUILD ? "ef-directorate-workspace" : undefined} data-inspecting={PRIVATE_BUILD ? Boolean(selectedProject) : undefined} style={creationOpen || reviewOpen || showFinance ? {display:"none"} : PRIVATE_BUILD ? undefined : {display:"contents"}}>
       <div className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen || showFinance ? { display: "none" } : { display: "flex" }}
       >
       <div style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"0.65rem",flexWrap:"wrap"}}>
-          <div style={{fontSize:"1rem",fontWeight:750}}>{uiString("Your projects")}</div>
+          <div className={PRIVATE_BUILD ? "ef-directorate-heading" : undefined} style={{fontSize:"1rem",fontWeight:750}}>{uiString(PRIVATE_BUILD ? "The Directorate" : "Your projects")}</div>
           <button type="button" className="oh-tap-row" style={{ ...accentButtonStyle, alignSelf: "flex-start" }} onClick={() => setCreationScope(creationKey)}>＋ {uiString("New project")}</button>
         </div>
         {latestBenefit && <BenefitResultStrip project={latestBenefit.project} record={latestBenefit.record}
@@ -1816,6 +1876,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
           <span style={{fontSize:"0.68rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.55))"}}>{uiString("Your government cash, spending and funding")}</span>
 
         </div>}
+        <FinanceSummary className={PRIVATE_BUILD ? "ef-project-finance-summary" : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
+        {PRIVATE_BUILD && <summary>Portfolio finance summary</summary>}
         <section className="oh-project-portfolio-summary" style={{...cardStyle, display:"grid", gap:"0.8rem"}}>
           {means.mode === "nonmonetary" ? (
             <div style={{fontSize:"0.8rem"}}>{uiString("Non-monetary project funding: time and capacity only; no GDP or cash payments required")}</div>
@@ -1856,6 +1918,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
             </>
           )}
         </section>
+        </FinanceSummary>
         {known.length > 0 && (
           <>
             <div style={{ position: "relative" }}>
@@ -1872,10 +1935,12 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
             </div>
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.35rem", position: "relative" }}>
               <select className="oh-tap-row" value={sortKey} onChange={(event) => setSortKey(event.target.value)} style={selectStyle} data-no-translate>
+                {PRIVATE_BUILD && <option value="manual">Manual order</option>}
                 {PROJECT_SORTS.map((sort) => (
                   <option key={sort.key} value={sort.key} style={{ backgroundColor: "var(--oh-ui-bg, #18181b)" }}>{sort.label}</option>
                 ))}
               </select>
+              {PRIVATE_BUILD && sortKey==="manual" && !canReorder && <span className="ef-caption">Clear filters to reorder projects.</span>}
               {closedCount > 0 && (
                 <Chip active={showClosed} onClick={() => setShowClosed((value) => !value)}>
                   {showClosed ? `← Running (${openCount})` : `Closed (${closedCount})`}
@@ -1961,11 +2026,13 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
           </div>
         )}
         {mine.length > 0 && <SectionTitle count={mine.length}>{uiString("Your projects")}</SectionTitle>}
-        {mine.map(card)}
+        {renderPortfolioGroup(mine)}
         {abroad.length > 0 && <SectionTitle count={abroad.length}>{uiString("Known projects abroad")}</SectionTitle>}
-        {abroad.map(card)}
+        {renderPortfolioGroup(abroad)}
       </div>
       </div>{/* the board scroller */}
+      {selectedProject && <aside className="ef-directorate-inspector" aria-label="Project inspector"><div className="ef-portfolio-controls"><button type="button" onClick={()=>{setProjectSelection(null);setExpandedId(null);}}>Back to projects</button><button type="button" disabled={!prefKey} aria-pressed={pinned(selectedProject)} onClick={()=>pinProject(selectedProject.id)}>{pinned(selectedProject) ? "Unpin" : "Pin"}</button></div>{card(selectedProject,true)}</aside>}
+      </div>
     </div>
   );
 };

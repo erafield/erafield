@@ -1,0 +1,68 @@
+
+/* Private government portfolio, using the existing canonical controls. */
+.oh-government-portfolio[data-erafield-portfolio] { background:var(--ef-bg)!important; color:var(--ef-text)!important; font-family:var(--ef-font-ui)!important; container-type:inline-size; }
+[data-erafield-portfolio] [role=tablist] { flex-wrap:wrap; }
+[data-erafield-portfolio] [role=tab] { color:var(--ef-text-secondary)!important; border-color:var(--ef-border)!important; font-family:var(--ef-font-ui)!important; }
+[data-erafield-portfolio] [role=tab][aria-selected=true] { color:var(--ef-accent)!important; background:var(--ef-selection)!important; }
+.ef-portfolio-toolbar { flex:none; display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; justify-content:space-between; padding:.45rem .8rem; background:var(--ef-surface-inset); border-bottom:1px solid var(--ef-border); }
+.ef-portfolio-toolbar strong,.ef-directorate-heading { font:500 1.2rem/1.2 var(--ef-font-editorial); color:var(--ef-text); }
+.ef-portfolio-controls { display:flex; gap:.3rem; align-items:center; flex-wrap:wrap; }
+.ef-portfolio-controls button,.ef-project-row button,.ef-directorate-inspector > button,.ef-activity-insert { border:1px solid var(--ef-border); color:var(--ef-text); background:var(--ef-surface); border-radius:var(--ef-radius); padding:.35rem .55rem; font:inherit; font-size:.75rem; cursor:pointer; }
+.ef-portfolio-controls button[aria-pressed=true],.ef-project-row button[aria-pressed=true],.ef-project-row[data-selected=true] { background:var(--ef-selection); border-color:var(--ef-accent); }
+.ef-project-row button:disabled,.ef-portfolio-controls button:disabled,.ef-activity-insert:disabled { opacity:.45; cursor:not-allowed; }
+.ef-orders-workspace,.ef-orders-composition,.ef-directorate-workspace { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; }
+.ef-orders-composition { flex:0 0 auto; background:var(--ef-surface-inset); }
+.ef-order-title { display:flex; flex-direction:column; gap:.25rem; padding:.55rem .8rem 0; font-size:.72rem; color:var(--ef-text-secondary); }
+.ef-order-title input { width:100%; min-width:0; box-sizing:border-box; background:var(--ef-bg); border:1px solid var(--ef-border); border-radius:var(--ef-radius); padding:.45rem .55rem; color:var(--ef-text); font:inherit; font-size:.82rem; }
+.ef-order-tools { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; padding:.4rem .8rem; }
+.ef-order-preview { margin:.4rem .8rem; padding:.65rem; background:var(--ef-bg); border:1px solid var(--ef-border); border-radius:var(--ef-radius); min-width:0; }
+.ef-order-preview summary { cursor:pointer; font-size:.75rem; color:var(--ef-text-secondary); }
+.ef-order-preview strong { display:block; font-size:.85rem; overflow-wrap:anywhere; margin:.4rem 0; }
+.ef-order-preview p { white-space:pre-wrap; overflow-wrap:anywhere; margin:.4rem 0; font-size:.8rem; }
+.ef-project-finance-summary > summary { cursor:pointer; padding:.4rem 0; font-weight:650; color:var(--ef-accent); font-size:.78rem; }
+.ef-directorate-workspace { overflow:hidden; }
+.ef-directorate-inspector { flex:1; min-height:0; min-width:0; overflow-y:auto; overscroll-behavior:contain; padding:.75rem; background:var(--ef-surface); border-left:1px solid var(--ef-border); box-sizing:border-box; }
+.ef-directorate-inspector > .oh-project-card { margin-top:.5rem; }
+.ef-project-row { display:flex; align-items:center; gap:.4rem; padding:.4rem; border:1px solid var(--ef-border); border-radius:var(--ef-radius); background:var(--ef-surface); min-width:0; }
+.ef-project-row .ef-project-select { flex:1; min-width:0; background:transparent; border:0; text-align:left; padding:.3rem; }
+.ef-project-select strong { display:block; overflow-wrap:anywhere; font-size:.82rem; font-weight:650; }
+.ef-project-select small { display:block; color:var(--ef-text-secondary); font-size:.7rem; margin:.25rem 0; font-variant-numeric:tabular-nums; }
+.ef-project-row .ef-portfolio-controls { flex:none; }
+.ef-project-row [draggable=true] { cursor:grab; }
+.ef-directorate-workspace[data-inspecting=true] > .oh-projects-board-scroll { display:none!important; }
+.ef-directorate-workspace > .oh-projects-board-scroll { min-width:0; }
+@container (min-width:50rem) {
+ .ef-orders-workspace[data-mode=workspace] { flex-direction:row; }
+ .ef-orders-workspace[data-mode=workspace] > .oh-government-scroll { flex:1 1 54%!important; border-right:1px solid var(--ef-border); }
+ .ef-orders-workspace[data-mode=workspace] > .ef-orders-composition { flex:1 1 46%; overflow-y:auto; }
+ .ef-directorate-workspace { flex-direction:row; }
+ .ef-directorate-workspace[data-inspecting=true] > .oh-projects-board-scroll { display:flex!important; flex:1 1 48%; }
+ .ef-directorate-workspace[data-inspecting=true] > .ef-directorate-inspector { flex:1 1 52%; }
+}
+@container (max-width:49.99rem) {
+ .ef-orders-composition { max-height:56%; overflow-y:auto; }
+ .ef-project-row { flex-wrap:wrap; }
+}
+@media (pointer:coarse) {
+ .ef-project-row button,.ef-portfolio-controls button,.ef-activity-insert,.ef-directorate-inspector > button { min-height:44px; }
+}
+
+.ef-orders-tab { display:flex; flex:1; min-height:0; flex-direction:column; }
+.ef-orders-tab[hidden],.ef-order-composer[hidden] { display:none!important; }
+.ef-order-composer { display:flex; flex:1; flex-direction:column; min-height:0; }
+.ef-order-inspector { display:flex; flex-direction:column; gap:.55rem; padding:.75rem; min-width:0; }
+.ef-order-row { display:flex; flex-direction:column; gap:.3rem; text-align:left; background:var(--ef-surface); color:var(--ef-text); border:1px solid var(--ef-border); border-radius:var(--ef-radius); padding:.6rem .7rem; font:inherit; min-width:0; cursor:pointer; }
+.ef-order-row[aria-current=true] { border-color:var(--ef-accent); background:var(--ef-selection); }
+.ef-order-row strong { overflow-wrap:anywhere; font-size:.86rem; font-weight:650; }
+.ef-order-row small { font-size:.68rem; color:var(--ef-text-secondary); }
+.ef-order-row-excerpt { white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:.76rem; color:var(--ef-text-secondary); }
+[data-erafield-portfolio] [data-action-editing] .ef-order-tools { padding:0; }
+[data-erafield-portfolio] .ef-order-composer .actions-composer { min-height:4rem!important; }
+@container (min-width:50rem) {
+ .ef-orders-workspace[data-mode=workspace] .ef-order-composer .actions-composer { min-height:12rem!important; }
+}
+@media (pointer:coarse) { .ef-order-row { min-height:44px; } }
+
+.ef-project-inspector-tabs { margin:.6rem 0 .2rem; }
+.ef-project-inspector-tabs button { flex:1; }
+.ef-directorate-heading { margin:0; overflow-wrap:anywhere; }

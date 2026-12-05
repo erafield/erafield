@@ -19,6 +19,7 @@ import {
     fillFallbackList,
     getConnections,
     getEntryStatus,
+    endpointHostForLog,
     getFallbackList,
     getProviderMeta,
     getRateLimitPolicy,
@@ -26,6 +27,7 @@ import {
     getRecentModels,
     getResolvedFallbackList,
     getTaskPick,
+    getTaskRoutingSnapshot,
     moveEntry,
     providerOptionsFor,
     providerSetupRequirement,
@@ -116,6 +118,8 @@ import { useGameBasemapPick } from "../Map/useBasemapPick.js";
 import UiThemeSettings from "./UiThemeSettings.jsx";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import ErafieldAbout from "./ErafieldAbout.jsx";
+import ModelTaskRouting from "./ModelTaskRouting.jsx";
+import "./controlCentre.css";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
 import { formatBytes, subscribeTiledBasemaps } from "../../runtime/tiledBasemaps.js";
 import { detailedMapOffers, detailedMapsDownloadLine, lookUpDetailedMaps } from "../Map/detailedMapOffers.js";
@@ -846,6 +850,7 @@ const SettingsInput = ({
     suggestions = null,
 }) => {
     const listId = useId();
+    const fieldId = useId();
     const list = Array.isArray(suggestions) && suggestions.length ? suggestions : null;
     const [revealed, setRevealed] = useState(false);
     const isPassword = type === "password";
@@ -853,11 +858,12 @@ const SettingsInput = ({
 
     return (
         <div style={fieldGroupStyle}>
-        <label style={labelStyle}>
+        <label style={labelStyle} htmlFor={fieldId}>
         {label}
         </label>
         {multiline ? (
             <textarea
+            id={fieldId}
             rows={4}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -869,6 +875,7 @@ const SettingsInput = ({
         ) : isPassword ? (
             <div style={{ alignItems: "center", display: "flex", position: "relative" }}>
                 <input
+                id={fieldId}
                 type={effectiveType}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
@@ -918,6 +925,7 @@ const SettingsInput = ({
             </div>
         ) : (
             <input
+            id={fieldId}
             type={type}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -953,7 +961,7 @@ const SettingsInput = ({
 
 // What the screen shows, re-read on every change and every 15 seconds so a
 // "back in 40s" counts down.
-const readFallbackView = () => {
+const readFallbackView = (includeRouting=false) => {
     const at = Date.now();
     const resolved = new Map(getResolvedFallbackList().map((entry) => [entry.id, entry]));
     return {
@@ -965,23 +973,26 @@ const readFallbackView = () => {
             status: getEntryStatus(entry.id, at),
         })),
         rateLimitPolicy: getRateLimitPolicy(),
+        ...(includeRouting?{routing:getTaskRoutingSnapshot()}:{}),
     };
 };
 
-const useFallbackView = () => {
-    const [view, setView] = useState(readFallbackView);
+const useFallbackView = (includeRouting=false) => {
+    const [view, setView] = useState(()=>readFallbackView(includeRouting));
     useEffect(() => {
-        const refresh = () => setView(readFallbackView());
+        const refresh = () => setView(readFallbackView(includeRouting));
         window.addEventListener("ai:fallback-changed", refresh);
+        window.addEventListener("storage",refresh);
         // The countdown only has to tick for someone watching it.
         const timer = setInterval(() => {
             if (document.visibilityState !== "hidden") refresh();
         }, 15000);
         return () => {
             window.removeEventListener("ai:fallback-changed", refresh);
+            window.removeEventListener("storage",refresh);
             clearInterval(timer);
         };
-    }, []);
+    }, [includeRouting]);
     return view;
 };
 
@@ -1010,7 +1021,7 @@ const describeRowStatus = (status, at) => {
         const seconds = Math.max(1, Math.ceil((status.until - at) / 1000));
         return `${status.reason === "rate limited" ? "Rate limited" : "Busy"}, for about ${seconds < 90 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`}`;
     }
-    return "Ready";
+    return PRIVATE_BUILD?"No failure recorded":"Ready";
 };
 
 const StatusChip = ({ status, at }) => {
@@ -1191,7 +1202,7 @@ const EntryEditor = ({ entry, connections, entries }) => {
             </select>
             </div>
         )}
-        {connection && <ConnectionFields connection={connection} sharedBy={sharedBy} />}
+        {connection && (!PRIVATE_BUILD ? <ConnectionFields connection={connection} sharedBy={sharedBy} /> : <p className="ef-control-notice">Shared connection credentials and parameters are managed on the Connections page.</p>)}
         {provider !== AGENT_PROVIDER && (
         <>
         <SettingsInput
@@ -1264,6 +1275,14 @@ const FallbackListSection = () => {
     const [filling, setFilling] = useState(false);
     const { at, connections, entries } = view;
     const single = entries.length === 1;
+    const [modelQuery,setModelQuery]=useState("");
+    const [dragged,setDragged]=useState(null);
+    const [dragOver,setDragOver]=useState("");
+    const [moveError,setMoveError]=useState("");
+    const order=entries.map(e=>e.id);
+    const selectedEntry=entries.find(e=>e.id===editingId)||entries[0];
+    const move=(id,to,expected=order)=>{if(JSON.stringify(getFallbackList().map(e=>e.id))!==JSON.stringify(expected)){setMoveError("Model list changed. Review again.");return;}setMoveError("");moveEntry(id,to);};
+    const matched=entries.filter(e=>[e.resolved?.label,e.model,getProviderMeta(e.resolved?.provider).label].some(v=>String(v||"").toLowerCase().includes(modelQuery.trim().toLowerCase())));
 
     const addBackup = () => {
         const connectionId = entries[entries.length - 1]?.connectionId ?? ensureConnectionId(connections);
@@ -1272,7 +1291,8 @@ const FallbackListSection = () => {
 
     const remove = (entry) => {
         const label = entry.resolved?.label ?? "this entry";
-        if (!window.confirm(`Remove ${label} from the list?`)) return;
+        const affected=PRIVATE_BUILD?getTaskRoutingSnapshot().tasks.filter(task=>task.mode!=="default"&&task.effectiveEntryId===entry.id).map(task=>task.label):[];
+        if (!window.confirm(`Remove ${label} from the list?`+(affected.length?"\n\nAffected task preferences: "+affected.join(", "):""))) return;
         removeEntry(entry.id);
     };
 
@@ -1295,7 +1315,8 @@ const FallbackListSection = () => {
         {entries.length === 0 && (
             <div style={{ ...helperStyle, marginTop: 0, marginBottom: "0.7rem" }}>No models yet. Add one to let the game write turns and replies.</div>
         )}
-        {single && (
+        {PRIVATE_BUILD&&<><div className="ef-control-toolbar"><input type="search" aria-label="Search models" placeholder="Search models" value={modelQuery} onChange={e=>setModelQuery(e.target.value)}/><span className="ef-control-notice">Saved priority is independent of model health.</span></div><div className="ef-model-table">{matched.map(entry=>{const index=order.indexOf(entry.id);return <div key={entry.id} className="ef-model-row" data-model-id={entry.id} aria-selected={selectedEntry?.id===entry.id} data-drag-over={dragOver===entry.id} onDragOver={e=>{if(dragged&&!modelQuery.trim()){e.preventDefault();setDragOver(entry.id);}}} onDrop={e=>{e.preventDefault();if(dragged&&!modelQuery.trim())move(dragged.id,index,dragged.order);setDragged(null);setDragOver("");}}><span className="ef-model-handle" draggable={!modelQuery.trim()} title="Drag to change priority" onDragStart={e=>{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",entry.id);setDragged({id:entry.id,order});}} onDragEnd={()=>{setDragged(null);setDragOver("");}} data-no-translate="">{index+1} ⠿</span><button className="ef-model-title" onClick={()=>setEditingId(entry.id)}><strong data-no-translate="">{entry.resolved?.label||entry.model||"Unconfigured model"}</strong><small>{getProviderMeta(entry.resolved?.provider).label}</small></button><div className="ef-control-toolbar">{entry.resolved&&(!["apiKey","endpoint"].includes(providerSetupRequirement(entry.resolved.provider))||String(entry.resolved[providerSetupRequirement(entry.resolved.provider)]||"").trim())?<StatusChip status={entry.status} at={at}/>:<span className="ef-control-notice">Not configured</span>}<select aria-label="Move to position" value={index} onChange={e=>move(entry.id,Number(e.target.value))}>{order.map((id,i)=><option key={id} value={i}>{i+1}</option>)}</select>{entry.status.status!=="ready"&&<button className="ef-control-button" onClick={()=>resetEntryState(entry.id)}>Reset</button>}<button className="ef-control-button" onClick={()=>remove(entry)}>Remove</button></div></div>;})}</div>{moveError&&<p role="alert">{moveError}</p>}{selectedEntry&&<div className="ef-model-inspector"><div className="ef-control-kicker">Selected model</div><EntryEditor key={selectedEntry.id} entry={selectedEntry} connections={connections} entries={entries}/></div>}</>}
+        {!PRIVATE_BUILD && single && (
             <>
             <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
             <StatusChip status={entries[0].status} at={at} />
@@ -1304,7 +1325,7 @@ const FallbackListSection = () => {
             <EntryEditor entry={entries[0]} connections={connections} entries={entries} />
             </>
         )}
-        {!single && entries.map((entry, index) => (
+        {!PRIVATE_BUILD && !single && entries.map((entry, index) => (
             <div key={entry.id} style={{ ...listCardStyle, flexDirection: "column", alignItems: "stretch" }}>
             <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between", flexWrap: "wrap" }}>
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -1361,7 +1382,7 @@ const FallbackListSection = () => {
 // Every saved Connection: add one (from a template or blank), edit it, or
 // remove it along with the entries that use it.
 const ConnectionsSection = () => {
-    const { connections, entries } = useFallbackView();
+    const { connections, entries, routing } = useFallbackView(PRIVATE_BUILD);
     const [editingId, setEditingId] = useState(null);
 
     // Names the entries that go with it, so a Connection that half the list
@@ -1373,17 +1394,19 @@ const ConnectionsSection = () => {
             .map((entry, index) => (usingIds.has(entry.id) ? `${index + 1}. ${entry.resolved?.label ?? entry.model}` : null))
             .filter(Boolean);
         const name = connectionDisplayName(connection);
+        const affected=PRIVATE_BUILD?getTaskRoutingSnapshot().tasks.filter(task=>usingIds.has(task.effectiveEntryId)&&task.mode!=="default").map(task=>task.label):[];
         const question = using.length
             ? `Remove "${name}"? These entries in your list use it and will be removed too:\n\n${using.join("\n")}`
             : `Remove "${name}"?`;
-        if (!window.confirm(question)) return;
+        if (!window.confirm(question+(affected.length?"\n\nAffected task preferences: "+affected.join(", "):""))) return;
         removeConnection(connection.id);
     };
 
     return (
-        <SettingsSection title="Connections" description="Saved ways to reach a provider: a name you choose, the key, and the endpoint if it needs one. Type a key once and use it in as many entries as you like.">
+        <SettingsSection title="Connections" description={PRIVATE_BUILD?"Save a provider connection once and reuse it across models. Saving a connection does not authorize or test network access.":"Saved ways to reach a provider: a name you choose, the key, and the endpoint if it needs one. Type a key once and use it in as many entries as you like."}>
         {connections.map((connection) => {
             const using = entries.filter((entry) => entry.connectionId === connection.id).length;
+            const taskUses=PRIVATE_BUILD?routing.tasks.filter(task=>task.mode!=="default"&&entries.some(entry=>entry.connectionId===connection.id&&entry.id===task.effectiveEntryId)).length:0;
             const selfHosted = providerSetupRequirement(connection.provider) === "endpoint";
             return (
                 <div key={connection.id} style={{ ...listCardStyle, flexDirection: "column", alignItems: "stretch" }}>
@@ -1392,8 +1415,8 @@ const ConnectionsSection = () => {
                 <div style={{ fontSize: "0.82rem", fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{connectionDisplayName(connection)}</div>
                 <div style={{ ...helperStyle, marginTop: "0.1rem" }}>
                 {getProviderMeta(connection.provider).label}
-                {connection.provider === AGENT_PROVIDER ? (connection.paused ? " · paused" : " · answers through /answer") : selfHosted ? ` · ${connection.endpoint || "no endpoint"}` : ` · key ${connection.apiKey.trim() ? "set" : "not set"}`}
-                {` · used by ${using} entr${using === 1 ? "y" : "ies"}`}
+                {connection.provider === AGENT_PROVIDER ? (connection.paused ? " · paused" : " · answers through /answer") : selfHosted ? ` · ${(PRIVATE_BUILD?endpointHostForLog(connection.endpoint):connection.endpoint) || "no endpoint"}` : ` · key ${connection.apiKey.trim() ? "set" : "not set"}`}
+                {` · used by ${using} entr${using === 1 ? "y" : "ies"}`}{PRIVATE_BUILD&&<span> · <span data-no-translate="">{taskUses}</span> task preferences</span>}
                 </div>
                 </div>
                 <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
@@ -1422,6 +1445,7 @@ const ConnectionsSection = () => {
 // Per-task picks (ported from the abdulrahman-2005 fork's per-task routing):
 // a task can start at an entry of its own, then falls back through the list
 // from the top like every other call.
+const RoutingSection=()=>{const view=useFallbackView(true);return <ModelTaskRouting snapshot={view.routing}/>;};
 const TaskPicks = () => {
     const { entries } = useFallbackView();
     const [expanded, setExpanded] = useState(false);
@@ -1575,11 +1599,11 @@ const RequestBudgetSection = () => {
 
     return (
         <SettingsSection
-        title="AI requests"
-        description="A free key allows a few hundred requests a day. These settings decide how many the game spends, and on what."
+        title={PRIVATE_BUILD?"Usage & limits":"AI requests"}
+        description={PRIVATE_BUILD?"Local request counters, not provider billing or remaining quota. Your provider determines actual allowances.":"A free key allows a few hundred requests a day. These settings decide how many the game spends, and on what."}
         >
             <Toggle
-            label="My key has no request limit"
+            label={PRIVATE_BUILD?"Expanded request mode":"My key has no request limit"}
             enabled={noLimit}
             onToggle={() => {
                 const next = !noLimit;
@@ -1590,7 +1614,7 @@ const RequestBudgetSection = () => {
             {/* One sentence group per state, each a single string, so a language
                 pack translates it whole (docs/i18n.md). */}
             <div style={settingsHelper}>
-                {noLimit
+                {PRIVATE_BUILD? <>{noLimit?"Expanded: permits additional generation steps and lookup requests when enabled.":"Economical: bundles context and minimizes calls."} {"This changes the game’s request strategy, not your provider’s limits."} {noLimit&&<span>{`A time skip may use up to ${noLimitCap} requests, with up to ${noLimitRounds} rounds of questions.`}</span>}</>:noLimit
                     ? `On: for a paid key or a local model. The AI looks things up and works in more steps, for better turns with less sent in each request. A time skip may use up to ${noLimitCap} requests, with up to ${noLimitRounds} rounds of questions.`
                     : "Off (default): for a free key, where requests run out. A time skip is one request and the AI is handed what it needs. Turn this on for a paid key or a local model: the AI looks things up and works in more steps, for better turns with less sent in each request."}
             </div>
@@ -1625,7 +1649,7 @@ const RequestBudgetSection = () => {
                     {day.background > 0 ? <>Requests nobody pressed a button for have used <span data-no-translate>{day.background}</span> of the <span data-no-translate>{day.backgroundCap}</span> they may use today. </> : null}
                     {day.refused > 0 ? <>The provider turned away <span data-no-translate>{day.refused}</span> for coming too fast; those cost a wait, not allowance. </> : null}
                     {day.failed > 0 ? <>{day.failed === 1 ? "1 request failed with an error." : `${day.failed} requests failed with an error.`} </> : null}
-                    Counted on this device, from midnight Pacific time, which is when a Gemini key&apos;s day begins.
+                    Counted on this device, from midnight Pacific time, which is when a Gemini key&apos;s day begins. {PRIVATE_BUILD&&"Other providers may reset at different times."}
                 </div>
                 {tasks.length > 0 && (
                     <details style={{ marginTop: "0.4rem" }}>
@@ -2672,7 +2696,7 @@ const PlayerFocusSetting = () => {
 };
 
 const SettingsSection = ({ title, description, right, children }) => (
-    <section style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
+    <section className={PRIVATE_BUILD?"ef-control-section":undefined} style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
         <div style={{ alignItems: "flex-start", display: "flex", gap: "0.75rem", justifyContent: "space-between", marginBottom: "0.85rem" }}>
             <div style={{ minWidth: 0 }}>
                 <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
@@ -2898,7 +2922,7 @@ const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
     // The section ends on whichever line is last.
     const lastHelper = { ...settingsHelper, marginBottom: 0 };
     return (
-        <SettingsSection title="Privacy" description="What the game tells other services about you, and the switches for it." right={<PrivacyPolicyLink />}>
+        <SettingsSection title="Privacy" description="What the game tells other services about you, and the switches for it." right={PRIVATE_BUILD?null:<PrivacyPolicyLink />}>
             {discord && (
                 <>
                 <Toggle label="Show what I am playing on Discord" enabled={discordPresenceOn} onToggle={onToggleDiscordPresence} />
@@ -2919,6 +2943,22 @@ const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
     );
 };
 
+const CONTROL_SECTIONS = [
+ {key:"general",label:"General",description:"Language, display, currency",search:"interface chat language fullscreen window currency"},
+ {key:"appearance",label:"Appearance",description:"Themes and colours",search:"custom theme colors palette contrast"},
+ {key:"map",label:"Map & camera",description:"Basemap, labels, terrain, weather",search:"globe rotation camera performance font detailed maps"},
+ {key:"sound",label:"Sound",description:"Sound effects",search:"audio volume"},
+ {key:"accessibility",label:"Accessibility",description:"Reduced motion",search:"animation system camera"},
+ {key:"privacy",label:"Privacy",description:"Consent and local privacy",search:"telemetry presence visits"},
+ {key:"network",label:"Network & storage",description:"Local server and cache",search:"sharing download cache disk"},
+ {key:"ai",label:"Models",description:"Model Workbench · fallback priority",search:"AI configuration model priority backup reorder fill structured output"},
+ {key:"connections",label:"Connections",description:"Providers and credentials",search:"AI key endpoint provider API connection"},
+ {key:"routing",label:"Task routing",description:"Explicit and inherited preferences",search:"AI per-task overrides generation advisor diplomacy"},
+ {key:"generation",label:"Generation",description:"Reasoning and simulation behavior",search:"AI focus limits long time skip events batch rate limit"},
+ {key:"usage",label:"Usage & limits",description:"Local counters and request controls",search:"AI request budget daily limit emergency stop background lookup group"},
+ {key:"advanced",label:"Diagnostics",description:"Telemetry, ratings and logging",search:"AI debug console logs export troubleshooting"},
+ {key:"about",label:"Help & about",description:"Private build and provenance",search:"help support community license"}
+];
 const SETTINGS_SECTIONS = [
     { key: "general", label: "General", icon: "◫", description: "Language, display, accessibility, sound and privacy" },
     { key: "sound", label: "Sound", icon: "♫", description: "The game's music and sound effects." },
@@ -3057,12 +3097,23 @@ const SettingsWorkspace = ({
     const leaving = usePresenceLeaving();
     const cardRef = useRef(null);
     const [basemapsOpen, setBasemapsOpen] = useState(false);
+    const [settingsQuery,setSettingsQuery]=useState("");
+    const sectionList=PRIVATE_BUILD?CONTROL_SECTIONS.filter(s=>s.key!=="network"||!import.meta.env.VITE_OH_WEB):SETTINGS_SECTIONS;
+    const query=settingsQuery.trim().toLowerCase();
+    const matchingSections=sectionList.filter(s=>!query||query.split(/\s+/).every(word=>[s.label,s.description,s.search].join(" ").toLowerCase().includes(word)));
+    const controlGroups=[["Application",["general","appearance","map","sound","accessibility","privacy","network"]],["Model Workbench",["ai","connections","routing","generation","usage"]],["Support",["advanced","about"]]];
     const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
     const updateMapMode = (value) => setMapSettingValue(MAP_SETTING_KEYS.mapMode, value);
     // The system asks for reduced motion: the motion switches are on whatever
     // is stored, so they show on and stay put (mapSettings.js).
     const systemReducedMotion = useSystemReducedMotion();
     useWorkspaceMorph(cardRef, fromRect, closing);
+    useEffect(()=>{
+        if(!PRIVATE_BUILD)return undefined;
+        const previous=document.activeElement;
+        cardRef.current?.querySelector("input[type=search]")?.focus({preventScroll:true});
+        return()=>{if(previous?.isConnected)previous.focus({preventScroll:true});};
+    },[]);
 
     useEffect(() => {
         const priorOverflow = document?.body?.style?.overflow ?? "";
@@ -3080,7 +3131,7 @@ const SettingsWorkspace = ({
     // On a phone the four categories share one row, each an icon over its name.
     // Side by side at 9.6rem each only two fitted, and nothing said the strip
     // scrolled to the other two.
-    const nav = (
+    const nav = PRIVATE_BUILD?<nav className="ef-control-nav" aria-label="Settings categories"><input className="ef-control-search" type="search" aria-label="Search settings" placeholder="Search settings" value={settingsQuery} onChange={e=>setSettingsQuery(e.target.value)}/>{controlGroups.map(([title,keys])=>{const pages=matchingSections.filter(s=>keys.includes(s.key));return pages.length?<div key={title} className="ef-control-nav-group"><span className="ef-control-kicker">{title}</span>{pages.map(s=><button type="button" key={s.key} aria-current={activeSection===s.key?"page":undefined} onClick={()=>{onSectionChange(s.key);setSettingsQuery("");}}>{s.label}</button>)}</div>:null;})}{!matchingSections.length&&<p className="ef-control-notice">No matching settings.</p>}</nav>:(
         <nav style={{ display: "flex", flexDirection: isMobile ? "row" : "column", gap: "0.35rem", overflowX: isMobile ? "auto" : "visible", padding: isMobile ? "0.65rem" : "0.75rem 0.65rem", scrollbarWidth: "none" }}>
             {SETTINGS_SECTIONS.map((section) => {
                 const selected = section.key === activeSection;
@@ -3120,7 +3171,7 @@ const SettingsWorkspace = ({
         </nav>
     );
 
-    const page = SETTINGS_SECTIONS.find((section) => section.key === activeSection);
+    const page = sectionList.find((section) => section.key === activeSection);
     const pageTitle = page?.label ?? "Settings";
     const pageDescription = page?.description ?? "";
 
@@ -3129,9 +3180,10 @@ const SettingsWorkspace = ({
             <div style={{ marginBottom: "0.2rem" }}>
                 <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
                     <span style={{ color: "var(--oh-ui-accent, #60a5fa)", fontSize: "0.95rem" }}>{page?.icon}</span>
-                    <span style={{ color: "#f8fafc", fontSize: "1.1rem", fontWeight: 800, letterSpacing: "-0.01em" }}>{pageTitle}</span>
+                    <span className={PRIVATE_BUILD?"ef-control-title":undefined} style={{ color: "#f8fafc", fontSize: "1.1rem", fontWeight: 800, letterSpacing: "-0.01em" }}>{pageTitle}</span>
                 </div>
                 <div style={{ color: "rgba(255,255,255,0.48)", fontSize: "0.72rem", marginTop: "0.2rem" }}>{pageDescription}</div>
+                {PRIVATE_BUILD&&<div className="ef-control-scope">{forGame&&["general","map","generation"].includes(activeSection)?"Application and campaign preferences":"Application preferences"} · {"Changes take effect as you edit, except where review is required."}</div>}
             </div>
 
             {activeSection === "general" && (
@@ -3158,11 +3210,14 @@ const SettingsWorkspace = ({
                     </>
                     )}
                 </SettingsSection>
-                {!isWebsiteBuild(import.meta.env) && (
+                </>
+            )}
+            {((!PRIVATE_BUILD&&activeSection==="general")||(PRIVATE_BUILD&&activeSection==="appearance"))&&!isWebsiteBuild(import.meta.env)&&(
                 <SettingsSection title="Interface appearance" description="Choose the colours of the main menu, the panels and the popups.">
                     <UiThemeSettings />
                 </SettingsSection>
-                )}
+            )}
+            {((!PRIVATE_BUILD&&activeSection==="general")||(PRIVATE_BUILD&&activeSection==="accessibility"))&&(
                 <SettingsSection title="Accessibility" description="Reduce automatic camera motion and map animations without changing simulation behavior.">
                     <Toggle
                     label="Reduce motion"
@@ -3176,11 +3231,12 @@ const SettingsWorkspace = ({
                     />
                     {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
                 </SettingsSection>
+            )}
+            {((!PRIVATE_BUILD&&activeSection==="general")||(PRIVATE_BUILD&&activeSection==="privacy"))&&(
                 <PrivacySection
                 discordPresenceOn={mapSettings.discordPresence}
                 onToggleDiscordPresence={() => updateMapSetting("discordPresence", MAP_SETTING_KEYS.discordPresence, !mapSettings.discordPresence)}
                 />
-                </>
             )}
 
             {activeSection === "sound" && (
@@ -3295,9 +3351,14 @@ const SettingsWorkspace = ({
             {activeSection === "ai" && (
                 <>
                 <FallbackListSection />
-                <ConnectionsSection />
+                {!PRIVATE_BUILD&&<ConnectionsSection />}
+                </>
+            )}
+            {PRIVATE_BUILD&&activeSection==="connections"&&<ConnectionsSection/>}
+            {PRIVATE_BUILD&&activeSection==="routing"&&<RoutingSection/>}
+            {((!PRIVATE_BUILD&&activeSection==="ai")||(PRIVATE_BUILD&&activeSection==="usage"))&&<RequestBudgetSection/>}
+            {((!PRIVATE_BUILD&&activeSection==="ai")||(PRIVATE_BUILD&&activeSection==="generation"))&&<>
                 <ReasoningSection />
-                <RequestBudgetSection />
                 <SettingsSection title="Generation behavior" description="Bound model waiting behavior without changing the deterministic fallback path.">
                     {forGame ? <PlayerFocusSetting /> : (
                         <div style={{ ...helperStyle, marginBottom: "0.8rem" }}>
@@ -3325,12 +3386,11 @@ const SettingsWorkspace = ({
                     Anthropic only. On: history consolidation runs through the Message Batches API at about half the price and lands a little later, applied between turns. Off (default): every task answers in the same call. Other providers are unaffected either way.
                     </div>
                 </SettingsSection>
-                </>
-            )}
+            </>}
 
             {activeSection === "advanced" && (
                 <>
-                <SettingsSection
+                {!PRIVATE_BUILD&&<SettingsSection
                 title="Per-task models"
                 description="Route individual AI tasks to a cheaper or a stronger model from your list. A task tries its pick first, then the list from the top, so it only fails when every model is used up."
                 right={(
@@ -3345,7 +3405,7 @@ const SettingsWorkspace = ({
                 )}
                 >
                     <TaskPicks />
-                </SettingsSection>
+                </SettingsSection>}
                 <SettingsSection
                 title="Telemetry"
                 description="What the AI debug console can show about every call."
@@ -3369,21 +3429,24 @@ const SettingsWorkspace = ({
                     A small 1-10 bar after each time skip, Game Master edit and interactive event. Ratings sit beside the call in the console and its exports.
                     </div>
                 </SettingsSection>
+                </>
+            )}
+            {((!PRIVATE_BUILD&&activeSection==="advanced")||(PRIVATE_BUILD&&activeSection==="network"))&&<>
                 {!import.meta.env.VITE_OH_WEB && (
-                    <SettingsSection title="Network" description="Other devices — the Android app, a browser on another computer — reach this server only while you say so.">
-                        <NetworkSharing />
+                    <SettingsSection title="Network" description={PRIVATE_BUILD?"This private build listens locally. LAN sharing and remote relays remain unavailable.":"Other devices — the Android app, a browser on another computer — reach this server only while you say so."}>
+                        {PRIVATE_BUILD?<div className="ef-control-notice">Local access only.</div>:<NetworkSharing />}
                     </SettingsSection>
                 )}
                 {!import.meta.env.VITE_OH_WEB && (
                     <SettingsSection title="Storage" description="What this server keeps on disk for you.">
-                        <DownloadCache />
+                        {PRIVATE_BUILD?<div className="ef-control-notice">Community download cache management is unavailable in this private build.</div>:<DownloadCache />}
                     </SettingsSection>
                 )}
-                <SettingsSection title="Diagnostics" description="The log a bug report needs. Copy it for Discord, save it for a GitHub issue.">
+            </>}
+            {activeSection==="advanced"&&<SettingsSection title="Diagnostics" description={PRIVATE_BUILD?"Local logging and diagnostic exports. Review sensitive campaign content before sharing.":"The log a bug report needs. Copy it for Discord, save it for a GitHub issue."}>
                     <DiagnosticsPanel />
-                </SettingsSection>
-                </>
-            )}
+                </SettingsSection>}
+            {PRIVATE_BUILD&&activeSection==="about"&&<><ErafieldAbout/><p className="ef-control-notice">Independent community and support destinations are not configured in this private build.</p></>}
         </div>
     );
 
@@ -3391,14 +3454,14 @@ const SettingsWorkspace = ({
     // is widened by the notch and the home indicator so neither covers the ←, the
     // ✕ or the bottom of the page.
     return createPortal(
-        <div role="dialog" aria-modal="true" aria-label="Game settings" className={leaving ? "oh-fade-out" : closing ? "oh-fade-out-slow" : fromRect ? undefined : "oh-fade-in"} style={{ alignItems: "center", background: "rgba(8,9,11,0.75)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? `calc(0.45rem + ${SAFE_TOP}) calc(0.45rem + ${SAFE_RIGHT}) calc(0.45rem + ${SAFE_BOTTOM}) calc(0.45rem + ${SAFE_LEFT})` : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000, contain: "strict" }}>
-            <div ref={cardRef} className="oh-ws-card" style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: isMobile ? "12px" : "18px", boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
+        <div role="dialog" aria-modal="true" aria-label="Game settings" onKeyDown={PRIVATE_BUILD?event=>{if(event.key!=="Tab")return;const nodes=[...event.currentTarget.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],summary,[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);if(nodes.length&&((event.shiftKey&&document.activeElement===nodes[0])||(!event.shiftKey&&document.activeElement===nodes.at(-1)))){event.preventDefault();(event.shiftKey?nodes.at(-1):nodes[0]).focus();}}:undefined} className={leaving ? "oh-fade-out" : closing ? "oh-fade-out-slow" : fromRect ? undefined : "oh-fade-in"} style={{ alignItems: "center", background: "rgba(8,9,11,0.75)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? `calc(0.45rem + ${SAFE_TOP}) calc(0.45rem + ${SAFE_RIGHT}) calc(0.45rem + ${SAFE_BOTTOM}) calc(0.45rem + ${SAFE_LEFT})` : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000, contain: "strict" }}>
+            <div ref={cardRef} className="oh-ws-card" data-ef-control={PRIVATE_BUILD?"":undefined} style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: isMobile ? "12px" : "18px", boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
                 <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", padding: "0.85rem 1.1rem" }}>
                     <button type="button" className="oh-tap" onClick={onBack} aria-label="Back to game menu" title="Back to game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>←</button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem 0.65rem" }}>
                             <span style={{ backgroundColor: "var(--oh-ui-accent, #3b82f6)", borderRadius: "3px", display: "inline-block", height: "1.05rem", width: "4px" }} />
-                            <span style={{ color: "#f8fafc", fontSize: "1.04rem", fontWeight: 800 }}>Settings</span>
+                            <span style={{ color: "#f8fafc", fontSize: "1.04rem", fontWeight: 800 }}>{PRIVATE_BUILD?(["ai","connections","routing","generation","usage"].includes(activeSection)?"Model Workbench":"Control Centre"):"Settings"}</span>
                             {forGame && context?.scenarioName && <span style={{ backgroundColor: "rgba(59,130,246,0.15)", border: "1px solid rgba(96,165,250,0.3)", borderRadius: "6px", color: "#93c5fd", fontSize: "0.7rem", fontWeight: 700, padding: "0.15rem 0.45rem" }}>{context.scenarioName}</span>}
                         </div>
                         <div style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.66rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -3410,7 +3473,7 @@ const SettingsWorkspace = ({
                     <button type="button" className="oh-tap" onClick={onClose} aria-label="Close settings" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1.1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>×</button>
                 </div>
                 <div style={{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "235px minmax(0, 1fr)", gridTemplateRows: isMobile ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", minHeight: 0 }}>
-                    <aside style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
+                    <aside className={PRIVATE_BUILD?"ef-control-rail":undefined} style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
                     <main style={{ minHeight: 0, overflowY: "auto", padding: isMobile ? "0.8rem" : "1.1rem 1.25rem 1.4rem", contain: "paint" }}>{content}</main>
                 </div>
             </div>
@@ -3670,7 +3733,7 @@ const SettingsMenu = ({
 
     const grid = { display: "grid", gap: "0.55rem", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))" };
     let panelContent = null;
-    if (activeQuickTab === "game") {
+    if(PRIVATE_BUILD){panelContent=<div className="ef-control-shortcuts"><button className="ef-control-button" onClick={()=>openSettingsSection("general")}>Control Centre</button><button className="ef-control-button" onClick={()=>openSettingsSection("ai")}>Model Workbench</button><button className="ef-control-button" onClick={()=>openSettingsSection("routing")}>Task routing</button>{typeof onOpenCampaignLore==="function"&&<button className="ef-control-button" onClick={()=>runAndClose(onOpenCampaignLore)}>Campaign Lore</button>}{typeof onOpenCheats==="function"&&<button className="ef-control-button" onClick={()=>runAndClose(onOpenCheats)}>Cheats</button>}{typeof onOpenDebugConsole==="function"&&<button className="ef-control-button" onClick={()=>runAndClose(onOpenDebugConsole)}>AI debug console</button>}{typeof onOpenGameManagement==="function"&&<button className="ef-control-button" onClick={()=>runAndClose(onOpenGameManagement)}>Game Management</button>}{typeof onOpenEvents==="function"&&<button className="ef-control-button" onClick={()=>runAndClose(onOpenEvents)}>Events / Timeline</button>}<button className="ef-control-button" onClick={()=>openSettingsSection("about")}>Help & about</button></div>;} else if (activeQuickTab === "game") {
         panelContent = (
             <QuickMenuPanel title="Game" description="Campaign identity and management actions.">
                 <ContextSummaryCard context={context} />
@@ -3747,6 +3810,7 @@ const SettingsMenu = ({
         <div
         ref={menuRef}
         className={`oh-menu-card ${menuEntrance}`}
+        data-ef-quick-menu={PRIVATE_BUILD?"":undefined}
         style={{
             ...baseStyle,
             // On the button's own corner: the menu is the button, grown.
@@ -3782,11 +3846,11 @@ const SettingsMenu = ({
                 <button type="button" className="oh-tap" onClick={() => onClose?.()} aria-label="Close game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.58)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2rem", justifyContent: "center", width: "2rem" }}>×</button>
             </div>
 
-            <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>
+            {!PRIVATE_BUILD&&<div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>
                 {QUICK_MENU_TABS.map((tab) => (
                     <QuickMenuTabButton key={tab.key} label={tab.label} selected={activeQuickTab === tab.key} onClick={() => setActiveQuickTab(tab.key)} fill={isMobile} />
                 ))}
-            </div>
+            </div>}
 
             <div key={activeQuickTab} className="oh-surface-in" style={{ flex: 1, minHeight: 0 }}>
                 {panelContent}

@@ -24,6 +24,6 @@ test("the website demo opens on the menu with no vault door and picks no theme",
   assert.match(setup, /\{withTheme && <Steps step=\{step\} \/>\}/);
 
   const settings = read("../Game/GameUI/settings.jsx");
-  assert.match(settings, /\{!isWebsiteBuild\(import\.meta\.env\) && \(\r?\n\s*<SettingsSection title="Interface appearance"/);
+  assert.match(settings, /\{\(\(!PRIVATE_BUILD&&activeSection==="general"\)\|\|\(PRIVATE_BUILD&&activeSection==="appearance"\)\)&&!isWebsiteBuild\(import\.meta\.env\)&&\(\r?\n\s*<SettingsSection title="Interface appearance"/);
   assert.match(settings, /\{!PRIVATE_BUILD && !isWebsiteBuild\(import\.meta\.env\) && \(\r?\n\s*<>\r?\n\s*\{\/\* The vault door shows/);
 });

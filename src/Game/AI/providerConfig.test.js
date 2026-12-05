@@ -804,3 +804,51 @@ test("a shared game's rounds are answered by the first entry that is no Agent an
   assert.equal(config.sharedRoundRefusal(), "");
   assert.equal(config.sharedRoundAnswerer().passedAgent, true);
 });
+
+test("Workbench batch writes canonical task picks once, preserves unrelated picks and inheritance",()=>{
+  startWithOneEntry();
+  const first=config.getFallbackList()[0],second=config.addEntry({connectionId:first.connectionId,model:"qa-model"});
+  store.set("ai_task_picks",JSON.stringify({catalystSummary:first.id,advisor:first.id,unknownLegacy:"keep"}));
+  const snapshot=config.getTaskRoutingSnapshot();
+  assert.equal(snapshot.tasks.length,40);
+  const oldSet=localStorage.setItem;let writes=0;localStorage.setItem=(k,v)=>{if(k==="ai_task_picks")writes++;oldSet(k,v);};
+  try{
+    config.applyTaskRoutingBatch([{key:"diplomacy",entryId:second},{key:"interactiveSummary",entryId:""}],{expectedVersion:snapshot.version});
+    assert.equal(writes,1);
+    const saved=JSON.parse(store.get("ai_task_picks"));assert.equal(saved.unknownLegacy,"keep");assert.equal(saved.advisor,first.id);assert.equal(saved.catalystSummary,undefined);
+    const group=config.getTaskRoutingSnapshot().tasks.find(t=>t.key==="chatActions");assert.equal(group.mode,"inherited");assert.equal(group.effectiveEntryId,second);
+    assert.throws(()=>config.applyTaskRoutingBatch([{key:"advisor",entryId:second}],{expectedVersion:snapshot.version}),/Configuration changed/);
+    const current=config.getTaskRoutingSnapshot();
+    assert.throws(()=>config.applyTaskRoutingBatch([{key:"advisor",entryId:second},{key:"bad",entryId:second}],{expectedVersion:current.version}),/Invalid task/);
+    assert.throws(()=>config.applyTaskRoutingBatch([{key:"advisor",entryId:"missing"}],{expectedVersion:current.version}),/Invalid task/);
+    assert.equal(writes,1);
+    assert.equal(config.getTaskPick("advisor"),first.id);
+    assert.ok(!JSON.stringify(current).includes("apiKey"));
+  }finally{localStorage.setItem=oldSet;}
+});
+test("Workbench review invalidates on reordering/removal; clear explicit pick restores native inheritance",()=>{
+  startWithOneEntry();const first=config.getFallbackList()[0],second=config.addEntry({connectionId:first.connectionId,model:"second"});
+  config.setTaskPick("countryStatSheet",first.id);config.setTaskPick("countryBriefing",second);
+  const old=config.getTaskRoutingSnapshot();config.moveEntry(second,0);
+  assert.throws(()=>config.applyTaskRoutingBatch([{key:"countryBriefing",entryId:""}],{expectedVersion:old.version}),/Configuration changed/);
+  const current=config.getTaskRoutingSnapshot();
+  config.applyTaskRoutingBatch([{key:"countryBriefing",entryId:""}],{expectedVersion:current.version});
+  assert.equal(config.getTaskRoutingSnapshot().tasks.find(t=>t.key==="countryBriefing").effectiveEntryId,first.id);
+  const beforeRemove=config.getTaskRoutingSnapshot();config.removeEntry(first.id);
+  assert.throws(()=>config.applyTaskRoutingBatch([{key:"countryBriefing",entryId:second}],{expectedVersion:beforeRemove.version}),/Configuration changed/);
+});
+
+test("Workbench preview includes indirect inherited effects without writes; malformed storage and duplicate tasks fail closed",()=>{
+  startWithOneEntry();const first=config.getFallbackList()[0],second=config.addEntry({connectionId:first.connectionId,model:"second"});
+  const before=store.get("ai_task_picks"), snapshot=config.getTaskRoutingSnapshot();
+  const changes=[{key:"diplomacy",entryId:second}];
+  const preview=config.previewTaskRoutingBatch(changes,{expectedVersion:snapshot.version});
+  assert.equal(store.get("ai_task_picks"),before);
+  assert.deepEqual(preview.map(r=>[r.key,r.direct,r.after.mode,r.after.effectiveEntryId]),[["diplomacy",true,"explicit",second],["chatActions",false,"inherited",second]]);
+  assert.throws(()=>config.applyTaskRoutingBatch([...changes,...changes],{expectedVersion:snapshot.version}),/Invalid task/);
+  assert.equal(store.get("ai_task_picks"),before);
+  store.set("ai_task_picks","{broken");
+  const invalid=config.getTaskRoutingSnapshot();
+  assert.throws(()=>config.applyTaskRoutingBatch(changes,{expectedVersion:invalid.version}),/Invalid stored task routing/);
+  assert.equal(store.get("ai_task_picks"),"{broken");
+});

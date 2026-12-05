@@ -233,6 +233,35 @@ test("a call after the Command Code setup goes to Command Code, with the key and
   assert.equal(JSON.parse(call.init.body).model, "z-ai/glm-5.3-flash");
 });
 
+test("private Command Code call uses the exact local native relay without a direct provider request", async () => {
+  const previous = window.location, realFetch = globalThis.fetch;
+  const calls = [];
+  try {
+    window.location = { origin: "http://127.0.0.1:4180", href: "http://127.0.0.1:4180/", protocol: "http:", hostname: "127.0.0.1" };
+    const local = loadSetup(true);
+    local.saveSetupChoice("commandcode", { apiKey: "fake-private-fixture-key" });
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push({url:String(url),init});
+      return new Response(JSON.stringify({choices:[{message:{content:"Synthetic relay answer."},finish_reason:"stop"}]}), {status:200,headers:{"content-type":"application/json"}});
+    };
+    const answer = await local.callAI("Synthetic system.", [{role:"user",parts:[{text:"Synthetic user."}]}], {});
+    assert.match(JSON.stringify(answer),/Synthetic relay answer/);
+    const sends=calls.filter(c=>c.url==="/api/ai/relay");
+    assert.equal(sends.length,1);
+    assert.ok(calls.every(c=>!c.url.startsWith("https://api.commandcode.ai/")));
+    const envelope=JSON.parse(sends[0].init.body);
+    assert.equal(envelope.url,"https://api.commandcode.ai/provider/v1/chat/completions");
+    assert.equal(envelope.method,"POST");
+    assert.equal(envelope.headers.Authorization,"Bearer fake-private-fixture-key");
+    assert.equal(envelope.payload.model,"z-ai/glm-5.3-flash");
+    window.location={origin:"http://localhost:3000",href:"http://localhost:3000/",protocol:"http:",hostname:"localhost"};
+    const count=calls.length;
+    await assert.rejects(()=>local.callAI("Synthetic system.", [{role:"user",parts:[{text:"Synthetic user."}]}], {}),/requires the local erafield server/);
+    assert.equal(calls.filter(c=>c.url==="/api/ai/relay").length,1);
+    assert.ok(calls.slice(count).every(c=>!c.url.startsWith("https://api.commandcode.ai/")));
+  } finally { window.location=previous;globalThis.fetch=realFetch; }
+});
+
 test("the Custom card: any provider, a local server to start with, and full settings", () => {
   const html = render({ initialChoice: "custom" });
   assert.match(html, /<select id="[^"]+-provider" data-no-translate="true"/);

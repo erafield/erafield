@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isLoopbackAddress, relayTargetAllowed } from "./security.js";
+import { ACCEPTANCE_STATUS, createProviderAcceptance } from "./erafieldProviderAcceptance.js";
 
 export const ORIGIN = "http://127.0.0.1:4180";
 export const HOST = "127.0.0.1:4180";
@@ -26,14 +27,17 @@ function providerOrigin(value) {
       url.port === "4180") throw new Error("Invalid reviewed AI provider origin.");
   return url.origin;
 }
-export function createPrivateNetworkPolicy(record = null) {
-  if (record !== null && (!record || record.status !== "approved-private-provider-origins" ||
+export function createPrivateNetworkPolicy(record = null, options = {}) {
+  const acceptance = record?.status === ACCEPTANCE_STATUS
+    ? createProviderAcceptance(record, { ...options, validateOrigin: providerOrigin }) : null;
+  if (!acceptance && record !== null && (!record || record.status !== "approved-private-provider-origins" ||
       !nonblank(record.reviewedBy) || !nonblank(record.evidence) ||
       !Array.isArray(record.origins) || record.origins.length > 32)) {
     throw new Error("Invalid private AI provider review record.");
   }
   const origins = new Set((record?.origins ?? []).map(providerOrigin));
   function allowsProvider(target, method = "POST") {
+    if (acceptance) return acceptance.allows(target, method);
     try {
       const url = new URL(target);
       return ["GET", "POST"].includes(method) && !url.username && !url.password && !url.hash &&
@@ -57,7 +61,7 @@ export function createPrivateNetworkPolicy(record = null) {
       if (url.protocol === "data:" || target === "about:blank") return true;
       if (url.protocol === "blob:") return url.origin === ORIGIN;
       if (url.origin === ORIGIN && !url.username && !url.password) return true;
-      return resourceType === "xhr" &&
+      return !acceptance && resourceType === "xhr" &&
         allowsProvider(url.href, method === "OPTIONS" ? "GET" : method);
     } catch { return false; }
   }
@@ -86,7 +90,7 @@ export function createPrivateNetworkPolicy(record = null) {
     }
     return next();
   }
-  return Object.freeze({ allowsProvider, allowsRendererRequest, blockedRoute, middleware, csp });
+  return Object.freeze({ allowsProvider, allowsRendererRequest, blockedRoute, middleware, csp, providerAcceptance: acceptance });
 }
 export function loadPrivateNetworkPolicy(dataDir) {
   if (!path.isAbsolute(dataDir)) throw new Error("Absolute private data directory required.");
@@ -97,12 +101,13 @@ export function loadPrivateNetworkPolicy(dataDir) {
     if (error.code === "ENOENT") return createPrivateNetworkPolicy();
     throw error;
   }
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 16384) {
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 16384) {
     throw new Error("Invalid private AI provider review file.");
   }
-  const record = JSON.parse(fs.readFileSync(file, "utf8"));
+  const recordBytes = fs.readFileSync(file);
+  const record = JSON.parse(recordBytes.toString("utf8"));
   if (record === null) throw new Error("Invalid private AI provider review record.");
-  return createPrivateNetworkPolicy(record);
+  return createPrivateNetworkPolicy(record, { dataDir, recordFile: file, recordBytes });
 }
 export function installRendererNetworkPolicy(session, policy) {
   session.webRequest.onBeforeRequest((details, callback) => {

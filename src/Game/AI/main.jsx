@@ -684,6 +684,16 @@ async function providerFetch(url, options = {}) {
     const origin = endpointOrigin(url);
     const send = (route, request) => observeProviderTransport(route, request, options.onTransport, {streamRequested: options.payload?.stream === true});
 
+    // The independent desktop uses one native relay for compatible providers.
+    // Do not try a direct request first: a browser retry could bypass the
+    // reviewed acceptance journal or duplicate a billable attempt.
+    const privateDesktop = import.meta.env.VITE_ERAFIELD_PRIVATE_DESKTOP;
+    if (privateDesktop === true || privateDesktop === "1") {
+        if (typeof window === "undefined" || window.location.origin !== "http://127.0.0.1:4180") {
+            throw new Error("Private desktop provider relay requires the local erafield server.");
+        }
+        return send("relay", () => relayFetch(url, options));
+    }
     if (PAGE_IS_LOCAL && relayOnlyOrigins.has(origin)) {
         return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
     }

@@ -146,6 +146,7 @@ import { createStandInLeases } from "./standInLeases.js";
 import { ENGINE_CREDENTIAL_HEADER, hostedWriteRefusal } from "./oneWriter.js";
 import { createDiscordPresence, DISCORD_APPLICATION_ID, normalizePresence } from "./discordPresence.js";
 import { HOST as PRIVATE_HOST, loadPrivateNetworkPolicy } from "./erafieldNetworkPolicy.js";
+import { acceptanceLookup } from "./erafieldProviderAcceptance.js";
 import { verifyPrivateFmg } from "./erafieldFmgAssets.js";
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -1521,8 +1522,12 @@ const RELAY_TIMEOUT_MS = Number(process.env.OH_RELAY_TIMEOUT_MS) || 600000;
 const relayTransport = (target) => (target.protocol === "https:" ? https : http);
 // Checks where a NAME resolves, which relayTargetAllowed cannot (security.js).
 const relayLookup = metadataGuardedLookup(dns.lookup);
+const reviewedProvider = erafieldNetworkPolicy?.providerAcceptance;
+const reviewedLookup = acceptanceLookup(relayLookup);
+const relayJsonParser = reviewedProvider
+  ? express.json({ limit: reviewedProvider.maxRequestBytes + 32768 }) : largeJsonParser;
 
-app.post("/api/ai/relay", largeJsonParser, async (req, res) => {
+app.post("/api/ai/relay", relayJsonParser, async (req, res) => {
   const controller = new AbortController();
   let completed = false;
   let timedOut = false;
@@ -1585,6 +1590,18 @@ app.post("/api/ai/relay", largeJsonParser, async (req, res) => {
       upstreamHeaders[key.toLowerCase()] = value;
     }
     if (body !== undefined) upstreamHeaders["content-length"] = Buffer.byteLength(body);
+    if (reviewedProvider) {
+      try {
+        // Reserve each attempted request before making any upstream connection.
+        // Refusal, cancellation, retry and restart do not refund a reservation.
+        reviewedProvider.reserve({ url: target, method, headers, payload, body });
+      } catch (error) {
+        res.setHeader(RELAY_REFUSED_HEADER, "refused");
+        // The journal and validation errors contain no prompts or credentials.
+        // Filesystem failures may carry local paths; never echo those here.
+        return sendError(res, 403, new Error(error.code ? "Provider acceptance journal is unavailable." : error.message));
+      }
+    }
 
     const upstream = await new Promise((resolve, reject) => {
       // http.request does not follow redirects at all, which is the behaviour
@@ -1596,7 +1613,8 @@ app.post("/api/ai/relay", largeJsonParser, async (req, res) => {
         method: requestMethod,
         headers: upstreamHeaders,
         signal: controller.signal,
-        lookup: relayLookup,
+        lookup: reviewedProvider ? reviewedLookup : relayLookup,
+        ...(reviewedProvider ? { family: 4, agent: false, rejectUnauthorized: true } : null),
       }, resolve);
       // Whatever fails before the endpoint has answered is the connection's
       // (refused, no such host, reset, a broken handshake), and is said so

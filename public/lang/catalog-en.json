@@ -22503,5 +22503,6 @@
   "Window position and size. Arrow keys move; Shift plus arrow keys resize.",
   "Worldwright tools",
   "Choose a section",
-  "Settings section"
+  "Settings section",
+  "Private desktop provider relay requires the local erafield server."
 ]

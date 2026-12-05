@@ -423,7 +423,7 @@ const UNIT_TYPE_SET = new Set(UNIT_TYPES);
 // "pending" = a player deployment awaiting AI resolution (rendered translucent).
 export const UNIT_STATUSES = ["idle", "moving", "engaged", "defeated", "pending"];
 const UNIT_STATUS_SET = new Set(UNIT_STATUSES);
-const UNIT_SOURCE_SET = new Set(["player", "ai", "scenario"]);
+const UNIT_SOURCE_SET = new Set(["player", "ai", "scenario", "admin"]);
 // What a formation is DOING, as distinct from `status`, which is its lifecycle.
 // Posture is what makes the map readable at a glance — "massing" on a border and
 // "exercise" on the same border are the same counter and a completely different

@@ -384,11 +384,11 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
     const isMobile = useIsMobile();
     // The Groups tool exists only while the game has groups switched on.
     const groupsOn = useActiveFeatures().groups?.enabled !== false;
-    const forcePicking = tool === "forces" && ["deploy", "admin-place"].includes(forceMode);
+    const forcePicking = tool === "forces" && ["deploy", "admin-place", "admin-create"].includes(forceMode);
     useEffect(() => subscribeUnits(() => setForceMode(getInteractionMode().kind)), []);
     // Disarm a map placement when explicitly leaving its administrative tool or campaign.
     useEffect(() => () => {
-        if (tool === "forces" && ["idle", "deploy", "admin-place"].includes(getInteractionMode().kind)) clearInteractionMode();
+        if (tool === "forces" && ["idle", "deploy", "admin-place", "admin-create"].includes(getInteractionMode().kind)) clearInteractionMode();
     }, [tool]);
 
     const refresh = async () => {

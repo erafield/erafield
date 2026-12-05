@@ -1103,6 +1103,13 @@ const WorldMap = ({ isGlobe = false }) => {
       return;
     }
 
+    // A draft position only: creation still requires native review and Apply.
+    if (mode.kind === "admin-create") {
+      clearInteractionMode();
+      mode.onPoint?.({lng:clicked.lng,lat:clicked.lat});
+      return;
+    }
+
     if (mode.kind === "admin-place") {
       clearInteractionMode();
       const cleared = getInteractionMode();

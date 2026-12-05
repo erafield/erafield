@@ -49,7 +49,7 @@ test("Force Manager is a single embedded panel; saves do not dismiss it and map-
   assert.doesNotMatch(forces,/setOpen\(false\)|if \(saved\) onClose\(\)/);
   assert.match(forces,/setSavedNotice\(true\)/);
   assert.match(cheats,/hidden=\{Boolean\(clickMode\) \|\| forcePicking\}/);
-  assert.match(cheats,/tool === "forces" && \["deploy", "admin-place"\]\.includes\(forceMode\)/);
+  assert.match(cheats,/tool === "forces" && \["deploy", "admin-place", "admin-create"\]\.includes\(forceMode\)/);
   assert.match(shell,/hidden=\{hidden\}/);
   assert.match(main,/embeddedHost=\{forceHost\}/);
   assert.match(cheats,/visitedCountry && <div className="oh-cheats-tool" hidden=\{tool!=="edit-country"\}/);

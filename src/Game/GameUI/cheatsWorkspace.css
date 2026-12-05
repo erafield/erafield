@@ -201,3 +201,13 @@
 .ef-gm-discussion-actions span{font-size:.7rem;color:var(--ef-text-secondary,var(--oh-ui-muted))}
 .ef-gm-discussion .ef-button{min-height:32px;font-size:.72rem}
 @container(max-width:760px){.ef-gm-discussion-dates{grid-template-columns:repeat(2,minmax(0,1fr))}.ef-gm-discussion-dates>button{grid-column:1/-1}.ef-gm-discussion-question,.ef-gm-discussion-answer{margin-inline:0}}
+
+/* Explicit administrative spawn review; separate from player deployment. */
+.ef-admin-formation{margin:0 0 12px;padding:10px;min-width:0;background:var(--ef-surface-raised,var(--oh-ui-overlay-card));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,8px)}
+.ef-admin-formation>summary{cursor:pointer;font:500 1.05rem/1.3 var(--ef-font-editorial,inherit);color:var(--ef-text,var(--oh-ui-text))}
+.ef-admin-formation-fields{margin-top:10px}
+.ef-admin-formation-fields :is(input,textarea,select){min-width:0;width:100%;box-sizing:border-box;color:var(--ef-text,var(--oh-ui-text));background:var(--ef-surface-inset,var(--oh-ui-overlay-strong));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:6px;padding:6px;font:inherit}
+.ef-admin-formation-review{margin:10px 0 0;padding:10px;min-width:0;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:6px;overflow-wrap:anywhere;font-size:.75rem}
+.ef-admin-formation-review h3{margin:0 0 6px;font:500 1.05rem var(--ef-font-editorial,inherit)}
+.ef-admin-formation-review pre{max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.68rem}
+.ef-admin-formation .ef-button{min-height:32px;font-size:.73rem}

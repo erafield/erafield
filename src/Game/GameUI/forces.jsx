@@ -27,6 +27,7 @@ import { UNIT_STATUSES, UNIT_TYPES } from "../../runtime/gameState.js";
 import { OWN_TYPE, projectForceRegistry, forceOwners, formationDraft, formationDraftDirty, formationTypeChoices, prepareFormationRepair } from "./forceRegistry.js";
 import { uiString } from "../../runtime/translator.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AdminFormationPanel from "./AdminFormationPanel.jsx";
 import { ensurePolityNames, polityDisplayName, subscribePolityNames } from "../../runtime/polityNames.js";
 import { SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
@@ -73,12 +74,14 @@ export const POSTURE_LABEL = {
 const MODE_HINT = {
   deploy: "Click the map to place your unit",
   "admin-place": "Click the map to move this unit",
+  "admin-create": "Click the map to set the draft formation position",
   "structure-place": "Click the map where this structure really is",
 };
 // The same instruction where there is no mouse to click with.
 const TOUCH_MODE_HINT = {
   deploy: "Tap the map to place your unit",
   "admin-place": "Tap the map to move this unit",
+  "admin-create": "Tap the map to set the draft formation position",
   "structure-place": "Tap the map where this structure really is",
 };
 
@@ -482,6 +485,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
             )}
           </div>
 
+          {PRIVATE_BUILD&&<AdminFormationPanel key={context} disabled={turnRunning||readOnly||saving} onFocus={flyTo}/>}
           <section className="ef-force-registry" aria-label="Formation registry">
             <div className="ef-force-filters">
               <input type="search" aria-label="Search formations" placeholder="Search formations, owners, composition..." value={filters.query} onChange={e=>setFilter("query",e.target.value)} style={fieldStyle}/>

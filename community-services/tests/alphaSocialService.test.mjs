@@ -18,6 +18,7 @@ function fixture({guard=true,sqlError=null,invalidResult=false,revokeDuring=fals
  const pool={async connect(){events.push('connect');return {
   async query(sql,args){
    if(sql.trimStart().startsWith('WITH r AS')){events.push('guard');assert.deepEqual(args,['erafield_social_login','erafield_social_writer']);return {rows:[{ok:guard}]};}
+   if(sql==='SELECT 1'){events.push('probe');assert.deepEqual(args,[]);return {rows:[{'?column?':1}]};}
    if(sql.includes(' FROM erafield_social_bridge.list_bookmarks(')||sql.startsWith('SELECT erafield_social_bridge.submit_report(')){events.push('write');params.push(args);if(sqlError)throw Object.assign(Error(sqlError),{code:'23514'});return {rows:sql.includes('list_bookmarks(')?[]:[{result:invalidResult?null:reportId}]};}
    if(sql.startsWith('SELECT erafield_social_bridge.set_')){events.push('write');params.push(args);if(sqlError)throw Object.assign(Error(sqlError),{code:'23514'});return {rows:[{result:invalidResult?null:args[8]}]};}
    if(/^BEGIN|^SET LOCAL|^ROLLBACK|^COMMIT/.test(sql)){events.push(sql.split(' ')[0]);return {rows:[],command:sql.split(' ')[0]};}
@@ -32,7 +33,16 @@ test('exact canonical context and typed parameterized mutation only; committed b
  assert.deepEqual(x.params,[[issuer,subject,sessionId,accountId,'0',false,now/1000+120,scenarioId,4]]);
  assert.deepEqual(x.stats(),{claims:1,reads:2});assert.ok(x.events.indexOf('guard')<x.events.indexOf('write'));assert.ok(x.events.includes('COMMIT'));
  const b=await x.handle(req({scenarioId,enabled:false},'/v1/workshop/bookmark'));assert.deepEqual(await b.json(),{schemaVersion:1,enabled:false});
- assert.deepEqual(Object.keys(x.repository).sort(),['bookmark','bookmarks','rate','report']);
+ assert.deepEqual(Object.keys(x.repository).sort(),['bookmark','bookmarks','probe','rate','report']);
+});
+test('readiness probe checks the restricted role before a fixed SELECT and never exposes SQL mutation',async()=>{
+ const x=fixture();assert.equal(await x.repository.probe(),true);
+ assert.ok(x.events.indexOf('guard')<x.events.indexOf('probe'));
+ assert.ok(x.events.indexOf('probe')<x.events.indexOf('COMMIT'));
+ assert.equal(x.events.includes('write'),false);assert.deepEqual(x.params,[]);
+ const y=fixture({guard:false});
+ await assert.rejects(y.repository.probe(),/UNSAFE_RUNTIME_DATABASE_ROLE/);
+ assert.ok(y.events.includes('ROLLBACK'));assert.ok(!y.events.includes('probe'));assert.ok(!y.events.includes('COMMIT'));
 });
 test('client actor/session injection, duplicate keys, invalid input and missing auth rejected before provider or SQL',async()=>{
  const x=fixture();

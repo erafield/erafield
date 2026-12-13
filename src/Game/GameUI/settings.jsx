@@ -122,6 +122,7 @@ import { PHYSICAL_ATLAS_STYLES, MAP_RENDER_QUALITIES, normalizePhysicalAtlas, no
 import AtlasIcon from "./AtlasIcon.jsx";
 import { createConnectionDraft, changeConnectionDraft, changeDraftProvider, connectionDraftDirty, connectionDraftHasProviderData, planConnectionSave, commitConnectionDraft } from "./connectionDraft.js";
 import ErafieldAbout from "./ErafieldAbout.jsx";
+import { ErafieldVersionStamp } from "./ErafieldVersion.jsx";
 import ModelTaskRouting from "./ModelTaskRouting.jsx";
 import "./controlCentre.css";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
@@ -3947,6 +3948,7 @@ const SettingsMenu = ({
             <section className="ef-game-menu-group" aria-label="Support">
                 {<GameMenuShortcut icon="info" label="Help & about" description="Information and support" onClick={()=>openSettingsSection("about")} />}
             </section>
+            <ErafieldVersionStamp placement="game"/>
         </div>;
     } else if (activeQuickTab === "game") {
         panelContent = (

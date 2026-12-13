@@ -1,5 +1,6 @@
 import React from "react";
 import AtlasIcon from "./AtlasIcon.jsx";
+import { ErafieldVersionDetails } from "./ErafieldVersion.jsx";
 
 // Product identity is distinct from source attribution and distribution approval.
 export default function ErafieldAbout() {
@@ -14,6 +15,7 @@ export default function ErafieldAbout() {
         <AtlasIcon name="info" />
       </div>
       <p>Independent historical and alternate-history strategy project.</p>
+      <ErafieldVersionDetails/>
       <p className="ef-caption">
         Based on Open Historia by Nicholas Krol and contributors. Source code is licensed under AGPL-3.0-or-later; other materials retain their own licenses.
       </p>

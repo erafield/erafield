@@ -10,3 +10,7 @@ This subtree is the canonical private development home for erafield Community Se
 - Original 32 migrations and eight candidate access SQL files are retained; candidate SQL is not proof of actual application.
 
 The repository includes the public CA certificate used by the reviewed R6 package, not its private key. Some historical integration tests require separately reviewed local QA fixtures. Do not replace missing fixture evidence with an automatic skip or relaxed assertion.
+
+## Native Auth header correction (2026-12-13)
+
+The original closure inventory above is historical. The matching Node/Electron Auth transport correction re-pins exactly one runtime module; all other source/dependency rows and package notices are unchanged. Current source closure inventory SHA-256: e76f5953180d7fec9738243731604a6d018c727f49c648b81b1e2ad02b3f51ec. Closure file SHA-256: 0b6808d9442e8edf6da6973305d6825f04b1b19e71a49d8c64b150997c4c8299. Source re-pin receipt SHA-256: 0cce1bb6d0f9e7edb4c72c69e6b5a22b43ecde9eb2f197941bc75f892fe6c73e. These are source-only pins, not native launch or successful account acceptance. Reconstruct the stage using the new reviewed closure digest; the previously installed client is unchanged.

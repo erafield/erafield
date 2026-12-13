@@ -11,7 +11,7 @@ import {validConnectedSocialURL,readConnectedAdmission} from "./erafieldConnecte
 import {createConnectedRequestClassifier} from "./erafieldConnectedMainGuard.mjs";
 const phase=phase=>({phase}),key="sb_publishable_test",auth="dojiwnpjggufhpimpzmz.supabase.co",api="api.erafield.net",bearer="Bearer aaa.bbb.ccc";
 const options=(host,method,headers)=>({method,agent:false,family:4,autoSelectFamily:false,servername:host,rejectUnauthorized:true,minVersion:"TLSv1.2",maxHeaderSize:16384,lookup(){},signal:new AbortController().signal,headers:{accept:"application/json","accept-encoding":"identity","cache-control":"no-store",...headers}});
-const aheaders={apikey:key,authorization:"Bearer "+key,"content-type":"application/json;charset=UTF-8","x-supabase-api-version":"2024-01-01","x-client-info":"supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node,"content-length":"123"};
+const aheaders={apikey:key,authorization:"Bearer "+key,"content-type":"application/json;charset=UTF-8","x-supabase-api-version":"2024-01-01","x-client-info":"supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node+(process.versions.electron?"; framework=electron; framework-version="+process.versions.electron:""),"content-length":"123"};
 const classifiers=(flags={})=>createConnectedRequestClassifier({mode:"account-only",publishableKey:key,...flags});
 const req=(classify,host,route,method,headers)=>classify(new URL("https://"+host+route),options(host,method,headers),true);
 test("exact native request admission for declared lifecycle only",()=>{

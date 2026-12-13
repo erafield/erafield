@@ -67,7 +67,7 @@ function fixture(config={}){
  };
  const createClient=(_url,_key,options)=>{
   clientOptions=options;fetcher=options.global.fetch;
-  function send(path,body,method='POST',authorization=publicAuth){return fetcher(issuer+path,{method,headers:{apikey:key,authorization,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node},...(body===null?{}:{body:JSON.stringify(body)})});}
+  function send(path,body,method='POST',authorization=publicAuth){return fetcher(issuer+path,{method,headers:{apikey:key,authorization,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+(process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'')},...(body===null?{}:{body:JSON.stringify(body)})});}
   return {auth:{
    async resetPasswordForEmail(email,{captchaToken}){const r=await send(recover,{email,code_challenge:null,code_challenge_method:null,gotrue_meta_security:{captcha_token:captchaToken}});return r.ok?{data:{},error:null}:{data:null,error:{code:'user_not_found'}};},
    async verifyOtp({email,token:code,type,options}){const r=await send(verify,{email,token:code,type,options,gotrue_meta_security:{captcha_token:options.captchaToken}});if(config.verifyHang)await new Promise(()=>{});return r.ok?{data:{session:{access_token:token}},error:null}:{data:{session:null},error:{code:'otp_expired'}};},

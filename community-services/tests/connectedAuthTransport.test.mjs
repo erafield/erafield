@@ -13,7 +13,7 @@ const password='/auth/v1/token?grant_type=password',refresh='/auth/v1/token?gran
 const opts={method:'POST',credentials:'omit',cache:'no-store',redirect:'error'};
 const credentials={email:'fixture@example.invalid',password:'fixture-only',gotrue_meta_security:{}};
 function req(path,body=credentials,extra={}){
- return new Request(provider+path,{...opts,headers:{apikey:key,authorization:'Bearer '+(path===logout?token:key),'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node},...(path===logout?{}:{body:JSON.stringify(body)}),...extra});
+ return new Request(provider+path,{...opts,headers:{apikey:key,authorization:'Bearer '+(path===logout?token:key),'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+(process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'')},...(path===logout?{}:{body:JSON.stringify(body)}),...extra});
 }
 const user={id:subject,aud:'authenticated',role:'authenticated',email:'fixture@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-12T00:00:00Z'};
 const session=()=>({access_token:token,refresh_token:'fixture-refresh',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user});
@@ -29,7 +29,7 @@ function fixture(config={}){
    setImmediate(()=>{const s=new PassThrough();s.statusCode=status;s.rawHeaders=config.headers??(isLogout?['Content-Length','0']:['Content-Type','application/json; charset=utf-8','Content-Length',String(content.length),'X-Supabase-Api-Version','2024-01-01']);s.complete=config.complete??true;cb(s);if(!s.destroyed)s.end(content);});
   });};return r;
  };
- return {transport:createConnectedAuthTransport({publishableKey:key,lookup,request}),stats:()=>({calls,ended,destroyed,last,routes:[...routes]})};
+ return {transport:createConnectedAuthTransport({publishableKey:key,productionAccounts:config.productionAccounts??false,lookup,request}),stats:()=>({calls,ended,destroyed,last,routes:[...routes]})};
 }
 test('exact refresh request accepted and restricted input rejected before network',async()=>{
  const f=fixture();
@@ -110,4 +110,24 @@ test('account-only runtime does not expose content or journal authority and perm
  owned=false;assert.equal((await x.accountRuntime.signIn(credentials.email,credentials.password)).phase,'unavailable');
  owned=true;assert.equal((await x.accountRuntime.sessionClient.verify()).phase,'unavailable');
  assert.equal(x.accountRuntime.sessionClient.getState().account,null);x.dispose();assert.equal(unsubscribed,1);
+});
+
+test('exact runtime metadata required for Node and Electron before any synthetic request',async()=>{
+ const old=Object.getOwnPropertyDescriptor(process.versions,'electron'),plain='supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node,electron=plain+'; framework=electron; framework-version=44.1.1';
+ const setElectron=v=>{if(v===undefined)delete process.versions.electron;else Object.defineProperty(process.versions,'electron',{value:v,configurable:true,enumerable:true});};
+ const f=fixture({productionAccounts:true});
+ const cases=[[password,{...credentials,gotrue_meta_security:{captcha_token:'fixture-only'}}],[refresh,{refresh_token:'fixture-refresh'}],['/auth/v1/signup',{email:'fixture@example.invalid',password:'Fixture!1234',data:{},gotrue_meta_security:{captcha_token:'fixture-only'},code_challenge:null,code_challenge_method:null}],['/auth/v1/verify',{email:'fixture@example.invalid',token:'12345678',type:'email',options:{captchaToken:'fixture-only'},gotrue_meta_security:{captcha_token:'fixture-only'}}],[logout,null]];
+ function withInfo(route,body,info){const input=req(route,body),headers=new Headers(input.headers);headers.set('x-client-info',info);return req(route,body,{headers});}
+ try{
+  setElectron(undefined);
+  for(const [route,body] of cases){assert.equal((await f.transport.request(withInfo(route,body,plain))).status,route===logout?204:200);await assert.rejects(f.transport.request(withInfo(route,body,electron)));}
+  assert.equal(f.stats().calls,cases.length);
+  setElectron('44.1.1');
+  for(const [route,body] of cases){
+   assert.equal((await f.transport.request(withInfo(route,body,electron))).status,route===logout?204:200);
+   assert.equal(f.stats().last.options.headers['X-Client-Info'],electron);
+   for(const info of [plain,electron.replace('2.120.0','2.120.1'),electron.replace('44.1.1','44.1.0'),electron.replace('framework=electron','framework=browser'),electron.replace('runtime-version='+process.versions.node,'runtime-version=0.0.0'),electron+'; extra=1',electron.replace('; framework=electron; framework-version=44.1.1','; framework-version=44.1.1; framework=electron')])await assert.rejects(f.transport.request(withInfo(route,body,info)));
+  }
+  assert.equal(f.stats().calls,2*cases.length);
+ }finally{f.transport.dispose();if(old)Object.defineProperty(process.versions,'electron',old);else delete process.versions.electron;}
 });

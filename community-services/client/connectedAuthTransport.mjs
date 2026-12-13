@@ -17,6 +17,9 @@ const bounded=(v,max)=>typeof v==='string'&&v.length>0&&Buffer.byteLength(v,'utf
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const allowedHeaders=new Set(['apikey','authorization','content-type','x-client-info','x-supabase-api-version','accept']);
 const jsonType=v=>typeof v==='string'&&/^application\/json(?:;\s*charset=utf-8)?$/i.test(v);
+// Exact pinned SDK metadata for the current trusted main-process runtime.
+const authClientInfo=()=>'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+
+ (process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'');
 function route(input,key,productionAccounts,lifecycleMode,authorizeLifecycle){
  check(input instanceof Request&&!input.signal.aborted&&(lifecycleMode!==null?['POST','PUT'].includes(input.method):input.method==='POST')&&input.redirect==='error'&&input.credentials==='omit'&&input.cache==='no-store');
  const u=new URL(input.url),p=u.pathname+u.search;
@@ -26,7 +29,7 @@ function route(input,key,productionAccounts,lifecycleMode,authorizeLifecycle){
  check(logout||lifecycleMode==='recovery'&&p==='/auth/v1/user'?tokenShape(auth):auth==='Bearer '+key);
  check(jsonType(input.headers.get('content-type'))&&(!input.headers.has('accept')||input.headers.get('accept')==='application/json'));
  const version=input.headers.get('x-supabase-api-version'),info=input.headers.get('x-client-info');
- check(version==='2024-01-01'&&info==='supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node);
+ check(version==='2024-01-01'&&info===authClientInfo());
  check(logout?!input.body:!!input.body);
  return {u,p,logout,productionAccounts,lifecycleMode,authorizeLifecycle,method:input.method,auth,headers:{apikey:key,authorization:auth,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':version,'X-Client-Info':info,Accept:'application/json','Accept-Encoding':'identity','Cache-Control':'no-store'}};
 }

@@ -16,6 +16,10 @@ function headerMap(value){
  return map;
 }
 const exact=(h,keys)=>h.size===keys.length&&keys.every(k=>h.has(k));
+// Match the pinned SDK's Node/Electron main-process metadata exactly.
+// Do not accept plain Node metadata from an Electron runtime or arbitrary suffixes.
+const authClientInfo=()=>"supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node+
+ (process.versions.electron?"; framework=electron; framework-version="+process.versions.electron:"");
 export function classifyAccountOnlyRequest(url,options,{publishableKey,https,productionAccounts=false,recoveryEnabled=false,socialEnabled=false}={}){
  try{
   // Preserve ordinary configured-provider semantics for NON-Community targets.
@@ -47,7 +51,7 @@ export function classifyAccountOnlyRequest(url,options,{publishableKey,https,pro
   const recoveryRoute=productionAccounts===true&&recoveryEnabled===true&&["/auth/v1/recover","/auth/v1/user","/auth/v1/verify"].includes(route);
   const oauthRoute=productionAccounts===true&&socialEnabled===true&&route==="/auth/v1/token?grant_type=pkce";
   const update=recoveryRoute&&route==="/auth/v1/user";
-  if(options.method!==(update?"PUT":"POST")||!(authRoutes.has(route)||accountRoute||recoveryRoute||oauthRoute)||!keyShape(publishableKey)||!exact(h,[...common,"apikey","authorization","content-type","x-supabase-api-version","x-client-info","content-length"])||h.get("apikey")!==publishableKey||h.get("content-type")!=="application/json;charset=UTF-8"||h.get("x-supabase-api-version")!=="2024-01-01"||h.get("x-client-info")!=="supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node)return "deny";
+  if(options.method!==(update?"PUT":"POST")||!(authRoutes.has(route)||accountRoute||recoveryRoute||oauthRoute)||!keyShape(publishableKey)||!exact(h,[...common,"apikey","authorization","content-type","x-supabase-api-version","x-client-info","content-length"])||h.get("apikey")!==publishableKey||h.get("content-type")!=="application/json;charset=UTF-8"||h.get("x-supabase-api-version")!=="2024-01-01"||h.get("x-client-info")!==authClientInfo())return "deny";
   const n=h.get("content-length"),logout=route.endsWith("logout?scope=local");
   if(logout)return n==="0"&&bearer(h.get("authorization"))?"community-auth":"deny";
   return /^[1-9][0-9]{0,4}$/.test(n)&&Number(n)<=16384&&(update?bearer(h.get("authorization")):h.get("authorization")==="Bearer "+publishableKey)?"community-auth":"deny";

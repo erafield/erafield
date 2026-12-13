@@ -9,8 +9,8 @@ const root = new URL("../", import.meta.url);
 const workflowPath = ".github/workflows/erafield-private-release.yml";
 const read = relative => fs.readFileSync(new URL(relative, root), "utf8").replace(/\r\n/g, "\n");
 
-test("only the two manually dispatched Erafield workflows are active", () => {
-  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-deploy-website.yml", "erafield-private-release.yml"]);
+test("only the four explicitly allowlisted manually dispatched erafield workflows are active", () => {
+  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-beta-release.yml", "erafield-deploy-website.yml", "erafield-private-release.yml", "erafield-stable-release.yml"]);
   const text = read(workflowPath);
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
   assert.match(triggers, /^\non:\n  workflow_dispatch:/);
@@ -105,4 +105,30 @@ test("only the explicitly approved standalone landing page can enter the public 
   assert.match(html, /^\s*<!doctype html>/i);
   assert.match(html, /<\/html>\s*$/i);
   assert.ok(fs.statSync(new URL("index.html", dir)).size <= 25 * 1024 * 1024);
+});
+
+test("stable and beta release entries are manual, exact-ref-bound and nonpublishing", () => {
+  for (const [channel, label, branch] of [["stable", "Stable", "main"], ["beta", "Beta", "beta"]]) {
+    const text = read(".github/workflows/erafield-" + channel + "-release.yml");
+    assert.ok(text.includes("name: erafield " + label + " Release\n"));
+    const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
+    assert.match(triggers, /^\non:\n  workflow_dispatch:/);
+    assert.doesNotMatch(triggers, /^ {2}(push|pull_request|schedule|release|workflow_run|workflow_call):/m);
+    assert.match(text, /^permissions:\n  contents: read$/m);
+    assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.event_name == 'workflow_dispatch'/);
+    assert.ok(text.includes("$env:GITHUB_REF -cne 'refs/heads/" + branch + "'"));
+    assert.ok(text.includes("$env:REVIEWED_COMMIT -cne $env:GITHUB_SHA"));
+    assert.ok(text.indexOf("Require exact reviewed") < text.indexOf("actions/checkout@"));
+    assert.match(text, /persist-credentials: false/);
+    assert.match(text, /npm ci --no-audit --no-fund --ignore-scripts/);
+    assert.match(text, /node scripts\/erafield-package\.mjs --check/);
+    assert.ok(text.indexOf("Require independent release tooling") < text.indexOf("npm ci"));
+    assert.ok(text.indexOf("node scripts/erafield-release-preflight.mjs") < text.indexOf("node scripts/erafield-package.mjs --check"));
+    assert.match(text, /throw 'Release publication is not configured/);
+    assert.doesNotMatch(text, /secrets\.|contents: write|continue-on-error:|fetch-fmg|fetch-map-assets|package-desktop\.mjs|electron-builder|gh release|wrangler|--publish/i);
+    assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
+    assert.equal((text.match(/uses: actions\/upload-artifact@/g)||[]).length,1);
+    assert.match(text, /path: erafield-build-receipt\.json/);
+    assert.match(text, /published = \$false/);
+  }
 });

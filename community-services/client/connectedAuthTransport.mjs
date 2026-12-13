@@ -62,54 +62,64 @@ function lookupFor(lookup,signal){
   });
  };
 }
-function project(res,r){
+// Pure projection of response metadata, also exercised independently of network I/O.
+export function projectAuthResponseMetadata(res,r,mark){
+ mark('response_header_shape');
  const seen=new Set(),h=new Headers();
  check(Array.isArray(res.rawHeaders)&&res.rawHeaders.length%2===0);
  for(let i=0;i<res.rawHeaders.length;i+=2){
-  const k=res.rawHeaders[i].toLowerCase();
+  mark('response_header_shape');const k=res.rawHeaders[i].toLowerCase();
   if(['content-type','content-length','content-encoding','transfer-encoding','location','set-cookie','x-supabase-api-version'].includes(k)){
-   check(!seen.has(k));seen.add(k);h.set(k,res.rawHeaders[i+1]);
+   mark('response_duplicate_header');check(!seen.has(k));seen.add(k);mark('response_header_value');h.set(k,res.rawHeaders[i+1]);
   }
  }
  const status=res.statusCode,empty=r.logout&&status===204;
+ mark('response_status');
  check(Number.isInteger(status)&&(r.logout?status===204:status===200)||Number.isInteger(status)&&status>=400&&status<=599);
- check(!h.has('location')&&!h.has('set-cookie')&&!h.has('content-encoding')&&(!h.has('transfer-encoding')||h.get('transfer-encoding')==='chunked')&&!(h.has('transfer-encoding')&&h.has('content-length')));
- const n=h.get('content-length');check(n===null||/^(0|[1-9][0-9]{0,5})$/.test(n)&&Number(n)<=262144);
- check(empty?(!h.has('transfer-encoding')&&(n===null||n==='0')):jsonType(h.get('content-type')));
+ mark('response_location');check(!h.has('location'));
+ mark('response_cookie');check(!h.has('set-cookie'));
+ mark('response_encoding');check(!h.has('content-encoding'));
+ mark('response_transfer_framing');check((!h.has('transfer-encoding')||h.get('transfer-encoding')==='chunked')&&!(h.has('transfer-encoding')&&h.has('content-length')));
+ mark('response_length_header');const n=h.get('content-length');check(n===null||/^(0|[1-9][0-9]{0,5})$/.test(n)&&Number(n)<=262144);
+ mark('response_content_type_or_empty');check(empty?(!h.has('transfer-encoding')&&(n===null||n==='0')):jsonType(h.get('content-type')));
  const headers={'Cache-Control':'no-store',...(!empty?{'Content-Type':h.get('content-type')}:{})};
- if(h.has('x-supabase-api-version')){const v=h.get('x-supabase-api-version');check(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v));headers['X-Supabase-Api-Version']=v;}
+ mark('response_api_version');if(h.has('x-supabase-api-version')){const v=h.get('x-supabase-api-version');check(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v));headers['X-Supabase-Api-Version']=v;}
  return {status,empty,n,headers};
 }
-export function createConnectedAuthTransport({publishableKey,productionAccounts=false,lifecycleMode=null,authorizeLifecycle=null,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
- check(keyShape(publishableKey)&&typeof productionAccounts==='boolean'&&typeof request==='function'&&typeof lookup==='function'&&(lifecycleMode===null?authorizeLifecycle===null:!productionAccounts&&Object.hasOwn(lifecyclePaths,lifecycleMode)&&typeof authorizeLifecycle==='function'));
+export function createConnectedAuthTransport({publishableKey,productionAccounts=false,lifecycleMode=null,authorizeLifecycle=null,diagnosticSink=null,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
+ check((diagnosticSink===null||typeof diagnosticSink==='function')&&keyShape(publishableKey)&&typeof productionAccounts==='boolean'&&typeof request==='function'&&typeof lookup==='function'&&(lifecycleMode===null?authorizeLifecycle===null:!productionAccounts&&Object.hasOwn(lifecyclePaths,lifecycleMode)&&typeof authorizeLifecycle==='function'));
  let active=false,disposed=false;const lifetime=new AbortController();
  async function send(input){
-  check(!disposed&&!active&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');
-  const r=route(input,publishableKey,productionAccounts,lifecycleMode,authorizeLifecycle);active=true;
+  // Local trusted-process diagnostics: only fixed labels, never request or response data. The native host owns the optional bounded sink.
+  let operation='unclassified',stage='request_admission',reported=false;
+  const report=code=>{if(!productionAccounts||reported)return;reported=true;try{diagnosticSink?.('transport',operation,code);}catch{}};
+  const mark=code=>{stage=code;};
+  let r;try{check(!disposed&&!active&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');r=route(input,publishableKey,productionAccounts,lifecycleMode,authorizeLifecycle);}catch(e){report(stage);throw e;}
+  operation=r.p===passwordPath?'password':r.p===refreshPath?'refresh':r.p===logoutPath?'logout':r.p==='/auth/v1/signup'?'signup':'verify';active=true;
   const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.p==='/auth/v1/signup'&&r.productionAccounts?29500:9500)]);
   let bytes;
   try{
-   bytes=await body(input,r,signal);check(!signal.aborted);
+   mark('request_body');bytes=await body(input,r,signal);check(!signal.aborted);mark('network');
    return await new Promise((resolve,reject)=>{
     let req,res,finished=false;
     const finish=(error,value)=>{
      if(finished)return;finished=true;signal.removeEventListener('abort',abort);
-     if(error){res?.destroy();req?.destroy();reject(failure());}else resolve(value);
+     if(error){report(stage);res?.destroy();req?.destroy();reject(failure());}else{report(value.ok?'response_accepted':'response_error_accepted');resolve(value);}
     };
-    const abort=()=>finish(failure());signal.addEventListener('abort',abort,{once:true});
+    const abort=()=>{mark('cancelled_or_deadline');finish(failure());};signal.addEventListener('abort',abort,{once:true});
     if(signal.aborted){abort();return;}
     try{
      req=request(r.u,{method:r.method,agent:false,family:4,autoSelectFamily:false,servername:host,rejectUnauthorized:true,minVersion:'TLSv1.2',maxHeaderSize:16384,lookup:lookupFor(lookup,signal),signal,headers:{...r.headers,'Content-Length':String(bytes.length)}},incoming=>{
       res=incoming;res.on('error',()=>finish(failure()));res.on('aborted',()=>finish(failure()));res.on('close',()=>{if(!finished)finish(failure());});
       if(finished){res.destroy();return;}
       try{
-       const p=project(res,r),chunks=[];let total=0;
+       const p=projectAuthResponseMetadata(res,r,mark),chunks=[];let total=0;mark('response_stream');
        res.on('data',chunk=>{if(finished)return;if(!Buffer.isBuffer(chunk)||p.empty||total+chunk.length>262144){finish(failure());return;}chunks.push(chunk);total+=chunk.length;});
        res.on('end',()=>{try{
-        check(!signal.aborted&&res.complete===true&&(p.empty?total===0:total>0)&&(p.n===null||total===Number(p.n)));
+        mark('response_body_framing');check(!signal.aborted&&res.complete===true&&(p.empty?total===0:total>0)&&(p.n===null||total===Number(p.n)));
         const b=p.empty?null:Buffer.concat(chunks,total);
-        if(b!==null)strictJson(b,262144,'AUTH_RESPONSE_LIMIT');
-        finish(null,new Response(b,{status:p.status,headers:p.headers}));
+        mark('response_json');if(b!==null)strictJson(b,262144,'AUTH_RESPONSE_LIMIT');
+        mark('response_construction');finish(null,new Response(b,{status:p.status,headers:p.headers}));
        }catch{finish(failure());}});
       }catch{finish(failure());}
      });
@@ -118,7 +128,7 @@ export function createConnectedAuthTransport({publishableKey,productionAccounts=
      req.end(bytes);
     }catch{finish(failure());}
    });
-  }finally{bytes?.fill(0);active=false;}
+  }catch(e){report(stage);throw e;}finally{bytes?.fill(0);active=false;}
  }
  return Object.freeze({request:send,dispose(){disposed=true;lifetime.abort();}});
 }

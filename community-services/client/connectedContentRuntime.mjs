@@ -90,8 +90,8 @@ export async function createConnectedContentRuntime({publishableKey,createClient
 // Deliberately narrow first authenticated desktop milestone. No journal,
 // content reader/writer, native library, archive or publication authority.
 // This is ordinary host composition, not an acceptance launcher.
-export function createConnectedAccountRuntime({publishableKey,createClient,assertCustody,productionAccounts=false,socialProviders=null,openBrowser=null,recoveryEnabled=false}={}){
- check(typeof createClient==='function'&&typeof productionAccounts==='boolean'&&typeof assertCustody==='function'&&assertCustody()===true&&typeof recoveryEnabled==='boolean'&&(!recoveryEnabled||productionAccounts)&&(socialProviders===null?openBrowser===null:productionAccounts&&validSocialProviders(socialProviders)&&typeof openBrowser==='function'));
+export function createConnectedAccountRuntime({publishableKey,createClient,assertCustody,productionAccounts=false,socialProviders=null,openBrowser=null,recoveryEnabled=false,diagnosticSink=null}={}){
+ check((diagnosticSink===null||typeof diagnosticSink==='function')&&typeof createClient==='function'&&typeof productionAccounts==='boolean'&&typeof assertCustody==='function'&&assertCustody()===true&&typeof recoveryEnabled==='boolean'&&(!recoveryEnabled||productionAccounts)&&(socialProviders===null?openBrowser===null:productionAccounts&&validSocialProviders(socialProviders)&&typeof openBrowser==='function'));
  const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
  let closed=false,runtime,auth,session;
  function dispose(){
@@ -104,8 +104,8 @@ export function createConnectedAccountRuntime({publishableKey,createClient,asser
   dispose();return false;
  }
  try{
-  auth=createConnectedAuthTransport({publishableKey,productionAccounts});session=createConnectedContentTransport({productionAccounts});
-  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,socialFactory:providers===null?null:()=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current}):null,fetchImpl:async r=>{
+  auth=createConnectedAuthTransport({publishableKey,productionAccounts,diagnosticSink});session=createConnectedContentTransport({productionAccounts});
+  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,diagnosticSink,socialFactory:providers===null?null:()=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current}):null,fetchImpl:async r=>{
    check(current());
    const response=await (new URL(r.url).origin===origin?session.request(r):auth.request(r));
    if(!current()){void response.body?.cancel().catch(()=>{});throw Error('CONNECTED_PROFILE_UNAVAILABLE');}

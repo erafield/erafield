@@ -11,6 +11,67 @@ function directory(p){const s=fs.lstatSync(p);if(!path.isAbsolute(p)||!s.isDirec
 function same(a,b){return a.dev===b.dev&&a.ino===b.ino;}
 function ownedFile(p){const s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.size>4096)throw Error("Invalid profile identity.");return s;}
 function child(p){try{fs.mkdirSync(p,{mode:0o700});}catch(e){if(e.code!=="EEXIST")throw e;}return directory(p);}
+
+// Closed-alpha diagnostic sink. Fixed labels only, no request/response data.
+// Independent of GUI stdio; never affects account state or retries a write.
+const diagnosticTransport=new Set(["request_admission","request_body","network","cancelled_or_deadline","response_header_shape","response_duplicate_header","response_header_value","response_status","response_location","response_cookie","response_encoding","response_transfer_framing","response_length_header","response_content_type_or_empty","response_api_version","response_stream","response_body_framing","response_json","response_construction","response_accepted","response_error_accepted"]);
+const diagnosticLifecycle=new Set(["fetch_rejected","wrapper_rejected","wrapper_accepted","wrapper_error_accepted","sdk_error","sdk_exception","sdk_session_shape","unexpected_session","sdk_session_accepted","logout_sdk_error","logout_ack_missing","ack_missing"]);
+const diagnosticOperations=new Set(["unclassified","password","refresh","signup","verify","logout"]);
+export function createLocalAuthDiagnosticSink(parent){
+ let initial=null,handle=null,accepting=true,failed=false,count=0,bytes=0,written=0,filename=null,pending=null,closePromise=null;
+ const queue=[];
+ try{initial=directory(parent);}catch{accepting=false;failed=true;}
+ async function currentDirectory(){
+  const s=await fs.promises.lstat(parent),real=await fs.promises.realpath(parent);
+  return s.isDirectory()&&!s.isSymbolicLink()&&!path.relative(real,parent)&&same(s,initial);
+ }
+ async function release(){
+  const old=handle;handle=null;
+  try{await old?.close();}catch{}
+ }
+ async function stop(){accepting=false;failed=true;queue.length=0;await release();}
+ async function drain(){
+  // No filesystem work in the authentication call stack.
+  await new Promise(resolve=>setImmediate(resolve));
+  try{
+   while(queue.length&&!failed){
+    const b=queue.shift();
+    if(!await currentDirectory()){await stop();return;}
+    if(handle===null){
+     // Retain prior evidence. Bound total created logs to eight, never overwrite.
+     if((await fs.promises.readdir(parent)).filter(n=>/^auth-diagnostic-[a-f0-9-]{36}\.log$/i.test(n)).length>=8){await stop();return;}
+     filename=path.join(parent,"auth-diagnostic-"+randomUUID()+".log");
+     handle=await fs.promises.open(filename,"wx",0o600);
+    }
+    const opened=await handle.stat(),named=await fs.promises.lstat(filename);
+    if(!opened.isFile()||opened.nlink!==1||named.isSymbolicLink()||!same(opened,named)||opened.size!==written||!await currentDirectory()){await stop();return;}
+    const result=await handle.write(b,0,b.length,null);
+    if(result.bytesWritten!==b.length){await stop();return;}
+    written+=b.length;
+   }
+  }catch{await stop();}
+ }
+ function schedule(){
+  if(pending!==null)return;
+  pending=drain().finally(()=>{pending=null;if(queue.length&&!failed)schedule();});
+ }
+ function emit(scope,operation,stage){
+  if(!accepting||!diagnosticOperations.has(operation)||!(scope==="transport"?diagnosticTransport:scope==="lifecycle"?diagnosticLifecycle:null)?.has(stage))return;
+  const b=Buffer.from("ERAFIELD_AUTH_DIAGNOSTIC "+scope+" "+operation+" "+stage+"\n","ascii");
+  if(count>=64||bytes+b.length>8192){accepting=false;return;}
+  queue.push(b);bytes+=b.length;count++;
+  if(count===64)accepting=false;
+  schedule();
+ }
+ function close(){
+  if(closePromise)return closePromise;
+  accepting=false;
+  closePromise=(async()=>{while(pending!==null)await pending;await release();})();
+  return closePromise;
+ }
+ return Object.freeze({emit,close});
+}
+
 export function claimConnectedProfile({app,paths,assertPrivateAcl}){
  if(typeof assertPrivateAcl!=="function"||!app.hasSingleInstanceLock()||path.relative(app.getPath("userData"),paths.root))throw Error("Connected profile not owned.");
  const root=directory(paths.root),data=directory(paths.data);if(path.relative(path.join(paths.root,"server","data"),paths.data))throw Error("Invalid connected data path.");
@@ -30,7 +91,7 @@ export function createConnectedHostFactory({trustedRoot,publishableKey,authReque
  return async ({app,paths,appRoot})=>{
   if(!app.hasSingleInstanceLock())throw Error("Connected host requires the native profile lock.");
   directory(trustedRoot);if(await verifyTrustedRoot(trustedRoot)!==true)throw Error("Trusted runtime closure not verified.");
-  const custody=claimConnectedProfile({app,paths,assertPrivateAcl});let runtime,storage,native,outbound,closePromise=null;
+  const custody=claimConnectedProfile({app,paths,assertPrivateAcl});const diagnostics=productionAccounts?createLocalAuthDiagnosticSink(path.dirname(custody.journalRoot)):null;let runtime,storage,native,outbound,closePromise=null;
   const imp=p=>import(pathToFileURL(path.join(trustedRoot,p)).href),local=p=>import(pathToFileURL(path.join(appRoot,p)).href);
   let custodyLost=false,closing=false;
   // The trusted recovery revoke still needs real profile custody during normal
@@ -49,12 +110,12 @@ export function createConnectedHostFactory({trustedRoot,publishableKey,authReque
       if(socialProviders!==null){const r=await a.cancelSocial();if(r?.phase==="revocation_unconfirmed")uncertain=true;}
      }else uncertain=true;
     }
-   }finally{custody.dispose();try{closeLibrary();}finally{try{await runtime?.dispose();}finally{communityCatalogueTransport.dispose();}}}
+   }finally{try{await diagnostics?.close();}catch{}custody.dispose();try{closeLibrary();}finally{try{await runtime?.dispose();}finally{communityCatalogueTransport.dispose();}}}
    if(uncertain)throw Error("Account lifecycle shutdown could not be confirmed.");
   });return closePromise;};
   try{const {createConnectedContentRuntime,createConnectedAccountRuntime}=await imp("client/connectedContentRuntime.mjs"),{createClient}=await imp("node_modules/@supabase/supabase-js/dist/index.mjs");
    if(accountOnly){
-    runtime=createConnectedAccountRuntime({publishableKey,createClient,assertCustody:ownsCustody,productionAccounts,recoveryEnabled,socialProviders,openBrowser});
+    runtime=createConnectedAccountRuntime({publishableKey,createClient,assertCustody:ownsCustody,productionAccounts,recoveryEnabled,socialProviders,openBrowser,diagnosticSink:diagnostics?.emit??null});
     const a=runtime.accountRuntime,unavailable=()=>Object.freeze({phase:"unavailable",account:null}),phase=()=>Object.freeze({phase:"unavailable"});
     const accountRuntime=Object.freeze({sessionClient:Object.freeze({getState:()=>owns()?a.sessionClient.getState():unavailable(),invalidate:()=>a.sessionClient.invalidate(),async verify(){if(!owns())return unavailable();const r=await a.sessionClient.verify();return owns()?r:unavailable();}}),subscribeSessionChange:a.subscribeSessionChange,dispose:close,
      ...Object.fromEntries(["signIn","signOut","signUp","verifySignupEmail","profileStatus","completeProfile","signInSocial","cancelSocial","requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery"].filter(k=>typeof a[k]==="function").map(k=>[k,async (...args)=>{if(!owns())return phase();const r=await a[k](...args);return owns()?r:phase();}])),...(recoveryEnabled?{recoveryStatus:()=>owns()?a.recoveryStatus():phase()}:{} )});

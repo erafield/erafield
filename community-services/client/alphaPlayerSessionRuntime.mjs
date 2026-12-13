@@ -30,20 +30,25 @@ async function boundedAuthResponse(response,request){
  const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.byteLength;}
  return new Response(bytes,{status:response.status,headers});
 }
-export function createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,fetchImpl,contentRequest=null,contentReadRequest=null,productionAccounts=false,socialFactory=null,recoveryFactory=null}={}){
+export function createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,fetchImpl,contentRequest=null,contentReadRequest=null,productionAccounts=false,socialFactory=null,recoveryFactory=null,diagnosticSink=null}={}){
  let endpoint;try{endpoint=new URL(origin);}catch{throw Error('INVALID_PLAYER_SESSION_CONFIGURATION');}
- if(endpoint.protocol!=='https:'||endpoint.origin!==origin||origin===provider||
+ if((diagnosticSink!==null&&typeof diagnosticSink!=='function')||endpoint.protocol!=='https:'||endpoint.origin!==origin||origin===provider||
  typeof publishableKey!=='string'||publishableKey.length>256||/[^A-Za-z0-9_-]/.test(publishableKey)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)||
  typeof productionAccounts!=='boolean'||socialFactory!==null&&(!productionAccounts||typeof socialFactory!=='function')||recoveryFactory!==null&&(!productionAccounts||typeof recoveryFactory!=='function')||typeof createClient!=='function'||typeof fetchImpl!=='function'||contentRequest!==null&&typeof contentRequest!=='function'||contentReadRequest!==null&&typeof contentReadRequest!=='function')throw Error('INVALID_PLAYER_SESSION_CONFIGURATION');
  const lifetime=new AbortController(),listeners=new Set();
  let mode='signed_out',disposed=false,busy=false,read=null,generation=0,auth,subscription,logoutAck=false,contentWriter=null,contentReader=null,social=null,recovery=null,lastRecovery=phase('idle');
+ // Only fixed stage labels; no raw SDK errors, session data or response bytes.
+ const diagnostic=(operation,stage)=>{if(productionAccounts)try{diagnosticSink?.('lifecycle',operation,stage);}catch{}};
  const sdkFetch=async(input,init)=>{
   const raw=new Request(input,init),u=new URL(raw.url);
   if(disposed||u.origin!==provider||u.username||u.password||u.hash||raw.method!=='POST'||
      !(paths.has(u.pathname+u.search)||productionAccounts&&!u.search&&['/auth/v1/signup','/auth/v1/verify'].includes(u.pathname))||raw.headers.has('cookie'))throw failure();
   const request=new Request(raw,{redirect:'error',credentials:'omit',cache:'no-store',
    signal:AbortSignal.any([raw.signal,lifetime.signal,AbortSignal.timeout(productionAccounts&&u.pathname==='/auth/v1/signup'&&!u.search?30000:10000)])});
-  const response=await boundedAuthResponse(await fetchImpl(request),request);
+  const op=u.pathname==='/auth/v1/signup'?'signup':u.pathname==='/auth/v1/verify'?'verify':u.pathname==='/auth/v1/logout'?'logout':u.search==='?grant_type=password'?'password':'refresh';
+  let rawResponse;try{rawResponse=await fetchImpl(request);}catch(e){diagnostic(op,'fetch_rejected');throw e;}
+  let response;try{response=await boundedAuthResponse(rawResponse,request);}catch(e){diagnostic(op,'wrapper_rejected');throw e;}
+  diagnostic(op,response.ok?'wrapper_accepted':'wrapper_error_accepted');
   // SDK 2.120.0 can swallow 401/403/404 logout failures. Its local
   // result alone is not evidence that the remote logout was acknowledged.
   if(u.pathname==='/auth/v1/logout'&&busy&&mode==='transition'&&response.ok)logoutAck=true;
@@ -185,10 +190,10 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
    if(['invalid_credentials','email_not_confirmed','captcha_failed','over_request_rate_limit'].includes(result?.error?.code)&&!result?.data?.session){
     mode='signed_out';return phase(result.error.code==='email_not_confirmed'?'email_verification_required':'sign_in_denied');
    }
-   if(result?.error||!tokenShape(result?.data?.session?.access_token)){mode='uncertain';return phase('unavailable');}
+   if(result?.error||!tokenShape(result?.data?.session?.access_token)){diagnostic('password',result?.error?'sdk_error':'sdk_session_shape');mode='uncertain';return phase('unavailable');}
    // A successful SDK sign-in allows only a later canonical verification.
    mode='ready';return phase('signed_in_unverified');
-  }catch{if(!disposed)mode='uncertain';return phase('unavailable');}
+  }catch{diagnostic('password','sdk_exception');if(!disposed)mode='uncertain';return phase('unavailable');}
   finally{busy=false;if(!disposed)invalidate();}
  }
  async function signUp(email,password,captchaToken){
@@ -201,10 +206,10 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
    if(disposed)return phase('unavailable');
    // Confirmation must be enabled. An unexpected session must never be
    // accepted as verified or used to create a canonical account.
-   if(r?.data?.session){mode='uncertain';return phase('unavailable');}
-   if(r?.error){mode='signed_out';return phase('registration_request_unconfirmed');}
+   if(r?.data?.session){diagnostic('signup','unexpected_session');mode='uncertain';return phase('unavailable');}
+   if(r?.error){diagnostic('signup','sdk_error');mode='signed_out';return phase('registration_request_unconfirmed');}
    mode='signed_out';return phase('check_email');
-  }catch{if(!disposed)mode='uncertain';return phase('registration_request_unconfirmed');}
+  }catch{diagnostic('signup','sdk_exception');if(!disposed)mode='uncertain';return phase('registration_request_unconfirmed');}
   finally{busy=false;if(!disposed)invalidate();}
  }
  async function verifySignupEmail(email,token,captchaToken){
@@ -215,14 +220,14 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   try{
    const r=await auth.verifyOtp({email,token,type:'email',options:{captchaToken}});
    if(disposed)return phase('unavailable');
-   if(r?.error||!tokenShape(r?.data?.session?.access_token)){mode='uncertain';return phase('verification_unconfirmed');}
+   if(r?.error||!tokenShape(r?.data?.session?.access_token)){diagnostic('verify',r?.error?'sdk_error':'sdk_session_shape');mode='uncertain';return phase('verification_unconfirmed');}
    // OTP verifies email, not the ordinary password sign-in session. Clear
    // and revoke this session before requiring a new password login.
-   logoutAck=false;const out=await auth.signOut({scope:'local'});
+   diagnostic('verify','sdk_session_accepted');logoutAck=false;const out=await auth.signOut({scope:'local'});
    if(disposed)return phase('unavailable');
-   if(out?.error||!logoutAck){mode='revocation_unconfirmed';return phase('revocation_unconfirmed');}
+   if(out?.error||!logoutAck){diagnostic('verify',out?.error?'logout_sdk_error':'logout_ack_missing');mode='revocation_unconfirmed';return phase('revocation_unconfirmed');}
    mode='signed_out';return phase('email_verified_sign_in_required');
-  }catch{if(!disposed)mode='uncertain';return phase('verification_unconfirmed');}
+  }catch{diagnostic('verify','sdk_exception');if(!disposed)mode='uncertain';return phase('verification_unconfirmed');}
   finally{busy=false;if(!disposed)invalidate();}
  }
  async function profile(username){
@@ -270,10 +275,10 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
    if(!result||result.error||!logoutAck){
     // SDK local logout can clear memory before the server revoke request
     // succeeds. No retry with a missing token, no false revocation success.
-    mode='revocation_unconfirmed';return phase('revocation_unconfirmed');
+    diagnostic('logout',result?.error?'sdk_error':'ack_missing');mode='revocation_unconfirmed';return phase('revocation_unconfirmed');
    }
    mode='signed_out';return phase('signed_out');
-  }catch{if(!disposed)mode='revocation_unconfirmed';return phase('revocation_unconfirmed');}
+  }catch{diagnostic('logout','sdk_exception');if(!disposed)mode='revocation_unconfirmed';return phase('revocation_unconfirmed');}
   finally{busy=false;if(!disposed)invalidate();}
  }
  function dispose(){

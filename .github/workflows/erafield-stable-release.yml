@@ -1,0 +1,103 @@
+# Independent release channel validation. No game publication or deployment.
+name: erafield Stable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: "Exact reviewed commit SHA (40 lowercase hexadecimal characters)"
+        type: string
+        required: true
+      target:
+        description: "Compile-only validation or check release prerequisites (no publishing)"
+        type: choice
+        required: true
+        default: validate
+        options:
+          - validate
+          - release-readiness
+
+permissions:
+  contents: read
+
+concurrency:
+  group: erafield-stable-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Require exact reviewed main revision
+        shell: pwsh
+        env:
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+        run: |
+          if ($env:GITHUB_REF -cne 'refs/heads/main') { throw 'Wrong release branch. Select main.' }
+          if ($env:REVIEWED_COMMIT -cnotmatch '^[0-9a-f]{40}$' -or $env:REVIEWED_COMMIT -cne $env:GITHUB_SHA) { throw 'Reviewed commit does not match dispatched revision.' }
+
+      - name: Checkout exact dispatched source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Require independent release tooling
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Checkout revision mismatch.' }
+          foreach ($file in @('scripts/erafield-compile-desktop.mjs','scripts/erafield-package.mjs','server/erafieldPackagePreparation.test.js')) {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Independent release tooling missing: $file. Converge reviewed beta source first." }
+          }
+
+      - name: Set up Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+
+      - name: Validate release safeguards
+        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js
+
+      - name: Check release prerequisites (no packaging)
+        if: inputs.target == 'release-readiness'
+        shell: pwsh
+        run: |
+          node scripts/erafield-release-preflight.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Release preflight blocked.' }
+          node scripts/erafield-package.mjs --check
+          if ($LASTEXITCODE -ne 0) { throw 'Installer prerequisites blocked.' }
+          throw 'Release publication is not configured. Separate reviewed release implementation and authorization required.'
+
+      - name: Install locked dependencies for compile-only validation
+        if: inputs.target == 'validate'
+        run: npm ci --no-audit --no-fund --ignore-scripts
+
+      - name: Compile independent renderer in memory
+        if: inputs.target == 'validate'
+        shell: pwsh
+        run: |
+          $lines = @(node scripts/erafield-compile-desktop.mjs)
+          if ($LASTEXITCODE -ne 0) { throw 'Private renderer compilation failed' }
+          $lines | Write-Output
+          $receipt = $lines[-1] | ConvertFrom-Json
+          if ($receipt.mode -ne 'compile-only' -or $receipt.entries -lt 1 -or $receipt.runtimeAccepted -ne $false -or $receipt.fullSuiteRun -ne $false) { throw 'Invalid compilation receipt' }
+          @{
+            channel = 'stable'
+            source = $env:GITHUB_SHA
+            mode = 'compile-only'
+            entries = $receipt.entries
+            runtimeAccepted = $false
+            fullSuiteRun = $false
+            published = $false
+          } | ConvertTo-Json | Set-Content -Encoding utf8 erafield-build-receipt.json
+
+      - name: Upload compilation receipt (not a runnable game)
+        if: inputs.target == 'validate'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: erafield-stable-compilation-receipt
+          path: erafield-build-receipt.json
+          if-no-files-found: error
+          retention-days: 3

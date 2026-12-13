@@ -5,6 +5,7 @@ import dns from 'node:dns';
 import net from 'node:net';
 import {contentWriteRoute} from '../api/contentWriteRoutes.mjs';
 import {contentReadRoute} from '../api/contentReadRoutes.mjs';
+import {communityLifecycleRoute} from '../api/nativeLifecycleRoutePolicy.mjs';
 const origin='https://api.erafield.net',host='api.erafield.net';
 const fail=()=>Error('CONNECTED_CONTENT_TRANSPORT_UNAVAILABLE');
 const check=v=>{if(!v)throw fail();};
@@ -16,14 +17,15 @@ export function publicIPv4(address){
  return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&
  !(a===192&&(b===168||b===0&&(c===0||c===2)||b===88&&c===99))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113);
 }
-function route(input,productionAccounts){
+function route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration){
  check(input instanceof Request&&input.credentials==='omit'&&input.redirect==='error'&&input.cache==='no-store'&&!input.signal.aborted);
  const u=new URL(input.url);
- check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&!input.url.includes('?')&&!u.pathname.includes('%'));
- const w=contentWriteRoute(u.pathname),r=contentReadRoute(u.pathname);
- const profile=productionAccounts&&u.pathname==='/v1/me/profile'&&['GET','POST'].includes(input.method);
- const write=w?.method===input.method?w:profile&&input.method==='POST'?{limit:4096,media:'application/json'}:null;
- const read=!write&&input.method==='GET'?r:null;
+ const lifecycle=communityLifecycleRoute(u,input.method,{workshopLifecycle,staffModeration});
+ check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&(lifecycle||!input.url.includes('?'))&&!u.pathname.includes('%'));
+ const w=workshopLifecycle?null:contentWriteRoute(u.pathname),r=workshopLifecycle?null:contentReadRoute(u.pathname);
+ const profile=productionAccounts&&(u.pathname==='/v1/me/profile'||accountManagement&&u.pathname==='/v1/me/account')&&['GET','POST'].includes(input.method);
+ const write=lifecycle?.requestLimit?{limit:lifecycle.requestLimit,media:'application/json'}:w?.method===input.method?w:profile&&input.method==='POST'?{limit:4096,media:'application/json'}:null;
+ const read=lifecycle&&!lifecycle.requestLimit?{private:false,binary:false,limit:lifecycle.responseLimit}:!write&&input.method==='GET'?r:null;
  const account=input.method==='GET'&&u.pathname==='/v1/me/session'||profile;
  check(write||read||account);
  // Flags have a separate image client. Only ZIP and cloud list here.
@@ -38,7 +40,7 @@ function route(input,productionAccounts){
   check(input.body&&n&&/^[1-9][0-9]{0,7}$/.test(n)&&Number(n)<=write.limit&&input.headers.get('content-type')===write.media);
   length=Number(n);
  }else check(!input.body&&!input.headers.has('content-length')&&!input.headers.has('content-type'));
- return {u,write,read,account,length,privateRoute};
+ return {u,write,read,account,length,privateRoute,lifecycle};
 }
 function vettedLookup(lookup,signal){
  return (hostname,options,callback)=>{
@@ -63,7 +65,7 @@ function project(res,route){
  check(success||Number.isInteger(status)&&status>=400&&status<=599);
  check(out.get('cache-control')==='no-store'&&!out.has('location')&&!out.has('set-cookie')&&!out.has('content-encoding')&&
  (!out.has('transfer-encoding')||out.get('transfer-encoding')==='chunked')&&!(out.has('content-length')&&out.has('transfer-encoding')));
- const max=success?(route.read?.limit??4096):4096,declared=out.get('content-length');
+ const max=success?(route.lifecycle?.responseLimit??route.read?.limit??4096):4096,declared=out.get('content-length');
  check(declared===null||/^[1-9][0-9]{0,7}$/.test(declared)&&Number(declared)<=max);
  if(binary)check(declared!==null&&out.get('content-type')==='application/zip'&&digest(out.get('x-content-sha256')));
  else check(out.get('content-type')?.split(';')[0]==='application/json'&&!out.has('x-content-sha256'));
@@ -81,14 +83,14 @@ async function requestBytes(input,length,signal){
   check(at===length);done=true;return out;
  }finally{signal.removeEventListener('abort',abort);if(!done)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function createConnectedContentTransport({productionAccounts=false,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
- check(typeof productionAccounts==='boolean'&&typeof request==='function'&&typeof lookup==='function');
+export function createConnectedContentTransport({productionAccounts=false,accountManagement=false,workshopLifecycle=false,staffModeration=false,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
+ check(typeof productionAccounts==='boolean'&&typeof accountManagement==='boolean'&&(!accountManagement||productionAccounts)&&typeof workshopLifecycle==='boolean'&&typeof staffModeration==='boolean'&&(!workshopLifecycle||productionAccounts&&accountManagement)&&(!staffModeration||workshopLifecycle)&&typeof request==='function'&&typeof lookup==='function');
  let active=0,large=false,disposed=false;const lifetime=new AbortController();
  async function send(input){
   check(!disposed&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');
-  const r=route(input,productionAccounts),heavy=!!r.write||r.read?.binary===true;
+  const r=route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration),heavy=!!r.write||r.read?.binary===true;
   check(active<2&&(!heavy||!large));active++;if(heavy)large=true;
-  const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.write?58000:r.read?.binary?29000:9500)]);
+  const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.lifecycle?29500:r.write?58000:r.read?.binary?29000:9500)]);
   try{
    const body=await requestBytes(input,r.length,signal);check(!signal.aborted);
    return await new Promise((resolve,reject)=>{

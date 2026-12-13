@@ -7,18 +7,25 @@ const abs=v=>typeof v==='string'&&v.length<=1024&&path.isAbsolute(v)&&path.norma
 const cap=(v,max)=>Number.isSafeInteger(v)&&v>0&&v<=max;
 export function parseProductionDeployment(v){
  const keys=['schema','origin','mode','publishableKey','storage','admission'];
- const v1=v?.schema==='erafield-production-deployment/1'&&exact(v,keys),v2=v?.schema==='erafield-production-deployment/2'&&exact(v,[...keys,'authProviders'])&&validAuthProviders(v.authProviders);
- check((v1||v2)&&v.origin==='https://api.erafield.net','INVALID_PRODUCTION_CONFIG');
+ const v1=v?.schema==='erafield-production-deployment/1'&&exact(v,keys),v2=v?.schema==='erafield-production-deployment/2'&&exact(v,[...keys,'authProviders'])&&validAuthProviders(v.authProviders),v3=v?.schema==='erafield-production-deployment/3'&&exact(v,[...keys,'authProviders','accountManagement'])&&v.accountManagement===true&&validAuthProviders(v.authProviders);
+ const v4=v?.schema==='erafield-production-deployment/4'&&exact(v,[...keys,'authProviders','accountManagement','staffModeration'])&&v.accountManagement===true&&v.staffModeration===true&&validAuthProviders(v.authProviders);
+ const v5=v?.schema==='erafield-production-deployment/5'&&exact(v,[...keys,'authProviders','accountManagement','staffModeration','savedScenarios'])&&v.accountManagement===true&&typeof v.staffModeration==='boolean'&&v.savedScenarios===true&&v.mode!=='accounts'&&validAuthProviders(v.authProviders);
+ check((v1||v2||v3||v4||v5)&&v.origin==='https://api.erafield.net','INVALID_PRODUCTION_CONFIG');
  const authProviders=Object.freeze(v1?['email']:[...v.authProviders]);
- const roles=productionRoles(v.mode);
+ check(authProviders.length===1||(v3||v4||v5)&&authProviders.join(',')==='email,google','INVALID_PRODUCTION_CONFIG');
+ const roles=productionRoles(v.mode,v3||v4||v5,v4||v5&&v.staffModeration);
  check(typeof v.publishableKey==='string'&&v.publishableKey.length<=256&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(v.publishableKey),'INVALID_PRODUCTION_CONFIG');
  if(v.mode==='accounts')check(v.storage===null,'INVALID_PRODUCTION_CONFIG');
  else{
   const s=v.storage;
   check(exact(s,['publicRoot','privateRoot','publicMaxBytes','privateMaxBytes','maxObjects'])&&abs(s.publicRoot)&&abs(s.privateRoot)&&s.publicRoot!==s.privateRoot&&cap(s.publicMaxBytes,10_000_000_000)&&cap(s.privateMaxBytes,10_000_000_000)&&cap(s.maxObjects,10000),'INVALID_PRODUCTION_CONFIG');
  }
- if(v.mode==='community-full')check(exact(v.admission,['module','sha256'])&&abs(v.admission.module)&&v.admission.module.endsWith('.mjs')&&digest(v.admission.sha256),'INVALID_PRODUCTION_CONFIG');
+ if(v.mode==='community-full'){
+  const a=v.admission;
+  const overlap=(x,y)=>{const nested=(a,b)=>{const r=path.relative(a,b);return r===''||(!path.isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+path.sep));};return nested(x,y)||nested(y,x);};
+  check(exact(a,['module','sha256','evidenceRoot','evidenceMaxBytes','evidenceMaxRecords'])&&abs(a.module)&&a.module.endsWith('.mjs')&&digest(a.sha256)&&abs(a.evidenceRoot)&&cap(a.evidenceMaxBytes,10_000_000_000)&&cap(a.evidenceMaxRecords,10000)&&!overlap(a.evidenceRoot,v.storage.publicRoot)&&!overlap(a.evidenceRoot,v.storage.privateRoot)&&!overlap(a.evidenceRoot,a.module),'INVALID_PRODUCTION_CONFIG');
+ }
  else check(v.admission===null,'INVALID_PRODUCTION_CONFIG');
- return Object.freeze({mode:v.mode,authProviders,publishableKey:v.publishableKey,storage:v.storage===null?null:Object.freeze({...v.storage}),admission:v.admission===null?null:Object.freeze({...v.admission}),roles:Object.freeze(roles)});
+ return Object.freeze({mode:v.mode,authProviders,...((v3||v4||v5)?{accountManagement:true}:{}),...(v4||v5&&v.staffModeration?{staffModeration:true}:{}),...(v5?{savedScenarios:true}:{}),publishableKey:v.publishableKey,storage:v.storage===null?null:Object.freeze({...v.storage}),admission:v.admission===null?null:Object.freeze({...v.admission}),roles:Object.freeze(roles)});
 }
 

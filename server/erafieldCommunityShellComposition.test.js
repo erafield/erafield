@@ -31,7 +31,8 @@ test("native account status follows the separate trusted path and is mutually ex
   assert.match(library, /<ErafieldCommunityPanel qaController=\{cloudController\}[^>]*accountController=\{PRIVATE_BUILD&&!qaCommunityController\?accountController:null\}/);
   assert.match(panel, /return qaController&&!accountController \? <ErafieldCommunityWorkbench controller=\{qaController\}/);
   assert.match(panel, /<ClosedCommunityPanel[^>]*accountController=\{qaController\?null:accountController\}/);
-  assert.match(panel, /isErafieldAccountController\(accountController\)&&<AccountStatus controller=\{accountController\}/);
+  assert.match(library, /!qaCommunityController&&isErafieldAccountController\(accountController\)\?<AccountStatus controller=\{accountController\}/);
+  assert.doesNotMatch(panel, /<AccountStatus controller=/);
 });
 
 test("ordinary entry admits only optional native assurance presentation; no QA or account transport", () => {

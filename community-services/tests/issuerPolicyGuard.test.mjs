@@ -25,3 +25,5 @@ test('slow observation and backwards clock cannot extend lease',async()=>{
  let t=0;const g=createIssuerPolicyGuard({providers:['email'],publishableKey:key,clock:()=>t,fetchImpl:async()=>{t=5000;return Response.json(settings());}});
  await assert.rejects(g.check());t=0;await assert.rejects(g.check());g.close();
 });
+
+test('closed Google rollout refuses issuer signup opening while email-only controlled signup remains compatible',()=>{assert.equal(matchesIssuerPolicy({...settings({google:true}),disable_signup:false},['email','google']),false);assert.equal(matchesIssuerPolicy({...settings(),disable_signup:false},['email']),true);});

@@ -4,6 +4,7 @@
 import {createHash} from 'node:crypto';
 import {normalizeRuntimeDefaultProfile,inspectRuntimeDependencyPlan} from '../contracts/runtimeDefaultProfile.mjs';
 import {normalizePublicationPolicyProfile,inspectScenarioPublicationPolicyReadiness} from '../contracts/scenarioPublicationPolicyReadiness.mjs';
+import {workshopBindingMaterial} from './admissionBinding.mjs';
 import {check,exact,digest,workshopAttempt} from './contentWriterContracts.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const jsonHash=v=>hash(JSON.stringify(v));
@@ -22,7 +23,7 @@ export function createWorkshopAdmissionInspector({db,runtimeProfile,paths,policy
  const held=normalizePublicationPolicyProfile(permanentHoldProfile);
  check(policy.policyProfileSha256===expectedPolicyProfileSha256&&policy.profile.runtimeProfileSha256===profileSha256&&held.policyProfileSha256===permanentHoldSha&&held.profile.status==='blocked','WORKSHOP_POLICY_PIN_MISMATCH');
  const localPaths=new Map(paths),heldDigests=new Set(held.profile.assetHolds.map(x=>x.sha256));
- const inspect=async function(reservation,input){
+ const inspect=async function(reservation,input,signal){
   const r=workshopAttempt(reservation,reservation?.ownerId);
   check(input instanceof Uint8Array&&input.byteLength===r.bytes,'PACKAGE_IDENTITY_MISMATCH');
   const bytes=Buffer.from(input);check(hash(bytes)===r.sha256,'PACKAGE_IDENTITY_MISMATCH');
@@ -39,13 +40,13 @@ export function createWorkshopAdmissionInspector({db,runtimeProfile,paths,policy
   const binding=Object.freeze({ownerId:r.ownerId,reservationId:r.reservationId,scenarioId:r.scenarioId,versionId:r.versionId,nativeSourceId:r.nativeSourceId,packageSha256:r.sha256,packageBytes:r.bytes,readinessSha256,planSha256});
   // Separate trusted assessor: neither partial readiness nor native creator
   // declaration constitutes rights or semantic import proof. No fallback.
-  const p=await assess(Object.freeze({reservation:r,bytes:Buffer.from(bytes),readiness,plan,binding}));
+  const p=await assess(Object.freeze({reservation:r,bytes:Buffer.from(bytes),readiness,plan,binding,...(signal===undefined?{}:{signal})}));
   check(exact(p,proofKeys)&&p.schema==='erafield-workshop-admission-assessment/1'&&Object.keys(binding).every(k=>p[k]===binding[k])&&[p.validationEvidenceSha256,p.policyEvidenceSha256].every(digest)&&[p.creatorAttestationVerified,p.fullTechnicalValidationVerified,p.rightsVerified,p.nativeImportVerified].every(v=>v===true),'WORKSHOP_ADMISSION_UNVERIFIED');
   const proof=Object.freeze(Object.fromEntries(proofKeys.map(k=>[k,p[k]])));
   // Exact immutable submitted identity, technical plan and reviewed assessment
   // are bound together. These hashes are not self-authenticating rights grants.
-  const source={requestId:r.requestId,profileId:r.profileId,localScenarioId:r.localScenarioId,nativeSourceId:r.nativeSourceId,reviewId:r.reviewId,localProjectionSha256:r.localProjectionSha256,licenseDeclarationSha256:r.licenseDeclarationSha256,licenseNoticeSha256:r.licenseNoticeSha256,submissionEvidenceSha256:r.submissionEvidenceSha256,expectedVersionId:r.expectedVersionId,title:r.title,categories:r.categories,tags:r.tags};
-  return Object.freeze({profileSha256,planSha256,planText,validationSha256:jsonHash({schema:'erafield-workshop-validation-binding/1',source,binding,proof}),policySha256:jsonHash({schema:'erafield-workshop-policy-binding/1',source,binding,policyProfileSha256:expectedPolicyProfileSha256,proof})});
+  const material=workshopBindingMaterial(r,binding,proof,expectedPolicyProfileSha256);
+  return Object.freeze({profileSha256,planSha256,planText,validationSha256:jsonHash(material.validation),policySha256:jsonHash(material.policy)});
  };
  admitted.add(inspect);return Object.freeze(inspect);
 }

@@ -107,7 +107,7 @@ test("normal native and web application entry use the same public view without e
  assert.ok(server.indexOf("app.use(erafieldNetworkPolicy.middleware)")<server.indexOf('app.use("/v1", createPublicCatalogueGateway'));
  assert.ok(server.indexOf('app.use("/v1", createPublicCatalogueGateway')<server.indexOf("app.use(express.static(distDir))"));
  assert.match(server,/app\.use\(COMMUNITY_ROOT, closedCommunityMiddleware\)/);
- assert.match(panel,/<ErafieldPublicCatalogue \/>/);assert.match(view,/shellHosted catalogueOnly/);
+ assert.match(panel,/<ErafieldPublicCatalogue accountController=\{accountController\}\/>/);assert.match(view,/function ErafieldPublicCatalogue\(\{accountController=null\}\)/);assert.match(view,/shellHosted catalogueOnly accountController=\{accountController\}/);
  assert.match(view,/VITE_ERAFIELD_PRIVATE_DESKTOP/);assert.match(view,/VITE_ERAFIELD_PRIVATE_WEB/);
  assert.match(discovery,/catalogueOnly\?<><span[^>]*>Scenario details/);assert.match(discovery,/Automatic scenario installation is not configured/);
  assert.match(discovery,/catalogueOnly\?<><span[\s\S]*?<WorkshopArchiveDownload key=\{key\(row\)\} row=\{row\}\/>[\s\S]*?Automatic scenario installation is not configured/);
@@ -121,7 +121,7 @@ test("normal native and web application entry use the same public view without e
  const module={exports:{}};new Function("require","module","exports",output)(require,module,module.exports);
  const c=createPublicCatalogueController({origin,desktop:true,request:async r=>mock(r)});await c.search();
  const markup=renderToStaticMarkup(React.createElement(module.exports.default,{state:c.getSnapshot(),controller:c,shellHosted:true,catalogueOnly:true}));
- assert.match(markup,/Fixture world/);assert.match(markup,/Browse Community/);assert.doesNotMatch(markup,/Install scenario|Check your library|Refresh library|Saved scenarios/);
+ assert.match(markup,/Fixture world/);assert.match(markup,/Browse Workshop/);assert.doesNotMatch(markup,/Install scenario|Check your library|Refresh library|Saved scenarios|My Workshop|Staff administration|Rate this version/);
  // Render the actual capability-gated download component with synthetic window state.
  const entry=new URL("../src/Game/GameUI/ErafieldConnectedContent.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1");
  const priorWindow=Object.getOwnPropertyDescriptor(globalThis,"window");

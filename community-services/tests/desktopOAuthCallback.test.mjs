@@ -19,9 +19,9 @@ test('parallel attempts isolated; cancellation, provider denial and deadline ter
 });
 test('only exact issuer/provider/redirect S256 and explicit SDK flow ID may reach system-browser adapter',async()=>{
  const a=await createDesktopOAuthCallback({timeoutMs:10000});
- try{const make=(p='google',extra={})=>{const u=new URL('https://dojiwnpjggufhpimpzmz.supabase.co/auth/v1/authorize');u.search=new URLSearchParams({provider:p,redirect_to:a.redirectTo,code_challenge:'a'.repeat(43),code_challenge_method:'s256',...extra});return {data:{provider:p,url:u.href,flowId:'a'.repeat(32)},error:null};};
- for(const p of ['google','discord'])assert.equal(validateDesktopOAuthStart(make(p),p,a.redirectTo).flowId,'a'.repeat(32));
- for(const r of [make('github'),make('google',{code_challenge_method:'plain'}),make('google',{redirect_to:'https://other.invalid'}),make('google',{scope:'extra'}),{data:{...make().data,flowId:null}},{data:{...make().data,url:make().data.url+'&provider=google'}},{data:{...make().data,url:make().data.url.replace('supabase.co','invalid.test')}}])assert.throws(()=>validateDesktopOAuthStart(r,'google',a.redirectTo));
+ try{const make=(p='google',extra={})=>{const u=new URL('https://dojiwnpjggufhpimpzmz.supabase.co/auth/v1/authorize');u.search=new URLSearchParams({provider:p,redirect_to:a.redirectTo,code_challenge:'a'.repeat(43),code_challenge_method:'s256',skip_http_redirect:'true',...extra});return {data:{provider:p,url:u.href,flowId:'a'.repeat(32)},error:null};};
+ for(const p of ['google','discord']){const v=validateDesktopOAuthStart(make(p),p,a.redirectTo);assert.equal(v.flowId,'a'.repeat(32));const u=new URL(v.url);assert.equal(u.searchParams.size,4);assert.equal(u.searchParams.has('skip_http_redirect'),false);assert.equal(u.searchParams.get('redirect_to'),a.redirectTo);}
+ for(const r of [make('google',{skip_http_redirect:'false'}),{data:{...make().data,url:make().data.url.replace('&skip_http_redirect=true','')}},{data:{...make().data,url:make().data.url+'&skip_http_redirect=true'}},make('github'),make('google',{code_challenge_method:'plain'}),make('google',{redirect_to:'https://other.invalid'}),make('google',{scope:'extra'}),{data:{...make().data,flowId:null}},{data:{...make().data,url:make().data.url+'&provider=google'}},{data:{...make().data,url:make().data.url.replace('supabase.co','invalid.test')}}])assert.throws(()=>validateDesktopOAuthStart(r,'google',a.redirectTo));
  }finally{a.cancel();}
 });
 

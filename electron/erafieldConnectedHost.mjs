@@ -84,10 +84,13 @@ export function claimConnectedProfile({app,paths,assertPrivateAcl}){
  const identity={root:paths.data,profileId:record.profileId};if(!owns(identity))throw Error("Connected profile ACL or ownership not admitted.");
  return Object.freeze({profileId:record.profileId,journalRoot,owns,dispose(){closed=true;}});
 }
-export function createConnectedHostFactory({trustedRoot,publishableKey,authRequest=null,restrictedAuth=false,accountOnly=false,communityCatalogueTransport,verifyTrustedRoot,assertPrivateAcl,policy=null,productionAccounts=false,recoveryEnabled=false,socialProviders=null,openBrowser=null}){
- if(typeof productionAccounts!=="boolean"||typeof recoveryEnabled!=="boolean"||(!productionAccounts&&(recoveryEnabled||socialProviders!==null||openBrowser!==null))||productionAccounts&&!accountOnly||(socialProviders===null?openBrowser!==null:!Array.isArray(socialProviders)||!socialProviders.length||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||typeof openBrowser!=="function"))throw Error("Invalid account lifecycle host configuration.");
+export function createConnectedHostFactory({trustedRoot,publishableKey,authRequest=null,restrictedAuth=false,accountOnly=false,communityLifecycle=null,communityCatalogueTransport,verifyTrustedRoot,assertPrivateAcl,policy=null,productionAccounts=false,recoveryEnabled=false,socialProviders=null,openBrowser=null,accountManagement=false,rememberedSession=false,safeStorage=null,assertPrivateFile=null}){
+ const lifecycleRead=communityLifecycle!==null,accountRuntimeOnly=accountOnly||lifecycleRead;
+ if(lifecycleRead&&(accountOnly||!productionAccounts||!accountManagement||communityLifecycle.workshopLifecycle!==true||Object.hasOwn(communityLifecycle,"savedScenarios")&&communityLifecycle.savedScenarios!==true||typeof communityLifecycle.staffModeration!=="boolean"||typeof communityLifecycle.evidenceSha256!=="string"||!/^[a-f0-9]{64}$/.test(communityLifecycle.evidenceSha256)))throw Error("Invalid Community lifecycle host configuration.");
+ if(typeof accountManagement!=="boolean"||typeof rememberedSession!=="boolean"||(!productionAccounts&&(accountManagement||rememberedSession))||(!rememberedSession&&(safeStorage!==null||assertPrivateFile!==null))||rememberedSession&&(!safeStorage||typeof assertPrivateFile!=="function"))throw Error("Invalid account security host configuration.");
+ if(typeof productionAccounts!=="boolean"||typeof recoveryEnabled!=="boolean"||(!productionAccounts&&(recoveryEnabled||socialProviders!==null||openBrowser!==null))||productionAccounts&&!accountRuntimeOnly||(socialProviders===null?openBrowser!==null:!Array.isArray(socialProviders)||!socialProviders.length||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||typeof openBrowser!=="function"))throw Error("Invalid account lifecycle host configuration.");
  const methods=["assertSettledCampaign","authorize","reviewOutbound","resolveDraft","authorizeDispatch"];
- if(typeof verifyTrustedRoot!=="function"||typeof assertPrivateAcl!=="function"||typeof restrictedAuth!=="boolean"||(restrictedAuth?authRequest!==null:typeof authRequest!=="function")||!communityCatalogueTransport||typeof communityCatalogueTransport.dispose!=="function"||typeof accountOnly!=="boolean"||(accountOnly?(!restrictedAuth||policy!==null):!methods.every(k=>typeof policy?.[k]==="function")))throw Error("Actual connected host policy and transport required.");
+ if(typeof verifyTrustedRoot!=="function"||typeof assertPrivateAcl!=="function"||typeof restrictedAuth!=="boolean"||(restrictedAuth?authRequest!==null:typeof authRequest!=="function")||!communityCatalogueTransport||typeof communityCatalogueTransport.dispose!=="function"||typeof accountOnly!=="boolean"||(accountRuntimeOnly?(!restrictedAuth||policy!==null):!methods.every(k=>typeof policy?.[k]==="function")))throw Error("Actual connected host policy and transport required.");
  return async ({app,paths,appRoot})=>{
   if(!app.hasSingleInstanceLock())throw Error("Connected host requires the native profile lock.");
   directory(trustedRoot);if(await verifyTrustedRoot(trustedRoot)!==true)throw Error("Trusted runtime closure not verified.");
@@ -102,7 +105,7 @@ export function createConnectedHostFactory({trustedRoot,publishableKey,authReque
   const close=()=>{if(closePromise)return closePromise;closing=true;closePromise=Promise.resolve().then(async()=>{
    let uncertain=false;
    try{
-    if(accountOnly&&runtime&&productionAccounts){
+    if(accountRuntimeOnly&&runtime&&productionAccounts){
      const a=runtime.accountRuntime;
      if(ownsCustody()){
       if(recoveryEnabled){const status=a.recoveryStatus();if(status?.phase==="revocation_unconfirmed"||["verification_unconfirmed","reset_unconfirmed"].includes(status?.phase))uncertain=true;
@@ -114,12 +117,20 @@ export function createConnectedHostFactory({trustedRoot,publishableKey,authReque
    if(uncertain)throw Error("Account lifecycle shutdown could not be confirmed.");
   });return closePromise;};
   try{const {createConnectedContentRuntime,createConnectedAccountRuntime}=await imp("client/connectedContentRuntime.mjs"),{createClient}=await imp("node_modules/@supabase/supabase-js/dist/index.mjs");
-   if(accountOnly){
-    runtime=createConnectedAccountRuntime({publishableKey,createClient,assertCustody:ownsCustody,productionAccounts,recoveryEnabled,socialProviders,openBrowser,diagnosticSink:diagnostics?.emit??null});
+   if(accountRuntimeOnly){
+    const sessionVault=rememberedSession?(await local("electron/erafieldRememberedSessionVault.mjs")).createRememberedSessionVault({directory:path.dirname(custody.journalRoot),profileId:custody.profileId,safeStorage,assertCustody:ownsCustody,assertPrivateFile}):null;
+    runtime=createConnectedAccountRuntime({publishableKey,createClient,assertCustody:ownsCustody,productionAccounts,recoveryEnabled,socialProviders,openBrowser,accountManagement,workshopLifecycle:lifecycleRead,savedScenarios:communityLifecycle?.savedScenarios===true,staffModeration:communityLifecycle?.staffModeration??false,sessionVault,diagnosticSink:diagnostics?.emit??null});
     const a=runtime.accountRuntime,unavailable=()=>Object.freeze({phase:"unavailable",account:null}),phase=()=>Object.freeze({phase:"unavailable"});
     const accountRuntime=Object.freeze({sessionClient:Object.freeze({getState:()=>owns()?a.sessionClient.getState():unavailable(),invalidate:()=>a.sessionClient.invalidate(),async verify(){if(!owns())return unavailable();const r=await a.sessionClient.verify();return owns()?r:unavailable();}}),subscribeSessionChange:a.subscribeSessionChange,dispose:close,
-     ...Object.fromEntries(["signIn","signOut","signUp","verifySignupEmail","profileStatus","completeProfile","signInSocial","cancelSocial","requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery"].filter(k=>typeof a[k]==="function").map(k=>[k,async (...args)=>{if(!owns())return phase();const r=await a[k](...args);return owns()?r:phase();}])),...(recoveryEnabled?{recoveryStatus:()=>owns()?a.recoveryStatus():phase()}:{} )});
-    return Object.freeze({mode:"account-only",accountRuntime,communityContent:null,communityCatalogueTransport,createCommunityLibrary:null,assertCustody:ownsCustody,dispose:close});
+     ...Object.fromEntries(["signIn","signOut","signUp","verifySignupEmail","profileStatus","completeProfile","signInSocial","cancelSocial","requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","accountStatus","renameAccount","rememberSession","restoreRememberedSession","forgetRememberedSession"].filter(k=>typeof a[k]==="function").map(k=>[k,async (...args)=>{if(!owns())return phase();const r=await a[k](...args);return owns()?r:phase();}])),...(recoveryEnabled?{recoveryStatus:()=>owns()?a.recoveryStatus():phase()}:{} )});
+    let nativeWorkshop=null;
+    if(lifecycleRead){
+     const workshopContract=await imp("api/workshopLifecycleContract.mjs"),staffContract=communityLifecycle.staffModeration?await imp("api/staffModerationContract.mjs"):null;
+     if(!["workshopAction","workshopReviews","invalidateCommunityLifecycle",...(communityLifecycle.staffModeration?["staffModeration"]:[])].every(k=>typeof a[k]==="function"))throw Error("Incomplete Community lifecycle runtime.");
+     const invalidate=()=>a.invalidateCommunityLifecycle();
+     nativeWorkshop=Object.freeze({workshop:Object.freeze({action:a.workshopAction,reviews:a.workshopReviews,invalidate}),staff:staffContract?Object.freeze({run:a.staffModeration,invalidate}):null,workshopContract,staffContract,savedScenarios:communityLifecycle.savedScenarios===true,assertAdmitted:scope=>owns()&&(scope==="workshop"||scope==="savedScenarios"&&communityLifecycle.savedScenarios===true||scope==="staff"&&communityLifecycle.staffModeration)});
+    }
+    return Object.freeze({mode:lifecycleRead?"community-read":"account-only",accountRuntime,communityContent:null,communityCatalogueTransport,createCommunityLibrary:null,...(nativeWorkshop?{nativeWorkshop}:{}),assertCustody:ownsCustody,dispose:close});
    }
    runtime=await createConnectedContentRuntime({publishableKey,createClient,authRequest,restrictedAuth,journalRoot:custody.journalRoot});
    const unavailable=()=>Object.freeze({phase:"unavailable",account:null});

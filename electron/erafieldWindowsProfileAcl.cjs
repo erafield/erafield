@@ -35,8 +35,8 @@ function canonical(p,dir=true) {
   if(stat.isSymbolicLink()||(dir?!stat.isDirectory():!stat.isFile()||stat.nlink!==1))throw Error("Nonregular profile path.");
   return p;
 }
-function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.SystemRoot }={}) {
-  if(process.platform!=="win32")throw Error("Windows ACL verifier required.");
+function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.SystemRoot, rememberedSession=false }={}) {
+  if(typeof rememberedSession!=="boolean"||process.platform!=="win32")throw Error("Windows ACL verifier required.");
   canonical(appData);canonical(systemRoot);
   const exe=path.join(systemRoot,"System32","WindowsPowerShell","v1.0","powershell.exe"); const binary=fs.lstatSync(exe); if(!binary.isFile()||binary.isSymbolicLink()||path.relative(fs.realpathSync.native(exe),exe)!=="")throw Error("Noncanonical Windows ACL helper.");
   const root=path.join(appData,PROFILE),community=path.join(root,"community"),journalRoot=path.join(community,"journal");
@@ -52,6 +52,7 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
       return out==="ERAFIELD_PRIVATE_ACL_OK";
     }catch{return false;}
   }
+  const vaultName=n=>n==="remembered-session.bin"||/^\.remembered-session-[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/i.test(n);
   function basePaths(){
     const paths=[canonical(appData)];
     if(fs.existsSync(root)) {
@@ -59,6 +60,7 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
         canonical(path.join(root,"server")),canonical(path.join(root,"server","data")),canonical(path.join(root,"chromium")));
       if(fs.existsSync(community)){
         paths.push(canonical(community),canonical(path.join(community,"profile.json"),false),canonical(journalRoot));
+        if(rememberedSession){const vault=fs.readdirSync(community).filter(vaultName).sort();if(vault.length>9)throw Error("Unexpected vault files.");for(const n of vault)paths.push(canonical(path.join(community,n),false));}
       }
     }
     return paths;
@@ -70,6 +72,7 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
       return inspect(basePaths());
     }catch{return false;}
   };
-  return Object.freeze({preflight,assertPrivateAcl,matchesInvocation});
+  const assertPrivateFile=file=>{try{return rememberedSession&&path.dirname(file)===community&&vaultName(path.basename(file))&&basePaths().includes(canonical(file,false))&&inspect(basePaths());}catch{return false;}};
+  return Object.freeze({preflight,assertPrivateAcl,matchesInvocation,assertPrivateFile});
 }
 module.exports={createWindowsProfileAclVerifier};

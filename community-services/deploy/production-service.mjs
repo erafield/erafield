@@ -11,6 +11,8 @@ import {parseProductionDeployment} from './productionDeploymentConfig.mjs';
 import {inspectProductionCredentialDirectory,verifyProductionCredentialFile} from './productionCredentialCustody.mjs';
 import {createProductionCommunityRuntime,origin} from '../api/productionCommunityRuntime.mjs';
 import {createAlphaNodeReadServer} from '../api/alphaNodeReadIngress.mjs';
+import {isDurableVerifiedAdmission} from '../api/verifiedAdmission.mjs';
+import {createAdmissionEvidenceStore} from '../contracts/admissionEvidenceStore.mjs';
 const fail=()=>Error('PRODUCTION_START_FAILED');
 const check=v=>{if(!v)throw fail();};
 async function material(file,max,{custody=null,immutable=false}={}){
@@ -27,7 +29,7 @@ async function material(file,max,{custody=null,immutable=false}={}){
   return bytes.subarray(0,at);
  }finally{await h.close();}
 }
-let runtime,server,closing=false,stopPromise;
+let runtime,server,evidenceStore,closing=false,stopPromise;
 const pending=new Set(),sockets=new Set();
 function track(fn){
  if(fn===null)return null;
@@ -42,7 +44,7 @@ async function stop(){
   if(server?.listening){
    await new Promise(resolve=>{server.close(()=>resolve());for(const s of sockets)s.destroy();server.closeAllConnections();});
   }
-  await Promise.allSettled([...pending]);await runtime?.close();
+  await Promise.allSettled([...pending]);try{await runtime?.close();}finally{await evidenceStore?.close();}
  })();return stopPromise;
 }
 try{
@@ -55,16 +57,24 @@ try{
  const x509=new X509Certificate(cert);check(x509.checkHost('api.erafield.net',{wildcards:false})==='api.erafield.net'&&Date.parse(x509.validFrom)<=Date.now()&&Date.parse(x509.validTo)>Date.now());
  let admission=null;
  if(cfg.admission){
+  // Prevent a non-root service account from replacing the reviewed module
+  // through a writable ancestor after the byte pin check.
+  for(let parent=path.dirname(cfg.admission.module);;parent=path.dirname(parent)){
+   const s=await lstat(parent);check(s.isDirectory()&&!s.isSymbolicLink()&&s.uid===0&&(s.mode&0o022)===0);
+   if(path.dirname(parent)===parent)break;
+  }
   const b=await material(cfg.admission.module,1_000_000,{immutable:true});
   check(createHash('sha256').update(b).digest('hex')===cfg.admission.sha256);
   // Only an independently reviewed, root-owned immutable policy module and
   // its reviewed dependency closure can be supplied. No fallback or fixture.
   const mod=await import(pathToFileURL(cfg.admission.module).href);
   check(typeof mod.createProductionAdmission==='function');
-  admission=await mod.createProductionAdmission();
+  evidenceStore=await createAdmissionEvidenceStore({root:cfg.admission.evidenceRoot,maxBytes:cfg.admission.evidenceMaxBytes,maxRecords:cfg.admission.evidenceMaxRecords,requirePrivateRoot:true});
+  admission=await mod.createProductionAdmission(Object.freeze({evidenceStore}));
+  check(isDurableVerifiedAdmission(admission,evidenceStore));
  }
- runtime=await createProductionCommunityRuntime({config:{mode:cfg.mode,passwords,ca:ca.toString('utf8'),publishableKey:cfg.publishableKey,authProviders:cfg.authProviders,storage:cfg.storage},Pool:pg.Pool,createClient,admission});
- server=createAlphaNodeReadServer({origin,tls:{key,cert},production:true,handle:track(runtime.handle),contentRead:runtime.contentRead,contentWriter:track(runtime.contentWriter)});
+ runtime=await createProductionCommunityRuntime({config:{mode:cfg.mode,passwords,ca:ca.toString('utf8'),publishableKey:cfg.publishableKey,authProviders:cfg.authProviders,...(cfg.accountManagement?{accountManagement:true}:{}),...(cfg.staffModeration?{staffModeration:true}:{}),...(cfg.savedScenarios?{savedScenarios:true}:{}),storage:cfg.storage},Pool:pg.Pool,createClient,admission});
+ server=createAlphaNodeReadServer({origin,tls:{key,cert},production:true,accountManagement:runtime.accountManagement,staffModeration:runtime.staffModeration,handle:track(runtime.handle),contentRead:runtime.contentRead,contentWriter:track(runtime.contentWriter)});
  server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));if(closing)socket.destroy();});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen({host:'0.0.0.0',port:443,exclusive:true},resolve);});
  server.on('error',()=>{process.exitCode=1;void stop().catch(()=>{process.exitCode=1;});});

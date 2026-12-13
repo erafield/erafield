@@ -46,7 +46,7 @@ export async function inspectProductionCredentialDirectory(dir){
  return Object.freeze({dir,uid,kind});
 }
 export async function verifyProductionCredentialFile(file,stat,custody){
- check(custody?.dir===productionCredentialDirectory&&validUid(custody.uid)&&path.dirname(file)===custody.dir&&/^db-(catalogue|session|profile|social|delivery|cloud|dependency|writer)$|^tls-(key|cert)$/.test(path.basename(file)));
+ check(custody?.dir===productionCredentialDirectory&&validUid(custody.uid)&&path.dirname(file)===custody.dir&&/^db-(catalogue|session|profile|account|social|delivery|cloud|dependency|writer)$|^tls-(key|cert)$/.test(path.basename(file)));
  const kind=credentialCustodyKind(stat,custody.uid);
  check(kind!==null&&kind===custody.kind&&await realpath(file)===file);
  if(kind==='named-user-acl')await namedAcl(file,custody.uid,false);

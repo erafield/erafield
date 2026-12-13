@@ -51,6 +51,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
   let revokeMicrophone;
   let quitting = false;
   let installAccountStatusBridge, createAccountSignInDialog, accountBridge, signInDialog, communityDisposed = false;
+  let workshopBridge,installWorkshopBridge,nativeWorkshop=null;
   let contentBridge, installContentBridge, nativeLibrary = null, pendingLibrary = null;
   let contentEnabled = communityContent !== null && accountRuntime !== null;
   let lifecycleEnabled = typeof accountRuntime?.signIn === "function" && typeof accountRuntime?.signOut === "function";
@@ -62,7 +63,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
     communityDisposed = true;
     const tasks = [];
     // Fence renderer/native entrypoints synchronously, then drain trusted work.
-    const resources = connectedHost ? [contentBridge, accountBridge, signInDialog, connectedHost] : [contentBridge, nativeLibrary, accountBridge, signInDialog, accountRuntime, communityCatalogueTransport];
+    const resources = connectedHost ? [workshopBridge, contentBridge, accountBridge, signInDialog, connectedHost] : [contentBridge, nativeLibrary, accountBridge, signInDialog, accountRuntime, communityCatalogueTransport];
     for (const resource of resources) {
       try { tasks.push(resource?.dispose()); } catch { log("error", "main.communityDisposeFailed", "Community shutdown could not be confirmed."); }
     }
@@ -88,7 +89,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
       title: "erafield", width: 1440, height: 900, minWidth: 1024, minHeight: 640,
       autoHideMenuBar: true, show: false, paintWhenInitiallyHidden: false, backgroundColor: "#101D20",
       icon: loadDesktopIcon(appRoot, nativeImage),
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
+      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...(["accountStatus","renameAccount"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
     });
     try {
       installRendererNetworkPolicy(win.webContents.session, networkPolicy);
@@ -119,6 +120,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
         }
         accountBridge = installAccountStatusBridge({ ipcMain, webContents: win.webContents, runtime: accountRuntime, openSignIn: signInDialog?.open ?? null });
       }
+      if(nativeWorkshop)workshopBridge=installWorkshopBridge({ipcMain,webContents:win.webContents,accountRuntime,...nativeWorkshop});
       if (contentEnabled) contentBridge = installContentBridge({ ipcMain, webContents: win.webContents, parent: win, dialog, content: communityContent, accountRuntime, nativeLibrary });
       revokeMicrophone = installPrivateMicrophone(win, { origin, dialog, systemPreferences });
       attachEditingMenu(win, Menu);
@@ -171,10 +173,12 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
             if (!next || typeof next.dispose !== "function") throw Error("Invalid connected host composition.");
             try {
               if (quitting || communityDisposed) throw Error("Connected startup cancelled.");
-              const accountOnly = next.mode === "account-only";
+              const lifecycleRead=next.mode==="community-read",accountOnly=next.mode==="account-only"||lifecycleRead;
+              if(lifecycleRead!==!!next.nativeWorkshop)throw Error("Incomplete Community lifecycle composition.");
               if ((next.mode !== undefined && !accountOnly) || !next.accountRuntime || typeof next.accountRuntime.dispose !== "function" || !next.communityCatalogueTransport || (accountOnly ? next.communityContent !== null || next.createCommunityLibrary !== null || typeof next.accountRuntime.signIn !== "function" || typeof next.accountRuntime.signOut !== "function" : !next.communityContent || typeof next.createCommunityLibrary !== "function")) throw Error("Incomplete connected host composition.");
               if (next.accountLifecycle && (!accountOnly || typeof next.assertCustody !== "function" || typeof next.accountLifecycle.validateNewPassword !== "function")) throw Error("Incomplete production account lifecycle.");
               productionAccountLifecycle = next.accountLifecycle ?? null;
+              nativeWorkshop=next.nativeWorkshop??null;
               connectedHost = next;
               communityCatalogueTransport = next.communityCatalogueTransport;
               accountRuntime = next.accountRuntime;
@@ -198,6 +202,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
             ({ createNativeAccountChallenge: createAccountChallenge } = await import("./erafieldAccountChallenge.mjs"));
           } else ({ createNativeAccountSignInDialog: createAccountSignInDialog } = await import("./erafieldAccountSignInDialog.mjs"));
         }
+        if(nativeWorkshop)({installNativeWorkshopLifecycleBridge:installWorkshopBridge}=await import("./erafieldNativeWorkshopLifecycleBridge.mjs"));
         if (contentEnabled) ({ installNativeContentBridge: installContentBridge } = await import("./erafieldNativeContentBridge.mjs"));
         const { httpServer, erafieldNetworkPolicy } = await import(pathToFileURL(path.join(appRoot, "server", "server.js")).href);
         networkPolicy = erafieldNetworkPolicy;

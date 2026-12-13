@@ -1,0 +1,92 @@
+// Mounted only in reviewed community-read/full production modes. Reuses the
+// existing social login/transaction guard, version-aware SQL and review ledger.
+import {strictJson} from '../validation/scenarioManifest.mjs';
+import {createProductionBridge} from './productionBridge.mjs';
+import {contextArgs,exact,uuid,check} from './contentWriterContracts.mjs';
+import {reportData} from './authenticatedCommunityService.mjs';
+import {normalizeWorkshopReadRow,workshopReadColumns} from './postgresCommunityReadRepository.mjs';
+import {projectCommunityReadRows} from './communityReadService.mjs';
+import {actionPath,reviewsPath,actionInput,reviewQuery,actionProjection,reviewPageProjection,knownErrors,mutation} from './workshopLifecycleContract.mjs';
+const types=['text','uuid','uuid','uuid','bigint','boolean','bigint'];
+const operations=Object.freeze({
+ state:['get_current_state',['uuid','uuid'],['scenarioId','versionId']],
+ rate:['rate_current',['uuid','uuid','integer'],['scenarioId','versionId','stars']],
+ bookmark:['bookmark_current',['uuid','uuid','boolean'],['scenarioId','versionId','enabled']],
+ removeBookmark:['remove_bookmark',['uuid'],['scenarioId']],
+ ownReview:['own_review',['uuid'],['scenarioId']],
+ writeReview:['write_review',['uuid','uuid','uuid','uuid','text'],['requestId','scenarioId','versionId','expectedRevisionId','body']],
+ reportReview:['report_review',['uuid','uuid','uuid','uuid','text','text'],['requestId','scenarioId','versionId','revisionId','category','explanation']],
+ savedScenarios:['saved_scenarios',['uuid','integer'],['afterId','limit']],
+ ownPublications:['own_publications',['uuid','integer'],['afterId','limit']],
+ ownVersions:['own_versions',['uuid','integer','integer'],['scenarioId','beforeOrdinal','limit']],
+ withdraw:['withdraw_publication',['uuid','uuid','uuid','bigint'],['requestId','scenarioId','versionId','visibilityRevision']]
+});
+const args=t=>t.map((x,i)=>'$'+(i+1)+'::'+x).join(',');
+const statement=(name,types)=>'SELECT erafield_social_bridge.'+name+'('+args(types)+') AS result';
+async function scalar(tx,name,types,values){const {rows}=await tx.query(statement(name,types),values);check(rows.length===1&&exact(rows[0],['result']),'INVALID_WORKSHOP_RESULT');return rows[0].result;}
+const json=(v,status=200,extra={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
+const err=(code,status)=>json({error:{code}},status,status===401?{'WWW-Authenticate':'Bearer'}:{});
+const bearer=v=>typeof v==='string'&&v.length<=8199&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&!/[^\x21-\x7e ]/.test(v);
+async function body(r){
+ if(r.headers.get('content-type')!=='application/json')throw Error('UNSUPPORTED_MEDIA_TYPE');
+ const n=r.headers.get('content-length');if(!n||!/^[1-9][0-9]{0,4}$/.test(n)||Number(n)>16384||!r.body)throw Error('INVALID_BODY');
+ const out=Buffer.alloc(Number(n)),reader=r.body.getReader();let at=0,complete=false;
+ try{for(;;){if(r.signal.aborted)throw Error();const x=await reader.read();if(x.done)break;if(!(x.value instanceof Uint8Array)||at+x.value.length>out.length)throw Error();out.set(x.value,at);at+=x.value.length;}if(at!==out.length||r.signal.aborted)throw Error();const v=strictJson(out,16384,'INVALID_BODY');complete=true;return v;}
+ finally{if(!complete)void reader.cancel().catch(()=>{});reader.releaseLock();}
+}
+export function createProductionWorkshopLifecycleService({origin,fallback,sessionAuthority,pool,savedScenarios=false}={}){
+ check(typeof savedScenarios==='boolean'&&origin==='https://api.erafield.net'&&typeof fallback==='function'&&['resolve','currentWriteContext','isCurrent'].every(k=>typeof sessionAuthority?.[k]==='function'),'INVALID_WORKSHOP_SERVICE');
+ const bridge=createProductionBridge(pool,savedScenarios?'workshopSaved':'workshop');
+ async function handle(r){
+  if(!(r instanceof Request))return err('INVALID_REQUEST',400);
+  const u=new URL(r.url),p=u.pathname;
+  if(![actionPath,reviewsPath,'/v1/me/bookmarks','/v1/reports','/v1/workshop/rating','/v1/workshop/bookmark'].includes(p))return fallback(r);
+  if(u.origin!==origin||u.hash||u.username||u.password||r.url.length>4096||['cookie','range','transfer-encoding','content-encoding'].some(k=>r.headers.has(k))||r.headers.has('origin')&&r.headers.get('origin')!==origin)return err('INVALID_REQUEST',400);
+  // Never silently rate a newly published version from a stale UI.
+  if(p==='/v1/workshop/rating'||p==='/v1/workshop/bookmark')return err('VERSION_REQUIRED',409);
+  const read=p===reviewsPath||p==='/v1/me/bookmarks',guest=p===reviewsPath,method=read?'GET':'POST';
+  if(r.method!==method)return json({error:{code:'METHOD_NOT_ALLOWED'}},405,{Allow:method});
+  if(read&&(r.body||r.headers.has('content-type')||r.headers.has('content-length')&&r.headers.get('content-length')!=='0')||!read&&r.url.includes('?'))return err('INVALID_REQUEST',400);
+  const header=r.headers.get('authorization');
+  if(guest&&header!==null)return err('INVALID_REQUEST',400);
+  if(!guest&&!bearer(header))return err('SESSION_INVALID',401);
+  let input,limit=24;
+  try{
+   if(guest)input=reviewQuery(u);
+   else if(p==='/v1/me/bookmarks'){const entries=[...u.searchParams];if(entries.length>1||entries.some(([k,v])=>k!=='limit'||!(/^[1-9][0-9]?$/.test(v))||Number(v)>50))throw Error('INVALID_QUERY');for(const part of u.search.slice(1).split('&'))if(part)decodeURIComponent(part.replace(/\+/g,' '));if(entries.length)limit=Number(entries[0][1]);}
+   else {const v=await body(r);input=p===actionPath?actionInput(v):reportData(v);}
+  }catch(e){return err(e.message==='UNSUPPORTED_MEDIA_TYPE'?'UNSUPPORTED_MEDIA_TYPE':e.message==='INVALID_QUERY'?'INVALID_QUERY':'INVALID_BODY',e.message==='UNSUPPORTED_MEDIA_TYPE'?415:400);}
+  try{
+   if(guest){
+    const value=await bridge.transaction(async tx=>reviewPageProjection(await scalar(tx,'review_page',['uuid','uuid','uuid','integer'],[input.scenarioId,input.versionId,input.afterId,input.limit]),input));
+    return r.signal.aborted?err('COMMUNITY_UNAVAILABLE',503):json({schemaVersion:1,scenarioId:input.scenarioId,versionId:input.versionId,...value});
+   }
+   const token=header.slice(7),snapshot=await sessionAuthority.resolve(token);
+   if(!snapshot||r.signal.aborted)return err('SESSION_INVALID',401);
+   const c=await sessionAuthority.currentWriteContext(token,snapshot);if(!c||c.accountId!==snapshot.accountId||c.governanceRevision!==snapshot.governanceRevision||r.signal.aborted)return err('SESSION_INVALID',401);
+   if(p===actionPath&&input.operation==='savedScenarios'&&!savedScenarios)return err('SAVED_COLLECTION_NOT_ADMITTED',404);
+   const prefix=contextArgs(c);
+   let ran=false;
+   const current=async()=>!r.signal.aborted&&await sessionAuthority.isCurrent(token,snapshot)===true&&!r.signal.aborted;
+   const mut=p==='/v1/reports'||p===actionPath&&mutation(input);
+   let result;
+   try{result=await bridge.transaction(async tx=>{
+    let v;
+    if(p===actionPath){
+     const [name,extra,fields]=operations[input.operation];
+     v={schemaVersion:1,operation:input.operation,result:actionProjection(await scalar(tx,name,types.concat(extra),prefix.concat(fields.map(k=>input[k]))),input)};
+    }else if(p==='/v1/reports'){
+     const reportId=await scalar(tx,'submit_report',types.concat(['uuid','uuid','uuid','uuid','text','text']),prefix.concat([input.requestId,input.scenarioId,input.versionId,input.flagId,input.category,input.explanation]));
+     check(uuid(reportId),'INVALID_WORKSHOP_RESULT');v={schemaVersion:1,reportId};
+    }else{
+     const {rows}=await tx.query('SELECT '+workshopReadColumns+' FROM erafield_social_bridge.list_bookmarks('+args(types.concat('integer'))+')',prefix.concat(limit));
+     v={schemaVersion:1,items:projectCommunityReadRows(rows.map(normalizeWorkshopReadRow),'workshop',limit)};
+    }
+    if(!await current())throw Object.assign(Error('SESSION_INVALID'),{code:'23514'});ran=true;return v;
+   });}catch(e){if(mut&&ran)return err('WRITE_RECONCILIATION_REQUIRED',503);throw e;}
+   try{if(!await current())return err(mut?'WRITE_RECONCILIATION_REQUIRED':'SESSION_INVALID',mut?503:401);}catch(e){if(mut)return err('WRITE_RECONCILIATION_REQUIRED',503);throw e;}
+   return json(result);
+  }catch(e){if(e.code==='23514'&&Object.hasOwn(knownErrors,e.message))return err(e.message,knownErrors[e.message]);return err('COMMUNITY_UNAVAILABLE',503);}
+ }
+ return Object.freeze({handle,probe:bridge.probe});
+}

@@ -1,12 +1,26 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "be7baa2db9ced4a6f628102052f1e078a788599987beba9f024f828648f905ad",
+  "sourceClosureInventory": "c4c247b71625d9ccbb584c1b542a373149e8d369ac928cd555beb43ffa24ce9d",
   "rows": [
+    {
+      "path": "api/accountManagementContract.mjs",
+      "bytes": 1570,
+      "sha256": "7c0a8afffa1aa643dc0f9f548c362fa5fc97f4dbb54814ea36a5c828c99f8968",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
     {
       "path": "api/contentReadRoutes.mjs",
       "bytes": 2919,
       "sha256": "ce95c5c824691138867a3a54ecdbc86e009f4b0a5061ef78ba2896bcc40ff164",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "api/contentWriteRoutes.mjs",
+      "bytes": 1007,
+      "sha256": "78e8bf49a19be848b374896ec42e59a27cc1e01a18680b3ec1eb7acdf942957a",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -18,9 +32,30 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "api/contentWriteRoutes.mjs",
-      "bytes": 1007,
-      "sha256": "78e8bf49a19be848b374896ec42e59a27cc1e01a18680b3ec1eb7acdf942957a",
+      "path": "api/nativeLifecycleRoutePolicy.mjs",
+      "bytes": 1688,
+      "sha256": "9b4d84a00ef71c3fd2475f628dd001fcf1b88980e4197a223e59f53d993ed294",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "api/staffModerationContract.mjs",
+      "bytes": 3475,
+      "sha256": "97a1ca698456db60d78cb055b170f3dc640f0fb6ca9f6fe330e4fbf4154636ab",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "api/workshopLifecycleContract.mjs",
+      "bytes": 8449,
+      "sha256": "0ebeb01b77afcf036398f9e802e693d1115790374c25978abf9cef8773b25966",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "client/accountManagementClient.mjs",
+      "bytes": 3938,
+      "sha256": "a00825ca53b817d28b480f88972a5ca8620fd9bafe86e924ba7347f0b638e199",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -33,8 +68,8 @@
     },
     {
       "path": "client/alphaPlayerSessionRuntime.mjs",
-      "bytes": 21474,
-      "sha256": "7409bc115d333b089c8b1a08f4750ffa34ea8f1c976d945df7f1942180bab8b4",
+      "bytes": 31699,
+      "sha256": "42386b587b6b5ab1b9ea8fc670bfc4b7d65ba20b8934f9277351b63c0521db15",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -61,15 +96,15 @@
     },
     {
       "path": "client/connectedContentRuntime.mjs",
-      "bytes": 10298,
-      "sha256": "0174647c9e5972cbbd036e22213ce542e8ba509e7b9a1f6d4155a87270993621",
+      "bytes": 12023,
+      "sha256": "8997ee29b5ad01cdd465e2b70f22a71e8d0c00fce33ad55373e068aff15c9c26",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "client/connectedContentTransport.mjs",
-      "bytes": 8057,
-      "sha256": "3bb6a0336987106d418f685d1b8b4ada79f5e8e7f7056e8d25a2fd5ad48083a3",
+      "bytes": 9003,
+      "sha256": "05cdaff58f619a5c7d2598c020a327fda3af2e0c9aa593459281bbcd6990fba5",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -89,15 +124,15 @@
     },
     {
       "path": "client/desktopOAuthCallback.mjs",
-      "bytes": 5004,
-      "sha256": "1c5431995d4a90f153b193f429fe2d6f0eda225223e8df51d14c0e9122545f7d",
+      "bytes": 5254,
+      "sha256": "7972cc78bc3947510609e8d18a1f2eccd7ad226f6908fee2d71494151edd7583",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "client/desktopOAuthRuntime.mjs",
-      "bytes": 8001,
-      "sha256": "cfdc2a67ccaaa6c43e04492a339689610e43d146d100cee405852e76908df9f6",
+      "bytes": 8340,
+      "sha256": "1d275e2e909d283562426a50c381b72cc469a3bd6f3151e0d931d4a5d5f78832",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -144,9 +179,44 @@
       "stagedTo": "trusted-runtime"
     },
     {
+      "path": "client/rememberedSessionRecord.mjs",
+      "bytes": 1585,
+      "sha256": "8b60a87c2e8e8c2530297b8b24a1eea80dc67bc5c8df3cf08b9733a97d3053b3",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "client/staffModerationClient.mjs",
+      "bytes": 4799,
+      "sha256": "1887dbe882cf943b5993962d24cd67d518caeed2805256d12685c295498631a4",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "client/workshopLifecycleClient.mjs",
+      "bytes": 7501,
+      "sha256": "6ac15f785c67b841f08158fe42a9d0f77d213cef86dc7fe46e730626020af902",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
       "path": "node_modules/@supabase/auth-js/AGENTS.md",
       "bytes": 904,
       "sha256": "c93e2a7d549f427e44d598eead73bd901f93470977b27f43a6f2cbea28f1cbd5",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/auth-js/LICENSE",
+      "bytes": 1065,
+      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/auth-js/README.md",
+      "bytes": 7067,
+      "sha256": "1b64b7274352e9467548753513ec3d4002191c99c4f91e85c43944a4ea783f6f",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -1341,9 +1411,9 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/auth-js/LICENSE",
-      "bytes": 1065,
-      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
+      "path": "node_modules/@supabase/auth-js/migrations/README.md",
+      "bytes": 1496,
+      "sha256": "6137e33b977351f23b0ec2de8caa5c615ebf9f96e33dab816ec20756d2739aa5",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -1351,13 +1421,6 @@
       "path": "node_modules/@supabase/auth-js/migrations/lockless-coordination.md",
       "bytes": 10660,
       "sha256": "5155906d0b062ce24d9db6430ecb37d4e8b51afa2dde37d60760f969d20aaf7b",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/auth-js/migrations/README.md",
-      "bytes": 1496,
-      "sha256": "6137e33b977351f23b0ec2de8caa5c615ebf9f96e33dab816ec20756d2739aa5",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -1372,13 +1435,6 @@
       "path": "node_modules/@supabase/auth-js/package.json",
       "bytes": 1653,
       "sha256": "f7da7c2dc48cc03abbe45701c8743ff6d11a033e4ea3235b871456ddf6993e4e",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/auth-js/README.md",
-      "bytes": 7067,
-      "sha256": "1b64b7274352e9467548753513ec3d4002191c99c4f91e85c43944a4ea783f6f",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -1533,6 +1589,20 @@
       "path": "node_modules/@supabase/functions-js/AGENTS.md",
       "bytes": 849,
       "sha256": "84552dc956a63fd915607f97794918971a6719231214c15ab364cdf0de12d058",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/functions-js/LICENSE",
+      "bytes": 1065,
+      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/functions-js/README.md",
+      "bytes": 5327,
+      "sha256": "65057af9d5322651e6292f3daa1c5072fa898bb2e54849a56275999cef0d75c6",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -1831,13 +1901,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/functions-js/LICENSE",
-      "bytes": 1065,
-      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/functions-js/migrations/README.md",
       "bytes": 1526,
       "sha256": "ac3eb134c4fddf48fc85c9e8f7b24e06a67fc694d18f4e9f3ee130bd103fa986",
@@ -1852,9 +1915,9 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/functions-js/README.md",
-      "bytes": 5327,
-      "sha256": "65057af9d5322651e6292f3daa1c5072fa898bb2e54849a56275999cef0d75c6",
+      "path": "node_modules/@supabase/functions-js/src/FunctionsClient.ts",
+      "bytes": 12365,
+      "sha256": "0de76c12b7ab94ee6c9cac6e2e1ddaff7e1b9e0a78178387a12c235662b108b2",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -1862,13 +1925,6 @@
       "path": "node_modules/@supabase/functions-js/src/edge-runtime.d.ts",
       "bytes": 5466,
       "sha256": "1dacc0510c7d377a8b88ca933747a37f11f52da7f077fc54677b8299ebf69600",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/functions-js/src/FunctionsClient.ts",
-      "bytes": 12365,
-      "sha256": "0de76c12b7ab94ee6c9cac6e2e1ddaff7e1b9e0a78178387a12c235662b108b2",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -1897,6 +1953,20 @@
       "path": "node_modules/@supabase/functions-js/src/version.ts",
       "bytes": 447,
       "sha256": "c46ab02f4a9aa882fbde7ab6fbee337d009a75456d39a4d608b3ee61b386a740",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/phoenix/LICENSE.md",
+      "bytes": 1071,
+      "sha256": "41a686069f0199ff369d7e5277d5267385cc54d9199f1efc960bacbe2e799255",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/phoenix/README.md",
+      "bytes": 3968,
+      "sha256": "c4a7b4ee32a70f04390592d09633023baded4c8ff9f35d30d824b729aab12a65",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -1981,13 +2051,6 @@
       "path": "node_modules/@supabase/phoenix/assets/js/phoenix/utils.js",
       "bytes": 314,
       "sha256": "5afecffa65461e3ecadabf0d2bc3c3037eef0a1f6da12686e9055725225ab721",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/phoenix/LICENSE.md",
-      "bytes": 1071,
-      "sha256": "41a686069f0199ff369d7e5277d5267385cc54d9199f1efc960bacbe2e799255",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -2230,13 +2293,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/phoenix/README.md",
-      "bytes": 3968,
-      "sha256": "c4a7b4ee32a70f04390592d09633023baded4c8ff9f35d30d824b729aab12a65",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/phoenix/tsconfig.json",
       "bytes": 1600,
       "sha256": "deae970b7a4e3c1331c2722caa1438b3a2cd88cb41e225f622b2443a8bcaac22",
@@ -2247,6 +2303,20 @@
       "path": "node_modules/@supabase/postgrest-js/AGENTS.md",
       "bytes": 904,
       "sha256": "0e68eade1bbae48a8df26ab46363dac100e76f038fef136fada45165dc92021f",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/postgrest-js/LICENSE",
+      "bytes": 1065,
+      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/postgrest-js/README.md",
+      "bytes": 7478,
+      "sha256": "c5508cd6eeaf58401317473906751124353e53e735326896305cce4a98cb08ed",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -2307,13 +2377,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/postgrest-js/LICENSE",
-      "bytes": 1065,
-      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/postgrest-js/migrations/README.md",
       "bytes": 1526,
       "sha256": "c1e78cb58fe4521a091f85e49d39c8e6991e8907eccbb71f7974bef6fd7d5d56",
@@ -2324,34 +2387,6 @@
       "path": "node_modules/@supabase/postgrest-js/package.json",
       "bytes": 2241,
       "sha256": "fdf27cb5cfc53a518106ba2031edf2854c27ab177c0759649433ecf32cce4c0c",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/postgrest-js/README.md",
-      "bytes": 7478,
-      "sha256": "c5508cd6eeaf58401317473906751124353e53e735326896305cce4a98cb08ed",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/postgrest-js/src/constants.ts",
-      "bytes": 114,
-      "sha256": "3eaf4d48ff2c226cc3d5641d2b71004e9066959f83d0405acdbc3e1c753870a0",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/postgrest-js/src/fetchWithRetry.ts",
-      "bytes": 4767,
-      "sha256": "b4ee8a62534fc048b3a6ce26ee933e0e2ff6addf81519f69ac3fbaa8a6edfc02",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/postgrest-js/src/index.ts",
-      "bytes": 1162,
-      "sha256": "1f80ebd064411a44d368eac9e67a24dfc59c69f6fe6d8aeeba9f701ca5080e3a",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -2394,6 +2429,27 @@
       "path": "node_modules/@supabase/postgrest-js/src/PostgrestTransformBuilder.ts",
       "bytes": 28774,
       "sha256": "e02cae96b5190683fb512df4922a6ccbbefd4b51b1567d4380f3dd201aa908a2",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/postgrest-js/src/constants.ts",
+      "bytes": 114,
+      "sha256": "3eaf4d48ff2c226cc3d5641d2b71004e9066959f83d0405acdbc3e1c753870a0",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/postgrest-js/src/fetchWithRetry.ts",
+      "bytes": 4767,
+      "sha256": "b4ee8a62534fc048b3a6ce26ee933e0e2ff6addf81519f69ac3fbaa8a6edfc02",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/postgrest-js/src/index.ts",
+      "bytes": 1162,
+      "sha256": "1f80ebd064411a44d368eac9e67a24dfc59c69f6fe6d8aeeba9f701ca5080e3a",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -2464,6 +2520,132 @@
       "path": "node_modules/@supabase/realtime-js/AGENTS.md",
       "bytes": 930,
       "sha256": "ea65270fa49ec5b8bdfc3f35f70861bc90ea823e1365ee89e73d787c15853137",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/LICENSE",
+      "bytes": 1065,
+      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/README.md",
+      "bytes": 15568,
+      "sha256": "9c42af6b1d56e2b2697edca504d3af9ac1770bb4436570edf3dc544ac48fcfe2",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeChannel.d.ts",
+      "bytes": 24909,
+      "sha256": "da6a2d9bd5ed5b28b5526b51143ac0d13b6c47ffdcf1ad398c3b28be6f452604",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeChannel.d.ts.map",
+      "bytes": 11023,
+      "sha256": "ac032d0ce123ba9d0fbafd37aafd2a7eeeba3797f62c8fd316a941b40a9dc5cc",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeChannel.js",
+      "bytes": 37791,
+      "sha256": "33a0221f3ff109237b8354a0b147c7493d6c539556d12b8930002069e16e448d",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeChannel.js.map",
+      "bytes": 19009,
+      "sha256": "3046eed95c946dd7f693951f4c74c5a0a29cd46c9999aaa70dac34d2b8c93787",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeClient.d.ts",
+      "bytes": 11741,
+      "sha256": "3012d35b662caa344c6bb37b1693dbff3ee12661576da7827f15527050a21473",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeClient.d.ts.map",
+      "bytes": 4372,
+      "sha256": "5383a9ae14c03361b7c49c21d313409a7ba200a81f453550d3820724086ed3e6",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeClient.js",
+      "bytes": 26835,
+      "sha256": "5b952ea16a737736ef797b7def63c07ce672a6b1fc980f0e4b6a8b2fed2a80a8",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeClient.js.map",
+      "bytes": 15752,
+      "sha256": "e6a89b29ba766657cc8d08b176f5c6a9663436bb2c765ffc47e57fe8757da6ca",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePostgresFilterBuilder.d.ts",
+      "bytes": 7113,
+      "sha256": "b9682c2e474a86b44a8e0a0c7ce310c2e2ef5f444fbc0c5996d91f2b4c769044",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePostgresFilterBuilder.d.ts.map",
+      "bytes": 2124,
+      "sha256": "b51aa39152094ee7a678f32de692789498a8bb8728f414c7cebc18c706dbffdb",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePostgresFilterBuilder.js",
+      "bytes": 7141,
+      "sha256": "87b125bf675a17e13e706d65a3d579c18633dccf5630abd0fde2ff09d5fed7de",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePostgresFilterBuilder.js.map",
+      "bytes": 3876,
+      "sha256": "2358fed9a70eeef1f72aa5263316750d8e975760377d3e732cc7fb1b60abded2",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePresence.d.ts",
+      "bytes": 1781,
+      "sha256": "e52d4b25325caa7629304e8984660ac6bb9f798f18b64c9b88086c0f1071d60c",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePresence.d.ts.map",
+      "bytes": 1381,
+      "sha256": "c794a52bb06e0a828443a235d8ea760e98831054020922582974301f420ad2db",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePresence.js",
+      "bytes": 1792,
+      "sha256": "a2687fc9777849d24b7ec2b45b5191b7a2a06c4b19b4dc2ccb8c25f31679246d",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePresence.js.map",
+      "bytes": 563,
+      "sha256": "4a4deb0943ddf685f875c37e9310cf761df144d915907cb929ef4d7bc9a82247",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -2776,114 +2958,114 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeChannel.d.ts",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.d.ts",
       "bytes": 24909,
       "sha256": "da6a2d9bd5ed5b28b5526b51143ac0d13b6c47ffdcf1ad398c3b28be6f452604",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeChannel.d.ts.map",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.d.ts.map",
       "bytes": 11023,
       "sha256": "ac032d0ce123ba9d0fbafd37aafd2a7eeeba3797f62c8fd316a941b40a9dc5cc",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeChannel.js",
-      "bytes": 37791,
-      "sha256": "33a0221f3ff109237b8354a0b147c7493d6c539556d12b8930002069e16e448d",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.js",
+      "bytes": 36834,
+      "sha256": "f3f8ce5ce84acac27dd4a3fc86d127fe3ab1e1de81585aab933e253f6c10541f",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeChannel.js.map",
-      "bytes": 19009,
-      "sha256": "3046eed95c946dd7f693951f4c74c5a0a29cd46c9999aaa70dac34d2b8c93787",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.js.map",
+      "bytes": 19258,
+      "sha256": "aaa0909c6d3bf318ae00a8e8a6f2ad06be98ae8589828d7983956f9dbcbae532",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeClient.d.ts",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeClient.d.ts",
       "bytes": 11741,
       "sha256": "3012d35b662caa344c6bb37b1693dbff3ee12661576da7827f15527050a21473",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeClient.d.ts.map",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeClient.d.ts.map",
       "bytes": 4372,
       "sha256": "5383a9ae14c03361b7c49c21d313409a7ba200a81f453550d3820724086ed3e6",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeClient.js",
-      "bytes": 26835,
-      "sha256": "5b952ea16a737736ef797b7def63c07ce672a6b1fc980f0e4b6a8b2fed2a80a8",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeClient.js",
+      "bytes": 26521,
+      "sha256": "3477f031237961b1ef33e2fb0fc9ea382f2d5455a2818d5b3a05ba65aeb1fc16",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimeClient.js.map",
-      "bytes": 15752,
-      "sha256": "e6a89b29ba766657cc8d08b176f5c6a9663436bb2c765ffc47e57fe8757da6ca",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeClient.js.map",
+      "bytes": 15938,
+      "sha256": "38c8b8e6e02ec53f0c99cf9dcff074ff965df69c593c0f29f63e2b562211a839",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePostgresFilterBuilder.d.ts",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.d.ts",
       "bytes": 7113,
       "sha256": "b9682c2e474a86b44a8e0a0c7ce310c2e2ef5f444fbc0c5996d91f2b4c769044",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePostgresFilterBuilder.d.ts.map",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.d.ts.map",
       "bytes": 2124,
       "sha256": "b51aa39152094ee7a678f32de692789498a8bb8728f414c7cebc18c706dbffdb",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePostgresFilterBuilder.js",
-      "bytes": 7141,
-      "sha256": "87b125bf675a17e13e706d65a3d579c18633dccf5630abd0fde2ff09d5fed7de",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.js",
+      "bytes": 6872,
+      "sha256": "e05a58149d9cc0f9ac8fb1a7915db7e13d7c8e5a4988a1b7ad8a7b328a797050",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePostgresFilterBuilder.js.map",
-      "bytes": 3876,
-      "sha256": "2358fed9a70eeef1f72aa5263316750d8e975760377d3e732cc7fb1b60abded2",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.js.map",
+      "bytes": 3851,
+      "sha256": "f936baf195b9c8f82a7f30f9a2620b2db5f51e8cc8536a4ee385a8718e5b4c15",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePresence.d.ts",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePresence.d.ts",
       "bytes": 1781,
       "sha256": "e52d4b25325caa7629304e8984660ac6bb9f798f18b64c9b88086c0f1071d60c",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePresence.d.ts.map",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePresence.d.ts.map",
       "bytes": 1381,
       "sha256": "c794a52bb06e0a828443a235d8ea760e98831054020922582974301f420ad2db",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePresence.js",
-      "bytes": 1792,
-      "sha256": "a2687fc9777849d24b7ec2b45b5191b7a2a06c4b19b4dc2ccb8c25f31679246d",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePresence.js",
+      "bytes": 1533,
+      "sha256": "462bb638ab2ad7ee41b71cccf64a35c9c3f3610003c80fb831b1758d84742e11",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/main/RealtimePresence.js.map",
-      "bytes": 563,
-      "sha256": "4a4deb0943ddf685f875c37e9310cf761df144d915907cb929ef4d7bc9a82247",
+      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePresence.js.map",
+      "bytes": 588,
+      "sha256": "73c72e0a3bdaea66a656ac750355541c55f70c7a1d7cc5b01067b5365264eca5",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3196,118 +3378,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.d.ts",
-      "bytes": 24909,
-      "sha256": "da6a2d9bd5ed5b28b5526b51143ac0d13b6c47ffdcf1ad398c3b28be6f452604",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.d.ts.map",
-      "bytes": 11023,
-      "sha256": "ac032d0ce123ba9d0fbafd37aafd2a7eeeba3797f62c8fd316a941b40a9dc5cc",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.js",
-      "bytes": 36834,
-      "sha256": "f3f8ce5ce84acac27dd4a3fc86d127fe3ab1e1de81585aab933e253f6c10541f",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.js.map",
-      "bytes": 19258,
-      "sha256": "aaa0909c6d3bf318ae00a8e8a6f2ad06be98ae8589828d7983956f9dbcbae532",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeClient.d.ts",
-      "bytes": 11741,
-      "sha256": "3012d35b662caa344c6bb37b1693dbff3ee12661576da7827f15527050a21473",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeClient.d.ts.map",
-      "bytes": 4372,
-      "sha256": "5383a9ae14c03361b7c49c21d313409a7ba200a81f453550d3820724086ed3e6",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeClient.js",
-      "bytes": 26521,
-      "sha256": "3477f031237961b1ef33e2fb0fc9ea382f2d5455a2818d5b3a05ba65aeb1fc16",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimeClient.js.map",
-      "bytes": 15938,
-      "sha256": "38c8b8e6e02ec53f0c99cf9dcff074ff965df69c593c0f29f63e2b562211a839",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.d.ts",
-      "bytes": 7113,
-      "sha256": "b9682c2e474a86b44a8e0a0c7ce310c2e2ef5f444fbc0c5996d91f2b4c769044",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.d.ts.map",
-      "bytes": 2124,
-      "sha256": "b51aa39152094ee7a678f32de692789498a8bb8728f414c7cebc18c706dbffdb",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.js",
-      "bytes": 6872,
-      "sha256": "e05a58149d9cc0f9ac8fb1a7915db7e13d7c8e5a4988a1b7ad8a7b328a797050",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.js.map",
-      "bytes": 3851,
-      "sha256": "f936baf195b9c8f82a7f30f9a2620b2db5f51e8cc8536a4ee385a8718e5b4c15",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePresence.d.ts",
-      "bytes": 1781,
-      "sha256": "e52d4b25325caa7629304e8984660ac6bb9f798f18b64c9b88086c0f1071d60c",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePresence.d.ts.map",
-      "bytes": 1381,
-      "sha256": "c794a52bb06e0a828443a235d8ea760e98831054020922582974301f420ad2db",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePresence.js",
-      "bytes": 1533,
-      "sha256": "462bb638ab2ad7ee41b71cccf64a35c9c3f3610003c80fb831b1758d84742e11",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/dist/module/RealtimePresence.js.map",
-      "bytes": 588,
-      "sha256": "73c72e0a3bdaea66a656ac750355541c55f70c7a1d7cc5b01067b5365264eca5",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/realtime-js/dist/tsconfig.module.tsbuildinfo",
       "bytes": 41586,
       "sha256": "70bcc8419856ed3d3a5f45f987e580fb2695928288c55cc28a2fbc318b80e5b3",
@@ -3322,9 +3392,9 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/LICENSE",
-      "bytes": 1065,
-      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
+      "path": "node_modules/@supabase/realtime-js/migrations/README.md",
+      "bytes": 1520,
+      "sha256": "c606f4549088a92e93a407088442071c205d5ca260d28d4265b9f7daac1ceee6",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3336,13 +3406,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/migrations/README.md",
-      "bytes": 1520,
-      "sha256": "c606f4549088a92e93a407088442071c205d5ca260d28d4265b9f7daac1ceee6",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/realtime-js/package.json",
       "bytes": 1838,
       "sha256": "2dcfe3c93b02ace9f4540547fa31d336fce2da6a76e56232a248a091a834725a",
@@ -3350,9 +3413,30 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/README.md",
-      "bytes": 15568,
-      "sha256": "9c42af6b1d56e2b2697edca504d3af9ac1770bb4436570edf3dc544ac48fcfe2",
+      "path": "node_modules/@supabase/realtime-js/src/RealtimeChannel.ts",
+      "bytes": 48565,
+      "sha256": "63dd56c767024a7fb9940a9fd91a6557e024744ef155cfdb494f94c4a3f3c8dc",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/src/RealtimeClient.ts",
+      "bytes": 26456,
+      "sha256": "f231a2da2294557496d56426a3b55694438a2cc461b90a013bfd932ba64c6198",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/src/RealtimePostgresFilterBuilder.ts",
+      "bytes": 9643,
+      "sha256": "b034df3bfd937ddf8b2cb2431c0444360682bbca7e46665cb1fb132289395816",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/realtime-js/src/RealtimePresence.ts",
+      "bytes": 2049,
+      "sha256": "8f46c9fad693160b323821763473ad0694db52eb158276ea14bc0fcd6b709e67",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3434,37 +3518,23 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/realtime-js/src/RealtimeChannel.ts",
-      "bytes": 48565,
-      "sha256": "63dd56c767024a7fb9940a9fd91a6557e024744ef155cfdb494f94c4a3f3c8dc",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/src/RealtimeClient.ts",
-      "bytes": 26456,
-      "sha256": "f231a2da2294557496d56426a3b55694438a2cc461b90a013bfd932ba64c6198",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/src/RealtimePostgresFilterBuilder.ts",
-      "bytes": 9643,
-      "sha256": "b034df3bfd937ddf8b2cb2431c0444360682bbca7e46665cb1fb132289395816",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/@supabase/realtime-js/src/RealtimePresence.ts",
-      "bytes": 2049,
-      "sha256": "8f46c9fad693160b323821763473ad0694db52eb158276ea14bc0fcd6b709e67",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/storage-js/AGENTS.md",
       "bytes": 926,
       "sha256": "2d35b8f1877f3ebd3f9348e254323aa970060dcf406d05fe18de6904870e4635",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/storage-js/LICENSE",
+      "bytes": 1065,
+      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/storage-js/README.md",
+      "bytes": 36919,
+      "sha256": "84921400b68594dff36b14f6b7da244edc6fd85763c36959d9da580d8d508fdd",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3532,13 +3602,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/storage-js/LICENSE",
-      "bytes": 1065,
-      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/storage-js/migrations/README.md",
       "bytes": 1514,
       "sha256": "48a011ffad4e0be4884e7e1cc3731583c9b7dae873dd3c3f9520dc9c69b2b95d",
@@ -3560,9 +3623,9 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/storage-js/README.md",
-      "bytes": 36919,
-      "sha256": "84921400b68594dff36b14f6b7da244edc6fd85763c36959d9da580d8d508fdd",
+      "path": "node_modules/@supabase/storage-js/src/StorageClient.ts",
+      "bytes": 2781,
+      "sha256": "edd85833f84be7a8726598cb36e478d0d8d62069a5965954f175ebabab46fb98",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3700,16 +3763,23 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/storage-js/src/StorageClient.ts",
-      "bytes": 2781,
-      "sha256": "edd85833f84be7a8726598cb36e478d0d8d62069a5965954f175ebabab46fb98",
+      "path": "node_modules/@supabase/supabase-js/AGENTS.md",
+      "bytes": 996,
+      "sha256": "f21a864654bbb1c15ec72ddd724e5b568f85f3ec1054c3313819e32e40860814",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/supabase-js/AGENTS.md",
-      "bytes": 996,
-      "sha256": "f21a864654bbb1c15ec72ddd724e5b568f85f3ec1054c3313819e32e40860814",
+      "path": "node_modules/@supabase/supabase-js/LICENSE",
+      "bytes": 1065,
+      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/supabase-js/README.md",
+      "bytes": 14884,
+      "sha256": "f0c8904948c4f770eecbd65a3af4c95066d3eb0890df71c97782071a097c1378",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3903,13 +3973,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/supabase-js/LICENSE",
-      "bytes": 1065,
-      "sha256": "334dd6820e2eaeab2064e7c59001b810566728a28a41a7c1dbf69bbee17d0936",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/supabase-js/migrations/README.md",
       "bytes": 1520,
       "sha256": "b1165ee4a4c1aa8617eca360c680622500576da9614da873600aec5758ca49e7",
@@ -3924,9 +3987,9 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/supabase-js/README.md",
-      "bytes": 14884,
-      "sha256": "f0c8904948c4f770eecbd65a3af4c95066d3eb0890df71c97782071a097c1378",
+      "path": "node_modules/@supabase/supabase-js/src/SupabaseClient.ts",
+      "bytes": 27333,
+      "sha256": "715b556d11d475a59f09bc0ccd586dac594ecce0bbd003b15b04ef4b8423112a",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3941,6 +4004,13 @@
       "path": "node_modules/@supabase/supabase-js/src/index.ts",
       "bytes": 3517,
       "sha256": "3848f8a066224ae648de2763c575b517d2a82847613c4a88bc45a597c9925d61",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/@supabase/supabase-js/src/lib/SupabaseAuthClient.ts",
+      "bytes": 230,
+      "sha256": "7aa05014846441758bf2565faff83164e5b24b5abe38c235770d587e22662a90",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3980,9 +4050,9 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/supabase-js/src/lib/SupabaseAuthClient.ts",
-      "bytes": 230,
-      "sha256": "7aa05014846441758bf2565faff83164e5b24b5abe38c235770d587e22662a90",
+      "path": "node_modules/@supabase/supabase-js/src/lib/tracingRegistry.ts",
+      "bytes": 1647,
+      "sha256": "687af99074458471592c44e71d66c7a23b9e838d28e63f896f2fac3cdf44d032",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -3994,13 +4064,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/supabase-js/src/lib/tracingRegistry.ts",
-      "bytes": 1647,
-      "sha256": "687af99074458471592c44e71d66c7a23b9e838d28e63f896f2fac3cdf44d032",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/@supabase/supabase-js/src/lib/version.ts",
       "bytes": 447,
       "sha256": "c46ab02f4a9aa882fbde7ab6fbee337d009a75456d39a4d608b3ee61b386a740",
@@ -4008,16 +4071,23 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/supabase-js/src/SupabaseClient.ts",
-      "bytes": 27333,
-      "sha256": "715b556d11d475a59f09bc0ccd586dac594ecce0bbd003b15b04ef4b8423112a",
+      "path": "node_modules/@supabase/supabase-js/src/tracing.ts",
+      "bytes": 1029,
+      "sha256": "32bbb6b28e3720520c6f7dadcf07c758763dda6a43c09b21be10391b4835314c",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/@supabase/supabase-js/src/tracing.ts",
-      "bytes": 1029,
-      "sha256": "32bbb6b28e3720520c6f7dadcf07c758763dda6a43c09b21be10391b4835314c",
+      "path": "node_modules/iceberg-js/LICENSE",
+      "bytes": 1065,
+      "sha256": "e6e972dba808fb9d80863fe90ca222a47710cb850f6e6e2af95cdc0d022f79bd",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/iceberg-js/README.md",
+      "bytes": 12840,
+      "sha256": "c914afbd4babee74442c5b869ff7477ce3d0a8941b77426d5a39700d1c704cd1",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -4064,13 +4134,6 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/iceberg-js/LICENSE",
-      "bytes": 1065,
-      "sha256": "e6e972dba808fb9d80863fe90ca222a47710cb850f6e6e2af95cdc0d022f79bd",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/iceberg-js/package.json",
       "bytes": 1979,
       "sha256": "0976ea84c41c49a5d853da05066c343ac735329301cf9c9c81c01848e0988c35",
@@ -4078,58 +4141,30 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/iceberg-js/README.md",
-      "bytes": 12840,
-      "sha256": "c914afbd4babee74442c5b869ff7477ce3d0a8941b77426d5a39700d1c704cd1",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/yauzl/crc32.js",
-      "bytes": 3434,
-      "sha256": "7bf6476c8e4984418943aa4eb6743c859d723d5e9a7278d61d34457d2554cec4",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/yauzl/fd-slicer.js",
-      "bytes": 5159,
-      "sha256": "fa8868a9879ce50db8cbec36d487424af112bd5b0c433831968441ec50d7616a",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/yauzl/index.js",
-      "bytes": 43463,
-      "sha256": "8cccdd25e8bb5516572c09072324876860c8de5898c0b8b7070f0e660b35a0ec",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/yauzl/LICENSE",
-      "bytes": 1077,
-      "sha256": "b303783d5eb7ca50b853ffa5f145e4e7998fab339831d848f507ca6cd970577a",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/yauzl/package.json",
-      "bytes": 762,
-      "sha256": "d7d5418b74b185df4ad276b73cf1e36040dd417d22520354e609e2748a29fcbd",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/yauzl/README.md",
-      "bytes": 56006,
-      "sha256": "cbfe7df2152699da24adf1bd60c690a8263929ddd45fc8b563e3c1f716c13efc",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/jsonc-parser/CHANGELOG.md",
       "bytes": 2903,
       "sha256": "e8e1c80842a20b52dc69cba3a92ab4822a12625dd242b45300c50164432b231e",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/jsonc-parser/LICENSE.md",
+      "bytes": 1092,
+      "sha256": "c3a24c02d678e5f0711623dcf3ab3f243b273c2633f638a1fa8e35fb7c7f8e4d",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/jsonc-parser/README.md",
+      "bytes": 14273,
+      "sha256": "dbd5441ae6226fb80684fd71dc400e27c65bfb6e74e78e1c66e9b620bd82cd82",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/jsonc-parser/SECURITY.md",
+      "bytes": 2780,
+      "sha256": "830e94b83c3b6f45ceee5609de6249b2125927f95532e68427f09c99eed5e663",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -4232,37 +4267,9 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/jsonc-parser/LICENSE.md",
-      "bytes": 1092,
-      "sha256": "c3a24c02d678e5f0711623dcf3ab3f243b273c2633f638a1fa8e35fb7c7f8e4d",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
       "path": "node_modules/jsonc-parser/package.json",
       "bytes": 1180,
       "sha256": "a7a9192caaac00d9330592f4fd572908bee037518128a0fc3db96d2cd652e2b5",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/jsonc-parser/README.md",
-      "bytes": 14273,
-      "sha256": "dbd5441ae6226fb80684fd71dc400e27c65bfb6e74e78e1c66e9b620bd82cd82",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/jsonc-parser/SECURITY.md",
-      "bytes": 2780,
-      "sha256": "830e94b83c3b6f45ceee5609de6249b2125927f95532e68427f09c99eed5e663",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/pend/index.js",
-      "bytes": 1101,
-      "sha256": "4b991290680d9027dd786493c6e816900355956d88afb6ae4d97b5ac5a3ee0f5",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -4274,16 +4281,23 @@
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/pend/package.json",
-      "bytes": 410,
-      "sha256": "1e4f01d39cc13c261f7ab81d0509d36bd98d8eceaf9ed75f2ab274286f3c3920",
+      "path": "node_modules/pend/README.md",
+      "bytes": 973,
+      "sha256": "4039da3645c082324060eb6e1168726f43e03a1090eeb788a5d469b7b60e0ddb",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
     {
-      "path": "node_modules/pend/README.md",
-      "bytes": 973,
-      "sha256": "4039da3645c082324060eb6e1168726f43e03a1090eeb788a5d469b7b60e0ddb",
+      "path": "node_modules/pend/index.js",
+      "bytes": 1101,
+      "sha256": "4b991290680d9027dd786493c6e816900355956d88afb6ae4d97b5ac5a3ee0f5",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/pend/package.json",
+      "bytes": 410,
+      "sha256": "1e4f01d39cc13c261f7ab81d0509d36bd98d8eceaf9ed75f2ab274286f3c3920",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -4305,6 +4319,20 @@
       "path": "node_modules/tslib/LICENSE.txt",
       "bytes": 655,
       "sha256": "210b19e543130388c68654b7497e967119ce17145f66ab7d85688fbd70f08751",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/tslib/README.md",
+      "bytes": 4033,
+      "sha256": "d2e199aa7eafd807ba6c3c31edaf06cc06712f30ef965687e22d315b9e8f0543",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/tslib/SECURITY.md",
+      "bytes": 2757,
+      "sha256": "89c4e4b9ba7ec705482e2de05135d0626d33bf8c2c66119c65d7a306dd83459c",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -4333,20 +4361,6 @@
       "path": "node_modules/tslib/package.json",
       "bytes": 1219,
       "sha256": "f02b4851df316f29bdfcd404aa1eb41e4e216b5859015f81fcd3e91caf8be931",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/tslib/README.md",
-      "bytes": 4033,
-      "sha256": "d2e199aa7eafd807ba6c3c31edaf06cc06712f30ef965687e22d315b9e8f0543",
-      "source": "offline-lock-install",
-      "stagedTo": "trusted-runtime"
-    },
-    {
-      "path": "node_modules/tslib/SECURITY.md",
-      "bytes": 2757,
-      "sha256": "89c4e4b9ba7ec705482e2de05135d0626d33bf8c2c66119c65d7a306dd83459c",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -4389,6 +4403,48 @@
       "path": "node_modules/tslib/tslib.js",
       "bytes": 23382,
       "sha256": "8855865a058bc0a6df8f5db45347be041a2d6bbe1654216c51a805648c1b6e8a",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/yauzl/LICENSE",
+      "bytes": 1077,
+      "sha256": "b303783d5eb7ca50b853ffa5f145e4e7998fab339831d848f507ca6cd970577a",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/yauzl/README.md",
+      "bytes": 56006,
+      "sha256": "cbfe7df2152699da24adf1bd60c690a8263929ddd45fc8b563e3c1f716c13efc",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/yauzl/crc32.js",
+      "bytes": 3434,
+      "sha256": "7bf6476c8e4984418943aa4eb6743c859d723d5e9a7278d61d34457d2554cec4",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/yauzl/fd-slicer.js",
+      "bytes": 5159,
+      "sha256": "fa8868a9879ce50db8cbec36d487424af112bd5b0c433831968441ec50d7616a",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/yauzl/index.js",
+      "bytes": 43463,
+      "sha256": "8cccdd25e8bb5516572c09072324876860c8de5898c0b8b7070f0e660b35a0ec",
+      "source": "offline-lock-install",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "node_modules/yauzl/package.json",
+      "bytes": 762,
+      "sha256": "d7d5418b74b185df4ad276b73cf1e36040dd417d22520354e609e2748a29fcbd",
       "source": "offline-lock-install",
       "stagedTo": "trusted-runtime"
     },
@@ -4695,5 +4751,5 @@
     }
   ],
   "requiredNode": "v22.22.0",
-  "sourceReceiptSha256": "370ddf636fa519b5bd266a5084b8edc89cfbac33316b7f4ff3fe95e69d99d2b8"
+  "sourceReceiptSha256": "ea692bb5e0df0f557221ef819bc9f0f28a9b30c800491850dc903aa498769556"
 }

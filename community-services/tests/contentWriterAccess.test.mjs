@@ -1,8 +1,10 @@
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
-import {PGlite} from 'file:///D:/Erafield/CommunityServices/node_modules/@electric-sql/pglite/dist/index.js';
+import {PGlite} from '@electric-sql/pglite';
 import {readFile,readdir} from 'node:fs/promises';
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID,createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {createVerifiedAdmission} from '../api/verifiedAdmission.mjs';
+import {createAdmissionEvidenceStore} from '../contracts/admissionEvidenceStore.mjs';
 const issuer='https://dojiwnpjggufhpimpzmz.supabase.co/auth/v1',owner='erafield_migration_owner',role='erafield_content_writer';
 const hash=v=>createHash('sha256').update(v).digest('hex'),h='a'.repeat(64),asset='b'.repeat(64);
 let db,actor,other,subject=randomUUID(),session=randomUUID(),otherSubject=randomUUID(),otherSession=randomUUID(),meta,first,plan,cloud,rootRevision;
@@ -169,8 +171,8 @@ function save(ownerId,scenarioId,scenarioVersionId,campaignId=randomUUID(),baseR
 }
 test('candidate HTTP writer with real restricted SQL and persistent bytes: fail closed, exact replay, lost commit recovery and owner fence',async()=>{
  const root=await mkdtemp(join(tmpdir(),'erafield-content-writer-qa-'));
- const p=join(root,'public'),c=join(root,'private');await mkdir(p);await mkdir(c);
- let pub,priv;
+ const p=join(root,'public'),c=join(root,'private'),e=join(root,'evidence');await mkdir(p);await mkdir(c);await mkdir(e);
+ let pub,priv,evidenceStore;
  try{
   pub=await createFilesystemObjectStore({root:p,kind:'public'});priv=await createFilesystemObjectStore({root:c,kind:'private'});
   await withRuntimeLogin(async clone=>{
@@ -182,10 +184,15 @@ test('candidate HTTP writer with real restricted SQL and persistent bytes: fail 
    const profile=JSON.parse(await readFile(new URL('../qa-fixtures/cp33-runtime-profile.json',import.meta.url)));
    const hold=JSON.parse(await readFile(new URL('../qa-fixtures/cp46-publication-policy-blocked.json',import.meta.url)));
    const inspectWorkshop=createWorkshopAdmissionInspector({db:clone,runtimeProfile:profile,paths:new Map(),policyProfile:hold,expectedPolicyProfileSha256:normalizePublicationPolicyProfile(hold).policyProfileSha256,permanentHoldProfile:hold,assess:()=>assert.fail('blocked fixture')});
+   evidenceStore=await createAdmissionEvidenceStore({root:e});
+   const predicates={'workshop-technical':['fullTechnicalValidationVerified','nativeImportVerified'],'workshop-policy':['creatorAttestationVerified','rightsVerified'],'cloud-technical':['nativeProjectionVerified','nativeImportVerified'],'cloud-privacy':['credentialExclusionVerified']};
+   const keys={},authorities={};for(const role of Object.keys(predicates)){const {publicKey,privateKey}=generateKeyPairSync('ed25519');keys[role]=privateKey;authorities[role]={spkiPem:publicKey.export({type:'spki',format:'pem'}),sha256:hash(publicKey.export({type:'spki',format:'der'})),validatorSha256:hash('fixture:'+role)};}
+   const admission=createVerifiedAdmission({runtimeProfile:profile,paths:new Map(),policyProfile:hold,expectedPolicyProfileSha256:normalizePublicationPolicyProfile(hold).policyProfileSha256,permanentHoldProfile:hold,authorities,evidenceStore,readEvidence:async({role,subjectSha256})=>{const evidence=Buffer.from('synthetic fixture only: '+role),now=Math.floor(Date.now()/1000),statement=Buffer.from(JSON.stringify({schema:'erafield-independent-admission/1',role,subjectSha256,validatorSha256:authorities[role].validatorSha256,evidenceSha256:hash(evidence),issuedEpoch:now,expiresEpoch:now+60,predicates:Object.fromEntries(predicates[role].map(k=>[k,true]))}));return {statement,signature:sign(null,statement,keys[role]),evidence};}});
    let approved=false;
-   const writer=createContentWriterCoordinator({repository,sessionAuthority:authority,publicStore:pub,privateStore:priv,inspectWorkshop,assessCloud:async({binding,technical})=>{
-    assert.equal(technical.structure.credentialExclusionVerified,false);
-    return {schema:'erafield-cloud-admission-assessment/1',...binding,validationEvidenceSha256:h,nativeProjectionVerified:approved,credentialExclusionVerified:approved,nativeImportVerified:approved};
+   const writer=createContentWriterCoordinator({repository,sessionAuthority:authority,publicStore:pub,privateStore:priv,inspectWorkshop,assessCloud:async input=>{
+    const {binding,technical}=input;assert.equal(technical.structure.credentialExclusionVerified,false);
+    if(approved)return admission.assessCloud(input);
+    return {schema:'erafield-cloud-admission-assessment/1',...binding,validationEvidenceSha256:h,nativeProjectionVerified:false,credentialExclusionVerified:false,nativeImportVerified:false};
    }});
    const origin='https://alpha.invalid',prefix='/v1/me/cloud/revisions',handle=createContentWriterRequestHandler({origin,writer});
    const req=(path,method,bytes=null,token='qa.owner.token',media='application/json',headers={})=>handle(new Request(origin+path,{method,headers:{Authorization:'Bearer '+token,...(bytes?{'Content-Type':media,'Content-Length':String(bytes.length)}:{}),...headers},...(bytes?{body:bytes}:{})}));
@@ -209,8 +216,16 @@ test('candidate HTTP writer with real restricted SQL and persistent bytes: fail 
    assert.equal((await req(attempt,'GET',null,'qa.owner.token','application/json',{Cookie:'qa=x'})).status,403);
    assert.equal((await req(attempt,'GET',null,'not-a-token')).status,401);
    assert.equal(priv.stats().objects,1);
+   // Read only from the disposable fixture after its restricted client is done.
+   const auditDb=new PGlite({loadDataDir:await clone.dumpDataDir()});let row;
+   try{await auditDb.waitReady;assert.equal((await auditDb.query('SELECT current_user AS name')).rows[0].name,'postgres');row=(await auditDb.query('SELECT validation_sha256,outcome FROM erafield_private.cloud_revision_receipts WHERE revision_id=$1',[r.revisionId])).rows[0];}finally{await auditDb.close();}
+   assert.equal(row.outcome,'advanced');assert.equal(evidenceStore.stats().records,3);
+   const index=await evidenceStore.read(row.validation_sha256);assert.equal(index.bindingSha256,row.validation_sha256);
+   const material=JSON.parse(index.bindingJson);assert.equal(material.binding.revisionId,r.revisionId);assert.equal(material.binding.saveSha256,hash(f.b));assert.equal(material.binding.ownerId,actor);
+   assert.equal(hash(index.bindingJson),row.validation_sha256);assert.equal(JSON.parse(Buffer.from((await evidenceStore.read(index.technicalReceiptSha256)).statement,'base64')).role,'cloud-technical');
+   assert.equal(JSON.parse(Buffer.from((await evidenceStore.read(index.secondaryReceiptSha256)).statement,'base64')).role,'cloud-privacy');
   });
- }finally{if(pub)await pub.close();if(priv)await priv.close();await rm(root,{recursive:true,force:true});}
+ }finally{if(evidenceStore)await evidenceStore.close();if(pub)await pub.close();if(priv)await priv.close();await rm(root,{recursive:true,force:true});}
 });
 test('Revocation, stale session and deleted or queued targets cannot create new public or private writes',async()=>{
  await as(owner,()=>q("INSERT INTO erafield_private.scenario_dependency_revocations(asset_sha256,reason,evidence_sha256) VALUES($1,'QA hold',$2)",[asset,h]));

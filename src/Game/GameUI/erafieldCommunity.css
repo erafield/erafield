@@ -365,3 +365,109 @@
 .ef-cabinet-dependency { border-inline-start:2px solid var(--ef-accent); padding-inline-start:var(--ef-space-2); }
 .ef-cabinet-revision[data-revision-id] h3 { margin:0; }
 @media(max-width:600px){.ef-cabinet-facts{grid-template-columns:1fr;} .ef-cabinet-facts dd{margin-bottom:var(--ef-space-1);}}
+
+
+/* Landing only: carry atlas typography and the site's warm editorial identity
+   into the library shell without changing any in-game surface. */
+.oh-main-menu[data-atlas] .ef-landing-identity { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem 1.5rem; padding:.65rem clamp(.8rem,2vw,1.6rem); border-bottom:1px solid var(--ef-border); background:var(--ef-surface); flex-shrink:0; }
+.ef-landing-signature { display:flex; align-items:center; gap:.65rem; min-width:0; color:var(--ef-text-secondary); font:italic 1rem Georgia,serif; }
+.ef-landing-signature img { flex:none; }
+.ef-landing-account { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; min-width:0; max-width:100%; }
+.ef-landing-account strong { color:var(--ef-text); overflow-wrap:anywhere; }
+.ef-landing-account .ef-button { min-height:36px; }
+.ef-account-security { flex-basis:100%; min-width:0; display:grid; gap:.5rem; max-width:36rem; max-height: min(45vh,25rem); overflow:auto; padding:.75rem; background:var(--ef-surface-inset); border:1px solid var(--ef-border); border-radius:var(--ef-radius-card); }
+.ef-account-security label { display:grid; gap:.25rem; }
+.ef-account-security p { margin:.25rem 0; }
+.ef-account-notice { margin:0; flex-basis:100%; }
+.ef-landing-kicker { color:var(--ef-accent); text-transform:uppercase; font-size:.72rem; letter-spacing:.12em; font-weight:700; }
+.ef-community-destination { width:100%; max-width:none; }
+.ef-hub-welcome { display:flex; justify-content:space-between; align-items:center; gap:1.5rem; padding:clamp(1.3rem,3vw,2.4rem); border:1px solid var(--ef-border); border-top:2px solid var(--ef-accent); border-radius:var(--ef-radius-card); background:linear-gradient(115deg,var(--ef-surface),var(--ef-surface-raised)); }
+.ef-hub-welcome h2 { font-size:clamp(1.7rem,3vw,2.65rem); margin:.5rem 0; font-weight:400; }
+.ef-hub-welcome p { max-width:47rem; margin:0; color:var(--ef-text-secondary); line-height:1.6; }
+.ef-hub-welcome img { flex:none; width:clamp(3rem,8vw,5.6rem); height:auto; }
+.ef-hub-section-intro { display:flex; align-items:end; justify-content:space-between; flex-wrap:wrap; gap:.6rem; margin-top:1.2rem; }
+.ef-hub-section-intro h3 { margin:.3rem 0; }
+.ef-account-progress { display:inline-flex; align-items:center; gap:.5rem; color:var(--ef-text-secondary); font-size:.85rem; }
+.ef-account-progress img { flex:none; width:24px; height:24px; }
+@media(max-width:620px){.oh-main-menu[data-atlas] .ef-landing-identity{gap:.5rem}.ef-landing-signature{font-size:.85rem}.ef-landing-account{width:100%}.ef-hub-welcome{align-items:flex-start;gap:.75rem}.ef-hub-welcome img{width:3rem}.ef-hub-welcome h2{font-size:1.55rem}.ef-landing-account .ef-button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){.ef-account-progress img{animation:none!important}}
+
+/* E002 approved atlas landing composition. Opt in only at the native library
+   destination; the legacy/QA workbench, game HUD and authoring are untouched. */
+.ef-atlas-account-trigger { display:inline-flex; align-items:center; gap:.6rem; min-width:8rem; justify-content:space-between; }
+.ef-atlas-account-trigger svg { color:var(--ef-accent); flex:none; }
+.ef-atlas-account-trigger>span:first-of-type { overflow-wrap:anywhere; }
+.ef-atlas-account-dialog { box-sizing:border-box; width:min(42rem,calc(100% - 2rem)); max-height:calc(100% - 2rem); overflow:auto; padding:1.35rem; background:var(--ef-surface); color:var(--ef-text); border:1px solid var(--ef-border-strong); border-radius:var(--ef-radius-card); }
+.ef-atlas-account-dialog::backdrop { background:rgba(0,0,0,.62); }
+.ef-atlas-account-dialog>header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1rem; }
+.ef-atlas-account-dialog>header h2 { margin:0; }
+.ef-atlas-account-dialog .ef-account-security { max-width:none; max-height:none; overflow:visible; border:0; padding:0; background:none; }
+.ef-atlas-account-dialog .ef-community-section { margin-block:.75rem; }
+.ef-native-cloud-campaigns { margin-block:1.5rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-hub-nav { margin:0 0 1.3rem; padding:0; gap:.35rem 1.35rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-hub-nav>button:not(.ef-hub-creator) { padding:.65rem .15rem; }
+.ef-hub-mobile-heading { margin-bottom:1rem; }
+.ef-hub-mobile-heading h2,.ef-hub-mobile-heading p { margin:.25rem 0; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-featured-heading { margin:0 0 .7rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-featured-heading .ef-discovery-kicker { border-left:3px solid var(--ef-accent); padding-left:.65rem; letter-spacing:.12em; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-featured-heading h2 { font-size:clamp(1.7rem,2.4cqw,2.35rem); }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured { grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); grid-template-rows:auto; gap:.7rem; align-items:stretch; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured[data-count="1"] { grid-template-columns:minmax(0,1fr); }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured[data-count="3"]>.ef-discovery-card:first-child { grid-row:span 2; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured[data-count="3"]>.ef-discovery-card:not(:first-child),.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured[data-count="2"]>.ef-discovery-card:not(:first-child) { display:grid; grid-template-columns:minmax(0,.68fr) minmax(0,1fr); align-items:stretch; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>.ef-discovery-card:not(:first-child) .ef-discovery-cover-button { height:100%; min-height:8.5rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>.ef-discovery-card:not(:first-child) .ef-discovery-cover { height:100%; aspect-ratio:auto; border-right:1px solid var(--ef-border); border-bottom:0; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>.ef-discovery-card:not(:first-child) .ef-discovery-card-copy { align-content:center; padding:1rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight] { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(19rem,auto); isolation:isolate; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight]>.ef-discovery-cover-button { grid-area:1/1; position:relative; min-height:100%; width:100%; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight] .ef-discovery-cover { position:absolute; inset:0; height:100%; max-height:none; aspect-ratio:auto; border:0; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight]>.ef-discovery-card-copy { grid-area:1/1; z-index:1; position:relative; display:grid; align-content:end; min-width:0; padding:1.4rem; background:linear-gradient(0deg,#102328 0%,rgba(16,35,40,.96) 24%,rgba(16,35,40,.68) 52%,transparent 100%); color:#e9e1d2; pointer-events:none; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight]>.ef-discovery-card-copy :is(button,a) { pointer-events:auto; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight] :is(.ef-heading,.ef-discovery-title,.ef-discovery-meta,.ef-caption,.ef-discovery-excerpt) { color:#e9e1d2; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight] .ef-discovery-kicker { color:#e4b84d; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight] .ef-discovery-card-copy h3 { font:500 clamp(1.9rem,3.2cqw,3rem)/1.1 var(--ef-font-editorial); overflow-wrap:anywhere; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight] .ef-discovery-card-action { justify-self:start; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-card { border-radius:6px; overflow:hidden; min-width:0; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-card:hover { border-color:var(--ef-border-strong); }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-card:focus-within { outline:2px solid var(--ef-focus); outline-offset:2px; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-card-copy { min-width:0; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-title { overflow-wrap:anywhere; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-gallery { grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr)); gap:1rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-gallery .ef-discovery-cover { aspect-ratio:2.2; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-gallery .ef-discovery-card-copy { padding:.9rem; gap:.35rem; flex:1; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-gallery .ef-discovery-card-copy h3 { font:500 1.35rem/1.2 var(--ef-font-editorial); }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-gallery .ef-discovery-card-action { align-self:stretch; justify-self:stretch; margin-top:auto; border:0; border-top:1px solid var(--ef-border); border-radius:0; background:transparent; color:var(--ef-accent); justify-content:space-between; padding:.45rem 0; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-extra-featured { margin-top:.85rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading { display:grid; grid-template-columns:minmax(12rem,.85fr) minmax(0,1.65fr); align-items:end; gap:1rem; margin:1.2rem 0 .9rem; padding-top:.9rem; border-top:1px solid var(--ef-border); }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading .ef-discovery-shelf-heading,.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading .ef-community-filters { margin:0; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading p { margin:.25rem 0 0; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading .ef-community-filters { grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) auto; gap:.5rem; font-size:.82rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-community-input { background:var(--ef-surface); }
+.ef-atlas-empty { min-height:12rem; display:grid; align-content:center; justify-items:start; gap:.65rem; padding:clamp(1.2rem,4cqw,2.2rem); border:1px solid var(--ef-border); border-radius:6px; background:var(--ef-surface); }
+.ef-atlas-empty :is(h2,p) { margin:0; max-width:76ch; }
+.ef-atlas-availability { border-left:2px solid var(--ef-border-strong); padding:.5rem .85rem; margin:.8rem 0; }
+.ef-atlas-workshop { display:grid; gap:1rem; }
+.ef-atlas-workshop>.ef-button { justify-self:start; }
+@container ef-hub (max-width:980px) {
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading { grid-template-columns:minmax(0,1fr); }
+}
+@container ef-hub (max-width:760px) {
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured { grid-template-columns:minmax(0,1fr); }
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured[data-count="3"]>.ef-discovery-card:first-child { grid-row:auto; }
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured>[data-spotlight] { grid-template-rows:minmax(17rem,auto); }
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading .ef-community-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@container ef-hub (max-width:420px) {
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured[data-count]>.ef-discovery-card:not(:first-child) { display:flex; flex-direction:column; }
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured[data-count]>.ef-discovery-card:not(:first-child) .ef-discovery-cover-button { height:auto; min-height:0; }
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-discovery-featured[data-count]>.ef-discovery-card:not(:first-child) .ef-discovery-cover { height:auto; aspect-ratio:16/9; border-right:0; }
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading .ef-community-filters { grid-template-columns:minmax(0,1fr); }
+ .ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-hub-nav .ef-hub-creator { margin-left:0; }
+}
+
+/* Native detail activity retains exact version identity and separates public/private reads. */
+.ef-community[data-atlas-landing] .ef-atlas-version-activity { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:1rem; }
+.ef-community[data-atlas-landing] .ef-atlas-version-activity>header,.ef-community[data-atlas-landing] .ef-atlas-version-activity>section[aria-label='Public reviews'],.ef-community[data-atlas-landing] .ef-atlas-version-activity>p { grid-column:1/-1; }
+.ef-community[data-atlas-landing] .ef-atlas-version-activity>section[aria-label='Public reviews'] { padding:1rem 0; border-top:1px solid var(--ef-border); width:100%; align-items:stretch; }
+.ef-community[data-atlas-landing] .ef-atlas-version-activity form { width:100%; min-width:0; display:grid; gap:.6rem; }
+@container ef-hub (max-width:760px){.ef-community[data-atlas-landing] .ef-atlas-version-activity{grid-template-columns:minmax(0,1fr);}}

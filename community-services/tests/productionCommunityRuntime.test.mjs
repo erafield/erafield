@@ -48,6 +48,7 @@ function fakePool(){
    if(sql.trimStart().startsWith('WITH r AS'))return {rows:[{ok:true}]};
    if(sql.startsWith('SELECT erafield_production_identity.profile')){assert.equal(args[1],subject);assert.equal(args[2],sessionId);if(args[5])completed=true;return {rows:[{result:completed?{schemaVersion:1,phase:'complete',username:'New_Player'}:{schemaVersion:1,phase:'profile_required'}}]};}
    if(sql.startsWith('SELECT * FROM erafield_session_bridge.read_current_binding'))return {rows:completed?[{issuer,subject,sessionId,accountId,governanceRevision:'0',sessionCurrent:true,emailVerified:true,profileComplete:true,mfaCurrent:false}]:[]};
+   if(sql.startsWith('SELECT erafield_production_account.manage'))return {rows:[{result:{schemaVersion:1,accountId,username:'New_Player',nextRenameEpoch:null,linkedProviders:['email'],mfaSatisfied:false}}]};
    if(sql.startsWith('SELECT erafield_production_delivery.'))return {rows:[{result:null}]};
    if(sql.includes('search_distributable_workshop'))return {rows:[]};
    if(sql==='SELECT 1')return {rows:[{}]};
@@ -105,5 +106,57 @@ test('configuration is explicit, never accepts secrets, arbitrary origins or ful
 
 test('issuer startup drift denies before opening pools; v1 email-only and v2 explicit policy',async()=>{
  const f=fakePool();await assert.rejects(createProductionCommunityRuntime({config:config('accounts'),Pool:f.Pool,createClient,fetchImpl:async()=>Response.json({...issuerSettings,external:{...issuerSettings.external,google:true}})}),/AUTH_ISSUER_POLICY_UNAVAILABLE/);assert.equal(f.instances.length,0);
- const v={schema:'erafield-production-deployment/1',origin,mode:'accounts',publishableKey:'sb_publishable_fixture',storage:null,admission:null};assert.deepEqual(parseProductionDeployment(v).authProviders,['email']);assert.throws(()=>parseProductionDeployment({...v,authProviders:['email']}));const two={...v,schema:'erafield-production-deployment/2',authProviders:['email','google','discord']};assert.deepEqual(parseProductionDeployment(two).authProviders,two.authProviders);assert.throws(()=>parseProductionDeployment({...two,authProviders:['email','github']}));
+ const v={schema:'erafield-production-deployment/1',origin,mode:'accounts',publishableKey:'sb_publishable_fixture',storage:null,admission:null};assert.deepEqual(parseProductionDeployment(v).authProviders,['email']);assert.throws(()=>parseProductionDeployment({...v,authProviders:['email']}));const two={...v,schema:'erafield-production-deployment/2',authProviders:['email','google','discord']};assert.throws(()=>parseProductionDeployment(two));assert.throws(()=>parseProductionDeployment({...two,authProviders:['email','github']}));
+});
+
+test('opt-in account management v3 adds one exact guarded pool and ingress route; legacy configuration stays closed',async()=>{
+ const f=fakePool(),v={schema:'erafield-production-deployment/3',origin,mode:'accounts',publishableKey:'sb_publishable_fixture',storage:null,admission:null,authProviders:['email'],accountManagement:true};
+ assert.deepEqual(parseProductionDeployment(v).roles,['catalogue','session','profile','account']);
+ const cfg={...config('accounts'),accountManagement:true,passwords:Object.fromEntries(productionRoles('accounts',true).map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))};
+ const r=await createProductionCommunityRuntime({config:cfg,Pool:f.Pool,createClient,fetchImpl:issuerFetch});
+ try{assert.equal(r.accountManagement,true);assert.equal(f.instances.length,4);assert.ok(f.instances.some(p=>p.options.user.startsWith('erafield_account_login.')));assert.equal((await r.handle(req('/v1/me/account'))).status,401);await r.handle(req('/v1/me/profile','POST',{username:'New_Player'}));assert.equal((await r.handle(req('/v1/me/account'))).status,200);}finally{await r.close();}
+ const p=createAlphaNodeReadIngress({origin,handle:async r=>json({path:new URL(r.url).pathname,body:r.body?await r.text():null}),production:true,accountManagement:true});
+ const auth=['Host','api.erafield.net','Authorization','Bearer '+token],b=Buffer.from(JSON.stringify({expectedUsername:'New_Player',username:'Other_Player'}));
+ assert.equal((await exchange({url:'/v1/me/account'}).call(p)).status,200);
+ assert.equal((await exchange({url:'/v1/me/account',method:'POST',headers:[...auth,'Content-Type','application/json','Content-Length',String(b.length)],body:[b]}).call(p)).status,200);
+ assert.equal((await exchange({url:'/v1/me/account?x=1'}).call(p)).status,400);
+ assert.equal((await exchange({url:'/v1/me/account',headers:['Host','api.erafield.net']}).call(p)).status,401);
+ assert.equal((await exchange({url:'/v1/me/account'}).call(createAlphaNodeReadIngress({origin,handle:()=>assert.fail(),production:true}))).status,404);
+ assert.throws(()=>parseProductionDeployment({...v,authProviders:['email','discord']}));
+ const g={...v,authProviders:['email','google']};assert.deepEqual(parseProductionDeployment(g).authProviders,['email','google']);
+ const ff=fakePool(),gg={...cfg,authProviders:['email','google']};await assert.rejects(createProductionCommunityRuntime({config:gg,Pool:ff.Pool,createClient,fetchImpl:async()=>Response.json({...issuerSettings,disable_signup:false,external:{...issuerSettings.external,google:true}})}),/AUTH_ISSUER_POLICY_UNAVAILABLE/);assert.equal(ff.instances.length,0);
+});
+
+test('community-full requires explicit private evidence custody, disjoint roots and actual durable admission brand',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'erafield-evidence-config-'));
+ try{
+ const storage={publicRoot:join(root,'public'),privateRoot:join(root,'private'),publicMaxBytes:1_000_000,privateMaxBytes:1_000_000,maxObjects:10};
+ const a={module:join(root,'reviewed','admission.mjs'),sha256:'a'.repeat(64),evidenceRoot:join(root,'evidence'),evidenceMaxBytes:1_000_000,evidenceMaxRecords:10};
+ const v={schema:'erafield-production-deployment/3',origin,mode:'community-full',publishableKey:'sb_publishable_fixture',storage,admission:a,authProviders:['email'],accountManagement:true};
+ assert.deepEqual(parseProductionDeployment(v).admission,a);
+ for(const admission of [{module:a.module,sha256:a.sha256},{...a,evidenceRoot:storage.privateRoot},{...a,evidenceRoot:join(storage.publicRoot,'nested')},{...a,evidenceRoot:root},{...a,evidenceRoot:join(root,'reviewed')},{...a,evidenceMaxRecords:0},{...a,evidenceMaxBytes:10_000_000_001}])assert.throws(()=>parseProductionDeployment({...v,admission}));
+ const f=fakePool();
+ await assert.rejects(createProductionCommunityRuntime({config:config('community-full',storage),Pool:f.Pool,createClient,fetchImpl:issuerFetch,admission:{assess:()=>{},assessCloud:()=>{}}}),/INVALID_PRODUCTION_CONFIG/);
+ assert.equal(f.instances.length,0);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('saved collection v5 explicitly enables exact capability, preserves v4 and accounts boundaries',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'erafield-saved-config-')),publicRoot=join(root,'public'),privateRoot=join(root,'private');
+ await mkdir(publicRoot);await mkdir(privateRoot);
+ try{
+ const storage={publicRoot,privateRoot,publicMaxBytes:1_000_000,privateMaxBytes:1_000_000,maxObjects:10};
+ const v4={schema:'erafield-production-deployment/4',origin,mode:'community-read',publishableKey:'sb_publishable_fixture',storage,admission:null,authProviders:['email'],accountManagement:true,staffModeration:true};
+ assert.equal(parseProductionDeployment(v4).savedScenarios,undefined);
+ assert.throws(()=>parseProductionDeployment({...v4,savedScenarios:true}));
+ const v5={...v4,schema:'erafield-production-deployment/5',savedScenarios:true,staffModeration:false};
+ const cfg=parseProductionDeployment(v5);assert.equal(cfg.savedScenarios,true);assert.equal(cfg.staffModeration,undefined);assert.deepEqual(cfg.roles,productionRoles('community-read',true,false));
+ assert.equal(parseProductionDeployment({...v5,staffModeration:true}).staffModeration,true);
+ for(const patch of [{savedScenarios:false},{savedScenarios:'true'},{accountManagement:false},{mode:'accounts',storage:null},{staffModeration:null}])assert.throws(()=>parseProductionDeployment({...v5,...patch}));
+ const f=fakePool(),bad={...config('accounts'),savedScenarios:true};
+ await assert.rejects(createProductionCommunityRuntime({config:bad,Pool:f.Pool,createClient,fetchImpl:issuerFetch}),/INVALID_PRODUCTION_CONFIG/);
+ assert.equal(f.instances.length,0);
+ const runtime=await createProductionCommunityRuntime({config:{...config('community-read',storage),accountManagement:true,savedScenarios:true,passwords:Object.fromEntries(cfg.roles.map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))},Pool:f.Pool,createClient,fetchImpl:issuerFetch});
+ try{assert.equal(runtime.savedScenarios,true);assert.equal(runtime.staffModeration,false);assert.equal(runtime.contentWriter,null);assert.equal((await runtime.handle(req('/v1/workshop/actions','POST',{operation:'savedScenarios',afterId:null,limit:1}))).status,401);}finally{await runtime.close();}
+ }finally{await rm(root,{recursive:true,force:true});}
 });

@@ -10,7 +10,11 @@ Group=erafield
 WorkingDirectory=/opt/erafield/community/current
 ExecStart=/usr/bin/node /opt/erafield/community/current/deploy/production-service.mjs /etc/erafield/community/config.json
 # Accounts mode. Add the separate scoped credentials only when moving to the
-# reviewed community-read/full configuration.
+# reviewed community-read/full configuration. Account management v3 also
+# requires a separately reviewed db-account LoadCredential drop-in; no
+# implicit credential discovery or role activation. Staff moderation v4
+# additionally requires a separately reviewed db-staff LoadCredential drop-in
+# and a separately authorized staff migration; accounts mode cannot enable it.
 LoadCredential=db-catalogue:/etc/erafield/community/credentials/db-catalogue
 LoadCredential=db-session:/etc/erafield/community/credentials/db-session
 LoadCredential=db-profile:/etc/erafield/community/credentials/db-profile

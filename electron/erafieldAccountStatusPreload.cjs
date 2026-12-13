@@ -19,6 +19,21 @@ if(process.isMainFrame){
    signOut:()=>ipcRenderer.invoke("erafield:account-lifecycle:sign-out")
   }));
  }
+ if(Array.isArray(process.argv)&&(process.argv.includes("--erafield-account-management")||process.argv.includes("--erafield-remembered-session"))){
+  const management=process.argv.includes("--erafield-account-management"),remembered=process.argv.includes("--erafield-remembered-session");
+  contextBridge.exposeInMainWorld("erafieldAccountSecurity",Object.freeze({
+   ...(management?{accountStatus:()=>ipcRenderer.invoke("erafield:account-security:accountStatus"),renameAccount:v=>ipcRenderer.invoke("erafield:account-security:renameAccount",{expectedUsername:v?.expectedUsername,username:v?.username})}:{}),
+   ...(remembered?{rememberSession:()=>ipcRenderer.invoke("erafield:account-security:rememberSession"),restoreRememberedSession:()=>ipcRenderer.invoke("erafield:account-security:restoreRememberedSession"),forgetRememberedSession:()=>ipcRenderer.invoke("erafield:account-security:forgetRememberedSession")}:{}),
+  }));
+ }
+ if(Array.isArray(process.argv)&&process.argv.includes("--erafield-workshop-lifecycle")){
+  contextBridge.exposeInMainWorld("erafieldWorkshopLifecycle",Object.freeze({
+   action:v=>ipcRenderer.invoke("erafield:workshop-lifecycle:action",v),
+   reviews:v=>ipcRenderer.invoke("erafield:workshop-lifecycle:reviews",v),
+   ...(process.argv.includes("--erafield-saved-scenarios")?{savedScenarios:v=>ipcRenderer.invoke("erafield:workshop-lifecycle:action",v)}:{})
+  }));
+  if(process.argv.includes("--erafield-staff-moderation"))contextBridge.exposeInMainWorld("erafieldStaffModeration",Object.freeze({run:v=>ipcRenderer.invoke("erafield:staff-moderation:run",v)}));
+ }
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-connected-content")){
   contextBridge.exposeInMainWorld("erafieldConnectedContent",Object.freeze({
    downloadWorkshop:({scenarioId,versionId,packageBytes})=>ipcRenderer.invoke("erafield:content:download-workshop",{scenarioId,versionId,packageBytes}),

@@ -131,3 +131,40 @@ test('exact runtime metadata required for Node and Electron before any synthetic
   assert.equal(f.stats().calls,2*cases.length);
  }finally{f.transport.dispose();if(old)Object.defineProperty(process.versions,'electron',old);else delete process.versions.electron;}
 });
+
+test('production cookie-bearing responses do not leak or replay cookies',async()=>{
+ const fixtureCookies=['Set-Cookie','fixture-a=ignored','SET-COOKIE','fixture-b=ignored'];
+ const f=fixture({productionAccounts:true,headers:['Content-Type','application/json',...fixtureCookies]});
+ try{
+  const body={...credentials,gotrue_meta_security:{captcha_token:'fixture-only'}};
+  const first=await f.transport.request(req(password,body));
+  assert.equal(first.status,200);assert.equal(first.headers.has('set-cookie'),false);
+  assert.deepEqual(first.headers.getSetCookie(),[]);
+  assert.equal((await first.json()).token_type,'bearer');
+  const second=await f.transport.request(req(refresh,{refresh_token:'fixture-refresh'}));
+  assert.equal(second.status,200);assert.equal(second.headers.has('set-cookie'),false);
+  assert.equal(Object.keys(f.stats().last.options.headers).some(k=>k.toLowerCase()==='cookie'||k.toLowerCase()==='set-cookie'),false);
+  const headers=new Headers(req(password,body).headers);headers.set('Cookie','fixture=ignored');
+  await assert.rejects(f.transport.request(req(password,body,{headers})));
+  assert.equal(f.stats().calls,2);
+ }finally{f.transport.dispose();}
+ const out=fixture({productionAccounts:true,headers:['Content-Length','0',...fixtureCookies]});
+ try{
+  const r=await out.transport.request(req(logout,null));
+  assert.equal(r.status,204);assert.equal(r.body,null);assert.equal(r.headers.has('set-cookie'),false);
+  assert.equal(Object.keys(out.stats().last.options.headers).some(k=>k.toLowerCase()==='cookie'),false);
+ }finally{out.transport.dispose();}
+});
+test('production cookie-bearing malformed or unadmitted responses still fail closed',async()=>{
+ const cookies=['Set-Cookie','fixture=ignored'],body={...credentials,gotrue_meta_security:{captcha_token:'fixture-only'}};
+ for(const c of [
+  {status:302,headers:[...cookies,'Content-Type','application/json']},
+  {headers:[...cookies,'Content-Type','application/json','Location','/other']},
+  {headers:[...cookies,'Content-Type','application/json','Content-Encoding','gzip']},
+  {headers:[...cookies,'Content-Type','application/json'],body:Buffer.from('not json')},
+  {headers:[...cookies,'Content-Type','application/json'],body:Buffer.alloc(262145)},
+  {headers:[...cookies,'Content-Type','application/json'],complete:false}
+ ]){
+  const f=fixture({...c,productionAccounts:true});try{await assert.rejects(f.transport.request(req(password,body)));assert.equal(f.stats().calls,1);}finally{f.transport.dispose();}
+ }
+});

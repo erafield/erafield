@@ -66,9 +66,15 @@ function lookupFor(lookup,signal){
 export function projectAuthResponseMetadata(res,r,mark){
  mark('response_header_shape');
  const seen=new Set(),h=new Headers();
+ // The admitted production JSON-token channel has no cookie jar. Discard
+ // response cookies at the wire boundary, without inspecting their values.
+ // This is not a cookie-authentication flow; keep other transports strict.
+ const discardProviderCookies=r.productionAccounts===true&&r.lifecycleMode===null&&
+  [passwordPath,refreshPath,logoutPath,'/auth/v1/signup','/auth/v1/verify'].includes(r.p);
  check(Array.isArray(res.rawHeaders)&&res.rawHeaders.length%2===0);
  for(let i=0;i<res.rawHeaders.length;i+=2){
   mark('response_header_shape');const k=res.rawHeaders[i].toLowerCase();
+  if(k==='set-cookie'&&discardProviderCookies)continue;
   if(['content-type','content-length','content-encoding','transfer-encoding','location','set-cookie','x-supabase-api-version'].includes(k)){
    mark('response_duplicate_header');check(!seen.has(k));seen.add(k);mark('response_header_value');h.set(k,res.rawHeaders[i+1]);
   }

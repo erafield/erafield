@@ -31,3 +31,44 @@ test('pure response metadata marks exact rejection stage and retains fail-closed
   assert.equal(current,stage);
  }
 });
+
+const ordinaryRoute=p=>({logout:p==='/auth/v1/logout?scope=local',productionAccounts:true,lifecycleMode:null,p});
+const cookieHeaders=['Set-Cookie','fixture-a=ignored; Secure; HttpOnly','sEt-CoOkIe','fixture-b=ignored'];
+test('production Auth discards all cookie lines without reading their values',()=>{
+ for(const route of ['/auth/v1/token?grant_type=password','/auth/v1/token?grant_type=refresh_token','/auth/v1/signup','/auth/v1/verify','/auth/v1/logout?scope=local']){
+  const r=ordinaryRoute(route),statusCode=r.logout?204:200,rawHeaders=[...(r.logout?['Content-Length','0']:standard),...cookieHeaders];
+  for(let i=1;i<rawHeaders.length;i+=2)if(rawHeaders[i-1].toLowerCase()==='set-cookie')Object.defineProperty(rawHeaders,i,{get(){assert.fail('cookie value must not be read');}});
+  const actual=projectAuthResponseMetadata({statusCode,rawHeaders},r,()=>{});
+  const expected=projectAuthResponseMetadata({statusCode,rawHeaders:r.logout?['Content-Length','0']:standard},r,()=>{});
+  assert.deepEqual(actual,expected);
+  assert.equal(new Headers(actual.headers).has('set-cookie'),false);
+ }
+});
+test('cookie isolation is scoped to the production JSON-token channel',()=>{
+ for(const r of [{logout:false},{...ordinaryRoute('/auth/v1/token?grant_type=password'),productionAccounts:false},{...ordinaryRoute('/auth/v1/token?grant_type=password'),lifecycleMode:'recovery'},{...ordinaryRoute('/auth/v1/token?grant_type=password'),lifecycleMode:'social'},{...ordinaryRoute('/auth/v1/token?grant_type=password'),p:'/auth/v1/token?grant_type=other'}]){
+  let stage;
+  assert.throws(()=>projectAuthResponseMetadata({statusCode:200,rawHeaders:[...standard,'Set-Cookie','fixture=ignored']},r,s=>{stage=s;}));
+  assert.equal(stage,'response_cookie');
+ }
+});
+test('cookie-bearing production responses still reject unrelated invalid metadata',()=>{
+ const r=ordinaryRoute('/auth/v1/token?grant_type=password');
+ const cases=[
+  [{statusCode:302,rawHeaders:standard},'response_status'],
+  [{statusCode:200,rawHeaders:[...standard,'Location','/other']},'response_location'],
+  [{statusCode:200,rawHeaders:[...standard,'Content-Encoding','gzip']},'response_encoding'],
+  [{statusCode:200,rawHeaders:[...standard,'Content-Type','application/json']},'response_duplicate_header'],
+  [{statusCode:200,rawHeaders:[...standard,'Transfer-Encoding','chunked']},'response_transfer_framing'],
+  [{statusCode:200,rawHeaders:['Content-Type','application/json','Content-Length','262145']},'response_length_header'],
+  [{statusCode:200,rawHeaders:['Content-Type','text/html']},'response_content_type_or_empty'],
+  [{statusCode:200,rawHeaders:[...standard,'X-Supabase-Api-Version','invalid']},'response_api_version']
+ ];
+ for(const [response,expected] of cases){
+  let stage;
+  assert.throws(()=>projectAuthResponseMetadata({...response,rawHeaders:[...cookieHeaders,...response.rawHeaders]},r,s=>{stage=s;}));
+  assert.equal(stage,expected);
+ }
+ const rejected=projectAuthResponseMetadata({statusCode:429,rawHeaders:[...standard,...cookieHeaders]},r,()=>{});
+ assert.equal(rejected.status,429);
+ assert.equal(new Headers(rejected.headers).has('set-cookie'),false);
+});

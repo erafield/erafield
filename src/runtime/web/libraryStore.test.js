@@ -32,7 +32,7 @@ export const STORES = {
 const db = globalThis.__ohWebStoreTestDb;
 const table = (name) => { if (!db.has(name)) db.set(name, new Map()); return db.get(name); };
 const copy = (value) => (value === undefined ? undefined : structuredClone(value));
-export const idbGet = async (store, key) => { globalThis.__ohWebStoreTestGet.push(store); return copy(table(store).get(key)); };
+export const idbGet = async (store, key) => { globalThis.__ohWebStoreTestGet.push(store); if(globalThis.__ohWebStoreFailIndexRead===true&&store==="snapshotIndex"){globalThis.__ohWebStoreFailIndexRead=false;throw new Error("Injected restore index read failure");} return copy(table(store).get(key)); };
 export const idbGetAll = async (store) => { globalThis.__ohWebStoreTestGetAll.push(store); return [...table(store).values()].map(copy); };
 export const idbGetAllKeys = async (store) => [...table(store).keys()];
 export const idbPut = async (store, value) => { table(store).set(store === "kv" ? value.key : value.id, copy(value)); };
@@ -103,7 +103,7 @@ const GENERATED = {
     colors: { Testland: [1, 2, 3] },
   })};`,
   // An empty regionsUrl keeps usesBuiltInMap false, so nothing is fetched.
-  "defaultScenarioMeta.js": `export const builtInMap = "test-map"; export const builtInRevision = 2; export const regionsUrl = ""; export const earlierMaps = {};`,
+  "defaultScenarioMeta.js": `export const builtInMap = "test-map"; export const builtInRevision = 2; export const regionsUrl = ""; export const regionsTransport = null; export const earlierMaps = {};`,
   "fallbackColors.js": `export default { Palette: [9, 9, 9] };`,
   // The seed's [formal, common] names (scripts/seed-web-defaults.mjs).
   "commonNames.js": `export default [["Kingdom of Spain", "Spain"], ["French Republic", "France"]];`,
@@ -2076,7 +2076,7 @@ test("web standard scenario native baselines persist independently of layout and
  await reset();
  const {defaultCustomStatSheetDefinition,serializeStatSheet}=await import("../statIndexDefinitions.js");
  const bundle=scenarioBundle("Native opening QA");
- const native={Testland:{native:{totalPopulation:1900000,gdp:42000000000,budgetBalance:0,annualPopulationGrowth:-0.4}}};
+ const native={Testland:{native:{totalPopulation:1900000,gdp:42000000000,budgetBalance:0,annualPopulationGrowth:-0.4,intelligenceService:0}}};
  bundle.data.world.startingStatBaselines=native;
  const id=ok(await scenarios("POST","import",bundle)).scenario.id;
  const game=ok(await games("POST","",{scenarioId:id,name:"Standard opening"})).game.id;
@@ -2084,16 +2084,19 @@ test("web standard scenario native baselines persist independently of layout and
  assert.equal(initial.countryStats.Testland.population.total,1900000);
  assert.equal(initial.countryStats.Testland.economy.budgetBalance,0);
  assert.equal(initial.countryStats.Testland.population.annualGrowthRate,-0.4);
+ assert.equal(initial.intelligence.Testland,0);
  assert.equal(initial.startingStatBaselines,undefined);
  ok(await scenarios("PUT",id,{statsDefinition:serializeStatSheet(defaultCustomStatSheetDefinition())}));
  ok(await scenarios("PUT",id,{statsDefinition:null}));
  assert.deepEqual(ok(await scenarios("GET",id)).data.world.startingStatBaselines,native);
- ok(await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{native:{totalPopulation:2000000}}}}}));
+ ok(await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{native:{totalPopulation:2000000,intelligenceService:87}}}}}));
  const fresh=ok(await games("POST","",{scenarioId:id,name:"Second opening"})).game.id;
  assert.equal(ok(await games("GET",fresh)).data.world.countryStats.Testland.population.total,2000000);
+ assert.equal(ok(await games("GET",fresh)).data.world.intelligence.Testland,87);
  assert.deepEqual(ok(await games("GET",game)).data.world,initial);
  const clone=ok(await games("POST","",{name:"Clone",seedGameId:game})).game.id;
  assert.deepEqual(ok(await games("GET",clone)).data.world.countryStats,initial.countryStats);
+ assert.equal(ok(await games("GET",clone)).data.world.intelligence.Testland,0);
  const bad=await scenarios("PUT",id,{worldPatch:{startingStatBaselines:{Testland:{customStats:{nationalStability:20}}}}});
  assert.ok(bad.status>=400);
 });
@@ -2269,4 +2272,61 @@ test("N023 web authored political scenario rows and applied outcome receipts sur
   assert.equal(resetResult.status,200,await resetResult.clone().text());
   assert.equal(getPoliticalProfile(normalizeWorldState(ok(await runtime("GET","world"))),country).parties[0].seats,60);
   assert.deepEqual(ok(await runtime("GET","game")).scriptedEventState,{});
+});
+
+test("web scenario copy persists round before first actor-scoped recipient save",async()=>{
+ await reset();
+ const source=db.get("scenarios").get("default");
+ const before=structuredClone(source.json.game);
+ assert.equal(Object.hasOwn(before,"round"),false);
+ const id=await newGame("Opening clock QA");
+ const game=ok(await runtime("GET","game"));
+ assert.equal(game.round,1);
+ const rows=[{role:"advisor-contact",id:"advisor-qa",name:"QA Finance",title:"Minister of Finance"}];
+ const query=new URLSearchParams({expectedGameId:id,expectedActor:JSON.stringify({country:game.country,revision:0,round:1,gameDate:game.gameDate}),controlSession:JSON.stringify({gameId:id,revision:0})});
+ ok(await store.handleRuntimeJson({method:"PUT",segments:["json","advisor"],body:rows,query}));
+ assert.deepEqual(ok(await runtime("GET","advisor")),rows);
+ assert.deepEqual(db.get("scenarios").get("default").json.game,before);
+ const {round,...legacy}=game;
+ assert.equal(round,1);
+ db.get("games").get(id).json.game=structuredClone(legacy);
+ const revised=[...rows,{role:"advisor-contact",id:"advisor-trade-qa",name:"QA Trade",title:"Minister of Trade"}];
+ ok(await store.handleRuntimeJson({method:"PUT",segments:["json","advisor"],body:revised,query}));
+ assert.deepEqual(ok(await runtime("GET","advisor")),revised);
+ assert.deepEqual(ok(await runtime("GET","game")),legacy);
+ ok(await runtime("PUT","game",{...game,round:3}));
+ const clone=await newGame("Opening clone",{seedGameId:id});
+ assert.equal(db.get("games").get(clone).json.game.round,3);
+});
+
+test("generated destination starts with no inherited canon or assets, preserves ordinary creation and selection", async () => {
+  await reset();
+  const source = ok(await scenarios("GET", "default"));
+  assert.ok(Object.keys(source.data.world.polityOverrides).length);
+  const oldLibrary = await library();
+  for(const payload of [{freshGeneratedWorld:true,setActive:true},{freshGeneratedWorld:true,setActive:false,seedScenarioId:"default"},{freshGeneratedWorld:"true",setActive:false}]) assert.ok((await scenarios("POST","",{name:"Refused",...payload})).status>=400);
+  assert.deepEqual(await library(),oldLibrary);
+  const fresh = ok(await scenarios("POST","",{name:"Generated QA",setActive:false,freshGeneratedWorld:true}));
+  assert.deepEqual(fresh.data.world,{ownerSchema:4,customRegions:true,customCities:true,ownerCodes:[],polityOverrides:{},regionOwnershipOverrides:{}});
+  assert.deepEqual(fresh.data.events,[]);
+  assert.deepEqual(fresh.data.game,{});
+  assert.equal(fresh.assetStatus.stats,false);
+  const reopened = ok(await scenarios("GET",fresh.scenario.id));
+  assert.deepEqual(reopened.data.world,fresh.data.world);
+  assert.deepEqual(ok(await scenarios("GET","default")).data,source.data);
+  const ordinary = ok(await scenarios("POST","",{name:"Ordinary QA",setActive:false}));
+  assert.deepEqual(ordinary.data.world,source.data.world);
+});
+
+test("explicit web snapshot replacement refuses malformed data and failed index reads without discarding history",async()=>{
+ await reset();const id=await newGame("Snapshot authority QA");const before=[restorePoint(2),restorePoint(1)];ok(await runtime("PUT","snapshots",before));
+ for(const body of [null,{}, "invalid", undefined]){assert.ok((await games("PUT",id+"/snapshots",body)).status>=400);assert.deepEqual(ok(await games("GET",id+"/snapshots")),before);}
+ globalThis.__ohWebStoreFailIndexRead=true;try{const reply=await games("PUT",id+"/snapshots",[]);assert.ok(reply.status>=400);assert.deepEqual(ok(await games("GET",id+"/snapshots")),before);}finally{delete globalThis.__ohWebStoreFailIndexRead;}
+});
+
+test("web idle actor commit rejects ABA, wrong clock and wrong campaign before writing",async()=>{
+ await reset();const id=await newGame("Idle actor QA"),date="2016-09-01",game={country:"Testland",gameDate:date,round:2,playerControl:{version:1,revision:2,formerCountries:["Otherland"]}};
+ await seedActorGame(id,game);const baseline=structuredClone(db.get("games").get(id));const stamp={country:game.country,revision:2,round:2,gameDate:date},intended={expectedGameId:id,expectedIdleActor:stamp,game};
+ for(const p of [{...intended,expectedIdleActor:{...stamp,revision:0}},{...intended,expectedIdleActor:{...stamp,round:1}},{...intended,expectedGameId:"missing"},{...intended,expectedIdleActor:null},{...intended,game:{...game,round:3}},{...intended,expectedTurnActor:stamp}]){assert.ok((await turnCommit(date,p)).status>=400);assert.deepEqual(db.get("games").get(id),baseline);}
+ ok(await turnCommit(date,intended));assert.deepEqual(ok(await runtime("GET","game")),game);
 });

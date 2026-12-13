@@ -39,7 +39,7 @@ if (!("localStorage" in globalThis)) {
   globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)), removeItem: (key) => store.delete(key), clear: () => store.clear() };
 }
 
-const loaded = (() => {
+const load = (privateBuild = false) => {
   const { outputFiles } = buildSync({
     stdin: {
       contents: [
@@ -56,14 +56,15 @@ const loaded = (() => {
     write: false,
     loader: { ".js": "jsx", ".jsx": "jsx" },
     jsx: "automatic",
-    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test" }) },
+    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test", ...(privateBuild ? { VITE_ERAFIELD_PRIVATE_DESKTOP: "1" } : {}) }) },
     external: ["react", "react-dom"],
     logLevel: "error",
   });
   const module = { exports: {} };
   new Function("require", "module", "exports", outputFiles[0].text)(require, module, module.exports);
   return module.exports;
-})();
+};
+const loaded = load();
 const { SocialPanel, setActiveFeatures, primeRuntimeValue } = loaded;
 
 const post = (id, fields = {}) => ({ id, author: "Ana Lima", role: "Columnist", country: "", text: `Post ${id}`, date: "1914-07-02", round: 2, kind: "voice", ...fields });
@@ -151,5 +152,22 @@ test("on a phone screen there is no frame: the look's paper fills the panel", ()
     assert.match(render("phone"), /background-color:rgba\(11, 11, 13, 0\.97\)/);
   } finally {
     phoneScreen = false;
+  }
+});
+
+test("private Vox uses the author-selected material and native posts in all four appearances", () => {
+  const v=load(true);
+  v.primeRuntimeValue("game",{country:"Kingdom of Serbia",gameDate:"1914-07-03",round:3});
+  v.primeRuntimeValue("world",{socialFeed:[post("p3")]});
+  for(const look of ROSTRA_LOOKS){
+    v.setActiveFeatures({socialMedia:{enabled:true,look}},null);
+    const html=renderToStaticMarkup(h(v.SocialPanel,{isOpen:true,onClose:()=>{},onSeen:()=>{}}));
+    assert.ok(html.includes('aria-label="Vox"'),look);
+    assert.ok(html.includes('data-rostra-look="'+look+'"'),look);
+    assert.ok(html.includes('>Vox</div>'),look);
+    assert.ok(html.includes('Post p3'),look);
+    assert.ok(html.includes('--rs-screen:'+(look==="phone"?"var(--ef-bg)":ROSTRA_LOOK_VARS[look]["--rs-screen"])),look);
+    const hidden=renderToStaticMarkup(h(v.SocialPanel,{isOpen:false,onClose:()=>{},onSeen:()=>{}}));
+    assert.ok(hidden.includes('inert=""'),look);
   }
 });

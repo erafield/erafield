@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {normalizeIntercepts,deploySpy} from "../../runtime/spycraft.js";
+import {admittedIntercepts,admittedDocuments,buildIntelligenceArchive,filterIntelligenceArchive,intelligenceReceiptScope,readIntelligenceReceipts,updateIntelligenceReceipts} from "./intelligenceArchiveModel.js";
+import {applyBureauCommand} from "./intelligenceCommands.js";
+const traffic=(id,date,body="SEALED_BODY",eventId="")=>({id,counterpart:"Italy",date,subject:"Diplomatic exchange",messages:[{speaker:"Italy",cipher:body}],eventId});
+const table=(exchanges,assessment={summary:"A private finding"})=>normalizeIntercepts({Germany:{reportId:"report",spyId:"agent",politicalAssessment:assessment,exchanges,planted:true}});
+test("archive only indexes admitted exchanges, suppresses partially unrevealed assessment and sorts BC correctly",()=>{
+ const raw=table([traffic("hidden","1912-01-01","SECRET","event"),traffic("old","-0300-01-01"),traffic("new","-0218-01-01"),traffic("bad","not dated")]);
+ const admitted=admittedIntercepts(raw,new Set(["event"]));
+ assert.equal(admitted.Germany.politicalAssessment,undefined);
+ const rows=buildIntelligenceArchive({intercepts:admitted,assessments:{Germany:{summary:"must not show"}}});
+ assert.deepEqual(rows.map(r=>r.exchange.id),["new","old","bad"]);
+ assert.equal(filterIntelligenceArchive(rows,{query:"SEALED_BODY"}).length,0);
+ assert.equal(filterIntelligenceArchive(rows,{target:"Italy"}).length,3);
+ assert.ok(rows.every(r=>!Object.hasOwn(r,"planted")));
+});
+test("version identity survives legacy array reordering but changes with payload",()=>{
+ const a=traffic("","1912-01-01","A"),b=traffic("","1912-01-02","B");
+ const rows=buildIntelligenceArchive({intercepts:table([a,b])});
+ const next=buildIntelligenceArchive({intercepts:table([b,a])});
+ assert.deepEqual(rows.map(r=>r.key),next.map(r=>r.key));
+ const changed=buildIntelligenceArchive({intercepts:table([{...a,messages:[{speaker:"Italy",cipher:"C"}]},b])});
+ assert.notEqual(changed[1].key,rows[1].key);
+});
+test("stolen documents require admitted sealed delivery; held documents respect event and audience",()=>{
+ const base={title:"Paper",body:"CANONICAL SECRET",from:"Germany",createdDate:"1912-01-01"};
+ const docs=[{...base,id:"held",visibleTo:["France"]},{...base,id:"stolen",visibleTo:["Germany"],interceptedBy:["France"]},{...base,id:"unseen",visibleTo:null,sourceEventId:"hidden"},{...base,id:"foreign",visibleTo:["Germany"]}];
+ const admitted=admittedDocuments(docs,"France",new Set(["hidden"]));
+ assert.deepEqual(admitted.map(d=>d.id).sort(),["held","stolen"]);
+ const sealed=traffic("doc-stolen","1912-01-01","SEALED","delivery");
+ assert.equal(buildIntelligenceArchive({documents:admitted,intercepts:admittedIntercepts(table([sealed]),new Set(["delivery"])),viewer:"France"}).length,1);
+ const rows=buildIntelligenceArchive({documents:admitted,intercepts:table([sealed]),viewer:"France"});
+ const copy=rows.find(r=>r.exchange);
+ assert.equal(copy.kind,"document");assert.equal(copy.report,undefined);
+ assert.ok(!JSON.stringify(copy).includes("CANONICAL SECRET"));
+});
+test("read receipts are exact version, admitted only and isolated by save, viewer and control epoch",()=>{
+ const rows=buildIntelligenceArchive({intercepts:table([traffic("id","1912-01-01")])});
+ const data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
+ const scope=intelligenceReceiptScope("game","France",0);
+ const next=updateIntelligenceReceipts(storage,scope,new Set(),rows,[rows[0].key,"a".repeat(64)],true);
+ assert.deepEqual([...next],[rows[0].key]);
+ assert.deepEqual([...readIntelligenceReceipts(storage,scope)],[rows[0].key]);
+ for(const other of [intelligenceReceiptScope("other","France",0),intelligenceReceiptScope("game","Germany",0),intelligenceReceiptScope("game","France",1)])assert.equal(readIntelligenceReceipts(storage,other).size,0);
+ assert.equal(intelligenceReceiptScope("game","France",0,true),"");
+ assert.equal(filterIntelligenceArchive(rows,{readFilter:"unread",read:next}).length,0);
+ assert.equal(updateIntelligenceReceipts(storage,scope,next,rows,[rows[0].key],false).size,0);
+ assert.ok([...data.values()].every(v=>!v.includes("SEALED_BODY")));
+});
+test("fresh native Bureau command preserves other agents and board, refuses stale mission and foreign order",()=>{
+ const world={spies:deploySpy({}, "Germany",{owner:"France",date:"1912-01-01"}),projects:[],socialFeed:[{id:"unrelated"}]};
+ const foreign=deploySpy(world,"Italy",{owner:"Germany",date:"1912-01-01"});
+ const fresh={...world,spies:foreign},spy=fresh.spies[0];
+ const opts={viewer:"France",date:"1912-01-01",known:()=>true,expected:spy};
+ const focus=applyBureauCommand(fresh,{op:"focus",spy:spy.id,target:"research"},opts);
+ assert.equal(focus.spies[0].focus,"research");assert.deepEqual(focus.spies[1],fresh.spies[1]);assert.deepEqual(focus.socialFeed,fresh.socialFeed);
+ assert.ok(focus.projects.some(p=>p.linkedSpyIds?.includes(spy.id)&&p.secrecy==="covert"));
+ const mission=applyBureauCommand(focus,{op:"mission",spy:spy.id,target:"operation",story:"Read the public budget."},{...opts,expected:focus.spies[0]});
+ assert.equal(mission.spies[0].mission.instructions,"Read the public budget.");
+ assert.throws(()=>applyBureauCommand(mission,{op:"mission",spy:spy.id,target:"operation",story:"Replace"},{...opts,expected:focus.spies[0]}),/pending mission changed/);
+ assert.throws(()=>applyBureauCommand(focus,{op:"recall",spy:foreign[1].id},{...opts,expected:foreign[1]}),/not one of your agents/);
+});

@@ -15,8 +15,10 @@ test("a preview with omitted canonical operations is labelled PARTIAL, not unqua
 test("GM Apply requires explicit acknowledgement of any omitted operations", () => {
   const guard = ui.indexOf('if (gmNotes.length > 0 && !window.confirm("Some requested operations');
   const start = ui.lastIndexOf("onClick={() => runBusy(async () => {", guard);
-  const apply = ui.indexOf("const result = await applyGameMasterPreview(gmPreview);", guard);
+  const apply = ui.indexOf("const result = await applyGameMasterPreview(gmPreview).catch(", guard);
   assert.ok(start > 0 && guard > start && guard - start < 700, "the confirmation is on the real Apply button");
   assert.ok(apply > guard && apply - guard < 600, "partial-Apply consent must run before the canonical mutation");
   assert.match(ui.slice(guard,apply), /return "Partial transaction not applied\.";\s*}/);
+  assert.match(ui.slice(guard,apply), /const epoch=gmEpoch\.current;\s*assertGmResponse\(epoch,gmPreview\);/);
+  assert.equal((ui.slice(start,apply).match(/applyGameMasterPreview\(/g)??[]).length,0,"no earlier canonical mutation");
 });

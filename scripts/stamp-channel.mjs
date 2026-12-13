@@ -18,6 +18,7 @@ import url from "node:url";
 
 const here = path.dirname(url.fileURLToPath(import.meta.url));
 const target = path.join(here, "..", "electron", "channel.json");
+if (fs.existsSync(path.join(here, "..", "ERAFIELD_IMPORT.md"))) throw new Error("Inherited channel stamping is disabled in erafield.");
 const channel = ["beta", "multiplayer"].includes(process.argv[2]) ? process.argv[2] : "stable";
 
 if (channel === "stable") {

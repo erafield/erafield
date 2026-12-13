@@ -20,8 +20,12 @@ import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallba
 import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, unlimitedRequests } from "./requestBudget.js";
 import { requestActivity } from "./requestActivity.js";
 import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
+import { TIMELINE_CONSEQUENCE_TOOL_NAME, collectTimelineConsequenceToolCalls } from "./timelineConsequenceWire.js";
 import { agentClient } from "./agentConnection.js";
-import { onSimulationsIdle } from "./simulationStatus.js";
+import { onSimulationsIdle, isSimulationBusy } from "./simulationStatus.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { normalizeAdvisorRequestMode, permitsTypedAdvisorRequest, typedAdvisorRequestDirective, typedAdvisorQuestion, runTypedAdvisorRequest, typedProjectHistory } from "./advisorRequestModes.js";
 import { hostingSharedGame } from "../../runtime/humanPolities.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import {
@@ -39,7 +43,7 @@ import { endpointIsLocal, isLocalHostname } from "./localEndpoint.js";
 import { createKoboldCppMemory, endpointOriginOf, isKoboldCppModelName, saysKoboldCpp } from "./koboldCpp.js";
 import { MIN_CACHEABLE_PREFIX_CHARS, renderTemplateCached, splitSystemPromptForCache } from "./promptLayout.js";
 import { looksLikeModelFilePath, resolveServedModelId } from "./modelIds.js";
-import { RELAY_CUT_OFF_MESSAGE, isRelayRefusal, isRelayUnreachable, relayUnreachableReason, withRelayCutoffHint } from "./relayResponse.js";
+import { RELAY_CUT_OFF_MESSAGE, isRelayRefusal, privateRelayRefusalMessage, isRelayUnreachable, relayUnreachableReason, withRelayCutoffHint } from "./relayResponse.js";
 import { observeProviderTransport, describeTransportFailure, normalizeTransportEvent, structuredAnswerKind, resolvePinnedModelEntries, politicalFactReasoningOff, politicalFactRetryMode, structuredResponseObservation } from "./transportDiagnostics.js";
 import { attachLookupRound, attachCallMetrics, attachRequestOutcome, attachAttemptOutcome, finishAiRecord, isTelemetryEnabled, startAiRecord } from "./telemetry.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
@@ -120,6 +124,7 @@ import {
     finishOpenAIStream,
     readAnthropicStreamedResponse,
     readOpenAIStreamedResponse,
+    readSSE,
 } from "./streamAssembly.js";
 import {
     answerLookupCalls,
@@ -138,6 +143,7 @@ import {
     lookupCallsFromGemini,
     lookupCallsFromOpenAI,
     lookupRoundCount,
+    noLookupsLeftNote,
     openAiMessagesFromHistory,
     withCachedHistory,
     withCarriedRounds,
@@ -161,7 +167,7 @@ import { militaryReadinessOf } from "../../runtime/militaryStats.js";
 import { describeCountryStatsForAdvisor, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
 import { describeWorldLedgersForAdvisor, polityEntry } from "./advisorLedgers.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
-import { describeProjectStatTargets } from "../../runtime/projectEngine.js";
+import { EFFECTS_MOST, YIELDS_MOST, describeProjectStatTargets } from "../../runtime/projectEngine.js";
 import { renderReminders } from "../../runtime/gmChanges.js";
 import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.js";
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
@@ -285,16 +291,22 @@ function sleep(ms, signal) {
     }
 
     return new Promise((resolve, reject) => {
-        const timeoutId = setTimeout(resolve, ms);
-        signal?.addEventListener("abort", () => {
+        const onAbort = () => {
             clearTimeout(timeoutId);
             reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-        }, { once: true });
+        };
+        const timeoutId = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+        }, ms);
+        signal?.addEventListener("abort", onAbort, { once: true });
     });
 }
 
-const canRetryBeforeDeadline = (deadline, retryDelay) =>
-    !Number.isFinite(deadline) || Date.now() + retryDelay < deadline;
+const canRetryBeforeDeadline = (deadline, retryDelay) => {
+    const resolved = typeof deadline === "function" ? deadline() : deadline;
+    return !Number.isFinite(resolved) || Date.now() + retryDelay < resolved;
+};
 
 function normalizeEndpoint(endpoint) {
     return (endpoint ?? "").trim().replace(/\/$/, "");
@@ -465,6 +477,7 @@ function extractOpenAIReasoning(data) {
 }
 
 function extractOpenAIToolInput(data, tool) {
+    if (tool?.name === TIMELINE_CONSEQUENCE_TOOL_NAME) return collectTimelineConsequenceToolCalls(data?.choices?.[0]?.message?.tool_calls,tool);
     if (isPoliticalActorTool(tool)) return collectPoliticalActorToolCalls(data?.choices?.[0]?.message?.tool_calls,tool);
     const call = (data?.choices?.[0]?.message?.tool_calls ?? [])
     .find((entry) => entry?.function?.name === tool?.name);
@@ -495,8 +508,16 @@ function extractAnthropicText(data) {
 }
 
 function extractAnthropicToolInput(data, tool) {
-    const block = (data?.content ?? [])
-    .find((entry) => entry?.type === "tool_use" && entry?.name === tool?.name);
+    const blocks = (data?.content ?? [])
+        .filter((entry) => entry?.type === "tool_use" && entry?.name === tool?.name);
+    if (!blocks.length) return null;
+    if (tool?.name === TIMELINE_CONSEQUENCE_TOOL_NAME || isPoliticalActorTool(tool)) {
+        const adapted = blocks.map((entry) => ({ function: { name: entry.name, arguments: entry.input } }));
+        return tool.name === TIMELINE_CONSEQUENCE_TOOL_NAME
+            ? collectTimelineConsequenceToolCalls(adapted, tool)
+            : collectPoliticalActorToolCalls(adapted, tool);
+    }
+    const block = blocks[0];
     return block?.input && typeof block.input === "object" ? block.input : null;
 }
 
@@ -658,7 +679,15 @@ const relayFetch = async (url, { method = "POST", headers = {}, payload, signal 
         body: JSON.stringify({ url, method, headers, payload }),
         signal,
     });
-    if (isRelayRefusal(response)) relayOnlyOrigins.delete(endpointOrigin(url));
+    if (isRelayRefusal(response)) {
+        relayOnlyOrigins.delete(endpointOrigin(url));
+        // Local authorization is not provider authentication. Never blacklist a
+        // model or retry the direct route on a marked private relay refusal.
+        if ([true,"1"].includes(import.meta.env?.VITE_ERAFIELD_PRIVATE_DESKTOP)) {
+            const message=await privateRelayRefusalMessage(response);
+            throw providerFailureError(message,{kind:"other",reason:message});
+        }
+    }
     if (isRelayUnreachable(response)) {
         const error = unreachableServerError(endpointOrigin(url), (await relayUnreachableReason(response)) || String(response.status));
         error.transportStatus = response.status;
@@ -682,6 +711,16 @@ async function providerFetch(url, options = {}) {
     const origin = endpointOrigin(url);
     const send = (route, request) => observeProviderTransport(route, request, options.onTransport, {streamRequested: options.payload?.stream === true});
 
+    // The independent desktop uses one native relay for compatible providers.
+    // Do not try a direct request first: a browser retry could bypass the
+    // reviewed acceptance journal or duplicate a billable attempt.
+    const privateDesktop = import.meta.env.VITE_ERAFIELD_PRIVATE_DESKTOP;
+    if (privateDesktop === true || privateDesktop === "1") {
+        if (typeof window === "undefined" || window.location.origin !== "http://127.0.0.1:4180") {
+            throw new Error("Private desktop provider relay requires the local erafield server.");
+        }
+        return send("relay", () => relayFetch(url, options));
+    }
     if (PAGE_IS_LOCAL && relayOnlyOrigins.has(origin)) {
         return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
     }
@@ -845,10 +884,7 @@ const frameEndsReply = (json) => Boolean(
     || json?.error,
 );
 
-async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, onUnmarkedEnd = null) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
+async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, onUnmarkedEnd = null, onActivity = null) {
     let full = "";
     let reasoning = "";
     // Diagnostics for the failure case only. finish_reason is the single most
@@ -865,48 +901,34 @@ async function streamTextSSE(response, extractDelta, onChunk, onFrame = null, on
     // What the provider said the answer cost (usageStats.js createStreamUsage),
     // handed back as the envelope a buffered answer is read from.
     const streamUsage = createStreamUsage();
-    try {
-        for (;;) {
-            const { done, value } = await reader.read();
-            // The last line is read even when no newline follows it: it can be
-            // the frame with the finish reason, or the [DONE] itself.
-            buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-            const lines = buffer.split(/\r?\n/);
-            buffer = done ? "" : (lines.pop() ?? "");
-            for (const line of lines) {
-                if (!line.startsWith("data:")) continue;
-                const payload = line.slice(5).trim();
-                if (payload === "[DONE]") finished = true;
-                if (!payload || payload === "[DONE]") continue;
-                let json;
-                try { json = JSON.parse(payload); } catch { continue; }
-                frames += 1;
-                if (frameEndsReply(json)) finished = true;
-                streamUsage.note(json);
-                // A chat that may call a lookup function (chatLookupsFor) hands
-                // every frame to the reducer assembling those calls as well.
-                if (onFrame) { try { onFrame(json); } catch { /* a collector must not break the stream */ } }
-                // An error object in place of a delta: the provider gave up
-                // mid-stream. Keep the FIRST one — it is the cause; anything
-                // after it is fallout.
-                if (!streamError && json?.error) streamError = json.error;
-                if (json?.choices?.[0]?.finish_reason) finishReason = json.choices[0].finish_reason;
-                // Keep the first few frames and nothing more: enough to show the
-                // shape a gateway is using, small enough to paste into a report.
-                if (sample.length < 3) sample.push(payload.slice(0, 400));
-                // An extractor may return a plain string (content only) or
-                // { content, reasoning } — the providers that separate the two.
-                const delta = extractDelta(json);
-                const contentDelta = typeof delta === "string" ? delta : (delta?.content ?? "");
-                const reasoningDelta = typeof delta === "string" ? "" : (delta?.reasoning ?? "");
-                if (reasoningDelta) reasoning += reasoningDelta;
-                if (contentDelta) { full += contentDelta; try { onChunk(contentDelta, full); } catch { /* UI callback must not break the stream */ } }
-            }
-            if (done) break;
-        }
-    } finally {
-        try { reader.releaseLock(); } catch { /* already closed */ }
-    }
+
+    const { done } = await readSSE(response, (json, payload) => {
+        frames += 1;
+        if (frameEndsReply(json)) finished = true;
+        streamUsage.note(json);
+        // A chat that may call a lookup function (chatLookupsFor) hands
+        // every frame to the reducer assembling those calls as well.
+        if (onFrame) { try { onFrame(json); } catch { /* a collector must not break the stream */ } }
+        // An error object in place of a delta: the provider gave up
+        // mid-stream. Keep the FIRST one — it is the cause; anything
+        // after it is fallout.
+        if (!streamError && json?.error) streamError = json.error;
+        const reportedFinish = json?.choices?.[0]?.finish_reason
+            || json?.delta?.stop_reason
+            || json?.candidates?.[0]?.finishReason;
+        if (reportedFinish) finishReason = reportedFinish;
+        // Keep the first few frames and nothing more: enough to show the
+        // shape a gateway is using, small enough to paste into a report.
+        if (sample.length < 3) sample.push(String(payload ?? "").slice(0, 400));
+        // An extractor may return a plain string (content only) or
+        // { content, reasoning } — the providers that separate the two.
+        const delta = extractDelta(json);
+        const contentDelta = typeof delta === "string" ? delta : (delta?.content ?? "");
+        const reasoningDelta = typeof delta === "string" ? "" : (delta?.reasoning ?? "");
+        if (reasoningDelta) reasoning += reasoningDelta;
+        if (contentDelta) { full += contentDelta; try { onChunk(contentDelta, full); } catch { /* UI callback must not break the stream */ } }
+    }, onActivity, null, () => finished);
+    if (done) finished = true;
 
     // Inline <think> blocks arrive as ordinary content, so the streamed preview
     // shows them; strip them from what is RETURNED, which is what gets persisted
@@ -952,8 +974,17 @@ const isLookupChat = (tool, onChunk, lookupTools) => chatLookupsFor(tool, onChun
 // One incremental text chunk per provider's stream event. NOTE: joinGeminiParts
 // trims, which would swallow the leading space of each chunk and run words
 // together — so join the streamed parts WITHOUT trimming.
-const geminiStreamDelta = (json) =>
-    (json?.candidates?.[0]?.content?.parts ?? []).map((part) => part?.text ?? "").join("");
+const geminiStreamDelta = (json) => {
+    const parts = json?.candidates?.[0]?.content?.parts ?? [];
+    let content = "";
+    let reasoning = "";
+    for (const part of parts) {
+        if (typeof part?.text !== "string" || !part.text) continue;
+        if (part.thought === true) reasoning += part.text;
+        else content += part.text;
+    }
+    return { content, reasoning };
+};
 // Thinking models (Qwen3, DeepSeek-R1, and the gateways in front of them) stream
 // their chain of thought in a field beside content: `reasoning_content` is the
 // DeepSeek/vLLM spelling, `reasoning` the OpenRouter one. Reading only `content`
@@ -1179,7 +1210,9 @@ async function callGemini(systemPrompt, history, {
     lookupTools,
     requireOutputTool = false,
     lookupRoundsAnswered = 0,
+    reasoningEnabled,
 } = {}) {
+    const wantsReasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
     const settings = entrySettings;
     const apiKey = settings.apiKey.trim();
 
@@ -1256,7 +1289,7 @@ async function callGemini(systemPrompt, history, {
                     generationConfig: {
                         maxOutputTokens: Math.max(1, Number(maxTokens) || 8192),
                         ...samplingConfig,
-                        ...(getReasoningEnabled() ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
+                        ...(wantsReasoning ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
                     },
                     ...customParams,
                     ...(chatTools.length ? {
@@ -1281,8 +1314,9 @@ async function callGemini(systemPrompt, history, {
                 const failure = classifyProviderFailure({ status: response.status, payload });
                 // The advisor's lookup functions, refused: ask again without them,
                 // once, with any earlier lookup rounds as text.
-                if ([400, 422].includes(response.status) && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && !waitingCannotFix(failure)) {
+                if ([400, 422].includes(response.status) && failure?.kind !== "tooBig" && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && !waitingCannotFix(failure)) {
                     chatToolsRefused = true;
+                    pass -= 1;
                     console.warn("[ai] Gemini refused the advisor's lookup functions; asking again without them.");
                     continue;
                 }
@@ -1292,7 +1326,7 @@ async function callGemini(systemPrompt, history, {
                 );
             }
             const callState = chatTools.length && !requireOutputTool ? createGeminiStreamState() : null;
-            const streamResult = await streamTextSSE(response, geminiStreamDelta, onChunk, callState ? (frame) => applyGeminiFrame(callState, frame) : null, onUnmarkedEnd);
+            const streamResult = await streamTextSSE(response, geminiStreamDelta, onChunk, callState ? (frame) => applyGeminiFrame(callState, frame) : null, onUnmarkedEnd, onActivity);
             // The usage goes on the call's record as a buffered answer's does.
             if (streamResult.usage) onUsage?.(streamResult.usage);
             const chatCalls = callState ? lookupCallsFromGemini(finishGeminiStream(callState), "") : [];
@@ -1300,6 +1334,7 @@ async function callGemini(systemPrompt, history, {
             if (streamResult.text) return streamResult.text;
             if (!retriedInStream && isBusyErrorPayload(streamResult.streamError) && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedInStream = true;
+                pass -= 1;
                 console.warn(`[ai] Gemini reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
                 continue;
@@ -1358,7 +1393,7 @@ async function callGemini(systemPrompt, history, {
             retries,
             generationConfig: {
                 ...samplingConfig,
-                ...(getReasoningEnabled() ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
+                ...(wantsReasoning ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
             },
             customParams,
             signal,
@@ -1370,9 +1405,12 @@ async function callGemini(systemPrompt, history, {
             onUsage,
         });
     } catch (error) {
-        // Stop unsent siblings only for a terminal provider failure. A
-        // cancellation belongs to its own signal, not another active review.
-        if (pacing && error?.providerFailure && !signal?.aborted) pacing.stop(error.providerFailure,error.message);
+        // Stop unsent siblings only for a bucket-terminal provider failure. A
+        // cancellation or single-request limit belongs to its own call.
+        const failureKind = typeof error?.providerFailure === "string" ? error.providerFailure : error?.providerFailure?.kind;
+        if (pacing && (failureKind === "spent" || failureKind === "unusable") && !signal?.aborted) {
+            pacing.stop(error.providerFailure,error.message);
+        }
         throw error;
     } finally { pacing?.close(); }
 }
@@ -1438,12 +1476,15 @@ async function callOpenAIStyleChatCompletions({
     lookupTools,
     taskKey = "",
     requireOutputTool = false,
+    // runWithLookups: on the round that must answer, keep the lookups declared on a local server so its prompt cache holds.
+    keepLookupsDeclared = false,
     // callAI's word that this entry is a KoboldCpp server (entryOutputLimit):
     // decided once per attempt, where the request's log line is written.
     koboldCpp = false,
     // OpenAI's prompt_cache_key: requests that share a prefix go to the same
     // cache with it (callOpenAI passes it; nothing else does).
     promptCacheKey = "",
+    reasoningEnabled,
 }) {
     // A model under KoboldCpp's own prefix is its /v1/models speaking, typed
     // into the entry or found there a moment ago (resolveConfiguredModel).
@@ -1453,7 +1494,11 @@ async function callOpenAIStyleChatCompletions({
     // tool declared, tool_choice "required" IS the forcing, on every gateway
     // that honours it at all. (The history still carries the earlier calls;
     // the chat-completions API does not require those tools to be declared.)
-    const lookupDeclarations = tool && Array.isArray(lookupTools) && !requireOutputTool ? lookupTools : [];
+    // llama.cpp templates print the functions before the system prompt, so dropping them re-reads the whole prompt.
+    // Only after a lookup answer, so the note never follows another user turn (some templates refuse two in a row).
+    const endsWithLookupAnswer = Array.isArray(history) && Array.isArray(history.at(-1)?.parts) && history.at(-1).parts.some((part) => part?.functionResponse);
+    const keepDeclared = requireOutputTool && keepLookupsDeclared && endsWithLookupAnswer && isLocalEndpoint(normalizeEndpoint(endpoint));
+    const lookupDeclarations = tool && Array.isArray(lookupTools) && (!requireOutputTool || keepDeclared) ? lookupTools : [];
     // The advisor's lookup functions (chatLookupsFor), until the endpoint refuses them.
     let chatToolsRefused = false;
     // Where to BEGIN on the ladder. "auto" (the default) starts at the strongest
@@ -1496,7 +1541,7 @@ async function callOpenAIStyleChatCompletions({
     streamingDisabled = streamingRefusals.has(streamingKey);
     const ownTemperature = temperatureBody(taskKey);
     let disableTemperature = temperatureRefusals.refuses(samplingKey);
-    const wantsReasoning = getReasoningEnabled();
+    const wantsReasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
     const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
     const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
 
@@ -1517,7 +1562,7 @@ async function callOpenAIStyleChatCompletions({
         const baseSystemPrompt = structuredMode === "text_json" || structuredMode === "json_object"
             ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
             : systemPrompt;
-        const requestSystemPrompt = insistedOnToolCall
+        const requestSystemPrompt = insistedOnToolCall && structuredMode === "tool"
             ? `${baseSystemPrompt}${TOOL_CALL_INSISTENCE}`
             : baseSystemPrompt;
         const streamLocalEndpoint = isLocalEndpoint(normalizeEndpoint(endpoint));
@@ -1548,7 +1593,11 @@ async function callOpenAIStyleChatCompletions({
             payload: {
                 model,
                 ...(streamThisRequest ? { stream: true } : {}),
-                messages: toOpenAIMessages(requestSystemPrompt, chatToolsRefused ? flattenLookupRounds(history) : history),
+                messages: [
+                    ...toOpenAIMessages(requestSystemPrompt, chatToolsRefused ? flattenLookupRounds(history) : history),
+                    // The lookups stay declared for the cache, so the last word says this round must answer.
+                    ...(keepDeclared && structuredMode === "tool" ? [{ role: "user", content: noLookupsLeftNote(tool.name) }] : []),
+                ],
                 // Reasoning toggle (settings) — honored by o-series/gpt-5 models and
                 // most OpenAI-compatible gateways. Sent in EVERY mode, tool calls
                 // included: local backends (textgen/oobabooga, llama.cpp) map it onto
@@ -1558,14 +1607,14 @@ async function callOpenAIStyleChatCompletions({
                 // fell back to non-tool modes, which DID carry it). Providers that
                 // reject the tools+reasoning combination surface the documented
                 // error below and the call retries without it.
-                ...(getReasoningEnabled() && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
+                ...(wantsReasoning && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
                 // Thinking-class local models (Qwen3, Seed-OSS) key on
                 // enable_thinking, not reasoning_effort — textgen/oobabooga
                 // honors it per-request, llama.cpp/LM Studio ignore unknown
                 // fields. Local endpoints only: strict cloud APIs reject
                 // unknown parameters. Sent only when the toggle is ON so a
                 // server-side --enable-thinking default is never overridden.
-                ...(streamLocalEndpoint && getReasoningEnabled() && !disableToolReasoning ? { enable_thinking: true } : {}),
+                ...(streamLocalEndpoint && wantsReasoning && !disableToolReasoning ? { enable_thinking: true } : {}),
                 // No cap unless a caller asked for a specific budget: omit the field so
                 // the provider uses the model's own maximum (long turns aren't truncated).
                 //
@@ -1742,7 +1791,7 @@ async function callOpenAIStyleChatCompletions({
             const streamResult = await streamTextSSE(response, openaiStreamDelta, onChunk, (frame) => {
                 hearKoboldCpp(frame);
                 if (callState) applyOpenAIFrame(callState, frame);
-            }, onUnmarkedEnd);
+            }, onUnmarkedEnd, onActivity);
             if (streamResult.usage) onUsage?.(streamResult.usage);
             const { text: streamed, reasoning: streamedReasoning, streamError } = streamResult;
             const chatCalls = callState ? lookupCallsFromOpenAI(finishOpenAIStream(callState), "") : [];
@@ -1832,12 +1881,12 @@ async function callOpenAIStyleChatCompletions({
                 if (isPoliticalActorTool(tool) && data?.closedEarly && toolInput._pwTransportErrors?.length && !toolInput.proposals?.length) throw connectionClosedError();
                 return { rawText: text, toolInput };
             }
-            failIfClosedEarly(data, (structuredMode === "tool" && extractOpenAIToolRaw(data, tool)) || text);
             // Not the answer but a question: the model called lookup functions.
             if (structuredMode === "tool" && lookupDeclarations.length) {
                 const lookupCalls = lookupCallsFromOpenAI(data, tool.name);
-                if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls };
+                if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls, ...(keepDeclared ? { askedOnFinalRound: true } : {}) };
             }
+            failIfClosedEarly(data, (structuredMode === "tool" && extractOpenAIToolRaw(data, tool)) || text);
 
             // Now that tool calls stream, an overloaded provider can refuse INSIDE
             // the stream — HTTP 200, an error frame, no tool call — where the same
@@ -1900,7 +1949,7 @@ async function callOpenAIStyleChatCompletions({
                     console.warn(`[ai] ${providerLabel} answered in words instead of calling ${tool.name}; dropping from ${structuredMode} to ${nextMode}`);
                     structuredMode = nextMode;
                     liftedCapForReasoning = true;
-                    insistedOnToolCall = true;
+                    if (nextMode === "tool") insistedOnToolCall = true;
                     continue;
                 }
                 if (!insistedOnToolCall) {
@@ -1948,7 +1997,7 @@ async function callOpenAIStyleChatCompletions({
                 ? (bufferedBusy ? busyProviderMessage(providerLabel, bufferedDetail, retriedAfterOverload)
                     : providerErrorReplyMessage(providerLabel, bufferedDetail))
                 : emptyReplyMessage(providerLabel);
-            throw aiFailureError(bufferedMessage, {
+            const err = aiFailureError(bufferedMessage, {
                 provider: providerLabel,
                 model,
                 mode: "buffered chat",
@@ -1961,6 +2010,8 @@ async function callOpenAIStyleChatCompletions({
                 messageKeys: Object.keys(data?.choices?.[0]?.message ?? {}),
                 rawResponse: JSON.stringify(data ?? {}).slice(0, 1500),
             });
+            if (bufferedError) err.providerFailure = classifyProviderFailure({ payload: bufferedError });
+            throw err;
         }
 
         return text;
@@ -2139,7 +2190,7 @@ const renderConversationTemplate = (template, values) => {
     return rendered.text;
 };
 
-async function callAnthropic(systemPrompt, history, {
+async function callAnthropicTransport(systemPrompt, history, {
     canFallBack = false,
     deadline,
     entrySettings,
@@ -2150,9 +2201,11 @@ async function callAnthropic(systemPrompt, history, {
     onRequest,
     onSend,
     onToolStream,
+    onTransport,
     onUnmarkedEnd,
     onUsage,
     rateLimitPolicy = "next",
+    reasoningEnabled,
     retries = 3,
     retryDelay = 15000,
     onModel,
@@ -2163,414 +2216,97 @@ async function callAnthropic(systemPrompt, history, {
     taskKey = "",
     lookupTools,
     requireOutputTool = false,
-} = {}) {
+} = {}, { compatible = false } = {}) {
+    const providerId = compatible ? "anthropic-compatible" : "anthropic";
+    const providerName = compatible ? "Anthropic Compatible" : "Anthropic";
+    const logTag = compatible ? "Anthropic-compatible" : "Anthropic";
+    const retryLabel = compatible ? "The Anthropic-compatible endpoint" : "Anthropic";
+
     let retriedAfterOverload = false;
     // Lookup functions (lookupTools.js) declared beside the output function.
     const lookupDeclarations = tool && Array.isArray(lookupTools) ? lookupTools : [];
-    // Anthropic tool calls stream (see the request body below); this flips if the
-    // endpoint refuses to, so the call retries buffered instead of failing.
+    // Tool calls stream; this flips if the endpoint refuses to, so the call retries buffered.
     let streamingDisabled = false;
     const settings = entrySettings;
+    const endpoint = compatible ? normalizeEndpoint(settings.endpoint) : ANTHROPIC_API_ENDPOINT;
     const apiKey = settings.apiKey.trim();
 
-    if (!apiKey) {
+    if (compatible) {
+        if (!endpoint) {
+            throw missingSetupError("Go to **settings** and enter the Anthropic Compatible endpoint (a self-hosted Anthropic Messages API proxy).", "no endpoint set");
+        }
+    } else if (!apiKey) {
         throw missingSetupError("Go to **settings** and paste your Anthropic API key.", "no API key");
     }
 
-    const model = await resolveModel("anthropic", {
+    const model = await resolveModel(providerId, {
         entrySettings,
         fallbackModel: ANTHROPIC_DEFAULT_MODEL,
-        providerLabel: "Anthropic",
+        providerLabel: providerName,
         signal,
     });
     onModel?.(model);
-    const samplingKey = temperatureRefusalKey({ provider: "Anthropic", endpoint: ANTHROPIC_API_ENDPOINT, model });
+    const samplingKey = temperatureRefusalKey({ provider: providerName, endpoint, model });
     const streamingKey = streamingRefusalKey(samplingKey, Boolean(tool) || isLookupChat(tool, onChunk, lookupTools));
     streamingDisabled = streamingRefusals.has(streamingKey);
 
-    const headers = {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "anthropic-dangerous-direct-browser-access": "true",
-    };
+    const headers = compatible
+        ? {
+            "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01",
+            ...(apiKey ? { "x-api-key": apiKey } : {}),
+        }
+        : {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true",
+        };
 
-    // Reasoning toggle (settings): extended thinking. max_tokens must exceed the
-    // thinking budget, so it is raised alongside; thinking blocks are filtered out
-    // by extractAnthropicText, which only reads text blocks.
-    const reasoning = getReasoningEnabled();
-    const customParams = parseCustomParams(settings.customParams, "Anthropic");
-    // Uncapped by default -> the model's own maximum (learned from a prior 400).
+    const reasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
+    const customParams = parseCustomParams(settings.customParams, providerName);
     let requestedMaxTokens = Number(maxTokens) > 0
         ? Number(maxTokens)
-        : Math.max(Number(customParams.max_tokens) || 0, anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
+        : Number(customParams.max_tokens) > 0
+            ? Number(customParams.max_tokens)
+            : (anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
     delete customParams.max_tokens;
-    // A temperature goes only to a model that takes one: never beside thinking
-    // the custom parameters turn on, and never to one that refused it before.
     let temperatureRefused = customParamsThink(customParams) || temperatureRefusals.refuses(samplingKey);
 
+    // Self-hosted proxies may accept tool_choice without enforcing it; native
+    // Anthropic honours its own contract and stays on the tool channel.
+    const anthropicStartMode = compatible
+        ? (startingStructuredMode(settings.structuredMode) === "tool" ? "tool" : "text_json")
+        : "tool";
+    let structuredMode = tool ? anthropicStartMode : "text";
+    let insistedOnToolCall = false;
+    const observerKey = settings.id;
+
     let chatToolsRefused = false;
+    let concessions = 0;
+    const canConcede = () => concessions < 6;
     for (let attempt = 1; attempt <= retries; attempt++) {
-        // EVERY request streams unless the gateway has refused to. The reason is
-        // keep-alive, not rendering: a buffered request sends zero bytes for the
-        // whole generation, which is indistinguishable from a dead one, and a
-        // gateway closes it (the 502 at 301.7s behind streamAssembly.js).
-        //
-        // Diplomatic chat was the last buffered path in the game, being the only
-        // call with neither a tool nor an onChunk. It failed on exactly this: an
-        // NVIDIA endpoint 502ing every leader reply after ~38s of silence, while
-        // the ADVISOR - a BIGGER prompt on the same endpoint - worked fine, because
-        // it renders tokens and therefore streamed. Nothing downstream changes: the
-        // readers reassemble the provider's normal envelope.
+        const useToolChannel = Boolean(tool) && (!compatible || structuredMode === "tool");
         const streamThisRequest = !streamingDisabled;
-        // The advisor's lookup functions (chatLookupsFor). Extended thinking is
-        // left out while they are declared: an answer that follows a lookup has
-        // to hand its thinking block back with the call, and the history keeps
-        // no thinking blocks.
         const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
         const thinks = reasoning && !tool && !chatTools.length;
-        // A model that refuses a forced tool_choice is asked for the call in words.
+        const requestSystemPrompt = compatible && tool && structuredMode === "text_json"
+            ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
+            : systemPrompt;
         const forceTool = forcesToolChoice(model, samplingKey);
         const lookupsAllowed = lookupDeclarations.length > 0 && !requireOutputTool;
         const followUp = lookupsAllowed || chatTools.length > 0 || lookupRoundCount(history) > 0;
         const messages = withCachedHistory(toAnthropicMessages(chatToolsRefused ? flattenLookupRounds(history) : history), { followUp });
         const body = {
             model,
-            system: buildAnthropicSystemContent(systemPrompt, staticPrefixEnd, {
+            system: buildAnthropicSystemContent(requestSystemPrompt, staticPrefixEnd, {
                 followUp,
                 sharedPrefixEnd,
-                ttl: HOUR_CACHED_TASKS.has(taskKey) ? "1h" : "",
+                ...(compatible ? {} : { ttl: HOUR_CACHED_TASKS.has(taskKey) ? "1h" : "" }),
             }),
             max_tokens: requestedMaxTokens,
             ...(thinks ? { thinking: thinkingFor({ adaptive: thinksAdaptive(model) || adaptiveThinkingLearned.has(samplingKey) }) } : {}),
             ...temperatureBody(taskKey, { enabled: !thinks && !temperatureRefused }),
-            // Streamed for BOTH the advisor (onChunk, tokens to the UI) and tool
-            // calls. A tool call must stream because the Messages API refuses a
-            // non-streaming request whose max_tokens implies a long generation —
-            // and max_tokens above is the model's own maximum, uncapped on
-            // purpose — so a timeline jump could be rejected before generating a
-            // single token. readAnthropicStreamedResponse rebuilds the envelope.
-            ...(streamThisRequest ? { stream: true } : {}),
-            messages: tool && !forceTool
-                ? withToolCallReminder(messages, toolCallReminder({ toolName: tool.name, lookupsAllowed }))
-                : messages,
-            ...customParams,
-            ...(chatTools.length ? {
-                tools: chatTools.map((entry) => ({ name: entry.name, description: entry.description, input_schema: entry.schema })),
-                // Free to answer or ask; on the round that must answer, only answer.
-                tool_choice: { type: requireOutputTool ? "none" : "auto" },
-            } : {}),
-            ...(tool ? {
-                tools: [
-                    { name: tool.name, description: tool.description, input_schema: tool.schema },
-                    ...lookupDeclarations.map((entry) => ({ name: entry.name, description: entry.description, input_schema: entry.schema })),
-                ],
-                // "any" while lookups are allowed (the model picks a lookup or
-                // the answer); the answer alone once the round budget is spent.
-                tool_choice: structuredToolChoice({ forced: forceTool, toolName: tool.name, lookupsAllowed }),
-            } : {}),
-        };
-        // The request goes out now: the skip's progress row starts its count
-        // from here, again on every retry (requestActivity.js).
-        onSend?.();
-        const response = await fetch(`${ANTHROPIC_API_ENDPOINT}/messages`, {
-            method: "POST",
-            headers,
-            body: JSON.stringify(body),
-            signal,
-        });
-        onRequest?.(response.status);
-
-        if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
-            await retryOrFailByStatus(response, {
-                attempt, retries, retryDelay, deadline, signal, canFallBack, rateLimitPolicy, providerLabel: "Anthropic",
-            });
-            continue;
-        }
-
-        if (!response.ok) {
-            const payload = await readErrorPayload(response);
-            const message = extractErrorMessage(payload, `Anthropic request failed (${response.status})`);
-            // A spent balance ("credit balance is too low") and a bad key both
-            // arrive as errors none of the concessions below can fix.
-            const failure = classifyProviderFailure({ status: response.status, payload });
-            if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
-            // The cap was removed on purpose; honor the MODEL's own ceiling. Anthropic 400s
-            // "max_tokens: <sent> > <max>, ..." — learn <max>, cache it, and retry at it.
-            const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
-            if (response.status === 400 && capMatch && Number(capMatch[1]) > 0
-                && Number(capMatch[1]) < requestedMaxTokens && attempt < retries) {
-                anthropicModelMax.set(model, Number(capMatch[1]));
-                requestedMaxTokens = Number(capMatch[1]);
-                continue;
-            }
-            // A model this game did not know refuses forced tool calls: ask with
-            // "auto" and the reminder, now and for the rest of the session.
-            if (response.status === 400 && tool && forceTool && isForcedToolChoiceRefusal(message) && attempt < retries) {
-                forcedToolChoiceRefusals.add(samplingKey);
-                console.warn(`[ai] Anthropic: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
-                continue;
-            }
-            // The model takes no thinking budget: it thinks "adaptive". Ask so,
-            // now and for the rest of the session (anthropicThinking.js).
-            if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && attempt < retries) {
-                adaptiveThinkingLearned.add(samplingKey);
-                console.warn(`[ai] Anthropic: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
-                continue;
-            }
-            // The model takes no temperature (or none beside thinking): ask at its
-            // own, and remember, as the OpenAI-compatible path does.
-            if (response.status === 400 && !temperatureRefused && body.temperature !== undefined && customParams.temperature === undefined
-                && isTemperatureRefusal(message, payload) && attempt < retries) {
-                temperatureRefused = true;
-                temperatureRefusals.learn(samplingKey);
-                console.warn(`[ai] Anthropic: ${model} refused the requested temperature; retrying at the model's own, and remembering.`);
-                continue;
-            }
-            // The OTHER max_tokens complaint, and the one that used to cost a
-            // whole turn: the API refuses a non-streaming request this long
-            // instead of naming a ceiling, so capMatch above never fires and the
-            // error fell straight through to the canned fallback. Only reachable
-            // if streaming was turned off below.
-            if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && attempt < retries) {
-                streamingDisabled = false;
-                streamingRefusals.delete(streamingKey);
-                console.warn("[ai] Anthropic requires streaming for a request this long; re-enabling it.");
-                continue;
-            }
-            // The reverse: an endpoint that will not stream at all. Give up the
-            // keep-alive rather than the request.
-            if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && attempt < retries) {
-                streamingDisabled = true;
-                streamingRefusals.add(streamingKey);
-                console.warn("[ai] Anthropic refused a streamed request; retrying buffered — long turns may time out.");
-                continue;
-            }
-            // The advisor's lookup functions, refused: ask again without them,
-            // once, with any earlier lookup rounds as text.
-            if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && attempt < retries) {
-                chatToolsRefused = true;
-                console.warn("[ai] Anthropic refused the advisor's lookup functions; asking again without them.");
-                continue;
-            }
-            throw refusedRequestError("Anthropic", message, failure);
-        }
-
-        if (onChunk && !tool && String(response.headers.get("content-type") || "").includes("text/event-stream")) {
-            const callState = chatTools.length && !requireOutputTool ? createAnthropicStreamState() : null;
-            const streamResult = await streamTextSSE(response, anthropicStreamDelta, onChunk, callState ? (frame) => applyAnthropicFrame(callState, frame) : null, onUnmarkedEnd);
-            if (streamResult.usage) onUsage?.(streamResult.usage);
-            const chatCalls = callState ? lookupCallsFromAnthropic(finishAnthropicStream(callState), "") : [];
-            if (chatCalls.length) return { chatText: streamResult.text, lookupCalls: chatCalls };
-            if (streamResult.text) return streamResult.text;
-            // overloaded_error arrives as an error EVENT on a 200 stream, so the
-            // status-code retry above never sees it. Wait and ask once more.
-            if (!retriedAfterOverload && isBusyErrorPayload(streamResult.streamError) && attempt < retries
-                && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
-                retriedAfterOverload = true;
-                console.warn(`[ai] Anthropic reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
-                await sleep(OVERLOADED_RETRY_DELAY, signal);
-                continue;
-            }
-            throw streamFailureError("Anthropic", streamResult, {
-                retried: retriedAfterOverload,
-                fallbackMessage: "Anthropic response did not contain text.",
-            });
-        }
-
-        // A streamed tool call comes back as SSE; readAnthropicStreamedResponse
-        // rebuilds the Messages envelope the extractors below already read, so
-        // nothing downstream can tell the difference. Branch on what actually
-        // arrived, so an endpoint that ignored stream:true still works.
-        const data = String(response.headers.get("content-type") || "").includes("text/event-stream")
-            ? await readAnthropicStreamedResponse(response, onActivity, onToolStream, onReceived)
-            : await readJsonAnswer(response, "Anthropic");
-        onUsage?.(data);
-        if (tool) {
-            const toolInput = extractAnthropicToolInput(data, tool);
-            if (toolInput) return { rawText: extractAnthropicText(data), toolInput };
-            failIfClosedEarly(data, extractAnthropicText(data));
-            // Not the answer but a question: the model called lookup functions.
-            if (lookupDeclarations.length) {
-                const lookupCalls = lookupCallsFromAnthropic(data, tool.name);
-                if (lookupCalls.length) return { rawText: extractAnthropicText(data), toolInput: null, lookupCalls };
-            }
-
-            // Streaming moved the overload refusal from an HTTP status into an
-            // error EVENT on a 200, which the status-code retry above cannot see.
-            // Without this a provider hiccup costs the player the whole turn.
-            if (isBusyErrorPayload(data?.error) && !retriedAfterOverload && attempt < retries
-                && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
-                retriedAfterOverload = true;
-                console.warn(`[ai] Anthropic reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
-                await sleep(OVERLOADED_RETRY_DELAY, signal);
-                continue;
-            }
-            // A tool call the stream was cut off partway through: the fragment is
-            // logged, never returned as content. Half a turn presented as a whole
-            // one is worse than falling back (see jsonSalvage.js).
-            if (data?.partialToolJson) {
-                logDebugEvent("warn", `[ai] Anthropic tool call was cut off mid-argument.`, {
-                    partialChars: data.partialToolJson.length,
-                }, { verbose: true });
-            }
-            // Still refusing: say so, rather than hand back an empty "answer".
-            const anthropicToolText = extractAnthropicText(data);
-            if (!anthropicToolText && data?.error) throw toolStreamRefusalError("Anthropic", data.error, retriedAfterOverload);
-            return { rawText: anthropicToolText, toolInput: null };
-        }
-        const text = extractAnthropicText(data);
-        keepProseClosedEarly(data?.closedEarly, text, onUnmarkedEnd);
-
-        // The advisor's lookup functions, from an endpoint that answered buffered.
-        if (!tool && chatTools.length && !requireOutputTool) {
-            const chatCalls = lookupCallsFromAnthropic(data, "");
-            if (chatCalls.length) return { chatText: text, lookupCalls: chatCalls };
-        }
-
-        if (!text) {
-            throw new Error("Anthropic response did not contain text.");
-        }
-
-        return text;
-    }
-    throw retriesSpentError("Anthropic", retries);
-}
-
-async function callAnthropicCompatible(systemPrompt, history, {
-    canFallBack = false,
-    deadline,
-    entrySettings,
-    maxTokens,
-    onActivity,
-    onChunk,
-    onReceived,
-    onRequest,
-    onSend,
-    onToolStream,
-    onUnmarkedEnd,
-    onUsage,
-    rateLimitPolicy = "next",
-    retries = 3,
-    retryDelay = 15000,
-    onModel,
-    signal,
-    staticPrefixEnd,
-    sharedPrefixEnd = null,
-    tool,
-    taskKey = "",
-    lookupTools,
-    requireOutputTool = false,
-} = {}) {
-    let retriedAfterOverload = false;
-    // Lookup functions (lookupTools.js) declared beside the output function.
-    const lookupDeclarations = tool && Array.isArray(lookupTools) ? lookupTools : [];
-    // Same as the native path: tool calls stream, and this flips if the proxy
-    // refuses to so the call retries buffered.
-    let streamingDisabled = false;
-    const settings = entrySettings;
-    const endpoint = normalizeEndpoint(settings.endpoint);
-
-    if (!endpoint) {
-        throw missingSetupError("Go to **settings** and enter the Anthropic Compatible endpoint (a self-hosted Anthropic Messages API proxy).", "no endpoint set");
-    }
-
-    const apiKey = settings.apiKey.trim();
-    const model = await resolveModel("anthropic-compatible", {
-        entrySettings,
-        fallbackModel: ANTHROPIC_DEFAULT_MODEL,
-        providerLabel: "Anthropic Compatible",
-        signal,
-    });
-    onModel?.(model);
-    const samplingKey = temperatureRefusalKey({ provider: "Anthropic Compatible", endpoint, model });
-    const streamingKey = streamingRefusalKey(samplingKey, Boolean(tool) || isLookupChat(tool, onChunk, lookupTools));
-    streamingDisabled = streamingRefusals.has(streamingKey);
-
-    // Self-hosted proxy: tried directly first, falling back to the local relay
-    // if it refuses the browser call (providerFetch). The browser-access opt-in
-    // the real API needs is dropped — a proxy served over a website must send its
-    // own CORS headers — and the key rides as x-api-key only if provided.
-    const headers = {
-        "Content-Type": "application/json",
-        "anthropic-version": "2023-06-01",
-        ...(apiKey ? { "x-api-key": apiKey } : {}),
-    };
-
-    const reasoning = getReasoningEnabled();
-    const customParams = parseCustomParams(settings.customParams, "Anthropic Compatible");
-    // Uncapped by default -> the model's own maximum (learned from a prior 400).
-    let requestedMaxTokens = Number(maxTokens) > 0
-        ? Number(maxTokens)
-        : Math.max(Number(customParams.max_tokens) || 0, anthropicModelMax.get(model) || ANTHROPIC_MAX_OUTPUT);
-    delete customParams.max_tokens;
-    // A temperature goes only to a model that takes one (see callAnthropic).
-    let temperatureRefused = customParamsThink(customParams) || temperatureRefusals.refuses(samplingKey);
-
-    // This is a SELF-HOSTED PROXY, not Anthropic — the same risk the
-    // OpenAI-compatible path carries, and the reason both exist as separate
-    // providers from their native siblings. A proxy may accept `tool_choice` and
-    // then not enforce it, leaving the model free to narrate its plan and never
-    // emit the call. Native Anthropic honours its own contract and needs none of
-    // this, which is why it does not have it.
-    //
-    // The Messages API has no `response_format`, so there is no json_schema or
-    // json_object rung here: the ladder is two steps, tool -> text_json, with the
-    // schema moved into the system prompt. A shorter fall, but the FIRST step is
-    // the one that rescued a real endpoint.
-    const anthropicStartMode = startingStructuredMode(settings.structuredMode) === "tool" ? "tool" : "text_json";
-    let structuredMode = tool ? anthropicStartMode : "text";
-    let insistedOnToolCall = false;
-    // Per Fallback entry: the observation is per provider AND model (the same
-    // proxy can front one model that honours tool calling and one that does not),
-    // and an entry is exactly that pair.
-    const observerKey = settings.id;
-
-    let chatToolsRefused = false;
-    for (let attempt = 1; attempt <= retries; attempt++) {
-        const useToolChannel = Boolean(tool) && structuredMode === "tool";
-        // The advisor's lookup functions (chatLookupsFor). Extended thinking is
-        // left out while they are declared: an answer that follows a lookup has
-        // to hand its thinking block back with the call, and the history keeps
-        // no thinking blocks.
-        const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
-        const thinks = reasoning && !tool && !chatTools.length;
-        // In text_json the schema has to travel in the prompt, since there is no
-        // parameter to carry it. The sentinel gives a rambling model a defined
-        // point to stop planning and start answering (jsonSalvage.js).
-        const requestSystemPrompt = tool && structuredMode === "text_json"
-            ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
-            : systemPrompt;
-        // EVERY request streams unless the gateway has refused to. The reason is
-        // keep-alive, not rendering: a buffered request sends zero bytes for the
-        // whole generation, which is indistinguishable from a dead one, and a
-        // gateway closes it (the 502 at 301.7s behind streamAssembly.js).
-        //
-        // Diplomatic chat was the last buffered path in the game, being the only
-        // call with neither a tool nor an onChunk. It failed on exactly this: an
-        // NVIDIA endpoint 502ing every leader reply after ~38s of silence, while
-        // the ADVISOR - a BIGGER prompt on the same endpoint - worked fine, because
-        // it renders tokens and therefore streamed. Nothing downstream changes: the
-        // readers reassemble the provider's normal envelope.
-        const streamThisRequest = !streamingDisabled;
-        // A model that refuses a forced tool_choice is asked for the call in words.
-        const forceTool = forcesToolChoice(model, samplingKey);
-        const lookupsAllowed = lookupDeclarations.length > 0 && !requireOutputTool;
-        const followUp = lookupsAllowed || chatTools.length > 0 || lookupRoundCount(history) > 0;
-        const messages = withCachedHistory(toAnthropicMessages(chatToolsRefused ? flattenLookupRounds(history) : history), { followUp });
-        const body = {
-            model,
-            // The default TTL only: a proxy may not take the field.
-            system: buildAnthropicSystemContent(requestSystemPrompt, staticPrefixEnd, { followUp, sharedPrefixEnd }),
-            max_tokens: requestedMaxTokens,
-            ...(thinks ? { thinking: thinkingFor({ adaptive: thinksAdaptive(model) || adaptiveThinkingLearned.has(samplingKey) }) } : {}),
-            ...temperatureBody(taskKey, { enabled: !thinks && !temperatureRefused }),
-            // Streamed for BOTH the advisor (onChunk, tokens to the UI) and tool
-            // calls. A tool call must stream because the Messages API refuses a
-            // non-streaming request whose max_tokens implies a long generation —
-            // and max_tokens above is the model's own maximum, uncapped on
-            // purpose — so a timeline jump could be rejected before generating a
-            // single token. readAnthropicStreamedResponse rebuilds the envelope.
             ...(streamThisRequest ? { stream: true } : {}),
             messages: useToolChannel && !forceTool
                 ? withToolCallReminder(messages, toolCallReminder({ toolName: tool.name, lookupsAllowed }))
@@ -2578,7 +2314,6 @@ async function callAnthropicCompatible(systemPrompt, history, {
             ...customParams,
             ...(chatTools.length ? {
                 tools: chatTools.map((entry) => ({ name: entry.name, description: entry.description, input_schema: entry.schema })),
-                // Free to answer or ask; on the round that must answer, only answer.
                 tool_choice: { type: requireOutputTool ? "none" : "auto" },
             } : {}),
             ...(useToolChannel ? {
@@ -2589,157 +2324,163 @@ async function callAnthropicCompatible(systemPrompt, history, {
                 tool_choice: structuredToolChoice({ forced: forceTool, toolName: tool.name, lookupsAllowed }),
             } : {}),
         };
-        // The request goes out now: the skip's progress row starts its count
-        // from here, again on every retry (requestActivity.js).
+        const serializedBody = JSON.stringify(body);
+        const requestChars = serializedBody.length;
         onSend?.();
-        const response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal });
+        let response;
+        if (compatible) {
+            response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal, onTransport });
+        } else {
+            onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
+            response = await fetch(`${endpoint}/messages`, {
+                method: "POST",
+                headers,
+                body: serializedBody,
+                signal,
+            });
+            onTransport?.({ stage: "headers", attempt, status: response.status, route: "direct" });
+        }
         onRequest?.(response.status);
 
         if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
             await retryOrFailByStatus(response, {
-                attempt, retries, retryDelay, deadline, signal, canFallBack, rateLimitPolicy, providerLabel: "The Anthropic-compatible endpoint",
+                attempt, retries, retryDelay, deadline, signal, canFallBack, rateLimitPolicy, providerLabel: retryLabel,
             });
             continue;
         }
 
         if (!response.ok) {
             const payload = await readErrorPayload(response);
-            const message = extractErrorMessage(payload, `Anthropic-compatible request failed (${response.status})`);
+            const message = extractErrorMessage(
+                payload,
+                compatible ? `Anthropic-compatible request failed (${response.status})` : `Anthropic request failed (${response.status})`,
+            );
             const failure = classifyProviderFailure({ status: response.status, payload });
             if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
-            // Honor the model's own max_tokens ceiling (the cap was removed on purpose).
+            if (failure?.kind === "tooBig") throw refusedRequestError(retryLabel, message, failure, requestChars);
+            const concessionStatus = response.status === 400 || (compatible && response.status === 422);
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
-            if (response.status === 400 && capMatch && Number(capMatch[1]) > 0
-                && Number(capMatch[1]) < requestedMaxTokens && attempt < retries) {
+            if (concessionStatus && capMatch && Number(capMatch[1]) > 0
+                && Number(capMatch[1]) < requestedMaxTokens && canConcede()) {
                 anthropicModelMax.set(model, Number(capMatch[1]));
                 requestedMaxTokens = Number(capMatch[1]);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
-            // A model this game did not know refuses forced tool calls: ask with
-            // "auto" and the reminder, now and for the rest of the session.
-            if (response.status === 400 && useToolChannel && forceTool && isForcedToolChoiceRefusal(message) && attempt < retries) {
+            if (concessionStatus && useToolChannel && forceTool && isForcedToolChoiceRefusal(message) && canConcede()) {
                 forcedToolChoiceRefusals.add(samplingKey);
-                console.warn(`[ai] Anthropic-compatible: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
+                console.warn(`[ai] ${logTag}: ${model} refuses a forced tool_choice; asking with "auto" from now on.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
-            // The model takes no thinking budget: it thinks "adaptive". Ask so,
-            // now and for the rest of the session (anthropicThinking.js).
-            if (response.status === 400 && body.thinking?.type === "enabled" && isEnabledThinkingRefusal(message) && attempt < retries) {
+            if (concessionStatus && body.thinking?.type === "enabled" && customParams.thinking === undefined && isEnabledThinkingRefusal(message) && canConcede()) {
                 adaptiveThinkingLearned.add(samplingKey);
-                console.warn(`[ai] Anthropic-compatible: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
+                console.warn(`[ai] ${logTag}: ${model} refuses a thinking budget; asking it to think adaptively from now on.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
-            if (response.status === 400 && !temperatureRefused && body.temperature !== undefined && customParams.temperature === undefined
-                && isTemperatureRefusal(message, payload) && attempt < retries) {
+            if (concessionStatus && !temperatureRefused && body.temperature !== undefined && customParams.temperature === undefined
+                && isTemperatureRefusal(message, payload) && canConcede()) {
                 temperatureRefused = true;
                 temperatureRefusals.learn(samplingKey);
-                console.warn(`[ai] Anthropic-compatible: ${model} refused the requested temperature; retrying at the model's own, and remembering.`);
+                console.warn(`[ai] ${logTag}: ${model} refused the requested temperature; retrying at the model's own, and remembering.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
-            // The OTHER max_tokens complaint, and the one that used to cost a
-            // whole turn: the API refuses a non-streaming request this long
-            // instead of naming a ceiling, so capMatch above never fires and the
-            // error fell straight through to the canned fallback. Only reachable
-            // if streaming was turned off below.
-            if (response.status === 400 && streamingDisabled && isStreamingRequired(message) && attempt < retries) {
+            if (concessionStatus && streamingDisabled && isStreamingRequired(message) && canConcede()) {
                 streamingDisabled = false;
                 streamingRefusals.delete(streamingKey);
-                console.warn("[ai] Anthropic-compatible requires streaming for a request this long; re-enabling it.");
+                console.warn(`[ai] ${logTag} requires streaming for a request this long; re-enabling it.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
-            // The reverse: an endpoint that will not stream at all. Give up the
-            // keep-alive rather than the request.
-            if (response.status === 400 && streamThisRequest && isStreamingRefusal(message, payload) && attempt < retries) {
+            if (concessionStatus && streamThisRequest && isStreamingRefusal(message, payload) && canConcede()) {
                 streamingDisabled = true;
                 streamingRefusals.add(streamingKey);
-                console.warn("[ai] Anthropic-compatible refused a streamed request; retrying buffered — long turns may time out.");
+                console.warn(`[ai] ${logTag} refused a streamed request; retrying buffered — long turns may time out.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
-            // The advisor's lookup functions, refused: ask again without them,
-            // once, with any earlier lookup rounds as text.
-            if (response.status === 400 && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && attempt < retries) {
+            if (concessionStatus && failure?.kind !== "tooBig" && !chatToolsRefused && isLookupChat(tool, onChunk, lookupTools) && canConcede()) {
                 chatToolsRefused = true;
-                console.warn("[ai] The Anthropic-compatible endpoint refused the advisor's lookup functions; asking again without them.");
+                console.warn(`[ai] ${retryLabel} refused the advisor's lookup functions; asking again without them.`);
+                concessions += 1;
+                attempt -= 1;
                 continue;
             }
-            throw refusedRequestError("The Anthropic-compatible endpoint", message, failure);
+            if (concessionStatus && compatible && useToolChannel && canConcede()) {
+                structuredMode = "text_json";
+                console.warn(`[ai] Anthropic Compatible rejected tool request (${response.status}); falling back from tool to text_json.`);
+                concessions += 1;
+                attempt -= 1;
+                continue;
+            }
+            throw refusedRequestError(retryLabel, message, failure, requestChars);
         }
 
         if (onChunk && !tool && String(response.headers.get("content-type") || "").includes("text/event-stream")) {
             const callState = chatTools.length && !requireOutputTool ? createAnthropicStreamState() : null;
-            const streamResult = await streamTextSSE(response, anthropicStreamDelta, onChunk, callState ? (frame) => applyAnthropicFrame(callState, frame) : null, onUnmarkedEnd);
+            const streamResult = await streamTextSSE(response, anthropicStreamDelta, onChunk, callState ? (frame) => applyAnthropicFrame(callState, frame) : null, onUnmarkedEnd, onActivity);
             if (streamResult.usage) onUsage?.(streamResult.usage);
             const chatCalls = callState ? lookupCallsFromAnthropic(finishAnthropicStream(callState), "") : [];
             if (chatCalls.length) return { chatText: streamResult.text, lookupCalls: chatCalls };
             if (streamResult.text) return streamResult.text;
-            // overloaded_error arrives as an error EVENT on a 200 stream, so the
-            // status-code retry above never sees it. Wait and ask once more.
-            if (!retriedAfterOverload && isBusyErrorPayload(streamResult.streamError) && attempt < retries
+            if (!retriedAfterOverload && isBusyErrorPayload(streamResult.streamError)
                 && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedAfterOverload = true;
-                console.warn(`[ai] Anthropic-compatible reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
+                console.warn(`[ai] ${logTag} reported "${errorPayloadText(streamResult.streamError)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
+                attempt -= 1;
                 continue;
             }
-            throw streamFailureError("Anthropic-compatible", streamResult, {
+            throw streamFailureError(logTag, streamResult, {
                 retried: retriedAfterOverload,
-                fallbackMessage: "Anthropic-compatible response did not contain text.",
+                fallbackMessage: compatible ? "Anthropic-compatible response did not contain text." : "Anthropic response did not contain text.",
             });
         }
 
-        // A streamed tool call comes back as SSE; readAnthropicStreamedResponse
-        // rebuilds the Messages envelope the extractors below already read, so
-        // nothing downstream can tell the difference. Branch on what actually
-        // arrived, so an endpoint that ignored stream:true still works.
         const data = String(response.headers.get("content-type") || "").includes("text/event-stream")
             ? await readAnthropicStreamedResponse(response, onActivity, onToolStream, onReceived)
-            : await readJsonAnswer(response, "Anthropic Compatible");
+            : await readJsonAnswer(response, providerName);
         onUsage?.(data);
         if (tool) {
             const toolInput = extractAnthropicToolInput(data, tool);
             if (toolInput) return { rawText: extractAnthropicText(data), toolInput };
-            failIfClosedEarly(data, extractAnthropicText(data));
-            // Not the answer but a question: the model called lookup functions.
             if (lookupDeclarations.length) {
                 const lookupCalls = lookupCallsFromAnthropic(data, tool.name);
                 if (lookupCalls.length) return { rawText: extractAnthropicText(data), toolInput: null, lookupCalls };
             }
-
-            // Streaming moved the overload refusal from an HTTP status into an
-            // error EVENT on a 200, which the status-code retry above cannot see.
-            // Without this a provider hiccup costs the player the whole turn.
-            if (isBusyErrorPayload(data?.error) && !retriedAfterOverload && attempt < retries
+            const anthropicText = extractAnthropicText(data);
+            failIfClosedEarly(data, anthropicText);
+            if (!anthropicText && isBusyErrorPayload(data?.error) && !retriedAfterOverload
                 && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
                 retriedAfterOverload = true;
-                console.warn(`[ai] Anthropic-compatible reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
+                console.warn(`[ai] ${logTag} reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
+                attempt -= 1;
                 continue;
             }
-            // A tool call the stream was cut off partway through: the fragment is
-            // logged, never returned as content. Half a turn presented as a whole
-            // one is worse than falling back (see jsonSalvage.js).
             if (data?.partialToolJson) {
-                logDebugEvent("warn", `[ai] Anthropic-compatible tool call was cut off mid-argument.`, {
+                logDebugEvent("warn", `[ai] ${logTag} tool call was cut off mid-argument.`, {
                     partialChars: data.partialToolJson.length,
                 }, { verbose: true });
             }
-
-            const anthropicText = extractAnthropicText(data);
-            // Still refusing: say so, rather than hand back an empty "answer".
-            if (!anthropicText && data?.error) throw toolStreamRefusalError("Anthropic Compatible", data.error, retriedAfterOverload);
-            // No tool call, and what came back holds nothing a salvage pass could
-            // parse (isProseWithoutPayload). The proxy accepted
-            // tool_choice without enforcing it, so asking again more firmly
-            // achieves nothing — change the channel instead. There is only one
-            // step down on this API, but it is the step that matters.
-            if (structuredMode === "tool" && !insistedOnToolCall && attempt < retries
+            if (!anthropicText && data?.error) throw toolStreamRefusalError(providerName, data.error, retriedAfterOverload);
+            if (compatible && structuredMode === "tool" && !insistedOnToolCall
                 && isProseWithoutPayload(anthropicText) && canRetryBeforeDeadline(deadline, 0)) {
                 insistedOnToolCall = true;
                 structuredMode = "text_json";
                 console.warn(`[ai] Anthropic Compatible answered in words instead of calling ${tool.name}; dropping from tool to text_json`);
+                attempt -= 1;
                 continue;
             }
-            if (anthropicText) {
+            if (compatible && anthropicText) {
                 noteStructuredModeLanding(observerKey, anthropicStartMode, structuredMode, settings.structuredMode);
             }
             return { rawText: anthropicText, toolInput: null };
@@ -2747,19 +2488,37 @@ async function callAnthropicCompatible(systemPrompt, history, {
         const text = extractAnthropicText(data);
         keepProseClosedEarly(data?.closedEarly, text, onUnmarkedEnd);
 
-        // The advisor's lookup functions, from an endpoint that answered buffered.
         if (!tool && chatTools.length && !requireOutputTool) {
             const chatCalls = lookupCallsFromAnthropic(data, "");
             if (chatCalls.length) return { chatText: text, lookupCalls: chatCalls };
         }
 
         if (!text) {
-            throw new Error("Anthropic-compatible response did not contain text.");
+            if (data?.error) {
+                if (isBusyErrorPayload(data.error) && !retriedAfterOverload
+                    && canRetryBeforeDeadline(deadline, OVERLOADED_RETRY_DELAY)) {
+                    retriedAfterOverload = true;
+                    console.warn(`[ai] ${logTag} reported "${errorPayloadText(data.error)}" mid-stream; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
+                    await sleep(OVERLOADED_RETRY_DELAY, signal);
+                    attempt -= 1;
+                    continue;
+                }
+                throw toolStreamRefusalError(providerName, data.error, retriedAfterOverload);
+            }
+            throw new Error(compatible ? "Anthropic-compatible response did not contain text." : "Anthropic response did not contain text.");
         }
 
         return text;
     }
-    throw retriesSpentError("The Anthropic-compatible endpoint", retries);
+    throw retriesSpentError(retryLabel, retries);
+}
+
+function callAnthropic(systemPrompt, history, options = {}) {
+    return callAnthropicTransport(systemPrompt, history, options, { compatible: false });
+}
+
+function callAnthropicCompatible(systemPrompt, history, options = {}) {
+    return callAnthropicTransport(systemPrompt, history, options, { compatible: true });
 }
 
 function dispatchToProvider(provider, systemPrompt, history, providerOpts) {
@@ -2880,6 +2639,8 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
     const answeredKeys = answeredLookupKeys(carry?.rounds);
     const answeredMapEvidence = answeredMapEvidenceKeys(carry?.rounds);
     let outputOnly = carry?.outputOnly === true;
+    // A final round that still asked, on a server that kept the lookups declared, is told once that none are left.
+    let toldNoneLeft = false;
     let roundStartedAt = Date.now();
     for (let round = 0; ; round += 1) {
         const requireOutputTool = outputOnly || carried + round >= maxRounds;
@@ -2887,8 +2648,15 @@ async function runWithLookups(lookups, history, dispatch, { label, provider, onR
         // How many rounds are answered already, carried ones too: Gemini asks a
         // watched answer after its one lookup round with no function declared
         // (geminiAnswer.js), so that the answer streams.
-        const result = await dispatch(conversation, { lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried + round });
+        const result = await dispatch(conversation, { lookupTools: tools, requireOutputTool, lookupRoundsAnswered: carried + round, keepLookupsDeclared: !toldNoneLeft });
         const calls = Array.isArray(result?.lookupCalls) ? result.lookupCalls : [];
+        if (requireOutputTool && calls.length && !result?.toolInput && result?.askedOnFinalRound && !toldNoneLeft) {
+            toldNoneLeft = true;
+            const response = { error: noLookupsLeftNote(outputToolName) };
+            logDebugEvent("ai-call", `${label}: ${provider} asked a lookup on the round that must answer; told none are left, and asked once more without the lookups.`);
+            conversation = appendLookupRound(conversation, calls, calls.map((call) => ({ id: call.id, name: call.name, response })));
+            continue;
+        }
         // The answer, or a request that could not be turned into one (a final
         // round still asking questions falls through to the runner's retry).
         if (!calls.length || result?.toolInput || requireOutputTool) {
@@ -3266,6 +3034,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
                     // asks again (it says so with onSend).
                     const live = showsActivity ? requestActivity.open({ label: `${label} - ${entry.label}`, taskKey: providerOpts.taskKey }) : null;
                     endedUnmarked = false;
+                    answerCutAtLimit = false;
+                    roundUsage = null;
                     return dispatchToProvider(entry.provider, systemPrompt, roundHistory, {
                         ...providerOpts,
                         ...roundOpts,
@@ -3564,17 +3334,18 @@ ${plannedActionsWithIds}`;
 // a trace — the button just never appears, with nothing to explain why. The
 // JSON now carries only the explicit destination identity, and advisor.jsx
 // pulls the actual text back out of the blockquote itself, positionally.
+// i18n-ignore: model-only message drafting contract, not player interface text.
 const ADVISOR_MESSAGE_DRAFT_DIRECTIVE = `[Drafting Messages to Send]
 Whenever you draft an actual diplomatic message the player could send right now — not a summary or paraphrase, but the literal message text — write it as a markdown blockquote (a line starting with "> "), and quote nothing else in the reply that way. Immediately after all such blockquotes, append one fenced \`\`\`senddraft block containing a JSON array with one entry per drafted message, in the SAME ORDER the blockquotes appear. Do not repeat the message text in JSON.
 
 Before drafting, check the player's correspondence with that recipient. A letter the player has already sent is done: do not draft it again, even reworded, unless the player asks for it to be sent again. Refer to it by its date and draft only what is new, such as a reply to their answer or the next step.
 
 Every draft MUST carry an explicit destination:
-- Private bilateral: {"targetType":"private","country":"<exact recipient polity name>"}.
+- Private correspondence: {"targetType":"private","country":"<exact recipient polity name or explicitly requested solo personal recipient name>"}.
 - Institution Council: {"targetType":"institution-council","institutionId":"<exact institution id>","country":"<optional display recipient>"}.
 - Institution lifecycle/accession hearing: {"targetType":"institution-lifecycle","institutionId":"<exact institution id>","caseId":"<exact lifecycle case id>","country":"<counterparty display name>"}.
 
-Use only exact ids exposed in [Current Diplomatic & Institutional Options]. NEVER omit targetType for an institutional message and NEVER assume the current/latest diplomacy chat is the destination. If you are drafting ordinary bilateral correspondence, targetType must be "private" even when that polity also shares an institution with the player. Omit the block entirely when you have not drafted a sendable message this turn.
+For polity and institutional destinations use exact identities exposed in [Current Diplomatic & Institutional Options]. For explicitly requested solo personal correspondence, use the exact person name as country, even if no thread or polity of that name exists; follow the personal correspondence rule in that section. NEVER omit targetType for an institutional message and NEVER assume the current/latest diplomacy chat is the destination. If you are drafting ordinary bilateral correspondence, targetType must be "private" even when that polity also shares an institution with the player. Omit the block entirely when you have not drafted a sendable message this turn.
 
 Example:
 > Your Excellency, I write to propose a mutual non-aggression pact between our nations...
@@ -3621,6 +3392,8 @@ How many regions a power holds says how much land it has, never how strong it is
 // directives above.
 // The advisor must not offer what the UI cannot deliver: the player places
 // formations and states intent for them, and never moves or fights them by hand.
+// i18n-ignore: model-only placement advice contract, not player interface text.
+const ADVISOR_DEPLOY_ADVICE_ONLY = "[Placing Forces] Advise on formations in prose only. This conversation cannot offer placement buttons. Refer the player to their chief advisor or the Forces panel for placement; never claim a unit was placed.";
 const ADVISOR_DEPLOY_DIRECTIVE = `[Placing Forces]
 The player can place their own formations on the map; they cannot move or fight them, so never offer to march or attack with anything. When you specifically recommend placing a NEW formation of theirs somewhere, and you know where, append a fenced \`\`\`deploy block after your normal prose (never instead of it) containing a JSON array with one entry per recommended deployment: {"type":"infantry|armor|air|naval|artillery|garrison","name":"<what to call it>","composition":"<what it is made of, e.g. 2 frigates>","strength":<1-100, percent of established strength>,"lng":<real longitude>,"lat":<real latitude>}.
 Use real coordinates for the place you are actually recommending — 0,0 is open ocean and is never valid. Omit the block entirely unless you are recommending a specific placement at a specific place; most replies need none, and a general discussion of strategy is not a deployment. Anything the player places is a REQUEST: the simulation confirms, repositions or rejects it, so say so rather than promising it will stand.
@@ -3691,7 +3464,7 @@ You can change the board directly from this conversation, with no separate confi
 That is all you can do to the board. You never move a project's progress, complete it, or set it back: the engine runs it, and only the world's events set a project back. You never open another country's project: the world opens those, in its time skips. Proactively RECOMMEND projects in prose during strategy discussions; a recommendation is not a board change. Never reopen an abandoned effort unless the player explicitly asks.
 
 [How a Plan Is Written]
-durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. ${PROJECT_EFFECTS_RULE}
+durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. At most ${EFFECTS_MOST} distinct completion effects and ${YIELDS_MOST} monthly yields per plan. ${PROJECT_EFFECTS_RULE}
 Scenario metric targets: ${describeProjectStatTargets(statDefinition) || "[]"} Use only listed independent customStats keys; if a valid measurable benefit is uncertain, open a planning entry without a plan for review.
 
 [Whose project it is]
@@ -3847,7 +3620,8 @@ async function describePlayerStatsForAdvisor(worldData, country, displayCurrency
     });
 }
 
-async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = false, meetingMode = false, noLookups = false, currentQuestion = "" } = {}) {
+async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = false, meetingMode = false, noLookups = false, currentQuestion = "", requestMode = "chat" } = {}) {
+    const typed = requestMode !== "chat";
     if (recipient && advisorRecipientType(recipient) !== ADVISOR_RECIPIENT_TYPES.MINISTER) {
         // This branch deliberately reads NO actions, private diplomatic chats,
         // Advisor transcripts or prompt pack. World is used only by viewAsSeen
@@ -3884,6 +3658,9 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
+    if (typed && (hiddenFinanceEvents?.size || worldData.activeInteractive || isSimulationBusy())) {
+        throw new Error("Finish the current turn or event reveal before preparing a typed Advisor draft.");
+    }
     const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
     const advisorData=advisorOfSeat(savedAdvisor,"");
     const chatData=hasActorControl(savedGame) ? filterChatsVisibleTo(seenChats,savedGame.country) : seenChats;
@@ -3944,6 +3721,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         world: worldData,
         playerPolity: gameData?.country || "",
         chats: chatData,
+        allowPersonalCorrespondence: !isSharedMultiplayerSession(),
     });
     // The regions the player lawfully owns, holds or claims where those differ
     // (standingContext.js): "is it ours or only occupied?" answered from the
@@ -3974,21 +3752,24 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         describeWeatherForAdvisor({ world: worldData, player: gameData?.country || "", date: gameData?.gameDate || "" }),
         // (The seasons and the weather, which the map shows with no words:
         // advisorWeather.js.)
-        discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds),
+        typed ? "[Current Planned Actions]\n" + variables.plannedActionsWithIds : discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds),
         discussionOnly || meetingMode ? "" : renderPendingAdvisorActionDrafts(
             pendingAdvisorActionDrafts(advisorData, actionData, recipient?.id || CHIEF_ADVISOR_THREAD)),
-        discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
+        typed || discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
         advisorRostraContext({feed:worldData?.socialFeed,round:gameData?.round,query:currentQuestion,enabled:isActiveFeatureEnabled("socialMedia")}),
         publicStatementContext(eventData,worldData,gameData),
-        permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? [
+        !typed && permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? [
             "[Official public communications]",
             "When asked to prepare a public speech, proclamation, press release or official public statement, write a brief introduction, then a fenced publicstatement JSON array of at most four objects. Use {title,body,issuerId,audience:{kind,target}}. issuerId may be omitted for the canonical default, or use an exact issuing-office id listed below. Body must be complete plain text, at most 4000 characters; title at most 180. Do not also repeat the body in a blockquote. Audience kind: domestic, worldwide, foreign-public, or institution. target is empty for domestic/worldwide, otherwise an exact canonical ID listed below. Public address to a foreign population or institution is distinct from private diplomacy. The issuing government is determined natively. This only prepares a draft; the human must review and publish it. Never claim publication, legal enactment or a Rostra post before a native receipt. Do not create Actions merely to publish an address.",
             "Available issuing offices: "+JSON.stringify(publicIssuerOptions(worldData,gameData)),
             "Available public audiences (IDs and labels): "+JSON.stringify(publicAudienceOptions(worldData)),
         ].join("\n") : "",
-        discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
-        discussionOnly || meetingMode ? "" : ADVISOR_DEPLOY_DIRECTIVE,
-        discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
+        typed || discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
+        typed || discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
+        typed ? [
+            "[Current Projects & Operations]", variables.projectsSummary,
+            requestMode === "project" ? PROJECT_EFFECTS_RULE + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition) || "[]") : "",
+        ].filter(Boolean).join("\n") : discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
         // Subordinations as the PLAYER knows them (runtime/puppets.js). worldData
         // is already the world as the player has been shown it (viewAsSeen), so a
         // subordination a still-unrevealed event installed is not on it yet —
@@ -4010,10 +3791,10 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // The Game Master's standing reminders (runtime/gmChanges.js): what is
         // true now, whatever the record says. Empty — and so absent — without any.
         renderReminders(worldData?.simulationReminders, { formatDate: formatDateReadable }),
-        ADVISOR_FORMATTING_DIRECTIVE,
+        typed ? "" : ADVISOR_FORMATTING_DIRECTIVE,
         // One-to-one replies retain their durable memory suffix. Group
         // speakers may pass without memory; shared batches use a JSON field.
-        advisorMemoryDirectiveForMode(meetingMode),
+        typed ? "" : advisorMemoryDirectiveForMode(meetingMode),
     ].filter(Boolean);
     // A manually created contact speaks as its own persistent personality.
     // Its profile is supplied every call, outside history compaction. Only
@@ -4031,12 +3812,25 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         ? `[Advisor Recipient — Persistent Identity]
 You are ${recipient.name}, known to the player as ${recipient.title}. You are speaking to the player as this specific person, NOT as their chief advisor.
 ${officeContext}
-${recipient.personality ? `Personality and operating principles: ${recipient.personality}\n` : ""}Maintain this identity across turns. Speak within your actual knowledge and office; do not invent appointments or authority. ${discussionOnly
+${recipient.personality ? `Personality and operating principles: ${recipient.personality}\n` : ""}Maintain this identity across turns. Speak within your actual knowledge and office; do not invent appointments or authority. ${typed ? "Prepare only the selected typed draft for human review; no canonical changes are authorized." : discussionOnly
   ? "This conversation is discussion-only. Propose plans in prose, but do not emit executable blocks or claim that you changed game state."
-  : "You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title."} ${permitsPublicDraft(recipient.id, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? "You can also draft official public statements using the publicstatement contract above for explicit player review and publication; this is neither an Action nor a Rostra post." : ""} No other canonical government mutations are authorized by this conversation.`
+  : "You may propose Actions for human review using fenced actions blocks, but they are NOT queued until the player explicitly selects Proceed; never claim to have executed one. You may also create or update Projects with fenced projects blocks once the player has clearly committed to the sustained effort, or when recording substantiated progress; those Project edits go directly to the existing board without an extra approval. Recommend potential Projects freely in prose, but do not open speculative ones or claim institutional powers merely from your typed title."} ${!typed && permitsPublicDraft(recipient.id, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) ? "You can also draft official public statements using the publicstatement contract above for explicit player review and publication; this is neither an Action nor a Rostra post." : ""} No other canonical government mutations are authorized by this conversation.`
         : "";
     const chiefIdentity = recipient || meetingMode === "batch" ? "" : describeChiefAdvisorOverride(chiefAdvisorProfile(advisorData));
-    return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity].filter(Boolean).join("\n\n")}`, lookups };
+    const budgetDirective = permitsTypedAdvisorRequest(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }) && worldData.projectFundingMode !== "nonmonetary" ? [
+        "[Project financial recommendations]",
+        "Native monthly ceilings constrain actual spending including funding levels, overruns and loan-funded costs. You may recommend lower or higher cost/ceiling, but the human must review every financial amendment. Never claim a change already occurred. In ordinary Chat, offer at most one review-only ```projectbudget fenced JSON array containing {\"projectId\":\"exact ID\",\"monthlyCeilingMinor\":123456789} (USD cents per 30 days), optional monthlyCost (USD), durationDays, or null ceiling to recommend removal. Do not combine with direct projects mutations. In typed Project mode use the supplied response schema instead.",
+        JSON.stringify((worldData.projects || []).filter(p => p.plan && !p.belief && !p.believedBy && ["active","paused","stalled"].includes(p.status) && (!p.ownerCode || p.ownerCode === gameData.country)).slice(0,200).map(p=>({id:p.id,name:p.name,monthlyCost:p.plan.monthlyCost,durationDays:p.plan.durationDays,monthlyCeilingMinor:p.plan.monthlyCeilingMinor,progress:p.progress,funding:p.funding,costOverrun:p.costOverrun,benefitVersion:p.plan.benefitVersion}))),
+    ].join("\n") : "";
+    // i18n-ignore: provider-bound typed request contract and canonical options.
+    const typedDirective = typed ? [
+        typedAdvisorRequestDirective(requestMode),
+        requestMode === "statement" ? "Available issuing offices: " + JSON.stringify(publicIssuerOptions(worldData, gameData)) : "",
+        requestMode === "statement" ? "Available public audiences: " + JSON.stringify(publicAudienceOptions(worldData)) : "",
+        requestMode === "letter" ? "Canonical bilateral recipient options (exact IDs; personal recipients are a separate explicit choice): " + JSON.stringify(publicAudienceOptions(worldData).polities) : "",
+    ].filter(Boolean).join("\n") : "";
+    return { systemPrompt: `${rendered}\n\n${[...directives, identity, chiefIdentity, budgetDirective, typedDirective].filter(Boolean).join("\n\n")}`, lookups,
+        ...(typed ? { typedContext: { world: worldData, game: gameData, actions: actionData, statDefinition } } : {}) };
 }
 
 // Each group member speaks in their own persistent minister/chief persona.
@@ -4460,7 +4254,11 @@ function compactConversationHistory(history) {
 // moved on since the last exchange (conversationCatchUp.js). The model reads it
 // ahead of what the player typed; it goes no further than this history.
 export async function sendMessage(userMessage, options) {
-    const { catchUp = "", threadId = "chief", recipient = null, ...opts } = options || {};
+    const { catchUp = "", threadId = "chief", recipient = null, requestMode: requestedMode = "chat", retryTypedRequest = false, monthlyCeilingMinor, ...opts } = options || {};
+    const requestMode = normalizeAdvisorRequestMode(requestedMode);
+    const typed = requestMode !== "chat";
+    const campaign = typed ? getLibraryState()?.activeGameId : null;
+    const gameUrl = typed ? String(JSON_URLS.game || "") : "";
     // The persisted contact, not an arbitrary UI profile, selects the prompt
     // audience. Resolve it before reading government context or calling AI.
     const storedRecipient = threadId === "chief" ? null : advisorRecipientForReply(
@@ -4468,6 +4266,9 @@ export async function sendMessage(userMessage, options) {
         threadId, recipient,
     );
     assertAdvisorRecipientCanReply(threadId, storedRecipient);
+    if (typed && (!campaign || !permitsTypedAdvisorRequest(threadId, storedRecipient, { sharedGame: isSharedMultiplayerSession() }))) {
+        throw new Error("Typed Advisor requests require an active solo domestic Advisor / Minister conversation.");
+    }
     const character = storedRecipient && advisorRecipientType(storedRecipient) !== ADVISOR_RECIPIENT_TYPES.MINISTER;
     const state = advisorState(threadId);
     // The conversation this reply is for, and its history, taken before the
@@ -4477,9 +4278,12 @@ export async function sendMessage(userMessage, options) {
     // Filter only provider-bound minister/chief history; retain the saved transcript.
     const priorHistory = character ? state.history : sanitizeAdvisorModelHistory(state.history);
     const memoryContext = advisorMemoryContextEntry(state.memory);
-    const { systemPrompt, lookups } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage });
-    const asked = { role: "user", parts: [{ text: withCatchUp(userMessage, catchUp) }] };
-    const history = compactConversationHistory([...priorHistory, asked]);
+    const { systemPrompt, lookups, typedContext } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage, requestMode });
+    const asked = { role: "user", parts: [{ text: withCatchUp(typedAdvisorQuestion(userMessage, requestMode, monthlyCeilingMinor), catchUp) }] };
+    const last = priorHistory.at(-1);
+    const retryAlreadyInHistory = typed && retryTypedRequest && last?.role === "user"
+        && last.parts?.length === 1 && last.parts[0].text === asked.parts[0].text;
+    const history = compactConversationHistory([...(retryAlreadyInHistory ? priorHistory.slice(0, -1) : priorHistory), asked]);
     if (state.conversation.isCurrent(conversation)) state.history = history;
 
     // Both halves of the exchange, in full, in detailed mode. The question is
@@ -4490,6 +4294,37 @@ export async function sendMessage(userMessage, options) {
     logDebugEvent("advisor", "Advisor prompt assembled.", conversationShape(systemPrompt, history), { verbose: true });
 
     try {
+        if (typed) {
+            const scope = actorStamp(typedContext.game);
+            const assertCurrent = async () => {
+                if (getLibraryState()?.activeGameId !== campaign || String(JSON_URLS.game || "") !== gameUrl
+                    || !state.conversation.isCurrent(conversation) || isSharedMultiplayerSession() || isSimulationBusy()) {
+                    throw new Error("Campaign or conversation changed during typed Advisor drafting.");
+                }
+                assertActorStamp(scope, await readJson(JSON_URLS.game, { force: true }));
+            };
+            const typedLookups = lookups ? { ...lookups, carry: createLookupCarry() } : null;
+            const result = await runTypedAdvisorRequest({
+                mode: requestMode, context: { ...typedContext, monthlyCeilingMinor }, assertCurrent,
+                ask: async ({ tool, correction, attempt }) => {
+                    const repair = correction ? [{
+                        role: "user", parts: [{ text: "[One native format correction. Preserve the requested scope and established facts; fix only the invalid draft. Return the complete selected response contract.]\n" + JSON.stringify(correction) }],
+                    }] : [];
+                    const answer = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history, ...repair],
+                        { maxTokens: 8192, ...opts, onChunk: undefined, tool, languageMode: "chat", logLabel: "advisor " + requestMode + (attempt ? " correction" : ""),
+                            taskKey: "advisor", agentKind: "advisor", ...(typedLookups ? { lookups: typedLookups } : {}) });
+                    logDebugEvent("advisor", "Typed Advisor " + requestMode + " response.", answer, { verbose: true });
+                    return answer;
+                },
+            });
+            await assertCurrent();
+            if (state.conversation.isCurrent(conversation)) {
+                if (result.memory) state.memory = result.memory;
+                state.history.push({ role: "model", parts: [{ text: redactHistoricalAdvisorActionBlocks(result.reply) + typedProjectHistory(result.projectDraft) }] });
+            }
+            logDebugEvent("advisor", "Typed Advisor draft reviewed.", { mode: requestMode, status: result.status, corrected: result.corrected }, { verbose: true });
+            return result;
+        }
         // maxTokens 8192 caps the reply; onChunk (passed by the advisor UI) streams
         // it token-by-token. Providers that can't stream still return the full reply
         // here, so the advisor works either way.
@@ -4548,8 +4383,8 @@ export function loadHistory(savedMessages, threadId = "chief", { character = fal
     .map((msg) => ({
         role: msg.role === "user" ? "user" : "model",
         // Preserve the question's original catch-up across reloads.
-        parts: [{ text: msg.role === "user" ? withCatchUp(msg.text, msg.catchUp)
-            : character ? msg.text : renderHistoricalAdvisorReply(msg) }],
+        parts: [{ text: msg.role === "user" ? withCatchUp(typedAdvisorQuestion(msg.text, msg.requestMode ?? "chat", msg.monthlyCeilingMinor), msg.catchUp)
+            : character ? msg.text : renderHistoricalAdvisorReply(msg) + typedProjectHistory(msg.typedProjectDraft) }],
     }));
     // Redact historical machine instructions BEFORE older turns are compacted
     // into a synthetic user-side summary. Characters do not have Action authority.
@@ -4886,7 +4721,10 @@ export async function submitAIBatch({ customId, systemPrompt, history, taskKey, 
         }
         const batch = await response.json();
         const batchId = String(batch?.id ?? "").trim();
-        if (!batchId) return null;
+        if (!batchId) {
+            finishAiRecord(record, { ok: false, error: `batch submission refused (${response.status})` });
+            return null;
+        }
         pendingBatchIds.set(customId, { batchId, apiKey });
         logDebugEvent("ai-call", `Batch submission for "${taskKey}" accepted as ${batchId}.`);
         return { customId, batchId, connectionId: entry.connectionId, record };
@@ -4936,12 +4774,18 @@ export async function retrieveAIBatch(customId) {
     }
 
     if (batch?.processing_status !== "ended") return { status: "pending", payload: null, rawText: "" };
-    pendingBatchIds.delete(customId);
 
     try {
         const resultsResponse = await fetch(batch.results_url, { headers });
-        if (!resultsResponse.ok) return { status: "failed", payload: null, rawText: "" };
+        if (!resultsResponse.ok) {
+            if (resultsResponse.status === 429 || resultsResponse.status >= 500) {
+                return { status: "pending", payload: null, rawText: "" };
+            }
+            pendingBatchIds.delete(customId);
+            return { status: "failed", payload: null, rawText: "" };
+        }
         const jsonl = await resultsResponse.text();
+        pendingBatchIds.delete(customId);
         for (const line of jsonl.split("\n")) {
             if (!line.trim()) continue;
             let row;
@@ -4964,6 +4808,6 @@ export async function retrieveAIBatch(customId) {
         return { status: "failed", payload: null, rawText: "" };
     } catch (error) {
         logDebugEvent("ai-call", `Batch results for ${customId} could not be read: ${error?.message || error}`);
-        return { status: "failed", payload: null, rawText: "" };
+        return { status: "pending", payload: null, rawText: "" };
     }
 }

@@ -299,3 +299,26 @@ test("a document the host has not sent yet is waited for, then served; an option
   assert.equal(late.status, 503, "a required document that never comes is an error, not a silent empty");
   stopRemoteRuntime();
 });
+
+test("a preflight verdict cannot authorize a different, mutated, or ended view", () => {
+  const runtime=startRemoteRuntime({publish:()=>{},urlFor});
+  const host=viewsFrom("r6");
+  assert.deepEqual(runtime.apply(host.next(GAME)),{ok:true});
+  const next=host.next({...GAME,world:{units:[2]}});
+  const verdict=runtime.check(next);
+  assert.equal(verdict.ok,true);
+  const forged={...next,docs:{world:{units:[99]}}};
+  assert.deepEqual(runtime.apply(forged,verdict),{ok:false,reason:"digest",key:"world"});
+  assert.deepEqual(runtime.held("world"),GAME.world);
+  next.docs.world.units[0]=88;
+  assert.deepEqual(runtime.apply(next,verdict),{ok:false,reason:"digest",key:"world"});
+  stopRemoteRuntime();
+  assert.deepEqual(runtime.apply(next,{ok:true,sums:new Map()}),{ok:false,reason:"ended"});
+});
+test("ending the shared session settles waiting required-document reads",async()=>{
+  startRemoteRuntime({publish:()=>{},urlFor});network.length=0;
+  const pending=target.fetch("/api/runtime/json/events?v=token");
+  stopRemoteRuntime();
+  assert.equal((await pending).status,503);
+  assert.equal(network.length,0);
+});

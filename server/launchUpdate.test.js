@@ -200,7 +200,7 @@ test("an update is downloaded in full: no differential download is tried", () =>
   const setup = main.slice(main.indexOf("const setupInstallerUpdater = () => {"), main.indexOf("const setupPayloadUpdater = () => {"));
   assert.match(setup, /autoUpdater\.autoDownload = false;\n(?: *\/\/[^\n]*\n)* *autoUpdater\.disableDifferentialDownload = true;\n/);
   // The reason it cannot work: no installer's name carries its version.
-  const build = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).build;
+  const build = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/upstream-packaging/package.json"), "utf8")).build;
   const beta = fs.readFileSync(path.join(ROOT, "electron-builder.beta.yml"), "utf8");
   assert.doesNotMatch(`${JSON.stringify(build)}\n${beta.replace(/^\s*#.*$/gm, "")}`, /artifactName[^\n,}]*\$\{version\}/);
 });

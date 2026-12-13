@@ -1,0 +1,19 @@
+# Creator submission recovery — CP68E (2026-12-07)
+
+## Scope and trust boundary
+Disposable isolated QA only. The existing native creator source identity, service reservation ledger, independent policy checks, synthetic allowlist, storage verification and final admission transaction remain authoritative. No production service entitlement, real rights clearance, or actual publication.
+
+## Sealed journal
+A separate binary journal in the validated temporary QA sync registry root binds the account/profile, up to 32 operation records, and at most one pending immutable ZIP payload (50,000,000 bytes). Metadata frame max 2,000,000 bytes; strict JSON, exact record schemas, checksum, payload hash and size are checked on each read. A private writer directory serializes cooperating handles. Exclusive temporary file, file fsync, atomic rename, best-effort directory sync. Terminal records retain metadata/receipts, not payload. No silent lock removal or regeneration of corrupt state. Root namespace and scope verified. This is not a cryptographic trust root or encrypted production storage.
+
+Prepare persists exact package and consent evidence before returning a preview. The selected source descriptor binds the native creation UUID, native export projection (excludes volatile exportedAt), account/profile and current Workshop version pointer. Preparation recaptures and rejects stale descriptors; later local edits do not substitute for sealed bytes. Renamed or replaced native sources remain held under the existing identity guard; no automatic adoption or relink.
+
+Confirmation writes attempted state before any reservation. An authoritative matching reservation is required on retry; if an earlier attempted state has no corresponding row, hold for reconciliation rather than silently create a replacement. Finalized matching ledger rows yield the historical exact receipt without re-admission, storage staging or changing current version. Receipt matching includes account/profile, native source, request, evidence, title/classification, package, license and version pointer. Cancellation before confirmation and stop without rollback are explicit durable operations. Stopping does not cancel an active service reservation; a missing acceptance remains unknown.
+
+## Recovery and review
+The seventh opt-in QA creator route GET /workshop/creator/recover provides the pending prepared/confirmed state, or most recent accepted terminal receipt when it is the last operation. Recovery is an explicit user action; no automatic confirmation, retry, rebase or publication. Prepared recovery restores the dossier and confirmation/cancel controls; confirmed recovery restores exact retry/stop controls; accepted recovery only displays historical acceptance. Session and scope checks retained. No raw bytes or native path reach renderer.
+
+Trusted in-process reviewCandidate accepts exact request/package/evidence identity only after live reservation, verifies the ledger and returns a copy of the exact sealed package and evidence, marked simulation/rights unverified/production admission false. Not exposed as a renderer/HTTP route. No new approval writer, independent assessment is still required.
+
+## Limits
+Gateway recreation and renderer reload validated with the running disposable service DB. Synthetic fault injection verifies loss after DB finalization and before reservation; full service DB-process restart, abrupt OS/process termination leaving a writer lock, stale lock recovery, disk power-loss guarantees, deletion of journal, production ACL/encryption/retention, portable source ownership and explicit legacy/relink workflow are not accepted. Missing local journal cannot reconstruct earlier unconfirmed bytes. Completed recovery records are bounded and not a permanent audit archive. An attempted-but-missing ledger is conservatively held even if the operation never reached the service. No hosted provider or actual rights clearance. 

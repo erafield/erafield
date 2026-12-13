@@ -20,6 +20,7 @@ import {
   scenarioMusicTrackIds,
   scenarioMusicVolumes,
 } from "../../server/scenarioMusic.js";
+import { PRIVATE_BUILD } from "./privateBuild.js";
 import { musicEnabled, setMusicLevels, setMusicPlaylists } from "./ambientMusic.js";
 import { fetchHubMusic, knownHubMusic, playableAddressOf, trackById } from "./hubMusic.js";
 
@@ -140,6 +141,7 @@ let follower = null;
 // Tells the music which scenario's lists to play (GameUI/main.jsx, whenever
 // the open game or its scenario changes): its `music` record, or null.
 export const followScenarioMusic = (music) => {
+  if (PRIVATE_BUILD) return;
   if (!follower) {
     follower = createScenarioMusicFollower({ play: setMusicPlaylists, level: setMusicLevels, enabled: musicEnabled, known: knownHubMusic, ask: fetchHubMusic });
     if (typeof window !== "undefined") window.addEventListener("mapSettings:updated", () => follower.settingsChanged());

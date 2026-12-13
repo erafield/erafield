@@ -65,6 +65,7 @@ test("each application is counted under its own tag", () => {
   assert.equal(desktop(undefined), "desktop-main");
   assert.equal(visitTagOf({ env: {}, kind: { app: "local" }, hostname: "127.0.0.1" }), "self-hosted");
   assert.equal(visitTagOf({ env: { VITE_OH_WEB: true }, hostname: "openhistoria.com" }), "website");
+  assert.equal(visitTagOf({ env: { VITE_OH_WEB: true, VITE_ERAFIELD_PRIVATE_WEB: true }, hostname: "localhost" }), "");
   // No two the same: the count of one is never the count of another.
   assert.equal(new Set(Object.values(VISIT_TAGS)).size, Object.values(VISIT_TAGS).length);
 });

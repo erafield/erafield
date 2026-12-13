@@ -153,7 +153,7 @@ test("a release that is nearly full stops the publish instead of failing halfway
 });
 
 test("the app starts at the bootstrap, and the release workflows publish chunks to the release the app reads", () => {
-  const packageJson = JSON.parse(read("package.json"));
+  const packageJson = JSON.parse(read("docs/upstream-packaging/package.json"));
   assert.equal(packageJson.main, "electron/bootstrap.cjs");
   assert.ok(packageJson.build.files.includes("electron/**"), "the bootstrap and the updater are packed");
   const main = read("electron/main.cjs");

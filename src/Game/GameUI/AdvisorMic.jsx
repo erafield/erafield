@@ -13,6 +13,7 @@
 // prompt says why the system's was not used when it was tried.
 
 import React, { useEffect, useRef, useState } from "react";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { resolveChatLanguage } from "../../runtime/i18n.js";
 import { SPEECH_ENGINES, formatModelSize } from "../../runtime/speechEngines.js";
 import { downloadSpeechModel, speechEngineFor, speechModelFor, speechModelReady, startSpeech } from "../../runtime/speechInput.js";
@@ -78,6 +79,10 @@ const AdvisorMic = ({ disabled, hidden = false, input, onInput, onSend, threadKe
       return;
     }
     if (model && !(await speechModelReady(onDeviceEngine).catch(() => false))) {
+      if (PRIVATE_BUILD) {
+        showProblem("private-model");
+        return;
+      }
       setProblem("");
       setPhase("asking");
       return;
@@ -199,6 +204,8 @@ const AdvisorMic = ({ disabled, hidden = false, input, onInput, onSend, threadKe
             <p>The microphone was not allowed.</p>
           ) : problem === "browser" ? (
             <p>This browser's speech recognition is not working. Press the microphone again to use one that runs on this device.</p>
+          ) : problem === "private-model" ? (
+            <p>A local speech model is not available. Private erafield does not download speech models automatically.</p>
           ) : problem === "model" ? (
             <p>The speech model could not be downloaded or loaded.</p>
           ) : (

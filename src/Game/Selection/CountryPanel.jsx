@@ -1,3 +1,4 @@
+import {useFloatingInspectorPosition} from "../../runtime/floatingInspectorPosition.js";
 /*! Open Historia — country info panel © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
@@ -28,6 +29,10 @@ import { generateCountryStats } from "../AI/gameplayLazy.js";
 import { createReportRequests } from "./reportRequests.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { useUnseenEventIds } from "../GameUI/useUnseenEvents.js";
+import { showEventOnTimeline } from "../GameUI/turnReveal.js";
+import "../GameUI/atlasInspectors.css";
 
 // Bridge: the region popup's info button opens this panel from outside React.
 let _openPanel = null;
@@ -60,7 +65,7 @@ const surface = {
     backgroundColor: "rgba(24, 24, 27, 0.97)",
     backdropFilter: "blur(8px)",
     border: "1px solid rgba(255,255,255,0.1)",
-    borderRadius: "16px",
+    borderRadius: PRIVATE_BUILD ? "var(--ef-radius-shell)" : "16px",
     boxShadow: "-4px 0 24px rgba(0,0,0,0.45)",
     color: "white",
     fontFamily: "sans-serif",
@@ -85,7 +90,7 @@ const PHONE_PLACEMENT = {
 
 const pillStyle = {
     border: "1px solid rgba(255,255,255,0.35)",
-    borderRadius: "999px",
+    borderRadius: PRIVATE_BUILD ? "var(--ef-radius-control)" : "999px",
     color: "rgba(255,255,255,0.92)",
     display: "inline-block",
     fontSize: "0.74rem",
@@ -97,7 +102,7 @@ const footerButtonStyle = {
     alignItems: "center",
     background: "rgba(255,255,255,0.05)",
     border: "1px solid rgba(255,255,255,0.16)",
-    borderRadius: "999px",
+    borderRadius: PRIVATE_BUILD ? "var(--ef-radius-control)" : "999px",
     color: "white",
     cursor: "pointer",
     display: "flex",
@@ -156,7 +161,10 @@ const RegionPills = ({ names, limit, expanded, onExpand }) => (
 
 const CountryInfoPanel = () => {
     const isMobile = useIsMobile();
+    const [view,setView]=useState("overview");
+    const unseen=useUnseenEventIds();
     const [country, setCountry] = useState(null); // { code, name, flagUrl, flagEmoji }
+    const floating=useFloatingInspectorPosition(PRIVATE_BUILD&&!isMobile,Boolean(country));
     // What the panel read for `country` when it opened; null while it reads,
     // so nothing of the previous country is ever shown under this one's name.
     const [loaded, setLoaded] = useState(null);
@@ -189,6 +197,7 @@ const CountryInfoPanel = () => {
     _openPanel = (next) => {
         // A fresh object, so reopening the same country reads it again.
         setCountry(next ? { ...next } : null);
+        setView("overview");
         setLoaded(null);
         setSearch("");
         setFilterIndex(0);
@@ -304,8 +313,8 @@ const CountryInfoPanel = () => {
             aliases,
             formerNames: Array.isArray(identity.polity?.formerNames) ? identity.polity.formerNames : [],
         });
-        return sortEventsNewestFirst(loaded.allEvents.filter(involves));
-    }, [identity, aliases, loaded]);
+        return sortEventsNewestFirst(loaded.allEvents.filter(event=>involves(event)&&!unseen.has(event.id)));
+    }, [identity, aliases, loaded, unseen]);
 
     // The campaign, polity, round and prompt languages a briefing answers for.
     // The prompt names the save's language ("Respond in ...") and callAI adds
@@ -314,7 +323,7 @@ const CountryInfoPanel = () => {
     const briefingKeyFor = (game) => briefingCacheKey({
         gameId: getLibraryState()?.activeGameId ?? "",
         polity: polityKey || country?.code,
-        date: game?.date,
+        date: game?.gameDate || game?.date,
         round: game?.round,
         language: `${getStoredLanguage()}/${worldState?.language || game?.language || "English"}`,
     });
@@ -402,6 +411,7 @@ const CountryInfoPanel = () => {
 
     const runAdvisorReport = async () => {
         if (report === "loading" || !ready) return;
+        if(PRIVATE_BUILD)setView("report");
         const game = await readGameData().catch(() => loaded.game);
         const key = briefingKeyFor(game);
         // Joins a report already being written for this country rather than
@@ -434,6 +444,8 @@ const CountryInfoPanel = () => {
 
     return createPortal(
         <div
+        ref={floating.panelRef}
+        data-ef-country-details={PRIVATE_BUILD ? "" : undefined}
         style={{
             ...surface,
             display: "flex",
@@ -441,11 +453,11 @@ const CountryInfoPanel = () => {
             maxHeight: `calc(${APP_HEIGHT} - 5.75rem)`,
             overflow: "hidden",
             position: "fixed",
-            right: "0.5rem",
+            right: PRIVATE_BUILD ? "clamp(.5rem, calc(var(--oh-right-drawer-safe-offset,0px) + .75rem), max(.5rem, calc(100vw - min(28rem, calc(100vw - 1rem)) - .5rem)))" : "0.5rem",
             top: "4.75rem",
             width: "min(28rem, calc(100vw - 1rem))",
             zIndex: 10042,
-            ...(isMobile ? PHONE_PLACEMENT : null),
+            ...(isMobile ? PHONE_PLACEMENT : floating.style),
         }}
         >
         {/* Header */}
@@ -457,10 +469,10 @@ const CountryInfoPanel = () => {
         ) : (
             <button type="button" onClick={() => setFlagPickerOpen(true)} title="Set flag" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 4, height: "1.35rem", width: "2.1rem", cursor: "pointer" }} />
         )}
-        <span style={{ flex: 1, fontSize: "1.15rem", fontWeight: 800, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span {...floating.handle} className={PRIVATE_BUILD&&!isMobile?"ef-country-drag":undefined} style={{ flex: 1, fontSize: "1.15rem", fontWeight: 800, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {displayName || country.name}
         </span>
-        <button type="button" className="oh-tap" onClick={() => setFlagPickerOpen(true)} title="Change flag" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 7, color: "rgba(255,255,255,0.72)", cursor: "pointer", fontSize: "0.68rem", fontWeight: 700, padding: "0.3rem 0.45rem" }}>Flag</button>
+        <button type="button" className="oh-tap" onClick={() => setFlagPickerOpen(true)} title="Change flag" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 7, color: "rgba(255,255,255,0.72)", cursor: "pointer", fontSize: "0.68rem", fontWeight: 700, padding: "0.3rem 0.45rem" }}>{PRIVATE_BUILD ? "Flag Registry" : "Flag"}</button>
         <button
         type="button"
         className="oh-tap"
@@ -472,8 +484,10 @@ const CountryInfoPanel = () => {
         </button>
         </div>
 
+        {PRIVATE_BUILD && <nav className="ef-country-nav" aria-label="Country details">{[["overview","Overview"],["history","History"],["report","Advisor Report"]].map(([key,label])=><button type="button" className="ef-inspector-button" key={key} aria-pressed={view===key} onClick={()=>setView(key)}>{label}</button>)}</nav>}
         {/* Body */}
         <div style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.4rem", minHeight: 0, overflowY: "auto", padding: "0 1.1rem 1rem", scrollbarWidth: "thin" }}>
+        <section className={PRIVATE_BUILD?"ef-country-history":undefined} hidden={PRIVATE_BUILD && view!=="history"} style={PRIVATE_BUILD?undefined:{display:"contents"}}>
         <div style={{ alignItems: "baseline", display: "flex", justifyContent: "space-between" }}>
         <div style={{ fontSize: "1rem", fontWeight: 800 }}>Related Events</div>
         <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.75rem" }}>
@@ -508,7 +522,9 @@ const CountryInfoPanel = () => {
             </div>
         ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", padding: "0.2rem 0 0.4rem" }}>
-            {filteredEvents.slice(0, eventLimit).map((event) => (
+            {filteredEvents.slice(0, eventLimit).map((event) => PRIVATE_BUILD ? (
+                <details key={event.id}><summary><strong data-no-translate="">{event.title}</strong> <span className="ef-inspector-muted" data-no-translate="">{formatGameDateReadable(event.date)||event.date}</span></summary>{event.description&&<p data-no-translate="">{event.description}</p>}{event.id&&<button type="button" className="ef-inspector-button" onClick={()=>{setCountry(null);showEventOnTimeline(event.id);}}>Open in Dispatch</button>}</details>
+            ) : (
                 <div key={event.id} style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "0.55rem 0.7rem" }}>
                 <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
                 <span style={{ fontSize: "0.82rem", fontWeight: 700 }}>{event.title}</span>
@@ -534,6 +550,9 @@ const CountryInfoPanel = () => {
             </div>
         )}
 
+        </section>
+        <section hidden={PRIVATE_BUILD && view!=="overview"} style={PRIVATE_BUILD?undefined:{display:"contents"}}>
+        {PRIVATE_BUILD && <div className="ef-country-nav ef-country-identity"><button type="button" className="ef-inspector-button" disabled={!ready||!polityKey} onClick={()=>setFlagPickerOpen(true)}>Flag Registry</button><button type="button" className="ef-inspector-button" onClick={openStats}>State Register</button></div>}
         {subordination && (
             <div
                 style={{
@@ -652,7 +671,9 @@ const CountryInfoPanel = () => {
             </div>
         )}
 
-        {report !== null && (
+        </section>
+        {PRIVATE_BUILD && view==="report" && report===null && <p className="ef-inspector-muted">Request an Advisor Report explicitly. Opening this dossier makes no AI request.</p>}
+        {report !== null && (!PRIVATE_BUILD || view==="report") && (
             <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, marginTop: "0.6rem", padding: "0.7rem 0.8rem" }}>
             <div style={{ fontSize: "0.85rem", fontWeight: 700, marginBottom: "0.3rem" }}>Advisor Report</div>
             {report === "loading" ? (
@@ -676,11 +697,11 @@ const CountryInfoPanel = () => {
         {/* Footer */}
         {/* The buttons wrap onto two lines on a narrow phone rather than squeezing their words. */}
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", display: "flex", flexWrap: "wrap", gap: "0.6rem", padding: "0.8rem 1.1rem" }}>
-        <button type="button" className="oh-tap-row" onClick={runAdvisorReport} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
+        <button type="button" className="oh-tap-row" onClick={runAdvisorReport} disabled={PRIVATE_BUILD && (!ready||report==="loading")} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
         {hasReport ? "Regenerate Report" : "Advisor Report"}
         </button>
         <button type="button" className="oh-tap-row" onClick={openStats} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
-        Stats
+        {PRIVATE_BUILD ? "State Register" : "Stats"}
         </button>
         <button type="button" className="oh-tap-row" onClick={openDiplomacy} style={{ ...footerButtonStyle, background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.28)", flex: "1 1 auto", whiteSpace: "nowrap" }}>
         Open Diplomacy

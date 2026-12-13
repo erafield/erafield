@@ -1,6 +1,18 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { MIDNIGHT_PRESENTATION } from "./physicalAtlas.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { markPolitiesReady } from "../../runtime/mapReadiness.js";
+import { NATIVE_GEOGRAPHY } from "../../runtime/nativeGeography.js";
+import { markPolitiesReady, openingPresentation } from "../../runtime/mapReadiness.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { campaignPreviewScope, sameCampaignPreviewScope, publishCampaignPreview } from "../../runtime/campaignLoadingPresentation.js";
+import { capitalCandidates, capitalInArtwork, campaignTipCapabilities } from "../../runtime/campaignLoadingDetails.js";
+import { playerFrontsKey } from "../GameUI/warRoomData.js";
+import { sharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
+import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
+import { resolvePolityFlag, resolveChosenPolityFlag } from "../../runtime/polityFlags.js";
+import { bundledFlagUrl } from "../../runtime/countryFlags.js";
+import { isFictionalWorld } from "../../runtime/scenarioCanon.js";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { onRegionSelected, onOceanClicked, dismissRegionPopup } from "../Selection/Regions";
 import { onUnitSelected, dismissUnitPopup } from "../Selection/Units";
@@ -23,6 +35,7 @@ import {
   JSON_URLS,
   PMTILES_PROTOCOL_URLS,
   getNationColors,
+  existingNationFlags,
   loadRegionTileIdSet,
   primeCustomRegionCatalogEntries,
   readJson,
@@ -55,7 +68,7 @@ import {
   subscribeGroundAreas,
   subscribeGroundWantedIds,
 } from "./frontGround.js";
-import { useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { useActiveFeatures, getActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
 import { hexToRgb } from "../../runtime/diplomaticPalette.js";
 import { getDiplomaticMapState, setDiplomaticHover, setDiplomaticMapState } from "../../runtime/diplomaticMapSettings.js";
 import { readFrontCities } from "../../runtime/frontCities.js";
@@ -315,12 +328,12 @@ const DISPUTED_STRIPE_OPACITY = 0.22;
 // up as bright/dark wedges. Use one canonical presentation source at a time:
 // GeoJSON below z4.5, vector tiles from z4.5 upward. Both use the same political
 // opacity policy so the handoff changes geometry source, not visual strength.
-const STOCK_REGION_HANDOFF_ZOOM = 4.5;
+const STOCK_REGION_HANDOFF_ZOOM = 5;
 const DISPUTED_TILE_FILL_OPACITY = POLITICAL_FILL_OPACITY;
 
 const PERF_MAP_WARN_MS = 40;
 
-const WorldMap = ({ isGlobe = false }) => {
+const WorldMap = ({ isGlobe = false, midnight = false }) => {
   const { current: map } = useMap();
   // Between a WebGL context loss and its restore MapLibre has no style, and
   // getLayer throws. A render in that window (a turn landing) must not crash;
@@ -526,8 +539,8 @@ const WorldMap = ({ isGlobe = false }) => {
   const [regionTileIdentityState, setRegionTileIdentityState] = useState("unknown");
 
   useEffect(() => {
-    if (!customFlag || !customRegionMeta.ready || fullyAuthoredGeometry) {
-      setRegionTileIdentityState(fullyAuthoredGeometry ? "incompatible" : "unknown");
+    if (!customFlag || !customRegionMeta.ready || fullyAuthoredGeometry || customRegionMeta.sourceSha256!==NATIVE_GEOGRAPHY.sourceSha256) {
+      setRegionTileIdentityState(customRegionMeta.ready ? "incompatible" : "unknown");
       return undefined;
     }
 
@@ -537,7 +550,7 @@ const WorldMap = ({ isGlobe = false }) => {
       .then((tileRegionIds) => {
         if (cancelled) return;
         setRegionTileIdentityState(
-          hasExactRegionTileIdentity(customRegionMeta.records, tileRegionIds)
+          hasExactRegionTileIdentity(customRegionMeta.records, tileRegionIds,customRegionMeta.sourceSha256)
             ? "compatible"
             : "incompatible",
         );
@@ -554,7 +567,7 @@ const WorldMap = ({ isGlobe = false }) => {
     return () => {
       cancelled = true;
     };
-  }, [activeGeometryEpoch, customFlag, customRegionMeta.ready, customRegionMeta.records, fullyAuthoredGeometry]);
+  }, [activeGeometryEpoch, customFlag, customRegionMeta.ready, customRegionMeta.records, customRegionMeta.sourceSha256, fullyAuthoredGeometry]);
 
   // Current PMTiles may be a different region catalog from the scenario's
   // serialized geometry (legacy scenarios can carry numeric/UUID ids while the
@@ -959,6 +972,8 @@ const WorldMap = ({ isGlobe = false }) => {
     [regionTypes, customRegionMeta.records],
   );
 
+  const ownerLookupRef = useRef(new Map());
+
   const handleRegionClick = useCallback(async (event) => {
     const unitsAt = () =>
       map.getLayer("units-fill")
@@ -1103,22 +1118,33 @@ const WorldMap = ({ isGlobe = false }) => {
       return;
     }
 
+    // A draft position only: creation still requires native review and Apply.
+    if (mode.kind === "admin-create") {
+      clearInteractionMode();
+      mode.onPoint?.({lng:clicked.lng,lat:clicked.lat});
+      return;
+    }
+
     if (mode.kind === "admin-place") {
       clearInteractionMode();
+      const cleared = getInteractionMode();
       // The Force Manager's hand placement (forces.jsx): one that could not be
       // saved stays armed and says so, as a deploy does.
-      void placeUnitAdmin(mode.unitId, clicked.lng, clicked.lat).then((unit) => {
-        if (!unit && getInteractionMode().kind === "idle") setInteractionMode({ ...mode, error: UNIT_NOT_SAVED });
+      void placeUnitAdmin(mode.unitId, clicked.lng, clicked.lat, mode.target).then((unit) => {
+        if (getInteractionMode() !== cleared || cleared.kind !== "idle") return;
+        if (!unit) setInteractionMode({ ...mode, error: UNIT_NOT_SAVED });
+        else if (mode.target) setInteractionMode({kind:"idle",adminPlacementReceipt:{unitId:unit.id,target:mode.target}});
       });
       return;
     }
 
     if (mode.kind === "deploy") {
       clearInteractionMode();
+      const cleared = getInteractionMode();
       // A deploy that could not be saved stays armed and says so in the
       // Forces banner, for another tap (unitsController.js deployUnit).
       void deployUnit({ ...mode.params, lng: clicked.lng, lat: clicked.lat }).then((result) => {
-        if (!result?.ok && getInteractionMode().kind === "idle") setInteractionMode({ ...mode, error: result?.error });
+        if (!result?.ok && getInteractionMode() === cleared && cleared.kind === "idle") setInteractionMode({ ...mode, error: result?.error });
       });
       return;
     }
@@ -1259,17 +1285,17 @@ const WorldMap = ({ isGlobe = false }) => {
     (owner) => {
       if (!owner) return NEUTRAL_LAND_COLOR;
       if (diplomaticView) return diplomaticView.colorOf(owner);
-      return ownerDisplayCss(resolveOwnerRgb, owner, NEUTRAL_LAND_COLOR);
+      return ownerDisplayCss(resolveOwnerRgb, owner, NEUTRAL_LAND_COLOR, midnight);
     },
-    [diplomaticView, resolveOwnerRgb],
+    [diplomaticView, resolveOwnerRgb, midnight],
   );
   // A disputed or occupied region's stripes in the colours the map shows its
   // claimants in: the view's on the diplomatic map, never the political ones.
   const stripeRgbOf = useCallback(
     (name) => (diplomaticView
       ? hexToRgb(diplomaticView.colorOf(name)) ?? fallbackRgbFromOwner(name)
-      : resolveOwnerRgb(name) ?? fallbackRgbFromOwner(name)),
-    [diplomaticView, resolveOwnerRgb],
+      : midnight ? normalizePoliticalRgb(resolveOwnerRgb(name) ?? fallbackRgbFromOwner(name), true) : resolveOwnerRgb(name) ?? fallbackRgbFromOwner(name)),
+    [diplomaticView, resolveOwnerRgb, midnight],
   );
 
   // Worker geometry is keyed by canonical political owner, so label metadata
@@ -1474,6 +1500,9 @@ const WorldMap = ({ isGlobe = false }) => {
       if (sweep.timeout) clearTimeout(sweep.timeout);
       sweep.active = false;
       sweep.regionIds = [];
+      hiddenFillRef.current.sweep = [];
+      writeHiddenFillsRef.current?.();
+      try { sweep.floodLayer?.clearTransition?.(); } catch { /* ignore */ }
       setOwnershipTransitionSlices(EMPTY_FEATURE_COLLECTION);
       // A game/scenario switch can keep the same MapLibre instance alive. Old
       // derived borders/labels therefore must be removed synchronously at the
@@ -1514,6 +1543,42 @@ const WorldMap = ({ isGlobe = false }) => {
       return undefined;
     }
     polityBoundaryWorkerRef.current = worker;
+    // The catalog country is already native canonical save identity. Resolve
+    // against this game's world; never use mapRefs as ownership or fall back
+    // to the capital. The result is optional and cannot affect worker setup.
+    let previewScope = null, previewOwner = "", previewIdentity = "";
+    const previewOwnership = regionOwnershipOverridesRef.current;
+    if (PRIVATE_BUILD && worldKnown && worldState) {
+      try {
+        previewScope = campaignPreviewScope(openingPresentation(),getLibraryState());
+        if (previewScope) {
+          const identity = resolvePolityIdentity(previewScope.country,worldState,{allowUnknown:false,allowMapRefs:false});
+          previewIdentity = identity.resolved || (identity.status === "unresolved" && !identity.candidates?.length ? previewScope.country : "");
+          previewOwner = toCountryName(previewIdentity);
+        }
+      } catch { previewScope=null; }
+    }
+    const previewCurrent = () => worker === polityBoundaryWorkerRef.current && previewOwnership === regionOwnershipOverridesRef.current && sameCampaignPreviewScope(previewScope,campaignPreviewScope(openingPresentation(),getLibraryState()));
+    let previewView = null, previewRevision = null, previewCapitals = null, artworkRequestId = null, artworkDispatched=false, artworkSent=false;
+    const sendArtworkCapitals=()=>{
+      if(!artworkDispatched||artworkSent||!previewCurrent()||artworkRequestId==null||previewCapitals===null||scheduler.snapshot().nextRevision!==artworkRequestId)return;
+      artworkSent=true;
+      worker.postMessage({type:"campaign-artwork-capitals",requestId:artworkRequestId,geometryEpoch,candidates:previewCapitals});
+    };
+    const refreshPreviewCapital = () => {
+      if(!previewCurrent()||!previewView?.map||!previewCapitals||scheduler.snapshot().nextRevision!==previewRevision)return;
+      const capital=capitalInArtwork(previewView.map,previewCapitals);
+      if(capital){previewView={...previewView,capital};publishCampaignPreview(previewScope,previewView);}
+    };
+    if(previewIdentity&&previewCurrent()){
+      // Optional existing local campaign city asset, coalesced with the map's
+      // normal city request when concurrent. Never a remote lookup or readiness gate.
+      void readJson(JSON_URLS.citiesGeojson,{defaultValue:null,clone:false}).then(collection=>{
+        if(!previewCurrent())return;
+        previewCapitals=capitalCandidates(worldState,previewIdentity,collection,{scenarioId:getLibraryState().runtimeScenario?.id});
+        sendArtworkCapitals();refreshPreviewCapital();
+      }).catch(()=>{if(previewCurrent()){previewCapitals=[];sendArtworkCapitals();}});
+    }
     // A worker that starts has its own chance, on the same geometry too (the
     // effect reruns when the map instance changes): only its own final failure
     // marks the borders failed again.
@@ -1592,7 +1657,7 @@ const WorldMap = ({ isGlobe = false }) => {
     let heldMessage = null;
     const postToWorker = (message) => {
       if (parseHeld) heldMessage = message;
-      else worker.postMessage(message);
+      else {worker.postMessage(message);if(message.type==="initialize"){artworkDispatched=true;sendArtworkCapitals();}}
     };
     const parseHold = parseHeld
       ? holdUntilSourceLoaded({
@@ -1603,7 +1668,7 @@ const WorldMap = ({ isGlobe = false }) => {
             recordMapTrace("nations:regions-parse-released", { reason });
             const message = heldMessage;
             heldMessage = null;
-            if (message && worker === polityBoundaryWorkerRef.current) worker.postMessage(message);
+            if (message && worker === polityBoundaryWorkerRef.current) {worker.postMessage(message);if(message.type==="initialize"){artworkDispatched=true;sendArtworkCapitals();}}
           },
         })
       : null;
@@ -1670,6 +1735,18 @@ const WorldMap = ({ isGlobe = false }) => {
 
     worker.onmessage = ({ data: result }) => {
       if (worker !== polityBoundaryWorkerRef.current) return;
+
+      if (result?.messageType === "campaign-preview") {
+        // Coverage can arrive after native cartography completion. The
+        // monotonic request counter, opening and ownership fences still
+        // exclude every superseded or closed campaign.
+        if (!previewCurrent() || result.geometryEpoch !== geometryEpoch || Number(result.requestId) !== previewRevision || scheduler.snapshot().nextRevision !== previewRevision || !previewView) return;
+        previewView = {...previewView,map:result.preview||null};
+        publishCampaignPreview(previewScope,previewView);
+        refreshPreviewCapital();
+        recordMapTrace("nations:campaign-preview",{coverageCache:previewView.map?.coverageCache??(previewView.map?"native":"unavailable"),elapsedMs:result.elapsedMs,cpuMs:previewView.map?.cpuMs??0,maxSliceMs:previewView.map?.maxSliceMs??0,targetRegions:previewView.map?.targetRegions??0,contextRegions:previewView.map?.contextRegions??0,points:previewView.map?.pointCount??0,mode:previewView.map?.frame?.mode??"",projection:previewView.map?.frame?.projection?.kind??"",width:previewView.map?.width??0,height:previewView.map?.height??0,adjacentPairs:previewView.map?.adjacentPairs??0});
+        return;
+      }
 
       if (result?.messageType === "battlefield-ground-result") {
         if (result.geometryEpoch && result.geometryEpoch !== geometryEpoch) return;
@@ -1786,6 +1863,31 @@ const WorldMap = ({ isGlobe = false }) => {
         groundReady = true;
         requestBattlefieldGround();
         const metadata = { ...EMPTY_CUSTOM_REGION_META, ...(result.metadata ?? {}), ready: true };
+        // The flag is a metadata decision, independent of successful artwork.
+        // A catalog-confirmed territorial polity may use native stock fallback;
+        // a landless/fictional actor still requires a chosen flag.
+        if (previewIdentity && previewCurrent() && Number(result.requestId) === scheduler.snapshot().nextRevision) {
+          const revision = Number(result.requestId);
+          previewRevision = revision;
+          const record = worldState?.polityOverrides?.[previewIdentity];
+          const activeLibrary=getLibraryState();
+          const shared=Boolean(sharedGameRole());
+          const tipCapabilities=campaignTipCapabilities({world:worldState,owner:previewIdentity,features:getActiveFeatures(),featuresKnown:Boolean(activeLibrary.runtimeScenario),shared,date:activeLibrary.activeGame?.currentDate,hasWarRoom:activeWars().battlefields&&Boolean(playerFrontsKey(worldState?.battlefields,previewIdentity,worldState?.wars))});
+          previewView = {map:null,ownerName:record?.name||previewScope.country,flagUrl:"",tipCapabilities};
+          publishCampaignPreview(previewScope,previewView);
+          const hasTerritory = (metadata.records??[]).some(row=>toCountryName(previewOwnership?.[row.id]??row.owner??"")===previewOwner);
+          const held = existingNationFlags();
+          held?.then(flags=>{
+            if (!previewCurrent() || scheduler.snapshot().nextRevision !== revision || previewRevision !== revision || !previewView) return;
+            const resolve = !hasTerritory || isFictionalWorld(worldState) ? resolveChosenPolityFlag : resolvePolityFlag;
+            const raw = resolve({polity:{polityKey:previewIdentity,name:record?.name||previewScope.country},world:worldState,flags}).imageUrl;
+            const url = bundledFlagUrl(raw);
+            if (typeof url === "string" && (url.startsWith("/flags/") || (url.length <= 1048576 && /^data:image\/(png|jpeg|webp|gif|svg\+xml);/i.test(url)))) {
+              previewView = {...previewView,flagUrl:url};
+              publishCampaignPreview(previewScope,previewView);
+            }
+          }).catch(()=>{});
+        }
         setCustomRegionMeta(metadata);
         primeCustomRegionCatalogEntries(metadata.records, { url: regionsGeojsonUrl, invalidateCatalog: false });
         if (Number.isFinite(result.stats?.parseMs)) {
@@ -1968,17 +2070,24 @@ const WorldMap = ({ isGlobe = false }) => {
     enqueuedBoundaryClaimantsRef.current = claimants;
     enqueuedBoundaryLabelNamesRef.current = labelNames;
     // A held parse keeps the worker's whole budget: the wait is not its time.
+    const previewPane = previewOwner ? document.querySelector('.ef-campaign-loading[data-layout="atlas"] .ef-loading-map')?.getBoundingClientRect() : null;
+    const previewWidth=previewPane?.width>0?previewPane.width:window.innerWidth*(window.innerWidth<=780?1:.65);
+    const previewHeight=previewPane?.height>0?previewPane.height:window.innerHeight*(window.innerWidth<=780?.32:1);
+    const previewAspect=previewWidth/previewHeight;
     scheduler.enqueue({
       type: "initialize",
+      ...(previewOwner ? {previewOwner,previewAspect,deferPreviewCapital:true,previewPane:{width:previewWidth,height:previewHeight,dpr:window.devicePixelRatio}} : null),
       regionsUrl: regionsGeojsonFetchUrl,
       ownershipOverrides,
       regionClaimants: claimants,
       labelNames,
     }, { timeoutMs: 120000 + (parseHeld ? REGIONS_PARSE_HOLD_MS : 0) });
+    artworkRequestId=scheduler.snapshot().nextRevision;sendArtworkCapitals();
 
     return () => {
       if (groupAreaRequestRef.current === requestGroupAreas) groupAreaRequestRef.current = null;
       if (battlefieldGroundRequestRef.current === requestBattlefieldGround) battlefieldGroundRequestRef.current = null;
+      if (diplomaticAreaRequestRef.current === requestDiplomaticAreas) diplomaticAreaRequestRef.current = null;
       setGroundMeshes([]);
       parseHold?.cancel();
       scheduler.stop();
@@ -2287,7 +2396,6 @@ const WorldMap = ({ isGlobe = false }) => {
     return lookup;
   }, [customActive, customRegionMeta.records, regionOwnershipOverrides]);
 
-  const ownerLookupRef = useRef(new Map());
   useEffect(() => {
     ownerLookupRef.current = ownerByRegionId;
   }, [ownerByRegionId]);
@@ -3346,12 +3454,13 @@ const WorldMap = ({ isGlobe = false }) => {
     visibility: mapDisplaySettings.hideCountryLabels ? "none" : "visible",
   }), [isGlobe, labelFontStack, mapDisplaySettings.hideCountryLabels]);
 
+  const subduedLabels = midnight && !labelHaloColor && !labelTextColor;
   const labelPaintBase = useMemo(() => ({
-    "text-color": labelTextColor || "rgba(247, 246, 240, 0.98)",
-    "text-halo-color": labelHaloColor || "rgba(7, 10, 14, 0.92)",
-    "text-halo-width": 1.1,
-    "text-halo-blur": 0.32,
-  }), [labelHaloColor, labelTextColor]);
+    "text-color": labelTextColor || (midnight ? MIDNIGHT_PRESENTATION.labelText : "rgba(247, 246, 240, 0.98)"),
+    "text-halo-color": labelHaloColor || (midnight ? MIDNIGHT_PRESENTATION.labelHalo : "rgba(7, 10, 14, 0.92)"),
+    "text-halo-width": subduedLabels ? 0.75 : 1.1,
+    "text-halo-blur": subduedLabels ? MIDNIGHT_PRESENTATION.labelHaloBlur : 0.32,
+  }), [labelHaloColor, labelTextColor, midnight, subduedLabels]);
   // Every opacity below is keyed to its layer's own text-size: the multiplier and
   // scale property must match the layout's buildCountryTextSize call.
   const pointLabelLayerPaint = useMemo(() => ({
@@ -3370,13 +3479,13 @@ const WorldMap = ({ isGlobe = false }) => {
     // Stronger atlas treatment: the polity name is a primary political layer,
     // not a faint annotation. Keep a crisp dark edge so large white serif text
     // survives both pale and saturated polity fills, as a printed atlas's does.
-    "text-color": labelTextColor || "rgba(250, 249, 244, 0.995)",
-    "text-halo-color": labelHaloColor || "rgba(4, 6, 9, 0.96)",
-    "text-halo-width": 1.62,
-    "text-halo-blur": 0.20,
+    "text-color": labelTextColor || (midnight ? MIDNIGHT_PRESENTATION.labelText : "rgba(250, 249, 244, 0.995)"),
+    "text-halo-color": labelHaloColor || (midnight ? MIDNIGHT_PRESENTATION.labelHalo : "rgba(4, 6, 9, 0.96)"),
+    "text-halo-width": subduedLabels ? MIDNIGHT_PRESENTATION.labelHaloWidth : 1.62,
+    "text-halo-blur": subduedLabels ? MIDNIGHT_PRESENTATION.labelHaloBlur : 0.20,
     // The live line and point layers both size 1 × fitScale.
     "text-opacity": buildCountryTextOpacity(LIVE_LABEL_RAMP, 1, isGlobe, "fitScale", labelMaxZoom),
-  }), [isGlobe, labelHaloColor, labelTextColor, labelMaxZoom]);
+  }), [isGlobe, labelHaloColor, labelTextColor, labelMaxZoom, midnight, subduedLabels]);
 
   return (
     <>
@@ -3460,7 +3569,7 @@ const WorldMap = ({ isGlobe = false }) => {
           id="custom-regions-fill-far"
           type="fill"
           maxzoom={!regionTileHandoffSafe ? undefined : STOCK_REGION_HANDOFF_ZOOM}
-          beforeId={shouldMountStockRegions
+          beforeId={shouldMountStockRegions && hasMapLayer("regions-fill")
             ? "regions-fill"
             : hasMapLayer("polity-boundaries-shadow")
               ? "polity-boundaries-shadow"
@@ -3511,7 +3620,7 @@ const WorldMap = ({ isGlobe = false }) => {
           id="custom-regions-repair-fill-far"
           type="fill"
           maxzoom={!regionTileHandoffSafe ? undefined : STOCK_REGION_HANDOFF_ZOOM}
-          beforeId={shouldMountStockRegions
+          beforeId={shouldMountStockRegions && hasMapLayer("regions-fill")
             ? "regions-fill"
             : hasMapLayer("polity-boundaries-shadow")
               ? "polity-boundaries-shadow"
@@ -3637,8 +3746,9 @@ const WorldMap = ({ isGlobe = false }) => {
         records={ptr1PolityTextEnabled ? ptr1PolityTextRecords : []}
         visibility={labelVisibility}
         fontFamilies={labelFontStack}
-        textColor={labelTextColor || "rgba(250, 249, 244, 0.995)"}
-        haloColor={labelHaloColor || "rgba(4, 6, 9, 0.96)"}
+        textColor={labelTextColor || (midnight ? MIDNIGHT_PRESENTATION.labelText : "rgba(250, 249, 244, 0.995)")}
+        haloColor={labelHaloColor || (midnight ? MIDNIGHT_PRESENTATION.labelHalo : "rgba(4, 6, 9, 0.96)")}
+        haloWidthPx={subduedLabels ? MIDNIGHT_PRESENTATION.rasterHaloWidth : 5}
         debugBaseline={ptr1PolityTextEnabled ? ptr1PolityTextDebugEnabled : true}
         onStatusChange={setPtrPolityTextStatus}
       />

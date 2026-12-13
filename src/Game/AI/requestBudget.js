@@ -24,6 +24,7 @@
 // kept and a clock.
 
 import { nextPacificMidnight } from "./fallbackRunner.js";
+import { PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
 
 // What a free Gemini key allows in a day, near enough; the player can change it.
 export const DEFAULT_DAILY_REQUEST_LIMIT = 500;
@@ -58,8 +59,8 @@ export const lookupRoundLimit = ({ unlimited = false } = {}) => (unlimited ? UNL
 //                       and, when it is due, the history document
 //                       (gameplay.js, "The folded time skip"). A round of
 //                       function calling it asks for is counted as jumpLookup,
-//                       and being asked again, only when its first answer could
-//                       not be used at all, as jumpRetry.
+//                       and retries as jumpRetry. One bounded, optional consequence
+//                       correction may also use an unreserved jumpRetry slot.
 //   institutionBallots  NPC votes on a proposal open in an institution.
 //
 // Nothing else asks inside a skip. There were three more, each a request after
@@ -215,7 +216,7 @@ export const readMainProvider = (storage = defaultStorage()) => {
     }
     return String(readItem(storage, MAIN_PROVIDER_KEYS.legacyProvider) || "gemini").trim().toLowerCase() || "gemini";
 };
-export const defaultNoRequestLimit = (storage = defaultStorage()) => readMainProvider(storage) !== "gemini";
+export const defaultNoRequestLimit = (storage = defaultStorage()) => PRIVATE_DESKTOP_BUILD || readMainProvider(storage) !== "gemini";
 
 const readNoRequestLimit = (storage, { withDefault = true } = {}) => {
     const stored = readItem(storage, REQUEST_BUDGET_KEYS.noRequestLimit);

@@ -1,0 +1,92 @@
+// QA authenticated publication intake. Default deny, policy adapter is
+// trusted server configuration, NOT a client assertion or automatic rights grant.
+import {createHash} from 'node:crypto';
+import {authorize} from '../contracts/authorization.mjs';
+import {strictJson} from '../validation/scenarioManifest.mjs';
+import {inspectFlagPng} from '../validation/flagPng.mjs';
+export const FLAG_INTAKE_BODY_LIMIT=2_690_000;
+const uuid=v=>typeof v==='string'&&v.length===36&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v)&&v!=='00000000-0000-0000-0000-000000000000';
+const digest=v=>typeof v==='string'&&v.length===64&&/^[a-f0-9]+$/.test(v);
+const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const exact=(v,k)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const text=(v,max)=>typeof v==='string'&&v.trim().length>0&&[...v].length<=max&&!/[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(v);
+const slug=(v,max)=>typeof v==='string'&&v.length>=2&&v.length<=max&&/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v)&&!(/[^a-z0-9-]/.test(v));
+const year=v=>v===null||(Number.isInteger(v)&&v>=1&&v<=9999);
+const json=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
+const err=(status,code,extra)=>json({error:{code}},status,extra);
+const keys=['requestId','subjectId','title','classification','flagType','governmentKey','validFromYear','validToYear','tags','attribution','sourceReference','licenseReference','imageBase64'];
+const domain={ACCOUNT_INACTIVE:403,PUBLISHING_RESTRICTED:403,FLAG_METADATA_LIMIT:429,FLAG_UPLOAD_CAPACITY:429,FLAG_UPLOAD_EXPIRED:409,FLAG_UPLOAD_LEGACY_REQUEST:409,FLAG_UPLOAD_STALE_ACCOUNT:409,FLAG_UPLOAD_NOT_FOUND:404,INVALID_FLAG_UPLOAD_METADATA:400,IDEMPOTENCY_CONFLICT:409,ASSET_RECEIPT_CONFLICT:409,INVALID_FLAG_TAGS:400,DUPLICATE_FLAG_TAGS:400};
+function require(ok,code){if(!ok)throw Error(code);}
+async function parse(request){
+ require(request.headers.get('content-type')==='application/json','UNSUPPORTED_MEDIA_TYPE');
+ const length=request.headers.get('content-length');
+ require(length===null||(/^[1-9][0-9]*$/.test(length)&&Number(length)<=FLAG_INTAKE_BODY_LIMIT),'BODY_LIMIT');
+ require(request.body,'INVALID_BODY');
+ const reader=request.body.getReader(),chunks=[];let total=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>FLAG_INTAKE_BODY_LIMIT){await reader.cancel();throw Error('BODY_LIMIT');}chunks.push(value);}}
+ finally{reader.releaseLock();}
+ require(length===null||Number(length)===total,'INVALID_BODY');
+ const v=strictJson(Buffer.concat(chunks,total),FLAG_INTAKE_BODY_LIMIT,'BODY_LIMIT');
+ require(exact(v,keys)&&uuid(v.requestId)&&uuid(v.subjectId)&&text(v.title,160)&&['historical','contemporary','alternate-history','fictional'].includes(v.classification)&&['national','state','military','naval','governmental','regional','dynastic','institutional','other'].includes(v.flagType)&&(v.governmentKey===null||slug(v.governmentKey,64))&&year(v.validFromYear)&&year(v.validToYear)&&(v.validFromYear===null||v.validToYear===null||v.validFromYear<=v.validToYear)&&Array.isArray(v.tags)&&v.tags.length>=3&&v.tags.length<=12&&v.tags.every(t=>slug(t,32))&&new Set(v.tags).size===v.tags.length&&text(v.attribution,1000)&&text(v.sourceReference,1000)&&text(v.licenseReference,200),'INVALID_BODY');
+ const s=v.imageBase64;
+ require(typeof s==='string'&&s.length>0&&s.length<=2_666_668&&s.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(s)&&!(/[^A-Za-z0-9+/=]/.test(s)),'INVALID_IMAGE_ENCODING');
+ const bytes=Buffer.from(s,'base64');
+ require(bytes.length>0&&bytes.length<=2_000_000&&bytes.toString('base64')===s,'INVALID_IMAGE_ENCODING');
+ // Fixed field order, canonical tag set. Never include client image in metadata.
+ const metadata=Object.freeze({...Object.fromEntries(keys.slice(0,-1).map(k=>[k,v[k]])),tags:Object.freeze([...v.tags].sort())});
+ return {metadata,bytes};
+}
+export function createFlagIntakeService({fallback,repository,sessions,store,policy=()=>null}){
+ if(typeof fallback!=='function'||typeof repository?.withAccount!=='function'||typeof sessions?.resolve!=='function'||typeof store?.stageFlag!=='function'||typeof store?.readFlag!=='function'||typeof policy!=='function')throw Error('INVALID_FLAG_INTAKE_ADAPTER');
+ return async request=>{
+  if(!(request instanceof Request))return err(400,'INVALID_REQUEST');
+  if(request.url.length>4096)return err(414,'REQUEST_TOO_LONG');
+  const url=new URL(request.url);
+  if(url.pathname!=='/v1/flags/publish')return fallback(request);
+  if(request.method!=='POST')return err(405,'METHOD_NOT_ALLOWED',{Allow:'POST'});
+  if(url.search||request.headers.has('cookie'))return err(400,'INVALID_REQUEST');
+  const auth=request.headers.get('authorization'),token=auth?.startsWith('Bearer ')?auth.slice(7):null,session=sessions.resolve(token);
+  if(!session)return err(401,'SESSION_INVALID',{'WWW-Authenticate':'Bearer'});
+  let v;
+  try{v=await parse(request);}catch(e){return err(e.message==='BODY_LIMIT'?413:e.message==='UNSUPPORTED_MEDIA_TYPE'?415:400,['BODY_LIMIT','UNSUPPORTED_MEDIA_TYPE','INVALID_IMAGE_ENCODING'].includes(e.message)?e.message:'INVALID_BODY');}
+  try{
+   const current=()=>sessions.resolve(token)===session;
+   const checkAccount=account=>{
+    if(!account||account.governanceRevision!==session.governanceRevision||!current())return err(401,'SESSION_INVALID',{'WWW-Authenticate':'Bearer'});
+    const principal={accountId:account.accountId,role:account.role,status:account.status,publishingRestricted:account.publishingRestricted,discordMembershipCurrent:account.discordMembershipCurrent,emailVerified:session.emailVerified,profileComplete:session.profileComplete,mfaSatisfied:session.mfaSatisfied,sessionCurrent:true};
+    const decision=authorize(principal,'flag.publish');return decision.allowed?null:err(403,decision.code);
+   };
+   const prepared=await repository.withAccount(session.accountId,async(account,ops)=>{
+    const denied=checkAccount(account);if(denied)return denied;
+    const subject=await ops.flagSubject(v.metadata.subjectId);
+    if(!subject)return err(404,'SUBJECT_NOT_FOUND');
+    let t;try{t=inspectFlagPng(v.bytes);}catch{return err(400,'INVALID_FLAG_IMAGE');}
+    const binding=hash({schema:'flag-admission-request/1',accountId:account.accountId,metadata:v.metadata,technical:t});
+    // A trusted *synchronous* policy adapter must explicitly bind its decision
+    // to the exact account, metadata and byte receipt. No default approval.
+    const verdict=policy(Object.freeze({binding,accountId:account.accountId,metadata:v.metadata,technical:t,subject:Object.freeze(subject)}));
+    if(!exact(verdict,['decision','binding','policyEvidenceSha256'])||verdict.decision!=='allow'||verdict.binding!==binding||!digest(verdict.policyEvidenceSha256))return err(403,'FLAG_POLICY_NOT_ADMITTED');
+    if(!current())return err(401,'SESSION_INVALID',{'WWW-Authenticate':'Bearer'});
+    const validationDigest=hash(t),policyDigest=hash({binding,policyEvidenceSha256:verdict.policyEvidenceSha256});
+    const reservationId=await ops.reserveFlagUpload(v.metadata,t,session.governanceRevision,validationDigest,policyDigest);
+    return {t,validationDigest,policyDigest,reservationId};
+   });
+   if(prepared instanceof Response)return prepared;
+   // The reservation transaction must commit before this second transaction
+   // may touch storage. If it fails, reconciliation can still find the digest.
+   return await repository.withAccount(session.accountId,async(account,ops)=>{
+    const denied=checkAccount(account);if(denied)return denied;
+    const {t,validationDigest,policyDigest,reservationId}=prepared;
+    const actualReservation=await ops.reserveFlagUpload(v.metadata,t,session.governanceRevision,validationDigest,policyDigest);
+    if(actualReservation!==reservationId)throw Error('RESERVATION_ID_MISMATCH');
+    if(!current())return err(401,'SESSION_INVALID',{'WWW-Authenticate':'Bearer'});
+    const receipt=store.stageFlag(v.bytes);
+    const actual=store.readFlag(t);
+    if(receipt.sha256!==t.sha256||receipt.bytes!==t.bytes||hash(receipt.technical)!==hash(t)||!actual.bytes.equals(v.bytes)||hash(actual.receipt)!==hash(receipt))throw Error('STORAGE_BINDING_FAILED');
+    if(!current())return err(401,'SESSION_INVALID',{'WWW-Authenticate':'Bearer'});
+    const flagId=await ops.finalizeFlagUpload(reservationId,hash(receipt));
+    return json({schemaVersion:1,flagId,assetSha256:t.sha256});
+   });
+  }catch(e){if(e?.code==='23514'&&Object.hasOwn(domain,e.message))return err(domain[e.message],e.message);return err(503,'COMMUNITY_UNAVAILABLE');}
+ };
+}

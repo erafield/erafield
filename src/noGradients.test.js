@@ -15,7 +15,13 @@ import { fileURLToPath } from "node:url";
 // pattern, an effect on the map itself, or an actual color-space control.
 // The HSV plane and hue track visualize selectable color data, not decorative
 // panel or button chrome. Only their exact declarations are excepted.
+// erafield preserves the reviewed R11 atlas artwork (DESIGN1_R11_20261207).
+// Only the exact four existing artwork declarations qualify; operational chrome stays flat.
 const ALLOWED = [
+  {"file":"src/Game/GameUI/atlasCampaignLoading.css","exact":".ef-loading-editorial { display:grid; grid-template-rows:minmax(0,1.12fr) auto auto; align-items:center; gap:clamp(12px,2.1vh,38px); padding:clamp(20px,3.8vh,64px) clamp(20px,3vw,90px) clamp(18px,3vh,48px); box-sizing:border-box; min-width:0; min-height:0; overflow:auto; position:relative; z-index:1; background:radial-gradient(ellipse at 50% 24%,#172b2e,#101f23 67%); border-right:1px solid #c5aa6b99; }","why":"Accepted R11 full-screen atlas editorial atmospheric artwork; not reusable panel chrome."},
+  {"file":"src/Game/GameUI/atlasCampaignLoading.css","exact":".ef-loading-map { position:relative; min-width:0; min-height:0; overflow:hidden; display:grid; place-items:center; isolation:isolate; background-color:#20383e; background-image:repeating-linear-gradient(0deg,#c7bca806 0 1px,transparent 1px 5px),radial-gradient(ellipse at 53% 42%,#3f6466,#20383e 68%,#14292f 100%); }","why":"Accepted R11 atlas map pane paper grain and atmosphere."},
+  {"file":"src/Game/GameUI/atlasCampaignLoading.css","exact":".ef-loading-map::after { content:\"\"; position:absolute; inset:0; pointer-events:none; background:repeating-linear-gradient(115deg,#e9e1d207 0 1px,transparent 1px 5px),linear-gradient(90deg,#101f2340,transparent 10%),radial-gradient(ellipse at 51% 45%,transparent 35%,#101f2355 100%); }","why":"Accepted R11 atlas map artwork shading and engraving."},
+  {"file":"src/Game/GameUI/AtlasCampaignLoading.jsx","exact":"<defs><radialGradient id={halo}><stop offset=\"0\" stopColor=\"#ffe4ae\" stopOpacity=\".23\"/><stop offset=\"1\" stopColor=\"#ffe4ae\" stopOpacity=\"0\"/></radialGradient></defs>","why":"Accepted R11 cartographic capital-marker halo; not a control surface."},
   { file: "src/Game/GameUI/libraryBar.jsx", has: "accentColor}", why: "the Accent of a scenario or a game" },
   { file: "src/Game/GameUI/chat.jsx", has: "${share}%, rgba(255,255,255,0.05) ${share}%", why: "a poll's bar: two flat colours, a hard edge where the share ends" },
   { file: "src/Game/Map/World.jsx", has: "radial-gradient(circle, #fff 0 7%", why: "the flash of a strike on the map, not a surface" },

@@ -29,7 +29,11 @@ test("N023 political authored scenario and game portability, atomic turn persist
     {id:"dissolution",date:second,text:"Civic dissolves.",impactRows:[{type:"dissolve_party",polity:country,partyId:"civic"},{type:"vacate_office",polity:country,office:"headOfState"}]}
   ]);
   const scenario=store.createScenario({name:"Political QA"}).scenario.id;
-  store.updateScenario(scenario,{world,features:{worldDirection:{scriptedEvents:beats}}});
+  const fixture=store.exportScenarioBundle(scenario);
+  fixture.data.world=world;
+  fixture.data.game={country,startDate:origin,gameDate:origin,round:1};
+  store.updateScenarioFromBundle(scenario,fixture);
+  store.updateScenario(scenario,{features:{worldDirection:{scriptedEvents:beats}}});
   const scenarioClone=store.importScenarioBundle(JSON.parse(JSON.stringify(store.exportScenarioBundle(scenario)))).scenario.id;
   const stored=store.getScenarioDetails(scenarioClone).scenario.features.worldDirection.scriptedEvents;
   assert.deepEqual(stored,beats);

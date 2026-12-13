@@ -214,6 +214,7 @@ const renameGroupKey = (groups, from, to) => {
   const own = Object.keys(groups).find((key) => samePolityName(key, from));
   const forces = Object.keys(groups).filter((key) => isRecord(groups[key]) && samePolityName(str(groups[key].owner), from));
   if (!own && forces.length === 0) return groups;
+  if (own) refuseClash(groups, own, to);
   const out = {};
   for (const [key, value] of Object.entries(groups)) {
     if (key !== own) {
@@ -242,6 +243,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   const one = (value) => mapName(value, fromKey, to);
   put("regionOwnershipOverrides", mapValues(world?.regionOwnershipOverrides, fromKey, to));
   put("regionSovereigntyOverrides", mapValues(world?.regionSovereigntyOverrides, fromKey, to));
+  put("nativeStatsUnallocatedComponents", mapRows(world?.nativeStatsUnallocatedComponents, row=>({...row,sourceOwner:one(row.sourceOwner)})));
   put("regionClaimants", mapValues(world?.regionClaimants, fromKey, to));
   put("units", mapRows(world?.units, (unit) => ({ ...unit, ownerCode: one(unit.ownerCode) })));
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
@@ -305,7 +307,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("warWeariness", mapRows(world?.warWeariness, (row) => ({ ...row, country: one(row.country) })));
   put("warResources", mapRows(world?.warResources, (row) => ({ ...row, country: one(row.country) })));
   put("attrition", mapRows(world?.attrition, (row) => ({ ...row, country: one(row.country) })));
-  for (const field of ["countryStats", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
+  for (const field of ["countryStats", "countryStatsHistory", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
     put(field, mapKeys(world?.[field], fromKey, to));
   }
   put("politicalActors", rekeyPoliticalActors(world?.politicalActors, fromKey, to));
@@ -346,8 +348,28 @@ export const renamePolityInColors = (colors, from, to) => mapKeys(colors, from, 
 // before (an undo or Intervene applying the turn again). It stays.
 export const renamePolityInFlags = (flags, from, to) => (
   isRecord(flags) && !Object.keys(flags).some((key) => samePolityName(key, from)) ? flags : mapKeys(flags, from, to));
-export const renamePolityInGame = (game, from, to) =>
-  (isRecord(game) && samePolityName(game.country, from) ? { ...game, country: to } : game);
+export const renamePolityInGame = (game, from, to) => {
+  if (!isRecord(game)) return game;
+  const countryChanged = samePolityName(game.country, from);
+  const nextCountry = countryChanged ? to : game.country;
+  const control = game.playerControl;
+  let nextControl = control;
+  if (isRecord(control) && Array.isArray(control.formerCountries)) {
+    const mapped = control.formerCountries
+      .map((name) => mapName(name, from, to))
+      .filter((name) => name && !samePolityName(name, nextCountry));
+    const deduped = [];
+    for (const name of mapped) {
+      if (!deduped.some((existing) => samePolityName(existing, name))) deduped.push(name);
+    }
+    if (deduped.length !== control.formerCountries.length
+      || deduped.some((name, index) => name !== control.formerCountries[index])) {
+      nextControl = { ...control, formerCountries: deduped };
+    }
+  }
+  if (!countryChanged && nextControl === control) return game;
+  return { ...game, country: nextCountry, ...(nextControl !== control ? { playerControl: nextControl } : {}) };
+};
 export const renamePolityInChats = (chats, from, to) =>
   mapRows(chats, (chat) => ({
     ...chat,
@@ -364,6 +386,10 @@ export const renamePolityInChats = (chats, from, to) =>
 export const renamePolityInActions = (actions, from, to) =>
   mapRows(actions, (action) => ({
     ...action,
+    ...(action.ownerCode !== undefined ? { ownerCode: mapName(action.ownerCode, from, to) } : {}),
+    ...(isRecord(action.fiscalApproval) && samePolityName(action.fiscalApproval.owner, from)
+      ? { fiscalApproval: { ...action.fiscalApproval, owner: to } }
+      : {}),
     participants: mapList(action.participants, from, to),
     invitees: mapList(action.invitees, from, to),
   }));

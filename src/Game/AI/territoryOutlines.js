@@ -16,69 +16,8 @@
 // 90 km from the border") and would not be fine for anything mechanical. Nothing
 // mechanical uses it.
 
-import {
-  JSON_URLS,
-  PMTILES_ARCHIVES,
-  decodeVectorTile,
-  getPmtilesArchive,
-  readJson,
-  resolveCountryDisplayName,
-} from "../../runtime/assets.js";
-import { tilePointToLngLat } from "../GameUI/eventFocus.js";
-import { createTerritoryIndex, outlinesFromGeojson, selectTerritoryOutlines } from "./forcePosture.js";
-
-let outlinesPromise = null;
-let outlinesKey = "";
-
-// regionId -> { country, countryCode, rings: [[lng, lat], ...][] }
-const loadRegionOutlines = async () => {
-  const cacheKey = PMTILES_ARCHIVES.regions;
-  if (outlinesPromise && outlinesKey === cacheKey) return outlinesPromise;
-  outlinesKey = cacheKey;
-
-  outlinesPromise = (async () => {
-    const outlines = new Map();
-    try {
-      const pmtiles = getPmtilesArchive(cacheKey);
-      const tileData = await pmtiles.getZxy(0, 0, 0);
-      if (!tileData?.data) return outlines;
-
-      const tile = await decodeVectorTile(tileData.data);
-      const layer = tile.layers?.regions;
-      if (!layer) return outlines;
-      const extent = layer.extent || 4096;
-
-      for (let index = 0; index < layer.length; index += 1) {
-        const feature = layer.feature(index);
-        const props = feature.properties ?? {};
-        const id = props.GID_1 || props.gid_1 || props.HASC_1 || props.fid;
-        if (!id) continue;
-
-        const rings = [];
-        for (const ring of feature.loadGeometry() ?? []) {
-          if (!ring?.length) continue;
-          rings.push(ring.map((point) => tilePointToLngLat(point.x, point.y, extent)));
-        }
-        if (rings.length === 0) continue;
-
-        outlines.set(String(id), {
-          country: resolveCountryDisplayName(
-            props.COUNTRY || props.Country || props.country,
-            props.GID_0 || props.gid_0 || "",
-          ),
-          countryCode: props.GID_0 || props.gid_0 || "",
-          rings,
-        });
-      }
-    } catch (error) {
-      // Advisory colour only — never let a tile read break a prompt build.
-      console.warn("[ai] could not read region outlines for force posture:", error);
-    }
-    return outlines;
-  })();
-
-  return outlinesPromise;
-};
+import { JSON_URLS, readJson } from "../../runtime/assets.js";
+import { createTerritoryIndex, outlinesFromGeojson } from "./forcePosture.js";
 
 // The scenario's own regions GeoJSON, as the map already parsed it (shared, not
 // cloned), turned into outlines once per parsed file: a new file after a
@@ -86,7 +25,7 @@ const loadRegionOutlines = async () => {
 const scenarioOutlinesByFile = new WeakMap();
 const loadScenarioOutlines = async () => {
   const geojson = await readJson(JSON_URLS.regionsGeojson, { defaultValue: null, clone: false }).catch(() => null);
-  if (!geojson || typeof geojson !== "object") return new Map();
+  if (!geojson || typeof geojson !== "object") return null;
   if (!scenarioOutlinesByFile.has(geojson)) scenarioOutlinesByFile.set(geojson, outlinesFromGeojson(geojson));
   return scenarioOutlinesByFile.get(geojson);
 };
@@ -103,11 +42,7 @@ const loadScenarioOutlines = async () => {
  */
 export const buildTerritoryIndex = async (world, { owners = [] } = {}) =>
   createTerritoryIndex(
-    await selectTerritoryOutlines({
-      world,
-      scenarioOutlines: await loadScenarioOutlines(),
-      loadStockOutlines: loadRegionOutlines,
-    }),
+    await loadScenarioOutlines(),
     world,
     { owners },
   );

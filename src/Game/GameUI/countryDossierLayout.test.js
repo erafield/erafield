@@ -187,7 +187,7 @@ test("a compact rectangular view switch stays below the displayed chart or bloc 
 test("Country toolbar follows opt-in palette and retains original styling as CSS fallback", () => {
   assert.match(css, /\.oh-country-dossier-toolbar\s*\{[\s\S]*?background: var\(--oh-ui-header, rgba\(10, 16, 25, \.74\)\);/);
   assert.match(drawer, /aria-hidden="true" style=\{\{ color: "var\(--oh-ui-accent, #8ecbe8\)"/);
-  assert.match(drawer, /color: "var\(--oh-ui-text, #d7e5f0\)"[\s\S]*?>Country<\/div>/);
+  assert.match(drawer, /color: "var\(--oh-ui-text, #d7e5f0\)"[\s\S]*?>\{"Country"\}<\/div>/);
   assert.match(css, /\.oh-country-dossier-toolbar\s*\{[\s\S]*?backdrop-filter: blur\(12px\)/,
     "toolbar must remain a legible translucent header in Original mode");
 });
@@ -249,4 +249,12 @@ test("government card does not invent an office for a generic leader",()=>{
   assert.doesNotMatch(politics,/government\.headOfState \|\| fallbackLeader/);
   assert.match(politics,/\{leader&&<div><small>Leader<\/small>/);
   assert.match(politics,/\{headOfGovernment&&<div><small>Head of government<\/small>/);
+});
+
+test("STATS9-001 country navigation wraps long labels at drawer width rather than only viewport width",()=>{
+  const buttonRule=css.match(/\.oh-country-dossier-tabs button\s*\{([^}]+)\}/)?.[1];
+  assert.ok(buttonRule);
+  assert.match(buttonRule,/white-space:\s*normal/);
+  assert.match(buttonRule,/overflow-wrap:\s*anywhere/);
+  assert.match(buttonRule,/text-align:\s*center/);
 });

@@ -192,10 +192,12 @@ test("a status's colour is the kind set with it, never read back out of its word
   assert.doesNotMatch(cheats, /startsWith\("Failed"\)/);
   assert.match(cheats, /const setStatus = useCallback\(\(text, kind = "ok"\) => setStatusLine\(\{ text: String\(text \?\? ""\), failed: kind === "error" \}\), \[\]\);/);
   assert.equal((cheats.match(/color: statusFailed \? "#fca5a5"/g) ?? []).length, 8, "every status line of the panel");
-  // Every failure the panel writes says so with its words.
-  const failures = cheats.match(/setStatus\((?:`Failed[^`]*`|"Failed[^"]*")[^\n]*\);/g) ?? [];
-  assert.ok(failures.length >= 12, `${failures.length} failures`);
-  for (const call of failures) assert.match(call, /, "error"\);$/, call);
+  // Direct failure calls include literal concatenations; conditional copies are checked separately.
+  const failures = cheats.match(/setStatus\((?:`Failed[^`]*`|"Failed[^"]*"(?:\s*\+\s*error\.message)?)[^\n]*\);/g) ?? [];
+  const conditionalFailures = cheats.match(/setStatus\(ok \? "[^"]+" : "Failed[^"]+", ok \? "ok" : "error"\);/g) ?? [];
+  assert.ok(failures.length + conditionalFailures.length >= 12, "all failure routes remain covered");
+  for (const call of failures) assert.match(call, /,\s*"error"\);$/, call);
+  assert.equal(conditionalFailures.length, 3);
   assert.match(cheats, /setStatusLine\(\{ text: `Failed to load game data: \$\{error\.message\}`, failed: true \}\);/);
   assert.equal((cheats.match(/ok \? "ok" : "error"\);/g) ?? []).length, 3, "a copy that failed");
 

@@ -139,5 +139,5 @@ test("the admin placement seam moves a unit and its station in one write", () =>
   const source = readFileSync(new URL("../Game/Map/unitsController.js", import.meta.url), "utf8");
   assert.match(source, /recenterPatrolOrders\(list, id, unit\.lng, unit\.lat\)/, "updateUnitAdmin recentres the station");
   assert.match(source, /pendingUnitOrders:\s*nextOrders/, "commit writes the orders beside the units");
-  assert.match(source, /return updateUnitAdmin\(id, \{ lng: nextLng, lat: nextLat \}\)/, "placeUnitAdmin goes through it");
+  assert.match(source, /return updateUnitAdmin\(id, \{ lng: nextLng, lat: nextLat \}, target\)/, "placeUnitAdmin goes through it");
 });

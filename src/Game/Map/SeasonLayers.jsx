@@ -13,7 +13,8 @@
 // and the scenario fights its wars with seasons and weather
 // (runtime/warSettings.js).
 
-import React, { useMemo } from "react";
+import { MIDNIGHT_PRESENTATION } from "./physicalAtlas.js";
+import React, { useEffect, useMemo, useState } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { MAP_SETTING_KEYS, useMapSettingDefaultOn } from "../../runtime/mapSettings.js";
@@ -37,10 +38,11 @@ const selectDate = (game) => String(game?.gameDate || game?.startDate || "");
 const TINT_OPACITY = ["interpolate", ["linear"], ["zoom"], 2, 0.18, 6, 0.14, 10, 0.1];
 // The picture is only a few hundred pixels round the world, so past z2 the map enlarges its tiles.
 const TINT_MAX_ZOOM = 2;
+const MIDNIGHT_TINT_OPACITY = ["interpolate", ["linear"], ["zoom"], 2, MIDNIGHT_PRESENTATION.seasonTint[0], 6, MIDNIGHT_PRESENTATION.seasonTint[1], 10, MIDNIGHT_PRESENTATION.seasonTint[2]];
 
 ensureSeasonTintProtocol();
 
-const SeasonLayers = ({ isGlobe = false }) => {
+const SeasonLayers = ({ isGlobe = false, midnight = false }) => {
   const { current: mapRef } = useMap();
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const switchedOn = useMapSettingDefaultOn(MAP_SETTING_KEYS.seasonsWeather);
@@ -61,17 +63,27 @@ const SeasonLayers = ({ isGlobe = false }) => {
     return made;
   }, [width, height]);
   // The picture for the date, drawn onto the canvas the map reads.
-  const drawn = useMemo(() => {
-    if (!shown || !canvas) return null;
+  const [drawn, setDrawn] = useState(null);
+  useEffect(() => {
+    if (!shown || !canvas) {
+      setDrawn(null);
+      return;
+    }
     const field = seasonTintField({ zones, date, width, height, topLat });
-    if (!field) return null;
+    if (!field) {
+      setDrawn(null);
+      return;
+    }
     const context = canvas.getContext("2d");
-    if (!context) return null;
+    if (!context) {
+      setDrawn(null);
+      return;
+    }
     const pixels = context.createImageData(width, height);
     pixels.data.set(field.data);
     context.putImageData(pixels, 0, 0);
     // (Each picture is tiles of its own: a new number in their address.)
-    return { number: setSeasonTintPicture(canvas, topLat) };
+    setDrawn({ number: setSeasonTintPicture(canvas, topLat) });
   }, [shown, canvas, zones, date, width, height, topLat]);
 
   useLayerOrder(map, LAYERS, Boolean(drawn));
@@ -90,7 +102,7 @@ const SeasonLayers = ({ isGlobe = false }) => {
         id="seasons-tint"
         type="raster"
         paint={{
-          "raster-opacity": TINT_OPACITY,
+          "raster-opacity": midnight ? MIDNIGHT_TINT_OPACITY : TINT_OPACITY,
           "raster-resampling": "linear",
           "raster-fade-duration": 0,
         }}

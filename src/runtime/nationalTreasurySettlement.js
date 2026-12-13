@@ -172,18 +172,20 @@ const normalizeCharges = (raw, fromDay, toDay, type) => {
 // One-off cash is not a rate, loan, Project charge or debt adjustment.
 // Identity is tied to the immutable account source, not its renameable owner.
 const exceptionalId = (account, row) => {
-  const data = JSON.stringify(["national-exceptional-v1", account.source.kind, account.source.id,
-    row.actionId, row.sourceEventId, row.date, row.deltaMinor]);
+  const data = JSON.stringify(row.sourceKind==="event"?
+    ["national-exceptional-event-v1",account.source.kind,account.source.id,row.sourceEventId,row.date,row.deltaMinor]:
+    ["national-exceptional-v1", account.source.kind, account.source.id,row.actionId, row.sourceEventId, row.date, row.deltaMinor]);
   return "exceptional-v1:" + Array.from(sha256(new TextEncoder().encode(data)), byte => byte.toString(16).padStart(2, "0")).join("");
 };
 const exceptionalOrder = (a, b) => dateOf(a.date) - dateOf(b.date)
-  || a.sourceEventId.localeCompare(b.sourceEventId, "en") || a.actionId.localeCompare(b.actionId, "en");
+  || a.sourceEventId.localeCompare(b.sourceEventId, "en") || (a.actionId??"").localeCompare(b.actionId??"", "en");
 const normalizeExceptionalRow = (account, row, fromDay, toDay, persisted) => {
-  exactKeys(row, ["actionId", "sourceEventId", "date", "deltaMinor", ...(persisted ? ["id"] : [])]);
+  const eventOnly=row?.sourceKind==="event";
+  exactKeys(row, [eventOnly?"sourceKind":"actionId", "sourceEventId", "date", "deltaMinor", ...(persisted ? ["id"] : [])]);
   const day = dateOf(row.date);
   if (day <= fromDay || day > toDay) fail("exceptional transaction outside accepted period");
   if (typeof row.deltaMinor !== "string" || !/^-?[1-9][0-9]{0,29}$/.test(row.deltaMinor)) fail("invalid exceptional cash delta");
-  const normalized = { actionId: identifier(row.actionId), sourceEventId: identifier(row.sourceEventId),
+  const normalized = { ...(eventOnly?{sourceKind:"event"}:{actionId:identifier(row.actionId)}), sourceEventId: identifier(row.sourceEventId),
     date: row.date, deltaMinor: row.deltaMinor };
   const id = exceptionalId(account, normalized);
   if (persisted && row.id !== id) fail("exceptional transaction identity conflicts with accepted content");
@@ -192,8 +194,9 @@ const normalizeExceptionalRow = (account, row, fromDay, toDay, persisted) => {
 const exceptionalSeen = (receipts, rateAmendments = []) => {
   const actions = new Set(), events = new Set(rateAmendments.map(row => row.sourceEventId));
   for (const receipt of receipts) for (const row of receipt.exceptionalTransactions ?? []) {
-    if (actions.has(row.actionId) || events.has(row.sourceEventId)) fail("duplicate exceptional transaction source");
-    actions.add(row.actionId); events.add(row.sourceEventId);
+    if ((row.actionId!==undefined&&actions.has(row.actionId)) || events.has(row.sourceEventId)) fail("duplicate exceptional transaction source");
+    if(row.actionId!==undefined)actions.add(row.actionId);
+    events.add(row.sourceEventId);
   }
   return { actions, events };
 };
@@ -204,13 +207,14 @@ const prepareExceptionalRows = (accounts, settlement, raw, fromDay, toDay) => {
   const seen = exceptionalSeen(settlement.receipts, settlement.rateAmendments);
   const owners = new Map(accounts.map((account, index) => [account.owner, index]));
   for (const item of raw) {
-    exactKeys(item, ["owner", "actionId", "sourceEventId", "date", "deltaMinor"]);
+    exactKeys(item, ["owner", item?.sourceKind==="event"?"sourceKind":"actionId", "sourceEventId", "date", "deltaMinor"]);
     const { owner, ...row } = item;
     const index = owners.get(identifier(owner));
     if (index === undefined) fail("exceptional transaction has no sourced account");
     const entry = normalizeExceptionalRow(accounts[index], row, fromDay, toDay, false);
-    if (seen.actions.has(entry.actionId) || seen.events.has(entry.sourceEventId)) fail("duplicate exceptional transaction source");
-    seen.actions.add(entry.actionId); seen.events.add(entry.sourceEventId);
+    if ((entry.actionId!==undefined&&seen.actions.has(entry.actionId)) || seen.events.has(entry.sourceEventId)) fail("duplicate exceptional transaction source");
+    if(entry.actionId!==undefined)seen.actions.add(entry.actionId);
+    seen.events.add(entry.sourceEventId);
     groups[index].push(entry);
   }
   for (const group of groups) group.sort(exceptionalOrder);
@@ -654,7 +658,7 @@ const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner)
 // Self-consistent altered fiscal receipts cannot misstate how much the N010
 // loan journal actually paid or serviced on each date. Untracked countries and
 // transactions dated before the explicit cash opening are not backfilled.
-const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFinance, resolveOwner) => {
+const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFinance, resolveOwner, { projectFinanceNormalized = false } = {}) => {
   const tracked = new Map();
   for (let index = 0; index < accounts.length; index += 1) {
     if (states[index].asOfDate !== accounts[index].cashAsOfDate) {
@@ -687,7 +691,10 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
   }
   const borrowers = new Map(), actualCosts = new Map(), actualService = new Map();
   const sovereignFacilities=new Map(),deposits=new Map((settlement.marketDraws??[]).map(row=>[row.drawId,row]));
-  for (const receipt of normalizeProjectFinance(projectFinance).receipts) {
+  const financeReceipts = projectFinanceNormalized
+    ? (projectFinance?.receipts ?? [])
+    : normalizeProjectFinance(projectFinance).receipts;
+  for (const receipt of financeReceipts) {
     if (exceptionalEvents.has(receipt.sourceEventId)) fail("exceptional transaction shares an N010 finance source");
     if (receipt.type === "authorize") {
       borrowers.set(receipt.facilityId, resolveOwner(receipt.borrower));
@@ -734,7 +741,7 @@ const assertFinanceReceiptIntegrity = (accounts, settlement, states, projectFina
 };
 
 export const normalizeNationalTreasurySettlement = (
-  accounts, settlement, resolveOwner = (owner) => owner, projectFinance,
+  accounts, settlement, resolveOwner = (owner) => owner, projectFinance, { projectFinanceNormalized = false } = {},
 ) => {
   // A legal polity rename changes the canonical owner token but never the
   // immutable source-derived receipt ID or its accepted cash transactions.
@@ -753,7 +760,7 @@ export const normalizeNationalTreasurySettlement = (
     }
     : settlement;
   const result = settlementSnapshot(accounts, rekeyed, resolveOwner);
-  assertFinanceReceiptIntegrity(accounts, result.settlement, result.states, projectFinance, resolveOwner);
+  assertFinanceReceiptIntegrity(accounts, result.settlement, result.states, projectFinance, resolveOwner, { projectFinanceNormalized });
   return result.settlement;
 };
 
@@ -791,12 +798,12 @@ export const appendNationalTreasuryAccount = (treasury, account, {
 // callback and the live campaign clock; no AI/world patch or scenario approval
 // string is authorization. Does not persist state or authenticate a reviewer.
 export const appendNationalTreasuryRateAmendment = (treasury, raw, {
-  gameDate, authorize, projectFinance,
+  gameDate, authorize, projectFinance, resolveOwner = (owner) => owner,
 } = {}) => {
   if (!treasury?.settlement || typeof authorize !== "function") fail("no authorized rate amendment command");
   exactKeys(raw, ["owner", "effectiveDate", "sourceEventId", "monthlyCashFlows"]);
-  const current = settlementSnapshot(treasury.accounts, treasury.settlement);
-  assertFinanceReceiptIntegrity(treasury.accounts, current.settlement, current.states, projectFinance, (owner) => owner);
+  const current = settlementSnapshot(treasury.accounts, treasury.settlement, resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts, current.settlement, current.states, projectFinance, resolveOwner);
   dateOf(gameDate);
   if (current.states.some((state) => state.asOfDate !== gameDate)) fail("rate amendment clock does not match accepted fiscal date");
   const owner = identifier(raw.owner), index = treasury.accounts.findIndex((account) => account.owner === owner);
@@ -812,7 +819,7 @@ export const appendNationalTreasuryRateAmendment = (treasury, raw, {
   const candidate = { id: rateId(account, entry), ...entry };
   const result = settlementSnapshot(treasury.accounts, {
     ...current.settlement, rateAmendments: [...(current.settlement.rateAmendments ?? []), candidate],
-  });
+  }, resolveOwner);
   if (authorize(structuredClone(candidate), structuredClone(account)) !== true) fail("rate amendment mandate refused");
   return { ...treasury, settlement: result.settlement };
 };
@@ -844,11 +851,11 @@ export const appendMarketTreasuryDraw = (treasury,{gameDate,financeBefore,financ
 // against actual accepted Agreement lifecycle execution. No caller in
 // gameplay uses this command yet. No generic World patch or AI authorization.
 export const appendNationalTreasuryAgreementBoundary=(treasury,occurrences,{
-  gameDate,authorize,projectFinance,externalNames,resolveOwner,funding=[],
+  gameDate,authorize,projectFinance,externalNames,resolveOwner=owner=>owner,funding=[],
 }={})=>{
   if(!treasury?.settlement||typeof authorize!=="function")fail("no authorized Agreement boundary command");
-  const current=settlementSnapshot(treasury.accounts,treasury.settlement);
-  assertFinanceReceiptIntegrity(treasury.accounts,current.settlement,current.states,projectFinance,owner=>owner);
+  const current=settlementSnapshot(treasury.accounts,treasury.settlement,resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts,current.settlement,current.states,projectFinance,resolveOwner);
   dateOf(gameDate);
   if(current.states.some(s=>s.asOfDate!==gameDate))fail("Agreement boundary clock mismatch");
   const boundaries=current.settlement.agreementBoundaries??[];
@@ -860,7 +867,7 @@ export const appendNationalTreasuryAgreementBoundary=(treasury,occurrences,{
     date:gameDate,occurrences:sources,reparationRows:latest?.toDate===gameDate?latest.rows:[],funding});
   if(authorize(structuredClone(result.entry))!==true)fail("Agreement boundary mandate refused");
   const validated=settlementSnapshot(treasury.accounts,{...current.settlement,
-    agreementBoundaries:[...boundaries,result.entry]});
+    agreementBoundaries:[...boundaries,result.entry]},resolveOwner);
   return {...treasury,settlement:validated.settlement};
 };
 
@@ -972,6 +979,18 @@ export const fiscalReparationHistory = treasury => {
 export const fiscalAgreementProgress = treasury => {
   if(!treasury?.settlement?.agreementBoundaries?.length)return emptyAgreementBoundaryState();
   return settlementSnapshot(treasury.accounts,treasury.settlement).agreementProgress;
+};
+export const fiscalTreasuryReplay = (treasury) => {
+  if (!treasury?.settlement) return null;
+  const { states, agreementProgress } = settlementSnapshot(treasury.accounts, treasury.settlement);
+  return {
+    balances: states.map((state, index) => ({
+      owner: treasury.accounts[index].owner,
+      asOfDate: state.asOfDate,
+      liquidCashMinor: minorOut(state.cash),
+    })),
+    agreementProgress,
+  };
 };
 export const fiscalCashBalances = (treasury) => {
   if (!treasury?.settlement) return null;

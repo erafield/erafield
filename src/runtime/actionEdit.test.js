@@ -112,7 +112,7 @@ test("the Actions panel edits the order in place, through the host's reword in a
   // Never withdrawn and queued again.
   assert.doesNotMatch(handler, /"unorder"|"order"|\.filter\(|\[\.\.\.actions,/);
   // The row's Edit button is disabled, with its reason as its tooltip.
-  assert.match(panel, /disabled=\{Boolean\(editBlock\)\}\s*title=\{editBlock \|\| "Edit action"\}/);
+  assert.match(panel, /disabled=\{Boolean\(editBlock\) \|\| editingElsewhere\}\s*title=\{editBlock \|\| "Edit action"\}/);
 });
 
 // The review of 2026-11-19: the panel saved its whole list from what it last

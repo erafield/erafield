@@ -154,3 +154,29 @@ test("rows a record keeps in stores of their own move in the same transaction, o
   assert.deepEqual(rows(STORES.games), ["saga"]);
   assert.deepEqual(rows(STORES.trash), []);
 });
+
+test("a blocked open that later succeeds closes its abandoned handle without invalidating the retry",async()=>{
+  const saved=globalThis.indexedDB,requests=[];
+  globalThis.indexedDB={open:()=>{const r={};requests.push(r);return r;}};
+  const isolated=await import("./idb.js?r6-blocked-open");
+  try {
+    const first=isolated.idbGet(isolated.STORES.kv,"first");
+    const refused=assert.rejects(first,/blocked/);
+    requests[0].onblocked();await refused;
+    const second=isolated.idbGet(isolated.STORES.kv,"second");
+    assert.equal(requests.length,2);
+    let abandonedClosed=0;
+    requests[0].result={close:()=>{abandonedClosed++;}};
+    requests[0].onsuccess();
+    assert.equal(abandonedClosed,1,"late connection must be closed");
+    // A later old error/version event must not evict the retry promise.
+    requests[0].result.onversionchange?.();
+    requests[0].error=new Error("old error");requests[0].onerror();
+    const third=isolated.idbGet(isolated.STORES.kv,"third");
+    assert.equal(requests.length,2,"both readers share the live retry");
+    const handle=await new Promise((resolve,reject)=>{const r=saved.open(DB,5);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+    requests[1].result=handle;requests[1].onsuccess();
+    await Promise.all([second,third]);
+    assert.equal(requests.length,2);
+  }finally{globalThis.indexedDB=saved;}
+});

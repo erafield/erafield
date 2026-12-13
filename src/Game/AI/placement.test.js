@@ -334,19 +334,20 @@ const modernDay = {
     },
 };
 const MOSCOW = [37.596, 55.779];
-const SEVASTOPOL = [33.498, 44.583];
+const SAINT_PETERSBURG = [30.3158, 59.9398];
 
 test("Modern Day: a Russian fleet put by Moscow has no sea in reach, and is put to sea off Russia's own coast", () => {
     assert.equal(nearestSea(MOSCOW, modernDay), null, "no open water within 400 km: the dead end the squadron met");
-    const waters = homeWaters("Russia", modernDay, { near: MOSCOW, seed: hashText("ru-bsf-squadron") });
+    const waters = homeWaters("Russian Federation", modernDay, { near: MOSCOW, seed: hashText("ru-bsf-squadron") });
     assert.ok(waters, "Russia has a coast");
     assert.equal(modernDay.regionAt([waters.lng, waters.lat]), null, "the point is open water");
-    const shore = MODERN_DAY_ROWS.find((row) => row.name === waters.coast && row.owner === "Russia");
+    const shore = MODERN_DAY_ROWS.find((row) => row.name === waters.coast && row.owner === "Russian Federation");
     assert.ok(shore, `${waters.coast} is a Russian region`);
     assert.ok(distanceKm([waters.lng, waters.lat], MOSCOW) < 800, "the nearest of Russia's shores, not its far one");
     // Told a place on its own coast, that is the coast it is off.
-    const home = homeWaters("Russia", modernDay, { near: SEVASTOPOL });
-    assert.ok(distanceKm([home.lng, home.lat], SEVASTOPOL) < 80, `off Sevastopol, not ${home.lng},${home.lat}`);
+    assert.equal(modernDay.regionAt(SAINT_PETERSBURG)?.owner,"Russian Federation");
+    const home = homeWaters("Russian Federation", modernDay, { near: SAINT_PETERSBURG });
+    assert.ok(home && distanceKm([home.lng, home.lat], SAINT_PETERSBURG) < 80, `off Saint Petersburg, not ${home.lng},${home.lat}`);
     assert.equal(modernDay.regionAt([home.lng, home.lat]), null);
 });
 

@@ -271,7 +271,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
       ...(facility
         ? {
           sourceId: ["draw","extendEligibility"].includes(nextMode) ? facility.terms.sourceEventId : "",
-          projectId: facility.terms.projectIds.length === 1 ? facility.terms.projectIds[0] : "",
+          projectId: nextMode !== "extendEligibility" && facility.terms.projectIds.length === 1 ? facility.terms.projectIds[0] : "",
         }
         : {}),
       bucketId: bucket?.id || "",
@@ -452,7 +452,10 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
   const mayEdit = Boolean(review && !stale && !busy && !aiBusy);
   const blockedReason=stale?uiString("Refresh before confirming any financial record."):busy||aiBusy?uiString("Saving..."):"";
   const means = review ? ownerMeans(review.world, review.actor, review.world.projects, review.actor) : null;
-  const treasuryView=review&&!stale?nationalTreasuryView(review.world,review.game):null;
+  const treasuryView=useMemo(
+    ()=> (review&&!stale?nationalTreasuryView(review.world,review.game):null),
+    [review,stale],
+  );
   const fundingProjection=useMemo(()=>{
     if(!review||stale)return null;
     try{return projectFundingProjection(review.world,review.actor,review.world.projects,review.actor,review.game.gameDate);}
@@ -465,9 +468,9 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
     .sort((a,b) => compareGameDates(a.terms.maturity,b.terms.maturity))[0];
   const history=useMemo(()=>{
     if(!review||stale||snapshotError||tab!=="history")return null;
-    if(nationalTreasuryView(review.world,review.game).status==="clock-mismatch")return null;
+    if(treasuryView?.status==="clock-mismatch")return null;
     return governmentFinanceHistory(review.world,review.game);
-  },[review,stale,snapshotError,tab]);
+  },[review,stale,snapshotError,tab,treasuryView]);
   const historyLabels={marketLoanProceeds:"Government loan proceeds",revenue:"Government revenue",ordinary:"Ordinary government spending",exceptionalIncome:"One-off income",exceptionalExpenditure:"One-off expenditure",reparationIncome:"Reparations received",reparationExpenditure:"Reparations paid",agreementIncome:"Agreement payments received",agreementExpenditure:"Agreement payments paid",project:"Project payment",service:"Debt repayment",authorize:"Loan agreement",draw:"Restricted loan disbursement",allocate:"Funds reserved for project",release:"Released reserved funds",return:"Returned loan funds",cost:"Restricted project payment",extendEligibility:"Eligible Project added",restrictedExpense:"Restricted government expenditure"};
   const closeView = () => {
     if (committingRef.current) return false;
@@ -509,7 +512,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
           <strong style={{ fontSize: "1.1rem" }}>{uiString("Government Finances")}</strong>
           <div style={mutedStyle}>{uiString("Your government cash, spending and funding")}</div>
         </div>
-        <button style={buttonStyle} disabled={committingRef.current} onClick={closeView}>Back to projects</button>
+        <button style={buttonStyle} disabled={busy} onClick={closeView}>Back to projects</button>
       </header>
 
       <main style={{ padding: "1rem 1.1rem", display: "grid", gap: "0.85rem", fontSize: "0.88rem" }}>
@@ -685,11 +688,11 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                   <strong>{uiString(historyLabels[row.kind]||row.kind)}</strong>
                   {row.amountMinor!==null&&<strong data-no-translate>{formatFiscalMinor(row.amountMinor,displayCurrency)}</strong>}
                 </div>
-                <span data-no-translate style={mutedStyle}>{row.fromDate?row.fromDate+" - ":""}{row.date}{name?" ? "+name:""}</span>
+                <span data-no-translate style={mutedStyle}>{row.fromDate?row.fromDate+" - ":""}{row.date}{name?" · "+name:""}</span>
                 {row.expensePurpose&&<span style={mutedStyle} data-no-translate>{row.expensePurpose}</span>}
                 {row.modeledForeignFunding&&<span style={mutedStyle}>{uiString("Modeled foreign debt funding")}</span>}
                 {row.scope==="financing"&&<span style={mutedStyle}>{uiString("Financing record; not a recorded Treasury cash movement.")}</span>}
-                {row.restrictedMinor&&BigInt(row.restrictedMinor)>0n&&<span style={mutedStyle}>{uiString("Restricted loan-funded portion")}: <span data-no-translate>{formatFiscalMinor(row.restrictedMinor,displayCurrency)}</span> ? {uiString("Change in liquid cash")}: <span data-no-translate>{formatFiscalMinor(row.cashDeltaMinor,displayCurrency)}</span></span>}
+                {row.restrictedMinor&&BigInt(row.restrictedMinor)>0n&&<span style={mutedStyle}>{uiString("Restricted loan-funded portion")}: <span data-no-translate>{formatFiscalMinor(row.restrictedMinor,displayCurrency)}</span> · {uiString("Change in liquid cash")}: <span data-no-translate>{formatFiscalMinor(row.cashDeltaMinor,displayCurrency)}</span></span>}
                 <div style={flexStyle}>
                   {projectExists&&onOpenProject&&<button style={buttonStyle} onClick={()=>onOpenProject(row.projectId)}>{uiString("View project")}</button>}
                   {row.facilityIds?.map(id=>{
@@ -704,7 +707,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
 
           </>
         )}
-        {review&&mode==="market"&&<MarketBorrowingPanel review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} onAccept={commitMarket} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
+        {review&&mode==="market"&&<MarketBorrowingPanel key={`${review.stamp?.campaignId||""}:${review.stamp?.actor||""}:${displayCurrency}`} review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} busy={busy||aiBusy} onAccept={commitMarket} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
         {review&&mode==="recorded"&&<RecordedLoanPanel review={review} displayCurrency={displayCurrency} mayEdit={mayEdit} blockedReason={blockedReason} busy={busy||aiBusy} status={status} onRefresh={stale?refresh:null} projects={projects} lenderOptions={lenderOptions} onAccept={commitRecorded} onBack={()=>{setMode("list");setTab("overview");}} styles={{cardStyle,buttonStyle,fieldStyle,mutedStyle,flexStyle,gridStyle}}/>}
         {review && mode !== "list" && mode!=="market" && mode!=="recorded" && (
           <>
@@ -908,7 +911,6 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
             </label>
             {(!confirmed||(needsSource&&!sourceEvent))&&<div role="status" style={{...mutedStyle,color:"var(--oh-ui-danger, #f87171)"}}>{uiString("Required or invalid:")} {needsSource&&!sourceEvent&&uiString("Select source event")} {!confirmed&&<span> {uiString(mode==="restrictedExpense"?"Confirm this recorded expenditure fits the earmark and has not been accounted for elsewhere.":mode==="extendEligibility"?"Confirm this Project fits the original recorded earmark.":needsSource?"I confirm the recorded source establishes consent and the exact terms or actual payment specified here. I authorize this accounting record for my government.":"I authorize this exact allocation change for my government.")}</span>}</div>}
             {blockedReason&&<div role="status" style={{...mutedStyle,color:"var(--oh-ui-danger, #f87171)"}}>{blockedReason}{stale&&!busy&&!aiBusy&&<button type="button" style={buttonStyle} onClick={async()=>{switchMode("list");await refresh();}}>{uiString("Refresh record")}</button>}</div>}
-            {status&&<div role="status" style={{...mutedStyle,color:"var(--oh-ui-danger, #f87171)"}}>{status}</div>}
             <button
               style={{ ...buttonStyle, fontWeight: 800 }}
               disabled={!mayEdit || !confirmed || (needsSource && !sourceEvent)}

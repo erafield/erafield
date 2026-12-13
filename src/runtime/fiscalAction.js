@@ -29,9 +29,9 @@ export function fiscalActionPrompt(action){
   return " [Approved fiscal limit: "+metric+" "+maxDeltaMinor+" signed USD-2026 cents"
     +(metric==="cashDeltaMinor"?" once, positive income/negative expense":" per 30 days")+"]";
 }
-export function fiscalActionDirective(actions,priorEvents=[],treasury=null){
+export function fiscalActionDirective(actions,priorEvents=[],treasury=null,game=null){
   const answered=new Set(priorEvents.map(event=>event.fiscalOutcome?.actionId).filter(Boolean));
-  const pending=actions.filter(action=>action.status==="planned"&&action.fiscalIntent&&!answered.has(action.id));
+  const pending=actions.filter(action=>action.status==="planned"&&action.fiscalIntent&&!answered.has(action.id)&&(!game||isApprovedFiscalAction(action,game)));
   if(!pending.length)return "";
   const scheduled=treasury?.pendingRates?.at(-1);
   const rates=scheduled?.monthlyCashFlows??treasury?.monthlyCashFlows;
@@ -72,12 +72,15 @@ export function approveManualFiscalAction({action,draft,game,campaignId,approval
   const fiscalApproval=normalizeManualFiscalApproval({owner:game.country,date:game.gameDate,round:game.round,revision:revision(game),terms:approvalTerms(action,fiscalIntent)});
   return {...action,source:"reviewed-fiscal",fiscalIntent,fiscalApproval};
 }
-export function isApprovedFiscalAction(action,game){
+export function isApprovedFiscalAction(action,game,resolve=null){
   if(action?.source==="advisor")return true;
   if(action?.source!=="reviewed-fiscal"||!validScope(game))return false;
   try{
     const approval=normalizeManualFiscalApproval(action.fiscalApproval),intent=normalizeFiscalIntent(action.fiscalIntent);
-    return approval.owner===game.country&&approval.revision===revision(game)&&approval.round<=game.round
+    const sameOwner=typeof resolve==="function"
+      ? resolve(approval.owner)===resolve(game.country)
+      : approval.owner===game.country;
+    return sameOwner&&approval.revision===revision(game)&&approval.round<=game.round
       &&compareGameDates(approval.date,game.gameDate)<=0&&approval.terms===approvalTerms(action,intent);
   }catch{return false;}
 }

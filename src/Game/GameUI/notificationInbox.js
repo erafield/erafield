@@ -1,4 +1,5 @@
 /*! Presentation of existing diplomatic unread state, not a new mail ledger. */
+import { isPrivateCouncilChat } from "../../runtime/institutionChatVisibility.js";
 export const chatMessageCount = chat => chat?.messages?.length ?? 0;
 export const isChatUnread = (chat, seen) => {
     if (!seen) return false;
@@ -17,6 +18,7 @@ export const unreadNotificationItems = (orderedOpenChats, seen, gameKey) =>
         const message = messages.at(-1);
         return {
             id: "thread:"+String(chat.id), chatId: String(chat.id), gameKey,
+            workspace: isPrivateCouncilChat(chat) ? "institutions" : "chat",
             sender: foreignChatSender(chat, message && isIncomingDiplomaticMessage(message) ? message : null),
             preview: notificationPreview(message), gameDate: String(message?.time ?? ""),
             readCount: messages.length, source: "unread-thread",

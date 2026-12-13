@@ -24,7 +24,7 @@ const run = (body) => {
   roots.push(root);
   const script = `const store = await import(${JSON.stringify(STORE_URL)});\n${body}`;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
-    encoding: "utf8",
+    encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, OH_DATA_DIR: root },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -60,7 +60,7 @@ test("an editor save made after turns were played keeps the turns", () => {
       worldPatch: { labelFont: "Georgia" },
     });
     const saved = store.getGameDetails("saga");
-    ${report(`{ openedRound: opened.data.game.round ?? null, name: saved.game.name, game: saved.data.game, world: saved.data.world }`)}
+    ${report(`{ openedRound: opened.data.game.round ?? null, name: saved.game.name, game: { round: saved.data.game.round, gameDate: saved.data.game.gameDate, country: saved.data.game.country }, world: { regionOwnershipOverrides: { r1: saved.data.world.regionOwnershipOverrides.r1 }, polityOverrides: { "Norse Kingdom": saved.data.world.polityOverrides["Norse Kingdom"] }, labelFont: saved.data.world.labelFont } }`)}
   `);
 
   assert.equal(result.name, "Saga of the North");

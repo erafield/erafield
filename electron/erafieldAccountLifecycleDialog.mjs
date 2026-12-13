@@ -1,0 +1,210 @@
+// Production account lifecycle. All credentials, OTPs, challenges and provider
+// SDK calls remain inside the isolated credential window and trusted main.
+import {randomUUID} from "node:crypto";
+import {fileURLToPath} from "node:url";
+const channel="erafield:account-lifecycle-dialog:action";
+const documentUrl=new URL("./erafieldAccountLifecycle.html",import.meta.url).href;
+const preload=fileURLToPath(new URL("./erafieldAccountLifecyclePreload.cjs",import.meta.url));
+const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const email=v=>typeof v==="string"&&Buffer.byteLength(v,"utf8")<=320&&v.includes("@")&&v===v.trim()&&!/[\x00-\x20\x7f]/.test(v);
+const password=v=>typeof v==="string"&&v.length>0&&Buffer.byteLength(v,"utf8")<=1024&&!v.includes("\0");
+const otp=v=>typeof v==="string"&&v.length===8&&/^[0-9]{8}$/.test(v);
+const name=v=>typeof v==="string"&&v.length>=3&&v.length<=24&&/^[A-Za-z0-9][A-Za-z0-9_]*[A-Za-z0-9]$/.test(v);
+const phaseOnly=v=>exact(v,["phase"])&&typeof v.phase==="string"?v.phase:"unavailable";
+const phase=p=>Object.freeze({phase:p});
+const navigation=new Set(["sign_in","sign_up","verify_signup","recover_request"]);
+const recoveryTerminal=new Set(["cancelled","expired","request_unconfirmed","verification_unconfirmed","reset_unconfirmed","password_reset_sign_in_required","revocation_unconfirmed","unavailable"]);
+const uncertain=new Set(["verification_unconfirmed","reset_unconfirmed","revocation_unconfirmed","unavailable","outcome_unknown"]);
+export function createAccountLifecycleActions({runtime,acquireChallenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,onComplete=()=>{}}={}){
+ if(!["signIn","signUp","verifySignupEmail","profileStatus","completeProfile","signOut"].every(k=>typeof runtime?.[k]==="function")||
+ typeof runtime?.sessionClient?.verify!=="function"||typeof acquireChallenge!=="function"||typeof validateNewPassword!=="function"||typeof onComplete!=="function"||
+ !Array.isArray(socialProviders)||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||
+ socialProviders.length&&![runtime.signInSocial,runtime.cancelSocial].every(f=>typeof f==="function")||typeof recoveryEnabled!=="boolean"||
+ recoveryEnabled&&!["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"].every(k=>typeof runtime[k]==="function"))throw Error("Invalid production account dialog composition.");
+ const providers=Object.freeze([...socialProviders]);
+ let screen="sign_in",pending=null,closed=false,initialized=false,challengeAbort=null,recoveryActive=false,socialActive=false,closePromise=null;
+ const result=p=>Object.freeze({phase:p,screen});
+ const fence=p=>{screen="fenced";return result(p);};
+ function complete(){screen="finished";onComplete(phase("signed_in_unverified"));return result("signed_in_unverified");}
+ async function checkProfile({initial=false}={}){
+  const v=await runtime.profileStatus();
+  if(closed)return result("outcome_unknown");
+  if(exact(v,["phase"])&&v.phase==="profile_required"){screen="profile";return result("profile_required");}
+  if(exact(v,["phase","username"])&&v.phase==="complete"&&name(v.username)){
+   const state=await runtime.sessionClient.verify();
+   if(closed)return result("outcome_unknown");
+   if(state?.phase==="verified"&&state.account?.emailVerified===true&&state.account?.profileComplete===true)return complete();
+   screen="profile_check";return result("profile_unconfirmed");
+  }
+  if(initial){screen="sign_in";return result("ready");}
+  screen="profile_check";return result("profile_unconfirmed");
+ }
+ async function challenge(fn){
+  const ac=new AbortController();challengeAbort=ac;
+  let token=null;
+  try{
+   const r=await acquireChallenge(ac.signal);
+   if(closed||ac.signal.aborted)return result("challenge_cancelled");
+   if(!exact(r,["phase","token"])||r.phase!=="solved"||typeof r.token!=="string"||!r.token.length||Buffer.byteLength(r.token,"utf8")>8192||/[\x00-\x20\x7f]/.test(r.token))return result(r?.phase==="expired"?"challenge_expired":r?.phase==="cancelled"?"challenge_cancelled":"challenge_unavailable");
+   token=r.token;challengeAbort=null;
+   return await fn(token);
+  }finally{token=null;if(challengeAbort===ac)challengeAbort=null;}
+ }
+ async function recoveryResult(v){
+  const p=phaseOnly(v);
+  if(p==="check_email"){screen="recover_code";recoveryActive=true;}
+  else if(p==="verification_denied"){screen="recover_code";recoveryActive=true;}
+  else if(p==="recovery_ready"){screen="recover_password";recoveryActive=true;}
+  else if(recoveryTerminal.has(p)){
+   recoveryActive=false;
+   if(uncertain.has(p))return fence(p);
+   screen="sign_in";
+  }else if(!["invalid_input","busy","recovery_in_progress"].includes(p))return fence("unavailable");
+  return result(p);
+ }
+ async function work(action,args){
+  if(action==="init"&&exact(args,[])&&!initialized){
+   initialized=true;const r=await checkProfile({initial:true});
+   return Object.freeze({...r,providers,recoveryEnabled});
+  }
+  if(!initialized)return result("unavailable");
+  if(action==="navigate"&&exact(args,["screen"])&&navigation.has(args.screen)&&navigation.has(screen)&&(!recoveryActive)&&!(args.screen==="recover_request"&&!recoveryEnabled)){
+   screen=args.screen;return result("ready");
+  }
+  if(action==="profile_check"&&exact(args,[])&&["profile_check","sign_in"].includes(screen))return checkProfile({initial:screen==="sign_in"});
+  if(action==="sign_in"&&screen==="sign_in"&&exact(args,["email","password"])){
+   if(!email(args.email)||!password(args.password))return result("invalid_input");
+   return challenge(async captcha=>{
+    const p=phaseOnly(await runtime.signIn(args.email,args.password,captcha));
+    if(closed)return result("outcome_unknown");
+    if(["signed_in_unverified","sign_out_required"].includes(p))return checkProfile();
+    if(p==="email_verification_required"){screen="verify_signup";return result(p);}
+    if(p==="sign_in_denied"||p==="invalid_input"||p==="busy")return result(p);
+    return fence(p==="recovery_in_progress"?p:"unavailable");
+   });
+  }
+  if(action==="sign_up"&&screen==="sign_up"&&exact(args,["email","password"])){
+   if(!email(args.email)||!validateNewPassword(args.password))return result("invalid_input");
+   return challenge(async captcha=>{
+    const p=phaseOnly(await runtime.signUp(args.email,args.password,captcha));
+    if(closed)return result("outcome_unknown");
+    if(p==="check_email"||p==="registration_request_unconfirmed"){screen="verify_signup";return result(p);}
+    if(p==="sign_out_required")return checkProfile();
+    if(["invalid_input","busy"].includes(p))return result(p);
+    return fence("unavailable");
+   });
+  }
+  if(action==="verify_signup"&&screen==="verify_signup"&&exact(args,["email","code"])){
+   if(!email(args.email)||!otp(args.code))return result("invalid_input");
+   return challenge(async captcha=>{
+    const p=phaseOnly(await runtime.verifySignupEmail(args.email,args.code,captcha));
+    if(closed)return result("outcome_unknown");
+    if(p==="email_verified_sign_in_required"){screen="sign_in";return result(p);}
+    if(p==="sign_out_required")return checkProfile();
+    if(["invalid_input","busy"].includes(p))return result(p);
+    return fence(uncertain.has(p)?p:"unavailable");
+   });
+  }
+  if(action==="social"&&screen==="sign_in"&&exact(args,["provider"])&&providers.includes(args.provider)){
+   socialActive=true;
+   try{
+    const p=phaseOnly(await runtime.signInSocial(args.provider));
+    if(closed)return result("outcome_unknown");
+    if(p==="signed_in_unverified"||p==="sign_out_required")return checkProfile();
+    if(["cancelled","denied","expired","invalid_input","busy","unavailable"].includes(p))return result(p);
+    return fence(p==="revocation_unconfirmed"?p:"unavailable");
+   }finally{socialActive=false;}
+  }
+  if(action==="recover_request"&&screen==="recover_request"&&recoveryEnabled&&exact(args,["email"])){
+   if(!email(args.email))return result("invalid_input");
+   return challenge(async captcha=>{recoveryActive=true;const r=await runtime.requestRecovery(args.email,captcha);return closed?result("outcome_unknown"):recoveryResult(r);});
+  }
+  if(action==="recover_code"&&screen==="recover_code"&&recoveryEnabled&&recoveryActive&&exact(args,["code"])){
+   if(!otp(args.code))return result("invalid_input");
+   return challenge(async captcha=>{const r=await runtime.verifyRecoveryCode(args.code,captcha);return closed?result("outcome_unknown"):recoveryResult(r);});
+  }
+  if(action==="recover_password"&&screen==="recover_password"&&recoveryEnabled&&recoveryActive&&exact(args,["password"])){
+   if(!validateNewPassword(args.password))return result("invalid_input");
+   const r=await runtime.setRecoveredPassword(args.password);return closed?result("outcome_unknown"):recoveryResult(r);
+  }
+  if(action==="cancel_recovery"&&recoveryEnabled&&recoveryActive&&exact(args,[]))return recoveryResult(await runtime.cancelRecovery());
+  if(action==="complete_profile"&&screen==="profile"&&exact(args,["username"])){
+   if(!name(args.username))return result("invalid_input");
+   const r=await runtime.completeProfile(args.username);
+   if(closed)return result("outcome_unknown");
+   if(exact(r,["phase","username"])&&r.phase==="complete"&&name(r.username)||phaseOnly(r)==="profile_already_exists")return checkProfile();
+   const p=phaseOnly(r);
+   if(["username_unavailable","invalid_input","busy"].includes(p))return result(p);
+   screen="profile_check";return result("profile_unconfirmed");
+  }
+  if(action==="sign_out"&&["profile","profile_check","fenced"].includes(screen)&&exact(args,[])&&!recoveryActive){
+   const p=phaseOnly(await runtime.signOut());
+   if(closed)return result("outcome_unknown");
+   if(p==="signed_out"){screen="sign_in";return result(p);}
+   return fence(p==="revocation_unconfirmed"?p:"unavailable");
+  }
+  return result("invalid_input");
+ }
+ async function dispatch(action,args){
+  if(closed||typeof action!=="string"||!args||typeof args!=="object"||Array.isArray(args))return result("unavailable");
+  if(action==="cancel_operation"&&exact(args,[])){
+   if(challengeAbort){challengeAbort.abort();return result("cancel_requested");}
+   if(socialActive){try{await runtime.cancelSocial();}catch{}return result("cancel_requested");}
+   if(recoveryActive){try{await runtime.cancelRecovery();}catch{}return result("cancel_requested");}
+   return result("busy");
+  }
+  if(pending)return result("busy");
+  const p=Promise.resolve().then(()=>work(action,args)).catch(()=>fence("unavailable")).finally(()=>{if(pending===p)pending=null;});
+  pending=p;return p;
+ }
+ function close({drain=true}={}){
+  if(closePromise)return closePromise;closed=true;challengeAbort?.abort();
+  closePromise=Promise.resolve().then(async()=>{
+   let ok=true;
+   if(drain){
+    try{if(socialActive){const r=await runtime.cancelSocial();if(!["cancelled","denied","expired"].includes(r?.phase))ok=false;}}catch{ok=false;}
+    try{if(recoveryActive){const r=await runtime.cancelRecovery();if(!["cancelled","expired","password_reset_sign_in_required"].includes(r?.phase))ok=false;}}catch{ok=false;}
+   }
+   if(pending)await pending;
+   return ok;
+  });
+  return closePromise;
+ }
+ return Object.freeze({dispatch,close,isPending:()=>pending!==null});
+}
+export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,session,parent,runtime,challenge,validateNewPassword,socialProviders=[],recoveryEnabled=false}={}){
+ if(typeof BrowserWindow!=="function"||typeof ipcMain?.handle!=="function"||typeof ipcMain?.removeHandler!=="function"||typeof session?.fromPartition!=="function"||typeof parent?.isDestroyed!=="function"||typeof challenge?.acquire!=="function")throw Error("Invalid production account dialog.");
+ const isolated=session.fromPartition("erafield-account-lifecycle-"+randomUUID(),{cache:false});
+ isolated.webRequest.onBeforeRequest((d,reply)=>reply({cancel:d.url!==documentUrl||d.method!=="GET"||d.resourceType!=="mainFrame"}));
+ isolated.setPermissionRequestHandler((_wc,_permission,reply)=>reply(false));isolated.setPermissionCheckHandler(()=>false);
+ isolated.on("will-download",event=>event.preventDefault());
+ let active=null,disposed=false;
+ function open(){
+  if(disposed||parent.isDestroyed())return Promise.resolve(phase("unavailable"));
+  if(active)return Promise.resolve(phase("busy"));
+  return new Promise(resolve=>{
+   let win,registered=false,finished=false,final=phase("cancelled"),actions;
+   const state={close(){try{win?.destroy();}catch{}finish();}};active=state;
+   function finish(){
+    if(finished)return;finished=true;
+    if(registered){ipcMain.removeHandler(channel);registered=false;}parent.removeListener?.("closed",state.close);
+    const pending=actions?.isPending()===true;
+    const cleanup=actions?.close({drain:!disposed});
+    void Promise.resolve(cleanup).then(ok=>{if(active===state)active=null;resolve(final.phase==="signed_in_unverified"?final:pending||ok===false?phase("outcome_unknown"):final);},()=>{if(active===state)active=null;resolve(phase("outcome_unknown"));});
+   }
+   const closeWith=v=>{final=v;state.close();};
+   const valid=event=>{try{return !disposed&&!finished&&win&&!win.isDestroyed()&&event?.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame&&event.senderFrame.url===documentUrl;}catch{return false;}};
+   try{
+    actions=createAccountLifecycleActions({runtime,acquireChallenge:signal=>challenge.acquire({parent:win,signal}),validateNewPassword,socialProviders,recoveryEnabled,onComplete:v=>{final=v;queueMicrotask(()=>state.close());}});
+    win=new BrowserWindow({parent,modal:true,title:"erafield | Account",width:500,height:640,minWidth:380,minHeight:420,resizable:true,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
+     webPreferences:{session:isolated,preload,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false,devTools:false}});
+    win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
+    for(const n of ["will-navigate","will-redirect","will-attach-webview"])win.webContents.on(n,e=>e.preventDefault());
+    win.webContents.once("render-process-gone",()=>closeWith(phase("unavailable")));win.once("closed",finish);parent.once("closed",state.close);
+    ipcMain.handle(channel,(event,...args)=>valid(event)&&args.length===2?actions.dispatch(args[0],args[1]):Object.freeze({phase:"unavailable",screen:"fenced"}));registered=true;
+    Promise.resolve(win.loadURL(documentUrl)).then(()=>{if(!finished&&!win.isDestroyed())win.show();},()=>closeWith(phase("unavailable")));
+   }catch{closeWith(phase("unavailable"));}
+  });
+ }
+ return Object.freeze({open,dispose(){if(disposed)return;disposed=true;challenge.dispose();active?.close();}});
+}

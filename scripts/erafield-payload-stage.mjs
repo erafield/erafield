@@ -92,7 +92,48 @@ const fixedSource = [
   ...["actions", "advisor", "chat", "events"].map(n => "server/seed/default/storage/" + n + ".json"),
   ...REQUIRED_SEEDS,
 ];
-export function requiredPayloadSourcePaths(root) {
+// The connected target is a separate, explicitly reviewed *blocked* package.
+export const CONNECTED_PAYLOAD_SOURCE_PATHS = Object.freeze([
+  "electron/erafieldConnectedMain.mjs",
+  "electron/erafield-connected-launch.json",
+  "electron/erafieldConnectedDesktopEntry.mjs",
+  "electron/erafieldConnectedRuntimeVerification.mjs",
+  "electron/erafieldConnectedMainGuard.mjs",
+  "electron/erafieldAccountOnlyNetworkAdmission.mjs",
+  "electron/erafieldConnectedHost.mjs",
+  "electron/erafieldWindowsProfileAcl.cjs",
+  "electron/erafieldAccountChallenge.mjs",
+  "electron/erafieldAccountChallengePreload.cjs",
+  "electron/erafieldAccountLifecycleDialog.mjs",
+  "electron/erafieldAccountLifecyclePreload.cjs",
+  "electron/erafieldAccountLifecycle.html",
+  "src/runtime/bundleZip.js",
+  "src/runtime/bundleFiles.js",
+]);
+function payloadTarget(value) {
+  if (value !== "offline" && value !== "connected-quarantined") throw new Error("Unrecognized quarantined payload target.");
+  return value;
+}
+function assertBlockedConnectedLaunch(bytes) {
+  const r = JSON.parse(bytes.toString("utf8"));
+  if (!r || Object.keys(r).sort().join(",") !== "admissionSha256,schema,status" ||
+      r.schema !== "erafield-connected-launch/1" || r.status !== "blocked" ||
+      r.admissionSha256 !== null) throw new Error("Connected payload launch admission must remain blocked.");
+}
+export function assertQuarantinedPayloadTarget(app, target = "offline") {
+  target = payloadTarget(target);
+  const pkg = JSON.parse(regularBytes(app,"package.json"));
+  const main = target === "offline" ? "electron/erafieldDesktopMain.cjs" : "electron/erafieldConnectedMain.mjs";
+  if (pkg.main !== main) throw new Error("Quarantined payload entrypoint does not match reviewed target.");
+  if (target === "connected-quarantined") {
+    assertBlockedConnectedLaunch(regularBytes(app,"electron/erafield-connected-launch.json"));
+    for (const p of CONNECTED_PAYLOAD_SOURCE_PATHS) {
+      if (!regularBytes(app,p).length) throw new Error("Empty connected payload source: "+p);
+    }
+  }
+}
+export function requiredPayloadSourcePaths(root, target = "offline") {
+  target = payloadTarget(target);
   const server = canonicalDirectory(path.join(root,"server"));
   const entries = fs.readdirSync(server,{withFileTypes:true});
   for (const e of entries) {
@@ -101,7 +142,7 @@ export function requiredPayloadSourcePaths(root) {
     }
     if (e.isSymbolicLink() && e.name!=="data") throw new Error("Linked native server entry: "+e.name);
   }
-  return new Set([...fixedSource,...entries
+  return new Set([...fixedSource,...(target === "connected-quarantined" ? CONNECTED_PAYLOAD_SOURCE_PATHS : []),...entries
     .filter(e => /\.(?:js|json|cjs|mjs)$/.test(e.name) && !e.name.includes(".test.") &&
       !["testPmtiles.js","scenarioDiplomacyReview.generated.mjs"].includes(e.name))
     .map(e=>"server/"+e.name)]);
@@ -179,7 +220,9 @@ export function prepareReviewedPayload({ sourceRoot, inputRoot, geographyRoot, w
   const lockBytes = regularBytes(source,"package-lock.json");
   if (digest(pkgBytes) !== review.packageSha256 || digest(lockBytes) !== review.lockSha256) throw new Error("Package/lock review mismatch.");
   const plan = runtimePlan(JSON.parse(pkgBytes),JSON.parse(lockBytes));
-  const required = requiredPayloadSourcePaths(source);
+  const target = payloadTarget(Object.hasOwn(review,"target") ? review.target : "offline");
+  const required = requiredPayloadSourcePaths(source,target);
+  if (target === "connected-quarantined") assertBlockedConnectedLaunch(regularBytes(source,"electron/erafield-connected-launch.json"));
   required.add("electron/erafieldDesktopGate.cjs");
   const entries = review.entries;
   const files = validateInventory(entries);
@@ -195,6 +238,7 @@ export function prepareReviewedPayload({ sourceRoot, inputRoot, geographyRoot, w
     if (!required.has(e.path) && !allowedInput(e.path,plan.packages)) throw new Error("Unapproved payload path: " + e.path);
     const bytes = regularBytes(required.has(e.path)?source:input,e.path);
     checkEntry(e,bytes);
+    if (target === "connected-quarantined" && CONNECTED_PAYLOAD_SOURCE_PATHS.includes(e.path) && !bytes.length) throw new Error("Empty connected payload source: "+e.path);
     if (e.path.startsWith("node_modules/") && /\.(?:js|cjs|mjs)$/.test(e.path) && e.bytes > 0) {
       packagesWithCode.add(dependencyOwner(e.path,plan.packages));
     }
@@ -229,7 +273,7 @@ export function prepareReviewedPayload({ sourceRoot, inputRoot, geographyRoot, w
   const workspace = fs.mkdtempSync(path.join(parent,"erafield-payload-"));
   const app = path.join(workspace,"app");
   try {
-    fs.writeFileSync(path.join(workspace,".erafield-assembly.json"),jsonBytes({application:"erafield",purpose:"quarantined-payload",reviewSha256:expectedReviewSha256}),{flag:"wx"});
+    fs.writeFileSync(path.join(workspace,".erafield-assembly.json"),jsonBytes({application:"erafield",purpose:"quarantined-payload",target,reviewSha256:expectedReviewSha256}),{flag:"wx"});
     fs.mkdirSync(app);
     for (const e of entries) {
       const bytes = regularBytes(required.has(e.path)?source:input,e.path);
@@ -238,12 +282,13 @@ export function prepareReviewedPayload({ sourceRoot, inputRoot, geographyRoot, w
       fs.mkdirSync(path.dirname(target),{recursive:true});
       fs.writeFileSync(target,bytes,{flag:"wx"});
     }
-    const manifest = jsonBytes(plan.manifest);
+    const manifest = jsonBytes(target === "connected-quarantined" ? {...plan.manifest,main:"electron/erafieldConnectedMain.mjs"} : plan.manifest);
     fs.writeFileSync(path.join(app,"package.json"),manifest,{flag:"wx"});
     const inventory = [...entries.map(e=>({path:e.path,bytes:e.bytes,sha256:e.sha256})),row("package.json",manifest)]
       .sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
     verifyPayloadTree(app,inventory);
-    const receipt = {status:"quarantined-payload-only",reviewSha256:expectedReviewSha256,inventory,
+    assertQuarantinedPayloadTarget(app,target);
+    const receipt = {status:"quarantined-payload-only",target,reviewSha256:expectedReviewSha256,inventory,
       runtimePackages:plan.packages, runtimeAccepted:false, installerProduced:false};
     fs.writeFileSync(path.join(workspace,"receipt.json"),jsonBytes(receipt),{flag:"wx"});
     return {workspace,app,receipt};

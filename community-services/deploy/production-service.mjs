@@ -1,9 +1,8 @@
 // Ordinary production service; activated only on the owner-approved host.
 // No implicit deployment, credentials lookup, fixture identity or test runner.
 import {open,lstat,realpath} from 'node:fs/promises';
-import {createHash,X509Certificate} from 'node:crypto';
+import {X509Certificate} from 'node:crypto';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
 import pg from 'pg';
 import {createClient} from '@supabase/supabase-js';
 import {strictJson} from '../validation/scenarioManifest.mjs';
@@ -11,7 +10,10 @@ import {parseProductionDeployment} from './productionDeploymentConfig.mjs';
 import {inspectProductionCredentialDirectory,verifyProductionCredentialFile} from './productionCredentialCustody.mjs';
 import {createProductionCommunityRuntime,origin} from '../api/productionCommunityRuntime.mjs';
 import {createAlphaNodeReadServer} from '../api/alphaNodeReadIngress.mjs';
-import {isDurableVerifiedAdmission} from '../api/verifiedAdmission.mjs';
+import {createVerifiedAdmission,isProductionVerifiedAdmission} from '../api/verifiedAdmission.mjs';
+import {parseAdmissionAuthorityPolicy} from '../api/admissionAuthorityPolicy.mjs';
+import {createExternalAdmissionTransport} from './externalAdmissionTransport.mjs';
+import {parseAdmissionProfiles} from './admissionProfileConfig.mjs';
 import {createAdmissionEvidenceStore} from '../contracts/admissionEvidenceStore.mjs';
 const fail=()=>Error('PRODUCTION_START_FAILED');
 const check=v=>{if(!v)throw fail();};
@@ -19,7 +21,7 @@ async function material(file,max,{custody=null,immutable=false}={}){
  check(path.isAbsolute(file)&&path.normalize(file)===file);
  const before=await lstat(file);check(before.isFile()&&!before.isSymbolicLink()&&before.size>0&&before.size<=max&&await realpath(file)===file);
  if(custody)await verifyProductionCredentialFile(file,before,custody);
- if(immutable)check(before.uid===0&&(before.mode&0o022)===0);
+ if(immutable){check(before.uid===0&&(before.mode&0o022)===0&&before.nlink===1);for(let parent=path.dirname(file);;parent=path.dirname(parent)){const s=await lstat(parent);check(s.isDirectory()&&!s.isSymbolicLink()&&s.uid===0&&(s.mode&0o022)===0&&await realpath(parent)===parent);if(path.dirname(parent)===parent)break;}}
  const h=await open(file,'r');
  try{
   const stat=await h.stat();check(stat.dev===before.dev&&stat.ino===before.ino&&stat.size===before.size&&stat.mode===before.mode&&stat.uid===before.uid&&stat.gid===before.gid&&stat.ctimeMs===before.ctimeMs);
@@ -57,24 +59,17 @@ try{
  const x509=new X509Certificate(cert);check(x509.checkHost('api.erafield.net',{wildcards:false})==='api.erafield.net'&&Date.parse(x509.validFrom)<=Date.now()&&Date.parse(x509.validTo)>Date.now());
  let admission=null;
  if(cfg.admission){
-  // Prevent a non-root service account from replacing the reviewed module
-  // through a writable ancestor after the byte pin check.
-  for(let parent=path.dirname(cfg.admission.module);;parent=path.dirname(parent)){
-   const s=await lstat(parent);check(s.isDirectory()&&!s.isSymbolicLink()&&s.uid===0&&(s.mode&0o022)===0);
-   if(path.dirname(parent)===parent)break;
-  }
-  const b=await material(cfg.admission.module,1_000_000,{immutable:true});
-  check(createHash('sha256').update(b).digest('hex')===cfg.admission.sha256);
-  // Only an independently reviewed, root-owned immutable policy module and
-  // its reviewed dependency closure can be supplied. No fallback or fixture.
-  const mod=await import(pathToFileURL(cfg.admission.module).href);
-  check(typeof mod.createProductionAdmission==='function');
-  evidenceStore=await createAdmissionEvidenceStore({root:cfg.admission.evidenceRoot,maxBytes:cfg.admission.evidenceMaxBytes,maxRecords:cfg.admission.evidenceMaxRecords,requirePrivateRoot:true});
-  admission=await mod.createProductionAdmission(Object.freeze({evidenceStore}));
-  check(isDurableVerifiedAdmission(admission,evidenceStore));
+  // No dynamic executable module: separately pinned declarative profiles
+  // and public authority history. No signing key or injected adapter.
+  const profile=parseAdmissionProfiles(await material(cfg.admission.profileFile,4_000_000,{immutable:true}),cfg.admission.profileSha256,{excludedRoots:[cfg.storage.publicRoot,cfg.storage.privateRoot,cfg.admission.evidenceRoot,dir,cfg.admission.profileFile,cfg.admission.issuerPolicyFile,process.argv[2]]});
+  const authorityPolicy=parseAdmissionAuthorityPolicy(await material(cfg.admission.issuerPolicyFile,131072,{immutable:true}),cfg.admission.issuerPolicySha256);
+  const readEvidence=await createExternalAdmissionTransport(authorityPolicy);
+  evidenceStore=await createAdmissionEvidenceStore({root:cfg.admission.evidenceRoot,maxBytes:cfg.admission.evidenceMaxBytes,maxRecords:cfg.admission.evidenceMaxRecords,requirePrivateRoot:true,authorityPolicy});
+  admission=createVerifiedAdmission({...profile,authorities:authorityPolicy.activeAuthorities(Math.floor(Date.now()/1000)),readEvidence,evidenceStore,authorityPolicy});
+  check(isProductionVerifiedAdmission(admission,evidenceStore));
  }
- runtime=await createProductionCommunityRuntime({config:{mode:cfg.mode,passwords,ca:ca.toString('utf8'),publishableKey:cfg.publishableKey,authProviders:cfg.authProviders,...(cfg.accountManagement?{accountManagement:true}:{}),...(cfg.staffModeration?{staffModeration:true}:{}),...(cfg.savedScenarios?{savedScenarios:true}:{}),storage:cfg.storage},Pool:pg.Pool,createClient,admission});
- server=createAlphaNodeReadServer({origin,tls:{key,cert},production:true,accountManagement:runtime.accountManagement,staffModeration:runtime.staffModeration,handle:track(runtime.handle),contentRead:runtime.contentRead,contentWriter:track(runtime.contentWriter)});
+ runtime=await createProductionCommunityRuntime({config:{mode:cfg.mode,passwords,ca:ca.toString('utf8'),publishableKey:cfg.publishableKey,authProviders:cfg.authProviders,...(cfg.accountManagement?{accountManagement:true}:{}),...(cfg.staffModeration?{staffModeration:true}:{}),...(cfg.savedScenarios?{savedScenarios:true}:{}),...(cfg.sessionControl?{sessionControl:true}:{}),storage:cfg.storage},Pool:pg.Pool,createClient,admission});
+ server=createAlphaNodeReadServer({origin,tls:{key,cert},production:true,accountManagement:runtime.accountManagement,sessionControl:runtime.sessionControl,staffModeration:runtime.staffModeration,handle:track(runtime.handle),contentRead:runtime.contentRead,contentWriter:track(runtime.contentWriter)});
  server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));if(closing)socket.destroy();});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen({host:'0.0.0.0',port:443,exclusive:true},resolve);});
  server.on('error',()=>{process.exitCode=1;void stop().catch(()=>{process.exitCode=1;});});

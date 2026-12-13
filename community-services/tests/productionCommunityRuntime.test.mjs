@@ -131,10 +131,10 @@ test('community-full requires explicit private evidence custody, disjoint roots 
  const root=await mkdtemp(join(tmpdir(),'erafield-evidence-config-'));
  try{
  const storage={publicRoot:join(root,'public'),privateRoot:join(root,'private'),publicMaxBytes:1_000_000,privateMaxBytes:1_000_000,maxObjects:10};
- const a={module:join(root,'reviewed','admission.mjs'),sha256:'a'.repeat(64),evidenceRoot:join(root,'evidence'),evidenceMaxBytes:1_000_000,evidenceMaxRecords:10};
+ const a={profileFile:join(root,'reviewed','profiles.json'),profileSha256:'a'.repeat(64),evidenceRoot:join(root,'evidence'),evidenceMaxBytes:1_000_000,evidenceMaxRecords:10,issuerPolicyFile:join(root,'reviewed','issuers.json'),issuerPolicySha256:'b'.repeat(64)};
  const v={schema:'erafield-production-deployment/3',origin,mode:'community-full',publishableKey:'sb_publishable_fixture',storage,admission:a,authProviders:['email'],accountManagement:true};
  assert.deepEqual(parseProductionDeployment(v).admission,a);
- for(const admission of [{module:a.module,sha256:a.sha256},{...a,evidenceRoot:storage.privateRoot},{...a,evidenceRoot:join(storage.publicRoot,'nested')},{...a,evidenceRoot:root},{...a,evidenceRoot:join(root,'reviewed')},{...a,evidenceMaxRecords:0},{...a,evidenceMaxBytes:10_000_000_001}])assert.throws(()=>parseProductionDeployment({...v,admission}));
+ for(const admission of [{module:join(root,'reviewed','admission.mjs'),sha256:a.profileSha256},{...a,evidenceRoot:storage.privateRoot},{...a,evidenceRoot:join(storage.publicRoot,'nested')},{...a,evidenceRoot:root},{...a,evidenceRoot:join(root,'reviewed')},{...a,evidenceMaxRecords:0},{...a,evidenceMaxBytes:10_000_000_001},{...a,issuerPolicyFile:join(storage.privateRoot,'issuers.json')},{...a,issuerPolicySha256:'bad'},Object.fromEntries(Object.entries(a).filter(([k])=>k!=='issuerPolicyFile'&&k!=='issuerPolicySha256'))])assert.throws(()=>parseProductionDeployment({...v,admission}));
  const f=fakePool();
  await assert.rejects(createProductionCommunityRuntime({config:config('community-full',storage),Pool:f.Pool,createClient,fetchImpl:issuerFetch,admission:{assess:()=>{},assessCloud:()=>{}}}),/INVALID_PRODUCTION_CONFIG/);
  assert.equal(f.instances.length,0);
@@ -159,4 +159,21 @@ test('saved collection v5 explicitly enables exact capability, preserves v4 and 
  const runtime=await createProductionCommunityRuntime({config:{...config('community-read',storage),accountManagement:true,savedScenarios:true,passwords:Object.fromEntries(cfg.roles.map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))},Pool:f.Pool,createClient,fetchImpl:issuerFetch});
  try{assert.equal(runtime.savedScenarios,true);assert.equal(runtime.staffModeration,false);assert.equal(runtime.contentWriter,null);assert.equal((await runtime.handle(req('/v1/workshop/actions','POST',{operation:'savedScenarios',afterId:null,limit:1}))).status,401);}finally{await runtime.close();}
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('session-control deployment v6 is explicit, adds isolated pool and admits only exact POST route',async()=>{
+ const v3={schema:'erafield-production-deployment/3',origin,mode:'accounts',publishableKey:'sb_publishable_fixture',storage:null,admission:null,authProviders:['email'],accountManagement:true};
+ assert.equal(parseProductionDeployment(v3).sessionControl,undefined);
+ assert.throws(()=>parseProductionDeployment({...v3,sessionControl:true}));
+ const v6={...v3,schema:'erafield-production-deployment/6',staffModeration:false,savedScenarios:false,sessionControl:true};
+ const cfg=parseProductionDeployment(v6);assert.deepEqual(cfg.roles,['catalogue','session','profile','account','sessionControl']);
+ for(const patch of [{accountManagement:false},{sessionControl:false},{staffModeration:true},{savedScenarios:true},{sessionControl:'true'}])assert.throws(()=>parseProductionDeployment({...v6,...patch}));
+ const f=fakePool(),r=await createProductionCommunityRuntime({config:{...config('accounts'),accountManagement:true,sessionControl:true,passwords:Object.fromEntries(cfg.roles.map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))},Pool:f.Pool,createClient,fetchImpl:issuerFetch});
+ try{assert.equal(r.sessionControl,true);assert.ok(f.instances.some(p=>p.options.user.startsWith('erafield_session_control_login.')));assert.equal((await r.handle(req('/v1/me/sessions','POST',{operation:'list',afterId:null,limit:1}))).status,401);}finally{await r.close();}
+ const args={origin,handle:async r=>json({path:new URL(r.url).pathname,body:r.body?await r.text():null}),production:true,accountManagement:true},old=createAlphaNodeReadIngress(args),p=createAlphaNodeReadIngress({...args,sessionControl:true});
+ const b=Buffer.from(JSON.stringify({operation:'list',afterId:null,limit:1})),headers=['Host','api.erafield.net','Authorization','Bearer '+token,'Content-Type','application/json','Content-Length',String(b.length)];
+ assert.equal((await exchange({url:'/v1/me/sessions',method:'POST',headers,body:[b]}).call(old)).status,404);
+ assert.equal((await exchange({url:'/v1/me/sessions',method:'POST',headers,body:[b]}).call(p)).status,200);
+ assert.equal((await exchange({url:'/v1/me/sessions?x=1',method:'POST',headers,body:[b]}).call(p)).status,400);
+ assert.equal((await exchange({url:'/v1/me/sessions'}).call(p)).status,405);
 });

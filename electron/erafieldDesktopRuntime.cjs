@@ -43,6 +43,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
   const { loadDesktopIcon, createDisplayMode, installPrivateMicrophone, attachEditingMenu, attachRecovery, configureGraphics, installGpuDiagnostics } = require("./erafieldDesktopShell.cjs");
 
   const appRoot = path.join(__dirname, "..");
+  let desktopBrand = Object.freeze({channel:"stable",name:"erafield"});
   let networkPolicy;
   let installRendererNetworkPolicy;
   let log = () => {};
@@ -86,9 +87,9 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
   function createWindow(origin) {
     if (!networkPolicy || !installRendererNetworkPolicy) throw new Error("Private network policy is missing.");
     const win = new BrowserWindow({
-      title: "erafield", width: 1440, height: 900, minWidth: 1024, minHeight: 640,
+      title: desktopBrand.name, width: 1440, height: 900, minWidth: 1024, minHeight: 640,
       autoHideMenuBar: true, show: false, paintWhenInitiallyHidden: false, backgroundColor: "#101D20",
-      icon: loadDesktopIcon(appRoot, nativeImage),
+      icon: loadDesktopIcon(appRoot, nativeImage, desktopBrand.channel),
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...(["accountStatus","renameAccount"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
     });
     try {
@@ -115,8 +116,8 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
         if (lifecycleEnabled) {
           if (productionAccountLifecycle) {
             const challenge = createAccountChallenge({ BrowserWindow, session, assertCustody: connectedHost.assertCustody });
-            signInDialog = createAccountLifecycleDialog({ BrowserWindow, ipcMain, session, parent: win, runtime: accountRuntime, challenge, ...productionAccountLifecycle });
-          } else signInDialog = createAccountSignInDialog({ BrowserWindow, ipcMain, session, parent: win, runtime: accountRuntime });
+            signInDialog = createAccountLifecycleDialog({ BrowserWindow, ipcMain, session, parent: win, runtime: accountRuntime, challenge, ...productionAccountLifecycle, brandChannel:desktopBrand.channel, icon:loadDesktopIcon(appRoot,nativeImage,desktopBrand.channel) });
+          } else signInDialog = createAccountSignInDialog({ BrowserWindow, ipcMain, session, parent: win, runtime: accountRuntime, brandChannel:desktopBrand.channel, icon:loadDesktopIcon(appRoot,nativeImage,desktopBrand.channel) });
         }
         accountBridge = installAccountStatusBridge({ ipcMain, webContents: win.webContents, runtime: accountRuntime, openSignIn: signInDialog?.open ?? null });
       }
@@ -161,6 +162,14 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
         }
         const { verifyPrivateRenderer } = await import("./erafieldRendererIdentity.mjs");
         verifyPrivateRenderer(path.join(appRoot, "dist", "index.html"), "desktop");
+        const fs = require("node:fs"), identityFile=path.join(appRoot,"dist","assets","erafield-build.json");
+        if(fs.existsSync(identityFile)) {
+          const {normalizeGameBuildIdentity,gameBrandForIdentity}=await import("../src/runtime/erafieldVersion.js");
+          const identity=normalizeGameBuildIdentity(JSON.parse(fs.readFileSync(identityFile,"utf8")));
+          if(!identity||identity.platform!=="desktop") throw Error("Invalid compiled desktop build identity.");
+          verifyPrivateRenderer(path.join(appRoot,"dist","index.html"),"desktop",identity.gameVersion);
+          desktopBrand=gameBrandForIdentity(identity);
+        }
       },
       startServer: async (paths, onFatal) => {
         // The native server's EADDRINUSE handler reports via this callback.

@@ -5,12 +5,13 @@ const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 
 // A missing/incorrect native icon must not quietly fall back to Electron branding.
-function loadDesktopIcon(appRoot, nativeImage) {
-  const file = path.join(appRoot, "build-erafield", "icon.png");
+function loadDesktopIcon(appRoot, nativeImage, channel="stable") {
+  if(channel!=="stable"&&channel!=="beta") throw Error("Invalid erafield brand channel.");
+  const file = channel==="beta" ? path.join(appRoot,"dist","branding","beta","erafield-beta-compact-256.png") : path.join(appRoot, "build-erafield", "icon.png");
   const stat = fs.lstatSync(file);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) throw Error("Invalid erafield application icon.");
   const bytes = fs.readFileSync(file);
-  if (createHash("sha256").update(bytes).digest("hex") !== "8540b6ebd6a87bececa0e55d06eccf35e6c009abd1d66d71770859c4ba74a573") throw Error("Unreviewed erafield application icon.");
+  if (createHash("sha256").update(bytes).digest("hex") !== (channel==="beta"?"35356ec04625f670b5f3645e6ce59b112caba42b6566bcce3babd6b53da17ed0":"8540b6ebd6a87bececa0e55d06eccf35e6c009abd1d66d71770859c4ba74a573")) throw Error("Unreviewed erafield application icon.");
   const icon = nativeImage.createFromBuffer(bytes);
   const size = icon.getSize();
   if (icon.isEmpty() || size.width !== 256 || size.height !== 256) throw Error("erafield application icon could not be decoded.");

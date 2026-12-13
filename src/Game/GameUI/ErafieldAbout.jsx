@@ -1,3 +1,4 @@
+import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import React from "react";
 import AtlasIcon from "./AtlasIcon.jsx";
 import { ErafieldVersionDetails } from "./ErafieldVersion.jsx";
@@ -7,9 +8,9 @@ export default function ErafieldAbout() {
   return (
     <section className="ef-panel ef-about" aria-label="About erafield">
       <div className="ef-about-brand">
-        <img src="/logo.png" alt="" width="44" height="44" />
+        <img src={GAME_BRAND.logoUrl} alt="" width="44" height="44" />
         <div>
-          <div className="ef-wordmark" data-no-translate="">erafield</div>
+          <div className="ef-wordmark" data-no-translate="">{GAME_BRAND.name}</div>
           <div className="ef-caption">A living world across time.</div>
         </div>
         <AtlasIcon name="info" />

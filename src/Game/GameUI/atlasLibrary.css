@@ -113,3 +113,15 @@
 .oh-main-menu[data-atlas] .oh-menu-rail-tile:hover,.oh-main-menu[data-atlas] .oh-menu-rail>button[data-oh-theme-nav]:hover { color:var(--ef-text); background:var(--ef-selection)!important; }
 .oh-main-menu[data-atlas] .oh-menu-rail-tile:focus-visible { outline:2px solid var(--ef-focus); outline-offset:2px; }
 .oh-main-menu[data-atlas] .ef-library-heading h2 { font-family:var(--ef-font-editorial); font-weight:500; }
+/* Larger scenario artwork; preserve the full authored cover (AtlasCover uses contain). */
+.oh-main-menu[data-atlas] .oh-menu-recent-strip { grid-template-columns:repeat(auto-fill,minmax(min(100%,29rem),1fr)); gap:1rem; }
+.oh-main-menu[data-atlas] .oh-menu-recent-card { grid-template-columns:minmax(0,49%) minmax(0,1fr); min-height:0; max-width:35rem; width:100%; align-self:stretch; align-items:center; }
+.oh-main-menu[data-atlas] .oh-menu-recent-card .oh-menu-scenario-cover { height:auto; min-height:0; aspect-ratio:16/9; border-radius:var(--ef-radius) 0 0 var(--ef-radius); }
+.oh-main-menu[data-atlas] .oh-menu-recent-card .oh-menu-scenario-actions button { white-space:nowrap; }
+.oh-main-menu[data-atlas] .ef-library-cards[data-kind="scenario"][data-mode="gallery"] { grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr)); gap:1rem; }
+.oh-main-menu[data-atlas] .ef-library-cards[data-kind="scenario"][data-mode="gallery"] .oh-menu-scenario-card { width:100%; max-width:29rem; align-self:stretch; }
+.oh-main-menu[data-atlas] .ef-library-cards[data-kind="scenario"][data-mode="gallery"] .oh-menu-scenario-cover { aspect-ratio:16/9; height:auto; }
+.oh-main-menu[data-atlas] .ef-library-cards[data-kind="scenario"][data-mode="list"] .oh-menu-scenario-card { grid-template-columns:minmax(0,min(35%,19rem)) minmax(0,1fr); }
+.oh-main-menu[data-atlas] .ef-library-cards[data-kind="scenario"][data-mode="list"] .oh-menu-scenario-cover { aspect-ratio:16/9; height:auto; min-height:0; align-self:center; }
+.oh-main-menu[data-atlas] .oh-menu-rail-brand[data-channel="beta"] .oh-menu-rail-name { font-size:.95rem; letter-spacing:-.02em; }
+@media(max-width:850px) { .oh-main-menu[data-atlas] .oh-menu-recent-card { grid-template-columns:minmax(0,1fr); max-width:29rem; } .oh-main-menu[data-atlas] .oh-menu-recent-card .oh-menu-scenario-cover { border-radius:var(--ef-radius) var(--ef-radius) 0 0; } }

@@ -1,3 +1,4 @@
+import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CLOSED_COMMUNITY, readCommunityCapability } from "../../runtime/erafieldCommunityContract.js";
 import "./erafieldCommunity.css";
@@ -20,7 +21,7 @@ function AccountDialog({title,onDismiss,children}){
  useEffect(()=>{const dialog=ref.current;if(dialog&&!dialog.open)dialog.showModal();return()=>{if(dialog?.open)dialog.close();};},[]);
  return <dialog ref={ref} className="ef-atlas-account-dialog" aria-label={title} onCancel={e=>{e.preventDefault();onDismiss();}}><header><h2 className="ef-heading">{title}</h2><button className="ef-button" type="button" onClick={onDismiss}>Close</button></header>{children}</dialog>;
 }
-function AccountProgress({text}){return <span className="ef-account-progress" role="status"><img className="oh-loading-logo" src="/logo.png" alt="" width="24" height="24"/>{text}</span>;}
+function AccountProgress({text}){return <span className="ef-account-progress" role="status"><img className="oh-loading-logo" src={GAME_BRAND.logoUrl} alt="" width="24" height="24"/>{text}</span>;}
 export function AccountStatus({controller}) {
   const snapshot=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
   const lifecycle=getNativeAccountLifecycle(controller),security=getNativeAccountSecurity(controller);
@@ -118,7 +119,7 @@ function ClosedCommunityPanel({onOpenScenarios,onOpenGames,onCreateScenario,crea
     <WorkshopUncertainty controller={accountController}/>
     {section==="discover"?<><ErafieldPublicCatalogue accountController={accountController}/>{capability.mode==="unavailable"&&!hasNativeLibraryContent()&&<p className="ef-caption ef-atlas-availability">Online installation is not configured in this build. Local scenarios remain available.</p>}</>:
     section==="saved"?<SavedScenarioCollection controller={accountController} onDiscover={()=>setSection("discover")}/>:
-    <section className="ef-atlas-workshop"><header className="ef-discovery-shelf-heading"><div><span className="ef-landing-kicker">Creator studio</span><h2 className="ef-heading">My Workshop</h2><p>Create alternate histories, manage publications and review their versions.</p></div><button type="button" className="ef-button" onClick={onOpenScenarios}>Open Scenario Atlas</button></header>{!publishing&&<p className="ef-caption ef-atlas-availability">Workshop publishing is not yet available in this build.</p>}<CreatorPublicationManager controller={accountController}/>{publishing&&<ErafieldNativeOutbound controller={accountController} localScenarios={localScenarios} localGames={localGames}/>}<p className="ef-caption">Private campaign restoration belongs in Worlds.</p><button type="button" className="ef-button" onClick={onOpenGames}>Open Worlds</button></section>}
+    <section className="ef-atlas-workshop"><header className="ef-discovery-shelf-heading"><div><span className="ef-landing-kicker">Creator studio</span><h2 className="ef-heading">My Workshop</h2><p>Create alternate histories, manage publications and review their versions.</p></div><button type="button" className="ef-button" onClick={onOpenScenarios}>Open Scenario Atlas</button></header>{!publishing&&<div className="ef-atlas-empty"><h3 className="ef-heading">Publishing is not enabled yet</h3><p>Workshop publishing is not available in this build. You can still create and edit local scenarios in Scenarios.</p></div>}<CreatorPublicationManager controller={accountController}/>{publishing&&<ErafieldNativeOutbound controller={accountController} localScenarios={localScenarios} localGames={localGames}/>}<p className="ef-caption">Private campaign restoration belongs in Worlds.</p><button type="button" className="ef-button" onClick={onOpenGames}>Open Worlds</button></section>}
   </section>;
 }
 

@@ -1,4 +1,5 @@
 /*! Open Historia — portions (loading-screen cycling + creator credit) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { GAME_BRAND } from "./erafieldVersion.js";
 import React, { useEffect, useState } from "react";
 // Cinzel + EB Garamond from the bundle rather than Google Fonts: no request to
 // Google on every start, and the right faces with no network.
@@ -387,7 +388,7 @@ const StartupScreen = ({
       {/* Title row */}
       <div className="ss-top-row">
       <div className="ss-identity">
-      <img className="ss-logo" src="/logo.png" alt="erafield" />
+      <img className="ss-logo" src={GAME_BRAND.largeLogoUrl} alt="erafield" />
       <div className="ss-title-block">
       <div className="ss-game-name ef-wordmark">erafield</div>
       <div className="ss-title">

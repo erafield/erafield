@@ -32,6 +32,7 @@
 // With Reduce motion on (the game's switch or the system's) nothing shakes or
 // slides: the door is still, and a click fades it away.
 
+import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
 import { makeVaultSounds } from "../../runtime/vaultSounds.js";
@@ -376,7 +377,7 @@ const drawDepth = (canvas, progress) => {
 
 // `onOpening`: the wheel has been turned and the leaves start to move (the
 // menu's music may begin). `onOpened`: the door is gone.
-export const VaultDoor = ({ onOpening = null, onOpened = null, logo = `${import.meta.env?.BASE_URL ?? "/"}logo.png`, sounds: givenSounds = null }) => {
+export const VaultDoor = ({ onOpening = null, onOpened = null, logo = `${import.meta.env?.BASE_URL ?? "/"}${GAME_BRAND.logoPath}`, sounds: givenSounds = null }) => {
   // closed → spinning → opening → gone
   const [stage, setStage] = useState("closed");
   const [shaking, setShaking] = useState(false);

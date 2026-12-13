@@ -1,0 +1,3 @@
+# Beta artwork provenance
+
+Owner-selected Field Pennants family (02-pennant), supplied erafield-release-experiments ZIP SHA256 08e5f17b3d7a7708c9a59f39085d316e77e91112b0e7dc1c7ab8f1cac6d390d1. Original source stated in supplied README: Logo-V3.zip / logoedited2512.svg; vector artwork embedded unchanged within transformed groups, newly drawn surrounds and lettering. Beta teal #75A69B. Stable identity remains unchanged. Exact selected vector sources are retained here, selected original raster exports under public/branding/beta, original multiresolution ICO at build-erafield/beta-installer.ico. No additional licensing or distribution rights inferred. No other concept family imported.

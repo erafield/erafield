@@ -3,13 +3,15 @@
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 const submitChannel="erafield:account-dialog:submit";
-const documentUrl=new URL("./erafieldAccountSignIn.html",import.meta.url).href;
+const accountDocument=channel=>new URL(channel==="beta"?"./erafieldAccountSignInBeta.html":"./erafieldAccountSignIn.html",import.meta.url).href;
 const preloadPath=fileURLToPath(new URL("./erafieldAccountSignInPreload.cjs",import.meta.url));
 const phase=p=>Object.freeze({phase:p});
 const allowed=new Set(["signed_in_unverified","sign_in_denied","sign_out_required","invalid_input","busy","unavailable"]);
 const bounded=(v,max)=>typeof v==="string"&&v.length>0&&Buffer.byteLength(v,"utf8")<=max&&!v.includes("\0");
 function project(v){return v&&Object.keys(v).length===1&&allowed.has(v.phase)?phase(v.phase):phase("unavailable");}
-export function createNativeAccountSignInDialog({BrowserWindow,ipcMain,session,parent,runtime}={}){
+export function createNativeAccountSignInDialog({BrowserWindow,ipcMain,session,parent,runtime,brandChannel="stable",icon}={}){
+ if(brandChannel!=="stable"&&brandChannel!=="beta")throw Error("Invalid account dialog brand.");
+ const documentUrl=accountDocument(brandChannel);
  if(typeof BrowserWindow!=="function"||typeof ipcMain?.handle!=="function"||typeof ipcMain?.removeHandler!=="function"||
  typeof session?.fromPartition!=="function"||typeof parent?.isDestroyed!=="function"||typeof runtime?.signIn!=="function")
  throw Error("INVALID_ACCOUNT_DIALOG");
@@ -53,7 +55,7 @@ export function createNativeAccountSignInDialog({BrowserWindow,ipcMain,session,p
     closeWith(response);return response;
    }
    try{
-    win=new BrowserWindow({parent,modal:true,title:"erafield account",width:450,height:420,resizable:false,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
+    win=new BrowserWindow({parent,modal:true,title:brandChannel==="beta"?"erafield Beta | Account":"erafield account",...(icon?{icon}:{}),width:450,height:420,resizable:false,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
      webPreferences:{session:isolated,preload:preloadPath,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false,devTools:false}});
     win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
     for(const name of ["will-navigate","will-redirect","will-attach-webview"])win.webContents.on(name,event=>event.preventDefault());

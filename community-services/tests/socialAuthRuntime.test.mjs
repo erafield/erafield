@@ -14,24 +14,25 @@ const pkce='/auth/v1/token?grant_type=pkce',refresh='/auth/v1/token?grant_type=r
 const sid=randomUUID(),accountId=randomUUID();
 function local(url){return new Promise((resolve,reject)=>{const r=http.get(url,{agent:false},s=>{let body='';s.setEncoding('utf8');s.on('data',v=>body+=v);s.on('end',()=>resolve({status:s.statusCode,body}));});r.on('error',reject);});}
 function fixture(config={}){
- let owned=true,disposed=0,opened=[],calls=[],routes=[],sdkOptions,session={access_token:token,refresh_token:'fixture-refresh',user:{id:sid}},didRefresh=false,openedSignal;
+ let owned=true,disposed=0,opened=[],calls=[],routes=[],diagnostics=[],sdkOptions,session={access_token:token,refresh_token:'fixture-refresh',user:{id:sid}},didRefresh=false,openedSignal;
  const opening=new Promise(r=>openedSignal=r);
  const lookup=(_h,_o,cb)=>cb(null,[{address:'8.8.8.8',family:4}]);
  const request=(u,o,cb)=>{
   const r=new EventEmitter();r.destroy=()=>{};
   r.end=b=>{
+   if(config.cookies)assert.equal(Object.keys(o.headers).some(k=>['cookie','set-cookie'].includes(k.toLowerCase())),false);
    const p=u.pathname+u.search;routes.push({path:p,method:o.method,auth:o.headers.authorization,body:b.length?JSON.parse(b.toString()):null});
    o.lookup(u.hostname,{all:false},(err,ip)=>{
     if(err){r.emit('error',err);return;}assert.equal(ip,'8.8.8.8');
     const status=config.status?.[p]??(p===logout?204:200),content=p===logout&&status===204?Buffer.alloc(0):Buffer.from('{}');
-    setImmediate(()=>{const s=new PassThrough();s.statusCode=status;s.rawHeaders=content.length?['Content-Type','application/json','Content-Length',String(content.length)]:['Content-Length','0'];s.complete=true;cb(s);if(!s.destroyed)s.end(content);});
+    setImmediate(()=>{const s=new PassThrough();s.statusCode=status;s.rawHeaders=(content.length?['Content-Type','application/json','Content-Length',String(content.length)]:['Content-Length','0']).concat(config.cookies?['Set-Cookie','fixture-a=ignored','SET-COOKIE','fixture-b=ignored']:[]);s.complete=true;cb(s);if(!s.destroyed)s.end(content);});
    });
   };return r;
  };
  const transportFactory=options=>{const t=createConnectedAuthTransport({...options,lookup,request});return {request:t.request,dispose(){disposed++;t.dispose();}};};
  const createClient=(_u,_k,options)=>{
   sdkOptions=options;const fetcher=options.global.fetch;
-  function send(path,body,authorization='Bearer '+key){return fetcher(issuer+path,{method:'POST',headers:{apikey:key,authorization,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+(process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'')},...(body===null?{}:{body:JSON.stringify(body)})});}
+  function send(path,body,authorization='Bearer '+key){return fetcher(issuer+path,{method:'POST',headers:{apikey:key,authorization,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+(process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'')},...(body===null?{}:{body:JSON.stringify(body)})}).then(r=>{if(config.cookies)assert.deepEqual(r.headers.getSetCookie(),[]);return r;});}
   return {auth:{
    async signInWithOAuth({provider,options}){calls.push(['start',provider]);assert.equal(options.skipBrowserRedirect,true);const u=new URL(issuer+'/auth/v1/authorize');u.search=new URLSearchParams({provider,redirect_to:options.redirectTo,code_challenge:challenge,code_challenge_method:config.badStart?'plain':'s256'});return {data:{provider,url:u.href,flowId},error:null};},
    async exchangeCodeForSession(v,options){calls.push(['exchange',v,options.flowId]);assert.equal(options.flowId,flowId);const r=await send(pkce,{auth_code:v,code_verifier:config.badVerifier?'b'.repeat(43):verifier});return r.ok?{data:{session},error:null}:{data:{session:null},error:{code:'bad_code'}};},
@@ -46,8 +47,8 @@ function fixture(config={}){
   const target=config.denied?'?error=access_denied&error_description=private':'?code='+code;
   const r=await local(redirect+target);assert.equal(r.status,200);assert.ok(!r.body.includes(code));assert.ok(!r.body.includes('private'));
  };
- const f=createDesktopOAuthRuntime({publishableKey:key,createClient,assertCustody:()=>owned,openBrowser,providers:config.providers??['google','discord'],transportFactory,timeoutMs:config.timeoutMs??10000});
- return {f,opened,calls,routes,opening,lose(){owned=false;},disposed:()=>disposed,options:()=>sdkOptions};
+ const f=createDesktopOAuthRuntime({publishableKey:key,createClient,assertCustody:()=>owned,openBrowser,providers:config.providers??['google','discord'],transportFactory,diagnosticSink:(...v)=>diagnostics.push(v),timeoutMs:config.timeoutMs??10000});
+ return {f,opened,calls,routes,diagnostics,opening,lose(){owned=false;},disposed:()=>disposed,options:()=>sdkOptions};
 }
 test('real loopback callback plus restricted PKCE exchange and bound refresh/logout, no refresh token exposed',async()=>{
  for(const provider of ['google','discord']){
@@ -107,4 +108,23 @@ test('account-only composition explicit opt-in, no new capabilities in legacy mo
  const old=createConnectedAccountRuntime(cfg);try{assert.equal(old.accountRuntime.signInSocial,undefined);assert.equal(old.accountRuntime.requestRecovery,undefined);}finally{old.dispose();}
  const x=createConnectedAccountRuntime({...cfg,productionAccounts:true,socialProviders:['google','discord'],openBrowser(){assert.fail('no browser launch');},recoveryEnabled:true});
  try{assert.equal(typeof x.accountRuntime.signInSocial,'function');assert.equal(typeof x.accountRuntime.requestRecovery,'function');assert.equal(x.accountRuntime.recoveryStatus().phase,'idle');assert.equal(allocations,2);}finally{x.dispose();}
+});
+
+test('cookie-bearing exact PKCE exchange, refresh and logout preserve cookie isolation and stage labels',async()=>{
+ for(const provider of ['google','discord']){
+  const x=fixture({cookies:true,refresh:true});try{
+   assert.equal((await x.f.start(provider)).phase,'signed_in_unverified');
+   assert.deepEqual(await x.f.getSession(),{data:{session:{access_token:renewed}}});
+   assert.equal((await x.f.signOut()).phase,'signed_out');
+   assert.deepEqual(x.routes.map(r=>r.path),[pkce,refresh,logout]);
+   assert.deepEqual(x.diagnostics,['oauth_exchange','oauth_refresh','oauth_logout'].map(op=>['transport',op,'response_accepted']));
+  }finally{x.f.dispose();}
+ }
+});
+test('cookie-bearing social logout error does not acknowledge revocation',async()=>{
+ const x=fixture({cookies:true,status:{[logout]:404},swallowLogout:true});try{
+  assert.equal((await x.f.start('google')).phase,'signed_in_unverified');
+  assert.equal((await x.f.signOut()).phase,'revocation_unconfirmed');
+  assert.deepEqual(x.diagnostics.at(-1),['transport','oauth_logout','response_error_accepted']);
+ }finally{x.f.dispose();}
 });

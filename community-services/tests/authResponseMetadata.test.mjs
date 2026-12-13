@@ -72,3 +72,19 @@ test('cookie-bearing production responses still reject unrelated invalid metadat
  assert.equal(rejected.status,429);
  assert.equal(new Headers(rejected.headers).has('set-cookie'),false);
 });
+
+test('phase-bound recovery and OAuth projection isolates cookie lines on exact method and route',()=>{
+ const allowed={recovery:[['/auth/v1/recover','POST'],['/auth/v1/verify','POST'],['/auth/v1/user','PUT'],['/auth/v1/logout?scope=local','POST']],oauth:[['/auth/v1/token?grant_type=pkce','POST'],['/auth/v1/token?grant_type=refresh_token','POST'],['/auth/v1/logout?scope=local','POST']]};
+ for(const [lifecycleMode,routes] of Object.entries(allowed))for(const [p,method] of routes){
+  const logout=p==='/auth/v1/logout?scope=local',r={productionAccounts:false,lifecycleMode,p,method,logout,authorizeLifecycle(){assert.fail('metadata must not consume a permit');}},statusCode=logout?204:200,base=logout?['Content-Length','0']:standard;
+  const rawHeaders=[...base,...cookieHeaders];
+  for(let i=1;i<rawHeaders.length;i+=2)if(rawHeaders[i-1].toLowerCase()==='set-cookie')Object.defineProperty(rawHeaders,i,{get(){assert.fail('cookie value must not be read');}});
+  assert.deepEqual(projectAuthResponseMetadata({statusCode,rawHeaders},r,()=>{}),projectAuthResponseMetadata({statusCode,rawHeaders:base},r,()=>{}));
+  for(const override of [{method:'GET'},{authorizeLifecycle:null},{productionAccounts:true},{p:'/auth/v1/admin/users'},{lifecycleMode:'unknown'}]){
+   let stage;assert.throws(()=>projectAuthResponseMetadata({statusCode,rawHeaders:[...base,'Set-Cookie','fixture=ignored']},{...r,...override},s=>{stage=s;}));assert.equal(stage,'response_cookie');
+  }
+  for(const [extra,stage] of [[['Location','/other'],'response_location'],[['Content-Encoding','gzip'],'response_encoding'],[['Content-Length','1'],'response_duplicate_header']]){
+   let current;assert.throws(()=>projectAuthResponseMetadata({statusCode,rawHeaders:[...base,...cookieHeaders,...extra]},r,s=>{current=s;}));assert.equal(current,stage);
+  }
+ }
+});

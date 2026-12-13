@@ -75,3 +75,13 @@ test('short asynchronous write closes the handle, drops queued output and never 
  assert.equal(writes,1);assert.equal(closes,1);assert.equal(entries(root).length,1);
  assert.equal(fs.statSync(path.join(root,entries(root)[0])).size,0);
 });
+
+test('only fixed recovery and OAuth transport labels are retained',async t=>{
+ const root=fixture(t),sink=createLocalAuthDiagnosticSink(root);
+ const ops=['recovery_request','recovery_verify','recovery_update','recovery_logout','oauth_exchange','oauth_refresh','oauth_logout'];
+ for(const op of ops)sink.emit('transport',op,'response_accepted');
+ for(const op of ['recovery_unknown','oauth_unknown','/auth/v1/recover'])sink.emit('transport',op,'response_accepted');
+ await sink.close();
+ assert.equal(entries(root).length,1);
+ assert.equal(fs.readFileSync(path.join(root,entries(root)[0]),'utf8'),ops.map(op=>'ERAFIELD_AUTH_DIAGNOSTIC transport '+op+' response_accepted\n').join(''));
+});

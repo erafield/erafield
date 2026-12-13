@@ -9,10 +9,10 @@ const token=v=>typeof v==='string'&&v.length<=8192&&!/[^A-Za-z0-9_.-]/.test(v)&&
 const emailValid=v=>typeof v==='string'&&Buffer.byteLength(v,'utf8')<=320&&v.includes('@')&&v===v.trim()&&!/[\x00-\x20\x7f]/.test(v);
 const captchaValid=v=>typeof v==='string'&&v.length>0&&Buffer.byteLength(v,'utf8')<=8192&&!/[\x00-\x20\x7f]/.test(v);
 const fail=()=>Error('RECOVERY_UNAVAILABLE');
-export function createRecoveryRuntime({publishableKey,createClient,assertCustody,transportFactory=createConnectedAuthTransport,clock=()=>performance.now(),lifetimeMs=600000}={}){
- if(typeof createClient!=='function'||typeof assertCustody!=='function'||assertCustody()!==true||typeof transportFactory!=='function'||typeof clock!=='function'||!Number.isSafeInteger(lifetimeMs)||lifetimeMs<100||lifetimeMs>600000)throw fail();
+export function createRecoveryRuntime({publishableKey,createClient,assertCustody,diagnosticSink=null,transportFactory=createConnectedAuthTransport,clock=()=>performance.now(),lifetimeMs=600000}={}){
+ if((diagnosticSink!==null&&typeof diagnosticSink!=='function')||typeof createClient!=='function'||typeof assertCustody!=='function'||assertCustody()!==true||typeof transportFactory!=='function'||typeof clock!=='function'||!Number.isSafeInteger(lifetimeMs)||lifetimeMs<100||lifetimeMs>600000)throw fail();
  const admission=createLifecycleAdmission({mode:'recovery',publishableKey});
- const transport=transportFactory({publishableKey,lifecycleMode:'recovery',authorizeLifecycle:admission.consume});
+ const transport=transportFactory({publishableKey,lifecycleMode:'recovery',authorizeLifecycle:admission.consume,diagnosticSink});
  let auth,mode='idle',busy=false,email=null,access=null,possiblyIssued=false,ack=false,closed=false,ending=false,endingReason='cancelled',timer,deadline=0,last=-Infinity,active=null,activeAbort=null,cleanupPromise=null,wireStatus=null,sdkUnsettled=false;
  function custody(){try{return assertCustody()===true;}catch{return false;}}
  function time(){const n=clock();if(!Number.isFinite(n)||n<last)return false;last=n;return n<deadline;}

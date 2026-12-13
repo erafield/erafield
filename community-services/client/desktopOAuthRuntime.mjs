@@ -9,10 +9,10 @@ const fail=()=>Error('SOCIAL_AUTH_UNAVAILABLE');
 const token=v=>typeof v==='string'&&v.length<=8192&&!/[^A-Za-z0-9_.-]/.test(v)&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v);
 const refreshShape=v=>typeof v==='string'&&v.length>=1&&v.length<=8192&&!/[^\x21-\x7e]/.test(v);
 export const validSocialProviders=v=>Array.isArray(v)&&v.length>=1&&v.length<=2&&new Set(v).size===v.length&&v.every(x=>x==='google'||x==='discord');
-export function createDesktopOAuthRuntime({publishableKey,createClient,assertCustody,openBrowser,providers,transportFactory=createConnectedAuthTransport,callbackFactory=createDesktopOAuthCallback,timeoutMs=300000}={}){
- if(typeof createClient!=='function'||typeof assertCustody!=='function'||assertCustody()!==true||typeof openBrowser!=='function'||!validSocialProviders(providers)||typeof transportFactory!=='function'||typeof callbackFactory!=='function'||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>300000)throw fail();
+export function createDesktopOAuthRuntime({publishableKey,createClient,assertCustody,openBrowser,providers,diagnosticSink=null,transportFactory=createConnectedAuthTransport,callbackFactory=createDesktopOAuthCallback,timeoutMs=300000}={}){
+ if((diagnosticSink!==null&&typeof diagnosticSink!=='function')||typeof createClient!=='function'||typeof assertCustody!=='function'||assertCustody()!==true||typeof openBrowser!=='function'||!validSocialProviders(providers)||typeof transportFactory!=='function'||typeof callbackFactory!=='function'||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>300000)throw fail();
  const permitted=new Set(providers),admission=createLifecycleAdmission({mode:'oauth',publishableKey});
- const transport=transportFactory({publishableKey,lifecycleMode:'oauth',authorizeLifecycle:admission.consume});
+ const transport=transportFactory({publishableKey,lifecycleMode:'oauth',authorizeLifecycle:admission.consume,diagnosticSink});
  let mode='idle',closed=false,busy=false,auth,callback,attempt,operation,wireStatus=null,unsettled=false,access=null,refresh=null,possiblyIssued=false,active=null;
  const custody=()=>{try{return assertCustody()===true;}catch{return false;}};
  function check(){if(closed||!custody())throw fail();}

@@ -42,7 +42,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(disposed||u.origin!==provider||u.username||u.password||u.hash||raw.method!=='POST'||
      !(paths.has(u.pathname+u.search)||productionAccounts&&!u.search&&['/auth/v1/signup','/auth/v1/verify'].includes(u.pathname))||raw.headers.has('cookie'))throw failure();
   const request=new Request(raw,{redirect:'error',credentials:'omit',cache:'no-store',
-   signal:AbortSignal.any([raw.signal,lifetime.signal,AbortSignal.timeout(10000)])});
+   signal:AbortSignal.any([raw.signal,lifetime.signal,AbortSignal.timeout(productionAccounts&&u.pathname==='/auth/v1/signup'&&!u.search?30000:10000)])});
   const response=await boundedAuthResponse(await fetchImpl(request),request);
   // SDK 2.120.0 can swallow 401/403/404 logout failures. Its local
   // result alone is not evidence that the remote logout was acknowledged.

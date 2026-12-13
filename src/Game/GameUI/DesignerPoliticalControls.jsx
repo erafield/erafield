@@ -1,6 +1,5 @@
 /*! Designer-only contextual controls. Values are owned by the shared political draft. */
 import React,{useCallback,useId,useLayoutEffect,useRef} from "react";
-import AtlasNumberInput from "../../runtime/AtlasNumberInput.jsx";
 import {authoringOptionStyle} from "./scenarioAuthoringStyles.js";
 import {parseGameDate} from "../../runtime/gameDates.js";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
@@ -36,7 +35,7 @@ export function InlineValue({label,value,onChange,editing=true,kind="text",optio
   }
   if(kind==="prose")return <AutoTextarea aria-label={label} value={value} onChange={e=>onChange(e.target.value)}/>;
   if(kind==="date")return <DateValue {...{label,value,onChange}}/>;
-  if(kind==="integer")return <AtlasNumberInput compact aria-label={label} type="number" min="0" max={max} step="1" value={value??""} onChange={e=>onChange(e.target.value)}/>;
+  if(kind==="integer")return <input aria-label={label} type="number" min="0" max={max} step="1" value={value??""} onChange={e=>onChange(e.target.value)}/>;
   return <input aria-label={label} value={value??""} onChange={e=>onChange(e.target.value)}/>;
 }
 function SuggestValue({label,value,onChange,options}){
@@ -55,7 +54,7 @@ export function DossierField({label,value,onChange,editing=true,kind,options,dis
 }
 export function PercentControl({label,value,onChange,editing=true,unit="",description}){
   const valid=validPercent(value);
-  return <div className="oh-pwp-score"><div className="oh-pwp-score-head"><div><strong>{label}</strong>{description&&<p>{description}</p>}</div>{editing?<div className="oh-pwp-score-number"><AtlasNumberInput compact aria-label={label} type="number" min="0" max="100" step=".1" value={value??""} placeholder="Unset" onChange={e=>onChange(e.target.value)}/>{unit&&<small>{unit}</small>}</div>:<strong data-no-translate>{known(value)?String(value)+unit:"—"}</strong>}</div>
+  return <div className="oh-pwp-score"><div className="oh-pwp-score-head"><div><strong>{label}</strong>{description&&<p>{description}</p>}</div>{editing?<div className="oh-pwp-score-number"><input aria-label={label} type="number" min="0" max="100" step=".1" value={value??""} placeholder="Unset" onChange={e=>onChange(e.target.value)}/>{unit&&<small>{unit}</small>}</div>:<strong data-no-translate>{known(value)?String(value)+unit:"—"}</strong>}</div>
     <div className="oh-pwp-score-track">{editing&&valid?<input aria-label={label+" slider"} type="range" min="0" max="100" step=".1" value={value} onChange={e=>onChange(e.target.value)}/>:<span className="oh-pwp-score-bar" data-set={valid}>{valid&&<i style={{width:Number(value)+"%"}}/>}</span>}{editing&&known(value)&&<button type="button" aria-label={"Clear "+label} onClick={()=>onChange("")}>Clear</button>}{editing&&!known(value)&&<button type="button" onClick={e=>e.currentTarget.closest(".oh-pwp-score").querySelector("input[type=number]").focus()}>Set value</button>}</div>
   </div>;
 }

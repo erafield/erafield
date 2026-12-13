@@ -26,7 +26,7 @@ export {
  * private; the advisor sees only public/intelligence projections elsewhere.
  * This projection is read-only and never creates sovereign consent.
  */
-export const buildAdvisorPoliticalDiplomacyContext = ({ world = {}, playerPolity = "", chats = [], allowPersonalCorrespondence = false } = {}) => {
+export const buildAdvisorPoliticalDiplomacyContext = ({ world = {}, playerPolity = "", chats = [] } = {}) => {
   const polity = String(playerPolity ?? "").replace(/\s+/g, " ").trim();
   if (!polity) return formatAdvisorPoliticalDiplomacyContext({ playerPolity: "" });
 
@@ -93,7 +93,6 @@ export const buildAdvisorPoliticalDiplomacyContext = ({ world = {}, playerPolity
     institutionViews,
     institutionLifecycleCases,
     threadContexts,
-    allowPersonalCorrespondence,
     threadCount: allChats.filter((chat) => String(chat?.id || "").trim()
       && ((Array.isArray(chat?.countries) && chat.countries.length) || chat?.institutionId || chat?.lifecycleInstitutionId)).length,
   });

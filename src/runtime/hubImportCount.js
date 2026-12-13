@@ -27,7 +27,6 @@
 
 import { HUB_COUNT_KEY, normalizeHubCountKey, normalizeHubImported } from "../../server/hubImported.js";
 import { fetchHubIndex } from "./hubFiles.js";
-import { PRIVATE_BUILD } from "./privateBuild.js";
 
 export const IMPORT_COUNTER_URL = "https://oh-import-counter.nichojkrol.workers.dev";
 // Kept 30 minutes, and between sessions (localStorage): the counter keeps them an hour anyway, and every read is a
@@ -69,7 +68,6 @@ const hex = (buffer) => [...new Uint8Array(buffer)].map((byte) => byte.toString(
 // The store keeps the first key it was given (hubImported.js keepHubCountKey),
 // so what it answers is the key to use.
 export const installCountKey = async () => {
-  if (PRIVATE_BUILD) return null;
   try {
     const response = await fetch("/api/ui-settings");
     if (!response.ok) return null;
@@ -143,7 +141,6 @@ const sendImport = async (post, token, retry) => {
 // error. Resolves to the counter's answer ({ counted, reason? }) or null.
 export const countHubImport = (postId) =>
   track((async () => {
-    if (PRIVATE_BUILD) return null;
     try {
       const post = normalizeHubImported([postId])[0];
       if (!post) return null;
@@ -180,7 +177,6 @@ const indexImportCounts = async () => {
 // is under 30 minutes old; past that the hub index's counts stand in, kept in
 // memory only and FALLBACK_TTL_MS, until the counter answers again.
 export const fetchImportCounts = async ({ force = false } = {}) => {
-  if (PRIVATE_BUILD) return null;
   if (!force && !cache.counts) {
     const kept = storedCounts();
     if (kept) cache = { ...cache, at: kept.at, counts: kept.counts, fallback: false };

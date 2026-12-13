@@ -223,26 +223,3 @@ export const rostraFrame = (look) => {
   }
   return null;
 };
-
-// erafield phone appearance follows the active interface theme. The material
-// palettes for newspaper, scroll and tablet remain author-selected and unchanged.
-export const VOX_PHONE_VARS = Object.freeze({
-  "--rs-accent":"var(--ef-accent)",
-  "--rs-accent-soft":"var(--ef-selection)",
-  "--rs-accent-edge":"var(--ef-border-strong)",
-  "--rs-accent-bar":"var(--ef-selection)",
-  "--rs-on-accent":"var(--ef-accent-ink)",
-  "--rs-ink":"var(--ef-text)",
-  "--rs-ink-soft":"var(--ef-text-secondary)",
-  "--rs-ink-faint":"var(--ef-text-muted)",
-  "--rs-line":"var(--ef-border)",
-  "--rs-edge":"var(--ef-border-strong)",
-  "--rs-wash":"var(--ef-surface-raised)",
-  "--rs-wash-faint":"var(--ef-surface)",
-  "--rs-avatar":"var(--ef-surface-raised)",
-  "--rs-screen":"var(--ef-bg)",
-  "--rs-warn":"var(--ef-warning)",
-  "--rs-font":"var(--ef-font-ui)",
-  "--rs-title-font":"var(--ef-font-ui)",
-  "--rs-name-font":"var(--ef-font-ui)"
-});

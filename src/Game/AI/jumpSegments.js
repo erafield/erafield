@@ -235,9 +235,6 @@ const asLedgerRecords = (value) => {
   return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 };
 
-// The same default applies in provisional review and final commitment.
-export const segmentClearsActions = (payload, amend) => (amend ?? payload)?.clearActions !== false;
-
 export const mergeSegmentPayloads = (payloads, { targetDate = "" } = {}) => {
   const segments = asArray(payloads).filter(Boolean);
   const events = [];
@@ -308,7 +305,7 @@ export const mergeSegmentPayloads = (payloads, { targetDate = "" } = {}) => {
     }
     const summary = normalizeString(payload.summary);
     if (summary) summaries.push(summary);
-    clearActions = segmentClearsActions(payload);
+    clearActions = payload.clearActions !== false;
     const segmentStop = normalizeString(payload.stopDate);
     if (segmentStop) stopDate = segmentStop;
   }

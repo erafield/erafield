@@ -7,7 +7,7 @@
 //
 // Hard-won details this handles:
 //  • FMG state (pack, grid, …) are `let` globals in classic scripts — global lexical
-//    bindings, NOT window.pack — the pinned static bridge reads them directly.
+//    bindings, NOT window.pack — so we read them via the frame's own eval().
 //  • A hidden/headless frame reports innerWidth 0, so we set the map size explicitly
 //    (else FMG builds an empty 0×0 map and crashes).
 //  • We call FMG's generate() DIRECTLY (the data pipeline) — NOT regenerateMap, whose
@@ -16,7 +16,8 @@
 //    AND lock our options to make them stick. Crucially we force a SYNCHRONOUS heightmap
 //    template: the "precreated" real-world heightmaps load a PNG whose onload never
 //    fires on a 404 (no onerror handler), hanging generate() at the heightmap forever.
-//  • Private FMG preferences are ephemeral inside its static headless bridge.
+//  • The FMG frame shares this origin's localStorage; a prior session can persist a bad
+//    template there, so we reset it before loading.
 
 const FMG_PATH = "/fmg/index.html";
 const READY_TIMEOUT_MS = 90000;
@@ -38,13 +39,23 @@ const resolveTemplate = (params) => {
   return WORLD_TEMPLATES[idx];
 };
 
-// The private server verifies the exact vendor inventory before serving FMG.
-// A missing or legacy copy is not run; both preparation markers are required.
+// Whether this build serves the generator. The desktop installers pack it and
+// the local server serves it at /fmg/; a source checkout has it once
+// scripts/fetch-fmg.mjs has run. The web and Android builds have no server and
+// no copy. Where there is none, /fmg/index.html is a 404 or the app's own page,
+// and Generate would load the whole game again in a hidden frame and give up
+// after READY_TIMEOUT_MS — so the Workshop asks once and hides the tab instead.
+//
+// The page must also carry the mark of a PREPARED copy. The generator as its
+// author publishes it reports each visit to his analytics and loads a chat
+// widget and fonts from other hosts; the copy the game ships has that taken out
+// and a policy that allows this origin only. A folder fetched by an older
+// checkout has neither, and is not run. (The same words as PREPARED_MARK in
+// scripts/fmg-vendor.mjs; server/fmgVendor.test.js holds the two together.)
 export const PREPARED_MARK = "open-historia: prepared copy";
-export const FMG_BRIDGE_MARK = "erafield: static-fmg-bridge-v1";
 export const isFmgIndexPage = (html) => {
   const page = String(html || "");
-  return /fantasy map generator/i.test(page) && page.includes(PREPARED_MARK) && page.includes(FMG_BRIDGE_MARK) && page.includes('src="erafield-bridge.js"');
+  return /fantasy map generator/i.test(page) && page.includes(PREPARED_MARK);
 };
 export const checkFmgAvailable = async (fetchImpl = globalThis.fetch) => {
   try {
@@ -57,11 +68,16 @@ export const checkFmgAvailable = async (fetchImpl = globalThis.fetch) => {
 };
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const getBridge = win => {
-  const b = win?.erafieldFmgBridge;
-  return b?.version === 1 && ["ready","configure","start","status","read"].every(k => typeof b[k] === "function") ? b : null;
-};
-const fmgReady = win => getBridge(win)?.ready() === true;
+const evalIn = (win, expr) => { try { return win.eval(expr); } catch { return undefined; } };
+
+const cellCount = (win) =>
+  Number(evalIn(win, "typeof pack!=='undefined' && pack.cells && pack.cells.i ? pack.cells.i.length : 0")) || 0;
+const fmgReady = (win) =>
+  evalIn(win, "typeof generate==='function' && typeof d3!=='undefined' && typeof pack!=='undefined'") === true;
+const mapValid = (win) =>
+  cellCount(win) > 0 &&
+  Number(evalIn(win, "typeof pack!=='undefined' && pack.states ? pack.states.length : 0")) > 1 &&
+  Number(evalIn(win, "typeof mapCoordinates!=='undefined' && mapCoordinates.lonT ? mapCoordinates.lonT : 0")) > 0;
 
 const waitUntil = async (win, pred, timeout = READY_TIMEOUT_MS) => {
   const start = Date.now();
@@ -99,26 +115,51 @@ const setup = (win, params) => {
   const points = Number(params.points) || 0;
   const density = points >= 20000 ? 5 : points >= 10000 ? 4 : 3; // cellsDensityMap level
   const template = resolveTemplate(params);
-  getBridge(win).configure({ width: MAP_W, height: MAP_H, states, cultures, towns, density, template });
+  evalIn(
+    win,
+    `(function(){
+      function byId(id){return document.getElementById(id);}
+      function set(id,v){var el=byId(id); if(el&&v!=null){el.value=v; try{el.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}}}
+      function lk(id){try{ if(typeof lock==='function') lock(id); }catch(e){}}
+      // A hidden/headless frame reports innerWidth 0 → FMG builds a 0×0 map and crashes.
+      set('mapWidthInput',${MAP_W}); set('mapHeightInput',${MAP_H});
+      try{ if(typeof changeCellsDensity==='function') changeCellsDensity(${density}); }catch(e){}
+      lk('points');
+      set('statesNumber',${states}); lk('statesNumber');
+      set('culturesInput',${cultures}); set('culturesOutput',${cultures}); lk('cultures');
+      ${towns >= 0 ? `set('manorsInput',${towns}); lk('manors');` : ``}
+      (function(){var s=byId('templateInput'); if(!s) return; var v=${JSON.stringify(template)};
+        if(typeof applyOption==='function'){ applyOption(s,v,v); }
+        else { if(!Array.from(s.options).some(function(o){return o.value===v;})) s.options.add(new Option(v,v)); s.value=v; }
+      })();
+      lk('template');
+    })()`,
+  );
 };
 
-// One bounded generation. No stale partial map or overlapping timeout retries.
-const runGenerate = async (win, params) => {
-  const bridge = getBridge(win);
-  const seed = String(params.seed || "").replace(/[^0-9]/g, "");
-  if (seed.length > 32) throw Error("FMG seed must contain at most 32 digits.");
-  bridge.start(seed);
-  const done = await waitUntil(win, () => {
-    const result = bridge.status();
-    if (result.phase === "error") throw Error("FMG generation failed: " + result.error);
-    return result.phase === "complete";
-  }, 60000);
-  if (!done) throw Error("FMG generation timed out.");
+// Clear the current cells (so mapValid only turns true once OUR generate rebuilds
+// the map, not the leftover on-load one), fire generate(), and POLL for completion.
+// We don't await generate()'s promise — awaiting a cross-realm iframe promise from
+// the parent doesn't resolve reliably. Retries a couple of times.
+const runGenerate = async (win, params, onLog) => {
+  const seed = params.seed ? String(params.seed).replace(/[^0-9]/g, "") : "";
+  const arg = seed ? `{seed:${JSON.stringify(seed)}}` : "";
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    evalIn(win, "try{ if(pack && pack.cells) pack.cells.i = []; }catch(e){}");
+    evalIn(win, `try{ generate(${arg}); }catch(e){}`);
+    const start = Date.now();
+    while (Date.now() - start < 20000) {
+      await wait(400);
+      if (mapValid(win)) return;
+    }
+    onLog?.(`attempt ${attempt}: no map yet (cells=${cellCount(win)}) — retrying…`);
+  }
+  throw new Error("FMG didn't produce a valid map. If it keeps failing, clear this site's data (localStorage) and retry.");
 };
 
-// Read only the completed static bridge result, then copy into plain JS.
+// Read all needed globals in one eval, then copy everything into plain JS.
 const extract = (win, onLog) => {
-  const G = getBridge(win).read();
+  const G = evalIn(win, "({pack:pack, biomesData:biomesData, mapCoordinates:mapCoordinates, graphWidth:graphWidth, graphHeight:graphHeight})");
   need(G && G.pack && G.pack.cells && G.pack.vertices?.p, "pack.cells / pack.vertices");
   const { cells, vertices } = G.pack;
   need(cells.v && cells.h && cells.biome && cells.state, "cell arrays (v/h/biome/state)");
@@ -167,18 +208,23 @@ const extract = (win, onLog) => {
 
 // Public entry: generate a world and return the raw bundle for fmgImport.
 export const generateFmgWorld = async (params = {}, onLog = () => {}) => {
-  if (!(await checkFmgAvailable())) throw Error("The verified private Fantasy Map Generator is unavailable.");
+  // The FMG frame shares this origin's localStorage; a prior session can persist a
+  // heightmap template (or "load last saved") that hangs the on-load generation.
+  // Reset the risky keys before the frame loads.
+  try {
+    window.localStorage.removeItem("template");
+    window.localStorage.removeItem("onloadBehavior");
+  } catch { /* ignore */ }
+
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");
   iframe.style.cssText = `position:fixed;left:-10000px;top:0;width:${MAP_W}px;height:${MAP_H}px;border:0;visibility:hidden;`;
   iframe.src = new URL(FMG_PATH, window.location.origin).toString();
 
   onLog("Loading Fantasy Map Generator…");
-  let loadTimer;
   const loaded = new Promise((resolve, reject) => {
-    loadTimer = setTimeout(() => reject(Error("FMG frame load timed out.")), READY_TIMEOUT_MS);
-    iframe.onload = () => { clearTimeout(loadTimer); resolve(); };
-    iframe.onerror = () => { clearTimeout(loadTimer); reject(Error("Could not load the verified FMG frame.")); };
+    iframe.onload = resolve;
+    iframe.onerror = () => reject(new Error("Could not load /fmg/ — is FMG vendored and the server restarted?"));
   });
   document.body.appendChild(iframe);
 
@@ -187,13 +233,20 @@ export const generateFmgWorld = async (params = {}, onLog = () => {}) => {
     const win = iframe.contentWindow;
     if (!win) throw new Error("No access to the FMG frame (must be served same-origin).");
     onLog("Starting the generator…");
-    if (!(await waitUntil(win, fmgReady))) throw Error("FMG static bridge did not finish loading.");
+    if (!(await waitUntil(win, fmgReady))) {
+      if (evalIn(win, "typeof d3!=='undefined'") !== true) {
+        throw new Error("The /fmg/ page isn't the Fantasy Map Generator — this build has no copy of it. In a source checkout, run `node scripts/fetch-fmg.mjs`, then restart the server.");
+      }
+      throw new Error("FMG scripts didn't finish loading in time.");
+    }
+    // Let FMG's own on-load generation settle (or fail fast) before we drive ours.
+    await waitUntil(win, (w) => cellCount(w) > 0, 12000);
+    await wait(800);
     onLog("Generating the world…");
     setup(win, params);
-    await runGenerate(win, params);
+    await runGenerate(win, params, onLog);
     return extract(win, onLog);
   } finally {
-    clearTimeout(loadTimer);
     iframe.remove();
   }
 };

@@ -1,5 +1,5 @@
 /*! Open Historia — custom map background loader © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { JSON_URLS, decodeOwnBasemaps, hasOwnMap, readJson } from "../../runtime/assets.js";
 import { MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
 import {
@@ -33,39 +33,26 @@ export function useCustomBackground() {
   const [libraryVersion, setLibraryVersion] = useState(0);
   useEffect(() => subscribeTiledBasemaps(() => setLibraryVersion((v) => v + 1)), []);
 
-  const hasNamedTiled = Boolean(wantsScenarioTerrain(terrainSetting) && scenarioTiledBasemap(bgDescriptor));
-  const bgKey = hasOwnMap(bgDescriptor) ? `${JSON.stringify(bgDescriptor)}|${hasNamedTiled ? `tiled:${libraryVersion}` : "painted"}` : "";
+  const namedTiledBasemap = wantsScenarioTerrain(terrainSetting) ? scenarioTiledBasemap(bgDescriptor) : null;
+  const bgKey = hasOwnMap(bgDescriptor) ? `${JSON.stringify(bgDescriptor)}|${namedTiledBasemap ? `tiled:${libraryVersion}` : "painted"}` : "";
   const basemap = worldBasemap || null;
-  const bgDescriptorRef = useRef(bgDescriptor);
-  const terrainSettingRef = useRef(terrainSetting);
-  const basemapRef = useRef(basemap);
-  useLayoutEffect(() => {
-    bgDescriptorRef.current = bgDescriptor;
-    terrainSettingRef.current = terrainSetting;
-    basemapRef.current = basemap;
-  });
 
   useEffect(() => {
-    setState((s) => (s.basemap === basemap ? s : { ...s, basemap }));
-  }, [basemap]);
-
-  useEffect(() => {
-    if (bgKey === keyRef.current) return undefined;
+    if (bgKey === keyRef.current) {
+      setState((s) => (s.basemap === basemap ? s : { ...s, basemap }));
+      return;
+    }
     keyRef.current = bgKey;
-    const activeDescriptor = bgDescriptorRef.current;
-    const activeTerrainSetting = terrainSettingRef.current;
-    const activeBasemap = basemapRef.current;
-    const namedTiledBasemap = wantsScenarioTerrain(activeTerrainSetting) ? scenarioTiledBasemap(activeDescriptor) : null;
 
     if (!bgKey) {
-      setState({ ...EMPTY, basemap: activeBasemap });
-      return undefined;
+      setState({ ...EMPTY, basemap });
+      return;
     }
 
     // A plain sea in place of the built-in tiles (a map that is not Mercator
     // and has no basemap of its own): declared, and nothing to load.
-    if (activeDescriptor?.kind === "plain") {
-      setState({ ...EMPTY, declared: true, basemap: activeBasemap });
+    if (bgDescriptor?.kind === "plain") {
+      setState({ ...EMPTY, declared: true, basemap });
       return undefined;
     }
 
@@ -73,12 +60,11 @@ export function useCustomBackground() {
     // heavy payload and swap in the actual image/vector.
     // A Basemap arriving for the same scenario keeps its painted background on
     // screen meanwhile; a different background starts from nothing.
-    const sameDescriptor = descriptorRef.current === JSON.stringify(activeDescriptor);
-    descriptorRef.current = JSON.stringify(activeDescriptor);
-    setState((s) => ({ ...EMPTY, background: sameDescriptor ? s.background : null, declared: true, basemap: basemapRef.current }));
+    const sameDescriptor = descriptorRef.current === JSON.stringify(bgDescriptor);
+    descriptorRef.current = JSON.stringify(bgDescriptor);
+    setState((s) => ({ ...EMPTY, background: sameDescriptor ? s.background : null, declared: true, basemap }));
 
     let cancelled = false;
-    let settled = false;
     let payloadFailed = false;
     const current = () => !cancelled && keyRef.current === bgKey;
 
@@ -94,8 +80,8 @@ export function useCustomBackground() {
       if (namedTiledBasemap && data?.geojson) {
         meta = namedTiledBasemap.id ? await findOfficialBasemap(namedTiledBasemap.id) : await findTiledBasemap(namedTiledBasemap.hash);
         drawn = resolveTiledBasemap({
-          descriptor: activeDescriptor,
-          setting: activeTerrainSetting,
+          descriptor: bgDescriptor,
+          setting: terrainSetting,
           basemap: meta,
           archiveUrl: meta ? tiledBasemapArchiveUrl(meta.id) : "",
         });
@@ -106,26 +92,23 @@ export function useCustomBackground() {
       }
       if (!current()) return;
 
-      if (activeDescriptor?.kind === "image" && data?.dataUrl) {
-        settled = true;
-        setState({ ...EMPTY, background: { kind: "image", imageUrl: data.dataUrl, bounds: normalizeImageBounds(activeDescriptor.bounds) }, declared: true, basemap: basemapRef.current });
+      if (bgDescriptor?.kind === "image" && data?.dataUrl) {
+        setState({ ...EMPTY, background: { kind: "image", imageUrl: data.dataUrl, bounds: normalizeImageBounds(bgDescriptor.bounds) }, declared: true, basemap });
         return;
       }
-      if (!(activeDescriptor?.kind === "vector" && data?.geojson)) {
-        settled = true;
+      if (!(bgDescriptor?.kind === "vector" && data?.geojson)) {
         if (payloadFailed) keyRef.current = "";
-        setState({ ...EMPTY, basemap: basemapRef.current });
+        setState({ ...EMPTY, basemap });
         return;
       }
       // The map draws now. What to offer for an official map waits on the
       // official list, which may be slow or unreachable and must never hold
       // the map up; a map named by checksum alone has nothing to look up.
-      settled = true;
       setState({
         ...EMPTY,
         background: { kind: "vector", geojson: data.geojson, ...(drawn.tiles ? { terrain: drawn.tiles } : {}) },
         declared: true,
-        basemap: basemapRef.current,
+        basemap,
         missingTiled: namedTiledBasemap?.id ? null : drawn.missing,
       });
       const officialId = namedTiledBasemap?.id || meta?.official?.id;
@@ -133,8 +116,8 @@ export function useCustomBackground() {
       const official = findOfficialEntry(await fetchOfficialBasemaps(), officialId);
       if (!current()) return;
       const offered = resolveTiledBasemap({
-        descriptor: activeDescriptor,
-        setting: activeTerrainSetting,
+        descriptor: bgDescriptor,
+        setting: terrainSetting,
         basemap: meta,
         archiveUrl: meta ? tiledBasemapArchiveUrl(meta.id) : "",
         official,
@@ -144,9 +127,8 @@ export function useCustomBackground() {
 
     return () => {
       cancelled = true;
-      if (!settled && keyRef.current === bgKey) keyRef.current = "";
     };
-  }, [bgKey]);
+  }, [bgKey, basemap, bgDescriptor, namedTiledBasemap, terrainSetting]);
 
   // Which built-in maps the scenario lets the player switch to (a string; null =
   // any), and its other basemaps of its own (a string; runtime/assets.js).

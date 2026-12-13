@@ -6,8 +6,6 @@ import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { GAME_FLAG_LIMIT, gameFlagChoices } from "./gameFlagChoices.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import PrivateFlagRegistry from "./PrivateFlagRegistry.jsx";
 
 const MAX_FLAG_WIDTH = 256;
 const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml";
@@ -15,7 +13,7 @@ const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml";
 const str = (value) => String(value ?? "").trim();
 const searchText = (...parts) => parts.map((part) => str(part)).filter(Boolean).join(" ").toLowerCase();
 
-const fileToScaledDataUrl = (file, bounded = false) => new Promise((resolve, reject) => {
+const fileToScaledDataUrl = (file) => new Promise((resolve, reject) => {
     if (!file) { reject(new Error("Choose an image first.")); return; }
     if (!String(file.type || "").startsWith("image/")) {
         reject(new Error("Use a PNG, JPEG, WEBP, GIF, or SVG image."));
@@ -31,16 +29,14 @@ const fileToScaledDataUrl = (file, bounded = false) => new Promise((resolve, rej
         img.onload = () => {
             const width = Math.max(1, Number(img.naturalWidth || img.width || 1));
             const height = Math.max(1, Number(img.naturalHeight || img.height || 1));
-            const scale = Math.min(1, MAX_FLAG_WIDTH / width, bounded ? MAX_FLAG_WIDTH / height : 1);
+            const scale = Math.min(1, MAX_FLAG_WIDTH / width);
             const canvas = document.createElement("canvas");
             canvas.width = Math.max(1, Math.round(width * scale));
             canvas.height = Math.max(1, Math.round(height * scale));
             const ctx = canvas.getContext("2d");
             if (!ctx) { reject(new Error("Canvas is unavailable.")); return; }
-            try {
-                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                resolve(canvas.toDataURL("image/png"));
-            } catch (error) { reject(error); }
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/png"));
         };
         img.src = source;
     };
@@ -143,7 +139,7 @@ const PackCard = ({ post, onClick }) => {
 
 const communityPackKey = (post) => str(post?.id || post?.packUrl || post?.url || post?.title);
 
-const LegacyGameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
+const GameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
     const [tab, setTab] = useState("game");
     const [query, setQuery] = useState("");
     const [flags, setFlags] = useState({});
@@ -483,5 +479,4 @@ const LegacyGameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => 
     );
 };
 
-const GameFlagPicker = props => PRIVATE_BUILD ? (props.isOpen ? <PrivateFlagRegistry key={props.polity?.polityKey||props.polity?.name||props.polity?.code} {...props} scaleFile={fileToScaledDataUrl}/> : null) : <LegacyGameFlagPicker {...props}/>;
 export default GameFlagPicker;

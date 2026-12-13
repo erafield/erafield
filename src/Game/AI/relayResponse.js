@@ -19,12 +19,6 @@ export const RELAY_REFUSED_HEADER = "X-OH-Relay";
 export const isRelayRefusal = (response) =>
     response?.status === 403 && response.headers?.get?.(RELAY_REFUSED_HEADER) === "refused";
 
-export async function privateRelayRefusalMessage(response){
-    let reason="";try{const p=await response.json();if(typeof p?.error==="string")reason=p.error.trim().replace(/^\((.*)\)$/,"$1").slice(0,300);}catch{}
-
-    return "Local AI relay refused the request"+(reason?": "+reason:".")+" Check the endpoint in Settings - Connections. This is not a provider key rejection.";
-}
-
 // The relay could not connect to the AI endpoint at all: nothing listening at
 // the address, a name that does not resolve, a connection refused or reset
 // before any answer. It says so with a 502, which is also what a gateway in

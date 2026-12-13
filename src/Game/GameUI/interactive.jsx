@@ -26,11 +26,8 @@ import { sceneCompletionTitle } from "../AI/interactiveCompletion.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { interactiveTranscriptIsComplete } from "../../runtime/interactiveTranscript.js";
 import { showEventOnTimeline } from "./turnReveal.js";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import { isComposerSendKey } from "../../runtime/composerKeys.js";
-import "./atlasStorytelling.css";
 
-const YELLOW = PRIVATE_BUILD ? "var(--ef-accent)" : "#facc15";
+const YELLOW = "#facc15";
 // A scene the player never took up (one a time skip proposed, before skips
 // stopped proposing them) is no scene here: the next skip clears it.
 const selectScene = (world) => (isSceneInProgress(world?.activeInteractive) ? world.activeInteractive : null);
@@ -128,7 +125,7 @@ export const InteractiveTranscript = ({ event, sourceEvent, onOpenSource }) => {
                 <span><span style={{ color: "#fde68a", fontWeight: 800 }}>Explore interactive event</span><span style={{ ...caption, display: "block", marginTop: "0.2rem" }}>Read the scene and your decisions</span></span><span aria-hidden="true" style={{ color: "#fde68a", fontSize: "1rem" }}>→</span>
             </button>
             {expanded && createPortal(
-                <dialog ref={dialogRef} aria-label="Interactive event transcript" data-ef-moment={PRIVATE_BUILD?"transcript":undefined} onCancel={e => { e.preventDefault(); setExpanded(false); }} onClick={e => { if (e.target === e.currentTarget) setExpanded(false); }} style={{ ...panelStyle, position: "fixed", inset: 0, margin: "auto", padding: 0, maxWidth: "calc(100vw - 2rem)", height: "fit-content", zIndex: 2147483000 }}>
+                <dialog ref={dialogRef} aria-label="Interactive event transcript" onCancel={e => { e.preventDefault(); setExpanded(false); }} onClick={e => { if (e.target === e.currentTarget) setExpanded(false); }} style={{ ...panelStyle, position: "fixed", inset: 0, margin: "auto", padding: 0, maxWidth: "calc(100vw - 2rem)", height: "fit-content", zIndex: 2147483000 }}>
                     <style>{'dialog[aria-label="Interactive event transcript"]::backdrop { background: rgba(0,0,0,.68); }'}</style>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.8rem", borderBottom: "1px solid rgba(250,204,21,0.18)", padding: "1rem 1.25rem", flexShrink: 0 }}>
                         <div style={{ minWidth: 0 }}>
@@ -177,7 +174,6 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
     const [angle, setAngle] = useState("");
     const [move, setMove] = useState("");
     const [busy, setBusy] = useState("");
-    const running=useRef(false);
     const [error, setError] = useState("");
     const [finished, setFinished] = useState(null); // { title } of a scene just written into the record
     // Setting a scene aside throws away every move played in it, and each was a
@@ -202,8 +198,7 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
 
     // One engine call at a time; its errors are the panel's to show.
     const run = async (label, work) => {
-        if (busy || running.current) return null;
-        running.current=true;
+        if (busy) return null;
         setBusy(label);
         setError("");
         try {
@@ -212,7 +207,6 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
             setError(String(failure?.message || failure));
             return null;
         } finally {
-            running.current=false;
             setBusy("");
         }
     };
@@ -256,10 +250,10 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
 
     return (
         <div style={{ alignItems: "center", background: "rgba(0,0,0,0.63)", display: "flex", inset: 0, justifyContent: "center", padding: `calc(1rem + ${SAFE_TOP}) calc(1rem + ${SAFE_RIGHT}) calc(1rem + ${SAFE_BOTTOM}) calc(1rem + ${SAFE_LEFT})`, position: "fixed", zIndex: 10001 }}>
-            <div role="dialog" aria-modal="true" aria-label="Interactive event" data-ef-moment={PRIVATE_BUILD?"live":undefined} style={panelStyle}>
+            <div role="dialog" aria-modal="true" aria-label="Interactive event" style={panelStyle}>
                 <div style={{ alignItems: "center", borderBottom: "1px solid rgba(250,204,21,0.18)", display: "flex", gap: "0.75rem", justifyContent: "space-between", padding: "0.9rem 1.1rem" }}>
                     <div>
-                        <div style={{ color: YELLOW, fontSize: "0.95rem", fontWeight: 850, letterSpacing: "0.02em" }} className={PRIVATE_BUILD?"ef-story-title":undefined}>{PRIVATE_BUILD?"The Moment":"⚡ Interactive event"}</div>
+                        <div style={{ color: YELLOW, fontSize: "0.95rem", fontWeight: 850, letterSpacing: "0.02em" }}>⚡ Interactive event</div>
                         <div style={{ ...caption, marginTop: "0.15rem" }}>A moment of the campaign played out as a scene. Time stands still until it ends.</div>
                     </div>
                     {/* Kept on one line: squeezed by the caption on a phone, it
@@ -305,7 +299,6 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
 
                             {!beats.length && scene.opening && <SceneText>{scene.opening}</SceneText>}
 
-                            <section className={PRIVATE_BUILD?"ef-moment-actions":undefined} style={PRIVATE_BUILD?undefined:{display:"contents"}}>
                             <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                                 {choices.map((choice) => (
                                     <button type="button" className="oh-tap-row" key={choice} onClick={() => play(choice)} disabled={!idle} style={choiceButton(!idle)}>
@@ -319,15 +312,13 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                                     value={move}
                                     disabled={!idle}
                                     onChange={(event) => setMove(event.target.value)}
-                                    aria-label={PRIVATE_BUILD?"Your move":undefined}
-                                    onKeyDown={(event) => { if (PRIVATE_BUILD ? isComposerSendKey(event) : event.key === "Enter") play(move); }}
+                                    onKeyDown={(event) => { if (event.key === "Enter") play(move); }}
                                     placeholder="Or write your own move…"
                                     style={{ ...inputStyle, minWidth: 0, resize: "none" }}
                                 />
                                 <button type="button" className="oh-tap-row" onClick={() => play(move)} disabled={!idle || !move.trim()} style={primaryButton(!idle || !move.trim())}>Play</button>
                             </div>
                             <div style={caption}>Each move is one AI request. The scene ends when it reaches its outcome, or when you end it.</div>
-                            </section>
 
                             <div style={{ alignItems: "center", borderTop: "1px solid rgba(255,255,255,0.07)", display: "flex", flexWrap: "wrap", gap: "0.6rem", paddingTop: "0.8rem" }}>
                                 <button type="button" className="oh-tap-row" onClick={end} disabled={!idle || !beats.length} title={beats.length ? "Write what has happened into the record — one request" : "Play a move first; with none played there is nothing to record"} style={quietButton(!idle || !beats.length)}>End the scene</button>
@@ -385,7 +376,7 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                     )}
 
                     {busy && <div style={{ color: YELLOW, fontSize: "0.78rem", fontWeight: 700 }}>{busy}</div>}
-                    {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.78rem", lineHeight: 1.45 }}>{error}</div>}
+                    {error && <div style={{ color: "#fca5a5", fontSize: "0.78rem", lineHeight: 1.45 }}>{error}</div>}
                 </div>
             </div>
         </div>

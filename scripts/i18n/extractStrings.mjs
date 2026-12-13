@@ -774,9 +774,6 @@ export const interfaceFiles = (root) => {
   const inSrc = all.filter((file) => {
     const rel = path.relative(root, file).split(path.sep).join("/");
     if (/\.test\.|\/__tests__\//.test(rel)) return false;
-    // The web seed serializes authored scenario data, not fixed interface text.
-    // The catalog must be independent of whether the web seed has been built.
-    if (rel === "src/runtime/web/generated/defaultScenario.js") return false;
     if (rel.endsWith(".jsx")) return true;
     if (!rel.endsWith(".js")) return false;
     if (JS_REGISTRY_FILES.includes(rel)) return true;

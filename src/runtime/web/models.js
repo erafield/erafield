@@ -20,7 +20,6 @@ import {
 } from "../../../server/hubProvenance.js";
 import { scenarioMusicField } from "../../../server/scenarioMusic.js";
 import { nameId } from "../../../server/nameId.js";
-import { needsMigration as needsOwnerMigration } from "../../../server/ownerMigration.js";
 import { scenarioLanguagesField } from "../../../server/scenarioLanguages.js";
 import {
   BUILT_IN_SCENARIO_DEFAULT_DATE,
@@ -131,7 +130,6 @@ export const resolveOwnerRef = (value, world) => {
 
 export const canonicalizeWorldCountryRefs = (world) => {
   if (!world || typeof world !== "object" || Array.isArray(world)) return world;
-  if (needsOwnerMigration(world)) return world;
   const next = { ...world };
 
   const canonicalizeClaimants = (raw) => {

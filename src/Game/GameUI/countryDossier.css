@@ -79,10 +79,7 @@
 }
 .oh-country-dossier-tabs button {
   min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: center;
-  line-height: 1.2;
+  white-space: nowrap;
 }
 .oh-country-dossier-tabs button:hover {
   background: rgba(115, 165, 198, .1) !important;

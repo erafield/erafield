@@ -204,10 +204,3 @@ test("the slot plan reuses what is stored and names the rest", () => {
   assert.equal(all.writes.length, 2, "reuse: false writes every one again");
   assert.deepEqual(all.drops, []);
 });
-
-test("explicit snapshot replacement refuses malformed data without discarding history",()=>{
-  const legacy=[snap(2),snap(1)],root=buildDataDir({legacy});
-  const g=JSON.stringify(GAME);
-  const result=runStore(root,"const before=store.readGameSnapshots("+g+");const rejected=[];for(const value of [null,{}, \"invalid\", undefined]) {try {store.writeGameSnapshots("+g+",value);rejected.push(false);}catch{rejected.push(true);}} "+report("{before,rejected,after:store.readGameSnapshots("+g+")}"));
-  assert.deepEqual(result.rejected,[true,true,true,true]);assert.deepEqual(result.after,result.before);assert.deepEqual(result.before,legacy);
-});

@@ -70,7 +70,6 @@ export default function TiledBasemapOffer({ basemap, atInstall = false, onDone, 
   const canDownload = Boolean(words.accept && basemap.id && basemap.version);
 
   const start = async () => {
-    if (controllerRef.current) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     setPhase("downloading");
@@ -92,8 +91,6 @@ export default function TiledBasemapOffer({ basemap, atInstall = false, onDone, 
       }
       setError(caught?.message || "The download failed.");
       setPhase("failed");
-    } finally {
-      if (controllerRef.current === controller) controllerRef.current = null;
     }
   };
 

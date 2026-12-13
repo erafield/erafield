@@ -24,7 +24,7 @@ import { enqueueStrings } from "../../runtime/translator.js";
 import { DISCORD_URL } from "../../runtime/communityLinks.js";
 import { saveBlobToDisk } from "../../runtime/saveFile.js";
 import { DISCORD_BLURPLE, DiscordMark } from "./communityLogos.jsx";
-import { featuredForLaunch, partitionFeaturedBrowse } from "./featuredSpotlight.js";
+import { featuredForLaunch } from "./featuredSpotlight.js";
 import {
   dedupeScenarioBundleBackground,
   splitScenarioBundleImage,
@@ -620,7 +620,8 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
   // repeat across three nearly identical leaderboards.
   const rows = useMemo(() => {
     if (!filteredPosts) return null;
-    const {featured,browse}=partitionFeaturedBrowse(filteredPosts,featuredPosts,{searchQuery,creatorFilter,libraryFilter,dateFrom,dateTo});
+    const featuredIds = new Set(featuredPosts.map(post => post.id));
+    const browse = filteredPosts.filter((post) => !featuredIds.has(post.id) || creatorFilter || libraryFilter || dateFrom || dateTo);
     if (browseSort === "likes") {
       browse.sort((a, b) => b.upvotes - a.upvotes || b.createdAt.localeCompare(a.createdAt));
     } else if (browseSort === "recent") {
@@ -631,8 +632,8 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
         b.upvotes - a.upvotes ||
         b.createdAt.localeCompare(a.createdAt));
     }
-    return { featured, browse };
-  }, [browseSort, filteredPosts, featuredPosts, searchQuery, creatorFilter, libraryFilter, dateFrom, dateTo]);
+    return { browse };
+  }, [browseSort, filteredPosts, featuredPosts, creatorFilter, libraryFilter, dateFrom, dateTo]);
 
   const handleImport = async (post, { play = false } = {}) => {
     if (!post.bundleUrl || busyId) return;
@@ -911,7 +912,7 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
             <CommunitySkeleton count={isMobile ? 3 : 8} gridTemplate={COMMUNITY_GRID_TEMPLATE} label="Loading community scenarios…" />
           )}
 
-          {rows?.featured.length > 0 && <FeaturedShelf posts={rows.featured} onSelect={selectPost} libraryOf={libraryOf}/>}
+          {featuredPosts.length > 0 && !searchQuery.trim() && !creatorFilter && !libraryFilter && !dateFrom && !dateTo && <FeaturedShelf posts={featuredPosts} onSelect={selectPost} libraryOf={libraryOf}/>}
           {rows && <header className="oh-hub-section-heading oh-hub-browse-heading"><h2>Browse Community</h2><span data-no-translate>{filteredPosts.length}</span></header>}
           <div className="oh-hub-filter-bar">
             <input

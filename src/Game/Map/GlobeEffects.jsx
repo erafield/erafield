@@ -1,5 +1,5 @@
 /*! Open Historia — globe celestial rendering, day/night lighting + orbit © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useMap } from "react-map-gl/maplibre";
 import {
   directionFromLngLat,
@@ -76,12 +76,6 @@ const GlobeEffects = ({ active }) => {
   // planet that turns by itself under a route half drawn is in the way.
   const warRoomOpen = useWarRoom((state) => state.open);
   const autoRotateDisabled = useMotionSetting(MAP_SETTING_KEYS.disableIdleRotation) || warRoomOpen;
-  const autoRotateDisabledRef = useRef(autoRotateDisabled);
-  const resumeRotateRef = useRef(null);
-  useEffect(() => {
-    autoRotateDisabledRef.current = autoRotateDisabled;
-    if (!autoRotateDisabled) resumeRotateRef.current?.();
-  }, [autoRotateDisabled]);
 
   useEffect(() => {
     if (!active || !map) return undefined;
@@ -238,17 +232,9 @@ const GlobeEffects = ({ active }) => {
 
     let lastRotateTick = performance.now();
     const tick = (now) => {
-      frameId = 0;
-      if (disposed || contextLost) return;
-      if (autoRotateDisabledRef.current) {
+      if (disposed || contextLost || !mapInstance.style) return;
+      if (autoRotateDisabled) {
         autoRotationActive = false;
-        lastRotateTick = now;
-        return;
-      }
-      if (!mapInstance.style) {
-        autoRotationActive = false;
-        lastRotateTick = now;
-        frameId = requestAnimationFrame(tick);
         return;
       }
       const idle = now - lastInteraction > INTERACTION_GRACE_MS;
@@ -259,9 +245,8 @@ const GlobeEffects = ({ active }) => {
         // instead (using the real elapsed time so the rotation *speed* is
         // unaffected) looks identical but cuts that sustained render load
         // roughly 4x — the main thing that was cooking phones on this screen.
-        const rawDt = now - lastRotateTick;
-        if (rawDt >= IDLE_ROTATE_FRAME_MS) {
-          const rotateDt = Math.min(100, rawDt);
+        const rotateDt = now - lastRotateTick;
+        if (rotateDt >= IDLE_ROTATE_FRAME_MS) {
           lastRotateTick = now;
           const center = mapInstance.getCenter();
           mapInstance.jumpTo({ center: [center.lng - ROTATION_DEG_PER_MS * rotateDt, center.lat] });
@@ -271,12 +256,6 @@ const GlobeEffects = ({ active }) => {
       }
       frameId = requestAnimationFrame(tick);
     };
-    const startRotateLoop = () => {
-      if (disposed || contextLost || autoRotateDisabledRef.current || frameId) return;
-      lastRotateTick = performance.now();
-      frameId = requestAnimationFrame(tick);
-    };
-    resumeRotateRef.current = startRotateLoop;
 
     const handleRender = () => syncVisuals(false);
     const handleMovementEnd = () => {
@@ -287,7 +266,6 @@ const GlobeEffects = ({ active }) => {
     const handleContextLost = () => {
       contextLost = true;
       cancelAnimationFrame(frameId);
-      frameId = 0;
       clearTimeout(lightingTimer);
       lightingTimer = 0;
       if (sunElement) sunElement.style.opacity = "0";
@@ -303,17 +281,17 @@ const GlobeEffects = ({ active }) => {
       syncVisuals();
       // Reset the rotation clock so the first tick after a WebGL context loss
       // doesn't advance the globe by the whole (possibly long) lost interval.
-      startRotateLoop();
+      lastRotateTick = performance.now();
+      frameId = requestAnimationFrame(tick);
     };
     mapCanvas.addEventListener("webglcontextlost", handleContextLost);
     mapCanvas.addEventListener("webglcontextrestored", handleContextRestored);
     syncVisuals();
-    startRotateLoop();
+    frameId = requestAnimationFrame(tick);
     const liveSunTimer = window.setInterval(() => syncVisuals(true), LIVE_SUN_REFRESH_MS);
 
     return () => {
       disposed = true;
-      resumeRotateRef.current = null;
       cancelAnimationFrame(frameId);
       clearInterval(liveSunTimer);
       clearTimeout(lightingTimer);
@@ -326,7 +304,7 @@ const GlobeEffects = ({ active }) => {
       releaseCelestialStars(starsCanvas);
       releaseGlobeLighting(lightingCanvas);
     };
-  }, [active, map]);
+  }, [active, map, autoRotateDisabled]);
 
   return null;
 };

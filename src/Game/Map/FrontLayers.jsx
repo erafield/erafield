@@ -194,8 +194,8 @@ const makePicture = (view, onto = null) => {
   }
   const [west, north] = toLngLat(0, frame.rows);
   const [east, south] = toLngLat(frame.cols, 0);
-  let rowOf = onto?.target?.rowOf ?? null;
-  if (frame.flat === true && !rowOf) {
+  let rowOf = null;
+  if (frame.flat === true) {
     rowOf = new Float32Array(canvas.height);
     const top = latToY(north);
     const bottom = latToY(south);
@@ -203,7 +203,6 @@ const makePicture = (view, onto = null) => {
       rowOf[y] = toCell(west, yToLat(top + ((bottom - top) * (y + 0.5)) / canvas.height))[1];
     }
   }
-  const player = createPaintPlayer(view);
   return {
     canvas,
     context,
@@ -222,8 +221,8 @@ const makePicture = (view, onto = null) => {
     // whole turn off, as one that crosses the date line may be, is a picture the
     // map cannot place at all, and it says so by throwing.)
     coordinates: onto?.coordinates ?? pictureCorners(west, north, east, south),
-    player,
-    palette: new Uint8Array(Math.max(32, (player.names?.length ?? 0) + 1) * 4),
+    player: createPaintPlayer(view),
+    palette: new Uint8Array(32 * 4),
     blank: true,
     ...(onto?.maskCanvas ? { maskCanvas: onto.maskCanvas } : {}),
     // The front's field, for the border the ground's own layer draws where the
@@ -260,7 +259,7 @@ const gridOf = (frame) => {
   return { cols: frame.cols, rows: frame.rows, colLngs, rowLats };
 };
 
-const FrontLayers = ({ midnight = false }) => {
+const FrontLayers = () => {
   const { current: map } = useMap();
   const [colorMap, setColorMap] = useState({});
   // The pictures to declare, one a battlefield: [{ key, slot, canvas, coordinates }].
@@ -305,7 +304,7 @@ const FrontLayers = ({ midnight = false }) => {
     const colorOf = (name) => groups?.[name]?.color || ownerDisplayCss(resolveOwnerRgb, name, UNOWNED_COLOR);
     const rgbOf = (name) => parseColorToRgb(colorOf(name)) ?? UNOWNED_RGB;
     // The colour its ground is painted in: its own, or on the diplomatic map the view's.
-    const groundRgbOf = (name) => (diplomaticView ? parseColorToRgb(diplomaticView.colorOf(name)) ?? UNOWNED_RGB : midnight && !groups?.[name]?.color ? parseColorToRgb(ownerDisplayCss(resolveOwnerRgb, name, UNOWNED_COLOR, true)) ?? UNOWNED_RGB : rgbOf(name));
+    const groundRgbOf = (name) => (diplomaticView ? parseColorToRgb(diplomaticView.colorOf(name)) ?? UNOWNED_RGB : rgbOf(name));
     const arrows = new Map();
     const arrowColorsOf = (name) => {
       let made = arrows.get(name);
@@ -320,7 +319,7 @@ const FrontLayers = ({ midnight = false }) => {
       return made;
     };
     return { colorOf, rgbOf, groundRgbOf, arrowColorsOf };
-  }, [colorMap, polityOverrides, groups, diplomaticView, midnight]);
+  }, [colorMap, polityOverrides, groups, diplomaticView]);
 
   // Everything the playing needs, kept out of React state so a frame costs
   // pixels and two setData calls and nothing else.
@@ -531,12 +530,7 @@ const FrontLayers = ({ midnight = false }) => {
 
     // A picture's colours: four bytes for each state it can be painted in.
     const dress = (entry) => {
-      const { player } = entry.picture;
-      const needed = (player.names.length + 1) * 4;
-      if (entry.picture.palette.length < needed) {
-        entry.picture.palette = new Uint8Array(needed);
-      }
-      const { palette } = entry.picture;
+      const { palette, player } = entry.picture;
       player.names.forEach((name, index) => {
         const [red, green, blue] = colorRef.current.groundRgbOf(name);
         palette.set([red, green, blue, 255], (index + 1) * 4);
@@ -544,7 +538,6 @@ const FrontLayers = ({ midnight = false }) => {
       entry.picture.stale = false;
     };
 
-    const pauseHandles = new Set();
     // The map reads a picture again only while it is told the picture is
     // playing. After a redraw it is told so, and told to stop once it has had
     // two frames to take the picture up, unless a playing is still going.
@@ -560,15 +553,9 @@ const FrontLayers = ({ midnight = false }) => {
       if (!picture?.play) return false;
       picture.play();
       if (!playing) {
-        const first = requestAnimationFrame(() => {
-          pauseHandles.delete(first);
-          const second = requestAnimationFrame(() => {
-            pauseHandles.delete(second);
-            if (!rafRef.current) source(frontPaintSourceId(entry.slot))?.pause?.();
-          });
-          pauseHandles.add(second);
-        });
-        pauseHandles.add(first);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (!rafRef.current) source(frontPaintSourceId(entry.slot))?.pause?.();
+        }));
       }
       mapInstance?.triggerRepaint?.();
       return true;
@@ -687,8 +674,6 @@ const FrontLayers = ({ midnight = false }) => {
     const stop = () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (retryHandle) cancelAnimationFrame(retryHandle);
-      for (const handle of pauseHandles) cancelAnimationFrame(handle);
-      pauseHandles.clear();
       rafRef.current = 0;
       retryHandle = 0;
     };

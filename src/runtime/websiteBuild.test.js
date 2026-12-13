@@ -10,13 +10,12 @@ test("only the website's browser demo is the website build", () => {
   assert.equal(isWebsiteBuild({ VITE_OH_WEB: "1", VITE_OH_NATIVE: "1" }), false, "the Android app");
   assert.equal(isWebsiteBuild({}), false, "the desktop app");
   assert.equal(isWebsiteBuild(), false);
-  assert.equal(isWebsiteBuild({ VITE_OH_WEB: true, VITE_ERAFIELD_PRIVATE_WEB: true }), false, "full browser edition is not the inherited demo");
 });
 
 // "make it so the theme picker and the vault door dont appear on the website demo" (the owner, 2026-11-09).
 test("the website demo opens on the menu with no vault door and picks no theme", () => {
   const app = read("../App.jsx");
-  assert.match(app, /useState\(\(\) => \{\r?\n\s*if \(PRIVATE_BUILD \|\| isWebsiteBuild\(import\.meta\.env\)\) return "open";\r?\n\s*holdMusicBehindDoor\(true\);/);
+  assert.match(app, /useState\(\(\) => \{\r?\n\s*if \(isWebsiteBuild\(import\.meta\.env\)\) return "open";\r?\n\s*holdMusicBehindDoor\(true\);/);
 
   const setup = read("../Game/GameUI/FirstSetup.jsx");
   assert.match(setup, /export default function FirstSetup\(\{ onDone, withTheme = !isWebsiteBuild\(import\.meta\.env\) \}\)/);
@@ -24,6 +23,6 @@ test("the website demo opens on the menu with no vault door and picks no theme",
   assert.match(setup, /\{withTheme && <Steps step=\{step\} \/>\}/);
 
   const settings = read("../Game/GameUI/settings.jsx");
-  assert.match(settings, /\{\(\(!PRIVATE_BUILD&&activeSection==="general"\)\|\|\(PRIVATE_BUILD&&activeSection==="appearance"\)\)&&!isWebsiteBuild\(import\.meta\.env\)&&\(\r?\n\s*<SettingsSection title="Interface appearance"/);
-  assert.match(settings, /\{!PRIVATE_BUILD && !isWebsiteBuild\(import\.meta\.env\) && \(\r?\n\s*<>\r?\n\s*\{\/\* The vault door shows/);
+  assert.match(settings, /\{!isWebsiteBuild\(import\.meta\.env\) && \(\r?\n\s*<SettingsSection title="Interface appearance"/);
+  assert.match(settings, /\{!isWebsiteBuild\(import\.meta\.env\) && \(\r?\n\s*<>\r?\n\s*\{\/\* The vault door shows/);
 });

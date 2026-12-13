@@ -16,14 +16,14 @@
 // The website's demo picks no theme (runtime/websiteBuild.js): its setup is the
 // language page alone, and gives onto the menu.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { rememberFirstSetup } from "../../runtime/firstSetupDue.js";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
 import { GREETINGS } from "../../runtime/greetings.js";
 import { DEFAULT_LANGUAGE, getStoredLanguage, getUiLanguageOptions, isRtlLanguage } from "../../runtime/i18n.js";
 import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
 import { switchLanguage } from "../../runtime/translator.js";
-import { uiThemeChoices, selectUiTheme, useUiTheme } from "../../runtime/uiTheme.js";
+import { DEFAULT_UI_THEME, UI_THEME_PRESETS, selectUiTheme, useUiTheme } from "../../runtime/uiTheme.js";
 import "./firstSetup.css";
 
 const GREETING_MS = 4400;
@@ -123,7 +123,10 @@ const ThemeSample = ({ colors }) => (
 
 const ThemePage = ({ onBack, onDone }) => {
   const theme = useUiTheme();
-  const choices = uiThemeChoices(ORIGINAL_COLORS);
+  const choices = [
+    { id: DEFAULT_UI_THEME, name: "Default (Original)", colors: ORIGINAL_COLORS },
+    ...UI_THEME_PRESETS.map((preset) => ({ id: preset.id, name: preset.name, colors: preset.colors })),
+  ];
   return (
     <div className="oh-setup-page">
       <h1 className="oh-setup-title oh-setup-title-large">Choose your theme</h1>
@@ -153,19 +156,14 @@ export default function FirstSetup({ onDone, withTheme = !isWebsiteBuild(import.
   const [step, setStep] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const still = useMemo(() => stillWanted(), []);
-  const doneRef = useRef(false);
-  const timerRef = useRef(0);
-  useEffect(() => () => clearTimeout(timerRef.current), []);
   const finish = () => {
-    if (doneRef.current) return;
-    doneRef.current = true;
     rememberFirstSetup();
     if (still) {
       onDone?.();
       return;
     }
     setLeaving(true);
-    timerRef.current = setTimeout(() => onDone?.(), 320);
+    setTimeout(() => onDone?.(), 320);
   };
   return (
     <div className="oh-setup" data-leaving={leaving || undefined} data-still={still || undefined} role="region" aria-label="First-time setup">

@@ -44,7 +44,3 @@
 @media(max-width:650px){.oh-as-overlay{padding:0}.oh-as-shell{width:100%;height:100dvh;border:0;border-radius:0}.oh-as-header{padding:.65rem}.oh-as-body{display:block;overflow:auto}.oh-as-directory,.oh-as-analysis,.oh-as-inspector{padding:.7rem}.oh-as-directory{max-height:14rem;overflow:auto;min-height:0;border-right:0;border-bottom:1px solid var(--oh-grey-border)}.oh-as-inspector{display:flex}.oh-as-inspector .oh-as-card{width:100%}.oh-as-title h1{font-size:.9rem}.oh-as-flag{width:2rem;height:2rem}}
 
 .oh-as-distribution-bar{display:flex;width:100%;height:13px;border-radius:4px;overflow:hidden;background:var(--oh-grey-border)}.oh-as-distribution-bar>span{display:block;flex:none;height:100%}
-
-:root[data-ef-private] .oh-as-shell{border-radius:var(--ef-radius-shell);box-shadow:var(--ef-modal-shadow)}
-:root[data-ef-private] .oh-as-shell :is(.oh-as-button,.oh-as-metric,input,select,textarea){border-radius:var(--ef-radius-control)}
-:root[data-ef-private] .oh-as-shell .oh-as-card{border-radius:var(--ef-radius-card)}

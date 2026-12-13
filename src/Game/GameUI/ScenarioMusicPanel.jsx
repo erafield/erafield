@@ -36,7 +36,6 @@ import {
   SCENARIO_MUSIC_VOLUMES,
   scenarioMusicVolumes,
 } from "../../runtime/scenarioMusic.js";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { useHubMusic } from "../../runtime/useHubMusic.js";
 
 const cardStyle = {
@@ -152,7 +151,6 @@ const useTrackPreview = () => {
   };
   const stop = () => finish(turnRef.current);
   const play = (track) => {
-    if (PRIVATE_BUILD) return;
     turnRef.current += 1;
     const turn = turnRef.current;
     setFailedId("");
@@ -204,7 +202,7 @@ const useTrackPreview = () => {
 // is not known; and the list is only asked for when there is a track to credit.
 export const ScenarioMusicCredits = ({ music, style = null }) => {
   const named = scenarioMusicTrackIds(music).length > 0;
-  const list = useHubMusic(named && !PRIVATE_BUILD);
+  const list = useHubMusic(named);
   const credits = named && list?.listed ? scenarioMusicCredits(music, list) : [];
   if (!credits.length) return null;
   return (
@@ -340,7 +338,7 @@ const TrackPicker = ({ situation, list, full, preview, onAdd, onClose, touch }) 
 // for none) and `onChange` takes the next one, read the same way.
 const ScenarioMusicPanel = ({ music, onChange }) => {
   const touch = useTouchPrimary();
-  const list = useHubMusic(!PRIVATE_BUILD);
+  const list = useHubMusic();
   const preview = useTrackPreview();
   // The situation whose "Add a track" list is open, one at a time.
   const [adding, setAdding] = useState("");

@@ -53,19 +53,17 @@ export const VISIT_CONSENT_LABELS = Object.freeze({
 // The desktop builds, by the channel electron/channel.cjs reads.
 const DESKTOP_TAGS = Object.freeze({ stable: VISIT_TAGS.stable, beta: VISIT_TAGS.beta, multiplayer: VISIT_TAGS.multiplayer });
 
-import { isPrivateBuild } from "./privateBuild.js";
-
 const isThisComputer =(hostname) => /^(localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)$/i.test(String(hostname ?? "").trim());
 
 // Whether this build has to ask its server which application it is.
 export const visitNeedsKind = (env = {}, hostname = "") =>
-  !isPrivateBuild(env) && !env.VITE_OH_NATIVE && !env.DEV && !env.VITE_OH_WEB && isThisComputer(hostname);
+  !env.VITE_OH_NATIVE && !env.DEV && !env.VITE_OH_WEB && isThisComputer(hostname);
 
 // The tag a load is counted under, or "" when it is not counted.
 // `kind`: the reply of GET /api/app-kind, { app: "desktop", channel } | { app: "local" }.
 export const visitTagOf = ({ env = {}, kind = null, hostname = "" } = {}) => {
   // Checked first: the Android build is a web build too (VITE_OH_WEB is set).
-  if (isPrivateBuild(env) || env.VITE_OH_NATIVE || env.DEV) return "";
+  if (env.VITE_OH_NATIVE || env.DEV) return "";
   if (env.VITE_OH_WEB) return VISIT_TAGS.website;
   if (!isThisComputer(hostname)) return "";
   if (kind?.app === "desktop") return DESKTOP_TAGS[kind.channel] ?? VISIT_TAGS.stable;

@@ -15,7 +15,6 @@
 // marks live on window as well as being dispatched: the screen mounts with the
 // game's UI, which on a small map can be after the polities were already in.
 export const GAME_OPENING_EVENT = "oh:game-opening";
-export const OPENING_PRESENTATION_EVENT = "oh:opening-presentation";
 export const MAP_POLITIES_READY_EVENT = "oh:map-polities-ready";
 export const MAP_IDLE_EVENT = "oh:map-idle";
 
@@ -35,49 +34,15 @@ export const setReadinessGame = (gameId) => {
   store().gameId = String(gameId ?? "");
 };
 
-export const announceGameOpening = (gameId, presentation = null) => {
+export const announceGameOpening = (gameId) => {
   if (typeof window === "undefined") return;
-  const opening = { gameId: String(gameId ?? ""), at: now(), ...(presentation ? {presentation} : null) };
-  store().opening = opening;
-  window.dispatchEvent(new CustomEvent(GAME_OPENING_EVENT, { detail: opening }));
-  return opening;
+  store().opening = { gameId: String(gameId ?? ""), at: now() };
+  window.dispatchEvent(new CustomEvent(GAME_OPENING_EVENT, { detail: store().opening }));
 };
 
 // The game the library last began to open ("" before any): the music asks
 // whether it is the one already drawn (runtime/ambientMusic.js reopensDrawnGame).
 export const openingGameId = () => String(store().opening?.gameId ?? "");
-
-// Presentation-only target binding: createGame announces a scenario id before
-// the server assigns the exact new save id. Do not change the readiness mark
-// or emit a second game-opening event when that id becomes known.
-export const openingPresentation = () => {
-  const state = store();
-  return state.opening && state.closedPresentation !== state.opening ? state.opening : null;
-};
-export const bindOpeningPresentation = (opening, gameId) => {
-  if (opening && store().opening === opening && opening.presentation && gameId) opening.presentation.targetGameId = String(gameId);
-};
-// Only the matching, acknowledged activation may borrow readiness marks.
-// A new save initially has no id; the previous game can still be settled.
-export const openingCanUseReadiness = () => {
-  const opening = openingPresentation();
-  if (!opening?.presentation) return true;
-  const {targetGameId, pending} = opening.presentation;
-  return !pending && Boolean(targetGameId) && targetGameId === store().gameId;
-};
-export const acknowledgeOpeningPresentation = opening => {
-  if (!opening || store().opening !== opening || !opening.presentation || !opening.presentation.pending) return;
-  opening.presentation.pending = false;
-  window.dispatchEvent(new CustomEvent(OPENING_PRESENTATION_EVENT, {detail:opening}));
-};
-export const cancelOpeningPresentation = opening => {
-  if (!opening || store().opening !== opening || !opening.presentation) return;
-  finishOpeningPresentation(opening);
-  window.dispatchEvent(new CustomEvent(OPENING_PRESENTATION_EVENT, {detail:opening}));
-};
-export const finishOpeningPresentation = opening => {
-  if (opening && store().opening === opening) store().closedPresentation = opening;
-};
 
 // The same game drawn again from scratch — the 3D globe switched on or off,
 // which replaces the MapLibre instance. The opening screen covers it until the

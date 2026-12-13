@@ -24,7 +24,6 @@ import fs from "fs";
 import path from "path";
 
 import { DATA_DIR } from "./dataDir.js";
-import { writeJsonAtomic } from "./fsAtomic.js";
 import { hubReleaseUrl } from "./hubProvenance.js";
 import {
   MUSIC_CONTENT_TYPES,
@@ -62,7 +61,10 @@ const readIndex = (dir) => {
 
 // Written beside itself and renamed, so a crash never leaves half an index.
 const writeIndex = (dir, index) => {
-  writeJsonAtomic(indexPathOf(dir), index);
+  fs.mkdirSync(dir, { recursive: true });
+  const temporary = `${indexPathOf(dir)}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(index));
+  fs.renameSync(temporary, indexPathOf(dir));
 };
 
 const removeTrack = (dir, sha256, type) => {
@@ -210,7 +212,7 @@ export const createMusicLibrary = ({
       fs.renameSync(temporary, trackPathOf(dir, sha256, type));
       return { type, bytes };
     } catch (error) {
-      try { fs.rmSync(temporary, { force: true }); } catch { /* best-effort cleanup */ }
+      fs.rmSync(temporary, { force: true });
       throw error;
     }
   };

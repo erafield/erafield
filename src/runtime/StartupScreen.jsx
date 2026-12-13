@@ -196,11 +196,11 @@ const StartupScreen = ({
       .ss-title-block {}
 
       .ss-game-name {
-        font-family: var(--ef-font-ui, 'Segoe UI', sans-serif);
+        font-family: 'Cinzel', serif;
         font-size: clamp(0.55rem, 1vw, 0.65rem);
         font-weight: 500;
-        letter-spacing: 0.02em;
-        text-transform: none;
+        letter-spacing: 0.32em;
+        text-transform: uppercase;
         color: rgba(200,158,50,0.6);
         margin-bottom: 0.2rem;
       }
@@ -387,9 +387,9 @@ const StartupScreen = ({
       {/* Title row */}
       <div className="ss-top-row">
       <div className="ss-identity">
-      <img className="ss-logo" src="/logo.png" alt="erafield" />
+      <img className="ss-logo" src="/logo.png" alt="Open Historia" />
       <div className="ss-title-block">
-      <div className="ss-game-name ef-wordmark">erafield</div>
+      <div className="ss-game-name">Open Historia</div>
       <div className="ss-title">
       {title}
       </div>

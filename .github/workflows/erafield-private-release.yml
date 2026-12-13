@@ -1,11 +1,12 @@
-# erafield private build validation. No game artifact or automatic publication.
-name: erafield private release
+# Erafield private build pipeline. Derived from the AGPL Open Historia build process.
+# Nothing here publishes a release, deploys a website, signs, or fetches stock maps.
+name: Erafield private release
 
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Validate compilation, or check blocked Windows installer prerequisites"
+        description: "Validate compilation, or package after independent runtime acceptance"
         type: choice
         required: true
         default: validate
@@ -37,33 +38,41 @@ jobs:
           node-version: 22
 
       - name: Validate release safeguards
-        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js
+        run: node --test server/erafieldRelease.test.js
 
       - name: Require independent runtime and cleared geography
         if: inputs.target == 'windows-installer'
         run: node scripts/erafield-release-preflight.mjs
 
-      - name: Require reviewed isolated installer assembly
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run full regression suite
         if: inputs.target == 'windows-installer'
-        run: node scripts/erafield-package.mjs --win
+        run: npm test
 
-      - name: Install locked dependencies for compile-only validation
-        if: inputs.target == 'validate'
-        run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Vendor the map generator
+        if: inputs.target == 'windows-installer'
+        run: node scripts/fetch-fmg.mjs --required
 
-      - name: Compile independent renderer in memory
+      - name: Build Windows speech helper
+        if: inputs.target == 'windows-installer'
+        run: node scripts/build-speech-helpers.mjs --win --required
+
+      - name: Compile renderer
+        run: npm run build
+
+      - name: Record compilation evidence
         if: inputs.target == 'validate'
         shell: pwsh
         run: |
-          $lines = @(node scripts/erafield-compile-desktop.mjs)
-          if ($LASTEXITCODE -ne 0) { throw 'Private renderer compilation failed' }
-          $lines | Write-Output
-          $receipt = $lines[-1] | ConvertFrom-Json
-          if ($receipt.mode -ne 'compile-only' -or $receipt.entries -lt 1 -or $receipt.runtimeAccepted -ne $false -or $receipt.fullSuiteRun -ne $false) { throw 'Invalid compilation receipt' }
+          if (!(Test-Path dist/index.html)) { throw 'Renderer output missing' }
+          $files = @(Get-ChildItem dist -Recurse -File)
           @{
             source = $env:GITHUB_SHA
             mode = 'compile-only'
-            entries = $receipt.entries
+            files = $files.Count
+            bytes = ($files | Measure-Object Length -Sum).Sum
             runtimeAccepted = $false
             fullSuiteRun = $false
           } | ConvertTo-Json | Set-Content -Encoding utf8 erafield-build-receipt.json
@@ -74,5 +83,43 @@ jobs:
         with:
           name: erafield-compilation-receipt
           path: erafield-build-receipt.json
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Stamp private installer version
+        if: inputs.target == 'windows-installer'
+        run: node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='0.0.'+process.env.GITHUB_RUN_NUMBER;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+
+      - name: Build independent Windows installer
+        if: inputs.target == 'windows-installer'
+        run: node scripts/package-desktop.mjs --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Verify installer and record SHA-256
+        if: inputs.target == 'windows-installer'
+        shell: pwsh
+        run: |
+          $file = Get-Item release/Erafield-Setup.exe -ErrorAction Stop
+          if ($file.Length -le 0) { throw 'Empty installer' }
+          @{
+            source = $env:GITHUB_SHA
+            version = ('0.0.' + $env:GITHUB_RUN_NUMBER)
+            file = $file.Name
+            bytes = $file.Length
+            sha256 = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            signed = $false
+          } | ConvertTo-Json | Set-Content -Encoding utf8 release/erafield-installer-receipt.json
+
+      - name: Upload unsigned private installer
+        if: inputs.target == 'windows-installer'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: erafield-windows-installer
+          path: |
+            release/Erafield-Setup.exe
+            release/erafield-installer-receipt.json
+            LICENSE
+            ERAFIELD_IMPORT.md
           if-no-files-found: error
           retention-days: 3

@@ -1,22 +1,21 @@
 /*! Open Historia — portions (defensive date rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./eventsWorkspace.css";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import AtlasIcon from "./AtlasIcon.jsx";
-import HorizonChooser from "./HorizonChooser.jsx";
 import { createEventFlagLookup, eventMatchesSearch, eventReaderMode } from "./eventsWorkspace.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import dayjs from "dayjs";
 import advancedFormat from "dayjs/plugin/advancedFormat";
 import {
+    PMTILES_ARCHIVES,
     getNationFlags,
+    decodeVectorTile,
+    getPmtilesArchive,
     getPrimedScenarioRegionCatalog,
     loadCountryNames,
     loadRegionCatalog,
     loadRollbackSnapshot,
     loadRollbackSnapshotIndex,
 } from "../../runtime/assets.js";
-import { loadNativeGeography } from "../../runtime/nativeGeography.js";
 import { undoableTurns } from "../../runtime/turnCommit.js";
 import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
 import { HELD_TURN, PARKED_TURN_STALE_NOTE, discardHeldTurn, discardParkedTurn, getHeldTurn, getParkedTurn, isResponseBodyNote } from "../AI/simulationStatus.js";
@@ -49,7 +48,7 @@ import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { isMainMenuOpen, useMainMenuOpen } from "./libraryBar";
-import { getLibraryState, useLibraryState } from "../../runtime/library.js";
+import { useLibraryState } from "../../runtime/library.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import {
     applyEventImpactsToWorld,
@@ -61,6 +60,7 @@ import {
     deriveEventFocusBounds,
     deriveEventLinks,
     mergeFeatureParts,
+    tileGeometryParts,
 } from "./eventFocus.js";
 import { setWorldStateOverride } from "../Map/useWorldState.js";
 import { getUnitById, setUnitsOverride } from "../Map/unitsController.js";
@@ -350,33 +350,95 @@ const buildEventLookup = (events) => new Map((events ?? []).map((event) => [even
 let regionBoundsPromise = null;
 let countryBoundsPromise = null;
 
-// Event camera frames every canonical region and geographic group, including
-// small territories omitted by simplified overview tiles. Political resolution
-// remains save-aware in buildFocusContext.
-let nativeBoundsPromise=null;
-const loadNativeBounds=()=>{
-  if(!nativeBoundsPromise){
-    const request=loadNativeGeography().then(({collection})=>{
-      const regions=new Map(),groups=new Map();
-      for(const f of collection.features){
-        const p=f.properties,g=f.geometry,polys=g.type==="Polygon"?[g.coordinates]:g.coordinates,parts=[];
-        for(const polygon of polys){const ring=polygon[0];if(!ring?.length)continue;let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity,area=0;
-          for(let i=0;i<ring.length;i++){const [x,y]=ring[i],[nx,ny]=ring[(i+1)%ring.length];w=Math.min(w,x);e=Math.max(e,x);s=Math.min(s,y);n=Math.max(n,y);area+=x*ny-nx*y;}
-          if(e-w>180){w=Infinity;e=-Infinity;for(const [x] of ring){const lon=x<0?x+360:x;w=Math.min(w,lon);e=Math.max(e,lon);}}
-          parts.push({bounds:[[w,s],[e,n]],weight:Math.max(Math.abs(area)/2,1e-12)});
+// Bounds for every feature in an archive's overview tile (0/0/0 — the tile the
+// game already treats as the complete country/region catalog), keyed by the id
+// the events refer to. Rings are kept apart until the merge so an outlying
+// island can be told from the mainland and dropped (see mergeFeatureParts).
+const loadFeatureBounds = async (archiveUrl, layerName, keyResolvers) => {
+    const pmtiles = getPmtilesArchive(archiveUrl);
+    const tileData = await pmtiles.getZxy(0, 0, 0);
+    if (!tileData?.data) {
+        return new Map();
+    }
+
+    const tile = await decodeVectorTile(tileData.data);
+    const layer = tile.layers[layerName];
+    if (!layer) {
+        return new Map();
+    }
+
+    const extent = layer.extent || 4096;
+    const partsByKey = new Map();
+
+    for (let index = 0; index < layer.length; index += 1) {
+        const feature = layer.feature(index);
+        const props = feature.properties ?? {};
+        const key = keyResolvers
+        .map((resolver) => resolver(props))
+        .find((candidate) => candidate != null && String(candidate).trim() !== "");
+
+        if (!key) {
+            continue;
         }
-        const bounds=mergeFeatureParts(parts);if(bounds)regions.set(p.id,bounds);
-        if(!groups.has(p.gid0))groups.set(p.gid0,[]);groups.get(p.gid0).push(...parts);
-      }
-      const countries=new Map();for(const [code,parts] of groups){const bounds=mergeFeatureParts(parts);if(bounds)countries.set(code,bounds);}
-      return {regions,countries};
-    });
-    nativeBoundsPromise=request;request.catch(()=>{if(nativeBoundsPromise===request)nativeBoundsPromise=null;});
-  }
-  return nativeBoundsPromise;
+
+        const parts = tileGeometryParts(feature.loadGeometry(), extent);
+        if (parts.length === 0) {
+            continue;
+        }
+
+        const normalizedKey = String(key);
+        const bucket = partsByKey.get(normalizedKey);
+        if (bucket) {
+            bucket.push(...parts);
+        } else {
+            partsByKey.set(normalizedKey, parts);
+        }
+    }
+
+    const boundsLookup = new Map();
+    for (const [key, parts] of partsByKey) {
+        const bounds = mergeFeatureParts(parts);
+        if (bounds) {
+            boundsLookup.set(key, bounds);
+        }
+    }
+
+    return boundsLookup;
 };
-const loadRegionBounds=async()=>{if(!regionBoundsPromise)regionBoundsPromise=loadNativeBounds().then(x=>x.regions).catch(e=>{regionBoundsPromise=null;throw e;});return regionBoundsPromise;};
-const loadCountryBounds=async()=>{if(!countryBoundsPromise)countryBoundsPromise=loadNativeBounds().then(x=>x.countries).catch(e=>{countryBoundsPromise=null;throw e;});return countryBoundsPromise;};
+
+const loadRegionBounds = async () => {
+    if (!regionBoundsPromise) {
+        regionBoundsPromise = loadFeatureBounds(
+            PMTILES_ARCHIVES.regions,
+            "regions",
+            [
+                (props) => props?.GID_1,
+                                                (props) => props?.gid_1,
+                                                (props) => props?.HASC_1,
+                                                (props) => props?.fid,
+            ],
+        );
+    }
+
+    return regionBoundsPromise;
+};
+
+const loadCountryBounds = async () => {
+    if (!countryBoundsPromise) {
+        countryBoundsPromise = loadFeatureBounds(
+            PMTILES_ARCHIVES.countries,
+            "countries",
+            [
+                (props) => props?.GID_0,
+                                                 (props) => props?.gid_0,
+                                                 (props) => props?.ISO_A3,
+                                                 (props) => props?.iso_a3,
+            ],
+        );
+    }
+
+    return countryBoundsPromise;
+};
 
 const getMapInstance = (mapRef) => mapRef?.current?.getMap?.() ?? mapRef?.current ?? null;
 
@@ -804,8 +866,6 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {event.source === "fallback" && (
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
-        {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">Political outcome incomplete</MetricPill>}
-        {event.fiscalEffectIncomplete === true && <MetricPill tone="default">Fiscal outcome incomplete</MetricPill>}
         </div>
         </div>
         <h3 className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
@@ -834,7 +894,6 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
 
         {compact && !forceOpen && !footer && <button type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
         {!collapsed && <div className="oh-events-prose">
-        {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>Some political changes in this report were not recorded. The current Political World records take precedence.</div>}
         {event.description && (
             <Markdown bare className="timeline-markdown" written={written !== undefined} style={{ color: "rgba(228,228,231,0.82)", fontSize: "0.77rem", lineHeight: "1.58" }}>
             {event.description}
@@ -973,18 +1032,15 @@ const PanelChrome = ({
     onClose,
     eventMode = null,
     eventToolbar = null,
-    horizonDockStyle = null,
-    eventFooter = null,
 }) => {
     const hasHeaderText = Boolean(eyebrow || title || subtitle);
 
     return (
         <div
-        className={eventMode ? "oh-events-workspace" : horizonDockStyle ? "ef-horizon-panel" : undefined}
-        data-erafield-dispatch={PRIVATE_BUILD && eventMode ? "" : undefined}
+        className={eventMode ? "oh-events-workspace" : undefined}
         data-reading-mode={eventMode || undefined}
-        data-open={eventMode || horizonDockStyle ? isOpen : undefined}
-        inert={(eventMode || horizonDockStyle) && !isOpen ? true : undefined}
+        data-open={eventMode ? isOpen : undefined}
+        inert={eventMode && !isOpen ? true : undefined}
         style={{
             ...panelSurface,
             bottom: isOpen ? `calc(4.9rem + ${SAFE_BOTTOM})` : "-34rem",
@@ -1001,11 +1057,10 @@ const PanelChrome = ({
             opacity: isOpen ? 1 : 0,
             pointerEvents: isOpen ? "auto" : "none",
             transition: "bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease",
-            ...(horizonDockStyle ? { ...horizonDockStyle, left: "auto", bottom: "auto", top: `calc(${topOffset} + 4rem)`, height: "auto", minHeight: 0, maxHeight: `calc(${APP_HEIGHT} - ${topOffset} - 5rem - ${SAFE_BOTTOM})`, maxWidth: `calc(100vw - 1rem - ${SAFE_LEFT} - ${SAFE_RIGHT} - var(--oh-right-drawer-safe-offset, 0px))`, transition: horizonDockStyle.transition } : null),
         }}
         >
         <div
-        className={horizonDockStyle ? "ef-horizon-heading" : eventMode ? "oh-events-heading" : undefined}
+        className={eventMode ? "oh-events-heading" : undefined}
         style={{
             borderBottom: hasHeaderText ? "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))" : "none",
             flexShrink: 0,
@@ -1021,7 +1076,7 @@ const PanelChrome = ({
                 </div>
             )}
             {title && (
-                <div className={horizonDockStyle ? "ef-horizon-heading-title" : eventMode ? "oh-events-heading-title" : undefined} style={{ color: "rgba(255,255,255,0.96)", fontSize: "1rem", fontWeight: 700 }}>
+                <div className={eventMode ? "oh-events-heading-title" : undefined} style={{ color: "rgba(255,255,255,0.96)", fontSize: "1rem", fontWeight: 700 }}>
                 {title}
                 </div>
             )}
@@ -1064,10 +1119,9 @@ const PanelChrome = ({
         </div>
 
         {eventToolbar}
-        <div className={horizonDockStyle ? "ef-horizon-scroll" : eventMode ? "oh-events-scroll" : undefined} style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.85rem", minHeight: 0, overflowY: "auto", padding: "0.95rem 1.25rem 1.25rem", scrollbarWidth: "none" }}>
+        <div className={eventMode ? "oh-events-scroll" : undefined} style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.85rem", minHeight: 0, overflowY: "auto", padding: "0.95rem 1.25rem 1.25rem", scrollbarWidth: "none" }}>
         {children}
         </div>
-        {eventFooter}
         </div>
     );
 };
@@ -1523,9 +1577,6 @@ const TimelineSkipPanel = ({
     // lengths no page of a shared game can run (each answered with a line of
     // text before).
     sharedRound = null,
-    horizonDockStyle = null,
-    selectionKey = "",
-    validDate = true,
     topOffset,
     undoCount,
 }) => {
@@ -1582,8 +1633,7 @@ const TimelineSkipPanel = ({
         eyebrow=""
         isOpen={isOpen}
         onClose={onClose}
-        title={PRIVATE_BUILD ? "The Horizon" : "Timeline"}
-        horizonDockStyle={PRIVATE_BUILD ? horizonDockStyle : null}
+        title="Timeline"
         topOffset={topOffset}
         >
         <div
@@ -1679,14 +1729,6 @@ const TimelineSkipPanel = ({
             )}
             <div>In a shared game the host's timer ends each round, or enough players pressing Ready on the round bar at the top.</div>
             </div>
-            </>
-        ) : PRIVATE_BUILD ? (
-            <>
-            {isOpen && <HorizonChooser key={selectionKey} options={jumpOptions} validDate={validDate}
-                blocked={blocked || isApplyingParked || !validDate} customValue={customValue} customUnit={customUnit}
-                onValue={setCustomValue} onUnit={setCustomUnit}
-                landingLabel={days => jumpLandingLabel(currentDate, days)} onJump={onJump} onAutoJump={onAutoJump} />}
-            <RequestsTodayCaption />
             </>
         ) : (
         <>
@@ -2252,105 +2294,6 @@ const TimelineHistoryPanel = ({
         return () => clearTimeout(timer);
     }, [markedEventId]);
 
-    // One exact native reveal control set, placed outside the scroll area in erafield.
-    const revealControls = (
-                <>
-                <button
-                type="button"
-                className="oh-tap-row"
-                onClick={() => onRevealNextEvent()}
-                style={{
-                    ...ghostButtonStyle,
-                    minHeight: isTouch ? undefined : "2.5rem",
-                    width: "100%",
-                }}
-                >
-                <ChevronDownIcon />
-                <span>Next event</span>
-                </button>
-                {/* The interrupt: fast-forwards the reveal (and the staged map)
-                    to the final state. Nothing is truncated — every event stays. */}
-                <button
-                type="button"
-                className="oh-tap-row"
-                onClick={() => onRevealAll?.()}
-                style={{
-                    ...ghostButtonStyle,
-                    minHeight: isTouch ? undefined : "1.9rem",
-                    opacity: 0.75,
-                    width: "100%",
-                }}
-                >
-                <span>Skip to end ({remainingEvents} more)</span>
-                </button>
-                {/* Intervene: stop the round HERE. The revealed events are canon,
-                    the rest never happened, and the game's date is the last
-                    revealed event's — so the player's orders go out before what
-                    came next. Costs no request (AI/intervene.js). Only offered
-                    with no category filter on: the count is by reveal order. */}
-                {canIntervene && !categoryFilter && typeof onIntervene === "function" && (
-                    intervening === "asking" ? (
-                        <div
-                        style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "0.4rem",
-                            padding: "0.6rem 0.7rem",
-                            borderRadius: "0.6rem",
-                            border: "1px solid rgba(251,191,36,0.55)",
-                            background: "rgba(251,191,36,0.10)",
-                            fontSize: "0.78rem",
-                            lineHeight: 1.4,
-                        }}
-                        >
-                        {/* One whole sentence per count, the date read as the event
-                            cards read it ("Mar 1, 218 BC"), never the stored text. */}
-                        <span>
-                            {totalEvents - visibleEvents.length === 1
-                                ? `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The 1 event not yet revealed will be discarded — it never happens — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`
-                                : `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The ${totalEvents - visibleEvents.length} events not yet revealed will be discarded — they never happen — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`}
-                        </span>
-                        <div style={{ display: "flex", gap: "0.4rem" }}>
-                            <button
-                            type="button"
-                            className="oh-tap-row"
-                            onClick={handleInterveneClick}
-                            style={{ ...ghostButtonStyle, flex: 1, minHeight: isTouch ? undefined : "2rem", border: "1px solid rgba(251,191,36,0.8)", background: "rgba(251,191,36,0.22)" }}
-                            >
-                            <span>Stop here</span>
-                            </button>
-                            <button
-                            type="button"
-                            className="oh-tap-row"
-                            onClick={() => setInterveneState({ recordId: record.id, state: "idle" })}
-                            style={{ ...ghostButtonStyle, flex: 1, minHeight: isTouch ? undefined : "2rem", opacity: 0.8 }}
-                            >
-                            <span>Keep going</span>
-                            </button>
-                        </div>
-                        </div>
-                    ) : (
-                        <button
-                        type="button"
-                        className="oh-tap-row"
-                        onClick={handleInterveneClick}
-                        disabled={intervening === "working"}
-                        title="Stop the round here: what is revealed happened, what is not never does, and you act before it."
-                        style={{
-                            ...ghostButtonStyle,
-                            minHeight: isTouch ? undefined : "1.9rem",
-                            opacity: intervening === "working" ? 0.7 : 0.9,
-                            width: "100%",
-                            cursor: intervening === "working" ? "default" : "pointer",
-                        }}
-                        >
-                        <span>{intervening === "working" ? "Stopping the round…" : "✋ Intervene here"}</span>
-                        </button>
-                    )
-                )}
-                </>
-    );
-
     return (
         <PanelChrome
         eyebrow=""
@@ -2366,10 +2309,9 @@ const TimelineHistoryPanel = ({
             rangeLabel={record.rangeLabel || ""}
             />
         ) : (record?.rangeLabel || "")}
-        title={PRIVATE_BUILD ? "The Dispatch" : "Events"}
+        title="Events"
         topOffset={topOffset}
         eventMode={mode}
-        eventFooter={PRIVATE_BUILD && !archiveMode && record && totalEvents > 0 && hasMoreEvents ? <div className="ef-dispatch-reveal">{revealControls}</div> : null}
         eventToolbar={
             <div className="oh-events-toolbar">
                 <div className="oh-events-mode-row" role="group" aria-label="Reading mode">
@@ -2559,7 +2501,103 @@ const TimelineHistoryPanel = ({
             })}
             </div>
             </div>
-            {!PRIVATE_BUILD && hasMoreEvents && revealControls}
+            {hasMoreEvents && (
+                <>
+                <button
+                type="button"
+                className="oh-tap-row"
+                onClick={() => onRevealNextEvent()}
+                style={{
+                    ...ghostButtonStyle,
+                    minHeight: isTouch ? undefined : "2.5rem",
+                    width: "100%",
+                }}
+                >
+                <ChevronDownIcon />
+                <span>Next event</span>
+                </button>
+                {/* The interrupt: fast-forwards the reveal (and the staged map)
+                    to the final state. Nothing is truncated — every event stays. */}
+                <button
+                type="button"
+                className="oh-tap-row"
+                onClick={() => onRevealAll?.()}
+                style={{
+                    ...ghostButtonStyle,
+                    minHeight: isTouch ? undefined : "1.9rem",
+                    opacity: 0.75,
+                    width: "100%",
+                }}
+                >
+                <span>Skip to end ({remainingEvents} more)</span>
+                </button>
+                {/* Intervene: stop the round HERE. The revealed events are canon,
+                    the rest never happened, and the game's date is the last
+                    revealed event's — so the player's orders go out before what
+                    came next. Costs no request (AI/intervene.js). Only offered
+                    with no category filter on: the count is by reveal order. */}
+                {canIntervene && !categoryFilter && typeof onIntervene === "function" && (
+                    intervening === "asking" ? (
+                        <div
+                        style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "0.4rem",
+                            padding: "0.6rem 0.7rem",
+                            borderRadius: "0.6rem",
+                            border: "1px solid rgba(251,191,36,0.55)",
+                            background: "rgba(251,191,36,0.10)",
+                            fontSize: "0.78rem",
+                            lineHeight: 1.4,
+                        }}
+                        >
+                        {/* One whole sentence per count, the date read as the event
+                            cards read it ("Mar 1, 218 BC"), never the stored text. */}
+                        <span>
+                            {totalEvents - visibleEvents.length === 1
+                                ? `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The 1 event not yet revealed will be discarded — it never happens — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`
+                                : `Stop the round after "${visibleEvents[visibleEvents.length - 1]?.title}"? The ${totalEvents - visibleEvents.length} events not yet revealed will be discarded — they never happen — and the date becomes ${formatDate(visibleEvents[visibleEvents.length - 1]?.date)}. You can still undo the round afterwards.`}
+                        </span>
+                        <div style={{ display: "flex", gap: "0.4rem" }}>
+                            <button
+                            type="button"
+                            className="oh-tap-row"
+                            onClick={handleInterveneClick}
+                            style={{ ...ghostButtonStyle, flex: 1, minHeight: isTouch ? undefined : "2rem", border: "1px solid rgba(251,191,36,0.8)", background: "rgba(251,191,36,0.22)" }}
+                            >
+                            <span>Stop here</span>
+                            </button>
+                            <button
+                            type="button"
+                            className="oh-tap-row"
+                            onClick={() => setInterveneState({ recordId: record.id, state: "idle" })}
+                            style={{ ...ghostButtonStyle, flex: 1, minHeight: isTouch ? undefined : "2rem", opacity: 0.8 }}
+                            >
+                            <span>Keep going</span>
+                            </button>
+                        </div>
+                        </div>
+                    ) : (
+                        <button
+                        type="button"
+                        className="oh-tap-row"
+                        onClick={handleInterveneClick}
+                        disabled={intervening === "working"}
+                        title="Stop the round here: what is revealed happened, what is not never does, and you act before it."
+                        style={{
+                            ...ghostButtonStyle,
+                            minHeight: isTouch ? undefined : "1.9rem",
+                            opacity: intervening === "working" ? 0.7 : 0.9,
+                            width: "100%",
+                            cursor: intervening === "working" ? "default" : "pointer",
+                        }}
+                        >
+                        <span>{intervening === "working" ? "Stopping the round…" : "✋ Intervene here"}</span>
+                        </button>
+                    )
+                )}
+                </>
+            )}
             {/* Once the whole turn is revealed: what was written but kept off
                 the timeline, so no card watched arriving just disappears. */}
             {!live && !hasMoreEvents && <FiledEventsSection events={record.filedEvents ?? []} />}
@@ -2746,11 +2784,6 @@ const DateWidget = ({
     const [undoCount, setUndoCount] = useRestorePointReading(loadRollbackSnapshotCount, 0, [gameData?.round,gameData?.playerControl?.revision,gameData?.country]);
     const openPanel = typeof onSetPanel === "function" ? activePanel : localOpenPanel;
     const isMobile = useIsMobile();
-    // The private top controls share a width budget. Place both rows against
-    // the current drawer edge in one layout update, not at an intermediate
-    // transform that can cross the session or Exit Game controls.
-    const privateTimelineTop = !isMobile ? "calc(" + topOffset + " + var(--ef-hud-stacked-offset, 0px))" : topOffset;
-    const privateTimelineDock = dockStyle; // Same compositor transform as Country/Advisor.
     // Wherever the « » are finger-sized (a touch screen, a phone either way
     // up), the country sits over the date: beside it, it was cut to its first
     // letters.
@@ -2831,11 +2864,7 @@ const DateWidget = ({
     // because nothing else re-renders this when the player finally enters the
     // game.
     const mainMenuOpen = useMainMenuOpen();
-    const pregameAttemptedRef = React.useRef(null);
-    useEffect(() => () => {
-        pregameAttemptedRef.current?.abort();
-        pregameAttemptedRef.current = null;
-    }, [flagGameId]);
+    const pregameAttemptedRef = React.useRef(false);
     useEffect(() => {
         if (pregameAttemptedRef.current || !gameData || !worldState) {
             return;
@@ -2850,16 +2879,9 @@ const DateWidget = ({
         if (isMainMenuOpen()) {
             return;
         }
-        const controller = new AbortController();
-        pregameAttemptedRef.current = controller;
-        maybeGeneratePregameHistory({
-            waitForIdle: true,
-            signal: controller.signal,
-            canStart: () => !isMainMenuOpen() && String(getLibraryState()?.activeGame?.id || "") === flagGameId,
-        }).then((outcome) => {
-            if (outcome === "later" && pregameAttemptedRef.current === controller) pregameAttemptedRef.current = null;
-        }).catch(() => {});
-    }, [gameData, worldState, events, mainMenuOpen, flagGameId]);
+        pregameAttemptedRef.current = true;
+        maybeGeneratePregameHistory().catch(() => {});
+    }, [gameData, worldState, events, mainMenuOpen]);
 
     // The fronts a scenario begins with (runtime/fronts/scenarioFronts.js) are
     // built into battlefields once, when the game is entered: no request is
@@ -3736,11 +3758,7 @@ const DateWidget = ({
     // skip this page ran itself; and once the player has read the round
     // through, the host is told, so planning begins when everyone has.
     const openPanelOnRoundRef = React.useRef(null);
-    React.useLayoutEffect(() => {
-        openPanelOnRoundRef.current = () => setPanel("history");
-    });
-    const strikeReplayTimerRef = React.useRef(0);
-    useEffect(() => () => clearTimeout(strikeReplayTimerRef.current), []);
+    openPanelOnRoundRef.current = () => setPanel("history");
     useEffect(() => {
         const onLanded = () => { if (inSharedGame()) openPanelOnRoundRef.current?.(); };
         window.addEventListener(SHARED_ROUND_LANDED, onLanded);
@@ -3838,8 +3856,7 @@ const DateWidget = ({
             const bounds = strikeBounds(strikesOfEvent(worldStrikes, event?.id));
             if (bounds) focusMapOnBounds(mapRef, bounds);
             // (Once the camera is on its way there: a launch is over in a moment.)
-            clearTimeout(strikeReplayTimerRef.current);
-            strikeReplayTimerRef.current = window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
+            window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
         },
     }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, events, unseenEventIds, eventFlag]);
 
@@ -4115,10 +4132,7 @@ const DateWidget = ({
         progressStartedAt={progressStartedAt}
         sceneInProgress={sceneInProgress}
         sharedRound={sharedDays > 0 || inSharedGame() ? { days: sharedDays } : null}
-        horizonDockStyle={PRIVATE_BUILD ? privateTimelineDock : dockStyle}
-        selectionKey={`${activeGame?.id || ""}:${currentDate}:${gameData?.round || 0}`}
-        validDate={hasValidGameDate}
-        topOffset={PRIVATE_BUILD ? privateTimelineTop : topOffset}
+        topOffset={topOffset}
         undoCount={undoCount}
         />
         <TimelineHistoryPanel
@@ -4165,20 +4179,6 @@ const DateWidget = ({
         restorePointMissing={restorePointMissing && !olderTurnRecord}
         />
 
-        {PRIVATE_BUILD ? (
-        <div className="ef-timeline-strip ef-engraved" style={{ ...widgetSurface, ...privateTimelineDock, top: privateTimelineTop, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : "var(--ef-hud-timeline-width, 29rem)", height: isMobile ? "3.2rem" : "var(--ef-top-hud-height)" }}>
-            <CountryStack className="ef-timeline-date" {...(countryButton ? { type: "button", onClick: onToggleCountry, "aria-expanded": countryOpen } : null)}>
-                {isMobile && playerCountry && <span className="ef-timeline-country">{playerCountry}</span>}
-                <span className="ef-date-line"><AtlasIcon name="calendar"/><span>{displayDate}</span></span>
-            </CountryStack>
-            <button type="button" className="ef-button" aria-expanded={openPanel === "history"} onClick={() => togglePanel("history")}>{!isMobile&&<AtlasIcon name="event"/>}Events</button>
-            <button type="button" className="ef-button" data-variant="primary" aria-expanded={openPanel === "skip"}
-                onClick={() => { if (isLoading) setPanel("skip"); else togglePanel("skip"); }}>
-                {isLoading ? <SpinnerRing size={15} tone="currentColor" /> : !isMobile ? <AtlasIcon name="advance"/> : null}
-                <span>{sharedDays > 0 || inSharedGame() ? "Timeline" : "Advance time"}</span>
-            </button>
-        </div>
-        ) : (
         <div
         style={{
             ...widgetSurface,
@@ -4290,7 +4290,6 @@ const DateWidget = ({
         {isLoading ? <SpinnerRing size={15} tone="rgba(255,255,255,0.28)" /> : "\u00BB"}
         </button>
         </div>
-        )}
         </>
     );
 };

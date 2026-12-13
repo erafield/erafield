@@ -143,7 +143,7 @@ test("257 already-rated entities really are reassessed through the native reques
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"oh-military-reassessment-"));const oldDir=process.env.OH_DATA_DIR;process.env.OH_DATA_DIR=dir;
  t.after(()=>{if(oldDir===undefined)delete process.env.OH_DATA_DIR;else process.env.OH_DATA_DIR=oldDir;fs.rmSync(dir,{recursive:true,force:true});});
  const store=await import("../../../server/libraryStore.js");
- const id=store.createScenario({name:"Reassessment QA",setActive:false,freshGeneratedWorld:true}).scenario.id;
+ const id=store.createScenario({name:"Reassessment QA"}).scenario.id;
  const names=Array.from({length:257},(_,i)=>"Land "+i),old={...full,quality:40,technology:40},revised={...old,quality:65,technology:70,readiness:75};
  store.updateScenario(id,{world:{ownerSchema:4,customRegions:true,ownerCodes:names,polityOverrides:Object.fromEntries(names.map(name=>[name,{name,population:10000,military:old}]))}});
  const beforeGame=store.createGame({scenarioId:id,name:"Before"}).game.id;

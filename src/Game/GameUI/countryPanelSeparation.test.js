@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { rightHudGeometry } from "./hudDock.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => fs.readFileSync(path.join(here, name), "utf8");
@@ -22,15 +21,11 @@ test("standalone player flag opens an independent country drawer", () => {
   assert.match(main, /isCountryOpen/);
   assert.match(main, /LazyCountryPanel/);
   assert.match(main, /setIsAdvisorOpen\(false\);\s*setIsCountryOpen/);
-  assert.match(other, /height: `\$\{rightHudGeometry\(false\)\.countryHeight\}rem`/);
-  const dock = rightHudGeometry(false);
-  assert.equal(dock.countryHeight, 4);
-  assert.ok(dock.countryBottom >= dock.advisorBottom + dock.advisorHeight);
-  assert.ok(dock.legendBottom >= dock.countryBottom + dock.countryHeight);
-  assert.match(other, /width: PRIVATE_BUILD \? "min\(12rem, 26vw\)" : "4rem"/);
+  assert.match(other, /height: "4rem"/);
+  assert.match(other, /width: "4rem"/);
   assert.match(other, /Open .* country panel/);
   assert.match(panel, /<StatsPane active=\{open\}/);
-  assert.match(panel, />\{"Country"\}</);
+  assert.match(panel, />Country</);
 });
 
 test("Country Editor visibly exposes the canonical PWv2 editor surface", () => {

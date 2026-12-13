@@ -25,7 +25,7 @@ const read = (relative) => fs.readFileSync(new URL(`../${relative}`, import.meta
 const builderYml = read("electron-builder.beta.yml");
 const mainCjs = read("electron/main.cjs");
 const workflow = read("docs/upstream-workflows/desktop-beta.yml");
-const packageJson = JSON.parse(read("docs/upstream-packaging/package.json"));
+const packageJson = JSON.parse(read("package.json"));
 const gitignore = read(".gitignore");
 
 // A top-level block of the config, up to the next unindented line. Enough for a

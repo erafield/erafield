@@ -1,8 +1,5 @@
 /*! Open Historia — Political Cartography Pipeline v2 worker © 2026 Open Historia contributors, AGPL-3.0-or-later (see LICENSE). */
 import { toCountryName } from "../../../runtime/ownerNames.js";
-import { buildCampaignCoveragePreview } from "./campaignCoveragePreview.js";
-import { loadPinnedCampaignCoverage,ARTWORK_GEOMETRY_BYTES } from "./campaignCoverageCache.js";
-import { NATIVE_GEOGRAPHY,sha256Bytes } from "../../../runtime/nativeGeography.js";
 import {
   affectedOwnersForRegionChanges,
   battlefieldSegmentIds,
@@ -27,22 +24,6 @@ const EMPTY_FC = Object.freeze({ type: "FeatureCollection", features: [] });
 let cachedRegions = EMPTY_FC;
 let cachedRegionsUrl = "";
 let cachedMetadata = null;
-let cachedArtworkIdentity = null;
-let campaignPreviewGeneration = 0;
-let campaignArtworkRequest = null;
-function beginCampaignArtwork(p){
-  if(!p||p.started||!p.ready||!p.candidatesReady||p.generation!==campaignPreviewGeneration)return;
-  p.started=true;
-  const shouldCancel=()=>p.generation!==campaignPreviewGeneration;
-  const began=performance.now();
-  const options={regions:cachedRegions,records:cachedMetadata?.records,owner:p.owner,ownershipOverrides:p.ownership,aspect:p.aspect,pane:p.pane,capitalCandidates:p.candidates};
-  const identity=cachedArtworkIdentity;
-  p.promise=buildCampaignCoveragePreview({...options,loadCache:()=>loadPinnedCampaignCoverage(options,identity,{shouldCancel})},{shouldCancel}).then(preview=>{
-    if(shouldCancel())return;
-    self.postMessage({messageType:"campaign-preview",requestId:p.requestId,geometryEpoch:p.geometryEpoch,preview,elapsedMs:performance.now()-began},preview?[preview.pixels.buffer,preview.edges.buffer]:[]);
-  }).catch(()=>{});
-  return p.promise;
-}
 let cachedTopology = null;
 let boundaryState = null;
 let labelGeometryByOwner = new Map();
@@ -188,7 +169,7 @@ const geometryBoundsCenter = (geometry) => {
     }
   }
   return Number.isFinite(west)
-    ? { lng: (west + east) / 2, lat: (south + north) / 2, rawBounds: [west, south, east, north] }
+    ? { lng: (west + east) / 2, lat: (south + north) / 2 }
     : null;
 };
 
@@ -243,7 +224,7 @@ const wrappedLongitudeDelta = (fromLng, toLng) => {
   return delta;
 };
 
-export const buildMetadata = (regions) => {
+const buildMetadata = (regions) => {
   const records = [];
   const ownedCountryCodes = new Set();
   const editedStockIds = [];
@@ -284,7 +265,6 @@ export const buildMetadata = (regions) => {
       lng: Number.isFinite(lng) ? lng : null,
       lat: Number.isFinite(lat) ? lat : null,
       bounds: geometryBox(feature?.geometry),
-      rawBounds: boundsCenter?.rawBounds ?? null,
       territoryWeight: territoryWeight > 1e-12 ? territoryWeight : 1,
       tags: toStringArray(props.tags),
       type: props.type ? String(props.type) : "",
@@ -364,13 +344,6 @@ const loadRegionsFromUrl = async (url) => {
   cachedRegions = parsed;
   cachedRegionsUrl = url;
   cachedMetadata = buildMetadata(parsed);
-  // Source identity is separate from matching region ids. Only exact reviewed
-  // native bytes may use the matching native archive for close zoom.
-  const encoded=new TextEncoder().encode(text);
-  cachedArtworkIdentity=encoded.byteLength===ARTWORK_GEOMETRY_BYTES?sha256Bytes(encoded).catch(()=>null):null;
-  if(encoded.byteLength===NATIVE_GEOGRAPHY.sourceBytes){
-    try{cachedMetadata.sourceSha256=await sha256Bytes(encoded);}catch{/* unproved: scenario remains authoritative */}
-  }
   resetDerivedCaches();
   return { bytes: text.length, fetchMs, parseMs };
 };
@@ -1134,12 +1107,6 @@ self.onmessage = async ({ data: message }) => {
     forceFullSnapshot = false,
   } = message ?? {};
   if (!requestId) return;
-  if (["initialize","update-ownership","update-claims","update-labels"].includes(type)){campaignPreviewGeneration++;campaignArtworkRequest=null;}
-  if(type==="campaign-artwork-capitals"){
-    const p=campaignArtworkRequest;
-    if(p&&p.requestId===requestId&&p.geometryEpoch===geometryEpoch&&!p.started&&!p.candidatesReady){p.candidates=message.candidates;p.candidatesReady=true;beginCampaignArtwork(p);}
-    return;
-  }
 
   if (type === "battlefield-ground") {
     try {
@@ -1186,11 +1153,8 @@ self.onmessage = async ({ data: message }) => {
   try {
     let loadStats = null;
     if (type === "initialize") {
-      const artwork=typeof message.previewOwner==="string"&&message.previewOwner?{requestId,geometryEpoch,generation:campaignPreviewGeneration,owner:message.previewOwner,ownership:ownershipOverrides,aspect:message.previewAspect,pane:message.previewPane,candidatesReady:!message.deferPreviewCapital,ready:false,started:false}:null;
-      campaignArtworkRequest=artwork;
       cancelRenderRepairBuild();
       if (message.regions?.features) {
-        cachedArtworkIdentity=null;
         cachedRegions = message.regions;
         cachedRegionsUrl = "";
         cachedMetadata = buildMetadata(cachedRegions);
@@ -1200,7 +1164,6 @@ self.onmessage = async ({ data: message }) => {
           loadStats = await loadRegionsFromUrl(regionsUrl);
         }
       } else {
-        cachedArtworkIdentity=null;
         cachedRegions = EMPTY_FC;
         cachedRegionsUrl = "";
         cachedMetadata = buildMetadata(cachedRegions);
@@ -1217,19 +1180,6 @@ self.onmessage = async ({ data: message }) => {
         metadata: cachedMetadata,
         stats: loadStats ?? {},
       });
-      // Optional coverage artwork: one cooperative slice starts here, then
-      // native cartography continues without awaiting its result. Every
-      // subsequent slice yields; obsolete political revisions cancel it.
-      if(artwork&&campaignArtworkRequest===artwork){
-        artwork.ready=true;beginCampaignArtwork(artwork);
-        // Bounded head start for the existing verified artwork. Allow the
-        // capital message and cooperative cache work to run before heavy
-        // synchronous topology work, without turning decoration into a gate.
-        const until=performance.now()+450;
-        while(artwork.generation===campaignPreviewGeneration&&!artwork.promise&&performance.now()<until) await new Promise(resolve=>setTimeout(resolve,16));
-        if(artwork.promise) await Promise.race([artwork.promise,new Promise(resolve=>setTimeout(resolve,Math.max(0,until-performance.now())))]);
-        if(artwork.generation!==campaignPreviewGeneration)return;
-      }
     } else if (!["update-ownership", "update-claims", "update-labels"].includes(type)) {
       return;
     }

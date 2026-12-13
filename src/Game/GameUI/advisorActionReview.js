@@ -1,6 +1,5 @@
 /*! Open Historia — Advisor Action review; proposals are never board writes. AGPL-3.0-or-later. */
 import { planAdvisorActionEdits } from "./advisorBlocks.js";
-import { repeatedOrder } from "../AI/playerFocus.js";
 import { normalizeFiscalIntent, sameFiscalIntent } from "../../runtime/fiscalAction.js";
 
 const nonempty = (value, max = 12000) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -73,23 +72,16 @@ export const actionProposalsFromReply = (operations, messageId) => {
 // context, not an authority to edit a resolved or removed order. Proceed still
 // rechecks inside the canonical Action mutation queue, because an order may
 // resolve between generation and the player's click.
-export const reviewAdvisorActionProposals = (operations, messageId, currentActions, { round } = {}) => {
+export const reviewAdvisorActionProposals = (operations, messageId, currentActions) => {
   if (!Array.isArray(currentActions)) {
     throw new Error("Current Actions could not be verified for Advisor proposal review.");
   }
   const { proposals, problems } = actionProposalsFromReply(operations, messageId);
   const valid = [];
-  const rejected = [...problems], repeatProblems = [];
+  const rejected = [...problems];
   for (const item of proposals) {
     if (item.operation === "create") {
-      // Apply the same existing exact-title policy as Proceed, before a
-      // redundant card is saved. A benign repeat is not a malformed batch.
-      const prior = repeatedOrder(currentActions, item.title, { round });
-      if (prior) {
-        repeatProblems.push(prior.status === "resolved"
-          ? `"${prior.title}" was carried out in a recent skip, so no new proposal was offered.`
-          : `"${prior.title}" is already queued (${prior.id}), so no new proposal was offered.`);
-      } else valid.push(item);
+      valid.push(item);
       continue;
     }
     const matches = currentActions.filter((action) => action?.id === item.targetId);
@@ -99,7 +91,7 @@ export const reviewAdvisorActionProposals = (operations, messageId, currentActio
     }
     valid.push(item);
   }
-  return { proposals: valid, problems: rejected, repeatProblems };
+  return { proposals: valid, problems: rejected };
 };
 
 const validateProposal = (proposal) => {

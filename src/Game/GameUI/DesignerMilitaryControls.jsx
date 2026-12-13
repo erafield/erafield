@@ -1,6 +1,5 @@
 /*! Small controls shared by the designer's warfare and unit-type workspaces. */
 import React,{useState} from "react";
-import AtlasNumberInput from "../../runtime/AtlasNumberInput.jsx";
 import {uiString} from "../../runtime/translator.js";
 import {PoliticsFlag} from "./DesignerPoliticsPrimitives.jsx";
 
@@ -9,7 +8,7 @@ import {PoliticsFlag} from "./DesignerPoliticsPrimitives.jsx";
 export function AcceptedNumber({value,onAccept,...props}){
  const [scratch,setScratch]=useState(null),[invalid,setInvalid]=useState(false);
  const shown=props.disabled?value:scratch??value;
- return <span className="oh-war-number-input"><AtlasNumberInput {...props} compact type="number" value={shown} aria-invalid={invalid||undefined} onChange={event=>{
+ return <span className="oh-war-number-input"><input {...props} type="number" value={shown} aria-invalid={invalid||undefined} onChange={event=>{
   const raw=event.target.value,ok=onAccept(raw);setScratch(ok?null:raw);setInvalid(!ok);
  }} onBlur={()=>{setScratch(null);setInvalid(false);}}/><small className="oh-war-input-warning" hidden={!invalid}>Invalid value. Last valid figure kept.</small></span>;
 }

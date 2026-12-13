@@ -8,7 +8,7 @@ test("institution council is an embedded tab pane, not a routed full-chat takeov
   const chat = read("./chat.jsx");
   const workspace = read("./InstitutionsWorkspace.jsx");
 
-  assert.match(chat, /activeChat && !isPrivateCouncilChat\(activeChat\)/);
+  assert.match(chat, /activeChat && !activeChat\.institutionId/);
   assert.match(chat, /embeddedInstitution/);
   assert.match(chat, /renderCouncil=\{\(channel\) =>/);
   assert.match(workspace, /data-institution-council-pane="embedded"/);
@@ -41,7 +41,7 @@ test("institution council visibility participates in read and toast suppression 
 
   assert.match(chat, /visibleCouncilChatId/);
   assert.match(chat, /onCouncilVisibleChange=\{setVisibleCouncilChatId\}/);
-  assert.match(chat, /currentView==="institutions" \? visibleCouncilChatId/);
+  assert.match(chat, /: visibleCouncilChatId;/);
   assert.match(workspace, /onCouncilVisibleChange\?\.\(visibleCouncilId\)/);
 });
 

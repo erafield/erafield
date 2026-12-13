@@ -50,8 +50,5 @@ test("the game map and Settings both read the pick through basemapPick.js", () =
   assert.match(world, /basemapShownFor\(\{ maps: scenarioMapList, gamePick, defaultBasemap, useDefault, showDetailed \}\)/);
   const settings = fs.readFileSync(new URL("../Game/GameUI/settings.jsx", import.meta.url), "utf8");
   assert.match(settings, /basemapShownFor\(\{ maps, gamePick, defaultBasemap, useDefault \}\)/);
-  assert.match(settings, /\{forGame \? <GameBasemapField \/> : !PRIVATE_BUILD && <DefaultBasemapField \/>\}/);
-  assert.match(settings, /\{PRIVATE_BUILD && \(forGame\?<GamePhysicalAtlasFields\/>:<PhysicalAtlasFields\/>\)\}/);
-  assert.match(settings, /maps\.some\(map=>map\.kind==="builtin"\)\?<PhysicalAtlasFields\/>:null/);
-  assert.match(settings, /PHYSICAL_ATLAS_STYLES\.map\(/);
+  assert.match(settings, /\{forGame \? <GameBasemapField \/> : <DefaultBasemapField \/>\}/);
 });

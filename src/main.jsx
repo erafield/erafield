@@ -1,6 +1,4 @@
 import { createRoot } from "react-dom/client";
-import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
-import { createNativeAccountPresentation } from "./runtime/erafieldNativeAccountPresentation.js";
 import { installUiTheme } from "./runtime/uiTheme.js";
 import { installAppHeight } from "./runtime/mobileUi.js";
 import { installScrollHoverFreeze } from "./runtime/scrollHoverFreeze.js";
@@ -24,7 +22,6 @@ import App from "./App.jsx";
 import { installRemoteRuntime } from "./multiplayer/client/remoteRuntime.js";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
-import "./erafieldFoundations.css";
 import "./Game/GameUI/mainMenuV2.css";
 
 // The website and the local server (a normal browser tab that can be installed
@@ -32,18 +29,13 @@ import "./Game/GameUI/mainMenuV2.css";
 // stage-www.mjs leaves sw.js out of the APK as website-only, so registering it
 // there was a 404 and a "registration failed" line opening every phone's log.
 const registerServiceWorker = () => {
-    if (import.meta.env.VITE_OH_NATIVE || PRIVATE_BUILD) return;
+    if (import.meta.env.VITE_OH_NATIVE) return;
     if (!import.meta.env.DEV && "serviceWorker" in navigator) {
-        const register = () => {
+        window.addEventListener("load", () => {
             navigator.serviceWorker.register("/sw.js").catch((error) => {
                 console.warn("Service worker registration failed:", error);
             });
-        };
-        if (document.readyState === "complete") {
-            register();
-        } else {
-            window.addEventListener("load", register, { once: true });
-        }
+        });
     }
 };
 
@@ -55,10 +47,6 @@ const mount = () => {
     installUiTheme();
     // MapLibre is configured by the map's own chunk as it loads
     // (Game/Map/mapLibreSetup.js), so the library stays out of this one.
-    const accountController = PRIVATE_DESKTOP_BUILD ? createNativeAccountPresentation({
-        desktop: true, currentOrigin: window.location.origin, bridge: window.erafieldAccountStatus, lifecycle: window.erafieldAccountLifecycle,
-    }) : null;
-    if (accountController) window.addEventListener("pagehide", () => accountController.dispose(), { once: true });
     createRoot(document.getElementById("root"), {
         // React console.errors every error a boundary catches, before the
         // boundary's componentDidCatch runs. Still printed for a developer, but
@@ -66,7 +54,7 @@ const mount = () => {
         // itself, and without this each one would read as two.
         onCaughtError: (error) => withConsoleCaptureMuted(() => console.error(error)),
     }).render(
-        <App accountController={accountController} />,
+        <App />,
     );
     // Live-translates the UI when a non-English language is set in Settings.
     startTranslator();
@@ -77,7 +65,7 @@ const mount = () => {
     // Listen in kept the feeds it had shown in IndexedDB (oh-listen-in). Rostra,
     // the social network, took its place on 2026-11-02 and nothing reads them now.
     try {
-        if (!PRIVATE_BUILD) globalThis.indexedDB?.deleteDatabase("oh-listen-in");
+        globalThis.indexedDB?.deleteDatabase("oh-listen-in");
     } catch {
         // Storage refused: there is nothing kept to clear.
     }
@@ -98,8 +86,7 @@ setDebugLogContext({
     build: buildLabel(import.meta.env),
     language: typeof navigator !== "undefined" ? navigator.language : "",
 });
-if (PRIVATE_BUILD) document.documentElement.dataset.efPrivate = "";
-logDebugEvent("app", PRIVATE_BUILD ? "erafield started." : "Open Historia started.");
+logDebugEvent("app", "Open Historia started.");
 
 // Counts the visit, and under which application (runtime/visitCount.js). Nothing
 // waits for it, and a development run counts nothing. The Android app loads no
@@ -109,7 +96,7 @@ if (!import.meta.env.VITE_OH_NATIVE) void countVisit({ env: import.meta.env });
 // The music (runtime/ambientMusic.js): it waits for the player's first click
 // or key press, and asks for a file only when it is about to play and only
 // while music is on. The game's screen tells it where the player is.
-if (!PRIVATE_BUILD) startMusic({ env: import.meta.env });
+startMusic({ env: import.meta.env });
 
 // A shared game's documents are answered from the host's view
 // (multiplayer/client/remoteRuntime.js). Installed after the website's own /api

@@ -9,8 +9,6 @@ import { campaignLoreMarkdown, campaignLoreFileName, LORE_DEFAULT_OPTIONS } from
 import { getLibraryState } from "../../runtime/library.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import "./atlasStorytelling.css";
 import {
   planCampaignChronicle,
   generateCampaignChronicle,
@@ -56,8 +54,6 @@ export const CampaignLorePanel = ({
   const [chronicleBusy, setChronicleBusy] = useState(false);
   const [chronicleStatus, setChronicleStatus] = useState("");
   const [requests, setRequests] = useState(0);
-  const [reader,setReader]=useState("record");
-  const [selectedRef,setSelectedRef]=useState("");
 
   useEffect(() => {
     const dialogElement = dialogRef.current;
@@ -90,12 +86,10 @@ export const CampaignLorePanel = ({
     setChronicle(null);
     setChronicleStatus("");
     setRequests(0);
-    setSelectedRef("");
   };
 
   const updateOption = (key, value) => {
     setOptions((old) => ({ ...old, [key]: value }));
-    setReader("record");
     setSnapshot(null);
     clearChronicle();
     setStatus("");
@@ -106,7 +100,6 @@ export const CampaignLorePanel = ({
   const loadPreview = async () => {
     const seq = ++requestSeqRef.current;
     setBusy(true);
-    setReader("record");
     setSnapshot(null);
     clearChronicle();
     setStatus("");
@@ -132,10 +125,6 @@ export const CampaignLorePanel = ({
   const markdown = useMemo(() => (snapshot ? campaignLoreMarkdown(snapshot) : ""), [snapshot]);
   const bytes = useMemo(() => new TextEncoder().encode(markdown).length, [markdown]);
   const plan = useMemo(() => (snapshot ? planCampaignChronicle(snapshot) : null), [snapshot]);
-  const selectedSource=useMemo(()=>{
-    if(!selectedRef||!chronicle||stale||!plan?.input||!chronicle.sources.some(source=>source.ref===selectedRef))return null;
-    return JSON.parse(plan.input).sources.find(source=>source.ref===selectedRef)||null;
-  },[selectedRef,chronicle,stale,plan]);
 
   const isSnapshotValid = () => Boolean(
     snapshot
@@ -246,7 +235,6 @@ export const CampaignLorePanel = ({
     <dialog
       ref={dialogRef}
       aria-label="Campaign Lore"
-      data-ef-chronicle={PRIVATE_BUILD?"":undefined}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -280,14 +268,13 @@ export const CampaignLorePanel = ({
         }}
       >
         <div>
-          <div className={PRIVATE_BUILD?"ef-story-title":undefined} style={{ fontSize: "1.15rem", fontWeight: 850 }}>{PRIVATE_BUILD?"The Chronicle":"Campaign Lore"}</div>
+          <div style={{ fontSize: "1.15rem", fontWeight: 850 }}>Campaign Lore</div>
           <div style={mutedStyle}>Read and export your campaign's recorded history.</div>
         </div>
         <button type="button" onClick={close} style={buttonStyle}>Close</button>
       </header>
 
-      <div className={PRIVATE_BUILD?"ef-chronicle-workspace":undefined} style={{ overflowY: "auto", minHeight: 0, padding: "1rem 1.2rem", display: "grid", gap: "1rem" }}>
-        <div className={PRIVATE_BUILD?"ef-chronicle-rail":undefined} style={PRIVATE_BUILD?undefined:{display:"contents"}}>
+      <div style={{ overflowY: "auto", minHeight: 0, padding: "1rem 1.2rem", display: "grid", gap: "1rem" }}>
         <section style={{ display: "grid", gap: "0.3rem" }}>
           <strong data-no-translate>{gameName}</strong>
           <span style={mutedStyle} data-no-translate>
@@ -339,20 +326,15 @@ export const CampaignLorePanel = ({
           </button>
         </section>
 
-        </div>
-        <div className={PRIVATE_BUILD?"ef-chronicle-reader":undefined} style={PRIVATE_BUILD?undefined:{display:"contents"}}>
-        {PRIVATE_BUILD && <div className="ef-chronicle-tabs" aria-label="Chronicle reader"><button type="button" aria-pressed={reader==="record"} onClick={()=>setReader("record")} style={buttonStyle}>Recorded chronology</button><button type="button" aria-pressed={reader==="narrative"} onClick={()=>setReader("narrative")} style={buttonStyle}>AI narrative</button></div>}
-        {PRIVATE_BUILD && !snapshot && <div className="ef-chronicle-empty">Choose the coverage and generate a preview to read the retained campaign record.</div>}
         {stale && snapshot && <div role="status" style={mutedStyle}>The campaign changed. Refresh the preview before exporting.</div>}
 
         {snapshot && (
-          <section className={PRIVATE_BUILD?"ef-chronicle-record":undefined} hidden={PRIVATE_BUILD&&reader!=="record"} style={{ display: "grid", gap: "0.65rem" }}>
+          <section style={{ display: "grid", gap: "0.65rem" }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
               <strong>Recorded chronology</strong>
               <span data-no-translate style={mutedStyle}>{snapshot.coverage.eventCount} events · {Math.round(bytes / 1024)} KiB (Markdown)</span>
             </div>
             <div style={mutedStyle}>The download contains all selected records, not just this preview page.</div>
-            {PRIVATE_BUILD&&snapshot.events.length>PAGE_SIZE&&<label className="ef-chronicle-jump">Jump to recorded page<select style={fieldStyle} value={page} onChange={event=>setPage(Number(event.target.value))}>{Array.from({length:Math.ceil(snapshot.events.length/PAGE_SIZE)},(_,index)=><option key={index} value={index}>{snapshot.events[index*PAGE_SIZE]?.date||"Undated"} · {index+1}</option>)}</select></label>}
             <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", justifyContent: "space-between" }}>
               <button type="button" style={buttonStyle} disabled={page === 0} onClick={() => setPage((current) => current - 1)}>Previous</button>
               <span data-no-translate style={mutedStyle}>{page + 1} / {Math.max(1, Math.ceil(snapshot.events.length / PAGE_SIZE))}</span>
@@ -398,7 +380,7 @@ export const CampaignLorePanel = ({
         )}
 
         {snapshot && (
-          <section className={PRIVATE_BUILD?"ef-chronicle-narrative":undefined} hidden={PRIVATE_BUILD&&reader!=="narrative"} style={{ display: "grid", gap: "0.7rem", padding: "0.85rem", border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 10 }}>
+          <section style={{ display: "grid", gap: "0.7rem", padding: "0.85rem", border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 10 }}>
             <strong>AI-generated campaign chronicle</strong>
             <div style={mutedStyle}>
               Optional narrative summary of the selected record. Generation sends these selected records to your configured AI provider. One generation request, with normal configured provider fallback and retry behavior; this may consume more than one provider request. Normal AI telemetry settings apply.
@@ -427,18 +409,17 @@ export const CampaignLorePanel = ({
                   <section key={index} style={{ borderTop: "1px solid var(--oh-ui-line, #394653)", paddingTop: "0.7rem" }}>
                     <div data-no-translate style={{ fontWeight: 800 }}>{section.title}</div>
                     <p data-no-translate style={{ fontSize: "0.86rem", lineHeight: 1.65, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{section.text}</p>
-                    <div style={mutedStyle}>Sources: {PRIVATE_BUILD ? <span className="ef-chronicle-refs">{section.references.map(ref=><button type="button" key={ref} data-no-translate="" style={buttonStyle} aria-pressed={selectedRef===ref} onClick={()=>setSelectedRef(ref)}>{ref}</button>)}</span> : <span data-no-translate>{section.references.join(", ")}</span>}</div>
+                    <div style={mutedStyle}>Sources: <span data-no-translate>{section.references.join(", ")}</span></div>
                   </section>
                 ))}
                 <details>
                   <summary>Source reference index</summary>
                   <ul style={mutedStyle}>
                     {chronicle.sources.map((source) => (
-                      <li key={source.ref} data-no-translate>{PRIVATE_BUILD?<button type="button" style={buttonStyle} onClick={()=>setSelectedRef(source.ref)}>{source.ref}: {source.title} {source.titleDate||""}</button>:<>{source.ref}: {source.title} {source.titleDate || ""} {source.sourceId || ""}</>}</li>
+                      <li key={source.ref} data-no-translate>{source.ref}: {source.title} {source.titleDate || ""} {source.sourceId || ""}</li>
                     ))}
                   </ul>
                 </details>
-                {PRIVATE_BUILD&&selectedSource&&<section className="ef-chronicle-source" aria-label="Captured source record"><div className="ef-chronicle-tabs"><strong data-no-translate="">{selectedSource.ref}: {selectedSource.title}</strong><button type="button" onClick={()=>setSelectedRef("")} style={buttonStyle}>Close source</button></div><pre data-no-translate="">{JSON.stringify(selectedSource.data,null,2)}</pre></section>}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
                   <button type="button" disabled={disabled || chronicleBusy} style={buttonStyle} onClick={() => saveChronicle(false)}>Download chronicle</button>
                   <button type="button" disabled={disabled || chronicleBusy} style={buttonStyle} onClick={() => saveChronicle(true)}>Copy chronicle</button>
@@ -449,7 +430,6 @@ export const CampaignLorePanel = ({
         )}
 
         {status && <div role="status" style={mutedStyle}>{status}</div>}
-        </div>
       </div>
 
       <footer style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", padding: "0.85rem 1.2rem", borderTop: "1px solid var(--oh-ui-line, #394653)" }}>

@@ -13,7 +13,6 @@
 //               { type: "load" }                           → progress…, then ready | error
 //               { type: "transcribe", id, audio, language } → { type: "text", id, text }
 
-import { PRIVATE_BUILD } from "./privateBuild.js";
 import whisperOrtWasm from "oh-ort-transformers/ort-wasm-simd-threaded.wasm?url";
 import { ON_DEVICE_MODELS, SPEECH_ENGINES, modelBytes } from "./speechEngines.js";
 
@@ -83,7 +82,6 @@ const readJson = async (file) => {
   const cache = typeof caches === "undefined" ? null : await caches.open(WHISPER_CACHE).catch(() => null);
   let response = await cache?.match(url);
   if (!response) {
-    if (PRIVATE_BUILD) throw new Error("Local speech model is unavailable.");
     response = await fetch(url);
     if (!response.ok) throw new Error(`${file}: ${response.status}`);
     await cache?.put(url, response.clone()).catch(() => {});
@@ -92,7 +90,6 @@ const readJson = async (file) => {
 };
 
 const loadWhisper = async () => {
-  if (PRIVATE_BUILD && !await cached()) throw new Error("Local speech model is unavailable.");
   const {
     env,
     AutoModelForSpeechSeq2Seq,
@@ -101,8 +98,7 @@ const loadWhisper = async () => {
     WhisperProcessor,
     WhisperTokenizer,
   } = await import("@huggingface/transformers");
-  env.allowLocalModels = PRIVATE_BUILD;
-  if (PRIVATE_BUILD) env.allowRemoteModels = false;
+  env.allowLocalModels = false;
   env.useBrowserCache = true;
   env.cacheKey = WHISPER_CACHE;
   // Its runtime's glue is inside the bundle; only the WebAssembly is a file.
@@ -127,7 +123,6 @@ const loadWhisper = async () => {
   });
   const model = await AutoModelForSpeechSeq2Seq.from_pretrained(MODEL.repo, {
     revision: MODEL.revision,
-    ...(PRIVATE_BUILD ? { local_files_only: true } : {}),
     device: "wasm",
     dtype: { encoder_model: "q8", decoder_model_merged: "q8" },
     progress_callback: (event) => {

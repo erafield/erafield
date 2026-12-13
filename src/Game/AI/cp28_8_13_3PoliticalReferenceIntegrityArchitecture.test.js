@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { buildPoliticalReferenceContext } from "./politicalReferences.js";
 
 // Read as LF whatever the checkout's line endings: a function is cut out of it
 // by the closing brace on a line of its own.
@@ -19,8 +18,8 @@ test("GM prompt receives exact current Political Actor ids only for relevant req
   assert.match(prompts, /gameMasterPoliticalActorContext/);
   assert.match(prompts, /exact ids; reuse existing ids instead of inventing replacements/i);
   assert.match(gameplay, /gameMasterPoliticalActorReferenceContext/);
-  assert.match(gameplay, /buildPoliticalReferenceContext\(world, selected/);
-  assert.match(gameplay, /const politicalReferenceContext = buildPoliticalReferenceContext\(ledgerWorld,/);
+  assert.match(gameplay, /Canonical parties:/);
+  assert.match(gameplay, /id=\$\{JSON\.stringify/);
 });
 
 // The polities listed were those whose names were found in the request's text,
@@ -41,12 +40,13 @@ test("the GM's Political Actor references are the player's polity, whatever the 
   const scope = {
     normalizeWorldState: (value) => value,
     getPoliticalProfileKey: (value, polity) => (Object.keys(value.politicalActors.byPolity).includes(polity) ? polity : ""),
-    buildPoliticalReferenceContext,
+    normalizeArray: (value) => (Array.isArray(value) ? value : []),
+    normalizeString: (value) => String(value ?? "").trim(),
   };
   const build = new Function(...Object.keys(scope), `${source}\nreturn gameMasterPoliticalActorReferenceContext;`)(...Object.values(scope));
   const withLookups = build(world, "France", { lookups: true });
   assert.match(withLookups, /POLITY: France/);
-  assert.match(withLookups, /"id":"fr-party"/);
+  assert.match(withLookups, /id="fr-party"/);
   assert.doesNotMatch(withLookups, /POLITY: Germany|POLITY: Russia/);
   assert.match(withLookups, /political_actor lookup, with the polity's exact name/);
   const withoutLookups = build(world, "France", { lookups: false });

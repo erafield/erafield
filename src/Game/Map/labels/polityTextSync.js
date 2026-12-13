@@ -28,7 +28,6 @@ export const preparePtr1Records = async ({
   fontFamilies,
   textColor,
   haloColor,
-  haloWidthPx = 5,
   isCancelled,
   onWorker,
   optimizePlacement = true,
@@ -48,7 +47,7 @@ export const preparePtr1Records = async ({
       fontFamilies,
       fillStyle: textColor || "rgba(250, 249, 244, 0.995)",
       haloStyle: haloColor || "rgba(3, 4, 8, 0.98)",
-      haloWidthPx,
+      haloWidthPx: 5,
       samples: 128,
     });
     if (plan) plans.push({ key: polityTextRecordKey(record), plan });
@@ -139,7 +138,6 @@ export const createPolityTextRuntime = ({
   fontFamilies,
   textColor,
   haloColor,
-  haloWidthPx = 5,
   debugBaseline = true,
   isGlobe = false,
   diagnostics = false,
@@ -261,7 +259,6 @@ export const createPolityTextRuntime = ({
           fontFamilies,
           fillStyle: "rgba(255, 48, 214, 0.98)",
           haloStyle: haloColor || "rgba(3, 4, 8, 0.98)",
-          haloWidthPx,
           debugBaseline,
           diagnostics,
           isGlobe,
@@ -352,7 +349,6 @@ export const createPolityTextRuntime = ({
             fontFamilies,
             fillStyle: textColor || "rgba(250, 249, 244, 0.995)",
             haloStyle: haloColor || "rgba(3, 4, 8, 0.98)",
-            haloWidthPx,
             debugBaseline,
             diagnostics,
             isGlobe,
@@ -385,7 +381,6 @@ export const createPolityTextRuntime = ({
           fontFamilies,
           textColor,
           haloColor,
-          haloWidthPx,
           isCancelled: () => runtime.cancelled || generation !== runtime.generation,
           onWorker: () => {},
           optimizePlacement: false,
@@ -441,7 +436,6 @@ export const createPolityTextRuntime = ({
         fontFamilies,
         textColor,
         haloColor,
-        haloWidthPx,
         isCancelled: () => runtime.cancelled || generation !== runtime.generation,
         onWorker: (worker, cancel) => {
           runtime.placementWorker = worker;

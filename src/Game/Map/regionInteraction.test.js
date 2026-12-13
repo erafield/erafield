@@ -26,9 +26,8 @@ const hit = (id, extra = {}) => ({ properties: { GID_1: id, name: id, owner: "Fr
 const marker = { layer: { id: "markers-shapes-rig" }, properties: { id: "rig", name: "Oil platform", ownerCode: "France", kind: "rig" }, geometry: { coordinates: [12, 43] } };
 const fleet = { properties: { id: "fleet" } };
 
-const runClick = async ({ region = null, unit = null, feature = null, mode = { kind: "idle" }, authored = true, refused = false, changeBeforeReply = false } = {}) => {
+const runClick = async ({ region = null, unit = null, feature = null, mode = { kind: "idle" }, authored = true } = {}) => {
   const calls = [];
-  let currentMode=mode;
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const layers = new Set(["custom-regions-fill", "regions-fill", "units-fill", "markers-shapes-rig"]);
   const deps = {
@@ -51,10 +50,8 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
     toCountryName: (name) => name,
     V_NEXT_MARKER_SHAPE_LAYER_IDS: ["markers-shapes-rig"],
     diplomaticViewRef: { current: null },
-    getInteractionMode: () => currentMode,
-    clearInteractionMode: () => {record("clear-mode")();currentMode={kind:"idle"};},
-    setInteractionMode: next => {record("set-mode")(next);currentMode=next;},
-    UNIT_NOT_SAVED:"Unit not saved",
+    getInteractionMode: () => mode,
+    clearInteractionMode: record("clear-mode"),
     dismissRegionPopup: record("dismiss-region"),
     dismissUnitPopup: record("dismiss-unit"),
     dismissFeaturePopup: record("dismiss-feature"),
@@ -63,13 +60,12 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
     onRegionSelected: record("region"),
     onOceanClicked: record("ocean"),
     saveSettledStructure: async (...args) => { record("settle")(...args); },
-    placeUnitAdmin: async (...args) => {record("admin")(...args);if(changeBeforeReply)currentMode={kind:"idle"};return refused?null:{id:args[0]};},
-    deployUnit: async (...args) => {record("deploy")(...args);if(changeBeforeReply)currentMode={kind:"idle"};return refused?{ok:false,error:"Deployment refused"}:{ok:true};},
+    placeUnitAdmin: async (...args) => { record("admin")(...args); return true; },
+    deployUnit: async (...args) => { record("deploy")(...args); return { ok: true }; },
   };
   const keys = Object.keys(deps);
   const handler = new Function(...keys, source.slice(start, end) + "\nreturn handleRegionClick;")(...keys.map((key) => deps[key]));
   await handler({ point: { x: 20, y: 40 }, lngLat: { lng: 12, lat: 43 } });
-  await Promise.resolve();
   return calls;
 };
 const selection = (calls) => calls.filter(([name]) => ["region", "ocean", "unit", "feature", "deploy", "settle", "admin"].includes(name));
@@ -120,25 +116,4 @@ test("N033: explicitly armed deployment and structure placement do not use terri
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], action);
   }
-});
-
-test("admin placement forwards the captured target and failure retries only the same interaction",async()=>{
-  const target={id:"fleet",context:"campaign-a",snapshot:"exact"};
-  const mode={kind:"admin-place",unitId:"fleet",target};
-  const calls=await runClick({mode,refused:true});
-  assert.deepEqual(calls.find(([name])=>name==="admin"),["admin","fleet",12,43,target]);
-  assert.deepEqual(calls.find(([name])=>name==="set-mode"),["set-mode",{...mode,error:"Unit not saved"}]);
-  const switched=await runClick({mode,refused:true,changeBeforeReply:true});
-  assert.equal(switched.some(([name])=>name==="set-mode"),false);
-  const saved=await runClick({mode});
-  assert.deepEqual(saved.find(([name])=>name==="set-mode"),["set-mode",{kind:"idle",adminPlacementReceipt:{unitId:"fleet",target}}]);
-  const oldSaved=await runClick({mode,changeBeforeReply:true});
-  assert.equal(oldSaved.some(([name])=>name==="set-mode"),false);
-});
-test("failed deployment cannot re-arm after the interaction generation changes",async()=>{
-  const mode={kind:"deploy",params:{type:"naval"}};
-  const retry=await runClick({mode,refused:true});
-  assert.deepEqual(retry.find(([name])=>name==="set-mode"),["set-mode",{...mode,error:"Deployment refused"}]);
-  const switched=await runClick({mode,refused:true,changeBeforeReply:true});
-  assert.equal(switched.some(([name])=>name==="set-mode"),false);
 });

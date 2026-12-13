@@ -2,19 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { isBrowserOnline, subscribeToNetworkStatus } from "./networkStatus.js";
-import { remoteMapsAvailable } from "./privateBuild.js";
-
-test("private map capability is separate from network connectivity", () => {
-  assert.equal(remoteMapsAvailable(true, true), false);
-  assert.equal(remoteMapsAvailable(false, true), false);
-  assert.equal(remoteMapsAvailable(true, false), true);
-  assert.equal(remoteMapsAvailable(false, false), false);
-  for (const [file, pattern] of [
-    ["../Game/Map/World.jsx", /remoteMapsAvailable\(useBrowserOnline\(\)\)/],
-    ["../Editor/OlMap.jsx", /remoteMapsAvailable\(useBrowserOnline\(\)\)/],
-    ["../Game/GameUI/CountryPickerMap.jsx", /!remoteMapsAvailable\(isBrowserOnline\(\)\)/],
-  ]) assert.match(fs.readFileSync(new URL(file,import.meta.url),"utf8"),pattern);
-});
 
 const withGlobals = (globals, run) => {
   const saved = {};
@@ -62,12 +49,11 @@ test("offline, the map draws the bundled relief and asks no remote tile server",
   const branch = world.slice(world.indexOf("  if (offline) {"), world.indexOf("// The scenario's basemap is the basemap"));
   assert.match(branch, /"offline-relief": \{/);
   assert.doesNotMatch(branch, /arcgis|amazonaws|terrain-source|ohbase/, "the offline style names no remote source");
-  assert.match(world, /buildWorldStyle\(\s*effectiveBasemap,[\s\S]*?terrainEnabled,\s*!online,\s*nativeEarth \? physicalAtlas : null,\s*\)/);
-  assert.match(branch, /if \(physicalAtlas\) return buildPhysicalAtlasStyle\(physicalAtlas, new URL\(mapArchiveUrl\("physical-relief"\), window\.location\.href\)\.href, new URL\(mapArchiveUrl\("overture-physical"\), window\.location\.href\)\.href\)/);
+  assert.match(world, /buildWorldStyle\(\s*effectiveBasemap,[\s\S]*?terrainEnabled,\s*!online,\s*\)/);
   // A connectivity change remounts the map, as a basemap change does: swapped in
   // place, the style diff dropped the political layers the React tree had added.
   assert.match(world, /const connectivityKey = online \? "" : ":offline";/);
-  assert.match(world, /: `\$\{basemapRenderKey\}\$\{connectivityKey\}`\) \+ appearanceKey;/);
+  assert.match(world, /: `\$\{basemapRenderKey\}\$\{connectivityKey\}`;/);
   // Every tile the style can ask for below its maxzoom is in the bundle.
   for (let z = 0; z <= 3; z += 1) {
     for (let y = 0; y < 2 ** z; y += 1) {
@@ -83,7 +69,7 @@ test("offline, the map draws the bundled relief and asks no remote tile server",
 test("offline, the startup preload does not warm remote textures", () => {
   const preload = fs.readFileSync(new URL("./preload.js", import.meta.url), "utf8");
   const textures = preload.slice(preload.indexOf('id: "textures"'), preload.indexOf('id: "countries"'));
-  assert.match(textures, /if \(!remoteMapsAvailable\(isBrowserOnline\(\)\)\) return undefined;[\s\S]*warmRemoteResources\(/);
+  assert.match(textures, /if \(!isBrowserOnline\(\)\) return undefined;[\s\S]*warmRemoteResources\(/);
 });
 
 test("the loading screen's fonts come from the bundle, not Google", () => {

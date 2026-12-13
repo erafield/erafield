@@ -12,13 +12,13 @@ const cheats = read("./cheats.jsx");
 const debug = read("./debugConsole.jsx");
 const actions = read("./actions.jsx");
 
-test("Original palette retains its stored identity and clears root variables", () => {
+test("Default (Original) is first, preserves authored per-panel styles and clears root variables", () => {
   assert.match(theme, /export const DEFAULT_UI_THEME = "default";/);
   assert.match(theme, /if \(normalized\.preset === DEFAULT_UI_THEME\) return \{\};/);
   assert.match(theme, /for \(const name of themeTokenNames\) root\.style\.removeProperty\(name\);/);
-  assert.match(selector, /uiThemeChoices\(ORIGINAL_PREVIEW\)\.map/);
-  assert.match(theme, /privateBuild \? "Charcoal" : "Default \(Original\)"/);
-  assert.match(selector, /onClick=\{\(\) => selectUiTheme\(item\.id\)\}/);
+  assert.match(selector, /onClick=\{\(\) => selectUiTheme\(DEFAULT_UI_THEME\)\}/);
+  assert.match(selector, /Default \(Original\)/);
+  assert.match(selector, /UI_THEME_PRESETS\.map/);
   assert.match(selector, /selectUiTheme\("custom"\)/);
   assert.match(time, /const widgetSurface = \{[\s\S]*?backgroundColor: "var\(--oh-ui-glass-pill, var\(--oh-hud-bg-strong\)\)"/);
   // The HUD glass is themed; its text and blue/amber/red signals are not.

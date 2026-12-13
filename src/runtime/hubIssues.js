@@ -19,8 +19,6 @@ import { fetchHubIndex, hubIndexProblem } from "./hubFiles.js";
 
 // The one and only hub (server/hubProvenance.js, where the stores read it too).
 export { HUB_OWNER, HUB_REPO };
-import { PRIVATE_BUILD } from "./privateBuild.js";
-
 export const HUB_URL = `https://github.com/${HUB_OWNER}/${HUB_REPO}`;
 export const HUB_API = `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}`;
 
@@ -50,7 +48,6 @@ export const nextPageUrl = (link) => {
 // that fails fails the read: a post's comments are read to the end or not at
 // all, so nobody records a count of comments it has not seen.
 export const fetchHubPages = async (url, { maxPages = MAX_HUB_PAGES } = {}) => {
-  if (PRIVATE_BUILD) throw new Error("Community services are unavailable in private erafield.");
   const items = [];
   let next = url;
   for (let page = 0; next && page < maxPages; page += 1) {

@@ -419,31 +419,3 @@ test("a battlefield's ground: its regions and their mesh, the borders between th
   assert.equal(gone.boundaryPatch.upsert.length, 1);
   assert.deepEqual(gone.boundaryPatch.upsert[0].properties.ownerList, ["A", "B"]);
 });
-test("optional coverage preview never gates native cartography and belongs to the exact revision", async () => {
-  const start=messages.length;
-  const out=await send({requestId:10001,type:"initialize",geometryEpoch:"preview-fixture",regions,ownershipOverrides:{},previewOwner:"A",previewAspect:1.5});
-  assert.equal(out[0].messageType,"catalog-ready");
-  const cartography=out.find(m=>m.messageType==="cartography-result");
-  assert.ok(cartography&&!cartography.error,JSON.stringify(cartography));
-  assert.equal(cartography.boundaryPatch?.removeAll,true);
-  const deadline=Date.now()+3000;
-  while(!messages.slice(start).some(m=>m.messageType==="campaign-preview")&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));
-  const preview=messages.slice(start).find(m=>m.messageType==="campaign-preview");
-  assert.ok(preview);assert.equal(preview.geometryEpoch,"preview-fixture");assert.equal(preview.requestId,10001);
-  assert.equal(preview.preview?.kind,"coverage-raster");assert.equal(preview.preview.targetRegions,2);
-});
-
-test("deferred capital receipt is optional, revision-fenced and used exactly once",async()=>{
- const start=messages.length;
- const result=await send({requestId:10002,type:"initialize",geometryEpoch:"r11",regions,ownershipOverrides:{},previewOwner:"A",previewAspect:1.5,deferPreviewCapital:true,previewPane:{width:600,height:400,dpr:1}});
- assert.ok(result.some(m=>m.messageType==="cartography-result"&&!m.error));
- assert.ok(!result.some(m=>m.messageType==="campaign-preview"));
- await send({type:"campaign-artwork-capitals",requestId:10001,geometryEpoch:"r11",candidates:[{coordinates:[.5,.5]}]});
- await send({type:"campaign-artwork-capitals",requestId:10002,geometryEpoch:"stale",candidates:[{coordinates:[.5,.5]}]});
- await send({type:"campaign-artwork-capitals",requestId:10002,geometryEpoch:"r11",candidates:[{coordinates:[.5,.5]}]});
- await send({type:"campaign-artwork-capitals",requestId:10002,geometryEpoch:"r11",candidates:[{coordinates:[1.5,.5]}]});
- const deadline=Date.now()+3000;
- while(!messages.slice(start).some(m=>m.messageType==="campaign-preview")&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));
- const previews=messages.slice(start).filter(m=>m.messageType==="campaign-preview");assert.equal(previews.length,1);assert.equal(previews[0].requestId,10002);
- assert.equal(previews[0].preview?.frame.projection.kind,"capital-azimuthal");assert.deepEqual(previews[0].preview.capitalCoordinates,[.5,.5]);
-});

@@ -32,7 +32,6 @@ import DesignerRulesAIWorkspace from "./DesignerRulesAIWorkspace.jsx";
 import {startingStatBaselineIssue} from "../../runtime/scenarioStatBaselines.js";
 import { statsDraftSaveIssue, rememberCompositionModes, compositionModeDraft } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
-import { confirmDialog } from "../../runtime/uiDialog.js";
 import {useBackToClose} from "../../runtime/backToClose.js";
 import { initialDesignerHistory,recordDesignerEdit,replayDesignerEdit,designerShortcut,isDesignerTextInput,readDesignerRedoPreference,writeDesignerRedoPreference } from "./designerEditHistory.js";
 import "./advancedScenarioDesigner.css";
@@ -139,36 +138,30 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const [approvedPoliticalNavigation,setApprovedPoliticalNavigation]=useState(null);
   const latestMapOpen=useRef(onOpenMapEditor);
   useLayoutEffect(()=>{latestMapOpen.current=onOpenMapEditor;},[onOpenMapEditor]);
-  const [languagesVisited,setLanguagesVisited]=useState(() => initialOverviewTab === "languages"),[languageRunning,setLanguageRunning]=useState(false);
+  const [languagesVisited,setLanguagesVisited]=useState(false),[languageRunning,setLanguageRunning]=useState(false);
   const coverInput=useRef(null);
-  const domainLocksRef=useRef({languages:false,history:false,scripted:false,politics:false});
-  useLayoutEffect(()=>()=>{if(operationRef)operationRef.current=false;},[operationRef]);
-  const updateDomainLock=useCallback((domain,locked)=>{
-    domainLocksRef.current[domain]=Boolean(locked);
-    if(operationRef)operationRef.current=Object.values(domainLocksRef.current).some(Boolean);
-  },[operationRef]);
   const handleLanguageRun=useCallback(running=>{
-    updateDomainLock("languages",running);
+    operationRef.current=running;
     setLanguageRunning(running);
-  },[updateDomainLock]);
+  },[operationRef]);
   const [historyDomain,setHistoryDomain]=useState({busy:false,dirty:false});
   const [scriptedManagerOpen,setScriptedManagerOpen]=useState(false);
   const [baselineScratch,setBaselineScratch]=useState({});
   const hasBaselineScratch=Object.keys(baselineScratch).length>0;
   useLayoutEffect(()=>{if(baselineInputRef)baselineInputRef.current=hasBaselineScratch;return()=>{if(baselineInputRef)baselineInputRef.current=false;};},[baselineInputRef,hasBaselineScratch]);
-  const discardBaselineScratch=async ()=>{if(!hasBaselineScratch)return true;if(!(await confirmDialog(uiString("Discard changes"))))return false;setBaselineScratch({});return true;};
+  const discardBaselineScratch=()=>{if(!hasBaselineScratch)return true;if(!window.confirm(uiString("Discard changes")))return false;setBaselineScratch({});return true;};
   const handleHistoryDomain=useCallback(next=>{
-    updateDomainLock("history",next.busy||next.dirty);
+    operationRef.current=next.busy||next.dirty;
     setHistoryDomain(old=>old.busy===next.busy&&old.dirty===next.dirty?old:next);
-  },[updateDomainLock]);
+  },[operationRef]);
   const handleScriptedManager=useCallback(open=>{
-    updateDomainLock("scripted",open);
+    operationRef.current=open;
     setScriptedManagerOpen(open);
-  },[updateDomainLock]);
+  },[operationRef]);
   const handlePoliticsDomain=useCallback(next=>{
-    updateDomainLock("politics",next.busy||next.dirty);
+    operationRef.current=next.busy||next.dirty;
     setPoliticsDomain(old=>old.busy===next.busy&&old.dirty===next.dirty&&old.operation===next.operation?old:next);
-  },[updateDomainLock]);
+  },[operationRef]);
   const operationBusy=busy||languageRunning||historyDomain.busy||historyDomain.dirty||scriptedManagerOpen||politicsDomain.busy||politicsDomain.dirty;
   const pendingHistoryContext=pendingStartingHistoryContext(form,savedForm);
   const canReviewPoliticalDraft=(pageKey==="politics"&&["politicalWorld","institutions","generation"].includes(politicsTab)||pageKey==="military"&&["forces","fronts","deployment"].includes(militaryTab))&&politicsDomain.dirty&&!politicsDomain.busy&&!busy&&!languageRunning&&!historyDomain.busy&&!historyDomain.dirty&&!scriptedManagerOpen;
@@ -184,8 +177,8 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   },[approvedPoliticalNavigation,operationBusy,operationRef]);
   const navigate=key=>{if(key!==pageKey)attemptNavigation(()=>{setContextFocus(false);if(key==="stats")setStatsInitialMode("layout");setPageKey(key);});};
   const openStartingStatistics=()=>attemptNavigation(()=>{setStatsInitialMode("baselines");setPageKey("stats");});
-  const returnToEditor=()=>attemptNavigation(async ()=>{if(await discardBaselineScratch())onReturn({discardedBaselineScratch:true});});
-  const openMilitaryMap=intent=>attemptNavigation(async ()=>{if(await discardBaselineScratch())latestMapOpen.current(intent);});
+  const returnToEditor=()=>attemptNavigation(()=>{if(discardBaselineScratch())onReturn({discardedBaselineScratch:true});});
+  const openMilitaryMap=intent=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current(intent);});
   useBackToClose(hasBaselineScratch,()=>{returnToEditor();return false;});
   useBackToClose(Boolean((pageKey==="politics"&&["politicalWorld","institutions","generation"].includes(politicsTab)||pageKey==="military"&&["forces","fronts","deployment"].includes(militaryTab))&&politicsDomain.dirty),()=>{returnToEditor();return false;});
   const [history,setHistory]=useState(initialDesignerHistory),[preferences,setPreferences]=useState(false),[redoMode,setRedoMode]=useState(readDesignerRedoPreference);
@@ -281,7 +274,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
             <Icon kind={item.icon === "scenario" ? "overview" : item.icon} size={18}/><span>{uiString(item.label)}</span>{item.key==="politics"&&politicsStatus&&<small className="oh-ad-nav-status">{uiString(politicsStatus)}</small>}
           </button>
         </React.Fragment>)}
-        <button type="button" className="oh-ad-map-link" disabled={navigationDisabled} onClick={()=>attemptNavigation(async ()=>{if(await discardBaselineScratch())latestMapOpen.current();})}><Icon kind="world" size={18}/>{uiString("Open Map Editor")}</button>
+        <button type="button" className="oh-ad-map-link" disabled={navigationDisabled} onClick={()=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current();})}><Icon kind="world" size={18}/>{uiString("Open Map Editor")}</button>
         {onSuggestChanges&&<button type="button" className="oh-ad-map-link" disabled={operationBusy||saveBlocked||Boolean(statsSaveIssue)} onClick={()=>attemptNavigation(onSuggestChanges)}>{uiString("Suggest changes")}</button>}
         <button className="oh-ad-preferences-launch" type="button" aria-expanded={preferences} onClick={()=>setPreferences(v=>!v)}><span aria-hidden="true">&#9881;</span><span>Editor preferences</span></button>
       </nav>
@@ -296,7 +289,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
           <div><strong>{uiString("Undo")}</strong> <kbd data-no-translate>Ctrl+Z</kbd></div>
           <label><strong>{uiString("Redo")}</strong><select value={redoMode} onChange={e=>{setRedoMode(e.target.value);writeDesignerRedoPreference(e.target.value);}}><option value="both" data-no-translate>Ctrl+Shift+Z / Ctrl+Y</option><option value="shiftZ" data-no-translate>Ctrl+Shift+Z</option><option value="y" data-no-translate>Ctrl+Y</option></select></label>
           <div><strong>{uiString("Copy")}</strong> <kbd data-no-translate>Ctrl+C</kbd></div><div><strong>{uiString("Paste")}</strong> <kbd data-no-translate>Ctrl+V</kbd></div>
-          {[["Cut","Ctrl+X"],["Delete","Delete"],["Duplicate","Ctrl+D"],["Save","Ctrl+S"],["Move widget","Arrow keys"],["Resize widget","Shift+Arrow"],["Lock position","Ctrl+L / L"],["Fit artboard","F"],["Zoom","+/-"],["Cancel or deselect","Esc"],["Keyboard shortcuts","?"]].map(([label,key])=><div key={label}><strong>{uiString(label)}</strong> <kbd data-no-translate>{key}</kbd></div>)}
+          {[["Cut","Ctrl+X"],["Delete","Delete"],["Duplicate","Ctrl+D"],["Save","Ctrl+S"],["Move widget","Arrow keys"],["Resize widget","Shift+Arrow"],["Lock position","Ctrl+L / L"],["Fit artboard","F"],["Zoom","+/?"],["Cancel or deselect","Esc"],["Keyboard shortcuts","?"]].map(([label,key])=><div key={label}><strong>{uiString(label)}</strong> <kbd data-no-translate>{key}</kbd></div>)}
         </section>}
         {error && <div role="alert" className="oh-ad-error">{error}</div>}
         {saveBlocked && <div role="alert" className="oh-ad-error">Review the existing prompt limits before saving.</div>}
@@ -350,7 +343,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
         {generationVisited&&<div className="oh-politics-host" hidden={page.key!=="politics"||politicsTab!=="generation"}>
           <Suspense fallback={<div className="oh-ad-card">Loading Political World tools...</div>}><PoliticalWorldGenerationPanel key={details?.scenario?.id} details={details} formState={form} onDetailsChange={onDetailsChange} designer active={page.key==="politics"&&politicsTab==="generation"} blockedByUnsavedContext={pendingHistoryContext.length>0} onReviewDiplomacy={openPoliticsHistory} onReviewPolity={reviewPoliticalProfile} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation}/></Suspense>
         </div>}
-        {page.key==="military"&&militaryTab==="forces"&&<div className="oh-politics-host"><DesignerMilitaryForces key={details?.scenario?.id} details={details} form={form} definition={statsValue} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onStatistics={openStartingStatistics} onMap={()=>attemptNavigation(async ()=>{if(await discardBaselineScratch())latestMapOpen.current();})}/></div>}
+        {page.key==="military"&&militaryTab==="forces"&&<div className="oh-politics-host"><DesignerMilitaryForces key={details?.scenario?.id} details={details} form={form} definition={statsValue} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onStatistics={openStartingStatistics} onMap={()=>attemptNavigation(()=>{if(discardBaselineScratch())latestMapOpen.current();})}/></div>}
         {page.key==="military"&&militaryTab==="rules"&&<DesignerWarfareRules key={details?.scenario?.id} value={form.warSettings??null} gameDate={form.gameDate} onChange={next=>recordField("warSettings",next)} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave}/>}
         {page.key==="military"&&militaryTab==="types"&&<DesignerUnitTypes key={details?.scenario?.id} value={form.unitTypes??[]} allowedUnitTypes={form.allowedUnitTypes} onAllowedUnitTypesChange={next=>recordField("allowedUnitTypes",next)} onChange={next=>recordField("unitTypes",next)} world={details?.data?.world??{}} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave} onDeployment={()=>chooseMilitary("deployment")}/>}
         {page.key==="military"&&militaryTab==="fronts"&&<DesignerStartingFronts key={details?.scenario?.id} details={details} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onMap={()=>openMilitaryMap(null)} onDiplomacy={()=>attemptNavigation(()=>{setPoliticsTab("diplomacy");setDiplomacyTab("relations");setPageKey("politics");})}/>}

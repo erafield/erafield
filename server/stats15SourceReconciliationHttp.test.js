@@ -269,7 +269,6 @@ test("Treasury review uses the actual HTTP queue and target fence even if the st
   store.createGame({ id: fiscalA, name: "Fiscal Fixture A", scenarioId: "stats15-disposable-scenario", setActive: true });
   const opening = normalizeWorldState({
     projects: [], notes: "isolated treasury fixture",
-    ownerCodes: ["France"], polityOverrides: { France: {name:"France", status:"active"} },
     nationalTreasury: {
       version: 1, accountingUnit: "USD_2026_CENTS",
       accounts: [{ owner: "France", cashAsOfDate: date, liquidCashMinor: 1000,
@@ -280,9 +279,8 @@ test("Treasury review uses the actual HTTP queue and target fence even if the st
   });
   const event = { id: "fiscal-source", title: "Budget adopted", description: "France adopts a new ordinary fiscal plan.",
     date, playerRelated: true, agency: { principal: "France" } };
-  assert.equal((await put("world", opening)).status, 200);
   assert.equal((await put("game", { ...(await get("game")), country: "France", startDate: date, gameDate: date, round: 1 })).status, 200);
-  assert.equal((await get("game")).country, "France", "the synthetic account and current polity share one canonical identity");
+  assert.equal((await put("world", opening)).status, 200);
   assert.equal((await put("events", [event])).status, 200);
   const priorA = await get("world"), gameA = await get("game"), eventsA = await get("events");
   store.createGame({ id: fiscalB, name: "Fiscal Fixture B", seedGameId: fiscalA, setActive: true });

@@ -9,7 +9,7 @@ import { applyAdvisorProjectProposal, canAdvisorApplyProjectOps } from "./adviso
 // An entire provider batch is parsed before the world is writable. Every
 // speaker receives a stable reply ID and independent Action proposal ledger.
 // If any speaker misformats a native block, reject the WHOLE batch.
-export const stageAdvisorGroupBatch = (records, { allowedUnitTypes, makeReplyId, currentActions, round } = {}) => {
+export const stageAdvisorGroupBatch = (records, { allowedUnitTypes, makeReplyId, currentActions } = {}) => {
   if (!Array.isArray(records) || !records.length || typeof makeReplyId !== "function") {
     throw new Error("A group batch requires replies and stable message IDs.");
   }
@@ -23,8 +23,8 @@ export const stageAdvisorGroupBatch = (records, { allowedUnitTypes, makeReplyId,
       return { role: "advisor", speakerId: record.speakerId, id: replyId, silent: true, text: "", projectOps: [] };
     }
     if (!String(record.text || "").trim()) throw new Error("Group batch has an empty speaker reply.");
-    const parsed = parseAdvisorReply(record.text, { allowedUnitTypes, canPlaceDeployments: false });
-    const { proposals, problems, repeatProblems } = reviewAdvisorActionProposals(parsed.actionsProposal, replyId, currentActions, { round });
+    const parsed = parseAdvisorReply(record.text, { allowedUnitTypes });
+    const { proposals, problems } = reviewAdvisorActionProposals(parsed.actionsProposal, replyId, currentActions);
     if ([...parsed.actionBlockProblems, ...problems].length) {
       throw new Error(`Group batch has invalid Action proposals from ${record.speakerId}.`);
     }
@@ -36,7 +36,6 @@ export const stageAdvisorGroupBatch = (records, { allowedUnitTypes, makeReplyId,
     return {
       ...record, id: replyId,
       ...(proposals.length ? { actionProposals: proposals } : {}),
-      ...(repeatProblems.length ? { actionsProblems: repeatProblems } : {}),
       ...(parsed.chartProblem ? { chartProblem: parsed.chartProblem } : {}),
       ...(parsed.draftProblems.length ? { draftProblems: parsed.draftProblems } : {}),
       ...(parsed.institutionDraftProblems.length ? { institutionDraftProblems: parsed.institutionDraftProblems } : {}),
@@ -58,10 +57,10 @@ export const prepareAdvisorGroupMemberReply = async ({
     throw new Error("Only an active government Advisor / Minister may propose group orders.");
   }
   const { actionsProposal, actionBlockProblems, chartProblem, draftProblems,
-    institutionDraftProblems, deployProblems } = parseAdvisorReply(text, { allowedUnitTypes, canPlaceDeployments: false });
-  const { proposals: actionProposals, problems: invalidProposals, repeatProblems } =
-    reviewAdvisorActionProposals(actionsProposal, replyId, currentActions, { round });
-  const actionsProblems = [...actionBlockProblems, ...invalidProposals, ...repeatProblems];
+    institutionDraftProblems, deployProblems } = parseAdvisorReply(text, { allowedUnitTypes });
+  const { proposals: actionProposals, problems: invalidProposals } =
+    reviewAdvisorActionProposals(actionsProposal, replyId, currentActions);
+  const actionsProblems = [...actionBlockProblems, ...invalidProposals];
   const { json: projectsProposal, truncated, reason, dropped, excerpt } =
     extractProjectBlocks(text, { salvageTruncated: true });
 

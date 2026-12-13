@@ -30,8 +30,6 @@ test("malformed currency patches fail before game creation and leave existing ga
   const result = run(`
     store.createScenario({ id: "vinland", name: "Vinland" });
     store.createGame({ id: "good", name: "Good", scenarioId: "vinland" });
-    const before = gameJson("good");
-    const scenarioBefore = store.getScenarioDetails("vinland").data.game;
     const errors = [];
     for (const attempt of [
       () => store.createGame({ id: "bad", scenarioId: "vinland", gamePatch: { economicDisplayCurrency: "JPY" } }),
@@ -40,13 +38,12 @@ test("malformed currency patches fail before game creation and leave existing ga
     ]) {
       try { attempt(); } catch (error) { errors.push(error.message); }
     }
-    process.stdout.write("\\n@@" + JSON.stringify({ errors, before, scenarioBefore, scenarioAfter: store.getScenarioDetails("vinland").data.game, good: gameJson("good"), bad: fs.existsSync(path.join(process.env.OH_DATA_DIR, "games", "bad")) }));
+    process.stdout.write("\\n@@" + JSON.stringify({ errors, good: gameJson("good"), bad: fs.existsSync(path.join(process.env.OH_DATA_DIR, "games", "bad")) }));
   `);
   assert.equal(result.errors.length, 3);
   assert.ok(result.errors.every((message) => /GDP display currency must be one of/.test(message)));
   assert.equal(result.bad, false);
-  assert.deepEqual(result.good, result.before, "invalid patch must leave the entire game intact");
-  assert.deepEqual(result.scenarioAfter, result.scenarioBefore, "invalid patch must leave the scenario intact");
+  assert.equal(result.good.economicDisplayCurrency, undefined);
 });
 
 test("scenario currency defaults copy to game, overrides persist through gamePatch, existing canonical GDP remains unchanged", () => {
@@ -58,14 +55,13 @@ test("scenario currency defaults copy to game, overrides persist through gamePat
     const b = store.createGame({ id: "pound", name: "Pound", scenarioId: "vinland", gamePatch: { economicDisplayCurrency: "GBP", difficulty: "hard", country: "Norway" } });
     store.updateGame("pound", { gamePatch: { economicDisplayCurrency: "INR" } });
     store.createScenario({ id: "legacy", name: "Legacy" });
-    const legacySource = store.getScenarioDetails("legacy").data.game;
     const c = store.createGame({ id: "legacy-game", name: "Legacy", scenarioId: "legacy" });
-    process.stdout.write("\\n@@" + JSON.stringify({ source, legacySource, euro: gameJson("euro"), pound: gameJson("pound"), legacy: gameJson("legacy-game") }));
+    process.stdout.write("\\n@@" + JSON.stringify({ source, euro: gameJson("euro"), pound: gameJson("pound"), legacy: gameJson("legacy-game") }));
   `);
   assert.equal(result.source.economicDisplayCurrency, "EUR");
   assert.equal(result.euro.economicDisplayCurrency, "EUR");
   assert.equal(result.pound.economicDisplayCurrency, "INR");
   assert.equal(result.pound.difficulty, "hard");
-  assert.equal(result.pound.country, "Kingdom of Norway");
-  assert.equal(result.legacy.economicDisplayCurrency, result.legacySource.economicDisplayCurrency, "an unpatched campaign preserves the scenario currency");
+  assert.equal(result.pound.country, "Norway");
+  assert.equal(result.legacy.economicDisplayCurrency, undefined, "old scenarios do not need a save migration");
 });

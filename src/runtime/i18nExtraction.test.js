@@ -114,32 +114,6 @@ test("a screen's thrown messages and the institutions' refusals are read", () =>
   }
 });
 
-test("generated web scenario data does not alter the fixed interface catalog", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ef-extract-seed-"));
-  try {
-    const write = (rel, code) => {
-      const file = path.join(root, rel);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, code);
-      return file;
-    };
-    const screen = write("src/runtime/web/Panel.jsx", 'export const Panel = () => <h2>Open the campaign library.</h2>;');
-    const registry = write("src/runtime/web/generated/otherRegistry.js", 'export const registry = { description: "An actual interface description." };');
-    const before = extractTree(root);
-    assert.ok(before.exact.has("Open the campaign library."));
-    assert.ok(before.exact.has("An actual interface description."));
-    const generated = write("src/runtime/web/generated/defaultScenario.js", 'export const seed = { events: [{ title: "An authored scenario event.", description: "The story continues in the campaign." }] };');
-    const files = interfaceFiles(root);
-    assert.ok(files.includes(screen) && files.includes(registry));
-    assert.ok(!files.includes(generated));
-    const after = extractTree(root);
-    assert.deepEqual(after, before);
-    assert.deepEqual(after.errors, []);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test("the attributes the translator touches are read, templates as patterns", () => {
   const { exact, patterns } = extract(
     "export const A = ({ name }) => <button title=\"Close the panel\" aria-label={`Close ${name}`} className=\"oh-tap close-button\">✕</button>;",

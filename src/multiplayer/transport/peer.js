@@ -13,8 +13,6 @@
 // all. With a TURN relay configured, `relayOnly` forces every connection through
 // it and neither side sees the other's address.
 
-import { PRIVATE_BUILD, assertMultiplayerAvailable } from "../../runtime/privateBuild.js";
-
 export const DEFAULT_ICE_SERVERS = Object.freeze([
   { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] },
 ]);
@@ -80,14 +78,13 @@ export const probeNetwork = async ({
   timeoutMs = 6000,
   timers = globalThis,
 } = {}) => {
-  if (PRIVATE_BUILD || typeof RTCPeerConnectionImpl !== "function") return "unknown";
+  if (typeof RTCPeerConnectionImpl !== "function") return "unknown";
   let connection = null;
-  let timer = null;
   try {
     connection = new RTCPeerConnectionImpl({ iceServers });
     const lines = [];
     const gathered = new Promise((resolve) => {
-      timer = timers.setTimeout(resolve, timeoutMs);
+      const timer = timers.setTimeout(resolve, timeoutMs);
       connection.onicecandidate = (event) => {
         if (event?.candidate?.candidate) return lines.push(event.candidate.candidate);
         // No candidate: that was the last of them.
@@ -105,7 +102,6 @@ export const probeNetwork = async ({
   } catch {
     return "unknown";
   } finally {
-    timers.clearTimeout(timer);
     try {
       connection?.close();
     } catch {
@@ -125,7 +121,6 @@ export const createPeer = ({
   onClose = () => {},
   timers = globalThis,
 } = {}) => {
-  assertMultiplayerAvailable();
   if (typeof RTCPeerConnectionImpl !== "function") throw new Error("This device cannot make WebRTC connections.");
   const connection = new RTCPeerConnectionImpl({
     iceServers,
@@ -135,7 +130,6 @@ export const createPeer = ({
   let closed = false;
   let graceTimer = null;
   const drainWaiters = new Set();
-  const gatherWaiters = new Set();
 
   const finish = (reason) => {
     if (closed) return;
@@ -143,8 +137,6 @@ export const createPeer = ({
     timers.clearTimeout(graceTimer);
     for (const wake of drainWaiters) wake();
     drainWaiters.clear();
-    for (const wake of gatherWaiters) wake();
-    gatherWaiters.clear();
     try {
       channel?.close();
     } catch {
@@ -161,13 +153,9 @@ export const createPeer = ({
   const wire = (dataChannel) => {
     channel = dataChannel;
     channel.bufferedAmountLowThreshold = 256 * 1024;
-    let opened = false;
-    const fireOpen = () => {
-      if (opened || closed || channel !== dataChannel) return;
-      opened = true;
-      onOpen();
+    channel.onopen = () => {
+      if (!closed) onOpen();
     };
-    channel.onopen = fireOpen;
     channel.onmessage = (event) => {
       // Text frames only: binary has no place in this protocol.
       if (!closed && typeof event?.data === "string") onMessage(event.data);
@@ -178,11 +166,6 @@ export const createPeer = ({
       for (const wake of drainWaiters) wake();
       drainWaiters.clear();
     };
-    if (channel.readyState === "open" && !closed) {
-      queueMicrotask(() => {
-        if (channel?.readyState === "open") fireOpen();
-      });
-    }
   };
 
   connection.onconnectionstatechange = () => {
@@ -198,22 +181,15 @@ export const createPeer = ({
   };
 
   const gathered = () => new Promise((resolve) => {
-    if (closed || connection.iceGatheringState === "complete") return resolve();
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
+    if (connection.iceGatheringState === "complete") return resolve();
+    const timer = timers.setTimeout(resolve, gatherTimeoutMs);
+    const check = () => {
+      if (connection.iceGatheringState !== "complete") return;
       timers.clearTimeout(timer);
-      gatherWaiters.delete(done);
       connection.removeEventListener?.("icegatheringstatechange", check);
       resolve();
     };
-    const check = () => {
-      if (connection.iceGatheringState === "complete") done();
-    };
-    connection.addEventListener?.("icegatheringstatechange", check);
-    const timer = timers.setTimeout(done, gatherTimeoutMs);
-    gatherWaiters.add(done);
+    connection.addEventListener("icegatheringstatechange", check);
   });
 
   return {
@@ -222,8 +198,7 @@ export const createPeer = ({
       wire(connection.createDataChannel("oh", { ordered: true }));
       await connection.setLocalDescription(await connection.createOffer());
       await gathered();
-      if (closed) throw new Error("closed");
-      return connection.localDescription?.sdp ?? "";
+      return connection.localDescription.sdp;
     },
     async acceptAnswer(sdp) {
       await connection.setRemoteDescription({ type: "answer", sdp });
@@ -237,17 +212,12 @@ export const createPeer = ({
       await connection.setRemoteDescription({ type: "offer", sdp });
       await connection.setLocalDescription(await connection.createAnswer());
       await gathered();
-      if (closed) throw new Error("closed");
-      return connection.localDescription?.sdp ?? "";
+      return connection.localDescription.sdp;
     },
     send(frame) {
       if (closed || channel?.readyState !== "open") return false;
-      try {
-        channel.send(frame);
-        return true;
-      } catch {
-        return false;
-      }
+      channel.send(frame);
+      return true;
     },
     // Many frames (one large message), paced by what the channel has buffered
     // so a multi-megabyte view of the world does not sit in memory twice.
@@ -255,17 +225,8 @@ export const createPeer = ({
       for (const frame of frames) {
         while (!closed && channel?.bufferedAmount > highWater) {
           await new Promise((resolve) => {
-            let timerId = null;
-            const done = () => {
-              drainWaiters.delete(done);
-              if (timerId !== null) {
-                timers.clearTimeout(timerId);
-                timerId = null;
-              }
-              resolve();
-            };
-            drainWaiters.add(done);
-            timerId = timers.setTimeout(done, 1000);
+            drainWaiters.add(resolve);
+            timers.setTimeout(resolve, 1000);
           });
         }
         if (!this.send(frame)) return false;

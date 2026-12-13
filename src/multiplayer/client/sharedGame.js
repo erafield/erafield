@@ -17,7 +17,6 @@
 // The signaling relays are signaling/relays.js's (a local one for tests).
 
 import { useSyncExternalStore } from "react";
-import { PRIVATE_BUILD, assertMultiplayerAvailable } from "../../runtime/privateBuild.js";
 import { JSON_URLS, publishJsonWriteBatch } from "../../runtime/assets.js";
 import { activateGame, createGame, getLibraryState, libraryStandIns, refreshLibraryCatalog, setSharedGameEntry } from "../../runtime/library.js";
 import { closeStandIn, holdStandIn, standInMark } from "../../runtime/standInGames.js";
@@ -83,7 +82,7 @@ const IDLE = Object.freeze({
 // A shared game that ended for the page before this one, which was taken out
 // of it (endForThisPage): the menu says why, once (client/hostGone.js). Nothing
 // else of it is kept: the page opens the menu, never the dead game.
-const endedBefore = PRIVATE_BUILD || typeof sessionStorage === "undefined" ? "" : takeEndedNotice(sessionStorage);
+const endedBefore = typeof sessionStorage === "undefined" ? "" : takeEndedNotice(sessionStorage);
 let state = endedBefore ? { ...IDLE, mode: "ended", error: endedBefore } : IDLE;
 const listeners = new Set();
 const set = (patch) => {
@@ -366,7 +365,6 @@ const startViews = () => {
 // (resumeHosting). Whatever goes wrong then leaves that game running: only a
 // first opening is undone, since nothing else holds the engine window open.
 export const hostSharedGame = async ({ settings, name, resuming = false } = {}) => {
-  assertMultiplayerAvailable();
   if (sharedGameActive()) throw new Error("A shared game is already open.");
   if (getLibraryState().activeGame?.controlRevision>0) throw new Error("Campaigns with a country-control history cannot be hosted as shared games.");
   const probe = await fetch("/api/multiplayer/engine").then((response) => response.json()).catch(() => ({ supported: false }));
@@ -463,7 +461,6 @@ export const hostSharedGame = async ({ settings, name, resuming = false } = {}) 
 // Before, it came back as an ordinary single-player page writing the shared
 // game beside its engine (the server now refuses that: server/oneWriter.js).
 export const resumeHosting = async () => {
-  if (PRIVATE_BUILD) return false;
   const kept = hostingRemembered();
   if (!kept || sharedGameActive()) return false;
   const probe = await fetch("/api/multiplayer/engine").then((response) => response.json()).catch(() => null);
@@ -579,7 +576,6 @@ const closeStandInOf = async (owner) => {
 let joinStarting = false;
 
 export const joinSharedGame = async ({ token, name } = {}) => {
-  assertMultiplayerAvailable();
   if (sharedGameActive() || joinStarting) throw new Error("A shared game is already open.");
   const invite = parseInvite(String(token ?? "").trim()); // throws a readable InviteError
   // A page served by a computer that is hosting cannot join: the game it

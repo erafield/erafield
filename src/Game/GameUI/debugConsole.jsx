@@ -28,8 +28,6 @@ import { groupGenerationRows } from "../AI/groupTelemetry.js";
 import { copyToClipboard } from "../../runtime/clipboard.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import "./controlCentre.css";
 
 const COLORS = {
     bg: "var(--oh-ui-bg, #0a0e11)",
@@ -668,7 +666,7 @@ export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
     // home indicator, with no frame around it: the frame's margin was room the
     // four tabs and the list did not have.
     return (
-        <div role="dialog" aria-modal="true" aria-label="AI debug console" data-ef-debug={PRIVATE_BUILD?"":undefined} onKeyDown={event=>{
+        <div role="dialog" aria-modal="true" aria-label="AI debug console" onKeyDown={event=>{
             if(event.key==="Escape"){event.preventDefault();event.stopPropagation();onClose();return;}
             if(event.key==="Tab"){
                 const focusable=[...event.currentTarget.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);
@@ -680,7 +678,7 @@ export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
             <div style={{ width: "100%", height: "100%", maxWidth: "1600px", backgroundColor: COLORS.bg, border: `2px solid ${COLORS.border}`, borderRadius: "14px", boxShadow: "0 0 80px rgba(0,0,0,0.9)", display: "flex", flexDirection: "column", overflow: "hidden", ...(isMobile ? { border: "none", borderRadius: 0, boxShadow: "none", boxSizing: "border-box", paddingBottom: SAFE_BOTTOM, paddingLeft: SAFE_LEFT, paddingRight: SAFE_RIGHT, paddingTop: SAFE_TOP } : null) }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.6rem 1rem", backgroundColor: COLORS.raised, borderBottom: `2px solid ${COLORS.border}`, flexShrink: 0, ...(isMobile ? { flexWrap: "wrap", gap: "0.4rem", padding: "0.5rem 0.75rem" } : null) }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
-                        <span className={PRIVATE_BUILD?"ef-debug-title":undefined} style={{ fontSize: "0.8rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "white" }}>AI debug console</span>
+                        <span style={{ fontSize: "0.8rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "white" }}>AI debug console</span>
                         <span style={{ fontSize: "0.66rem", fontWeight: 700, color: COLORS.muted, backgroundColor: COLORS.bg, border: `1px solid ${COLORS.border}`, padding: "0.1rem 0.5rem", borderRadius: "6px", fontFamily: MONO }}>
                             {records.length} generation{records.length === 1 ? "" : "s"}
                         </span>
@@ -699,7 +697,6 @@ export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
                             key={tab.id}
                             type="button"
                             className="oh-tap-row"
-                            aria-pressed={activeTab===tab.id}
                             onClick={() => setActiveTab(tab.id)}
                             style={{
                                 ...buttonStyle,
@@ -829,7 +826,7 @@ export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
                                 <div style={{ fontSize: "0.66rem", color: COLORS.muted, marginTop: "0.7rem", lineHeight: 1.5 }}>
                                     The JSON export carries every recorded generation at full fidelity — system prompt, user message, raw
                                     response, token usage, model, latency, validation errors and ratings. The CSV is a flat per-call summary.
-                                    {" "}{PRIVATE_BUILD?"Exports may contain confidential campaign text. Review prompts and responses before sharing.":"Prompts contain campaign text only; API keys never enter a record."}
+                                    Prompts contain campaign text only; API keys never enter a record.
                                 </div>
                             </Section>
                             <Section title="Storage">

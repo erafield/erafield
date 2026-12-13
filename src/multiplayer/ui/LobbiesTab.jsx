@@ -284,7 +284,7 @@ export default function LobbiesTab({ hosting = false, onHostingChange, onEnterGa
   return (
     <div style={{ display: "grid", gap: "1.1rem", maxWidth: "62rem", margin: "0" }}>
       <InviteBar onEnterGame={onEnterGame} />
-      {hosting ? <HostPanel onClose={() => onHostingChange?.(false)} onEnterGame={onEnterGame} /> : <section style={card}><h3 style={heading}>Host a lobby</h3><p style={lead}>Configure a shared campaign from your active game.</p><button type="button" style={button} onClick={()=>onHostingChange?.(true)}>Host a lobby</button></section>}
+      {hosting ? <HostPanel onClose={() => onHostingChange?.(false)} onEnterGame={onEnterGame} /> : null}
       <PublicLobbies />
     </div>
   );

@@ -1,4 +1,3 @@
-import { useBackdropDismiss } from "../../runtime/useBackdropDismiss.js";
 /*! Open Historia — portions (reasoning toggle + small-screen menu) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
@@ -20,7 +19,6 @@ import {
     fillFallbackList,
     getConnections,
     getEntryStatus,
-    endpointHostForLog,
     getFallbackList,
     getProviderMeta,
     getRateLimitPolicy,
@@ -28,7 +26,6 @@ import {
     getRecentModels,
     getResolvedFallbackList,
     getTaskPick,
-    getTaskRoutingSnapshot,
     moveEntry,
     providerOptionsFor,
     providerSetupRequirement,
@@ -117,14 +114,6 @@ import { DEFAULT_BASEMAP_ID, ESRI_BASEMAPS, decodeAllowedBasemaps, decodeOwnBase
 import { DEFAULT_BASEMAP_KEY, DEFAULT_BASEMAP_ON_KEY, basemapShownFor, scenarioMapsOfWorld } from "../../runtime/basemapPick.js";
 import { useGameBasemapPick } from "../Map/useBasemapPick.js";
 import UiThemeSettings from "./UiThemeSettings.jsx";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import { PHYSICAL_ATLAS_STYLES, MAP_RENDER_QUALITIES, normalizePhysicalAtlas, normalizeMapRenderQuality } from "../Map/physicalAtlas.js";
-import AtlasIcon from "./AtlasIcon.jsx";
-import { createConnectionDraft, changeConnectionDraft, changeDraftProvider, connectionDraftDirty, connectionDraftHasProviderData, planConnectionSave, commitConnectionDraft } from "./connectionDraft.js";
-import ErafieldAbout from "./ErafieldAbout.jsx";
-import { ErafieldVersionStamp } from "./ErafieldVersion.jsx";
-import ModelTaskRouting from "./ModelTaskRouting.jsx";
-import "./controlCentre.css";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
 import { formatBytes, subscribeTiledBasemaps } from "../../runtime/tiledBasemaps.js";
 import { detailedMapOffers, detailedMapsDownloadLine, lookUpDetailedMaps } from "../Map/detailedMapOffers.js";
@@ -291,12 +280,12 @@ const LanguagePicker = ({ label, current, onSelect, saving = false, helperText, 
             >
             {!listed && (
                 <option value="" disabled>
-                {filtered.length ? `${filtered.length} matches - pick one` : "No matching language"}
+                {filtered.length ? `${filtered.length} matches — pick one` : "No matching language"}
                 </option>
             )}
             {filtered.map((option) => (
                 <option key={option.code} value={option.code} style={{ color: "black" }}>
-                {option.name}{option.native && option.native !== option.name ? ` - ${option.native}` : ""}
+                {option.name}{option.native && option.native !== option.name ? ` — ${option.native}` : ""}
                 </option>
             ))}
             </select>
@@ -460,34 +449,11 @@ const useGameScenarioMaps = () => {
     const shown = basemapShownFor({ maps, gamePick, defaultBasemap, useDefault });
     return { maps, lookups, shown, setGamePick: pick.setGamePick };
 };
-const PhysicalAtlasFields = () => {
-    const atlas = normalizePhysicalAtlas(useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas));
-    const quality = normalizeMapRenderQuality(useMapSettingValue(MAP_SETTING_KEYS.renderQuality));
-    return <>
-        <div style={fieldGroupStyle}>
-            <div role="group" aria-label="Basemap" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,9rem),1fr))",gap:8}}>
-                {PHYSICAL_ATLAS_STYLES.map(t=><button type="button" key={t.id} aria-pressed={atlas===t.id} onClick={()=>setMapSettingValue(MAP_SETTING_KEYS.physicalAtlas,t.id)} style={{...smallButtonStyle,display:"grid",gap:8,padding:8,borderColor:atlas===t.id?"var(--ef-accent)":"var(--ef-border)",background:atlas===t.id?"var(--ef-selection)":"var(--ef-surface)"}}><svg viewBox="0 0 120 64" aria-hidden="true" style={{width:"100%"}}><rect width="120" height="64" fill={t.water[2][1]}/><path d="M0 17 20 9 44 14 53 24 48 36 31 39 22 53 0 60Z M70 0 120 0 120 50 99 45 83 28 62 18Z" fill={t.land[1][1]}/><path d="M8 18 26 15 37 22 31 32 19 39 8 44Z M79 7 110 4 120 25 99 32 86 19Z" fill={t.land[3][1]}/><path d="M18 20 29 18 35 25 22 29Z M91 8 108 7 111 18 96 16Z" fill={t.land[5][1]}/></svg><span>{t.label}</span></button>)}
-            </div>
-            <div style={helperStyle}>Built-in Earth appearance on this device. Colour samples use the actual atlas palette. Physical data: NOAA NCEI ETOPO 2022 (CC0-1.0). Not for navigation.</div>
-        </div>
-        <div style={fieldGroupStyle}>
-            <label style={labelStyle} htmlFor="map-render-quality">Rendering quality</label>
-            <select id="map-render-quality" value={quality} onChange={event => setMapSettingValue(MAP_SETTING_KEYS.renderQuality, event.target.value)} style={inputStyle}>
-                {MAP_RENDER_QUALITIES.map(t => <option key={t.id} value={t.id} style={{ color: "black" }}>{t.label}</option>)}
-            </select>
-            <div style={helperStyle}>Higher density sharpens the map and uses more GPU memory. Changing quality reloads the map; terrain detail is limited to the source resolution.</div>
-        </div>
-    </>;
-};
 const GameBasemapField = () => {
     const { maps, lookups, shown, setGamePick } = useGameScenarioMaps();
     const status = useMemo(() => detailedMapStatus(lookups), [lookups]);
-    const earth=maps.find(map=>map.kind==="builtin"&&map.pick===shown.pick)||maps.find(map=>map.kind==="builtin");
-    const visibleMaps=PRIVATE_BUILD?maps.filter(map=>map.kind!=="builtin"||map===earth):maps;
-    const only = visibleMaps.length === 1;
-    if (PRIVATE_BUILD && maps.every(map => map.kind === "builtin")) return null;
+    const only = maps.length === 1;
     const labelOf = (map) => {
-        if(PRIVATE_BUILD&&map.kind==="builtin")return uiString("Earth atlas");
         if (map.starting) return uiString(BASEMAP_OPTION_LABELS.starting, { name: map.name });
         if (map.kind !== "detailed") return map.name;
         const here = status[map.pick];
@@ -497,12 +463,12 @@ const GameBasemapField = () => {
             : uiString(BASEMAP_OPTION_LABELS.detailedNotHere, { name: map.name });
     };
     const option = (map) => <option key={map.pick || "start"} value={map.pick} style={{ color: "black" }}>{labelOf(map)}</option>;
-    const scenarioOwn = visibleMaps.slice(1).filter(map=>map.kind!=="builtin");
-    const builtin = visibleMaps.slice(1).filter(map=>map.kind==="builtin");
+    const scenarioOwn = maps.filter((map) => !map.starting && map.kind !== "builtin");
+    const builtin = maps.filter((map) => !map.starting && map.kind === "builtin");
     const grouped = scenarioOwn.length > 0 && builtin.length > 0;
     return (
         <div style={fieldGroupStyle}>
-            <label style={labelStyle} htmlFor="game-basemap-style">{PRIVATE_BUILD?"Scenario maps":"Basemap"}</label>
+            <label style={labelStyle} htmlFor="game-basemap-style">Basemap</label>
             <select
                 id="game-basemap-style"
                 data-no-translate
@@ -511,7 +477,7 @@ const GameBasemapField = () => {
                 onChange={(event) => setGamePick(event.target.value)}
                 style={{ ...inputStyle, cursor: only ? "not-allowed" : "pointer", opacity: only ? 0.6 : 1 }}
             >
-                {option(visibleMaps[0])}
+                {option(maps[0])}
                 {grouped ? (
                     <>
                         <optgroup label={uiString(BASEMAP_GROUP_LABELS.own)}>{scenarioOwn.map(option)}</optgroup>
@@ -524,14 +490,12 @@ const GameBasemapField = () => {
                     ? "This scenario has one map."
                     : "The maps this scenario offers. Your pick is kept for this game only, and applies at once."}
             </div>
-            {PRIVATE_BUILD && <div style={helperStyle}>Authored local maps retain their own appearance.</div>}
         </div>
     );
 };
 
 // The game's detailed maps this device lacks or has an older version of, to
 // download in one go (Map/detailedMapOffers.js); nothing when there are none.
-const GamePhysicalAtlasFields=()=>{const {maps}=useGameScenarioMaps();return maps.some(map=>map.kind==="builtin")?<PhysicalAtlasFields/>:null;};
 const GameDetailedMapsDownloadField = () => {
     const { lookups, shown } = useGameScenarioMaps();
     const offers = useMemo(() => detailedMapOffers(lookups, { optionalUpdates: true }), [lookups]);
@@ -590,7 +554,6 @@ const DefaultBasemapField = () => {
                         ? "Games start on this map wherever their scenario offers it, and on the scenario's starting map elsewhere. Each game's own settings can still pick another."
                         : "Off: every game starts on its scenario's starting map. Each game's own settings can pick another."}
                 </div>
-                {PRIVATE_BUILD && <div style={helperStyle}>Built-in selections retain scenario map eligibility; the physical atlas below controls their appearance.</div>}
             </div>
         </>
     );
@@ -643,12 +606,7 @@ const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "" }) =
         : <span style={{ fontSize: "0.86rem", fontWeight: 550, color: "rgba(255,255,255,0.9)", paddingRight: "0.5rem" }}>{label}</span>}
     <button
     type="button"
-    role="switch"
-    aria-checked={Boolean(enabled)}
-    onClick={disabled ? undefined : (event) => {
-        if (touch) event.stopPropagation();
-        onToggle?.(event);
-    }}
+    onClick={touch || disabled ? undefined : onToggle}
     disabled={disabled}
     aria-label={label}
     style={{
@@ -884,7 +842,6 @@ const SettingsInput = ({
     suggestions = null,
 }) => {
     const listId = useId();
-    const fieldId = useId();
     const list = Array.isArray(suggestions) && suggestions.length ? suggestions : null;
     const [revealed, setRevealed] = useState(false);
     const isPassword = type === "password";
@@ -892,12 +849,11 @@ const SettingsInput = ({
 
     return (
         <div style={fieldGroupStyle}>
-        <label style={labelStyle} htmlFor={fieldId}>
+        <label style={labelStyle}>
         {label}
         </label>
         {multiline ? (
             <textarea
-            id={fieldId}
             rows={4}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -909,7 +865,6 @@ const SettingsInput = ({
         ) : isPassword ? (
             <div style={{ alignItems: "center", display: "flex", position: "relative" }}>
                 <input
-                id={fieldId}
                 type={effectiveType}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
@@ -959,7 +914,6 @@ const SettingsInput = ({
             </div>
         ) : (
             <input
-            id={fieldId}
             type={type}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -995,7 +949,7 @@ const SettingsInput = ({
 
 // What the screen shows, re-read on every change and every 15 seconds so a
 // "back in 40s" counts down.
-const readFallbackView = (includeRouting=false) => {
+const readFallbackView = () => {
     const at = Date.now();
     const resolved = new Map(getResolvedFallbackList().map((entry) => [entry.id, entry]));
     return {
@@ -1007,26 +961,23 @@ const readFallbackView = (includeRouting=false) => {
             status: getEntryStatus(entry.id, at),
         })),
         rateLimitPolicy: getRateLimitPolicy(),
-        ...(includeRouting?{routing:getTaskRoutingSnapshot()}:{}),
     };
 };
 
-const useFallbackView = (includeRouting=false) => {
-    const [view, setView] = useState(()=>readFallbackView(includeRouting));
+const useFallbackView = () => {
+    const [view, setView] = useState(readFallbackView);
     useEffect(() => {
-        const refresh = () => setView(readFallbackView(includeRouting));
+        const refresh = () => setView(readFallbackView());
         window.addEventListener("ai:fallback-changed", refresh);
-        window.addEventListener("storage",refresh);
         // The countdown only has to tick for someone watching it.
         const timer = setInterval(() => {
             if (document.visibilityState !== "hidden") refresh();
         }, 15000);
         return () => {
             window.removeEventListener("ai:fallback-changed", refresh);
-            window.removeEventListener("storage",refresh);
             clearInterval(timer);
         };
-    }, [includeRouting]);
+    }, []);
     return view;
 };
 
@@ -1055,7 +1006,7 @@ const describeRowStatus = (status, at) => {
         const seconds = Math.max(1, Math.ceil((status.until - at) / 1000));
         return `${status.reason === "rate limited" ? "Rate limited" : "Busy"}, for about ${seconds < 90 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`}`;
     }
-    return PRIVATE_BUILD?"No failure recorded":"Ready";
+    return "Ready";
 };
 
 const StatusChip = ({ status, at }) => {
@@ -1107,7 +1058,7 @@ const AgentConnectionHelp = ({ connection = null }) => {
         <div style={helperStyle}>
         <p style={{ margin: "0 0 0.5rem" }}>What you start (the kinds ticked below) waits for your own Agent, on your own subscription. No API key is used.</p>
         <p style={{ margin: "0 0 0.5rem" }}>Open a terminal in the Agent folder, start Claude Code, Codex, OpenCode or Antigravity CLI there, signed in with your own account, and type /answer whenever something is waiting. One /answer answers all of it, a whole time skip included.</p>
-        <p style={{ margin: "0 0 0.5rem" }}>The first /answer asks which models to use for erafield. The game never starts your Agent and never reads its sign-in.</p>
+        <p style={{ margin: "0 0 0.5rem" }}>The first /answer asks which models to use for Open Historia. The game never starts your Agent and never reads its sign-in.</p>
         <p style={{ margin: "0 0 0.5rem" }}>Anything unticked, and what the game starts by itself (background diplomacy, idle chats, automatic stat tracking), goes to the entry below it.</p>
         <p style={{ margin: 0 }}>With nothing below it, those don't run. Add an entry below it, such as a free Gemini key, to keep them.</p>
         </div>
@@ -1197,7 +1148,7 @@ const ConnectionFields = ({ connection, sharedBy = 1 }) => {
         value={connection.customParams}
         onChange={set("customParams")}
         placeholder={connection.provider === "gemini" ? '{"generationConfig": {"topP": 0.9}}' : '{"top_p": 0.9}'}
-        helperText="Optional. Merged into every request this connection sends - e.g. to limit reasoning budget/effort. An entry can override them. Invalid JSON is ignored."
+        helperText="Optional. Merged into every request this connection sends — e.g. to limit reasoning budget/effort. An entry can override them. Invalid JSON is ignored."
         />
         {connection.provider === "openai-compatible" && (
             <>
@@ -1230,13 +1181,13 @@ const EntryEditor = ({ entry, connections, entries }) => {
             <select data-no-translate value={entry.connectionId} onChange={(event) => set("connectionId")(event.target.value)} style={{ ...inputStyle, cursor: "pointer" }}>
             {connections.map((candidate) => (
                 <option key={candidate.id} value={candidate.id} style={{ color: "black" }}>
-                {connectionDisplayName(candidate)} - {getProviderMeta(candidate.provider).label}
+                {connectionDisplayName(candidate)} — {getProviderMeta(candidate.provider).label}
                 </option>
             ))}
             </select>
             </div>
         )}
-        {connection && (!PRIVATE_BUILD ? <ConnectionFields connection={connection} sharedBy={sharedBy} /> : <p className="ef-control-notice">Shared connection credentials and parameters are managed on the Connections page.</p>)}
+        {connection && <ConnectionFields connection={connection} sharedBy={sharedBy} />}
         {provider !== AGENT_PROVIDER && (
         <>
         <SettingsInput
@@ -1257,7 +1208,7 @@ const EntryEditor = ({ entry, connections, entries }) => {
         value={entry.customParamsOverride}
         onChange={set("customParamsOverride")}
         placeholder="Blank uses the connection's"
-        helperText="Replaces the connection's custom parameters for this entry - e.g. the same model with a larger max_tokens, picked by the Time skip task."
+        helperText="Replaces the connection's custom parameters for this entry — e.g. the same model with a larger max_tokens, picked by the Time skip task."
         />
         <StructuredModeSelect value={entry.structuredMode} onChange={set("structuredMode")} />
         </details>
@@ -1309,14 +1260,6 @@ const FallbackListSection = () => {
     const [filling, setFilling] = useState(false);
     const { at, connections, entries } = view;
     const single = entries.length === 1;
-    const [modelQuery,setModelQuery]=useState("");
-    const [dragged,setDragged]=useState(null);
-    const [dragOver,setDragOver]=useState("");
-    const [moveError,setMoveError]=useState("");
-    const order=entries.map(e=>e.id);
-    const selectedEntry=entries.find(e=>e.id===editingId)||entries[0];
-    const move=(id,to,expected=order)=>{if(JSON.stringify(getFallbackList().map(e=>e.id))!==JSON.stringify(expected)){setMoveError("Model list changed. Review again.");return;}setMoveError("");moveEntry(id,to);};
-    const matched=entries.filter(e=>[e.resolved?.label,e.model,getProviderMeta(e.resolved?.provider).label].some(v=>String(v||"").toLowerCase().includes(modelQuery.trim().toLowerCase())));
 
     const addBackup = () => {
         const connectionId = entries[entries.length - 1]?.connectionId ?? ensureConnectionId(connections);
@@ -1325,8 +1268,7 @@ const FallbackListSection = () => {
 
     const remove = (entry) => {
         const label = entry.resolved?.label ?? "this entry";
-        const affected=PRIVATE_BUILD?getTaskRoutingSnapshot().tasks.filter(task=>task.mode!=="default"&&task.effectiveEntryId===entry.id).map(task=>task.label):[];
-        if (!window.confirm(`Remove ${label} from the list?`+(affected.length?"\n\nAffected task preferences: "+affected.join(", "):""))) return;
+        if (!window.confirm(`Remove ${label} from the list?`)) return;
         removeEntry(entry.id);
     };
 
@@ -1344,13 +1286,12 @@ const FallbackListSection = () => {
     return (
         <SettingsSection
         title="Models"
-        description="Task routing can prefer a model for a particular request. Otherwise, requests follow the saved priority list. Busy or spent models move behind available models until their retry time, but may still be tried if nothing else answers. Models that cannot serve or fit the request are skipped. The saved order does not change, and there is no rotation to spread usage."
+        description="Backup models: when one runs out, the next one takes over. Every AI call starts at the top of the list and moves down only when a model can't answer — including the call right after a busy moment, so a model is back in use the moment it can answer again. One that has used up its allowance is passed over until it resets, and tried again only if nothing else answers."
         >
         {entries.length === 0 && (
             <div style={{ ...helperStyle, marginTop: 0, marginBottom: "0.7rem" }}>No models yet. Add one to let the game write turns and replies.</div>
         )}
-        {PRIVATE_BUILD&&<><div className="ef-control-toolbar"><input type="search" aria-label="Search models" placeholder="Search models" value={modelQuery} onChange={e=>setModelQuery(e.target.value)}/><span className="ef-control-notice">Saved priority is independent of model health.</span></div><div className="ef-model-table">{matched.map(entry=>{const index=order.indexOf(entry.id);return <div key={entry.id} className="ef-model-row" data-model-id={entry.id} data-selected={selectedEntry?.id===entry.id} data-drag-over={dragOver===entry.id} onDragOver={e=>{if(dragged&&!modelQuery.trim()){e.preventDefault();setDragOver(entry.id);}}} onDrop={e=>{e.preventDefault();if(dragged&&!modelQuery.trim())move(dragged.id,index,dragged.order);setDragged(null);setDragOver("");}}><span className="ef-model-handle" draggable={!modelQuery.trim()} title="Drag to change priority" onDragStart={e=>{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",entry.id);setDragged({id:entry.id,order});}} onDragEnd={()=>{setDragged(null);setDragOver("");}} data-no-translate="">{index+1} ⠿</span><button type="button" className="ef-model-title" aria-pressed={selectedEntry?.id===entry.id} onClick={()=>setEditingId(entry.id)}><strong data-no-translate="">{entry.resolved?.label||entry.model||"Unconfigured model"}</strong><small>{getProviderMeta(entry.resolved?.provider).label}</small></button><div className="ef-control-toolbar">{entry.resolved&&(!["apiKey","endpoint"].includes(providerSetupRequirement(entry.resolved.provider))||String(entry.resolved[providerSetupRequirement(entry.resolved.provider)]||"").trim())?<StatusChip status={entry.status} at={at}/>:<span className="ef-control-notice">Not configured</span>}<select aria-label="Move to position" value={index} onChange={e=>move(entry.id,Number(e.target.value))}>{order.map((id,i)=><option key={id} value={i}>{i+1}</option>)}</select>{entry.status.status!=="ready"&&<button className="ef-control-button" onClick={()=>resetEntryState(entry.id)}>Reset</button>}<button className="ef-control-button" onClick={()=>remove(entry)}>Remove</button></div></div>;})}</div>{moveError&&<p role="alert">{moveError}</p>}{selectedEntry&&<div className="ef-model-inspector"><div className="ef-control-kicker">Selected model</div><EntryEditor key={selectedEntry.id} entry={selectedEntry} connections={connections} entries={entries}/></div>}</>}
-        {!PRIVATE_BUILD && single && (
+        {single && (
             <>
             <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
             <StatusChip status={entries[0].status} at={at} />
@@ -1359,7 +1300,7 @@ const FallbackListSection = () => {
             <EntryEditor entry={entries[0]} connections={connections} entries={entries} />
             </>
         )}
-        {!PRIVATE_BUILD && !single && entries.map((entry, index) => (
+        {!single && entries.map((entry, index) => (
             <div key={entry.id} style={{ ...listCardStyle, flexDirection: "column", alignItems: "stretch" }}>
             <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between", flexWrap: "wrap" }}>
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -1402,7 +1343,7 @@ const FallbackListSection = () => {
         </select>
         <div style={helperStyle}>
         A rate limit is a short pause, not a used-up allowance, and it is usually
-        over by the next call - which starts at the top of the list again. Waiting
+        over by the next call — which starts at the top of the list again. Waiting
         instead keeps your backups' daily allowance, at the cost of a slower turn.
         </div>
         </div>
@@ -1415,149 +1356,8 @@ const FallbackListSection = () => {
 
 // Every saved Connection: add one (from a template or blank), edit it, or
 // remove it along with the entries that use it.
-// Private Workbench: a single list/inspector, with draft-only edits.
-const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
-    const {connections,entries,routing}=useFallbackView(true);
-    const [query,setQuery]=useState("");
-    const [selectedId,setSelectedId]=useState(null);
-    const [editorSession,setEditorSession]=useState(0);
-    const [error,setError]=useState("");
-    const [notice,setNotice]=useState("");
-    const inspectorRef=useRef(null);
-    const options=providerOptionsFor({localServer:!import.meta.env.VITE_OH_WEB});
-    const allowed=options.map(option=>option.value);
-    const selected=connections.find(c=>c.id===selectedId)||connections[0]||null;
-    const matched=connections.filter(c=>[connectionDisplayName(c),getProviderMeta(c.provider).label,
-        c.endpoint.trim()?endpointHostForLog(c.endpoint):""].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
-    const usage=c=>{
-        const used=entries.filter(e=>e.connectionId===c.id);
-        const ids=new Set(used.map(e=>e.id));
-        return {models:used.length,tasks:routing.tasks.filter(t=>t.mode!=="default"&&ids.has(t.effectiveEntryId)).length};
-    };
-    const configured=c=>allowed.includes(c.provider)&&Boolean(String(c[providerSetupRequirement(c.provider)]??"").trim());
-    const status=c=>!allowed.includes(c.provider)?"Provider unavailable":configured(c)?"Configuration saved":"Not configured";
-    const begin=(existing=null,template=null)=>{
-        if(!discardDraft()) return;
-        setDraft(createConnectionDraft(existing,template));
-        setEditorSession(n=>n+1);setError("");setNotice("");
-        if(existing)setSelectedId(existing.id);
-    };
-    useEffect(()=>{
-        if(editorSession) inspectorRef.current?.scrollIntoView({block:"nearest"});
-    },[editorSession]);
-    const select=c=>{
-        if(!discardDraft())return;
-        setSelectedId(c.id);setError("");setNotice("");
-    };
-    const change=(field,value)=>{setDraft(previous=>changeConnectionDraft(previous,field,value));setError("");};
-    const chooseProvider=provider=>{
-        if(provider===draft.fields.provider)return;
-        if(connectionDraftHasProviderData(draft)&&!window.confirm(uiString("Changing provider clears provider-specific fields in this draft. Continue?")))return;
-        setDraft(previous=>changeDraftProvider(previous,provider,allowed));
-        setError("");
-    };
-    const cancel=()=>{
-        if(discardDraft()){setError("");setNotice("");}
-    };
-    const save=another=>{
-        // Check the fresh canonical connection, not the periodically refreshed view.
-        const plan=planConnectionSave(draft,getConnections(),allowed);
-        if(!plan.ok){
-            setError({provider:"Choose an available provider.",stale:"This connection changed elsewhere. Cancel and reopen it before saving.",endpoint:"Enter an HTTP or HTTPS endpoint without embedded credentials or a fragment.",params:"Custom parameters must be a JSON object.",empty:"Enter a connection name or configuration before saving.",duplicate:"An identical connection is already saved."}[plan.reason]);return;
-        }
-        try {
-            const result=commitConnectionDraft(draft,{getConnections,addConnection,updateConnection},allowed);
-            if(!result.ok){setError("This connection changed elsewhere. Cancel and reopen it before saving.");return;}
-            setSelectedId(result.id);setQuery("");setError("");setNotice("Connection saved locally.");
-            setDraft(another?createConnectionDraft():null);
-            setEditorSession(n=>n+1);
-        } catch {setError("Unable to save the connection. Review the saved list before trying again.");}
-    };
-    const remove=connection=>{
-        if(!discardDraft())return;
-        const live=getConnections().find(c=>c.id===connection.id);
-        if(!live){setError("This connection changed elsewhere. Cancel and reopen it before saving.");return;}
-        const now=readFallbackView(true);
-        const ids=new Set(now.entries.filter(e=>e.connectionId===live.id).map(e=>e.id));
-        const names=now.entries.map((e,i)=>ids.has(e.id)?(i+1)+". "+(e.resolved?.label??e.model):null).filter(Boolean);
-        const tasks=now.routing.tasks.filter(t=>t.mode!=="default"&&ids.has(t.effectiveEntryId)).map(t=>t.label);
-        const question=names.length
-            ? "Remove \""+connectionDisplayName(live)+"\"? These entries in your list use it and will be removed too:\n\n"+names.join("\n")
-            : "Remove \""+connectionDisplayName(live)+"\"?";
-        if(!window.confirm(question+(tasks.length?"\n\nAffected task preferences: "+tasks.join(", "):"")))return;
-        removeConnection(live.id);
-        if(selectedId===live.id)setSelectedId(null);
-        setError("");setNotice("");
-    };
-    const fields=draft?.fields;
-    const selfHosted=fields&&providerSetupRequirement(fields.provider)==="endpoint";
-    const provider=fields&&getProviderMeta(fields.provider);
-    return <SettingsSection title="Connections" description="Save a provider connection once and reuse it across models. Saving a connection does not send a test request.">
-        <div className="ef-control-toolbar">
-            <input type="search" aria-label="Search connections" placeholder="Search connections" value={query} onChange={e=>setQuery(e.target.value)}/>
-            <button type="button" className="ef-button" data-variant="primary" onClick={()=>begin()}><span aria-hidden="true">+</span> New connection</button>
-        </div>
-        <div className="ef-model-table" aria-label="Saved connections">
-            {matched.map(c=>{const counts=usage(c);const active=draft?draft.id===c.id:selected?.id===c.id;return <div key={c.id} className="ef-model-row ef-connection-row" data-connection-id={c.id} data-selected={active}>
-                <span className="ef-connection-row-icon"><AtlasIcon name="route"/></span>
-                <button type="button" className="ef-model-title" aria-pressed={active} onClick={()=>select(c)}>
-                    <strong data-no-translate="">{connectionDisplayName(c)}</strong>
-                    <small>{getProviderMeta(c.provider).label}{providerSetupRequirement(c.provider)==="endpoint"&&c.endpoint.trim()&&<span data-no-translate=""> · {endpointHostForLog(c.endpoint)}</span>}</small>
-                    <small><span data-no-translate="">{counts.models}</span> models · <span data-no-translate="">{counts.tasks}</span> task preferences</small>
-                </button>
-                <div className="ef-connection-row-actions">
-                    <span className="ef-control-notice">{uiString(status(c))}</span>
-                    <button type="button" className="ef-control-button" disabled={!allowed.includes(c.provider)} onClick={()=>begin(c)}>Edit</button>
-                    <button type="button" className="ef-control-button" onClick={()=>remove(c)}>Remove</button>
-                </div>
-            </div>;})}
-            {!matched.length&&<p className="ef-control-notice">{connections.length?"No matching connections.":"No saved connections."}</p>}
-        </div>
-        {notice&&<p role="status" className="ef-control-notice">{uiString(notice)}</p>}
-        <div ref={inspectorRef} className="ef-model-inspector ef-connection-inspector">
-            {draft?<div key={editorSession} className="ef-connection-draft" data-connection-draft="">
-                <div className="ef-connection-inspector-heading"><strong>{draft.id?"Edit connection":"New connection"}</strong><span className="ef-control-notice">{connectionDraftDirty(draft)?"Unsaved changes":"Draft"}</span></div>
-                <div className="ef-control-kicker">AI Provider</div>
-                <div className="ef-provider-groups">
-                    {["Native APIs","Gateways and self-hosted"].map(group=><div key={group} className="ef-provider-group">
-                        <span className="ef-control-kicker">{uiString(group)}</span>
-                        <div className="ef-provider-grid">{options.filter(o=>o.group===group).map(o=><button key={o.value} type="button" className="ef-provider-option" aria-pressed={fields.provider===o.value} onClick={()=>chooseProvider(o.value)}>
-                            <strong>{o.label}</strong><small>{o.description}</small>
-                        </button>)}</div>
-                    </div>)}
-                </div>
-                {!draft.id&&<details className="ef-connection-templates"><summary>Connection templates</summary><div className="ef-control-toolbar">{CONNECTION_TEMPLATES.filter(t=>allowed.includes(t.provider)).map(t=><button key={t.name} type="button" className="ef-control-button" onClick={()=>begin(null,t)}>{t.name}</button>)}</div></details>}
-                <SettingsInput label="Connection name" value={fields.name} onChange={v=>change("name",v)} placeholder={provider.label}/>
-                {selfHosted&&<SettingsInput label="API endpoint" value={fields.endpoint} onChange={v=>change("endpoint",v)}
-                    placeholder={fields.provider==="openai-compatible"?"http://localhost:11434/v1":"https://my-proxy.example/v1"}
-                    helperText={fields.provider==="openai-compatible"?"Base URL that exposes /chat/completions and /models.":"Base URL of a self-hosted proxy that speaks the Anthropic Messages API (POST /messages)."}/>}
-                <SettingsInput key={fields.provider} label={selfHosted?"API key (optional)":"API key"} type="password" value={fields.apiKey} onChange={v=>change("apiKey",v)} placeholder={selfHosted?"Leave empty if your server needs none":"Paste API key"} helperText="Stored only in this browser."/>
-                <details className="ef-connection-advanced">
-                    <summary>Advanced parameters</summary>
-                    <SettingsInput label="Custom parameters (JSON)" multiline value={fields.customParams} onChange={v=>change("customParams",v)} placeholder={fields.provider==="gemini"?'{"generationConfig":{"topP":0.9}}':'{"top_p":0.9}'} helperText="Optional JSON object merged into requests from this connection. Individual models can override it."/>
-                    {fields.provider==="openai-compatible"&&<><Toggle label="Strict tool schema" enabled={fields.toolStrict} onToggle={()=>change("toolStrict",!fields.toolStrict)}/><p className="ef-control-notice">Sends strict:true with the tool call. Leave off for OpenAI and Azure.</p></>}
-                </details>
-                {draft.id&&<p className="ef-control-notice">Saving changes affects all models using this connection.</p>}
-                {error&&<p role="alert" className="ef-connection-error">{uiString(error)}</p>}
-                <div className="ef-connection-footer">
-                    <button type="button" className="ef-button" data-variant="primary" onClick={()=>save(false)}>Save</button>
-                    {!draft.id&&<button type="button" className="ef-button" onClick={()=>save(true)}>Save &amp; add another</button>}
-                    <button type="button" className="ef-control-button" onClick={cancel}>Cancel</button>
-                </div>
-            </div>:selected?<div className="ef-connection-summary">
-                <div className="ef-connection-inspector-heading"><span className="ef-control-kicker">Selected connection</span><button type="button" className="ef-control-button" disabled={!allowed.includes(selected.provider)} onClick={()=>begin(selected)}>Edit connection</button></div>
-                <strong data-no-translate="">{connectionDisplayName(selected)}</strong>
-                <span className="ef-control-notice">{getProviderMeta(selected.provider).label} · {uiString(status(selected))}</span>
-                <span className="ef-control-notice">{selected.apiKey.trim()?"API key saved":"No API key saved"} · {selected.endpoint.trim()?endpointHostForLog(selected.endpoint):"No custom endpoint"}</span>
-                <p className="ef-control-notice">Saved settings are not evidence of provider availability or network authorization.</p>
-            </div>:<p className="ef-control-notice">Add a connection to configure a provider.</p>}
-            {!draft&&error&&<p role="alert" className="ef-connection-error">{uiString(error)}</p>}
-        </div>
-    </SettingsSection>;
-};
-
 const ConnectionsSection = () => {
-    const { connections, entries, routing } = useFallbackView(PRIVATE_BUILD);
+    const { connections, entries } = useFallbackView();
     const [editingId, setEditingId] = useState(null);
 
     // Names the entries that go with it, so a Connection that half the list
@@ -1569,19 +1369,17 @@ const ConnectionsSection = () => {
             .map((entry, index) => (usingIds.has(entry.id) ? `${index + 1}. ${entry.resolved?.label ?? entry.model}` : null))
             .filter(Boolean);
         const name = connectionDisplayName(connection);
-        const affected=PRIVATE_BUILD?getTaskRoutingSnapshot().tasks.filter(task=>usingIds.has(task.effectiveEntryId)&&task.mode!=="default").map(task=>task.label):[];
         const question = using.length
             ? `Remove "${name}"? These entries in your list use it and will be removed too:\n\n${using.join("\n")}`
             : `Remove "${name}"?`;
-        if (!window.confirm(question+(affected.length?"\n\nAffected task preferences: "+affected.join(", "):""))) return;
+        if (!window.confirm(question)) return;
         removeConnection(connection.id);
     };
 
     return (
-        <SettingsSection title="Connections" description={PRIVATE_BUILD?"Save a provider connection once and reuse it across models. Saving a connection does not send a test request.":"Saved ways to reach a provider: a name you choose, the key, and the endpoint if it needs one. Type a key once and use it in as many entries as you like."}>
+        <SettingsSection title="Connections" description="Saved ways to reach a provider: a name you choose, the key, and the endpoint if it needs one. Type a key once and use it in as many entries as you like.">
         {connections.map((connection) => {
             const using = entries.filter((entry) => entry.connectionId === connection.id).length;
-            const taskUses=PRIVATE_BUILD?routing.tasks.filter(task=>task.mode!=="default"&&entries.some(entry=>entry.connectionId===connection.id&&entry.id===task.effectiveEntryId)).length:0;
             const selfHosted = providerSetupRequirement(connection.provider) === "endpoint";
             return (
                 <div key={connection.id} style={{ ...listCardStyle, flexDirection: "column", alignItems: "stretch" }}>
@@ -1590,8 +1388,8 @@ const ConnectionsSection = () => {
                 <div style={{ fontSize: "0.82rem", fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{connectionDisplayName(connection)}</div>
                 <div style={{ ...helperStyle, marginTop: "0.1rem" }}>
                 {getProviderMeta(connection.provider).label}
-                {connection.provider === AGENT_PROVIDER ? (connection.paused ? " · paused" : " · answers through /answer") : selfHosted ? ` · ${(PRIVATE_BUILD?endpointHostForLog(connection.endpoint):connection.endpoint) || "no endpoint"}` : ` · key ${connection.apiKey.trim() ? "set" : "not set"}`}
-                {` · used by ${using} entr${using === 1 ? "y" : "ies"}`}{PRIVATE_BUILD&&<span> · <span data-no-translate="">{taskUses}</span> task preferences</span>}
+                {connection.provider === AGENT_PROVIDER ? (connection.paused ? " · paused" : " · answers through /answer") : selfHosted ? ` · ${connection.endpoint || "no endpoint"}` : ` · key ${connection.apiKey.trim() ? "set" : "not set"}`}
+                {` · used by ${using} entr${using === 1 ? "y" : "ies"}`}
                 </div>
                 </div>
                 <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
@@ -1620,7 +1418,6 @@ const ConnectionsSection = () => {
 // Per-task picks (ported from the abdulrahman-2005 fork's per-task routing):
 // a task can start at an entry of its own, then falls back through the list
 // from the top like every other call.
-const RoutingSection=()=>{const view=useFallbackView(true);return <ModelTaskRouting snapshot={view.routing}/>;};
 const TaskPicks = () => {
     const { entries } = useFallbackView();
     const [expanded, setExpanded] = useState(false);
@@ -1774,11 +1571,11 @@ const RequestBudgetSection = () => {
 
     return (
         <SettingsSection
-        title={PRIVATE_BUILD?"Usage & limits":"AI requests"}
-        description={PRIVATE_BUILD?"Local request counters, not provider billing or remaining quota. Your provider determines actual allowances.":"A free key allows a few hundred requests a day. These settings decide how many the game spends, and on what."}
+        title="AI requests"
+        description="A free key allows a few hundred requests a day. These settings decide how many the game spends, and on what."
         >
             <Toggle
-            label={PRIVATE_BUILD?"Expanded request mode":"My key has no request limit"}
+            label="My key has no request limit"
             enabled={noLimit}
             onToggle={() => {
                 const next = !noLimit;
@@ -1789,7 +1586,7 @@ const RequestBudgetSection = () => {
             {/* One sentence group per state, each a single string, so a language
                 pack translates it whole (docs/i18n.md). */}
             <div style={settingsHelper}>
-                {PRIVATE_BUILD? <>{noLimit?"Expanded: permits additional generation steps and lookup requests when enabled.":"Economical: bundles context and minimizes calls."} {"This changes the game’s request strategy, not your provider’s limits."} {noLimit&&<span>{`A time skip may use up to ${noLimitCap} requests, with up to ${noLimitRounds} rounds of questions.`}</span>}</>:noLimit
+                {noLimit
                     ? `On: for a paid key or a local model. The AI looks things up and works in more steps, for better turns with less sent in each request. A time skip may use up to ${noLimitCap} requests, with up to ${noLimitRounds} rounds of questions.`
                     : "Off (default): for a free key, where requests run out. A time skip is one request and the AI is handed what it needs. Turn this on for a paid key or a local model: the AI looks things up and works in more steps, for better turns with less sent in each request."}
             </div>
@@ -1824,7 +1621,7 @@ const RequestBudgetSection = () => {
                     {day.background > 0 ? <>Requests nobody pressed a button for have used <span data-no-translate>{day.background}</span> of the <span data-no-translate>{day.backgroundCap}</span> they may use today. </> : null}
                     {day.refused > 0 ? <>The provider turned away <span data-no-translate>{day.refused}</span> for coming too fast; those cost a wait, not allowance. </> : null}
                     {day.failed > 0 ? <>{day.failed === 1 ? "1 request failed with an error." : `${day.failed} requests failed with an error.`} </> : null}
-                    Counted on this device, from midnight Pacific time, which is when a Gemini key&apos;s day begins. {PRIVATE_BUILD&&"Other providers may reset at different times."}
+                    Counted on this device, from midnight Pacific time, which is when a Gemini key&apos;s day begins.
                 </div>
                 {tasks.length > 0 && (
                     <details style={{ marginTop: "0.4rem" }}>
@@ -2002,14 +1799,13 @@ const SettingsButton = ({ onToggle, topOffset = "0.5rem", hidden = false, expand
         aria-expanded={expanded}
         data-oh-theme-hud=""
         data-oh-game-menu-button=""
-        className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-menu"].join(" ") : undefined}
         onClick={onToggle}
         style={{
             ...baseStyle,
             top: topOffset,
             left: `calc(0.5rem + ${SAFE_LEFT})`,
-            height: isMobile ? "3.2rem" : PRIVATE_BUILD ? "var(--ef-top-hud-height)" : "2.85rem",
-            width: isMobile ? "3.2rem" : PRIVATE_BUILD ? "var(--ef-top-hud-height)" : "2.85rem",
+            height: isMobile ? "3.2rem" : "2.85rem",
+            width: isMobile ? "3.2rem" : "2.85rem",
             cursor: "pointer",
             fontSize: isMobile ? "1.3rem" : "1.2rem",
             fontWeight: 800,
@@ -2020,7 +1816,7 @@ const SettingsButton = ({ onToggle, topOffset = "0.5rem", hidden = false, expand
             transition: "opacity 180ms ease 40ms",
         }}
         >
-        {PRIVATE_BUILD ? <AtlasIcon name="menu" /> : <>☰</>}
+        ☰
         </button>
     );
 };
@@ -2170,7 +1966,7 @@ const NetworkSharing = () => {
                 marginBottom: "0.4rem",
                 padding: "0.45rem 0.6rem",
             }}>
-            This server has no password. Anyone on the same network can open, change and delete your games while this is on - fine at home, not on public Wi-Fi.
+            This server has no password. Anyone on the same network can open, change and delete your games while this is on — fine at home, not on public Wi-Fi.
             </div>
         )}
 
@@ -2359,7 +2155,7 @@ const attachGameTitle = (loggingOn, gameName) => {
     const which = gameName ? `“${gameName}”` : "the game you are playing";
     return loggingOn
         ? `Saves the log file, then ${which} as a .zip. Send both with the report: the log says what happened, the game is what it happened to.`
-        : `Logging is off, so there is no log to save - this saves ${which} as a .zip.`;
+        : `Logging is off, so there is no log to save — this saves ${which} as a .zip.`;
 };
 
 // Settings → Advanced → Diagnostics: the log a player pastes into a bug report.
@@ -2482,7 +2278,7 @@ const DiagnosticsPanel = () => {
     return (
         <div>
         <div style={{ marginBottom: "0.55rem", fontSize: "0.72rem", color: "rgba(255,255,255,0.45)", lineHeight: 1.35 }}>
-        The game keeps a running log of what you did - saves opened, orders queued, turns taken, and anything that went wrong. Send it with a bug report and it says what happened, in order. Saving it with the game attaches the campaign it happened in, which is what lets a fix be tested against it.
+        The game keeps a running log of what you did — saves opened, orders queued, turns taken, and anything that went wrong. Send it with a bug report and it says what happened, in order. Saving it with the game attaches the campaign it happened in, which is what lets a fix be tested against it.
         </div>
 
         <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.5rem", opacity: enabled ? 1 : 0.45 }}>
@@ -2567,7 +2363,7 @@ const DiagnosticsPanel = () => {
             case always: a player reading "your conversations are included" on a
             log that does not contain them learns to disbelieve this line, which
             is the one line here that has to be believed. */}
-        Your API key is never included. Country names, your queued orders and error messages are{verbose ? ", and while detailed logging is on, everything you and the AI said to each other" : ""} - read it before posting it somewhere public.
+        Your API key is never included. Country names, your queued orders and error messages are{verbose ? ", and while detailed logging is on, everything you and the AI said to each other" : ""} — read it before posting it somewhere public.
         </div>
 
         <Toggle label="Keep a diagnostics log" enabled={enabled} onToggle={toggleEnabled} />
@@ -2593,7 +2389,7 @@ const DiagnosticsPanel = () => {
         <li>The game&apos;s routine console messages</li>
         </ul>
         <div style={{ marginTop: "0.3rem" }}>
-        The log fills much faster while this is on, so it reaches less far back. It quotes your conversations word for word - read it before posting it somewhere public.
+        The log fills much faster while this is on, so it reaches less far back. It quotes your conversations word for word — read it before posting it somewhere public.
         </div>
         </div>
 
@@ -2839,7 +2635,7 @@ const PlayerFocusSetting = () => {
     const scenarioLabel = PLAYER_FOCUS_LEVELS.find((level) => level.key === scenarioLevel)?.label ?? scenarioLevel;
     return (
         <div style={fieldGroupStyle}>
-        <label style={{ ...labelStyle, fontWeight: 700 }}>Player focus - for this game</label>
+        <label style={{ ...labelStyle, fontWeight: 700 }}>Player focus — for this game</label>
         <select
         disabled={saving || !gameId || shared}
         value={following ? "" : focus}
@@ -2858,11 +2654,11 @@ const PlayerFocusSetting = () => {
             feels, and a player cannot compare them one at a time. */}
         {PLAYER_FOCUS_LEVELS.map((level) => (
             <div key={level.key} style={{ marginBottom: 4, opacity: level.key === focus ? 1 : 0.65 }}>
-            <strong>{level.label}</strong> - {PLAYER_FOCUS_HINTS[level.key]}
+            <strong>{level.label}</strong> — {PLAYER_FOCUS_HINTS[level.key]}
             </div>
         ))}
         <div style={{ marginTop: 6 }}>
-        It never invents events for you: in a quiet stretch the world fills the skip as usual, and what you have going on - orders, milestones due, wars, open threads - is what the share is measured against.
+        It never invents events for you: in a quiet stretch the world fills the skip as usual, and what you have going on — orders, milestones due, wars, open threads — is what the share is measured against.
         </div>
         {shared ? <div style={{ marginTop: 6 }}>In this shared game the host&apos;s game sets it, for every player.</div> : null}
         {error ? <div style={{ color: "#fca5a5", marginTop: 6 }}>{error}</div> : null}
@@ -2872,7 +2668,7 @@ const PlayerFocusSetting = () => {
 };
 
 const SettingsSection = ({ title, description, right, children }) => (
-    <section className={PRIVATE_BUILD?"ef-control-section":undefined} style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
+    <section style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
         <div style={{ alignItems: "flex-start", display: "flex", gap: "0.75rem", justifyContent: "space-between", marginBottom: "0.85rem" }}>
             <div style={{ minWidth: 0 }}>
                 <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
@@ -3002,14 +2798,6 @@ const PolityLabelVisibilitySetting = ({ hidden }) => {
 };
 
 const SoundSection = ({ musicOn, onToggleMusic, effectsOn, onToggleEffects }) => {
-    return PRIVATE_BUILD ? (
-        <SettingsSection title="Sound" description="Sound effects and playback preferences.">
-            <Toggle label="Sound effects" enabled={effectsOn} onToggle={onToggleEffects} />
-        </SettingsSection>
-    ) : <LegacySoundSection musicOn={musicOn} onToggleMusic={onToggleMusic} effectsOn={effectsOn} onToggleEffects={onToggleEffects} />;
-};
-
-const LegacySoundSection = ({ musicOn, onToggleMusic, effectsOn, onToggleEffects }) => {
     const stored = useMapSettingValue(MAP_SETTING_KEYS.musicVolume, "");
     const volume = musicVolumeOf(stored);
     const nowPlaying = useSyncExternalStore(subscribeNowPlaying, getNowPlaying, getNowPlaying);
@@ -3098,7 +2886,7 @@ const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
     // The section ends on whichever line is last.
     const lastHelper = { ...settingsHelper, marginBottom: 0 };
     return (
-        <SettingsSection title="Privacy" description="What the game tells other services about you, and the switches for it." right={PRIVATE_BUILD?null:<PrivacyPolicyLink />}>
+        <SettingsSection title="Privacy" description="What the game tells other services about you, and the switches for it." right={<PrivacyPolicyLink />}>
             {discord && (
                 <>
                 <Toggle label="Show what I am playing on Discord" enabled={discordPresenceOn} onToggle={onToggleDiscordPresence} />
@@ -3119,22 +2907,6 @@ const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
     );
 };
 
-const CONTROL_SECTIONS = [
- {key:"general",label:"General",description:"Language, display, currency",search:"interface chat language fullscreen window currency"},
- {key:"appearance",label:"Appearance",description:"Themes and colours",search:"custom theme colors palette contrast"},
- {key:"map",label:"Map & camera",description:"Basemap, labels, terrain, weather",search:"globe rotation camera performance font detailed maps"},
- {key:"sound",label:"Sound",description:"Sound effects",search:"audio volume"},
- {key:"accessibility",label:"Accessibility",description:"Reduced motion",search:"animation system camera"},
- {key:"privacy",label:"Privacy",description:"Consent and local privacy",search:"telemetry presence visits"},
- {key:"network",label:"Network & storage",description:"Local server and cache",search:"sharing download cache disk"},
- {key:"ai",label:"Models",description:"Model Workbench · fallback priority",search:"AI configuration model priority backup reorder fill structured output"},
- {key:"connections",label:"Connections",description:"Providers and credentials",search:"AI key endpoint provider API connection"},
- {key:"routing",label:"Task routing",description:"Explicit and inherited preferences",search:"AI per-task overrides generation advisor diplomacy"},
- {key:"generation",label:"Generation",description:"Reasoning and simulation behavior",search:"AI focus limits long time skip events batch rate limit"},
- {key:"usage",label:"Usage & limits",description:"Local counters and request controls",search:"AI request budget daily limit emergency stop background lookup group"},
- {key:"advanced",label:"Diagnostics",description:"Telemetry, ratings and logging",search:"AI debug console logs export troubleshooting"},
- {key:"about",label:"Help & about",description:"Private build and provenance",search:"help support community license"}
-];
 const SETTINGS_SECTIONS = [
     { key: "general", label: "General", icon: "◫", description: "Language, display, accessibility, sound and privacy" },
     { key: "sound", label: "Sound", icon: "♫", description: "The game's music and sound effects." },
@@ -3240,7 +3012,6 @@ const EconomicDisplayCurrencySetting = () => {
 };
 
 const SettingsWorkspace = ({
-    connectionDraft, setConnectionDraft, discardConnectionDraft,
     activeSection,
     onSectionChange,
     onBack,
@@ -3273,31 +3044,19 @@ const SettingsWorkspace = ({
     const isMobile = useIsMobile();
     const leaving = usePresenceLeaving();
     const cardRef = useRef(null);
-    const backdropDismiss=useBackdropDismiss(onClose,{enabled:PRIVATE_BUILD&&!leaving&&!closing});
     const [basemapsOpen, setBasemapsOpen] = useState(false);
-    const [settingsQuery,setSettingsQuery]=useState("");
-    const sectionList=PRIVATE_BUILD?CONTROL_SECTIONS.filter(s=>s.key!=="network"||!import.meta.env.VITE_OH_WEB):SETTINGS_SECTIONS;
-    const query=settingsQuery.trim().toLowerCase();
-    const matchingSections=sectionList.filter(s=>!query||query.split(/\s+/).every(word=>[s.label,s.description,s.search].join(" ").toLowerCase().includes(word)));
-    const controlGroups=[["Application",["general","appearance","map","sound","accessibility","privacy","network"]],["Model Workbench",["ai","connections","routing","generation","usage"]],["Support",["advanced","about"]]];
     const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
     const updateMapMode = (value) => setMapSettingValue(MAP_SETTING_KEYS.mapMode, value);
     // The system asks for reduced motion: the motion switches are on whatever
     // is stored, so they show on and stay put (mapSettings.js).
     const systemReducedMotion = useSystemReducedMotion();
     useWorkspaceMorph(cardRef, fromRect, closing);
-    useEffect(()=>{
-        if(!PRIVATE_BUILD)return undefined;
-        const previous=document.activeElement;
-        cardRef.current?.querySelector("input[type=search]")?.focus({preventScroll:true});
-        return()=>{if(previous?.isConnected)previous.focus({preventScroll:true});};
-    },[]);
 
     useEffect(() => {
         const priorOverflow = document?.body?.style?.overflow ?? "";
         if (document?.body) document.body.style.overflow = "hidden";
         const onKeyDown = (event) => {
-            if (event.key === "Escape" && !event.isComposing) onBack();
+            if (event.key === "Escape") onBack();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => {
@@ -3309,7 +3068,7 @@ const SettingsWorkspace = ({
     // On a phone the four categories share one row, each an icon over its name.
     // Side by side at 9.6rem each only two fitted, and nothing said the strip
     // scrolled to the other two.
-    const nav = PRIVATE_BUILD?<nav className="ef-control-nav" aria-label="Settings categories"><input className="ef-control-search" type="search" aria-label="Search settings" placeholder="Search settings" value={settingsQuery} onChange={e=>setSettingsQuery(e.target.value)}/><select className="ef-control-compact-select" aria-label="Settings section" value={matchingSections.some(s=>s.key===activeSection)?activeSection:""} disabled={!matchingSections.length} onChange={e=>{const key=e.target.value;if(matchingSections.some(s=>s.key===key)){onSectionChange(key);setSettingsQuery("");}}}><option value="" disabled>{matchingSections.length?uiString("Choose a section"):uiString("No matching settings.")}</option>{controlGroups.map(([title,keys])=>{const pages=matchingSections.filter(s=>keys.includes(s.key));return pages.length?<optgroup key={title} label={uiString(title)}>{pages.map(s=><option key={s.key} value={s.key}>{uiString(s.label)}</option>)}</optgroup>:null;})}</select>{controlGroups.map(([title,keys])=>{const pages=matchingSections.filter(s=>keys.includes(s.key));return pages.length?<div key={title} className="ef-control-nav-group"><span className="ef-control-kicker">{title}</span>{pages.map(s=><button type="button" key={s.key} aria-current={activeSection===s.key?"page":undefined} onClick={()=>{onSectionChange(s.key);setSettingsQuery("");}}>{s.label}</button>)}</div>:null;})}{!matchingSections.length&&<p className="ef-control-notice ef-control-no-matches">No matching settings.</p>}</nav>:(
+    const nav = (
         <nav style={{ display: "flex", flexDirection: isMobile ? "row" : "column", gap: "0.35rem", overflowX: isMobile ? "auto" : "visible", padding: isMobile ? "0.65rem" : "0.75rem 0.65rem", scrollbarWidth: "none" }}>
             {SETTINGS_SECTIONS.map((section) => {
                 const selected = section.key === activeSection;
@@ -3349,7 +3108,7 @@ const SettingsWorkspace = ({
         </nav>
     );
 
-    const page = sectionList.find((section) => section.key === activeSection);
+    const page = SETTINGS_SECTIONS.find((section) => section.key === activeSection);
     const pageTitle = page?.label ?? "Settings";
     const pageDescription = page?.description ?? "";
 
@@ -3358,10 +3117,9 @@ const SettingsWorkspace = ({
             <div style={{ marginBottom: "0.2rem" }}>
                 <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
                     <span style={{ color: "var(--oh-ui-accent, #60a5fa)", fontSize: "0.95rem" }}>{page?.icon}</span>
-                    <span className={PRIVATE_BUILD?"ef-control-title":undefined} style={{ color: "#f8fafc", fontSize: "1.1rem", fontWeight: 800, letterSpacing: "-0.01em" }}>{pageTitle}</span>
+                    <span style={{ color: "#f8fafc", fontSize: "1.1rem", fontWeight: 800, letterSpacing: "-0.01em" }}>{pageTitle}</span>
                 </div>
                 <div style={{ color: "rgba(255,255,255,0.48)", fontSize: "0.72rem", marginTop: "0.2rem" }}>{pageDescription}</div>
-                {PRIVATE_BUILD&&<div className="ef-control-scope">{forGame&&["general","map","generation"].includes(activeSection)?"Application and campaign preferences":"Application preferences"} · {activeSection==="connections"?"Connection changes take effect only when saved.":"Changes take effect as you edit, except where review is required."}</div>}
             </div>
 
             {activeSection === "general" && (
@@ -3374,7 +3132,7 @@ const SettingsWorkspace = ({
                     <DisplayModeSelector isFullscreenEnabled={isFullscreenEnabled} onToggleFullscreen={onToggleFullscreen} />
                     {forGame && <EconomicDisplayCurrencySetting />}
                     {/* The website's demo has no vault door and no themes (runtime/websiteBuild.js). */}
-                    {!PRIVATE_BUILD && !isWebsiteBuild(import.meta.env) && (
+                    {!isWebsiteBuild(import.meta.env) && (
                     <>
                         {/* The vault door shows the first time the game opens after an
                             update (runtime/vaultDoorDue.js); this shows it at every
@@ -3388,14 +3146,11 @@ const SettingsWorkspace = ({
                     </>
                     )}
                 </SettingsSection>
-                </>
-            )}
-            {((!PRIVATE_BUILD&&activeSection==="general")||(PRIVATE_BUILD&&activeSection==="appearance"))&&!isWebsiteBuild(import.meta.env)&&(
+                {!isWebsiteBuild(import.meta.env) && (
                 <SettingsSection title="Interface appearance" description="Choose the colours of the main menu, the panels and the popups.">
                     <UiThemeSettings />
                 </SettingsSection>
-            )}
-            {((!PRIVATE_BUILD&&activeSection==="general")||(PRIVATE_BUILD&&activeSection==="accessibility"))&&(
+                )}
                 <SettingsSection title="Accessibility" description="Reduce automatic camera motion and map animations without changing simulation behavior.">
                     <Toggle
                     label="Reduce motion"
@@ -3409,12 +3164,11 @@ const SettingsWorkspace = ({
                     />
                     {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
                 </SettingsSection>
-            )}
-            {((!PRIVATE_BUILD&&activeSection==="general")||(PRIVATE_BUILD&&activeSection==="privacy"))&&(
                 <PrivacySection
                 discordPresenceOn={mapSettings.discordPresence}
                 onToggleDiscordPresence={() => updateMapSetting("discordPresence", MAP_SETTING_KEYS.discordPresence, !mapSettings.discordPresence)}
                 />
+                </>
             )}
 
             {activeSection === "sound" && (
@@ -3449,8 +3203,7 @@ const SettingsWorkspace = ({
                     (detailed maps among them); in the main menu, what every
                     game starts on (Map/useBasemapPick.js). */}
                 <SettingsSection title="Basemap" description="The flat map drawn under the countries.">
-                    {forGame ? <GameBasemapField /> : !PRIVATE_BUILD && <DefaultBasemapField />}
-                    {PRIVATE_BUILD && (forGame?<GamePhysicalAtlasFields/>:<PhysicalAtlasFields/>)}
+                    {forGame ? <GameBasemapField /> : <DefaultBasemapField />}
                 </SettingsSection>
                 <SettingsSection title="Detailed maps" description="Large terrain maps, sharp when zoomed in. A scenario offers them among its maps, each drawn over one of its drawn maps.">
                     {!forGame && (
@@ -3516,8 +3269,7 @@ const SettingsWorkspace = ({
                 <SettingsSection title="3D map" description="Globe and terrain rendering are presentation features; they do not change world state.">
                     <ExperimentalPill />
                     <GlobeToggle enabled={isGlobeEnabled} onToggle={onToggleGlobe} />
-                    <Toggle label="3D Terrain" enabled={!PRIVATE_BUILD && isTerrainEnabled} disabled={PRIVATE_BUILD} onToggle={onToggleTerrain} />
-                    {PRIVATE_BUILD && <div style={settingsHelper}>Private mode uses bundled offline relief. Remote 3D terrain is unavailable.</div>}
+                    <Toggle label="3D Terrain" enabled={isTerrainEnabled} onToggle={onToggleTerrain} />
                 </SettingsSection>
                 <SettingsSection title="Camera behavior" description="Fine-grained controls for automatic map movement.">
                     <Toggle label="Disable idle globe rotation" enabled={systemReducedMotion || mapSettings.disableIdleRotation} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, !mapSettings.disableIdleRotation)} />
@@ -3530,14 +3282,9 @@ const SettingsWorkspace = ({
             {activeSection === "ai" && (
                 <>
                 <FallbackListSection />
-                {!PRIVATE_BUILD&&<ConnectionsSection />}
-                </>
-            )}
-            {PRIVATE_BUILD&&activeSection==="connections"&&<PrivateConnectionsSection draft={connectionDraft} setDraft={setConnectionDraft} discardDraft={discardConnectionDraft}/>}
-            {PRIVATE_BUILD&&activeSection==="routing"&&<RoutingSection/>}
-            {((!PRIVATE_BUILD&&activeSection==="ai")||(PRIVATE_BUILD&&activeSection==="usage"))&&<RequestBudgetSection/>}
-            {((!PRIVATE_BUILD&&activeSection==="ai")||(PRIVATE_BUILD&&activeSection==="generation"))&&<>
+                <ConnectionsSection />
                 <ReasoningSection />
+                <RequestBudgetSection />
                 <SettingsSection title="Generation behavior" description="Bound model waiting behavior without changing the deterministic fallback path.">
                     {forGame ? <PlayerFocusSetting /> : (
                         <div style={{ ...helperStyle, marginBottom: "0.8rem" }}>
@@ -3546,11 +3293,11 @@ const SettingsWorkspace = ({
                     )}
                     <Toggle label="Limit AI generation" enabled={mapSettings.limitAiGeneration} onToggle={() => updateMapSetting("limitAiGeneration", MAP_SETTING_KEYS.limitAiGeneration, !mapSettings.limitAiGeneration)} />
                     <div style={settingsHelper}>
-                    Off (default): waits as long as the model needs, however stuck. On: the game stops waiting and falls back to canned events when the model goes quiet - 5 minutes of silence part-way through an answer, or 15 minutes with no answer at all. A model that is still writing is never interrupted, however long it takes. Cancel works either way.
+                    Off (default): waits as long as the model needs, however stuck. On: the game stops waiting and falls back to canned events when the model goes quiet — 5 minutes of silence part-way through an answer, or 15 minutes with no answer at all. A model that is still writing is never interrupted, however long it takes. Cancel works either way.
                     </div>
                     <Toggle label="Generate long time skips in segments" enabled={mapSettings.chunkLongJumps} onToggle={() => updateMapSetting("chunkLongJumps", MAP_SETTING_KEYS.chunkLongJumps, !mapSettings.chunkLongJumps)} />
                     <div style={settingsHelper}>
-                    Off (default): the whole skip is generated in a single request. On: skips of more than a few months are generated in several shorter requests and merged into one round - slower and costlier in tokens, but far less likely to time out on a hosted provider.
+                    Off (default): the whole skip is generated in a single request. On: skips of more than a few months are generated in several shorter requests and merged into one round — slower and costlier in tokens, but far less likely to time out on a hosted provider.
                     </div>
                     <Toggle label="Show time skip events as they are written" enabled={mapSettings.liveSkipEvents} onToggle={() => updateMapSetting("liveSkipEvents", MAP_SETTING_KEYS.liveSkipEvents, !mapSettings.liveSkipEvents)} />
                     <div style={settingsHelper}>
@@ -3565,11 +3312,12 @@ const SettingsWorkspace = ({
                     Anthropic only. On: history consolidation runs through the Message Batches API at about half the price and lands a little later, applied between turns. Off (default): every task answers in the same call. Other providers are unaffected either way.
                     </div>
                 </SettingsSection>
-            </>}
+                </>
+            )}
 
             {activeSection === "advanced" && (
                 <>
-                {!PRIVATE_BUILD&&<SettingsSection
+                <SettingsSection
                 title="Per-task models"
                 description="Route individual AI tasks to a cheaper or a stronger model from your list. A task tries its pick first, then the list from the top, so it only fails when every model is used up."
                 right={(
@@ -3584,7 +3332,7 @@ const SettingsWorkspace = ({
                 )}
                 >
                     <TaskPicks />
-                </SettingsSection>}
+                </SettingsSection>
                 <SettingsSection
                 title="Telemetry"
                 description="What the AI debug console can show about every call."
@@ -3601,31 +3349,28 @@ const SettingsWorkspace = ({
                 >
                     <Toggle label="Record AI telemetry" enabled={telemetryOn} onToggle={onToggleTelemetry} />
                     <div style={settingsHelper}>
-                    Keeps every AI call - prompt, answer, model, tokens, latency, validation verdict - in this browser for the AI debug console (200 across sessions). Off: the console sees this session only. Keys are never recorded.
+                    Keeps every AI call — prompt, answer, model, tokens, latency, validation verdict — in this browser for the AI debug console (200 across sessions). Off: the console sees this session only. Keys are never recorded.
                     </div>
                     <Toggle label="Rate AI generations" enabled={ratingOn} onToggle={onToggleRating} />
                     <div style={{ ...settingsHelper, marginBottom: 0 }}>
                     A small 1-10 bar after each time skip, Game Master edit and interactive event. Ratings sit beside the call in the console and its exports.
                     </div>
                 </SettingsSection>
-                </>
-            )}
-            {((!PRIVATE_BUILD&&activeSection==="advanced")||(PRIVATE_BUILD&&activeSection==="network"))&&<>
                 {!import.meta.env.VITE_OH_WEB && (
-                    <SettingsSection title="Network" description={PRIVATE_BUILD?"This private build listens locally. LAN sharing and remote relays remain unavailable.":"Other devices - the Android app, a browser on another computer - reach this server only while you say so."}>
-                        {PRIVATE_BUILD?<div className="ef-control-notice">Local access only.</div>:<NetworkSharing />}
+                    <SettingsSection title="Network" description="Other devices — the Android app, a browser on another computer — reach this server only while you say so.">
+                        <NetworkSharing />
                     </SettingsSection>
                 )}
                 {!import.meta.env.VITE_OH_WEB && (
                     <SettingsSection title="Storage" description="What this server keeps on disk for you.">
-                        {PRIVATE_BUILD?<div className="ef-control-notice">Community download cache management is unavailable in this private build.</div>:<DownloadCache />}
+                        <DownloadCache />
                     </SettingsSection>
                 )}
-            </>}
-            {activeSection==="advanced"&&<SettingsSection title="Diagnostics" description={PRIVATE_BUILD?"Local logging and diagnostic exports. Review sensitive campaign content before sharing.":"The log a bug report needs. Copy it for Discord, save it for a GitHub issue."}>
+                <SettingsSection title="Diagnostics" description="The log a bug report needs. Copy it for Discord, save it for a GitHub issue.">
                     <DiagnosticsPanel />
-                </SettingsSection>}
-            {PRIVATE_BUILD&&activeSection==="about"&&<><ErafieldAbout/><p className="ef-control-notice">Independent community and support destinations are not configured in this private build.</p></>}
+                </SettingsSection>
+                </>
+            )}
         </div>
     );
 
@@ -3633,14 +3378,14 @@ const SettingsWorkspace = ({
     // is widened by the notch and the home indicator so neither covers the ←, the
     // ✕ or the bottom of the page.
     return createPortal(
-        <div {...backdropDismiss} role="dialog" aria-modal="true" aria-label={PRIVATE_BUILD&&!forGame?"Application Settings":"Game settings"} onKeyDown={PRIVATE_BUILD?event=>{if(event.key!=="Tab")return;const nodes=[...event.currentTarget.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],summary,[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);if(nodes.length&&((event.shiftKey&&document.activeElement===nodes[0])||(!event.shiftKey&&document.activeElement===nodes.at(-1)))){event.preventDefault();(event.shiftKey?nodes.at(-1):nodes[0]).focus();}}:undefined} className={leaving ? "oh-fade-out" : closing ? "oh-fade-out-slow" : fromRect ? undefined : "oh-fade-in"} style={{ alignItems: "center", background: "rgba(8,9,11,0.75)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? `calc(0.45rem + ${SAFE_TOP}) calc(0.45rem + ${SAFE_RIGHT}) calc(0.45rem + ${SAFE_BOTTOM}) calc(0.45rem + ${SAFE_LEFT})` : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000, contain: "strict" }}>
-            <div ref={cardRef} className="oh-ws-card" data-ef-control={PRIVATE_BUILD?"":undefined} style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: PRIVATE_BUILD ? "var(--ef-radius-shell)" : isMobile ? "12px" : "18px", boxShadow: PRIVATE_BUILD ? "var(--ef-modal-shadow)" : "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
+        <div role="dialog" aria-modal="true" aria-label="Game settings" className={leaving ? "oh-fade-out" : closing ? "oh-fade-out-slow" : fromRect ? undefined : "oh-fade-in"} style={{ alignItems: "center", background: "rgba(8,9,11,0.75)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? `calc(0.45rem + ${SAFE_TOP}) calc(0.45rem + ${SAFE_RIGHT}) calc(0.45rem + ${SAFE_BOTTOM}) calc(0.45rem + ${SAFE_LEFT})` : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000, contain: "strict" }}>
+            <div ref={cardRef} className="oh-ws-card" style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: isMobile ? "12px" : "18px", boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
                 <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", padding: "0.85rem 1.1rem" }}>
                     <button type="button" className="oh-tap" onClick={onBack} aria-label="Back to game menu" title="Back to game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>←</button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem 0.65rem" }}>
                             <span style={{ backgroundColor: "var(--oh-ui-accent, #3b82f6)", borderRadius: "3px", display: "inline-block", height: "1.05rem", width: "4px" }} />
-                            <span style={{ color: "#f8fafc", fontSize: "1.04rem", fontWeight: 800 }}>{PRIVATE_BUILD?(["ai","connections","routing","generation","usage"].includes(activeSection)?"Model Workbench":(forGame?"Game Settings":"Application Settings")):"Settings"}</span>
+                            <span style={{ color: "#f8fafc", fontSize: "1.04rem", fontWeight: 800 }}>Settings</span>
                             {forGame && context?.scenarioName && <span style={{ backgroundColor: "rgba(59,130,246,0.15)", border: "1px solid rgba(96,165,250,0.3)", borderRadius: "6px", color: "#93c5fd", fontSize: "0.7rem", fontWeight: 700, padding: "0.15rem 0.45rem" }}>{context.scenarioName}</span>}
                         </div>
                         <div style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.66rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -3651,9 +3396,9 @@ const SettingsWorkspace = ({
                     </div>
                     <button type="button" className="oh-tap" onClick={onClose} aria-label="Close settings" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1.1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>×</button>
                 </div>
-                <div className={PRIVATE_BUILD?"ef-control-body":undefined} style={{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "235px minmax(0, 1fr)", gridTemplateRows: isMobile ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", minHeight: 0 }}>
-                    <aside className={PRIVATE_BUILD?"ef-control-rail":undefined} style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
-                    <main className={PRIVATE_BUILD?"ef-control-main":undefined} style={{ minHeight: 0, overflowY: "auto", padding: isMobile ? "0.8rem" : "1.1rem 1.25rem 1.4rem", contain: "paint" }}>{content}</main>
+                <div style={{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "235px minmax(0, 1fr)", gridTemplateRows: isMobile ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", minHeight: 0 }}>
+                    <aside style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
+                    <main style={{ minHeight: 0, overflowY: "auto", padding: isMobile ? "0.8rem" : "1.1rem 1.25rem 1.4rem", contain: "paint" }}>{content}</main>
                 </div>
             </div>
         </div>,
@@ -3706,9 +3451,9 @@ const QuickMenuPanel = ({ title, description, children }) => (
 
 const ContextSummaryCard = ({ context }) => {
     const rows = [
-        { label: "Scenario", value: context?.scenarioName || context?.gameName || "erafield" },
-        { label: "Playing as", value: context?.countryName || "-" },
-        { label: "Date", value: context?.date || "-" },
+        { label: "Scenario", value: context?.scenarioName || context?.gameName || "Open Historia" },
+        { label: "Playing as", value: context?.countryName || "—" },
+        { label: "Date", value: context?.date || "—" },
     ];
 
     return (
@@ -3725,12 +3470,6 @@ const ContextSummaryCard = ({ context }) => {
         </div>
     );
 };
-
-const GameMenuShortcut = ({ icon, label, description, onClick, primary = false }) => (
-    <button type="button" className="ef-control-button ef-game-menu-action" data-primary={primary || undefined} onClick={onClick}>
-        <AtlasIcon name={icon} /><span><strong>{uiString(label)}</strong><small>{uiString(description)}</small></span><AtlasIcon name="chevron" />
-    </button>
-);
 
 const SettingsMenu = ({
     topOffset = "0.5rem",
@@ -3760,13 +3499,6 @@ const SettingsMenu = ({
 }) => {
     const isMobile = useIsMobile();
     const [activeSettingsSection, setActiveSettingsSection] = useState(initialSection || null);
-    const [connectionDraft,setConnectionDraft] = useState(null);
-    const discardConnectionDraft = () => {
-        if(PRIVATE_BUILD && connectionDraftDirty(connectionDraft) && !window.confirm(uiString("Discard unsaved connection changes?")))return false;
-        setConnectionDraft(null);return true;
-    };
-    const closeSettings = () => {if(!discardConnectionDraft())return false;onClose?.();return true;};
-    const changeSettingsSection = section => {if(section===activeSettingsSection)return true;if(!discardConnectionDraft())return false;setActiveSettingsSection(section);return true;};
     const [activeQuickTab, setActiveQuickTab] = useState(initialSection ? "settings" : "tools");
     const [updateCheckResult, setUpdateCheckResult] = useState({ status: "idle" });
     // The small menu's card: measured when a section opens so the workspace can
@@ -3788,7 +3520,7 @@ const SettingsMenu = ({
         const buttonDim = isMobile ? 64 : 45.6;
         el.style.setProperty("--oh-grow-x", (buttonDim / rect.width).toFixed(4));
         el.style.setProperty("--oh-grow-y", (buttonDim / rect.height).toFixed(4));
-    }, [isMobile, activeSettingsSection, activeQuickTab]);
+    });
     // Relief tiles or the painted vector map, for scenarios that ship both.
     const scenarioTerrain = useMapSettingValue(MAP_SETTING_KEYS.scenarioTerrain) === SCENARIO_TERRAIN_PAINTED ? SCENARIO_TERRAIN_PAINTED : "";
 
@@ -3862,7 +3594,7 @@ const SettingsMenu = ({
     useEffect(() => {
         if (activeSettingsSection) return undefined;
         const onKeyDown = (event) => {
-            if (event.key === "Escape" && !event.isComposing) onClose?.();
+            if (event.key === "Escape") onClose?.();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
@@ -3879,7 +3611,6 @@ const SettingsMenu = ({
     };
     const backToMenu = () => {
         if (workspaceClosing) return;
-        if (!discardConnectionDraft())return false;
         if (!fromRect) { setActiveSettingsSection(null); return; }
         setWorkspaceClosing(true);
         backTimer.current = setTimeout(() => {
@@ -3890,19 +3621,18 @@ const SettingsMenu = ({
     };
     // In a game, Back returns to the quick menu first. App settings have no
     // quick menu behind them; the parent Back entry closes them directly.
-    useBackToClose(Boolean(activeSettingsSection)&&(scope!=="app"||PRIVATE_BUILD), scope==="app"?closeSettings:backToMenu);
+    useBackToClose(Boolean(activeSettingsSection)&&scope!=="app", backToMenu);
 
     if (activeSettingsSection) {
         return (
             <SettingsWorkspace
             scope={scope}
             activeSection={activeSettingsSection}
-            connectionDraft={connectionDraft} setConnectionDraft={setConnectionDraft} discardConnectionDraft={discardConnectionDraft}
-            onSectionChange={changeSettingsSection}
-            onBack={scope === "app" ? closeSettings : backToMenu}
+            onSectionChange={setActiveSettingsSection}
+            onBack={scope === "app" ? () => onClose?.() : backToMenu}
             fromRect={fromRect}
             closing={workspaceClosing}
-            onClose={closeSettings}
+            onClose={() => onClose?.()}
             onOpenDebugConsole={typeof onOpenDebugConsole === "function" ? () => runAndClose(onOpenDebugConsole) : undefined}
             isFullscreenEnabled={isFullscreenEnabled}
             isGlobeEnabled={isGlobeEnabled}
@@ -3927,30 +3657,7 @@ const SettingsMenu = ({
 
     const grid = { display: "grid", gap: "0.55rem", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))" };
     let panelContent = null;
-    if (PRIVATE_BUILD) {
-        panelContent = <div className="ef-control-shortcuts">
-            {context?.gameName && <div className="ef-game-menu-session" data-no-translate="">{context.gameName}</div>}
-            {(typeof onOpenCheats === "function" || typeof onOpenDebugConsole === "function") && <section className="ef-game-menu-group" aria-label="World & AI tools">
-                <h3>World & AI tools</h3>
-                {typeof onOpenCheats === "function" && <GameMenuShortcut icon="globe" label="World Tools" description="Game master and world editing" onClick={()=>runAndClose(onOpenCheats)} primary />}
-                {typeof onOpenDebugConsole === "function" && <GameMenuShortcut icon="terminal" label="AI debug console" description="Inspect AI diagnostics" onClick={()=>runAndClose(onOpenDebugConsole)} />}
-            </section>}
-            {typeof onOpenCampaignLore === "function" && <section className="ef-game-menu-group" aria-label="Campaign">
-                <h3>Campaign</h3>
-                {<GameMenuShortcut icon="book" label="Campaign Lore" description="Read and export the campaign record" onClick={()=>runAndClose(onOpenCampaignLore)} />}
-            </section>}
-            <section className="ef-game-menu-group" aria-label="Settings">
-                <h3>Settings</h3>
-                {<GameMenuShortcut icon="settings" label="Game Settings" description="Appearance, gameplay and preferences" onClick={()=>openSettingsSection("general")} primary />}
-                {<GameMenuShortcut icon="sliders" label="Model Workbench" description="Configure AI models and connections" onClick={()=>openSettingsSection("ai")} />}
-                {<GameMenuShortcut icon="route" label="Task routing" description="Choose models for individual tasks" onClick={()=>openSettingsSection("routing")} />}
-            </section>
-            <section className="ef-game-menu-group" aria-label="Support">
-                {<GameMenuShortcut icon="info" label="Help & about" description="Information and support" onClick={()=>openSettingsSection("about")} />}
-            </section>
-            <ErafieldVersionStamp placement="game"/>
-        </div>;
-    } else if (activeQuickTab === "game") {
+    if (activeQuickTab === "game") {
         panelContent = (
             <QuickMenuPanel title="Game" description="Campaign identity and management actions.">
                 <ContextSummaryCard context={context} />
@@ -3967,7 +3674,7 @@ const SettingsMenu = ({
             <QuickMenuPanel title="Settings" description="Jump straight into the options category you want.">
                 <div style={grid}>
                     <QuickAction title="General" description="Language, display, accessibility, sound and privacy" symbol="◫" onClick={() => openSettingsSection("general")} />
-                    <QuickAction title="Sound" description={PRIVATE_BUILD ? "Sound effects" : "The game's music and sound effects."} symbol="♫" onClick={() => openSettingsSection("sound")} />
+                    <QuickAction title="Sound" description="The game's music and sound effects." symbol="♫" onClick={() => openSettingsSection("sound")} />
                     <QuickAction title="Map" description="Basemap, labels, globe and camera" symbol="◇" onClick={() => openSettingsSection("map")} />
                     <QuickAction title="AI" description="Models, backups, keys and reasoning" symbol="✦" onClick={() => openSettingsSection("ai")} />
                     <QuickAction title="Advanced" description="Per-task models and expert controls" symbol="⌘" onClick={() => openSettingsSection("advanced")} />
@@ -3977,7 +3684,6 @@ const SettingsMenu = ({
     } else if (activeQuickTab === "help") {
         panelContent = (
             <QuickMenuPanel title="Help" description="Guides, bug reporting and community links.">
-                <ErafieldAbout />
                 <div style={grid}>
                     <QuickAction title="Wiki" description="How-to pages and setup help" symbol="?" href="/wiki/" />
                     <QuickAction
@@ -4024,11 +3730,9 @@ const SettingsMenu = ({
     }
 
     return (
-        <>
         <div
         ref={menuRef}
         className={`oh-menu-card ${menuEntrance}`}
-        data-ef-quick-menu={PRIVATE_BUILD?"":undefined}
         style={{
             ...baseStyle,
             // On the button's own corner: the menu is the button, grown.
@@ -4046,17 +3750,16 @@ const SettingsMenu = ({
             alignItems: "stretch",
             justifyContent: "flex-start",
             height: "auto",
-            ...(PRIVATE_BUILD ? {borderRadius:"var(--ef-radius-shell)",zIndex:10051}:{}),
             background: "var(--oh-ui-overlay, rgba(32,32,35,0.63))",
             border: "1px solid var(--oh-ui-line, var(--oh-hud-border))",
             boxShadow: "var(--oh-hud-shadow)",
         }}
         >
             <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", margin: "-0.1rem -0.1rem 0.75rem", padding: "0 0.1rem 0.7rem" }}>
-                <img alt="erafield" data-no-translate="" src="/logo.png" style={{ borderRadius: "8px", flexShrink: 0, height: "2.25rem", width: "2.25rem" }} />
+                <img alt="Open Historia" src="/logo.png" style={{ borderRadius: "8px", flexShrink: 0, height: "2.25rem", width: "2.25rem" }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.35rem 0.55rem" }}>
-                        <span style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 900 }}>{context?.scenarioName || context?.gameName || "erafield"}</span>
+                        <span style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 900 }}>{context?.scenarioName || context?.gameName || "Open Historia"}</span>
                     </div>
                     <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.61rem", marginTop: "0.15rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {[context?.countryName ? `Playing as ${context.countryName}` : "", context?.date || ""].filter(Boolean).join(" · ") || "Game menu"}
@@ -4065,17 +3768,16 @@ const SettingsMenu = ({
                 <button type="button" className="oh-tap" onClick={() => onClose?.()} aria-label="Close game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.58)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2rem", justifyContent: "center", width: "2rem" }}>×</button>
             </div>
 
-            {!PRIVATE_BUILD&&<div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>
+            <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>
                 {QUICK_MENU_TABS.map((tab) => (
                     <QuickMenuTabButton key={tab.key} label={tab.label} selected={activeQuickTab === tab.key} onClick={() => setActiveQuickTab(tab.key)} fill={isMobile} />
                 ))}
-            </div>}
+            </div>
 
             <div key={activeQuickTab} className="oh-surface-in" style={{ flex: 1, minHeight: 0 }}>
                 {panelContent}
             </div>
         </div>
-        </>
     );
 };
 

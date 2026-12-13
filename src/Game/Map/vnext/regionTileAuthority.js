@@ -8,17 +8,13 @@
  * not count as identity evidence. If exact identity cannot be proved, canonical
  * scenario geometry remains responsible for rendering and hit-testing.
  */
-import { NATIVE_GEOGRAPHY } from "../../../runtime/nativeGeography.js";
-export const hasExactRegionTileIdentity = (records = [], tileRegionIds = new Set(), sourceSha256 = "") => {
-  if(sourceSha256!==NATIVE_GEOGRAPHY.sourceSha256||records.length!==NATIVE_GEOGRAPHY.regionCount||tileRegionIds.size!==NATIVE_GEOGRAPHY.regionCount)return false;
-  const seen=new Set();
+export const hasExactRegionTileIdentity = (records = [], tileRegionIds = new Set()) => {
   let stockLikeCount = 0;
   for (const record of records ?? []) {
-    if (!record || record.authored === true) return false;
+    if (!record || record.authored === true) continue;
     stockLikeCount += 1;
     const id = String(record.id ?? "");
-    if (!id || seen.has(id) || !tileRegionIds?.has?.(id)) return false;
-    seen.add(id);
+    if (!id || !tileRegionIds?.has?.(id)) return false;
   }
-  return stockLikeCount === NATIVE_GEOGRAPHY.regionCount;
+  return stockLikeCount > 0;
 };

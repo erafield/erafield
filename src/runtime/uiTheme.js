@@ -1,27 +1,17 @@
 import { useSyncExternalStore } from "react";
-import { PRIVATE_BUILD } from "./privateBuild.js";
 
 // Device-local UI chrome only. Never feed these colors into canonical state,
 // map ownership, relations, party identities or other semantic indicators.
 export const UI_THEME_STORAGE_KEY = "openhistoria:ui-theme:v1";
-// The legacy stored identifier remains the original palette (Charcoal in erafield).
 export const DEFAULT_UI_THEME = "default";
-export const defaultUiThemeSelection = (privateBuild = PRIVATE_BUILD) => privateBuild ? "atlas" : DEFAULT_UI_THEME;
-export const DEFAULT_UI_THEME_SELECTION = defaultUiThemeSelection();
 export const UI_THEME_PRESETS = Object.freeze([
   Object.freeze({ id: "midnight", name: "Midnight Navy", colors: Object.freeze({ background: "#111D2A", surface: "#20364A", accent: "#85CBE6" }) }),
   Object.freeze({ id: "graphite", name: "Graphite", colors: Object.freeze({ background: "#15171B", surface: "#30343B", accent: "#BAC6D2" }) }),
   Object.freeze({ id: "forest", name: "Forest", colors: Object.freeze({ background: "#121E19", surface: "#283C32", accent: "#78C8A1" }) }),
   Object.freeze({ id: "oxblood", name: "Oxblood", colors: Object.freeze({ background: "#21171B", surface: "#3D2830", accent: "#DA929E" }) }),
   Object.freeze({ id: "sepia", name: "Sepia", colors: Object.freeze({ background: "#241F19", surface: "#403528", accent: "#D6B77D" }) }),
-  Object.freeze({ id: "atlas", name: "Living Atlas", colors: Object.freeze({ background: "#101D20", surface: "#162C32", accent: "#D4B46A" }) }),
 ]);
 
-export function uiThemeChoices(originalColors, privateBuild = PRIVATE_BUILD) {
-  const original = { id: DEFAULT_UI_THEME, name: privateBuild ? "Charcoal" : "Default (Original)", colors: originalColors };
-  if (!privateBuild) return [original, ...UI_THEME_PRESETS];
-  return [UI_THEME_PRESETS.find(item => item.id === "atlas"), ...UI_THEME_PRESETS.filter(item => item.id !== "atlas"), original];
-}
 const preset = (id) => UI_THEME_PRESETS.find((item) => item.id === id);
 const defaultCustom = () => ({ ...preset("midnight").colors });
 const textColor = "#EEF3F7";
@@ -63,9 +53,9 @@ export function validateUiPalette(colors) {
   }
   return "";
 }
-export function normalizeUiTheme(value, privateBuild = PRIVATE_BUILD) {
+export function normalizeUiTheme(value) {
   const selection = typeof value?.preset === "string" && (preset(value.preset) || value.preset === "custom" || value.preset === DEFAULT_UI_THEME)
-    ? value.preset : defaultUiThemeSelection(privateBuild);
+    ? value.preset : DEFAULT_UI_THEME;
   const raw = value?.custom;
   const custom = Object.fromEntries(entries.map((name) => [name, normalizeUiColor(raw?.[name]) || defaultCustom()[name]]));
   return Object.freeze({
@@ -86,18 +76,17 @@ export function uiThemeTokens(theme) {
   const normalized = normalizeUiTheme(theme);
   if (normalized.preset === DEFAULT_UI_THEME) return {};
   const colors = uiThemeColors(normalized);
-  const atlas = normalized.preset === "atlas";
   return {
     "--oh-ui-bg": colors.background,
     "--oh-ui-surface": colors.surface,
     "--oh-ui-accent": colors.accent,
-    "--oh-ui-raised": atlas ? "#1D353A" : mix(colors.surface, "#FFFFFF", .055),
-    "--oh-ui-header": atlas ? "#132327" : mix(colors.background, "#000000", .32),
-    "--oh-ui-active": atlas ? "#28484B" : mix(colors.surface, colors.accent, .19),
-    "--oh-ui-hover": atlas ? "#203B40" : mix(colors.surface, colors.accent, .11),
-    "--oh-ui-text": atlas ? "#E9E1D2" : textColor,
-    "--oh-ui-muted": atlas ? "#92ACA8" : "#B4C4D0",
-    "--oh-ui-line": atlas ? "#385356" : mix(colors.surface, "#9AC0D1", .26),
+    "--oh-ui-raised": mix(colors.surface, "#FFFFFF", .055),
+    "--oh-ui-header": mix(colors.background, "#000000", .32),
+    "--oh-ui-active": mix(colors.surface, colors.accent, .19),
+    "--oh-ui-hover": mix(colors.surface, colors.accent, .11),
+    "--oh-ui-text": textColor,
+    "--oh-ui-muted": "#B4C4D0",
+    "--oh-ui-line": mix(colors.surface, "#9AC0D1", .26),
     "--oh-ui-focus": colors.accent,
     // Floating panels keep the map visible under the chosen palette.
     "--oh-ui-overlay": translucent(colors.background, .86),
@@ -108,13 +97,13 @@ export function uiThemeTokens(theme) {
     // never replace HUD/map, political/relationship or military colors.
     "--oh-grey-bg": colors.background,
     "--oh-grey-surface": colors.surface,
-    "--oh-grey-raised": atlas ? "#1D353A" : mix(colors.surface, "#FFFFFF", .055),
-    "--oh-grey-selected": atlas ? "#28484B" : mix(colors.background, "#000000", .2),
-    "--oh-grey-border": atlas ? "#385356" : mix(colors.surface, "#9AC0D1", .26),
-    "--oh-grey-border-strong": atlas ? "#64847F" : mix(colors.surface, "#9AC0D1", .48),
-    "--oh-grey-text": atlas ? "#E9E1D2" : textColor,
-    "--oh-grey-muted": atlas ? "#92ACA8" : "#B4C4D0",
-    "--oh-grey-faint": atlas ? "#92ACA8" : "#839AAA",
+    "--oh-grey-raised": mix(colors.surface, "#FFFFFF", .055),
+    "--oh-grey-selected": mix(colors.background, "#000000", .2),
+    "--oh-grey-border": mix(colors.surface, "#9AC0D1", .26),
+    "--oh-grey-border-strong": mix(colors.surface, "#9AC0D1", .48),
+    "--oh-grey-text": textColor,
+    "--oh-grey-muted": "#B4C4D0",
+    "--oh-grey-faint": "#839AAA",
     // The HUD's glass (styles.css): the menu button, the session pill and Exit
     // Game, the date widget, the dock, the search field, the Advisor button and
     // the map-mode switch, tinted by the palette and still see-through. Its
@@ -134,7 +123,7 @@ export function uiThemeTokens(theme) {
     "--oh-ui-glass-active-text": mix(colors.accent, "#FFFFFF", .3),
   };
 }
-const base = Object.freeze(normalizeUiTheme({ preset: DEFAULT_UI_THEME_SELECTION }));
+const base = Object.freeze(normalizeUiTheme({ preset: DEFAULT_UI_THEME }));
 let current = base;
 let installed = false;
 const listeners = new Set();
@@ -200,5 +189,5 @@ export function setCustomUiThemeColor(name, value) {
   return "";
 }
 export function resetUiTheme() {
-  update({ preset: DEFAULT_UI_THEME_SELECTION, custom: defaultCustom() });
+  update({ preset: DEFAULT_UI_THEME, custom: defaultCustom() });
 }

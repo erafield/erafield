@@ -190,7 +190,7 @@ test("its layers are in the map's order: the weather over the walls and under th
   assert.ok(index("fronts-weather-pattern-c") < index("fronts-arrows-past"), "under the ways the troops came");
   const component = read("FrontWeatherLayers.jsx");
   assert.deepEqual([...component.matchAll(/id="([a-z-]+)"/g)].map((match) => match[1]), layers, "every layer it declares is in the order, and no other");
-  assert.match(read("MapScene.jsx"), /<SeaBattleLayers \/>\s*<FrontWeatherLayers midnight=\{midnight\} \/>/);
+  assert.match(read("MapScene.jsx"), /<SeaBattleLayers \/>\s*<FrontWeatherLayers \/>/);
   // Behind the player's switches: Seasons and weather, and Weather effects under it.
   assert.match(component, /useMapSettingDefaultOn\(MAP_SETTING_KEYS\.seasonsWeather\)/);
   assert.match(component, /useMapSettingDefaultOn\(MAP_SETTING_KEYS\.weatherEffects\)/);

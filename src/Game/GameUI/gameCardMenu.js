@@ -8,8 +8,7 @@
 // what works: leaving the shared game. Every other game's card is as it was.
 
 const EVERY_GAME = Object.freeze(["edit", "clone", "recover", "archive", "export"]);
-const DELETABLE_GAME = Object.freeze([...EVERY_GAME,"delete"]);
 const STAND_IN = Object.freeze(["leave"]);
 
 // The card menu's actions for `game`, in order, by id.
-export const gameCardActions = (game, { canDelete = false } = {}) => (game?.standIn ? STAND_IN : canDelete && game?.canDelete === true ? DELETABLE_GAME : EVERY_GAME);
+export const gameCardActions = (game) => (game?.standIn ? STAND_IN : EVERY_GAME);

@@ -267,25 +267,3 @@ test("a country switch rejects an intervening canonical document edit",()=>{
   store.writeRuntimeTurnState(privateGeneration("France","Spain",1,gameId),session(0));
   assert.equal(readData("game").country,"Spain");
 });
-
-test("a closed campaign that once changed actor can still be edited from the library without a page session",()=>{
-  seedActorGeneration(2);
-  const closed=gameId;
-  store.createGame({id:"actor-fixture-other-"+actorFixture,name:"Other",setActive:true});
-  assert.doesNotThrow(()=>store.updateGame(closed,{gamePatch:{language:"French"}}));
-  // The open campaign keeps its fence.
-  seedActorGeneration(2);
-  assert.throws(()=>store.updateGame(gameId,{gamePatch:{language:"French"}}),/campaign control changed/);
-  assert.doesNotThrow(()=>store.updateGame(gameId,{gamePatch:{language:"French"}},session(2)));
-});
-
-test("idle actor commit rejects same-country ABA and clock or campaign changes without touching any domain",()=>{
- seedActorGeneration(2);
- const keys=["actions","chat","events","game","colors","world","advisor","intercepts"],baseline=Object.fromEntries(keys.map(k=>[k,readData(k)]));
- const stamp={country:"France",revision:2,round:1,gameDate:"2000-01-01"};
- const intended={...actorGeneration("France",2),game:baseline.game,expectedGameId:gameId,expectedIdleActor:stamp,world:{...baseline.world,notes:"idle QA"}};
- for(const body of [{...intended,expectedIdleActor:{...stamp,revision:0}},{...intended,expectedIdleActor:{...stamp,round:2}},{...intended,expectedGameId:"other"},{...intended,game:{...baseline.game,round:2}},{...intended,expectedIdleActor:null},{...intended,expectedTurnActor:stamp}]){
-  assert.throws(()=>store.writeRuntimeTurnState(body,session(2)));for(const k of keys)assert.deepEqual(readData(k),baseline[k],k);
- }
- store.writeRuntimeTurnState(intended,session(2));assert.equal(readData("world").notes,"idle QA");assert.deepEqual(readData("game"),baseline.game);assert.deepEqual(readData("advisor"),baseline.advisor);
-});

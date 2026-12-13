@@ -91,7 +91,6 @@ async function main() {
   log(`Fantasy Map Generator ${FMG_STAMP} → /fmg/ ✓ (${kept} files, ${(keptBytes / 1024 / 1024).toFixed(1)} MB; ${dropped} left out)`);
 }
 
-if (fs.existsSync(path.join(ROOT, "ERAFIELD_IMPORT.md"))) throw new Error("Inherited FMG acquisition is disabled in erafield.");
 main().catch((e) => {
   if (REQUIRED) {
     console.error(`[fmg] the generator could not be vendored: ${e?.message || e}`);

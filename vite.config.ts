@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { privateRendererKind, stampPrivateRendererHtml } from './electron/erafieldRendererIdentity.mjs'
 import { reactMapMountGuard, reactMapMountGuardOptimizer } from './scripts/react-map-mount-guard.mjs'
 import { verifyLoadingCoverageCache } from './scripts/verify-loading-coverage-cache.mjs'
+import { createGameBuildIdentity } from './scripts/erafield-version.mjs'
 
 // The big map binaries live in public/ so the dev server and the Express server can
 // serve them off disk, but NEITHER build serves them from the bundle: the desktop
@@ -158,8 +159,12 @@ const transformersRuntimeAliases = [
 // `--mode android` (npm run build:android) the Android app's bundle — the web
 // build with the world map inside the APK; any other mode builds the
 // local/desktop app that ships in "Download for Windows".
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode }) => {
+  const kind = privateRendererKind(mode, process.env)
+  const gameBuild = kind ? createGameBuildIdentity({ platform: kind, build: WEB_BUILD_ID }) : null
+  return ({
   define: {
+    'import.meta.env.VITE_ERAFIELD_BUILD_IDENTITY': JSON.stringify(gameBuild),
     'import.meta.env.VITE_ERAFIELD_PRIVATE_DESKTOP': JSON.stringify(privateRendererKind(mode, process.env) === 'desktop'),
     'import.meta.env.VITE_ERAFIELD_PRIVATE_WEB': JSON.stringify(privateRendererKind(mode, process.env) === 'web'),
     // Empty off the web, which is what keeps the banner inert on desktop/dev.
@@ -200,7 +205,10 @@ export default defineConfig(({ mode }) => ({
       name: 'erafield-private-renderer-identity',
       apply: 'build',
       transformIndexHtml(html) {
-        return stampPrivateRendererHtml(html, privateRendererKind(mode, process.env))
+        return stampPrivateRendererHtml(html, kind, gameBuild?.gameVersion)
+      },
+      generateBundle() {
+        if (gameBuild) this.emitFile({ type: 'asset', fileName: 'assets/erafield-build.json', source: JSON.stringify(gameBuild, null, 2) + '\n' })
       },
     },
     reactMapMountGuard(),
@@ -257,4 +265,5 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-}))
+  })
+})

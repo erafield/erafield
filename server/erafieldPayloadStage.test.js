@@ -60,7 +60,8 @@ function fixture(t) {
   }
   for (const p of PRIVATE_RUNTIME_ENTRY_FILES) inp(p,"// fixture entrypoint");
   inp("THIRD_PARTY_NOTICES.txt","synthetic fixture notices, not a licence clearance");
-  inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"></head>');
+  inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"><meta name="erafield-game-version" content="0.0.0"></head>');
+  inp("dist/assets/erafield-build.json",json({schemaVersion:1,gameVersion:pkg.version,channel:"stable",stage:"stable",platform:"desktop",build:"1",sourceState:"unknown",sourceCommit:null,baseCommit:null}));
   inp("dist/assets/main.js","// fixture");
   inp("dist/lang/prompts/fr.json",json({fixture:"translation"}));
   inp("fmg/dist/index.html","<!-- "+PREPARED_MARK+" "+FMG_BRIDGE_MARK+" -->");
@@ -172,9 +173,19 @@ test("changed bytes, wrong runtime identity, unreviewed geography and renderer m
   f.inp("node_modules/express/package.json",json({name:"express",version:"1.0.1"}));
   f.inp("dist/index.html","<head></head>");
   assert.throws(()=>prepareReviewedPayload(f.args()),/renderer identity/);
-  f.inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"></head>');
+  f.inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"><meta name="erafield-game-version" content="0.0.0"></head>');
   fs.writeFileSync(path.join(f.geography,DESKTOP_ASSET_PATHS[0]),"wrong");
   assert.throws(()=>prepareReviewedPayload(f.args()),/asset size mismatch/);
+  assert.deepEqual(fs.readdirSync(f.parent),[]);
+});
+
+test("desktop payload refuses a renderer or build manifest with another game version",t=>{
+  const f=fixture(t);
+  f.inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"><meta name="erafield-game-version" content="0.1.0"></head>');
+  assert.throws(()=>prepareReviewedPayload(f.args()),/game version/);
+  f.inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"><meta name="erafield-game-version" content="0.0.0"></head>');
+  f.inp("dist/assets/erafield-build.json",json({schemaVersion:1,gameVersion:"0.1.0",channel:"stable",stage:"stable",platform:"desktop",build:"1",sourceState:"unknown",sourceCommit:null,baseCommit:null}));
+  assert.throws(()=>prepareReviewedPayload(f.args()),/manifest does not match/);
   assert.deepEqual(fs.readdirSync(f.parent),[]);
 });
 

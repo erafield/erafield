@@ -7,6 +7,7 @@ import { REQUIRED_SEEDS } from "./erafield-desktop-assets.mjs";
 import { PREPARED_MARK } from "./fmg-vendor.mjs";
 import { readFmgPin, FMG_PIN_PATH, FMG_BRIDGE_MARK } from "../server/erafieldFmgAssets.js";
 import { verifyPrivateRenderer } from "../electron/erafieldRendererIdentity.mjs";
+import { normalizeGameBuildIdentity } from "../src/runtime/erafieldVersion.js";
 import { verifyDesktopGeography } from "../electron/erafieldDesktopGeography.mjs";
 
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -184,7 +185,7 @@ export function prepareReviewedPayload({ sourceRoot, inputRoot, geographyRoot, w
   const files = validateInventory(entries);
   for (const p of required) if (!files.has(p)) throw new Error("Missing required source input: " + p);
   const entriesByPath = new Map(entries.map(e=>[e.path,e]));
-  for (const p of ["dist/index.html","server/scenarioDiplomacyReview.generated.mjs","fmg/dist/index.html","fmg/dist/main.js","fmg/dist/LICENSE",
+  for (const p of ["dist/index.html","dist/assets/erafield-build.json","server/scenarioDiplomacyReview.generated.mjs","fmg/dist/index.html","fmg/dist/main.js","fmg/dist/LICENSE",
     "THIRD_PARTY_NOTICES.txt", ...PRIVATE_RUNTIME_ENTRY_FILES,
     ...Object.keys(plan.packages).map(p=>p+"/package.json")]) {
     if (!files.has(p) || entriesByPath.get(p).bytes === 0) throw new Error("Missing required payload input: " + p);
@@ -211,7 +212,9 @@ export function prepareReviewedPayload({ sourceRoot, inputRoot, geographyRoot, w
   // Existing geography verifier checks reviewed manifest, seeds and all six
   // separate runtime assets. The asset root is never copied into app.asar.
   verifyDesktopGeography({appRoot:source,profileRoot:geography});
-  verifyPrivateRenderer(path.join(input,"dist","index.html"),"desktop");
+  verifyPrivateRenderer(path.join(input,"dist","index.html"),"desktop",plan.manifest.version);
+  const gameBuild=normalizeGameBuildIdentity(JSON.parse(regularBytes(input,"dist/assets/erafield-build.json")));
+  if(!gameBuild || gameBuild.gameVersion!==plan.manifest.version || gameBuild.platform!=="desktop") throw Error("Reviewed renderer build manifest does not match package version.");
   const fmg = readFmgPin(source).privateEntries;
   const fmgRows = entries.filter(e=>e.path.startsWith("fmg/dist/"));
   if (fmgRows.length !== fmg.length) throw Error("FMG reviewed inventory count mismatch.");

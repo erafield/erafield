@@ -1,5 +1,6 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
+import { ErafieldVersionStamp } from "./ErafieldVersion.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SCREEN_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
@@ -506,6 +507,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
         <span>Settings</span>
       </button>
     )}
+    {PRIVATE_BUILD&&<ErafieldVersionStamp placement="rail"/>}
   </nav>
 );
 
@@ -4995,6 +4997,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   </button>
                 ))}
               </div>
+              {PRIVATE_BUILD&&<ErafieldVersionStamp placement="mobile"/>}
             </div>
           ) : (
             <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={selectLibraryTab} />

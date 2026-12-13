@@ -62,6 +62,8 @@ test("actual Vite configuration keeps private build flags separate from inherite
     const config = await configOf(mode, flag);
     assert.equal(config.define["import.meta.env.VITE_ERAFIELD_PRIVATE_DESKTOP"], JSON.stringify(desktop));
     assert.equal(config.define["import.meta.env.VITE_ERAFIELD_PRIVATE_WEB"], JSON.stringify(web));
+    const version=JSON.parse(config.define["import.meta.env.VITE_ERAFIELD_BUILD_IDENTITY"]);
+    if(desktop||web){assert.equal(version.gameVersion,JSON.parse(fs.readFileSync(path.join(ROOT,"package.json"))).version);assert.equal(version.platform,desktop?"desktop":"web");}else assert.equal(version,null);
   }
 });
 
@@ -108,7 +110,10 @@ for (const [mode, kind] of [["erafield-desktop", "desktop"], ["web", "web"]]) {
     const html = output.find(part => part.fileName === "index.html");
     assert.ok(html);
     fs.writeFileSync(path.join(dir, "index.html"), html.source);
-    verifyPrivateRenderer(path.join(dir, "index.html"), kind);
+    const identity=JSON.parse(config.define["import.meta.env.VITE_ERAFIELD_BUILD_IDENTITY"]);
+    verifyPrivateRenderer(path.join(dir, "index.html"), kind, identity.gameVersion);
+    const manifest=output.find(part=>part.fileName==="assets/erafield-build.json");
+    assert.deepEqual(JSON.parse(manifest.source),identity);
     const chunks = output.filter(part => part.type === "chunk");
     assert.equal(chunks.length, 1);
     const compiled = path.join(dir, "fixture.mjs");

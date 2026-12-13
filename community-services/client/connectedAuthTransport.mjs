@@ -6,6 +6,7 @@ import dns from 'node:dns';
 import {publicIPv4} from './connectedContentTransport.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 import {validNewAccountPassword} from './newAccountPasswordPolicy.mjs';
+import {mfaChallengeMethod} from './mfaChallengeAdmission.mjs';
 import {lifecyclePaths} from './authLifecycleAdmission.mjs';
 const host='dojiwnpjggufhpimpzmz.supabase.co',origin='https://'+host;
 const passwordPath='/auth/v1/token?grant_type=password',refreshPath='/auth/v1/token?grant_type=refresh_token',logoutPath='/auth/v1/logout?scope=local';
@@ -16,25 +17,26 @@ const tokenShape=v=>typeof v==='string'&&v.length<=8199&&/^Bearer [A-Za-z0-9_-]+
 const bounded=(v,max)=>typeof v==='string'&&v.length>0&&Buffer.byteLength(v,'utf8')<=max&&!v.includes('\0');
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const allowedHeaders=new Set(['apikey','authorization','content-type','x-client-info','x-supabase-api-version','accept']);
+const lifecycleMethod=(mode,p)=>mode==='mfa'?mfaChallengeMethod(p):Object.hasOwn(lifecyclePaths,mode)&&Object.hasOwn(lifecyclePaths[mode],p)?lifecyclePaths[mode][p]:null;
 const jsonType=v=>typeof v==='string'&&/^application\/json(?:;\s*charset=utf-8)?$/i.test(v);
 // Exact pinned SDK metadata for the current trusted main-process runtime.
 const authClientInfo=()=>'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+
  (process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'');
 function route(input,key,productionAccounts,lifecycleMode,authorizeLifecycle){
- check(input instanceof Request&&!input.signal.aborted&&(lifecycleMode!==null?['POST','PUT'].includes(input.method):input.method==='POST')&&input.redirect==='error'&&input.credentials==='omit'&&input.cache==='no-store');
+ check(input instanceof Request&&!input.signal.aborted&&(lifecycleMode==='mfa'?['GET','POST'].includes(input.method):lifecycleMode!==null?['POST','PUT'].includes(input.method):input.method==='POST')&&input.redirect==='error'&&input.credentials==='omit'&&input.cache==='no-store');
  const u=new URL(input.url),p=u.pathname+u.search;
- check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&input.url===origin+p&&(lifecycleMode!==null?Object.hasOwn(lifecyclePaths[lifecycleMode],p)&&lifecyclePaths[lifecycleMode][p]===input.method:([passwordPath,refreshPath,logoutPath].includes(p)||productionAccounts&&['/auth/v1/signup','/auth/v1/verify'].includes(p))));
+ check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&input.url===origin+p&&(lifecycleMode!==null?lifecycleMethod(lifecycleMode,p)===input.method:([passwordPath,refreshPath,logoutPath].includes(p)||productionAccounts&&['/auth/v1/signup','/auth/v1/verify'].includes(p))));
  check([...input.headers.keys()].every(k=>allowedHeaders.has(k))&&input.headers.get('apikey')===key);
- const auth=input.headers.get('authorization'),logout=p===logoutPath;
- check(logout||lifecycleMode==='recovery'&&p==='/auth/v1/user'?tokenShape(auth):auth==='Bearer '+key);
- check(jsonType(input.headers.get('content-type'))&&(!input.headers.has('accept')||input.headers.get('accept')==='application/json'));
+ const auth=input.headers.get('authorization'),logout=p===logoutPath,bodyless=logout||lifecycleMode==='mfa'&&input.method==='GET';
+ check(logout||lifecycleMode==='mfa'||lifecycleMode==='recovery'&&p==='/auth/v1/user'?tokenShape(auth):auth==='Bearer '+key);
+ check((lifecycleMode==='mfa'&&input.method==='GET'?!input.headers.has('content-type'):jsonType(input.headers.get('content-type')))&&(!input.headers.has('accept')||input.headers.get('accept')==='application/json'));
  const version=input.headers.get('x-supabase-api-version'),info=input.headers.get('x-client-info');
  check(version==='2024-01-01'&&info===authClientInfo());
- check(logout?!input.body:!!input.body);
- return {u,p,logout,productionAccounts,lifecycleMode,authorizeLifecycle,method:input.method,auth,headers:{apikey:key,authorization:auth,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':version,'X-Client-Info':info,Accept:'application/json','Accept-Encoding':'identity','Cache-Control':'no-store'}};
+ check(bodyless?!input.body:!!input.body);
+ return {u,p,logout,bodyless,productionAccounts,lifecycleMode,authorizeLifecycle,method:input.method,auth,headers:{apikey:key,authorization:auth,...(lifecycleMode==='mfa'&&input.method==='GET'?{}:{'Content-Type':'application/json;charset=UTF-8'}),'X-Supabase-Api-Version':version,'X-Client-Info':info,Accept:'application/json','Accept-Encoding':'identity','Cache-Control':'no-store'}};
 }
 async function body(input,r,signal){
- if(r.logout){if(r.lifecycleMode!==null)check(r.authorizeLifecycle({path:r.p,method:r.method,authorization:r.auth,body:null})===true);return Buffer.alloc(0);}
+ if(r.bodyless){if(r.lifecycleMode!==null)check(r.authorizeLifecycle({path:r.p,method:r.method,authorization:r.auth,body:null})===true);return Buffer.alloc(0);}
  const reader=input.body.getReader(),out=Buffer.alloc(16384);let total=0,complete=false;
  const abort=()=>{void reader.cancel().catch(()=>{});};
  signal.addEventListener('abort',abort,{once:true});
@@ -72,8 +74,7 @@ export function projectAuthResponseMetadata(res,r,mark){
  // single-use request permit is consumed. Other transports stay strict.
  const discardProviderCookies=(r.productionAccounts===true&&r.lifecycleMode===null&&
   [passwordPath,refreshPath,logoutPath,'/auth/v1/signup','/auth/v1/verify'].includes(r.p))||
-  (r.productionAccounts===false&&Object.hasOwn(lifecyclePaths,r.lifecycleMode)&&
-   Object.hasOwn(lifecyclePaths[r.lifecycleMode],r.p)&&lifecyclePaths[r.lifecycleMode][r.p]===r.method&&typeof r.authorizeLifecycle==='function');
+  (r.productionAccounts===false&&lifecycleMethod(r.lifecycleMode,r.p)===r.method&&typeof r.authorizeLifecycle==='function');
  check(Array.isArray(res.rawHeaders)&&res.rawHeaders.length%2===0);
  for(let i=0;i<res.rawHeaders.length;i+=2){
   mark('response_header_shape');const k=res.rawHeaders[i].toLowerCase();
@@ -96,7 +97,7 @@ export function projectAuthResponseMetadata(res,r,mark){
  return {status,empty,n,headers};
 }
 export function createConnectedAuthTransport({publishableKey,productionAccounts=false,lifecycleMode=null,authorizeLifecycle=null,diagnosticSink=null,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
- check((diagnosticSink===null||typeof diagnosticSink==='function')&&keyShape(publishableKey)&&typeof productionAccounts==='boolean'&&typeof request==='function'&&typeof lookup==='function'&&(lifecycleMode===null?authorizeLifecycle===null:!productionAccounts&&Object.hasOwn(lifecyclePaths,lifecycleMode)&&typeof authorizeLifecycle==='function'));
+ check((diagnosticSink===null||typeof diagnosticSink==='function')&&keyShape(publishableKey)&&typeof productionAccounts==='boolean'&&typeof request==='function'&&typeof lookup==='function'&&(lifecycleMode===null?authorizeLifecycle===null:!productionAccounts&&(lifecycleMode==='mfa'||Object.hasOwn(lifecyclePaths,lifecycleMode))&&typeof authorizeLifecycle==='function'));
  let active=false,disposed=false;const lifetime=new AbortController();
  async function send(input){
   // Local trusted-process diagnostics: only fixed labels, never request or response data. The native host owns the optional bounded sink.
@@ -104,7 +105,7 @@ export function createConnectedAuthTransport({publishableKey,productionAccounts=
   const report=code=>{if((!productionAccounts&&lifecycleMode===null)||reported)return;reported=true;try{diagnosticSink?.('transport',operation,code);}catch{}};
   const mark=code=>{stage=code;};
   let r;try{check(!disposed&&!active&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');r=route(input,publishableKey,productionAccounts,lifecycleMode,authorizeLifecycle);}catch(e){report(stage);throw e;}
-  operation=r.lifecycleMode==='recovery'?r.p==='/auth/v1/recover'?'recovery_request':r.p==='/auth/v1/verify'?'recovery_verify':r.p==='/auth/v1/user'?'recovery_update':'recovery_logout':
+  operation=r.lifecycleMode==='mfa'?r.p==='/auth/v1/user'?'mfa_user':r.p.endsWith('/challenge')?'mfa_challenge':'mfa_verify':r.lifecycleMode==='recovery'?r.p==='/auth/v1/recover'?'recovery_request':r.p==='/auth/v1/verify'?'recovery_verify':r.p==='/auth/v1/user'?'recovery_update':'recovery_logout':
    r.lifecycleMode==='oauth'?r.p===refreshPath?'oauth_refresh':r.p===logoutPath?'oauth_logout':'oauth_exchange':
    r.p===passwordPath?'password':r.p===refreshPath?'refresh':r.p===logoutPath?'logout':r.p==='/auth/v1/signup'?'signup':'verify';active=true;
   const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.p==='/auth/v1/signup'&&r.productionAccounts?29500:9500)]);

@@ -1,8 +1,10 @@
 // Independently issued, exact archive admission receipts. No HTTP caller,
  // fixture flag or package declaration can confer validator authority.
 import {createHash,createPublicKey,verify} from 'node:crypto';
-import {admissionReceiptDigest,admissionEvidenceRecord,isAdmissionEvidenceStore,isDurableAdmissionEvidenceStore} from '../contracts/admissionEvidenceStore.mjs';
-import {admissionBindingRecord,workshopBindingMaterial,cloudBindingMaterial,cloudReceiptPairDigest} from './admissionBinding.mjs';
+import {admissionReceiptDigest,admissionEvidenceRecord,isAdmissionEvidenceStore,isDurableAdmissionEvidenceStore,isAuthorityBoundEvidenceStore} from '../contracts/admissionEvidenceStore.mjs';
+import {admissionBindingRecord,workshopBindingMaterial,cloudBindingMaterial,cloudReceiptPairDigest,inspectAdmissionBindingRecord} from './admissionBinding.mjs';
+import {isAdmissionAuthorityPolicy} from './admissionAuthorityPolicy.mjs';
+import {isExternalAdmissionTransport} from '../deploy/externalAdmissionTransport.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 import {check,exact,digest,workshopAttempt,cloudAttempt,workshopKeys,cloudKeys} from './contentWriterContracts.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
@@ -19,9 +21,11 @@ const predicates=Object.freeze({
 const wKeys=['ownerId','reservationId','scenarioId','versionId','nativeSourceId','packageSha256','packageBytes','readinessSha256','planSha256'];
 const cKeys=['ownerId','campaignId','revisionId','requestId','saveSha256','saveBytes','technicalSha256'];
 const maxEvidence=1_000_000;
-const admitted=new WeakMap();
+const admitted=new WeakMap(),production=new WeakMap();
+const realClock=()=>Math.floor(Date.now()/1000);
 export const isVerifiedAdmission=v=>admitted.has(v);
 export const isDurableVerifiedAdmission=(v,store=admitted.get(v))=>admitted.has(v)&&admitted.get(v)===store&&isDurableAdmissionEvidenceStore(store);
+export const isProductionVerifiedAdmission=(v,store=admitted.get(v))=>isDurableVerifiedAdmission(v,store)&&production.has(v)&&isAuthorityBoundEvidenceStore(store,production.get(v));
 // Stable, complete source binding for independently operated validators.
 // No volatile reservation state or provider credential is included.
 export function admissionSubject(kind,{reservation,binding,bytes}){
@@ -47,20 +51,23 @@ function snapshotReceipt(receipt){
  check(exact(receipt,['statement','signature','evidence'])&&receipt.statement instanceof Uint8Array&&receipt.statement.length>0&&receipt.statement.length<=16384&&receipt.signature instanceof Uint8Array&&receipt.signature.length===64&&receipt.evidence instanceof Uint8Array&&receipt.evidence.length>0&&receipt.evidence.length<=maxEvidence,fail);
  return Object.freeze({statement:Buffer.from(receipt.statement),signature:Buffer.from(receipt.signature),evidence:Buffer.from(receipt.evidence)});
 }
-function verifyReceipt({statement,signature,evidence},role,subject,key,now){
+function verifyReceipt({statement,signature,evidence},role,subject,key,now,policy){
  check(Number.isSafeInteger(now)&&now>0,fail);
  check(verify(null,statement,key.key,signature),fail);
  const s=strictJson(statement,16384,fail);
  check(exact(s,['schema','role','subjectSha256','validatorSha256','evidenceSha256','issuedEpoch','expiresEpoch','predicates'])&&s.schema==='erafield-independent-admission/1'&&s.role===role&&s.subjectSha256===hash(json(subject))&&s.validatorSha256===key.validatorSha256&&s.evidenceSha256===hash(evidence),fail);
  check(Number.isSafeInteger(s.issuedEpoch)&&Number.isSafeInteger(s.expiresEpoch)&&s.issuedEpoch<=now&&now<s.expiresEpoch&&s.issuedEpoch>0&&s.expiresEpoch-s.issuedEpoch<=300,fail);
  check(exact(s.predicates,predicates[role])&&predicates[role].every(k=>s.predicates[k]===true),fail);
+ if(policy)policy.assertCurrent({role,keySha256:key.sha256,validatorSha256:s.validatorSha256,issuedEpoch:s.issuedEpoch,expiresEpoch:s.expiresEpoch},now);
  return admissionReceiptDigest({role,keySha256:key.sha256,statement,signature,evidenceSha256:s.evidenceSha256});
 }
 // The trusted deployment module supplies the independently reviewed validator
 // adapter and pins, not an arbitrary HTTP route or an uploader-supplied key.
 // Validator implementations, isolation, rights review and issuance are separate.
-export function createVerifiedAdmission({runtimeProfile,paths,policyProfile,expectedPolicyProfileSha256,permanentHoldProfile,authorities,readEvidence,evidenceStore=null,deadlineMs=20000,clock=()=>Math.floor(Date.now()/1000)}={}){
+export function createVerifiedAdmission({runtimeProfile,paths,policyProfile,expectedPolicyProfileSha256,permanentHoldProfile,authorities,readEvidence,evidenceStore=null,authorityPolicy=null,deadlineMs=20000,clock=realClock}={}){
  check(exact(authorities,roles)&&typeof readEvidence==='function'&&typeof clock==='function'&&paths instanceof Map&&digest(expectedPolicyProfileSha256)&&(evidenceStore===null||isAdmissionEvidenceStore(evidenceStore))&&Number.isSafeInteger(deadlineMs)&&deadlineMs>=1&&deadlineMs<=30000,fail);
+ check(authorityPolicy===null||isAdmissionAuthorityPolicy(authorityPolicy)&&isAuthorityBoundEvidenceStore(evidenceStore,authorityPolicy),'ADMISSION_AUTHORITY_UNVERIFIED');
+ if(authorityPolicy){const active=authorityPolicy.activeAuthorities(clock());check(roles.every(role=>authorities[role].sha256===active[role].sha256&&authorities[role].validatorSha256===active[role].validatorSha256),fail);}
  const keys=Object.fromEntries(roles.map(role=>[role,keyFor(authorities[role])]));
  check(new Set(roles.map(role=>keys[role].sha256)).size===roles.length,fail);
  const profile=structuredClone(runtimeProfile),policy=structuredClone(policyProfile),hold=structuredClone(permanentHoldProfile),localPaths=new Map(paths);
@@ -80,10 +87,10 @@ export function createVerifiedAdmission({runtimeProfile,paths,policyProfile,expe
    // Verify both at final time as well, so an earlier receipt cannot expire
    // while the subsequent validator runs.
    receipts.push(snapshotReceipt(receipt));
-   verifyReceipt(receipts.at(-1),role,subject,keys[role],clock());
+   verifyReceipt(receipts.at(-1),role,subject,keys[role],clock(),authorityPolicy);
   }
   const now=clock();check(!signal.aborted&&Number.isSafeInteger(now)&&now>0,fail);
-  const ids=checks.map((role,i)=>verifyReceipt(receipts[i],role,subject,keys[role],now));
+  const ids=checks.map((role,i)=>verifyReceipt(receipts[i],role,subject,keys[role],now,authorityPolicy));
   if(evidenceStore!==null){
    for(const [i,role] of checks.entries()){
     check(!signal.aborted,fail);
@@ -92,7 +99,7 @@ export function createVerifiedAdmission({runtimeProfile,paths,policyProfile,expe
    }
   }
   check(!signal.aborted,fail);
-  const [technical,policyReceipt]=checks.map((role,i)=>verifyReceipt(receipts[i],role,subject,keys[role],clock()));
+  const [technical,policyReceipt]=checks.map((role,i)=>verifyReceipt(receipts[i],role,subject,keys[role],clock(),authorityPolicy));
   const binding=subject.binding;
   const proof=Object.freeze(kind==='workshop'?{schema:'erafield-workshop-admission-assessment/1',...binding,validationEvidenceSha256:technical,policyEvidenceSha256:policyReceipt,creatorAttestationVerified:true,fullTechnicalValidationVerified:true,rightsVerified:true,nativeImportVerified:true}:{schema:'erafield-cloud-admission-assessment/1',...binding,validationEvidenceSha256:cloudReceiptPairDigest(technical,policyReceipt),nativeProjectionVerified:true,credentialExclusionVerified:true,nativeImportVerified:true});
   if(evidenceStore!==null){
@@ -102,7 +109,7 @@ export function createVerifiedAdmission({runtimeProfile,paths,policyProfile,expe
     check(await evidenceStore.retainBinding(index)===index.bindingSha256,fail);
    }
   }
-  check(!signal.aborted,fail);checks.forEach((role,i)=>verifyReceipt(receipts[i],role,subject,keys[role],clock()));
+  check(!signal.aborted,fail);checks.forEach((role,i)=>verifyReceipt(receipts[i],role,subject,keys[role],clock(),authorityPolicy));
   return proof;
  }
  // A timed-out adapter cannot acquire fresh capacity while it is still running.
@@ -116,6 +123,16 @@ export function createVerifiedAdmission({runtimeProfile,paths,policyProfile,expe
   const pending=assessKind(kind,input,signal).finally(()=>{active=false;});
   try{return await Promise.race([pending,stopped]);}finally{signal.removeEventListener('abort',abort);}
  }
- const result=Object.freeze({runtimeProfile:profile,paths:localPaths,policyProfile:policy,expectedPolicyProfileSha256,permanentHoldProfile:hold,assess:input=>run('workshop',input),assessCloud:input=>run('cloud',input)});
- admitted.set(result,evidenceStore);return result;
+ async function assertCurrentBinding(id,signal){
+  check(authorityPolicy&&digest(id)&&!signal?.aborted&&isAuthorityBoundEvidenceStore(evidenceStore,authorityPolicy),fail);
+  const index=await evidenceStore.read(id),expected=inspectAdmissionBindingRecord(index);check(index.bindingSha256===id,fail);
+  const claims=[];for(const [i,receiptId] of [index.technicalReceiptSha256,index.secondaryReceiptSha256].entries()){
+   check(!signal?.aborted,fail);const r=await evidenceStore.read(receiptId),s=strictJson(Buffer.from(r.statement,'base64'),16384,fail);
+   check(r.receiptSha256===receiptId&&s.subjectSha256===expected.subjectSha256&&s.role===expected.roles[i],fail);
+   claims.push({role:s.role,keySha256:hash(Buffer.from(r.keySpki,'base64')),validatorSha256:s.validatorSha256,issuedEpoch:s.issuedEpoch,expiresEpoch:s.expiresEpoch});
+  }
+  const now=clock();check(!signal?.aborted,fail);for(const claim of claims)authorityPolicy.assertCurrent(claim,now);return true;
+ }
+ const result=Object.freeze({assertCurrentBinding,runtimeProfile:profile,paths:localPaths,policyProfile:policy,expectedPolicyProfileSha256,permanentHoldProfile:hold,assess:input=>run('workshop',input),assessCloud:input=>run('cloud',input)});
+ admitted.set(result,evidenceStore);if(authorityPolicy&&clock===realClock&&isExternalAdmissionTransport(readEvidence,authorityPolicy)&&isDurableAdmissionEvidenceStore(evidenceStore))production.set(result,authorityPolicy);return result;
 }

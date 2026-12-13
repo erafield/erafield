@@ -1,3 +1,4 @@
+import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import React, { useEffect, useState } from "react";
 import { groupCampaigns } from "./atlasLibraryModel.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
@@ -54,7 +55,7 @@ export function AtlasLibraryDossier({ record, kind, onClose, onAction, onSelect,
     <section className="ef-library-detail" aria-label={game?"Campaign details":"Scenario details"}>
       <div className="ef-detail-toolbar"><button type="button" className="ef-button" onClick={onClose}>Back to {game?"Worlds":"Scenarios"}</button><button type="button" className="ef-button" data-variant="primary" disabled={disabled} onClick={onAction}>{actionLabel}</button></div>
       <div className="ef-panel ef-detail-hero">
-        {record.coverImageUrl?<img className="ef-detail-cover" src={record.coverImageUrl} alt=""/>:<div className="ef-detail-cover ef-detail-cover-empty"><img src="/logo.png" alt=""/></div>}
+        {record.coverImageUrl?<img className="ef-detail-cover" src={record.coverImageUrl} alt=""/>:<div className="ef-detail-cover ef-detail-cover-empty"><img src={GAME_BRAND.logoUrl} alt=""/></div>}
         <div className="ef-detail-identity"><span className="ef-caption">{game?"Campaign":"Scenario"}</span><h2 className="ef-heading" ref={headingRef} tabIndex={-1} data-no-translate="">{game?(record.country||record.name):record.name}</h2>
           {game&&<><p data-no-translate="">{record.name}</p><p className="ef-caption" data-no-translate="">{record.scenarioName}</p></>}
           <dl><dt>{game?"Current date":"Starting date"}</dt><dd>{formatGameDateShort(date,getStoredLanguage())||date||"Unavailable"}</dd>

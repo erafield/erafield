@@ -76,6 +76,7 @@ export async function readRuntimeTarball(bytes,integrity,location,expected) {
 // restricted map geometry, inherited brand art and website remain excluded.
 export function staticCandidatePath(p) {
   if(p==="build-erafield/icon.png") return "dist/logo.png";
+  if(/^public\/branding\/beta\/erafield-beta-(?:compact-(?:16|32|48|128|256|512)|label-(?:128|512))\.png$/.test(p)) return "dist/"+p.slice(7);
   if(["public/manifest.json","public/icon-16.png","public/icon-32.png","public/icon-48.png","public/icon-192.png","public/icon-512.png"].includes(p)) return "dist/"+p.slice(7);
   if(/^public\/flags\/(?:README\.md|[a-z0-9-]+\.svg|w160\/[a-z0-9-]+\.png)$/.test(p)||
     /^public\/offline-relief\/(?:SOURCE\.txt|(?:0\/0\/0|1\/[01]\/[01]|2\/[0-3]\/[0-3]|3\/[0-7]\/[0-7])\.jpg)$/.test(p)) return "dist/"+p.slice(7);

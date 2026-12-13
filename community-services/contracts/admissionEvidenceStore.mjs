@@ -3,13 +3,14 @@
 import {createHash,createPublicKey,verify,randomUUID} from 'node:crypto';
 import {open,lstat,realpath,opendir,link,unlink} from 'node:fs/promises';
 import path from 'node:path';
+import {isAdmissionAuthorityPolicy} from '../api/admissionAuthorityPolicy.mjs';
 import {inspectAdmissionBindingRecord} from '../api/admissionBinding.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 import {check,exact,digest} from '../api/contentWriterContracts.mjs';
 import {openDurableObjectDirectory} from './durableObjectDirectory.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const fail='ADMISSION_EVIDENCE_CUSTODY_FAILED';
-const maxRecord=1_400_000,active=new Set(),stores=new WeakMap();
+const maxRecord=1_400_000,active=new Set(),stores=new WeakMap(),authorityStores=new WeakMap();
 const roles=Object.freeze({
  'workshop-technical':['fullTechnicalValidationVerified','nativeImportVerified'],
  'workshop-policy':['creatorAttestationVerified','rightsVerified'],
@@ -47,14 +48,16 @@ export function admissionEvidenceRecord({receiptSha256,keySpki,statement,signatu
 }
 export const isAdmissionEvidenceStore=v=>stores.has(v);
 export const isDurableAdmissionEvidenceStore=v=>stores.get(v)===true;
-export async function createAdmissionEvidenceStore({root,maxBytes=500_000_000,maxRecords=1000,requirePrivateRoot=process.platform==='linux'}={}){
- check(typeof root==='string'&&path.isAbsolute(root)&&path.normalize(root)===root&&bound(maxBytes,10_000_000_000)&&bound(maxRecords,10000)&&typeof requirePrivateRoot==='boolean'&&(!requirePrivateRoot||process.platform==='linux'),fail);
+export const isAuthorityBoundEvidenceStore=(v,policy)=>stores.has(v)&&authorityStores.has(v)&&authorityStores.get(v)===policy;
+export async function createAdmissionEvidenceStore({root,maxBytes=500_000_000,maxRecords=1000,requirePrivateRoot=process.platform==='linux',authorityPolicy=null}={}){
+ check((authorityPolicy===null||isAdmissionAuthorityPolicy(authorityPolicy))&&typeof root==='string'&&path.isAbsolute(root)&&path.normalize(root)===root&&bound(maxBytes,10_000_000_000)&&bound(maxRecords,10000)&&typeof requirePrivateRoot==='boolean'&&(!requirePrivateRoot||process.platform==='linux'),fail);
  const st=await lstat(root),canonical=await realpath(root),key=process.platform==='win32'?canonical.toLowerCase():canonical;
  check(st.isDirectory()&&!st.isSymbolicLink()&&path.relative(root,canonical)===''&&!active.has(key),fail);active.add(key);
  const names=new Set();let total=0,busy=false,closed=false,poisoned=false,dir=null;
  const regular=s=>s.isFile()&&!s.isSymbolicLink()&&s.nlink===1&&(!requirePrivateRoot||s.uid===process.getuid()&&(s.mode&0o077)===0);
  const filename=id=>{check(digest(id),fail);return id+'.json';};
  async function rootCheck(){if(dir)return dir.assertCurrent();const s=await lstat(root);check(s.isDirectory()&&!s.isSymbolicLink()&&same(st,s)&&path.relative(root,await realpath(root))==='',fail);}
+ function verifyAuthority(record){const {s}=decode(record);return authorityPolicy?.historicalStatus({role:s.role,keySha256:hash(Buffer.from(record.keySpki,'base64')),validatorSha256:s.validatorSha256,issuedEpoch:s.issuedEpoch,expiresEpoch:s.expiresEpoch},Math.floor(Date.now()/1000));}
  async function read(name,{sync=false,receiptOnly=false}={}){
   await rootCheck();const file=path.join(root,name),before=await lstat(file);
   check(regular(before)&&bound(before.size,maxRecord),fail);
@@ -67,7 +70,7 @@ export async function createAdmissionEvidenceStore({root,maxBytes=500_000_000,ma
    const record=strictJson(b,maxRecord,fail);
    const binding=record?.schema==='erafield-retained-admission-binding/1';
    check(!receiptOnly||!binding,fail);
-   if(binding)await verifyBinding(record);else decode(record);
+   if(binding)await verifyBinding(record);else verifyAuthority(record);
    check(filename(binding?record.bindingSha256:record.receiptSha256)===name&&Buffer.from(JSON.stringify(record)).equals(b),fail);
    if(sync&&dir){await h.sync();await dir.sync();}else await rootCheck();
    return {b,record:Object.freeze(record)};
@@ -94,7 +97,7 @@ export async function createAdmissionEvidenceStore({root,maxBytes=500_000_000,ma
  function retainRecord(record,binding=false){
    // Snapshot and fully verify before any asynchronous filesystem work.
    const b=Buffer.from(JSON.stringify(record));check(bound(b.length,maxRecord),fail);
-   const v=strictJson(b,maxRecord,fail);if(binding)inspectAdmissionBindingRecord(v);else decode(v);const id=binding?v.bindingSha256:v.receiptSha256,name=filename(id);
+   const v=strictJson(b,maxRecord,fail);if(binding)inspectAdmissionBindingRecord(v);else verifyAuthority(v);const id=binding?v.bindingSha256:v.receiptSha256,name=filename(id);
    return exclusive(async()=>{
     if(binding){check(names.has(filename(v.technicalReceiptSha256))&&names.has(filename(v.secondaryReceiptSha256)),fail);await verifyBinding(v);}
     if(names.has(name)){const old=await read(name,{sync:true});check(old.b.equals(b),fail);return id;}
@@ -112,8 +115,17 @@ export async function createAdmissionEvidenceStore({root,maxBytes=500_000_000,ma
   retain:record=>retainRecord(record),
   retainBinding:record=>retainRecord(record,true),
   read(id){const name=filename(id);return exclusive(async()=>{check(names.has(name),fail);return (await read(name)).record;});},
+  authorityStatus(id){const name=filename(id);return exclusive(async()=>{check(authorityPolicy!==null&&names.has(name),fail);return verifyAuthority((await read(name,{receiptOnly:true})).record);});},
+  // Offline quiesced backup inventory; no bytes copied, deleted or restored.
+  inventory(){return exclusive(async()=>{
+   async function membership(){const found=[];const entries=await opendir(root);for await(const e of entries){check(found.length<maxRecords&&names.has(e.name),fail);found.push(e.name);}check(found.length===names.size,fail);return found.sort();}
+   const listed=await membership(),rows=[];let bytes=0;
+   for(const name of listed){const r=await read(name);bytes+=r.b.length;check(bytes<=maxBytes,fail);rows.push(Object.freeze({id:name.slice(0,-5),bytes:r.b.length,sha256:hash(r.b)}));}
+   check(bytes===total&&JSON.stringify(await membership())===JSON.stringify(listed),fail);await rootCheck();
+   return Object.freeze({schema:'erafield-admission-evidence-inventory/1',authorityPolicySha256:authorityPolicy?.sha256??null,records:rows.length,bytes,rows:Object.freeze(rows)});
+  });},
   stats:()=>Object.freeze({records:names.size,bytes:total,closed,poisoned,durable:!!dir&&requirePrivateRoot}),
-  async close(){check(!busy,fail);if(!closed){closed=true;stores.delete(api);try{await dir?.close();}finally{active.delete(key);}}}
+  async close(){check(!busy,fail);if(!closed){closed=true;stores.delete(api);authorityStores.delete(api);try{await dir?.close();}finally{active.delete(key);}}}
  });
- stores.set(api,!!dir&&requirePrivateRoot);return api;
+ stores.set(api,!!dir&&requirePrivateRoot);if(authorityPolicy)authorityStores.set(api,authorityPolicy);return api;
 }

@@ -10,6 +10,7 @@
 //
 // Flat shapes only (noGradients.test.js): depth is layers of flat colour, light is flat shapes at low opacity.
 
+import { GAME_BRAND } from "../../../runtime/erafieldVersion.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { GREETINGS } from "../../../runtime/greetings.js";
@@ -656,7 +657,7 @@ export const ReleaseNotice = ({ update, onClose }) => {
 
       <div className="ohr-hud">
         <div className="ohr-hud-mark">
-          <img alt="" src="/logo.png" />
+          <img alt="" src={GAME_BRAND.logoUrl} />
           <span data-no-translate>{update.version}</span>
         </div>
         <div className="ohr-hud-bar"><span /></div>

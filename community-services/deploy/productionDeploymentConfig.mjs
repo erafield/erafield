@@ -10,10 +10,11 @@ export function parseProductionDeployment(v){
  const v1=v?.schema==='erafield-production-deployment/1'&&exact(v,keys),v2=v?.schema==='erafield-production-deployment/2'&&exact(v,[...keys,'authProviders'])&&validAuthProviders(v.authProviders),v3=v?.schema==='erafield-production-deployment/3'&&exact(v,[...keys,'authProviders','accountManagement'])&&v.accountManagement===true&&validAuthProviders(v.authProviders);
  const v4=v?.schema==='erafield-production-deployment/4'&&exact(v,[...keys,'authProviders','accountManagement','staffModeration'])&&v.accountManagement===true&&v.staffModeration===true&&validAuthProviders(v.authProviders);
  const v5=v?.schema==='erafield-production-deployment/5'&&exact(v,[...keys,'authProviders','accountManagement','staffModeration','savedScenarios'])&&v.accountManagement===true&&typeof v.staffModeration==='boolean'&&v.savedScenarios===true&&v.mode!=='accounts'&&validAuthProviders(v.authProviders);
- check((v1||v2||v3||v4||v5)&&v.origin==='https://api.erafield.net','INVALID_PRODUCTION_CONFIG');
+ const v6=v?.schema==='erafield-production-deployment/6'&&exact(v,[...keys,'authProviders','accountManagement','staffModeration','savedScenarios','sessionControl'])&&v.accountManagement===true&&typeof v.staffModeration==='boolean'&&typeof v.savedScenarios==='boolean'&&v.sessionControl===true&&(v.mode!=='accounts'||!v.staffModeration&&!v.savedScenarios)&&validAuthProviders(v.authProviders);
+ check((v1||v2||v3||v4||v5||v6)&&v.origin==='https://api.erafield.net','INVALID_PRODUCTION_CONFIG');
  const authProviders=Object.freeze(v1?['email']:[...v.authProviders]);
- check(authProviders.length===1||(v3||v4||v5)&&authProviders.join(',')==='email,google','INVALID_PRODUCTION_CONFIG');
- const roles=productionRoles(v.mode,v3||v4||v5,v4||v5&&v.staffModeration);
+ check(authProviders.length===1||(v3||v4||v5||v6)&&authProviders.join(',')==='email,google','INVALID_PRODUCTION_CONFIG');
+ const roles=productionRoles(v.mode,v3||v4||v5||v6,v4||(v5||v6)&&v.staffModeration,v6);
  check(typeof v.publishableKey==='string'&&v.publishableKey.length<=256&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(v.publishableKey),'INVALID_PRODUCTION_CONFIG');
  if(v.mode==='accounts')check(v.storage===null,'INVALID_PRODUCTION_CONFIG');
  else{
@@ -23,9 +24,9 @@ export function parseProductionDeployment(v){
  if(v.mode==='community-full'){
   const a=v.admission;
   const overlap=(x,y)=>{const nested=(a,b)=>{const r=path.relative(a,b);return r===''||(!path.isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+path.sep));};return nested(x,y)||nested(y,x);};
-  check(exact(a,['module','sha256','evidenceRoot','evidenceMaxBytes','evidenceMaxRecords'])&&abs(a.module)&&a.module.endsWith('.mjs')&&digest(a.sha256)&&abs(a.evidenceRoot)&&cap(a.evidenceMaxBytes,10_000_000_000)&&cap(a.evidenceMaxRecords,10000)&&!overlap(a.evidenceRoot,v.storage.publicRoot)&&!overlap(a.evidenceRoot,v.storage.privateRoot)&&!overlap(a.evidenceRoot,a.module),'INVALID_PRODUCTION_CONFIG');
+  check(exact(a,['profileFile','profileSha256','evidenceRoot','evidenceMaxBytes','evidenceMaxRecords','issuerPolicyFile','issuerPolicySha256'])&&abs(a.profileFile)&&a.profileFile.endsWith('.json')&&digest(a.profileSha256)&&abs(a.evidenceRoot)&&cap(a.evidenceMaxBytes,10_000_000_000)&&cap(a.evidenceMaxRecords,10000)&&!overlap(a.evidenceRoot,v.storage.publicRoot)&&!overlap(a.evidenceRoot,v.storage.privateRoot)&&!overlap(a.evidenceRoot,a.profileFile)&&!overlap(v.storage.publicRoot,a.profileFile)&&!overlap(v.storage.privateRoot,a.profileFile)&&abs(a.issuerPolicyFile)&&a.issuerPolicyFile.endsWith('.json')&&digest(a.issuerPolicySha256)&&a.issuerPolicyFile!==a.profileFile&&!overlap(a.evidenceRoot,a.issuerPolicyFile)&&!overlap(v.storage.publicRoot,a.issuerPolicyFile)&&!overlap(v.storage.privateRoot,a.issuerPolicyFile),'INVALID_PRODUCTION_CONFIG');
  }
  else check(v.admission===null,'INVALID_PRODUCTION_CONFIG');
- return Object.freeze({mode:v.mode,authProviders,...((v3||v4||v5)?{accountManagement:true}:{}),...(v4||v5&&v.staffModeration?{staffModeration:true}:{}),...(v5?{savedScenarios:true}:{}),publishableKey:v.publishableKey,storage:v.storage===null?null:Object.freeze({...v.storage}),admission:v.admission===null?null:Object.freeze({...v.admission}),roles:Object.freeze(roles)});
+ return Object.freeze({mode:v.mode,authProviders,...((v3||v4||v5||v6)?{accountManagement:true}:{}),...(v4||(v5||v6)&&v.staffModeration?{staffModeration:true}:{}),...(v5||v6&&v.savedScenarios?{savedScenarios:true}:{}),...(v6?{sessionControl:true}:{}),publishableKey:v.publishableKey,storage:v.storage===null?null:Object.freeze({...v.storage}),admission:v.admission===null?null:Object.freeze({...v.admission}),roles:Object.freeze(roles)});
 }
 

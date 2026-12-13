@@ -1,3 +1,4 @@
+import { GAME_BRAND } from "./erafieldVersion.js";
 import React, { useEffect, useRef, useState } from "react";
 import { translateNow } from "./translator.js";
 import { reduceMotionEnabled } from "./mapSettings.js";
@@ -35,7 +36,7 @@ export default function LivingMosaicStartup({ libraryReady, onComplete }) {
     <div className="ef-startup" data-startup-screen="" data-no-translate=""
       data-intro-visible={visible ? "" : undefined} data-reduced-motion={still ? "" : undefined}>
       <div ref={identityRef} className="ef-startup-identity">
-        <img src="/logo.png" alt="" width="128" height="128" />
+        <img src={GAME_BRAND.largeLogoUrl} alt="" width="128" height="128" />
         <div className="ef-wordmark">erafield</div>
       </div>
       {!libraryReady && <div className="ef-startup-status" role="status" aria-live="polite">

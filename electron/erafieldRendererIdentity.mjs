@@ -1,5 +1,6 @@
 // Identifies the selected renderer build, not a signature or integrity proof.
 import fs from "node:fs";
+import {gameBrandForVersion} from "../src/runtime/erafieldVersion.js";
 
 export function privateRendererKind(mode, env = {}) {
   if (mode === "erafield-desktop") return "desktop";
@@ -16,6 +17,10 @@ export function stampPrivateRendererHtml(html, kind, gameVersion) {
   if (!kind) return html;
   if (!["desktop", "web"].includes(kind) || !/<head\b[^>]*>/i.test(html) ||
       /erafield-private-renderer|erafield-game-version/i.test(html)) throw new Error("Invalid private renderer HTML.");
+  const brand=gameBrandForVersion(gameVersion);
+  if(brand.channel==="beta") {
+    html=html.replace(/<title>erafield<\/title>/, "<title>erafield Beta</title>").replace(/href="((?:\/play)?\/)icon-(16|32|48)\.png"/g, (_m,prefix,size)=>"href=\""+prefix+"branding/beta/erafield-beta-compact-"+size+".png\"").replace(/href="((?:\/play)?\/)icon-192\.png"/g,(_m,prefix)=>"href=\""+prefix+"branding/beta/erafield-beta-compact-256.png\"");
+  }
   return html.replace(/<head\b[^>]*>/i, head => head + "\n    " + marker(kind) + (gameVersion===undefined?"":"\n    "+versionMarker(gameVersion)));
 }
 

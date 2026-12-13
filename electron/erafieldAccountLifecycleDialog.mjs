@@ -3,7 +3,7 @@
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 const channel="erafield:account-lifecycle-dialog:action";
-const documentUrl=new URL("./erafieldAccountLifecycle.html",import.meta.url).href;
+const accountDocument=channel=>new URL(channel==="beta"?"./erafieldAccountLifecycleBeta.html":"./erafieldAccountLifecycle.html",import.meta.url).href;
 const preload=fileURLToPath(new URL("./erafieldAccountLifecyclePreload.cjs",import.meta.url));
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const email=v=>typeof v==="string"&&Buffer.byteLength(v,"utf8")<=320&&v.includes("@")&&v===v.trim()&&!/[\x00-\x20\x7f]/.test(v);
@@ -172,7 +172,9 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
  }
  return Object.freeze({dispatch,close,isPending:()=>pending!==null});
 }
-export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,session,parent,runtime,challenge,validateNewPassword,socialProviders=[],recoveryEnabled=false}={}){
+export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,session,parent,runtime,challenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,brandChannel="stable",icon}={}){
+ if(brandChannel!=="stable"&&brandChannel!=="beta")throw Error("Invalid account dialog brand.");
+ const documentUrl=accountDocument(brandChannel);
  if(typeof BrowserWindow!=="function"||typeof ipcMain?.handle!=="function"||typeof ipcMain?.removeHandler!=="function"||typeof session?.fromPartition!=="function"||typeof parent?.isDestroyed!=="function"||typeof challenge?.acquire!=="function")throw Error("Invalid production account dialog.");
  const isolated=session.fromPartition("erafield-account-lifecycle-"+randomUUID(),{cache:false});
  isolated.webRequest.onBeforeRequest((d,reply)=>reply({cancel:d.url!==documentUrl||d.method!=="GET"||d.resourceType!=="mainFrame"}));
@@ -196,7 +198,7 @@ export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,sessio
    const valid=event=>{try{return !disposed&&!finished&&win&&!win.isDestroyed()&&event?.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame&&event.senderFrame.url===documentUrl;}catch{return false;}};
    try{
     actions=createAccountLifecycleActions({runtime,acquireChallenge:signal=>challenge.acquire({parent:win,signal}),validateNewPassword,socialProviders,recoveryEnabled,onComplete:v=>{final=v;queueMicrotask(()=>state.close());}});
-    win=new BrowserWindow({parent,modal:true,title:"erafield | Account",width:500,height:640,minWidth:380,minHeight:420,resizable:true,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
+    win=new BrowserWindow({parent,modal:true,title:brandChannel==="beta"?"erafield Beta | Account":"erafield | Account",...(icon?{icon}:{}),width:500,height:640,minWidth:380,minHeight:420,resizable:true,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
      webPreferences:{session:isolated,preload,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false,devTools:false}});
     win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
     for(const n of ["will-navigate","will-redirect","will-attach-webview"])win.webContents.on(n,e=>e.preventDefault());

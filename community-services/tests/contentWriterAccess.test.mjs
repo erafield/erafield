@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {readFile,readdir} from 'node:fs/promises';
 import {randomUUID,createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {parseAdmissionAuthorityPolicy} from '../api/admissionAuthorityPolicy.mjs';
 import {createVerifiedAdmission} from '../api/verifiedAdmission.mjs';
 import {createAdmissionEvidenceStore} from '../contracts/admissionEvidenceStore.mjs';
 const issuer='https://dojiwnpjggufhpimpzmz.supabase.co/auth/v1',owner='erafield_migration_owner',role='erafield_content_writer';
@@ -184,12 +185,13 @@ test('candidate HTTP writer with real restricted SQL and persistent bytes: fail 
    const profile=JSON.parse(await readFile(new URL('../qa-fixtures/cp33-runtime-profile.json',import.meta.url)));
    const hold=JSON.parse(await readFile(new URL('../qa-fixtures/cp46-publication-policy-blocked.json',import.meta.url)));
    const inspectWorkshop=createWorkshopAdmissionInspector({db:clone,runtimeProfile:profile,paths:new Map(),policyProfile:hold,expectedPolicyProfileSha256:normalizePublicationPolicyProfile(hold).policyProfileSha256,permanentHoldProfile:hold,assess:()=>assert.fail('blocked fixture')});
-   evidenceStore=await createAdmissionEvidenceStore({root:e});
    const predicates={'workshop-technical':['fullTechnicalValidationVerified','nativeImportVerified'],'workshop-policy':['creatorAttestationVerified','rightsVerified'],'cloud-technical':['nativeProjectionVerified','nativeImportVerified'],'cloud-privacy':['credentialExclusionVerified']};
    const keys={},authorities={};for(const role of Object.keys(predicates)){const {publicKey,privateKey}=generateKeyPairSync('ed25519');keys[role]=privateKey;authorities[role]={spkiPem:publicKey.export({type:'spki',format:'pem'}),sha256:hash(publicKey.export({type:'spki',format:'der'})),validatorSha256:hash('fixture:'+role)};}
-   const admission=createVerifiedAdmission({runtimeProfile:profile,paths:new Map(),policyProfile:hold,expectedPolicyProfileSha256:normalizePublicationPolicyProfile(hold).policyProfileSha256,permanentHoldProfile:hold,authorities,evidenceStore,readEvidence:async({role,subjectSha256})=>{const evidence=Buffer.from('synthetic fixture only: '+role),now=Math.floor(Date.now()/1000),statement=Buffer.from(JSON.stringify({schema:'erafield-independent-admission/1',role,subjectSha256,validatorSha256:authorities[role].validatorSha256,evidenceSha256:hash(evidence),issuedEpoch:now,expiresEpoch:now+60,predicates:Object.fromEntries(predicates[role].map(k=>[k,true]))}));return {statement,signature:sign(null,statement,keys[role]),evidence};}});
+   const issued=Math.floor(Date.now()/1000),roles=Object.keys(predicates),policyBytes=Buffer.from(JSON.stringify({schema:'erafield-admission-authority-policy/1',authorities:roles.map(role=>({role,...authorities[role],notBefore:issued-60,notAfter:issued+3600,revokedAt:null})),active:Object.fromEntries(roles.map(role=>[role,authorities[role].sha256])),endpoints:Object.fromEntries(roles.map(role=>[role,'/run/erafield-issuers/'+role+'.sock']))})),authorityPolicy=parseAdmissionAuthorityPolicy(policyBytes,hash(policyBytes));
+   evidenceStore=await createAdmissionEvidenceStore({root:e,authorityPolicy});let offset=0,guardChecks=0,expireAfterWrite=false;
+   const admission=createVerifiedAdmission({authorityPolicy,clock:()=>Math.floor(Date.now()/1000)+offset,runtimeProfile:profile,paths:new Map(),policyProfile:hold,expectedPolicyProfileSha256:normalizePublicationPolicyProfile(hold).policyProfileSha256,permanentHoldProfile:hold,authorities,evidenceStore,readEvidence:async({role,subjectSha256})=>{const evidence=Buffer.from('synthetic fixture only: '+role),now=Math.floor(Date.now()/1000),statement=Buffer.from(JSON.stringify({schema:'erafield-independent-admission/1',role,subjectSha256,validatorSha256:authorities[role].validatorSha256,evidenceSha256:hash(evidence),issuedEpoch:now,expiresEpoch:now+60,predicates:Object.fromEntries(predicates[role].map(k=>[k,true]))}));return {statement,signature:sign(null,statement,keys[role]),evidence};}});
    let approved=false;
-   const writer=createContentWriterCoordinator({repository,sessionAuthority:authority,publicStore:pub,privateStore:priv,inspectWorkshop,assessCloud:async input=>{
+   const writer=createContentWriterCoordinator({repository,sessionAuthority:authority,publicStore:pub,privateStore:priv,inspectWorkshop,verifyAdmissionBinding:async(id,signal)=>{guardChecks++;if(expireAfterWrite&&guardChecks===2)offset=120;return admission.assertCurrentBinding(id,signal);},assessCloud:async input=>{
     const {binding,technical}=input;assert.equal(technical.structure.credentialExclusionVerified,false);
     if(approved)return admission.assessCloud(input);
     return {schema:'erafield-cloud-admission-assessment/1',...binding,validationEvidenceSha256:h,nativeProjectionVerified:false,credentialExclusionVerified:false,nativeImportVerified:false};
@@ -215,11 +217,20 @@ test('candidate HTTP writer with real restricted SQL and persistent bytes: fail 
    assert.equal((await req(attempt+'?x=1','GET')).status,400);
    assert.equal((await req(attempt,'GET',null,'qa.owner.token','application/json',{Cookie:'qa=x'})).status,403);
    assert.equal((await req(attempt,'GET',null,'not-a-token')).status,401);
-   assert.equal(priv.stats().objects,1);
+   assert.equal(priv.stats().objects,1);assert.equal(guardChecks,2);
+   // A second real SQL transaction mutates its revision then loses receipt
+   // freshness before COMMIT. It must roll back, not claim a saved revision.
+   const second=save(actor,first.scenarioId,first.versionId),secondMeta={requestId:randomUUID(),...Object.fromEntries(['campaignId','baseRevisionId','saveSha256','saveBytes','saveSchemaVersion','gameVersion','dependencyKind','scenarioId','scenarioVersionId'].map(k=>[k,second.r[k]]))};
+   const secondReserve=await (await req(prefix+'/reserve','POST',Buffer.from(JSON.stringify(secondMeta)))).json();assert.equal(secondReserve.phase,'reserved');
+   expireAfterWrite=true;guardChecks=0;
+   const stale=await req(prefix+'/'+secondReserve.revisionId+'/package','PUT',second.b,'qa.owner.token','application/zip');
+   assert.notEqual(stale.status,200);assert.equal(guardChecks,2);offset=0;expireAfterWrite=false;
+   const stillReserved=await (await req(prefix+'/attempts/'+secondMeta.requestId,'GET')).json();assert.equal(stillReserved.phase,'reserved');
+   assert.equal(priv.stats().objects,2); // staged orphan is not an admitted save
    // Read only from the disposable fixture after its restricted client is done.
    const auditDb=new PGlite({loadDataDir:await clone.dumpDataDir()});let row;
-   try{await auditDb.waitReady;assert.equal((await auditDb.query('SELECT current_user AS name')).rows[0].name,'postgres');row=(await auditDb.query('SELECT validation_sha256,outcome FROM erafield_private.cloud_revision_receipts WHERE revision_id=$1',[r.revisionId])).rows[0];}finally{await auditDb.close();}
-   assert.equal(row.outcome,'advanced');assert.equal(evidenceStore.stats().records,3);
+   try{await auditDb.waitReady;assert.equal((await auditDb.query('SELECT current_user AS name')).rows[0].name,'postgres');row=(await auditDb.query('SELECT validation_sha256,outcome FROM erafield_private.cloud_revision_receipts WHERE revision_id=$1',[r.revisionId])).rows[0];assert.equal((await auditDb.query('SELECT count(*)::int AS n FROM erafield_private.cloud_revision_receipts WHERE revision_id=$1',[secondReserve.revisionId])).rows[0].n,0);}finally{await auditDb.close();}
+   assert.equal(row.outcome,'advanced');assert.equal(evidenceStore.stats().records,6);
    const index=await evidenceStore.read(row.validation_sha256);assert.equal(index.bindingSha256,row.validation_sha256);
    const material=JSON.parse(index.bindingJson);assert.equal(material.binding.revisionId,r.revisionId);assert.equal(material.binding.saveSha256,hash(f.b));assert.equal(material.binding.ownerId,actor);
    assert.equal(hash(index.bindingJson),row.validation_sha256);assert.equal(JSON.parse(Buffer.from((await evidenceStore.read(index.technicalReceiptSha256)).statement,'base64')).role,'cloud-technical');

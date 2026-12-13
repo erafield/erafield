@@ -30,10 +30,10 @@ function stored(r,object,kind,input=null){
 function verifyStage(staged,receipt){
  check(staged?.receipt&&equal(staged.receipt,receipt),'CONTENT_STORAGE_INTEGRITY');
 }
-export function createContentWriterCoordinator({repository,sessionAuthority,publicStore,privateStore,inspectWorkshop,assessCloud}={}){
+export function createContentWriterCoordinator({repository,sessionAuthority,publicStore,privateStore,inspectWorkshop,assessCloud,verifyAdmissionBinding=null}={}){
  check(typeof repository?.withSession==='function'&&['resolve','isCurrent','currentWriteContext'].every(k=>typeof sessionAuthority?.[k]==='function')&&
  ['stageScenario','readScenario'].every(k=>typeof publicStore?.[k]==='function')&&['stageRevision','readRevision'].every(k=>typeof privateStore?.[k]==='function')&&
- isWorkshopAdmissionInspector(inspectWorkshop)&&typeof assessCloud==='function','INVALID_CONTENT_WRITER_CONFIG');
+ isWorkshopAdmissionInspector(inspectWorkshop)&&typeof assessCloud==='function'&&(verifyAdmissionBinding===null||typeof verifyAdmissionBinding==='function'),'INVALID_CONTENT_WRITER_CONFIG');
  let busy=false;
  const active=async run=>{check(!busy,'CONTENT_WRITER_BUSY');busy=true;try{return await run();}finally{busy=false;}};
  async function session(token,signal){
@@ -45,7 +45,8 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
  async function current({token,s,signal}){
   check(!signal?.aborted&&await sessionAuthority.isCurrent(token,s)===true&&!signal?.aborted,'SESSION_INVALID');
  }
- async function transaction(auth,run,mutation=false){
+ async function checkBinding(id,auth){if(verifyAdmissionBinding!==null)check(!auth.signal?.aborted&&await verifyAdmissionBinding(id,auth.signal)===true&&!auth.signal?.aborted,'ADMISSION_EVIDENCE_UNVERIFIED');}
+ async function transaction(auth,run,mutation=false,beforeCommit=null){
   const {token,s,signal}=auth;
   check(!signal?.aborted,'SESSION_INVALID');
   const c=await sessionAuthority.currentWriteContext(token,s);
@@ -53,7 +54,7 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
   let callbackFinished=false,result;
   try{
    result=await repository.withSession(c,async ops=>{
-    const v=await run(ops);await current(auth);callbackFinished=true;return v;
+    const v=await run(ops);await current(auth);if(beforeCommit)await beforeCommit();callbackFinished=true;return v;
    });
   }catch(e){if(mutation&&callbackFinished)throw error('WRITE_RECONCILIATION_REQUIRED');throw e;}
   try{await current(auth);}catch(e){if(mutation)throw error('WRITE_RECONCILIATION_REQUIRED');throw e;}
@@ -133,7 +134,7 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
    });
    check(initial.live,'RESERVATION_INACTIVE');
    const evidence=await inspectWorkshop(initial,bytes,signal);
-   await current(auth);
+   await current(auth);let newlyFinalized=false;
    return transaction(auth,async ops=>{
     const r=await lookup(ops,auth,'workshop',id);
     check(r&&immutable(initial,r,workshopIdentity),'RESERVATION_CHANGED');
@@ -145,10 +146,11 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
     const staged=await publicStore.stageScenario(r,bytes),receipt=stored(r,await publicStore.readScenario(r),'public',bytes);
     verifyStage(staged,receipt);await current(auth);
     const storageSha256=jsonHash({schema:'erafield-workshop-storage-binding/1',binding:pick(r,workshopIdentity),receipt});
-    const final=w(await ops.finalizeWorkshop(id,{...evidence,storageSha256}),auth);
+    await checkBinding(evidence.validationSha256,auth);await checkBinding(evidence.policySha256,auth);
+    const final=w(await ops.finalizeWorkshop(id,{...evidence,storageSha256}),auth);newlyFinalized=true;
     check(final.finalized&&immutable(final,r,workshopIdentity)&&final.currentVersionId===r.versionId,'INVALID_CONTENT_RESULT');
     return workshopResult(final);
-   },true);
+   },true,async()=>{if(newlyFinalized){await checkBinding(evidence.validationSha256,auth);await checkBinding(evidence.policySha256,auth);}});
   });
  }
  async function finalizeCloud(token,id,input,signal){
@@ -171,7 +173,7 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
    check(exact(p,proofKeys)&&p.schema==='erafield-cloud-admission-assessment/1'&&Object.keys(binding).every(k=>p[k]===binding[k])&&digest(p.validationEvidenceSha256)&&[p.nativeProjectionVerified,p.credentialExclusionVerified,p.nativeImportVerified].every(v=>v===true),'CLOUD_ADMISSION_UNVERIFIED');
    const proof=Object.freeze(pick(p,proofKeys));
    const validationSha256=jsonHash(cloudBindingMaterial(initial,technical,proof));
-   await current(auth);
+   await current(auth);let newlyFinalized=false;
    return transaction(auth,async ops=>{
     const r=await lookup(ops,auth,'cloud',id);
     check(r?.available&&immutable(initial,r,cloudIdentity),'RESERVATION_CHANGED');
@@ -181,10 +183,11 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
     const staged=await privateStore.stageRevision(r,bytes),receipt=stored(r,await privateStore.readRevision(r),'private',bytes);
     verifyStage(staged,receipt);await current(auth);
     const storageSha256=jsonHash({schema:'erafield-cloud-storage-binding/1',binding:pick(r,cloudIdentity),receipt});
-    const final=c(await ops.finalizeCloud(id,{sha256:r.saveSha256,bytes:r.saveBytes,validationSha256,storageSha256,presentation}),auth);
+    await checkBinding(validationSha256,auth);
+    const final=c(await ops.finalizeCloud(id,{sha256:r.saveSha256,bytes:r.saveBytes,validationSha256,storageSha256,presentation}),auth);newlyFinalized=true;
     check(final.available&&['advanced','conflict'].includes(final.outcome)&&immutable(final,r,cloudIdentity),'INVALID_CONTENT_RESULT');
     return cloudResult(final);
-   },true);
+   },true,async()=>{if(newlyFinalized)await checkBinding(validationSha256,auth);});
   });
  }
  return Object.freeze({reserveWorkshop,reserveCloud,attempt,expect,finalizeWorkshop,finalizeCloud});

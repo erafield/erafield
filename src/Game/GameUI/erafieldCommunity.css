@@ -471,3 +471,7 @@
 .ef-community[data-atlas-landing] .ef-atlas-version-activity>section[aria-label='Public reviews'] { padding:1rem 0; border-top:1px solid var(--ef-border); width:100%; align-items:stretch; }
 .ef-community[data-atlas-landing] .ef-atlas-version-activity form { width:100%; min-width:0; display:grid; gap:.6rem; }
 @container ef-hub (max-width:760px){.ef-community[data-atlas-landing] .ef-atlas-version-activity{grid-template-columns:minmax(0,1fr);}}
+/* Keep empty-state reading width and search controls bounded on ultrawide displays. */
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-browse-heading { max-width:94rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-empty { max-width:72rem; }
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-workshop { max-width:94rem; }

@@ -1,4 +1,5 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import { ErafieldVersionStamp } from "./ErafieldVersion.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -468,16 +469,16 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
     {/* The mark opens the history of the game's updates (updates/UpdateHistory.jsx). */}
     <button
       aria-label="Update history"
-      className="oh-tap oh-menu-rail-brand"
+      className="oh-tap oh-menu-rail-brand" data-channel={GAME_BRAND.channel}
       onClick={onOpenHistory}
       title="Update history: inherited Open Historia archive"
       type="button"
     >
       <div className="oh-menu-rail-mark">
-        <img alt="" src="/logo.png" />
+        <img alt="" src={GAME_BRAND.logoUrl} />
       </div>
       <div className="oh-menu-rail-name ef-wordmark" data-no-translate="">
-        erafield
+        {GAME_BRAND.name}
       </div>
     </button>
     <div className="oh-menu-rail-divider" />
@@ -1335,7 +1336,7 @@ const MenuRow = ({ action, children, description, emptyText, icon, title, layout
           {cards[0]}
         </div>
       ) : (
-        <div className={layout === "recent" ? "oh-menu-recent-strip" : undefined} style={isMobile
+        <div className={layout === "recent" ? "oh-menu-recent-strip" : undefined} style={PRIVATE_BUILD && layout === "recent" ? undefined : isMobile
           ? { display: "flex", gap: "0.9rem", overflowX: "auto", paddingBottom: "0.35rem", scrollbarWidth: "thin" }
           : { display: "grid", gap: "1rem", gridTemplateColumns: LIBRARY_GRID_TEMPLATE }}>
           {children}
@@ -4325,9 +4326,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               padding: "0 0.75rem",
             }}
           >
-            <img alt="erafield" data-no-translate="" src="/logo.png" style={{ borderRadius: "7px", flexShrink: 0, height: "1.85rem", width: "1.85rem" }} />
+            <img alt="erafield" data-no-translate="" src={GAME_BRAND.logoUrl} style={{ borderRadius: "7px", flexShrink: 0, height: "1.85rem", width: "1.85rem" }} />
             <div style={{ minWidth: 0, lineHeight: 1.15 }}>
-              <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.72rem", fontWeight: 850 }} className="ef-wordmark" data-no-translate="">erafield</div>
+              <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.72rem", fontWeight: 850 }} className="ef-wordmark" data-no-translate="">{GAME_BRAND.name}</div>
               <div style={{ color: "rgba(226,226,229,0.42)", fontSize: "0.6rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summaryText}</div>
             </div>
           </div>
@@ -4972,7 +4973,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               >
                 {/* On a phone too, the mark opens the history of the game's updates. */}
                 <button aria-label="Update history" className="oh-tap" onClick={() => setHistoryOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title="Update history: inherited Open Historia archive" type="button">
-                  <img alt="" src="/logo.png" style={{ display: "block", height: "1.85rem", width: "1.85rem" }} />
+                  <img alt="" src={GAME_BRAND.logoUrl} style={{ display: "block", height: "1.85rem", width: "1.85rem" }} />
                 </button>
                 {MENU_TABS.map((tab) => (
                   <button
@@ -5085,7 +5086,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               cloudController && cabinetCloud ? <ErafieldCommunityWorkbench key="cabinet-cloud" controller={cloudController} cabinetOnly initialUploadGameId={cabinetCloud.gameId} onOpenGames={backToLocalCampaigns} /> : <>
               {loaded && visibleGames.length === 0 && archivedGames.length === 0 ? (
                 <div className="oh-menu-empty" style={{ alignItems: "flex-start", display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "15rem", textAlign: "left" }}>
-                  <img alt="" src="/logo.png" style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
+                  <img alt="" src={GAME_BRAND.logoUrl} style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
                   <div style={{ fontSize: "1.5rem", fontWeight: 800, letterSpacing: "-0.02em" }}>No games yet</div>
                   <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.95rem", lineHeight: 1.6, margin: "0.6rem 0 1.6rem", maxWidth: "26rem" }}>
                     Start a new game from one of your scenarios, or grab new scenarios from the community first.

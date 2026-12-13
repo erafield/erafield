@@ -34,3 +34,14 @@ export function gameBuildDiagnostic(identity = GAME_BUILD) {
   const clean = normalizeGameBuildIdentity(identity);
   return clean ? JSON.stringify(clean,null,2) : "";
 }
+const stableBrand = Object.freeze({channel:"stable",name:"erafield",logoPath:"logo.png",largeLogoPath:"logo.png"});
+const betaBrand = Object.freeze({channel:"beta",name:"erafield Beta",logoPath:"branding/beta/erafield-beta-compact-256.png",largeLogoPath:"branding/beta/erafield-beta-label-512.png"});
+export function gameBrandForVersion(version) {
+  return parseGameVersion(version)?.channel === "beta" ? betaBrand : stableBrand;
+}
+export function gameBrandForIdentity(identity = GAME_BUILD) {
+  return gameBrandForVersion(normalizeGameBuildIdentity(identity)?.gameVersion);
+}
+const brand = gameBrandForIdentity();
+const brandBase = typeof import.meta.env === "undefined" ? "/" : import.meta.env.BASE_URL || "/";
+export const GAME_BRAND = Object.freeze({...brand,logoUrl:brandBase+brand.logoPath,largeLogoUrl:brandBase+brand.largeLogoPath});

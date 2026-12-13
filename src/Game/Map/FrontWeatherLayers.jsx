@@ -18,7 +18,6 @@
 // same on every screen of a shared game); before the first turn it is worked
 // out here as the turn would (runtime/zoneWeather.js), from this game's own id.
 
-import { MIDNIGHT_PRESENTATION } from "./physicalAtlas.js";
 import React, { useEffect, useMemo } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { useLibraryState } from "../../runtime/library.js";
@@ -49,8 +48,6 @@ const STRENGTH = ["get", "strength"];
 const PATTERN_OPACITY = ["interpolate", ["linear"], ["zoom"], 3, ["*", 0.95, STRENGTH], 7, ["*", 0.8, STRENGTH], 10, ["*", 0.55, STRENGTH]];
 const WASH_OPACITY = ["interpolate", ["linear"], ["zoom"], 3, ["*", ["get", "washOpacity"], STRENGTH], 10, ["*", 0.6, ["get", "washOpacity"], STRENGTH]];
 // The second and third of a weather's tiles, by the first's id.
-const MIDNIGHT_PATTERN_OPACITY = ["interpolate", ["linear"], ["zoom"], 3, ["*", MIDNIGHT_PRESENTATION.weatherPattern[0], STRENGTH], 7, ["*", MIDNIGHT_PRESENTATION.weatherPattern[1], STRENGTH], 10, ["*", MIDNIGHT_PRESENTATION.weatherPattern[2], STRENGTH]];
-const MIDNIGHT_WASH_OPACITY = ["interpolate", ["linear"], ["zoom"], 3, ["*", MIDNIGHT_PRESENTATION.weatherWash, ["get", "washOpacity"], STRENGTH], 10, ["*", 0.6 * MIDNIGHT_PRESENTATION.weatherWash, ["get", "washOpacity"], STRENGTH]];
 const PATTERN_LAYERS = [["get", "pattern"], ["concat", ["get", "pattern"], "-b"], ["concat", ["get", "pattern"], "-c"]];
 
 // Every picture the weather may ask for, by its id: each weather's three tiles.
@@ -63,7 +60,7 @@ const provide = (map, id) => {
   } catch { /* the map is between styles: asked again when the next one has loaded */ }
 };
 
-const FrontWeatherLayers = ({ midnight = false }) => {
+const FrontWeatherLayers = () => {
   const { current: mapRef } = useMap();
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const switchedOn = useMapSettingDefaultOn(MAP_SETTING_KEYS.seasonsWeather);
@@ -110,7 +107,7 @@ const FrontWeatherLayers = ({ midnight = false }) => {
         filter={["has", "wash"]}
         paint={{
           "fill-color": ["get", "wash"],
-          "fill-opacity": midnight ? MIDNIGHT_WASH_OPACITY : WASH_OPACITY,
+          "fill-opacity": WASH_OPACITY,
           "fill-antialias": false,
         }}
       />
@@ -118,19 +115,19 @@ const FrontWeatherLayers = ({ midnight = false }) => {
         id="fronts-weather-pattern"
         type="fill"
         filter={["has", "pattern"]}
-        paint={{ "fill-pattern": PATTERN_LAYERS[0], "fill-opacity": midnight ? MIDNIGHT_PATTERN_OPACITY : PATTERN_OPACITY, "fill-antialias": false }}
+        paint={{ "fill-pattern": PATTERN_LAYERS[0], "fill-opacity": PATTERN_OPACITY, "fill-antialias": false }}
       />
       <Layer
         id="fronts-weather-pattern-b"
         type="fill"
         filter={["has", "pattern"]}
-        paint={{ "fill-pattern": PATTERN_LAYERS[1], "fill-opacity": midnight ? MIDNIGHT_PATTERN_OPACITY : PATTERN_OPACITY, "fill-antialias": false }}
+        paint={{ "fill-pattern": PATTERN_LAYERS[1], "fill-opacity": PATTERN_OPACITY, "fill-antialias": false }}
       />
       <Layer
         id="fronts-weather-pattern-c"
         type="fill"
         filter={["has", "pattern"]}
-        paint={{ "fill-pattern": PATTERN_LAYERS[2], "fill-opacity": midnight ? MIDNIGHT_PATTERN_OPACITY : PATTERN_OPACITY, "fill-antialias": false }}
+        paint={{ "fill-pattern": PATTERN_LAYERS[2], "fill-opacity": PATTERN_OPACITY, "fill-antialias": false }}
       />
     </Source>
   );

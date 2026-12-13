@@ -1258,7 +1258,7 @@ test("the files are the game's own, beside the page in every build", () => {
 test("it is on unless the player turns it off, and Settings says whose music it is", () => {
   const settings = read("src/Game/GameUI/settings.jsx");
   assert.ok(settings.includes("ambientMusic: getMapSettingDefaultOn(MAP_SETTING_KEYS.ambientMusic),"));
-  assert.ok(read("src/runtime/ambientMusic.js").includes("export const musicEnabled = () => !PRIVATE_BUILD && getMapSettingDefaultOn(MAP_SETTING_KEYS.ambientMusic);"));
+  assert.ok(read("src/runtime/ambientMusic.js").includes("export const musicEnabled = () => getMapSettingDefaultOn(MAP_SETTING_KEYS.ambientMusic);"));
   assert.equal(typeof MAP_SETTING_KEYS.ambientMusic, "string");
   assert.equal(typeof MAP_SETTING_KEYS.musicVolume, "string");
   // The licence's condition: the titles, the author, the licence, and where they are from.

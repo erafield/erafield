@@ -36,7 +36,7 @@ test("Government Finances uses canonical history and navigates to the actual rec
  assert.match(finance,/showEventOnTimeline\(source.id\)/);
  assert.match(finance,/history\?\.slice\(0,historyLimit\)/);
  assert.match(projects,/setFinanceFocus\(previous=>\(\{id,serial:/);
- assert.match(projects,/useState\(Boolean\(financeFocus \|\| inspector\)\)/);
+ assert.match(projects,/useState\(Boolean\(financeFocus\)\)/);
  const adviser=read("../AI/main.jsx");
  const minister=adviser.indexOf("async function buildAdvisorSystemPrompt");
  const scope=adviser.slice(minister,adviser.indexOf("const directives = [",minister));

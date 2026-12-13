@@ -1,10 +1,5 @@
 /*! Open Historia — map feature (city/structure) selection UI © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import React, { useEffect, useRef, useState } from "react";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import AtlasIcon from "../GameUI/AtlasIcon.jsx";
-import { useUnseenEventIds } from "../GameUI/useUnseenEvents.js";
-import { showEventOnTimeline } from "../GameUI/turnReveal.js";
-import "../GameUI/atlasInspectors.css";
+import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMap } from "react-map-gl/maplibre";
 import { getWorldStateSnapshot, useWorldState } from "../Map/useWorldState.js";
@@ -17,7 +12,7 @@ import { APP_HEIGHT, MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_T
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { dismissRegionPopup, onRegionSelected } from "./Regions.jsx";
 import { dismissUnitPopup } from "./Units.jsx";
-import { clampAnchoredCardLeft, clampAnchoredCardTop, isSameFeatureSelection, useCardScreenPos } from "./mapCards.js";
+import { isSameFeatureSelection, useCardScreenPos } from "./mapCards.js";
 import { useEventsById } from "./eventLookup.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { markerFamilyOf } from "../../runtime/markerFamily.js";
@@ -166,8 +161,6 @@ const FeaturePopup = () => {
   // Why the host did not settle the structure (a shared game), said in the card
   // where the player pressed Accept.
   const [settleError, setSettleError] = useState("");
-  const bodyRef=useRef(null);
-  const [bodyHeight,setBodyHeight]=useState(0);
   const { current: map } = useMap();
   const { markers } = useWorldState();
 
@@ -227,22 +220,13 @@ const FeaturePopup = () => {
     if (dismissing && !asSheet && !screenPos) finishDismiss();
   }, [dismissing, asSheet, screenPos]);
 
-  const floating=Boolean(PRIVATE_BUILD && selection && !asSheet && screenPos);
-  useEffect(()=>{
-    const body=bodyRef.current;if(!floating||!body)return undefined;
-    const measure=()=>setBodyHeight(body.offsetHeight);
-    const frame=window.requestAnimationFrame(measure);
-    const observer=typeof ResizeObserver==="function"?new ResizeObserver(measure):null;observer?.observe(body);
-    window.addEventListener("resize",measure);
-    return()=>{window.cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener("resize",measure);};
-  },[floating,animKey]);
   // Hook order must not depend on the selection — called before any return.
   const ownerName = useCountryDisplayName(liveMarker?.ownerCode || selection?.ownerCode || "");
   // The last two events that built or changed a structure, newest first, read
   // through the cache the unit card shares (eventLookup.js).
-  const sourceIds=Array.isArray(liveMarker?.sourceEventIds)?liveMarker.sourceEventIds.slice(-2).reverse():[];
-  const unseenEvents=useUnseenEventIds();
-  const sourceEvents=useEventsById(sourceIds).filter(event=>sourceIds.includes(event.id)&&!unseenEvents.has(event.id));
+  const sourceEvents = useEventsById(
+    Array.isArray(liveMarker?.sourceEventIds) ? liveMarker.sourceEventIds.slice(-2).reverse() : [],
+  );
 
   // On a phone the card and a bottom panel would share one spot at the
   // bottom of the screen, the card underneath: it tells the HUD it opened,
@@ -273,7 +257,7 @@ const FeaturePopup = () => {
   const population = Number(feature.population);
   const statusMeta = markerStatusMeta(feature.status);
 
-  const POPUP_WIDTH = PRIVATE_BUILD ? Math.min(320,window.innerWidth-16) : 220;
+  const POPUP_WIDTH = 220;
 
   // From a city or structure to the region under it, as a click on that
   // region would open it (Nations.jsx hands over the region's selection).
@@ -291,43 +275,40 @@ const FeaturePopup = () => {
       style={{
         position: "fixed",
         ...(asSheet ? (isMobile ? SHEET_PLACEMENT : SIDEWAYS_SHEET_PLACEMENT) : {
-          left: PRIVATE_BUILD ? clampAnchoredCardLeft(screenPos.x,POPUP_WIDTH,window.innerWidth) : screenPos.x - POPUP_WIDTH / 2,
-          top: PRIVATE_BUILD ? clampAnchoredCardTop(screenPos.y,bodyHeight+9,window.innerHeight) : screenPos.y - 14,
+          left: screenPos.x - POPUP_WIDTH / 2,
+          top: screenPos.y - 14,
           width: `${POPUP_WIDTH}px`,
         }),
         zIndex: 21,
         pointerEvents: dismissing ? "none" : "auto",
         animation: dismissing
-          ? `${asSheet || PRIVATE_BUILD ? "featureSheetFadeOut" : "featurePopupFadeOut"} 0.18s cubic-bezier(0.4, 0, 1, 1) both`
-          : `${asSheet || PRIVATE_BUILD ? "featureSheetFadeIn" : "featurePopupFadeIn"} 0.22s cubic-bezier(0.22, 1, 0.36, 1) both`,
+          ? `${asSheet ? "featureSheetFadeOut" : "featurePopupFadeOut"} 0.18s cubic-bezier(0.4, 0, 1, 1) both`
+          : `${asSheet ? "featureSheetFadeIn" : "featurePopupFadeIn"} 0.22s cubic-bezier(0.22, 1, 0.36, 1) both`,
         fontFamily: "sans-serif",
       }}
     >
       <div
-        ref={bodyRef}
-        data-ef-map-inspector={PRIVATE_BUILD ? (isCity?"city":"structure") : undefined}
-        inert={PRIVATE_BUILD && dismissing ? true : undefined}
         style={{
           backgroundColor: "rgba(24, 24, 27, 0.96)",
           backdropFilter: "blur(4px)",
           WebkitBackdropFilter: "blur(4px)",
           borderRadius: "12px",
-          overflow: asSheet || PRIVATE_BUILD ? "auto" : "hidden",
-          maxHeight: asSheet ? (isMobile ? SHEET_MAX_HEIGHT : SIDEWAYS_SHEET_MAX_HEIGHT) : PRIVATE_BUILD ? "calc(100dvh - 2rem)" : undefined,
+          overflow: asSheet ? "auto" : "hidden",
+          maxHeight: asSheet ? (isMobile ? SHEET_MAX_HEIGHT : SIDEWAYS_SHEET_MAX_HEIGHT) : undefined,
           boxShadow: "0 8px 32px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.3)",
           border: "1px solid rgba(255,255,255,0.12)",
           color: "white",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "9px", padding: "10px 12px 8px" }}>
-          {PRIVATE_BUILD ? <span className="ef-feature-glyph"><AtlasIcon name={isCity?"settlement":markerFamilyOf(feature)}/></span> : <span style={{ fontSize: "1.5rem", lineHeight: 1 }}>
+          <span style={{ fontSize: "1.5rem", lineHeight: 1 }}>
             {isCity ? (feature.capital === "primary" ? "⭐" : "🏙") : emojiForStructure(feature)}
-          </span>}
+          </span>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div className={PRIVATE_BUILD?"ef-inspector-title":undefined} style={PRIVATE_BUILD?undefined:{fontWeight:700,fontSize:"13px",wordBreak:"break-word"}}>{feature.name}</div>
+            <div style={{ fontWeight: 700, fontSize: "13px", wordBreak: "break-word" }}>{feature.name}</div>
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "1px" }}>
               <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)" }}>
-                {PRIVATE_BUILD ? (isCity?kind:feature.kind||kind) : <>Map Feature · {kind}</>}
+                Map Feature · {kind}
               </span>
               {!isCity ? (
                 <span style={{
@@ -366,12 +347,12 @@ const FeaturePopup = () => {
           </button>
         </div>
 
-        <div className={PRIVATE_BUILD?"ef-feature-details":undefined} style={{ padding: "0 12px 10px" }}>
+        <div style={{ padding: "0 12px 10px" }}>
           {ownerName ? <DetailRow label="Owner" value={ownerName} /> : null}
           {Number.isFinite(population) && population > 0 ? (
             <DetailRow label="Population" value={population.toLocaleString()} />
           ) : null}
-          {!isCity && !PRIVATE_BUILD ? <DetailRow label="Status" value={statusMeta.label} /> : null}
+          {!isCity ? <DetailRow label="Status" value={statusMeta.label} /> : null}
           {feature.foundedAt ? <DetailRow label="Founded" value={feature.foundedAt} /> : null}
           {!isCity && feature.updatedDate && feature.updatedDate !== feature.foundedAt ? (
             <DetailRow label="Last changed" value={feature.updatedDate} />
@@ -384,7 +365,7 @@ const FeaturePopup = () => {
             <DetailRow
               label="Events"
               value={sourceEvents.map((event) => (
-                PRIVATE_BUILD ? <button type="button" className="ef-inspector-button" key={event.id} onClick={()=>{_dismiss?.();showEventOnTimeline(event.id);}}>{event.date ? `${(formatGameDateReadable(event.date) || event.date)} — ${event.title}` : event.title}</button> : <span key={event.id} style={{ display: "block" }}>
+                <span key={event.id} style={{ display: "block" }}>
                   {event.date ? `${(formatGameDateReadable(event.date) || event.date)} — ${event.title}` : event.title}
                 </span>
               ))}

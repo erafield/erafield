@@ -18,7 +18,7 @@
 // requiring two Latin letters is a safe "has words" test.
 export const isTranslatable = (text) => {
   const trimmed = String(text ?? "").trim();
-  return trimmed !== "erafield" && trimmed.length > 1 && trimmed.length < 3000 && /[A-Za-z]{2}/.test(trimmed);
+  return trimmed.length > 1 && trimmed.length < 3000 && /[A-Za-z]{2}/.test(trimmed);
 };
 
 // A numeric date ("1/8/2016", "2016-01-08") has no words, but is written

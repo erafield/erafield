@@ -22,10 +22,7 @@ test("approval assessment and executive succession survive native turn applicati
       politicalPressures:{issues:{cost_of_living:{salience:80,lean:100,strain:50,persistence:.9}}},
     }}},politicalSimulation:{lastProcessedDate:origin,lastProcessedRound:1}});
   const scenario=store.createScenario({name:"Approval QA"}).scenario.id;
-  const fixture = store.exportScenarioBundle(scenario);
-  fixture.data.world = opening;
-  fixture.data.game = {country, startDate:origin, gameDate:origin, round:1};
-  store.updateScenarioFromBundle(scenario,fixture);
+  store.updateScenario(scenario,{world:opening});
   const gameId=store.createGame({name:"Approval QA campaign",scenarioId:scenario,setActive:true}).game.id;
   const base={actions:[],chat:[],colors:{},events:[],game:{country,round:1,startDate:origin,gameDate:origin},world:opening};
   store.writeRuntimeTurnState(base);

@@ -111,10 +111,9 @@ export const dayPressure = ({ stations = [], blockaders = [], reach = 0, km, sea
   if (stations.length === 0 || blockaders.length === 0) return { pressure: 0, covered: 0 };
   let closed = 0;
   let covered = 0;
-  let icedCount = 0;
   for (const [lng, lat] of stations) {
     if (iced && iced(lng, lat)) {
-      icedCount += 1;
+      closed += 1;
       continue;
     }
     let weight = 0;
@@ -122,7 +121,6 @@ export const dayPressure = ({ stations = [], blockaders = [], reach = 0, km, sea
     if (weight > 0) covered += 1;
     closed += Math.min(1, weight / BLOCKADE_CLOSES);
   }
-  if (covered > 0) closed += icedCount;
   return { pressure: (seaShare * closed) / stations.length, covered: covered / stations.length };
 };
 

@@ -8,13 +8,11 @@ import { logDebugEvent } from "./debugLog.js";
 import { resolvePolityIdentity, resolveStockCountryCode } from "./polityIdentity.js";
 import { mergeStockAndDeclaredPolities } from "./countryList.js";
 import { WholeFileSource } from "./wholeFileSource.js";
-import { ChunkedPhysicalSource, physicalArchivePin } from "./chunkedPhysicalSource.js";
 import { isNativeBuild } from "./native/bridge.js";
 import { MAP_POLITIES_READY_EVENT, mapIsOpening } from "./mapReadiness.js";
 // What the game reads of a region: one reader with the map's checksum, which a shared game's guests are checked by.
 import { regionFactsOf } from "../../server/regionFacts.js";
 import { controlSessionUrl } from "./playerControlSession.js";
-import { loadNativeGeography,NATIVE_GEOGRAPHY,sha256Bytes } from "./nativeGeography.js";
 
 // v2: v1 could serve a stale archive forever (no freshness check), which
 // left months-old map data — countries missing their names — in every
@@ -73,8 +71,6 @@ const jsonHeadersFor = (payload) => ({
 const remoteValueCache = new Map();
 const remoteRequestCache = new Map();
 let runtimeAssetToken = "";
-let runtimeAssetGeneration=0;
-export const getRuntimeAssetGeneration=()=>runtimeAssetGeneration;
 let countryNameResolver = (name) => name;
 
 const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -593,7 +589,6 @@ let persistedCopiesSwept = false;
 export const setRuntimeAssetEndpoints = ({ token = "" } = {}) => {
   const nextToken = String(token ?? "").trim();
   const tokenMoved = nextToken !== runtimeAssetToken;
-  if(tokenMoved)runtimeAssetGeneration+=1;
 
   // Every JSON_URL carries ?v=<token>, and the value caches are keyed by that
   // full URL with no eviction, no cap and no TTL anywhere. When the token changes
@@ -862,8 +857,7 @@ const loadWholeArchive = async (url) => {
 };
 
 const createPmtilesArchive = (url) => {
-  const physical = BUILD_ENV.VITE_ERAFIELD_PRIVATE_WEB && physicalArchivePin(url);
-  const source = physical ? new ChunkedPhysicalSource(url, physical) : binaryValueCache.has(url)
+  const source = binaryValueCache.has(url)
     ? new MemorySource(url, binaryValueCache.get(url))
     : READ_ARCHIVES_WHOLE
       ? new WholeFileSource(url, loadWholeArchive)
@@ -1032,37 +1026,15 @@ export const readJson = async (url, { cache, defaultValue, force = false, signal
   // don't each fire their own network fetch. The shared request carries no
   // default: each caller falls back to its OWN below, so one that asked for
   // none is never handed another caller's empty default for a failed read.
-  if (signal?.aborted) {
-    if (defaultValue !== undefined) return clone ? cloneJsonFor(url, defaultValue) : defaultValue;
-    throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
-  }
-
   let request = jsonRequestCache.get(url);
   if (!request) {
-    // Keep the shared network request independent of any single caller's
-    // AbortSignal so one unmounting component never aborts another caller's read.
-    request = startJsonRequest(url, { store });
+    request = startJsonRequest(url, { signal, store });
     jsonRequestCache.set(url, request);
   }
 
   let value;
   try {
-    if (signal) {
-      value = await new Promise((resolve, reject) => {
-        const onAbort = () => reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
-        if (signal.aborted) { onAbort(); return; }
-        signal.addEventListener("abort", onAbort, { once: true });
-        request.then(
-          (result) => { signal.removeEventListener("abort", onAbort); resolve(result); },
-          (err) => { signal.removeEventListener("abort", onAbort); reject(err); },
-        );
-      });
-    } else {
-      value = await request;
-    }
-    if (store && !jsonValueCache.has(url) && !isNoStoreJsonUrl(url)) {
-      jsonValueCache.set(url, value);
-    }
+    value = await request;
   } catch (error) {
     if (defaultValue !== undefined) {
       // Serve the fallback but do NOT cache it — a transient failure must not
@@ -1074,13 +1046,14 @@ export const readJson = async (url, { cache, defaultValue, force = false, signal
   return clone ? cloneJsonFor(url, value) : value;
 };
 
-const startJsonRequest = (url, { store }) => {
+const startJsonRequest = (url, { signal, store }) => {
   const runtime=isMutableRuntimeJsonUrl(url);
   let request;
   request=(async () => {
     const fetchStartedAt = perfNow();
     const { response } = await fetchWithPersistence(url, {
       bypassPersistentCache: isMutableRuntimeJsonUrl(url),
+      signal,
     });
     const fetchElapsed = perfNow() - fetchStartedAt;
     if (fetchElapsed >= PERF_WARN_MS) {
@@ -1518,11 +1491,6 @@ export const primePmtilesArchive = (url, buffer) => {
 };
 
 export const warmPmtilesArchive = async (url, { signal } = {}) => {
-  const physical = BUILD_ENV.VITE_ERAFIELD_PRIVATE_WEB && physicalArchivePin(url);
-  if (physical) {
-    await getPmtilesArchive(url).getHeader();
-    return { fromCache: false, kind: "pmtiles", size: physical.bytes, url };
-  }
   if (binaryValueCache.has(url)) {
     return {
       fromCache: true,
@@ -1596,13 +1564,21 @@ export const loadRegionTileIdSet = async () => {
 
   regionTileIdSetPromiseKey = cacheKey;
   const promise = (async () => {
-    await warmPmtilesArchive(cacheKey);
-    const bytes=binaryValueCache.get(cacheKey);
-    if(!bytes||bytes.byteLength!==NATIVE_GEOGRAPHY.regionArchiveBytes||await sha256Bytes(bytes)!==NATIVE_GEOGRAPHY.regionArchiveSha256)throw new Error("Native region archive hash mismatch");
-    const metadata=await getPmtilesArchive(cacheKey).getMetadata();
-    if(metadata?.source_sha256!==NATIVE_GEOGRAPHY.sourceSha256)throw new Error("Native archive source mismatch");
-    const {regions}=await loadNativeGeography();
-    return new Set(regions.map(row=>row.id));
+    const pmtiles = getPmtilesArchive(PMTILES_ARCHIVES.regions);
+    const tileData = await pmtiles.getZxy(0, 0, 0);
+    if (!tileData?.data) return new Set();
+
+    const tile = await decodeVectorTile(tileData.data);
+    const layer = tile.layers.regions;
+    if (!layer) return new Set();
+
+    const ids = new Set();
+    for (let index = 0; index < layer.length; index += 1) {
+      const props = layer.feature(index).properties;
+      const id = props?.GID_1 || props?.gid_1 || props?.HASC_1 || props?.fid;
+      if (id != null && String(id)) ids.add(String(id));
+    }
+    return ids;
   })().catch((error) => {
     if (regionTileIdSetPromise === promise) {
       regionTileIdSetPromise = null;
@@ -1664,10 +1640,6 @@ export const getNationTags = async () => {
   return nationTagsPromise;
 };
 
-// Optional presentation consumers may join the already-started flag load,
-// but must not start a new asset read on the campaign-opening critical path.
-export const existingNationFlags = () => nationFlagsPromiseKey === JSON_URLS.flags ? nationFlagsPromise : null;
-
 export const getNationFlags = async ({ force = false } = {}) => {
   const cacheKey = JSON_URLS.flags;
 
@@ -1694,9 +1666,40 @@ export const loadCountryNames = async ({ force = false } = {}) => {
   countryNamesPromiseKey = cacheKey;
   const promise = (async () => {
     try {
-      let countries=[];
-      try{countries=(await loadNativeGeography()).countries.map(row=>({...row}));}
-      catch(error){console.warn("Native country catalogue unavailable; using declared campaign polities only",error);}
+      // The STOCK world's countries, from the tile archive — one of two sources,
+      // and the optional one. This used to return an empty catalog the moment the
+      // archive could not be read, before the world's own polities below had been
+      // looked at: a hand-drawn map, whose every country lives in polityOverrides,
+      // lost all of them to a missing tile file, and with them the country pickers,
+      // the map labels and every name a chat participant or a report holder is
+      // resolved against. (The same gap loadRegionCatalog had.) The archive is
+      // tried; the world's declared polities are always merged.
+      let layer = null;
+      try {
+        const pmtiles = getPmtilesArchive(PMTILES_ARCHIVES.countries);
+        const tileData = await pmtiles.getZxy(0, 0, 0);
+        const tile = tileData?.data ? await decodeVectorTile(tileData.data) : null;
+        layer = tile?.layers?.countries ?? null;
+      } catch (error) {
+        console.warn("The stock country tiles could not be read; the catalog carries this world's own polities only.", error);
+      }
+
+      const seen = new Map();
+      for (let index = 0; index < (layer ? layer.length : 0); index += 1) {
+        const props = layer.feature(index).properties;
+        const code = props?.GID_0 || props?.gid_0 || props?.ISO_A3 || props?.iso_a3 || "";
+        const name = resolveCountryDisplayName(
+          props?.Country || props?.NAME || props?.name || props?.COUNTRY,
+          code,
+        );
+        if (name && !seen.has(name)) {
+          seen.set(name, code);
+        }
+      }
+
+      const countries = Array.from(seen.entries())
+        .map(([name, code]) => ({ code, name }))
+        .sort((left, right) => left.name.localeCompare(right.name));
 
       try {
         const world = await readJson(JSON_URLS.world, { defaultValue: {} });
@@ -1942,11 +1945,8 @@ export const loadScenarioRegionCatalog = async ({ force = false } = {}) => {
 // or cached, so the active game's catalog is left as it was.
 export const buildRegionCatalogForMap = async (regionsGeojson) => {
   const seen = new Map();
-  if (regionsGeojson?.type === "FeatureCollection") {
-    mergeCustomRegionEntries(seen, compactCustomRegionEntries(customRegionRawEntries(regionsGeojson)));
-  } else {
-    await readStockRegionEntries(seen);
-  }
+  await readStockRegionEntries(seen);
+  mergeCustomRegionEntries(seen, compactCustomRegionEntries(customRegionRawEntries(regionsGeojson)));
   return sortedRegionCatalog(seen);
 };
 
@@ -1993,12 +1993,56 @@ export const loadTurnRestorePoint = async ({ fromDate, toDate } = {}) => {
   return snap?.state?.world && spans(snap) ? snap : null;
 };
 
-// Native stock identity is derived from the verified full authored source, never z0.
-const readStockRegionEntries = async seen => {
-  try{
-    const {regions}=await loadNativeGeography();
-    for(const entry of regions)if(!seen.has(entry.id))seen.set(entry.id,{...entry});
-  }catch(error){console.warn("Native region catalogue unavailable; using explicit campaign regions only",error);}
+// The stock world's regions into `seen` (id -> { country, countryCode, id,
+// name }), from the tile archive. Shared by the active game's catalog and by a
+// catalog built for any map (buildRegionCatalogForMap).
+const readStockRegionEntries = async (seen) => {
+  // The stock world's regions, from the tile archive — ONE of two sources,
+  // and the optional one. This used to return an empty catalog the moment
+  // the archive could not be read, before the scenario's own regions below
+  // had been looked at: a hand-drawn map with every region named in its
+  // geojson lost all of them to a missing tile file, and with them every
+  // lookup, every place name the engine reads, and every prompt's region
+  // list. The archive is tried; the scenario's geometry is always merged.
+  let layer = null;
+  try {
+    const pmtiles = getPmtilesArchive(PMTILES_ARCHIVES.regions);
+    const tileData = await pmtiles.getZxy(0, 0, 0);
+    const tile = tileData?.data ? await decodeVectorTile(tileData.data) : null;
+    layer = tile?.layers?.regions ?? null;
+  } catch (error) {
+    console.warn("The stock region tiles could not be read; the catalog carries the scenario's own regions only.", error);
+  }
+
+  for (let index = 0; index < (layer ? layer.length : 0); index += 1) {
+    const props = layer.feature(index).properties;
+    const id = props?.GID_1 || props?.gid_1 || props?.HASC_1 || props?.fid;
+    // A few GADM regions carry the literal placeholder "NA" as their name (England
+    // among them). Correct the known ones and treat the rest as nameless, so the
+    // `!name` skip below drops them instead of teaching the model a region called
+    // "NA" that it can never meaningfully transfer.
+    const name = resolveRegionName(id, props?.NAME_1 || props?.name_1 || props?.NAME || props?.name);
+    const countryCode = props?.GID_0 || props?.gid_0 || "";
+    const country = resolveCountryDisplayName(
+      props?.COUNTRY || props?.Country || props?.country,
+      countryCode,
+    );
+
+    if (!id || !name) {
+      continue;
+    }
+
+    const key = String(id);
+    if (!seen.has(key)) {
+      seen.set(key, {
+        country,
+        bakedOwner: country,
+        countryCode,
+        id: key,
+        name: String(name),
+      });
+    }
+  }
 };
 
 // A map's own regions over the stock ones: a drawn region is added, a stock one
@@ -2017,7 +2061,6 @@ const mergeCustomRegionEntries = (seen, customEntries) => {
       continue;
     }
     seen.set(id, {
-      ...entry,
       country: entry.country ? String(entry.country) : "",
       bakedOwner: String(entry.bakedOwner ?? entry.country ?? ""),
       countryCode: entry.countryCode ? String(entry.countryCode) : "",
@@ -2051,6 +2094,7 @@ export const loadRegionCatalog = async ({ force = false } = {}) => {
     try {
       const seen = new Map();
 
+      await readStockRegionEntries(seen);
 
       // Regions the stock tiles don't know — shapes DRAWN in the map editor
       // (reg_* ids) and seed-only regions — get their names from the active

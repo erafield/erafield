@@ -12,7 +12,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EDITOR_BASEMAPS, esriPreviewUrl } from "./basemaps.js";
-import { PRIVATE_BUILD } from "../runtime/privateBuild.js";
 import { BACKGROUND_ACCEPT, loadBackgroundFile, vectorLayerToGeoJSON } from "./customBackground.js";
 import { addBackgroundToLibrary, listBasemaps, deleteBasemap as deleteBasemapApi, getBasemapPayload } from "../runtime/basemapLibrary.js";
 import {
@@ -655,14 +654,13 @@ const BasemapPicker = ({
               {!browse && (
               <div style={{ marginBottom: "1.3rem" }}>
                 <div style={rowTitle}>Built-in basemaps</div>
-                {PRIVATE_BUILD && <div style={dim}>Private mode uses the bundled offline relief for these maps. Your authored map selection is retained.</div>}
                 <div style={rowScroll}>
                   {EDITOR_BASEMAPS.map((b) => (
                     <BasemapCard
                       key={b.id}
                       title={b.label}
-                      imageUrl={PRIVATE_BUILD ? "/offline-relief/0/0/0.jpg" : esriPreviewUrl(b.service)}
-                      imageFilter={PRIVATE_BUILD ? undefined : b.previewFilter}
+                      imageUrl={esriPreviewUrl(b.service)}
+                      imageFilter={b.previewFilter}
                       active={builtinInScenario(b.id)}
                       activeLabel={startingBuiltin(b.id) ? "★ Starting map" : "✓ In this scenario"}
                       onClick={() => onAddBuiltin?.(b.id)}

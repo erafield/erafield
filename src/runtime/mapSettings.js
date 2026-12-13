@@ -21,8 +21,6 @@ export const MAP_SETTING_KEYS = {
     // pick is kept apart, per game (runtime/basemapPick.js).
     defaultBasemap: "map_basemap_default",
     defaultBasemapOn: "map_basemap_default_on",
-    physicalAtlas: "map_physical_atlas",
-    renderQuality: "map_render_quality",
     displayMode: "display_window_mode",
     mapMode: "map_mode",
     // Empty/unset means "use the scenario author's label font" (world.labelFont,
@@ -245,8 +243,6 @@ export function getMapSettingValue(key, fallback = "") {
 // them; an empty value is the scenario author's choice.
 const VALUE_SETTING_LABELS = {
     [MAP_SETTING_KEYS.defaultBasemap]: "Default basemap",
-    [MAP_SETTING_KEYS.physicalAtlas]: "Physical atlas",
-    [MAP_SETTING_KEYS.renderQuality]: "Map rendering quality",
     [MAP_SETTING_KEYS.labelFont]: "Label font",
     [MAP_SETTING_KEYS.polityLabelMaxZoom]: "Polity name visibility",
     [MAP_SETTING_KEYS.musicVolume]: "Music volume",

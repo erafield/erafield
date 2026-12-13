@@ -57,10 +57,8 @@ const runLaunchUpdate = async ({
 
   let result;
   try {
-    const checkPromise = Promise.resolve(updater.checkForUpdates());
-    checkPromise.catch(() => {});
     result = await Promise.race([
-      checkPromise,
+      Promise.resolve(updater.checkForUpdates()),
       new Promise((resolve) => setTimer(() => resolve("timeout"), checkTimeoutMs)),
     ]);
   } catch (error) {
@@ -84,13 +82,9 @@ const runLaunchUpdate = async ({
   const onProgress = (progress) => send({ version, percent: percentOf(progress) });
   updater.on("download-progress", onProgress);
   try {
-    const downloadPromise = Promise.resolve(updater.downloadUpdate()).then(() => "downloaded");
-    downloadPromise.catch(() => {});
-    const laterPromise = Promise.resolve(waitForLater()).then(() => "later");
-    laterPromise.catch(() => {});
     const outcome = await Promise.race([
-      downloadPromise,
-      laterPromise,
+      Promise.resolve(updater.downloadUpdate()).then(() => "downloaded"),
+      Promise.resolve(waitForLater()).then(() => "later"),
     ]);
     if (outcome === "later") {
       log("info", "updater.launchLater", version);

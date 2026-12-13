@@ -18,7 +18,6 @@ import { nameId } from "./nameId.js";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 import { DATA_DIR } from "./dataDir.js";
-import { writeJsonAtomic } from "./fsAtomic.js";
 const DOCS_DIR = path.join(DATA_DIR, "mapeditor-documents");
 const MANIFEST_PATH = path.join(DATA_DIR, "mapeditor-manifest.json");
 
@@ -35,7 +34,8 @@ const readJson = (target, fallback) => {
 };
 
 const writeJson = (target, value) => {
-  writeJsonAtomic(target, value);
+  ensureDir(path.dirname(target));
+  fs.writeFileSync(target, JSON.stringify(value));
 };
 
 // A map's id, from its name by the game's one rule for an id made from a name

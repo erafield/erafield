@@ -25,19 +25,17 @@ import {
   normalizeUnitEntry,
   recenterPatrolOrders,
   UNIT_TYPES,
-  UNIT_STATUSES,
 } from "../../runtime/gameState.js";
 import { activeWars } from "../../runtime/gameFeatures.js";
 import { wrapLng } from "../../runtime/unitMotion.js";
-import { normalizeUnitTypes, unitTypeOf, mayFieldUnitType } from "../../runtime/unitTypes.js";
+import { normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
 import { TURN_RUNNING_NOTE, isSimulationBusy, beginSimulation, endSimulation } from "../AI/simulationStatus.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { playerWriteOptions } from "../../runtime/playerControlActions.js";
-import { assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { actorOwnerResolver } from "../../runtime/playerControlOwnership.js";
-import { buildOwnerAliasMap, createOwnerResolver, ownerIdentityKey } from "../../runtime/ownerNames.js";
+import { ownerIdentityKey } from "../../runtime/ownerNames.js";
 import { removeOrderFrom } from "../../runtime/actionEdit.js";
-import { inSharedGame, isSharedMultiplayerSession, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
+import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { ORDER_MAX_CHARS } from "../../multiplayer/game/messages.js";
 
 // A turn reads world.json when it starts and writes it back whole when it
@@ -57,18 +55,6 @@ let units = [];
 let pendingOrders = [];
 let playerCode = "";
 let actorGame = null;
-let campaignEpoch = 0;
-let worldAdopted = false;
-// Read-side alias projection of the adopted world; not a new ownership store.
-let unitOwnerAliases = new Map();
-let resolveUnitOwner = createOwnerResolver(unitOwnerAliases);
-const adoptUnitOwnerAliases = world => {
-  const next = buildOwnerAliasMap(world?.polityOverrides);
-  if (next.size === unitOwnerAliases.size && [...next].every(([key, owner]) => unitOwnerAliases.get(key) === owner)) return false;
-  unitOwnerAliases = next;
-  resolveUnitOwner = createOwnerResolver(next);
-  return true;
-};
 let round = 1;
 let gameDate = "";
 let allowedUnitTypes = null; // null = all types allowed; else the scenario's whitelist
@@ -123,32 +109,6 @@ export const getPendingUnitOrders = () => ordersOverride ?? pendingOrders;
 export const getUnitOrder = (unitId) =>
   (ordersOverride ?? pendingOrders).find((order) => order.unitId === unitId) ?? null;
 export const getPlayerCode = () => playerCode;
-const matchesUnitActor = (unit, actor, resolve) => {
-  const owner = ownerIdentityKey(resolve(unit?.ownerCode));
-  return Boolean(owner) && owner === ownerIdentityKey(resolve(actor));
-};
-// Same canonical comparison as the mutation fence; only classifies admitted rows.
-export const partitionUnitOwnership = (rows, actor, resolve) => {
-  const myUnits = [], otherUnits = [];
-  for (const unit of rows) (matchesUnitActor(unit, actor, resolve) ? myUnits : otherUnits).push(unit);
-  return { myUnits, otherUnits };
-};
-export const getUnitOwnershipView = () => partitionUnitOwnership(actorGame && worldAdopted ? getUnits() : [], playerCode, resolveUnitOwner);
-export const getUnitOwnerCode = unit => resolveUnitOwner(unit?.ownerCode);
-export const getUnitOwnerKey = unit => ownerIdentityKey(getUnitOwnerCode(unit));
-export const pendingPlayerFormation = unit => unit?.status==="pending" && unit?.source==="player";
-// Capture the exact admitted row and its campaign/actor clock; no writer can
-// reinterpret a selected ID against a later campaign or historical reveal.
-export const unitAdminContextKey = () => JSON.stringify([campaignEpoch,getLibraryState()?.activeGameId,playerCode,actorGame?.playerControl?.revision??0,round,gameDate]);
-export const unitAdminReadOnly = () => !actorGame || !worldAdopted || unitsOverride!==null || isSharedMultiplayerSession();
-// Normalization supplies missing legacy timestamps on read. A timestamp-only
-// touch is not a semantic edit and must not make legacy formations uneditable.
-const unitSnapshot = unit => JSON.stringify(Object.fromEntries(Object.keys(unit??{}).filter(key=>key!=="createdAt"&&key!=="updatedAt").sort().map(key=>[key,unit[key]])));
-export const captureUnitAdminTarget = unit => {
-  if (unitAdminReadOnly() || pendingPlayerFormation(unit) || !unit?.id || units.filter(row=>row.id===unit.id).length!==1 || unitSnapshot(units.find(row=>row.id===unit.id))!==unitSnapshot(unit)) return null;
-  try {return {id:unit.id,context:unitAdminContextKey(),snapshot:unitSnapshot(unit),writeOptions:currentActorOptions()};} catch {return null;}
-};
-export const unitAdminTargetCurrent = target => Boolean(target && !unitAdminReadOnly() && target.context===unitAdminContextKey() && units.filter(row=>row.id===target.id).length===1 && !pendingPlayerFormation(units.find(row=>row.id===target.id)) && unitSnapshot(units.find(row=>row.id===target.id))===target.snapshot);
 // The scenario's allowed deployable troop types, or null when unrestricted.
 // The scenario's allowed types, less what its wars are fought without (the Wars feature: no air units, no navies).
 // null when every type is allowed.
@@ -175,15 +135,9 @@ export const clearInteractionMode = () => setInteractionMode({ kind: "idle" });
 // click on the next map deployed the other save's unit there — an air wing in
 // 1200 AD — past that scenario's allowed types.
 const onActiveGameChanged = () => {
-  campaignEpoch+=1;
-  actorGame=null;playerCode="";worldAdopted=false;
-  units=[];pendingOrders=[];unitTypes=[];allowedUnitTypes=null;
-  unitsOverride=null;ordersOverride=null;
-  adoptUnitOwnerAliases(null);
-  // Even an idle mode must get a new identity: an in-flight failed map click
-  // must not re-arm the previous campaign after the switch.
-  clearInteractionMode();
-  if(syncRefCount>0 && !busy) void bootstrap();
+  actorGame=null;
+  playerCode="";
+  if (interactionMode.kind !== "idle") clearInteractionMode();
 };
 if (typeof window !== "undefined") {
   window.addEventListener("oh:active-game-changed", onActiveGameChanged);
@@ -206,10 +160,7 @@ const sameUnits = (a, b) => {
       left.lng !== right.lng ||
       left.lat !== right.lat ||
       left.orderId !== right.orderId ||
-      left.composition !== right.composition || left.note !== right.note || left.posture !== right.posture ||
-      left.regionId !== right.regionId || left.committedTo !== right.committedTo ||
-      left.eventId !== right.eventId || left.updatedAt !== right.updatedAt ||
-      unitSnapshot(left) !== unitSnapshot(right)
+      left.updatedAt !== right.updatedAt
     ) {
       return false;
     }
@@ -260,8 +211,6 @@ const adoptWorld = (world, { notify = true } = {}) => {
   const nextOrders = Array.isArray(world.pendingUnitOrders) ? world.pendingUnitOrders : [];
   const nextUnitTypes = normalizeUnitTypes(world.unitTypes);
 
-  const firstWorld = !worldAdopted;
-  worldAdopted = true;
   const unitsChanged = !sameUnits(units, nextUnits);
   const typesChanged = !sameAllowedUnitTypes(allowedUnitTypes, nextAllowed);
   const ordersChanged = !sameOrders(pendingOrders, nextOrders);
@@ -272,8 +221,7 @@ const adoptWorld = (world, { notify = true } = {}) => {
   if (ordersChanged) pendingOrders = nextOrders;
   if (ownTypesChanged) unitTypes = nextUnitTypes;
 
-  const aliasesChanged = adoptUnitOwnerAliases(world);
-  const changed = firstWorld || unitsChanged || typesChanged || ordersChanged || ownTypesChanged || aliasesChanged;
+  const changed = unitsChanged || typesChanged || ordersChanged || ownTypesChanged;
   if (notify && changed) emit();
   return changed;
 };
@@ -287,9 +235,9 @@ const adoptGame = (game, { notify = true } = {}) => {
 
   const actorChanged = nextPlayerCode !== playerCode ||
     (actorGame?.playerControl?.revision??0)!==(game.playerControl?.revision??0);
-  const changed = !actorGame || actorChanged || nextRound !== round || nextGameDate !== gameDate;
+  const changed = actorChanged || nextRound !== round || nextGameDate !== gameDate;
 
-  if (actorGame && changed) interactionMode={kind:"idle"};
+  if (actorGame && actorChanged) interactionMode={kind:"idle"};
   actorGame=game;
   playerCode = nextPlayerCode;
   round = nextRound;
@@ -314,7 +262,6 @@ const repairStaleUnitMotion = async () => {
   if (motionRepaired || inSharedGame()) return;
   motionRepaired = true;
   busy = true;
-  const epoch=campaignEpoch;
   try {
     const options=currentActorOptions();
     const saved=await mutateWorldState(async world=>{
@@ -323,22 +270,19 @@ const repairStaleUnitMotion = async () => {
       const repaired=clearStaleUnitMotion(world,{queuedUnitIds});
       return repaired===world?null:repaired;
     },options);
-    if (!saved || epoch!==campaignEpoch) return;
+    if (!saved) return;
     units = saved.units ?? [];
-    adoptUnitOwnerAliases(saved);
     emit();
   } catch (error) {
     console.error("Failed to clear stale unit motion:", error);
   } finally {
     busy = false;
-    if(epoch!==campaignEpoch && syncRefCount>0) void bootstrap();
   }
 };
 
 const bootstrap = async () => {
   if (bootstrapPromise) return bootstrapPromise;
 
-  const epoch=campaignEpoch;
   bootstrapPromise = Promise.all([
     // Read-only normalized view is cached/stable and does NOT force a network
     // round-trip or build a fresh mutable world every five seconds.
@@ -346,7 +290,6 @@ const bootstrap = async () => {
     readGameData({ force: false }),
   ])
     .then(([world, game]) => {
-      if(epoch!==campaignEpoch) return;
       const unitsChanged = adoptWorld(world, { notify: false });
       const gameChanged = adoptGame(game, { notify: false });
       if (unitsChanged || gameChanged) emit();
@@ -357,23 +300,9 @@ const bootstrap = async () => {
     })
     .finally(() => {
       bootstrapPromise = null;
-      if(epoch!==campaignEpoch && syncRefCount>0) void bootstrap();
     });
 
   return bootstrapPromise;
-};
-
-// Explicit read-only reload for a stale inspector; unlike bootstrap this does
-// not run any maintenance writer or create a new state owner.
-export const reloadUnitAdminView = async () => {
-  const epoch=campaignEpoch;
-  if(busy||isSimulationBusy()||unitsOverride!==null||isSharedMultiplayerSession())return false;
-  try{
-    const [world,game]=await Promise.all([readWorldState({force:true,strict:true}),readGameData({force:true})]);
-    if(epoch!==campaignEpoch||busy||isSimulationBusy()||unitsOverride!==null||isSharedMultiplayerSession())return false;
-    adoptWorld(world,{notify:false});adoptGame(game,{notify:false});emit();
-    return true;
-  }catch(error){console.error("Failed to reload formations:",error);return false;}
 };
 
 const onWorldUpdated = (event) => {
@@ -417,7 +346,11 @@ export const startUnitsSync = () => {
 };
 
 const currentActorOptions = () => playerWriteOptions(actorGame,getLibraryState()?.activeGameId);
-const ownsUnit = (unit,game,world) => matchesUnitActor(unit,game?.country,actorOwnerResolver(world));
+const ownsUnit = (unit,game,world) => {
+  const resolve=actorOwnerResolver(world);
+  const owner=ownerIdentityKey(resolve(unit?.ownerCode));
+  return Boolean(owner) && owner===ownerIdentityKey(resolve(game?.country));
+};
 
 // Read-modify-write world.units while preserving the rest of world state.
 // `orders`, when given, rewrites world.pendingUnitOrders in the same write from
@@ -425,29 +358,25 @@ const ownsUnit = (unit,game,world) => matchesUnitActor(unit,game?.country,actorO
 // Resolves to the saved units, or null when the write failed: the caller must
 // know, because an order queued beside a unit that was never saved sends the
 // next jump to rule on a formation that is not on the map.
-const commit = async (mutator, { orders = null, target = null } = {}) => {
-  if (busy || unitsLocked() || unitAdminReadOnly()) return null;
-  if (target && !unitAdminTargetCurrent(target)) return null;
-  const epoch=campaignEpoch;
-  beginSimulation();busy=true;
+const commit = async (mutator, { orders = null } = {}) => {
+  busy = true;
   try {
-    const options=target?.writeOptions ?? currentActorOptions();
-    const saved=await mutateWorldState(async world=>{
-      if(epoch!==campaignEpoch || options.expectedGameId!==getLibraryState()?.activeGameId || isSharedMultiplayerSession() || unitsOverride!==null) throw new Error("Formation editing context changed.");
-      assertActorStamp(options.expectedActor,await readGameData({force:true}));
-      if(epoch!==campaignEpoch || options.expectedGameId!==getLibraryState()?.activeGameId) throw new Error("Formation editing context changed.");
-      const nextUnits=mutator(world.units??[],world);
-      if(!nextUnits) return null;
+    const options=currentActorOptions();
+    const saved = await mutateWorldState(world=>{
+      const nextUnits=mutator(world.units??[]);
       const nextOrders=orders?orders(world.pendingUnitOrders??[],nextUnits):null;
       return {...world,units:nextUnits,...(nextOrders?{pendingUnitOrders:nextOrders}:{})};
-    },{...options,strictRead:true});
-    if(!saved) return null;
-    if(epoch===campaignEpoch){
-      units=saved.units??[];pendingOrders=saved.pendingUnitOrders??[];adoptUnitOwnerAliases(saved);emit();
-    }
-    return saved.units??[];
-  } catch(error){console.error("Failed to commit units:",error);return null;}
-  finally{busy=false;endSimulation();if(epoch!==campaignEpoch && syncRefCount>0)void bootstrap();}
+    },options);
+    units = saved.units ?? [];
+    pendingOrders = saved.pendingUnitOrders ?? [];
+    emit();
+    return units;
+  } catch (error) {
+    console.error("Failed to commit units:", error);
+    return null;
+  } finally {
+    busy = false;
+  }
 };
 
 // Authoritative editor seam used by Cheats 2.0 / Force Manager. Unlike normal
@@ -455,20 +384,10 @@ const commit = async (mutator, { orders = null, target = null } = {}) => {
 // does not apply movement leashes or AI adjudication. The explicit admin surface
 // is allowed to repair the canonical unit record directly while still sharing
 // the same normalized world.units persistence path.
-export const updateUnitAdmin = async (unitId, patch = {}, target = null) => {
+export const updateUnitAdmin = async (unitId, patch = {}) => {
   const id = String(unitId ?? "").trim();
-  if (!id || !patch || typeof patch !== "object" || Array.isArray(patch) || (target && target.id!==id)) return null;
-  if (unitsLocked() || unitAdminReadOnly()) return null;
-  const fields=new Set(["name","type","unitType","strength","status","lng","lat","note"]);
-  if(!Object.keys(patch).length || Object.keys(patch).some(key=>!fields.has(key))) return null;
-  if(Object.hasOwn(patch,"name") && (typeof patch.name!=="string" || !patch.name.trim())) return null;
-  if(Object.hasOwn(patch,"note") && typeof patch.note!=="string") return null;
-  if(Object.hasOwn(patch,"strength") && (!Number.isInteger(patch.strength) || patch.strength<0 || patch.strength>100)) return null;
-  if(Object.hasOwn(patch,"status") && !UNIT_STATUSES.includes(patch.status)) return null;
-  if(Object.hasOwn(patch,"type") && !UNIT_TYPES.includes(patch.type)) return null;
-  if(Object.hasOwn(patch,"unitType") && typeof patch.unitType!=="string") return null;
-  if(Object.hasOwn(patch,"lng")!==Object.hasOwn(patch,"lat")) return null;
-  if(Object.hasOwn(patch,"lng") && (!Number.isFinite(patch.lng) || !Number.isFinite(patch.lat) || patch.lat<-90 || patch.lat>90 || (wrapLng(patch.lng)===0 && patch.lat===0))) return null;
+  if (!id || !patch || typeof patch !== "object") return null;
+  if (unitsLocked()) return null;
   const moved = Object.prototype.hasOwnProperty.call(patch, "lng") || Object.prototype.hasOwnProperty.call(patch, "lat");
   // A patrolling unit placed somewhere else takes its station with it
   // (recenterPatrolOrders): the ring follows it, and the next turn's patrol step
@@ -481,23 +400,8 @@ export const updateUnitAdmin = async (unitId, patch = {}, target = null) => {
     }
     : null;
 
-  const saved = await commit((list,world) => {
-    const matches=list.filter(unit=>unit.id===id);
-    if(matches.length!==1 || (target && unitSnapshot(matches[0])!==target.snapshot)) throw new Error("The selected formation changed or disappeared. Reload the inspector.");
-    const live=matches[0];
-    // Pending player deployment and its Action are a paired intent. Editing the
-    // formation alone would change or bypass the request that is still queued.
-    if(pendingPlayerFormation(live) || (patch.status==="pending" && live.status!=="pending")) throw new Error("Pending deployments must be resolved through their queued order.");
-    const nextType=patch.type??live.type,nextCustom=patch.unitType??live.unitType??"";
-    if(nextType!==live.type || nextCustom!==(live.unitType??"")){
-      const allowed=world.allowedUnitTypes, featureAllowed=effectiveAllowedUnitTypes();
-      if((Array.isArray(allowed)&&allowed.length&&!allowed.includes(nextType)) || (Array.isArray(featureAllowed)&&!featureAllowed.includes(nextType))) throw new Error(UNIT_TYPE_NOT_ALLOWED);
-      if(nextCustom){
-        const custom=normalizeUnitTypes(world.unitTypes).find(type=>type.id===nextCustom);
-        if(!custom || custom.base!==nextType || !mayFieldUnitType(custom,actorOwnerResolver(world)(live.ownerCode))) throw new Error(UNIT_TYPE_NOT_ALLOWED);
-      }
-    }
-    return list.map((unit, index) => {
+  const saved = await commit((list) =>
+    list.map((unit, index) => {
       if (unit.id !== id) return unit;
 
       const next = normalizeUnitEntry({
@@ -519,10 +423,9 @@ export const updateUnitAdmin = async (unitId, patch = {}, target = null) => {
         updatedAt: new Date().toISOString(),
       }, index);
 
-      if(!next) throw new Error("Invalid formation repair.");
-      return next;
-    });},
-    { orders,target },
+      return next || unit;
+    }),
+    { orders },
   );
 
   return saved ? saved.find((unit) => unit.id === id) ?? null : null;
@@ -532,15 +435,14 @@ export const updateUnitAdmin = async (unitId, patch = {}, target = null) => {
 // normal move order: no movement leash, no status mutation, no queued player
 // Action, and no AI permission step. It only changes the selected canonical
 // unit's coordinates while preserving its identity, owner, strength and status.
-export const placeUnitAdmin = async (unitId, lng, lat, target = null) => {
+export const placeUnitAdmin = async (unitId, lng, lat) => {
   const id = String(unitId ?? "").trim();
-  if(lng==null || lat==null || !String(lng).trim() || !String(lat).trim()) return null;
   const nextLng = wrapLng(Number(lng));
   const nextLat = Number(lat);
   if (!id || !Number.isFinite(nextLng) || !Number.isFinite(nextLat)) return null;
   if (nextLat < -90 || nextLat > 90) return null;
   if (!units.some((unit) => unit.id === id)) return null;
-  return updateUnitAdmin(id, { lng: nextLng, lat: nextLat }, target);
+  return updateUnitAdmin(id, { lng: nextLng, lat: nextLat });
 };
 
 // What the player is told when an order could not be written: the map and the
@@ -578,24 +480,19 @@ const queueOrder = async (text, options) => {
 const commitWithActions = async (change,options=null) => {
   if (unitsLocked()) return null;
   try { options??=currentActorOptions(); } catch(error) { console.error("Failed to identify order actor:",error); return null; }
-  const epoch=campaignEpoch;
   beginSimulation();
   busy=true;
   try {
     const saved=await mutateUnitOrderState(change,options);
     if (!saved) return null;
-    if(epoch===campaignEpoch){
-      units=saved.world.units??[];
-      pendingOrders=saved.world.pendingUnitOrders??[];
-      worldAdopted=true;
-      adoptUnitOwnerAliases(saved.world);
-      emit();
-    }
+    units=saved.world.units??[];
+    pendingOrders=saved.world.pendingUnitOrders??[];
+    emit();
     return saved;
   } catch(error) {
     console.error("Failed to commit unit order:",error);
     return null;
-  } finally {busy=false;endSimulation();if(epoch!==campaignEpoch && syncRefCount>0)void bootstrap();}
+  } finally {busy=false;endSimulation();}
 };
 
 const revertedUnitWorld = (world,revert) => {
@@ -638,10 +535,9 @@ export const revertUnitOrder = async revert => {
   if (inSharedGame()) return true;
   if (unitsLocked()) return false;
   try {
-    const epoch=campaignEpoch;
     const saved=await mutateWorldState(world=>revertedUnitWorld(world,revert),currentActorOptions());
     if (!saved) return false;
-    if(epoch===campaignEpoch) adoptWorld(saved);
+    adoptWorld(saved);
     return true;
   } catch(error) {console.error("Failed to revert unit order:",error);return false;}
 };

@@ -246,7 +246,7 @@ export const resolveWritablePolityKey = (polity, world) => {
 
 // `fence`: the entry of a shared game's host queue it is set in (the "flag"
 // request, multiplayer/host/gameHost.js), which its write carries.
-export const setPolityFlag = async ({ polity, world, dataUrl, fence = null, validateTarget = null }) => {
+export const setPolityFlag = async ({ polity, world, dataUrl, fence = null }) => {
   const key = resolveWritablePolityKey(polity, world);
   if (!key) throw new Error("Cannot change a flag without a resolvable polity identity.");
 
@@ -277,11 +277,9 @@ export const setPolityFlag = async ({ polity, world, dataUrl, fence = null, vali
   let next = null;
   let read = false;
   try {
-    await mutateFlagsState(async (current) => {
+    await mutateFlagsState((current) => {
       read = true;
-      const targetWorld = validateTarget ? await validateTarget() : world;
-      if (validateTarget && resolveWritablePolityKey(polity, targetWorld) !== key) throw new Error("Flag selection is no longer current. Reopen the Flag Registry.");
-      next = canonicalizeFlagMap(current, targetWorld);
+      next = canonicalizeFlagMap(current, world);
       const value = str(dataUrl);
       if (value) next[key] = value;
       else delete next[key];

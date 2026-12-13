@@ -4,7 +4,6 @@
 // semantics and summary projection (see the spec in mapEditorStore.js).
 
 import { STORES, idbGet, idbGetAllKeys, idbPutPair, idbDeletePair, kvGet, kvUpdate, reconcileMetaIndex } from "./idb.js";
-import { serializeByKey } from "./writeQueue.js";
 import { cloneJson, nowIso, normalizeId, ensureUniqueId, jsonResponse, errorResponse } from "./util.js";
 import { applyRegionDelta, isRegionDelta } from "../../../server/regionDelta.js";
 import { documentFieldsFromBody } from "../../../server/mapEditorFields.js";
@@ -81,7 +80,7 @@ const createDocument = async (body = {}) => {
   return summarize(doc);
 };
 
-const updateDocument = (id, updates = {}) => serializeByKey(`mapeditor:${id}`, async () => {
+const updateDocument = async (id, updates = {}) => {
   const existing = await idbGet(STORES.mapeditorDocs, id);
   if (!existing) throw new Error(`Map document not found: ${id}`);
   // The same difference the desktop store applies (server/regionDelta.js): the
@@ -110,7 +109,7 @@ const updateDocument = (id, updates = {}) => serializeByKey(`mapeditor:${id}`, a
     return order.includes(id) ? { version: 1, order } : { version: 1, order: [...order, id] };
   }, { version: 1, order: [id] });
   return needsFullRegions ? { ...summarize(next), needsFullRegions } : summarize(next);
-});
+};
 
 const deleteDocument = async (id) => {
   await idbDeletePair(STORES.mapeditorDocs, STORES.mapeditorMeta, id);

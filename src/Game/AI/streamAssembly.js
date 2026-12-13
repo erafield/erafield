@@ -68,7 +68,7 @@ const observe = (hook, payload) => {
 //
 // Resolves with whether the stream said it was over, with the `[DONE]` line
 // OpenAI-style servers end on (see streamEndedEarly below).
-export async function readSSE(response, onFrame, onActivity, onChunkRead, hasFinishedReply = null) {
+async function readSSE(response, onFrame, onActivity, onChunkRead, hasFinishedReply = null) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -84,8 +84,7 @@ export async function readSSE(response, onFrame, onActivity, onChunkRead, hasFin
         }
         let chunk;
         try { chunk = JSON.parse(data); } catch { return; }
-        onFrame(chunk, data);
-        if (chunk?.type === "message_stop") done = true;
+        onFrame(chunk);
     };
     try {
         for (;;) {
@@ -119,10 +118,7 @@ export async function readSSE(response, onFrame, onActivity, onChunkRead, hasFin
         // [DONE] itself, and without it a whole answer would read as cut off.
         // Half a frame still fails to parse and is skipped, as before.
         buffer += decoder.decode();
-        if (buffer) {
-            readLine(buffer);
-            if (onChunkRead) onChunkRead();
-        }
+        if (buffer) readLine(buffer);
     } finally {
         try { reader.releaseLock(); } catch { /* stream already closed */ }
     }
@@ -260,11 +256,6 @@ export function applyOpenAIFrame(state, chunk, onToolProgress) {
         if (typeof call.function?.arguments === "string" && call.function.arguments) {
             entry.arguments += call.function.arguments;
             state.answerChars += call.function.arguments.length;
-            observe(onToolProgress, { name: entry.name, json: entry.arguments });
-        } else if (call.function?.arguments && typeof call.function.arguments === "object") {
-            const serialized = JSON.stringify(call.function.arguments);
-            entry.arguments = serialized;
-            state.answerChars += serialized.length;
             observe(onToolProgress, { name: entry.name, json: entry.arguments });
         }
     }
@@ -459,15 +450,9 @@ export function finishAnthropicStream(state) {
 
 export async function readAnthropicStreamedResponse(response, onActivity, onToolProgress, onReceived) {
     const state = createAnthropicStreamState();
-    const { done, closedAfterFinish } = await readSSE(
-        response,
-        (chunk) => applyAnthropicFrame(state, chunk, onToolProgress),
-        onActivity,
-        receivedReporter(state, onReceived),
-        () => !state.streamError && ["end_turn", "tool_use", "stop_sequence"].includes(state.stopReason),
-    );
+    const { done } = await readSSE(response, (chunk) => applyAnthropicFrame(state, chunk, onToolProgress), onActivity, receivedReporter(state, onReceived));
     state.done = done;
-    return { ...finishAnthropicStream(state), ...(closedAfterFinish ? { closedAfterFinish: true } : {}) };
+    return finishAnthropicStream(state);
 }
 
 // ---------------------------------------------------------------------------
@@ -657,13 +642,7 @@ export function finishGeminiStream(state) {
 
 export async function readGeminiStreamedResponse(response, onActivity, onToolProgress, onReceived) {
     const state = createGeminiStreamState();
-    const { done, closedAfterFinish } = await readSSE(
-        response,
-        (chunk) => applyGeminiFrame(state, chunk, onToolProgress),
-        onActivity,
-        receivedReporter(state, onReceived),
-        () => !state.streamError && state.finishReason === "STOP",
-    );
+    const { done } = await readSSE(response, (chunk) => applyGeminiFrame(state, chunk, onToolProgress), onActivity, receivedReporter(state, onReceived));
     state.done = done;
-    return { ...finishGeminiStream(state), ...(closedAfterFinish ? { closedAfterFinish: true } : {}) };
+    return finishGeminiStream(state);
 }

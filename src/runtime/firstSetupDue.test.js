@@ -49,7 +49,8 @@ test("the language page greets in many languages, then the theme page follows th
   assert.match(setup, /className="oh-setup-greeting" data-no-translate/, "the greetings are never translated");
   assert.match(setup, /const shown = await switchLanguage\(code\);[\s\S]*?if \(shown === code\) onChosen\(\);/, "a declined download stays on the language page");
   assert.match(setup, /onClick=\{\(\) => selectUiTheme\(choice\.id\)\}/);
-  assert.match(setup, /const choices = uiThemeChoices\(ORIGINAL_COLORS\)/);
+  assert.match(setup, /\{ id: DEFAULT_UI_THEME, name: "Default \(Original\)"/);
+  assert.match(setup, /UI_THEME_PRESETS\.map/);
   const css = read("src/Game/GameUI/firstSetup.css");
   assert.match(css, /\.oh-setup \{[\s\S]*?background: var\(--oh-ui-bg, #0f0f11\);/, "drawn in the theme it is choosing");
   assert.match(css, /z-index: 2147482500;/, "above the door (2147482000), under the download prompt");

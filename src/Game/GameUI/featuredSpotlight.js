@@ -66,11 +66,3 @@ export function featuredForLaunch(posts) {
   }
   return rotation(posts);
 }
-
-// One shelf and one browse result set. Scoped browsing must never hide an otherwise matching featured scenario.
-export function partitionFeaturedBrowse(posts, featuredPosts, {searchQuery="",creatorFilter="",libraryFilter="",dateFrom="",dateTo=""} = {}) {
-  const scoped=Boolean(searchQuery.trim() || creatorFilter || libraryFilter || dateFrom || dateTo);
-  const featured=scoped?[]:featuredPosts;
-  const ids=new Set(featured.map(post=>post.id));
-  return {featured,browse:posts.filter(post=>!ids.has(post.id))};
-}

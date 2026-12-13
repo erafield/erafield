@@ -55,17 +55,14 @@ import { SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { GameMasterBox, GameMasterChanges, GameMasterMark, GameRules, HostAnswersSetting, PayItYourself, PayerLine } from "./GameRules.jsx";
 import { hostBusyLine } from "./hostBusy.js";
 import { RECONNECTING } from "../client/hostGone.js";
-import { costRulesOf, PAYER_SEES_AND_CHANGES } from "../costRules.js";
-import { availableSharedCountries, sharedReadyAdmitted, createSharedRequestLatch } from "./sharedPresentation.js";
-import "./sharedCampaign.css";
 
 const glass = {
-  background: "var(--ef-surface, var(--oh-ui-overlay-strong, rgba(19,19,21,0.94)))",
+  background: "rgba(19,19,21,0.86)",
   backdropFilter: "blur(14px)",
-  border: "1px solid var(--ef-border, rgba(255,255,255,0.1))",
-  borderRadius: "var(--ef-radius, 16px)",
+  border: "1px solid rgba(255,255,255,0.1)",
+  borderRadius: "16px",
   boxShadow: "0 12px 40px rgba(0,0,0,0.45)",
-  color: "var(--ef-text, rgba(246,246,248,0.94))",
+  color: "rgba(246,246,248,0.94)",
 };
 // The buttons and words take the player's interface theme (runtime/uiTheme.js),
 // as the HUD's do; Default's greys and the accent are the fallbacks.
@@ -77,7 +74,7 @@ const button = {
 const primary = { ...button, background: "var(--oh-ui-glass-active, rgba(43,193,243,0.2))", border: "1px solid var(--oh-ui-glass-active-line, rgba(43,193,243,0.6))", color: "var(--oh-ui-glass-active-text, #e6f8ff)" };
 const small = { color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", fontSize: "0.76rem" };
 const isolate = { unicodeBidi: "isolate" };
-const problemText = { color: "var(--ef-danger, #fca5a5)" };
+const problemText = { color: "#fca5a5" };
 
 const PHASES = {
   lobby: "Lobby",
@@ -173,7 +170,7 @@ const inHostsHand = (seat) => Boolean(seat.held && !seat.you && seat.status !== 
 // who are ready in the round; `host` gives the host its hand on each seat
 // another player holds; `handsOnly` lists those seats alone (the Host dropdown).
 const SeatList = ({ seats, ready = [], host = false, handsOnly = false }) => (seats ?? []).filter((seat) => !handsOnly || inHostsHand(seat)).map((seat) => (
-  <div className="ef-shared-seat" key={`${seat.status}:${seat.country}`} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", fontSize: "0.86rem", gap: "0.5rem", padding: "0.2rem 0" }}>
+  <div key={`${seat.status}:${seat.country}`} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", fontSize: "0.86rem", gap: "0.5rem", padding: "0.2rem 0" }}>
     <span style={{ ...isolate, flex: 1 }}>{seat.country}</span>
     <span style={{ ...isolate, color: "var(--oh-ui-muted, rgba(255,255,255,0.6))" }}>{seat.you ? `${seat.name} (you)` : seat.name}</span>
     <span style={small}>{seatState(seat, ready)}</span>
@@ -208,20 +205,16 @@ const REFUSAL_LABELS = {
 // is under way, so the change is asked of the host, who allows it or not; the
 // host's answer comes later, as a notice about the seat (game/messages.js
 // notice `about`), and is said here, where it was asked.
-const CountryPicker = ({ lobby, asking = false, notices = [], blocked = false }) => {
-  const free = useMemo(() => availableSharedCountries(lobby), [lobby]);
+const CountryPicker = ({ lobby, asking = false, notices = [] }) => {
+  // A country another player holds is not free, whoever minds it now.
+  const held = useMemo(() => new Set((lobby?.seats ?? []).filter((seat) => seat.held).map((seat) => seat.country)), [lobby]);
+  const free = (lobby?.countries ?? []).filter((country) => !held.has(country));
   const [choice, setChoice] = useState("");
-  const [pending, setPending] = useState(false);
-  const latch = useRef(null);
-  if (latch.current == null) { latch.current = createSharedRequestLatch(); }
-  const admitted = free.includes(choice) ? choice : "";
   const [status, setStatus] = useState({ text: "", problem: false, at: 0 });
   const pick = async () => {
-    if (blocked || !admitted || latch.current.pending) return;
     const at = Date.now();
     setStatus({ text: "", problem: false, at });
-    const answer = await latch.current.run(() => sharedRequest("pick", { country: admitted }), setPending);
-    if (!answer) return;
+    const answer = await sharedRequest("pick", { country: choice });
     if (!answer.ok) setStatus({ text: REFUSAL_LABELS[answer.error] || answer.error || "The host refused.", problem: true, at });
     else if (answer.result?.asked) setStatus({ text: `You asked the host to let you play ${answer.result.asked}.`, problem: false, at });
   };
@@ -230,14 +223,13 @@ const CountryPicker = ({ lobby, asking = false, notices = [], blocked = false })
   return (
     <>
       <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem" }}>
-        <select aria-label="Available countries" value={admitted} disabled={blocked || pending} onChange={(event) => setChoice(event.target.value)} style={{ ...button, flex: 1, justifyContent: "flex-start", minWidth: 0 }}>
+        <select value={choice} onChange={(event) => setChoice(event.target.value)} style={{ ...button, flex: 1, justifyContent: "flex-start", minWidth: 0 }}>
           <option value="">{asking ? "Ask to play another country…" : "Choose your country…"}</option>
           {free.map((country) => <option key={country} value={country}>{country}</option>)}
         </select>
-        <button type="button" style={primary} disabled={blocked || pending || !admitted} onClick={pick}>{pending ? "Waiting for the host" : asking ? "Ask the host" : "Take it"}</button>
+        <button type="button" style={primary} disabled={!choice} onClick={pick}>{asking ? "Ask the host" : "Take it"}</button>
       </div>
-      {!free.length ? <p className="ef-shared-note">No unheld countries in the host roster.</p> : null}
-      {status.text ? <div role="status" style={{ ...small, ...(status.problem ? problemText : null), ...isolate, marginTop: "0.45rem" }}>{status.text}</div> : null}
+      {status.text ? <div style={{ ...small, ...(status.problem ? problemText : null), ...isolate, marginTop: "0.45rem" }}>{status.text}</div> : null}
       {answered ? <div style={{ ...small, ...(answered.level === "warn" ? problemText : null), ...isolate, marginTop: "0.3rem" }}>{answered.text}</div> : null}
     </>
   );
@@ -270,40 +262,28 @@ const RepliesSetting = ({ shared, style = null }) => {
 // (client/joinProgress.js): in the lobby, and in the Host dropdown while the
 // game runs, which a game taken up again opens with: its players need the code
 // to come back.
-const HostInvite = ({ shared }) => shared.role === "host" && shared.token ? <HostInviteCredential key={shared.token} shared={shared} /> : null;
-
-const HostInviteCredential = ({ shared }) => {
+const HostInvite = ({ shared }) => {
   const { lobby, token, engine } = shared;
-  const [copied, setCopied] = useState("");
-  const [revealed, setRevealed] = useState(false);
-  const [rotating, setRotating] = useState(false);
+  const [copied, setCopied] = useState(false);
   const people = hostLines(engine);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(token);
-      setCopied("Invite copied.");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
     } catch {
-      setCopied("Could not copy the invite. Reveal it to copy manually.");
+      setCopied(false);
     }
   };
   if (!token) return null;
   return (
-    <div className="ef-shared-invite" style={{ marginTop: "0.6rem" }}>
-      <div style={small}>Invite code. The host controls admission and seating.{Number.isInteger(lobby?.settings?.seats) ? <> {lobby.settings.seats} player limit.</> : null}</div>
-      <p className="ef-shared-note">Share only with people you trust. Invite holders could find out players&#39; network addresses.</p>
-      <div className="ef-shared-invite-code">
-        {revealed ? <code data-no-translate="">{token}</code> : <span>Invite hidden</span>}
+    <div style={{ marginTop: "0.6rem" }}>
+      <div style={small}>Invite code: anyone who has it can join, up to {lobby?.settings?.seats ?? 8} players.</div>
+      <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", marginTop: "0.35rem" }}>
+        <code style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.06))", borderRadius: "8px", flex: 1, fontSize: "0.72rem", minWidth: 0, overflow: "hidden", padding: "0.45rem 0.6rem", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{token}</code>
+        <button type="button" style={button} onClick={copy}>{copied ? "✓ Copied!" : "Copy"}</button>
+        <button type="button" style={button} onClick={() => hostControl("rotate")} title="A new code: the old one stops working">New code</button>
       </div>
-      <div className="ef-shared-inline">
-        <button type="button" style={button} aria-pressed={revealed} onClick={() => setRevealed(value => !value)}>{revealed ? "Hide invite" : "Reveal invite"}</button>
-        <button type="button" style={button} onClick={copy}>Copy invite</button>
-        {rotating ? <>
-          <button type="button" style={primary} onClick={() => {setRevealed(false);setCopied("");setRotating(false);hostControl("rotate");}}>Replace invite</button>
-          <button type="button" style={button} onClick={() => setRotating(false)}>Cancel</button>
-        </> : <button type="button" style={button} onClick={() => setRotating(true)} title="A new code: the old one stops working">New code</button>}
-      </div>
-      {rotating && <p className="ef-shared-note">Replacing the invite invalidates the previous code.</p>}
-      {copied && <p className="ef-shared-note" role="status">{copied}</p>}
       <div style={{ ...small, marginTop: "0.35rem" }}>
         Relays: {engine?.relays ? `${engine.relays.connected ?? 0} of ${engine.relays.total ?? 0} connected` : "connecting…"}
       </div>
@@ -320,16 +300,6 @@ const HostInviteCredential = ({ shared }) => {
   );
 };
 
-const SharedSessionRules = ({ shared }) => {
-  const settings = shared.lobby?.settings;
-  if (!settings) return null;
-  const lines = costRulesOf(settings, { host: shared.role === "host" });
-  return <section className="ef-shared-rules" aria-label="Session rules">
-    {settings.payment === "cycle" && <p className="ef-shared-trust">{PAYER_SEES_AND_CHANGES}</p>}
-    <details><summary>Session rules and AI costs</summary><ul>{lines.filter(line => line !== PAYER_SEES_AND_CHANGES).map(line => <li key={line}>{line}</li>)}</ul></details>
-  </section>;
-};
-
 const Lobby = ({ shared, me }) => {
   const { lobby, role, error } = shared;
   // Which step of joining this is, once it is past looking for the host.
@@ -344,14 +314,10 @@ const Lobby = ({ shared, me }) => {
   const country = me;
   // The host's answer to Change, when it refuses (its acks were ignored).
   const [changeRefused, setChangeRefused] = useState("");
-  const [changing, setChanging] = useState(false);
-  const changeLatch = useRef(null);
-  if (changeLatch.current == null) { changeLatch.current = createSharedRequestLatch(); }
   const change = async () => {
-    if (shared.cutOff || changeLatch.current.pending) return;
     setChangeRefused("");
-    const answer = await changeLatch.current.run(() => sharedRequest("unpick"), setChanging);
-    if (answer && !answer.ok) setChangeRefused(REFUSAL_LABELS[answer.error] || answer.error || "The host refused.");
+    const answer = await sharedRequest("unpick");
+    if (!answer.ok) setChangeRefused(REFUSAL_LABELS[answer.error] || answer.error || "The host refused.");
   };
   // Seen here, the notices are read.
   useEffect(() => {
@@ -391,20 +357,21 @@ const Lobby = ({ shared, me }) => {
     // The box's actions (Stop sharing, Start the game) are pinned at its foot,
     // and what is above them scrolls: a long player list or notices pushed
     // them below the box's edge, where Start could not be reached.
-    <section className="ef-shared-lobby" role="dialog" aria-label="Shared campaign lobby" style={{ ...glass, boxSizing: "border-box", display: "flex", flexDirection: "column", left: 0, marginInline: "auto", maxHeight: "min(86vh, calc(100dvh - 10vh - 1rem))", maxWidth: "min(58rem, calc(100vw - 2rem))", overflow: "hidden", position: "fixed", right: 0, top: "8vh", width: "100%", zIndex: 4000 }}>
+    <div style={{ ...glass, boxSizing: "border-box", display: "flex", flexDirection: "column", left: 0, marginInline: "auto", maxHeight: "min(80vh, calc(100dvh - 12vh - 1rem))", maxWidth: "min(34rem, calc(100vw - 2rem))", overflow: "hidden", position: "fixed", right: 0, top: "12vh", width: "100%", zIndex: 4000 }}>
       <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: "1.2rem 1.3rem 0.4rem" }}>
-      <header className="ef-shared-lobby-header"><div className="ef-shared-eyebrow">Shared campaign</div><h2 className="ef-heading"><span style={isolate}>{lobby?.settings?.name || "Shared game"}</span></h2></header>
+      <div style={{ fontSize: "1.15rem", fontWeight: 800, marginBottom: "0.2rem" }}><span style={isolate}>{lobby?.settings?.name || "Shared game"}</span></div>
       <div style={small}>
         {lobby ? <><span style={isolate}>{lobby.scenario?.name || "Scenario"}</span> · {lobby.settings?.roundMinutes} min rounds · {lobby.settings?.daysPerRound} days a round</> : stage || (role === "host" ? "Opening your shared game…" : "Finding the host…")}
       </div>
       {waiting ? <div style={{ ...small, marginTop: "0.35rem" }}>{OWN_MAP_NOTE}</div> : null}
 
-      <div className="ef-shared-lobby-grid">
-      <section className="ef-shared-card" aria-label="Players and country selection">
-      <div style={{ marginTop: "0.2rem" }}>
+      {role === "host" ? <HostInvite shared={shared} /> : null}
+
+      <div style={{ marginTop: "1rem" }}>
         <div style={{ ...small, marginBottom: "0.35rem", textTransform: "uppercase" }}>Players</div>
         <SeatList seats={lobby?.seats} host={role === "host"} />
-        {lobby && !lobby.seats?.length && <p className="ef-shared-note">No seats reported by the host.</p>}
+        <RepliesSetting shared={shared} />
+        <GameRules shared={shared} />
       </div>
 
       {!me && lobby && role !== "host" && shared.standIn !== "ready" && !error ? (
@@ -413,33 +380,24 @@ const Lobby = ({ shared, me }) => {
       {!me && lobby && role !== "host" && shared.standIn === "ready" && closed ? (
         <div style={{ ...small, marginTop: "1rem" }}>{REFUSAL_LABELS["game-started"]}</div>
       ) : null}
-      {!me && lobby && role !== "host" && shared.standIn === "ready" && !closed ? <CountryPicker lobby={lobby} notices={shared.notices} blocked={shared.cutOff} /> : null}
+      {!me && lobby && role !== "host" && shared.standIn === "ready" && !closed ? <CountryPicker lobby={lobby} notices={shared.notices} /> : null}
       {me && !lobby?.started && role !== "host" ? (
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "1rem" }}>
           {/* One sentence with the country in it, so a language puts the
               country where its grammar wants it. */}
           <span style={{ ...small, ...isolate }}>{`You play ${country}. Waiting for the host to start.`}</span>
-          <button type="button" style={button} disabled={shared.cutOff || changing} onClick={change}>{changing ? "Waiting for the host" : "Change"}</button>
+          <button type="button" style={button} onClick={change}>Change</button>
         </div>
       ) : null}
       {changeRefused ? <div style={{ ...small, ...problemText, ...isolate, marginTop: "0.35rem" }}>{changeRefused}</div> : null}
 
-      </section>
-      <section className="ef-shared-card" aria-label="Session information">
-        <h3 className="ef-section-title">Session information</h3>
-        {role === "host" ? <HostInvite shared={shared} /> : null}
-        <RepliesSetting shared={shared} />
-        <SharedSessionRules shared={shared} />
-        <GameRules shared={shared} />
-      </section>
-      </div>
-      {error ? <div role="alert" style={{ ...problemText, fontSize: "0.82rem", marginTop: "0.7rem" }}>{error}</div> : null}
+      {error ? <div style={{ color: "#fca5a5", fontSize: "0.82rem", marginTop: "0.7rem" }}>{error}</div> : null}
 
       {/* What the host has said, kept (a refusal, a country gone, a change of country answered). */}
       <NoticeList notices={shared.notices} readAt={shared.noticesReadAt} limit={6} />
       </div>
 
-      <div className="ef-shared-lobby-footer" style={{ borderTop: "1px solid var(--ef-border, rgba(255,255,255,0.08))", flex: "0 0 auto", padding: "0.7rem 1.3rem 0.9rem" }}>
+      <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", flex: "0 0 auto", padding: "0.7rem 1.3rem 0.9rem" }}>
         {/* What the host's game is still busy with, which Start waits behind (host/worldQueue.js onSlow). */}
         {busyLine ? <div style={{ ...small, ...problemText, marginBottom: "0.45rem", textAlign: "end" }}>{busyLine}</div> : null}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "flex-end" }}>
@@ -449,7 +407,7 @@ const Lobby = ({ shared, me }) => {
           ) : null}
         </div>
       </div>
-    </section>
+    </div>
   );
 };
 
@@ -520,7 +478,6 @@ const Dropdown = ({ id, label, compact, menuRef, children }) => (
   <div
     id={id}
     ref={menuRef}
-    className="ef-shared-drawer"
     role="dialog"
     aria-label={label}
     tabIndex={-1}
@@ -532,7 +489,6 @@ const Dropdown = ({ id, label, compact, menuRef, children }) => (
       ...(compact ? { left: `calc(-3.65rem - ${SAFE_LEFT})`, right: 0 } : { right: 0, width: "min(26rem, calc(100vw - 1rem))" }),
     }}
   >
-    <h2 className="ef-shared-drawer-heading">{label}</h2>
     {children}
   </div>
 );
@@ -637,16 +593,11 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
   }, [showPlayers, unread]);
   // The host's answer to Ready, when it refuses ("Not now: …"), for the round it was pressed in.
   const [readyRefused, setReadyRefused] = useState({ round: 0, text: "" });
-  const [readyPending, setReadyPending] = useState(false);
-  const readyLatch = useRef(null);
-  if (readyLatch.current == null) { readyLatch.current = createSharedRequestLatch(); }
-  const readyAdmitted = sharedReadyAdmitted({ round, me, watching, cutOff, pending: readyPending });
   const sayReady = async () => {
-    if (!readyAdmitted || readyLatch.current.pending) return;
     const asked = Number(round?.round) || 0;
     setReadyRefused({ round: 0, text: "" });
-    const answer = await readyLatch.current.run(() => sharedRequest("ready", { value: !ready }), setReadyPending);
-    if (answer && !answer.ok) setReadyRefused({ round: asked, text: answer.error || "The host did not take that." });
+    const answer = await sharedRequest("ready", { value: !ready });
+    if (!answer.ok) setReadyRefused({ round: asked, text: answer.error || "The host did not take that." });
   };
   const busyLine = host ? hostBusyLine(shared.engine?.busy) : "";
   const watchingText = watching ? `${watching} is gone: you are watching. Take a free country under Players.` : "";
@@ -683,10 +634,9 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
       {roundLines}
       <div style={section}>
         <SeatList seats={shared.lobby?.seats} ready={round?.ready ?? []} />
-        {(!host || watching) && (me || watching) ? <CountryPicker lobby={shared.lobby} asking={Boolean(me)} notices={notices} blocked={Boolean(cutOff)} /> : null}
+        {(!host || watching) && (me || watching) ? <CountryPicker lobby={shared.lobby} asking={Boolean(me)} notices={notices} /> : null}
       </div>
       <GameMasterChanges shared={shared} />
-      <SharedSessionRules shared={shared} />
       <NoticeList notices={notices} readAt={readBefore} />
       {host ? null : (
         <div style={{ ...section, display: "flex", justifyContent: "flex-end" }}>
@@ -701,8 +651,7 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
   const settings = shared.lobby?.settings;
   const hostMenu = showHost ? (
     <Dropdown id="oh-shared-host" label="Host controls" compact={compact} menuRef={menuRef}>
-      <div className="ef-shared-control-group" style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-        <h3 className="ef-section-title">Round controls</h3>
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
         {clockInWords && clockText ? <span style={lineOf}>{clockText}</span> : null}
         {/* A round that could not be resolved, or was cancelled, said until one lands (round.js). */}
         {round?.failed ? <span style={{ ...lineOf, ...problemText }}>{failureText(round)}</span> : null}
@@ -728,9 +677,8 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
           <SeatList seats={shared.lobby?.seats} host handsOnly />
         </div>
       ) : null}
-      <div style={section}><h3 className="ef-section-title">Invites and relays</h3><HostInvite shared={shared} /></div>
+      <div style={section}><HostInvite shared={shared} /></div>
       <div style={section}>
-        <h3 className="ef-section-title">AI and Game Master</h3>
         <RepliesSetting shared={shared} style={{ justifyContent: "flex-start", marginTop: 0 }} />
         {settings?.replies === "own" ? <HostAnswersSetting settings={settings} /> : null}
         {/* The host's command to the Game Master, where the game allows it. */}
@@ -746,7 +694,6 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
   return (
     <div
       ref={rootRef}
-      className="ef-shared-hud"
       style={{
         boxSizing: "border-box", fontFamily: "inherit", position: "fixed",
         // Under the game's top edge (the date widget and the session pill, 0.5rem from the top and 3.5rem tall), as
@@ -762,7 +709,6 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
       <div style={{ position: "relative" }}>
         <div
           role="toolbar"
-          className="ef-shared-toolbar"
           aria-label="Shared game"
           style={{
             ...barSurface, alignItems: "center", boxSizing: "border-box", display: "flex", flexWrap: "nowrap",
@@ -771,10 +717,9 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
           }}
         >
           {/* On a phone the round alone: its phase is in the title, and in words at the head of Players. */}
-          <span style={{ ...oneLine, flexShrink: 1, fontSize: "0.78rem", fontWeight: 750 }} title={roundName} aria-label={roundName}>{compact ? `Round ${round?.round ?? "–"}` : roundName}</span>
-          {showClock ? <span aria-label={phase === "resolving" ? "Elapsed resolving time" : "Time remaining"} style={{ color: round?.paused ? barMuted : barText, flexShrink: 0, fontSize: "0.78rem", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{clockText}</span> : null}
+          <span style={{ ...oneLine, flexShrink: 1, fontSize: "0.78rem", fontWeight: 750 }} title={roundName}>{compact ? `Round ${round?.round ?? "–"}` : roundName}</span>
+          {showClock ? <span style={{ color: round?.paused ? barMuted : barText, flexShrink: 0, fontSize: "0.78rem", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{clockText}</span> : null}
           {/* Where the round lands; the date now and the days between in its title and under Players. */}
-          {!compact && round && planning && !waitingForRetry ? <span className="ef-shared-ready-count" title={readyText(round)}>{readyText(round)}</span> : null}
           {!compact && dates?.lands ? <span style={{ ...small, ...isolate, ...oneLine, flexShrink: 2, fontSize: "0.72rem" }} title={datesText}>{`Lands on ${dates.lands}`}</span> : null}
           {/* What the round's skip is doing now, in single player's words (Game/AI/skipPhases.js). */}
           {step ? <span style={{ ...small, ...oneLine, flexShrink: 3, fontSize: "0.72rem", maxWidth: compact ? "none" : "14rem" }} title={step.detail ? `${step.label} ${step.detail}` : step.label}>{step.label}</span> : null}
@@ -795,7 +740,7 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
           {/* On a phone Ready, Players and Host keep to the right edge, where the thumb finds them each time. */}
           {compact ? <span aria-hidden="true" style={{ flex: "1 1 0", minWidth: 0 }} /> : <GameMasterMark shared={shared} compact />}
           {planning && me && !waitingForRetry ? (
-            <button type="button" style={chosen(ready)} aria-pressed={ready} aria-busy={readyPending} disabled={!readyAdmitted} onClick={sayReady}>{ready ? "Ready ✓" : compact ? "Ready" : "I'm ready"}</button>
+            <button type="button" style={chosen(ready)} aria-pressed={ready} onClick={sayReady}>{ready ? "Ready ✓" : compact ? "Ready" : "I'm ready"}</button>
           ) : null}
           <button
             ref={playersButton}

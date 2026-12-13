@@ -155,17 +155,15 @@ export const enterSimulation = ({ signal = null } = {}) => new Promise((resolve,
     if (waiter.done) clearInterval(look);
     else grantWaiting();
   }, 500);
-  const onAbort = () => {
+  signal?.addEventListener?.("abort", () => {
     if (waiter.done) return;
     waiter.done = true;
     clearInterval(look);
     reject(signal.reason ?? new DOMException("Aborted.", "AbortError"));
-  };
-  signal?.addEventListener?.("abort", onAbort, { once: true });
+  }, { once: true });
   const original = waiter.resolve;
   waiter.resolve = () => {
     clearInterval(look);
-    signal?.removeEventListener?.("abort", onAbort);
     original();
   };
 });
@@ -197,18 +195,10 @@ export const parkFinishedTurn = (value) => {
   if (value?.applyArgs && typeof value.applyArgs === "object") parkedTurns.set(campaignOfHold(value), value);
 };
 // Takes the open campaign's parked turn off the shelf, so it is applied once.
-// With `holdLock: true`, hands off directly into an active simulation without
-// opening a gap where a queued waiter can slip in.
-export const takeParkedTurn = ({ holdLock = false } = {}) => {
+export const takeParkedTurn = () => {
   const parked = heldHere(parkedTurns);
-  if (parked) {
-    if (holdLock) {
-      if (activeSimulations > 0) return null;
-      activeSimulations += 1;
-    }
-    parkedTurns.delete(campaignOfHold(parked));
-    if (!holdLock) grantWaiting();
-  }
+  if (parked) parkedTurns.delete(campaignOfHold(parked));
+  if (parked) grantWaiting();
   return parked;
 };
 

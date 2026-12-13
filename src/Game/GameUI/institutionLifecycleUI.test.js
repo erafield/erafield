@@ -51,7 +51,7 @@ test("institution invitation chats explicitly remain negotiations whose AI respo
   assert.match(source, /Institution accession hearing/);
   assert.match(source, /runGroupTurn\("", messagesRef\.current/);
   assert.match(source, /lifecycleApplied/);
-  assert.match(source, /const openChats = allOpenChats\.filter\(chat=>!isPrivateCouncilChat\(chat\)\)/);
+  assert.match(source, /!chat\.institutionId \|\| \(chat\.lifecycleInstitutionId && chat\.lifecycleCaseIds\?\.length\)/);
 });
 
 test("country political overview projects canonical institution portfolio and lifecycle history", () => {
@@ -134,14 +134,13 @@ test("main-menu settings, gameplay-only idle diplomacy and terminal lifecycle cl
   const main = read("./main.jsx");
   const library = read("./libraryBar.jsx");
   const chat = read("./chat.jsx");
-  assert.match(main, /<LibraryTopBar qaCommunityController=\{qaCommunityController\} accountController=\{accountController\} settingsOpen=\{isSettingsOpen\} onOpenSettings=\{\(\) => \{\s*setSettingsScope\("app"\);\s*setSettingsInitialSection\("general"\);\s*setIsSettingsOpen\(true\);/);
-  assert.match(library, /const LibraryTopBar = \(\{ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen, qaCommunityController=null, accountController=null \}\) =>/);
+  assert.match(main, /<LibraryTopBar settingsOpen=\{isSettingsOpen\} onOpenSettings=/);
+  assert.match(library, /const LibraryTopBar = \(\{ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen \}\) =>/);
   assert.match(library, /onClick=\{onOpenSettings\}/);
   assert.match(library, /<ButtonIcon kind="settings" size=\{MENU_RAIL_ICON\} \/>\s*<span>Settings<\/span>/);
   // Nor for a game the player has not opened since the page started (runtime/gameEntry.js).
   assert.match(main, /if \(hasNoGames \|\| mainMenuOpen \|\| !gameEntered\) return undefined;/);
-  assert.match(main, /if \(!idleDiplomacyOn\) return undefined;/);
-  assert.match(main, /\[idleDiplomacyOn, hasNoGames, mainMenuOpen, gameEntered\]/);
+  assert.match(main, /\[hasNoGames, mainMenuOpen, gameEntered\]/);
   assert.match(chat, /const leaveActiveChat = \(\) =>/);
   assert.match(chat, /institutionLifecycleConversationState\(worldSnapshot/);
   assert.match(chat, /lifecycleState\.resolvedCases\?\.length === lifecycleState\.cases\.length/);

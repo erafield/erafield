@@ -21,7 +21,6 @@
 // speechEngineFor(language, { skipSystem: true })), "model" (the model would
 // not download or load), "failed". No engine here spends an AI request.
 
-import { PRIVATE_BUILD } from "./privateBuild.js";
 import { isNativeBuild, capacitor, nativePlugin } from "./native/bridge.js";
 import { ON_DEVICE_MODELS, SPEECH_ENGINES, modelBytes, pickSpeechEngine, speechLocale, systemFallbackReason, systemSpeechPlatform } from "./speechEngines.js";
 import { createSilenceWatch } from "./speechSilence.js";
@@ -63,7 +62,6 @@ let systemAbsent = false;
 // could not listen.
 export const speechEngineFor = (language, { skipSystem = false } = {}) => pickSpeechEngine({
   language,
-  privateBuild: PRIVATE_BUILD,
   native: isNativeBuild(),
   nativeRecognizer: isNativeBuild() && nativeRecognizer(),
   browserRecognizer: Boolean(browserRecognizer()),
@@ -91,10 +89,8 @@ export const speechModelReady = async (engine) => {
   return (await onDevice()).modelReady(engine);
 };
 
-export const downloadSpeechModel = async (engine, onProgress) => {
-  if (PRIVATE_BUILD) throw speechError("private-model");
-  return (await onDevice()).downloadModel(engine, onProgress);
-};
+export const downloadSpeechModel = async (engine, onProgress) =>
+  (await onDevice()).downloadModel(engine, onProgress);
 
 const joinText = (...parts) => parts.map((part) => String(part || "").trim()).filter(Boolean).join(" ");
 
@@ -350,8 +346,7 @@ const startOnDeviceTurn = (handlers) => {
   let session = null;
   let stopped = false;
   onDevice()
-    .then(async ({ startOnDevice, modelReady }) => {
-      if (PRIVATE_BUILD && !stopped && !await modelReady(handlers.engine)) throw speechError("private-model");
+    .then(({ startOnDevice }) => {
       if (stopped) {
         handlers.onFinal?.("", { send: false });
         return;
@@ -373,11 +368,6 @@ const startOnDeviceTurn = (handlers) => {
 export const startSpeech = ({ engine: chosen, language, onPartial, onFinal, onState, onError } = {}) => {
   const engine = chosen || speechEngineFor(language);
   const handlers = { language, onPartial, onFinal, onState, onError };
-  if (PRIVATE_BUILD && engine !== SPEECH_ENGINES.WHISPER) {
-    onFinal?.("", { send: false });
-    onError?.(speechError("failed"));
-    return { stop() {} };
-  }
   if (engine === SPEECH_ENGINES.ANDROID) return startAndroid(handlers);
   if (engine === SPEECH_ENGINES.BROWSER) return startBrowser(handlers);
   if (engine === SPEECH_ENGINES.SYSTEM) return startSystem(handlers);

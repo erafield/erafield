@@ -122,8 +122,8 @@ test("on the map at large a troop has its counter only from close in; in the war
   assert.match(layers, /const litFilter = warRoomOpen && warRoomLit >= 0 \?/);
   assert.match(layers, /\["in", \["get", "index"\], \["literal", \[\.\.\.warRoomPicked\]\]\]/);
   const scene = read("../Map/MapScene.jsx");
-  assert.ok(scene.indexOf("<WarRoomLayers />") >= 0 && scene.indexOf("<WarRoomLayers />") < scene.indexOf("<FrontLayers midnight={midnight} />"), "the planned movements are declared under the troops");
-  assert.match(scene, /<FrontLayers midnight=\{midnight\} \/>\s*<WarRoomTools \/>/);
+  assert.ok(scene.indexOf("<WarRoomLayers />") < scene.indexOf("<FrontLayers />"), "the planned movements are declared under the troops");
+  assert.match(scene, /<FrontLayers \/>\s*<WarRoomTools \/>/);
 });
 
 test("the war room's layers have their place on the map: plans under the troops, marks among them", () => {

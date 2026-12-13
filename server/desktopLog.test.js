@@ -184,14 +184,10 @@ describe("the Desktop log routes", () => {
   // missing optional asset is an answer; a scenario that is not there is still
   // an error, and still logged.
   test("an asset a scenario does not have is a quiet 404; a scenario that is not there is logged", async () => {
-    const create = await fetch(local("/api/scenarios"), { method: "POST", headers: { "Content-Type": "application/json", ...sameOrigin("127.0.0.1") }, body: JSON.stringify({ id: "missing-asset-qa", name: "Missing asset QA" }) });
-    assert.equal(create.status, 201);
-    const remove = await fetch(local("/api/scenarios/missing-asset-qa/assets/stats"), { method: "DELETE", headers: sameOrigin("127.0.0.1") });
-    assert.equal(remove.status, 200);
     fs.rmSync(path.dirname(serverLog()), { recursive: true, force: true });
-    const missing = await fetch(local("/api/scenarios/missing-asset-qa/assets/stats"));
+    const missing = await fetch(local("/api/scenarios/default/assets/stats"));
     assert.equal(missing.status, 404);
-    assert.equal((await missing.json()).error, "Asset not found: stats", "the disposable scenario exists and its optional stats sheet was explicitly removed");
+    assert.equal((await missing.json()).error, "Asset not found: stats", "the built-in scenario exists and simply has no stats sheet");
     const unknown = await fetch(local("/api/scenarios/no-such-scenario/assets/stats"));
     assert.equal(unknown.status, 404);
     await new Promise((resolve) => setTimeout(resolve, 200));

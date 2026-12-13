@@ -1,6 +1,5 @@
 /*! Military scenario dossier; one native profile draft, no separate simulation state. */
 import React,{useEffect,useMemo,useState} from "react";
-import AtlasNumberInput from "../../runtime/AtlasNumberInput.jsx";
 import {uiString} from "../../runtime/translator.js";
 import {loadScenarioDetails,saveScenario} from "../../runtime/library.js";
 import {militaryDefaultsFor,unitMixEra} from "../../Editor/militaryForm.js";
@@ -29,7 +28,7 @@ function Field({field,label,description,value,fallback,editing,change,capability
  const score=field!=="menPerCounter",unit=field==="manpowerShare"||field==="cavalryShare"||field==="siegeShare"?"%":"";
  return <div className={capability?"oh-military-capability":"oh-military-figure"} data-field={field} data-editing={editing||undefined}>
    <div className="oh-military-figure-head">{capability&&<Glyph kind={field}/>}<div><strong>{label}</strong>{description&&<small>{description}</small>}</div>
-     {editing?<AtlasNumberInput compact type="number" aria-label={uiString(label)} min={min} max={max} step={step} value={value} placeholder={fallback==null?"":String(fallback)} onChange={e=>change(field,e.target.value)}/>:null}</div>
+     {editing?<input type="number" aria-label={uiString(label)} min={min} max={max} step={step} value={value} placeholder={fallback==null?"":String(fallback)} onChange={e=>change(field,e.target.value)}/>:null}</div>
    {!editing&&<div className="oh-military-number" data-no-translate>{shown==null?uiString("Unassessed"):fmt(shown)+unit}{score&&!unit&&shown!=null&&<small> / 100</small>}</div>}
    {score&&(editing&&valid?<input className="oh-military-range" aria-label={uiString("{{label}} slider",{label:uiString(label)})} type="range" min={min} max={max} step={step} value={raw} onChange={e=>change(field,e.target.value)}/>:<div className="oh-military-track" data-inherited={value===""||undefined}>{shown!=null&&<i style={{width:Math.min(100,Math.max(0,shown))+"%"}}/>}</div>)}
    <div className="oh-military-figure-foot"><small>{value===""?(fallback==null?"Unassessed":"Default / inherited"):"Authored"}</small>{editing&&value!==""&&<button type="button" aria-label={uiString("Clear")+" "+uiString(label)} onClick={()=>change(field,"")}>Clear</button>}{editing&&value===""&&<button type="button" onClick={e=>e.currentTarget.closest("[data-field]").querySelector("input[type=number]")?.focus()}>Set value</button>}</div>

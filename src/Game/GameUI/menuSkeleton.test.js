@@ -100,8 +100,8 @@ test("nothing on the screen says Loading: the menu's pages show outlines, and a 
   assert.equal(constant(libraryBar, "LIBRARY_GRID_TEMPLATE"), COMMUNITY_GRID);
   // In the library's own grids, until the library has come: one child either
   // way, so an empty view still says it is empty once it has.
-  assert.match(libraryBar, /\{loaded\s+\? browsedGames\.map\(\(game\) => \([\s\S]{0,650}?\)\)\s+: <MenuCardSkeletons count=\{isMobile \? 3 : 8\} kind="game" width=\{SHELF_CARD_WIDTH\} \/>\}/);
-  assert.match(libraryBar, /\{loaded\s+\? browsedScenarios\.map\(\(scenario\) => \([\s\S]{0,1250}?\)\)\s+: <MenuCardSkeletons count=\{isMobile \? 3 : 7\} kind="scenario" width=\{SHELF_CARD_WIDTH\} \/>\}/);
+  assert.match(libraryBar, /\{loaded\s+\? browsedGames\.map\(\(game\) => \([\s\S]{0,400}?\)\)\s+: <MenuCardSkeletons count=\{isMobile \? 3 : 8\} kind="game" width=\{SHELF_CARD_WIDTH\} \/>\}/);
+  assert.match(libraryBar, /\{loaded\s+\? browsedScenarios\.map\(\(scenario\) => \([\s\S]{0,900}?\)\)\s+: <MenuCardSkeletons count=\{isMobile \? 3 : 7\} kind="scenario" width=\{SHELF_CARD_WIDTH\} \/>\}/);
   // The old words are kept only where a screen reader alone reads them (they
   // are translated already), and the Lobbies tab never had any.
   for (const [source, text] of [[libraryBar, "Loading lobbies…"], [libraryBar, "Loading Community…"], [hub, "Loading community scenarios…"]]) {

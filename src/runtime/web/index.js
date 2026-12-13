@@ -81,7 +81,7 @@ export const installWebBackend = async () => {
 
   // Saves this browser holds under the site's http address come across first,
   // so the library below already has them (saveMove.js). Never in the app.
-  if (!import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB && !isNativeApp()) await bringHttpSavesAcross({ db: idb });
+  if (!isNativeApp()) await bringHttpSavesAcross({ db: idb });
 
   // In the app, the games its earlier id handed over (native/appMove.js) are
   // merged first, and the page starts again once to read the settings that

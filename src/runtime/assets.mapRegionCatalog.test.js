@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 globalThis.window = Object.assign(new EventTarget(), { location: new URL("http://localhost/") });
 globalThis.caches = { open: async () => ({ match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => false }) };
 
-const { JSON_URLS, loadRegionCatalog, buildRegionCatalogForMap, loadScenarioRegionCatalog, primeCustomRegionCatalog, primeCustomRegionCatalogEntries } = await import("./assets.js");
+const { JSON_URLS, loadScenarioRegionCatalog, primeCustomRegionCatalog, primeCustomRegionCatalogEntries } = await import("./assets.js");
 const { announceGameOpening, markPolitiesReady, mapIsOpening, setReadinessGame } = await import("./mapReadiness.js");
 
 const FILE = {
@@ -113,13 +113,4 @@ test("the GeoJSON direct primer retains the baked owner even when geographic cou
   }, { url: JSON_URLS.regionsGeojson, invalidateCatalog: false });
   assert.equal(rows[0].country, "Base Geography");
   assert.equal(rows[0].bakedOwner, "Historical State");
-});
-
-test("explicit scenario catalogue does not acquire phantom native regions", async()=>{
-  const rows=await buildRegionCatalogForMap(FILE);
-  assert.deepEqual(rows.map(r=>r.id),["reg_a"]);
-  openGame();
-  primeCustomRegionCatalogEntries(MAP_RECORDS,{url:JSON_URLS.regionsGeojson,invalidateCatalog:false});
-  const active=await loadRegionCatalog({force:true});
-  assert.deepEqual(active.map(r=>r.id),["reg_a"]);
 });

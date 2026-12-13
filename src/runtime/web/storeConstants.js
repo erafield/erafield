@@ -13,7 +13,7 @@
 
 export const DEFAULT_SCENARIO_ID = "default";
 export const DEFAULT_GAME_ID = "default";
-export const BUILT_IN_SCENARIO_DEFAULT_DATE = "2026-01-01";
+export const BUILT_IN_SCENARIO_DEFAULT_DATE = "2016-01-01";
 // Mirrors server/libraryStore.js — see there for why the schema string moves with
 // the owner rename. In short: it is the ONLY compatibility gate on a file strangers
 // swap, and an old build would otherwise accept a name-keyed bundle and resolve its

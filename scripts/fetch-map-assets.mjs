@@ -24,7 +24,7 @@
 // Best-effort: it never exits non-zero, so it can never block a launch or an
 // update. On any problem it warns and leaves the existing file in place.
 import { createHash } from "node:crypto";
-import { createReadStream, realpathSync, existsSync } from "node:fs";
+import { createReadStream, realpathSync } from "node:fs";
 import { open, readFile, writeFile, stat, mkdir, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -143,7 +143,7 @@ export const syncMapAssets = async ({
           && stamp.sha256 === asset.sha256
           && stamp.size === info.size
           && stamp.mtimeMs === info.mtimeMs;
-        if (ensure && stampMatches && !manifest.geographyVersion) {
+        if (ensure && stampMatches) {
           present += 1;
           nextVerified[dst] = stamp;
           continue;
@@ -159,14 +159,10 @@ export const syncMapAssets = async ({
       /* missing — fall through and download */
     }
 
-    if(asset.source==="local" || manifest.geographyVersion){
-      warn("  [warn] Missing or invalid local asset "+asset.path+"; acquisition disabled for native erafield manifest.");
-      failed += 1;continue;
-    }
     const url = `${base}/${asset.asset}`;
     const mb = (asset.bytes / 1e6).toFixed(asset.bytes >= 1e7 ? 0 : 1);
     log(`  downloading ${asset.asset} (${mb} MB)...`);
-    const tmp = `${dst}.${process.pid}.${Date.now()}.download`;
+    const tmp = `${dst}.download`;
     // --progress: the desktop setup window turns these lines into its bar
     // (electron/main.cjs), at most one every progressEveryMs plus the first and
     // the last, so a slow link still moves it and a fast one does not flood it.
@@ -178,23 +174,13 @@ export const syncMapAssets = async ({
       lastReport = at;
       log(`@progress ${JSON.stringify({ asset: asset.asset, received, total: asset.bytes })}`);
     };
-    const controller = new AbortController();
-    let stallTimer = null;
-    const armTimeout = () => {
-      if (stallTimer) clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => controller.abort(new Error("download timed out")), 60_000);
-    };
     try {
-      armTimeout();
-      const res = await fetchImpl(url, { redirect: "follow", signal: controller.signal });
+      const res = await fetchImpl(url, { redirect: "follow" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (!res.body) throw new Error("empty response");
       await mkdir(path.dirname(dst), { recursive: true });
       report(0, true);
-      const got = await streamToFile(res.body, tmp, (received) => {
-        armTimeout();
-        report(received);
-      });
+      const got = await streamToFile(res.body, tmp, report);
       if (got !== asset.sha256) throw new Error("checksum mismatch");
       await rename(tmp, dst);
       report(asset.bytes, true);
@@ -209,8 +195,6 @@ export const syncMapAssets = async ({
       warn(`  [warn] could not download ${asset.asset} (${error.message}); the map may not display.`);
       await unlink(tmp).catch(() => {});
       failed += 1;
-    } finally {
-      if (stallTimer) clearTimeout(stallTimer);
     }
   }
 
@@ -270,7 +254,6 @@ const isMain = (() => {
   }
 })();
 if (isMain) {
-  if (existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ERAFIELD_IMPORT.md"))) throw new Error("Inherited map acquisition is disabled in erafield.");
   try {
     await main();
   } catch (error) {

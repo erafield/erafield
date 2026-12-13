@@ -149,7 +149,7 @@ test("on the map: the lines lie under the planned movements, and the marks on th
     assert.ok(index(id) < index("units-fill"), "under the fleets' own counters");
   }
   const scene = read("../Map/MapScene.jsx");
-  assert.match(scene, /<WarRoomLayers \/>\s*<WarRoomMarks \/>\s*<FrontLayers midnight=\{midnight\} \/>/);
+  assert.match(scene, /<WarRoomLayers \/>\s*<WarRoomMarks \/>\s*<FrontLayers \/>/);
   // Nothing is drawn while the war room is shut.
   assert.match(marks, /if \(!open\) return null;/);
 });

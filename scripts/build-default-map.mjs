@@ -28,7 +28,6 @@ import COUNTRY_NAMES from "../src/runtime/generated/countryNames.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..");
-if (existsSync(path.join(PROJECT_ROOT, "ERAFIELD_IMPORT.md"))) throw new Error("Inherited stock generator is disabled; use generate-native-geography.mjs.");
 const SEED_PATH = path.join(PROJECT_ROOT, "public", "assets", "regions-seed.geojson");
 const OUT_DIR = path.join(PROJECT_ROOT, "server", "data", "stock");
 const OUT_PATH = path.join(OUT_DIR, "regions.geojson");

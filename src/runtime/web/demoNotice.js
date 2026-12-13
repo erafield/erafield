@@ -47,7 +47,7 @@ const demoAcknowledged = () => {
 // The Android app is this same bundle packaged with Capacitor: the app IS the
 // real thing, keeps its own games and its own copy of the map, and has no
 // desktop app to send its player to, so it never shows this.
-export const shouldShowDemoNotice = () => !import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB && !isNativeApp() && !demoAcknowledged();
+export const shouldShowDemoNotice = () => !isNativeApp() && !demoAcknowledged();
 
 export const showDemoNotice = () => {
   if (typeof document === "undefined" || !shouldShowDemoNotice() || document.getElementById("oh-demo-root")) return;

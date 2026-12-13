@@ -76,7 +76,7 @@ export const parseColorToRgb = (value) => {
 // Display-only palette shaping. Scenario/save colours remain canonical; the map
 // merely reins in extreme saturation/lightness so neighbouring polities read as
 // one designed atlas rather than unrelated UI swatches.
-export const normalizePoliticalRgb = (rgb, midnight = false) => {
+export const normalizePoliticalRgb = (rgb) => {
   if (!Array.isArray(rgb) || rgb.length !== 3) return rgb;
   let [r, g, b] = rgb.map((value) => Math.max(0, Math.min(255, Number(value) || 0)));
 
@@ -107,10 +107,7 @@ export const normalizePoliticalRgb = (rgb, midnight = false) => {
     b *= 1 - mix;
   }
 
-  // A display-only monotonic compression toward dark mineral colours. Keep hue
-  // and channel ordering, avoiding hard clipping of very different light colours.
-  const scale = midnight ? 0.78 - 0.20 * Math.max(0, Math.min(1, lightness)) : 1;
-  return [r, g, b].map((value) => Math.round(Math.max(0, Math.min(255, value)) * scale));
+  return [r, g, b].map((value) => Math.round(Math.max(0, Math.min(255, value))));
 };
 
 // Case/accent/punctuation-folded owner key, so "Côte d'Ivoire", "cote divoire"
@@ -200,7 +197,7 @@ export const createOwnerRgbResolver = (colorMap, polityOverrides) => {
 };
 
 // The owner's colour as the territory shows it, as CSS; `unowned` for no owner.
-export const ownerDisplayCss = (resolveOwnerRgb, owner, unowned, midnight = false) => {
-  const rgb = normalizePoliticalRgb(resolveOwnerRgb(owner), midnight);
+export const ownerDisplayCss = (resolveOwnerRgb, owner, unowned) => {
+  const rgb = normalizePoliticalRgb(resolveOwnerRgb(owner));
   return rgb ? `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})` : unowned;
 };

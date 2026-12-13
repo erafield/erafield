@@ -1,7 +1,6 @@
 /*! Open Historia — portions (scenario-map editor seeding) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { useSyncExternalStore } from "react";
-import { announceGameOpening, bindOpeningPresentation, acknowledgeOpeningPresentation, cancelOpeningPresentation, setReadinessGame } from "./mapReadiness.js";
-import { PRIVATE_BUILD } from "./privateBuild.js";
+import { announceGameOpening, setReadinessGame } from "./mapReadiness.js";
 import { enterGame, hasEnteredGame } from "./gameEntry.js";
 import {
   JSON_URLS,
@@ -13,7 +12,7 @@ import { logDebugEvent, setDebugLogContext } from "./debugLog.js";
 import { setActiveFeatures } from "./gameFeatures.js";
 import { enqueueContentStrings } from "./translator.js";
 import { withScenarioLicense } from "./scenarioLicense.js";
-import { bindControlSession, controlSessionUrlForGame } from "./playerControlSession.js";
+import { bindControlSession } from "./playerControlSession.js";
 
 const LIBRARY_API_ROOT = "/api/library";
 const SCENARIOS_API_ROOT = "/api/scenarios";
@@ -567,7 +566,7 @@ export const readGameSnapshotsText = async (gameId) => {
 
 export const writeGameSnapshotsText = async (gameId, snapshotsText) => {
   const response = await fetch(
-    controlSessionUrlForGame(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/snapshots`, gameId),
+    `${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/snapshots`,
     {
       body: snapshotsText,
       headers: { "Content-Type": "application/json" },
@@ -584,10 +583,10 @@ export const readGameParkedTurn = async (gameId) =>
   requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`);
 
 export const writeGameParkedTurn = async (gameId, parkedTurn) =>
-  requestJson(controlSessionUrlForGame(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`, gameId), { body: parkedTurn, method: "PUT" });
+  requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`, { body: parkedTurn, method: "PUT" });
 
 export const removeGameParkedTurn = async (gameId) =>
-  requestJson(controlSessionUrlForGame(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`, gameId), { method: "DELETE" });
+  requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}/parked-turn`, { method: "DELETE" });
 
 export const loadGameDetails = async (gameId) =>
   requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}`);
@@ -630,41 +629,31 @@ const isStandInGame = (gameId) => (Array.isArray(lastCatalog?.games) ? lastCatal
 
 export const createGame = async (payload, { forSharedGame = false } = {}) => {
   assertNoSharedGame({ forSharedGame });
-  const scenario = libraryState.scenarios.find(entry => entry.id === payload?.scenarioId);
-  const opening = announceGameOpening(payload?.scenarioId ?? payload?.id ?? "", PRIVATE_BUILD && payload?.setActive ? {
-    targetGameId: "", pending: true, metadata: { gameName:payload?.name||"",scenarioName:scenario?.name||"",countryName:payload?.gamePatch?.country||payload?.game?.country||payload?.country||"",date:payload?.gamePatch?.gameDate||payload?.game?.gameDate||"" }
-  } : null);
-  try {
-    const details = await requestJson(GAMES_API_ROOT, {
-      body: payload,
-      method: "POST",
-    });
-    logDebugEvent("game", `New game created: "${payload?.name || details?.id || "untitled"}".`, {
-      scenarioId: payload?.scenarioId || "",
-      country: payload?.gamePatch?.country || payload?.country || "",
-      difficulty: payload?.gamePatch?.difficulty || payload?.difficulty || "",
-    });
-    if (PRIVATE_BUILD && payload?.setActive) bindOpeningPresentation(opening,details?.game?.id);
-    // Card text edits translate (and reach the server language pack) right away.
-    enqueueContentStrings(payload);
-    await refreshLibraryCatalog({ force: true });
-    // A game made to be played at once (a new game, a clone, Apply & Play) is
-    // the game the player opened: entered once the library holds it as the
-    // active one, never before, so the map does not start on the game that is
-    // on its way out (gameEntry.js). One made without `setActive` (a shared
-    // game's stand-in) is opened by activateGame below.
-    if (payload?.setActive) enterGame();
-    acknowledgeOpeningPresentation(opening);
-    return details;
-  } catch (error) {
-    cancelOpeningPresentation(opening);
-    throw error;
-  }
+  announceGameOpening(payload?.scenarioId ?? payload?.id ?? "");
+  const details = await requestJson(GAMES_API_ROOT, {
+    body: payload,
+    method: "POST",
+  });
+  logDebugEvent("game", `New game created: "${payload?.name || details?.id || "untitled"}".`, {
+    scenarioId: payload?.scenarioId || "",
+    country: payload?.gamePatch?.country || payload?.country || "",
+    difficulty: payload?.gamePatch?.difficulty || payload?.difficulty || "",
+  });
+  // Card text edits translate (and reach the server language pack) right away.
+  enqueueContentStrings(payload);
+  await refreshLibraryCatalog({ force: true });
+  // A game made to be played at once (a new game, a clone, Apply & Play) is
+  // the game the player opened: entered once the library holds it as the
+  // active one, never before, so the map does not start on the game that is
+  // on its way out (gameEntry.js). One made without `setActive` (a shared
+  // game's stand-in) is opened by activateGame below.
+  if (payload?.setActive) enterGame();
+  return details;
 };
 
 export const saveGame = async (gameId, payload, { refresh = true, forSharedGame = false } = {}) => {
   assertNoSharedGame({ forSharedGame });
-  const details = await requestJson(controlSessionUrlForGame(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}`, gameId), {
+  const details = await requestJson(`${GAMES_API_ROOT}/${encodeURIComponent(gameId)}`, {
     body: payload,
     method: "PUT",
   });
@@ -690,30 +679,19 @@ export const activateGame = async (gameId, { forSharedGame = false, enter = true
   if (!forSharedGame && isStandInGame(gameId)) throw new Error(STAND_IN_CLOSED);
   // The loading screen comes up now, not when the new UI mounts a round trip
   // later (GameUI/gameLoadingScreen.jsx).
-  let opening;
-  if (enter) {
-    const game = libraryState.games.find(entry => entry.id === gameId);
-    const scenario = libraryState.scenarios.find(entry => entry.id === game?.scenarioId);
-    opening = announceGameOpening(gameId, PRIVATE_BUILD ? {targetGameId:String(gameId??""),pending:true,metadata:{gameName:game?.name||"",scenarioName:scenario?.name||"",countryName:game?.country||"",date:game?.currentDate||"",round:game?.round}} : null);
-  }
-  try {
-    const catalog = await requestJson(`${GAMES_API_ROOT}/active`, {
-      body: { gameId },
-      method: "PUT",
-    });
-    const state = applyLibraryCatalog(catalog);
-    // Opening a game is what enters one (gameEntry.js): the page loads no game
-    // until the player opens it, and this is every Play. After the catalog is
-    // applied, so the map mounts for the game that was asked for; and whether or
-    // not the active id changed, since Play on the game that was already the
-    // active one changes nothing else.
-    if (enter) enterGame();
-    acknowledgeOpeningPresentation(opening);
-    return state;
-  } catch (error) {
-    cancelOpeningPresentation(opening);
-    throw error;
-  }
+  if (enter) announceGameOpening(gameId);
+  const catalog = await requestJson(`${GAMES_API_ROOT}/active`, {
+    body: { gameId },
+    method: "PUT",
+  });
+  const state = applyLibraryCatalog(catalog);
+  // Opening a game is what enters one (gameEntry.js): the page loads no game
+  // until the player opens it, and this is every Play. After the catalog is
+  // applied, so the map mounts for the game that was asked for; and whether or
+  // not the active id changed, since Play on the game that was already the
+  // active one changes nothing else.
+  if (enter) enterGame();
+  return state;
 };
 
 export const removeGame = async (gameId) => {

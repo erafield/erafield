@@ -13,10 +13,7 @@ test("N022 scenario manager and Map Editor share one persisted relation ledger a
  const id=store.createScenario({id:"relation-qa",name:"Relation QA"}).scenario.id;
  const choices=["Latvia","Estonia","Lithuania"].map(key=>({key}));
  const world={customRegions:true,ownerCodes:choices.map(c=>c.key),polityOverrides:Object.fromEntries(choices.map(c=>[c.key,{name:c.key,status:"active"}])),relations:[{id:"existing",a:"Latvia",b:"Estonia",score:5,summary:"Old"},{id:"unrelated",a:"Lithuania",b:"Estonia",score:20,summary:"Keep this"}],agreements:[{id:"trade",title:"Trade",parties:["Latvia","Lithuania"],type:"trade_economic",status:"active"}]};
- const fixture=store.exportScenarioBundle(id);
- fixture.data.world=world;
- fixture.data.game={country:"Latvia",startDate:"2026-01-01",gameDate:"2026-01-01",round:1};
- const initial=store.updateScenarioFromBundle(id,fixture).data.world;
+ const initial=store.updateScenario(id,{world}).data.world;
  const existing=initial.relations.find(r=>r.id==="existing");
  const edit=planReviewedStartingRelationEdit(initial.relations,{a:"Latvia",b:"Estonia",score:0,summary:"Commercial ties despite political differences."},existing,choices);
  assert.equal(edit.ok,true);

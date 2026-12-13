@@ -38,12 +38,13 @@ import { DEFAULT_SETTINGS, REPLY_MODES, gameMasterAllowed, roundSettingsOf } fro
 import { createHostAnswers, hostAnswersSpent, hostTurnsSpent, liveAnswersSpent, liveTurnsSpent } from "./hostAnswers.js";
 import { createRoundPayers } from "./roundPayers.js";
 import { GAME_MASTER_COMMAND_MAX, gameMasterEntryOf, gameMasterNotice, keptGameMasterLog, withGameMasterEntry } from "./gameMaster.js";
-import { createViewSync } from "./viewSync.js";
-import { COUNTRY_MAX_CHARS, HOST_MESSAGES, ORDER_MAX_CHARS, ORDER_TITLE_MAX, THREAD_MEMBERS_MAX, THREAD_TITLE_MAX } from "../game/messages.js";
+import { projectForViewer } from "./projection.js";
+import { COUNTRY_MAX_CHARS, HOST_MESSAGES, ORDER_MAX_CHARS, ORDER_TITLE_MAX, THREAD_MEMBERS_MAX, THREAD_TITLE_MAX, VIEW_KEYS } from "../game/messages.js";
 import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread, withUnloggedMessages } from "../../runtime/chatThreads.js";
 import { openDemandOf, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { livePuppetsFor } from "../../runtime/puppets.js";
 import { validate } from "../protocol/validate.js";
+import { digestText } from "../protocol/digest.js";
 import { withGoalProgress, withPlayerGoal } from "../../runtime/playerGoal.js";
 import { normalizeSocialFeed, withPlayerPost } from "../../runtime/socialFeed.js";
 import { applyProjectOpsToWorld, normalizeProjects } from "../../runtime/gameState.js";
@@ -61,7 +62,7 @@ import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.
 import { applyFleetOp, cleanFleetOp } from "../../runtime/naval/fleetOps.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "../../runtime/fronts/airStrikeOps.js";
 import { frontCitiesOf } from "../../runtime/frontCities.js";
-import { getActiveFeatures, isFeatureEnabled, transportMediaOf, warsOf } from "../../runtime/gameFeatures.js";
+import { activeTransportMedia, activeWars, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { transportFiguresOf } from "../../runtime/militaryStats.js";
 import { eraSettingOf } from "../../runtime/warSettings.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
@@ -165,15 +166,6 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 const wordsOf = (value) => String(value ?? "").replace(/\r\n?/g, "\n").trim();
 // Who is in a thread besides its owner, by name.
 const membersOf = (chat) => list(chat?.countries).map((entry) => clean(typeof entry === "object" && entry ? entry.name ?? entry.code : entry)).filter(Boolean);
-const resolveThreadAccess = (chat, seatCountry, hostCountry, { allowClosed = false } = {}) => {
-  if (!chat) return { allowed: false, owner: "", members: [] };
-  const owner = clean(chat.player) || hostCountry;
-  const members = membersOf(chat);
-  const retired = list(chat.retiredFor).some((name) => same(name, seatCountry));
-  const inIt = !retired && (same(owner, seatCountry) || members.some((name) => same(name, seatCountry)));
-  const allowed = inIt && (allowClosed || chat.status !== "closed");
-  return { allowed, owner, members };
-};
 // An institution's Council or a hearing: its governments vote and decide in
 // their answer, which only the host's own game can carry out.
 const isInstitutionThread = (chat) => Boolean(clean(chat?.institutionId) || clean(chat?.lifecycleInstitutionId));
@@ -455,11 +447,7 @@ export const createGameHost = ({
     while (ownReadings.size > OWN_READINGS_KEPT) ownReadings.delete(ownReadings.keys().next().value);
     return true;
   };
-  const readingLeftTo = (kind, country, seat) => {
-    if (!seat.id) return false;
-    const held = ownReadings.get(readingKey(kind, country));
-    return Boolean(held && held.seat === seat.id && held.until > now());
-  };
+  const readingLeftTo = (kind, country, seat) => Boolean(seat.id) && ownReadings.get(readingKey(kind, country))?.seat === seat.id;
   // Stats grants are not the generic reading reservation: they bind a single
   // write to a specific host-observed basis and are consumed only by its token.
   const sheetGrants = new Map();
@@ -481,24 +469,25 @@ export const createGameHost = ({
   const tables = new Map();
   let expiryTimer = null;
   let stopped = false;
+  let pushing = Promise.resolve();
   // The round being resolved, to stop if the shared game is.
   let roundAbort = null;
   // Set when the host calls the round off (control.cancelRound).
   let roundCancelled = false;
   // The game's start, pressed and waiting for its entry (control.start).
   let starting = null;
-  const viewSync = createViewSync({
-    connections,
-    viewerOf: (connection) => viewerOf(connection),
-    store,
-    send: (connection, message) => send(connection, message),
-    now,
-    log,
-    isStopped: () => stopped,
-    resyncGapMs: RESYNC_GAP_MS,
-    viewAckMs: VIEW_ACK_MS,
-  });
-  const { pushViews, schedulePush, resend, checkAcks } = viewSync;
+  // Every player's view after anything is applied: one push for however many
+  // changes landed together.
+  let pushWanted = null;
+  const schedulePush = () => {
+    if (!pushWanted) {
+      pushWanted = Promise.resolve().then(() => {
+        pushWanted = null;
+        return pushViews();
+      });
+    }
+    return pushWanted;
+  };
   // An entry that runs long is said, and one past its bound fails, with why,
   // and is let go (host/worldQueue.js): Start waited silently behind one. The
   // round is long by nature: it is logged, and its own bar says what it does.
@@ -765,6 +754,68 @@ export const createGameHost = ({
 
   // Every player's view: the documents that changed since the last view each
   // was sent, or every one after a reconnect or when a page asks for it again.
+  // Each view names the view it follows and what every document adds up to, so
+  // the page can tell it has all of it (client/remoteRuntime.js check). Pushes
+  // run one at a time, in order.
+  // `only`: one connection's, when only its page asked (resend): a page asking
+  // for its whole view again had every player's projected each time, every two
+  // seconds if it liked (the review of 2026-11-18, security S2).
+  const pushViews = (only = null) => {
+    pushing = pushing.then(async () => {
+      if (stopped) return;
+      const seated = [...connections.values()].filter((connection) => viewerOf(connection) && (!only || connection === only));
+      if (!seated.length) return;
+      const docs = await store.read();
+      for (const connection of seated) {
+        const viewer = viewerOf(connection);
+        if (!viewer) continue;
+        const view = projectForViewer(docs, viewer);
+        const whole = connection.sent.size === 0;
+        const changed = {};
+        for (const key of VIEW_KEYS) {
+          const text = JSON.stringify(view[key] ?? null);
+          if (connection.sent.get(key) !== text) {
+            connection.sent.set(key, text);
+            connection.sums.set(key, digestText(text));
+            changed[key] = view[key] ?? null;
+          }
+        }
+        if (!Object.keys(changed).length) continue;
+        const base = whole ? 0 : connection.rev;
+        connection.rev += 1;
+        // Waiting on the page's word from this view on, unless it had said
+        // nothing since an earlier one.
+        if (connection.acked >= connection.rev - 1) connection.lastAckAt = now();
+        send(connection, {
+          t: "view",
+          epoch: connection.epoch,
+          rev: connection.rev,
+          base,
+          docs: changed,
+          sums: Object.fromEntries(VIEW_KEYS.map((key) => [key, connection.sums.get(key)])),
+        });
+      }
+    }).catch((error) => log("warn", "view push failed", { error: String(error?.message || error) }));
+    return pushing;
+  };
+  // The whole view, again, for one connection.
+  const resend = (connection, why) => {
+    if (now() - connection.resyncAt < RESYNC_GAP_MS) return;
+    connection.resyncAt = now();
+    connection.sent.clear();
+    log("info", "a player is sent their whole view again", { player: connection.id, why });
+    void pushViews(connection);
+  };
+  // Views a page has not said it applied, long after they were sent.
+  const checkAcks = () => {
+    for (const connection of connections.values()) {
+      if (connection.acked < connection.rev && now() - connection.lastAckAt >= VIEW_ACK_MS) {
+        connection.lastAckAt = now();
+        resend(connection, "no-ack");
+      }
+    }
+  };
+
   // The game must know who people are: before the engine runs a round, and
   // from the lobby on, so that nothing ever answers a message for a country a
   // person has taken. Forgotten again when the game stops being shared (stop).
@@ -1225,9 +1276,7 @@ export const createGameHost = ({
     const inThread = () => ({ about: "thread", thread: chatId, line: table.lines?.get(who) ?? "" });
     void inSeatTurn(seat.id, () => onTable(chatId, async () => {
       table.waiting.delete(who);
-      const liveSeat = seats.seatById(who);
-      if (stopped || !liveSeat?.country) return null;
-      const outcome = await replyTo({ chatId, seat: liveSeat.country });
+      const outcome = await replyTo({ chatId, seat: seat.country });
       // (Its writing was an entry in the queue: every view follows on its own,
       // and a peace it made is told by the table's turn, onTable.)
       if (outcome?.unreachable) {
@@ -1319,8 +1368,7 @@ export const createGameHost = ({
     // host's Players list; a player whose country is gone takes any free one.
     pick: async (connection, { country }, _seat, cx) => {
       if (isHost(connection)) return seats.watcherOf(connection.device) ? hostTakes(cx, connection, clean(country)) : "The host plays its own game's country.";
-      const rawWanted = clean(country);
-      const wanted = countriesNow.find((known) => same(known, rawWanted)) ?? rawWanted;
+      const wanted = clean(country);
       const mine = seats.seatOf(connection.device);
       if (seats.started && mine && !same(mine.country, wanted)) {
         if (!countriesNow.some((known) => same(known, wanted))) return "not-a-country";
@@ -1371,8 +1419,7 @@ export const createGameHost = ({
         // (a lost answer, a second press), and is never another's.
         const held = id ? all.find((action) => clean(action?.id) === id) : null;
         if (held) {
-          const ownedBySeat = same(held.ownerCode, seat.country) || (!clean(held.ownerCode) && isHost(connection));
-          if (!ownedBySeat) refusal = "That order is someone else's.";
+          if (!same(held.ownerCode, seat.country)) refusal = "That order is someone else's.";
           else if (clean(held.status || "planned") !== "planned") refusal = "That order was carried out already.";
           else if (clean(held.text) !== body) refusal = "That order is queued already, in other words.";
           return null;
@@ -1413,8 +1460,7 @@ export const createGameHost = ({
       let refusal = "That is not one of your queued orders.";
       await store.updateActions((actions) => {
         const all = list(actions);
-        const index = all.findIndex((action) => clean(action?.id) === clean(order)
-          && (same(action?.ownerCode, seat.country) || (!clean(action?.ownerCode) && isHost(connection))));
+        const index = all.findIndex((action) => clean(action?.id) === clean(order) && same(action?.ownerCode, seat.country));
         if (index < 0) return null;
         if (clean(all[index]?.status || "planned") !== "planned") {
           refusal = "That order was carried out already.";
@@ -1435,9 +1481,7 @@ export const createGameHost = ({
       // the same write that takes it off the queue (host/forces.js).
       await store.updateForces(({ world, actions }) => {
         const withdrawn = list(actions).find((action) =>
-          clean(action?.id) === clean(order)
-          && (same(action?.ownerCode, seat.country) || (!clean(action?.ownerCode) && isHost(connection)))
-          && clean(action?.status || "planned") === "planned");
+          clean(action?.id) === clean(order) && same(action?.ownerCode, seat.country) && clean(action?.status || "planned") === "planned");
         if (!withdrawn) return null;
         found = true;
         const next = { actions: list(actions).filter((action) => action !== withdrawn) };
@@ -1522,7 +1566,6 @@ export const createGameHost = ({
       await store.updateForces(({ world, game }) => {
         // A hunt is for a convoy the hunter can see (host/onlyOrdered.js).
         const asked = huntSeenBy(sent, world?.transports, seat.country);
-        const activeTransportMedia = () => transportMediaOf(features ?? getActiveFeatures());
         const result = applyWarRoomOp(world?.battlefields, asked, { player: seat.country, date: clean(game?.gameDate), transports: world?.transports, era: eraSettingOf(world), media: activeTransportMedia(), military: transportFiguresOf(world, seat.country) });
         if (result.error) {
           refusal = result.error;
@@ -1597,7 +1640,6 @@ export const createGameHost = ({
       let refusal = "";
       await store.updateForces(({ world, game }) => {
         const cities = cityMap ? frontCitiesOf(cityMap, world, game) : null;
-        const activeWars = () => warsOf(features ?? getActiveFeatures());
         const result = applyAirStrikeOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, cities, air: activeWars().air });
         if (result.error) {
           refusal = result.error;
@@ -1732,17 +1774,12 @@ export const createGameHost = ({
           if (left.length >= RATINGS_LEFT_MOST) break;
           if (!playedByAnother(name, seat) && !stakeIn(name, seat, world) && leaveReading("military", name, seat)) left.push(name);
         }
-        if (hosts.length) {
-          const reading = hostReading(connection, seat, `ratings|${hosts.map(fold).sort().join(",")}`, () => rateMilitary({ countries: hosts }));
-          if (reading) void reading.catch((failure) => log("warn", "the host could not rate the figures a player has a stake in", { error: String(failure?.message || failure) }));
-        }
+        if (hosts.length) void rateMilitary({ countries: hosts }).catch((failure) => log("warn", "the host could not rate the figures a player has a stake in", { error: String(failure?.message || failure) }));
         return left.length ? { error: "", result: { answer: "own", countries: left } } : "";
       }
       let refused = "";
       try {
-        const reading = hostReading(connection, seat, `ratings|${hosts.map(fold).sort().join(",")}`, () => rateMilitary({ countries: hosts }));
-        if (!reading) return BOUND_REFUSALS.readings;
-        refused = clean((await reading)?.refused);
+        refused = clean((await rateMilitary({ countries: hosts }))?.refused);
       } catch (failure) {
         return failureFor(connection, failure, "The host could not rate those figures.");
       }
@@ -1762,18 +1799,9 @@ export const createGameHost = ({
     // the countries left to it, each taken once, and only where the country
     // had none (gameplay.js takeMilitaryRatings): a device fills what is
     // missing and never writes over what stands.
-    ownRatings: async (connection, { ratings }, seat, { store: entryStore, hold, fence }) => {
+    ownRatings: async (connection, { ratings }, seat, { hold, fence }) => {
       if (replies !== "own") return "The host's AI rates the figures in this game.";
-      const world = (await hold(entryStore.read()))?.world ?? {};
-      const left = list(ratings).filter((entry) => {
-        const name = countriesNow.find((country) => same(country, entry?.country));
-        if (!name || !readingLeftTo("military", name, seat)) return false;
-        if (playedByAnother(name, seat) || stakeIn(name, seat, world)) {
-          ownReadings.delete(readingKey("military", name));
-          return false;
-        }
-        return true;
-      });
+      const left = list(ratings).filter((entry) => readingLeftTo("military", entry?.country, seat));
       if (!left.length) return "Those figures were not left to your device.";
       for (const entry of left) ownReadings.delete(readingKey("military", entry.country));
       await hold(takeRatings(left.map((entry) => ({
@@ -1896,7 +1924,7 @@ export const createGameHost = ({
     // the feed keeps its newest posts, and one player posting without end
     // pushed everyone else's out of it.
     post: async (connection, { text, quote, choices }, seat, { store }) => {
-      if (!isFeatureEnabled(features ?? getActiveFeatures(), "socialMedia")) return "This game has no social media.";
+      if (!isActiveFeatureEnabled("socialMedia")) return "This game has no social media.";
       const allowed = Number(settings.postsPerRound) || DEFAULT_SETTINGS.postsPerRound;
       let refusal = "";
       await store.updateForces(({ world, game }) => {
@@ -1953,13 +1981,7 @@ export const createGameHost = ({
         // its own work (host/seatProjects.js): ids the host's, a plan priced
         // and held to the seat's own country. And the player's, whoever on the
         // page wrote it: `by` is the page's word, and lifted nothing.
-        let door;
-        try {
-          door = seatProjectOps(list(ops), { board, world, country: seat.country, mint: () => mintId("project", now), chart, statDefinition });
-        } catch (failure) {
-          refusal = clean(failure?.message || failure).slice(0, 280) || "Project change refused: not authorized or the board is full.";
-          return null;
-        }
+        const door = seatProjectOps(list(ops), { board, world, country: seat.country, mint: () => mintId("project", now), chart, statDefinition });
         if (!door.ops.length) {
           refusal = door.refusal;
           return null;
@@ -2046,8 +2068,8 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === id);
         const chat = all[index];
-        const { allowed } = resolveThreadAccess(chat, seat.country, hostCountry);
-        if (!allowed) {
+        const owner = chat ? clean(chat.player) || hostCountry : "";
+        if (!chat || !(same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)))) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2112,7 +2134,6 @@ export const createGameHost = ({
       if (!name) return "Unknown country.";
       if (!readingLeftTo("parties", name, seat)) return "Those parties were not left to your device.";
       ownReadings.delete(readingKey("parties", name));
-      if (playedByAnother(name, seat)) return "Its parties are filled in when the player of that country opens them.";
       try {
         await hold(takeParties({ country: name, landscape, fence }));
       } catch (failure) {
@@ -2171,8 +2192,9 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === id);
         const chat = all[index];
-        const { allowed, owner } = resolveThreadAccess(chat, seat.country, hostCountry, { allowClosed: op === "close" });
-        if (!allowed) {
+        const owner = chat ? clean(chat.player) || hostCountry : "";
+        const inIt = chat && (same(owner, seat.country) || membersOf(chat).some((name) => same(name, seat.country)));
+        if (!inIt) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2287,8 +2309,10 @@ export const createGameHost = ({
           ? { id: chatId, player: seat.country, countries: recipients.map((country) => ({ code: country, name: country })), messages: [] }
           : all[found];
         // A thread's owner is chat.player, or the host's seat when blank.
-        const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
-        if (!allowed) {
+        const owner = chat ? clean(chat.player) || hostCountry : "";
+        const members = membersOf(chat);
+        const inIt = chat && (same(owner, seat.country) || members.some((name) => same(name, seat.country)));
+        if (!inIt) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2385,10 +2409,9 @@ export const createGameHost = ({
     answer: async (connection, { thread }, seat, { store }) => {
       const docs = await store.read();
       const chat = list(docs?.chat).find((entry) => clean(entry?.id) === clean(thread));
-      const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
-      if (!allowed) {
-        return "You are not in that conversation.";
-      }
+      const owner = chat ? clean(chat.player) || hostCountry : "";
+      const members = membersOf(chat);
+      if (!chat || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) return "You are not in that conversation.";
       const last = list(chat.messages).filter((line) => isRecord(line) && clean(line.text)).at(-1);
       if (!last || !same(clean(last.speaker || last.code) || (clean(last.role) === "user" ? owner : ""), seat.country) || !clean(last.id)) {
         return "Your last message there has been answered already.";
@@ -2422,8 +2445,9 @@ export const createGameHost = ({
         const all = list(chats);
         const index = all.findIndex((chat) => clean(chat?.id) === waiting.thread);
         const chat = all[index];
-        const { allowed, owner, members } = resolveThreadAccess(chat, seat.country, hostCountry);
-        if (!allowed) {
+        const owner = chat ? clean(chat.player) || hostCountry : "";
+        const members = membersOf(chat);
+        if (!chat || !(same(owner, seat.country) || members.some((name) => same(name, seat.country)))) {
           refusal = "You are not in that conversation.";
           return null;
         }
@@ -2507,12 +2531,11 @@ export const createGameHost = ({
     const paced = !isHost(connection) && message.t !== "viewed";
     let error = "";
     let result = null;
-    let preQueueRejected = false;
-    if (needsSeat && (!seat || seat.status !== SEAT_STATUS.HUMAN)) { error = "Take a country first."; preQueueRejected = true; }
-    else if (!needsSeat && message.t === "viewed" && !viewerOf(connection)) { error = "Take a country first."; preQueueRejected = true; }
-    else if (switchedOff) { error = switchedOff; preQueueRejected = true; }
-    else if (bounded && queue.waitingOf(connection.device) >= SEAT_WAITING_MOST) { error = BOUND_REFUSALS.waiting; preQueueRejected = true; }
-    else if (paced && !(AT_ONCE.has(message.t) ? bounds.admitAtOnce(connection.device) : bounds.admit(connection.device))) { error = BOUND_REFUSALS.rate; preQueueRejected = true; }
+    if (needsSeat && (!seat || seat.status !== SEAT_STATUS.HUMAN)) error = "Take a country first.";
+    else if (!needsSeat && message.t === "viewed" && !viewerOf(connection)) error = "Take a country first.";
+    else if (switchedOff) error = switchedOff;
+    else if (bounded && queue.waitingOf(connection.device) >= SEAT_WAITING_MOST) error = BOUND_REFUSALS.waiting;
+    else if (paced && !(AT_ONCE.has(message.t) ? bounds.admitAtOnce(connection.device) : bounds.admit(connection.device))) error = BOUND_REFUSALS.rate;
     else {
       try {
         // A refusal's words, or { error, result } from a request that made
@@ -2557,13 +2580,12 @@ export const createGameHost = ({
     if (id) {
       waits.end(connection.device, id);
       const ack = { t: "ack", id, ok: !error, error: error || null, ...(result && !error ? { result } : {}) };
-      if (preQueueRejected) mine.delete(id);
-      else mine.set(id, ack);
+      mine.set(id, ack);
       answerDevice(connection.device, ack);
     }
     // What changed of the session (a line left to a device, one answered; and
     // the answer, for a request that may have changed the game).
-    if ((!preQueueRejected && id && !AT_ONCE.has(message.t)) || (!error && ["say", "reply", "answer"].includes(message.t))) sessionChanged();
+    if ((id && !AT_ONCE.has(message.t)) || (!error && ["say", "reply", "answer"].includes(message.t))) sessionChanged();
     if (!error && !AT_ONCE.has(message.t)) await schedulePush();
   };
 
@@ -2756,7 +2778,6 @@ export const createGameHost = ({
       setReplies(mode) {
         if (!REPLY_MODES.includes(mode) || mode === replies) return false;
         sheetGrants.clear();
-        ownReadings.clear();
         replies = mode;
         broadcastLobby();
         sessionChanged();
@@ -2891,7 +2912,7 @@ export const createGameHost = ({
       round.stop();
       roundAbort?.abort(new Error("The shared game was stopped."));
       payers.stop();
-      await viewSync.drain();
+      await pushing.catch(() => {});
       await queue.run("end", async (entry) => {
         const cx = within(entry);
         try {

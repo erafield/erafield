@@ -18,7 +18,6 @@
 
 import { findGroupKey } from "./groups.js";
 import { readNameRef } from "../Game/AI/nameRefs.js";
-import { resolveScriptedPolityIdentity } from "./polityIdentity.js";
 
 // The agreements that fit a party that is not a state. Each is one of the
 // world's agreement types (gameState.js, nativeDiplomaticDirector.js), so it is
@@ -66,12 +65,6 @@ export const groupPartyKey = (world, token) => {
 };
 
 export const isGroupParty = (world, token) => Boolean(groupPartyKey(world, token));
-
-// A named personal chat participant has no native agreement authority merely
-// by appearing in a thread. Preserve active polities (including exact legacy
-// map owners) and actual campaign groups, not unknown pass-through names.
-export const hasChatDiplomaticAuthority = (world, token) =>
-  Boolean(resolveScriptedPolityIdentity(world, token) || groupPartyKey(world, token));
 
 // ---- reading the records ------------------------------------------------------
 

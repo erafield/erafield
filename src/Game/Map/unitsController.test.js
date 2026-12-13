@@ -15,8 +15,6 @@ import assert from "node:assert/strict";
 import { setRuntimeAssetEndpoints } from "../../runtime/assets.js";
 import { refreshLibraryCatalog } from "../../runtime/library.js";
 import { applyUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
-import { actorOwnerResolver } from "../../runtime/playerControlOwnership.js";
-import { isSimulationBusy } from "../AI/simulationStatus.js";
 import {
   ORDER_NOT_SAVED,
   deployUnit,
@@ -27,12 +25,6 @@ import {
   withdrawUnitOrder,
   startUnitsSync,
   getPlayerCode,
-  getUnitOwnershipView,
-  captureUnitAdminTarget,
-  unitAdminTargetCurrent,
-  reloadUnitAdminView,
-  setUnitsOverride,
-  partitionUnitOwnership,
   UNIT_TYPE_NOT_ALLOWED,
   getInteractionMode,
   setInteractionMode,
@@ -62,7 +54,6 @@ globalThis.fetch = async (url, init = {}) => {
     store.set(key, String(init.body));
     return new Response(String(init.body), { status: 200, headers: { "Content-Type": "application/json" } });
   }
-  if (failing.has("read-"+key)) return new Response("read failed", { status: 500 });
   if (!store.has(key)) return new Response("missing", { status: 404 });
   return new Response(store.get(key), { status: 200, headers: { "Content-Type": "application/json" } });
 };
@@ -98,24 +89,11 @@ const reset = async () => {
 
 const deployment = { type: "infantry", strength: 80, name: "1st Division", composition: "", lng: 1, lat: 50 };
 
-test("read-side unit groups use native aliases and do not assign unknown or ambiguous owners",()=>{
-  const rows=[{id:"exact",ownerCode:"France"},{id:"iso",ownerCode:"FRA"},{id:"alias",ownerCode:"French Republic"},{id:"foreign",ownerCode:"Spain"},{id:"ambiguous",ownerCode:"Common name"},{id:"missing",ownerCode:""}];
-  const world={polityOverrides:{France:{code:"France",name:"French Republic",aliases:["Common name"]},Spain:{code:"Spain",name:"Spain",aliases:["Common name"]}}};
-  const before=structuredClone(rows),resolve=actorOwnerResolver(world);
-  const {myUnits,otherUnits}=partitionUnitOwnership(rows,"French Republic",resolve);
-  assert.deepEqual(myUnits.map(u=>u.id),["exact","iso","alias"]);
-  assert.deepEqual(otherUnits.map(u=>u.id),["foreign","ambiguous","missing"]);
-  assert.deepEqual(partitionUnitOwnership(rows,"",resolve).myUnits,[]);
-  assert.deepEqual(partitionUnitOwnership(rows,"Spain",resolve).myUnits.map(u=>u.id),["foreign"]);
-  assert.deepEqual(rows,before,"projection never mutates ownership");
-});
-
 test("a deploy puts a pending unit on the map and its request in the queue", async () => {
   await reset();
   assert.deepEqual(await deployUnit(deployment), { ok: true });
   const unit = savedUnits().find((entry) => entry.name === "1st Division");
   assert.equal(unit?.status, "pending");
-  assert.ok(getUnitOwnershipView().myUnits.some(entry=>entry.id===unit.id));
   const [request] = savedActions();
   assert.match(request.text, /^Deploy request: 1st Division/);
   assert.deepEqual(request.unitRevert, { unitId: unit.id, remove: true });
@@ -247,97 +225,6 @@ test("a scenario's allowed troop types bind every deployment", () => {
 test("no list, or an empty one, allows every type", () => {
   assert.equal(isDeployableType("air", null), true);
   assert.equal(isDeployableType("air", []), true);
-});
-
-test("admin repair uses fresh exact formation state and preserves explicit zero and unrelated fields",async()=>{
-  await reset();assert.equal(await reloadUnitAdminView(),true);
-  const unit=getUnitById("fleet-1"),target=captureUnitAdminTarget(unit);
-  assert.ok(target);assert.ok(unitAdminTargetCurrent(target));
-  const saved=await updateUnitAdmin(unit.id,{strength:0},target);
-  assert.equal(saved?.strength,0);assert.equal(saved.ownerCode,unit.ownerCode);assert.equal(saved.name,unit.name);
-  assert.equal(savedUnits()[0].strength,0);assert.deepEqual(savedActions(),[]);
-  assert.equal(unitAdminTargetCurrent(target),false);
-});
-test("stale persisted formation and missing strict read refuse without writing",async()=>{
-  await reset();assert.equal(await reloadUnitAdminView(),true);
-  const target=captureUnitAdminTarget(getUnitById("fleet-1"));assert.ok(target);
-  const world=read("world");world.units[0].note="Fresh native note";store.set("world",JSON.stringify(world));
-  const before=store.get("world");
-  assert.equal(await updateUnitAdmin("fleet-1",{name:"Stale edit"},target),null);
-  assert.equal(store.get("world"),before);
-  assert.equal(await reloadUnitAdminView(),true);
-  const fresh=captureUnitAdminTarget(getUnitById("fleet-1"));assert.ok(fresh);
-  failing.add("read-world");
-  assert.equal(await updateUnitAdmin("fleet-1",{name:"Read error"},fresh),null);
-  assert.equal(store.get("world"),before);failing.clear();
-});
-test("admin repair and relocation reject invalid fields or duplicate work before a native write",async()=>{
-  await reset();assert.equal(await reloadUnitAdminView(),true);
-  const target=captureUnitAdminTarget(getUnitById("fleet-1")),before=store.get("world");
-  for(const patch of [{strength:NaN},{strength:101},{strength:-1},{strength:0.5},{name:" "},{ownerCode:"France"},{lng:3},{status:"invented"}])assert.equal(await updateUnitAdmin("fleet-1",patch,target),null);
-  assert.equal(await placeUnitAdmin("fleet-1",null,50,target),null);
-  assert.equal(await placeUnitAdmin("fleet-1",0,0,target),null);
-  assert.equal(await placeUnitAdmin("fleet-1",3,100,target),null);
-  assert.equal(store.get("world"),before);
-  const task=updateUnitAdmin("fleet-1",{note:"First repair"},target);
-  assert.equal(isSimulationBusy(),true);
-  assert.equal(await updateUnitAdmin("fleet-1",{note:"Second repair"},target),null);
-  assert.equal((await task)?.note,"First repair");
-  assert.equal(isSimulationBusy(),false);
-});
-test("pending player deployment and its Action remain paired under administrative repair",async()=>{
-  await reset();assert.deepEqual(await deployUnit(deployment),{ok:true});
-  const pending=savedUnits().find(unit=>unit.name===deployment.name);assert.equal(pending.status,"pending");
-  const beforeWorld=store.get("world"),beforeActions=store.get("actions");
-  assert.equal(captureUnitAdminTarget(getUnitById(pending.id)),null);
-  assert.equal(await updateUnitAdmin(pending.id,{status:"idle"}),null);
-  assert.equal(await placeUnitAdmin(pending.id,10,20),null);
-  assert.equal(await updateUnitAdmin("fleet-1",{status:"pending"}),null);
-  assert.equal(store.get("world"),beforeWorld);assert.equal(store.get("actions"),beforeActions);
-});
-test("repair type changes obey scenario base type and custom owner restrictions",async()=>{
-  await reset();const world=read("world");
-  world.unitTypes=[{id:"royal-fleet",name:"Royal Fleet",base:"naval",owners:["United Kingdom"]},{id:"foreign-fleet",name:"Foreign Fleet",base:"naval",owners:["France"]},{id:"air-wing",name:"Wing",base:"air",owners:[]}];
-  store.set("world",JSON.stringify(world));assert.equal(await reloadUnitAdminView(),true);
-  const target=captureUnitAdminTarget(getUnitById("fleet-1")),before=store.get("world");
-  assert.equal(await updateUnitAdmin("fleet-1",{type:"naval",unitType:"foreign-fleet"},target),null);
-  assert.equal(await updateUnitAdmin("fleet-1",{type:"air",unitType:"air-wing"},target),null);
-  assert.equal(await updateUnitAdmin("fleet-1",{type:"naval",unitType:"missing"},target),null);
-  assert.equal(store.get("world"),before);
-  const result=await updateUnitAdmin("fleet-1",{type:"naval",unitType:"royal-fleet"},target);
-  assert.equal(result?.unitType,"royal-fleet");assert.equal(result?.type,"naval");
-});
-test("staged reveal is inspectable but not writable; the live target survives only unchanged",async()=>{
-  await reset();assert.equal(await reloadUnitAdminView(),true);
-  const live=getUnitById("fleet-1"),target=captureUnitAdminTarget(live),before=store.get("world");
-  setUnitsOverride([{...live,name:"Earlier fleet",strength:40}]);
-  try{
-    assert.equal(getUnitOwnershipView().myUnits[0].name,"Earlier fleet");
-    assert.equal(captureUnitAdminTarget(getUnitById("fleet-1")),null);
-    assert.equal(unitAdminTargetCurrent(target),false);
-    assert.equal(await updateUnitAdmin("fleet-1",{name:"Historical write"},target),null);
-    assert.equal(store.get("world"),before);
-  }finally{setUnitsOverride(null);}
-  assert.equal(unitAdminTargetCurrent(target),true);
-});
-test("same campaign actor clock drift is refused in the fresh native queue",async()=>{
-  await reset();assert.equal(await reloadUnitAdminView(),true);
-  const target=captureUnitAdminTarget(getUnitById("fleet-1")),before=store.get("world");
-  const game=read("game");store.set("game",JSON.stringify({...game,round:4,gameDate:"1940-06-02"}));
-  assert.equal(await updateUnitAdmin("fleet-1",{note:"Old clock"},target),null);
-  assert.equal(store.get("world"),before);
-  store.set("game",JSON.stringify(game));
-});
-test("shared guest and registered host cannot use the solo administrative writer",async()=>{
-  await reset();assert.equal(await reloadUnitAdminView(),true);
-  const {setSharedGameRole}=await import("../../multiplayer/client/sharedGameBridge.js");
-  const {startRemoteRuntime,stopRemoteRuntime}=await import("../../multiplayer/client/remoteRuntime.js");
-  const target=captureUnitAdminTarget(getUnitById("fleet-1")),before=store.get("world");
-  setSharedGameRole("host");
-  try{assert.equal(await updateUnitAdmin("fleet-1",{name:"Host edit"},target),null);assert.equal(captureUnitAdminTarget(getUnitById("fleet-1")),null);}finally{setSharedGameRole("");}
-  startRemoteRuntime({publish:()=>{},urlFor:()=>""});
-  try{assert.equal(await updateUnitAdmin("fleet-1",{name:"Guest edit"},target),null);}finally{stopRemoteRuntime();}
-  assert.equal(store.get("world"),before);
 });
 
 // Last: it stops the controller's sync.

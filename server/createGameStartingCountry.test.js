@@ -49,11 +49,11 @@ test("a game created with a gamePatch holds the country and difficulty from the 
     store.createGame({ id: "plain", name: "Plain", scenarioId: "vinland" });
     ${report(`{ picked: gameJson("picked"), saved: gameJson("saved"), plain: gameJson("plain"), active: created.game?.id ?? created.id }`)}
   `);
-  assert.equal(result.picked.country, "Republic of Iceland");
+  assert.equal(result.picked.country, "Iceland");
   assert.equal(result.picked.difficulty, "hard");
   // A patch merges: the scenario's dates and round stay (the "Undated" bug).
   assert.equal(result.picked.startDate, "1000-01-01");
   assert.equal(result.picked.round, 1);
   assert.deepEqual(result.picked, result.saved);
-  assert.equal(result.plain.country, "Kingdom of Norway", "without a patch the scenario's default stands");
+  assert.equal(result.plain.country, "Norway", "without a patch the scenario's default stands");
 });

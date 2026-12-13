@@ -35,7 +35,7 @@ export const saveCappedBody = async (body, destination, maxBytes) => {
   try {
     await pipeline(body ? Readable.fromWeb(body) : Readable.from([]), capped, fs.createWriteStream(destination));
   } catch (error) {
-    try { fs.rmSync(destination, { force: true }); } catch { /* best-effort cleanup */ }
+    fs.rmSync(destination, { force: true });
     throw error;
   }
   return received;

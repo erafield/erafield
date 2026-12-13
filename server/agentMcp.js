@@ -64,9 +64,9 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 const toolText = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 const toolRefusal = (message) => ({ content: [{ type: "text", text: message }], isError: true });
 
-const callTool = async (queue, name, args = {}, { signal } = {}) => {
+const callTool = async (queue, name, args = {}) => {
   if (name === "list_requests") {
-    const listed = await queue.list({ signal });
+    const listed = await queue.list();
     if (!Array.isArray(listed.requests)) return toolText(listed);
     // Which sub-agent answers each: the writer or quick jobs (agentFolder.js).
     const requests = listed.requests.map((request) => {
@@ -89,7 +89,7 @@ const callTool = async (queue, name, args = {}, { signal } = {}) => {
     });
   }
   if (name === "lookup") {
-    const outcome = await queue.lookup(args.id, String(args.name || ""), args.arguments, { signal });
+    const outcome = await queue.lookup(args.id, String(args.name || ""), args.arguments);
     return outcome.ok ? toolText(outcome.result) : toolRefusal(outcome.reason);
   }
   if (name === "answer_request") {
@@ -101,7 +101,7 @@ const callTool = async (queue, name, args = {}, { signal } = {}) => {
 };
 
 // One JSON-RPC message in, its reply out (null for a notification).
-export const handleMcpMessage = async (queue, message, { signal } = {}) => {
+export const handleMcpMessage = async (queue, message) => {
   const { id, method, params } = message || {};
   const isNotification = id === undefined || id === null;
   if (method === "initialize") {
@@ -117,7 +117,7 @@ export const handleMcpMessage = async (queue, message, { signal } = {}) => {
   if (method === "ping") return result(id, {});
   if (method === "tools/list") return result(id, { tools: TOOLS });
   if (method === "tools/call") {
-    const reply = await callTool(queue, params?.name, params?.arguments || {}, { signal });
+    const reply = await callTool(queue, params?.name, params?.arguments || {});
     return reply ? result(id, reply) : failure(id, -32602, `Unknown tool: ${params?.name}`);
   }
   return failure(id, -32601, `Method not found: ${method}`);

@@ -4,7 +4,6 @@ import { MAX_SEMANTIC_DAY_ONE_FACTS } from "../../runtime/scenarioPrehistory.js"
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from "../../runtime/statsBackend.js";
 import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
 import { MAX_STAT_METRIC_EVIDENCE } from "../../runtime/statAssessmentReceipts.js";
-import { decodeFlatCustomAssessment } from "./statAssessmentTransport.js";
 import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
 import { PROCESS_STORYLINE_KINDS, STORYLINE_KINDS } from "../../runtime/storylineKinds.js";
@@ -16,7 +15,6 @@ import {
 } from "../../runtime/territoryBasis.js";
 import { INSTITUTION_LIFECYCLE_DECISIONS } from "../../runtime/institutions.js";
 import { INSTITUTION_CHAT_ACTION_KINDS } from "./institutionChatActions.js";
-import { pollVoteOptionReference } from "./chatActions.js";
 import { decodeCompleteJumpEventArray, decodeSpilledJumpEnvelope, extractJsonArray } from "./jsonSalvage.js";
 import { PLACE_FEED_MAX_TRENDS } from "../../runtime/placeFeed.js";
 import { AIR_ROLES, OPERATION_APPROACHES, WAR_ROOM_ORDERS, WAR_ROOM_STANCES } from "../../runtime/fronts/constants.js";
@@ -880,7 +878,7 @@ const politicalActorImpactOpSchema = {
     op: {
       type: "string",
       enum: [
-        "create-party", "update-party", "dissolve-party", "transfer-party-seats", "set-party-support", "set-party-influence", "set-party-leader",
+        "create-party", "update-party", "dissolve-party", "set-party-support", "set-party-influence", "set-party-leader",
         "create-power-bloc", "update-power-bloc", "set-power-bloc-influence",
         "set-political-system", "set-government", "form-coalition", "leave-coalition",
         "replace-leader", "set-strategy", "set-traits", "set-perceptions", "remove-perception",
@@ -1084,7 +1082,7 @@ const eventPressureRowSchema = {
 const eventPressureLineSchema = { type: "string", minLength: 1, maxLength: 200 };
 const sentEventPressureSchema = {
   type: "array", maxItems: MAX_EVENT_PRESSURE_ROWS,
-  description: "Public evidence: polity~issue~direction~intensity~contentious; [] if none.",
+  description: "polity~issue~direction~intensity~contentious",
   items: eventPressureLineSchema,
 };
 const eventPressureEvidenceSchema = {
@@ -1389,7 +1387,7 @@ const eventSchema = {
     // list of a polity's events and each player's own events in a shared game,
     // in place of reading its words for a name. After the fields the map moves
     // by, and optional.
-    concerns: { type: "array", description: "Subject polities, exact names; include each independently concerned political pressure target. [] if none.", items: { type: "string" } },
+    concerns: { type: "array", description: "Polities it is about, exact names.", items: { type: "string" } },
   },
   required: ["date", "title", "description"],
   additionalProperties: false,
@@ -1427,15 +1425,8 @@ const fiscalOutcomeSchema={
   properties:{actionId:{type:"string"},deltaMinor:{type:"string"},effectiveDate:{type:"string"}},
   required:["actionId","deltaMinor","effectiveDate"],additionalProperties:false,
 };
-export const ordinaryFiscalEffectSchema={
-  type:"object",description:"Realized domestic fiscal effect from an ordinary Action or non-sovereign consequence, not reviewed fiscalOutcome.",
-  properties:{actionId:{type:"string",description:"Exact ordinary Action ID or empty for a non-sovereign consequence."},policyEventId:{type:"string",description:"Prior accepted policy event ID for delegated-routine follow-through only."},policyBasis:{type:"string",description:"Exact excerpt of that prior policy mandate; required together with policyEventId."},effectiveDate:{type:"string"},revenueDeltaMinor:{type:"string"},ordinaryExpenditureDeltaMinor:{type:"string"},cashDeltaMinor:{type:"string"},basis:{type:"string"}},
-  required:["actionId","effectiveDate","revenueDeltaMinor","ordinaryExpenditureDeltaMinor","cashDeltaMinor","basis"],additionalProperties:false,
-};
-const fiscalClaimSchema={type:"object",description:"A realized quantified fiscal assertion requiring a structured effect; not a forecast or authorization.",
- properties:{lane:{type:"string",enum:["rates","cash"]},basis:{type:"string"}},required:["lane","basis"],additionalProperties:false};
 const jumpAnswerEventSchema = withScriptedBeatProperty({
-  ...eventSchema,properties:{...eventSchema.properties,fiscalOutcome:fiscalOutcomeSchema,fiscalEffect:ordinaryFiscalEffectSchema,fiscalClaim:fiscalClaimSchema,fiscalEffectIncomplete:{type:"boolean"}},
+  ...eventSchema,properties:{...eventSchema.properties,fiscalOutcome:fiscalOutcomeSchema},
 });
 
 const interactiveSchema = {
@@ -1667,7 +1658,7 @@ const JUMP_FORWARD_LEAN_SCHEMA = (() => {
         ...leanJumpEventSchema,
         properties: {
           ...leanJumpEventSchema.properties,
-          politicalClaims: { type: "string", description: "Event-local polity~effectsCSV for completed changes; empty for campaigning." },
+          politicalClaims: { type: "string", description: "Event-local polity~effectsCSV; effect names only." },
           puppetUpdates: { type: "string", description: "Client state." },
           storylineUpdates: { type: "string", description: "Storylines." },
         },
@@ -3455,41 +3446,6 @@ export const COUNTRY_STAT_SHEET_SCHEMA = {
         progressionBlocked: { type: "boolean", description: "Native hold after a legal territory change until a map-backed reassessment restores consistent geographical components." },
         stateFingerprint: nonEmptyTextSchema("Native fingerprint of the assessed simulation/economic state."),
         territorialFingerprint: nonEmptyTextSchema("Native fingerprint of the assessed legal territorial basis."),
-        territorialMembership: {
-          type: "array",
-          description: "Exact native region membership; not authored by the model.",
-          items: {
-            type: "object",
-            properties: {
-              geography: nonEmptyTextSchema("Component geography."),
-              regionIds: { type: "array", minItems: 1, items: nonEmptyTextSchema("Stable map region ID.") },
-            },
-            required: ["geography", "regionIds"],
-            additionalProperties: false,
-          },
-        },
-        territorialPendingRegionIds: {
-          type: "array", description: "Native legal region IDs awaiting valuation; not authored by the model.",
-          items: nonEmptyTextSchema("Stable map region ID."),
-        },
-        territorialScopeReview: {
-          type: "object",
-          description: "Native provenance of the last explicitly source-reviewed territorial scope operation.",
-          properties: {
-            date: nonEmptyTextSchema("Date of reviewed scope."),
-            round: {type:"integer",minimum:0},
-            source: {type:"string",minLength:1,maxLength:1200},
-            digest: {type:"string",pattern:"^[0-9a-f]{64}$"},
-            additionSources: {type:"array",items:{
-              type:"object",properties:{
-                regionIds:{type:"array",minItems:1,items:nonEmptyTextSchema("Stable map region ID.")},
-                source:{type:"string",minLength:1,maxLength:1200},
-              },required:["regionIds","source"],additionalProperties:false,
-            }},
-          },
-          required:["date","round","source","digest","additionSources"],
-          additionalProperties:false,
-        },
         populationCalibrationVersion: {
           type: "integer",
           minimum: 1,
@@ -3995,13 +3951,6 @@ export const withFiscalActionOutcomes = (tool, enabled = false) => {
     events:{...events,items:{...event,properties:{...event.properties,fiscalOutcome:fiscalOutcomeSchema}}}}}};
 };
 
-export const withOrdinaryFiscalEffects=(tool,enabled=false)=>{
-  const events=tool?.schema?.properties?.events,event=events?.items;
-  if(!enabled||!tool?.schema?.properties?.stopDate||!event?.properties?.impacts||event.properties.fiscalEffect)return tool;
-  return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
-    events:{...events,items:{...event,properties:{...event.properties,fiscalEffect:ordinaryFiscalEffectSchema,fiscalClaim:fiscalClaimSchema}}}}}};
-};
-
 export const INTELLIGENCE_RATING_FIELD = "intelligenceService";
 export const withIntelligenceRating = (tool) => {
   if (!tool?.schema?.properties) return tool;
@@ -4239,10 +4188,10 @@ export const withEventImpacts = (tool) => {
   const event = tool?.schema?.properties?.events?.items;
   if (!tool?.schema?.properties?.stopDate || !event?.properties?.impacts) return tool;
   const required = Array.isArray(event.required) ? event.required : [];
-  const asked = ["impacts", "digest", "politicalClaims", "concerns"].filter(name => event.properties[name] && !required.includes(name));
+  const asked = ["impacts", "digest", "politicalClaims"].filter(name => event.properties[name] && !required.includes(name));
   const impacts = event.properties.impacts;
   const impactRequired = Array.isArray(impacts.required) ? impacts.required : [];
-  const impactAsked = ["actionIds", "politicalActorOps", "politicalPressureSignals"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));
+  const impactAsked = ["actionIds", "politicalActorOps"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));
   if (!asked.length && !impactAsked.length) return tool;
   const events = tool.schema.properties.events;
   return {
@@ -4525,9 +4474,9 @@ export const getStandardStatsAssessmentTool = (rows, previous) => {
   const base = COUNTRY_STAT_SHEET_SCHEMA.properties;
   const partial = properties => ({ type: "object", properties, additionalProperties: false });
   const economy = Object.fromEntries(["gdp", "gdpGrowth", "inflation", "unemployment", "publicDebt", "budgetBalance", "currency"]
-    .filter(key => key !== "gdp" || previous?.economy?.gdp > 0 && !previous?.continuity?.territorialPendingRegionIds?.length).map(key => [key, base.economy.properties[key]]));
+    .filter(key => key !== "gdp" || previous?.economy?.gdp > 0).map(key => [key, base.economy.properties[key]]));
   const population = { annualGrowthRate: base.population.properties.annualGrowthRate,
-    ...(previous?.population?.total > 0 && !previous?.continuity?.territorialPendingRegionIds?.length ? { total: { ...base.population.properties.total, minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } : {}) };
+    ...(previous?.population?.total > 0 ? { total: { ...base.population.properties.total, minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } : {}) };
   const indices = Object.fromEntries((Array.isArray(rows) ? rows : []).map(row => [String(row.key), {
     type: "integer", minimum: 0, maximum: 100, description: String(row.description || row.label || row.key),
   }]));
@@ -5084,7 +5033,7 @@ const valueType = (value) => {
 const propertyPath = (path, key) =>
   /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
 
-export const validateAgainstSchema = (schema, value, path) => {
+const validateAgainstSchema = (schema, value, path) => {
   if (schema===customReadingTransportSchema&&typeof value==="object")return readCompositionValue(value)?"":path+" must be a valid complete composition reading.";
   if (Array.isArray(schema.anyOf)) {
     const errors = schema.anyOf.map((candidate) => validateAgainstSchema(candidate, value, path));
@@ -5560,12 +5509,6 @@ const normalizeChatActionsShape = (value) => {
     if (canonicalType === "institution_vote" && action.voteChoice === undefined) {
       action.voteChoice = action.vote ?? action.choice ?? action.optionRef;
     }
-    if (canonicalType === "poll_vote") {
-      const optionRef = pollVoteOptionReference(action);
-      if (optionRef) action.optionRef = optionRef;
-      else delete action.optionRef;
-      delete action.voteChoice;
-    }
     delete action.action;
     delete action.op;
     delete action.actor;
@@ -5659,38 +5602,25 @@ const normalizePlaceFeedShape = (value) => {
 };
 
 // Scoped assessments have a native target. A redundant provider envelope is
-// lossless if it names that exact target or directly contains the scoped
-// assessment sections, with no competing fields. Preserve optional sibling
-// evidence only if the wrapper does not contain another copy of it.
-export const prepareScopedCountryAssessment = (value, { targets = [], allowIntelligence = false, customAssessment = null } = {}) => {
+// lossless only if it names that exact target and has no competing fields.
+// A separately owned intelligence rating is an independent optional reading:
+// keep the complete Stats transaction, never invent a rationale for a scalar.
+export const prepareScopedCountryAssessment = (value, { targets = [], allowIntelligence = false } = {}) => {
   let payload = value, unwrapped = false, intelligenceOmitted = false;
-  if (isPlainRecord(value) && isPlainRecord(value.countryStatSheet)) {
-    const inner = value.countryStatSheet;
-    const entries = Object.entries(inner);
-    const outer = Object.keys(value);
-    const hasTarget = targets.some(target => typeof target === "string" && target);
-    if (outer.length === 1 && entries.length === 1 && targets.some(target => typeof target === "string" && target && target === entries[0][0]) && isPlainRecord(entries[0][1])) {
+  if (isPlainRecord(value) && Object.keys(value).length === 1 && isPlainRecord(value.countryStatSheet)) {
+    const entries = Object.entries(value.countryStatSheet);
+    if (entries.length === 1 && targets.some(target => typeof target === "string" && target && target === entries[0][0]) && isPlainRecord(entries[0][1])) {
       payload = entries[0][1];
-      unwrapped = true;
-    } else if (hasTarget && outer.every(key => key === "countryStatSheet" || key === "metricEvidence")
-        && entries.length > 0 && entries.every(([key]) => ["customStats", "backend", "nativeReadings", "patch", "metricEvidence", "intelligenceService"].includes(key))
-        && !(Object.hasOwn(value, "metricEvidence") && Object.hasOwn(inner, "metricEvidence"))) {
-      payload = { ...inner, ...(Object.hasOwn(value, "metricEvidence") ? { metricEvidence: value.metricEvidence } : {}) };
       unwrapped = true;
     }
   }
-  const normalized = decodeFlatCustomAssessment(payload, customAssessment, { allowIntelligence });
-  const customFlattened = normalized !== payload;
-  payload = normalized;
-  // A separately owned optional intelligence rating is not a custom metric.
-  // Never invent a rationale for a malformed independent scalar.
   if (allowIntelligence && isPlainRecord(payload) && Object.hasOwn(payload, "intelligenceService")
       && !isPlainRecord(payload.intelligenceService)) {
     const { intelligenceService: _invalid, ...stats } = payload;
     payload = stats;
     intelligenceOmitted = true;
   }
-  return { payload, unwrapped, intelligenceOmitted, ...(customFlattened ? { customFlattened: true } : {}) };
+  return { payload, unwrapped, intelligenceOmitted };
 };
 
 const normalizeCountryStatSheetShape = (value) => {
@@ -5827,26 +5757,7 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   delete candidate.clear_actions;
   delete candidate.actionsResolved;
 
-  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(entry=>{
-    const event=normalizeEventShape(entry);
-    if(!isPlainRecord(event))return event;
-    // Keep an unambiguous misplaced fiscal assertion visible to native review.
-    // Contradictory or structurally unreadable submissions authorize nothing.
-    for(const [key,schema] of [["fiscalEffect",ordinaryFiscalEffectSchema],["fiscalClaim",fiscalClaimSchema]]){
-      if(isPlainRecord(event.impacts)&&Object.hasOwn(event.impacts,key)){
-        const {[key]:nested,...rest}=event.impacts;
-        event.impacts=rest;
-        if(!Object.hasOwn(event,key))event[key]=nested;
-        else if(JSON.stringify(event[key])!==JSON.stringify(nested)){
-          delete event[key];event.fiscalEffectIncomplete=true;
-        }
-      }
-      if(Object.hasOwn(event,key)&&validateAgainstSchema(schema,event[key],key)){
-        delete event[key];event.fiscalEffectIncomplete=true;
-      }
-    }
-    return event;
-  });
+  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(normalizeEventShape);
   // A custom reading belongs to the same polity change, not a second owner.
   // Move an unambiguous misplaced object only; conflicting or malformed
   // envelopes remain visible to the existing schema and native validators.

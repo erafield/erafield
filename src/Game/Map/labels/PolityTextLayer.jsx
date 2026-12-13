@@ -41,7 +41,6 @@ export default function PolityTextLayer({
   fontFamilies,
   textColor,
   haloColor,
-  haloWidthPx = 5,
   debugBaseline = true,
   // Globe and flat maps now use the SAME polity-name renderer. The projection
   // is handed to the custom layer so it can apply projection per map projection
@@ -107,7 +106,6 @@ export default function PolityTextLayer({
       fontFamilies,
       textColor,
       haloColor,
-      haloWidthPx,
       debugBaseline,
       isGlobe,
       diagnostics,
@@ -155,7 +153,7 @@ export default function PolityTextLayer({
       if (globalThis.__OH_POLITY_TEXT_PTR0__ === requestedProbe) delete globalThis.__OH_POLITY_TEXT_PTR0__;
       if (runtimeRef.current === runtime) runtimeRef.current = null;
     };
-  }, [debugBaseline, enabled, fontFamilies, haloColor, haloWidthPx, isGlobe, map, mode, onStatusChange, textColor]);
+  }, [debugBaseline, enabled, fontFamilies, haloColor, isGlobe, map, mode, onStatusChange, textColor]);
 
   // The cutoff is presentation-only. Existing and pending entries read it at
   // draw time; changing it never invalidates a placement solve or remounts PTR.

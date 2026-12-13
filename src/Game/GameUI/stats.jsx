@@ -1,20 +1,16 @@
-import {useBackdropDismiss} from "../../runtime/useBackdropDismiss.js";
 /*! Open Historia — national stats pane © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { createPortal } from "react-dom";
-import { JSON_URLS, getRuntimeAssetGeneration, getNationFlags, getNationTags, getPrimedScenarioRegionCatalog, readJson, reportPerfOperation } from "../../runtime/assets.js";
+import { JSON_URLS, getNationFlags, getNationTags, getPrimedScenarioRegionCatalog, readJson, reportPerfOperation } from "../../runtime/assets.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { groupsOnTerritory } from "../../runtime/groups.js";
 import { extendBounds } from "./eventFocus.js";
 import { showEventOnTimeline, warTimelineEventId, warTimelineEventOpensWar } from "./turnReveal.js";
-import { isPolityLandless, mutateWorldState, readGameData, readWorldStateView } from "../../runtime/gameState.js";
+import { isPolityLandless, mutateWorldState, readGameData, readWorldStateView, writeWorldState } from "../../runtime/gameState.js";
 import { getLibraryState, useLibraryState } from "../../runtime/library.js";
-import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { getRuntimeValue } from "../../runtime/runtimeStore.js";
-import { statsPublicationScope, sameStatsPublicationScope } from "../../runtime/statsPublicationScope.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { economicDisplayUnitLabel, formatEconomicDisplayValue, getActiveEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "../../runtime/polityIdentity.js";
@@ -28,7 +24,6 @@ import { intelligenceOf, ratedIntelligenceOf } from "../../runtime/spycraft.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import COUNTRY_NAMES from "../../runtime/generated/countryNames.js";
 import { REGION_SELECTED_EVENT } from "../Selection/Regions.jsx";
-import { openCountryPanel } from "../Selection/CountryPanel.jsx";
 import { requestDiplomaticChat } from "./chat.jsx";
 import { EffectList } from "./treatyCards.jsx";
 import { relationBetween } from "../../runtime/groupParties.js";
@@ -55,8 +50,6 @@ import { unseenEvents } from "../../runtime/unseenEvents.js";
 import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import { filteredRankRows } from "./councilDirectory.js";
 import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
 import { RESOURCES_SHORT_FROM } from "../../runtime/warResources.js";
 import { attritionOf } from "../../runtime/attrition.js";
@@ -1470,7 +1463,6 @@ const StatsRefreshCadence = () => {
         <details><summary>How auto-refresh works</summary><p>{interval===0
             ?"Off: a country's stat sheet changes only when a time skip changes it, or when you refresh it manually."
             :"After a time skip, once "+interval+" months of game time have passed since the last refresh, one background request updates changed stat sheets for up to "+refreshMost+" countries, yours first. A long skip makes at most one such request, subject to the daily background request cap."}</p>
-            {role!=="host"&&<p>In solo games, pending territorial accounting can run after a time skip regardless of this interval, subject to the background request limit.</p>}
             {role==="host"&&<p>In a shared game this runs only on the host, and only while the host's AI answers for every player.</p>}</details>
     </section>;
 };
@@ -1487,7 +1479,7 @@ const AdvancedCompositionPanel=({metric,samples,rows,displayCurrency})=>{
         <section className="oh-as-card"><header className="oh-as-section-head"><div><h2>{metric.label}</h2><p>Recorded distribution at a campaign date</p></div>
             <label className="oh-as-date">Snapshot<select aria-label="Composition snapshot" value={current?current.id:""} onChange={event=>setChosen(event.target.value)}>{!history.length&&<option value="">No snapshots</option>}{history.map(item=><option key={item.id} value={item.id}>{formatHistoryDate(item.sample.date)} {"\u00b7"} {item.value?"Recorded":"Not available"}</option>)}</select></label></header>
             <div className="oh-as-actions">{["donut","pie","stacked","table"].map(mode=><button type="button" className="oh-as-button" key={mode} aria-pressed={appearance===mode} onClick={()=>setAppearance(mode)}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
-            {(current?.value || current?.status !== "review-required") && <StatsCompositionReading stat={metric.stat} value={current?.value} denominator={current?.denominator} displayCurrency={displayCurrency} appearance={appearance}/>}
+            <StatsCompositionReading stat={metric.stat} value={current?.value} denominator={current?.denominator} displayCurrency={displayCurrency} appearance={appearance}/>
             {current?.status==="review-required"&&<p role="status">Composition requires review.</p>}
         </section>
         {comparison&&<section className="oh-as-card"><h3>Change since {formatHistoryDate(previous.sample.date)}</h3><div className="oh-as-comparison" role="table" aria-label="Composition changes"><div role="row" className="oh-as-comparison-heading"><span role="columnheader">Category</span><span role="columnheader">Earlier</span><span role="columnheader">Selected</span><span role="columnheader">Change</span></div>{comparison.map(row=><div role="row" key={row.identity}><span role="cell">{row.label}</span><span role="cell">{share(row.before)}</span><span role="cell">{share(row.after)}</span><span role="cell">{row.before===null||row.after===null?"\u2014":((row.after-row.before)/100).toLocaleString(undefined,{maximumFractionDigits:2,signDisplay:"exceptZero"})+" pp"}</span></div>)}</div><p>Missing categories are not treated as zero.</p></section>}
@@ -1511,7 +1503,6 @@ const AdvancedStatsModal = ({
     displayCurrency,
     management,
 }) => {
-    const backdropDismiss=useBackdropDismiss(onClose,{enabled:PRIVATE_BUILD&&open});
     const [requestedKeys, setMetricKeys] = useState(["gdp"]);
     const [range, setRange] = useState("all");
     const [search,setSearch]=useState("");
@@ -1580,7 +1571,7 @@ const AdvancedStatsModal = ({
             : "No history yet";
 
     return createPortal(
-        <div {...backdropDismiss} role="dialog" aria-modal="true" aria-label={"Advanced statistics for "+countryName} className="oh-as-overlay">
+        <div role="dialog" aria-modal="true" aria-label={"Advanced statistics for "+countryName} className="oh-as-overlay">
             <div className="oh-as-shell" style={isMobile?phoneSheetStyle:{height:"calc("+APP_HEIGHT+" - 1.6rem)"}}>
                 <header className="oh-as-header">
                     <div className="oh-as-flag">{flagUrl?<img alt="" src={bundledFlagUrl(flagUrl)}/>:flagFallback}</div>
@@ -1655,9 +1646,6 @@ const formatRankingValue = (metric, value, displayCurrency) => {
 const RankingSection = ({ world, definition, index, playerCode, targetCountry, onPick, flags, touch, displayCurrency }) => {
     const [metricKey, setMetricKey] = useState("");
     const [showAll, setShowAll] = useState(false);
-    const [rankQuery, setRankQuery] = useState("");
-    const selectedRowRef = useRef(null);
-    const revealSelectedRef = useRef(null);
     const metrics = useMemo(
         () => rankingMetricsFor({ definition, rows: definition?.custom ? flattenStatSheetRows(definition) : [], world }),
         [definition, world],
@@ -1672,16 +1660,6 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
         [world, countries, metrics],
     );
     const metric = metrics.find((entry) => entry.key === metricKey) ?? opening;
-    const jumpToSelected = () => {
-        if (selectedRowRef.current) selectedRowRef.current.scrollIntoView({ block: "nearest" });
-        else { revealSelectedRef.current = { targetCountry, metricKey: metric?.key }; setRankQuery(""); setShowAll(true); }
-    };
-    useEffect(() => {
-        const pending = revealSelectedRef.current;
-        if (!pending) return;
-        revealSelectedRef.current = null;
-        if (pending.targetCountry === targetCountry && pending.metricKey === metric?.key) selectedRowRef.current?.scrollIntoView({ block: "nearest" });
-    }, [showAll, rankQuery, metric?.key, targetCountry]);
     // (One index of who is who for every row's flag: building it reads every region's owner.)
     const flagIdentityIndex = useMemo(() => (world ? buildPolityIdentityIndex(world) : null), [world]);
     const ranking = useMemo(
@@ -1712,8 +1690,6 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
     }, [unratedKey]);
     if (!metric || !ranking) return null;
     const shown = showAll ? ranking.rows : ranking.rows.slice(0, RANKING_ROWS_FIRST);
-    const searching = PRIVATE_BUILD && Boolean(rankQuery.trim());
-    const displayedRows = searching ? filteredRankRows(ranking.rows, rankQuery) : shown;
     const selectedRank = ranking.rows.find((row) => row.key === targetCountry);
     return (
         <div className="oh-country-ranking-dossier">
@@ -1737,7 +1713,6 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                 <div className="oh-country-ranking-summary-item">
                     <div data-no-translate className="oh-country-ranking-summary-value">{selectedRank ? `#${selectedRank.rank}` : "—"}</div>
                     <div className="oh-country-ranking-summary-label">Selected country</div>
-                    {PRIVATE_BUILD && selectedRank && <div className="ef-caption" data-no-translate="">{formatRankingValue(metric, selectedRank.value, displayCurrency)}</div>}
                 </div>
                 <div className="oh-country-ranking-summary-item">
                     <div data-no-translate className="oh-country-ranking-summary-value">{ranking.rows.length}<span className="oh-country-ranking-total"> / {ranking.total}</span></div>
@@ -1745,15 +1720,11 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                 </div>
             </div>
 
-            {PRIVATE_BUILD && <div className="ef-register-ranking-tools">
-                <input type="search" aria-label="Search ranked countries" placeholder="Search ranked countries" value={rankQuery} onChange={event => { revealSelectedRef.current = null; setRankQuery(event.target.value); }} />
-                {selectedRank && <button type="button" className="ef-button" onClick={jumpToSelected}>Find selected country</button>}
-            </div>}
             <div className="oh-country-ranking-column-head" aria-hidden="true">
                 <span>Rank</span><span>Country</span><span>Value</span>
             </div>
             <div className="oh-country-ranking-list">
-                {displayedRows.map((row) => {
+                {shown.map((row) => {
                     // Resolve the same canonical flag as every other country view.
                     const flagUrl = resolvePolityFlag({ polity: { name: row.label, code: row.key }, world: world || {}, flags: flags || {}, identityIndex: flagIdentityIndex }).imageUrl;
                     const mine = Boolean(playerCode) && row.key === playerCode;
@@ -1763,7 +1734,6 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                             key={row.key}
                             type="button"
                             className="oh-country-ranking-row oh-tap-row"
-                            ref={PRIVATE_BUILD && open ? selectedRowRef : null}
                             data-rank-tier={row.rank <= 3 ? "top" : undefined}
                             data-rank={row.rank}
                             data-mine={mine ? "true" : undefined}
@@ -1781,8 +1751,7 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                     );
                 })}
             </div>
-            {searching && displayedRows.length === 0 && <p className="ef-caption">No matching countries.</p>}
-            {!searching && ranking.rows.length > shown.length && (
+            {ranking.rows.length > shown.length && (
                 <button type="button" className="oh-tap-row" onClick={() => setShowAll(true)} style={{ ...refreshMenuButtonStyle, marginTop: "0.6rem", width: "100%" }}>Show every country</button>
             )}
             {ranking.rows.length === 0 && (
@@ -1828,14 +1797,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     const [worldSnapshot, setWorldSnapshot] = useState(null);
     const worldSnapshotRef = useRef(null);
     const statsLoadRef = useRef({ sequence: 0, controller: null });
-    // The sheet this pane is generating itself: { gameKey, code, sequence } while one runs.
+    // The sheet this pane is generating itself: { code, sequence } while one runs.
     const generatingRef = useRef(null);
-    const selectionRef = useRef(null);
-    useLayoutEffect(()=>{
-        const scope={gameKey:player.gameKey,code:targetCountry,gameUrl:JSON_URLS.game,generation:getRuntimeAssetGeneration()};
-        selectionRef.current=scope;
-        return ()=>{selectionRef.current=null;statsLoadRef.current.sequence+=1;statsLoadRef.current.controller?.abort?.();};
-    },[player.gameKey,targetCountry,libraryToken]);
     const [statsView, setStatsView] = useState("politics");
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [sourceReviewFocus, setSourceReviewFocus] = useState(null);
@@ -2055,12 +2018,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     // background AI (see the effect below).
     const loadSheet = useCallback(async ({ force = false, forceReassess = false, generate = true } = {}) => {
         const code = targetCountry;
-        const gameKey = player.gameKey;
-        const gameUrl=JSON_URLS.game,selection=selectionRef.current;
-        const isCurrentSelection = () => selection!==null&&selectionRef.current===selection&&selection.gameKey===gameKey&&selection.code===code&&selection.gameUrl===gameUrl&&JSON_URLS.game===gameUrl&&getRuntimeAssetGeneration()===selection.generation&&getLibraryState()?.activeGameId===gameKey;
-        if (!code || !isCurrentSelection()) return;
-        const cacheKey = `${gameKey}:${code}`;
-        const alreadyGeneratingSame = !force && generatingRef.current?.code === code && generatingRef.current?.gameKey === gameKey;
+        if (!code) return;
+        const cacheKey = `${player.gameKey}:${code}`;
         // The AI's partial stat changes, kept aside so they can be layered over
         // whichever full sheet we end up with (cached or freshly generated).
         let aiOverride = null;
@@ -2072,14 +2031,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 fundingMode: projectFundingMode(world), requireBoundNativeReadings: true })
             && !isPolityLandless(world, code));
         let assessmentWorld = null;
-        let preSequence = statsLoadRef.current.sequence;
-        if (!alreadyGeneratingSame) {
-            statsLoadRef.current.controller?.abort?.(
-                new DOMException("Superseded by another country selection.", "AbortError")
-            );
-            preSequence = statsLoadRef.current.sequence + 1;
-            statsLoadRef.current = { sequence: preSequence, controller: null };
-        }
         if (!force) {
             // The persisted, AI-maintained sheet in world state wins and SURVIVES date
             // changes — it changes only when the AI changes it (polityChanges.stats).
@@ -2087,8 +2038,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             // already has the live canonical snapshot in memory.
             try {
                 const world = worldSnapshotRef.current || await readWorldStateView({ force: false });
-                if (!alreadyGeneratingSame && statsLoadRef.current.sequence !== preSequence) return;
-                if (!isCurrentSelection()) return;
                 assessmentWorld = world;
                 const persisted = world?.countryStats?.[code];
                 needsBoundRepair = boundRepairNeeded(persisted, world);
@@ -2108,7 +2057,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 if (persisted && typeof persisted === "object" && !persistedNeedsNativeAudit) aiOverride = persisted;
                 if (persistedNeedsNativeAudit) aiOverride = null;
             } catch { /* fall through to the device cache / regenerate */ }
-            if (!isCurrentSelection()) return;
             // Device-cache fallback — no longer date-gated, so it persists across dates.
             const cached = memoryCache.get(cacheKey) ?? readStoredSheets()[cacheKey];
             if (
@@ -2125,7 +2073,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             }
             // Already generating this polity's sheet: that run fills the card.
             // Starting another would abort it after its request was paid for.
-            if (alreadyGeneratingSame) return;
+            if (generatingRef.current?.code === code) return;
             if (!generate) {
                 setState({ status: "idle", sheet: null, error: "" });
                 return;
@@ -2137,7 +2085,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         const controller = new AbortController();
         const sequence = statsLoadRef.current.sequence + 1;
         statsLoadRef.current = { sequence, controller };
-        generatingRef.current = { gameKey, code, sequence };
+        generatingRef.current = { code, sequence };
 
         // `waiting` says why the card may sit for minutes (issue #724): the sheet
         // now holds off until the world is idle, and a spinner that gives no
@@ -2160,7 +2108,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             // if it produced nothing usable, generate here as before.
             if (!force) {
                 const pending = await pendingCountryStatSheet(code).catch(() => null);
-                if (statsLoadRef.current.sequence !== sequence || controller.signal.aborted || !isCurrentSelection()) return;
+                if (statsLoadRef.current.sequence !== sequence || controller.signal.aborted) return;
                 const pendingUsable = pending &&
                     !boundRepairNeeded(pending, assessmentWorld || worldSnapshotRef.current) &&
                     isDisplayableStatSheet(pending, statSheetDefinition) &&
@@ -2169,7 +2117,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 if (pendingUsable) {
                     const sheet = finalizeCountryStatSheet(pending);
                     rememberSheet(cacheKey, { date: player.date, sheet });
-                    setState((current) => (isCurrentSelection() ? { status: "ready", sheet, error: "" } : current));
+                    setState((current) => (targetCountry === code ? { status: "ready", sheet, error: "" } : current));
                     return;
                 }
             }
@@ -2185,9 +2133,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 if (liveName) generationName = liveName;
             } catch { /* display-name lookup is non-fatal */ }
 
-            if(!isCurrentSelection()||controller.signal.aborted)return;
             const generated = await generateCountryStatSheet({ code, name: generationName, forceReassess, signal: controller.signal });
-            if(!isCurrentSelection()||controller.signal.aborted||statsLoadRef.current.sequence!==sequence)return;
             if (statSheetDefinition.custom) {
                 if (!isCompleteCustomCountryStatSheet(generated, statSheetDefinition)) {
                     throw new Error("The scenario-defined stat sheet was incomplete.");
@@ -2207,48 +2153,45 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             if (statsLoadRef.current.sequence !== sequence || controller.signal.aborted) return;
             startTransition(() => {
                 setState((current) =>
-                    isCurrentSelection() ? { status: "ready", sheet, error: "" } : current);
+                    targetCountry === code ? { status: "ready", sheet, error: "" } : current);
             });
             return;
         } catch (error) {
             if (controller.signal.aborted || error?.name === "AbortError") return;
             if (statsLoadRef.current.sequence !== sequence) return;
             setState((current) =>
-                isCurrentSelection()
+                targetCountry === code
                     ? { status: "error", sheet: null, error: error?.message || "The stat sheet failed." }
                     : current);
         } finally {
             if (generatingRef.current?.sequence === sequence) generatingRef.current = null;
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [targetCountry, player.gameKey, player.date, player.startDate, player.round, player.code, displayName, statSheetDefinition, sharedGame,libraryToken]);
+    }, [targetCountry, player.gameKey, player.date, player.startDate, player.round, player.code, displayName, statSheetDefinition, sharedGame]);
 
     useEffect(() => () => {
-        statsLoadRef.current.sequence += 1;
         statsLoadRef.current.controller?.abort?.(
             new DOMException("Stats panel/selection changed.", "AbortError")
         );
-    }, [targetCountry, player.gameKey]);
+    }, [targetCountry]);
 
     // Cheats 2.0 country edits mutate the same canonical world.countryStats seam.
     // If this pane is already open, consume the lightweight local event and refresh
     // from world state immediately instead of showing a stale pre-edit browser view.
-    useLayoutEffect(() => {
+    useEffect(() => {
         if (!active || !targetCountry || typeof window === "undefined") return undefined;
-        const gameUrl=JSON_URLS.game,selection=selectionRef.current;
+
         let cancelled = false;
-        const currentSelection=()=>!cancelled&&selection!==null&&selectionRef.current===selection&&selection.gameKey===player.gameKey&&selection.code===targetCountry&&getLibraryState()?.activeGameId===player.gameKey&&JSON_URLS.game===gameUrl&&getRuntimeAssetGeneration()===selection.generation;
         const onCountryStatsUpdated = async (event) => {
             const changedCountry = String(event?.detail?.country || "").trim();
-            if (!currentSelection() || (changedCountry && changedCountry !== targetCountry)) return;
+            if (changedCountry && changedCountry !== targetCountry) return;
 
             // Native Stats generation supplies the exact persisted sheet directly.
             // Consume it without rereading/normalizing the whole world and without
             // replacing worldSnapshot (which would make the entire Stats tree
             // reconsider unrelated polity/map state).
             const directSheet = event?.detail?.sheet;
-            const liveScope=statsPublicationScope(getLibraryState()?.activeGameId,JSON_URLS.game,getRuntimeValue("game"),getRuntimeAssetGeneration());
-            if (directSheet && typeof directSheet === "object" && sameStatsPublicationScope(event?.detail?.scope,liveScope)) {
+            if (directSheet && typeof directSheet === "object") {
                 const cacheKey = `${player.gameKey}:${targetCountry}`;
                 const entry = { date: player.date, sheet: directSheet };
                 rememberSheet(cacheKey, entry);
@@ -2268,9 +2211,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     };
                 }
 
-                if (currentSelection()) {
+                if (!cancelled) {
                     startTransition(() => {
-                        setState(current=>currentSelection()?{ status: "ready", sheet: directSheet, error: "" }:current);
+                        setState({ status: "ready", sheet: directSheet, error: "" });
                     });
                 }
                 return;
@@ -2280,7 +2223,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             // read-only view as a compatibility fallback.
             try {
                 const world = await readWorldStateView({ force: false });
-                if (!currentSelection()) return;
+                if (cancelled) return;
 
                 const persisted = world?.countryStats?.[targetCountry];
                 if (persisted && typeof persisted === "object") {
@@ -2306,7 +2249,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             cancelled = true;
             window.removeEventListener("oh:country-stats-updated", onCountryStatsUpdated);
         };
-    }, [active, targetCountry, player.gameKey, player.date, player.code,libraryToken]);
+    }, [active, targetCountry, player.gameKey, player.date, player.code]);
 
     useEffect(() => {
         if (!active || !targetCountry) return;
@@ -2320,23 +2263,19 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
         // Cold-open fallback only. Once loaded, oh:world-updated keeps the snapshot
         // current and country inspection becomes a pure in-memory UI operation.
-        let cancelled = false;
         readWorldStateView({ force: false })
             .then((world) => {
-                if (cancelled) return;
                 worldSnapshotRef.current = world || {};
                 setWorldSnapshot(world || {});
                 setPolity(world?.polityOverrides?.[targetCountry] ?? null);
                 setPlayerLandless(isPolityLandless(world, player.code));
             })
             .catch(() => {
-                if (cancelled) return;
                 setWorldSnapshot(null);
                 setPolity(null);
                 setPlayerLandless(false);
             });
-        return () => { cancelled = true; };
-    }, [active, targetCountry, player.code, player.gameKey, worldSnapshot]);
+    }, [active, targetCountry, player.code, worldSnapshot]);
 
     // Opening the pane on a polity is what gets that polity its numbers: the
     // stat sheet and, once the sheet is in, a first reading of its
@@ -2363,7 +2302,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             void loadSheet({ generate: false });
         } else {
             loadSheet({ generate: false }).finally(() => {
-                if (cancelled || (generatingRef.current?.code === targetCountry && generatingRef.current?.gameKey === player.gameKey)) return;
+                if (cancelled || generatingRef.current?.code === targetCountry) return;
                 void ensureCountryAssessed(targetCountry, { reason: "stats pane" });
             });
         }
@@ -2391,8 +2330,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
     useEffect(() => {
         if (!active || !advancedOpen || !targetCountry) return undefined;
         let cancelled = false;
-        const historySelection=selectionRef.current;
-        const currentHistory=()=>!cancelled&&historySelection!==null&&selectionRef.current===historySelection&&getRuntimeAssetGeneration()===historySelection.generation;
 
         const loadHistory = async () => {
             setHistoryState((current) => ({ ...current, status: "loading", error: "" }));
@@ -2404,7 +2341,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                         clone: false,
                     }).catch(() => []),
                 ]);
-                if (!currentHistory()) return;
+                if (cancelled) return;
 
                 const persistent = normalizeCountryStatsHistory(world?.countryStatsHistory);
                 const persistentCount = (persistent[targetCountry] || []).length;
@@ -2449,26 +2386,26 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 // door 3); the chart above shows what the view holds.
                 if (!inSharedGame() && JSON.stringify(persistedSeries) !== JSON.stringify(stored)) {
                     try {
-                        if (!currentHistory()) return;
-                        const expectedGameId = String(activeGameId || "");
-                        await mutateWorldState((latestWorld) => {
-                            if (!currentHistory()) return null;
-                            let latestHistory = mergeCountryStatsHistory(
-                                latestWorld?.countryStatsHistory,
-                                recoveredHistory,
-                            );
-                            const latestKey = canonicalPolityKey(targetCountry, latestWorld) || targetCountry;
-                            latestHistory = appendCountryStatHistorySample(
-                                latestHistory,
-                                targetCountry,
-                                latestWorld?.countryStats?.[latestKey] || latestWorld?.countryStats?.[targetCountry] || currentSheet,
-                                { date: player.date, round: player.round },
-                            );
-                            return {
-                                ...latestWorld,
-                                countryStatsHistory: latestHistory,
-                            };
-                        }, expectedGameId ? { expectedGameId } : undefined);
+                        // Re-read immediately before the best-effort migration write so
+                        // opening a chart cannot put a stale pre-turn world object back
+                        // over newer canonical state. Only the compact history field is
+                        // merged onto this freshest copy.
+                        const latestWorld = await readWorldStateView({ force: false });
+                        let latestHistory = mergeCountryStatsHistory(
+                            latestWorld?.countryStatsHistory,
+                            recoveredHistory,
+                        );
+                        const latestKey = canonicalPolityKey(targetCountry, latestWorld) || targetCountry;
+                        latestHistory = appendCountryStatHistorySample(
+                            latestHistory,
+                            targetCountry,
+                            latestWorld?.countryStats?.[latestKey] || latestWorld?.countryStats?.[targetCountry] || currentSheet,
+                            { date: player.date, round: player.round },
+                        );
+                        await writeWorldState({
+                            ...latestWorld,
+                            countryStatsHistory: latestHistory,
+                        });
                     } catch (error) {
                         console.warn("[stats 8B.3] rollback history backfill could not be persisted; chart remains available this session.", error);
                     }
@@ -2482,7 +2419,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
         loadHistory();
         return () => { cancelled = true; };
-    }, [active, advancedOpen, targetCountry, player.gameKey, player.date, player.round, state.sheet, activeGameId]);
+    }, [active, advancedOpen, targetCountry, player.date, player.round, state.sheet]);
 
     const sheet = state.sheet;
     // Preview never mutates the scenario or the campaign. This is a per-save
@@ -2574,9 +2511,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             const savedEntry = { date: player.date, sheet: revised };
             rememberSheet(savedCacheKey, savedEntry);
             storeSheet(savedCacheKey, savedEntry);
-            if (selectionRef.current?.code === reviewedCountry && selectionRef.current?.gameKey === player.gameKey) {
-                setState({ status: "ready", sheet: revised, error: "" });
-            }
+            setState({ status: "ready", sheet: revised, error: "" });
             setSourceReviewAction({ target: "", step: "", busy: false, error: "" });
         } catch (error) {
             setSourceReviewAction({
@@ -2697,7 +2632,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </span>
             )}
             </div>
-            {PRIVATE_BUILD && <div className="ef-register-details"><button type="button" className="ef-inspector-button" disabled={!resolvedTargetKey} onClick={()=>openCountryPanel(flagArgs.polity)}>Country details</button></div>}
             {headerSheet && (
                 <>
                 <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.76rem", marginTop: "0.15rem" }}>
@@ -2802,7 +2736,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </div>
             )}
 
-            <div className={PRIVATE_BUILD ? "ef-register-sticky" : undefined} style={PRIVATE_BUILD ? undefined : { display: "contents" }}>
             <div className="oh-country-dossier-tabs" role="navigation" aria-label="Country" style={{ display: "flex", gap: 0, marginTop: 0 }}>
             <button
             type="button"
@@ -2830,18 +2763,10 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             >🏆 Ranking</button>
             </div>
 
-            </div>
             <div className="oh-country-content" data-view={statsView}>
             {/* Only a real Statistics hold needs a visible notice. Routine
                 progression dates and mechanics do not belong between the
                 country identity and its navigation tabs. */}
-            {statsView === "economy" && sheet?.continuity?.territorialPendingRegionIds?.length > 0 && !sheet?.continuity?.progressionBlocked && (
-                <div role="status" style={{ fontSize:"0.73rem", lineHeight:1.45, marginTop:"0.8rem",
-                    padding:"0.6rem 0.8rem", borderLeft:"3px solid #f59e0b",
-                    color:"var(--oh-ui-text, rgba(255,255,255,0.82))",background:"var(--oh-ui-overlay-card, rgba(245,158,11,0.08))",borderRadius:"6px" }}>
-                    GDP and population cover assessed territory only. Unassessed regions await valuation; existing readings continue to progress.
-                </div>
-            )}
             {statsView === "economy" && sheet?.continuity?.progressionBlocked && (
                 <div role="status" style={{
                     borderLeft: "3px solid #f59e0b",
@@ -3198,13 +3123,10 @@ const reportStatsRender = (id, phase, actualDuration) => {
 };
 
 const StatsPane = memo(function StatsPane({ active, mapRef, requestedTarget, onConsumeTarget }) {
-    const {activeGameId,token}=useLibraryState();
-    const actorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
-    const actorCountry=useRuntimeState("game",game=>game?.country??"");
     if (!active) return null;
     return (
         <React.Profiler id="StatsPane" onRender={reportStatsRender}>
-            <StatsPaneBody key={JSON.stringify([activeGameId,token,actorEpoch,actorCountry])} active mapRef={mapRef} requestedTarget={requestedTarget} onConsumeTarget={onConsumeTarget} />
+            <StatsPaneBody active mapRef={mapRef} requestedTarget={requestedTarget} onConsumeTarget={onConsumeTarget} />
         </React.Profiler>
     );
 });

@@ -9,13 +9,11 @@
 // http:// origin). None is configured yet: the browser waits behind "Coming
 // soon" (ui/PublicLobbies.jsx) until the user's own server exists.
 
-import { PRIVATE_BUILD, MULTIPLAYER_UNAVAILABLE } from "../../runtime/privateBuild.js";
 import { B64URL, HEX_ID, NAME, bool, int, json, list, num, obj, safeParse, str, validate } from "../protocol/validate.js";
 
 export const SERVER_STORAGE_KEY = "oh:mp:server";
 
 export const configuredServer = (storage = globalThis.localStorage) => {
-  if (PRIVATE_BUILD) return "";
   try {
     const value = String(storage?.getItem(SERVER_STORAGE_KEY) || "").trim();
     return /^https?:\/\/[^\s/]+$/.test(value) ? value : "";
@@ -61,7 +59,6 @@ export const listingQuery = (filters = {}, page = 0) => {
 // One page of the listing: { rooms, total, page }, rows that fail the schema
 // left out; or { error }.
 export const listPublicRooms = async ({ server = configuredServer(), filters = {}, page = 0, fetchImpl = globalThis.fetch, timeoutMs = 10_000 } = {}) => {
-  if (PRIVATE_BUILD) return { error: MULTIPLAYER_UNAVAILABLE };
   if (!server) return { error: "No public server is set up yet." };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

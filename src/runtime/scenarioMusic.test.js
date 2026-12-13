@@ -438,7 +438,7 @@ test("names, composers, licences and credits are never translated", () => {
   assert.ok(library.includes("<ScenarioMusicCredits music={countryPicker.music}"));
   assert.ok(panel.includes("<div>{\"Music:\"}</div>"));
   // The list is asked for only when there is a track to credit.
-  assert.ok(panel.includes("const named = scenarioMusicTrackIds(music).length > 0;") && panel.includes("const list = useHubMusic(named && !PRIVATE_BUILD);"));
+  assert.ok(panel.includes("const named = scenarioMusicTrackIds(music).length > 0;") && panel.includes("const list = useHubMusic(named);"));
   // A suggestion's music is shown by its track ids, which are not prose either.
   const review = read("src/Game/GameUI/ScenarioSuggestions.jsx");
   assert.ok(review.includes("if (change.kind === \"music\") return { tab: \"Music\", title: \"Scenario music\", detail: \"\" };"));

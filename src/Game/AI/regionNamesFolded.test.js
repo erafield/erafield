@@ -18,11 +18,10 @@ import { readFileSync } from "node:fs";
 import { foldedRegionIndex, nearestRegionNames, regionNamedIn, regionsFoldedAs } from "./regionMatch.js";
 
 const gameplay = readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
-// The exact legacy upstream fixture (blob d9fc58ca168251c24338c8f2a607fae179126013) preserves its accent and ambiguity cases.
-const seed = JSON.parse(readFileSync(new URL("../../../server/seed/earlier/modern-day-world-2026-10-v1.geojson", import.meta.url), "utf8"));
+const seed = JSON.parse(readFileSync(new URL("../../../server/seed/default/regions.geojson", import.meta.url), "utf8"));
 const regions = seed.features.map((feature) => ({ id: feature.properties.id, name: feature.properties.name, country: feature.properties.owner }));
 
-test("the player's Moldovan names, written without the map's marks, each fold to one region of the historical upstream map", () => {
+test("the player's Moldovan names, written without the map's marks, each fold to one region of the built-in map", () => {
   const index = foldedRegionIndex(regions);
   const written = ["Chisinau", "Anenii Noi", "Causeni", "Stefan Voda", "Cantemir", "Leova", "Hincesti", "Criuleni", "Straseni", "Orhei", "Nisporeni", "Telenesti", "Soldanesti", "Falesti", "Singerei", "Floresti", "Balti", "Drochia", "Soroca", "Ocnita", "Edinet"];
   for (const name of written) {
@@ -108,16 +107,4 @@ test("a dropped name is answered with the map's nearest names, never ids", () =>
   assert.ok(nearestRegionNames("Basra", iraq).every((name) => !/IRQ/.test(name)));
   assert.deepEqual(nearestRegionNames("Zzzz", iraq), []);
   assert.match(gameplay, /const nearest = nearestRegionNames\(label, normalizeArray\(entry\?\.candidates\)\);/);
-});
-
-test("adopted Modern Day resolves actual canonical owners and current spellings without guessing",()=>{
-  const current=JSON.parse(readFileSync(new URL("../../../server/seed/default/regions.geojson",import.meta.url),"utf8")).features.map(f=>({id:f.properties.id,name:f.properties.name,country:f.properties.owner}));
-  const idx=foldedRegionIndex(current);
-  for(const name of ["Chisinau","Anenii Noi","Causeni","Stefan Voda","Cantemir","Leova","Hincesti","Criuleni","Straseni","Orhei","Nisporeni","Telenesti","Soldanesti","Falesti","Singerei","Floresti","Balti","Drochia","Soroca","Ocnita","Edinet","Calarasi"]){const hits=regionsFoldedAs(idx,name);assert.equal(hits.length,1,name);assert.equal(hits[0].country,"Republic of Moldova",name);}
-  assert.equal(regionsFoldedAs(idx,"B\u0103l\u021bi")[0].name,"Balti");
-  assert.equal(regionsFoldedAs(idx,"KARBALA")[0].country,"Republic of Iraq");
-  const iraq=current.filter(r=>r.country==="Republic of Iraq");
-  assert.equal(nearestRegionNames("Basrah",iraq)[0],"Basra");
-  assert.equal(regionNamedIn("Basrah",iraq),null,"suggestions do not authorize a transfer");
-  assert.deepEqual(nearestRegionNames("Zzzz",iraq),[]);
 });

@@ -16,11 +16,9 @@ test("a guest's stand-in card offers only leaving; every other game's card is as
   assert.deepEqual(gameCardActions(null), ["edit", "clone", "recover", "archive", "export"]);
 });
 
-test("delete is an explicit final action only for eligible ordinary campaigns",()=>{const normal={id:"g",canDelete:true};assert.deepEqual(gameCardActions(normal,{canDelete:true}),["edit","clone","recover","archive","export","delete"]);assert.ok(!gameCardActions(normal).includes("delete"));assert.ok(!gameCardActions({...normal,canDelete:false},{canDelete:true}).includes("delete"));assert.deepEqual(gameCardActions({...normal,standIn:{}},{canDelete:true}),["leave"]);});
-
 test("the card builds its menu from those actions, and leaving goes as the shared game's own Leave does", () => {
   const bar = fs.readFileSync(new URL("./libraryBar.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const card = bar.slice(bar.indexOf("const GameCard = "), bar.indexOf("const cardMenuItems = ") + 1200);
-  assert.match(card, /const cardMenuItems = gameCardActions\(game, \{ canDelete: PRIVATE_BUILD && typeof onDelete === "function" \}\)\.map\(\(action\) => cardMenuItemFor\[action\]\);/);
+  assert.match(card, /const cardMenuItems = gameCardActions\(game\)\.map\(\(action\) => cardMenuItemFor\[action\]\);/);
   assert.match(bar, /const \{ leaveSharedGame \} = await import\("\.\.\/\.\.\/multiplayer\/client\/sharedGame\.js"\);\n\s*await leaveSharedGame\(\);\n\s*window\.location\.reload\(\);/);
 });

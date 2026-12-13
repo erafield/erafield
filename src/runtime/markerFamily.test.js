@@ -110,9 +110,8 @@ test("the Game Master draws a type of the player's own as the family picked for 
   const cheats = read("../Game/GameUI/cheats.jsx");
   assert.equal(cheats.match(/<label style=\{labelStyle\}>Drawn as<\/label>/g)?.length, 2);
   assert.match(cheats, /family: formFamily\(marker\),/);
-  // Sparse edits preserve the existing explicit family unless the kind or family changes.
-  assert.match(cheats, /if \(nextMarker\.family!==marker\.family \|\| nextMarker\.kind!==marker\.kind\) changes\.family=nextMarker\.family \|\| "landmark";/);
-  assert.match(cheats, /kind:\s*isCity\s*\?\s*"city"\s*:\s*customKind,\s*\.\.\.\(family\s*\?\s*\{\s*family\s*\}\s*:\s*\{\s*\}\),/);
+  assert.match(cheats, /family: nextMarker\.family \|\| "landmark",/);
+  assert.match(cheats, /kind: isCity \? "city" : customKind,\n\s*\.\.\.\(family \? \{ family \} : \{\}\),/);
   // And the card on the map shows the family's emoji, not a word's.
   const card = read("../Game/Selection/Features.jsx");
   assert.match(card, /FAMILY_EMOJI\[markerFamilyOf\(structure\)\]/);

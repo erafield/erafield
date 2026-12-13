@@ -34,7 +34,7 @@ test("destination creates a fresh-canon scenario (never cloning the historical s
   });
   assert.equal(result.scenarioId,"new-world");
   assert.deepEqual(steps.map(([step])=>step),["create","save","settle","open"]);
-  assert.deepEqual(steps[0][1],{name:"New World",setActive:false,freshGeneratedWorld:true});
+  assert.deepEqual(steps[0][1],{name:"New World",setActive:false});
   assert.equal(steps[1][1],"new-world");
   assert.equal(steps[1][2],generated);
   assert.deepEqual(result.politicalActors,{byPolity:{}});

@@ -3,17 +3,33 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { hasExactRegionTileIdentity } from "./regionTileAuthority.js";
 
-import { NATIVE_GEOGRAPHY } from "../../../runtime/nativeGeography.js";
+test("legacy numeric/UUID catalogs cannot hand authority to unrelated current tiles", () => {
+  const currentTileIds = new Set(["RUS.12_1", "DEU.1_1"]);
+  assert.equal(hasExactRegionTileIdentity([
+    { id: "2415", authored: false },
+    { id: "950f884b-1d72-4ae3-8400-fef4d18be920", authored: false },
+  ], currentTileIds), false);
+});
 
-test("handoff requires complete identical source and archive identities", () => {
-  const records = Array.from({length:NATIVE_GEOGRAPHY.regionCount},(_,i)=>({id:String(i),authored:false}));
-  const ids = new Set(records.map(r=>r.id));
-  const digest = NATIVE_GEOGRAPHY.sourceSha256;
-  assert.equal(hasExactRegionTileIdentity(records,ids,digest),true);
-  assert.equal(hasExactRegionTileIdentity(records,ids),false);
-  assert.equal(hasExactRegionTileIdentity(records,ids,"wrong"),false);
-  assert.equal(hasExactRegionTileIdentity(records.slice(1),ids,digest),false);
-  assert.equal(hasExactRegionTileIdentity(records,new Set([...ids].slice(1)),digest),false);
-  assert.equal(hasExactRegionTileIdentity([records[1],...records.slice(1)],ids,digest),false);
-  assert.equal(hasExactRegionTileIdentity([{...records[0],authored:true},...records.slice(1)],ids,digest),false);
+test("exact identity, not punctuation, authorizes region-tile handoff", () => {
+  const currentTileIds = new Set(["2415", "dotless-stock-id"]);
+  assert.equal(hasExactRegionTileIdentity([
+    { id: "2415", authored: false },
+    { id: "dotless-stock-id", authored: false },
+  ], currentTileIds), true);
+});
+
+test("authored geometry is ignored while remaining stock-like records must match exactly", () => {
+  const currentTileIds = new Set(["DEU.1_1"]);
+  assert.equal(hasExactRegionTileIdentity([
+    { id: "DEU.1_1", authored: false },
+    { id: "reg_custom", authored: true },
+  ], currentTileIds), true);
+});
+
+test("fully authored scenarios do not claim a stock PMTiles handoff", () => {
+  assert.equal(hasExactRegionTileIdentity([
+    { id: "reg_a", authored: true },
+    { id: "reg_b", authored: true },
+  ], new Set(["reg_a", "reg_b"])), false);
 });

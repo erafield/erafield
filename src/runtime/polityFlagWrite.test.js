@@ -120,13 +120,3 @@ test("a flag set for an entry the host's queue has let go writes nothing; the ne
     assert.deepEqual(writes, [{}], "only the next entry's: Borduria's flag taken off, and Ruritania's never set");
   });
 });
-
-test("registry revalidation occurs inside the queued mutation and rejects without writes",async()=>{
-  let validated=0;
-  await withStore(()=>json({Borduria:"data:image/png;base64,BBBB"}),async writes=>{
-    await assert.rejects(setPolityFlag({polity:"Ruritania",world,dataUrl:"data:image/png;base64,AAAA",validateTarget:async()=>{validated++;throw new Error("stale target");}}),/stale target/);
-    assert.equal(validated,1);assert.deepEqual(writes,[]);
-    const next=await setPolityFlag({polity:"Ruritania",world,dataUrl:"data:image/png;base64,AAAA",validateTarget:async()=>{validated++;return world;}});
-    assert.equal(validated,2);assert.deepEqual(next,{Borduria:"data:image/png;base64,BBBB",Ruritania:"data:image/png;base64,AAAA"});assert.deepEqual(writes,[next]);
-  });
-});

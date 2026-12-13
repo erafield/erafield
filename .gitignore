@@ -10,9 +10,6 @@ lerna-debug.log*
 node_modules
 dist
 dist-web
-/dist-erafield-private/
-/dist-erafield-compile-only/
-/release-erafield/
 # The Android bundle (npm run build:android) and the verified map data
 # mobile/scripts/stage-map-assets.mjs downloads for it.
 dist-android
@@ -82,17 +79,3 @@ electron/channel.json
 
 # Relocatable wiki preview (scripts/build-wiki-preview.mjs) — a build output, like dist-site.
 dist-wiki-preview/
-# Temporary desktop-packaging bundle (scripts/package-desktop.mjs)
-server/scenarioDiplomacyReview.generated.mjs
-
-# erafield source-only beta custody. Materialize reviewed local runtime inputs
-# outside Git; never add private data, generated packages or deployment secrets.
-/server/seed/default/regions.geojson
-/server/seed/default/cities.geojson
-/server/seed/earlier/*.geojson
-/community-services/qa-fixtures/*
-!/community-services/qa-fixtures/alpha-postgres-ca.pem
-/community-services/.env*
-/community-services/**/credentials/
-/community-services/**/backups/
-/community-services/**/config.local.json

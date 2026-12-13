@@ -86,16 +86,14 @@ test("it is kept in the page and nowhere else, so every page load starts on the 
 
 // "when you archive or delete your current game it shouldnt auto open the next on the list";
 // "make a button to delete your game when it is archived next to the unarchive button" (the owner).
-test("archiving or deleting the open game leaves it, and eligible campaign cards can delete it", () => {
+test("archiving or deleting the open game leaves it, and an archived game's card can delete it", () => {
   const bar = read("../Game/GameUI/libraryBar.jsx");
   assert.match(bar, /await saveGame\(game\.id, \{ archived: !game\.archived \}\);\s+if \(!game\.archived && game\.id === activeGameId && hasEnteredGame\(\)\) leaveGame\(\);/);
   assert.match(bar, /const wasOpen = record\.id === activeGameId && hasEnteredGame\(\);\s+await removeGame\(record\.id\);\s+if \(wasOpen\) leaveGame\(\);/);
   assert.match(bar, /const handleGameDelete = async \(game\) => \{[\s\S]+?const wasOpen = game\.id === activeGameId && hasEnteredGame\(\);\s+await removeGame\(game\.id\);\s+if \(wasOpen\) leaveGame\(\);/);
-  // Private cards and the dossier share the guarded deletion handler.
-  assert.match(bar, /delete: \["Delete campaign", \(\) => \{ setCardMenuOpen\(false\); onDelete\(game\); \}/);
-  assert.match(bar, /gameCardActions\(game, \{ canDelete: PRIVATE_BUILD && typeof onDelete === "function" \}\)/);
-  assert.match(bar, /onDelete=\{inspectedGame\.canDelete&&!inspectedGame\.standIn\?\(\)=>handleGameDelete\(inspectedGame\):undefined\}/);
-  assert.match(bar, /const handleGameDelete = async \(game\) => \{\s+if \(isBusy \|\| !game\?\.canDelete \|\| game\.standIn \|\| !window\.confirm\(gameDeleteQuestion\(game\.name\)\)\) return;/);
+  // Delete is on an archived game's card only, in the archived branch of its buttons.
+  assert.match(bar, /\{game\.archived \? \([\s\S]+?\{onDelete && game\.canDelete && \(\s+<button[\s\S]+?onClick=\{\(\) => onDelete\(game\)\}[\s\S]+?\) : null\}/);
+  assert.match(bar, /const handleGameDelete = async \(game\) => \{\s+if \(!game\?\.canDelete\) return;/);
   assert.equal(bar.match(/onDelete=\{handleGameDelete\}/g).length, 2);
   assert.match(bar, /const handleEmpty = \(\) => \{\s+setConfirmEmpty\(false\);\s+run\(\(\) => emptyTrash\(kind\)\);\s+\};/);
   assert.match(bar, /action=\{confirmEmpty \? \([\s\S]+?onClick=\{\(\) => setConfirmEmpty\(false\)\}[\s\S]+?onClick=\{handleEmpty\}[\s\S]+?onClick=\{\(\) => setConfirmEmpty\(true\)\}[\s\S]+?description=\{confirmEmpty \? question : description\}/);

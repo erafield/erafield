@@ -1,11 +1,14 @@
-// erafield release gate. Prerequisite check, not proof of runtime safety.
+// Erafield release gate. This is a prerequisite check, not proof of runtime safety.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { REQUIRED_SEEDS } from "./erafield-desktop-assets.mjs";
-export { REQUIRED_SEEDS };
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+export const REQUIRED_SEEDS = [
+  "server/seed/default/regions.geojson",
+  "server/seed/default/cities.geojson",
+  "server/seed/earlier/fault-lines-2014-v1.geojson",
+];
 export const RUNTIME_ACCEPTANCE = "server/erafieldRuntimeAcceptance.test.js";
 export const ACCEPTANCE_RECORD = "docs/erafield-release-acceptance.json";
 
@@ -18,8 +21,8 @@ const json = (root, relative) => {
 };
 const nonempty = (root, relative) => {
   try {
-    const stat = fs.lstatSync(path.join(root, relative));
-    return stat.isFile() && !stat.isSymbolicLink() && stat.size > 0;
+    const stat = fs.statSync(path.join(root, relative));
+    return stat.isFile() && stat.size > 0;
   } catch {
     return false;
   }
@@ -27,34 +30,17 @@ const nonempty = (root, relative) => {
 
 export function releaseBlockers(root = ROOT) {
   const blockers = [];
-  if (fs.existsSync(path.join(root, "electron/erafieldDesktopGate.cjs"))) {
-    blockers.push("Desktop boot remains quarantined; independent runtime acceptance is pending.");
-  }
   const pkg = json(root, "package.json");
-  const lock = json(root, "package-lock.json");
-  const build = pkg?.build;
-  if (pkg?.name !== "erafield" || pkg?.main !== "electron/erafieldDesktopMain.cjs" ||
-      lock?.name !== "erafield" || lock?.packages?.[""]?.name !== "erafield" ||
-      build?.appId !== "io.github.erafield.erafield" || build?.productName !== "erafield" ||
-      build?.executableName !== "erafield") {
+  if (pkg?.name !== "erafield" ||
+      pkg?.build?.appId !== "io.github.erafield.erafield" ||
+      pkg?.build?.productName !== "Erafield") {
     blockers.push("Independent package/app identity is not configured.");
   }
-  if (build?.publish !== null || build?.afterPack || build?.afterSign ||
-      build?.nsis?.differentialPackage !== false) {
+  if (pkg?.build?.publish !== null) {
     blockers.push("Inherited installer update/publish configuration has not been removed.");
   }
-  const nsis = build?.nsis;
-  if (nsis?.artifactName !== "erafield-setup.${ext}" ||
-      build?.directories?.output !== "release-erafield" ||
-      build?.directories?.buildResources !== "build-erafield" ||
-      build?.beforePack !== "./scripts/erafield-before-pack.cjs" ||
-      build?.win?.icon !== "build-erafield/icon.png" ||
-      nsis?.include !== "build-erafield/installer.nsh" ||
-      nsis?.shortcutName !== "erafield" || nsis?.runAfterFinish !== false ||
-      nsis?.deleteAppDataOnUninstall !== false || nsis?.perMachine !== false ||
-      !nonempty(root, "build-erafield/icon.png") ||
-      !nonempty(root, "build-erafield/installer.nsh") ||
-      !nonempty(root, "scripts/erafield-before-pack.cjs")) {
+  if (pkg?.build?.nsis?.artifactName !== "Erafield-Setup.${ext}" ||
+      pkg?.build?.directories?.output !== "release") {
     blockers.push("Independent Windows installer output is not configured.");
   }
   for (const relative of REQUIRED_SEEDS) {
@@ -81,6 +67,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const blocker of blockers) console.error("- " + blocker);
     process.exitCode = 1;
   } else {
-    console.log("Prerequisites present. The isolated assembly gate, full regression suite and build must still pass.");
+    console.log("Prerequisites present. The full regression suite and build must still pass.");
   }
 }

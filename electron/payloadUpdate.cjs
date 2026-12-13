@@ -321,13 +321,7 @@ const createPayloadUpdater = ({
   // next start at them.
   //   onProgress({ phase, percent, fetchBytes, fetchedBytes })
   //   -> { root, build, fetchedBytes, reusedBytes, totalBytes }
-  let activeApply = null;
   const apply = async (manifest, { signal = null, onProgress = () => {} } = {}) => {
-    if (activeApply) return activeApply;
-    activeApply = runApply(manifest, { signal, onProgress }).finally(() => { activeApply = null; });
-    return activeApply;
-  };
-  const runApply = async (manifest, { signal = null, onProgress = () => {} } = {}) => {
     const build = String(manifest.build);
     const target = nodePath.join(payloadDir, build);
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -390,14 +384,6 @@ const createPayloadUpdater = ({
       fs.writeFileSync(file, data);
     };
     const bySha = new Map(manifest.files.map((file) => [file.path, file.sha256]));
-    const remainingChunkUses = new Map();
-    for (const file of plan.build) {
-      for (const part of file.parts) {
-        if (part.chunk && !part.local) {
-          remainingChunkUses.set(part.chunk, (remainingChunkUses.get(part.chunk) || 0) + 1);
-        }
-      }
-    }
     const loaded = new Map();
     const chunkData = (id) => {
       // A pack is read once for all the small files in it; a large file's
@@ -442,31 +428,12 @@ const createPayloadUpdater = ({
           ? readSlice(fs, part.local.file, part.local.offset, part.local.size)
           : chunkData(part.chunk).subarray(part.at, part.at + part.size)));
         put(file.path, Buffer.concat(parts, file.size), file.sha256);
-        for (const part of file.parts) {
-          if (part.chunk && !part.local) {
-            const left = (remainingChunkUses.get(part.chunk) || 1) - 1;
-            if (left <= 0) {
-              remainingChunkUses.delete(part.chunk);
-              loaded.delete(part.chunk);
-            } else {
-              remainingChunkUses.set(part.chunk, left);
-            }
-          }
-        }
+        if (file.parts.length > 1) for (const part of file.parts) loaded.delete(part.chunk);
         step();
       }
       fs.writeFileSync(nodePath.join(stagingDir, MANIFEST_FILE), JSON.stringify(manifest));
       fs.rmSync(target, { recursive: true, force: true });
-      for (let attempt = 0; ; attempt += 1) {
-        try {
-          fs.renameSync(stagingDir, target);
-          break;
-        } catch (err) {
-          const code = err?.code;
-          if ((code !== "EPERM" && code !== "EBUSY") || attempt >= 5) throw err;
-          await new Promise((resolve) => setTimeout(resolve, 40 * (attempt + 1)));
-        }
-      }
+      fs.renameSync(stagingDir, target);
     } catch (error) {
       fs.rmSync(stagingDir, { recursive: true, force: true });
       throw error;

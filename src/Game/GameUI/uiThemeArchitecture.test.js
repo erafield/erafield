@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { UI_THEME_PRESETS, uiThemeChoices } from "../../runtime/uiTheme.js";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const root = read("../../main.jsx");
 const settings = read("./settings.jsx");
@@ -17,12 +16,7 @@ const palette = read("../../runtime/uiTheme.js");
 test("theme initializes before the first React render and Settings General owns the UI selector", () => {
   assert.match(root, /installUiTheme\(\);[\s\S]*?createRoot\(/);
   assert.match(settings, /<SettingsSection title="Interface appearance"[\s\S]*?<UiThemeSettings \/>/);
-  assert.match(selector, /uiThemeChoices\(ORIGINAL_PREVIEW\)\.map\(/);
-  const original = { background: "#131315", surface: "#232327", accent: "#4B91FF" };
-  const expected = ["atlas", ...UI_THEME_PRESETS.filter(item => item.id !== "atlas").map(item => item.id), "default"];
-  assert.deepEqual(uiThemeChoices(original,true).map(item=>item.id),expected);
-  assert.deepEqual(uiThemeChoices(original,false).map(item=>item.id),["default", ...UI_THEME_PRESETS.map(item=>item.id)]);
-  assert.equal(uiThemeChoices(original,true).at(-1).name,"Charcoal");
+  assert.match(selector, /UI_THEME_PRESETS\.map\(/);
   assert.match(selector, /selectUiTheme\("custom"\)/);
   assert.match(selector, /FIELDS\.map\(/);
   assert.match(selector, /<ColorPicker\b/);

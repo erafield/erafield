@@ -107,8 +107,7 @@ test("every host control is in the Host dropdown, and its Stop asks before it en
   assert.doesNotMatch(overlay, /onClick=\{leave\}>\{role === "host"/, "Stop never ends the game in one click");
   assert.match(overlay, /Stop sharing for everyone/);
   // The host's lines are translated whole; only the names in them are not.
-  assert.equal((overlay.match(/data-no-translate/g) ?? []).length, 2, "player names and an explicitly revealed invite are not translated");
-  assert.match(overlay, /revealed \? <code data-no-translate="">\{token\}<\/code> : <span>Invite hidden<\/span>/);
+  assert.equal((overlay.match(/data-no-translate/g) ?? []).length, 1);
 });
 
 test("a dropdown closes on a click outside it or Escape, which gives the focus back to its button", () => {

@@ -6,7 +6,6 @@
 // once, and how geocoder results are ordered and framed.
 
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 import {
@@ -386,11 +385,4 @@ test("geocoded places named in another script keep their region and are each sho
   assert.deepEqual(formatGeocodedPlace(results[1]), { primary: "Тула", region: "Тульская область, Россия" });
   assert.deepEqual(formatGeocodedPlace(results[4]), { primary: "東京", region: "日本" });
   assert.deepEqual(dedupeGeocodedPlaces(results).map((feature) => feature.properties.name), ["Москва", "Тула", "Казань", "東京", "大阪"]);
-});
-
-test("private map search avoids inherited geocoder in autocomplete and explicit fallback",()=>{
- const ui=readFileSync(new URL("../Game/GameUI/search.jsx",import.meta.url),"utf8");
- assert.match(ui,/const fetchPlaces = async[^]*?if \(PRIVATE_BUILD\) return \[\];/);
- assert.match(ui,/if \(PRIVATE_BUILD \|\| fictionalWorld \|\|/);
- assert.match(ui,/const flyToQuery = async[^]*?if \(PRIVATE_BUILD\) \{ setStatus\("error"\); return; \}/);
 });

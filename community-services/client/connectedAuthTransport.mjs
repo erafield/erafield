@@ -68,9 +68,12 @@ export function projectAuthResponseMetadata(res,r,mark){
  const seen=new Set(),h=new Headers();
  // The admitted production JSON-token channel has no cookie jar. Discard
  // response cookies at the wire boundary, without inspecting their values.
- // This is not a cookie-authentication flow; keep other transports strict.
- const discardProviderCookies=r.productionAccounts===true&&r.lifecycleMode===null&&
-  [passwordPath,refreshPath,logoutPath,'/auth/v1/signup','/auth/v1/verify'].includes(r.p);
+ // Lifecycle routes are also cookie-free JSON channels, after the exact
+ // single-use request permit is consumed. Other transports stay strict.
+ const discardProviderCookies=(r.productionAccounts===true&&r.lifecycleMode===null&&
+  [passwordPath,refreshPath,logoutPath,'/auth/v1/signup','/auth/v1/verify'].includes(r.p))||
+  (r.productionAccounts===false&&Object.hasOwn(lifecyclePaths,r.lifecycleMode)&&
+   Object.hasOwn(lifecyclePaths[r.lifecycleMode],r.p)&&lifecyclePaths[r.lifecycleMode][r.p]===r.method&&typeof r.authorizeLifecycle==='function');
  check(Array.isArray(res.rawHeaders)&&res.rawHeaders.length%2===0);
  for(let i=0;i<res.rawHeaders.length;i+=2){
   mark('response_header_shape');const k=res.rawHeaders[i].toLowerCase();
@@ -98,10 +101,12 @@ export function createConnectedAuthTransport({publishableKey,productionAccounts=
  async function send(input){
   // Local trusted-process diagnostics: only fixed labels, never request or response data. The native host owns the optional bounded sink.
   let operation='unclassified',stage='request_admission',reported=false;
-  const report=code=>{if(!productionAccounts||reported)return;reported=true;try{diagnosticSink?.('transport',operation,code);}catch{}};
+  const report=code=>{if((!productionAccounts&&lifecycleMode===null)||reported)return;reported=true;try{diagnosticSink?.('transport',operation,code);}catch{}};
   const mark=code=>{stage=code;};
   let r;try{check(!disposed&&!active&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');r=route(input,publishableKey,productionAccounts,lifecycleMode,authorizeLifecycle);}catch(e){report(stage);throw e;}
-  operation=r.p===passwordPath?'password':r.p===refreshPath?'refresh':r.p===logoutPath?'logout':r.p==='/auth/v1/signup'?'signup':'verify';active=true;
+  operation=r.lifecycleMode==='recovery'?r.p==='/auth/v1/recover'?'recovery_request':r.p==='/auth/v1/verify'?'recovery_verify':r.p==='/auth/v1/user'?'recovery_update':'recovery_logout':
+   r.lifecycleMode==='oauth'?r.p===refreshPath?'oauth_refresh':r.p===logoutPath?'oauth_logout':'oauth_exchange':
+   r.p===passwordPath?'password':r.p===refreshPath?'refresh':r.p===logoutPath?'logout':r.p==='/auth/v1/signup'?'signup':'verify';active=true;
   const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.p==='/auth/v1/signup'&&r.productionAccounts?29500:9500)]);
   let bytes;
   try{

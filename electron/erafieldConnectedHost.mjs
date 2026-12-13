@@ -16,7 +16,7 @@ function child(p){try{fs.mkdirSync(p,{mode:0o700});}catch(e){if(e.code!=="EEXIST
 // Independent of GUI stdio; never affects account state or retries a write.
 const diagnosticTransport=new Set(["request_admission","request_body","network","cancelled_or_deadline","response_header_shape","response_duplicate_header","response_header_value","response_status","response_location","response_cookie","response_encoding","response_transfer_framing","response_length_header","response_content_type_or_empty","response_api_version","response_stream","response_body_framing","response_json","response_construction","response_accepted","response_error_accepted"]);
 const diagnosticLifecycle=new Set(["fetch_rejected","wrapper_rejected","wrapper_accepted","wrapper_error_accepted","sdk_error","sdk_exception","sdk_session_shape","unexpected_session","sdk_session_accepted","logout_sdk_error","logout_ack_missing","ack_missing"]);
-const diagnosticOperations=new Set(["unclassified","password","refresh","signup","verify","logout"]);
+const diagnosticOperations=new Set(["unclassified","password","refresh","signup","verify","logout","recovery_request","recovery_verify","recovery_update","recovery_logout","oauth_exchange","oauth_refresh","oauth_logout"]);
 export function createLocalAuthDiagnosticSink(parent){
  let initial=null,handle=null,accepting=true,failed=false,count=0,bytes=0,written=0,filename=null,pending=null,closePromise=null;
  const queue=[];

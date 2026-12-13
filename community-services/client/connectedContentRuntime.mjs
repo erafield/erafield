@@ -105,7 +105,7 @@ export function createConnectedAccountRuntime({publishableKey,createClient,asser
  }
  try{
   auth=createConnectedAuthTransport({publishableKey,productionAccounts,diagnosticSink});session=createConnectedContentTransport({productionAccounts});
-  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,diagnosticSink,socialFactory:providers===null?null:()=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current}):null,fetchImpl:async r=>{
+  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,diagnosticSink,socialFactory:providers===null?null:()=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:async r=>{
    check(current());
    const response=await (new URL(r.url).origin===origin?session.request(r):auth.request(r));
    if(!current()){void response.body?.cancel().catch(()=>{});throw Error('CONNECTED_PROFILE_UNAVAILABLE');}

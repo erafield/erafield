@@ -1,7 +1,7 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "8c71480c6024ea1bfe2f38591f2679212d72146b34f04820071125cb473c4a84",
+  "sourceClosureInventory": "be7baa2db9ced4a6f628102052f1e078a788599987beba9f024f828648f905ad",
   "rows": [
     {
       "path": "api/contentReadRoutes.mjs",
@@ -47,8 +47,8 @@
     },
     {
       "path": "client/connectedAuthTransport.mjs",
-      "bytes": 12270,
-      "sha256": "2f8fbff38e61b214d5f2aaa3b94eafc09f250b23e8d3de39224915df74c660e3",
+      "bytes": 12885,
+      "sha256": "42ebaa82c8cc618e5d60b30d64846953a6f58ccfef5b1ed4b14bf11b81815e74",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -61,8 +61,8 @@
     },
     {
       "path": "client/connectedContentRuntime.mjs",
-      "bytes": 10268,
-      "sha256": "f7b83233c04526be00643d7e61e3d47de67b109de4c4104bb7cb035a84e53705",
+      "bytes": 10298,
+      "sha256": "0174647c9e5972cbbd036e22213ce542e8ba509e7b9a1f6d4155a87270993621",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -96,8 +96,8 @@
     },
     {
       "path": "client/desktopOAuthRuntime.mjs",
-      "bytes": 7905,
-      "sha256": "d01be31eb4227502d76b2658b16a79da03ebaaf198faf6006cd5541d5624a119",
+      "bytes": 8001,
+      "sha256": "cfdc2a67ccaaa6c43e04492a339689610e43d146d100cee405852e76908df9f6",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -138,8 +138,8 @@
     },
     {
       "path": "client/recoveryRuntime.mjs",
-      "bytes": 8340,
-      "sha256": "99e1f727d73b3138340212cdd14c5d3504652f9e53402c312da1f95f1bc2c550",
+      "bytes": 8436,
+      "sha256": "ee1a7849e0673e8e18dbc7541d94cd94f35705d4fa71de2d3360595c620878ea",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -4695,5 +4695,5 @@
     }
   ],
   "requiredNode": "v22.22.0",
-  "sourceReceiptSha256": "af7c23a9a55edca62de12472180b381d8739ea6503ead8a204266d64cd0b9e06"
+  "sourceReceiptSha256": "370ddf636fa519b5bd266a5084b8edc89cfbac33316b7f4ff3fe95e69d99d2b8"
 }

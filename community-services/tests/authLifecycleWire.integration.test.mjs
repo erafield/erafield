@@ -46,18 +46,19 @@ test('PKCE permits bind exact code and actual S256 challenge, no cross-mode admi
 });
 function fixture(config={}){
  let owned=true,disposed=0,clientOptions,fetcher,abortCount=0;
- const routes=[];
+ const routes=[],diagnostics=[];
  const lookup=(_host,_o,cb)=>cb(null,[{address:'8.8.8.8',family:4}]);
  const request=(u,o,cb)=>{
   const r=new EventEmitter();r.destroy=()=>{abortCount++;};
   r.end=b=>{
+   if(config.cookies)assert.equal(Object.keys(o.headers).some(k=>['cookie','set-cookie'].includes(k.toLowerCase())),false);
    const p=u.pathname+u.search;routes.push({path:p,method:o.method,body:b.length?JSON.parse(b.toString()):null,auth:o.headers.authorization});
    o.lookup(u.hostname,{all:false},(err,ip)=>{
     if(err){r.emit('error',err);return;}assert.equal(ip,'8.8.8.8');
     if(config.stall===p)return;
     const status=config.status?.[p]??(p===logout?204:200);
     const content=p===logout&&status===204?Buffer.alloc(0):Buffer.from('{}');
-    setImmediate(()=>{const s=new PassThrough();s.statusCode=status;s.rawHeaders=content.length?['Content-Type','application/json','Content-Length',String(content.length)]:['Content-Length','0'];s.complete=true;cb(s);if(!s.destroyed)s.end(content);});
+    setImmediate(()=>{const s=new PassThrough();s.statusCode=status;s.rawHeaders=(content.length?['Content-Type','application/json','Content-Length',String(content.length)]:['Content-Length','0']).concat(config.cookies?['Set-Cookie','fixture-a=ignored','SET-COOKIE','fixture-b=ignored']:[]);s.complete=true;cb(s);if(!s.destroyed)s.end(content);});
    });
   };return r;
  };
@@ -67,7 +68,7 @@ function fixture(config={}){
  };
  const createClient=(_url,_key,options)=>{
   clientOptions=options;fetcher=options.global.fetch;
-  function send(path,body,method='POST',authorization=publicAuth){return fetcher(issuer+path,{method,headers:{apikey:key,authorization,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+(process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'')},...(body===null?{}:{body:JSON.stringify(body)})});}
+  function send(path,body,method='POST',authorization=publicAuth){return fetcher(issuer+path,{method,headers:{apikey:key,authorization,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+(process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'')},...(body===null?{}:{body:JSON.stringify(body)})}).then(r=>{if(config.cookies)assert.deepEqual(r.headers.getSetCookie(),[]);return r;});}
   return {auth:{
    async resetPasswordForEmail(email,{captchaToken}){const r=await send(recover,{email,code_challenge:null,code_challenge_method:null,gotrue_meta_security:{captcha_token:captchaToken}});return r.ok?{data:{},error:null}:{data:null,error:{code:'user_not_found'}};},
    async verifyOtp({email,token:code,type,options}){const r=await send(verify,{email,token:code,type,options,gotrue_meta_security:{captcha_token:options.captchaToken}});if(config.verifyHang)await new Promise(()=>{});return r.ok?{data:{session:{access_token:token}},error:null}:{data:{session:null},error:{code:'otp_expired'}};},
@@ -75,8 +76,8 @@ function fixture(config={}){
    async signOut({scope}){assert.equal(scope,'local');const r=await send(logout,null,'POST',bearer);return {error:config.swallowLogout?null:r.ok?null:{code:'session_not_found'}};}
   }};
  };
- const f=createRecoveryRuntime({publishableKey:key,createClient,transportFactory,assertCustody:()=>owned,lifetimeMs:config.lifetimeMs??10000});
- return {f,routes,lose(){owned=false;},disposed:()=>disposed,aborts:()=>abortCount,options:()=>clientOptions,extraFetch:()=>fetcher(issuer+'/auth/v1/user',{method:'GET'})};
+ const f=createRecoveryRuntime({publishableKey:key,createClient,transportFactory,assertCustody:()=>owned,diagnosticSink:(...v)=>diagnostics.push(v),lifetimeMs:config.lifetimeMs??10000});
+ return {f,routes,diagnostics,lose(){owned=false;},disposed:()=>disposed,aborts:()=>abortCount,options:()=>clientOptions,extraFetch:()=>fetcher(issuer+'/auth/v1/user',{method:'GET'})};
 }
 test('isolated recovery flow exercises actual hardened transport against synthetic request implementation',async()=>{
  const x=fixture();try{
@@ -134,4 +135,28 @@ test('recovery mounted in ordinary account runtime remains isolated and blocks c
    if(failedLogout){assert.equal((await r.signIn(address,pw,captcha)).phase,'unavailable');assert.equal((await r.signInSocial('google')).phase,'unavailable');}
   }finally{r.dispose();await x.f.dispose();}
  }
+});
+
+test('cookie-bearing admitted recovery responses preserve one-use flow, bounded diagnostics and no cookies',async()=>{
+ const x=fixture({cookies:true});try{
+  assert.equal((await x.f.requestReset(address,captcha)).phase,'check_email');
+  assert.equal((await x.f.verifyCode(otp,captcha)).phase,'recovery_ready');
+  assert.equal((await x.f.setPassword(pw)).phase,'password_reset_sign_in_required');
+  assert.deepEqual(x.routes.map(r=>r.path),[recover,verify,update,logout]);
+  assert.deepEqual(x.diagnostics,['recovery_request','recovery_verify','recovery_update','recovery_logout'].map(op=>['transport',op,'response_accepted']));
+ }finally{await x.f.dispose();}
+});
+test('cookie-bearing recovery denial and unacknowledged revocation remain fenced',async()=>{
+ const x=fixture({cookies:true,status:{[verify]:400}});try{
+  assert.equal((await x.f.requestReset(address,captcha)).phase,'check_email');
+  assert.equal((await x.f.verifyCode(otp,captcha)).phase,'verification_denied');
+  assert.equal((await x.f.cancel()).phase,'cancelled');
+  assert.deepEqual(x.routes.map(r=>r.path),[recover,verify]);
+  assert.deepEqual(x.diagnostics.at(-1),['transport','recovery_verify','response_error_accepted']);
+ }finally{await x.f.dispose();}
+ const y=fixture({cookies:true,status:{[logout]:404},swallowLogout:true});try{
+  await y.f.requestReset(address,captcha);await y.f.verifyCode(otp,captcha);
+  assert.equal((await y.f.setPassword(pw)).phase,'revocation_unconfirmed');
+  assert.deepEqual(y.diagnostics.at(-1),['transport','recovery_logout','response_error_accepted']);
+ }finally{await y.f.dispose();}
 });

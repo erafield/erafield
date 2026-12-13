@@ -34,7 +34,7 @@ function fixture(config={}){
   sdkOptions=options;const fetcher=options.global.fetch;
   function send(path,body,authorization='Bearer '+key){return fetcher(issuer+path,{method:'POST',headers:{apikey:key,authorization,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+(process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'')},...(body===null?{}:{body:JSON.stringify(body)})}).then(r=>{if(config.cookies)assert.deepEqual(r.headers.getSetCookie(),[]);return r;});}
   return {auth:{
-   async signInWithOAuth({provider,options}){calls.push(['start',provider]);assert.equal(options.skipBrowserRedirect,true);const u=new URL(issuer+'/auth/v1/authorize');u.search=new URLSearchParams({provider,redirect_to:options.redirectTo,code_challenge:challenge,code_challenge_method:config.badStart?'plain':'s256'});return {data:{provider,url:u.href,flowId},error:null};},
+   async signInWithOAuth({provider,options}){calls.push(['start',provider]);assert.equal(options.skipBrowserRedirect,true);const u=new URL(issuer+'/auth/v1/authorize');u.search=new URLSearchParams({provider,redirect_to:options.redirectTo,code_challenge:challenge,code_challenge_method:config.badStart?'plain':'s256',skip_http_redirect:String(options.skipBrowserRedirect)});return {data:{provider,url:u.href,flowId},error:null};},
    async exchangeCodeForSession(v,options){calls.push(['exchange',v,options.flowId]);assert.equal(options.flowId,flowId);const r=await send(pkce,{auth_code:v,code_verifier:config.badVerifier?'b'.repeat(43):verifier});return r.ok?{data:{session},error:null}:{data:{session:null},error:{code:'bad_code'}};},
    async getSession(){calls.push(['read']);if(config.refresh&&!didRefresh){didRefresh=true;const r=await send(refresh,{refresh_token:session.refresh_token});if(!r.ok)return {error:true};session={...session,access_token:renewed,refresh_token:'fixture-renewed'};}return {data:{session},error:null};},
    async signOut({scope}){calls.push(['logout',scope]);assert.equal(scope,'local');const r=await send(logout,null,'Bearer '+session.access_token);return {error:config.swallowLogout?null:r.ok?null:{code:'session_not_found'}};}
@@ -43,7 +43,7 @@ function fixture(config={}){
  const openBrowser=async v=>{
   opened.push(v);openedSignal();if(config.waitBrowser)return;
   const u=new URL(v),redirect=u.searchParams.get('redirect_to');
-  assert.equal(u.origin,issuer);assert.equal(u.pathname,'/auth/v1/authorize');assert.equal(u.searchParams.get('code_challenge'),challenge);
+  assert.equal(u.origin,issuer);assert.equal(u.pathname,'/auth/v1/authorize');assert.equal(u.searchParams.get('code_challenge'),challenge);assert.equal(u.searchParams.size,4);assert.equal(u.searchParams.has('skip_http_redirect'),false);
   const target=config.denied?'?error=access_denied&error_description=private':'?code='+code;
   const r=await local(redirect+target);assert.equal(r.status,200);assert.ok(!r.body.includes(code));assert.ok(!r.body.includes('private'));
  };

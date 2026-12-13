@@ -114,7 +114,8 @@ import {
 } from "./ScenarioSuggestions.jsx";
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
-import ErafieldCommunityPanel from "./ErafieldCommunityPanel.jsx";
+import ErafieldCommunityPanel, {AccountStatus, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
+import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
 import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
 import { observeCommunityLocalImports } from "../../runtime/erafieldCommunityLibrary.js";
 
@@ -4270,6 +4271,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
+  const landingAccount = PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
   const tabActions = activeTab === "games" && cloudController && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
@@ -5014,6 +5016,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   justifyContent: "space-between",
                   margin: "0 auto",
                   maxWidth: APP_SHELL_MAX_WIDTH,
+                  flexWrap: PRIVATE_BUILD ? "wrap" : undefined,
                   minHeight: `calc(${BAR_HEIGHT}px + ${SAFE_TOP})`,
                   padding: `calc(0.85rem + ${SAFE_TOP}) calc(1.6rem + ${SAFE_RIGHT}) 0.85rem 1.6rem`,
                   width: "100%",
@@ -5021,18 +5024,20 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               >
                 <div className="oh-menu-heading"><h1 style={{ color: "#fff", fontSize: "1.42rem", fontWeight: 800, letterSpacing: "-0.03em", margin: 0, minWidth: 0 }}>
                   {MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
-                </h1>{activeTab==="games"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Your ongoing histories, in one place.":"Your campaigns, in one place"}</div>:activeTab==="scenarios"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Choose a starting point. Make history your own.":"Build worlds. Start new campaigns."}</div>:PRIVATE_BUILD&&activeTab==="community"?<div className="oh-menu-meta">Discover new histories, made by the community.</div>:null}</div>
+                </h1>{activeTab==="games"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Resume your campaigns and revisit the histories you have shaped.":"Your campaigns, in one place"}</div>:activeTab==="scenarios"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Explore historical starting points, manage your scenarios, and begin a new campaign.":"Build worlds. Start new campaigns."}</div>:PRIVATE_BUILD&&activeTab==="community"?<div className="oh-menu-meta">Discover new histories, made by the community.</div>:null}</div>
                 <div className="oh-menu-header-actions" style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.55rem", justifyContent: "flex-end" }}>
                   {tabActions.map(({ icon, label, run, disabled, primary }) => (
                     <button key={label} className={"oh-tap-row"+(primary?" oh-menu-primary":"")} disabled={disabled} onClick={run} style={touchFit({ ...themeButtonStyle, flexShrink: 0 }, touch)} type="button">
                       <ButtonIcon kind={icon} /> {label}
                     </button>
                   ))}
+                  {landingAccount}
                 </div>
               </div>
             </div>
           )}
 
+          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity"><span className="ef-landing-signature">A living world across time.</span>{landingAccount}</div>}
           <div className="oh-main-menu-scroll" style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}
@@ -5068,7 +5073,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
             ) : activeTab === "community" ? (PRIVATE_BUILD ? (
-              <ErafieldCommunityPanel qaController={cloudController} localScenarios={scenarios} localGames={games} shellHosted headingProvided={!isMobile} accountController={PRIVATE_BUILD&&!qaCommunityController?accountController:null} onOpenScenarios={()=>selectLibraryTab("scenarios")} onOpenGames={()=>selectLibraryTab("games")} />
+              <ErafieldCommunityPanel qaController={cloudController} localScenarios={scenarios} localGames={games} shellHosted headingProvided={!isMobile} accountController={PRIVATE_BUILD&&!qaCommunityController?accountController:null} onOpenScenarios={()=>selectLibraryTab("scenarios")} onOpenGames={()=>selectLibraryTab("games")} onCreateScenario={handleCreateScenario} createDisabled={isBusy} />
             ) : (
               // The Community tab's browse grid has the library's template
               // (communityHub.jsx COMMUNITY_GRID_TEMPLATE), which cannot be
@@ -5138,6 +5143,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   </LibraryCollection>
                 </>
               )}
+              {PRIVATE_BUILD&&!qaCommunityController&&<NativeCloudCampaigns controller={accountController}/>}
               <RecentlyDeletedRow kind="game" onChanged={refreshTrash} trash={trash} />
               </>
             ) : (

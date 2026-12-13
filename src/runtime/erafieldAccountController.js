@@ -1,3 +1,4 @@
+import {validPresentedUsername} from "./erafieldAccountSecurityProjection.js";
 // Native account-status presentation boundary. Trusted composition only.
 // No credentials, storage, network, provider access or operation entitlement.
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -18,8 +19,9 @@ function projectAssurance(v){
  if(!exact(v,["phase","assurance"]))return state("unavailable");
  if(v.phase==="verified"){
   const a=v.assurance;
-  if(!exact(a,["emailVerified","profileComplete","mfaSatisfied"])||![a.emailVerified,a.profileComplete,a.mfaSatisfied].every(x=>typeof x==="boolean"))return state("unavailable");
-  return state("verified",Object.freeze({emailVerified:a.emailVerified,profileComplete:a.profileComplete,mfaSatisfied:a.mfaSatisfied}));
+  const named=exact(a,["emailVerified","profileComplete","mfaSatisfied","username"]);
+  if(!(named||exact(a,["emailVerified","profileComplete","mfaSatisfied"]))||![a.emailVerified,a.profileComplete,a.mfaSatisfied].every(x=>typeof x==="boolean")||named&&(!a.emailVerified||!a.profileComplete||!validPresentedUsername(a.username)))return state("unavailable");
+  return state("verified",Object.freeze({emailVerified:a.emailVerified,profileComplete:a.profileComplete,mfaSatisfied:a.mfaSatisfied,...(named?{username:a.username}:{})}));
  }
  return v.assurance===null&&["signed_out","session_invalid","unavailable","not_checked"].includes(v.phase)?state(v.phase):state("unavailable");
 }

@@ -4,6 +4,7 @@
 import {createHash} from 'node:crypto';
 import {inspectCloudSavePackagePresentation} from '../validation/zipEnvelope.mjs';
 import {assertCloudReservationMatches} from '../validation/cloudSaveManifest.mjs';
+import {cloudBindingMaterial} from './admissionBinding.mjs';
 import {isWorkshopAdmissionInspector} from './workshopAdmissionInspector.mjs';
 import {check,exact,uuid,digest,size,workshopMetadata,cloudMetadata,workshopAttempt,cloudAttempt,workshopResult,cloudResult,contextArgs,dependencyProjection,workshopKeys,cloudKeys} from './contentWriterContracts.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex'),jsonHash=v=>hash(JSON.stringify(v));
@@ -131,7 +132,7 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
     stored(r,await publicStore.readScenario(r),'public',bytes);return workshopResult(r);
    });
    check(initial.live,'RESERVATION_INACTIVE');
-   const evidence=await inspectWorkshop(initial,bytes);
+   const evidence=await inspectWorkshop(initial,bytes,signal);
    await current(auth);
    return transaction(auth,async ops=>{
     const r=await lookup(ops,auth,'workshop',id);
@@ -166,10 +167,10 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
    const inspected=await inspectCloudSavePackagePresentation(bytes),{presentation,...structure}=inspected.structure,technical={...inspected,structure};
    assertCloudReservationMatches(technical,initial);
    const binding=Object.freeze({...pick(initial,['ownerId','campaignId','revisionId','requestId','saveSha256','saveBytes']),technicalSha256:jsonHash(technical)});
-   const p=await assessCloud(Object.freeze({reservation:initial,bytes:Buffer.from(bytes),technical:structuredClone(technical),binding}));
+   const p=await assessCloud(Object.freeze({reservation:initial,bytes:Buffer.from(bytes),technical:structuredClone(technical),binding,...(signal===undefined?{}:{signal})}));
    check(exact(p,proofKeys)&&p.schema==='erafield-cloud-admission-assessment/1'&&Object.keys(binding).every(k=>p[k]===binding[k])&&digest(p.validationEvidenceSha256)&&[p.nativeProjectionVerified,p.credentialExclusionVerified,p.nativeImportVerified].every(v=>v===true),'CLOUD_ADMISSION_UNVERIFIED');
    const proof=Object.freeze(pick(p,proofKeys));
-   const validationSha256=jsonHash({schema:'erafield-cloud-validation-binding/1',binding:pick(initial,cloudIdentity),technical,proof});
+   const validationSha256=jsonHash(cloudBindingMaterial(initial,technical,proof));
    await current(auth);
    return transaction(auth,async ops=>{
     const r=await lookup(ops,auth,'cloud',id);

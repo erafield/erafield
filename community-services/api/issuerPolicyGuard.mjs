@@ -10,7 +10,7 @@ export function matchesIssuerPolicy(settings,providers){
  const e=settings.external;
  if(!['email','google','discord','anonymous_users','phone'].every(k=>Object.hasOwn(e,k))||!Object.values(e).every(v=>typeof v==='boolean'))return false;
  return known.every(k=>e[k]===providers.includes(k))&&Object.entries(e).every(([k,v])=>!v||providers.includes(k))&&
- settings.mailer_autoconfirm===false&&settings.phone_autoconfirm===false&&settings.saml_enabled===false&&settings.passkeys_enabled===false&&typeof settings.disable_signup==='boolean';
+ settings.mailer_autoconfirm===false&&settings.phone_autoconfirm===false&&settings.saml_enabled===false&&settings.passkeys_enabled===false&&typeof settings.disable_signup==='boolean'&&(providers.length===1||settings.disable_signup===true);
 }
 export function createIssuerPolicyGuard({providers,publishableKey,fetchImpl,clock=()=>performance.now()}={}){
  if(!validAuthProviders(providers)||typeof publishableKey!=='string'||publishableKey.length>256||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)||typeof fetchImpl!=='function'||typeof clock!=='function')throw fail();

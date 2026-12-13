@@ -20,7 +20,7 @@ const exact=(h,keys)=>h.size===keys.length&&keys.every(k=>h.has(k));
 // Do not accept plain Node metadata from an Electron runtime or arbitrary suffixes.
 const authClientInfo=()=>"supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node+
  (process.versions.electron?"; framework=electron; framework-version="+process.versions.electron:"");
-export function classifyAccountOnlyRequest(url,options,{publishableKey,https,productionAccounts=false,recoveryEnabled=false,socialEnabled=false}={}){
+export function classifyAccountOnlyRequest(url,options,{publishableKey,https,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,accountManagement=false}={}){
  try{
   // Preserve ordinary configured-provider semantics for NON-Community targets.
   // This classification is not sufficient to authorize an AI request.
@@ -37,10 +37,10 @@ export function classifyAccountOnlyRequest(url,options,{publishableKey,https,pro
   if(h.get("accept")!=="application/json"||h.get("accept-encoding")!=="identity"||h.get("cache-control")!=="no-store")return "deny";
   const common=["accept","accept-encoding","cache-control"];
   if(host===community){
-   if(productionAccounts===true&&route==="/v1/me/profile"){
+   if(productionAccounts===true&&(route==="/v1/me/profile"||accountManagement===true&&route==="/v1/me/account")){
     const write=options.method==="POST",n=h.get("content-length");
     if(!["GET","POST"].includes(options.method)||!bearer(h.get("authorization"))||!exact(h,[...common,"authorization",...(write?["content-type","content-length"]:[])])||write&&(h.get("content-type")!=="application/json"||!/^[1-9][0-9]{0,3}$/.test(n)||Number(n)>4096))return "deny";
-    return "community-profile";
+    return route==="/v1/me/account"?"community-account":"community-profile";
    }
    if(options.method!=="GET")return "deny";
    if(route==="/v1/me/session")return exact(h,[...common,"authorization"])&&bearer(h.get("authorization"))?"community-session":"deny";

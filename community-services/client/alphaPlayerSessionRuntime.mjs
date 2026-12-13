@@ -1,10 +1,14 @@
 // Trusted desktop-process player session composition. No renderer exposure,
 // ambient network, credential persistence, account enrollment or host activation.
 // The owner supplies the reviewed HTTPS origin and official SDK constructor.
+import {validSessionVault,refreshTokenShape,encodeRememberedSession,decodeRememberedSession} from './rememberedSessionRecord.mjs';
+import {createAccountManagementClient} from './accountManagementClient.mjs';
 import {createAccountSessionClient} from './accountSessionClient.mjs';
 import {validNewAccountPassword} from './newAccountPasswordPolicy.mjs';
 import {createContentWriterClient} from './contentWriterClient.mjs';
 import {createConnectedContentReader} from './connectedContentReader.mjs';
+import {createWorkshopLifecycleClient} from './workshopLifecycleClient.mjs';
+import {createStaffModerationClient} from './staffModerationClient.mjs';
 const provider='https://dojiwnpjggufhpimpzmz.supabase.co';
 const paths=new Set(['/auth/v1/token?grant_type=password','/auth/v1/token?grant_type=refresh_token','/auth/v1/logout?scope=local']);
 const phase=p=>Object.freeze({phase:p});
@@ -30,13 +34,15 @@ async function boundedAuthResponse(response,request){
  const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.byteLength;}
  return new Response(bytes,{status:response.status,headers});
 }
-export function createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,fetchImpl,contentRequest=null,contentReadRequest=null,productionAccounts=false,socialFactory=null,recoveryFactory=null,diagnosticSink=null}={}){
+export function createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,fetchImpl,contentRequest=null,contentReadRequest=null,workshopRequest=null,staffRequest=null,savedScenarios=false,productionAccounts=false,accountManagement=false,sessionVault=null,socialFactory=null,recoveryFactory=null,diagnosticSink=null}={}){
  let endpoint;try{endpoint=new URL(origin);}catch{throw Error('INVALID_PLAYER_SESSION_CONFIGURATION');}
+ if(typeof savedScenarios!=="boolean"||savedScenarios&&workshopRequest===null||workshopRequest!==null&&(!productionAccounts||!accountManagement||typeof workshopRequest!=='function')||staffRequest!==null&&(workshopRequest===null||typeof staffRequest!=='function'))throw Error('INVALID_LIFECYCLE_CAPABILITY');
  if((diagnosticSink!==null&&typeof diagnosticSink!=='function')||endpoint.protocol!=='https:'||endpoint.origin!==origin||origin===provider||
  typeof publishableKey!=='string'||publishableKey.length>256||/[^A-Za-z0-9_-]/.test(publishableKey)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)||
- typeof productionAccounts!=='boolean'||socialFactory!==null&&(!productionAccounts||typeof socialFactory!=='function')||recoveryFactory!==null&&(!productionAccounts||typeof recoveryFactory!=='function')||typeof createClient!=='function'||typeof fetchImpl!=='function'||contentRequest!==null&&typeof contentRequest!=='function'||contentReadRequest!==null&&typeof contentReadRequest!=='function')throw Error('INVALID_PLAYER_SESSION_CONFIGURATION');
+ typeof productionAccounts!=='boolean'||typeof accountManagement!=='boolean'||accountManagement&&!productionAccounts||sessionVault!==null&&(!productionAccounts||!validSessionVault(sessionVault))||socialFactory!==null&&(!productionAccounts||typeof socialFactory!=='function')||recoveryFactory!==null&&(!productionAccounts||typeof recoveryFactory!=='function')||typeof createClient!=='function'||typeof fetchImpl!=='function'||contentRequest!==null&&typeof contentRequest!=='function'||contentReadRequest!==null&&typeof contentReadRequest!=='function')throw Error('INVALID_PLAYER_SESSION_CONFIGURATION');
  const lifetime=new AbortController(),listeners=new Set();
- let mode='signed_out',disposed=false,busy=false,read=null,generation=0,auth,subscription,logoutAck=false,contentWriter=null,contentReader=null,social=null,recovery=null,lastRecovery=phase('idle');
+ let rememberedAccount=null,credential=null,verifiedBearer=null,observedMissingSession=false,resuming=false,resumeWire=null;
+ let mode='signed_out',disposed=false,busy=false,read=null,generation=0,auth,subscription,logoutAck=false,contentWriter=null,contentReader=null,management=null,workshop=null,staff=null,social=null,recovery=null,lastRecovery=phase('idle');
  // Only fixed stage labels; no raw SDK errors, session data or response bytes.
  const diagnostic=(operation,stage)=>{if(productionAccounts)try{diagnosticSink?.('lifecycle',operation,stage);}catch{}};
  const sdkFetch=async(input,init)=>{
@@ -46,20 +52,25 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   const request=new Request(raw,{redirect:'error',credentials:'omit',cache:'no-store',
    signal:AbortSignal.any([raw.signal,lifetime.signal,AbortSignal.timeout(productionAccounts&&u.pathname==='/auth/v1/signup'&&!u.search?30000:10000)])});
   const op=u.pathname==='/auth/v1/signup'?'signup':u.pathname==='/auth/v1/verify'?'verify':u.pathname==='/auth/v1/logout'?'logout':u.search==='?grant_type=password'?'password':'refresh';
+  if(resuming&&op!=='refresh')throw failure();
+  if(op==='refresh'&&!beforeRefresh())throw failure();
   let rawResponse;try{rawResponse=await fetchImpl(request);}catch(e){diagnostic(op,'fetch_rejected');throw e;}
   let response;try{response=await boundedAuthResponse(rawResponse,request);}catch(e){diagnostic(op,'wrapper_rejected');throw e;}
   diagnostic(op,response.ok?'wrapper_accepted':'wrapper_error_accepted');
+  if(resuming&&op==='refresh')resumeWire=response.status;
   // SDK 2.120.0 can swallow 401/403/404 logout failures. Its local
   // result alone is not evidence that the remote logout was acknowledged.
-  if(u.pathname==='/auth/v1/logout'&&busy&&mode==='transition'&&response.ok)logoutAck=true;
+  if(u.pathname==='/auth/v1/logout'&&busy&&mode==='transition'&&response.status===204)logoutAck=true;
   return response;
  };
+ const sessionReadable=()=>['ready','restoring','checking_link'].includes(mode);
  const request=async raw=>{
-  if(disposed||mode!=='ready'||!(raw instanceof Request)||raw.url!==origin+'/v1/me/session'||
+  if(disposed||!sessionReadable()||!(raw instanceof Request)||raw.url!==origin+'/v1/me/session'||
      raw.method!=='GET'||raw.body||raw.headers.has('cookie')||raw.redirect!=='error'||raw.credentials!=='omit')throw failure();
   const next=new Request(raw,{signal:AbortSignal.any([raw.signal,lifetime.signal])});
   const response=await fetchImpl(next);
   if(next.signal.aborted)throw failure();
+  if(sessionVault&&response?.status===200&&credential?.generation===generation&&next.headers.get('authorization')==='Bearer '+credential.access)verifiedBearer=credential.access;
   return response;
  };
  async function getSession(){
@@ -67,36 +78,42 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(mode==='signed_out')return absent();
   const mine=generation;
   if(!read){
-   const pending=Promise.resolve().then(()=>social?social.getSession():auth.getSession()).catch(()=>unavailable());
+   const pending=Promise.resolve().then(()=>social?social.getSession(sessionVault!==null):auth.getSession()).catch(()=>unavailable());
    read=pending;
    void pending.finally(()=>{if(read===pending)read=null;});
   }
   const result=await read;
-  if(disposed||mode!=='ready'||generation!==mine||result?.error)return unavailable();
+  if(disposed||!sessionReadable()||generation!==mine||result?.error)return unavailable();
   const session=result?.data?.session;
-  if(session===null)return absent();
+  if(session===null){observedMissingSession=true;return absent();}observedMissingSession=false;
   if(!tokenShape(session?.access_token))return unavailable();
+  if(sessionVault){credential=refreshTokenShape(session.refresh_token)?{generation:mine,access:session.access_token,refresh:session.refresh_token}:null;verifiedBearer=null;}
   // Only the existing verifier receives the access token; no refresh token,
   // SDK user, claims or raw provider result leave the trusted runtime.
   return {data:{session:{access_token:session.access_token}}};
  }
  const sessionClient=createAccountSessionClient({origin,getSession,request});
  function invalidate(){
-  generation++;sessionClient.invalidate();contentWriter?.invalidate();contentReader?.invalidate();
+  generation++;credential=null;verifiedBearer=null;observedMissingSession=false;sessionClient.invalidate();contentWriter?.invalidate();contentReader?.invalidate();management?.invalidate();workshop?.invalidate();staff?.invalidate();
   for(const listener of [...listeners])try{listener();}catch{/* Lifecycle observers cannot break SDK operations. */}
  }
  try{
   const sdk=createClient(provider,publishableKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,debug:false},global:{fetch:sdkFetch}});
   auth=sdk?.auth;
-  if(!['getSession','signInWithPassword','signOut','onAuthStateChange',...(productionAccounts?['signUp','verifyOtp']:[])].every(k=>typeof auth?.[k]==='function'))throw failure();
+  if(!['getSession','signInWithPassword','signOut','onAuthStateChange',...(productionAccounts?['signUp','verifyOtp']:[]),...(sessionVault?['refreshSession']:[])].every(k=>typeof auth?.[k]==='function'))throw failure();
   subscription=auth.onAuthStateChange(event=>{
    // Never use the callback's session/user/token as identity evidence, and
    // never call back into the SDK from its synchronous lifecycle callback.
    if(disposed)return;
-   if(event==='SIGNED_OUT'&&!social&&mode==='ready')mode='signed_out';
+   if(event==='SIGNED_OUT'&&!social&&mode==='ready'){mode=discardRemembered()?'signed_out':'revocation_unconfirmed';}
    invalidate();
   })?.data?.subscription;
   if(typeof subscription?.unsubscribe!=='function')throw failure();
+  if(accountManagement)management=createAccountManagementClient({origin,getSession,verify:verifyAccount,getState:sessionClient.getState,request:fetchImpl,assertCurrent:()=>!disposed&&mode==='ready'});
+  const lifecycleState=()=>mode==='ready'&&!disposed?sessionClient.getState():Object.freeze({phase:'unavailable',account:null});
+  const lifecycleRequest=send=>raw=>{if(disposed||raw.signal.aborted||raw.headers.has('authorization')&&mode!=='ready')throw failure();return send(new Request(raw,{signal:AbortSignal.any([raw.signal,lifetime.signal])}));};
+  if(workshopRequest!==null)workshop=createWorkshopLifecycleClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(workshopRequest),savedScenarios});
+  if(staffRequest!==null)staff=createStaffModerationClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(staffRequest)});
   // Explicit separate capability; the status-only runtime never mounts writes.
   if(contentReadRequest!==null)contentReader=createConnectedContentReader({
    origin,getSession,getAccountState:sessionClient.getState,verifyRequest:request,
@@ -122,6 +139,79 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
  const emailValid=v=>bounded(v,320)&&v===v.trim()&&!/[\x00-\x20\x7f]/.test(v)&&v.includes('@');
  const captchaValid=v=>bounded(v,8192)&&!/[\x00-\x20\x7f]/.test(v);
 
+
+ // Remembered credentials are opt-in and never participate in authorization.
+ // Before every rotation, remove the old durable token; on crash or ambiguity
+ // require fresh authentication rather than replay a possibly consumed token.
+ function removeStored(){try{return !sessionVault||sessionVault.clear()===true;}catch{return false;}}
+ function discardRemembered(){rememberedAccount=null;credential=null;verifiedBearer=null;return removeStored();}
+ function beforeRefresh(){return rememberedAccount===null||removeStored();}
+ function saveVerified(state,accountId){
+  if(!sessionVault||disposed||mode!=='ready'||state!==sessionClient.getState()||state?.phase!=='verified'||state.account?.accountId!==accountId||state.account.emailVerified!==true||state.account.profileComplete!==true||!credential||credential.generation!==generation||credential.access!==verifiedBearer||!refreshTokenShape(credential.refresh))return false;
+  try{return sessionVault.replace(encodeRememberedSession({accountId,refreshToken:credential.refresh}))===true;}catch{return false;}
+ }
+ const hiddenVerification=()=>mode==='restoring'||mode==='checking_link';
+ const publicUnavailable=()=>Object.freeze({phase:'unavailable',account:null});
+ async function verifyAccount(){
+  if(hiddenVerification())return publicUnavailable();
+  const state=await sessionClient.verify();
+  if(rememberedAccount!==null){
+   if(state?.phase==='verified'){
+    if(state.account?.accountId!==rememberedAccount){discardRemembered();mode='uncertain';invalidate();return publicUnavailable();}
+    if(!saveVerified(state,rememberedAccount)&&!discardRemembered()){mode='uncertain';invalidate();return publicUnavailable();}
+   }else if(state?.phase==='session_invalid'||state?.phase==='signed_out'&&(mode==='signed_out'||observedMissingSession)){
+    if(!discardRemembered()){mode='uncertain';invalidate();return sessionClient.getState();}
+   }
+  }
+  return state;
+ }
+ async function rememberSession(){
+  if(!sessionVault||disposed||mode!=='ready')return phase('unavailable');if(busy)return phase('busy');busy=true;
+  try{
+   const state=await sessionClient.verify();
+   if(rememberedAccount!==null&&state?.phase==='verified'&&state.account?.accountId!==rememberedAccount){discardRemembered();mode='uncertain';invalidate();return phase('unavailable');}
+   if(state?.phase!=='verified'||!saveVerified(state,state.account?.accountId)){if(!discardRemembered()){mode='uncertain';invalidate();}return phase('storage_unavailable');}
+   rememberedAccount=state.account.accountId;return phase('remembered');
+  }catch{discardRemembered();return phase('storage_unavailable');}finally{busy=false;}
+ }
+ function forgetRememberedSession(){
+  if(!sessionVault||disposed)return phase('unavailable');if(busy)return phase('busy');
+  return phase(discardRemembered()?'forgotten':'storage_unavailable');
+ }
+ async function restoreRememberedSession(){
+  if(!sessionVault||disposed||mode!=='signed_out')return phase('unavailable');if(busy)return phase('busy');syncRecovery();if(recovery)return phase('recovery_in_progress');
+  busy=true;
+  let record;
+  try{const saved=sessionVault.take();if(saved===null)return phase('sign_in_required');try{record=decodeRememberedSession(saved);}catch{return phase('sign_in_required');}}
+  catch{busy=false;return phase('storage_unavailable');}
+  finally{if(!record)busy=false;}
+  mode='transition';invalidate();resuming=true;resumeWire=null;
+  try{
+   const result=await auth.refreshSession({refresh_token:record.refreshToken});resuming=false;
+   if(disposed)return phase('unavailable');
+   if(resumeWire!==200||result?.error||!tokenShape(result?.data?.session?.access_token)||!refreshTokenShape(result?.data?.session?.refresh_token)){
+    if(resumeWire>=400&&resumeWire<500&&['refresh_token_not_found','refresh_token_already_used','session_not_found'].includes(result?.error?.code)&&!result?.data?.session){mode='signed_out';return phase('sign_in_required');}
+    mode='revocation_unconfirmed';return phase(mode);
+   }
+   mode='restoring';invalidate();
+   const state=await sessionClient.verify();
+   if(disposed)return phase('unavailable');
+   if(state?.phase==='verified'&&state.account?.accountId===record.accountId&&state.account.emailVerified===true&&state.account.profileComplete===true){
+    mode='ready';
+    if(saveVerified(state,record.accountId)){rememberedAccount=record.accountId;return phase('restored');}
+    if(discardRemembered())return phase('restored_session_only');
+   }
+   // The returned token never authorizes a different canonical account.
+   // Revoke the new local provider session; do not retry an uncertain refresh.
+   mode='transition';invalidate();logoutAck=false;
+   try{const out=await auth.signOut({scope:'local'});if(disposed)return phase('unavailable');mode=out&&!out.error&&logoutAck?'signed_out':'revocation_unconfirmed';}
+   catch{mode='revocation_unconfirmed';}
+   if(!discardRemembered())mode='revocation_unconfirmed';
+   invalidate();return phase(mode==='signed_out'?'sign_in_required':mode);
+  }catch{if(!disposed){mode='revocation_unconfirmed';invalidate();}return phase('revocation_unconfirmed');}
+  finally{resuming=false;busy=false;}
+ }
+
  const recoveryTerminal=new Set(['cancelled','expired','request_unconfirmed','verification_unconfirmed','reset_unconfirmed','password_reset_sign_in_required','revocation_unconfirmed','unavailable']);
  function syncRecovery(){
   if(!recovery)return lastRecovery;
@@ -138,14 +228,20 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(busy)return phase('busy');syncRecovery();
   if(recovery)return phase('recovery_in_progress');
   if(mode!=='signed_out')return phase(mode==='ready'?'sign_out_required':'unavailable');
-  if(!['google','discord'].includes(providerName))return phase('invalid_input');
+  if(!['google','discord'].includes(providerName)||accountManagement&&providerName!=='google')return phase('invalid_input');
+  if(!discardRemembered())return phase('storage_unavailable');
   busy=true;mode='transition';invalidate();
   try{
-   social=socialFactory();
+   social=socialFactory({beforeRefresh});
    if(!['start','getSession','signOut','cancel','dispose'].every(k=>typeof social?.[k]==='function'))throw failure();
    const r=await social.start(providerName);
    if(disposed)return phase('unavailable');
-   if(r?.phase==='signed_in_unverified'){mode='ready';return phase(r.phase);}
+   if(r?.phase==='signed_in_unverified'){
+    mode=accountManagement?'checking_link':'ready';
+    // Private Google sign-in may only use an existing canonical profile.
+    if(accountManagement){const state=await sessionClient.verify();if(disposed)return phase('unavailable');if(state?.phase!=='verified'||state.account?.emailVerified!==true||state.account?.profileComplete!==true){mode='transition';invalidate();const out=await social.signOut();if(disposed)return phase('unavailable');if(out?.phase!=='signed_out'){mode='revocation_unconfirmed';return phase(mode);}social.dispose();social=null;mode='signed_out';return phase('social_account_not_linked');}}
+    mode='ready';return phase(r.phase);
+   }
    if(['cancelled','denied','expired','invalid_input','unavailable'].includes(r?.phase)){
     social.dispose();social=null;mode='signed_out';return phase(r.phase);
    }
@@ -163,6 +259,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(mode!=='signed_out')return phase(mode==='ready'?'sign_out_required':'unavailable');
   if(method==='requestReset'&&recovery&&recovery.status().phase!=='idle')return phase('recovery_in_progress');
   if(method!=='requestReset'&&!recovery)return phase('unavailable');
+  if(method==='requestReset'&&!discardRemembered())return phase('storage_unavailable');
   busy=true;
   try{
    if(!recovery){recovery=recoveryFactory();if(!['requestReset','verifyCode','setPassword','cancel','dispose','status'].every(k=>typeof recovery?.[k]==='function'))throw failure();}
@@ -183,6 +280,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(mode!=='signed_out')return phase(mode==='ready'?'sign_out_required':'unavailable');
   if(!bounded(email,320)||email!==email.trim()||/[\x00-\x20\x7f]/.test(email)||!email.includes('@')||
      !bounded(password,1024)||password.includes('\0')||productionAccounts&&!captchaValid(captchaToken))return phase('invalid_input');
+  if(!discardRemembered())return phase('storage_unavailable');
   busy=true;mode='transition';invalidate();
   try{
    const result=await auth.signInWithPassword({email,password,...(productionAccounts?{options:{captchaToken}}:{})});
@@ -200,6 +298,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(disposed||!productionAccounts)return phase('unavailable');
   if(busy)return phase('busy');syncRecovery();if(recovery)return phase('recovery_in_progress');if(mode!=='signed_out')return phase('sign_out_required');
   if(!emailValid(email)||!validNewAccountPassword(password)||!captchaValid(captchaToken))return phase('invalid_input');
+  if(!discardRemembered())return phase('storage_unavailable');
   busy=true;mode='transition';invalidate();
   try{
    const r=await auth.signUp({email,password,options:{captchaToken}});
@@ -216,6 +315,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(disposed||!productionAccounts)return phase('unavailable');
   if(busy)return phase('busy');syncRecovery();if(recovery)return phase('recovery_in_progress');if(mode!=='signed_out')return phase('sign_out_required');
   if(!emailValid(email)||typeof token!=='string'||!/^[0-9]{6,8}$/.test(token)||!captchaValid(captchaToken))return phase('invalid_input');
+  if(!discardRemembered())return phase('storage_unavailable');
   busy=true;mode='transition';invalidate();
   try{
    const r=await auth.verifyOtp({email,token,type:'email',options:{captchaToken}});
@@ -258,10 +358,15 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
    return phase('unavailable');
   }catch{return phase('unavailable');}finally{busy=false;}
  }
+ async function manageAccount(method,args){
+  if(disposed||!management||mode!=='ready')return phase('unavailable');if(busy)return phase('busy');busy=true;
+  try{return await management[method](...args);}finally{busy=false;}
+ }
   async function signOut(){
   if(disposed)return phase('unavailable');
   if(busy)return phase('busy');syncRecovery();if(recovery)return phase('recovery_in_progress');
-  if(mode==='signed_out')return phase('signed_out');
+  const storageCleared=discardRemembered();
+  if(mode==='signed_out')return phase(storageCleared?'signed_out':'revocation_unconfirmed');
   if(mode==='revocation_unconfirmed')return phase('revocation_unconfirmed');
   busy=true;mode='transition';logoutAck=false;invalidate();
   try{
@@ -269,7 +374,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
    // already invalidated and no new account verification can start.
    if(read)await read;
    if(disposed)return phase('unavailable');
-   if(social){const result=await social.signOut();if(disposed)return phase('unavailable');if(result?.phase!=='signed_out'){mode='revocation_unconfirmed';return phase(mode);}social.dispose();social=null;mode='signed_out';return phase(mode);}
+   if(social){const result=await social.signOut();if(disposed)return phase('unavailable');if(result?.phase!=='signed_out'){mode='revocation_unconfirmed';return phase(mode);}social.dispose();social=null;mode=storageCleared?'signed_out':'revocation_unconfirmed';return phase(mode);}
    const result=await auth.signOut({scope:'local'});
    if(disposed)return phase('unavailable');
    if(!result||result.error||!logoutAck){
@@ -277,19 +382,19 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
     // succeeds. No retry with a missing token, no false revocation success.
     diagnostic('logout',result?.error?'sdk_error':'ack_missing');mode='revocation_unconfirmed';return phase('revocation_unconfirmed');
    }
-   mode='signed_out';return phase('signed_out');
+   mode=storageCleared?'signed_out':'revocation_unconfirmed';return phase(mode);
   }catch{diagnostic('logout','sdk_exception');if(!disposed)mode='revocation_unconfirmed';return phase('revocation_unconfirmed');}
   finally{busy=false;if(!disposed)invalidate();}
  }
  function dispose(){
   if(disposed)return;
-  disposed=true;mode='uncertain';lifetime.abort();invalidate();contentWriter?.dispose();contentReader?.dispose();listeners.clear();
+  disposed=true;mode='uncertain';lifetime.abort();invalidate();contentWriter?.dispose();contentReader?.dispose();management?.dispose();staff?.dispose();listeners.clear();
   try{social?.dispose();}catch{}social=null;try{void Promise.resolve(recovery?.dispose()).catch(()=>{});}catch{}recovery=null;
   const oldSubscription=subscription;subscription=null;auth=null;
   try{oldSubscription.unsubscribe();}catch{}
   // No implicit provider logout or network activity on process disposal.
  }
- return Object.freeze({sessionClient,signIn,signOut,dispose,...(socialFactory?{signInSocial,cancelSocial}:{}),...(recoveryFactory?{requestRecovery:(...args)=>recoveryAction('requestReset',args),verifyRecoveryCode:(...args)=>recoveryAction('verifyCode',args),setRecoveredPassword:(...args)=>recoveryAction('setPassword',args),cancelRecovery,recoveryStatus:()=>disposed?phase('unavailable'):syncRecovery()}:{}),...(productionAccounts?{signUp,verifySignupEmail,profileStatus:()=>profile(null),completeProfile:profile}:{}),...(contentWriter===null?{}:{contentWriter}),...(contentReader===null?{}:{contentReader}),
+ return Object.freeze({sessionClient:sessionVault||accountManagement?Object.freeze({getState:()=>hiddenVerification()?publicUnavailable():sessionClient.getState(),verify:verifyAccount,invalidate:sessionClient.invalidate}):sessionClient,signIn,signOut,dispose,...(sessionVault?{rememberSession,restoreRememberedSession,forgetRememberedSession}:{}),...(accountManagement?{accountStatus:()=>manageAccount('status',[]),renameAccount:v=>manageAccount('rename',[v])}:{}),...(socialFactory?{signInSocial,cancelSocial}:{}),...(recoveryFactory?{requestRecovery:(...args)=>recoveryAction('requestReset',args),verifyRecoveryCode:(...args)=>recoveryAction('verifyCode',args),setRecoveredPassword:(...args)=>recoveryAction('setPassword',args),cancelRecovery,recoveryStatus:()=>disposed?phase('unavailable'):syncRecovery()}:{}),...(productionAccounts?{signUp,verifySignupEmail,profileStatus:()=>profile(null),completeProfile:profile}:{}),...(contentWriter===null?{}:{contentWriter}),...(contentReader===null?{}:{contentReader}),...(workshop?{workshopAction:v=>disposed?Promise.resolve(phase('unavailable')):workshop.action(v),workshopReviews:v=>disposed?Promise.resolve(phase('unavailable')):workshop.reviews(v),invalidateCommunityLifecycle(){workshop.invalidate();staff?.invalidate();}}:{}),...(staff?{staffModeration:v=>disposed?Promise.resolve(phase('unavailable')):staff.run(v)}:{}),
   subscribeSessionChange(listener){
    if(disposed||typeof listener!=='function')return ()=>{};
    listeners.add(listener);return ()=>listeners.delete(listener);

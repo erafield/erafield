@@ -20,17 +20,27 @@ const headerMap=h=>{
  return map;
 };
 const exact=(h,keys)=>h.size===keys.length&&keys.every(k=>h.has(k));
-export function createConnectedRequestClassifier({mode,publishableKey,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,contentReadRoute=null,contentWriteRoute=null}={}){
- if(!["account-only","full"].includes(mode)||typeof publishableKey!=="string"||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)||publishableKey.length>256)throw Error("Invalid connected guard configuration.");
- if(![productionAccounts,recoveryEnabled,socialEnabled].every(v=>typeof v==="boolean")||(!productionAccounts&&(recoveryEnabled||socialEnabled))||mode!=="account-only"&&productionAccounts)throw Error("Invalid account lifecycle guard configuration.");
+export function createConnectedRequestClassifier({mode,publishableKey,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,accountManagement=false,lifecycleRoute=null,staffModeration=false,contentReadRoute=null,contentWriteRoute=null}={}){
+ if(!["account-only","community-read","full"].includes(mode)||typeof publishableKey!=="string"||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)||publishableKey.length>256)throw Error("Invalid connected guard configuration.");
+ if(![productionAccounts,recoveryEnabled,socialEnabled,accountManagement].every(v=>typeof v==="boolean")||(!productionAccounts&&(recoveryEnabled||socialEnabled||accountManagement))||mode==="full"&&productionAccounts)throw Error("Invalid account lifecycle guard configuration.");
+ if(typeof staffModeration!=="boolean"||(mode==="community-read"?(!productionAccounts||!accountManagement||typeof lifecycleRoute!=="function"):lifecycleRoute!==null||staffModeration))throw Error("Invalid Community lifecycle guard configuration.");
  if(mode==="full"&&(typeof contentReadRoute!=="function"||typeof contentWriteRoute!=="function"))throw Error("Full Community routes required.");
  return (url,options,secure)=>{
   try{
-   const base=classifyAccountOnlyRequest(url,options,{publishableKey,https:secure,productionAccounts,recoveryEnabled,socialEnabled});
+   const base=classifyAccountOnlyRequest(url,options,{publishableKey,https:secure,productionAccounts,recoveryEnabled,socialEnabled,accountManagement});
    if(base==="ordinary-provider"){
     return allowed(options,providerKeys)&&options.signal instanceof AbortSignal&&!options.signal.aborted&&relayTargetAllowed(url).allowed?"ordinary-provider":"deny";
    }
    if(base!=="deny")return base;
+   if(mode==="community-read"){
+    if(!(url instanceof URL)||secure!==true||url.origin!=="https://"+community||url.username||url.password||url.hash||!options||!allowed(options,communityKeys)||options.agent!==false||options.family!==4||options.autoSelectFamily!==false||options.servername!==community||options.rejectUnauthorized!==true||options.minVersion!=="TLSv1.2"||options.maxHeaderSize!==16384||typeof options.lookup!=="function"||!(options.signal instanceof AbortSignal)||options.signal.aborted)return "deny";
+    const r=lifecycleRoute(url,options.method,{workshopLifecycle:true,staffModeration});
+    if(!r)return "deny";
+    const h=headerMap(options.headers),keys=["accept","accept-encoding","cache-control",...(r.private?["authorization"]:[]),...(r.requestLimit?["content-type","content-length"]:[])];
+    if(!exact(h,keys)||h.get("accept")!=="application/json"||h.get("accept-encoding")!=="identity"||h.get("cache-control")!=="no-store"||r.private&&!bearer(h.get("authorization")))return "deny";
+    if(r.requestLimit&&(!/^[1-9][0-9]{0,4}$/.test(h.get("content-length"))||Number(h.get("content-length"))>r.requestLimit||h.get("content-type")!=="application/json"))return "deny";
+    return r.kind==="staff-moderation"&&staffModeration?"community-staff-moderation":["workshop-actions","workshop-reviews"].includes(r.kind)?"community-workshop-lifecycle":"deny";
+   }
    if(mode!=="full"||!(url instanceof URL)||secure!==true||url.origin!=="https://"+community||url.username||url.password||url.hash||url.href.includes("?")||url.pathname.includes("%")||!options||!allowed(options,communityKeys)||options.agent!==false||options.family!==4||options.autoSelectFamily!==false||options.servername!==community||options.rejectUnauthorized!==true||options.minVersion!=="TLSv1.2"||options.maxHeaderSize!==16384||typeof options.lookup!=="function"||!(options.signal instanceof AbortSignal)||options.signal.aborted)return "deny";
    // Use the exact independently frozen service route owners, including the
    // shared cloud package GET/PUT path. Never admit flags in the ZIP client.

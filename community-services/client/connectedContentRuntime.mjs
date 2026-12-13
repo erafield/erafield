@@ -90,9 +90,11 @@ export async function createConnectedContentRuntime({publishableKey,createClient
 // Deliberately narrow first authenticated desktop milestone. No journal,
 // content reader/writer, native library, archive or publication authority.
 // This is ordinary host composition, not an acceptance launcher.
-export function createConnectedAccountRuntime({publishableKey,createClient,assertCustody,productionAccounts=false,socialProviders=null,openBrowser=null,recoveryEnabled=false,diagnosticSink=null}={}){
- check((diagnosticSink===null||typeof diagnosticSink==='function')&&typeof createClient==='function'&&typeof productionAccounts==='boolean'&&typeof assertCustody==='function'&&assertCustody()===true&&typeof recoveryEnabled==='boolean'&&(!recoveryEnabled||productionAccounts)&&(socialProviders===null?openBrowser===null:productionAccounts&&validSocialProviders(socialProviders)&&typeof openBrowser==='function'));
+export function createConnectedAccountRuntime({publishableKey,createClient,assertCustody,productionAccounts=false,accountManagement=false,workshopLifecycle=false,staffModeration=false,savedScenarios=false,sessionVault=null,socialProviders=null,openBrowser=null,recoveryEnabled=false,diagnosticSink=null}={}){
+ check(typeof savedScenarios==='boolean'&&(!savedScenarios||workshopLifecycle)&&typeof workshopLifecycle==='boolean'&&typeof staffModeration==='boolean'&&(!workshopLifecycle||productionAccounts&&accountManagement)&&(!staffModeration||workshopLifecycle));
+ check((diagnosticSink===null||typeof diagnosticSink==='function')&&typeof createClient==='function'&&typeof productionAccounts==='boolean'&&typeof accountManagement==='boolean'&&(!accountManagement||productionAccounts)&&typeof assertCustody==='function'&&assertCustody()===true&&typeof recoveryEnabled==='boolean'&&(!recoveryEnabled||productionAccounts)&&(socialProviders===null?openBrowser===null:productionAccounts&&validSocialProviders(socialProviders)&&typeof openBrowser==='function'));
  const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
+ check(!accountManagement||providers===null||providers.length===1&&providers[0]==='google');
  let closed=false,runtime,auth,session;
  function dispose(){
   if(closed)return;closed=true;
@@ -103,14 +105,13 @@ export function createConnectedAccountRuntime({publishableKey,createClient,asser
   try{if(assertCustody()===true)return true;}catch{}
   dispose();return false;
  }
+ async function ownedRequest(r){
+  check(current());const response=await (new URL(r.url).origin===origin?session.request(r):auth.request(r));
+  if(!current()){void response.body?.cancel().catch(()=>{});throw Error('CONNECTED_PROFILE_UNAVAILABLE');}return response;
+ }
  try{
-  auth=createConnectedAuthTransport({publishableKey,productionAccounts,diagnosticSink});session=createConnectedContentTransport({productionAccounts});
-  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,diagnosticSink,socialFactory:providers===null?null:()=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:async r=>{
-   check(current());
-   const response=await (new URL(r.url).origin===origin?session.request(r):auth.request(r));
-   if(!current()){void response.body?.cancel().catch(()=>{});throw Error('CONNECTED_PROFILE_UNAVAILABLE');}
-   return response;
-  }});
+  auth=createConnectedAuthTransport({publishableKey,productionAccounts,diagnosticSink});session=createConnectedContentTransport({productionAccounts,accountManagement,workshopLifecycle,staffModeration});
+  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,accountManagement,sessionVault,diagnosticSink,socialFactory:providers===null?null:({beforeRefresh})=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink,beforeRefresh}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:ownedRequest,savedScenarios,workshopRequest:workshopLifecycle?ownedRequest:null,staffRequest:staffModeration?ownedRequest:null});
   check(current());
  }catch(e){dispose();throw e;}
  const unavailable=()=>Object.freeze({phase:'unavailable',account:null});
@@ -124,6 +125,10 @@ export function createConnectedAccountRuntime({publishableKey,createClient,asser
   const r=await runtime[method](...args);
   return current()?r:phase('unavailable');
  }
- const accountRuntime=Object.freeze({sessionClient,signIn:(email,password,captcha)=>lifecycle('signIn',[email,password,captcha]),signOut:()=>lifecycle('signOut',[]),...(providers?{signInSocial:p=>lifecycle('signInSocial',[p]),cancelSocial:()=>lifecycle('cancelSocial',[])}:{}),...(recoveryEnabled?{requestRecovery:(...a)=>lifecycle('requestRecovery',a),verifyRecoveryCode:(...a)=>lifecycle('verifyRecoveryCode',a),setRecoveredPassword:(...a)=>lifecycle('setRecoveredPassword',a),cancelRecovery:()=>lifecycle('cancelRecovery',[]),recoveryStatus:()=>current()?runtime.recoveryStatus():phase('unavailable')}:{}),...(productionAccounts?{signUp:(...args)=>lifecycle('signUp',args),verifySignupEmail:(...args)=>lifecycle('verifySignupEmail',args),profileStatus:()=>lifecycle('profileStatus',[]),completeProfile:name=>lifecycle('completeProfile',[name])}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose});
+ async function community(method,v,mutation){
+  if(!current())return phase('unavailable');
+  const r=await runtime[method](v);return current()?r:phase(mutation?'outcome_unknown':'unavailable');
+ }
+ const accountRuntime=Object.freeze({sessionClient,...(workshopLifecycle?{workshopAction:v=>community('workshopAction',v,['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw'].includes(v?.operation)),workshopReviews:v=>community('workshopReviews',v,false),invalidateCommunityLifecycle:()=>runtime.invalidateCommunityLifecycle()}:{}),...(staffModeration?{staffModeration:v=>community('staffModeration',v,v?.operation==='decide')}:{}),signIn:(email,password,captcha)=>lifecycle('signIn',[email,password,captcha]),signOut:()=>lifecycle('signOut',[]),...(sessionVault?{rememberSession:()=>lifecycle('rememberSession',[]),restoreRememberedSession:()=>lifecycle('restoreRememberedSession',[]),forgetRememberedSession:()=>lifecycle('forgetRememberedSession',[])}:{}),...(accountManagement?{accountStatus:()=>lifecycle('accountStatus',[]),renameAccount:v=>lifecycle('renameAccount',[v])}:{}),...(providers?{signInSocial:p=>lifecycle('signInSocial',[p]),cancelSocial:()=>lifecycle('cancelSocial',[])}:{}),...(recoveryEnabled?{requestRecovery:(...a)=>lifecycle('requestRecovery',a),verifyRecoveryCode:(...a)=>lifecycle('verifyRecoveryCode',a),setRecoveredPassword:(...a)=>lifecycle('setRecoveredPassword',a),cancelRecovery:()=>lifecycle('cancelRecovery',[]),recoveryStatus:()=>current()?runtime.recoveryStatus():phase('unavailable')}:{}),...(productionAccounts?{signUp:(...args)=>lifecycle('signUp',args),verifySignupEmail:(...args)=>lifecycle('verifySignupEmail',args),profileStatus:()=>lifecycle('profileStatus',[]),completeProfile:name=>lifecycle('completeProfile',[name])}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose});
  return Object.freeze({accountRuntime,dispose});
 }

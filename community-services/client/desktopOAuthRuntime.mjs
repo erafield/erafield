@@ -9,8 +9,8 @@ const fail=()=>Error('SOCIAL_AUTH_UNAVAILABLE');
 const token=v=>typeof v==='string'&&v.length<=8192&&!/[^A-Za-z0-9_.-]/.test(v)&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v);
 const refreshShape=v=>typeof v==='string'&&v.length>=1&&v.length<=8192&&!/[^\x21-\x7e]/.test(v);
 export const validSocialProviders=v=>Array.isArray(v)&&v.length>=1&&v.length<=2&&new Set(v).size===v.length&&v.every(x=>x==='google'||x==='discord');
-export function createDesktopOAuthRuntime({publishableKey,createClient,assertCustody,openBrowser,providers,diagnosticSink=null,transportFactory=createConnectedAuthTransport,callbackFactory=createDesktopOAuthCallback,timeoutMs=300000}={}){
- if((diagnosticSink!==null&&typeof diagnosticSink!=='function')||typeof createClient!=='function'||typeof assertCustody!=='function'||assertCustody()!==true||typeof openBrowser!=='function'||!validSocialProviders(providers)||typeof transportFactory!=='function'||typeof callbackFactory!=='function'||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>300000)throw fail();
+export function createDesktopOAuthRuntime({publishableKey,createClient,assertCustody,openBrowser,providers,diagnosticSink=null,beforeRefresh=null,transportFactory=createConnectedAuthTransport,callbackFactory=createDesktopOAuthCallback,timeoutMs=300000}={}){
+ if((beforeRefresh!==null&&typeof beforeRefresh!=='function')||(diagnosticSink!==null&&typeof diagnosticSink!=='function')||typeof createClient!=='function'||typeof assertCustody!=='function'||assertCustody()!==true||typeof openBrowser!=='function'||!validSocialProviders(providers)||typeof transportFactory!=='function'||typeof callbackFactory!=='function'||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>300000)throw fail();
  const permitted=new Set(providers),admission=createLifecycleAdmission({mode:'oauth',publishableKey});
  const transport=transportFactory({publishableKey,lifecycleMode:'oauth',authorizeLifecycle:admission.consume,diagnosticSink});
  let mode='idle',closed=false,busy=false,auth,callback,attempt,operation,wireStatus=null,unsettled=false,access=null,refresh=null,possiblyIssued=false,active=null;
@@ -20,6 +20,7 @@ export function createDesktopOAuthRuntime({publishableKey,createClient,assertCus
  async function sdkFetch(input,init){
   check();if(!operation)throw fail();
   const raw=new Request(input,init),r=new Request(raw,{redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.any([raw.signal,operation.signal])});
+  if(new URL(r.url).pathname+new URL(r.url).search==='/auth/v1/token?grant_type=refresh_token'&&beforeRefresh&&beforeRefresh()!==true)throw fail();
   const response=await transport.request(r);
   if(closed||!custody()||r.signal.aborted){void response.body?.cancel().catch(()=>{});throw fail();}
   wireStatus=response.status;return response;
@@ -76,11 +77,11 @@ export function createDesktopOAuthRuntime({publishableKey,createClient,assertCus
   active=p;return p;
  }
  async function readCurrent(){const r=await call('refresh',{refreshToken:refresh},()=>auth.getSession());adopt(r,true);return {data:{session:{access_token:access}}};}
- async function readSession(){
+ async function readSession(includeRefresh=false){
   if(closed||mode!=='ready'||busy)return unavailable();
   if(!custody()){terminal('revocation_unconfirmed');return unavailable();}
   busy=true;
-  const p=(async()=>{try{return await readCurrent();}
+  const p=(async()=>{try{const r=await readCurrent();return includeRefresh===true?{data:{session:{access_token:access,refresh_token:refresh}}}:r;}
    catch{terminal('revocation_unconfirmed');return unavailable();}finally{busy=false;active=null;}})();
   active=p;return p;
  }

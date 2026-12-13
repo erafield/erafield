@@ -30,19 +30,23 @@ export function readConnectedAdmission({file,expectedSha256}={}){
  demand(digest(expectedSha256));const st=regularConnectedPath(file);demand(st.size>0&&st.size<=16384);
  const b=fs.readFileSync(file);demand(sha(b)===expectedSha256);
  const r=JSON.parse(b);
- const lifecycle=r?.schema==="erafield-connected-desktop-admission/2";
- demand(exact(r,["schema","status","mode","origin","publishableKey","reviewedBy","hostEvidenceSha256","geographyEvidenceSha256","runtimeReceiptSha256","runtimeInventorySha256","contentPolicySha256","catalogueReviewSha256",...(lifecycle?["accountLifecycle"]:[])])&&(lifecycle||r.schema==="erafield-connected-desktop-admission/1")&&r.status==="approved-connected-alpha"&&["account-only","full"].includes(r.mode)&&r.origin==="https://api.erafield.net"&&typeof r.reviewedBy==="string"&&r.reviewedBy.trim()===r.reviewedBy&&r.reviewedBy.length>0&&r.reviewedBy.length<=128&&typeof r.publishableKey==="string"&&r.publishableKey.length<=256&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(r.publishableKey));
+ const savedCollection=r?.schema==="erafield-connected-desktop-admission/5";
+ const communityRead=savedCollection||r?.schema==="erafield-connected-desktop-admission/4";
+ const expanded=communityRead||r?.schema==="erafield-connected-desktop-admission/3";
+ const lifecycle=expanded||r?.schema==="erafield-connected-desktop-admission/2";
+ demand(exact(r,["schema","status","mode","origin","publishableKey","reviewedBy","hostEvidenceSha256","geographyEvidenceSha256","runtimeReceiptSha256","runtimeInventorySha256","contentPolicySha256","catalogueReviewSha256",...(lifecycle?["accountLifecycle"]:[]),...(communityRead?["communityLifecycle"]:[])])&&(lifecycle||r.schema==="erafield-connected-desktop-admission/1")&&r.status==="approved-connected-alpha"&&(communityRead?r.mode==="community-read":["account-only","full"].includes(r.mode))&&r.origin==="https://api.erafield.net"&&typeof r.reviewedBy==="string"&&r.reviewedBy.trim()===r.reviewedBy&&r.reviewedBy.length>0&&r.reviewedBy.length<=128&&typeof r.publishableKey==="string"&&r.publishableKey.length<=256&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(r.publishableKey));
  for(const k of ["hostEvidenceSha256","geographyEvidenceSha256","runtimeReceiptSha256","runtimeInventorySha256","catalogueReviewSha256"])demand(digest(r[k]));
  demand(r.mode==="full"?digest(r.contentPolicySha256):r.contentPolicySha256===null);
- if(lifecycle){const a=r.accountLifecycle;demand(r.mode==="account-only"&&exact(a,["productionAccounts","recoveryEnabled","socialProviders","challengeEvidenceSha256","providerEvidenceSha256"])&&a.productionAccounts===true&&typeof a.recoveryEnabled==="boolean"&&Array.isArray(a.socialProviders)&&a.socialProviders.length<=2&&new Set(a.socialProviders).size===a.socialProviders.length&&a.socialProviders.every(p=>["google","discord"].includes(p))&&digest(a.challengeEvidenceSha256)&&digest(a.providerEvidenceSha256));Object.freeze(a.socialProviders);Object.freeze(a);}
+ if(lifecycle){const a=r.accountLifecycle;demand((r.mode==="account-only"||communityRead)&&exact(a,["productionAccounts","recoveryEnabled","socialProviders","challengeEvidenceSha256","providerEvidenceSha256",...(expanded?["accountManagement","rememberedSession"]:[])])&&a.productionAccounts===true&&typeof a.recoveryEnabled==="boolean"&&Array.isArray(a.socialProviders)&&a.socialProviders.length<=2&&new Set(a.socialProviders).size===a.socialProviders.length&&a.socialProviders.every(p=>["google","discord"].includes(p))&&digest(a.challengeEvidenceSha256)&&digest(a.providerEvidenceSha256));if(expanded)demand(typeof a.accountManagement==="boolean"&&typeof a.rememberedSession==="boolean"&&(!a.accountManagement||a.socialProviders.every(p=>p==="google")));Object.freeze(a.socialProviders);Object.freeze(a);}
+ if(communityRead){const c=r.communityLifecycle;demand(r.accountLifecycle.accountManagement===true&&r.accountLifecycle.socialProviders.every(p=>p==="google")&&exact(c,["workshopLifecycle","staffModeration","evidenceSha256",...(savedCollection?["savedScenarios"]:[])])&&(!savedCollection||c.savedScenarios===true)&&c.workshopLifecycle===true&&typeof c.staffModeration==="boolean"&&digest(c.evidenceSha256));Object.freeze(c);}
  return Object.freeze(r);
 }
-export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot,runtimeReceipt,appData,appRoot,policyModule=null,hostEvidenceFile,geographyEvidenceFile,catalogueReviewFile,challengeEvidenceFile,providerEvidenceFile}={}){
- const {app,shell}=require("electron");demand(!app.isReady());
+export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot,runtimeReceipt,appData,appRoot,policyModule=null,hostEvidenceFile,geographyEvidenceFile,catalogueReviewFile,challengeEvidenceFile,providerEvidenceFile,communityLifecycleEvidenceFile}={}){
+ const {app,shell,safeStorage}=require("electron");demand(!app.isReady());
  const r=readConnectedAdmission({file:admissionFile,expectedSha256:admissionSha256});
- const lifecycle=r.accountLifecycle??null;
+ const lifecycle=r.accountLifecycle??null,communityLifecycle=r.communityLifecycle??null;
  // Bind the actual reviewed evidence and the application geography record.
- for(const [file,expected] of [[hostEvidenceFile,r.hostEvidenceSha256],[geographyEvidenceFile,r.geographyEvidenceSha256],[catalogueReviewFile,r.catalogueReviewSha256],...(lifecycle?[[challengeEvidenceFile,lifecycle.challengeEvidenceSha256],[providerEvidenceFile,lifecycle.providerEvidenceSha256]]:[])]){
+ for(const [file,expected] of [[hostEvidenceFile,r.hostEvidenceSha256],[geographyEvidenceFile,r.geographyEvidenceSha256],[catalogueReviewFile,r.catalogueReviewSha256],...(lifecycle?[[challengeEvidenceFile,lifecycle.challengeEvidenceSha256],[providerEvidenceFile,lifecycle.providerEvidenceSha256]]:[]),...(communityLifecycle?[[communityLifecycleEvidenceFile,communityLifecycle.evidenceSha256]]:[])]){
   const st=regularConnectedPath(file);demand(st.size>0&&st.size<=2_000_000&&sha(fs.readFileSync(file))===expected);
  }
  demand(typeof appRoot==="string"&&path.isAbsolute(appRoot)&&path.relative(path.resolve(path.dirname(require.resolve("./erafieldDesktopRuntime.cjs")),".."),appRoot)==="");
@@ -50,12 +54,12 @@ export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot
  demand(geography.status==="approved-private-desktop"&&geography.geographyEvidence&&geography.reviewedBy);
  const stage=verifyTrustedRuntime({root:trustedRoot,receiptPath:runtimeReceipt,receiptSha256:r.runtimeReceiptSha256,inventorySha256:r.runtimeInventorySha256});
  const {createWindowsProfileAclVerifier}=require("./erafieldWindowsProfileAcl.cjs");
- const acl=createWindowsProfileAclVerifier({appData});
+ const acl=createWindowsProfileAclVerifier({appData,rememberedSession:lifecycle?.rememberedSession===true});
  demand(acl.preflight()===true);
  // Ordinary providers retain the P2 configured-provider mode. Native guard
  // and private renderer policy remain separate, with no arbitrary fetch.
  const trusted=p=>import(pathToFileURL(path.join(stage.root,p)).href);
- let classify=createConnectedRequestClassifier({mode:"account-only",publishableKey:r.publishableKey,productionAccounts:!!lifecycle,recoveryEnabled:lifecycle?.recoveryEnabled??false,socialEnabled:!!lifecycle?.socialProviders.length}),custody=null,custodyLost=false,hostCustody=null;
+ let classify=createConnectedRequestClassifier({mode:"account-only",publishableKey:r.publishableKey,productionAccounts:!!lifecycle,recoveryEnabled:lifecycle?.recoveryEnabled??false,socialEnabled:!!lifecycle?.socialProviders.length,accountManagement:lifecycle?.accountManagement===true}),custody=null,custodyLost=false,hostCustody=null;
  const owns=()=>{
   if(custody===null||custodyLost)return false;
   const ok=app.hasSingleInstanceLock()&&app.getPath("userData")===custody.root&&acl.assertPrivateAcl(custody)&&(!hostCustody||hostCustody());
@@ -73,6 +77,7 @@ export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot
  const prepareConnectedCommunity=async context=>{
   const {paths}=context;demand(acl.preflight()===true);
   let policy=null;
+  if(communityLifecycle){const {communityLifecycleRoute}=await trusted("api/nativeLifecycleRoutePolicy.mjs");classify=createConnectedRequestClassifier({mode:"community-read",publishableKey:r.publishableKey,productionAccounts:true,recoveryEnabled:lifecycle.recoveryEnabled,socialEnabled:!!lifecycle.socialProviders.length,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:communityLifecycle.staffModeration});}
   if(r.mode==="full"){
    const routes={...(await trusted("api/contentReadRoutes.mjs")),...(await trusted("api/contentWriteRoutes.mjs"))};
    classify=createConnectedRequestClassifier({mode:"full",publishableKey:r.publishableKey,contentReadRoute:routes.contentReadRoute,contentWriteRoute:routes.contentWriteRoute});
@@ -89,7 +94,7 @@ export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot
   demand(sha(bytes)===r.catalogueReviewSha256);
   const review=JSON.parse(bytes);demand(exact(review,["schema","origin","reviewedBy","evidence"])&&review.schema==="erafield-public-catalogue-review/1"&&review.origin===r.origin&&typeof review.reviewedBy==="string"&&review.reviewedBy.trim()&&review.reviewedBy.length<=128&&typeof review.evidence==="string"&&review.evidence.trim()&&review.evidence.length<=512);
   if(fs.existsSync(dest)){regularConnectedPath(dest);demand(sha(fs.readFileSync(dest))===r.catalogueReviewSha256);}else fs.writeFileSync(dest,bytes,{flag:"wx",mode:0o600});
-  const factory=createConnectedHostFactory({trustedRoot:stage.root,publishableKey:r.publishableKey,restrictedAuth:true,accountOnly:r.mode==="account-only",communityCatalogueTransport:createNativePublicCatalogueTransport(),verifyTrustedRoot,assertPrivateAcl:acl.assertPrivateAcl,policy,productionAccounts:!!lifecycle,recoveryEnabled:lifecycle?.recoveryEnabled??false,socialProviders:lifecycle?.socialProviders.length?lifecycle.socialProviders:null,openBrowser:lifecycle?.socialProviders.length?async url=>{demand(owns()&&validConnectedSocialURL(url,lifecycle.socialProviders));await shell.openExternal(url);}:null});
+  const factory=createConnectedHostFactory({trustedRoot:stage.root,publishableKey:r.publishableKey,restrictedAuth:true,accountOnly:r.mode==="account-only",communityLifecycle,communityCatalogueTransport:createNativePublicCatalogueTransport(),verifyTrustedRoot,assertPrivateAcl:acl.assertPrivateAcl,policy,productionAccounts:!!lifecycle,recoveryEnabled:lifecycle?.recoveryEnabled??false,accountManagement:lifecycle?.accountManagement===true,rememberedSession:lifecycle?.rememberedSession===true,safeStorage:lifecycle?.rememberedSession===true?safeStorage:null,assertPrivateFile:lifecycle?.rememberedSession===true?acl.assertPrivateFile:null,socialProviders:lifecycle?.socialProviders.length?lifecycle.socialProviders:null,openBrowser:lifecycle?.socialProviders.length?async url=>{demand(owns()&&validConnectedSocialURL(url,lifecycle.socialProviders));await shell.openExternal(url);}:null});
   const host=await factory(context);
   hostCustody=host.assertCustody;
   try{demand(owns());if(!lifecycle)return host;const {validNewAccountPassword}=await trusted("client/newAccountPasswordPolicy.mjs");demand(typeof validNewAccountPassword==="function");return Object.freeze({...host,accountLifecycle:Object.freeze({validateNewPassword:validNewAccountPassword,socialProviders:lifecycle.socialProviders,recoveryEnabled:lifecycle.recoveryEnabled})});}catch(error){await host.dispose();throw error;}

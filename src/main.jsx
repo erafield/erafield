@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
 import { createNativeAccountPresentation } from "./runtime/erafieldNativeAccountPresentation.js";
+import { registerNativeWorkshopPresentation } from "./runtime/erafieldNativeWorkshopPresentation.js";
 import { installUiTheme } from "./runtime/uiTheme.js";
 import { installAppHeight } from "./runtime/mobileUi.js";
 import { installScrollHoverFreeze } from "./runtime/scrollHoverFreeze.js";
@@ -56,9 +57,10 @@ const mount = () => {
     // MapLibre is configured by the map's own chunk as it loads
     // (Game/Map/mapLibreSetup.js), so the library stays out of this one.
     const accountController = PRIVATE_DESKTOP_BUILD ? createNativeAccountPresentation({
-        desktop: true, currentOrigin: window.location.origin, bridge: window.erafieldAccountStatus, lifecycle: window.erafieldAccountLifecycle,
+        desktop: true, currentOrigin: window.location.origin, bridge: window.erafieldAccountStatus, lifecycle: window.erafieldAccountLifecycle, security: window.erafieldAccountSecurity,
     }) : null;
-    if (accountController) window.addEventListener("pagehide", () => accountController.dispose(), { once: true });
+    const workshopPresentation=accountController?registerNativeWorkshopPresentation({controller:accountController,desktop:true,currentOrigin:window.location.origin,workshop:window.erafieldWorkshopLifecycle??null,staff:window.erafieldStaffModeration??null}):null;
+    if (accountController) window.addEventListener("pagehide", () => {workshopPresentation?.dispose();accountController.dispose();}, { once: true });
     createRoot(document.getElementById("root"), {
         // React console.errors every error a boundary catches, before the
         // boundary's componentDidCatch runs. Still printed for a developer, but

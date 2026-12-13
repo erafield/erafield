@@ -119,3 +119,65 @@ test('production readers cannot read raw tables, hide missing targets, and enfor
  for(const role of ['erafield_delivery','erafield_cloud_reader','erafield_dependency_reader'])await as(role,async()=>assert.rejects(q('SELECT * FROM erafield_private.accounts'),{code:'42501'}));
 });
 
+
+import {createProductionAccountManagementService} from '../api/productionAccountManagementService.mjs';
+test('account management migration adds isolated disabled role, canonical read/rename and closed Google binding policy',async()=>{
+ const migration=await readSql('account_management_candidate.sql');await db.exec(migration);
+ await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'email')",[existing.subject]);
+ const query='SELECT erafield_production_account.manage($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result';
+ const ctx=[issuer,existing.subject,existing.session,existing.accountId,'0',false,Math.floor(Date.now()/1000)+300];
+ const manage=(expected=null,name=null,override=ctx)=>as('erafield_account_manager',async()=>(await one(query,[...override,expected,name])).result);
+ const status=await manage();assert.deepEqual(status,{schemaVersion:1,accountId:existing.accountId,username:'Existing_User',nextRenameEpoch:null,linkedProviders:['email'],mfaSatisfied:false});
+ assert.deepEqual(await manage('Existing_User','Existing_User'),status);
+ await assert.rejects(manage('Wrong_Name','Kernel_Ready'),{code:'23514',message:'USERNAME_CHANGED'});
+ await assert.rejects(manage('Existing_User','new_player'),{code:'23514',message:'USERNAME_UNAVAILABLE'});
+ await assert.rejects(manage('Existing_User','admin'),{code:'23514',message:'INVALID_USERNAME'});
+ for(const c of [[...ctx.slice(0,3),id(),...ctx.slice(4)],[...ctx.slice(0,4),'1',...ctx.slice(5)],[...ctx.slice(0,5),true,ctx[6]],[...ctx.slice(0,6),1]])await assert.rejects(manage(null,null,c),{code:'23514',message:'SESSION_INVALID'});
+ const renamed=await manage('Existing_User','Kernel_Ready');assert.equal(renamed.accountId,existing.accountId);assert.equal(renamed.username,'Kernel_Ready');assert.ok(renamed.nextRenameEpoch>=Math.floor(Date.now()/1000)+720*3600-2);
+ await assert.rejects(manage('Kernel_Ready','Another_Name'),{code:'23514',message:'USERNAME_COOLDOWN'});
+ assert.deepEqual(await manage('Kernel_Ready','Kernel_Ready'),renamed);
+ assert.deepEqual(await invoke(existing,null),{schemaVersion:1,phase:'complete',username:'Kernel_Ready'});
+ await as('erafield_account_manager',async()=>{for(const sql of ['SELECT * FROM auth.users','SELECT * FROM erafield_private.accounts','UPDATE erafield_private.accounts SET username=\'Bypass\'','SELECT erafield_production_identity.profile(NULL,NULL,NULL,NULL,NULL,NULL)'])await assert.rejects(q(sql),{code:'42501'});});
+ await as('authenticated',()=>assert.rejects(q(query,[...ctx,null,null]),{code:'42501'}));
+ assert.equal((await one("SELECT rolcanlogin FROM pg_roles WHERE rolname='erafield_account_login'")).rolcanlogin,false);
+ // A genuinely linked Google identity uses the SAME managed subject.
+ await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'google')",[existing.subject]);
+ const linked={subject:existing.subject,session:id()};
+ await q("INSERT INTO auth.sessions(id,user_id,aal,created_at,refresh_token_counter) VALUES($1,$2,'aal1',statement_timestamp()-interval '1 minute',0)",[linked.session,linked.subject]);
+ await q("INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES($1,'oauth')",[linked.session]);
+ assert.deepEqual(await invoke(linked,null),{schemaVersion:1,phase:'complete',username:'Kernel_Ready'});
+ const linkedCtx=[issuer,linked.subject,linked.session,existing.accountId,'0',false,ctx[6]];
+ assert.deepEqual((await manage(null,null,linkedCtx)).linkedProviders,['email','google']);
+ await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'discord')",[existing.subject]);
+ await assert.rejects(invoke(linked,null),{code:'23514',message:'SESSION_INVALID'});
+ await q("DELETE FROM auth.identities WHERE user_id=$1 AND provider='discord'",[existing.subject]);
+ const unbound=await identity('oauth');await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'email')",[unbound.subject]);
+ await assert.rejects(invoke(unbound,'Duplicate_Player'),{code:'23514',message:'SESSION_INVALID'});
+ assert.equal((await one("SELECT count(*)::int AS n FROM erafield_private.accounts WHERE username='Duplicate_Player'")).n,0);
+ await q("DELETE FROM auth.identities WHERE user_id=$1 AND provider='email'",[existing.subject]);
+ await assert.rejects(invoke(linked,null),{code:'23514',message:'SESSION_INVALID'});
+ await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'email')",[existing.subject]);
+ await q("INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES($1,'password')",[linked.session]);
+ await assert.rejects(invoke(linked,null),{code:'23514',message:'SESSION_INVALID'});
+ await q('DELETE FROM auth.sessions WHERE id=$1',[linked.session]);
+ await assert.rejects(manage(null,null,linkedCtx),{code:'23514',message:'SESSION_INVALID'});
+ // Existing password profile remains compatible with original onboard guard.
+ await runtime('profile',async bridge=>assert.equal(await bridge.probe(),true));
+ roleNames.account='erafield_account_login';
+ await runtime('account',async bridge=>assert.equal(await bridge.probe(),true));
+ await runtime('account',bridge=>assert.rejects(bridge.probe(),/UNSAFE_RUNTIME_DATABASE_ROLE/),true);
+});
+test('account self-management HTTP service derives canonical context and rejects caller identity, malformed body and stale session',async()=>{
+ const token='fixture.signed.token';
+ const auth={async getClaims(t){assert.equal(t,token);const n=Math.floor(Date.now()/1000);return {data:{claims:{iss:issuer,aud:'authenticated',role:'authenticated',is_anonymous:false,sub:existing.subject,session_id:existing.session,aal:'aal1',iat:n-1,exp:n+300}}};}};
+ const authority=createSupabaseSessionAuthority({auth,issuer,admission:'public-verified',readCurrentBinding:createPostgresSupabaseBindingReader({query:(s,p)=>as('erafield_session_reader',()=>q(s,p))})});
+ const handle=createProductionAccountManagementService({origin,sessionAuthority:authority,bridge:{transaction:fn=>as('erafield_account_manager',()=>fn({query:q}))}});
+ const req=(v=null,method=v===null?'GET':'POST',path='/v1/me/account',extra={})=>{const b=v===null?null:typeof v==='string'?v:JSON.stringify(v);return new Request(origin+path,{method,headers:{Authorization:'Bearer '+token,...(b===null?{}:{'Content-Type':'application/json','Content-Length':String(Buffer.byteLength(b))}),...extra},...(b===null?{}:{body:b})});};
+ const get=await handle(req());assert.equal(get.status,200);const status=await get.json();assert.equal(status.username,'Kernel_Ready');assert.equal(status.accountId,existing.accountId);
+ assert.equal((await handle(req({expectedUsername:'Kernel_Ready',username:'New_Name',accountId:id()}))).status,400);
+ assert.equal((await handle(req('{"expectedUsername":"Kernel_Ready","username":"Xyz","username":"Abc"}'))).status,400);
+ assert.equal((await handle(req(null,'GET','/v1/me/account?x=1'))).status,400);
+ assert.equal((await handle(req(null,'GET','/v1/me/account',{Cookie:'x=y'}))).status,400);
+ const result=await handle(req({expectedUsername:'Kernel_Ready',username:'Another_Name'}));assert.equal(result.status,409);assert.deepEqual(await result.json(),{error:{code:'USERNAME_COOLDOWN'}});
+ await q('DELETE FROM auth.sessions WHERE id=$1',[existing.session]);assert.equal((await handle(req())).status,401);
+});

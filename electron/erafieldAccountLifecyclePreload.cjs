@@ -55,6 +55,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   const nav=["sign_in","sign_up","verify_signup","recover_request"].includes(screen);
   $("navigation").hidden=!nav;
   for(const b of document.querySelectorAll("[data-screen]")){b.hidden=!nav||b.dataset.screen===screen||b.dataset.screen==="recover_request"&&!recoveryEnabled;b.disabled=busy||!ready;}
+  const progress=$("account-progress");if(progress)progress.hidden=!busy;
   $("cancel-operation").hidden=!busy;
   $("cancel-recovery").hidden=!["recover_code","recover_password"].includes(screen);$("cancel-recovery").disabled=busy;
   $("profile-check").hidden=screen!=="profile_check";$("profile-check").disabled=busy;
@@ -79,7 +80,7 @@ if(process.isMainFrame)document.addEventListener("DOMContentLoaded",()=>{
   if(["verify_signup","recover_code"].includes(screen))args.code=code.value;
   if(screen==="profile")args.username=username.value;
   password.value="";code.value="";
-  void call(screen==="profile"?"complete_profile":screen,args,["sign_in","sign_up","verify_signup","recover_request","recover_code"].includes(screen)?"Complete the security check when prompted...":"Working...");
+  void call(screen==="profile"?"complete_profile":screen,args,["sign_in","sign_up","verify_signup","recover_request","recover_code"].includes(screen)?"Complete the security check when prompted...":screen==="recover_password"?"Updating your password...":screen==="profile"?"Creating your account...":"Checking your account...");
  });
  for(const b of document.querySelectorAll("[data-screen]"))b.addEventListener("click",()=>void call("navigate",{screen:b.dataset.screen},""));
  for(const b of document.querySelectorAll("[data-provider]"))b.addEventListener("click",()=>void call("social",{provider:b.dataset.provider},"Continue in your system browser. Return here when finished."));

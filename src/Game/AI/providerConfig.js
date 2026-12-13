@@ -238,8 +238,8 @@ function getProviderField(provider, field) {
 // pick tries that Fallback entry first, then the list from the top. Keys
 // outside this list still work — they just always start at the top.
 export const AI_TASK_ROUTING = [
-    { key: "jumpForward", label: "Time skip", hint: "Strongest model — the main simulation call", group: "Simulation" },
-    { key: "autoJumpForward", label: "Auto time skip", hint: "Strongest model — the main simulation call", group: "Simulation" },
+    { key: "jumpForward", label: "Time skip", hint: "Strongest model - the main simulation call", group: "Simulation" },
+    { key: "autoJumpForward", label: "Auto time skip", hint: "Strongest model - the main simulation call", group: "Simulation" },
     // The time skip itself does the work of the curator, the three directors,
     // the projects pass and every spy intercept below, and their own picks are
     // not used for it. This task is a Scene's map check: the directors and the

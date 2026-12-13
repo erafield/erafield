@@ -5,8 +5,10 @@ import { getDiplomaticMapState, loadDiplomaticMapStateForGame, setDiplomaticMapS
 import { useLibraryState } from "../../runtime/library.js";
 import { SAFE_BOTTOM, SAFE_RIGHT } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { useDiplomaticMapState } from "../Map/useDiplomaticView.js";
 import { DiplomaticLegend, DiplomaticTooltip } from "./DiplomaticLegend.jsx";
+import { rightHudGeometry, ATLAS_WORKSPACE_GAP_PX } from "./hudDock.js";
 
 const DEFAULT_DOCK_STYLE = { right: "0.5rem" };
 
@@ -71,7 +73,12 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
       {/* On a phone the legend stands above the advisor's button, clear of the dock and of search even when its
           bar is open (search.jsx: 5rem up, 3rem tall); on a wider screen it rides over the switch, beside the
           advisor's and the country's buttons. */}
-      {legendShown && isMobile && (
+      {PRIVATE_BUILD && legendShown && (
+        <div className="ef-diplomatic-legend-anchor" style={{...dockStyle,position:"fixed",bottom:`calc(${rightHudGeometry(isMobile).legendBottom}rem + ${ATLAS_WORKSPACE_GAP_PX}px + ${SAFE_BOTTOM})`,zIndex:9997,maxHeight:`max(0px, calc(var(--oh-app-height, 100vh) - ${rightHudGeometry(isMobile).legendBottom}rem - ${ATLAS_WORKSPACE_GAP_PX}px - ${SAFE_BOTTOM} - 3rem))`,display:"flex",minHeight:0}}>
+          <DiplomaticLegend isMobile={isMobile}/>
+        </div>
+      )}
+      {!PRIVATE_BUILD && legendShown && isMobile && (
         <div style={{ position: "fixed", right: `calc(0.5rem + ${SAFE_RIGHT})`, bottom: `calc(8.4rem + ${SAFE_BOTTOM})`, zIndex: 9997 }}>
           <DiplomaticLegend isMobile />
         </div>
@@ -92,15 +99,15 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
           fontFamily: "sans-serif",
         }}
       >
-        {legendShown && !isMobile && (
+        {!PRIVATE_BUILD && legendShown && !isMobile && (
           // Beside the advisor's and the country's buttons, not over them: past their width and a gap.
           <div style={{ marginRight: "4.5rem" }}>
             <DiplomaticLegend />
           </div>
         )}
 
-        {/* Mode switcher bar: the theme's glass, as the dock's tray (chat.jsx Toolbar). */}
-        <div
+        {/* Mode switcher bar: theme-owned engraved controls in the private build. */}
+        <div className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-modes"].join(" ") : undefined}
           style={{
             background: "var(--oh-ui-glass-pill, var(--oh-hud-bg))",
             backdropFilter: "var(--oh-hud-blur)",
@@ -117,6 +124,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
             type="button"
             onClick={() => setMode("political")}
             title="Political map mode"
+            aria-pressed={!isDiplo}
             data-oh-theme-hud=""
             style={{
               display: "flex",
@@ -144,6 +152,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
               setDiplomaticMapState({ legendOpen: true });
             }}
             title="Diplomatic map mode"
+            aria-pressed={isDiplo}
             data-oh-theme-hud=""
             style={{
               display: "flex",

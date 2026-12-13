@@ -136,7 +136,7 @@ const parseGeoJSONFeatures = (geojson, { stock = false } = {}) => {
     if (props.id != null) feature.setId(String(props.id));
     // The stock tile carries the modern country as `owner`; resolve it from the
     // GADM code the way the seed did, so the playable set matches by name.
-    if (stock) feature.set("owner", toCountryName(props.gid0) || props.owner || null);
+    if (stock && feature.get("owner") == null) feature.set("owner", toCountryName(props.gid0) || null);
     else if (feature.get("owner") == null) feature.set("owner", props.gid0 || props.owner || null);
     if (feature.get("typeId") == null) feature.set("typeId", "land");
     const geometry = feature.getGeometry();

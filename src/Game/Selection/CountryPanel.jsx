@@ -1,3 +1,4 @@
+import {useFloatingInspectorPosition} from "../../runtime/floatingInspectorPosition.js";
 /*! Open Historia — country info panel © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
@@ -64,7 +65,7 @@ const surface = {
     backgroundColor: "rgba(24, 24, 27, 0.97)",
     backdropFilter: "blur(8px)",
     border: "1px solid rgba(255,255,255,0.1)",
-    borderRadius: "16px",
+    borderRadius: PRIVATE_BUILD ? "var(--ef-radius-shell)" : "16px",
     boxShadow: "-4px 0 24px rgba(0,0,0,0.45)",
     color: "white",
     fontFamily: "sans-serif",
@@ -89,7 +90,7 @@ const PHONE_PLACEMENT = {
 
 const pillStyle = {
     border: "1px solid rgba(255,255,255,0.35)",
-    borderRadius: "999px",
+    borderRadius: PRIVATE_BUILD ? "var(--ef-radius-control)" : "999px",
     color: "rgba(255,255,255,0.92)",
     display: "inline-block",
     fontSize: "0.74rem",
@@ -101,7 +102,7 @@ const footerButtonStyle = {
     alignItems: "center",
     background: "rgba(255,255,255,0.05)",
     border: "1px solid rgba(255,255,255,0.16)",
-    borderRadius: "999px",
+    borderRadius: PRIVATE_BUILD ? "var(--ef-radius-control)" : "999px",
     color: "white",
     cursor: "pointer",
     display: "flex",
@@ -163,6 +164,7 @@ const CountryInfoPanel = () => {
     const [view,setView]=useState("overview");
     const unseen=useUnseenEventIds();
     const [country, setCountry] = useState(null); // { code, name, flagUrl, flagEmoji }
+    const floating=useFloatingInspectorPosition(PRIVATE_BUILD&&!isMobile,Boolean(country));
     // What the panel read for `country` when it opened; null while it reads,
     // so nothing of the previous country is ever shown under this one's name.
     const [loaded, setLoaded] = useState(null);
@@ -442,6 +444,7 @@ const CountryInfoPanel = () => {
 
     return createPortal(
         <div
+        ref={floating.panelRef}
         data-ef-country-details={PRIVATE_BUILD ? "" : undefined}
         style={{
             ...surface,
@@ -450,11 +453,11 @@ const CountryInfoPanel = () => {
             maxHeight: `calc(${APP_HEIGHT} - 5.75rem)`,
             overflow: "hidden",
             position: "fixed",
-            right: "0.5rem",
+            right: PRIVATE_BUILD ? "clamp(.5rem, calc(var(--oh-right-drawer-safe-offset,0px) + .75rem), max(.5rem, calc(100vw - min(28rem, calc(100vw - 1rem)) - .5rem)))" : "0.5rem",
             top: "4.75rem",
             width: "min(28rem, calc(100vw - 1rem))",
             zIndex: 10042,
-            ...(isMobile ? PHONE_PLACEMENT : null),
+            ...(isMobile ? PHONE_PLACEMENT : floating.style),
         }}
         >
         {/* Header */}
@@ -466,7 +469,7 @@ const CountryInfoPanel = () => {
         ) : (
             <button type="button" onClick={() => setFlagPickerOpen(true)} title="Set flag" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 4, height: "1.35rem", width: "2.1rem", cursor: "pointer" }} />
         )}
-        <span style={{ flex: 1, fontSize: "1.15rem", fontWeight: 800, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span {...floating.handle} className={PRIVATE_BUILD&&!isMobile?"ef-country-drag":undefined} style={{ flex: 1, fontSize: "1.15rem", fontWeight: 800, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {displayName || country.name}
         </span>
         <button type="button" className="oh-tap" onClick={() => setFlagPickerOpen(true)} title="Change flag" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 7, color: "rgba(255,255,255,0.72)", cursor: "pointer", fontSize: "0.68rem", fontWeight: 700, padding: "0.3rem 0.45rem" }}>{PRIVATE_BUILD ? "Flag Registry" : "Flag"}</button>

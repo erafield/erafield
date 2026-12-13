@@ -172,3 +172,39 @@ test("actual relay reserves before transport, selects constrained TLS/DNS, and p
   assert.match(route,/window\.location\.origin !== "http:\/\/127\.0\.0\.1:4180"/);
   assert.match(route,/return send\("relay", \(\) => relayFetch\(url, options\)\)/);
 });
+
+test("bounded multi-model set selects exact endpoint and model, with independent durable reservations",t=>{
+ const f=fixture(t),scope=(id,ep,model,maxRequests)=>({...f.record,scopeId:id.repeat(32),endpoint:ep,model,maxRequests});
+ const records=[scope("a",endpoint,"time-skip",2),scope("b","https://second.example.test/v1/chat/completions","default",1),scope("c","https://second.example.test/v1/chat/completions","diplomacy",3)];
+ const set={status:"approved-private-provider-acceptance-set",version:2,scopes:records};
+ const provision=(value=set)=>{
+   const bytes=Buffer.from(JSON.stringify(value)+"\n");fs.writeFileSync(f.file,bytes);
+   for(const r of records){const dir=path.join(f.dataDir,ACCEPTANCE_PREFIX+r.scopeId);fs.mkdirSync(path.join(dir,"reservations"),{recursive:true});fs.writeFileSync(path.join(dir,"scope.json"),JSON.stringify({scopeId:r.scopeId,recordSha256:sha(bytes)}));}
+   return bytes;
+ };
+ const call=r=>request({url:r.endpoint,payload:{...payload,model:r.model}});
+ const count=r=>fs.readdirSync(path.join(f.dataDir,ACCEPTANCE_PREFIX+r.scopeId,"reservations")).length;
+ provision();const p=f.load();assert.ok(p.providerAcceptance);
+ for(const r of records){assert.equal(p.allowsProvider(r.endpoint,"POST"),true);assert.equal(p.allowsProvider(r.endpoint,"GET"),false);assert.equal(p.allowsRendererRequest(renderer(r.endpoint)),false);}
+ assert.match(p.csp,/connect-src 'self' blob: data:;/);
+ assert.throws(()=>p.providerAcceptance.reserve(request({url:records[0].endpoint,payload:{...payload,model:records[1].model}})),/outside/);
+ assert.throws(()=>p.providerAcceptance.reserve(request({url:records[1].endpoint,payload:{...payload,model:"unapproved"}})),/outside/);
+ assert.deepEqual(records.map(count),[0,0,0]);
+ p.providerAcceptance.reserve(call(records[1]));
+ assert.throws(()=>f.load().providerAcceptance.reserve(call(records[1])),/budget is exhausted/);
+ f.load().providerAcceptance.reserve(call(records[0]));f.load().providerAcceptance.reserve(call(records[2]));
+ assert.deepEqual(records.map(count),[1,1,1]);
+ const expired={...set,scopes:records.map((r,i)=>i===0?{...r,expiresAt:"2000-01-01T00:00:00.000Z"}:r)};
+ provision(expired);const next=f.load();
+ assert.equal(next.allowsProvider(records[0].endpoint,"POST"),false);
+ assert.throws(()=>next.providerAcceptance.reserve(call(records[0])),/unavailable/);
+ next.providerAcceptance.reserve(call(records[2]));assert.deepEqual(records.map(count),[1,1,2]);
+ const badSets=[{...set,version:1},{...set,origins:[endpoint]},{...set,scopes:[records[0],records[0]]},
+   {...set,scopes:[records[0],{...records[1],scopeId:records[0].scopeId}]},
+   {...set,scopes:[records[0],{...records[1],endpoint:records[0].endpoint,model:records[0].model}]},
+   {...set,scopes:[{...records[0],maxRequests:100},records[1]]},{...set,scopes:[records[0]]}];
+ for(const invalid of badSets){provision(invalid);assert.throws(f.load);}
+ provision();const stable=f.load();fs.writeFileSync(f.file,JSON.stringify({...set,scopes:records.map((r,i)=>i===0?{...r,maxOutputTokens:64}:r)}));
+ assert.throws(()=>stable.providerAcceptance.reserve(call(records[2])),/record changed/);
+ assert.deepEqual(records.map(count),[1,1,2]);
+});

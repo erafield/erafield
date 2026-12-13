@@ -31,7 +31,7 @@ function waitForOwnedListener(server, timeoutMs = 10000) {
 }
 
 function startDesktop({ app, env = process.env, platform = process.platform,
-  configureBeforeReady = () => {}, prepareShell = async () => {}, verifyGeography, startServer, createWindow, onFatal }) {
+  configureBeforeReady = () => {}, prepareShell = async () => {}, verifyGeography, startServer, prepareWindow = null, createWindow, onFatal }) {
   // Electron requires this to be synchronous and before ready/instance lock.
   const paths = prepareDesktopProfile(app, { env, platform });
   if (!app.requestSingleInstanceLock()) {
@@ -85,6 +85,8 @@ function startDesktop({ app, env = process.env, platform = process.platform,
       closeListener();
       return stopped();
     }
+    if (prepareWindow) await prepareWindow(paths);
+    if (failed || quitting) { closeListener(); return stopped(); }
     window = createWindow(origin, paths);
     await window.loadURL(origin);
     if (failed || quitting) return stopped();

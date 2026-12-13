@@ -113,6 +113,9 @@ import {
 } from "./ScenarioSuggestions.jsx";
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
+import ErafieldCommunityPanel from "./ErafieldCommunityPanel.jsx";
+import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
+import { observeCommunityLocalImports } from "../../runtime/erafieldCommunityLibrary.js";
 
 // Lazy so OpenLayers only loads when the in-game map editor is opened.
 const MapEditor = lazy(() => import("../../Editor/MapEditor.jsx"));
@@ -400,6 +403,7 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
 // 2026-10-14: "restyle this ui so the tabs that are currently on top appear as
 // semi square buttons on a menu on the left side of the screen").
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasIcon from "./AtlasIcon.jsx";
 import { AtlasCollection, AtlasLibraryDossier } from "./AtlasLibrary.jsx";
 import AtlasCover from "./AtlasCover.jsx";
 import AtlasMandate from "./AtlasMandate.jsx";
@@ -407,9 +411,9 @@ import { filterScenarioEra } from "./atlasLibraryModel.js";
 import "./atlasLibrary.css";
 
 const MENU_TABS = Object.freeze([
-  Object.freeze({ id: "games", label: "Games" }),
+  Object.freeze({ id: "games", label: PRIVATE_BUILD ? "Worlds" : "Games" }),
   Object.freeze({ id: "scenarios", label: "Scenarios" }),
-  Object.freeze({ id: "community", label: "Community" }),
+  Object.freeze({ id: "community", label: PRIVATE_BUILD ? "Community Hub" : "Community" }),
   ...(!PRIVATE_BUILD ? [Object.freeze({ id: "lobbies", label: "Lobbies" })] : []),
 ]);
 const MENU_RAIL_WIDTH = "10.5rem";
@@ -1014,7 +1018,7 @@ const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, s
       </button>
       <div className="oh-menu-scenario-body">
         <h3 title={scenario.heroTitle||scenario.name}>{scenario.heroTitle||scenario.name}</h3>
-        <div className="oh-menu-meta" title={scenario.subtitle}>{scenario.subtitle}</div>
+        <div className="oh-menu-meta" title={scenario.subtitle}>{PRIVATE_BUILD?(formatGameDateShort(scenario.startDate,getStoredLanguage())||scenario.startDate||"Undated scenario"):scenario.subtitle}</div>
         {!compact && <div className="oh-menu-scenario-origin">
           <span>{isBuiltIn ? "Built-In" : scenario.hubOrigin?.editedAt ? "Edited copy in your library" : scenario.hubOrigin ? "Community" : scenario.eyebrow || "Scenario"}</span>
           <span>{scenario.gameCount} {scenario.gameCount === 1 ? "game" : "games"}</span>
@@ -1031,12 +1035,12 @@ const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, s
             title={updating||updateIsPrimary ? (updateReason==="unchecked"?UPDATE_UNCHECKED_NOTE:UPDATE_NEWER_TITLE) : undefined}
             type="button"
           >
-            {updating ? <><ButtonIcon kind="working" /> Updating…</> : updateIsPrimary ? <><ButtonIcon kind="update" /> Update</> : <><ButtonIcon kind="play" /> New Game</>}
+            {updating ? <><ButtonIcon kind="working" /> Updating…</> : updateIsPrimary ? <><ButtonIcon kind="update" /> Update</> : <><ButtonIcon kind="play" /> {PRIVATE_BUILD?"New campaign":"New Game"}</>}
           </button>
-          <button type="button" className="oh-tap-row oh-menu-quiet" style={touchFit(themeButtonStyle,touch)} onClick={()=>onEdit(scenario.id)}><ButtonIcon kind="edit" /> Edit</button>
+          {!PRIVATE_BUILD&&<button type="button" className="oh-tap-row oh-menu-quiet" style={touchFit(themeButtonStyle,touch)} onClick={()=>onEdit(scenario.id)}><ButtonIcon kind="edit" /> Edit</button>}
           <details className="oh-menu-scenario-more">
             <summary aria-label={`More for ${scenario.name}`} title={`More for ${scenario.name}`}><ButtonIcon kind="menu" /></summary>
-            <div className="oh-menu-scenario-more-panel">
+            <div className="oh-menu-scenario-more-panel">{PRIVATE_BUILD&&<button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} onClick={event=>{event.currentTarget.closest("details").open=false;onEdit(scenario.id);}}><ButtonIcon kind="edit" /> Edit scenario</button>}
               <button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} onClick={(event)=>{event.currentTarget.closest("details").open=false;onClone(scenario);}}><ButtonIcon kind="clone" /> Clone Scenario</button>
             </div>
           </details>
@@ -1134,9 +1138,10 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
     export: [exporting ? "Exporting…" : "Export", runExport, exporting],
     // A guest's stand-in: the shared game left, as its own Leave leaves it.
     leave: ["Leave the shared game", () => { setCardMenuOpen(false); void leaveSharedGameFromCard(); }, false],
+    delete: ["Delete campaign", () => { setCardMenuOpen(false); onDelete(game); }, false, true],
   };
   // What works on this card (gameCardMenu.js): a guest's stand-in offers only leaving.
-  const cardMenuItems = gameCardActions(game).map((action) => cardMenuItemFor[action]);
+  const cardMenuItems = gameCardActions(game, { canDelete: PRIVATE_BUILD && typeof onDelete === "function" }).map((action) => cardMenuItemFor[action]);
 
   return (
     <article className={"oh-menu-game-card"+(resume?" oh-menu-resume-card":" oh-menu-campaign-row")} data-active={active||undefined} data-menu-open={cardMenuOpen||undefined} data-inspected={inspected||undefined}>
@@ -1149,7 +1154,7 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
       </div>
       <div className="oh-menu-campaign-identity">
         {resume && <div className="oh-menu-kicker">{active?"Current Game":"Continue Playing"}</div>}
-        <h3>{game.country || "No player country"}</h3>
+        <h3>{onInspect&&!resume?<button type="button" className="ef-card-inspect" aria-pressed={inspected} onClick={()=>onInspect(game.id)}>{game.country || "No player country"}</button>:game.country || "No player country"}</h3>
         <div className="oh-menu-meta" title={game.name}>{game.name}</div>
         {!resume && active && <span className="oh-menu-current-label">Current Game</span>}
         {game.archived && <span className="oh-menu-meta">Archived</span>}
@@ -1161,8 +1166,8 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
       {resume && <div className="oh-menu-campaign-counts"><span className="oh-menu-kicker">Events</span><strong data-no-translate>{game.eventCount??0}</strong></div>}
       {resume && <div className="oh-menu-campaign-description" title={game.description}>{game.description || "Playable campaign session."} <span className="oh-menu-meta">· <span>Actions</span> {game.pendingActions??0}</span></div>}
       <div className="oh-menu-campaign-actions">
-        {onInspect && <button type="button" className="ef-button" aria-pressed={inspected} onClick={()=>onInspect(game.id)}>Inspect</button>}
-        <button type="button" className="oh-tap-row oh-menu-primary" onClick={()=>onActivate(game.id)} style={touchFit(themeButtonStyle,touch)}>{resume ? <><ButtonIcon kind="play" /> Resume</> : active ? "Current" : <><ButtonIcon kind="play" /> Play</>}</button>
+        <button type="button" className="oh-tap-row oh-menu-primary" onClick={()=>onActivate(game.id)} style={touchFit(themeButtonStyle,touch)}>{resume ? <><ButtonIcon kind="play" /> {PRIVATE_BUILD?"Resume campaign":"Resume"}</> : active ? "Current" : <><ButtonIcon kind="play" /> Play</>}</button>
+        {onInspect&&resume&&<button type="button" className="ef-button" aria-pressed={inspected} onClick={()=>onInspect(game.id)}>View details</button>}
                 <div style={{ flex: "0 0 auto", position: "relative" }}>
           <button
             ref={cardMenuButtonRef}
@@ -1204,11 +1209,12 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
                 zIndex: 4,
               }}
             >
-              {cardMenuItems.map(([label, run, working]) => (
+              {cardMenuItems.map(([label, run, working, destructive]) => (
                 <button
                   key={label}
                   className="oh-tap-row"
-                  disabled={exporting}
+                  data-destructive={destructive||undefined}
+                  disabled={exporting||busy}
                   onClick={() => { setHoveredMenuItem(null); run(); }}
                   onFocus={() => setHoveredMenuItem(label)}
                   onBlur={() => setHoveredMenuItem(null)}
@@ -1220,8 +1226,9 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
                     background:
                       working || hoveredMenuItem === label ? "rgba(255,255,255,0.16)" : "transparent",
                     border: "none",
+                    borderTop: destructive ? "1px solid rgba(248,113,113,.25)" : "none",
                     borderRadius: 0,
-                    color: working || hoveredMenuItem === label ? "#fff" : "rgba(248,250,252,0.82)",
+                    color: destructive ? "#fecaca" : working || hoveredMenuItem === label ? "#fff" : "rgba(248,250,252,0.82)",
                     cursor: working ? "progress" : undefined,
                     justifyContent: "flex-start",
                     minWidth: "8rem",
@@ -2038,7 +2045,7 @@ const EditorDrawer = ({
   );
 };
 
-const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen }) => {
+const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen, qaCommunityController=null, accountController=null }) => {
   const {
     activeGame,
     activeGameId,
@@ -2052,6 +2059,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     selectedScenarioId,
   } = useLibraryState();
   const [activeTab, setActiveTab] = useState("games");
+  // Explicit disposable preview composition only. No ambient service, token or fetch.
+  const [cabinetCloud,setCabinetCloud] = useState(null);
+  const cloudController=PRIVATE_BUILD&&!accountController?qaCommunityController:null;
+  const openCabinetCloud=(gameId=null)=>{setGameInspectId(null);setScenarioInspectId(null);setCabinetCloud({gameId});};
+  const backToLocalCampaigns=()=>setCabinetCloud(null);
+  const selectLibraryTab=tab=>{setGameInspectId(null);setScenarioInspectId(null);if(tab==="games")setCabinetCloud(null);setActiveTab(tab);};
+  useEffect(()=>cloudController?observeCommunityLocalImports(cloudController,()=>refreshLibraryCatalog({force:true})):undefined,[cloudController]);
   // The history of the game's updates, opened from the menu's mark (updates/UpdateHistory.jsx).
   const [historyOpen, setHistoryOpen] = useState(false);
   const [gameSearch, setGameSearch] = useState(() => gameShelfMemory.search);
@@ -2121,7 +2135,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   _enterActiveGame = enterActiveGame;
   // Bridge for outside callers: open the main menu on a library tab.
   _openLibraryTab = (tab) => {
-    setActiveTab(PRIVATE_BUILD && tab === "lobbies" ? "games" : tab);
+    selectLibraryTab(PRIVATE_BUILD && tab === "lobbies" ? "games" : tab);
     if (!menuOpenDefault) setMenuOverGame(true);
     setMenuOpen(true);
   };
@@ -2951,13 +2965,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       : `Delete the game "${name}"? You can restore it from Recently deleted for ${trash.keepDays} days.`);
 
   const handleGameDelete = async (game) => {
-    if (!game?.canDelete) return;
+    if (isBusy || !game?.canDelete || game.standIn || !window.confirm(gameDeleteQuestion(game.name))) return;
     setEditorError(null);
     setIsBusy(true);
     try {
       const wasOpen = game.id === activeGameId && hasEnteredGame();
       await removeGame(game.id);
       if (wasOpen) leaveGame();
+      setGameInspectId(current=>current===game.id?null:current);
       refreshTrash();
     } catch (nextError) {
       setEditorError(nextError.message);
@@ -4069,7 +4084,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // Country picker resolution: in the Apply-&-Play flow update the active game;
   // in the normal "New Game" flow create a new game.
-  const choosePlayCountry = async (countryCode, difficulty) => {
+  const choosePlayCountry = async (countryCode, difficulty, displayCurrency) => {
     const gid = playGameId;
     setCountryPicker(null);
     setCustomRegionData(null); setPickerOwnerOverrides(null); setPickerColors(null); setPickerBackground(null);
@@ -4078,7 +4093,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setMenuOpen(false);
     try {
       const canonicalCountry = toCountryName(countryCode);
-      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
+      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null), ...(displayCurrency ? { economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) } : null) };
       if (Object.keys(gamePatch).length) {
         await saveGame(gid, { gamePatch });
       }
@@ -4113,7 +4128,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     }
     const countryCode = draft?.countryCode || "";
     if (playGameId) {
-      await choosePlayCountry(countryCode, difficultyId);
+      await choosePlayCountry(countryCode, difficultyId, pickerEconomicCurrency);
     } else {
       await startGameForCountry(countryPicker, countryCode, difficultyId, pickerEconomicCurrency);
     }
@@ -4253,14 +4268,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const tabActions = activeTab === "community" ? [] : activeTab === "lobbies" ? [
+  const tabActions = activeTab === "games" && cloudController && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
     activeTab === "scenarios"
       ? { icon: "import", label: "Import Scenario", phoneLabel: "Import Scenario", run: () => importScenarioInputRef.current?.click() }
-      : { icon: "import", label: "Import Game", phoneLabel: "Import Game", run: () => importGameInputRef.current?.click() },
+      : { icon: "import", label: PRIVATE_BUILD?"Import campaign":"Import Game", phoneLabel: PRIVATE_BUILD?"Import campaign":"Import Game", run: () => importGameInputRef.current?.click() },
     ...(activeTab === "scenarios" ? [{ icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
+    ...(activeTab === "games" && cloudController ? [{ icon: "import", label: "Cloud saves", run: ()=>openCabinetCloud(), disabled: isBusy }] : []),
+    ...(PRIVATE_BUILD && activeTab === "games" ? [{ icon: "create", label: "New campaign", run: ()=>selectLibraryTab("scenarios"), primary: true }] : []),
   ];
 
   return (
@@ -4279,12 +4296,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             display: "flex",
             fontFamily: "sans-serif",
             gap: "0.45rem",
-            left: `calc(3.8rem + ${SAFE_LEFT})`,
+            left: PRIVATE_BUILD ? `calc(var(--ef-top-hud-height) + 0.5rem + ${SAFE_LEFT})` : `calc(3.8rem + ${SAFE_LEFT})`,
             position: "fixed",
             top: TOP_BAR_OFFSET,
             zIndex: 9996,
           }}
         >
+          {!PRIVATE_BUILD && (
           <div
             style={{
               ...surfaceStyle,
@@ -4309,8 +4327,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               <div style={{ color: "rgba(226,226,229,0.42)", fontSize: "0.6rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summaryText}</div>
             </div>
           </div>
+          )}
           <button
             onClick={exitToMenu}
+            aria-label="Exit Game"
+            className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-exit"].join(" ") : undefined}
             title="Leave this game and return to the main menu"
             type="button"
             style={{
@@ -4322,10 +4343,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               height: "2.85rem",
               minHeight: "2.85rem",
               padding: "0 0.85rem",
-              ...(PRIVATE_BUILD ? { flexShrink: 0, whiteSpace: "nowrap" } : null),
+              ...(PRIVATE_BUILD ? { flexShrink: 0, whiteSpace: "nowrap", width:"var(--ef-top-hud-height)", height:"var(--ef-top-hud-height)",minHeight:0, padding:0 } : null),
             }}
           >
-            ⌂ Exit Game
+            {PRIVATE_BUILD ? <AtlasIcon name="exit" /> : <>⌂ Exit Game</>}
           </button>
         </div>
       )}
@@ -4542,7 +4563,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       </span>
                     </div>
                     <div style={{ fontWeight: 800, fontSize: isMobile ? "1.1rem" : "1.3rem", marginTop: "0.2rem", letterSpacing: "-0.01em" }}>
-                      {pickerTab === "group" ? "Play as a group" : PRIVATE_BUILD ? "The Seat of Power" : "Choose your country"}
+                      {pickerTab === "group" && pickerOffersGroups ? "Play as a group" : pickerTab === "faction" || pickerTab === "group" ? "Create faction" : PRIVATE_BUILD ? "The Seat of Power" : "Choose your country"}
                     </div>
                   </div>
 
@@ -4578,6 +4599,24 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       <button
                         type="button"
                         className="oh-tap-row"
+                        onClick={() => setPickerTab("faction")}
+                        style={touchFit({
+                          ...themeButtonStyle,
+                          border: "none",
+                          borderRadius: 7,
+                          fontSize: "0.8rem",
+                          fontWeight: 700,
+                          background: pickerTab === "faction" ? "rgba(255,255,255,0.14)" : "transparent",
+                          color: pickerTab === "faction" ? "#fff" : "rgba(255,255,255,0.6)",
+                          padding: "0.4rem 0.85rem",
+                        }, touch)}
+                      >
+                        Create faction
+                      </button>
+                      {pickerOffersGroups && (
+                      <button
+                        type="button"
+                        className="oh-tap-row"
                         onClick={() => setPickerTab("group")}
                         style={touchFit({
                           ...themeButtonStyle,
@@ -4592,6 +4631,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       >
                         Play as a group
                       </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -4642,10 +4682,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       onCancel={() => { closeCountryPicker(); setPickerTab("country"); }}
                     />
                   </div>
-                ) : pickerTab === "group" && !playGameId ? (
+                ) : (pickerTab === "faction" || pickerTab === "group") && !playGameId ? (
                   <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflowY: "auto" }}>
                     <FactionCreator
-                      mode="group"
+                      mode="faction"
                       regionsGeojson={customRegionData}
                       ownerOverrides={pickerOwnerOverrides}
                       customBackground={pickerBackground}
@@ -4936,7 +4976,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     aria-current={activeTab === tab.id ? "page" : undefined}
                     data-oh-theme-nav=""
                     className="oh-tap-row"
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => selectLibraryTab(tab.id)}
                     style={touchFit({
                       ...themeButtonStyle,
                       background: activeTab === tab.id ? "var(--oh-grey-selected)" : "rgba(255,255,255,0.04)",
@@ -4957,7 +4997,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               </div>
             </div>
           ) : (
-            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={setActiveTab} />
+            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={selectLibraryTab} />
           )}
 
           <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
@@ -4977,8 +5017,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 }}
               >
                 <div className="oh-menu-heading"><h1 style={{ color: "#fff", fontSize: "1.42rem", fontWeight: 800, letterSpacing: "-0.03em", margin: 0, minWidth: 0 }}>
-                  {PRIVATE_BUILD && activeTab === "games" ? "The Cabinet" : PRIVATE_BUILD && activeTab === "scenarios" ? "The Scenario Atlas" : MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
-                </h1>{activeTab==="games"?<div className="oh-menu-meta">Your campaigns, in one place</div>:activeTab==="scenarios"?<div className="oh-menu-meta">Build worlds. Start new campaigns.</div>:null}</div>
+                  {MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
+                </h1>{activeTab==="games"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Your ongoing histories, in one place.":"Your campaigns, in one place"}</div>:activeTab==="scenarios"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Choose a starting point. Make history your own.":"Build worlds. Start new campaigns."}</div>:PRIVATE_BUILD&&activeTab==="community"?<div className="oh-menu-meta">Discover new histories, made by the community.</div>:null}</div>
                 <div className="oh-menu-header-actions" style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.55rem", justifyContent: "flex-end" }}>
                   {tabActions.map(({ icon, label, run, disabled, primary }) => (
                     <button key={label} className={"oh-tap-row"+(primary?" oh-menu-primary":"")} disabled={disabled} onClick={run} style={touchFit({ ...themeButtonStyle, flexShrink: 0 }, touch)} type="button">
@@ -5020,17 +5060,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {activeTab === "lobbies" ? (
+            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New campaign"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
             ) : activeTab === "community" ? (PRIVATE_BUILD ? (
-              <section className="ef-panel" style={{padding:"2rem",maxWidth:"64rem"}}>
-                <h2 className="ef-heading">Community archive</h2>
-                <p>Independent community services are not active in this private build.</p>
-                <p className="ef-caption">Your local scenarios and supported file imports remain available in the Scenario Atlas.</p>
-                <button type="button" className="ef-button" data-variant="primary" onClick={()=>setActiveTab("scenarios")}>Open Scenario Atlas</button>
-              </section>
+              <ErafieldCommunityPanel qaController={cloudController} localScenarios={scenarios} localGames={games} shellHosted headingProvided={!isMobile} accountController={PRIVATE_BUILD&&!qaCommunityController?accountController:null} onOpenScenarios={()=>selectLibraryTab("scenarios")} onOpenGames={()=>selectLibraryTab("games")} />
             ) : (
               // The Community tab's browse grid has the library's template
               // (communityHub.jsx COMMUNITY_GRID_TEMPLATE), which cannot be
@@ -5039,7 +5074,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 <CommunityPanel fullPage onPlay={handleScenarioPlay} />
               </Suspense>
             )) : activeTab === "games" ? (
-              <>
+              cloudController && cabinetCloud ? <ErafieldCommunityWorkbench key="cabinet-cloud" controller={cloudController} cabinetOnly initialUploadGameId={cabinetCloud.gameId} onOpenGames={backToLocalCampaigns} /> : <>
               {loaded && visibleGames.length === 0 && archivedGames.length === 0 ? (
                 <div className="oh-menu-empty" style={{ alignItems: "flex-start", display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "15rem", textAlign: "left" }}>
                   <img alt="" src="/logo.png" style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
@@ -5059,7 +5094,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               ) : (
                 <>
                   {continueGames.length > 0 && (
-                    <MenuRow description="Pick up exactly where you left off." icon="▶" title="Continue Playing" layout="continue">
+                    <MenuRow description="Pick up exactly where you left off." icon="▶" title={PRIVATE_BUILD?"Continue your world":"Continue Playing"} layout="continue">
                       {continueGames.map((game, index) => (
                         <GameCard resume={index === 0} onInspect={PRIVATE_BUILD ? setGameInspectId : undefined} inspected={game.id===gameInspectId} key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
                       ))}
@@ -5067,8 +5102,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   )}
                   <LibraryCollection
                     kind="game"
-                    dossier={PRIVATE_BUILD && inspectedGame ? <AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} /> : null}
-                    title="Campaign library"
+
+                    title={PRIVATE_BUILD?"Your worlds":"Campaign library"}
                     description="Select a campaign to inspect or continue it."
                     emptyText={gameSearch ? "No games match your search." : "No games in this view."}
                     controls={(
@@ -5127,8 +5162,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   </MenuRow>
                 )}
                 <LibraryCollection
-                  dossier={PRIVATE_BUILD && inspectedScenario ? <AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New Game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} /> : null}
-                  title="Scenario Library"
+
+                  title={PRIVATE_BUILD?"Scenario library":"Scenario Library"}
                   description="Your authored scenarios and imported worlds."
                   emptyText={scenarioSearch ? "No scenarios match your search." : "No scenarios in this view."}
                   controls={(

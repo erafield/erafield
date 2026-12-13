@@ -10,6 +10,7 @@ import { ASSEMBLY_BLOCKER, packagingBlockers } from "../scripts/erafield-package
 import { releaseBlockers } from "../scripts/erafield-release-preflight.mjs";
 import refuseSourcePackaging from "../scripts/erafield-before-pack.cjs";
 import profile from "../electron/erafieldDesktopProfile.cjs";
+import * as payloadStage from "../scripts/erafield-payload-stage.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const read = f => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
@@ -63,7 +64,7 @@ test("the supplied logo derivative is local and byte-pinned", () => {
   assert.equal(icon.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
   assert.equal(icon.readUInt32BE(16), 256);
   assert.equal(icon.readUInt32BE(20), 256);
-  assert.equal(createHash("sha256").update(icon).digest("hex"), "41540434846a6ebd8dd9c5c3d69456eca6c292a56cece688663a41bd559962f3");
+  assert.equal(createHash("sha256").update(icon).digest("hex"), "8540b6ebd6a87bececa0e55d06eccf35e6c009abd1d66d71770859c4ba74a573");
   assert.ok(pkg.build.files.includes("build-erafield/icon.png"));
   assert.match(read("electron/erafieldDesktopRuntime.cjs"), /icon: loadDesktopIcon\(appRoot, nativeImage\)/);
   assert.match(read("electron/erafieldDesktopShell.cjs"), /path\.join\(appRoot, "build-erafield", "icon\.png"\)/);
@@ -72,16 +73,28 @@ test("the supplied logo derivative is local and byte-pinned", () => {
 test("package file plan includes candidate modules and provenance, excludes legacy runtime and saves", () => {
   const files = pkg.build.files;
   for (const f of ["LICENSE", "ERAFIELD_IMPORT.md", "docs/ERAFIELD_UPSTREAM_RECONCILIATION.md",
-    "server/**", "!server/data/**", "!server/**/*.test.js", "!server/seed/default/cover-image.bin",
+    "server/**", "!server/data/**", "!server/**/*.test.js",
     "dist/**", "!dist/screenshots/**", "!dist/screenshot.png", "!dist/engine.html",
     "!dist/assets/**/*.pmtiles", "!dist/assets/**/*.geojson", "!dist/assets/cities-seed.json",
     "electron/erafieldDesktopMain.cjs", "electron/erafieldDesktopRuntime.cjs", "electron/erafieldDesktopGate.cjs", "electron/erafieldDesktopBoot.cjs",
     "electron/erafieldDesktopProfile.cjs", "electron/erafieldDesktopShell.cjs", "electron/erafieldDesktopGeography.mjs",
     "electron/erafieldRendererIdentity.mjs", "electron/erafield-desktop-geography.json",
+    "electron/erafieldAccountStatusBridge.mjs", "electron/erafieldAccountStatusPreload.cjs", "src/runtime/erafieldAccountController.js",
+    "electron/erafieldAccountSignInDialog.mjs", "electron/erafieldAccountSignInPreload.cjs", "electron/erafieldAccountSignIn.html",
+    "electron/erafieldNativeContentBridge.mjs",
     "electron/zoomKeys.cjs", "scripts/erafield-desktop-assets.mjs", "scripts/map-assets.json",
     "fmg/dist/**", "package.json"]) assert.ok(files.includes(f), f);
   for (const f of ["electron/**", "electron/bootstrap.cjs", "electron/main.cjs", "electron/speech/**",
     "scripts/fetch-map-assets.mjs", "server/data/**", "public/**", "src/**", "electron/erafieldEngineeringMain.cjs", "electron/erafieldEngineeringGate.cjs"]) assert.ok(!files.includes(f), f);
+  assert.ok(!files.includes("!server/seed/default/cover-image.bin"), "the authored cover is a required reviewed payload input");
+  const source = JSON.parse(read("server/seed/default/MODERN_DAY_SOURCE.json"));
+  const cover = source.sourceFiles.find(row => row.path === "assets/cover-image.bin");
+  const bytes = fs.readFileSync(path.join(ROOT,"server/seed/default/cover-image.bin"));
+  assert.equal(bytes.length,cover.bytes);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"),cover.sha256);
+  const { requiredPayloadSourcePaths } = payloadStage;
+  const required = requiredPayloadSourcePaths(ROOT);
+  for (const p of ["server/seed/default/cover-image.bin","server/seed/default/MODERN_DAY_SOURCE.json","server/seed/default/LICENSE.txt"]) assert.ok(required.has(p),p);
   assert.equal(pkg.build.extraResources, undefined);
   assert.equal(pkg.build.extraFiles, undefined);
 });

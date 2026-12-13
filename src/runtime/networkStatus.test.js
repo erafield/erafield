@@ -62,11 +62,12 @@ test("offline, the map draws the bundled relief and asks no remote tile server",
   const branch = world.slice(world.indexOf("  if (offline) {"), world.indexOf("// The scenario's basemap is the basemap"));
   assert.match(branch, /"offline-relief": \{/);
   assert.doesNotMatch(branch, /arcgis|amazonaws|terrain-source|ohbase/, "the offline style names no remote source");
-  assert.match(world, /buildWorldStyle\(\s*effectiveBasemap,[\s\S]*?terrainEnabled,\s*!online,\s*\)/);
+  assert.match(world, /buildWorldStyle\(\s*effectiveBasemap,[\s\S]*?terrainEnabled,\s*!online,\s*nativeEarth \? physicalAtlas : null,\s*\)/);
+  assert.match(branch, /if \(physicalAtlas\) return buildPhysicalAtlasStyle\(physicalAtlas, new URL\(mapArchiveUrl\("physical-relief"\), window\.location\.href\)\.href, new URL\(mapArchiveUrl\("overture-physical"\), window\.location\.href\)\.href\)/);
   // A connectivity change remounts the map, as a basemap change does: swapped in
   // place, the style diff dropped the political layers the React tree had added.
   assert.match(world, /const connectivityKey = online \? "" : ":offline";/);
-  assert.match(world, /: `\$\{basemapRenderKey\}\$\{connectivityKey\}`;/);
+  assert.match(world, /: `\$\{basemapRenderKey\}\$\{connectivityKey\}`\) \+ appearanceKey;/);
   // Every tile the style can ask for below its maxzoom is in the bundle.
   for (let z = 0; z <= 3; z += 1) {
     for (let y = 0; y < 2 ** z; y += 1) {

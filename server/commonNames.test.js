@@ -6,6 +6,7 @@
 // since revision 2; these are the older worlds that kept the formal ones
 // (server/commonNames.js), and what bringing them across must and must not do.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -15,7 +16,7 @@ import { after, test } from "node:test";
 import {
   COMMON_NAMES_SCHEMA,
   KEPT_FORMAL_NAMES,
-  commonNameRenames,
+  LEGACY_COMMON_NAME_RENAMES,
   migrateToCommonNames,
   needsCommonNames,
   scenarioPredatesCommonNames,
@@ -25,7 +26,7 @@ import { OWNER_SCHEMA } from "./ownerMigration.js";
 const SERVER_DIR = path.dirname(url.fileURLToPath(import.meta.url));
 const readJson = (file) => JSON.parse(readFileSync(file, "utf-8"));
 const SEED_WORLD = readJson(path.join(SERVER_DIR, "seed", "default", "world.json"));
-const RENAMES = commonNameRenames(SEED_WORLD);
+const RENAMES = LEGACY_COMMON_NAME_RENAMES;
 
 // An older Modern Day world: the hand-drawn map before revision 2, its
 // countries under their formal names with their own colours.
@@ -48,18 +49,20 @@ const olderWorld = (extra = {}) => ({
 // The colours the owner's copy read: the seed's palette, keyed by common names.
 const SEED_COLORS = { Spain: [193, 166, 110], France: [77, 120, 147], Algeria: [183, 154, 117] };
 
-test("the renames are the seed's former names, less the United States'", () => {
+test("the exact historical rename table retains the original common names, less the United States", () => {
   const table = new Map(RENAMES);
   assert.equal(table.get("Kingdom of Spain"), "Spain");
   assert.equal(table.get("French Republic"), "France");
   assert.equal(table.get("Russian Federation"), "Russia");
   assert.ok(KEPT_FORMAL_NAMES.includes("United States of America"));
   assert.equal(table.has("United States of America"), false, "the owner: leave the US's name as it is");
-  assert.ok(RENAMES.length > 150, `${RENAMES.length} renames`);
-  for (const [formal, common] of RENAMES) {
-    assert.ok(SEED_WORLD.polityOverrides[common], `${common} is a country of the seed`);
-    assert.equal(SEED_WORLD.polityOverrides[formal], undefined, `${formal} is not`);
-  }
+  assert.equal(RENAMES.length, 162);
+  assert.equal(createHash("sha256").update(JSON.stringify(RENAMES)).digest("hex"), "5fc8782088e0c48725eba82929c94689bceec0edd0e0b4104220e9be69545dc4");
+  assert.equal(new Set(RENAMES.map(row => row[0])).size, RENAMES.length);
+  assert.equal(needsCommonNames(SEED_WORLD), false);
+  assert.ok(SEED_WORLD.polityOverrides["Kingdom of Spain"]);
+  assert.ok(SEED_WORLD.polityOverrides["French Republic"]);
+  assert.ok(SEED_WORLD.polityOverrides["Russian Federation"]);
 });
 
 test("an older world takes the common names, and everything keyed by them follows", () => {

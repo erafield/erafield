@@ -15,7 +15,7 @@
 [data-erafield-council] .oh-advisor-recipient-trigger { flex-basis:100%; color:var(--ef-text); }
 [data-erafield-council] .oh-advisor-add-contact { flex:1 1 auto; color:var(--ef-text-secondary); }
 .ef-council-search { display:flex; flex-direction:column; gap:.3rem; padding:.45rem 0; flex:none; }
-.ef-council-search input { min-width:0; width:100%; box-sizing:border-box; background:var(--ef-surface-inset); color:var(--ef-text); border:1px solid var(--ef-border); border-radius:var(--ef-radius); font:inherit; font-size:.8rem; padding:.45rem .55rem; }
+.ef-council-search input { min-width:0; width:100%; box-sizing:border-box; background:var(--ef-surface-inset); color:var(--ef-text); border:1px solid var(--ef-border); border-radius:var(--ef-radius-control); font:inherit; font-size:.8rem; padding:.45rem .55rem; }
 .ef-council-search[hidden] { display:none; }
 .ef-council-section { color:var(--ef-text-muted); font:600 .68rem/1.4 var(--ef-font-ui); padding:.55rem .4rem .2rem; }
 [data-erafield-council] .oh-advisor-contact-name { white-space:normal; overflow-wrap:anywhere; color:var(--ef-text); }

@@ -120,6 +120,12 @@ test("independent startup orders profile, lock, geography, server and window", a
   assert.deepEqual(f.calls, ["name","userData","sessionData","id","lock","ready","geography","server","window","load:"+ORIGIN,"show"]);
 });
 
+test("optional connected factory is invoked only after listener ownership and before window", async t => {
+  const good=lifecycle(t);good.options.prepareWindow=async paths=>{assert.equal(paths.data,good.env.OH_DATA_DIR);good.calls.push("connected-factory");};
+  assert.equal((await startDesktop(good.options)).started,true);assert.ok(good.calls.indexOf("server")<good.calls.indexOf("connected-factory"));assert.ok(good.calls.indexOf("connected-factory")<good.calls.indexOf("window"));
+  const wrong=lifecycle(t,{server:listener({port:4181})});wrong.options.prepareWindow=async()=>assert.fail("wrong listener admitted");assert.equal((await startDesktop(wrong.options)).started,false);
+});
+
 test("second instance or geography rejection never imports the server", async t => {
   const f = lifecycle(t, { lock: false });
   assert.equal((await startDesktop(f.options)).reason, "already-running");

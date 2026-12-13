@@ -15,6 +15,7 @@
 import GeoJSON from "ol/format/GeoJSON";
 import COUNTRY_NAMES from "../runtime/generated/countryNames.js";
 import { worldFileUrl } from "../runtime/worldFiles.js";
+import { loadNativeGeography } from "../runtime/nativeGeography.js";
 
 // Every build reads the seed from its own /assets folder (runtime/worldFiles.js):
 // the desktop's is fetched at first launch (scripts/fetch-map-assets.mjs), the
@@ -27,7 +28,7 @@ export const WORLD_MAP_KIND = "fault-lines";
 export const LEGACY_MAP_KIND = "modern-day";
 const SEED_URLS = {
   [WORLD_MAP_KIND]: "/api/runtime/earlier-maps/fault-lines-2014-v1",
-  [LEGACY_MAP_KIND]: "/api/scenarios/default/assets/regionsGeojson",
+  [LEGACY_MAP_KIND]: SEED_URL,
 };
 export const SEEDED_KINDS = ["import-world", WORLD_MAP_KIND, LEGACY_MAP_KIND];
 export const seedUrlOf = (kind) => SEED_URLS[kind] || SEED_URL;
@@ -36,6 +37,14 @@ export const seedUrlOf = (kind) => SEED_URLS[kind] || SEED_URL;
 // Returns [] and warns if the seed asset is missing (run the extract script).
 export const loadSeedFeatures = async ({ signal, url = SEED_URL } = {}) => {
   let res;
+  let nativeCollection=null;
+  if(url===SEED_URL){
+    const native=await loadNativeGeography();
+    if(signal?.aborted)throw signal.reason;
+    // The converter releases its array entries; do not mutate the shared source.
+    nativeCollection={...native.collection,features:native.collection.features.slice()};
+  }
+  if(!nativeCollection){
   try {
     res = await fetch(url, { signal });
   } catch (err) {
@@ -45,11 +54,12 @@ export const loadSeedFeatures = async ({ signal, url = SEED_URL } = {}) => {
   if (!res.ok) {
     console.warn(
       `[editor] ${url} not found (${res.status}). ` +
-        "Run: node scripts/extract-regions.mjs",
+        "Verify the local native geography pack.",
     );
     return [];
   }
-  const fc = await res.json();
+  }
+  const fc = nativeCollection ?? await res.json();
   const fmt = new GeoJSON();
   const opts = { dataProjection: "EPSG:4326", featureProjection: "EPSG:3857" };
 

@@ -230,6 +230,10 @@
 .ef-letter-toolbar {justify-content:space-between;margin-bottom:.5rem;color:var(--ef-text-secondary);font-size:.72rem}
 [data-ef-correspondence] [data-ef-letter-mode] {background:var(--ef-surface-inset)!important}
 [data-ef-correspondence] [data-ef-letter-mode] textarea[aria-label="Diplomatic message"] {background:var(--ef-bg)!important;border-color:var(--ef-border)!important;color:var(--ef-text)!important;font-family:var(--ef-font-ui)!important;min-width:0}
+[data-ef-correspondence] .ef-correspondence-tab {border-color:var(--ef-border)!important;background:var(--ef-surface)!important;color:var(--ef-text-secondary)!important;border-radius:var(--ef-radius)!important;font-family:var(--ef-font-ui)!important}
+[data-ef-correspondence] .ef-correspondence-tab[aria-pressed=true] {border-color:var(--ef-accent)!important;background:var(--ef-selection)!important;color:var(--ef-accent)!important}
+[data-ef-correspondence] .oh-diplomacy-search {border-color:var(--ef-border);background:var(--ef-bg);color:var(--ef-text);border-radius:var(--ef-radius);font-family:var(--ef-font-ui)}
+[data-ef-correspondence] [data-ef-letter-mode=false] textarea[aria-label="Diplomatic message"] {max-height:min(4.5rem,max(2.75rem,calc(var(--oh-app-height,100vh)*.25)))!important;resize:none!important}
 [data-ef-correspondence] [data-ef-letter-mode=true] {max-height:70%;overflow:auto}
 [data-ef-correspondence] [data-ef-letter-mode=true] div:has(> textarea[aria-label="Diplomatic message"]) {flex-wrap:wrap;justify-content:flex-end}
 [data-ef-correspondence] [data-ef-letter-mode=true] textarea[aria-label="Diplomatic message"] {flex:1 1 100%!important;order:-1;height:min(19rem,max(3.5rem,calc(var(--oh-app-height,100vh)*.32)))!important;max-height:none!important;resize:vertical!important;}

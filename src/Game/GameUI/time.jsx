@@ -2,22 +2,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./eventsWorkspace.css";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasIcon from "./AtlasIcon.jsx";
 import HorizonChooser from "./HorizonChooser.jsx";
 import { createEventFlagLookup, eventMatchesSearch, eventReaderMode } from "./eventsWorkspace.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import dayjs from "dayjs";
 import advancedFormat from "dayjs/plugin/advancedFormat";
 import {
-    PMTILES_ARCHIVES,
     getNationFlags,
-    decodeVectorTile,
-    getPmtilesArchive,
     getPrimedScenarioRegionCatalog,
     loadCountryNames,
     loadRegionCatalog,
     loadRollbackSnapshot,
     loadRollbackSnapshotIndex,
 } from "../../runtime/assets.js";
+import { loadNativeGeography } from "../../runtime/nativeGeography.js";
 import { undoableTurns } from "../../runtime/turnCommit.js";
 import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
 import { HELD_TURN, PARKED_TURN_STALE_NOTE, discardHeldTurn, discardParkedTurn, getHeldTurn, getParkedTurn, isResponseBodyNote } from "../AI/simulationStatus.js";
@@ -62,7 +61,6 @@ import {
     deriveEventFocusBounds,
     deriveEventLinks,
     mergeFeatureParts,
-    tileGeometryParts,
 } from "./eventFocus.js";
 import { setWorldStateOverride } from "../Map/useWorldState.js";
 import { getUnitById, setUnitsOverride } from "../Map/unitsController.js";
@@ -352,95 +350,33 @@ const buildEventLookup = (events) => new Map((events ?? []).map((event) => [even
 let regionBoundsPromise = null;
 let countryBoundsPromise = null;
 
-// Bounds for every feature in an archive's overview tile (0/0/0 — the tile the
-// game already treats as the complete country/region catalog), keyed by the id
-// the events refer to. Rings are kept apart until the merge so an outlying
-// island can be told from the mainland and dropped (see mergeFeatureParts).
-const loadFeatureBounds = async (archiveUrl, layerName, keyResolvers) => {
-    const pmtiles = getPmtilesArchive(archiveUrl);
-    const tileData = await pmtiles.getZxy(0, 0, 0);
-    if (!tileData?.data) {
-        return new Map();
-    }
-
-    const tile = await decodeVectorTile(tileData.data);
-    const layer = tile.layers[layerName];
-    if (!layer) {
-        return new Map();
-    }
-
-    const extent = layer.extent || 4096;
-    const partsByKey = new Map();
-
-    for (let index = 0; index < layer.length; index += 1) {
-        const feature = layer.feature(index);
-        const props = feature.properties ?? {};
-        const key = keyResolvers
-        .map((resolver) => resolver(props))
-        .find((candidate) => candidate != null && String(candidate).trim() !== "");
-
-        if (!key) {
-            continue;
+// Event camera frames every canonical region and geographic group, including
+// small territories omitted by simplified overview tiles. Political resolution
+// remains save-aware in buildFocusContext.
+let nativeBoundsPromise=null;
+const loadNativeBounds=()=>{
+  if(!nativeBoundsPromise){
+    const request=loadNativeGeography().then(({collection})=>{
+      const regions=new Map(),groups=new Map();
+      for(const f of collection.features){
+        const p=f.properties,g=f.geometry,polys=g.type==="Polygon"?[g.coordinates]:g.coordinates,parts=[];
+        for(const polygon of polys){const ring=polygon[0];if(!ring?.length)continue;let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity,area=0;
+          for(let i=0;i<ring.length;i++){const [x,y]=ring[i],[nx,ny]=ring[(i+1)%ring.length];w=Math.min(w,x);e=Math.max(e,x);s=Math.min(s,y);n=Math.max(n,y);area+=x*ny-nx*y;}
+          if(e-w>180){w=Infinity;e=-Infinity;for(const [x] of ring){const lon=x<0?x+360:x;w=Math.min(w,lon);e=Math.max(e,lon);}}
+          parts.push({bounds:[[w,s],[e,n]],weight:Math.max(Math.abs(area)/2,1e-12)});
         }
-
-        const parts = tileGeometryParts(feature.loadGeometry(), extent);
-        if (parts.length === 0) {
-            continue;
-        }
-
-        const normalizedKey = String(key);
-        const bucket = partsByKey.get(normalizedKey);
-        if (bucket) {
-            bucket.push(...parts);
-        } else {
-            partsByKey.set(normalizedKey, parts);
-        }
-    }
-
-    const boundsLookup = new Map();
-    for (const [key, parts] of partsByKey) {
-        const bounds = mergeFeatureParts(parts);
-        if (bounds) {
-            boundsLookup.set(key, bounds);
-        }
-    }
-
-    return boundsLookup;
+        const bounds=mergeFeatureParts(parts);if(bounds)regions.set(p.id,bounds);
+        if(!groups.has(p.gid0))groups.set(p.gid0,[]);groups.get(p.gid0).push(...parts);
+      }
+      const countries=new Map();for(const [code,parts] of groups){const bounds=mergeFeatureParts(parts);if(bounds)countries.set(code,bounds);}
+      return {regions,countries};
+    });
+    nativeBoundsPromise=request;request.catch(()=>{if(nativeBoundsPromise===request)nativeBoundsPromise=null;});
+  }
+  return nativeBoundsPromise;
 };
-
-const loadRegionBounds = async () => {
-    if (!regionBoundsPromise) {
-        regionBoundsPromise = loadFeatureBounds(
-            PMTILES_ARCHIVES.regions,
-            "regions",
-            [
-                (props) => props?.GID_1,
-                                                (props) => props?.gid_1,
-                                                (props) => props?.HASC_1,
-                                                (props) => props?.fid,
-            ],
-        );
-    }
-
-    return regionBoundsPromise;
-};
-
-const loadCountryBounds = async () => {
-    if (!countryBoundsPromise) {
-        countryBoundsPromise = loadFeatureBounds(
-            PMTILES_ARCHIVES.countries,
-            "countries",
-            [
-                (props) => props?.GID_0,
-                                                 (props) => props?.gid_0,
-                                                 (props) => props?.ISO_A3,
-                                                 (props) => props?.iso_a3,
-            ],
-        );
-    }
-
-    return countryBoundsPromise;
-};
+const loadRegionBounds=async()=>{if(!regionBoundsPromise)regionBoundsPromise=loadNativeBounds().then(x=>x.regions).catch(e=>{regionBoundsPromise=null;throw e;});return regionBoundsPromise;};
+const loadCountryBounds=async()=>{if(!countryBoundsPromise)countryBoundsPromise=loadNativeBounds().then(x=>x.countries).catch(e=>{countryBoundsPromise=null;throw e;});return countryBoundsPromise;};
 
 const getMapInstance = (mapRef) => mapRef?.current?.getMap?.() ?? mapRef?.current ?? null;
 
@@ -869,6 +805,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
         {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">Political outcome incomplete</MetricPill>}
+        {event.fiscalEffectIncomplete === true && <MetricPill tone="default">Fiscal outcome incomplete</MetricPill>}
         </div>
         </div>
         <h3 className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
@@ -2813,7 +2750,7 @@ const DateWidget = ({
     // the current drawer edge in one layout update, not at an intermediate
     // transform that can cross the session or Exit Game controls.
     const privateTimelineTop = !isMobile ? "calc(" + topOffset + " + var(--ef-hud-stacked-offset, 0px))" : topOffset;
-    const privateTimelineDock = !isMobile ? { right: "calc(var(--oh-right-drawer-safe-offset, 0px) + 0.5rem + " + SAFE_RIGHT + ")", transform: "none", transition: "none" } : dockStyle;
+    const privateTimelineDock = dockStyle; // Same compositor transform as Country/Advisor.
     // Wherever the « » are finger-sized (a touch screen, a phone either way
     // up), the country sits over the date: beside it, it was cut to its first
     // letters.
@@ -3799,7 +3736,11 @@ const DateWidget = ({
     // skip this page ran itself; and once the player has read the round
     // through, the host is told, so planning begins when everyone has.
     const openPanelOnRoundRef = React.useRef(null);
-    openPanelOnRoundRef.current = () => setPanel("history");
+    React.useLayoutEffect(() => {
+        openPanelOnRoundRef.current = () => setPanel("history");
+    });
+    const strikeReplayTimerRef = React.useRef(0);
+    useEffect(() => () => clearTimeout(strikeReplayTimerRef.current), []);
     useEffect(() => {
         const onLanded = () => { if (inSharedGame()) openPanelOnRoundRef.current?.(); };
         window.addEventListener(SHARED_ROUND_LANDED, onLanded);
@@ -3897,7 +3838,8 @@ const DateWidget = ({
             const bounds = strikeBounds(strikesOfEvent(worldStrikes, event?.id));
             if (bounds) focusMapOnBounds(mapRef, bounds);
             // (Once the camera is on its way there: a launch is over in a moment.)
-            window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
+            clearTimeout(strikeReplayTimerRef.current);
+            strikeReplayTimerRef.current = window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
         },
     }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, events, unseenEventIds, eventFlag]);
 
@@ -4224,15 +4166,15 @@ const DateWidget = ({
         />
 
         {PRIVATE_BUILD ? (
-        <div className="ef-timeline-strip" style={{ ...widgetSurface, ...privateTimelineDock, top: privateTimelineTop, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : "var(--ef-hud-timeline-width, 29rem)", height: isMobile ? "3.2rem" : "3.5rem" }}>
+        <div className="ef-timeline-strip ef-engraved" style={{ ...widgetSurface, ...privateTimelineDock, top: privateTimelineTop, width: isMobile ? "min(25rem, calc(100vw - 4.5rem))" : "var(--ef-hud-timeline-width, 29rem)", height: isMobile ? "3.2rem" : "var(--ef-top-hud-height)" }}>
             <CountryStack className="ef-timeline-date" {...(countryButton ? { type: "button", onClick: onToggleCountry, "aria-expanded": countryOpen } : null)}>
                 {isMobile && playerCountry && <span className="ef-timeline-country">{playerCountry}</span>}
-                <span>{displayDate}</span>
+                <span className="ef-date-line"><AtlasIcon name="calendar"/><span>{displayDate}</span></span>
             </CountryStack>
-            <button type="button" className="ef-button" aria-expanded={openPanel === "history"} onClick={() => togglePanel("history")}>Events</button>
+            <button type="button" className="ef-button" aria-expanded={openPanel === "history"} onClick={() => togglePanel("history")}>{!isMobile&&<AtlasIcon name="event"/>}Events</button>
             <button type="button" className="ef-button" data-variant="primary" aria-expanded={openPanel === "skip"}
                 onClick={() => { if (isLoading) setPanel("skip"); else togglePanel("skip"); }}>
-                {isLoading ? <SpinnerRing size={15} tone="currentColor" /> : null}
+                {isLoading ? <SpinnerRing size={15} tone="currentColor" /> : !isMobile ? <AtlasIcon name="advance"/> : null}
                 <span>{sharedDays > 0 || inSharedGame() ? "Timeline" : "Advance time"}</span>
             </button>
         </div>

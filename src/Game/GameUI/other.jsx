@@ -1,3 +1,5 @@
+import { rightHudGeometry } from "./hudDock.js";
+import AdaptivePolityName from "./AdaptivePolityName.jsx";
 /*! Open Historia — portions (mobile country/date row) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { memo, useEffect, useState } from "react";
 import { JSON_URLS, getNationFlags } from "../../runtime/assets.js";
@@ -104,6 +106,7 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
             getNationFlags().catch(() => ({})),
         ])
             .then(([world, flags]) => {
+                if (cancelled) return;
                 liveWorld.current = world;
                 setWorldState(world || null);
                 setFlagCatalog(flags || {});
@@ -166,16 +169,18 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
         title={`${displayName} · Open country panel`}
         aria-label={`Open ${displayName} country panel`}
         data-oh-theme-hud=""
+        className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-standalone"].join(" ") : undefined}
+        aria-pressed={PRIVATE_BUILD ? active : undefined}
         onClick={onToggle}
         style={{
             ...baseStyle,
             ...dockStyle,
             // Above the advisor's button, which stands above the map switch.
-            bottom: `calc(7.25rem + ${SAFE_BOTTOM})`,
+            bottom: `calc(${rightHudGeometry(false).countryBottom}rem + ${SAFE_BOTTOM})`,
             // Rides beside the advisor drawer, so a wide drawer carries it over
             // the Actions/Projects/chat panels (9998); an open panel stays on top.
             zIndex: 9997,
-            height: "4rem",
+            height: `${rightHudGeometry(false).countryHeight}rem`,
             width: PRIVATE_BUILD ? "min(12rem, 26vw)" : "4rem",
             gap: PRIVATE_BUILD ? "0.5rem" : 0,
             padding: "0.48rem",
@@ -190,7 +195,7 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
             transition: `${dockStyle.transition || ""}${dockStyle.transition ? ", " : ""}background 0.15s ease`,
         }}
         >
-        {PRIVATE_BUILD && <span style={{ flex: 1, minWidth: 0, textAlign: "left", fontFamily: "var(--ef-font-ui)", color: "var(--ef-text)", fontSize: "0.75rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayName}</span>}
+        {PRIVATE_BUILD && <AdaptivePolityName name={displayName}/>}
         <span style={{ width: PRIVATE_BUILD ? "3rem" : "100%", height: "100%", display: "grid", placeItems: "center", flexShrink: 0 }}>
         {flagUrl && !imageFailed ? (
             <img

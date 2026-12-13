@@ -60,7 +60,7 @@ test("private Worldwright keeps the existing tool admission and native deploymen
   const read=f=>readFileSync(new URL(f,import.meta.url),"utf8");
   const shell=read("./CheatsWorkspace.jsx"), cheats=read("./cheats.jsx"), forces=read("./forces.jsx"), css=read("./cheatsWorkspace.css");
   assert.match(shell,/data-ef-worldwright=\{PRIVATE_BUILD \? "" : undefined\}/);
-  assert.match(shell,/PRIVATE_BUILD \? "Worldwright" : "Cheats"/);
+  assert.match(shell,/PRIVATE_BUILD \? "World Tools" : "Cheats"/);
   assert.match(cheats,/const activeGroup = !query \? directory.find/);
   assert.match(cheats,/PRIVATE_BUILD && activeGroup &&/);
   assert.match(cheats,/activeGroup.entries.map\(entry/);

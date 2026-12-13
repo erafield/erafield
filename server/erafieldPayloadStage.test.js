@@ -246,3 +246,8 @@ test("FMG assembly refuses changed, omitted and extra vendor files even with a r
   assert.throws(()=>prepareReviewedPayload(f.args()),/Unexpected payload file/);
   assert.deepEqual(fs.readdirSync(f.parent),[]);
 });
+
+test("native account status bridge requires all exact source dependencies in the payload",()=>{
+ const paths=requiredPayloadSourcePaths(ROOT);
+ for(const p of ["electron/erafieldAccountStatusBridge.mjs","electron/erafieldAccountStatusPreload.cjs","src/runtime/erafieldAccountController.js","server/erafieldNativePublicCatalogueTransport.js","electron/erafieldAccountSignInDialog.mjs","electron/erafieldAccountSignInPreload.cjs","electron/erafieldAccountSignIn.html","electron/erafieldNativeContentBridge.mjs","server/erafieldWebCommunityEdge.js"]) assert.ok(paths.has(p),p);
+});

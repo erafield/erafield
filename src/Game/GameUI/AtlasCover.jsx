@@ -9,7 +9,7 @@ export default function AtlasCover({ url, date }) {
         <span>{year === undefined ? "—" : year < 0 ? Math.abs(year) + " BCE" : year}</span>
         <small>erafield</small>
       </div>
-      {url && failed !== url && <img src={url} alt="" loading="lazy" onError={()=>setFailed(url)} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}} />}
+      {url && failed !== url && <img src={url} alt="" loading="lazy" onError={()=>setFailed(url)} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"contain",background:"var(--ef-surface-inset,#162C32)"}} />}
     </>
   );
 }

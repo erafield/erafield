@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { REQUIRED_SEEDS, verifyDesktopAssets } from "../scripts/erafield-desktop-assets.mjs";
+import { REQUIRED_SEEDS, verifyDesktopAssets, verifyDesktopAssetsAsync } from "../scripts/erafield-desktop-assets.mjs";
 
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const isHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -24,7 +24,7 @@ function readRegular(root, relative) {
   return bytes;
 }
 
-export function verifyDesktopGeography({ appRoot, profileRoot }) {
+function geographyInputs({ appRoot, profileRoot }) {
   if (!path.isAbsolute(appRoot) || !path.isAbsolute(profileRoot)) throw new Error("Absolute roots required.");
   const record = JSON.parse(readRegular(appRoot, "electron/erafield-desktop-geography.json"));
   if (record?.status !== "approved-private-desktop" || !nonblank(record.reviewedBy) ||
@@ -42,6 +42,13 @@ export function verifyDesktopGeography({ appRoot, profileRoot }) {
   for (const relative of REQUIRED_SEEDS) {
     if (sha(readRegular(appRoot, relative)) !== seeds[relative]) throw new Error("Desktop geographic seed hash mismatch: " + relative);
   }
-  const assets = verifyDesktopAssets({ root: profileRoot, manifest: JSON.parse(manifestBytes) });
-  return { manifestSha256: record.manifestSha256, assets };
+  return { manifestSha256: record.manifestSha256, options: { root: profileRoot, manifest: JSON.parse(manifestBytes) } };
+}
+export function verifyDesktopGeography(roots) {
+  const { manifestSha256, options } = geographyInputs(roots);
+  return { manifestSha256, assets: verifyDesktopAssets(options) };
+}
+export async function verifyDesktopGeographyAsync(roots) {
+  const { manifestSha256, options } = geographyInputs(roots);
+  return { manifestSha256, assets: await verifyDesktopAssetsAsync(options) };
 }

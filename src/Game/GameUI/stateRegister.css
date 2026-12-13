@@ -21,3 +21,6 @@
 .ef-register-ranking-tools input { flex:1; min-width:7rem; background:var(--ef-surface-inset); color:var(--ef-text); border:1px solid var(--ef-border); border-radius:var(--ef-radius); font:inherit; font-size:.8rem; padding:.5rem; }
 [data-erafield-register] .oh-country-ranking-row { scroll-margin-top:8rem; }
 [data-erafield-register] .oh-country-ranking-summary-value { font-variant-numeric:tabular-nums; }
+
+.ef-register-details { margin-top:.4rem; display:flex; flex-wrap:wrap; }
+[data-erafield-register] .oh-country-dossier-tabs button[aria-pressed=true] { border-bottom-color:var(--ef-accent)!important; }

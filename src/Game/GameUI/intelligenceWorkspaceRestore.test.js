@@ -6,7 +6,10 @@ const source = fs.readFileSync(new URL("./chat.jsx", import.meta.url), "utf8");
 
 test("diplomacy shell exposes Contacts, Institutions and Intelligence as first-class workspaces", () => {
   assert.match(source, /data-diplomacy-workspace-header="modern"/);
-  assert.match(source, /Conversations, institutions and statecraft/);
+  assert.match(source, /Governance, councils and world institutions/);
+  assert.match(source, /Conversations and statecraft/);
+  assert.match(source, /aria-label="Institutions" aria-pressed=\{institutionsIsOpen\} onClick=\{onToggleInstitutions\}/);
+  assert.match(source, /onNavigateInstitutions=\{onOpenInstitutions\} onNavigateDiplomacy=\{onOpenChat\}/);
   assert.match(source, /\["chats", "contacts", "Contacts"/);
   assert.match(source, /\["institutions", "institutions", "Institutions"/);
   assert.match(source, /\["spy", "intelligence", "Intelligence"/);

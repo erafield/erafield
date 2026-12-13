@@ -1,7 +1,7 @@
 /*! Open Historia — portions (standalone map-editor mode) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import UI from "./Game/GameUI/main.jsx";
-import { PRIVATE_BUILD } from "./runtime/privateBuild.js";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
 import { useDiscordPresence } from "./runtime/discordPresence.js";
 import { enterActiveGameFromOutside } from "./Game/GameUI/libraryBar.jsx";
 
@@ -94,7 +94,7 @@ class DoorFrame extends Component {
   }
 }
 
-function GameApp() {
+function GameApp({ qaCommunityController = null, accountController = null }) {
   const mapRef = useRef(null);
   const worldIdleRef = useRef(false);
   const [startupState] = useState(createMenuStartupState);
@@ -124,6 +124,14 @@ function GameApp() {
     holdMusicBehindDoor(true);
     return "deciding";
   });
+  const [parting, setParting] = useState(false);
+  useEffect(() => {
+    if (door === "deciding" || (door === "shut" && !parting)) {
+      holdMusicBehindDoor(true);
+      return () => holdMusicBehindDoor(false);
+    }
+    return undefined;
+  }, [door, parting]);
   // The first-time setup (GameUI/FirstSetup.jsx) comes before the door, once a
   // device: on a new install and the first time a build with it runs. The door
   // shuts behind it whatever the build, so the setup always gives onto it.
@@ -160,7 +168,6 @@ function GameApp() {
     if (asked) return { updates: asked, preview: true };
     return { updates: buildShowsUpdateNotices(import.meta.env) ? pendingUpdates() : [], preview: false };
   });
-  const [parting, setParting] = useState(false);
   const closeNotice = useCallback(() => setNotice((now) => ({ updates: [], preview: now.preview })), []);
   const letMusicIn = useCallback(() => {
     setParting(true);
@@ -177,12 +184,20 @@ function GameApp() {
     doorGone();
   }, [doorGone]);
   const [isGlobeEnabled, setIsGlobeEnabled] = useState(() => {
-    const saved = localStorage.getItem("Globe");
-    return saved !== null ? JSON.parse(saved) : false;
+    try {
+      const saved = localStorage.getItem("Globe");
+      return saved !== null ? Boolean(JSON.parse(saved)) : false;
+    } catch {
+      return false;
+    }
   });
   const [isTerrainEnabled, setIsTerrainEnabled] = useState(() => {
-    const saved = localStorage.getItem("Terrain");
-    if (saved !== null) return JSON.parse(saved);
+    try {
+      const saved = localStorage.getItem("Terrain");
+      if (saved !== null) return Boolean(JSON.parse(saved));
+    } catch {
+      /* ignore corrupt storage */
+    }
     // Terrain is the map's most memory-hungry option: off to start with on the
     // devices the rest of the map treats as short of memory (deviceProfile.js).
     return !isConstrainedDevice();
@@ -211,11 +226,11 @@ function GameApp() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("Globe", JSON.stringify(isGlobeEnabled));
+    try { localStorage.setItem("Globe", JSON.stringify(isGlobeEnabled)); } catch { /* ignore */ }
   }, [isGlobeEnabled]);
 
   useEffect(() => {
-    localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled));
+    try { localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled)); } catch { /* ignore */ }
   }, [isTerrainEnabled]);
 
   // The startup screen ends when the main menu has what it needs, which is the
@@ -306,6 +321,7 @@ function GameApp() {
       mapRef={mapRef}
       setIsGlobeEnabled={setGlobeEnabled}
       setIsTerrainEnabled={setIsTerrainEnabled}
+      qaCommunityController={qaCommunityController} accountController={accountController}
       />
     )}
     {noticeShown && (
@@ -341,13 +357,19 @@ function StandaloneMapEditor() {
 // Standalone modes are isolated behind URL flags so the real game is untouched:
 //   ?editor=1  -> the OpenLayers map editor (author custom maps)
 // Flags are read once at render time, so hook order stays consistent.
-function App() {
+// Only a separately composed trusted desktop QA entry can supply this controller.
+// The ordinary renderer mounts <App />; no URL, storage or settings enable it.
+function App({ qaCommunityController = null, accountController = null } = {}) {
   const params =
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search)
       : new URLSearchParams();
   if (params.has("editor")) {
-    return <StandaloneMapEditor />;
+    return (
+      <ErrorBoundary>
+        <StandaloneMapEditor />
+      </ErrorBoundary>
+    );
   }
   // Wrap the game view (not the editor route, which has its own Suspense fallback)
   // so a render/lifecycle throw in the map, UI or panels shows a recoverable Reload
@@ -357,7 +379,7 @@ function App() {
     <>
       <AppUpdateBanner />
       <ErrorBoundary>
-        <GameApp />
+        <GameApp qaCommunityController={PRIVATE_DESKTOP_BUILD && !accountController ? qaCommunityController : null} accountController={PRIVATE_DESKTOP_BUILD && !qaCommunityController ? accountController : null} />
       </ErrorBoundary>
       {!PRIVATE_BUILD && <Suspense fallback={null}>
         <SharedGameOverlay />

@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
-import { PRIVATE_BUILD } from "./runtime/privateBuild.js";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
+import { createNativeAccountPresentation } from "./runtime/erafieldNativeAccountPresentation.js";
 import { installUiTheme } from "./runtime/uiTheme.js";
 import { installAppHeight } from "./runtime/mobileUi.js";
 import { installScrollHoverFreeze } from "./runtime/scrollHoverFreeze.js";
@@ -33,11 +34,16 @@ import "./Game/GameUI/mainMenuV2.css";
 const registerServiceWorker = () => {
     if (import.meta.env.VITE_OH_NATIVE || PRIVATE_BUILD) return;
     if (!import.meta.env.DEV && "serviceWorker" in navigator) {
-        window.addEventListener("load", () => {
+        const register = () => {
             navigator.serviceWorker.register("/sw.js").catch((error) => {
                 console.warn("Service worker registration failed:", error);
             });
-        });
+        };
+        if (document.readyState === "complete") {
+            register();
+        } else {
+            window.addEventListener("load", register, { once: true });
+        }
     }
 };
 
@@ -49,6 +55,10 @@ const mount = () => {
     installUiTheme();
     // MapLibre is configured by the map's own chunk as it loads
     // (Game/Map/mapLibreSetup.js), so the library stays out of this one.
+    const accountController = PRIVATE_DESKTOP_BUILD ? createNativeAccountPresentation({
+        desktop: true, currentOrigin: window.location.origin, bridge: window.erafieldAccountStatus, lifecycle: window.erafieldAccountLifecycle,
+    }) : null;
+    if (accountController) window.addEventListener("pagehide", () => accountController.dispose(), { once: true });
     createRoot(document.getElementById("root"), {
         // React console.errors every error a boundary catches, before the
         // boundary's componentDidCatch runs. Still printed for a developer, but
@@ -56,7 +66,7 @@ const mount = () => {
         // itself, and without this each one would read as two.
         onCaughtError: (error) => withConsoleCaptureMuted(() => console.error(error)),
     }).render(
-        <App />,
+        <App accountController={accountController} />,
     );
     // Live-translates the UI when a non-English language is set in Settings.
     startTranslator();
@@ -88,6 +98,7 @@ setDebugLogContext({
     build: buildLabel(import.meta.env),
     language: typeof navigator !== "undefined" ? navigator.language : "",
 });
+if (PRIVATE_BUILD) document.documentElement.dataset.efPrivate = "";
 logDebugEvent("app", PRIVATE_BUILD ? "erafield started." : "Open Historia started.");
 
 // Counts the visit, and under which application (runtime/visitCount.js). Nothing

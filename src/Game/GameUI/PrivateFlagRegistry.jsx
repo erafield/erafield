@@ -1,3 +1,4 @@
+import {useBackdropDismiss} from "../../runtime/useBackdropDismiss.js";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {JSON_URLS,readJson} from "../../runtime/assets.js";
@@ -89,8 +90,10 @@ export default function PrivateFlagRegistry({polity,world,onClose,onApplied,scal
     finally{work.current=false;if(mounted.current)setBusy(false);}
   };
   const disabled=busy||turnRunning||!flags;
-  return createPortal(<dialog ref={dialog} data-ef-flag-registry="" aria-label="Flag Registry" onCancel={event=>{event.preventDefault();if(!work.current)onClose();}} style={{maxHeight:`calc(${APP_HEIGHT} - 2rem - ${SAFE_TOP} - ${SAFE_BOTTOM})`,maxWidth:`calc(100vw - 2rem - ${SAFE_LEFT} - ${SAFE_RIGHT})`}}>
-    <header className="ef-flag-header"><div><div className="ef-inspector-kicker">National identity</div><h2>Flag Registry</h2><strong data-no-translate="">{polity?.name||targetKey}</strong></div><button type="button" className="ef-inspector-button" disabled={busy} onClick={onClose}>Close</button></header>
+  const requestClose=()=>{if(!work.current)onClose();};
+  const backdropDismiss=useBackdropDismiss(requestClose,{nativeDialog:true});
+  return createPortal(<dialog ref={dialog} {...backdropDismiss} data-ef-flag-registry="" aria-label="Flag Registry" onCancel={event=>{event.preventDefault();requestClose();}} style={{maxHeight:`calc(${APP_HEIGHT} - 2rem - ${SAFE_TOP} - ${SAFE_BOTTOM})`,maxWidth:`calc(100vw - 2rem - ${SAFE_LEFT} - ${SAFE_RIGHT})`}}>
+    <header className="ef-flag-header"><div><div className="ef-inspector-kicker">National identity</div><h2>Flag Registry</h2><strong data-no-translate="">{polity?.name||targetKey}</strong></div><button type="button" className="ef-inspector-button" disabled={busy} onClick={requestClose}>Close</button></header>
     <div className="ef-flag-tabs" aria-label="Flag sources">{[["campaign","Campaign flags"],["community","Community flags"],["packs","Scenario flag packs"]].map(([key,label])=><button type="button" className="ef-inspector-button" key={key} aria-pressed={tab===key} disabled={busy} onClick={()=>{setTab(key);setQuery("");setPage(0);}}>{label}</button>)}</div>
     <div className="ef-flag-workspace">
       <section className="ef-flag-results">

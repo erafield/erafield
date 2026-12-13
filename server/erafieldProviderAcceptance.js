@@ -186,3 +186,37 @@ export function createProviderAcceptance(record,{dataDir,recordFile,recordBytes,
   }
   return Object.freeze({allows,reserve,maxRequestBytes:record.maxRequestBytes});
 }
+
+ // A set binds every v1 scope to the same exact reviewed record bytes.
+ // Model and endpoint jointly select one scope; never fall back across scopes.
+export const ACCEPTANCE_SET_STATUS = "approved-private-provider-acceptance-set";
+export function createProviderAcceptanceSet(record,options={}) {
+  if (!exactKeys(record,["scopes","status","version"]) ||
+      record.status!==ACCEPTANCE_SET_STATUS || record.version!==2 ||
+      !Array.isArray(record.scopes) || record.scopes.length<2 || record.scopes.length>3 ||
+      !Buffer.isBuffer(options.recordBytes)) throw new Error("Invalid reviewed provider acceptance set.");
+  const scopes=new Map(),ids=new Set();let total=0,maxRequestBytes=0;
+  for (const scope of record.scopes) {
+    if (!object(scope) || ids.has(scope.scopeId) ||
+        typeof scope.endpoint!=="string" || typeof scope.model!=="string" ||
+        !integer(scope.maxRequests,1,100)) throw new Error("Invalid or duplicate provider scope.");
+    const key=JSON.stringify([scope.endpoint,scope.model]);
+    if (scopes.has(key)) throw new Error("Duplicate provider endpoint and model.");
+    total+=scope.maxRequests;
+    if (total>100) throw new Error("Aggregate reviewed provider request budget exceeds 100.");
+    const acceptance=createProviderAcceptance(scope,options);
+    ids.add(scope.scopeId);scopes.set(key,acceptance);
+    maxRequestBytes=Math.max(maxRequestBytes,acceptance.maxRequestBytes);
+  }
+  return Object.freeze({
+    maxRequestBytes,
+    allows(url,method){return [...scopes.values()].some(scope=>scope.allows(url,method));},
+    reserve(request){
+      let key;
+      try{key=JSON.stringify([new URL(request.url).href,request.payload?.model]);}catch{}
+      const scope=scopes.get(key);
+      if(!scope)throw new Error("Endpoint and model are outside the reviewed provider acceptance set.");
+      return scope.reserve(request);
+    },
+  });
+}

@@ -124,3 +124,21 @@ test("actual native server uses the middleware before routes, and guards provide
   assert.match(main, /networkPolicy = erafieldNetworkPolicy;/);
   assert.match(main, /installRendererNetworkPolicy\(win\.webContents\.session, networkPolicy\)/);
 });
+
+test("configured local provider mode is not a QA trial and supports arbitrary compatible HTTP(S) endpoints", t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"ef-configured-provider-"));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,RECORD);fs.writeFileSync(file,"old expired or malformed QA record");
+ const p=loadPrivateNetworkPolicy(dir,{configuredProviders:true});
+ assert.equal(p.configuredProviders,true);assert.equal(p.providerAcceptance,null);
+ for(const url of ["https://api.openai.com/v1/responses","https://api.anthropic.com/v1/messages","https://generativelanguage.googleapis.com/v1beta/models/gemini:generateContent","https://ollama.com/v1/chat/completions","https://api.commandcode.ai/provider/v1/chat/completions","https://openrouter.ai/api/v1/chat/completions","https://custom.example.test:8443/models","http://127.0.0.1:11434/v1/chat/completions","http://192.168.1.25:1234/v1/models"]){
+   for(const method of ["GET","POST"]) assert.equal(p.allowsProvider(url,method),true,url);
+   assert.equal(p.allowsRendererRequest(req(url)),false,url);
+ }
+ for(const url of ["http://169.254.169.254/latest/meta-data/","http://metadata.google.internal","http://[fd00:ec2::254]/","https://user:pass@custom.example.test/","https://custom.example.test/#fragment","file:///C:/test","http://localhost:4180/api/games","https://openhistoria.com/api/agent"]) assert.equal(p.allowsProvider(url),false,url);
+ assert.equal(p.allowsProvider("https://custom.example.test","DELETE"),false);
+ assert.equal(p.blockedRoute("/api/agent/requests","POST"),true);
+ assert.equal(fs.readFileSync(file,"utf8"),"old expired or malformed QA record");
+ assert.throws(()=>loadPrivateNetworkPolicy(dir));
+ assert.doesNotMatch(p.csp,/https?:|\*/);
+});

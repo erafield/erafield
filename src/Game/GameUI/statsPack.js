@@ -48,3 +48,21 @@ export function assertStatsImportBaselines(definition,baselines,world){
  const issue=startingStatBaselineIssue(baselines,world,definition);
  if(issue)fail(issue);
 }
+
+// Confirmation may suspend while the author switches scenario, edits the
+// destination, or closes the workspace. Validate both before asking and at
+// the actual commit boundary; no obsolete callback may mutate a later draft.
+export async function applyReviewedStatsImport({next,base,scenarioId,readCurrent,isCurrent,confirmReplace}){
+ const check=()=>{
+  if(!isCurrent())return null;
+  const current=readCurrent();
+  if(!current||current.scenarioId!==scenarioId||current.value!==base||current.busy||current.failed)fail("The statistics draft changed during import. Try again.");
+  if(Object.keys(current.scratch??{}).length)fail("Review invalid baseline readings before saving.");
+  assertStatsImportBaselines(next,current.baselines,current.world);
+  return current;
+ };
+ if(!check())return false;
+ if(base?.custom&&!(await confirmReplace()))return false;
+ const current=check();
+ return current?current.onChange(next)!==false:false;
+}

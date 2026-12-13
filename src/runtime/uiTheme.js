@@ -1,9 +1,13 @@
 import { useSyncExternalStore } from "react";
+import { PRIVATE_BUILD } from "./privateBuild.js";
 
 // Device-local UI chrome only. Never feed these colors into canonical state,
 // map ownership, relations, party identities or other semantic indicators.
 export const UI_THEME_STORAGE_KEY = "openhistoria:ui-theme:v1";
+// The legacy stored identifier remains the original palette (Charcoal in erafield).
 export const DEFAULT_UI_THEME = "default";
+export const defaultUiThemeSelection = (privateBuild = PRIVATE_BUILD) => privateBuild ? "atlas" : DEFAULT_UI_THEME;
+export const DEFAULT_UI_THEME_SELECTION = defaultUiThemeSelection();
 export const UI_THEME_PRESETS = Object.freeze([
   Object.freeze({ id: "midnight", name: "Midnight Navy", colors: Object.freeze({ background: "#111D2A", surface: "#20364A", accent: "#85CBE6" }) }),
   Object.freeze({ id: "graphite", name: "Graphite", colors: Object.freeze({ background: "#15171B", surface: "#30343B", accent: "#BAC6D2" }) }),
@@ -13,6 +17,11 @@ export const UI_THEME_PRESETS = Object.freeze([
   Object.freeze({ id: "atlas", name: "Living Atlas", colors: Object.freeze({ background: "#101D20", surface: "#162C32", accent: "#D4B46A" }) }),
 ]);
 
+export function uiThemeChoices(originalColors, privateBuild = PRIVATE_BUILD) {
+  const original = { id: DEFAULT_UI_THEME, name: privateBuild ? "Charcoal" : "Default (Original)", colors: originalColors };
+  if (!privateBuild) return [original, ...UI_THEME_PRESETS];
+  return [UI_THEME_PRESETS.find(item => item.id === "atlas"), ...UI_THEME_PRESETS.filter(item => item.id !== "atlas"), original];
+}
 const preset = (id) => UI_THEME_PRESETS.find((item) => item.id === id);
 const defaultCustom = () => ({ ...preset("midnight").colors });
 const textColor = "#EEF3F7";
@@ -54,9 +63,9 @@ export function validateUiPalette(colors) {
   }
   return "";
 }
-export function normalizeUiTheme(value) {
+export function normalizeUiTheme(value, privateBuild = PRIVATE_BUILD) {
   const selection = typeof value?.preset === "string" && (preset(value.preset) || value.preset === "custom" || value.preset === DEFAULT_UI_THEME)
-    ? value.preset : DEFAULT_UI_THEME;
+    ? value.preset : defaultUiThemeSelection(privateBuild);
   const raw = value?.custom;
   const custom = Object.fromEntries(entries.map((name) => [name, normalizeUiColor(raw?.[name]) || defaultCustom()[name]]));
   return Object.freeze({
@@ -125,7 +134,7 @@ export function uiThemeTokens(theme) {
     "--oh-ui-glass-active-text": mix(colors.accent, "#FFFFFF", .3),
   };
 }
-const base = Object.freeze(normalizeUiTheme({ preset: DEFAULT_UI_THEME }));
+const base = Object.freeze(normalizeUiTheme({ preset: DEFAULT_UI_THEME_SELECTION }));
 let current = base;
 let installed = false;
 const listeners = new Set();
@@ -191,5 +200,5 @@ export function setCustomUiThemeColor(name, value) {
   return "";
 }
 export function resetUiTheme() {
-  update({ preset: DEFAULT_UI_THEME, custom: defaultCustom() });
+  update({ preset: DEFAULT_UI_THEME_SELECTION, custom: defaultCustom() });
 }

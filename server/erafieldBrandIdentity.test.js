@@ -9,7 +9,7 @@ const read = p => readFileSync(new URL("../" + p, import.meta.url));
 test("renderer brand assets have the owned native mark as their source", () => {
   const logo = read("public/logo.png");
   assert.deepEqual(logo, read("build-erafield/icon.png"));
-  assert.equal(createHash("sha256").update(logo).digest("hex"), "41540434846a6ebd8dd9c5c3d69456eca6c292a56cece688663a41bd559962f3");
+  assert.equal(createHash("sha256").update(logo).digest("hex"), "8540b6ebd6a87bececa0e55d06eccf35e6c009abd1d66d71770859c4ba74a573");
   for (const size of [16,32,48,192,512]) {
     const png = read("public/icon-" + size + ".png");
     assert.equal(png.subarray(0,8).toString("hex"),"89504e470d0a1a0a");

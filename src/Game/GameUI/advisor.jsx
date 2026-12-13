@@ -32,6 +32,11 @@ import { institutionDraftButtonLabel } from "./advisorInstitutionDrafts.js";
 import { parseAdvisorReply } from "./advisorReply.js";
 import { permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { PublicStatementCard } from "./publicStatement.jsx";
+import { AdvisorTypedProjectCard, AdvisorRequestToolbar, advisorModeLabel } from "./advisorTypedRequests.jsx";
+import { normalizeAdvisorRequestMode, permitsTypedAdvisorRequest } from "../AI/advisorRequestModes.js";
+import { reviewAdvisorBudgetRecommendation } from "../AI/advisorProjectBudgetRecommendation.js";
+import { ProjectBudgetInput } from "./projectBudgetControls.jsx";
+import { parseProjectBudgetInput } from "../../runtime/projectBudgetAuthority.js";
 import { completeAdvisorActionReply } from "./advisorActionCompleteness.js";
 import { prepareAdvisorGroupMemberReply, stageAdvisorGroupBatch } from "./advisorGroupOrders.js";
 import { applyAdvisorGroupProjectBatch } from "./advisorProjectRouting.js";
@@ -379,13 +384,21 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
         {proposal.text && proposal.text !== name && (
             <div data-no-translate style={{ fontSize: "0.73rem", opacity: 0.77, marginTop: "0.3rem" }}>{proposal.text}</div>
         )}
-        {proposal.fiscalIntent&&<div style={{fontSize:"0.73rem",marginTop:"0.4rem"}}>
-            {proposal.fiscalIntent.metric==="cashDeltaMinor" ? <>
-              {BigInt(proposal.fiscalIntent.maxDeltaMinor)<0n?uiString("One-off expenditure"):uiString("One-off income")} · {uiString("Maximum")}: <span data-no-translate>{formatEconomicDisplayMinor(proposal.fiscalIntent.maxDeltaMinor.replace(/^-/,""),currency)}</span>
-            </> : <>
-              {BigInt(proposal.fiscalIntent.maxDeltaMinor)<0n?"Reduce":"Increase"} {proposal.fiscalIntent.metric==="revenueMinor"?"revenue":"ordinary expenditure"} by up to {formatEconomicDisplayMinor(proposal.fiscalIntent.maxDeltaMinor.replace(/^-/,""),currency)} / 30 days
-            </>}
-        </div>}
+        {proposal.fiscalIntent && (() => {
+            const rawDelta = String(proposal.fiscalIntent.maxDeltaMinor ?? "").trim();
+            if (!/^-?\d+$/.test(rawDelta)) return null;
+            const isNegative = BigInt(rawDelta) < 0n;
+            const absDelta = rawDelta.replace(/^-/, "");
+            return (
+                <div style={{fontSize:"0.73rem",marginTop:"0.4rem"}}>
+                    {proposal.fiscalIntent.metric==="cashDeltaMinor" ? <>
+                      {isNegative?uiString("One-off expenditure"):uiString("One-off income")} · {uiString("Maximum")}: <span data-no-translate>{formatEconomicDisplayMinor(absDelta,currency)}</span>
+                    </> : <>
+                      {isNegative?"Reduce":"Increase"} {proposal.fiscalIntent.metric==="revenueMinor"?"revenue":"ordinary expenditure"} by up to {formatEconomicDisplayMinor(absDelta,currency)} / 30 days
+                    </>}
+                </div>
+            );
+        })()}
         {proposal.operation === "edit" && targetAction?.status === "planned" && (
             <div style={{ marginTop: "0.4rem", fontSize: "0.7rem", color: "#fde68a" }}>
                 This updates the existing queued Action <strong data-no-translate>{targetAction.title}</strong>. It will not create a separate Action.
@@ -480,9 +493,14 @@ const AdvisorDeployPlace = ({ deployment, placed, onPlace }) => {
         if (status !== "idle") return;
         setStatus("placing");
         setError("");
-        const result = await onPlace();
-        setStatus(result?.ok ? "placed" : "idle");
-        if (!result?.ok) setError(result?.error || "The unit could not be placed. Try again.");
+        try {
+            const result = await onPlace();
+            setStatus(result?.ok ? "placed" : "idle");
+            if (!result?.ok) setError(result?.error || "The unit could not be placed. Try again.");
+        } catch (err) {
+            setStatus("idle");
+            setError(err?.message || "The unit could not be placed. Try again.");
+        }
     };
 
     const busy = status !== "idle";
@@ -523,11 +541,16 @@ const AdvisorInstitutionDraftAction = ({ draft, completed, onExecute }) => {
         if (status !== "idle") return;
         setStatus("working");
         setError("");
-        const result = await onExecute();
-        if (result?.ok) setStatus("completed");
-        else {
+        try {
+            const result = await onExecute();
+            if (result?.ok) setStatus("completed");
+            else {
+                setStatus("idle");
+                setError(result?.error || "The institution action could not be completed.");
+            }
+        } catch (err) {
             setStatus("idle");
-            setError(result?.error || "The institution action could not be completed.");
+            setError(err?.message || "The institution action could not be completed.");
         }
     };
 
@@ -568,15 +591,16 @@ const CHART_COLORS = ["#60a5fa","#34d399","#f472b6","#fbbf24","#94a3b8","#f87171
 const AdvisorChart = ({ config }) => {
     const canvasRef = useRef(null);
     const chartRef  = useRef(null);
-    const isCartesian     = config.type !== "pie" && config.type !== "doughnut";
-    const isPieOrDoughnut = config.type === "pie"  || config.type === "doughnut";
-    const isPercent       = config.options?.unit === "percent";
+    const rawDatasets = Array.isArray(config?.data?.datasets) ? config.data.datasets : null;
+    const isCartesian     = config?.type !== "pie" && config?.type !== "doughnut";
+    const isPieOrDoughnut = config?.type === "pie"  || config?.type === "doughnut";
+    const isPercent       = config?.options?.unit === "percent";
 
-    const coloredConfig = {
+    const coloredConfig = rawDatasets ? {
         ...config,
         data: {
             ...config.data,
-            datasets: config.data.datasets.map((ds, i) => {
+            datasets: rawDatasets.map((ds, i) => {
                 const color     = CHART_COLORS[i % CHART_COLORS.length];
                 const pieColors = (config.data.labels || []).map((_, j) => CHART_COLORS[j % CHART_COLORS.length]);
                 return {
@@ -590,7 +614,7 @@ const AdvisorChart = ({ config }) => {
                 };
             }),
         },
-    };
+    } : null;
 
     const legendItems = (() => {
         if (!coloredConfig?.data?.datasets) return [];
@@ -606,39 +630,54 @@ const AdvisorChart = ({ config }) => {
     })();
 
     useEffect(() => {
-        if (!canvasRef.current) return;
-        if (chartRef.current) chartRef.current.destroy();
+        if (!canvasRef.current || !coloredConfig) return;
+        if (chartRef.current) {
+            chartRef.current.destroy();
+            chartRef.current = null;
+        }
         const ctx = canvasRef.current.getContext("2d");
-        chartRef.current = new Chart(ctx, {
-            ...coloredConfig,
-            options: {
-                ...coloredConfig.options,
-                responsive: true,
-                maintainAspectRatio: false,
-                layout: { padding: { top: 4, bottom: 4 } },
-                plugins: {
-                    ...coloredConfig.options?.plugins,
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: "rgba(17,17,19,0.95)",
-                                     borderColor: "rgba(255,255,255,0.12)", borderWidth: 1,
-                                     titleColor: "rgba(255,255,255,0.85)", bodyColor: "rgba(255,255,255,0.6)",
-                                     padding: 10, cornerRadius: 8,
-                                     ...coloredConfig.options?.plugins?.tooltip,
-                                     callbacks: {
-                                         label: (ctx) => ` ${ctx.parsed.y ?? ctx.parsed}${isPercent ? "%" : ""}`,
-                                     ...coloredConfig.options?.plugins?.tooltip?.callbacks,
-                                     },
+        try {
+            chartRef.current = new Chart(ctx, {
+                ...coloredConfig,
+                options: {
+                    ...coloredConfig.options,
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    layout: { padding: { top: 4, bottom: 4 } },
+                    plugins: {
+                        ...coloredConfig.options?.plugins,
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: "rgba(17,17,19,0.95)",
+                                         borderColor: "rgba(255,255,255,0.12)", borderWidth: 1,
+                                         titleColor: "rgba(255,255,255,0.85)", bodyColor: "rgba(255,255,255,0.6)",
+                                         padding: 10, cornerRadius: 8,
+                                         ...coloredConfig.options?.plugins?.tooltip,
+                                         callbacks: {
+                                             label: (ctx) => ` ${ctx.parsed.y ?? ctx.parsed}${isPercent ? "%" : ""}`,
+                                         ...coloredConfig.options?.plugins?.tooltip?.callbacks,
+                                         },
+                        },
                     },
+                    scales: isCartesian ? {
+                        x: { ticks: { color: "rgba(255,255,255,0.45)", font: { size: 10, family: "sans-serif" } }, grid: { color: "rgba(255,255,255,0.06)" }, border: { color: "rgba(255,255,255,0.08)" }, ...coloredConfig.options?.scales?.x },
+                                         y: { ticks: { color: "rgba(255,255,255,0.45)", font: { size: 10, family: "sans-serif" }, callback: val => `${val}${isPercent ? "%" : ""}` }, grid: { color: "rgba(255,255,255,0.06)" }, border: { color: "rgba(255,255,255,0.08)" }, ...coloredConfig.options?.scales?.y },
+                    } : undefined,
                 },
-                scales: isCartesian ? {
-                    x: { ticks: { color: "rgba(255,255,255,0.45)", font: { size: 10, family: "sans-serif" } }, grid: { color: "rgba(255,255,255,0.06)" }, border: { color: "rgba(255,255,255,0.08)" }, ...coloredConfig.options?.scales?.x },
-                                     y: { ticks: { color: "rgba(255,255,255,0.45)", font: { size: 10, family: "sans-serif" }, callback: val => `${val}${isPercent ? "%" : ""}` }, grid: { color: "rgba(255,255,255,0.06)" }, border: { color: "rgba(255,255,255,0.08)" }, ...coloredConfig.options?.scales?.y },
-                } : undefined,
-            },
-        });
-        return () => { if (chartRef.current) chartRef.current.destroy(); };
+            });
+        } catch (err) {
+            console.warn("[advisor] failed to render chart:", err);
+            chartRef.current = null;
+        }
+        return () => {
+            if (chartRef.current) {
+                chartRef.current.destroy();
+                chartRef.current = null;
+            }
+        };
     }, [config]);
+
+    if (!coloredConfig) return null;
 
     return (
         <div style={{ marginTop: "0.75rem", width: "100%", boxSizing: "border-box" }}>
@@ -857,6 +896,7 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
         )}
         {/* Player-typed text stays verbatim under UI translation. */}
         <div className="oh-advisor-message-body" data-role={msg.role} data-no-translate={msg.role === "user" || asWritten ? "" : undefined} dir={asWritten ? chatDir : undefined}>
+        {msg.role === "user" && msg.requestMode && msg.requestMode !== "chat" && <div className="oh-advisor-request-label">{advisorModeLabel(msg.requestMode)}{msg.monthlyCeilingMinor !== undefined ? " · " + uiString("Maximum monthly expenditure") + ": " + formatEconomicDisplayMinor(msg.monthlyCeilingMinor,getActiveEconomicDisplayCurrency()) : ""}</div>}
         {msg.role === "user" ? text : (
             <AdvisorReplyBody
             text={text}
@@ -897,6 +937,9 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
                 disabled={retrying}
             />
         ))}
+        {canReviewPublicStatements && !msg.streaming && (msg.requestMode === "project" || msg.typedProjectDraft?.amendment === true) && msg.typedProjectDraft &&
+            <AdvisorTypedProjectCard key={msg.id} draft={msg.typedProjectDraft} threadId={threadId} replyId={msg.id} disabled={retrying} onOpenProjects={onOpenProjects} />}
+        {msg.budgetReviewProblem && !msg.streaming && <div role="status" style={{fontSize:".74rem",opacity:.8}}>{msg.budgetReviewProblem}</div>}
         {msg.projectsSummary && <AdvisorProjectsCard items={msg.projectsSummary} onOpenProjects={onOpenProjects} />}
         {msg.projectsProblem && <AdvisorProjectsProblem kind={msg.projectsProblem} detail={msg.projectsDetail} excerpt={msg.projectsExcerpt} onRetry={onRetryProjects} />}
         {msg.role === "error" && <AdvisorErrorDetails message={msg.text} diagnostics={msg.diagnostics} onRetry={onRetry} retrying={retrying} />}
@@ -1011,7 +1054,8 @@ const ADVISOR_RENDER_WINDOW_STEP = 20;
 // Only the last `visibleLimit` messages are drawn. `i` stays the index into
 // the WHOLE transcript: placedDeployments and completedInstitutionDrafts are
 // written back through it.
-const AdvisorMessageList = React.memo(({ messages, groupMemberIds = [], visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
+const EMPTY_MEMBER_IDS = Object.freeze([]);
+const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
     // Silent group-participation markers are persisted for resume/idempotence,
     // but never consume visible history slots or display empty bubbles.
     const silentTurnEnds = new Set(completedSilentGroupTurnIndices(messages, groupMemberIds));
@@ -1054,6 +1098,12 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = [], visibleL
         onRetry={i === visibleLastIndex && msg.role === "error" ? onRetry : undefined} retrying={retrying} />
     )))}
 
+    {!isLoading && messages.at(-1)?.role === "user" && messages.at(-1)?.requestMode && messages.at(-1).requestMode !== "chat" && (
+        <div className="oh-advisor-typed-pending" role="status">
+            {uiString("The selected request has not completed.")}
+            <button type="button" className="oh-tap-row" onClick={onRetry}>{uiString("Retry")}</button>
+        </div>
+    )}
     {isLoading && !(messages[messages.length - 1]?.role === "advisor" && messages[messages.length - 1]?.streaming) && (
         <div style={{ display: "flex", alignItems: "flex-start", flexDirection: "column", gap: "0.25rem" }}>
         <span style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.4)" }}>🧭 {speakerName}</span>
@@ -1075,6 +1125,10 @@ const selectAllowedUnitTypes = (world) => (Array.isArray(world?.allowedUnitTypes
 const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResizeEnd, onOpenActions, onOpenProjects, requestedPrompt, onConsumeRequest }) => {
     const [messages, setMessages]   = useState([]);
     const [input, setInput]         = useState("");
+    const [requestMode, setRequestMode] = useState("chat");
+    const [budgetAmount,setBudgetAmount]=useState("");
+    const [budgetCurrency,setBudgetCurrency]=useState(getActiveEconomicDisplayCurrency);
+    const [budgetError,setBudgetError]=useState("");
     const [typed, setTyped]         = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [contacts, setContacts] = useState([]);
@@ -1094,10 +1148,12 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // This ref belongs to the mounted actor epoch. A late reply's closure
     // cannot adopt the next government's identity after a keyed remount.
     const actorContext=useRef({game:actorGame,campaignId:actorCampaignId});
-    if (actorContext.current.campaignId===actorCampaignId &&
-        (!actorContext.current.game?.country || (actorContext.current.game?.playerControl?.revision??0)===(actorGame?.playerControl?.revision??0))) {
-        actorContext.current.game=actorGame;
-    }
+    React.useLayoutEffect(() => {
+        if (actorContext.current.campaignId===actorCampaignId &&
+            (!actorContext.current.game?.country || (actorContext.current.game?.playerControl?.revision??0)===(actorGame?.playerControl?.revision??0))) {
+            actorContext.current.game=actorGame;
+        }
+    }, [actorCampaignId, actorGame]);
     const actorOptions=()=>playerWriteOptions(actorContext.current.game,actorContext.current.campaignId);
     const mutateAdvisorState=fn=>mutatePlayerAdvisorState(fn,actorOptions());
     const mutateActionsState=fn=>mutatePlayerActionsState(fn,actorOptions());
@@ -1181,6 +1237,9 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     const [handleHover, setHandleHover] = useState(false);
     const isMobile = useIsMobile();
     const sharedSession = useSyncExternalStore(subscribeSharedGameRole, isSharedMultiplayerSession, () => false);
+    const canUseTypedModes = !recipientLocked && permitsTypedAdvisorRequest(activeThreadId, selectedContact, { sharedGame: sharedSession, meetingMode: Boolean(selectedGroup) });
+    const fundingMode=useRuntimeState("world",world=>world?.projectFundingMode);
+    useEffect(() => { setRequestMode("chat"); setBudgetAmount(""); setBudgetError(""); }, [activeThreadId, canUseTypedModes]);
     // On a touch screen the 🗑 sits a thumb's width from the ✕, and one stray
     // tap would wipe the whole conversation, so there the first tap only asks
     // (the way deleting a chat does, chat.jsx). A mouse keeps the one click.
@@ -1196,29 +1255,41 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // composer (handleDraftMessage), as it does for Actions and Projects
     // (main.jsx).
     const stepAsideRef = useRef(null);
-    stepAsideRef.current = isMobile ? onClose : null;
+    const resizeCleanupRef = useRef(null);
+    useEffect(() => {
+        stepAsideRef.current = isMobile ? onClose : null;
+    }, [isMobile, onClose]);
+    useEffect(() => () => { resizeCleanupRef.current?.(); }, []);
 
     // Drag the drawer's left edge to resize it. The panel is docked right, so the
     // new width is simply (viewport width − pointer x); the parent (main.jsx) clamps
-    // it, and persists it when told the drag is over. Pointer capture keeps the drag
-    // alive if the cursor leaves the 10px handle. Works for mouse, touch and pen.
+    // it, and persists it when told the drag is over. Listeners live on window so
+    // releasing outside the 10px handle always completes even if capture fails.
     const handleResizeStart = React.useCallback((e) => {
         if (typeof onResize !== "function") return;
         e.preventDefault();
+        resizeCleanupRef.current?.();
         const target = e.currentTarget;
         try { target.setPointerCapture(e.pointerId); } catch { /* not fatal */ }
         setIsResizing(true);
         const onMove = (ev) => onResize(window.innerWidth - ev.clientX);
+        const cleanup = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            window.removeEventListener("pointercancel", onUp);
+            target.removeEventListener("lostpointercapture", onUp);
+            if (resizeCleanupRef.current === cleanup) resizeCleanupRef.current = null;
+        };
         const onUp = () => {
+            cleanup();
             setIsResizing(false);
             onResizeEnd?.();
-            target.removeEventListener("pointermove", onMove);
-            target.removeEventListener("pointerup", onUp);
-            target.removeEventListener("pointercancel", onUp);
         };
-        target.addEventListener("pointermove", onMove);
-        target.addEventListener("pointerup", onUp);
-        target.addEventListener("pointercancel", onUp);
+        resizeCleanupRef.current = cleanup;
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+        target.addEventListener("lostpointercapture", onUp);
     }, [onResize, onResizeEnd]);
     // A reply already in the chat language must skip the UI translator, which
     // would render it back into the interface language.
@@ -1506,7 +1577,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         }
     };
 
-    const askAdvisor = async (text, { replaceTrailingError = false } = {}) => {
+    const askAdvisor = async (text, { replaceTrailingError = false, requestMode: requestedMode = "chat", monthlyCeilingMinor: requestedCeiling } = {}) => {
         const threadId = activeThreadIdRef.current;
         const group = groups.find((entry) => entry.id === threadId && !entry.archived) || null;
         const recipient = threadId === CHIEF_ADVISOR_THREAD || group ? null
@@ -1530,6 +1601,9 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         const askedBefore = replaceTrailingError
             ? [...messagesRef.current].reverse().find((msg) => msg.role === "user")
             : null;
+        const requestMode = replaceTrailingError ? askedBefore?.requestMode ?? "chat" : requestedMode;
+        const typedRequest = requestMode !== "chat";
+        const monthlyCeilingMinor = requestMode === "project" ? (replaceTrailingError ? askedBefore?.monthlyCeilingMinor : requestedCeiling) : undefined;
         const moment = await readSeenMoment(gameDate);
         const askedOn = moment.date || gameDate;
         const catchUp = replaceTrailingError
@@ -1552,6 +1626,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 // counts the Game Master's changes from here.
                 at: new Date().toISOString(),
                 ...(catchUp.text ? { catchUp: catchUp.text, catchUpLabel: catchUp.label } : {}),
+                ...(typedRequest ? { requestMode } : {}),
+                ...(monthlyCeilingMinor !== undefined ? { monthlyCeilingMinor } : {}),
             }]));
         // Streaming: the ThinkingDots show until the first token, then a live
         // advisor bubble fills as tokens arrive. It carries a `streaming` flag so
@@ -1568,6 +1644,16 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         });
 
         try {
+            normalizeAdvisorRequestMode(requestMode);
+            if (typedRequest) {
+                if (!permitsTypedAdvisorRequest(threadId, recipient, { sharedGame: isSharedMultiplayerSession(), meetingMode: Boolean(group) })) {
+                    throw new Error("This conversation cannot prepare the selected typed Advisor request.");
+                }
+                // Persist the native request type before dispatch, including on
+                // a retry. A crash/reload must not silently turn it into Chat.
+                if (!(await saveMessages(messagesRef.current, threadId))) throw new Error("The typed Advisor request could not be saved.");
+                if (leftCampaign()) return;
+            }
             if (group) {
                 const speakerChunk = (speakerId, _delta, full) => updateMessages((prev) => {
                     const next = prev.slice();
@@ -1682,7 +1768,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 if (!leftCampaign()) await saveMessages(messagesRef.current, threadId);
                 return;
             }
-            const raw = await sendMessage(text, { threadId, recipient, onChunk: (_delta, full) => showStreaming(full), catchUp: catchUp.text });
+            const raw = await sendMessage(text, { threadId, recipient, requestMode, monthlyCeilingMinor, retryTypedRequest: replaceTrailingError && typedRequest, onChunk: (_delta, full) => showStreaming(full), catchUp: catchUp.text });
             if (leftCampaign()) {
                 logDebugEvent("advisor", "Advisor reply dropped: the campaign was switched while it was being written, so none of its orders or projects were applied.");
                 return;
@@ -1690,15 +1776,15 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // The hidden ADVISOR_MEMORY line (AI/advisorMemory.js) is kept on the
             // message, never in its text: loadHistory sends the newest one ahead
             // of the history after a reload.
-            const { reply: rawReply, memory } = splitAdvisorMemory(raw);
+            const { reply: rawReply, memory } = typedRequest ? raw : splitAdvisorMemory(raw);
             // A chief or minister can have promised a reviewable Action but
             // omitted its structured fence. A bounded format check repairs
             // only that missing paperwork, or reports an unresolved omission.
             // Characters, group batches and existing/malformed fences retain
             // their current native rules and never use this path.
-            const canProposeActions = threadId === CHIEF_ADVISOR_THREAD
-                || advisorRecipientType(recipient) === ADVISOR_RECIPIENT_TYPES.MINISTER;
-            const completion = await completeAdvisorActionReply({
+            const canProposeActions = (!typedRequest || requestMode === "action") && (threadId === CHIEF_ADVISOR_THREAD
+                || advisorRecipientType(recipient) === ADVISOR_RECIPIENT_TYPES.MINISTER);
+            const completion = typedRequest ? { reply: rawReply, status: "typed", problem: "" } : await completeAdvisorActionReply({
                 reply: rawReply,
                 canPropose: canProposeActions,
                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
@@ -1720,7 +1806,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // Parse once for BOTH the displayed text and persisted proposals.
             // A provider may emit multiple fenced Action arrays; each must be
             // reviewable, with none silently left as raw JSON in the message.
-            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems } = parseAdvisorReply(reply, {
+            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems, budgetProposal, budgetProblem, budgetBlockPresent } = parseAdvisorReply(reply, {
                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
                 canPlaceDeployments: threadId === CHIEF_ADVISOR_THREAD,
             });
@@ -1739,7 +1825,19 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const { json: projectsProposal, truncated: projectsTruncated, reason: projectsReason,
                 dropped: projectsDropped, excerpt: projectsExcerpt } =
                 extractProjectBlocks(reply, { salvageTruncated: true });
-            const canApplyProjects = canAdvisorApplyProjectOps(threadId, recipient);
+            let budgetDraft = null;
+            let budgetReviewProblem = budgetProblem || "";
+            if (budgetProposal && !typedRequest && permitsTypedAdvisorRequest(threadId, recipient, {sharedGame:isSharedMultiplayerSession()})) {
+                try {
+                    const game = await readJson(JSON_URLS.game, { force: true });
+                    if (game.gameDate !== gameDate || game.round !== gameRound || leftCampaign()) throw new Error("Campaign changed before Project approval.");
+                    const world = await readWorldStateView({force:true});
+                    const definition = await loadStatSheetDefinition();
+                    if (leftCampaign() || isSimulationBusy()) throw new Error("Campaign changed before Project approval.");
+                    budgetDraft = reviewAdvisorBudgetRecommendation(budgetProposal,{world,game,statDefinition:definition});
+                } catch(error) { budgetReviewProblem=String(error.message||error); }
+            }
+            const canApplyProjects = !typedRequest && canAdvisorApplyProjectOps(threadId, recipient) && !budgetBlockPresent;
             // In a shared game the host's refusal, in its words: it was told as
             // a reply whose entries named no project on the board.
             let projectsRefusal = "";
@@ -1813,7 +1911,10 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 // Keep the upstream localization fix: the notice is UI metadata, not part of the
                 // reply text or the future model context. Ordinary Action proposals stay reviewable.
                 const suggestionsNotApplied = Boolean(actionSuggestionsBlocked || projectsNotApplied);
-                const finalMessage = { id: replyId, role: "advisor", text: reply, time: askedOn, at: new Date().toISOString(), ...(suggestionsNotApplied ? { suggestionsNotApplied: true } : {}), ...(memory ? { memory } : {}), ...(chartProblem ? { chartProblem } : {}), ...(actionsProblems.length ? { actionsProblems } : {}), ...(actionProposals.length ? { actionProposals } : {}), ...(draftProblems.length ? { draftProblems } : {}), ...(institutionDraftProblems.length ? { institutionDraftProblems } : {}), ...(deployProblems.length ? { deployProblems } : {}), ...(projectsSummary ? { projectsSummary } : {}), ...(projectsProblem ? { projectsProblem } : {}), ...(projectsDetail ? { projectsDetail } : {}), ...(projectsExcerptText ? { projectsExcerpt: projectsExcerptText } : {}) };
+                const finalMessage = { id: replyId, role: "advisor", text: reply, time: askedOn, at: new Date().toISOString(),
+                    ...(typedRequest ? { requestMode, typedStatus: raw.status, ...(raw.projectDraft ? { typedProjectDraft: raw.projectDraft } : {}) } : {}),
+                    ...(budgetDraft ? {requestMode:"chat",typedProjectDraft:budgetDraft} : {}),
+                    ...(budgetReviewProblem ? {budgetReviewProblem} : {}), ...(suggestionsNotApplied ? { suggestionsNotApplied: true } : {}), ...(memory ? { memory } : {}), ...(chartProblem ? { chartProblem } : {}), ...(actionsProblems.length ? { actionsProblems } : {}), ...(actionProposals.length ? { actionProposals } : {}), ...(draftProblems.length ? { draftProblems } : {}), ...(institutionDraftProblems.length ? { institutionDraftProblems } : {}), ...(deployProblems.length ? { deployProblems } : {}), ...(projectsSummary ? { projectsSummary } : {}), ...(projectsProblem ? { projectsProblem } : {}), ...(projectsDetail ? { projectsDetail } : {}), ...(projectsExcerptText ? { projectsExcerpt: projectsExcerptText } : {}) };
                 // Finalise the streaming bubble, or append the full reply if the
                 // provider never streamed a chunk.
                 if (last && last.role === "advisor" && last.streaming) {
@@ -1847,8 +1948,17 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     const handleSend = (spoken) => {
         const text = (typeof spoken === "string" ? spoken : input).trim();
         if (!text || !hasBootstrapped || loadFailed || saveFailed || turnInFlightRef.current || sideEffectPendingRef.current || contactMutationRef.current || threadSwitchingRef.current || recipientLocked) return;
+        if (requestMode !== "chat" && !canUseTypedModes) return;
+        const mode = requestMode;
+        let monthlyCeilingMinor;
+        try {
+            monthlyCeilingMinor=mode==="project" && fundingMode!=="nonmonetary" ? parseProjectBudgetInput(budgetAmount,budgetCurrency) : undefined;
+        }catch(error){setBudgetError(String(error.message||error));return;}
         setInput("");
-        return runTurn(text);
+        setRequestMode("chat");
+        setBudgetAmount("");
+        setBudgetError("");
+        return runTurn(text, { requestMode: mode, monthlyCeilingMinor });
     };
 
     // Asks the last question again. Reads the transcript through a ref and calls
@@ -1880,6 +1990,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const said = messagesRef.current.filter((message) => !(message?.id && storedIds.has(message.id)));
             const merged = [...savedThread, ...said];
             setContacts(advisorContacts(saved));
+            setGroups(advisorGroups(saved));
             setChiefProfile(chiefAdvisorProfile(saved));
             updateMessages(merged);
             loadHistory(merged, threadId, { character: advisorContacts(saved).some((contact) =>
@@ -1912,6 +2023,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // want to narrow what they are asking for, and this file has never auto-sent
     // anything on the player's behalf (see the requestedPrompt effect above).
     const handleRetryProjects = React.useCallback(() => {
+        setRequestMode("chat");
         setInput(uiString(RETRY_PROJECTS_TEXT));
         inputRef.current?.focus();
     }, []);
@@ -1920,6 +2032,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // writes an Action. Preserve any draft the player was already typing.
     const handleDiscussPublicStatement = React.useCallback((draft) => {
         if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) return;
+        setRequestMode("chat");
         const subject = String(draft?.title || "this statement").trim().slice(0,180);
         const prompt = "Let's discuss the proposed public statement "+JSON.stringify(subject)+" before publication. Prepare a fresh draft if we agree on revisions.";
         setInput(current => current.trim() ? current.trimEnd()+"\n\n"+prompt : prompt);
@@ -1927,6 +2040,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     }, []);
     const handleDiscussAction = React.useCallback((_messageId, proposal, needsNewAction = false) => {
         if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) return;
+        setRequestMode("chat");
         const subject = String(proposal?.title || proposal?.text || "this Action").trim().slice(0, 240);
         const prompt = needsNewAction
             ? `Assess whether any separate new work is actually needed concerning "${subject}". If so, propose a fresh Action for my review. Do not reuse an old order ID or treat an Action's normal resolution as a system failure.`
@@ -2355,7 +2469,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             keystroke. See AdvisorMessageRow's comment for why that mattered. */}
         <AdvisorMessageList
         messages={messages}
-        groupMemberIds={selectedGroup?.memberIds || []}
+        groupMemberIds={selectedGroup?.memberIds || EMPTY_MEMBER_IDS}
         speakerName={selectedGroup?.name || selectedContact?.name || chiefProfile?.name || "Advisor"}
         speakerNameFor={speakerNameFor}
         emptyMessage={selectedGroup ? "No group conversation yet. Ask the participants a question to start." : selectedContact && advisorRecipientType(selectedContact) !== ADVISOR_RECIPIENT_TYPES.MINISTER ? "No messages yet. Start your conversation." : "No messages yet. Ask your advisor something!"}
@@ -2388,8 +2502,12 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         onScroll={handleMessagesScroll}
         />
 
-        {/* Input */}
-        <div className="oh-advisor-composer">
+        {/* Input: mode is a per-message request, never execution authority. */}
+        {canUseTypedModes && <AdvisorRequestToolbar mode={requestMode} onChange={setRequestMode}
+            disabled={isLoading || recipientLocked || !hasBootstrapped || loadFailed || saveFailed || sideEffectsBusy || contactsBusy} />}
+        {canUseTypedModes && requestMode==="project" && fundingMode!=="nonmonetary" && <ProjectBudgetInput amount={budgetAmount} onAmount={value=>{setBudgetAmount(value);setBudgetError("");}} currency={budgetCurrency} onCurrency={value=>{setBudgetCurrency(value);setBudgetError("");}} compact disabled={isLoading}/>}
+        {budgetError && <div role="alert" className="oh-advisor-typed-error">{budgetError}</div>}
+        <div className="oh-advisor-composer" data-request-toolbar={canUseTypedModes ? "true" : undefined}>
         <div className="oh-advisor-composer-field">
         <textarea
         className="oh-advisor-composer-input"

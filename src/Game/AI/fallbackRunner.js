@@ -1,3 +1,4 @@
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 /*! Open Historia — the Fallback list's rules: which model answers, and when one is skipped © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The Fallback list's rules, in one place (docs/world-state.md, "AI access").
 //
@@ -175,8 +176,8 @@ export const describeUnavailable = ({ entries, store, now = Date.now, formatTime
     const { nextResetAt, nextEntry } = fallbackAvailability({ entries, store, now });
     const unusable = entries.find((candidate) => store.get(candidate.id)?.unusable);
     if (nextEntry) return `Every model in your Fallback list has used its allowance for now. The first back is ${nextEntry.label}, at ${formatTime(nextResetAt)}.`;
-    if (unusable) return `No model in your Fallback list can answer. ${unusable.label}: ${store.get(unusable.id).unusable}. Fix it in Settings → AI.`;
-    return "No model in your Fallback list can answer. Add one in Settings → AI.";
+    if (unusable) return `No model in your Fallback list can answer. ${unusable.label}: ${store.get(unusable.id).unusable}. Fix it in Settings ${PRIVATE_BUILD?"- Connections":"→ AI"}.`;
+    return `No model in your Fallback list can answer. Add one in Settings ${PRIVATE_BUILD?"- Connections":"→ AI"}. `.trim();
 };
 
 // The error for a call that found nothing in the list able to answer. Carries
@@ -303,9 +304,15 @@ export async function runWithFallback({
             }
             const mark = markFor(candidate, failure, now(), rateLimitPolicy);
             if (mark) {
+                const at = now();
                 const before = store.get(candidate.id);
-                // Another call of the same turn may have got there first.
-                const alreadyMarked = !isAvailable(before, now()) || isSkipped(before, now());
+                // Another call of the same turn may have got there first, but an
+                // escalation from temporary busy/rateLimited to spent/unusable must still report.
+                const alreadyMarked = mark.unusable
+                    ? Boolean(before?.unusable)
+                    : mark.spentUntil
+                        ? Number(before?.spentUntil) > at
+                        : (!isAvailable(before, at) || isSkipped(before, at));
                 store.set(candidate.id, { ...before, ...mark });
                 if (!alreadyMarked) {
                     skipped.push({ entry: candidate, failure });

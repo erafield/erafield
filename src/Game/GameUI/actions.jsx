@@ -1,3 +1,4 @@
+import { ATLAS_WORKSPACE_LEFT, ATLAS_WORKSPACE_BOTTOM, ATLAS_WORKSPACE_WIDTH, ATLAS_WORKSPACE_MAX_HEIGHT } from "./hudDock.js";
 /*! Open Historia — portions (panel sizing on small screens) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
 import { APP_HEIGHT, APP_HEIGHT_VAR, useTouchPrimary } from "../../runtime/mobileUi.js";
@@ -5,6 +6,7 @@ import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import "./governmentPortfolio.css";
 import "./erafieldPortfolio.css";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasIcon from "./AtlasIcon.jsx";
 import { formatOrderSelection, meaningfulOrder, orderEmphasisRuns, readOrdersMode, writeOrdersMode } from "./portfolioPresentation.js";
 import dayjs from "dayjs";
 import advancedFormat from "dayjs/plugin/advancedFormat";
@@ -1310,6 +1312,10 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         improveAbortRef.current?.abort(new DOMException("Improve cancelled.", "AbortError"));
     };
 
+    React.useEffect(() => () => {
+        improveAbortRef.current?.abort(new DOMException("Improve cancelled.", "AbortError"));
+    }, []);
+
     const handleDelete = async (index) => {
         let removed = actions[index];
         if (inSharedGame()) {
@@ -1439,7 +1445,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
 
     const renderOrder=({normalized,originalIndex},inspector=false)=><ActionItem key={normalized.id || originalIndex}
         action={normalized} inspector={inspector} displayCurrency={game.economicDisplayCurrency} refusal={refusedOrders[normalized.id] ?? null}
-        locked={turnRunning && movesUnit(normalized)} editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
+        locked={turnRunning && (movesUnit(normalized) || Boolean(normalized.fiscalIntent))} editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
         sharedGame={sharedGame} onEdit={(fields)=>handleEdit(normalized.id,fields)} onDelete={()=>handleDelete(originalIndex)}
         editingElsewhere={Boolean(editingOrder && editingOrderId!==normalized.id)}
         onEditState={PRIVATE_BUILD ? active=>setEditingOrderId(active?normalized.id:null) : undefined} />;
@@ -1451,7 +1457,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         ref={panelRef}
         className="oh-government-portfolio"
         data-erafield-portfolio={PRIVATE_BUILD ? "" : undefined}
-        inert={PRIVATE_BUILD && !isOpen ? true : undefined}
+        inert={!isOpen || undefined}
         style={{
             backdropFilter: "blur(8px)",
             backgroundColor: "var(--oh-ui-bg, rgba(24, 24, 27, 0.95))",
@@ -1482,6 +1488,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             transition: "bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease",
             width: PRIVATE_BUILD && (tab === "projects" || ordersMode === "workspace") ? "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))" : "min(35rem, calc(100vw - 1rem))",
             zIndex: 9998,
+            ...(PRIVATE_BUILD ? {left:ATLAS_WORKSPACE_LEFT,bottom:isOpen?ATLAS_WORKSPACE_BOTTOM:"-30rem",maxWidth:ATLAS_WORKSPACE_WIDTH,maxHeight:ATLAS_WORKSPACE_MAX_HEIGHT,minHeight:0,borderRadius:"var(--ef-radius-shell)"} : {}),
         }}
         >
         <PanelResizeHandle panelRef={panelRef} height={panelHeight} onCommit={commitPanelHeight} touch={isTouch} shown={isOpen} />
@@ -1887,6 +1894,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         <button
         type="button"
         title="Actions and Projects"
+        aria-pressed={PRIVATE_BUILD ? isOpen : undefined}
         style={{
             alignItems: "center",
             background: isOpen
@@ -1913,7 +1921,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         onMouseLeave={() => setHovered(false)}
         onClick={onToggle}
         >
-        <SparkleIcon />
+        {PRIVATE_BUILD ? <AtlasIcon name="actions"/> : <SparkleIcon />}
         </button>
         </>
     );

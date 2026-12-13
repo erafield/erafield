@@ -6,6 +6,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { privateRendererKind, stampPrivateRendererHtml } from './electron/erafieldRendererIdentity.mjs'
 import { reactMapMountGuard, reactMapMountGuardOptimizer } from './scripts/react-map-mount-guard.mjs'
+import { verifyLoadingCoverageCache } from './scripts/verify-loading-coverage-cache.mjs'
 
 // The big map binaries live in public/ so the dev server and the Express server can
 // serve them off disk, but NEITHER build serves them from the bundle: the desktop
@@ -29,6 +30,9 @@ const PMTILES = [
   'assets/regions.pmtiles',
   'assets/countries.pmtiles',
   'assets/cities.pmtiles',
+  'assets/physical-relief.pmtiles',
+  'assets/overture-physical.pmtiles',
+  'assets/overture-visual.pmtiles',
 ]
 
 // Wanted by the DESKTOP, fatal to the WEBSITE. The map editor loads these, and the
@@ -122,8 +126,10 @@ const dropWebAnalytics = (isAndroid: boolean) => ({
 // weights come from the model host. Both run on the CPU build of the runtime
 // (their 8-bit models gain nothing from WebGPU), which is half the size of the
 // WebGPU one Transformers.js imports by default.
-const ortDistOf = (fromFile: string) =>
-  path.dirname(createRequire(new URL(fromFile, import.meta.url)).resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')).replace(/\\/g, '/')
+const ortDistOf = () => {
+  const transformersEntry = createRequire(import.meta.url).resolve('@huggingface/transformers')
+  return path.dirname(createRequire(transformersEntry).resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')).replace(/\\/g, '/')
+}
 // The Android app listens through the phone's own recogniser and never runs a
 // model, but a dead `import()` is still loaded, and loading speechOnDevice.js
 // emits its worker and the runtime's WebAssembly (14 MB) into the APK. There
@@ -144,7 +150,7 @@ const dropOnDeviceSpeech = (isAndroid: boolean) => ({
 
 const transformersRuntimeAliases = [
   { find: /^onnxruntime-web(?:\/webgpu)?$/, replacement: 'onnxruntime-web/wasm' },
-  { find: /^oh-ort-transformers\//, replacement: `${ortDistOf('./node_modules/@huggingface/transformers/dist/transformers.web.js')}/` },
+  { find: /^oh-ort-transformers\//, replacement: `${ortDistOf()}/` },
 ]
 
 // https://vite.dev/config/
@@ -186,6 +192,11 @@ export default defineConfig(({ mode }) => ({
   optimizeDeps: { esbuildOptions: { plugins: [reactMapMountGuardOptimizer()] } },
   plugins: [
     {
+      name: 'erafield-loading-coverage-cache-integrity',
+      apply: 'build',
+      buildStart() { verifyLoadingCoverageCache() },
+    },
+    {
       name: 'erafield-private-renderer-identity',
       apply: 'build',
       transformIndexHtml(html) {
@@ -212,12 +223,14 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     rollupOptions: {
-      // The game, and the hidden page a desktop host runs a shared game's
-      // engine in (engine.html, src/multiplayer/host/engineMain.js).
-      input: {
-        main: 'index.html',
-        engine: 'engine.html',
-      },
+      // The game, and (on desktop) the hidden page a desktop host runs a shared
+      // game's engine in (engine.html, src/multiplayer/host/engineMain.js).
+      input: mode === 'web' || mode === 'android'
+        ? { main: 'index.html' }
+        : {
+            main: 'index.html',
+            engine: 'engine.html',
+          },
       output: {
         // Explicit entries so the split is stable across builds rather than
         // incidental. The AI stack reaches the graph only through

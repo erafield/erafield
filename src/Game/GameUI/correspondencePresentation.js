@@ -8,6 +8,10 @@ export const readCorrespondenceLayout = storage => {
 export const writeCorrespondenceLayout = (storage,layout) => {
   try {storage?.setItem(KEY,layout==="list"?"list":"split");}catch{/* preference only */}
 };
+const LETTER_KEY="erafield-correspondence-letter-mode-v1";
+export const readLetterMode=storage=>{try{return storage?.getItem(LETTER_KEY)==="expanded";}catch{return false;}};
+export const writeLetterMode=(storage,expanded)=>{try{storage?.setItem(LETTER_KEY,expanded===true?"expanded":"compact");}catch{/* preference only */}};
+export const composerHeightLimit=({letterAvailable=false,focusedLetter=false,maxHeight=192}={})=>letterAvailable&&!focusedLetter?Math.min(72,maxHeight):maxHeight;
 export const localCorrespondenceStorage=()=>{
   try{return typeof window==="undefined"?null:window.localStorage;}catch{return null;}
 };

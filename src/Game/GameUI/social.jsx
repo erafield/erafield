@@ -1,3 +1,4 @@
+import { ATLAS_WORKSPACE_LEFT, ATLAS_WORKSPACE_BOTTOM, ATLAS_WORKSPACE_WIDTH, ATLAS_WORKSPACE_MAX_HEIGHT } from "./hudDock.js";
 /*! Open Historia — Rostra, the world's social network © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The dock's third launcher opens Rostra: the posts of the people who make the
 // news, written by each time skip in the answer it already gives, and the
@@ -64,6 +65,7 @@ import { RS, rostraFrame, rostraLookVars } from "./rostraLooks.js";
 import { LookMark, LookMaterial, LookRule, NewspaperMasthead, ScrollRoll, ensureLookStyles } from "./rostraDress.jsx";
 import { useRostraLook } from "../../runtime/gameFeatures.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasIcon from "./AtlasIcon.jsx";
 import { playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { VOX_PHONE_VARS } from "./rostraLooks.js";
@@ -738,7 +740,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
   );
 
   return (
-    <div role="dialog" aria-label={PRIVATE_BUILD ? "Vox" : "Rostra"} data-rostra-look={look} data-ef-vox={PRIVATE_BUILD ? "" : undefined} inert={PRIVATE_BUILD && !shown ? true : undefined} style={{ ...rostraLookVars(look), ...(PRIVATE_BUILD && phone ? VOX_PHONE_VARS : {}), ...frameStyle, ...(PRIVATE_BUILD ? {maxWidth:"calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px))", minWidth:0,minHeight:0,width:framed ? "min(29rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))" : frameStyle.width,...(phone && !framed ? {backgroundColor:SCREEN}: {})} : {}) }}>
+    <div role="dialog" aria-label={PRIVATE_BUILD ? "Vox" : "Rostra"} data-rostra-look={look} data-ef-vox={PRIVATE_BUILD ? "" : undefined} data-ef-vox-framed={PRIVATE_BUILD&&framed?true:undefined} inert={PRIVATE_BUILD && !shown ? true : undefined} style={{ ...rostraLookVars(look), ...(PRIVATE_BUILD && phone ? VOX_PHONE_VARS : {}), ...frameStyle, ...(PRIVATE_BUILD ? {left:ATLAS_WORKSPACE_LEFT,bottom:shown?ATLAS_WORKSPACE_BOTTOM:"-50rem",maxHeight:ATLAS_WORKSPACE_MAX_HEIGHT,maxWidth:ATLAS_WORKSPACE_WIDTH, minWidth:0,minHeight:0,...(!framed?{borderRadius:"var(--ef-radius-shell)"}:{}),width:framed ? "min(29rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))" : frameStyle.width,...(phone && !framed ? {backgroundColor:SCREEN}: {})} : {}) }}>
       {/* What the look is made of (rostraDress.jsx), and a scroll's two rolls. */}
       {!phone && <LookMaterial look={look} frame={frame} />}
       {frame?.rolls && ["top", "bottom"].map((end) => <ScrollRoll key={end} end={end} />)}
@@ -1068,6 +1070,7 @@ const Social = ({ hovered, isOpen, onToggle, setHovered }) => {
       <button
         type="button"
         title={PRIVATE_BUILD ? "Vox" : "Rostra"}
+        aria-pressed={PRIVATE_BUILD ? isOpen : undefined}
         aria-label={unseen > 0 ? `${PRIVATE_BUILD ? "Vox" : "Rostra"}, ${unseen} new post${unseen === 1 ? "" : "s"}` : PRIVATE_BUILD ? "Vox" : "Rostra"}
         style={{
           alignItems: "center",
@@ -1096,7 +1099,7 @@ const Social = ({ hovered, isOpen, onToggle, setHovered }) => {
         onClick={onToggle}
       >
         <span style={{ display: "inline-flex", position: "relative" }}>
-          <RostraDockIcon look={look} />
+          {PRIVATE_BUILD ? <AtlasIcon name="social"/> : <RostraDockIcon look={look} />}
           {unseen > 0 && (
             <span data-no-translate style={{ alignItems: "center", background: "#2bc1f3", border: "1px solid rgba(255,255,255,0.35)", borderRadius: "999px", boxShadow: "0 1px 4px rgba(0,0,0,0.5)", color: "#06171d", display: "flex", fontSize: "0.62rem", fontWeight: 800, height: "1.05rem", justifyContent: "center", lineHeight: 1, minWidth: "1.05rem", padding: "0 0.2rem", position: "absolute", right: "-0.8rem", top: "-0.55rem" }}>
               {unseen > 9 ? "9+" : unseen}

@@ -1,3 +1,4 @@
+import AtlasNumberInput from "../../runtime/AtlasNumberInput.jsx";
 /*! Advanced Designer Political World presentation. The parent owns the draft and all writes. */
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {reviewAttention} from "./politicalReviewNavigation.js";
@@ -126,7 +127,7 @@ function ReviewIssueFields({record,update}){
   const keys=[...new Set([...Object.keys(issues),...(newIssue?[newIssue]:[])])];
   return <Card title="Issue positions" reviewAnchor="issues"><div className="oh-pw-review-issue-grid">
     <strong>Issue</strong><small>Position</small><small>Sensitivity</small><small>Strain response</small>
-    {keys.map(key=><React.Fragment key={key}><span data-no-translate>{human(key)}</span>{["position","sensitivity","strainResponse"].map(field=><input key={field} type="number" aria-label={human(key)+" "+human(field)} min={field==="sensitivity"?0:-100} max="100" step=".1" value={issues[key]?.[field]??""} disabled={Object.hasOwn(record._reviewIssueLocks?.[key]||{},field)} onChange={e=>{const next=structuredClone(issues);const row=next[key]||={};if(e.target.value==="")delete row[field];else row[field]=Number(e.target.value);if(!Object.keys(row).length)delete next[key];update("_reviewIssues",next);}}/>)}</React.Fragment>)}
+    {keys.map(key=><React.Fragment key={key}><span data-no-translate>{human(key)}</span>{["position","sensitivity","strainResponse"].map(field=><AtlasNumberInput compact key={field} type="number" aria-label={human(key)+" "+human(field)} min={field==="sensitivity"?0:-100} max="100" step=".1" value={issues[key]?.[field]??""} disabled={Object.hasOwn(record._reviewIssueLocks?.[key]||{},field)} onChange={e=>{const next=structuredClone(issues);const row=next[key]||={};if(e.target.value==="")delete row[field];else row[field]=Number(e.target.value);if(!Object.keys(row).length)delete next[key];update("_reviewIssues",next);}}/>)}</React.Fragment>)}
   </div><select aria-label="Add issue" value={newIssue} onChange={e=>setNewIssue(e.target.value)}><option value="">Select issue</option>{Object.keys(POLITICAL_PRESSURE_AXES).filter(k=>!keys.includes(k)||k===newIssue).map(k=><option key={k} value={k}>{human(k)}</option>)}</select></Card>;
 }
 function EntityEditor({record,index,party,change,remove,close}) {
@@ -201,7 +202,7 @@ function Strategy({draft,edit}) {
 const decisionTraits=new Set(["riskTolerance","recklessness","caution","opportunism","pragmatism"]);
 function TraitCard({trait:t,value,editTrait}) {
   const set=known(value);
-  return <section className="oh-pwp-card oh-pwp-trait"><div className="oh-pwp-trait-head"><h3>{t.label}</h3><input aria-label={t.label+" value"} type="number" min={t.min} max={t.max} step=".1" value={value} placeholder="Unset" onChange={e=>editTrait(t.key,e.target.value)}/></div><p>{t.description}</p><div className="oh-pwp-trait-controls">{set?<><input aria-label={t.label+" slider"} type="range" min={t.min} max={t.max} step=".1" value={value} onChange={e=>editTrait(t.key,e.target.value)}/><button type="button" onClick={()=>editTrait(t.key,"")}>Clear</button></>:<><span className="oh-pwp-unset-track"/><button type="button" onClick={e=>e.currentTarget.closest(".oh-pwp-trait").querySelector("input[type=number]").focus()}>Set value</button></>}</div></section>;
+  return <section className="oh-pwp-card oh-pwp-trait"><div className="oh-pwp-trait-head"><h3>{t.label}</h3><AtlasNumberInput compact aria-label={t.label+" value"} type="number" min={t.min} max={t.max} step=".1" value={value} placeholder="Unset" onChange={e=>editTrait(t.key,e.target.value)}/></div><p>{t.description}</p><div className="oh-pwp-trait-controls">{set?<><input aria-label={t.label+" slider"} type="range" min={t.min} max={t.max} step=".1" value={value} onChange={e=>editTrait(t.key,e.target.value)}/><button type="button" onClick={()=>editTrait(t.key,"")}>Clear</button></>:<><span className="oh-pwp-unset-track"/><button type="button" onClick={e=>e.currentTarget.closest(".oh-pwp-trait").querySelector("input[type=number]").focus()}>Set value</button></>}</div></section>;
 }
 function Traits({draft,editTrait}) {
   const count=POLITICAL_TRAIT_REGISTRY.filter(t=>known(draft.traitValues?.[t.key])).length;

@@ -1,3 +1,4 @@
+import AtlasNumberInput from "../../runtime/AtlasNumberInput.jsx";
 import React, { useState } from "react";
 import { confirmHorizon, horizonChoice } from "./horizonChoice.js";
 import AtlasIcon from "./AtlasIcon.jsx";
@@ -25,7 +26,7 @@ export default function HorizonChooser({ options, validDate = true, blocked, cus
             <div className="ef-horizon-custom">
                 <label className="ef-caption" htmlFor="ef-horizon-duration">Custom duration</label>
                 <div className="ef-horizon-custom-inputs">
-                    <input id="ef-horizon-duration" type="number" min="0" step="any" value={customValue}
+                    <AtlasNumberInput id="ef-horizon-duration" type="number" min="0" step="any" value={customValue}
                         disabled={blocked} placeholder="Custom"
                         onChange={event => { onValue(event.target.value); setSelection("custom"); }} />
                     <select aria-label="Duration unit" value={customUnit} disabled={blocked}

@@ -30,7 +30,7 @@
 .ef-country-history details{padding:.65rem;border:1px solid var(--ef-border);border-radius:var(--ef-radius);background:var(--ef-surface)}
 .ef-country-history details summary{cursor:pointer;font-size:.81rem;line-height:1.4}
 .ef-country-history details p{font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
-dialog[data-ef-flag-registry]{width:64rem;padding:0;position:fixed;inset:0;margin:auto;display:flex;flex-direction:column;border:1px solid var(--ef-border);border-radius:12px;overflow:hidden}
+dialog[data-ef-flag-registry]{width:64rem;padding:0;position:fixed;inset:0;margin:auto;display:flex;flex-direction:column;border:1px solid var(--ef-border);border-radius:var(--ef-radius-shell);overflow:hidden;box-shadow:var(--ef-modal-shadow)}
 dialog[data-ef-flag-registry]::backdrop{background:rgba(0,0,0,.68)}
 .ef-flag-header{display:flex;justify-content:space-between;align-items:flex-start;padding:1rem 1.2rem;gap:.7rem;border-bottom:1px solid var(--ef-border)}
 .ef-flag-header h2{font:500 1.7rem var(--ef-font-editorial);margin:.1rem 0}
@@ -56,3 +56,8 @@ dialog[data-ef-flag-registry]::backdrop{background:rgba(0,0,0,.68)}
 .ef-flag-offline{padding:1rem;line-height:1.6;border:1px solid var(--ef-border);border-radius:var(--ef-radius);color:var(--ef-text-secondary)}
 @media(max-width:720px){.ef-flag-workspace{grid-template-columns:minmax(0,1fr)}.ef-flag-preview{position:static;border-left:0;border-top:1px solid var(--ef-border);max-height:none;overflow:visible}.ef-flag-preview .ef-flag-image{max-width:12rem}.ef-flag-header{padding:.7rem}.ef-flag-tabs{padding:.5rem}.ef-flag-results{padding:.65rem}}
 @media(pointer:coarse){.ef-inspector-button,.ef-inspector-primary{min-height:44px}}
+
+[data-ef-country-details]{border-radius:var(--ef-radius-shell)!important}
+[data-ef-country-details] :is(button,input,select,textarea),[data-ef-flag-registry] :is(button,input,select,textarea){border-radius:var(--ef-radius-control)!important}
+[data-ef-country-details] .ef-country-history details,[data-ef-flag-registry] :is(.ef-flag-image,.ef-flag-offline){border-radius:var(--ef-radius-card)}
+.ef-country-drag{cursor:grab;touch-action:none;user-select:none}.ef-country-drag:active{cursor:grabbing}

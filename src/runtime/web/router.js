@@ -7,6 +7,7 @@
 // through to the real fetch.
 
 import { errorResponse, jsonResponse } from "./util.js";
+import { COMMUNITY_ROOT, closedCommunityReply } from "../erafieldCommunityContract.js";
 import { handleMapEditor } from "./editorStore.js";
 import { handleBasemaps } from "./basemapStore.js";
 import { handleFlags } from "./flagStore.js";
@@ -25,10 +26,10 @@ const readBody = async (request, forceRaw) => {
   // express.raw stores the bytes verbatim).
   if (forceRaw || !contentType.includes("application/json")) {
     const buffer = await request.arrayBuffer();
-    return { body: undefined, rawBody: new Uint8Array(buffer), contentType };
+    return { body: undefined, rawBody: new Uint8Array(buffer), contentType, hasBody: false };
   }
   const text = await request.text();
-  return { body: text ? JSON.parse(text) : {}, rawBody: undefined };
+  return { body: text ? JSON.parse(text) : {}, rawBody: undefined, hasBody: text.length > 0 };
 };
 
 const isAssetUpload = (domain, segments, method) =>
@@ -83,6 +84,10 @@ const route = async (request, url) => {
   const segments = parts.slice(2).filter((part) => part !== "");
   const { method } = request;
 
+  if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB && (url.pathname === COMMUNITY_ROOT || url.pathname.startsWith(COMMUNITY_ROOT + "/"))) {
+    const reply = closedCommunityReply(method,url.pathname.slice(COMMUNITY_ROOT.length),url.search);
+    return jsonResponse(reply.body,reply.status,{"X-Content-Type-Options":"nosniff",...(reply.allow?{Allow:reply.allow}:{})});
+  }
   const rangeHeader = request.headers.get("Range");
 
   // Runtime map tiles: a scenario may override the shared archive; otherwise

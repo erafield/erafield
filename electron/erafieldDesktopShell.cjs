@@ -10,7 +10,7 @@ function loadDesktopIcon(appRoot, nativeImage) {
   const stat = fs.lstatSync(file);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024) throw Error("Invalid erafield application icon.");
   const bytes = fs.readFileSync(file);
-  if (createHash("sha256").update(bytes).digest("hex") !== "41540434846a6ebd8dd9c5c3d69456eca6c292a56cece688663a41bd559962f3") throw Error("Unreviewed erafield application icon.");
+  if (createHash("sha256").update(bytes).digest("hex") !== "8540b6ebd6a87bececa0e55d06eccf35e6c009abd1d66d71770859c4ba74a573") throw Error("Unreviewed erafield application icon.");
   const icon = nativeImage.createFromBuffer(bytes);
   const size = icon.getSize();
   if (icon.isEmpty() || size.width !== 256 || size.height !== 256) throw Error("erafield application icon could not be decoded.");

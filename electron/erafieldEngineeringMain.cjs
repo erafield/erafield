@@ -39,12 +39,12 @@ try {
   const imp = relative => import(pathToFileURL(path.join(candidate,relative)).href);
   const verifyGeography = async paths => {
     if (path.relative(paths.root,admission.profile) !== "") throw Error("Engineering profile changed.");
-    const {verifyDesktopAssets,REQUIRED_SEEDS} = await imp("scripts/erafield-desktop-assets.mjs");
+    const {verifyDesktopAssetsAsync,REQUIRED_SEEDS} = await imp("scripts/erafield-desktop-assets.mjs");
     if (JSON.stringify(REQUIRED_SEEDS) !== JSON.stringify(SEEDS)) throw Error("Engineering seed contract mismatch.");
     const manifestBytes = fs.readFileSync(path.join(candidate,"scripts/map-assets.json"));
     if (sha(manifestBytes) !== record.manifestSha256) throw Error("Engineering map manifest mismatch.");
     for (const p of SEEDS) if (sha(fs.readFileSync(path.join(candidate,p))) !== record.seedSha256[p]) throw Error("Engineering seed mismatch: "+p);
-    verifyDesktopAssets({root:paths.root,manifest:JSON.parse(manifestBytes)});
+    await verifyDesktopAssetsAsync({root:paths.root,manifest:JSON.parse(manifestBytes)});
   };
   const { runDesktop } = require(path.join(candidate,"electron/erafieldDesktopRuntime.cjs"));
   void runDesktop({verifyGeography}).catch(refuse);

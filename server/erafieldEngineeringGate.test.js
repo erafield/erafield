@@ -56,7 +56,7 @@ test("normal entry remains quarantined and engineering launcher is excluded from
  assert.throws(()=>require("../electron/erafieldDesktopGate.cjs").assertDesktopBootAllowed(),/quarantined/);
  const main=read("electron/erafieldEngineeringMain.cjs");
  assert.ok(main.indexOf("admitEngineering({")<main.indexOf("runDesktop({verifyGeography})"));
- assert.match(main,/require\("original-fs"\)/);assert.match(main,/verifyDesktopAssets\(\{root:paths.root/);
+ assert.match(main,/require\("original-fs"\)/);assert.match(main,/await verifyDesktopAssetsAsync\(\{root:paths\.root,manifest:JSON\.parse\(manifestBytes\)\}\)/);
  const files=JSON.parse(read("package.json")).build.files;
  for(const p of ["electron/erafieldEngineeringMain.cjs","electron/erafieldEngineeringGate.cjs"])assert.ok(!files.includes(p));
 });

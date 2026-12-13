@@ -15,7 +15,9 @@ import { loadNatGeoDarkStyle } from "./natGeoDarkStyle.js";
 import { isMapPerfVerbose, recordMapFreeze, recordMapTrace } from "../../runtime/mapPerfTrace.js";
 import { attachMapInstrumentation } from "./mapInstrumentation.js";
 import { attachMapGestures } from "./mapGestures.js";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { reduceMotionEnabled, MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
+import { buildPhysicalAtlasStyle, normalizePhysicalAtlas, normalizeMapRenderQuality, mapRenderPixelRatio, physicalAppearanceKey, usesMidnightPresentation } from "./physicalAtlas.js";
+import { mapArchiveUrl } from "../../runtime/worldFiles.js";
 import {
   DEFAULT_BASEMAP_ID,
   TERRAIN_TILE_TEMPLATE,
@@ -29,9 +31,9 @@ import {
   ownBasemapIdOf,
   resolveBasemapId,
 } from "../../runtime/assets.js";
-import { configureMapRuntime, ensureBasemapProtocol } from "./mapLibreSetup.js";
+import { configureMapRuntime, ensureBasemapProtocol, ensurePmtilesProtocol } from "./mapLibreSetup.js";
 import { useBrowserOnline } from "../../runtime/networkStatus.js";
-import { remoteMapsAvailable } from "../../runtime/privateBuild.js";
+import { remoteMapsAvailable, PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { SETTLE_MARGIN_MS, awaitingSettledIdle, markMapIdle } from "../../runtime/mapReadiness.js";
 import { imageQuad } from "../../../server/mapProjection.js";
 import { cameraMaxBounds } from "./cameraBounds.js";
@@ -42,6 +44,7 @@ configureMapRuntime();
 // The high-res source goes through the ohbase protocol so ESRI's "Map Data
 // Not Yet Available" placeholders get replaced with upscaled ancestor tiles.
 ensureBasemapProtocol();
+ensurePmtilesProtocol();
 
 // Grading applied to whichever ESRI basemap is picked: cap brightness so it
 // sits against the dark UI, with a little desaturation/contrast that suits both
@@ -312,7 +315,7 @@ const getReliefPaints = (basemapId) => {
 // ImageSource.setCoordinates throw — so we stop a hair short (the custom-bg-base
 // layer fills the negligible remaining sliver).
 
-const buildWorldStyle = (basemapId, customBg, backgroundDeclared, isGlobe, terrainEnabled, offline = false) => {
+const buildWorldStyle = (basemapId, customBg, backgroundDeclared, isGlobe, terrainEnabled, offline = false, physicalAtlas = null) => {
   // A custom uploaded map replaces the ESRI basemap entirely — no satellite or
   // terrain tiles load at all (saves those requests), the uploaded map is the
   // base layer, and the regions/labels from <Nations> paint on top of it.
@@ -375,6 +378,7 @@ const buildWorldStyle = (basemapId, customBg, backgroundDeclared, isGlobe, terra
   // remote source — not the ESRI tiles, not the DEM (3D terrain waits for the
   // network to come back).
   if (offline) {
+    if (physicalAtlas) return buildPhysicalAtlasStyle(physicalAtlas, new URL(mapArchiveUrl("physical-relief"), window.location.href).href, new URL(mapArchiveUrl("overture-physical"), window.location.href).href);
     return {
       version: 8,
       sources: {
@@ -685,6 +689,11 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   // Snapshot this during render, before a changed map key can unmount the old
   // MapScene/PTR effect during commit. Reading it later inside the effect is too
   // late: PolityTextLayer cleanup may already have deleted the old probe.
+  const physicalAtlas = normalizePhysicalAtlas(useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas));
+  const renderQuality = normalizeMapRenderQuality(useMapSettingValue(MAP_SETTING_KEYS.renderQuality));
+  const nativeEarth = PRIVATE_BUILD && !effectiveCustomBg && !effectiveBgDeclared;
+  const appearanceKey = physicalAppearanceKey({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas, quality: renderQuality });
+  const appearanceIdentity = effectiveBasemap + appearanceKey;
   const ptrMountedBeforeBasemapCommit = Boolean(
     globalThis.__OH_POLITY_TEXT_PTR__?.requested
     && globalThis.__OH_POLITY_TEXT_PTR__?.mounted
@@ -699,12 +708,12 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   useEffect(() => {
     const previous = previousBasemapRef.current;
     if (previous == null || !hasReportedInitialIdleRef.current) {
-      previousBasemapRef.current = effectiveBasemap;
+      previousBasemapRef.current = appearanceIdentity;
       return undefined;
     }
-    if (previous === effectiveBasemap) return undefined;
+    if (previous === appearanceIdentity) return undefined;
 
-    previousBasemapRef.current = effectiveBasemap;
+    previousBasemapRef.current = appearanceIdentity;
     clearTimeout(basemapTransitionHideTimerRef.current);
     clearTimeout(basemapTransitionWatchdogRef.current);
     updateBasemapTransition({
@@ -727,6 +736,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
 
     return undefined;
   }, [
+    appearanceIdentity,
     effectiveBasemap,
     finishBasemapTransition,
     ptrMountedBeforeBasemapCommit,
@@ -812,6 +822,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
       styleUsesGlobeCoords,
       terrainEnabled,
       !online,
+      nativeEarth ? physicalAtlas : null,
     );
   }, [
     effectiveBasemap,
@@ -820,6 +831,8 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
     natGeoDarkActive,
     natGeoDarkStyle,
     online,
+    nativeEarth,
+    physicalAtlas,
     styleUsesGlobeCoords,
     terrainEnabled,
   ]);
@@ -841,9 +854,9 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   // political fills went grey when the network came back), and MapLibre will not
   // remove the DEM source while 3D terrain is using it.
   const connectivityKey = online ? "" : ":offline";
-  const mapInstanceKey = natGeoDarkActive
+  const mapInstanceKey = (natGeoDarkActive
     ? `${basemapRenderKey}:natgeo-dark-${natGeoDarkStyle ? "ready" : "loading"}`
-    : `${basemapRenderKey}${connectivityKey}`;
+    : `${basemapRenderKey}${connectivityKey}`) + appearanceKey;
   // 3D terrain deforms the mesh using the same raster-dem source that drives
   // the "hills" hillshade layer in buildWorldStyle. It only applies against the
   // real ESRI/NOAA basemap — a custom uploaded image or vector background has
@@ -1207,7 +1220,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         doubleClickZoom={false}
         maxBounds={maxBounds}
         cursor="default"
-        attributionControl={false}
+        attributionControl={nativeEarth ? { compact: true } : false}
         // A right-button drag turns the map (sideways) and tilts it (up and
         // down), and two fingers on a trackpad do the same (mapGestures.js,
         // which turns only while dragRotate is on). MapLibre keeps the
@@ -1256,7 +1269,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         // RAM). A constructor option, so every instance starts at 1x: a
         // basemap or background change remounts the map, and a ratio set
         // after the first mount's idle was lost with that instance.
-        pixelRatio={1}
+        pixelRatio={PRIVATE_BUILD ? mapRenderPixelRatio(renderQuality) : 1}
         projection={mapProjection}
         terrain={terrain}
         mapStyle={worldStyle}
@@ -1266,7 +1279,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         onMove={handleMove}
         onMoveEnd={handleMoveEnd}
       >
-        <MapScene isGlobe={isGlobe} />
+        <MapScene isGlobe={isGlobe} midnight={usesMidnightPresentation({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas })} />
       </Map>
       {isGlobe && (
         <canvas

@@ -187,7 +187,7 @@ test("a compact rectangular view switch stays below the displayed chart or bloc 
 test("Country toolbar follows opt-in palette and retains original styling as CSS fallback", () => {
   assert.match(css, /\.oh-country-dossier-toolbar\s*\{[\s\S]*?background: var\(--oh-ui-header, rgba\(10, 16, 25, \.74\)\);/);
   assert.match(drawer, /aria-hidden="true" style=\{\{ color: "var\(--oh-ui-accent, #8ecbe8\)"/);
-  assert.match(drawer, /color: "var\(--oh-ui-text, #d7e5f0\)"[\s\S]*?>\{PRIVATE_BUILD \? "The State Register" : "Country"\}<\/div>/);
+  assert.match(drawer, /color: "var\(--oh-ui-text, #d7e5f0\)"[\s\S]*?>\{"Country"\}<\/div>/);
   assert.match(css, /\.oh-country-dossier-toolbar\s*\{[\s\S]*?backdrop-filter: blur\(12px\)/,
     "toolbar must remain a legible translucent header in Original mode");
 });

@@ -1,10 +1,10 @@
 // Private desktop policy, shared by the native server and candidate Electron
-// session. An explicit local operator review is required for any provider origin.
+// session. Local playable clients use configured API providers without QA admission.
 // This is an application boundary, not a process/OS network sandbox.
 import fs from "node:fs";
 import path from "node:path";
 import { isLoopbackAddress, relayTargetAllowed } from "./security.js";
-import { ACCEPTANCE_STATUS, createProviderAcceptance } from "./erafieldProviderAcceptance.js";
+import { ACCEPTANCE_STATUS, ACCEPTANCE_SET_STATUS, createProviderAcceptance, createProviderAcceptanceSet } from "./erafieldProviderAcceptance.js";
 
 export const ORIGIN = "http://127.0.0.1:4180";
 export const HOST = "127.0.0.1:4180";
@@ -28,8 +28,12 @@ function providerOrigin(value) {
   return url.origin;
 }
 export function createPrivateNetworkPolicy(record = null, options = {}) {
+  const configuredProviders = options.configuredProviders === true;
+  if(configuredProviders && record !== null) throw new Error("Configured-provider mode does not consume QA admission records.");
   const acceptance = record?.status === ACCEPTANCE_STATUS
-    ? createProviderAcceptance(record, { ...options, validateOrigin: providerOrigin }) : null;
+    ? createProviderAcceptance(record, { ...options, validateOrigin: providerOrigin })
+    : record?.status === ACCEPTANCE_SET_STATUS
+      ? createProviderAcceptanceSet(record, { ...options, validateOrigin: providerOrigin }) : null;
   if (!acceptance && record !== null && (!record || record.status !== "approved-private-provider-origins" ||
       !nonblank(record.reviewedBy) || !nonblank(record.evidence) ||
       !Array.isArray(record.origins) || record.origins.length > 32)) {
@@ -41,7 +45,7 @@ export function createPrivateNetworkPolicy(record = null, options = {}) {
     try {
       const url = new URL(target);
       return ["GET", "POST"].includes(method) && !url.username && !url.password && !url.hash &&
-        relayTargetAllowed(url).allowed && !inheritedHost(url.hostname) && origins.has(url.origin);
+        relayTargetAllowed(url).allowed && !inheritedHost(url.hostname) && url.port !== "4180" && (configuredProviders || origins.has(url.origin));
     } catch { return false; }
   }
   // These are services, not native campaign stores. Do not blanket-block
@@ -61,7 +65,7 @@ export function createPrivateNetworkPolicy(record = null, options = {}) {
       if (url.protocol === "data:" || target === "about:blank") return true;
       if (url.protocol === "blob:") return url.origin === ORIGIN;
       if (url.origin === ORIGIN && !url.username && !url.password) return true;
-      return !acceptance && resourceType === "xhr" &&
+      return !configuredProviders && !acceptance && resourceType === "xhr" &&
         allowsProvider(url.href, method === "OPTIONS" ? "GET" : method);
     } catch { return false; }
   }
@@ -90,10 +94,12 @@ export function createPrivateNetworkPolicy(record = null, options = {}) {
     }
     return next();
   }
-  return Object.freeze({ allowsProvider, allowsRendererRequest, blockedRoute, middleware, csp, providerAcceptance: acceptance });
+  return Object.freeze({ allowsProvider, allowsRendererRequest, blockedRoute, middleware, csp, providerAcceptance: acceptance, configuredProviders });
 }
-export function loadPrivateNetworkPolicy(dataDir) {
+export function loadPrivateNetworkPolicy(dataDir, { configuredProviders = false } = {}) {
   if (!path.isAbsolute(dataDir)) throw new Error("Absolute private data directory required.");
+  // A playable local client never reads or modifies old trial journals.
+  if (configuredProviders === true) return createPrivateNetworkPolicy(null, { configuredProviders: true });
   const file = path.join(dataDir, RECORD);
   let stat;
   try { stat = fs.lstatSync(file); }

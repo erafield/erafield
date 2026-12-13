@@ -10,9 +10,9 @@ import {Data,Resource} from "resedit";
 
 const root=fileURLToPath(new URL("../",import.meta.url));
 const sha=b=>createHash("sha256").update(b).digest("hex");
-const ICON_SHA="41540434846a6ebd8dd9c5c3d69456eca6c292a56cece688663a41bd559962f3";
+const ICON_SHA="8540b6ebd6a87bececa0e55d06eccf35e6c009abd1d66d71770859c4ba74a573";
 const sizes=[16,32,48,256];
-const iconHashes=["4122549ec1191e492d62276fcbef594f5115421ecea69efa06550c9a62f8ed3e","6b49096dc1b03b426aa1ff18c28e30d376ac69d1d603531c0ed39b28956a6be0","27eab734e480450409150fb18e4f0fbd3428b51073709f1e0e2fee01c36a9863",ICON_SHA];
+const iconHashes=["477642f4343882661496b69906c1ca59011e4fb5eef082d491f058afd5a26371","a7e321cabfc1a48fba3d3b80d7b50c91247b40fb66e218fa3afdd72c5eaea915","4a037c93e1b64e095f1e5e8db85525bffa9dfaa28781785feab7adaac3584b60",ICON_SHA];
 const byKey=(a,b)=>a.key.localeCompare(b.key,"en");
 const otherResources=entries=>entries.filter(e=>e.type!==3&&e.type!==14).map(e=>({key:JSON.stringify([e.type,e.id,e.lang,e.codepage]),hash:sha(Buffer.from(e.bin))})).sort(byKey);
 const otherSections=exe=>exe.getAllSections().filter(e=>e.info.name!==".rsrc").map(e=>({key:e.info.name,hash:sha(Buffer.from(e.data??new ArrayBuffer(0)))})).sort(byKey);
@@ -30,14 +30,14 @@ export function readOwnedIcons(sourceRoot=root){
  return sizes.map((size,i)=>{
   const relative=size===256?"build-erafield/icon.png":"public/icon-"+size+".png";
   const bytes=readRegular(path.join(sourceRoot,relative),1024*1024);pngSize(bytes,size);
-  if(sha(bytes)!==iconHashes[i])throw Error("Approved Living Mosaic icon mismatch.");
+  if(sha(bytes)!==iconHashes[i])throw Error("Approved Logo-V3 icon mismatch.");
   return {size,bytes,relative};
  });
 }
 export function embedOwnedIcons(binary,icons){
  if(!Buffer.isBuffer(binary)||binary.subarray(0,2).toString()!=="MZ")throw Error("Invalid Electron PE.");
  if(!Array.isArray(icons)||icons.length!==sizes.length)throw Error("Incomplete icon set.");
- for(let i=0;i<sizes.length;i++){if(icons[i].size!==sizes[i])throw Error("Invalid icon order.");pngSize(icons[i].bytes,sizes[i]);if(sha(icons[i].bytes)!==iconHashes[i])throw Error("Approved Living Mosaic icon mismatch.");}
+ for(let i=0;i<sizes.length;i++){if(icons[i].size!==sizes[i])throw Error("Invalid icon order.");pngSize(icons[i].bytes,sizes[i]);if(sha(icons[i].bytes)!==iconHashes[i])throw Error("Approved Logo-V3 icon mismatch.");}
  // Refuse signed input rather than silently stripping a certificate.
  const exe=NtExecutable.from(binary);
  const res=NtExecutableResource.from(exe);

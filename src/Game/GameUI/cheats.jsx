@@ -174,7 +174,7 @@ const transferWholeCountry = async (source, owner, game) => {
 };
 
 const TOOLS = [
-    { id: "master-ai", title: "GM Console", subtitle: "Master AI · AI-assisted world intervention and canonical changes", icon: "✦", badge: "AI" },
+    { id: "master-ai", title: PRIVATE_BUILD ? "Game Master" : "GM Console", subtitle: PRIVATE_BUILD ? "Describe what you want to change in the world." : "Master AI · AI-assisted world intervention and canonical changes", icon: "✦", badge: "AI" },
     { id: "reminders", title: "Simulation Reminders", subtitle: "Standing facts every AI in the game is told until you withdraw them — and what the next skip will hear", icon: "❖" },
     { id: "roll-back-turn", title: "Roll Back Turn", subtitle: "Restore the game to the start of an earlier turn", icon: "↶" },
     { id: "your-country", title: "Play As Country", subtitle: "Change which country you're currently controlling", icon: "♛" },
@@ -500,8 +500,10 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
         .filter(group=>group.entries.length);
     const groupIcons = {"overview":"globe","gm-history":"book","countries-territory":"diplomatic","military":"military","simulation":"info","map":"settlement"};
     const activeGroup = !query ? directory.find(group => group.id === category) : null;
+    const featuredMaster = PRIVATE_BUILD && !query && (category==="overview" || category==="gm-history");
+    const toolIcons = { "master-ai":"spark", reminders:"chat", events:"event", "interactive-event":"play", "history-document":"book", "roll-back-turn":"undo" };
     const navigation = (
-        <nav className="oh-cheats-nav" aria-label={PRIVATE_BUILD?"Worldwright tools":"Cheats"}>
+        <nav className="oh-cheats-nav" aria-label={PRIVATE_BUILD?"World Tools":"Cheats"}>
             <input className="oh-cheats-search" type="search" placeholder="Search tools" aria-label="Search tools" disabled={busy} value={toolQuery}
                 onChange={event=>{setToolQuery(event.target.value);setTool(null);setStatus("");}} />
             {[{id:"overview",title:"Overview",icon:"▦"},...TOOL_GROUPS].map(group=>(
@@ -533,12 +535,15 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
                     {category==="overview" && !query && <div className="oh-cheats-info"><strong>Canonical world tools</strong>
                         Edits become the current canonical state, not permanent locks. Normal simulation remains free to evolve them afterward.
                     </div>}
+                    {featuredMaster && <button type="button" className="ef-gm-featured" disabled={busy} onClick={()=>chooseTool("master-ai")}>
+                        <span className="ef-gm-featured-icon"><AtlasIcon name="spark"/></span><span className="ef-gm-featured-copy"><strong>Game Master</strong><small>Describe what you want to change in the world.</small><span className="ef-gm-featured-cta">Open Game Master <AtlasIcon name="chevron"/></span></span><span className="ef-gm-featured-globe" aria-hidden="true"><AtlasIcon name="globe"/></span>
+                    </button>}
                     {directory.map(group=>(
                         <section key={group.id} className="oh-cheats-directory-group">
                             {(query || category==="overview") && <><h3>{group.title}</h3><p>{group.subtitle}</p></>}
-                            <div className="oh-cheats-directory-grid">{group.entries.map(entry=>(
+                            <div className="oh-cheats-directory-grid">{group.entries.filter(entry=>!featuredMaster||entry.id!=="master-ai").map(entry=>(
                                 <button key={entry.id} type="button" className="oh-cheats-card" disabled={busy} onClick={()=>chooseTool(entry.id)}>
-                                    <span className="oh-cheats-card-icon" aria-hidden="true">{PRIVATE_BUILD ? <AtlasIcon name={groupIcons[group.id]}/> : entry.icon}</span>
+                                    <span className="oh-cheats-card-icon" aria-hidden="true">{PRIVATE_BUILD ? <AtlasIcon name={toolIcons[entry.id]||groupIcons[group.id]}/> : entry.icon}</span>
                                     <span className="oh-cheats-card-copy"><strong>{uiString(entry.title)}</strong><small>{uiString(entry.subtitle)}</small></span>
                                     <span className="oh-cheats-card-arrow" aria-hidden="true">›</span>
                                 </button>
@@ -1608,7 +1613,10 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.
                             </div>
                             {(baseline?.statsDefinition?.sections || []).map((section) => {
-                                const rows = section.stats.filter(stat => ((page==="economy") === ["treasuryCash","gdp","gdpPerCapita","totalPopulation","annualPopulationGrowth","gdpGrowth","gdpGrowthMonthly","inflation","unemployment","publicDebt","budgetBalance"].includes(stat.nativeMetric)));
+                                const rows = section.stats.filter(stat =>
+                                    stat.key !== "intelligenceService"
+                                    && !["intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric)
+                                    && ((page==="economy") === ["treasuryCash","gdp","gdpPerCapita","totalPopulation","annualPopulationGrowth","gdpGrowth","gdpGrowthMonthly","inflation","unemployment","publicDebt","budgetBalance"].includes(stat.nativeMetric)));
                                 return rows.length > 0 && (
                                 <div key={section.key} style={{ marginTop: "0.75rem" }}>
                                     <div style={{ ...editorSectionLabelStyle, color: "var(--oh-ui-text, rgba(255,255,255,0.72))", marginBottom: "0.4rem" }}>
@@ -3433,7 +3441,7 @@ const assertMapAdminContext = async context => {
     if (context.writeOptions.expectedGameId !== getLibraryState()?.activeGameId || context.gameUrl !== JSON_URLS.game)
         throw new Error("The campaign changed. Reload the inspector.");
     assertActorStamp(context.writeOptions.expectedActor, liveGame);
-    if (isSharedGame(liveGame)||isSharedMultiplayerSession()) throw new Error("Worldwright administration is unavailable in shared campaigns.");
+    if (isSharedGame(liveGame)||isSharedMultiplayerSession()) throw new Error("World Tools administration is unavailable in shared campaigns.");
     return liveGame;
 };
 const captureMapAdminContext = async () => {
@@ -3916,7 +3924,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
 
         return (
             <>
-            {header(meta.title, "Unified GM · natural-language canonical transaction planner")}
+            {header(meta.title, PRIVATE_BUILD ? meta.subtitle : "Unified GM · natural-language canonical transaction planner")}
             <div className="ef-gm-workspace" style={{ overflowY: "auto", paddingRight: "0.15rem" }}>
               {PRIVATE_BUILD&&<GmDiscussion busy={busy} turnRunning={gmTurnRunning} runBusy={runBusy} onDraft={draft=>{
                 if(gmBlocked)return;

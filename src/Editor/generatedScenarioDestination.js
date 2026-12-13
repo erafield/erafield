@@ -55,7 +55,7 @@ export const createFreshScenarioFromGeneratedMap = async ({
   }
   // Never pass the old scenario id as seedScenarioId: that would import its
   // diplomacy, institutions, wars, authoring rules, and history by default.
-  const created = await createScenario({ name: validatedName, setActive: false });
+  const created = await createScenario({ name: validatedName, setActive: false, freshGeneratedWorld: true });
   const scenarioId = String(created?.scenario?.id ?? "").trim();
   if (!scenarioId) throw new Error("The new scenario was not created with an identifiable destination.");
   try {

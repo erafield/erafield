@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {normalizeStatSheetDefinition,serializeStatSheet,defaultStatsLayout,addStatsSystemWidget,addStatsWidget,setStatsSectionLimit,STATS_SYSTEM_WIDGET,STATS_FINANCE_WIDGET,compileCustomStatGrowthRules,statSheetKeys,MAX_CUSTOM_STATS} from "../../runtime/statIndexDefinitions.js";
-import {statsPackFromDraft,statsDraftFromPack,assertStatsImportBaselines,MAX_STATS_PACK_BYTES} from "./statsPack.js";
+import {statsPackFromDraft,statsDraftFromPack,assertStatsImportBaselines,applyReviewedStatsImport,MAX_STATS_PACK_BYTES} from "./statsPack.js";
 import {customizeStats,standardStats} from "./advancedStatsDraft.js";
 import {initialDesignerHistory,recordDesignerEdit,replayDesignerEdit} from "./designerEditHistory.js";
 const fixture=()=>{
@@ -87,9 +87,11 @@ test("transfer controls use the existing toolbar, file bridge and draft callback
  assert.match(source,/DesignerModeBar[\s\S]*Import custom statistics[\s\S]*Export custom statistics/);
  assert.match(source,/saveTextToDisk\(JSON.stringify\(statsPackFromDraft\(value\)/);
  assert.match(source,/acceptFor\("\.json,application\/json"\)/);
- assert.match(source,/assertStatsImportBaselines\(next,current.baselines,current.world\)/);
- assert.match(source,/current.onChange\(next\)/);
- assert.match(source,/window.confirm\(uiString\("Replace the current custom statistics\?/);
+ assert.match(source,/applyReviewedStatsImport\(\{next,base,scenarioId,readCurrent:\(\)=>latest.current,isCurrent:\(\)=>transferToken.current===token/);
+ const guard=readFileSync(new URL("./statsPack.js",import.meta.url),"utf8");
+ assert.match(guard,/assertStatsImportBaselines\(next,current.baselines,current.world\)/);
+ assert.match(guard,/current.onChange\(next\)/);
+ assert.match(source,/confirmDialog\(uiString\("Replace the current custom statistics\?/);
  assert.match(source,/transferToken.current!==token/);
 });
 
@@ -98,12 +100,17 @@ test("actual desktop scenario save/reopen and new campaign retain transferred de
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"oh-stats-pack-"));process.env.OH_DATA_DIR=dir;
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const store=await import("../../../server/libraryStore.js");
- const source=store.createScenario({name:"Source dashboard"}).scenario.id;
- const destination=store.createScenario({name:"Destination dashboard"}).scenario.id;
  const sourceWorld={ownerSchema:4,customRegions:true,ownerCodes:["France"],polityOverrides:{France:{name:"France"}},startingStatBaselines:{France:{customStats:{stock:999},native:{gdp:50000000000,totalPopulation:4000000}}}};
  const destinationWorld={ownerSchema:4,customRegions:true,ownerCodes:["Latvia"],polityOverrides:{Latvia:{name:"Latvia"}},startingStatBaselines:{Latvia:{native:{gdp:42000000000,totalPopulation:1800000,budgetBalance:0}}}};
- store.updateScenario(source,{world:sourceWorld,statsDefinition:serializeStatSheet(fixture())});
- store.updateScenario(destination,{world:destinationWorld});
+ // createScenario intentionally clones the authored default, including pending
+ // historical diplomacy. Use independent valid imports for this transfer test.
+ const importFixture=(name,world,owner,definition)=>{
+  const regionId=owner+"-qa-region";
+  const regions={type:"FeatureCollection",features:[{type:"Feature",properties:{id:regionId,name:"QA region",owner},geometry:{type:"Polygon",coordinates:[[[20,50],[21,50],[21,51],[20,50]]]}}]};
+  return store.importScenarioBundle({schema:"old-scenario-bundle/2",scenario:{name},data:{world:{...world,regionOwnershipOverrides:{[regionId]:owner}},game:{country:owner,startDate:"2026-01-01",gameDate:"2026-01-01",round:1}},assets:{regionsGeojson:{mode:"embedded",data:regions},stats:definition?{mode:"embedded",data:definition}:{mode:"none"}}}).scenario.id;
+ };
+ const source=importFixture("Source dashboard",sourceWorld,"France",serializeStatSheet(fixture()));
+ const destination=importFixture("Destination dashboard",destinationWorld,"Latvia",null);
  const before=store.exportScenarioBundle(source);
  const pack=statsPackFromDraft(normalizeStatSheetDefinition(before.assets.stats.data));
  const next=statsDraftFromPack(JSON.stringify(pack));
@@ -124,4 +131,23 @@ test("actual desktop scenario save/reopen and new campaign retain transferred de
  assert.equal(world.countryStats.Latvia.customStats?.stock,undefined);
  assert.equal(world.countryStats.France,undefined);
  assert.deepEqual(world.customStatGrowthRules,compileCustomStatGrowthRules(next));
+});
+
+test("statistics replacement revalidates the live draft and baselines after async consent",async()=>{
+ const base=customizeStats(),next=statsDraftFromPack(JSON.stringify(statsPackFromDraft(fixture()))),world={ownerCodes:["Latvia"],polityOverrides:{Latvia:{name:"Latvia"}}};
+ for(const mode of ["success","decline","unmounted","scenario","draft","busy","scratch","incompatible"]){
+  let calls=0,live=true;const original={scenarioId:"a",value:base,world,baselines:{},busy:false,failed:false,scratch:{},onChange:n=>{assert.equal(n,next);calls++;return true;}};let current=original;
+  let resolveConsent;const consent=new Promise(resolve=>{resolveConsent=resolve;});
+  const pending=applyReviewedStatsImport({next,base,scenarioId:"a",readCurrent:()=>current,isCurrent:()=>live,confirmReplace:()=>consent});
+  if(mode==="unmounted")live=false;
+  if(mode==="scenario")current={...current,scenarioId:"b"};
+  if(mode==="draft")current={...current,value:customizeStats()};
+  if(mode==="busy")current={...current,busy:true};
+  if(mode==="scratch")current={...current,scratch:{invalid:true}};
+  if(mode==="incompatible")current={...current,baselines:{Latvia:{customStats:{absent:5}}}};
+  resolveConsent(mode!=="decline");
+  if(["scenario","draft","busy","scratch","incompatible"].includes(mode))await assert.rejects(pending,/changed|baseline|Unknown|connected/i,mode);
+  else assert.equal(await pending,mode==="success",mode);
+  assert.equal(calls,mode==="success"?1:0,mode);
+ }
 });

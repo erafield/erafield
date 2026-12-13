@@ -4,10 +4,10 @@
    sign() gives an exact binary threshold, including during drawer resize. */
 [data-oh-hud] {
   --ef-hud-available:calc(100vw - var(--oh-right-drawer-safe-offset,0px) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
-  --ef-hud-stack:max(0,sign(52rem - var(--ef-hud-available)));
-  --ef-hud-stacked-offset:calc(3.35rem * var(--ef-hud-stack));
+  --ef-hud-stack:max(0,sign(36rem - var(--ef-hud-available)));
+  --ef-hud-stacked-offset:calc((var(--ef-top-hud-height) + .5rem) * var(--ef-hud-stack));
   --ef-hud-timeline-width:min(29rem,calc(var(--ef-hud-available) - 1rem));
-  --ef-hud-session-budget:calc(var(--ef-hud-available) - 4.8rem - 29rem * (1 - var(--ef-hud-stack)));
+  --ef-hud-session-budget:var(--ef-top-hud-height);
 }
 .ef-session-cluster { max-width:var(--ef-hud-session-budget); min-width:0; }
 .ef-session-cluster > div { max-width:min(34rem,100%); }
@@ -41,3 +41,7 @@
   .ef-timeline-date { font-size:.73rem; }
 }
 @media (prefers-reduced-motion:reduce) { .ef-horizon-panel,.ef-timeline-strip { transition:none !important; } }
+
+/* Match the country badge without changing the existing dock position. */
+.ef-advisor-dock-label { flex:1;min-width:0;text-align:left;font:700 .75rem var(--ef-font-ui);color:var(--ef-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.ef-advisor-dock-icon { width:3rem;height:100%;display:grid;place-items:center;flex-shrink:0;color:var(--ef-text); }

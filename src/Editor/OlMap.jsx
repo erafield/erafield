@@ -10,7 +10,7 @@
 // the editing interactions (draw / modify / move / snap / delete), and exposes an
 // imperative API via onReady for the side panels.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import Map from "ol/Map";
 import View from "ol/View";
 import TileLayer from "ol/layer/Tile";
@@ -695,7 +695,6 @@ const OlMap = ({
   const borderAssistLayerRef = useRef(null);
   const baseLayerRef = useRef(null);
   const onCustomBackgroundSaveRef = useRef(onCustomBackgroundSave);
-  onCustomBackgroundSaveRef.current = onCustomBackgroundSave;
   // Reference image (tracing aid): extent lives in a ref, not React state —
   // it changes on every drag frame and nothing outside the map needs it.
   const refImageLayerRef = useRef(null);
@@ -706,11 +705,9 @@ const OlMap = ({
   // while it is not on the map.
   const fitBackgroundsRef = useRef({ reference: null, picture: null, tiles: null });
   const referenceImageRef = useRef(referenceImage);
-  referenceImageRef.current = referenceImage;
   const refPlaceNonceSeenRef = useRef(referencePlaceNonce);
   const refImageSourceRef = useRef(null);
   const onReferenceSnappedRef = useRef(onReferenceSnapped);
-  onReferenceSnappedRef.current = onReferenceSnapped;
   // Where the basemap picture lies and its shape, for laying a reference of
   // the same map exactly on it.
   const basemapPictureRef = useRef(null);
@@ -725,17 +722,9 @@ const OlMap = ({
   const activeDrawRef = useRef(null);
   const placedPointsRef = useRef([]);
   const onFeatureCreateRef = useRef(onFeatureCreate);
-  onFeatureCreateRef.current = onFeatureCreate;
   const onFeatureEditRef = useRef(onFeatureEdit);
-  onFeatureEditRef.current = onFeatureEdit;
-  onFeatureSelectionRef.current = onFeatureSelectionChange;
-  onUnitCreateRef.current = onUnitCreate;
-  onUnitEditRef.current = onUnitEdit;
-  onUnitRemoveRef.current = onUnitRemove;
   const onFeatureRemoveRef = useRef(onFeatureRemove);
-  onFeatureRemoveRef.current = onFeatureRemove;
   const onHistoryRef = useRef(onHistory);
-  onHistoryRef.current = onHistory;
 
   const typesByIdRef = useRef(toTypesById(types));
   const colorsRef = useRef(colors || {});
@@ -756,35 +745,48 @@ const OlMap = ({
   // regions that can freeze, and what the hatch over them is redrawn by.
   const warLayersRef = useRef(null);
   const warSelectionRef = useRef(warSelection);
-  warSelectionRef.current = warSelection;
   const warSelectedKey = warSelection ? `${warSelection.kind}:${warSelection.id}` : "";
   const freezingRef = useRef(freezingRegions);
-  freezingRef.current = freezingRegions;
   const rebuildFreezingRef = useRef(null);
   const onWarSelectRef = useRef(onWarSelect);
-  onWarSelectRef.current = onWarSelect;
   const onWarShapeCreateRef = useRef(onWarShapeCreate);
-  onWarShapeCreateRef.current = onWarShapeCreate;
   const onWarShapeChangeRef = useRef(onWarShapeChange);
-  onWarShapeChangeRef.current = onWarShapeChange;
   const onWarShapeRemoveRef = useRef(onWarShapeRemove);
-  onWarShapeRemoveRef.current = onWarShapeRemove;
   const scaleLayerRef = useRef(null);
   const scaleSketchLabelRef = useRef(scaleSketchLabel);
-  scaleSketchLabelRef.current = scaleSketchLabel;
   const onScaleLineDrawRef = useRef(onScaleLineDraw);
-  onScaleLineDrawRef.current = onScaleLineDraw;
 
-  typesByIdRef.current = toTypesById(types);
-  colorsRef.current = colors || {};
-  scenarioModeRef.current = scenarioMode;
-  activeToolRef.current = activeTool;
-  defaultTypeIdRef.current = defaultTypeId;
-  paintOwnerRef.current = paintOwner;
-  paintOnlyOwnerRef.current = paintOnlyOwner;
-  onSelectionRef.current = onSelectionChange;
-  onToolShortcutRef.current = onToolShortcut;
-  onRegionsChangedRef.current = onRegionsChanged;
+  useLayoutEffect(() => {
+    onCustomBackgroundSaveRef.current = onCustomBackgroundSave;
+    referenceImageRef.current = referenceImage;
+    onReferenceSnappedRef.current = onReferenceSnapped;
+    onFeatureCreateRef.current = onFeatureCreate;
+    onFeatureEditRef.current = onFeatureEdit;
+    onFeatureSelectionRef.current = onFeatureSelectionChange;
+    onUnitCreateRef.current = onUnitCreate;
+    onUnitEditRef.current = onUnitEdit;
+    onUnitRemoveRef.current = onUnitRemove;
+    onFeatureRemoveRef.current = onFeatureRemove;
+    onHistoryRef.current = onHistory;
+    warSelectionRef.current = warSelection;
+    freezingRef.current = freezingRegions;
+    onWarSelectRef.current = onWarSelect;
+    onWarShapeCreateRef.current = onWarShapeCreate;
+    onWarShapeChangeRef.current = onWarShapeChange;
+    onWarShapeRemoveRef.current = onWarShapeRemove;
+    scaleSketchLabelRef.current = scaleSketchLabel;
+    onScaleLineDrawRef.current = onScaleLineDraw;
+    typesByIdRef.current = toTypesById(types);
+    colorsRef.current = colors || {};
+    scenarioModeRef.current = scenarioMode;
+    activeToolRef.current = activeTool;
+    defaultTypeIdRef.current = defaultTypeId;
+    paintOwnerRef.current = paintOwner;
+    paintOnlyOwnerRef.current = paintOnlyOwner;
+    onSelectionRef.current = onSelectionChange;
+    onToolShortcutRef.current = onToolShortcut;
+    onRegionsChangedRef.current = onRegionsChanged;
+  });
 
   // Groups' outlines follow every change to the regions, a beat later: they are
   // rebuilt from the member regions alone (rebuildGroupOutlines below).
@@ -3291,6 +3293,7 @@ const OlMap = ({
       map.getView().un("change:resolution", updateZoomReadout);
       zoomControl.dispose();
       map.setTarget(null);
+      regionDisplay?.dispose?.();
       regionLayer.dispose();
       regionOverlayLayerRef.current = null;
       restyleRegionsRef.current = null;
@@ -4472,7 +4475,8 @@ const OlMap = ({
 
     return () => {
       if (canAdjust) map.un("pointermove", showCursor);
-      map.getTargetElement().style.cursor = "";
+      const targetEl = map.getTargetElement();
+      if (targetEl) targetEl.style.cursor = "";
       if (canAdjust) map.removeInteraction(interaction);
       map.removeLayer(frameLayer);
       refImageFrameSourceRef.current = null;

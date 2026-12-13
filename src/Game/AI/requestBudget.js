@@ -24,6 +24,7 @@
 // kept and a clock.
 
 import { nextPacificMidnight } from "./fallbackRunner.js";
+import { PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
 
 // What a free Gemini key allows in a day, near enough; the player can change it.
 export const DEFAULT_DAILY_REQUEST_LIMIT = 500;
@@ -215,7 +216,7 @@ export const readMainProvider = (storage = defaultStorage()) => {
     }
     return String(readItem(storage, MAIN_PROVIDER_KEYS.legacyProvider) || "gemini").trim().toLowerCase() || "gemini";
 };
-export const defaultNoRequestLimit = (storage = defaultStorage()) => readMainProvider(storage) !== "gemini";
+export const defaultNoRequestLimit = (storage = defaultStorage()) => PRIVATE_DESKTOP_BUILD || readMainProvider(storage) !== "gemini";
 
 const readNoRequestLimit = (storage, { withDefault = true } = {}) => {
     const stored = readItem(storage, REQUEST_BUDGET_KEYS.noRequestLimit);

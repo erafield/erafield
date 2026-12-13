@@ -86,7 +86,7 @@ export function createConnectedAuthTransport({publishableKey,productionAccounts=
  async function send(input){
   check(!disposed&&!active&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');
   const r=route(input,publishableKey,productionAccounts,lifecycleMode,authorizeLifecycle);active=true;
-  const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(9500)]);
+  const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.p==='/auth/v1/signup'&&r.productionAccounts?29500:9500)]);
   let bytes;
   try{
    bytes=await body(input,r,signal);check(!signal.aborted);

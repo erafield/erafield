@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { digest, safeRelative, validateInventory, verifyPayloadTree } from "./erafield-payload-stage.mjs";
+import { digest, safeRelative, validateInventory, verifyPayloadTree, assertQuarantinedPayloadTarget } from "./erafield-payload-stage.mjs";
 
 function present(file) {
   try { fs.lstatSync(file); return true; } catch (error) {
@@ -81,9 +81,11 @@ export async function createVerifiedPayloadArchive(asar, result) {
       receipt.installerProduced!==false || receipt.runtimeAccepted!==false) throw new Error("Invalid quarantined assembly result.");
   const marker=JSON.parse(fs.readFileSync(path.join(workspace,".erafield-assembly.json"),"utf8"));
   if (marker.application!=="erafield" || marker.purpose!=="quarantined-payload" ||
-      marker.reviewSha256!==receipt.reviewSha256) throw new Error("Assembly ownership marker mismatch.");
+      marker.reviewSha256!==receipt.reviewSha256 ||
+      (marker.target === undefined ? "offline" : marker.target) !== (receipt.target === undefined ? "offline" : receipt.target)) throw new Error("Assembly ownership marker mismatch.");
   if (!receipt.inventory.some(e=>e.path==="electron/erafieldDesktopGate.cjs")) throw new Error("Payload quarantine missing.");
   verifyPayloadTree(app,receipt.inventory);
+  assertQuarantinedPayloadTarget(app,receipt.target === undefined ? "offline" : receipt.target);
   const archive=path.join(workspace,"quarantined-app.asar");
   const receiptPath=path.join(workspace,"archive-receipt.json");
   if (present(receiptPath) || present(archive+".unpacked")) throw new Error("Existing archive output must be preserved.");
@@ -95,6 +97,7 @@ export async function createVerifiedPayloadArchive(asar, result) {
     const hash=createHash("sha256");
     for await (const chunk of fs.createReadStream(archive)) hash.update(chunk);
     const archiveReceipt={...verified,status:"quarantined-archive-only",reviewSha256:receipt.reviewSha256,
+      target:receipt.target === undefined ? "offline" : receipt.target,
       archive:"quarantined-app.asar",bytes:fs.statSync(archive).size,sha256:hash.digest("hex")};
     fs.writeFileSync(receiptPath,JSON.stringify(archiveReceipt,null,2)+"\n",{flag:"wx"});
     return {archive,archiveReceipt};

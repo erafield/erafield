@@ -7,7 +7,7 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import asar from "@electron/asar";
 import { runtimePlan, PRIVATE_RUNTIME_DEPENDENCIES, PRIVATE_RUNTIME_ENTRY_FILES } from "../scripts/erafield-runtime-manifest.mjs";
-import { digest, safeRelative, requiredPayloadSourcePaths, prepareReviewedPayload, verifyPayloadTree } from "../scripts/erafield-payload-stage.mjs";
+import { digest, safeRelative, requiredPayloadSourcePaths, prepareReviewedPayload, verifyPayloadTree, CONNECTED_PAYLOAD_SOURCE_PATHS } from "../scripts/erafield-payload-stage.mjs";
 import { verifyPayloadArchive, createVerifiedPayloadArchive } from "../scripts/erafield-payload-archive.mjs";
 import { readPayloadApproval, PAYLOAD_ACCEPTANCE } from "../scripts/erafield-payload-command.mjs";
 import { REQUIRED_SEEDS, DESKTOP_ASSET_PATHS } from "../scripts/erafield-desktop-assets.mjs";
@@ -25,7 +25,7 @@ function write(root,p,value) {
   fs.writeFileSync(target,b);
   return row(p,b);
 }
-function fixture(t) {
+function fixture(t, version="0.0.0") {
   const base=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),"erafield-stage-test-"));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
   const [source,input,geography,parent]=["source","input","geo","work"].map(n=>path.join(base,n));
@@ -45,7 +45,7 @@ function fixture(t) {
     manifestSha256:digest(map),seedSha256:Object.fromEntries(REQUIRED_SEEDS.map(p=>[p,sourceRows.get(p).sha256])),
   }));
   const deps=Object.fromEntries(PRIVATE_RUNTIME_DEPENDENCIES.map(n=>[n,"^1.0.0"]));
-  const pkg={name:"erafield",private:true,version:"0.0.0",license:"AGPL-3.0-or-later",main:"electron/erafieldDesktopMain.cjs",dependencies:deps};
+  const pkg={name:"erafield",private:true,version,license:"AGPL-3.0-or-later",main:"electron/erafieldDesktopMain.cjs",dependencies:deps};
   const lock={name:pkg.name,lockfileVersion:3,packages:{"":{name:pkg.name,version:pkg.version,dependencies:deps}}};
   for (const n of PRIVATE_RUNTIME_DEPENDENCIES) lock.packages["node_modules/"+n]={version:"1.0.1",integrity:"sha512-Zml4dHVyZQ=="};
   lock.packages["node_modules/express"].dependencies={fixturedep:"^2.0.0"};
@@ -60,8 +60,8 @@ function fixture(t) {
   }
   for (const p of PRIVATE_RUNTIME_ENTRY_FILES) inp(p,"// fixture entrypoint");
   inp("THIRD_PARTY_NOTICES.txt","synthetic fixture notices, not a licence clearance");
-  inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"><meta name="erafield-game-version" content="0.0.0"></head>');
-  inp("dist/assets/erafield-build.json",json({schemaVersion:1,gameVersion:pkg.version,channel:"stable",stage:"stable",platform:"desktop",build:"1",sourceState:"unknown",sourceCommit:null,baseCommit:null}));
+  inp("dist/index.html",'<head><meta name="erafield-private-renderer" content="desktop"><meta name="erafield-game-version" content="'+version+'"></head>');
+  inp("dist/assets/erafield-build.json",json({schemaVersion:1,gameVersion:pkg.version,channel:version.endsWith("-alpha.0")?"beta":"stable",stage:version.endsWith("-alpha.0")?"development":"stable",platform:"desktop",build:"1",sourceState:"unknown",sourceCommit:null,baseCommit:null}));
   inp("dist/assets/main.js","// fixture");
   inp("dist/lang/prompts/fr.json",json({fixture:"translation"}));
   inp("fmg/dist/index.html","<!-- "+PREPARED_MARK+" "+FMG_BRIDGE_MARK+" -->");
@@ -256,6 +256,57 @@ test("FMG assembly refuses changed, omitted and extra vendor files even with a r
   write(f.input,"fmg/dist/extra.js","// unexpected");
   assert.throws(()=>prepareReviewedPayload(f.args()),/Unexpected payload file/);
   assert.deepEqual(fs.readdirSync(f.parent),[]);
+});
+
+function connectedFixture(t) {
+  const f=fixture(t,"0.1.0-alpha.0");
+  for (const p of CONNECTED_PAYLOAD_SOURCE_PATHS) f.src(p,"fixture: "+p);
+  const launch={schema:"erafield-connected-launch/1",status:"blocked",admissionSha256:null};
+  f.src("electron/erafield-connected-launch.json",json(launch));
+  return {...f,launch,connected:(change=()=>{})=>f.args(r=>{r.target="connected-quarantined";change(r);})};
+}
+test("explicit connected review produces a blocked version-matched ASAR with the complete native account source closure",async t=>{
+  const f=connectedFixture(t);
+  assert.throws(()=>prepareReviewedPayload(f.args()),/Unapproved payload path/);
+  const result=prepareReviewedPayload(f.connected());
+  assert.equal(result.receipt.target,"connected-quarantined");
+  assert.equal(result.receipt.runtimeAccepted,false);
+  const pkg=JSON.parse(fs.readFileSync(path.join(result.app,"package.json")));
+  assert.deepEqual(pkg,{...f.plan.manifest,main:"electron/erafieldConnectedMain.mjs"});
+  assert.equal(pkg.version,"0.1.0-alpha.0");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(result.app,"electron/erafield-connected-launch.json"))),f.launch);
+  for(const p of CONNECTED_PAYLOAD_SOURCE_PATHS) assert.ok(result.receipt.inventory.some(r=>r.path===p),p);
+  const archive=await createVerifiedPayloadArchive(asar,result);
+  assert.equal(archive.archiveReceipt.target,"connected-quarantined");
+  assert.equal(verifyPayloadArchive(asar,archive.archive,result.receipt.inventory).verifiedFiles,result.receipt.inventory.length);
+});
+test("connected target never admits launch or missing native lifecycle inputs, and preserves offline default",t=>{
+  const f=connectedFixture(t);
+  for(const value of [null,"full","connected",true])assert.throws(()=>prepareReviewedPayload(f.connected(r=>{r.target=value;})),/Unrecognized/);
+  for(const p of CONNECTED_PAYLOAD_SOURCE_PATHS)assert.throws(()=>prepareReviewedPayload(f.connected(r=>{r.entries=r.entries.filter(e=>e.path!==p);})),/Missing required source/);
+  f.src("electron/erafield-connected-launch.json",json({...f.launch,status:"approved",admissionSha256:"a".repeat(64)}));
+  assert.throws(()=>prepareReviewedPayload(f.connected()),/must remain blocked/);
+  f.src("electron/erafield-connected-launch.json",json({...f.launch,extra:true}));
+  assert.throws(()=>prepareReviewedPayload(f.connected()),/must remain blocked/);
+  f.src("electron/erafield-connected-launch.json",json(f.launch));
+  f.src("electron/erafieldAccountLifecyclePreload.cjs","");
+  assert.throws(()=>prepareReviewedPayload(f.connected()),/Empty connected/);
+  assert.deepEqual(fs.readdirSync(f.parent),[]);
+});
+test("archive target mismatch cannot turn a reviewed offline assembly into a connected payload",async t=>{
+  const f=fixture(t),result=prepareReviewedPayload(f.args());
+  assert.equal(result.receipt.target,"offline");
+  await assert.rejects(createVerifiedPayloadArchive(asar,{...result,receipt:{...result.receipt,target:"connected-quarantined"}}),/ownership marker mismatch/);
+  assert.equal(fs.existsSync(path.join(result.workspace,"quarantined-app.asar")),false);
+});
+
+test("archive creation rechecks blocked launch even after a local inventory rewrite",async t=>{
+  const f=connectedFixture(t),result=prepareReviewedPayload(f.connected());
+  const launchPath="electron/erafield-connected-launch.json";
+  const changed=write(result.app,launchPath,json({...f.launch,status:"approved",admissionSha256:"a".repeat(64)}));
+  const receipt={...result.receipt,inventory:result.receipt.inventory.map(r=>r.path===launchPath?changed:r)};
+  await assert.rejects(createVerifiedPayloadArchive(asar,{...result,receipt}),/must remain blocked/);
+  assert.equal(fs.existsSync(path.join(result.workspace,"quarantined-app.asar")),false);
 });
 
 test("native account status bridge requires all exact source dependencies in the payload",()=>{

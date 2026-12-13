@@ -8,18 +8,19 @@ import pg from 'pg';
 import {createClient} from '@supabase/supabase-js';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 import {parseProductionDeployment} from './productionDeploymentConfig.mjs';
+import {inspectProductionCredentialDirectory,verifyProductionCredentialFile} from './productionCredentialCustody.mjs';
 import {createProductionCommunityRuntime,origin} from '../api/productionCommunityRuntime.mjs';
 import {createAlphaNodeReadServer} from '../api/alphaNodeReadIngress.mjs';
 const fail=()=>Error('PRODUCTION_START_FAILED');
 const check=v=>{if(!v)throw fail();};
-async function material(file,max,{privateFile=false,immutable=false}={}){
+async function material(file,max,{custody=null,immutable=false}={}){
  check(path.isAbsolute(file)&&path.normalize(file)===file);
  const before=await lstat(file);check(before.isFile()&&!before.isSymbolicLink()&&before.size>0&&before.size<=max&&await realpath(file)===file);
- if(privateFile)check((before.mode&0o077)===0);
+ if(custody)await verifyProductionCredentialFile(file,before,custody);
  if(immutable)check(before.uid===0&&(before.mode&0o022)===0);
  const h=await open(file,'r');
  try{
-  const stat=await h.stat();check(stat.dev===before.dev&&stat.ino===before.ino&&stat.size===before.size);
+  const stat=await h.stat();check(stat.dev===before.dev&&stat.ino===before.ino&&stat.size===before.size&&stat.mode===before.mode&&stat.uid===before.uid&&stat.gid===before.gid&&stat.ctimeMs===before.ctimeMs);
   const bytes=Buffer.alloc(stat.size+1);let at=0;
   while(at<bytes.length){const {bytesRead}=await h.read(bytes,at,bytes.length-at,at);if(!bytesRead)break;at+=bytesRead;}
   const after=await h.stat();check(at===stat.size&&after.size===stat.size&&after.mtimeMs===stat.mtimeMs&&after.ctimeMs===stat.ctimeMs);
@@ -47,8 +48,8 @@ async function stop(){
 try{
  check(process.platform==='linux'&&process.getuid()!==0&&process.argv.length===3&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');
  const cfg=parseProductionDeployment(strictJson(await material(process.argv[2],16384,{immutable:true}),16384,'CONFIG_LIMIT'));
- const dir=process.env.CREDENTIALS_DIRECTORY;check(typeof dir==='string'&&path.isAbsolute(dir));
- const credential=async name=>material(path.join(dir,name),65536,{privateFile:true});
+ const dir=process.env.CREDENTIALS_DIRECTORY,custody=await inspectProductionCredentialDirectory(dir);
+ const credential=async name=>material(path.join(dir,name),65536,{custody});
  const passwords=Object.fromEntries(await Promise.all(cfg.roles.map(async role=>[role,(await credential('db-'+role)).toString('utf8').trimEnd()])));
  const [key,cert,ca]=await Promise.all([credential('tls-key'),credential('tls-cert'),material(path.resolve(new URL('../qa-fixtures/alpha-postgres-ca.pem',import.meta.url).pathname),32768)]);
  const x509=new X509Certificate(cert);check(x509.checkHost('api.erafield.net',{wildcards:false})==='api.erafield.net'&&Date.parse(x509.validFrom)<=Date.now()&&Date.parse(x509.validTo)>Date.now());
@@ -70,4 +71,3 @@ try{
  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{void stop().catch(()=>{process.exitCode=1;});});
  console.log('ERAFIELD_PRODUCTION_LISTENING');
 }catch{console.error('ERAFIELD_PRODUCTION_START_FAILED');process.exitCode=1;await stop().catch(()=>{});}
-

@@ -23,7 +23,7 @@
 // are rounded to 5 decimals (~1 m) to keep the file small; identical shared
 // vertices round identically, so neighbouring regions keep coincident borders.
 
-import { readFileSync, writeFileSync } from "fs";
+import { readFileSync, writeFileSync, existsSync } from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
 import { PMTiles } from "pmtiles";
@@ -36,6 +36,7 @@ const Pbf = pbfmod.default ?? pbfmod;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..");
+if (existsSync(path.join(PROJECT_ROOT, "ERAFIELD_IMPORT.md"))) throw new Error("Native authored geometry must not be reconstructed from tiles.");
 const REGIONS_PMTILES = path.join(PROJECT_ROOT, "public", "assets", "regions.pmtiles");
 const OUT_PATH = path.join(PROJECT_ROOT, "public", "assets", "regions-seed.geojson");
 

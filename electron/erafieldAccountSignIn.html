@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<title>erafield account</title><style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#101d20;color:#e5e9e5}body{margin:0;padding:24px}h1{font-size:23px;margin:0 0 8px}p{color:#aabbb8;line-height:1.45;margin:0 0 18px}form{display:grid;gap:12px}label{display:grid;gap:6px;color:#d0dcd8}input,button{box-sizing:border-box;font:inherit;width:100%;border:1px solid #536a69;border-radius:6px;padding:10px;background:#17282c;color:#f0f3ef}input:focus-visible,button:focus-visible{outline:2px solid #a9c5b5;outline-offset:2px}button{background:#c2d4bd;color:#17282c;font-weight:600;cursor:pointer}button:disabled{opacity:.55;cursor:wait}#account-status{min-height:44px;margin:0;font-size:13px}
+</style></head><body><main><h1>Sign in to erafield</h1><p>Use your existing erafield account. The game does not receive your password.</p>
+<form id="account-form" autocomplete="off">
+<label for="account-email">Email<input id="account-email" type="email" required maxlength="320" autocomplete="off" spellcheck="false"></label>
+<label for="account-password">Password<input id="account-password" type="password" required maxlength="1024" autocomplete="off"></label>
+<button id="account-submit" type="submit">Sign in</button><p id="account-status" role="status" aria-live="polite"></p>
+</form></main></body></html>

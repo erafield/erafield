@@ -5,6 +5,7 @@ import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js
 import { STATS_BACKEND_BOUNDS, STATS_BACKEND_KEYS, statsBackendFieldsOf, statsBackendPatch } from "../../runtime/statsBackend.js";
 import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
 import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
+import { decodeMetricEvidenceTransport } from "./statAssessmentTransport.js";
 
 const record = value => value && typeof value === "object" && !Array.isArray(value);
 // An explicitly bound, applicable assessment-owned reading is part of a
@@ -66,7 +67,9 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
   const refresh = ["changed-canonical-evidence", "authorized-hard-audit"].includes(decision?.reason);
   // A nonmonetary scenario does not need an invented dollar economy. Its
   // existing assessed monetary fields may still be updated on actual evidence.
-  const applicable = needsGdp ? STATS_BACKEND_KEYS : STATS_BACKEND_KEYS.filter(key => key === "population" || Object.hasOwn(previousBackend, key));
+  const partialTerritory=Boolean(previous?.continuity?.territorialPendingRegionIds?.length);
+  const applicable = (needsGdp ? STATS_BACKEND_KEYS : STATS_BACKEND_KEYS.filter(key => key === "population" || Object.hasOwn(previousBackend, key)))
+    .filter(key=>!partialTerritory||!["population","gdp"].includes(key));
   const backendKeys = requiredBackendKeys.length ? applicable.filter(key => !Object.hasOwn(previousBackend, key)) : refresh ? [...applicable] : [];
   const growthTargets = growthRules.map(rule => rule.targetKey).filter(key => statSheetKeys(definition).includes(key));
   const growthDriverBounds = Object.fromEntries(growthRules
@@ -93,7 +96,7 @@ export const buildCustomStatsAssessment = ({ previous, definition, decision, fun
     const requiredMissing = !known && requireBoundNativeReadings && requiresBoundBaseline(key, metric, needsGdp);
     const repair = !known && (!attempted.has(key) || requiredMissing);
     const mayAssess = repair || (refresh && (!requiredBackendKeys.length || !known));
-    if (!mayAssess) continue;
+    if (!mayAssess || (partialTerritory&&["population","totalPopulation","gdp","gdpPerCapita"].includes(key))) continue;
     if (metric.path[0] === "indices" && !availableIndexKeys.includes(key)) {
       // Preserve existing explicit index contracts. Extend only for an explicitly
       // bound metric, without displacing an existing key or exceeding its cap.
@@ -291,7 +294,7 @@ export const readCustomStatsAssessment = (payload, plan, definition, {
     if (field) before[root] = { ...(before[root] ?? {}), [field]: value };
     else before[root] = value;
   }
-  const citations = readStatMetricEvidence(payload.metricEvidence, patch, before, evidence, assessmentEvidenceResolver(plan));
+  const citations = readStatMetricEvidence(decodeMetricEvidenceTransport(payload.metricEvidence), patch, before, evidence, assessmentEvidenceResolver(plan));
   if (citations.error) return fail(citations.error);
   return { error: "", patch, ...(citations.metricEvidence === undefined ? {} : { metricEvidence: citations.metricEvidence }) };
 };

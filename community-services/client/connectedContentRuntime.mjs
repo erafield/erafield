@@ -1,0 +1,129 @@
+// Trusted composition for the admitted connected entrypoint. This is not a
+// launcher, renderer capability, credential source or deployment admission.
+import {createAlphaPlayerSessionRuntime} from './alphaPlayerSessionRuntime.mjs';
+import {createContentOperationJournal} from './contentOperationJournal.mjs';
+import {createDurableContentClient} from './durableContentClient.mjs';
+import {createConnectedContentTransport} from './connectedContentTransport.mjs';
+import {createConnectedAuthTransport} from './connectedAuthTransport.mjs';
+import {createDesktopOAuthRuntime,validSocialProviders} from './desktopOAuthRuntime.mjs';
+import {createRecoveryRuntime} from './recoveryRuntime.mjs';
+import {inspectScenarioPackageNativeMapDependencies,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
+import {uuid,exact} from '../api/contentWriterContracts.mjs';
+const origin='https://api.erafield.net';
+const check=v=>{if(!v)throw Error('INVALID_CONNECTED_CONTENT_RUNTIME');};
+const phase=(p,extra={})=>Object.freeze({phase:p,...extra});
+export async function createConnectedContentRuntime({publishableKey,createClient,authRequest=null,restrictedAuth=false,productionAccounts=false,journalRoot,transport=null}={}){
+ check(typeof createClient==='function'&&typeof restrictedAuth==='boolean'&&typeof productionAccounts==='boolean'&&(!productionAccounts||restrictedAuth&&transport===null)&&(restrictedAuth?authRequest===null:typeof authRequest==='function'));
+ // Production caller must verify private profile/root and obtain reviewed
+ // connected admission separately. Transport is constructed after guards.
+ const ownTransport=transport===null?createConnectedContentTransport({productionAccounts}):transport;
+ check(typeof ownTransport?.request==='function'&&typeof ownTransport?.dispose==='function');
+ let journal,runtime,durable,authTransport=null,closed=false,busy=false;
+ const sends=r=>ownTransport.request(r);
+ try{
+  journal=await createContentOperationJournal({root:journalRoot});
+  if(restrictedAuth)authTransport=createConnectedAuthTransport({publishableKey,productionAccounts});
+  const sendAuth=authTransport?.request??authRequest;
+  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):sendAuth(r),contentRequest:sends,contentReadRequest:sends});
+  durable=createDurableContentClient({journal,client:runtime.contentWriter,getAccountState:runtime.sessionClient.getState});
+ }catch(e){try{runtime?.dispose();}finally{try{authTransport?.dispose();}finally{try{ownTransport.dispose();}finally{await journal?.close();}}}throw e;}
+ const identity=()=>runtime.sessionClient.getState();
+ async function run(fn){
+  if(closed)return phase('unavailable');if(busy)return phase('busy');busy=true;
+  try{return await fn();}catch{return phase('unavailable');}finally{busy=false;}
+ }
+ // Verified archive staging for a trusted native storage adapter. No bytes
+ // or inspection details cross game IPC. A later native install still needs
+ // reviewed dependency and rights admission; archive validity is not that.
+ let staged=null;
+ const unsubscribe=runtime.subscribeSessionChange(()=>{staged=null;});
+ async function stageWorkshop(input){
+  if(!exact(input,['scenarioId','versionId','packageBytes'])||![input.scenarioId,input.versionId].every(uuid))return phase('invalid_input');
+  return run(async()=>{
+   staged=null;const selection=Object.freeze({...input});
+   const received=await runtime.contentReader.workshop(selection);
+   if(received.phase!=='verified_bytes')return received;
+   const inspection=await inspectScenarioPackageNativeMapDependencies(received.bytes);
+   if(closed)return phase('unavailable');
+   check(inspection.sha256===received.sha256&&inspection.bytes===selection.packageBytes);
+   const receipt=Object.freeze({...selection,sha256:received.sha256});
+   const handle=Object.freeze({kind:'workshop',receipt});
+   staged={handle,bytes:Buffer.from(received.bytes),inspection};
+   return phase('verified_archive',{handle});
+  });
+ }
+ async function stageCloud(revision){
+  return run(async()=>{
+   staged=null;const selected=identity(),received=await runtime.contentReader.cloud(revision);
+   if(received.phase!=='verified_bytes')return received;
+   const inspection=await inspectCloudSavePackage(received.bytes),m=inspection.structure;
+   if(closed||identity()!==selected)return phase('session_changed');
+   check(m.campaignId===revision.campaignId&&m.baseRevisionId===revision.baseRevisionId&&m.dependency.scenarioId===revision.scenarioId&&m.dependency.scenarioVersionId===revision.scenarioVersionId&&inspection.sha256===revision.sha256&&inspection.bytes===revision.bytes);
+   const handle=Object.freeze({kind:'cloud',receipt:revision});
+   staged={handle,bytes:Buffer.from(received.bytes),inspection,selected};
+   return phase('verified_archive',{handle});
+  });
+ }
+ // Internal, one-use handoff to a reviewed native storage owner. Not IPC.
+ function takeArchive(handle){
+  const entry=staged?.handle===handle?staged:null;
+  if(closed||!entry||entry.selected&&identity()!==entry.selected)return null;
+  staged=null;
+  return Object.freeze({bytes:entry.bytes,inspection:entry.inspection,receipt:handle.receipt});
+ }
+ // The trusted process controls lifecycle and can drain before closing its
+ // journal. No implicit logout or automatic replay on shutdown.
+ const content=Object.freeze({stageWorkshop,cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud,takeArchive,
+  stageUpload:(kind,m,b,localSource=null)=>run(()=>durable.stage(kind,m,b,localSource)),listOperations:()=>run(()=>durable.list()),
+  listPrepared:()=>run(()=>durable.listPrepared()),dispatchReviewed:(id,op,fingerprint,authorize,current)=>run(()=>durable.dispatchReviewed(id,op,fingerprint,authorize,current)),
+  reserve:id=>run(()=>durable.reserve(id)),upload:id=>run(()=>durable.upload(id)),reconcile:id=>run(()=>durable.reconcile(id))});
+ let disposePromise=null;
+ function dispose(){
+  if(disposePromise)return disposePromise;
+  closed=true;staged=null;unsubscribe();durable.dispose();runtime.dispose();authTransport?.dispose();ownTransport.dispose();
+  disposePromise=(async()=>{while(busy)await new Promise(r=>setTimeout(r,10));await journal.close();})();
+  return disposePromise;
+ }
+ return Object.freeze({accountRuntime:Object.freeze({sessionClient:runtime.sessionClient,signIn:runtime.signIn,signOut:runtime.signOut,...(productionAccounts?{signUp:runtime.signUp,verifySignupEmail:runtime.verifySignupEmail,profileStatus:runtime.profileStatus,completeProfile:runtime.completeProfile}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose}),content,dispose});
+}
+
+// Deliberately narrow first authenticated desktop milestone. No journal,
+// content reader/writer, native library, archive or publication authority.
+// This is ordinary host composition, not an acceptance launcher.
+export function createConnectedAccountRuntime({publishableKey,createClient,assertCustody,productionAccounts=false,socialProviders=null,openBrowser=null,recoveryEnabled=false}={}){
+ check(typeof createClient==='function'&&typeof productionAccounts==='boolean'&&typeof assertCustody==='function'&&assertCustody()===true&&typeof recoveryEnabled==='boolean'&&(!recoveryEnabled||productionAccounts)&&(socialProviders===null?openBrowser===null:productionAccounts&&validSocialProviders(socialProviders)&&typeof openBrowser==='function'));
+ const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
+ let closed=false,runtime,auth,session;
+ function dispose(){
+  if(closed)return;closed=true;
+  try{runtime?.dispose();}finally{try{auth?.dispose();}finally{session?.dispose();}}
+ }
+ function current(){
+  if(closed)return false;
+  try{if(assertCustody()===true)return true;}catch{}
+  dispose();return false;
+ }
+ try{
+  auth=createConnectedAuthTransport({publishableKey,productionAccounts});session=createConnectedContentTransport({productionAccounts});
+  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,socialFactory:providers===null?null:()=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current}):null,fetchImpl:async r=>{
+   check(current());
+   const response=await (new URL(r.url).origin===origin?session.request(r):auth.request(r));
+   if(!current()){void response.body?.cancel().catch(()=>{});throw Error('CONNECTED_PROFILE_UNAVAILABLE');}
+   return response;
+  }});
+  check(current());
+ }catch(e){dispose();throw e;}
+ const unavailable=()=>Object.freeze({phase:'unavailable',account:null});
+ const sessionClient=Object.freeze({
+  getState:()=>current()?runtime.sessionClient.getState():unavailable(),
+  invalidate:()=>runtime.sessionClient.invalidate(),
+  async verify(){if(!current())return unavailable();const r=await runtime.sessionClient.verify();return current()?r:unavailable();}
+ });
+ async function lifecycle(method,args){
+  if(!current())return phase('unavailable');
+  const r=await runtime[method](...args);
+  return current()?r:phase('unavailable');
+ }
+ const accountRuntime=Object.freeze({sessionClient,signIn:(email,password,captcha)=>lifecycle('signIn',[email,password,captcha]),signOut:()=>lifecycle('signOut',[]),...(providers?{signInSocial:p=>lifecycle('signInSocial',[p]),cancelSocial:()=>lifecycle('cancelSocial',[])}:{}),...(recoveryEnabled?{requestRecovery:(...a)=>lifecycle('requestRecovery',a),verifyRecoveryCode:(...a)=>lifecycle('verifyRecoveryCode',a),setRecoveredPassword:(...a)=>lifecycle('setRecoveredPassword',a),cancelRecovery:()=>lifecycle('cancelRecovery',[]),recoveryStatus:()=>current()?runtime.recoveryStatus():phase('unavailable')}:{}),...(productionAccounts?{signUp:(...args)=>lifecycle('signUp',args),verifySignupEmail:(...args)=>lifecycle('verifySignupEmail',args),profileStatus:()=>lifecycle('profileStatus',[]),completeProfile:name=>lifecycle('completeProfile',[name])}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose});
+ return Object.freeze({accountRuntime,dispose});
+}

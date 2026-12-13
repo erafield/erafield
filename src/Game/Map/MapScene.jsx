@@ -153,25 +153,25 @@ const MapFillProbe = () => {
 // into that world lives here, in deliberate paint/placement order. Keeping the
 // scene graph behind one boundary keeps layer changes decoupled from
 // projection, terrain, or GPU lifecycle.
-const MapScene = ({ isGlobe = false }) => {
+const MapScene = ({ isGlobe = false, midnight = false }) => {
   const fillProbeEnabled = React.useMemo(() => isMapFillProbeEnabled(), []);
   return (
     <>
       {fillProbeEnabled && <MapFillProbe />}
-      <Nations isGlobe={isGlobe} />
-      <SeasonLayers isGlobe={isGlobe} />
+      <Nations isGlobe={isGlobe} midnight={midnight} />
+      <SeasonLayers isGlobe={isGlobe} midnight={midnight} />
       <IceLayers />
       <WarGeographyLayers />
       <Cities />
       <MarkersLayer />
       <WarRoomLayers />
       <WarRoomMarks />
-      <FrontLayers />
+      <FrontLayers midnight={midnight} />
       <WarRoomTools />
       <TransportLayers />
       <StrikeLayers />
       <SeaBattleLayers />
-      <FrontWeatherLayers />
+      <FrontWeatherLayers midnight={midnight} />
       <AirLayers />
       <Units />
       <FrostLayer />

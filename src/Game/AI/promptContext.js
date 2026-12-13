@@ -321,6 +321,8 @@ export const buildEventHistoryText = (
       const date = normalizeString(event.date) || "undated";
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
+      if (event.fiscalEffectIncomplete === true) impactNotes.push("Fiscal outcome incomplete: proposed monetary consequence was not settled; canonical Treasury prevails.");
+      if (event.politicalOutcomeIncomplete === true) impactNotes.push("Political outcome incomplete: the narrative is not proof of unapplied political changes; current canonical Political World prevails.");
 
       if (event.impacts.regionTransfers.length > 0) {
         impactNotes.push(
@@ -376,7 +378,7 @@ export const buildEventHistoryText = (
   for (const event of others.slice().reverse()) {
     if (lines.length >= alsoListed) break;
     const digest = normalizeString(event.digest);
-    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}`;
+    const line = `- ${normalizeString(event.date) || "undated"}: ${event.title}${digest ? ` — ${digest}` : ""}${event.politicalOutcomeIncomplete===true ? " [Political outcome incomplete; canonical state prevails.]" : ""}`;
     if (line.length + 1 > room) break;
     room -= line.length + 1;
     lines.unshift(line);
@@ -502,6 +504,13 @@ const joinConsolidatedCoverageWithinCharBudget = (rows, { maxChars = 0 } = {}) =
   // Repeatedly take the candidate furthest from anything already selected. This
   // creates even temporal coverage without semantic guessing, language assumptions,
   // or turning compressed summaries into a new source of truth.
+  const minDist = new Int32Array(normalizedRows.length).fill(normalizedRows.length);
+  for (const selectedIndex of selected) {
+    for (let i = 0; i < normalizedRows.length; i += 1) {
+      const d = Math.abs(i - selectedIndex);
+      if (d < minDist[i]) minDist[i] = d;
+    }
+  }
   while (true) {
     const candidates = fitCandidates();
     if (candidates.length === 0) break;
@@ -509,15 +518,17 @@ const joinConsolidatedCoverageWithinCharBudget = (rows, { maxChars = 0 } = {}) =
     let bestIndex = -1;
     let bestDistance = -1;
     for (const index of candidates) {
-      const distance = selected.size === 0
-        ? normalizedRows.length
-        : Math.min(...[...selected].map((selectedIndex) => Math.abs(index - selectedIndex)));
+      const distance = selected.size === 0 ? normalizedRows.length : minDist[index];
       if (distance > bestDistance || (distance === bestDistance && index > bestIndex)) {
         bestIndex = index;
         bestDistance = distance;
       }
     }
     if (bestIndex < 0 || !tryAdd(bestIndex)) break;
+    for (let i = 0; i < normalizedRows.length; i += 1) {
+      const d = Math.abs(i - bestIndex);
+      if (d < minDist[i]) minDist[i] = d;
+    }
   }
 
   // If uneven block sizes leave a little capacity, spend it on the newest remaining
@@ -570,39 +581,46 @@ export const buildConsolidatedHistoryText = (
   // never fades, then the eras and the years, each within its own share of
   // `maxChars` (all of their budgets when there is none).
   const budget = Math.max(0, Math.trunc(Number(maxChars) || 0));
-  const scale = budget ? budget / (HISTORY_TIERS.canonChars + HISTORY_TIERS.eraChars + HISTORY_TIERS.yearChars) : 1;
-  const canon = renderCanonFacts(normalizedWorld.canonFacts, { maxChars: Math.max(600, HISTORY_TIERS.canonChars * Math.min(1, scale)) });
+  const scale = budget ? Math.min(1, budget / (HISTORY_TIERS.canonChars + HISTORY_TIERS.eraChars + HISTORY_TIERS.yearChars)) : 1;
+  const canon = renderCanonFacts(normalizedWorld.canonFacts, { maxChars: Math.max(600, HISTORY_TIERS.canonChars * scale) });
   const withCanon = (text) => (canon ? `${canon}\n\n${text}` : text);
+  const remainingBudget = budget && canon ? Math.max(1, budget - canon.length) : maxChars;
   const document = normalizedWorld.historyDocument;
   if (hasHistoryTiers(document)) {
-    const notes = normalizeString(document.text);
+    const rawNotes = normalizeString(document.text);
+    const tiered = renderHistoryTiers(document, { scale });
+    const header = `History (maintained across consolidations${document.throughDate ? `, through ${document.throughDate}` : ""}):`;
+    const notesLimit = budget ? Math.max(0, remainingBudget - header.length - tiered.length - 16) : 0;
+    const notes = rawNotes && (!budget || notesLimit > 0)
+      ? (notesLimit > 0 && rawNotes.length > notesLimit ? rawNotes.slice(0, notesLimit).trimEnd() : rawNotes)
+      : "";
     return withCanon([
-      `History (maintained across consolidations${document.throughDate ? `, through ${document.throughDate}` : ""}):`,
-      renderHistoryTiers(document, { scale }),
+      header,
+      tiered,
       ...(notes ? ["", `Since then:\n${notes}`] : []),
     ].join("\n"));
   }
   // Once the document exists it IS the older history; the pass ledger behind
   // it is bookkeeping, and rendering both would tell the story twice.
   if (document?.text) {
-    return withCanon(fitHistoryDocumentWithinCharBudget(document, { maxChars: budget && canon ? Math.max(1, budget - canon.length) : maxChars }));
+    return withCanon(fitHistoryDocumentWithinCharBudget(document, { maxChars: remainingBudget }));
   }
   const entries = normalizedWorld.consolidatedHistory;
-  if (entries.length === 0) return "No earlier campaign history has been consolidated yet.";
+  if (entries.length === 0) return withCanon("No earlier campaign history has been consolidated yet.");
 
   const rendered = entries.map(renderConsolidatedHistoryEntry);
   if (selection === "coverage") {
-    return joinConsolidatedCoverageWithinCharBudget(rendered, { maxChars });
+    return withCanon(joinConsolidatedCoverageWithinCharBudget(rendered, { maxChars: remainingBudget }));
   }
 
-  return joinWithinCharBudget(rendered, {
-    maxChars,
+  return withCanon(joinWithinCharBudget(rendered, {
+    maxChars: remainingBudget,
     separator: "\n\n",
     take: "tail",
     omissionMarker:
       "[${count} older consolidated-history block(s) omitted from this task context; "
       + "their canonical source history remains in the save.]",
-  });
+  }));
 };
 
 const compactHistoricalAnchorText = (value, maxChars = 260) => {
@@ -2019,7 +2037,12 @@ const regionBordersOnThisThread = async (url) => {
 const regionBordersOfThisMap = () => {
   const url = JSON_URLS.regionsGeojson;
   if (regionBorders.url === url && regionBorders.work) return regionBorders.work;
-  const work = regionBordersInWorker(url).catch(() => regionBordersOnThisThread(url));
+  const work = regionBordersInWorker(url)
+    .catch(() => regionBordersOnThisThread(url))
+    .catch((error) => {
+      if (regionBorders.work === work) regionBorders = { url: "", work: null };
+      throw error;
+    });
   regionBorders = { url, work };
   return work;
 };

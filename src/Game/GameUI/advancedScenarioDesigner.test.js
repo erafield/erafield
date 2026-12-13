@@ -123,7 +123,7 @@ test("Overview reuses existing asset, bundle, community, music and language auth
   assert.match(designer,/<ScenarioLanguagesPanel key=\{details\?\.scenario\?\.id\}/);
   assert.match(designer,/\{communityCard\}/);
   assert.match(drawer,/<ScenarioCommunityCard/);
-  assert.match(designer,/onClick=\{\(\)=>attemptNavigation\(\(\)=>\{if\(discardBaselineScratch\(\)\)latestMapOpen\.current\(\);\}\)\}/);
+  assert.match(designer,/onClick=\{\(\)=>attemptNavigation\((?:async )?\(\)=>\{if\((?:await )?discardBaselineScratch\(\)\)latestMapOpen\.current\(\);\}\)\}/);
   assert.match(drawer,/designerBaselineInputRef.current/);
 });
 test("both editors use the same starting-condition controls and keep funding distinct",()=>{
@@ -147,7 +147,7 @@ test("translation generation owns a bounded operation and cannot mutate an unmou
   assert.match(lang,/if \(stopRef.current !== controller \|\| controller.signal.aborted\) return;/);
   assert.match(lang,/finally \{\s*if \(stopRef.current === controller\)/);
   assert.match(lang,/<fieldset disabled=\{Boolean\(run\)\}/);
-  assert.match(designer,/operationRef.current=running/);
+  assert.match(designer,/updateDomainLock\("languages",running\)/);
   assert.match(designer,/if\(operationBusy\|\|operationRef.current\)return/);
   assert.match(designer,/latestForm.current=\{\.\.\.latestForm.current,\[key\]:next\}/);
   assert.match(drawer,/isBusy \|\| designerOperationRef.current/);
@@ -189,12 +189,15 @@ test("parity controls share the native scenario persistence paths",()=>{
 
 test("application settings shares the library launcher without exiting or resetting the designer",()=>{
  const main=read("./main.jsx"),settings=read("./settings.jsx");
- assert.match(main,/<LibraryTopBar settingsOpen=\{isSettingsOpen\} onOpenSettings=/);
+ assert.match(main,/<LibraryTopBar qaCommunityController=\{qaCommunityController\} accountController=\{accountController\} settingsOpen=\{isSettingsOpen\} onOpenSettings=\{\(\) => \{\s*setSettingsScope\("app"\);\s*setSettingsInitialSection\("general"\);\s*setIsSettingsOpen\(true\);/);
  assert.match(drawer,/onOpenSettings=\{onOpenSettings\} settingsOpen=\{settingsOpen\}/);
  assert.match(designer,/className="oh-ad-back oh-ad-settings"[^>]*onClick=\{onOpenSettings\}/);
  assert.match(designer,/inert=\{settingsOpen\|\|debugOpen\|\|undefined\}/);
  assert.match(designer,/if\(settingsOpen\|\|debugOpen\|\|e.defaultPrevented/);
- assert.match(settings,/useBackToClose\(Boolean\(activeSettingsSection\)&&scope!=="app", backToMenu\)/);
+ // UI-009 adds guarded private app dismissal, retaining the non-private app exclusion.
+ assert.match(settings,/useBackToClose\(Boolean\(activeSettingsSection\)&&\(scope!=="app"\|\|PRIVATE_BUILD\), scope==="app"\?closeSettings:backToMenu\)/);
+ assert.match(settings,/const closeSettings = \(\) => \{if\(!discardConnectionDraft\(\)\)return false;onClose\?\.\(\);return true;\}/);
+ assert.match(settings,/const backToMenu = \(\) => \{[\s\S]*?if \(!discardConnectionDraft\(\)\)return false;/);
 });
 
 test("AI debug console is reachable from menu and designer without creating a second console or resetting the editor",()=>{

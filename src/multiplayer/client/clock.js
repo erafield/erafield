@@ -13,6 +13,8 @@
 // WORTH_CORRECTING_MS of theirs is left alone: those few seconds are within
 // what everyone allows, and nothing is gained by trusting a guess over it.
 
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+
 export const WORTH_CORRECTING_MS = 15_000;
 
 const isLocalHost = (hostname) => /^(localhost|127(?:\.\d+){3}|\[::1\]|::1)$/i.test(String(hostname || ""));
@@ -38,7 +40,7 @@ export const readSignalingClock = async ({
   now = () => Date.now(),
   timeoutMs = 6000,
 } = {}) => {
-  if (customRelays || typeof fetchImpl !== "function") return { offsetMs: 0, source: "" };
+  if (PRIVATE_BUILD || customRelays || typeof fetchImpl !== "function") return { offsetMs: 0, source: "" };
   const kept = (offsetMs, source) => (Math.abs(offsetMs) >= WORTH_CORRECTING_MS ? { offsetMs: Math.round(offsetMs), source } : { offsetMs: 0, source });
   try {
     const answer = await withTimeout((signal) => fetchImpl("/api/multiplayer/clock", { signal }), timeoutMs);

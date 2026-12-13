@@ -1,7 +1,6 @@
 /*! Open Historia — portions (era diplomacy + mobile panel sizing) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, isTouchPrimary, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
-import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { dedupeByName, landHolderNames, pickableCountries } from "../../runtime/countryList.js";
@@ -12,7 +11,7 @@ import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } fro
 import { SharedGameRefusal, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
 import { AgreementsInForce, ProposalBox, ProposeDealButton, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
 import { groupBannerDataUrl, pickableGroupsOf } from "./groupBanner.js";
-import { dealsBetween } from "../../runtime/groupParties.js";
+import { dealsBetween, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 import { findGroupKey } from "../../runtime/groups.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
@@ -26,14 +25,14 @@ import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { assertNoTurnRunning, isChatGenerationLikely, subscribeChatGeneration } from "../AI/simulationStatus.js";
 import {
     COLLECTION_FOCI, MAX_ACTIVE_SPIES, OPERATION_INSTRUCTIONS_MAX, OPERATION_KINDS, activeSpies, cancelOperation, deploySpy, expelSpy,
-    foreignSpies, intelligenceOf, normalizeIntercepts, normalizeSpies, operationCaptureChance, operationSuccessChance, orderOperation,
+    foreignSpies, intelligenceOf, ratedIntelligenceOf, normalizeIntercepts, normalizeSpies, operationCaptureChance, operationSuccessChance, orderOperation,
     recallSpy, redactExchange, setCoverStory, setSpyFocus, signalClarity, turnSpy,
 } from "../../runtime/spycraft.js";
 import { isSeal, newSeal, openExchange, openPoliticalAssessment } from "../../runtime/spySeal.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { Actions } from "./actions";
 import { Social } from "./social.jsx";
-import { DOCK_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, useDockGeometry } from "./hudDock.js";
+import { DOCK_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, useDockGeometry, ATLAS_WORKSPACE_LEFT, ATLAS_WORKSPACE_BOTTOM, ATLAS_WORKSPACE_WIDTH, ATLAS_WORKSPACE_MAX_HEIGHT } from "./hudDock.js";
 import { documentsReadableBy, isDocumentExchange } from "../../runtime/reportDelivery.js";
 import { Presence } from "./presence.jsx";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
@@ -51,7 +50,7 @@ import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { fetchCommunityFlags, loadCommunityFlagDataUrl } from "../../runtime/communityFlags.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, writeWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
+import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, writeWorldState, mutateWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
 import { describeRole, livePuppetsFor, puppetKindLabel } from "../../runtime/puppets.js";
 import { buildThreadCatchUp } from "../AI/conversationCatchUp.js";
 import { spyOperationOps } from "../../runtime/projects.js";
@@ -59,13 +58,14 @@ import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { chatTextDirection } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
 import { compareGameDates, formatGameDateReadable, normalizeGameDate, parseGameDate } from "../../runtime/gameDates.js";
-import { getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
+import { deepEqual, getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { hasActorControl, playerChatsFor, playerWriteOptions, mergeActorChatSnapshot } from "../../runtime/playerControlActions.js";
 import { UNSEEN_EVENTS_CHANGED, withoutUnseenChats, withoutUnseenIntercepts, withoutUnseenMessages } from "../../runtime/unseenEvents.js";
 import { unseenEventIdsFor, useUnseenEventIds } from "./useUnseenEvents.js";
 import InstitutionsWorkspace, { Emblem as InstitutionEmblem, Facts as InstitutionFacts, SmallPill as InstitutionPill } from "./InstitutionsWorkspace.jsx";
 import { buildInstitutionDiplomacyView } from "../../runtime/institutionalDiplomacyView.js";
+import { isPrivateCouncilChat, filterChatsVisibleToPolity } from "../../runtime/institutionChatVisibility.js";
 import { ensureInstitutionalChannel } from "../../runtime/institutionalChannels.js";
 import { commitInstitutionalPlayerMessage } from "../../runtime/institutionalGovernance.js";
 import { buildPlayerPoliticalKnowledgeView } from "../../runtime/politicalKnowledge.js";
@@ -81,7 +81,17 @@ import { askHostForInstitution } from "../../runtime/sharedInstitutions.js";
 import { setOpenConversation } from "../../runtime/openConversation.js";
 import { chatInboxSignature, holdChatsInListOrder, nextChatActivityOrdinal, promoteChatActivity, sortChatsForInbox } from "../../runtime/chatInboxOrder.js";
 import "./diplomacyInbox.css";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasIcon from "./AtlasIcon.jsx";
+import { correspondenceSendKey, localCorrespondenceStorage, readCorrespondenceLayout, remainingUnreadAfterContacts, writeCorrespondenceLayout, readLetterMode, writeLetterMode, composerHeightLimit } from "./correspondencePresentation.js";
 import "./notificationInbox.css";
+import IntelligenceArchive from "./IntelligenceArchive.jsx";
+import { admittedIntercepts, admittedDocuments, buildIntelligenceArchive, intelligenceReceiptScope } from "./intelligenceArchiveModel.js";
+import { applyBureauCommand } from "./intelligenceCommands.js";
+import { assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { controlSessionIsCurrent } from "../../runtime/playerControlSession.js";
+import { useTurnRunning } from "./useTurnRunning.js";
+import "./intelligenceBureau.css";
 import {chatMessageCount,isChatUnread,isIncomingDiplomaticMessage,foreignChatSender,notificationPreview,unreadNotificationItems,markNotificationItemsRead} from "./notificationInbox.js";
 
 // Who the player is and when it is: all this panel reads of game.json.
@@ -420,7 +430,10 @@ const nationColorFromCode = (code, map) => {
 const useNationColor = (code) => {
     const [color, setColor] = useState(null);
     useEffect(() => {
-        if (!code) return;
+        if (!code) {
+            setColor(null);
+            return;
+        }
         let cancelled = false;
         getNationColors().then(map => {
             if (!cancelled) setColor(nationColorFromCode(code, map));
@@ -1339,6 +1352,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // said of it shows under it (SharedThreadNotes.jsx) until the thread moves on.
     const lastThreadLine = [...messages].reverse().find((message) => message?.id && message?.role !== "error") ?? null;
     const [playerInput, setPlayerInput]         = useState("");
+    const [letterMode,setLetterMode]=useState(()=>PRIVATE_BUILD && readLetterMode(localCorrespondenceStorage()));
+    const toggleLetterMode=()=>{const next=!letterMode;setLetterMode(next);writeLetterMode(localCorrespondenceStorage(),next);};
+    const letterAvailable=PRIVATE_BUILD && !embeddedInstitution && !isInstitutional && !isLifecycleConversation;
+    const focusedLetter=letterAvailable && letterMode;
     // The composer of a shared game, whose lines the host takes (handlePlayerSubmit).
     const sharedComposer = inSharedGame();
     const draftFromRef = useRef("");
@@ -1480,7 +1497,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // player: the treaties drafted in this thread at its foot, the agreements in force between the two with
     // their effects, and the parchment left of the message box that opens a proposal.
     const groupsOnHere = useActiveFeatures().groups?.enabled !== false;
-    const treatyCounterpart = peaceCounterpart && !peaceWithPerson && !inSharedGame() ? String(peaceCounterpart.name ?? "").trim() : "";
+    const treatyCounterpart = peaceCounterpart && !peaceWithPerson && !inSharedGame() && hasChatDiplomaticAuthority(world, peaceCounterpart.name) && hasChatDiplomaticAuthority(world, playerCountry) ? String(peaceCounterpart.name ?? "").trim() : "";
     const threadTreatyDrafts = useMemo(() => {
         if (!treatyCounterpart) return [];
         const pair = [String(playerCountry ?? "").trim().toLowerCase(), treatyCounterpart.toLowerCase()].sort().join("|");
@@ -1570,6 +1587,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const fitComposer = React.useCallback(() => {
         const el = composerRef.current;
         if (!el) return;
+        if(focusedLetter){el.style.removeProperty("height");return;}
         el.style.height = "auto";
         // scrollHeight measures the PADDING box, but styles.css sets
         // `* { box-sizing: border-box }`, so a height of scrollHeight leaves the
@@ -1577,8 +1595,8 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // exactly that, and overflow-y:auto shows a scrollbar on a single line of
         // text. Add the borders back and the bar appears only when it is real.
         const borders = el.offsetHeight - el.clientHeight;
-        el.style.height = `${Math.min(el.scrollHeight + borders, COMPOSER_MAX_HEIGHT)}px`;
-    }, []);
+        el.style.height = `${Math.min(el.scrollHeight + borders, composerHeightLimit({letterAvailable,focusedLetter,maxHeight:COMPOSER_MAX_HEIGHT}))}px`;
+    }, [letterAvailable,focusedLetter]);
 
     // A letter the advisor drafted, arriving in the composer for the player to
     // read over and send. It is only ever text in a box: nothing is sent, and
@@ -2626,7 +2644,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         </div>
                     ) : (
                         <div style={{ display: "flex", alignItems: "center", gap: ".4rem" }}>
-                            <div style={{ fontWeight: 750, fontSize: ".93rem", color: "rgba(255,255,255,.95)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayThreadTitle}</div>
+                            <div className={PRIVATE_BUILD ? "ef-correspondence-subject" : undefined} style={{ fontWeight: 750, fontSize: ".93rem", color: "rgba(255,255,255,.95)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayThreadTitle}</div>
                             {!isInstitutional && !isLifecycleConversation && (
                                 <button
                                     className="oh-tap"
@@ -2645,6 +2663,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     <div style={{ marginTop: ".12rem", color: "rgba(255,255,255,.34)", fontSize: ".62rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {isLifecycleConversation ? (lifecycleNegotiationConcluded ? "Institution membership negotiation · concluded" : "Institution membership negotiation") : isGroup ? `${participantCount}-party diplomatic channel` : "Direct diplomatic channel"}
                     </div>
+                    {PRIVATE_BUILD && !isInstitutional && <div className="ef-correspondence-participants" data-no-translate="">{counterparts.map(country=>country.name||country.code).filter(Boolean).join(" · ")}</div>}
                 </div>
                 {!isInstitutional && !isLifecycleConversation && availableCountries.length > 0 && (
                     <button
@@ -2665,7 +2684,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 </div>
             )}
 
-            <div ref={messagesScrollRef} data-institution-council-scroll={isInstitutionCouncil ? "messages" : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "visible", scrollbarWidth: "none", padding: isInstitutionCouncil ? ".75rem" : "1rem 1.15rem", display: "flex", flexDirection: "column", gap: isInstitutionCouncil ? "1rem" : ".86rem" }}>
+            <div ref={messagesScrollRef} className={PRIVATE_BUILD && !embeddedInstitution ? "ef-correspondence-history" : undefined} data-institution-council-scroll={isInstitutionCouncil ? "messages" : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "visible", scrollbarWidth: "none", padding: isInstitutionCouncil ? ".75rem" : "1rem 1.15rem", display: "flex", flexDirection: "column", gap: isInstitutionCouncil ? "1rem" : ".86rem" }}>
             {messages.length === 0 && !isLoading && (
                 <p style={{ fontSize: "0.85rem", color: "rgba(255,255,255,0.35)", fontStyle: "italic", textAlign: "center", marginTop: "2rem" }}>
                 {isInstitutionCouncil ? "The council floor is quiet. Address the institution when you are ready." : isLifecycleConversation ? "The accession table is open." : "Begin the diplomatic conversation."}
@@ -2777,7 +2796,8 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     Your advisor brings you what your government learns in secret. Act on it with your orders.
                 </div>
             ) : !isLoading ? (
-                <div data-diplomacy-composer="modern" style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
+                <div data-diplomacy-composer="modern" data-ef-letter-mode={letterAvailable ? focusedLetter : undefined} style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
+                {letterAvailable && <div className="ef-letter-toolbar"><span>{focusedLetter ? "Letter composition" : "Diplomatic message"}</span><button type="button" className="ef-correspondence-control" aria-pressed={focusedLetter} onClick={toggleLetterMode}>{focusedLetter ? "Compact composer" : "Expand letter"}</button></div>}
                 {isInstitutionCouncil && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".6rem", marginBottom: ".38rem" }}>
                     <span style={{ fontSize: ".52rem", fontWeight: 850, letterSpacing: ".07em", color: "rgba(255,255,255,.4)", textTransform: "uppercase" }}>Council message</span>
                     <button type="button" className="oh-tap-row" onClick={() => onInstitutionNavigate?.("agenda")} style={{ border: 0, background: "transparent", color: "rgba(231,231,234,.72)", cursor: "pointer", fontSize: ".58rem", fontWeight: 800 }}>Formal business →</button>
@@ -2853,6 +2873,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     {treatyCounterpart && <ProposeDealButton open={proposalOpen} disabled={isLoading} onToggle={() => setProposalOpen((open) => !open)} />}
                     <textarea
                     ref={composerRef}
+                    aria-label={letterAvailable ? "Diplomatic message" : undefined}
                     placeholder={canDemand && makeDemand ? `Your demand of ${countries[0]?.name}…` : isInstitutionCouncil ? "Address the council…" : isLifecycleConversation ? "Address the accession table…" : "Send a diplomatic message…"}
                     rows={1} value={playerInput}
                     // A shared game's line is held to what the host's request
@@ -2860,7 +2881,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     maxLength={sharedComposer ? SAY_MAX_CHARS : undefined}
                     enterKeyHint="enter"
                     onChange={e => setPlayerInput(e.target.value)}
-                    onKeyDown={e => { if (isComposerSendKey(e, { touch: isTouch })) { e.preventDefault(); handlePlayerSubmit(); } }}
+                    onKeyDown={e => { if (correspondenceSendKey(e, { letter: focusedLetter, touch: isTouch })) { e.preventDefault(); handlePlayerSubmit(); } }}
                     onInput={fitComposer}
                     // On a touch screen the keyboard takes up to half the screen,
                     // and the panel shrinks with it: a composer grown to 12rem then
@@ -2877,7 +2898,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     style={{ backgroundColor: playerInput.trim() ? (isInstitutionCouncil ? "var(--oh-grey-raised)" : "var(--oh-ui-active, rgba(96,165,250,.24))") : (isInstitutionCouncil ? "rgba(255,255,255,.04)" : "var(--oh-ui-overlay-card, rgba(255,255,255,.05))"), border: isInstitutionCouncil ? "1px solid var(--oh-grey-border-strong)" : "none", borderRadius: "10px", minWidth: isInstitutionCouncil ? "4.3rem" : isTouch ? "2.75rem" : "2.5rem", height: "2.5rem", padding: isInstitutionCouncil ? "0 .7rem" : 0, display: "flex", alignItems: "center", justifyContent: "center", cursor: playerInput.trim() ? "pointer" : "not-allowed", flexShrink: 0, fontSize: isInstitutionCouncil ? ".66rem" : "1rem", fontWeight: 800, color: "white", transition: "background-color 0.2s" }}
                     >{isInstitutionCouncil ? "Send ↗" : <SendIcon />}</button>
                 </div>
-                <div style={{ marginTop: ".28rem", fontSize: isInstitutionCouncil ? ".5rem" : ".54rem", color: "rgba(255,255,255,.26)" }}><span>Enter to send · Shift+Enter for a new line</span>{sharedComposer && playerInput.length > SAY_MAX_CHARS * 0.8 ? <span aria-live="polite">{` · ${playerInput.length}/${SAY_MAX_CHARS}`}</span> : null}</div>
+                <div style={{ marginTop: ".28rem", fontSize: isInstitutionCouncil ? ".5rem" : ".54rem", color: "rgba(255,255,255,.26)" }}><span>{focusedLetter ? "Ctrl+Enter to send · Enter for a new line" : "Enter to send · Shift+Enter for a new line"}</span>{sharedComposer && playerInput.length > SAY_MAX_CHARS * 0.8 ? <span aria-live="polite">{` · ${playerInput.length}/${SAY_MAX_CHARS}`}</span> : null}</div>
                 </div>
             ) : null}
 
@@ -3194,7 +3215,7 @@ const ChatListItem = ({ chat, playerCountry, onClick, onDelete, onToggleRead, un
     // screen: there they are always drawn, and the row's text stops short of
     // them rather than running underneath.
     const canHover = useCanHover();
-    const showActions = hovered || !canHover;
+    const showActions = PRIVATE_BUILD || hovered || !canHover;
     const counterparts = diplomaticCounterparts(chat?.countries, playerCountry);
     const previewCountries = counterparts.slice(0, 4);
     const flagUrlMap = useCountryFlagUrls(previewCountries);
@@ -3209,8 +3230,8 @@ const ChatListItem = ({ chat, playerCountry, onClick, onDelete, onToggleRead, un
     const chatMarker = counterparts.map((country) => puppetMarkers[country.name]?.label).find(Boolean) || "";
 
     return (
-        <div onMouseEnter={() => setHovered(true)} onMouseLeave={() => { setHovered(false); setConfirming(false); }} style={{ position: "relative" }}>
-        <button data-diplomacy-thread-row="modern" className="oh-diplomacy-inbox-row" onClick={onClick} style={{
+        <div className={PRIVATE_BUILD ? "ef-correspondence-row" : undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => { setHovered(false); setConfirming(false); }} style={{ position: "relative" }}>
+        <button data-diplomacy-thread-row="modern" data-ef-unread={PRIVATE_BUILD ? unread : undefined} aria-current={PRIVATE_BUILD && selected ? "true" : undefined} className="oh-diplomacy-inbox-row" onClick={onClick} style={{
             width: "100%", padding: canHover ? ".79rem 3rem .79rem .9rem" : ".79rem 6.7rem .79rem .9rem", borderRadius: 10,
             border: `1px solid ${selected || hovered ? "var(--oh-ui-accent, rgba(133,203,230,.5))" : unread ? "var(--oh-ui-line, rgba(96,165,250,.15))" : "var(--oh-ui-line, rgba(255,255,255,.07))"}`,
             background: selected ? "var(--oh-ui-active, rgba(96,165,250,.16))" : hovered ? "var(--oh-ui-hover, rgba(255,255,255,.065))" : unread ? "var(--oh-ui-overlay-card, rgba(59,130,246,.035))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))",
@@ -3239,7 +3260,7 @@ const ChatListItem = ({ chat, playerCountry, onClick, onDelete, onToggleRead, un
                 </div>
             </div>
         </button>
-        <div style={{ position: "absolute", top: "50%", right: ".72rem", transform: "translateY(-50%)", display: "flex", alignItems: "center", gap: ".28rem" }}>
+        <div className={PRIVATE_BUILD ? "ef-correspondence-row-tools" : undefined} style={{ position: "absolute", top: "50%", right: ".72rem", transform: "translateY(-50%)", display: "flex", alignItems: "center", gap: ".28rem" }}>
             {!showActions && <span aria-hidden="true" style={{ color: "rgba(255,255,255,.2)", fontSize: "1rem", lineHeight: 1 }}>›</span>}
             {showActions && (
                 <>
@@ -3317,16 +3338,17 @@ const ClarityMeter = ({ clarity }) => {
     );
 };
 
-const InterceptView = ({ target, exchange, clarity, seal, onBack }) => {
-    const [opened, setOpened] = useState(null);
+const InterceptView = ({ target, exchange, clarity, seal, onBack, receiptRead, onReceipt }) => {
+    const [openedSnapshot,setOpenedSnapshot]=useState(null);
+    const opened=openedSnapshot?.exchange===exchange&&openedSnapshot.seal===seal?openedSnapshot.value:null;
     useEffect(() => {
         let live = true;
         // No seal (a record from before sealing) reads as-is; otherwise open it here
         // and nowhere else. The plaintext lives in this component's state only for
         // as long as the view is on screen.
         (isSeal(seal) ? openExchange(seal, exchange) : Promise.resolve(exchange))
-            .then((value) => { if (live) setOpened(value); })
-            .catch(() => { if (live) setOpened(exchange); });
+            .then((value) => { if (live) setOpenedSnapshot({exchange,seal,value}); })
+            .catch(() => { if (live) setOpenedSnapshot({exchange,seal,value:{...exchange,messages:[]}}); });
         return () => { live = false; };
     }, [exchange, seal]);
     const shown = useMemo(() => redactExchange(opened ?? { ...exchange, messages: [] }, clarity), [opened, exchange, clarity]);
@@ -3340,6 +3362,7 @@ const InterceptView = ({ target, exchange, clarity, seal, onBack }) => {
         </div>
         </div>
         <div style={{ padding: "0.6rem 1rem 0.2rem", flexShrink: 0 }}><ClarityMeter clarity={clarity} /></div>
+        {onReceipt && <div className="ef-intel-receipt-controls"><button type="button" className="ef-intel-btn" disabled={!receiptRead&&(!opened||!opened.messages?.length||opened.messages.some(message=>!message.text||message.text==="[unreadable]"))} onClick={()=>onReceipt(!receiptRead)}>{receiptRead?"Mark unread":"Mark read"}</button></div>}
         <div style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: "0.6rem 1rem 1rem", display: "flex", flexDirection: "column", gap: "0.55rem" }}>
         {shown.messages.map((message, index) => {
             const mine = message.speaker === target;
@@ -3373,7 +3396,7 @@ const intelCard = ({ tone = "neutral" } = {}) => {
 const IntelligenceStatCard = ({ label, value, hint = "", tone = "neutral" }) => {
     const colors = intelCard({ tone });
     return (
-        <div style={{ minWidth: 0, padding: ".7rem .8rem", borderRadius: 10, background: colors.bg, border: `1px solid ${colors.border}` }}>
+        <div className={PRIVATE_BUILD?"ef-intel-stat":undefined} style={{ minWidth: 0, padding: ".7rem .8rem", borderRadius: 10, background: colors.bg, border: `1px solid ${colors.border}` }}>
             <div style={{ fontSize: ".58rem", letterSpacing: ".08em", textTransform: "uppercase", color: "rgba(255,255,255,.38)", fontWeight: 750 }}>{label}</div>
             <div style={{ marginTop: ".22rem", fontSize: ".9rem", fontWeight: 800, color: colors.value }}>{value}</div>
             {hint && <div style={{ marginTop: ".2rem", fontSize: ".6rem", color: "rgba(255,255,255,.34)", lineHeight: 1.35 }}>{hint}</div>}
@@ -3468,7 +3491,7 @@ const IntelligenceAssessmentPanel = ({ assessment }) => {
         );
     }
     return (
-        <div style={{ fontSize: ".68rem", lineHeight: 1.5, color: "rgba(255,255,255,.66)" }}>
+        <div className={PRIVATE_BUILD?"ef-intel-assessment":undefined} style={{ fontSize: ".68rem", lineHeight: 1.5, color: "rgba(255,255,255,.66)" }}>
             {assessment.summary && <div>{assessment.summary}</div>}
             {(assessment.confidence || assessment.source || assessment.gatheredAt) && (
                 <div style={{ marginTop: ".35rem", color: "rgba(255,255,255,.42)", fontSize: ".61rem" }}>
@@ -3477,8 +3500,8 @@ const IntelligenceAssessmentPanel = ({ assessment }) => {
             )}
             {Array.isArray(assessment.findings) && assessment.findings.length > 0 && (
                 <div style={{ marginTop: ".4rem", display: "flex", flexDirection: "column", gap: ".22rem" }}>
-                    {assessment.findings.slice(0, 6).map((finding, index) => (
-                        <div key={`${finding.topic || "finding"}-${index}`}>- {finding.topic ? <><strong style={{ color: "rgba(255,255,255,.78)" }}>{finding.topic}: </strong>{finding.text}</> : finding.text}</div>
+                    {assessment.findings.slice(0, PRIVATE_BUILD ? 12 : 6).map((finding, index) => (
+                        <div key={`${finding.topic || "finding"}-${index}`}>- {finding.topic ? <><strong style={{ color: "rgba(255,255,255,.78)" }}>{finding.topic}: </strong>{finding.text}</> : finding.text}{PRIVATE_BUILD&&finding.confidence&&<span className="ef-intel-muted"> · {finding.confidence}</span>}</div>
                     ))}
                 </div>
             )}
@@ -3541,7 +3564,7 @@ const operationTone = (record) => {
     return "rgba(255,255,255,.55)";
 };
 
-const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onOrder, onCancel, inputStyle }) => {
+const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onOrder, onCancel, inputStyle, disabled = false }) => {
     const kind = draft?.kind || "sabotage";
     const text = draft?.text || "";
     const assets = spy.assets?.length ?? 0;
@@ -3549,10 +3572,10 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
     const capture = operationCaptureChance(kind, myIntel, targetIntel, { succeeded: true, assets });
     const selectStyle = { ...inputStyle, width: "auto", flexShrink: 0, cursor: "pointer" };
     return (
-        <div style={{ marginTop: ".5rem", paddingTop: ".5rem", borderTop: "1px solid rgba(255,255,255,.06)", display: "flex", flexDirection: "column", gap: ".42rem" }}>
+        <div className={PRIVATE_BUILD?"ef-intel-network-orders":undefined} style={{ marginTop: ".5rem", paddingTop: ".5rem", borderTop: "1px solid rgba(255,255,255,.06)", display: "flex", flexDirection: "column", gap: ".42rem" }}>
             <label style={{ display: "flex", alignItems: "center", gap: ".45rem", fontSize: ".62rem", color: "rgba(255,255,255,.5)" }}>
-                <span style={{ flexShrink: 0 }}>Collect on</span>
-                <select value={spy.focus || "diplomacy"} onChange={(e) => onFocus(e.target.value)} style={selectStyle}>
+                <span style={{ flexShrink: 0 }}>{PRIVATE_BUILD?"Standing collection focus":"Collect on"}</span>
+                <select disabled={disabled} value={spy.focus || "diplomacy"} onChange={(e) => onFocus(e.target.value)} style={selectStyle}>
                     {COLLECTION_FOCI.map((focus) => <option key={focus} value={focus}>{FOCUS_LABELS[focus]}</option>)}
                 </select>
             </label>
@@ -3561,29 +3584,30 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
                     Recruited sources: <span data-no-translate>{spy.assets.map((asset) => asset.who).join(" · ")}</span>
                 </div>
             )}
+            {PRIVATE_BUILD&&<div className="ef-intel-kicker">Pending mission</div>}
             {spy.mission ? (
                 <div style={{ display: "flex", alignItems: "center", gap: ".5rem", padding: ".42rem .5rem", borderRadius: 7, background: "rgba(245,158,11,.07)", border: "1px solid rgba(245,158,11,.22)" }}>
                     <div style={{ flex: 1, minWidth: 0, fontSize: ".62rem", lineHeight: 1.45, color: "rgba(255,255,255,.7)" }}>
                         <strong style={{ color: "#fde68a" }}>{OPERATION_LABELS[spy.mission.kind]}</strong>{" — "}<span data-no-translate>{spy.mission.instructions}</span>
                         <div style={{ color: "rgba(255,255,255,.4)" }}>Carried out during the next time skip.</div>
                     </div>
-                    <button className="oh-tap-row" onClick={onCancel} style={spyBtn(false)}>Cancel order</button>
+                    <button className="oh-tap-row" onClick={onCancel} disabled={disabled} style={spyBtn(false)}>Cancel order</button>
                 </div>
             ) : (
                 <>
-                    <div style={{ display: "flex", gap: ".4rem", alignItems: "center", flexWrap: "wrap" }}>
-                        <select aria-label="Operation" value={kind} onChange={(e) => onDraft({ kind: e.target.value, text })} style={selectStyle}>
+                    <div className={PRIVATE_BUILD?"ef-intel-mission":undefined} style={{ display: "flex", gap: ".4rem", alignItems: "center", flexWrap: "wrap" }}>
+                        <select disabled={disabled} aria-label="Operation" value={kind} onChange={(e) => onDraft({ kind: e.target.value, text })} style={selectStyle}>
                             {OPERATION_KINDS.map((option) => <option key={option} value={option}>{OPERATION_LABELS[option]}</option>)}
                         </select>
-                        <input
+                        {PRIVATE_BUILD ? <><textarea aria-label="Mission instructions" disabled={disabled} rows={3} value={text} maxLength={OPERATION_INSTRUCTIONS_MAX} onChange={e=>onDraft({kind,text:e.target.value})} placeholder={OPERATION_PLACEHOLDERS[kind]} style={inputStyle}/><div className="ef-intel-count" data-no-translate="">{text.length} / {OPERATION_INSTRUCTIONS_MAX}</div><div className="ef-intel-muted">One mission for the next time skip. Standing collection continues independently.</div></> : <input
                             value={text}
                             maxLength={OPERATION_INSTRUCTIONS_MAX}
                             onChange={(e) => onDraft({ kind, text: e.target.value })}
                             onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) { e.preventDefault(); onOrder(); } }}
                             placeholder={OPERATION_PLACEHOLDERS[kind]}
                             style={{ ...inputStyle, flex: "1 1 10rem", width: "auto", minWidth: 0 }}
-                        />
-                        <button className="oh-tap-row" onClick={onOrder} disabled={!text.trim()} style={{ ...spyBtn(true), ...(text.trim() ? {} : { opacity: .45, cursor: "default" }) }}>Give the order</button>
+                        />}
+                        <button className="oh-tap-row" onClick={onOrder} disabled={disabled||!text.trim()} style={{ ...spyBtn(true), ...(text.trim() ? {} : { opacity: .45, cursor: "default" }) }}>Give the order</button>
                     </div>
                     <div style={{ display: "flex", gap: ".3rem", flexWrap: "wrap", fontSize: ".58rem", color: "rgba(255,255,255,.38)" }}>
                         <span>Odds of success:</span><strong style={{ color: "rgba(255,255,255,.62)" }}>{successLabel(success)}</strong>
@@ -3596,12 +3620,48 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
     );
 };
 
-const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOpen = true }) => {
+const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOpen = true, identity, campaignId }) => {
     const world                       = useRuntimeState("world");
     const filedIntercepts             = useRuntimeState("intercepts", normalizeIntercepts);
     const unseen                      = useUnseenEventIds();
-    const intercepts                  = useMemo(() => withoutUnseenIntercepts(filedIntercepts, unseen), [filedIntercepts, unseen]);
-    const [openedAssessments, setOpenedAssessments] = useState({});
+    const intercepts = useMemo(() => PRIVATE_BUILD ? admittedIntercepts(filedIntercepts,unseen) : withoutUnseenIntercepts(filedIntercepts, unseen), [filedIntercepts, unseen]);
+    const [assessmentSnapshot,setAssessmentSnapshot]=useState(null);
+    const openedAssessments=assessmentSnapshot?.source===intercepts&&assessmentSnapshot.seal===world?.spySeal&&(!PRIVATE_BUILD||panelOpen)?assessmentSnapshot.table:{};
+    const [archiveRequest,setArchiveRequest]=useState(null);
+    const [networkMode,setNetworkMode]=useState("field");
+    const [networkId,setNetworkId]=useState("");
+    const [countryFilter,setCountryFilter]=useState("all");
+    const [commandBusy,setCommandBusy]=useState(false);
+    const [scopeReady,setScopeReady]=useState(false);
+    const [scopeError,setScopeError]=useState("");
+    const [scopeRetry,setScopeRetry]=useState(0);
+    const actorRevision=identity?.playerControl?.revision??0;
+    useEffect(()=>{
+        if(!PRIVATE_BUILD||!panelOpen||!campaignId||!playerCountry)return undefined;
+        let live=true;
+        const verify=async()=>{
+            if(!controlSessionIsCurrent(campaignId,actorRevision))throw new Error("Intelligence access is no longer current.");
+            const captured=playerWriteOptions(identity,campaignId);
+            assertActorStamp(captured.expectedActor,await readJson(JSON_URLS.game,{force:true}));
+            // Confirm the current page's native sidecar before admitting records.
+            // A failed read must not validate a previous actor's cached table.
+            const [filed,checkedWorld]=await Promise.all([readJson(JSON_URLS.intercepts,{force:true}).catch(err=>{if(err?.status===404)return {};throw err;}),readWorldState({force:true,strict:true})]);
+            if(!filed||typeof filed!=="object"||Array.isArray(filed))throw new Error("Intelligence records could not be read.");
+            await refreshRuntimeState(["world","intercepts"]);
+            assertActorStamp(captured.expectedActor,await readJson(JSON_URLS.game,{force:true}));
+            const liveWorld=getRuntimeSlice("world");
+            if(!liveWorld||!deepEqual(getRuntimeSlice("intercepts",normalizeIntercepts),normalizeIntercepts(filed))||!deepEqual([liveWorld.spySeal,normalizeSpies(liveWorld.spies),liveWorld.reports],[checkedWorld.spySeal,normalizeSpies(checkedWorld.spies),checkedWorld.reports]))throw new Error("Intelligence records changed during the read.");
+            if(live&&getLibraryState()?.activeGameId===campaignId&&controlSessionIsCurrent(campaignId,actorRevision)){setScopeError("");setScopeReady(true);}
+        };
+        void verify().catch(()=>{if(live){setScopeReady(false);setScopeError("Intelligence records could not be verified. Retry the read.");}});
+        return()=>{live=false;};
+        // Scope is remounted for a different actor/campaign. Clock changes are
+        // handled by native reveal/record subscriptions, not a second archive.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    },[campaignId,playerCountry,actorRevision,panelOpen,scopeRetry]);
+    const commandLock=useRef(false);
+    const turnRunning=useTurnRunning(panelOpen&&PRIVATE_BUILD);
+    const disabled=PRIVATE_BUILD&&(turnRunning||commandBusy||!scopeReady||!identity?.country||!world);
     const [open, setOpen]             = useState(null); // { target, exchange }
     const [choosing, setChoosing]     = useState(false);
     const landHolders = useLandHolders(choosing);
@@ -3619,9 +3679,10 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const isMobile = useIsMobile();
 
     useEffect(() => { void refreshRuntimeState(["world", "intercepts"]); }, []);
-    useEffect(() => { void ensureCountryAssessed(playerCountry, { reason: "intelligence workspace" }); }, [playerCountry]);
+    useEffect(() => { if(!PRIVATE_BUILD)void ensureCountryAssessed(playerCountry, { reason: "intelligence workspace" }); }, [playerCountry]);
 
     useEffect(() => {
+        if(PRIVATE_BUILD&&(!panelOpen||!scopeReady))return undefined;
         let live = true;
         const openAssessments = async () => {
             const next = {};
@@ -3630,34 +3691,34 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                 if (politicalAssessment && isSeal(world?.spySeal)) {
                     politicalAssessment = await openPoliticalAssessment(world.spySeal, entry.reportId, politicalAssessment);
                 }
-                next[target] = { ...entry, ...(politicalAssessment ? { politicalAssessment } : {}) };
+                const {politicalAssessment:_raw,...rest}=entry;
+                if(PRIVATE_BUILD&&(politicalAssessment?.cipher||politicalAssessment?.summary==="[unreadable]"))politicalAssessment=null;
+                next[target] = { ...rest, ...(politicalAssessment ? { politicalAssessment } : {}) };
             }
-            if (live) setOpenedAssessments(next);
+            if (live) setAssessmentSnapshot({source:intercepts,seal:world?.spySeal,table:next});
         };
-        void openAssessments();
+        void openAssessments().catch(()=>{if(live)setAssessmentSnapshot(null);});
         return () => { live = false; };
-    }, [intercepts, world?.spySeal]);
+    }, [intercepts, world?.spySeal,panelOpen,scopeReady]);
 
     const myIntel = intelligenceOf(world, playerCountry);
     const spies = activeSpies(world).filter((spy) => !spy.owner || spy.owner === playerCountry);
     const foreign = foreignSpies(world, playerCountry);
     const visibleForeign = foreign.filter((spy) => spy.status !== "active");
-    const history = normalizeSpies(world?.spies).filter((spy) => (!spy.owner || spy.owner === playerCountry) && (spy.status === "exposed" || spy.status === "dead")).slice(-3);
+    const history = normalizeSpies(world?.spies).filter((spy) => (!spy.owner || spy.owner === playerCountry) && (spy.status === "exposed" || spy.status === "dead")).slice(PRIVATE_BUILD?0:-3);
     const caughtUnknown = normalizeSpies(world?.spies).filter((spy) => sameCountry(spy.target, playerCountry) && spy.status === "dead").slice(-3);
     const operationLog = normalizeSpies(world?.spies)
         .filter((spy) => !spy.owner || spy.owner === playerCountry)
         .flatMap((spy) => (spy.operations || []).map((record) => ({ ...record, target: spy.target, spyId: spy.id })))
         .sort((a, b) => (b.round - a.round) || String(b.date).localeCompare(String(a.date)))
-        .slice(0, 8);
-    const readableReports = useMemo(() => documentsReadableBy(world?.reports, playerCountry).slice(0, 36), [world?.reports, playerCountry]);
+        .slice(0, PRIVATE_BUILD?undefined:8);
+    const readableReports = useMemo(() => PRIVATE_BUILD?admittedDocuments(world?.reports,playerCountry,unseen):documentsReadableBy(world?.reports, playerCountry).slice(0,36), [world?.reports, playerCountry,unseen]);
     const [storyDraft, setStoryDraft] = useState({});
     const [orderDraft, setOrderDraft] = useState({});
     const [savedFlash, setSavedFlash] = useState("");
 
     const countryByName = (name) => countries.find((country) => sameCountry(country.name, name)) || { name };
-    const countryRows = useMemo(() => countries
-        .filter((country) => !sameCountry(country.name, playerCountry))
-        .sort((a, b) => String(a.name).localeCompare(String(b.name))), [countries, playerCountry]);
+    const countryRows = useMemo(() => {const rows=countries.filter(country=>!sameCountry(country.name,playerCountry));if(PRIVATE_BUILD){for(const name of Object.keys(intercepts||{}))if(!sameCountry(name,playerCountry)&&!rows.some(country=>sameCountry(country.name,name)))rows.push({name,retainedOnly:true});}return rows.sort((a,b)=>String(a.name).localeCompare(String(b.name)));},[countries,playerCountry,intercepts]);
 
     useEffect(() => {
         if (selectedCountry && countryRows.some((country) => sameCountry(country.name, selectedCountry))) return;
@@ -3675,11 +3736,28 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         const answer = await requestFromHost("agent", { target: "", spy: "", story: "", ...fields });
         if (!answer.ok) throw new Error(answer.error || "The host did not take the order.");
     };
+    const commitPrivateAgent = async (fields) => {
+        if(commandLock.current||disabled)throw new Error("Intelligence orders are unavailable while another command or turn is running.");
+        commandLock.current=true;setCommandBusy(true);
+        try{
+            assertNoTurnRunning();
+            if(inSharedGame()){await askHostForAgent(fields);return;}
+            const options=playerWriteOptions(identity,campaignId);
+            const expected=normalizeSpies(world?.spies).find(spy=>spy.id===fields.spy);
+            await mutateWorldState(async fresh=>{
+                assertNoTurnRunning();
+                assertActorStamp(options.expectedActor,await readGameData({force:true}));
+                if(getLibraryState()?.activeGameId!==campaignId||!controlSessionIsCurrent(campaignId,options.expectedActor.revision))throw new Error("Active campaign changed.");
+                assertNoTurnRunning();
+                return applyBureauCommand(fresh,fields,{viewer:playerCountry,date:gameDate,known:name=>candidates.some(country=>sameCountry(country.name,name)),expected});
+            },{...options,strictRead:true});
+        }finally{commandLock.current=false;setCommandBusy(false);}
+    };
     const commitSpies = async (next) => {
         assertNoTurnRunning();
         const fresh = await readWorldState({ force: true });
         const committed = { ...fresh, spies: next, spySeal: isSeal(fresh?.spySeal) ? fresh.spySeal : newSeal() };
-        const ops = spyOperationOps(next, committed.projects, { date: gameDate, playerPolity: playerCountry });
+        const ops = spyOperationOps(next, committed.projects, { date: gameDate, playerPolity: playerCountry, recoveryArchive: committed.projectRecoveryArchive });
         const toWrite = ops.length
             ? applyProjectOpsToWorld({ actor: "engine", date: gameDate, ops, playerCountry, world: committed }).world
             : committed;
@@ -3689,7 +3767,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const handleExpel = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "expel", spy: spy.id });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"expel",spy:spy.id});
+            else if (inSharedGame()) await askHostForAgent({ op: "expel", spy: spy.id });
             else await commitSpies(expelSpy(world, spy.id, { date: gameDate }));
             void ensureCountryAssessed(spy.owner, { reason: "foreign agent expelled" });
         } catch (err) { setError(err?.message || String(err)); }
@@ -3697,7 +3776,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const handleTurn = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "turn", spy: spy.id, story: String(storyDraft[spy.id] || "").slice(0, 300) });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"turn",spy:spy.id,story:String(storyDraft[spy.id]||"").slice(0,300)});
+            else if (inSharedGame()) await askHostForAgent({ op: "turn", spy: spy.id, story: String(storyDraft[spy.id] || "").slice(0, 300) });
             else await commitSpies(turnSpy(world, spy.id, { date: gameDate, coverStory: storyDraft[spy.id] || "" }));
             void ensureCountryAssessed(spy.owner, { reason: "foreign agent turned" });
         } catch (err) { setError(err?.message || String(err)); }
@@ -3705,7 +3785,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const handleStory = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "story", spy: spy.id, story: String(storyDraft[spy.id] ?? spy.coverStory ?? "").slice(0, 300) });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"story",spy:spy.id,story:String(storyDraft[spy.id]??spy.coverStory??"").slice(0,300)});
+            else if (inSharedGame()) await askHostForAgent({ op: "story", spy: spy.id, story: String(storyDraft[spy.id] ?? spy.coverStory ?? "").slice(0, 300) });
             else await commitSpies(setCoverStory(world, spy.id, storyDraft[spy.id] ?? spy.coverStory));
             setSavedFlash(spy.id);
             setTimeout(() => setSavedFlash((current) => (current === spy.id ? "" : current)), 1800);
@@ -3715,24 +3796,27 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         setChoosing(false); setError("");
         const target = selected?.[0]?.name;
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "deploy", target: String(target || "") });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"deploy",target:String(target||"")});
+            else if (inSharedGame()) await askHostForAgent({ op: "deploy", target: String(target || "") });
             else await commitSpies(deploySpy(world, target, { date: gameDate, playerPolity: playerCountry }));
             setSelectedCountry(target || "");
-            setSection("countries");
+            setSection(PRIVATE_BUILD?"operations":"countries");setNetworkId("");
             void ensureCountryAssessed(target, { reason: "agent deployed" });
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleRecall = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "recall", spy: spy.id });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"recall",spy:spy.id});
+            else if (inSharedGame()) await askHostForAgent({ op: "recall", spy: spy.id });
             else await commitSpies(recallSpy(world, spy.id));
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleFocus = async (spy, focus) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "focus", spy: spy.id, target: focus });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"focus",spy:spy.id,target:focus});
+            else if (inSharedGame()) await askHostForAgent({ op: "focus", spy: spy.id, target: focus });
             else await commitSpies(setSpyFocus(world, spy.id, focus));
         } catch (err) { setError(err?.message || String(err)); }
     };
@@ -3742,7 +3826,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         const kind = draft.kind || "sabotage";
         const instructions = String(draft.text || "").trim().slice(0, OPERATION_INSTRUCTIONS_MAX);
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: kind, story: instructions });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"mission",spy:spy.id,target:kind,story:instructions});
+            else if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: kind, story: instructions });
             else await commitSpies(orderOperation(world, spy.id, { kind, instructions, date: gameDate }));
             setOrderDraft((current) => ({ ...current, [spy.id]: { kind, text: "" } }));
         } catch (err) { setError(err?.message || String(err)); }
@@ -3750,22 +3835,29 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const handleCancelOrder = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: "" });
+            if(PRIVATE_BUILD)await commitPrivateAgent({op:"mission",spy:spy.id,target:""});
+            else if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: "" });
             else await commitSpies(cancelOperation(world, spy.id));
         } catch (err) { setError(err?.message || String(err)); }
     };
 
-    if (open) {
+    if(PRIVATE_BUILD&&(!scopeReady||!controlSessionIsCurrent(campaignId,actorRevision)))return <div data-ef-intelligence="" className="ef-intel-muted" style={{padding:"1rem"}}>{scopeError?<><p role="alert">{scopeError}</p><button className="ef-intel-btn" onClick={()=>setScopeRetry(n=>n+1)}>Retry</button></>:"Waiting for current intelligence records."}</div>;
+    if (open && !PRIVATE_BUILD) {
         const clarity = signalClarity(myIntel, intelligenceOf(world, open.target));
         return <InterceptView target={open.target} exchange={open.exchange} clarity={clarity} seal={world?.spySeal} onBack={() => setOpen(null)} />;
     }
 
-    const candidates = pickableCountries(countryRows, landHolders)
+    const candidates = pickableCountries(countryRows.filter(country=>!country.retainedOnly), landHolders)
         .filter((country) => !spies.some((spy) => sameCountry(spy.target, country.name)));
     const storyOf = (spy) => (storyDraft[spy.id] !== undefined ? storyDraft[spy.id] : spy.coverStory);
     const inputStyle = { width: "100%", boxSizing: "border-box", padding: "0.45rem 0.6rem", borderRadius: "8px", border: "1px solid rgba(255,255,255,0.12)", background: "rgba(0,0,0,0.25)", color: "white", fontSize: "0.76rem", fontFamily: "sans-serif" };
     const full = spies.length >= MAX_ACTIVE_SPIES;
     const assessedEntries = Object.entries(openedAssessments).filter(([, entry]) => entry?.politicalAssessment);
+    const assessments=Object.fromEntries(assessedEntries.map(([target])=>[target,buildPlayerPoliticalKnowledgeView(world,target,{viewerPolity:playerCountry,intercepts:openedAssessments})?.intelligence]).filter(([,a])=>a));
+    const archive=PRIVATE_BUILD?buildIntelligenceArchive({intercepts,assessments,documents:readableReports,operations:operationLog,losses:history,viewer:playerCountry}):[];
+    const scope=intelligenceReceiptScope(campaignId,playerCountry,identity?.playerControl?.revision??0,inSharedGame());
+    const openArchive=(record,kind="all")=>{setArchiveRequest(old=>({key:record?.key||"",kind,seq:(old?.seq||0)+1}));setSection("reports");};
+    const network=spies.find(spy=>spy.id===networkId)||spies.find(spy=>sameCountry(spy.target,selectedCountry))||spies[0];
     const interceptedDocuments = readableReports.filter((report) => report.interceptedBy?.some((name) => sameCountry(name, playerCountry)));
     const currentReportCount = assessedEntries.length + interceptedDocuments.length;
     const warnings = [
@@ -3786,8 +3878,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     operationLog.slice(0, 3).forEach((record) => recentItems.push({ kind: "operation", title: `${OPERATION_LABELS[record.kind]} · ${record.target}`, meta: record.date || "", text: operationOutcomeText(record) }));
     recentItems.sort((a, b) => String(b.meta || "").localeCompare(String(a.meta || "")));
 
-    const filteredCountries = countryRows.filter((country) => String(country.name || "").toLowerCase().includes(countryQuery.trim().toLowerCase()));
-    const selectedCountryRecord = countryByName(selectedCountry || filteredCountries[0]?.name || "");
+    const filteredCountries = countryRows.filter(country=>String(country.name||"").toLowerCase().includes(countryQuery.trim().toLowerCase())&&(countryFilter==="all"||(countryFilter==="network"?spies.some(spy=>sameCountry(spy.target,country.name)):archive.some(row=>sameCountry(row.target,country.name)||sameCountry(row.counterpart,country.name)))));
+    const selectedCountryRecord = countryByName(PRIVATE_BUILD&&(countryQuery||countryFilter!=="all")?(filteredCountries.find(country=>sameCountry(country.name,selectedCountry))?.name||filteredCountries[0]?.name||""):(selectedCountry || filteredCountries[0]?.name || ""));
     const selectedSpy = spies.find((spy) => sameCountry(spy.target, selectedCountryRecord?.name));
     const selectedRawEntry = intercepts[selectedCountryRecord?.name] || Object.entries(intercepts).find(([target]) => sameCountry(target, selectedCountryRecord?.name))?.[1] || null;
     const selectedClarity = selectedSpy ? signalClarity(myIntel, intelligenceOf(world, selectedSpy.target)) : 0;
@@ -3803,7 +3895,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
     const panel = { border: "1px solid rgba(255,255,255,.08)", borderRadius: 10, background: "var(--oh-ui-overlay-card, rgba(255,255,255,.025))" };
     const subhead = { fontSize: ".58rem", letterSpacing: ".09em", textTransform: "uppercase", color: "rgba(255,255,255,.37)", fontWeight: 800 };
-    const navItems = [["overview", "Overview"], ["countries", "Countries"], ["operations", "Operations"], ["reports", "Reports"]];
+    const navItems = PRIVATE_BUILD ? [["overview","Briefing"],["countries","Dossiers"],["operations","Operations"],["reports","Archives"]] : [["overview", "Overview"], ["countries", "Countries"], ["operations", "Operations"], ["reports", "Reports"]];
 
     const renderCounterintelCase = (spy) => (
         <div key={spy.id} style={{ ...panel, padding: ".65rem .7rem" }}>
@@ -3814,16 +3906,16 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         {spy.status === "discovered" ? "agent in custody — decide what to do" : `double agent since ${spy.turnedAt || "capture"} — ${spy.owner} still trusts them`}
                     </div>
                 </div>
-                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleExpel(spy)} style={spyBtn(false)}>Expel</button>}
-                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleTurn(spy)} style={spyBtn(true)}>{storyOf(spy) ? "Turn & plant story" : "Turn"}</button>}
+                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleExpel(spy)} disabled={disabled} style={spyBtn(false)}>Expel</button>}
+                {spy.status === "discovered" && <button className="oh-tap-row" onClick={() => handleTurn(spy)} disabled={disabled} style={spyBtn(true)}>{storyOf(spy) ? "Turn & plant story" : "Turn"}</button>}
             </div>
             {spy.status !== "exposed" && (
                 <div style={{ marginTop: ".5rem", display: "flex", gap: ".4rem", alignItems: "center" }}>
-                    <input value={storyOf(spy)} onChange={(e) => setStoryDraft((draft) => ({ ...draft, [spy.id]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter" && spy.status === "turned") { e.preventDefault(); handleStory(spy); } }} placeholder={spy.status === "discovered" ? "Cover story to feed them if turned (optional)" : `What your double agent tells ${spy.owner}`} style={inputStyle} />
+                    <input disabled={disabled} maxLength={PRIVATE_BUILD?300:undefined} value={storyOf(spy)} onChange={(e) => setStoryDraft((draft) => ({ ...draft, [spy.id]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter" && spy.status === "turned") { e.preventDefault(); handleStory(spy); } }} placeholder={spy.status === "discovered" ? "Cover story to feed them if turned (optional)" : `What your double agent tells ${spy.owner}`} style={inputStyle} />
                     {spy.status === "turned" && (() => {
                         const unchanged = storyOf(spy) === spy.coverStory;
                         const justSaved = savedFlash === spy.id;
-                        return <button className="oh-tap-row" onClick={() => handleStory(spy)} disabled={unchanged && !justSaved} style={{ ...spyBtn(true), ...(unchanged && !justSaved ? { opacity: .45, cursor: "default" } : {}) }}>{justSaved ? "Saved ✓" : "Save"}</button>;
+                        return <button className="oh-tap-row" onClick={() => handleStory(spy)} disabled={disabled||(unchanged && !justSaved)} style={{ ...spyBtn(true), ...(unchanged && !justSaved ? { opacity: .45, cursor: "default" } : {}) }}>{justSaved ? "Saved ✓" : "Save"}</button>;
                     })()}
                 </div>
             )}
@@ -3832,25 +3924,27 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
     return (
         <>
-        <Presence open={choosing}>
+        <Presence open={choosing&&(!PRIVATE_BUILD||panelOpen)}>
             <CountrySelectorModal countries={candidates} loading={loadingCountries} onStart={handleDeploy} onCancel={() => setChoosing(false)} single title="Deploy a Network" subtitle="Choose a country for a persistent HUMINT network" selectedLabel="Target" emptyLabel="No target chosen yet" confirmLabel={(n) => (n === 0 ? "Choose a target" : "Deploy the network")} />
         </Presence>
-        <div data-intelligence-workspace="restored" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", gap: ".35rem", alignItems: "center", padding: ".65rem 1rem .55rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0 }}>
+        <div data-intelligence-workspace="restored" data-ef-intelligence={PRIVATE_BUILD?"":undefined} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+            {PRIVATE_BUILD&&<div className="ef-intel-heading"><div><div className="ef-intel-kicker">National security</div><h2>The Intelligence Bureau</h2></div><span className="ef-intel-muted" data-no-translate="">{playerCountry}</span></div>}
+            <div className={PRIVATE_BUILD?"ef-intel-nav":undefined} style={{ display: "flex", gap: ".35rem", alignItems: "center", padding: ".65rem 1rem .55rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0 }}>
                 {navItems.map(([key, label]) => (
-                    <button key={key} className="oh-tap-row" onClick={() => setSection(key)} style={{ padding: isMobile ? ".35rem .5rem" : ".35rem .75rem", border: 0, borderBottom: section === key ? "2px solid rgba(231,231,234,.72)" : "2px solid transparent", background: "transparent", color: section === key ? "white" : "rgba(255,255,255,.46)", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif" }}>{label}</button>
+                    <button key={key} className="oh-tap-row" aria-pressed={section===key} onClick={() => {setArchiveRequest(null);setSection(key);}} style={{ padding: isMobile ? ".35rem .5rem" : ".35rem .75rem", border: 0, borderBottom: section === key ? "2px solid rgba(231,231,234,.72)" : "2px solid transparent", background: "transparent", color: section === key ? "white" : "rgba(255,255,255,.46)", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif" }}>{label}</button>
                 ))}
             </div>
 
             {section === "overview" && (
                 <div data-intelligence-section="overview" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".8rem 1rem", display: "flex", flexDirection: "column", gap: ".75rem" }}>
-                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: ".55rem" }}>
-                        <IntelligenceStatCard label="Service capability" value={intelligenceCapabilityLabel(myIntel)} hint="National intelligence capability" tone="neutral" />
+                    <div className={PRIVATE_BUILD?"ef-intel-summary-grid":undefined} style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: ".55rem" }}>
+                        <IntelligenceStatCard label="Service capability" value={PRIVATE_BUILD&&ratedIntelligenceOf(world,playerCountry)===null?"Not assessed":intelligenceCapabilityLabel(myIntel)} hint="National intelligence capability" tone="neutral" />
                         <IntelligenceStatCard label="Active networks" value={spies.length} hint={`${MAX_ACTIVE_SPIES - spies.length} field slots available`} tone="green" />
-                        <IntelligenceStatCard label="Current reports" value={currentReportCount} hint="Latest political assessments retained" />
+                        <IntelligenceStatCard label={PRIVATE_BUILD?"Retained records":"Current reports"} value={PRIVATE_BUILD?archive.length:currentReportCount} hint={PRIVATE_BUILD?"Admitted archive records":"Latest political assessments retained"} />
                         <IntelligenceStatCard label="Counterintel alerts" value={visibleForeign.length} hint="Detected or turned foreign agents" tone={visibleForeign.length ? "amber" : "neutral"} />
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "1fr 1fr", gap: ".65rem" }}>
+                    {PRIVATE_BUILD&&<div className="ef-intel-tasklist"><div className="ef-intel-deploy"><strong>Field networks</strong><button className="ef-intel-btn ef-intel-primary" disabled={disabled||full} onClick={()=>{setSection("operations");setNetworkMode("field");setChoosing(true);}}>Deploy a network</button></div>{spies.length?spies.map(spy=><div className="ef-intel-task" key={spy.id}><strong data-no-translate="">{spy.target}</strong><span>{FOCUS_LABELS[spy.focus||"diplomacy"]} · {spy.mission?OPERATION_LABELS[spy.mission.kind]:"No pending mission"}</span><button className="ef-intel-btn" onClick={()=>{setNetworkId(spy.id);setNetworkMode("field");setSection("operations");}}>Tasking</button></div>):<div className="ef-intel-muted">No networks are currently in the field.</div>}<button className="ef-intel-btn" onClick={()=>{setNetworkMode("counterintel");setSection("operations");}}>Counterintelligence cases</button><button className="ef-intel-btn" disabled={disabled} onClick={()=>void ensureCountryAssessed(playerCountry,{reason:"intelligence workspace"})}>Assess service capability</button></div>}
+                    <div className={PRIVATE_BUILD?"ef-intel-brief-grid":undefined} style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "1fr 1fr", gap: ".65rem" }}>
                         <div style={{ ...panel, padding: ".7rem .8rem" }}>
                             <div style={{ fontSize: ".75rem", fontWeight: 750 }}>Strategic warnings</div>
                             <div style={{ marginTop: ".55rem", display: "flex", flexDirection: "column", gap: ".3rem" }}>
@@ -3860,7 +3954,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         <div style={{ ...panel, padding: ".7rem .8rem" }}>
                             <div style={{ fontSize: ".75rem", fontWeight: 750 }}>Recent intelligence</div>
                             <div style={{ marginTop: ".45rem", display: "flex", flexDirection: "column", gap: ".38rem" }}>
-                                {recentItems.length ? recentItems.slice(0, 4).map((item, index) => (
+                                {PRIVATE_BUILD ? (archive.length?archive.slice(0,5).map(row=><button type="button" key={row.key} className="ef-intel-record" onClick={()=>openArchive(row)}><strong data-no-translate="">{row.title}</strong><small data-no-translate="">{row.subtitle} · {row.date?formatGameDateReadable(row.date):"Undated"}</small></button>):<div className="ef-intel-muted">No private reporting has been collected yet.</div>) : recentItems.length ? recentItems.slice(0, 4).map((item, index) => (
                                     <button key={`${item.kind}-${item.title}-${index}`} className="oh-tap-row" onClick={() => { if (item.kind === "intercept") setOpen({ target: item.target, exchange: item.exchange }); else if (item.kind === "assessment") { setSelectedCountry(item.target); setSection("countries"); } else if (item.kind === "operation") setSection("operations"); else { setExpandedReport(item.report?.id || ""); setSection("reports"); } }} style={{ padding: ".42rem .5rem", borderRadius: 7, border: "1px solid rgba(255,255,255,.06)", background: "rgba(255,255,255,.02)", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
                                         <div style={{ display: "flex", gap: ".45rem", alignItems: "baseline" }}><strong style={{ fontSize: ".65rem", flex: 1 }}>{item.title}</strong>{item.meta && <span style={{ fontSize: ".55rem", color: "rgba(255,255,255,.3)" }}>{item.meta}</span>}</div>
                                         <div style={{ marginTop: ".15rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.text}</div>
@@ -3875,8 +3969,10 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
             {section === "countries" && (
                 <div data-intelligence-section="countries" style={{ flex: 1, minHeight: 0, display: "grid", ...(isMobile ? { gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 14rem) minmax(0, 1fr)" } : { gridTemplateColumns: "minmax(16rem, .95fr) minmax(0, 1.9fr)" }), gap: ".65rem", padding: ".65rem" }}>
                     <div style={{ ...panel, minHeight: 0, padding: ".55rem", display: "flex", flexDirection: "column" }}>
-                        <input value={countryQuery} onChange={(e) => setCountryQuery(e.target.value)} placeholder="Search countries" style={{ ...inputStyle, marginBottom: ".45rem" }} />
+                        <input aria-label="Search countries" value={countryQuery} onChange={(e) => setCountryQuery(e.target.value)} placeholder="Search countries" style={{ ...inputStyle, marginBottom: ".45rem" }} />
+                        {PRIVATE_BUILD&&<div className="ef-intel-dossier-filters">{[["all","All"],["network","Networks"],["reports","Reports on file"]].map(([key,label])=><button key={key} className="ef-intel-btn" aria-pressed={countryFilter===key} onClick={()=>setCountryFilter(key)}>{label}</button>)}</div>}
                         <div style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", display: "flex", flexDirection: "column", gap: ".25rem" }}>
+                            {PRIVATE_BUILD&&!filteredCountries.length&&<div className="ef-intel-muted">No matching countries.</div>}
                             {filteredCountries.map((country) => {
                                 const active = sameCountry(country.name, selectedCountryRecord?.name);
                                 const network = spies.some((spy) => sameCountry(spy.target, country.name));
@@ -3890,7 +3986,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         </div>
                     </div>
                     <div style={{ ...panel, minHeight: 0, padding: ".8rem", overflowY: "auto", scrollbarWidth: "none" }}>
-                        <IntelligenceCountryHeader country={selectedCountryRecord} subtitle={selectedSpy ? `Active network · since ${selectedSpy.deployedAt || "an earlier date"}` : "No active network · public sources only"} />
+                        <IntelligenceCountryHeader country={selectedCountryRecord} subtitle={selectedSpy ? `Active network · since ${selectedSpy.deployedAt || "an earlier date"}` : PRIVATE_BUILD&&selectedAssessment?"No active network · retained assessment":"No active network · public sources only"} />
                         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: ".45rem", marginTop: ".75rem" }}>
                             <IntelligenceStatCard label="Network" value={selectedNetworkLabel} tone="neutral" />
                             <IntelligenceStatCard label="Political" value={selectedPoliticalLabel} tone="neutral" />
@@ -3917,6 +4013,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         <div style={{ ...panel, padding: ".65rem .7rem", marginTop: ".55rem" }}>
                             <div style={subhead}>Intelligence assessment</div>
                             <div style={{ marginTop: ".42rem" }}><IntelligenceAssessmentPanel assessment={selectedAssessment} /></div>
+                            {PRIVATE_BUILD&&archive.filter(row=>row.kind==="assessment"&&sameCountry(row.target,selectedCountryRecord?.name)).map(row=><button className="ef-intel-btn" key={row.key} onClick={()=>openArchive(row)}>Open archived assessment</button>)}
                         </div>
                     </div>
                 </div>
@@ -3924,16 +4021,18 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
             {section === "operations" && (
                 <div data-intelligence-section="operations" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".75rem .8rem", display: "flex", flexDirection: "column", gap: ".65rem" }}>
-                    <div style={{ ...panel, padding: ".55rem .7rem", background: "rgba(255,255,255,.035)", borderColor: "var(--oh-grey-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                        <div><div style={{ fontSize: ".72rem", fontWeight: 750 }}>Field networks</div><div style={{ fontSize: ".58rem", color: "rgba(255,255,255,.35)" }}>Persistent HUMINT networks also appear as covert Projects.</div></div>
-                        <div style={{ fontSize: ".7rem", fontWeight: 800 }}>{spies.length}/{MAX_ACTIVE_SPIES}</div>
+                    {PRIVATE_BUILD&&<><div className="ef-intel-deploy"><div><strong>Field networks</strong><div className="ef-intel-muted" data-no-translate="">{spies.length}/{MAX_ACTIVE_SPIES}</div>{full&&<div className="ef-intel-muted">All field slots occupied. Recall a network first.</div>}{turnRunning&&<div role="status">A turn is running.</div>}</div><button className="ef-intel-btn ef-intel-primary" disabled={disabled||full} onClick={()=>setChoosing(true)}>Deploy a network</button></div><div className="ef-intel-modes"><button className="ef-intel-btn" aria-pressed={networkMode==="field"} onClick={()=>setNetworkMode("field")}>Field tasking</button><button className="ef-intel-btn" aria-pressed={networkMode==="counterintel"} onClick={()=>setNetworkMode("counterintel")}>Counterintelligence cases</button><button className="ef-intel-btn" onClick={()=>openArchive(null,"operation")}>Operations archive</button></div>{networkMode==="field"&&spies.length>0&&<div className="ef-intel-modes">{spies.map(spy=><button className="ef-intel-btn" key={spy.id} aria-pressed={network?.id===spy.id} onClick={()=>setNetworkId(spy.id)} data-no-translate="">{spy.target}</button>)}</div>}</>}
+                    {(!PRIVATE_BUILD||networkMode==="field")&&<>
+                    <div className={PRIVATE_BUILD?"ef-intel-field-note":undefined} style={{ ...panel, padding: ".55rem .7rem", background: "rgba(255,255,255,.035)", borderColor: "var(--oh-grey-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                        <div>{!PRIVATE_BUILD&&<div style={{ fontSize: ".72rem", fontWeight: 750 }}>Field networks</div>}<div style={{ fontSize: ".58rem", color: "rgba(255,255,255,.35)" }}>Persistent HUMINT networks also appear as covert Projects.</div></div>
+                        {!PRIVATE_BUILD&&<div style={{ fontSize: ".7rem", fontWeight: 800 }}>{spies.length}/{MAX_ACTIVE_SPIES}</div>}
                     </div>
-                    {spies.length === 0 ? <div style={{ fontSize: ".68rem", color: "rgba(255,255,255,.34)", padding: ".25rem" }}>No networks are currently in the field.</div> : spies.map((spy) => (
+                    {spies.length === 0 ? <div style={{ fontSize: ".68rem", color: "rgba(255,255,255,.34)", padding: ".25rem" }}>No networks are currently in the field.</div> : (PRIVATE_BUILD?(network?[network]:[]):spies).map((spy) => (
                         <div key={spy.id} style={{ ...panel, padding: ".55rem .7rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
                                 <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: ".76rem", fontWeight: 750 }}>{spy.target}</div><div style={{ marginTop: ".12rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)" }}>since {spy.deployedAt || "an earlier date"} · network {networkQualityLabel(signalClarity(myIntel, intelligenceOf(world, spy.target)), true).toLowerCase()}{spy.suspected ? " · source integrity concern" : ""}</div></div>
                                 <button className="oh-tap-row" onClick={() => { setSelectedCountry(spy.target); setSection("countries"); }} style={spyBtn(false)}>Dossier</button>
-                                <button className="oh-tap-row" onClick={() => handleRecall(spy)} style={spyBtn(false)}>Recall</button>
+                                <button className="oh-tap-row" onClick={() => handleRecall(spy)} disabled={disabled} style={spyBtn(false)}>Recall</button>
                             </div>
                             <NetworkOrders
                                 spy={spy}
@@ -3945,9 +4044,12 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                                 onOrder={() => handleOrder(spy)}
                                 onCancel={() => handleCancelOrder(spy)}
                                 inputStyle={inputStyle}
+                                disabled={disabled}
                             />
                         </div>
                     ))}
+                    </>}
+                    {!PRIVATE_BUILD&&<>
                     {history.length > 0 && (
                         <div style={{ display: "flex", flexDirection: "column", gap: ".2rem", fontSize: ".61rem", color: "rgba(255,255,255,.34)", fontStyle: "italic" }}>
                             {history.map((spy) => (
@@ -3970,6 +4072,8 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             <div style={{ marginTop: ".18rem", fontSize: ".6rem", color: operationTone(record) }}>{operationOutcomeText(record)}</div>
                         </div>
                     )) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No operations have been carried out yet. Give a network an order and it acts during the next time skip.</div>}
+                    </>}
+                    {(!PRIVATE_BUILD||networkMode==="counterintel")&&<>
                     <div style={{ ...subhead, marginTop: ".15rem" }}>Counterintelligence cases</div>
                     {visibleForeign.length ? visibleForeign.map(renderCounterintelCase) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No detected foreign agents currently require action.</div>}
                     {caughtUnknown.map((spy) => (
@@ -3977,12 +4081,14 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             {`A foreign agent caught${spy.exposedAt ? ` on ${spy.exposedAt}` : ""} died under interrogation. Who sent them was never learned.`}
                         </div>
                     ))}
-                    {error && <div style={{ fontSize: ".66rem", color: "#fca5a5" }}>{error}</div>}
-                    <button className="oh-tap-row" onClick={() => setChoosing(true)} disabled={full} style={{ width: "100%", marginTop: ".1rem", padding: ".65rem", borderRadius: 8, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", fontSize: ".72rem", fontWeight: 750, cursor: full ? "not-allowed" : "pointer", fontFamily: "sans-serif", opacity: full ? .5 : 1 }}>♟ Deploy a network</button>
+                    </>}
+                    {error && <div role="alert" style={{ fontSize: ".75rem", color: "#fca5a5" }}>{error}</div>}
+                    {!PRIVATE_BUILD&&<button className="oh-tap-row" onClick={() => setChoosing(true)} disabled={full} style={{ width: "100%", marginTop: ".1rem", padding: ".65rem", borderRadius: 8, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", fontSize: ".72rem", fontWeight: 750, cursor: full ? "not-allowed" : "pointer", fontFamily: "sans-serif", opacity: full ? .5 : 1 }}>♟ Deploy a network</button>}
                 </div>
             )}
 
-            {section === "reports" && (
+            {PRIVATE_BUILD&&section==="reports"&&panelOpen&&<IntelligenceArchive key={JSON.stringify([scope||"session",archiveRequest?.seq||0])} rows={archive} scope={scope} request={archiveRequest} renderIntercept={(row,props)=><InterceptView key={row.key} {...props} target={row.target} exchange={row.exchange} clarity={signalClarity(myIntel,intelligenceOf(world,row.target))} seal={world?.spySeal}/>} renderAssessment={assessment=><IntelligenceAssessmentPanel assessment={assessment}/>} renderOperation={row=>row.loss?<p>{row.subtitle}</p>:<div className="ef-intel-document"><strong>{OPERATION_LABELS[row.operation.kind]}</strong><p data-no-translate="">{row.operation.instructions}</p><p style={{color:operationTone(row.operation)}}>{operationOutcomeText(row.operation)}</p></div>}/>}
+            {!PRIVATE_BUILD&&section === "reports" && (
                 <div data-intelligence-section="reports" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".75rem .85rem", display: "flex", flexDirection: "column", gap: ".7rem" }}>
                     <div style={subhead}>Political assessments</div>
                     {assessedEntries.length ? assessedEntries.map(([target, entry]) => (
@@ -4018,14 +4124,16 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     );
 };
 
-const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onConsumeRequest, requestedChatId = "", onConsumeRequestedChat, isGenerating = false }) => {
+const ChatPanel = ({ isOpen, onClose, institutionsMode = false, onNavigateInstitutions, onNavigateDiplomacy, notificationCenterOpen = false, onOpenNotifications, notificationContent, notificationCount = 0, requestedCountry, requestedDraft = "", onConsumeRequest, requestedChatId = "", onConsumeRequestedChat, isGenerating = false }) => {
     // "chats" is the diplomacy the player is party to; "spy" is everyone else's.
     const [view, setView] = useState("chats");
+    const [contactsLayout,setContactsLayout]=useState(()=>readCorrespondenceLayout(localCorrespondenceStorage()));
+    const chooseContactsLayout=layout=>{setContactsLayout(layout);writeCorrespondenceLayout(localCorrespondenceStorage(),layout);};
     const [institutionFocusRequest, setInstitutionFocusRequest] = useState(null);
     // The Spy tab exists only where espionage does (the scenario's Features tab,
     // or this game's own override); a view left on it shows the diplomacy list.
     const espionageOn = useActiveFeatures().espionage?.enabled !== false;
-    const currentView = view === "spy" && !espionageOn ? "chats" : view;
+    const currentView = institutionsMode ? "institutions" : notificationCenterOpen ? "notifications" : (view === "spy" && !espionageOn || onNavigateInstitutions && view === "institutions") ? "chats" : view;
     const [countries, setCountries]               = useState([]);
     const [loadingCountries, setLoadingCountries] = useState(true);
     const [playerCountry, setPlayerCountry]       = useState("your nation");
@@ -4066,7 +4174,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // On a phone, Back closes the country picker before the panel under it
     // (runtime/backToClose.js; main.jsx does the panel). Only while the panel
     // shows: closing the panel leaves the picker as it was, off-screen.
-    useBackToClose(isOpen && showSelector, () => setShowSelector(false));
+    useBackToClose(isOpen && currentView==="chats" && showSelector, () => setShowSelector(false));
     // A finger is the pointer: the workspace header's tabs and ✕ are
     // thumb-sized (the header trims its padding to give back some of the
     // height that takes), and the panel fits the screen a phone shows (below).
@@ -4080,13 +4188,16 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // reveal reaches that event — and only then counts as unread. Only for
     // showing: every write below writes `chats`, the stored threads.
     const unseen = useUnseenEventIds();
-    const shownChats = useMemo(() => withoutUnseenChats(chats, unseen), [chats, unseen]);
+    const worldDocument = useRuntimeState("world");
+    const worldSnapshot = useMemo(() => worldDocument || {}, [worldDocument]);
+    const readableChats=useMemo(()=>filterChatsVisibleToPolity(chats,worldSnapshot,identity.country),[chats,worldSnapshot,identity.country]);
+    const shownChats = useMemo(() => withoutUnseenChats(readableChats, unseen), [readableChats, unseen]);
     const shownVersion = (chat) => (chat ? withoutUnseenChats([chat], unseen)[0] ?? chat : chat);
     const allOpenChats = shownChats.filter((chat) => chat.status !== "closed" && Array.isArray(chat.countries) && chat.countries.length > 0);
     // Formal institution councils have their own first-class workspace. Keep
     // them out of the ordinary Diplomacy list instead of flattening NATO/EU/etc.
     // into ad-hoc country chats, while retaining them in unread tracking.
-    const openChats = allOpenChats.filter((chat) => !chat.institutionId || (chat.lifecycleInstitutionId && chat.lifecycleCaseIds?.length));
+    const openChats = allOpenChats.filter(chat=>!isPrivateCouncilChat(chat));
 
     // Unread state is independent of inbox order. The old frozen order
     // stranded active diplomacy until closing/reopening; activity now reorders
@@ -4102,6 +4213,17 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // open that outlived the 5s poll below caught up. Nothing is decided until
     // the poll's first forced read has landed for this open.
     const [freshSinceOpen, setFreshSinceOpen] = useState(false);
+    // Notification center and both workspaces share one persisted read baseline.
+    useEffect(()=>{
+        if(!isOpen)return undefined;
+        const refresh=()=>{
+            const seen=readSeen();if(!seen)return;
+            const next=new Set(allOpenChats.filter(chat=>isChatUnread(chat,seen)).map(chat=>String(chat.id)));
+            setUnreadIds(prev=>prev.size===next.size&&[...prev].every(id=>next.has(id))?prev:next);
+        };
+        window.addEventListener("oh:diplomacy-read-state",refresh);
+        return()=>window.removeEventListener("oh:diplomacy-read-state",refresh);
+    },[isOpen,allOpenChats]);
 
     useEffect(() => {
         if (!isOpen) { snapshotTakenRef.current = false; setFreshSinceOpen(false); return; }
@@ -4132,13 +4254,13 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         if (!isOpen || !snapshotTakenRef.current) return;
         const seen = readSeen();
         if (!seen) return;
-        const activeId = activeChat ? String(activeChat.id) : null;
+        const activeId = currentView==="institutions" ? visibleCouncilChatId : currentView==="chats" && activeChat ? String(activeChat.id) : null;
         const arrived = allOpenChats
             .filter((chat) => String(chat.id) !== activeId && isChatUnread(chat, seen))
             .map((chat) => String(chat.id));
         if (arrived.length === 0) return;
         setUnreadIds((prev) => (arrived.every((id) => prev.has(id)) ? prev : new Set([...prev, ...arrived])));
-    }, [isOpen, allOpenChats, activeChat]);
+    }, [isOpen, allOpenChats, activeChat, currentView, visibleCouncilChatId]);
 
     // The canonical ordinal reorders immediately while at the top of the inbox.
     // Scrolling into history pins the current row positions instead; new mail
@@ -4222,7 +4344,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         const seen = { ...(readSeen() || {}) };
         for (const chat of openChats) seen[String(chat.id)] = chatMessageCount(chat);
         writeSeen(seen);
-        setUnreadIds(new Set());
+        setUnreadIds(previous=>remainingUnreadAfterContacts(previous,openChats));
+        if(openChats.some(chat=>String(chat.id)===heldUnreadId))setHeldUnreadId(null);
     };
 
     // The id of a chat the player has DELIBERATELY marked unread while reading it
@@ -4240,6 +4363,9 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // The list row is the thread as shown; the conversation gets the stored one,
     // which is what it writes back.
     const openChatFromList = (chat) => {
+        if(isPrivateCouncilChat(chat)){navigateInstitution(chat.institutionId,"council");return;}
+        onNavigateDiplomacy?.();
+        setView("chats");
         setActiveChat(chats.find((entry) => sameChatId(entry.id, chat.id)) ?? chat);
         setHeldUnreadId(null);
         setChatReadState(chat, true);
@@ -4257,16 +4383,23 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // read yet, and marks the thread new when it arrives.
     const shownActiveCount = shownVersion(activeChat)?.messages?.length ?? 0;
     useEffect(() => {
-        if (!activeChat) return;
+        if (!isOpen || currentView!=="chats" || !activeChat) return;
         if (heldUnreadId === String(activeChat.id)) return;
         setChatReadState(shownVersion(activeChat), true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeChat?.id, shownActiveCount, heldUnreadId]);
+    }, [isOpen, currentView, activeChat?.id, shownActiveCount, heldUnreadId]);
+    const shownCouncil=shownChats.find(chat=>String(chat.id)===visibleCouncilChatId);
+    const shownCouncilCount=shownCouncil?.messages?.length??0;
+    useEffect(()=>{
+        if(!isOpen||currentView!=="institutions"||!shownCouncil||heldUnreadId===visibleCouncilChatId)return;
+        setChatReadState(shownCouncil,true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    },[isOpen,currentView,visibleCouncilChatId,shownCouncilCount,heldUnreadId]);
 
     // Leaving a chat ends the hold — the next visit is an ordinary read.
     useEffect(() => {
-        if (!activeChat && heldUnreadId) setHeldUnreadId(null);
-    }, [activeChat, heldUnreadId]);
+        if (heldUnreadId && (currentView==="institutions" ? visibleCouncilChatId!==heldUnreadId : currentView!=="chats" || String(activeChat?.id??"")!==heldUnreadId)) setHeldUnreadId(null);
+    }, [activeChat, heldUnreadId, currentView, visibleCouncilChatId]);
 
     // A thread begun here in a shared game (client/sharedThreads.js): the host
     // opened it with its first line, and it takes the pending one's place as
@@ -4323,8 +4456,6 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
     // The whole world, so no selector: a selector's output is deep-compared on
     // every world write, and for the whole document that is a full walk.
-    const worldDocument = useRuntimeState("world");
-    const worldSnapshot = useMemo(() => worldDocument || {}, [worldDocument]);
     // Who is the player's Overlord or Puppet, for the list's markers and a
     // thread's demands: from the world this panel already holds, so it moves
     // when the world is written.
@@ -4476,11 +4607,9 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 return next;
             });
         }
-        if (result?.channel) {
-            setHeldUnreadId(null);
-            setChatReadState(shownVersion(result.channel), true);
-        }
+        // A background Council result does not itself constitute reading.
         if (result?.createdChat) {
+            onNavigateDiplomacy?.();
             setHeldUnreadId(null);
             setChatReadState(shownVersion(result.createdChat), true);
             setView("chats");
@@ -4573,7 +4702,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     const navigateInstitution = (institutionId, section = "overview") => {
         const id = String(institutionId || "").trim();
         setActiveChat(null);
-        setView("institutions");
+        setView("institutions");onNavigateInstitutions?.();
         if (id) setInstitutionFocusRequest({ institutionId: id, section, nonce: Date.now() });
     };
 
@@ -4582,16 +4711,17 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         const resolvedChannel = result?.channel || channel || null;
         if (resolvedChannel) {
             setHeldUnreadId(null);
-            setChatReadState(shownVersion(resolvedChannel), true);
+            // Read only once the admitted Council is actually visible.
         }
         const institutionId = resolvedChannel?.institutionId;
         setActiveChat(null);
-        setView("institutions");
+        setView("institutions");onNavigateInstitutions?.();
         if (institutionId) setInstitutionFocusRequest({ institutionId: String(institutionId), section: "council", nonce: Date.now() });
     };
 
     const openInstitutionLifecycleChat = (channel) => {
         if (!channel) return;
+        onNavigateDiplomacy?.();
         setHeldUnreadId(null);
         setChatReadState(shownVersion(channel), true);
         setView("chats");
@@ -4680,27 +4810,26 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             const institutionId = String(request?.institutionId || "").trim().toLowerCase();
             const caseId = String(request?.caseId || "").trim();
             const threadId = String(request?.threadId || "").trim();
-            const exact = chats.find((chat) => {
-                if (threadId && String(chat?.id || "") === threadId) return true;
+            const exact = (threadId || institutionId && (targetType==="institution-council" || caseId)) && allOpenChats.find((chat) => {
+                if (threadId && String(chat?.id || "") !== threadId) return false;
                 if (targetType === "institution-council") {
-                    return String(chat?.institutionId || "").trim().toLowerCase() === institutionId
-                        && !(chat?.lifecycleInstitutionId && Array.isArray(chat?.lifecycleCaseIds) && chat.lifecycleCaseIds.length);
+                    return isPrivateCouncilChat(chat) && (!institutionId || String(chat.institutionId).trim().toLowerCase() === institutionId);
                 }
-                return String(chat?.lifecycleInstitutionId || "").trim().toLowerCase() === institutionId
-                    && Array.isArray(chat?.lifecycleCaseIds)
-                    && chat.lifecycleCaseIds.some((id) => String(id || "").trim() === caseId);
+                return !isPrivateCouncilChat(chat) && (!institutionId || String(chat?.lifecycleInstitutionId || "").trim().toLowerCase() === institutionId)
+                    && Array.isArray(chat?.lifecycleCaseIds) && chat.lifecycleCaseIds.length
+                    && (!caseId || chat.lifecycleCaseIds.some((id) => String(id || "").trim() === caseId));
             });
             if (exact) {
                 setHeldUnreadId(null);
-                setChatReadState(shownVersion(exact), true);
+                if (!isPrivateCouncilChat(exact)) setChatReadState(shownVersion(exact), true);
                 if (draftText) setComposerDraft({ chatId: exact.id, text: draftText, fromDraft });
                 if (targetType === "institution-council") {
                     setActiveChat(null);
-                    setView("institutions");
+                    setView("institutions");onNavigateInstitutions?.();
                     setInstitutionFocusRequest({ institutionId: exact.institutionId, section: "council", nonce: Date.now() });
                 } else {
-                    setView("chats");
-                    setActiveChat(exact);
+                    setView("chats");onNavigateDiplomacy?.();
+                    setActiveChat(readableChats.find(c=>sameChatId(c.id,exact.id))??exact);
                 }
                 return;
             }
@@ -4708,7 +4837,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             // explicit institution target that cannot be resolved stays explicit.
             if (institutionId) {
                 setActiveChat(null);
-                setView("institutions");
+                setView("institutions");onNavigateInstitutions?.();
                 setInstitutionFocusRequest({ institutionId: request.institutionId, section: targetType === "institution-council" ? "council" : "members", nonce: Date.now() });
             }
             logDebugEvent("diplomacy", `Advisor draft target could not resolve an exact ${targetType} thread.`, {
@@ -4771,33 +4900,30 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // on both the success and failure paths above, so this cannot strand a
     // request forever.
     useEffect(() => {
-        if (!isOpen || !requestedCountry || !hasLoadedInitialData) return;
+        if (!isOpen || !requestedCountry || !hasLoadedInitialData || !freshSinceOpen || !identity.country) return;
         consumePending(requestedCountry, requestedDraft);
         onConsumeRequest?.();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen, requestedCountry, hasLoadedInitialData]);
+    }, [isOpen, requestedCountry, hasLoadedInitialData, freshSinceOpen, identity.country]);
 
     // Notification and toast clicks target an existing thread directly. They
     // never synthesize a new chat just to navigate to diplomacy that exists.
     useEffect(() => {
-        if (!isOpen || !requestedChatId || !hasLoadedInitialData) return;
-        const target = openChats.find((chat) => String(chat.id) === String(requestedChatId));
+        if (!isOpen || !requestedChatId || !hasLoadedInitialData || !freshSinceOpen || !identity.country) return;
+        const target = allOpenChats.find((chat) => String(chat.id) === String(requestedChatId));
         if (target) openChatFromList(target);
         onConsumeRequestedChat?.();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen, requestedChatId, hasLoadedInitialData, chats]);
+    }, [isOpen, requestedChatId, hasLoadedInitialData, freshSinceOpen, identity.country, chats]);
 
     // Only the conversation on screen is exposed to the toolbar's incoming-message
     // watcher: a reply landing in this exact thread is being read, never toasted.
-    const institutionUnreadCount = allOpenChats.filter((chat) => chat.institutionId && unreadIds.has(String(chat.id))).length;
     const chatUnreadCount = openChats.filter((chat) => unreadIds.has(String(chat.id))).length;
 
-    const activeChatIdForWatcher = activeChat && !activeChat.institutionId
-        ? String(activeChat.id)
-        : visibleCouncilChatId;
+    const activeChatIdForWatcher = currentView==="institutions" ? visibleCouncilChatId : currentView==="chats" && activeChat && !isPrivateCouncilChat(activeChat) ? String(activeChat.id) : "";
     // The thread on screen is also the one a time skip never puts away among the
     // older conversations (runtime/openConversation.js, AI/chatArchive.js).
-    const openConversationId = activeChat && !activeChat.institutionId ? String(activeChat.id) : "";
+    const openConversationId = currentView==="chats" && activeChat && !isPrivateCouncilChat(activeChat) ? String(activeChat.id) : "";
     useEffect(() => {
         if (isOpen && openConversationId) setOpenConversation(openConversationId);
     }, [isOpen, openConversationId]);
@@ -4807,6 +4933,40 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             if (activeDiplomaticChatId === activeChatIdForWatcher) activeDiplomaticChatId = "";
         };
     }, [isOpen, activeChatIdForWatcher]);
+    const activeContact=Boolean(currentView==="chats" && activeChat && (!activeChat.institutionId || (activeChat.lifecycleInstitutionId && activeChat.lifecycleCaseIds?.length)) && Array.isArray(activeChat.countries) && activeChat.countries.length > 0);
+    const workspaceHeader=(
+                <div data-diplomacy-workspace-header="modern" style={{ padding: isTouch ? ".35rem .85rem .3rem" : ".7rem .85rem .65rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", background: "var(--oh-ui-overlay-header, transparent)", flexShrink: 0 }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: ".75rem" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: ".55rem", minWidth: 0 }}>
+                            <div aria-hidden="true" style={{ width: "1.65rem", height: "1.65rem", borderRadius: 7, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><WorkspaceTabIcon type={currentView==="institutions"?"institutions":"contacts"} size={15} /></div>
+                            <div style={{ minWidth: 0 }}>
+                                <div className={PRIVATE_BUILD ? "ef-correspondence-heading" : undefined} style={{ fontSize: ".98rem", fontWeight: 800, lineHeight: 1.1 }}>{currentView==="institutions" ? "Institutions" : "Diplomacy"}</div>
+                                <div style={{ marginTop: ".13rem", fontSize: ".56rem", color: "rgba(255,255,255,.32)" }}>{currentView==="institutions"?"Governance, councils and world institutions":"Conversations and statecraft"}</div>
+                            </div>
+                        </div>
+                        <button className="oh-tap" aria-label={currentView==="institutions"?"Close institutions panel":"Close diplomacy panel"} onClick={onClose} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.5)", cursor: "pointer", fontSize: "1.1rem", lineHeight: 1, padding: "0.15rem 0.3rem", borderRadius: "6px" }}
+                        onMouseEnter={e => { e.currentTarget.style.color = "white"; e.currentTarget.style.background = "rgba(255,255,255,0.08)"; }}
+                        onMouseLeave={e => { e.currentTarget.style.color = "rgba(255,255,255,0.5)"; e.currentTarget.style.background = "none"; }}>✕</button>
+                    </div>
+                    {/* Three tabs are wider than a phone's header: there they
+                        stay one row that scrolls sideways, not two. */}
+                    {!institutionsMode && <div style={{ display: "flex", gap: ".35rem", marginTop: isTouch ? ".4rem" : ".55rem", ...(isTouch ? { flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>
+                        {[
+                            ["chats", "contacts", "Contacts", chatUnreadCount],
+                            ...(!onNavigateInstitutions ? [["institutions", "institutions", "Institutions", allOpenChats.filter(chat=>isPrivateCouncilChat(chat)&&unreadIds.has(String(chat.id))).length]] : []),
+                            ...(onOpenNotifications ? [["notifications","contacts","Notifications",notificationCount]] : []),
+                            ...(espionageOn ? [["spy", "intelligence", "Intelligence", 0]] : []),
+                        ].map(([key, iconType, label, count]) => (
+                            <button key={key} className={["oh-tap-row",PRIVATE_BUILD?"ef-correspondence-tab":null].filter(Boolean).join(" ")} aria-pressed={PRIVATE_BUILD ? (activeContact ? key==="chats" : currentView===key) : undefined} onClick={() => {if(key==="notifications"){onOpenNotifications?.();return;}if(PRIVATE_BUILD && activeContact && key!=="chats")leaveActiveChat();setView(key);onNavigateDiplomacy?.();}} style={{ flex: "0 0 auto", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: ".38rem", padding: isTouch ? ".3rem .58rem" : ".34rem .68rem", borderRadius: "8px", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif", border: "1px solid " + (currentView === key ? "var(--oh-grey-border-strong)" : "var(--oh-ui-line, rgba(255,255,255,.07))"), background: currentView === key ? "var(--oh-ui-active, var(--oh-grey-selected))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))", color: currentView === key ? "white" : "rgba(255,255,255,0.48)" }}>
+                                <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}>{key==="notifications"?<NotificationDockIcon/>:<WorkspaceTabIcon type={iconType} size={13} />}</span>
+                                <span>{label}</span>
+                                {Number(count) > 0 && <span style={{ minWidth: "1.05rem", height: "1.05rem", padding: "0 .25rem", borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: currentView === key ? "rgba(255,255,255,.14)" : "rgba(96,165,250,.16)", color: currentView === key ? "#fff" : "#93c5fd", fontSize: ".57rem", fontWeight: 800 }}>{count}</span>}
+                            </button>
+                        ))}
+                        {PRIVATE_BUILD && (activeContact || currentView==="chats") && <button type="button" className="ef-correspondence-control" aria-pressed={contactsLayout==="list"} onClick={()=>chooseContactsLayout(contactsLayout==="list"?"split":"list")}>{contactsLayout==="list"?"Split view":"Full-width list"}</button>}
+                    </div>}
+                </div>
+    );
 
         return (
             <>
@@ -4826,8 +4986,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 frame), so the two meet with the same 0.5rem gap and never stack.
                 Nothing else is held back: the panel shrinks only once the drawer
                 would really reach it, not the moment the drawer opens. */}
-            <div className="oh-diplomacy-shell" style={{ position: "fixed", bottom: isOpen ? "4.25rem" : "-52rem", left: "0.5rem", width: "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))", height: "min(50rem, calc(100vh - 8rem))", minHeight: "24rem", backgroundColor: "var(--oh-ui-overlay, rgba(24,24,27,0.95))", backdropFilter: "blur(8px)", borderRadius: "16px", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", boxShadow: "-4px 0 24px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.06)", zIndex: 9998, overflow: "hidden", transition: "bottom 0.35s cubic-bezier(0.4,0,0.2,1),opacity 0.35s ease", opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? "auto" : "none", fontFamily: "sans-serif", color: "white", display: "flex", flexDirection: "column",
-                ...(isTouch ? { width: `min(58rem, calc(100vw - 1.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT}))`, height: `min(50rem, calc(${APP_HEIGHT} - 10.25rem - ${SAFE_TOP} - ${SAFE_BOTTOM}))`, minHeight: "10rem" } : {}) }}>
+            <div className={"oh-diplomacy-shell"+(institutionsMode?" oh-institutions-panel":"")} data-oh-bottom-workspace={institutionsMode?"institutions":"diplomacy"} data-ef-institutions={PRIVATE_BUILD&&institutionsMode?"":undefined} data-ef-correspondence={PRIVATE_BUILD ? "" : undefined} inert={PRIVATE_BUILD && !isOpen ? true : undefined} style={{ position: "fixed", bottom: isOpen ? "4.25rem" : "-52rem", left: "0.5rem", width: "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))", height: "min(50rem, calc(100vh - 8rem))", minHeight: "24rem", backgroundColor: "var(--oh-ui-overlay, rgba(24,24,27,0.95))", backdropFilter: "blur(8px)", borderRadius: "16px", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", boxShadow: "-4px 0 24px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.06)", zIndex: 9998, overflow: "hidden", transition: "bottom 0.35s cubic-bezier(0.4,0,0.2,1),opacity 0.35s ease", opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? "auto" : "none", fontFamily: "sans-serif", color: "white", display: "flex", flexDirection: "column",
+                ...(isTouch ? { width: `min(58rem, calc(100vw - 1.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT}))`, height: `min(50rem, calc(${APP_HEIGHT} - 10.25rem - ${SAFE_TOP} - ${SAFE_BOTTOM}))`, minHeight: "10rem" } : {}), ...(PRIVATE_BUILD ? {left:ATLAS_WORKSPACE_LEFT,bottom:isOpen?ATLAS_WORKSPACE_BOTTOM:"-52rem",width:`min(${institutionsMode?"82":"68"}rem, ${ATLAS_WORKSPACE_WIDTH})`,...(institutionsMode?{height:`min(58rem, ${ATLAS_WORKSPACE_MAX_HEIGHT})`}:{}),maxHeight:ATLAS_WORKSPACE_MAX_HEIGHT,minHeight:0,borderRadius:"var(--ef-radius-shell)"} : {}) }}>
 
             {chatsLoadFailed ? (
                 <StorageProblemNotice title="Could not load your conversations." detail="Nothing new is saved until they load." onRetry={retryChatsLoad} retrying={chatsRetrying} retryIcon={<RetryIcon />} />
@@ -4840,81 +5000,56 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 </div>
             ) : null}
 
-            <Presence open={showSelector}><CountrySelectorModal countries={availableCountries} groups={pickableGroups} loading={loadingCountries} onStart={handleStartChat} onCancel={() => setShowSelector(false)} /></Presence>
+            <Presence open={isOpen&&currentView==="chats"&&showSelector}><CountrySelectorModal countries={availableCountries} groups={pickableGroups} loading={loadingCountries} onStart={handleStartChat} onCancel={() => setShowSelector(false)} /></Presence>
 
-            {activeChat && (!activeChat.institutionId || (activeChat.lifecycleInstitutionId && activeChat.lifecycleCaseIds?.length)) && Array.isArray(activeChat.countries) && activeChat.countries.length > 0 ? (
-                <div className="oh-diplomacy-split" data-diplomacy-layout="responsive-split">
+            {PRIVATE_BUILD && workspaceHeader}
+            {activeContact || (PRIVATE_BUILD && currentView==="chats") ? (
+                <div className="oh-diplomacy-split" data-diplomacy-layout="responsive-split" data-ef-layout={PRIVATE_BUILD ? contactsLayout : undefined} data-ef-active={PRIVATE_BUILD ? activeContact : undefined}>
                     <aside className="oh-diplomacy-active-sidebar" aria-label="Diplomatic correspondence">
-                        <div className="oh-diplomacy-sidebar-heading">
+                        {!PRIVATE_BUILD && <div className="oh-diplomacy-sidebar-heading">
                             <span className="oh-diplomacy-sidebar-kicker">Foreign affairs</span>
                             <span className="oh-diplomacy-sidebar-title">Correspondence</span>
                             <span className="oh-diplomacy-sidebar-subtitle">Governments and diplomatic channels</span>
-                        </div>
+                        </div>}
                         <div className="oh-diplomacy-sidebar-controls">
                             <input className="oh-diplomacy-search" type="search" value={contactQuery} onChange={(e) => setContactQuery(e.target.value)} placeholder="Search contacts or subjects" aria-label="Search diplomatic conversations" />
                             <span className="oh-diplomacy-inbox-heading">Recent activity <span className="oh-diplomacy-inbox-count">· {searchedChats.length}</span></span>
+                            {PRIVATE_BUILD && <div className="ef-correspondence-filter"><button type="button" className="ef-correspondence-control" aria-pressed={showUnreadOnly} onClick={()=>setShowUnreadOnly(value=>!value)}>Unread{chatUnreadCount>0 ? ` (${chatUnreadCount})` : ""}</button>{chatUnreadCount>0 && <button type="button" className="ef-correspondence-control" onClick={markAllRead}>Mark all read</button>}</div>}
                             {inboxHasNewActivity && <button className="oh-diplomacy-activity-top" onClick={revealLatestInbox}>↑ New activity — return to latest</button>}
                         </div>
                         <div className="oh-diplomacy-active-list" ref={sidebarListRef} onScroll={handleInboxScroll}>
+                            {PRIVATE_BUILD && isGenerating && <GeneratingBanner />}
                             {searchedChats.map((chat) => (
                                 <ChatListItem key={chat.id} chat={chat} selected={sameChatId(activeChat?.id, chat.id)} playerCountry={playerCountry} puppetMarkers={puppetMarkers} unread={unreadIds.has(String(chat.id))} onClick={() => openChatFromList(chat)} onDelete={() => handleDeleteChat(chat.id)} onToggleRead={() => setChatReadState(chat, unreadIds.has(String(chat.id)))} />
                             ))}
-                            {searchedChats.length === 0 && <div className="oh-diplomacy-sidebar-subtitle">No matching correspondence.</div>}
+                            {searchedChats.length === 0 && <div className="oh-diplomacy-sidebar-subtitle">{PRIVATE_BUILD && !hasLoadedInitialData ? "Loading correspondence…" : PRIVATE_BUILD && openChats.length===0 ? "No diplomatic conversations yet." : PRIVATE_BUILD && showUnreadOnly && !contactQuery ? "No unread chats" : "No matching correspondence."}</div>}
                         </div>
                         <div className="oh-diplomacy-sidebar-footer">
                             <button type="button" className="oh-diplomacy-new-chat" onClick={() => setShowSelector(true)}>+ New diplomatic channel</button>
                         </div>
                     </aside>
                     <section className="oh-diplomacy-active-thread" aria-label="Active diplomatic conversation">
-                <ConversationView key={String(activeChat.id)} chat={activeChat} puppetMarkers={puppetMarkers} playerCountry={playerCountry} gameDate={gameDate} world={worldSnapshot} onDelete={() => handleDeleteChat(activeChat.id)} onBack={leaveActiveChat} onSharedThreadOpened={followThreadFromAck} onMessagesUpdate={handleMessagesUpdate} onThreadUpdate={handleThreadUpdate}
+                {activeContact ? <ConversationView key={String(activeChat.id)} chat={activeChat} puppetMarkers={puppetMarkers} playerCountry={playerCountry} gameDate={gameDate} world={worldSnapshot} onDelete={() => handleDeleteChat(activeChat.id)} onBack={leaveActiveChat} onSharedThreadOpened={followThreadFromAck} onMessagesUpdate={handleMessagesUpdate} onThreadUpdate={handleThreadUpdate}
                 unread={unreadIds.has(String(activeChat.id))} onToggleRead={() => toggleActiveChatRead(activeChat)}
                 draft={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.text : ""}
                 draftFrom={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.fromDraft || "" : ""}
                 onDraftApplied={() => setComposerDraft(null)}
                 availableCountries={availableCountries}
-                onInstitutionNavigate={(section) => { const institutionId = activeChat.institutionId || activeChat.lifecycleInstitutionId; if (institutionId) navigateInstitution(institutionId, section); }} onLifecycleResult={adoptInstitutionalResult} onInstitutionBusinessOpened={runInstitutionCouncilTurn} />
+                onInstitutionNavigate={(section) => { const institutionId = activeChat.institutionId || activeChat.lifecycleInstitutionId; if (institutionId) navigateInstitution(institutionId, section); }} onLifecycleResult={adoptInstitutionalResult} onInstitutionBusinessOpened={runInstitutionCouncilTurn} /> : <div className="ef-correspondence-empty"><WorkspaceTabIcon type="contacts" size={32} /><h3>Choose a conversation</h3><p>Select correspondence to read it, or open a new diplomatic channel.</p></div>}
                     </section>
                 </div>
             ) : (
                 <>
-                <div data-diplomacy-workspace-header="modern" style={{ padding: isTouch ? ".35rem .85rem .3rem" : ".7rem .85rem .65rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", background: "var(--oh-ui-overlay-header, transparent)", flexShrink: 0 }}>
-                    <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: ".75rem" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: ".55rem", minWidth: 0 }}>
-                            <div aria-hidden="true" style={{ width: "1.65rem", height: "1.65rem", borderRadius: 7, border: "1px solid var(--oh-grey-border-strong)", background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><WorkspaceTabIcon type="contacts" size={15} /></div>
-                            <div style={{ minWidth: 0 }}>
-                                <div style={{ fontSize: ".98rem", fontWeight: 800, lineHeight: 1.1 }}>Diplomacy</div>
-                                <div style={{ marginTop: ".13rem", fontSize: ".56rem", color: "rgba(255,255,255,.32)" }}>Conversations, institutions and statecraft</div>
-                            </div>
-                        </div>
-                        <button className="oh-tap" aria-label="Close diplomacy panel" onClick={onClose} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.5)", cursor: "pointer", fontSize: "1.1rem", lineHeight: 1, padding: "0.15rem 0.3rem", borderRadius: "6px" }}
-                        onMouseEnter={e => { e.currentTarget.style.color = "white"; e.currentTarget.style.background = "rgba(255,255,255,0.08)"; }}
-                        onMouseLeave={e => { e.currentTarget.style.color = "rgba(255,255,255,0.5)"; e.currentTarget.style.background = "none"; }}>✕</button>
-                    </div>
-                    {/* Three tabs are wider than a phone's header: there they
-                        stay one row that scrolls sideways, not two. */}
-                    <div style={{ display: "flex", gap: ".35rem", marginTop: isTouch ? ".4rem" : ".55rem", ...(isTouch ? { flexWrap: "nowrap", overflowX: "auto", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>
-                        {[
-                            ["chats", "contacts", "Contacts", chatUnreadCount],
-                            ["institutions", "institutions", "Institutions", institutionUnreadCount],
-                            ...(espionageOn ? [["spy", "intelligence", "Intelligence", 0]] : []),
-                        ].map(([key, iconType, label, count]) => (
-                            <button key={key} className="oh-tap-row" onClick={() => setView(key)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: ".38rem", padding: isTouch ? ".3rem .58rem" : ".34rem .68rem", borderRadius: "8px", fontSize: ".72rem", fontWeight: 750, cursor: "pointer", fontFamily: "sans-serif", border: "1px solid " + (currentView === key ? "var(--oh-grey-border-strong)" : "var(--oh-ui-line, rgba(255,255,255,.07))"), background: currentView === key ? "var(--oh-ui-active, var(--oh-grey-selected))" : "var(--oh-ui-overlay-card, rgba(255,255,255,.025))", color: currentView === key ? "white" : "rgba(255,255,255,0.48)" }}>
-                                <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}><WorkspaceTabIcon type={iconType} size={13} /></span>
-                                <span>{label}</span>
-                                {Number(count) > 0 && <span style={{ minWidth: "1.05rem", height: "1.05rem", padding: "0 .25rem", borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: currentView === key ? "rgba(255,255,255,.14)" : "rgba(96,165,250,.16)", color: currentView === key ? "#fff" : "#93c5fd", fontSize: ".57rem", fontWeight: 800 }}>{count}</span>}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-                {currentView === "spy" ? (
-                    <SpyView playerCountry={playerCountry} gameDate={gameDate} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} />
+                {!PRIVATE_BUILD && workspaceHeader}
+                {currentView === "notifications" ? notificationContent : currentView === "spy" ? (
+                    <SpyView key={PRIVATE_BUILD?JSON.stringify([campaignId,identity?.country,identity?.playerControl?.revision??0]):undefined} playerCountry={PRIVATE_BUILD?identity?.country||"":playerCountry} gameDate={PRIVATE_BUILD?identity?.gameDate||"":gameDate} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} identity={identity} campaignId={campaignId} />
                 ) : currentView === "institutions" ? (
                     <InstitutionsWorkspace
                         panelOpen={isOpen}
                         world={worldSnapshot}
                         playerCountry={playerCountry}
                         gameDate={gameDate}
-                        chats={chats}
+                        chats={readableChats}
                         unreadIds={unreadIds}
                         onAdoptResult={adoptInstitutionalResult}
                         onOpenCouncil={openInstitutionCouncil}
@@ -5001,13 +5136,13 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
 // ── Chat toolbar button ───────────────────────────────────────────────────────
 
-const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationCenterOpen, onToggleNotifications, notificationDockTarget }) => {
+const Chat = ({ hovered, setHovered, isOpen, institutionsIsOpen, onToggle, onToggleInstitutions, onOpenChat, onOpenInstitutions, notificationCenterOpen, onOpenNotifications, onCloseNotifications }) => {
+    const anyOpen=isOpen||institutionsIsOpen||notificationCenterOpen;
     const [hasOpened, setHasOpened] = useState(false);
     const [pendingCountry, setPendingCountry] = useState(null);
     const [pendingDraft, setPendingDraft] = useState("");
     const [unseenCount, setUnseenCount] = useState(0);
-    // The center and transient toasts portal above the HUD. The bell itself
-    // is a normal launcher in the dock.
+    // Transient toasts still portal above the HUD. Notifications are now a Diplomacy tab.
     const mainMenuOpen = useMainMenuOpen();
     const [isGenerating, setIsGenerating] = useState(false);
     const setChatOpen = () => { onToggle(); };
@@ -5108,7 +5243,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
     }, []);
 
     useEffect(() => {
-        if (isOpen) {
+        if (anyOpen) {
             setHasOpened(true);
             // Opening the inbox does not mark every thread read.
             // Only temporary toasts are cleared; unread rows follow readSeen().
@@ -5116,7 +5251,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
             for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
             toastTimersRef.current.clear();
         }
-    }, [isOpen]);
+    }, [anyOpen]);
 
     useEffect(() => {
         const timers = toastTimersRef.current;
@@ -5143,7 +5278,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
         removeToast(item.id);
         setManualNotifications(current => current.filter(entry => entry.id !== item.id));
         setPendingChatId(String(item.chatId));
-        onOpenChat();
+        if(item.workspace==="institutions")onOpenInstitutions();else onOpenChat();
     };
 
     const pushNotification = (chat, message, source = "poll") => {
@@ -5153,6 +5288,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
             source,
             gameKey: notificationCursorStorageKey(),
             chatId: String(chat?.id ?? ""),
+            workspace:isPrivateCouncilChat(chat)?"institutions":"chat",
             sender: foreignChatSender(chat, message),
             preview: notificationPreview(message),
             gameDate: String(message?.time ?? ""),
@@ -5172,7 +5308,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 typeof Notification !== "undefined" &&
                 Notification.permission === "granted"
             ) {
-                const desktop = new Notification(`Open Historia — ${item.sender}`, {
+                const desktop = new Notification(`erafield — ${item.sender}`, {
                     body: item.preview,
                     tag: `oh-diplomacy-${item.chatId}`,
                     renotify: true,
@@ -5210,7 +5346,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 if (!world || cancelled || revision !== checkRevision || requestGameKey !== notificationCursorStorageKey()) return;
                 const game = await readGameData({force});
                 if (cancelled || revision!==checkRevision || requestGameKey!==notificationCursorStorageKey()) return;
-                const saved = withoutUnseenChats(playerChatsFor(stored,game,world), unseenEventIdsFor(world));
+                const saved = withoutUnseenChats(filterChatsVisibleToPolity(playerChatsFor(stored,game,world),world,game?.country), unseenEventIdsFor(world));
 
                 const open = saved.filter((chat) =>
                     chat.status !== "closed" &&
@@ -5265,7 +5401,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                             if (!isIncomingDiplomaticMessage(message)) continue;
 
                             const currentlyViewing =
-                                Boolean(isOpen) && activeDiplomaticChatId === chatId;
+                                Boolean(anyOpen) && activeDiplomaticChatId === chatId;
                             if (currentlyViewing) continue;
 
                             pushNotification(chat, message, "new-chat");
@@ -5320,7 +5456,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                         const recentlyOutgoing =
                             now - (recentOutgoingByChat.get(chatId) || 0) <= ACTIVE_REPLY_GRACE_MS;
                         const currentlyViewing =
-                            Boolean(isOpen) && activeDiplomaticChatId === chatId;
+                            Boolean(anyOpen) && activeDiplomaticChatId === chatId;
 
                         if (recentlyOutgoing || currentlyViewing) {
                             console.debug(
@@ -5363,6 +5499,8 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                     writeSeen(seen);
                 }
                 const unread = unreadNotificationItems(sortChatsByRecency(open), seen, gameKey);
+                setManualNotifications(current=>current.filter(item=>!item.chatId||liveIds.has(item.chatId)));
+                setToastItems(current=>current.filter(item=>!item.chatId||liveIds.has(item.chatId)));
                 setNotificationItems(unread);
                 setUnseenCount(unread.length);
             } catch {
@@ -5372,8 +5510,9 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
 
 
         const onRuntimeUpdate = (event) => {
-            if (event?.detail?.url !== JSON_URLS.chat) return;
-            void check(event?.detail?.value);
+            const url=event?.detail?.url;
+            if(url===JSON_URLS.chat)void check(event?.detail?.value);
+            else if(url===JSON_URLS.world||url===JSON_URLS.game)void check(null,{force:false});
         };
 
         const onExternalChatUpdate = () => {
@@ -5425,7 +5564,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
             window.removeEventListener("oh:active-game-changed", onActiveGameChanged);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen, soundEnabled]);
+    }, [anyOpen, soundEnabled]);
 
     const toggleSound = () => {
         const next = !soundEnabled;
@@ -5491,8 +5630,11 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 "manual-test",
             ),
             testExistingChat: async () => {
+                const gameKey=notificationCursorStorageKey();
                 const saved = await loadAllChats({ force: true });
-                const open = (Array.isArray(saved) ? saved : [])
+                const [world,game]=await Promise.all([readWorldStateView(),readGameData({force:true})]);
+                if(gameKey!==notificationCursorStorageKey())return {ok:false,reason:"campaign-changed"};
+                const open = withoutUnseenChats(filterChatsVisibleToPolity(playerChatsFor(saved,game,world),world,game?.country),unseenEventIdsFor(world))
                     .filter((chat) =>
                         chat.status !== "closed" &&
                         Array.isArray(chat.countries) &&
@@ -5542,11 +5684,38 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
         const handler = (country, draft) => {
             setPendingCountry(country);
             setPendingDraft(draft || "");
-            if (!isOpen) onToggle();
+            if(country?.targetType==="institution-council")onOpenInstitutions();else onOpenChat();
         };
         _chatOpenSubs.add(handler);
         return () => _chatOpenSubs.delete(handler);
-    }, [isOpen, onToggle]);
+    }, [onOpenChat,onOpenInstitutions]);
+    const notificationContent= (
+                <section className="oh-notification-center oh-notification-embedded" data-ef-notifications={PRIVATE_BUILD?"":undefined} role="region" aria-label="Diplomatic notifications">
+                    <header className="oh-notification-heading">
+                        <div><strong>Diplomatic notifications</strong><span>{unseenCount > 0 ? "Diplomatic messages" : "No unread messages"}</span></div>
+                    </header>
+                    <div className="oh-notification-controls">
+                        <button type="button" className="oh-tap" onClick={toggleSound} title={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"} aria-label={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"} aria-pressed={soundEnabled}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" />{soundEnabled ? <path d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" /> : <path d="m16 9 5 6m0-6-5 6" />}</svg></button>
+                        <button type="button" className="oh-tap-row" onClick={enableDesktop} disabled={desktopPermission === "unsupported" || desktopPermission === "denied"} title="Desktop notification permission" aria-pressed={desktopPermission === "granted"}><span>Desktop</span>{desktopPermission === "granted" && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}</button>
+                        <button type="button" className="oh-tap-row" disabled={!centerItems.length} onClick={() => {
+                            if (notificationItems.length) writeSeen(markNotificationItemsRead(readSeen(), notificationItems, notificationCursorStorageKey()));
+                            setManualNotifications([]);
+                            for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
+                            toastTimersRef.current.clear();
+                            setToastItems([]);
+                        }}>Mark all read</button>
+                    </div>
+                    <div className="oh-notification-list">
+                        {centerItems.length === 0 && <div className="oh-notification-empty"><NotificationDockIcon /><strong>No unread messages</strong></div>}
+                        {centerItems.map(item => (
+                            <button type="button" key={item.id} className="oh-notification-row oh-tap-row" disabled={!item.chatId} onClick={() => openNotificationChat(item)}>
+                                <div className="oh-notification-row-heading"><strong data-no-translate="">{item.sender}</strong><span>{item.gameDate ? formatChatDateLabel(item.gameDate) : item.at ? new Date(item.at).toLocaleTimeString() : ""}</span></div>
+                                <div className="oh-notification-preview" data-no-translate="">{item.preview}</div>
+                            </button>
+                        ))}
+                    </div>
+                </section>
+    );
     const notificationPortal = typeof document !== "undefined" && !mainMenuOpen
         ? ReactDOM.createPortal(
             <>
@@ -5579,7 +5748,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                     most of its screen, and caught every tap there, for their
                     twelve seconds; held sideways it had room for two. The 🔔
                     keeps every one. */}
-                {!isOpen && !notificationCenterOpen && (isMobile || isTouch ? toastItems.slice(-1) : toastItems).map((item) => (
+                {!anyOpen && (isMobile || isTouch ? toastItems.slice(-1) : toastItems).map((item) => (
                     <div
                         key={item.id}
                         className="oh-notification-toast"
@@ -5663,34 +5832,6 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 ))}
             </div>
 
-            {notificationCenterOpen && !isOpen && (
-                <section className="oh-notification-center" role="region" aria-label="Diplomatic notifications">
-                    <header className="oh-notification-heading">
-                        <div><strong>Diplomatic notifications</strong><span>{unseenCount > 0 ? "Diplomatic messages" : "No unread messages"}</span></div>
-                        <button type="button" className="oh-notification-icon oh-tap" aria-label="Close" onClick={onToggleNotifications}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
-                    </header>
-                    <div className="oh-notification-controls">
-                        <button type="button" className="oh-tap" onClick={toggleSound} title={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"} aria-label={soundEnabled ? "Mute diplomacy notification sound" : "Enable diplomacy notification sound"} aria-pressed={soundEnabled}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" />{soundEnabled ? <path d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" /> : <path d="m16 9 5 6m0-6-5 6" />}</svg></button>
-                        <button type="button" className="oh-tap-row" onClick={enableDesktop} disabled={desktopPermission === "unsupported" || desktopPermission === "denied"} title="Desktop notification permission" aria-pressed={desktopPermission === "granted"}><span>Desktop</span>{desktopPermission === "granted" && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}</button>
-                        <button type="button" className="oh-tap-row" disabled={!centerItems.length} onClick={() => {
-                            if (notificationItems.length) writeSeen(markNotificationItemsRead(readSeen(), notificationItems, notificationCursorStorageKey()));
-                            setManualNotifications([]);
-                            for (const timer of toastTimersRef.current.values()) clearTimeout(timer);
-                            toastTimersRef.current.clear();
-                            setToastItems([]);
-                        }}>Mark all read</button>
-                    </div>
-                    <div className="oh-notification-list">
-                        {centerItems.length === 0 && <div className="oh-notification-empty"><NotificationDockIcon /><strong>No unread messages</strong></div>}
-                        {centerItems.map(item => (
-                            <button type="button" key={item.id} className="oh-notification-row oh-tap-row" disabled={!item.chatId} onClick={() => openNotificationChat(item)}>
-                                <div className="oh-notification-row-heading"><strong data-no-translate="">{item.sender}</strong><span>{item.gameDate ? formatChatDateLabel(item.gameDate) : item.at ? new Date(item.at).toLocaleTimeString() : ""}</span></div>
-                                <div className="oh-notification-preview" data-no-translate="">{item.preview}</div>
-                            </button>
-                        ))}
-                    </div>
-                </section>
-            )}
             </>,
             document.body,
         )
@@ -5700,8 +5841,8 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
         return (
             <>
             {notificationPortal}
-            {hasOpened && <ChatPanel isOpen={isOpen} onClose={onToggle} requestedCountry={pendingCountry} requestedDraft={pendingDraft} requestedChatId={pendingChatId} onConsumeRequestedChat={() => setPendingChatId("")} onConsumeRequest={() => { setPendingCountry(null); setPendingDraft(""); }} isGenerating={isGenerating} />}
-            <button type="button" title={isGenerating ? "Chat — diplomacy in progress" : "Chat"} style={{
+            {hasOpened && <ChatPanel isOpen={anyOpen} institutionsMode={institutionsIsOpen} onNavigateInstitutions={onOpenInstitutions} onNavigateDiplomacy={onOpenChat} notificationCenterOpen={notificationCenterOpen} onOpenNotifications={onOpenNotifications} notificationContent={notificationContent} notificationCount={centerItems.length} onClose={institutionsIsOpen?onToggleInstitutions:notificationCenterOpen?onCloseNotifications:onToggle} requestedCountry={pendingCountry} requestedDraft={pendingDraft} requestedChatId={pendingChatId} onConsumeRequestedChat={() => setPendingChatId("")} onConsumeRequest={() => { setPendingCountry(null); setPendingDraft(""); }} isGenerating={isGenerating} />}
+            <button type="button" aria-label="Diplomacy" aria-pressed={isOpen||notificationCenterOpen} title={PRIVATE_BUILD ? "Diplomacy" : isGenerating ? "Chat — diplomacy in progress" : "Chat"} style={{
                 alignItems: "center",
                 background: isOpen
                 ? "var(--oh-ui-glass-active, rgba(59,130,246,0.16))"
@@ -5724,10 +5865,10 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                 width: "3.3rem",
             }}
             onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
-            onClick={() => setChatOpen(o => !o)}>
+            onClick={()=>notificationCenterOpen?onOpenChat():setChatOpen()}>
             <span style={{ position: "relative", display: "inline-flex" }}>
-                <DiplomacyDockIcon />
-                {!isOpen && (isGenerating ? (
+                {PRIVATE_BUILD ? <AtlasIcon name="chat"/> : <DiplomacyDockIcon />}
+                {!isOpen && !notificationCenterOpen && (isGenerating ? (
                     // "Someone is typing" — a country may be drafting an approach.
                     // Replaces the numeric badge (rather than sitting beside it) so
                     // the icon says one thing at a time; the count returns on its
@@ -5735,17 +5876,18 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle, onOpenChat, notificationC
                     <span style={{ position: "absolute", top: "-0.55rem", right: "-0.8rem", minWidth: "1.05rem", height: "1.05rem", padding: "0 0.3rem", borderRadius: "999px", background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.35)", color: "white", fontSize: "0.68rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>
                         <PulsingDots />
                     </span>
-                ) : unseenCount > 0 && (
+                ) : notificationItems.some(item=>item.workspace!=="institutions") && (
                     <span style={{ position: "absolute", top: "-0.55rem", right: "-0.8rem", minWidth: "1.05rem", height: "1.05rem", padding: "0 0.2rem", borderRadius: "999px", background: "#dc2626", border: "1px solid rgba(255,255,255,0.35)", color: "white", fontSize: "0.62rem", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>
-                        {unseenCount > 9 ? "9+" : unseenCount}
+                        {notificationItems.filter(item=>item.workspace!=="institutions").length>9?"9+":notificationItems.filter(item=>item.workspace!=="institutions").length}
                     </span>
                 ))}
             </span>
             </button>
-            {notificationDockTarget && ReactDOM.createPortal(<button type="button" className="oh-notification-dock oh-tap" aria-label="Diplomatic notifications" title="Diplomatic notifications" aria-pressed={notificationCenterOpen} onClick={onToggleNotifications}>
-                <NotificationDockIcon />
-                {centerItems.length > 0 && <span className="oh-notification-count">{centerItems.length > 99 ? "99+" : centerItems.length}</span>}
-            </button>, notificationDockTarget)}
+            <button type="button" className="oh-tap ef-institutions-launcher" title="Institutions" aria-label="Institutions" aria-pressed={institutionsIsOpen} onClick={onToggleInstitutions} style={{width:"3.3rem",height:"3.3rem",display:"flex",alignItems:"center",justifyContent:"center",borderRadius:"10px",color:"var(--oh-ui-text,#fff)",background:institutionsIsOpen?"var(--oh-ui-glass-active)":"var(--oh-ui-glass-chip)",border:"1px solid var(--oh-ui-glass-line)",cursor:"pointer"}}>
+                <span style={{position:"relative",display:"inline-flex"}}><AtlasIcon name="institutions"/>
+                    {!institutionsIsOpen&&notificationItems.some(item=>item.workspace==="institutions")&&<span className="ef-institution-unread">{notificationItems.filter(item=>item.workspace==="institutions").length>9?"9+":notificationItems.filter(item=>item.workspace==="institutions").length}</span>}
+                </span>
+            </button>
             </>
         );
 };
@@ -5772,7 +5914,6 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, onSetPanel, m
     const [hoveredChat, setHoveredChat]       = useState(false);
     const [hoveredActions, setHoveredActions] = useState(false);
     const [hoveredSocial, setHoveredSocial] = useState(false);
-    const [notificationDockTarget, setNotificationDockTarget] = useState(null);
     // A tap fires mouseenter, and on a touch screen nothing fires mouseleave
     // after it, so a launcher tapped once stayed lit and raised as if the
     // pointer were still over it. There the hover look is left out.
@@ -5786,16 +5927,13 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, onSetPanel, m
     // dark grey under a palette, so the buttons were themed and the tray round
     // them was not (the owner, 2026-11-09).
     return (
-        <div style={{ position: "fixed", bottom: `calc(${DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`, left: `calc(${DOCK_LEFT_REM}rem + ${SAFE_LEFT})`, height: `${DOCK_HEIGHT_REM}rem`, width: dock.width, gap: dock.gap, padding: "0 0.1rem", backgroundColor: "var(--oh-ui-glass-pill, var(--oh-hud-bg))", backdropFilter: "var(--oh-hud-blur)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontFamily: "sans-serif", borderRadius: "14px", border: "1px solid var(--oh-hud-border)", boxShadow: "var(--oh-hud-shadow-soft)" }}>
-        <Chat key={actorEpoch} hovered={canHover && hoveredChat} setHovered={setHoveredChat} isOpen={activePanel === "chat"} onToggle={() => onTogglePanel("chat")} onOpenChat={() => onSetPanel("chat")} notificationCenterOpen={activePanel === "notifications"} onToggleNotifications={() => onTogglePanel("notifications")} notificationDockTarget={notificationDockTarget} />
+        <div className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-dock"].join(" ") : undefined} style={{ position: "fixed", bottom: `calc(${DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`, left: `calc(${DOCK_LEFT_REM}rem + ${SAFE_LEFT})`, height: `${DOCK_HEIGHT_REM}rem`, width: dock.width, gap: dock.gap, padding: "0 0.1rem", backgroundColor: "var(--oh-ui-glass-pill, var(--oh-hud-bg))", backdropFilter: "var(--oh-hud-blur)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontFamily: "sans-serif", borderRadius: "14px", border: "1px solid var(--oh-hud-border)", boxShadow: "var(--oh-hud-shadow-soft)" }}>
+        <Chat key={actorEpoch} hovered={canHover && hoveredChat} setHovered={setHoveredChat} isOpen={activePanel === "chat"} institutionsIsOpen={activePanel==="institutions"} onToggle={() => onTogglePanel("chat")} onToggleInstitutions={()=>onTogglePanel("institutions")} onOpenChat={() => onSetPanel("chat")} onOpenInstitutions={()=>onSetPanel("institutions")} notificationCenterOpen={activePanel === "notifications"} onOpenNotifications={()=>onSetPanel("notifications")} onCloseNotifications={()=>onTogglePanel("notifications")} />
         {/* Projects & Operations is the Actions panel's second tab (actions.jsx);
             the advisor opens it there with actionsTab. */}
         <Actions onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} requestedTab={actionsTab} hovered={canHover && hoveredActions} setHovered={setHoveredActions} isOpen={activePanel === "actions"} onToggle={() => onTogglePanel("actions")} />
         {/* Rostra, the social network (social.jsx), in the slot Projects had. */}
-        {dock.launchers.includes("social") && <Social hovered={canHover && hoveredSocial} setHovered={setHoveredSocial} isOpen={activePanel === "social"} onToggle={() => onTogglePanel("social")} />}
-        {/* DOM and keyboard order follow the visual dock order. The notification
-            state stays owned by Chat; the target itself adds no flex item. */}
-        <span ref={setNotificationDockTarget} style={{ display: "contents" }} />
+        {dock.launchers.includes("social") && <Social key={PRIVATE_BUILD ? actorEpoch : undefined} hovered={canHover && hoveredSocial} setHovered={setHoveredSocial} isOpen={activePanel === "social"} onToggle={() => onTogglePanel("social")} />}
         </div>
     );
 });

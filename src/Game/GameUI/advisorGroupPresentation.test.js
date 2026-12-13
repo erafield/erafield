@@ -26,7 +26,7 @@ test("group chat batching settings use the existing compact music-volume range p
 test("contact rows, not just the six-dot handle, are the draggable surface", () => {
   const ui = source("./AdvisorRecipients.jsx");
   const css = source("./advisorDossier.css");
-  assert.match(ui, /className="oh-advisor-contact-row" draggable=\{!busy && !saving\}/);
+  assert.match(ui, /className="oh-advisor-contact-row" draggable=\{!busy && !saving && !searching\}/);
   assert.match(ui, /setDragImage\(event\.currentTarget/);
   assert.match(ui, /setHoverId\(contact\.id\)/);
   assert.match(css, /\[data-dragging="true"\]/);

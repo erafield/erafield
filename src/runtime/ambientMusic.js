@@ -135,6 +135,7 @@
 
 import { SCENARIO_MUSIC_SITUATIONS, SCENARIO_MUSIC_VOLUMES } from "../../server/scenarioMusic.js";
 import { keptMusicAddress, releaseMusicAddress } from "./keptMusic.js";
+import { PRIVATE_BUILD, isPrivateBuild } from "./privateBuild.js";
 import { MAP_SETTING_KEYS, getMapSettingDefaultOn, getMapSettingValue } from "./mapSettings.js";
 
 const COMPOSER = Object.freeze({
@@ -369,7 +370,7 @@ const FADE_STEP_MS = 40;
 // first play downloads the file) before it is played from its own address.
 export const ADDRESS_WAIT_MS = 20000;
 
-export const musicEnabled = () => getMapSettingDefaultOn(MAP_SETTING_KEYS.ambientMusic);
+export const musicEnabled = () => !PRIVATE_BUILD && getMapSettingDefaultOn(MAP_SETTING_KEYS.ambientMusic);
 
 // The stored volume as a whole number from 0 to 100. Anything that is not one
 // (never set, a damaged value) is the default.
@@ -1515,6 +1516,7 @@ export const startMusic = ({
   win = typeof window === "undefined" ? null : window,
   doc = typeof document === "undefined" ? null : document,
 } = {}) => {
+  if (PRIVATE_BUILD || isPrivateBuild(env)) return null;
   if (started || !win || !doc || typeof win.Audio !== "function") return started;
   const director = createMusicDirector({
     makeAudio: () => new win.Audio(),

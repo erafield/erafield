@@ -18,12 +18,14 @@ import { toCountryName } from "../../runtime/ownerNames.js";
 import { bundledFlagUrl, countryGidFromIdentity } from "../../runtime/countryFlags.js";
 import { requestDiplomaticChat } from "../GameUI/chat.jsx";
 import { openRostraPlace } from "../GameUI/rostraOpen.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import "../GameUI/atlasInspectors.css";
 import { OPEN_COUNTRY_STATS_EVENT, openCountryPanel } from "./CountryPanel.jsx";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useShortTouchScreen, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { copyToClipboard } from "../../runtime/clipboard.js";
-import { clampAnchoredCardTop, isSameRegionSelection, regionControlStatus, useCardScreenPos } from "./mapCards.js";
+import { clampAnchoredCardLeft, clampAnchoredCardTop, isSameRegionSelection, regionControlStatus, useCardScreenPos } from "./mapCards.js";
 import { regionInfoFor } from "./regionInfo.js";
 import { getWorldPlaceIndex } from "../../runtime/placeSearch.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
@@ -708,7 +710,8 @@ const RegionPopup = () => {
     // Wider on a touch screen that still anchors the card at the tap (a tablet,
     // a phone on its side): the finger-sized buttons took 140 of the header's
     // 216 px and broke the country's name mid-word.
-    const POPUP_WIDTH = isTouch ? 300 : 238;
+    const POPUP_WIDTH = PRIVATE_BUILD ? Math.min(336,window.innerWidth-16) : isTouch ? 300 : 238;
+    const popupLeft = !asSheet && screenPos && PRIVATE_BUILD ? clampAnchoredCardLeft(screenPos.x,POPUP_WIDTH,window.innerWidth) : (screenPos?.x ?? 0)-POPUP_WIDTH/2;
     const showFlagImage = Boolean(flagState.imageUrl && !flagImageFailed);
     // Only while the section is open: the cities and neighbours, from what the
     // map holds in memory (regionInfo.js), for no read and no request.
@@ -731,7 +734,34 @@ const RegionPopup = () => {
     // Once clamped, the triangle may no longer point at the selected region.
     // Hide a misleading pointer rather than drawing it at an unrelated spot.
     const pointerAligned = !asSheet && screenPos && popupBodyHeight > 0
-        && Math.abs(popupTop + popupBodyHeight + pointerHeight - screenPos.y) <= 12;
+        && Math.abs(popupTop + popupBodyHeight + pointerHeight - screenPos.y) <= 12
+        && (!PRIVATE_BUILD || (screenPos.x >= popupLeft + 8 && screenPos.x <= popupLeft + POPUP_WIDTH - 8));
+
+    const controlSummary = (controlStatus || PRIVATE_BUILD) && (
+            <>
+            <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", margin: "7px 0 5px" }} />
+            <div style={{ display: "grid", gridTemplateColumns: "76px minmax(0, 1fr)", gap: "3px 7px", fontSize: "11px", lineHeight: 1.35 }}>
+            {!isUnclaimed && (
+                <>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Sovereign</span>
+                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{sovereignCode ? displayPolity(sovereignCode) : "Not recorded"}</span>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Controlled by</span>
+                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(controllerCode)}</span>
+                </>
+            )}
+            <span style={{ color: "rgba(255,255,255,0.42)" }}>Status</span>
+            <span style={{ color: isOccupied ? "#fbbf24" : "rgba(255,255,255,0.84)", fontWeight: 700 }}>{controlStatus || (isUnclaimed ? "Unclaimed Territory" : sovereignCode ? "Sovereign control" : "Sovereignty not recorded")}</span>
+            {claimants.length > 0 && (
+                <>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Claimants</span>
+                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>
+                {claimants.map(displayPolity).join(", ")}
+                </span>
+                </>
+            )}
+            </div>
+            </>
+        );
 
     return createPortal(
         <div
@@ -740,7 +770,7 @@ const RegionPopup = () => {
         style={{
             position: "fixed",
             ...(asSheet ? (isMobile ? SHEET_PLACEMENT : SIDEWAYS_SHEET_PLACEMENT) : {
-                left: screenPos.x - POPUP_WIDTH / 2,
+                left: popupLeft,
                 top: popupTop,
                 width: `${POPUP_WIDTH}px`,
             }),
@@ -753,6 +783,8 @@ const RegionPopup = () => {
         >
         <div
         ref={popupBodyRef}
+        data-ef-map-inspector={PRIVATE_BUILD ? "region" : undefined}
+        inert={PRIVATE_BUILD && dismissing ? true : undefined}
         style={{
             backgroundColor: "rgba(24, 24, 27, 0.95)",
             backdropFilter: "blur(4px)",
@@ -770,7 +802,7 @@ const RegionPopup = () => {
             color: "white",
         }}
         >
-        <div style={{ position: "relative", width: "100%", background: "rgba(41,41,45,0.6)" }}>
+        <div className={PRIVATE_BUILD ? "ef-region-banner" : undefined} style={{ position: "relative", width: "100%", background: "rgba(41,41,45,0.6)" }}>
         {showFlagImage ? (
             <img
             src={bundledFlagUrl(flagState.imageUrl)}
@@ -796,6 +828,7 @@ const RegionPopup = () => {
             : "No flag available"}
             </div>
         )}
+        {PRIVATE_BUILD && <div className="ef-region-name"><div className="ef-inspector-kicker">Region</div><h3 className="ef-inspector-title" data-no-translate="">{displayRegionName}</h3></div>}
         <button
         className="oh-tap"
         aria-label="Close region card"
@@ -835,17 +868,19 @@ const RegionPopup = () => {
         <div style={{ padding: "8px 10px 10px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", minHeight: "26px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "7px", minWidth: 0 }}>
-        <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#3b82f6", flexShrink: 0, boxShadow: "0 0 6px rgba(59,130,246,0.6)" }} />
+        {!PRIVATE_BUILD && <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#3b82f6", flexShrink: 0, boxShadow: "0 0 6px rgba(59,130,246,0.6)" }} />}
         <span style={{ color: "rgba(255,255,255,0.95)", fontWeight: 600, fontSize: "13px", lineHeight: 1.3, wordBreak: "break-word" }}>
         {displayCountry}
         </span>
         </div>
-        <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
+        {!PRIVATE_BUILD && <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
         {!isUnclaimed && <IconBtn title="Open diplomatic chat" onClick={handleOpenChat}>{"\uD83D\uDCAC"}</IconBtn>}
         <CopyNameBtn title="Copy name" text={displayCountry} />
         {!isUnclaimed && <IconBtn title="Country intel (AI)" onClick={handleToggleStats}>{"\u24D8"}</IconBtn>}
+        </div>}
         </div>
-        </div>
+        {PRIVATE_BUILD && !isUnclaimed && <div className="ef-region-actions"><button type="button" className="ef-inspector-button" onClick={()=>handleOpenCountryDossier(controllerKey)}>State Register</button><button type="button" className="ef-inspector-button" onClick={handleToggleStats}>Country details</button><button type="button" className="ef-inspector-button" onClick={handleOpenChat}>Diplomacy</button></div>}
+        {PRIVATE_BUILD && controlSummary}
 
         {playerSeat && (
             <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "5px", fontSize: "11px", lineHeight: 1.35, minWidth: 0 }}>
@@ -905,13 +940,14 @@ const RegionPopup = () => {
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.1)", margin: "7px 0" }} />
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", minHeight: "22px" }}>
+        {PRIVATE_BUILD ? <button type="button" className="ef-inspector-button" aria-expanded={showRegionInfo} onClick={()=>setShowRegionInfo(open=>!open)}>Cities and neighbours</button> : <>
         <span style={{ color: "rgba(255,255,255,0.65)", fontSize: "12px", minWidth: 0, wordBreak: "break-word" }}>
         {displayRegionName}
         </span>
         <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
         <CopyNameBtn title="Copy region name" text={displayRegionName} />
         <IconBtn title="Region info" expanded={showRegionInfo} onClick={() => setShowRegionInfo((open) => !open)}>{"\u24D8"}</IconBtn>
-        </div>
+        </div></>}
         </div>
 
         {showRegionInfo && (
@@ -952,31 +988,7 @@ const RegionPopup = () => {
             </>
         )}
 
-        {controlStatus && (
-            <>
-            <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", margin: "7px 0 5px" }} />
-            <div style={{ display: "grid", gridTemplateColumns: "76px minmax(0, 1fr)", gap: "3px 7px", fontSize: "11px", lineHeight: 1.35 }}>
-            {!isUnclaimed && (
-                <>
-                <span style={{ color: "rgba(255,255,255,0.42)" }}>Sovereign</span>
-                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(sovereignCode)}</span>
-                <span style={{ color: "rgba(255,255,255,0.42)" }}>Controlled by</span>
-                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(controllerCode)}</span>
-                </>
-            )}
-            <span style={{ color: "rgba(255,255,255,0.42)" }}>Status</span>
-            <span style={{ color: isOccupied ? "#fbbf24" : "rgba(255,255,255,0.84)", fontWeight: 700 }}>{controlStatus}</span>
-            {claimants.length > 0 && (
-                <>
-                <span style={{ color: "rgba(255,255,255,0.42)" }}>Claimants</span>
-                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>
-                {claimants.map(displayPolity).join(", ")}
-                </span>
-                </>
-            )}
-            </div>
-            </>
-        )}
+        {!PRIVATE_BUILD && controlSummary}
 
         {controllingGroup && (
             <>
@@ -1021,6 +1033,7 @@ const RegionPopup = () => {
             </>
         )}
 
+        {PRIVATE_BUILD && <details className="ef-region-copy"><summary>Copy names</summary><div><CopyNameBtn title="Copy name" text={displayCountry}/><span data-no-translate="">{displayCountry}</span></div><div><CopyNameBtn title="Copy region name" text={displayRegionName}/><span data-no-translate="">{displayRegionName}</span></div></details>}
         {/* Not while the game has no social media: there is no Rostra. */}
         {!isUnclaimed && isActiveFeatureEnabled("socialMedia") && (
             <button
@@ -1043,7 +1056,7 @@ const RegionPopup = () => {
             }}
             >
             <RostraGlyph />
-            <span>Check in Rostra</span>
+            <span>{PRIVATE_BUILD ? "Check in Vox" : "Check in Rostra"}</span>
             </button>
         )}
 
@@ -1058,8 +1071,9 @@ const RegionPopup = () => {
                 height: 0,
                 borderLeft: "8px solid transparent",
                 borderRight: "8px solid transparent",
-                borderTop: "9px solid rgba(24,24,27,0.95)",
-                margin: "0 auto",
+                borderTop: PRIVATE_BUILD ? "9px solid var(--ef-bg)" : "9px solid rgba(24,24,27,0.95)",
+                margin: PRIVATE_BUILD ? 0 : "0 auto",
+                ...(PRIVATE_BUILD ? {marginLeft:Math.max(0,Math.min(POPUP_WIDTH-16,screenPos.x-popupLeft-8))}:{}),
             }}
             />
         )}

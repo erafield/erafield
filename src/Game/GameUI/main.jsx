@@ -6,6 +6,9 @@ import { Presence } from "./presence.jsx";
 import { LibraryTopBar, TOP_BAR_OFFSET, openLibraryTab, useMainMenuOpen } from "./libraryBar";
 import { ApiSetupPrompt } from "./apiSetupPrompt.jsx";
 import { GameLoadingScreen, LOADING_CEILING_MS, useGameLoading } from "./gameLoadingScreen.jsx";
+import { openingPresentation } from "../../runtime/mapReadiness.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { campaignLoadingMetadata, campaignPreviewScope } from "../../runtime/campaignLoadingPresentation.js";
 import { hasNoGameToRun, setOpenGameCountry, useLibraryState } from "../../runtime/library.js";
 import { playerAtWar } from "../../runtime/playerAtWar.js";
 import { enterGame, useGameEntered } from "../../runtime/gameEntry.js";
@@ -31,7 +34,7 @@ import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT } from "../../runtime/mobileUi.js";
-import { DOCK_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, WAR_ROOM_BUTTON_REM, useDockGeometry } from "./hudDock.js";
+import { DOCK_BOTTOM_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, WAR_ROOM_BUTTON_REM, useDockGeometry, rightHudGeometry } from "./hudDock.js";
 import { showEveryTroop } from "../Map/troopDetail.js";
 import { dismissRegionPopup } from "../Selection/Regions.jsx";
 import { dismissUnitPopup } from "../Selection/Units.jsx";
@@ -148,11 +151,12 @@ const LazyCampaignLorePanel = lazy(() => import("./campaignLore.jsx"));
 
 const checkWebGL = () => {
   try {
+    if (!window.WebGLRenderingContext) return false;
     const canvas = document.createElement("canvas");
-    return !!(
-      window.WebGLRenderingContext &&
-      (canvas.getContext("webgl") || canvas.getContext("experimental-webgl"))
-    );
+    const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
   } catch {
     return false;
   }
@@ -237,19 +241,22 @@ const AdvisorButton = ({ isAdvisorOpen, isMobile, dockStyle, onToggle }) => (
   <button
     type="button"
     title="Advisor"
+    className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-standalone"].join(" ") : undefined}
     aria-label="Advisor"
+    aria-expanded={isAdvisorOpen}
     data-oh-theme-hud=""
     onClick={onToggle}
     style={{
       ...baseStyle,
       ...dockStyle,
       // Above the map switch at the foot of the stack (MapModeSelector.jsx).
-      bottom: `calc(${isMobile ? "3.6rem" : "3rem"} + ${SAFE_BOTTOM})`,
+      bottom: `calc(${rightHudGeometry(isMobile).advisorBottom}rem + ${SAFE_BOTTOM})`,
       // Rides beside the advisor drawer, so a wide drawer carries it over the
       // Actions/Projects/chat panels (9998); an open panel stays on top.
       zIndex: 9997,
-      height: isMobile ? "3.2rem" : "4rem",
-      width: isMobile ? "3.2rem" : "4rem",
+      height: `${rightHudGeometry(isMobile).advisorHeight}rem`,
+      width: isMobile ? "3.2rem" : PRIVATE_BUILD ? "min(12rem, 26vw)" : "4rem",
+      ...(PRIVATE_BUILD && !isMobile ? { gap: "0.5rem", padding: "0.48rem", boxSizing: "border-box" } : null),
       cursor: "pointer",
       fontSize: isMobile ? "1.25rem" : "1.5rem",
       borderRadius: isMobile ? "12px" : "14px",
@@ -260,7 +267,8 @@ const AdvisorButton = ({ isAdvisorOpen, isMobile, dockStyle, onToggle }) => (
       transition: `${dockStyle.transition}, background 0.15s ease`,
     }}
   >
-    <AdvisorDockIcon />
+    {PRIVATE_BUILD && !isMobile && <span className="ef-advisor-dock-label">Advisor</span>}
+    <span className={PRIVATE_BUILD && !isMobile ? "ef-advisor-dock-icon" : undefined}><AdvisorDockIcon /></span>
   </button>
 );
 
@@ -344,6 +352,7 @@ const Main = ({
   isTerrainEnabled,
   setIsGlobeEnabled,
   setIsTerrainEnabled,
+  qaCommunityController = null, accountController = null,
 }) => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   // Which workspace section the menu opens on; null is the quick menu. Set by
@@ -352,7 +361,6 @@ const Main = ({
   // The main menu's Settings are for every game; a game's ☰ adds its own.
   const [settingsScope, setSettingsScope] = useState("game");
   const [isCheatsOpen, setIsCheatsOpen] = useState(false);
-  const [shouldLoadCheats, setShouldLoadCheats] = useState(false);
   const [isDebugConsoleOpen, setIsDebugConsoleOpen] = useState(false);
   const debugLauncher = useRef(null);
   const openDebugConsole = () => {
@@ -394,7 +402,8 @@ const Main = ({
   const [showWebGLWarning, setShowWebGLWarning] = useState(false);
 
   const [aiSetup, setAiSetup] = useState(readAiSetup);
-  const { activeGame, games, loaded, runtimeScenario } = useLibraryState();
+  const library = useLibraryState();
+  const { activeGame, games, loaded, runtimeScenario } = library;
   // The page starts on the main menu with no game loaded behind it, and this
   // UI is what draws that menu. Until the player opens a game
   // (runtime/gameEntry.js) the library's active game is only the one last
@@ -410,6 +419,7 @@ const Main = ({
   const playedCountry = useRuntimeState("game", selectPlayedCountry);
   const playerActorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
   const liveGameDate = useRuntimeState("game", selectPlayedDate);
+  const liveGameRound = useRuntimeState("game", game=>game?.round);
   const liveGameStartDate = useRuntimeState("game", selectPlayedStartDate);
   useEffect(() => {
     if (gameEntered && activeGame?.id && playedCountry !== null) setOpenGameCountry(activeGame.id, playedCountry);
@@ -450,6 +460,9 @@ const Main = ({
   // remounted per game, so it starts over with every game opened).
   const gameLoading = useGameLoading();
   const showGameLoading = awaitingGame || (gameLoading.active && Boolean(activeGame?.id));
+  const loadingOpening = PRIVATE_BUILD ? openingPresentation() : null;
+  const loadingMetadata = PRIVATE_BUILD ? campaignLoadingMetadata({opening:loadingOpening,library,entered:gameEntered,liveDate:liveGameDate,liveRound:liveGameRound}) : null;
+  const loadingScope = PRIVATE_BUILD && gameEntered ? campaignPreviewScope(loadingOpening,library) : null;
   // Discord's "Playing Open Historia", with who, where and when under it
   // (runtime/discordPresence.js; the desktop app and the local server only).
   useDiscordPresence(presenceFor({
@@ -589,13 +602,20 @@ const Main = ({
   // on a campaign the player has not entered.
   useEffect(() => {
     if (hasNoGames || mainMenuOpen || !gameEntered) return undefined;
+    const activity = createPlayerActivity();
+    const listenerOptions = { capture: true, passive: true };
+    for (const type of PLAYER_ACTIVITY_EVENTS) window.addEventListener(type, activity.note, listenerOptions);
     const iv = setInterval(() => {
       if (document.visibilityState !== "visible" || inSharedGame()) return;
+      if (!activity.isPresent()) return;
       import("../AI/gameplay.js")
         .then(({ maybeGatherIntelligence }) => maybeGatherIntelligence())
         .catch(() => {});
     }, 60000);
-    return () => clearInterval(iv);
+    return () => {
+      clearInterval(iv);
+      for (const type of PLAYER_ACTIVITY_EVENTS) window.removeEventListener(type, activity.note, listenerOptions);
+    };
   }, [hasNoGames, mainMenuOpen, gameEntered]);
 
   useEffect(() => {
@@ -615,7 +635,7 @@ const Main = ({
     return () => window.removeEventListener("ai:fallback-changed", refresh);
   }, []);
 
-  const toggleFullscreen = (shouldBeFull) => {
+  const toggleFullscreen = async (shouldBeFull) => {
     // Mobile Safari (iOS/iPad) exposes the Fullscreen API webkit-prefixed, and
     // iPhone Safari doesn't support element fullscreen at all — so probe for the
     // right methods and never call an undefined one (which threw before, so the
@@ -626,17 +646,18 @@ const Main = ({
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
     try {
       if (shouldBeFull) {
-        if (!fsElement && request) {
-          const result = request.call(el);
-          if (result && typeof result.catch === "function") {
-            result.catch((error) => console.error("Error with fullscreen", error));
-          }
-        }
-      } else if (fsElement && exit) {
-        exit.call(document);
+        if (fsElement) return true;
+        if (!request) return false;
+        await request.call(el);
+        return true;
       }
+      if (!fsElement) return true;
+      if (!exit) return false;
+      await exit.call(document);
+      return true;
     } catch (error) {
       console.error("Error with fullscreen", error);
+      return false;
     }
   };
 
@@ -761,7 +782,7 @@ const Main = ({
   useEffect(() => { followScenarioMusic(JSON.parse(scenarioMusicKey)); }, [scenarioMusicKey]);
   // The scenario's own text in the player's language, from the pack it ships
   // (runtime/useScenarioLanguagePack.js), when it has one for that language.
-  useScenarioLanguagePack(activeGame?.id ? runtimeScenario : null);
+  useScenarioLanguagePack(gameEntered && activeGame?.id ? runtimeScenario : null);
   // And it follows where the player is (runtime/ambientMusic.js): the menu, a
   // game opening under its cover, the game, the game with the player at war,
   // and the war room or a battlefield being shown, which the war room's own
@@ -886,7 +907,7 @@ const Main = ({
     <>
       {showWebGLWarning && <WebGLWarningPopup />}
       <div data-oh-hud="" style={hudStyle}>
-        <LibraryTopBar settingsOpen={isSettingsOpen} onOpenSettings={() => {
+        <LibraryTopBar qaCommunityController={qaCommunityController} accountController={accountController} settingsOpen={isSettingsOpen} onOpenSettings={() => {
           setSettingsScope("app");
           setSettingsInitialSection("general");
           setIsSettingsOpen(true);
@@ -1019,6 +1040,9 @@ const Main = ({
           gameName={activeGame?.name || ""}
           scenarioName={runtimeScenario?.name || ""}
           countryName={activeCountryName || activeGame?.country || ""}
+          loadingMetadata={loadingMetadata}
+          loadingScope={loadingScope}
+          loadingOpeningKey={loadingOpening?.at??null}
           // The game's own cover when it uploaded one, else its scenario's
           // (the server already folds the two into the game's coverImageUrl).
           coverUrl={activeGame?.coverImageUrl || runtimeScenario?.coverImageUrl || ""}          phase={gameLoading.phase}
@@ -1075,7 +1099,7 @@ const Main = ({
             gameName: activeGame?.name || "",
             scenarioName: runtimeScenario?.name || "",
             countryName: activeCountryName || activeGame?.country || "",
-            date: activeGame?.currentDate || "",
+            date: liveGameDate || activeGame?.currentDate || "",
           }}
           initialSection={settingsInitialSection}
           scope={settingsScope}
@@ -1089,7 +1113,6 @@ const Main = ({
           // The game master's tools write the game itself, which in a shared
           // game is the host's engine's alone: they are not offered there.
           onOpenCheats={sharedRole ? undefined : () => {
-            setShouldLoadCheats(true);
             setIsCheatsOpen(true);
             setIsSettingsOpen(false);
           }}
@@ -1098,11 +1121,13 @@ const Main = ({
           isFullscreenEnabled={isFullscreenEnabled}
           isGlobeEnabled={isGlobeEnabled}
           isTerrainEnabled={isTerrainEnabled}
-          onToggleFullscreen={() => {
+          onToggleFullscreen={async () => {
             const newState = !isFullscreenEnabled;
-            setIsFullscreenEnabled(newState);
-            toggleFullscreen(newState);
-            logSettingChange("Fullscreen", newState);
+            const changed = await toggleFullscreen(newState);
+            if (changed) {
+              setIsFullscreenEnabled(newState);
+              logSettingChange("Fullscreen", newState);
+            }
           }}
           onToggleGlobe={() => {
             setIsGlobeEnabled(!isGlobeEnabled);

@@ -1,0 +1,68 @@
+// First provider-independent HTTP-shaped read service. No network listener,
+// authentication, mutation endpoints, downloads or provider credentials.
+const sorts=new Set(['new','updated','top_rated','trending','most_downloaded']);
+const categories=new Set(['historical','alternate-history','fictional','modern-day']);
+const classes=new Set(['historical','contemporary','alternate-history','fictional']);
+const uuid=v=>typeof v==='string'&&v.length===36&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v)&&v!=='00000000-0000-0000-0000-000000000000';
+const slug=v=>v.length>=2&&v.length<=32&&/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v)&&!(/[^a-z0-9-]/.test(v));
+const clean=v=>[...v].length<=128&&!/[\x00-\x1f\x7f-\x9f\ufffd]/u.test(v);
+const json=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
+const error=(status,code,extra)=>json({error:{code}},status,extra);
+const workshopFields=['scenarioId','versionId','creatorId','creatorUsername','ordinal','title','packageBytes','firstPublishedAt','updatedAt','ratingCount','averageRating','weightedRating','verifiedDownloadAccounts','trendingDownloadAccounts','categories','tags'];
+const flagFields=['flagId','creatorId','creatorUsername','subjectId','subjectKey','subjectName','subjectKind','title','classification','flagType','governmentKey','validFromYear','validToYear','tags','attribution','sourceReference','licenseReference','assetSha256','imageBytes','mediaType','widthPx','heightPx','publishedAt'];
+const fields={
+ workshop:workshopFields,featured:[...workshopFields,'featuredSlot','featuredStartsAt','featuredEndsAt'],
+ flags:flagFields
+};
+export function projectCommunityReadRows(rows,kind,limit){
+ if(!Array.isArray(rows)||rows.length>limit)throw Error('INVALID_REPOSITORY_RESPONSE');
+ return rows.map(row=>{
+  if(!row||typeof row!=='object'||!fields[kind].every(k=>Object.hasOwn(row,k)))throw Error('INVALID_REPOSITORY_ROW');
+  return Object.fromEntries(fields[kind].map(k=>[k,row[k]]));
+ });
+}
+function params(url,allowed){
+ const entries=[...url.searchParams];
+ if(entries.length>allowed.length||entries.some(([k,v])=>!allowed.includes(k)||!clean(v))||new Set(entries.map(([k])=>k)).size!==entries.length)throw Error('INVALID_QUERY');
+ // Fail closed on malformed percent encodings, including invalid UTF-8.
+ for(const piece of url.search.slice(1).split('&'))if(piece)decodeURIComponent(piece.replace(/\+/g,' '));
+ return Object.fromEntries(entries);
+}
+function boundedLimit(v){
+ if(v===undefined)return 24;
+ if(!/^[1-9][0-9]?$/.test(v)||Number(v)>50)throw Error('INVALID_QUERY');
+ return Number(v);
+}
+export function createCommunityReadService(repository){
+ if(!repository||!['searchWorkshop','listFeatured','searchFlags'].every(k=>typeof repository[k]==='function'))throw Error('INVALID_READ_REPOSITORY');
+ return async function handle(request){
+  if(!(request instanceof Request))return error(400,'INVALID_REQUEST');
+  if(request.url.length>4096)return error(414,'REQUEST_TOO_LONG');
+  const url=new URL(request.url);
+  if(url.pathname==='/v1/workshop/creator'&&typeof repository.getCreator==='function'){
+   if(request.method!=='GET')return error(405,'METHOD_NOT_ALLOWED',{Allow:'GET'});
+   let p;try{p=params(url,['scenarioId','versionId']);if(!uuid(p.scenarioId)||!uuid(p.versionId))throw Error('INVALID_QUERY');}catch{return error(400,'INVALID_QUERY');}
+   try{const profile=await repository.getCreator(p.scenarioId,p.versionId);if(profile===null)return error(404,'SCENARIO_VERSION_NOT_PUBLIC');if(profile.scenarioId!==p.scenarioId||profile.versionId!==p.versionId)throw Error('INVALID_CREATOR_PROFILE');return json({schemaVersion:1,scenarioId:profile.scenarioId,versionId:profile.versionId,creatorUsername:profile.creatorUsername,scenarioCount:profile.scenarioCount,ratingCount:profile.ratingCount,scenarioDownloadSignals:profile.scenarioDownloadSignals,items:projectCommunityReadRows(profile.items,'workshop',24)});}catch{return error(503,'COMMUNITY_UNAVAILABLE');}
+  }
+  const routes={'/v1/workshop':'workshop','/v1/workshop/featured':'featured','/v1/flags':'flags'};
+  const kind=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
+  if(!kind)return error(404,'NOT_FOUND');
+  if(request.method!=='GET')return error(405,'METHOD_NOT_ALLOWED',{Allow:'GET'});
+  let p,limit,call;
+  try{
+   if(kind==='workshop'){
+    p=params(url,['sort','q','category','tag','limit']);limit=boundedLimit(p.limit);
+    if((p.sort!==undefined&&!sorts.has(p.sort))||(p.category!==undefined&&!categories.has(p.category))||(p.tag!==undefined&&!slug(p.tag)))throw Error('INVALID_QUERY');
+    call=()=>repository.searchWorkshop(p.sort??'new',p.q??'',p.category??null,p.tag??null,limit);
+   }else if(kind==='featured'){
+    params(url,[]);limit=5;call=()=>repository.listFeatured();
+   }else{
+    p=params(url,['q','subject','classification','limit']);limit=boundedLimit(p.limit);
+    if((p.subject!==undefined&&!uuid(p.subject))||(p.classification!==undefined&&!classes.has(p.classification)))throw Error('INVALID_QUERY');
+    call=()=>repository.searchFlags(p.q??'',p.subject??null,p.classification??null,limit);
+   }
+  }catch{return error(400,'INVALID_QUERY');}
+  try{return json({schemaVersion:1,items:projectCommunityReadRows(await call(),kind,limit)});}
+  catch{return error(503,'COMMUNITY_UNAVAILABLE');} // never leak SQL/internal errors
+ };
+}

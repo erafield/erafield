@@ -19,7 +19,10 @@ test("accepted event pressure and its round cursor survive desktop store export/
     politicalActors:{byPolity:{[country]:{polityKey:country,government:{form:"Republic"}}}},
     politicalSimulation:{lastProcessedDate:origin,lastProcessedRound:1}});
   const scenario=store.createScenario({name:"Pressure QA"}).scenario.id;
-  store.updateScenario(scenario,{world:opening});
+  const fixture = store.exportScenarioBundle(scenario);
+  fixture.data.world = opening;
+  fixture.data.game = {country, startDate:origin, gameDate:origin, round:1};
+  store.updateScenarioFromBundle(scenario,fixture);
   const gameId=store.createGame({name:"Pressure QA campaign",scenarioId:scenario,setActive:true}).game.id;
   const base={actions:[],chat:[],colors:{},events:[],game:{country,round:1,startDate:origin,gameDate:origin},world:opening};
   store.writeRuntimeTurnState(base);

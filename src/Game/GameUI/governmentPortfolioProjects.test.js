@@ -4,7 +4,7 @@ import fs from "node:fs";
 const source = fs.readFileSync(new URL("./projects.jsx",import.meta.url),"utf8");
 const card = source.slice(source.indexOf("const ProjectCard ="),source.indexOf("// ---- a new project"));
 test("Projects details expand independently from native activity history",()=>{
- assert.match(card,/const \[detailsOpen, setDetailsOpen\] = useState\(Boolean\(financeFocus\)\)/);
+ assert.match(card,/const \[detailsOpen, setDetailsOpen\] = useState\(Boolean\(financeFocus \|\| inspector\)\)/);
  assert.match(card,/aria-expanded=\{detailsOpen\}/);
  assert.match(card,/\{detailsOpen && project.summary/);
  assert.match(card,/\{detailsOpen && project.plan && <PlanFacts/);

@@ -179,7 +179,7 @@ export const openStoredDocument = (stored) => {
 
 export const useMapDocument = (initial) => {
   const [doc, setDoc] = useState(
-    () => initial || createDocument({ name: "2025 World", kind: "fault-lines" }),
+    () => initial || createDocument({ name: "Modern Day", kind: "modern-day" }),
   );
   const [colors, setColors] = useState({});
   const [activeTool, setActiveTool] = useState("select");
@@ -320,6 +320,7 @@ export const useMapDocument = (initial) => {
       try {
         const renamed = renamePolityInDocument(d, from, to);
         const fromKey = findPolityKey(d.polities, from) || from;
+        queueMicrotask(() => setSaveStatus("dirty"));
         return {
           ...renamed,
           relations: rekeyStartingRelations(d.relations, fromKey, to),
@@ -332,7 +333,6 @@ export const useMapDocument = (initial) => {
         return d;
       }
     });
-    setSaveStatus("dirty");
   }, [setSaveStatus]);
 
   // Drops the first `count` logged renames once a scenario save has applied

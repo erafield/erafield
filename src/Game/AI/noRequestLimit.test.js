@@ -229,7 +229,9 @@ test("Settings: the switch first, the daily limit only when it is off, the looku
         assert.ok(index >= 0, text);
         return index;
     };
-    assert.ok(at('label="My key has no request limit"') < at("used today"), "the switch at the top");
+    assert.ok(at('label={PRIVATE_BUILD?"Expanded request mode":"My key has no request limit"}') < at("used today"), "the switch at the top");
+    assert.ok(section.includes("Your provider determines actual allowances."));
+    assert.ok(section.includes("not your provider"));
     assert.ok(at("{!noLimit && (") < at('htmlFor="ai-daily-request-limit"'));
     assert.ok(at("{noLimit && (") < at('label="AI lookup functions"'));
     // Idle diplomacy's own switch, where Background AI's was (2026-11-09): after

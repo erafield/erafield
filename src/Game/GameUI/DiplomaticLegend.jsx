@@ -1,3 +1,4 @@
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 /*! Open Historia — the diplomatic map's legend and tooltip © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The diplomatic map's legend (MapModeSelector.jsx mounts it over the map
 // switch): the four views, what each is about (the focus country, a war, an
@@ -210,7 +211,7 @@ export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = fals
   const focusIsMine = !settings.focus || settings.focus === player;
   return (
     <div
-      data-oh-diplomatic-legend=""
+      data-oh-diplomatic-legend="" data-ef-diplomatic-legend={PRIVATE_BUILD?"":undefined}
       style={{
         background: "var(--oh-ui-glass-pill, var(--oh-hud-bg))",
         backdropFilter: "var(--oh-hud-blur)",

@@ -1,0 +1,143 @@
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {createInspectionDatabase} from '../admin/inspectionDatabase.mjs';
+import {buildAuditMessage} from '../contracts/auditDispatcher.mjs';
+let db,owner,reader,reader2,mod,admin,s,v,flag,flag2,pack,version,report,staleReport,decision,appeal,restoreRequest,restored;
+const h='a'.repeat(64),q=(sql,p=[])=>db.query(sql,p),one=async(sql,p=[])=>(await q(sql,p)).rows[0];
+const deny=(promise,message)=>assert.rejects(promise,{code:'23514',message});
+const publish=async(p=randomUUID(),base=null,title='Private QA collection',ids=[flag],r=randomUUID())=>({packId:p,versionId:(await one('SELECT erafield_private.publish_flag_pack($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id',[owner,p,r,s,v,base,title,ids,h])).id});
+const submit=async(p=pack,pv=version,actor=reader,request=randomUUID(),explanation='Private reporter explanation')=>(await one("SELECT erafield_private.submit_flag_pack_report($1,$2,$3,$4,'metadata',$5) AS id",[actor,request,p,pv,explanation])).id;
+const decide=async(r,actor=mod,request=randomUUID(),outcome='unlist',reason='Private decision reason')=>(await one('SELECT erafield_private.decide_content_report($1,$2,$3,$4,$5) AS id',[actor,request,r,outcome,reason])).id;
+const isPublic=async(p=pack)=>Boolean(await one('SELECT pack_id FROM erafield_private.flag_pack_catalogue WHERE pack_id=$1',[p]));
+const memberRows=async(p=pack,pv=version)=>(await q('SELECT * FROM erafield_private.flag_pack_members($1,$2,$3,$4)',[p,pv,s,v])).rows;
+const appealFor=async(d,actor=owner)=>(await one("SELECT erafield_private.submit_content_appeal($1,$2,$3,'Private appeal') AS id",[actor,randomUUID(),d])).id;
+const review=async(a,actor=admin)=>(await one("SELECT erafield_private.review_content_appeal($1,$2,$3,'recommend_reinstatement','Private review') AS id",[actor,randomUUID(),a])).id;
+const digest=async(pv=version)=>(await one('SELECT erafield_private.flag_pack_manifest_digest($1) AS hash',[pv])).hash;
+const restore=async(a,hash,actor=admin,r=randomUUID())=>(await one("SELECT erafield_private.reinstate_content($1,$2,$3,$4,$5,$5,$5,'Private restored reason') AS id",[actor,r,a,hash,h])).id;
+const audit=async p=>(await q("SELECT p.*,j.state FROM erafield_private.community_audit_projection p JOIN erafield_private.moderation_delivery_jobs j USING(event_id) WHERE p.target_kind='flag-pack' AND p.target_id=$1 ORDER BY p.recorded_at,p.event_id",[p])).rows;
+before(async()=>{
+ ({db}=await createInspectionDatabase());
+ const account=async n=>(await one('SELECT account_id FROM erafield_private.accounts WHERE username=$1',[n])).account_id;
+ owner=await account('Atlas_Creator');reader=await account('Demo_Player');reader2=await account('Demo_Reader');mod=await account('Demo_Moderator');admin=await account('Demo_Admin');
+ const scenario=await one("SELECT scenario_id,version_id FROM erafield_private.workshop_publications WHERE title LIKE '1912%'");s=scenario.scenario_id;v=scenario.version_id;
+ const byTitle=async title=>(await one('SELECT flag_id FROM erafield_private.flag_catalogue WHERE title=$1',[title])).flag_id;
+ flag=await byTitle('Demonstration republican flag');flag2=await byTitle('Alternative timeline flag');
+ ({packId:pack,versionId:version}=await publish());
+});
+after(async()=>{if(db)await db.close();});
+test('typed report exact target, cross-type request conflict, shared ledger and replay',async()=>{
+ const r=randomUUID();report=await submit(pack,version,reader,r);assert.equal(await submit(pack,version,reader,r),report);
+ await deny(submit(pack,version,reader,r,'Changed'),'IDEMPOTENCY_CONFLICT');
+ await deny(q("SELECT erafield_private.submit_content_report($1,$2,NULL,NULL,$3,'metadata','Private reporter explanation')",[reader,r,flag]),'IDEMPOTENCY_CONFLICT');
+ await deny(submit(pack,randomUUID()),'REPORT_TARGET_NOT_PUBLIC');
+ const row=await one('SELECT * FROM erafield_private.content_reports WHERE report_id=$1',[report]);assert.equal(row.pack_id,pack);assert.equal(row.pack_version_id,version);assert.equal(row.flag_id,null);assert.equal(row.scenario_id,null);
+ staleReport=await submit(pack,version,reader2);
+});
+test('common staff decision holds exact pack, blocks update, notices/audit atomic and redacted',async()=>{
+ await deny(decide(report,reader),'STAFF_REQUIRED');
+ const conflict=await submit(pack,version,mod);await deny(decide(conflict),'MODERATION_CONFLICT_OF_INTEREST');
+ const r=randomUUID();decision=await decide(report,mod,r);assert.equal(await decide(report,mod,r),decision);
+ assert.equal(await isPublic(),false);assert.deepEqual(await memberRows(),[]);
+ await deny(publish(pack,version),'FLAG_PACK_MODERATION_HOLD');
+ assert.ok(await one('SELECT flag_id FROM erafield_private.flag_catalogue WHERE flag_id=$1',[flag]));
+ assert.ok(await one('SELECT scenario_id FROM erafield_private.workshop_publications WHERE scenario_id=$1',[s]));
+ const notes=(await q('SELECT recipient_id,notice_kind FROM erafield_private.moderation_notices WHERE decision_id=$1',[decision])).rows;
+ assert.deepEqual(new Set(notes.map(x=>x.recipient_id)),new Set([owner,reader]));
+ const rows=await audit(pack);assert.equal(rows.length,2);
+ const event=rows.find(x=>x.event_kind==='content-decision');assert.equal(event.version_id,version);assert.equal(event.action,'unlist');assert.equal(event.state,'pending');
+ const {state,...projection}=event;const message=buildAuditMessage(projection);
+ assert.equal(message.allowed_mentions.parse.length,0);assert.ok(message.content.includes(version));assert.ok(!message.content.includes('Private'));assert.ok(!message.content.includes(reader));
+ await deny(submit(),'REPORT_TARGET_NOT_PUBLIC');
+});
+test('independent appeal recommendation does not restore; exact digest and evidence required',async()=>{
+ await deny(appealFor(decision,reader),'APPEAL_NOT_ELIGIBLE');appeal=await appealFor(decision);
+ await deny(review(appeal,mod),'APPEAL_CONFLICT_OF_INTEREST');
+ await review(appeal);assert.equal(await isPublic(),false);
+ const d=await digest();assert.match(d,/^[a-f0-9]{64}$/);assert.notEqual(d,h);
+ await deny(restore(appeal,h),'REINSTATEMENT_DIGEST_MISMATCH');
+ await deny(restore(appeal,d,mod),'APPEAL_CONFLICT_OF_INTEREST');
+ restoreRequest=randomUUID();restored=await restore(appeal,d,admin,restoreRequest);
+ assert.equal(await isPublic(),true);assert.equal((await memberRows()).length,1);
+ assert.equal(await restore(appeal,d,admin,restoreRequest),restored);
+ const rows=await audit(pack);assert.deepEqual(rows.map(x=>x.event_kind).sort(),['appeal-review','content-decision','content-reinstatement','flag-pack-publication']);
+ const notices=(await q('SELECT notice_kind FROM erafield_private.appeal_outcome_notices WHERE appeal_id=$1',[appeal])).rows;assert.deepEqual(new Set(notices.map(x=>x.notice_kind)),new Set(['appeal-reviewed','content-reinstated']));
+});
+test('old report cannot re-hide restored pack; fresh episode stays hidden on historical replay',async()=>{
+ await deny(decide(staleReport),'STALE_REPORT_EPISODE');assert.equal(await isPublic(),true);
+ const fresh=await submit();const next=await decide(fresh);assert.notEqual(next,decision);assert.equal(await isPublic(),false);
+ assert.equal(await restore(appeal,await digest(),admin,restoreRequest),restored);assert.equal(await isPublic(),false);
+ assert.equal((await one('SELECT count(*)::int AS n FROM erafield_private.content_unlisting_epochs WHERE pack_id=$1',[pack])).n,2);
+});
+test('stale version report cannot unlist updated pack; withdrawal prevents restoration',async()=>{
+ const p=await publish(),r=await submit(p.packId,p.versionId);
+ const next=await publish(p.packId,p.versionId,'New version');
+ await deny(decide(r),'STALE_MODERATION_TARGET');assert.equal(await isPublic(p.packId),true);
+ const d=await decide(await submit(p.packId,next.versionId)),a=await appealFor(d);await review(a);
+ await q('SELECT erafield_private.withdraw_flag_pack($1,$2,$3,$4)',[owner,p.packId,randomUUID(),next.versionId]);
+ await deny(restore(a,await digest(next.versionId)),'STALE_REINSTATEMENT_TARGET');
+ assert.equal(await isPublic(p.packId),false);
+ const events=await audit(p.packId);assert.equal(events.filter(x=>x.action==='withdrawn').length,1);
+ assert.equal(events.find(x=>x.action==='withdrawn').version_id,next.versionId);
+ for(const {state,...projection} of events)assert.ok(buildAuditMessage(projection).content.includes('flag-pack'));
+});
+test('hidden dependency blocks pack restoration; exact member remains separately moderated',async()=>{
+ const p=await publish(randomUUID(),null,'Dependent pack',[flag2]);
+ const d=await decide(await submit(p.packId,p.versionId)),a=await appealFor(d);await review(a);
+ const flagReport=(await one("SELECT erafield_private.submit_content_report($1,$2,NULL,NULL,$3,'metadata','QA dependency') AS id",[reader2,randomUUID(),flag2])).id;
+ await decide(flagReport);
+ await deny(restore(a,await digest(p.versionId)),'FLAG_PACK_DEPENDENCY_NOT_PUBLIC');assert.equal(await isPublic(p.packId),false);
+});
+test('rollback preserves pack visibility, no decision, epoch or audit intent',async()=>{
+ const p=await publish(),r=await submit(p.packId,p.versionId,reader2),before=await audit(p.packId);
+ await assert.rejects(db.transaction(async tx=>{await tx.query("SELECT erafield_private.decide_content_report($1,$2,$3,'unlist','Rollback QA')",[mod,randomUUID(),r]);throw Error('QA rollback');}),/QA rollback/);
+ assert.equal(await isPublic(p.packId),true);assert.deepEqual(await audit(p.packId),before);
+ assert.equal(await one('SELECT * FROM erafield_private.content_decisions WHERE report_id=$1',[r]),undefined);
+});
+test('report quota shared across packs and original domains; no client permissions',async()=>{
+ const p=await publish(),a=(await one("INSERT INTO erafield_private.accounts(username) VALUES('QA_Pack_Reporter') RETURNING account_id")).account_id;
+ for(let i=0;i<9;i++)await q("SELECT erafield_private.submit_content_report($1,$2,NULL,NULL,$3,'metadata','QA quota')",[a,randomUUID(),flag]);
+ const req=randomUUID(),r=await submit(p.packId,p.versionId,a,req);assert.equal(await submit(p.packId,p.versionId,a,req),r);
+ await deny(submit(p.packId,p.versionId,a),'REPORT_RATE_LIMIT');
+ await deny(q("SELECT erafield_private.submit_content_report($1,$2,NULL,NULL,$3,'metadata','QA quota')",[a,randomUUID(),flag]),'REPORT_RATE_LIMIT');
+ for(const role of ['anon','authenticated','service_role'])for(const name of ['submit_flag_pack_report(uuid,uuid,uuid,uuid,text,text)','flag_pack_manifest_digest(uuid)','flag_pack_has_hold(uuid)'])assert.equal((await one("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok",[role,'erafield_private.'+name])).ok,false);
+ const event=(await audit(p.packId))[0];const {state,...projection}=event;
+ assert.throws(()=>buildAuditMessage({...projection,version_id:null}),/INVALID_AUDIT_PROJECTION/);
+ assert.throws(()=>buildAuditMessage({...projection,target_kind:'flag'}),/INVALID_AUDIT_PROJECTION/);
+ assert.throws(()=>buildAuditMessage({...projection,channel_key:'staff-logs'}),/INVALID_AUDIT_PROJECTION/);
+ assert.equal((await one('SELECT enabled FROM erafield_private.community_dispatch_gate')).enabled,false);
+});
+
+test('populated 023 to 024 upgrade preserves earlier report/audit records and holds historical pack events',async()=>{
+ const {PGlite}=await import('@electric-sql/pglite'),{readFile,readdir}=await import('node:fs/promises');
+ const d=new PGlite(),dir=new URL('../database/',import.meta.url),q=(s,p=[])=>d.query(s,p),one=async(s,p=[])=>(await q(s,p)).rows[0];
+ try{
+  await d.exec('CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;');
+  for(const name of (await readdir(dir)).filter(n=>/^\d{3}_.*\.sql$/.test(n)&&Number(n.slice(0,3))<=23).sort())await d.exec(await readFile(new URL(name,dir),'utf8'));
+  const owner=(await one("INSERT INTO erafield_private.accounts(username) VALUES('QA_Pack_Upgrade') RETURNING account_id")).account_id;
+  const reporter=(await one("INSERT INTO erafield_private.accounts(username) VALUES('QA_Pack_Reporter') RETURNING account_id")).account_id;
+  const s=(await one('INSERT INTO erafield_private.scenarios(owner_id) VALUES($1) RETURNING scenario_id',[owner])).scenario_id;
+  const v=(await one("INSERT INTO erafield_private.scenario_versions(scenario_id,ordinal,title,package_sha256,package_bytes) VALUES($1,1,'QA old scenario',$2,1000) RETURNING version_id",[s,h])).version_id;
+  const reservation=(await one('SELECT erafield_private.reserve_publication($1,$2,$3,$4,NULL) AS id',[owner,randomUUID(),s,v])).id;
+  await q('INSERT INTO erafield_private.scenario_admissions(scenario_id,version_id,validation_receipt_sha256,policy_receipt_sha256,storage_receipt_sha256) VALUES($1,$2,$3,$3,$3)',[s,v,h]);
+  await q('SELECT erafield_private.finalize_publication($1,$2)',[owner,reservation]);
+  const subject=(await one("INSERT INTO erafield_private.flag_subjects(subject_key,display_name,subject_kind) VALUES('qa-pack-upgrade','QA subject','polity') RETURNING subject_id")).subject_id;
+  await q("INSERT INTO erafield_private.flag_assets(asset_sha256,image_bytes,media_type,width_px,height_px,validation_sha256,storage_sha256) VALUES($1,100,'image/png',1,1,$1,$1)",[h]);
+  const f=(await one("SELECT erafield_private.publish_community_flag($1,$2,$3,$4,'QA old flag','historical','national','republic',1900,1950,ARRAY['fixture','history','national'],'QA','QA source','QA rights',$4) AS id",[owner,randomUUID(),subject,h])).id;
+  await q("SELECT erafield_private.submit_content_report($1,$2,NULL,NULL,$3,'metadata','QA old report')",[reporter,randomUUID(),f]);
+  const p=randomUUID(),pv=(await one("SELECT erafield_private.publish_flag_pack($1,$2,$3,$4,$5,NULL,'QA old pack',$6,$7) AS id",[owner,p,randomUUID(),s,v,[f],h])).id;
+  await q('SELECT erafield_private.withdraw_flag_pack($1,$2,$3,$4)',[owner,p,randomUUID(),pv]);
+  const oldAudit=(await q('SELECT p.*,j.state,j.attempts FROM erafield_private.community_audit_projection p JOIN erafield_private.moderation_delivery_jobs j USING(event_id) ORDER BY p.event_id')).rows;
+  const oldReports=(await q('SELECT * FROM erafield_private.content_reports')).rows;
+  const oldPack=await one('SELECT * FROM erafield_private.flag_pack_versions WHERE pack_version_id=$1',[pv]);
+  await d.exec(await readFile(new URL('024_flag_pack_moderation.sql',dir),'utf8'));
+  assert.deepEqual((await q("SELECT p.*,j.state,j.attempts FROM erafield_private.community_audit_projection p JOIN erafield_private.moderation_delivery_jobs j USING(event_id) WHERE p.target_kind<>'flag-pack' ORDER BY p.event_id")).rows,oldAudit);
+  assert.deepEqual((await q('SELECT * FROM erafield_private.content_reports')).rows.map(({pack_id,pack_version_id,...r})=>{assert.equal(pack_id,null);assert.equal(pack_version_id,null);return r;}),oldReports);
+  assert.deepEqual(await one('SELECT * FROM erafield_private.flag_pack_versions WHERE pack_version_id=$1',[pv]),oldPack);
+  const added=(await q("SELECT p.*,j.state,h.reason FROM erafield_private.community_audit_projection p JOIN erafield_private.moderation_delivery_jobs j USING(event_id) JOIN erafield_private.community_dispatch_holds h USING(event_id) WHERE p.target_id=$1",[p])).rows;
+  assert.equal(added.length,2);assert.deepEqual(new Set(added.map(x=>x.action)),new Set(['new','withdrawn']));
+  assert.ok(added.every(x=>x.version_id===pv&&x.state==='pending'&&x.reason==='pre-dispatch-history'));
+  assert.deepEqual((await q('SELECT * FROM erafield_private.flag_pack_catalogue WHERE pack_id=$1',[p])).rows,[]);
+  assert.equal((await one('SELECT enabled FROM erafield_private.community_dispatch_gate')).enabled,false);
+ }finally{await d.close();}
+});

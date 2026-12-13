@@ -21,7 +21,7 @@ const run = (body) => {
     ${body}
   `;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
-    encoding: "utf8",
+    encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, OH_DATA_DIR: root },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -125,7 +125,7 @@ test("G5M desktop authoring accepts explicit monthly projection and refuses inva
   'try{store.uploadScenarioAsset("monthly","stats",Buffer.from(JSON.stringify(d)),"application/json")}catch{refused=true}',
   'const after=store.readRuntimeJsonAsset("stats").data;',
   'const world=store.readRuntimeJsonAsset("world").data;',
-  report("({before,after,refused,world})")
+  report("({before,after,refused,world:{customStatGrowthRules:world.customStatGrowthRules}})")
  ].join("\n"));
  assert.deepEqual(result.before,def);assert.deepEqual(result.after,def);assert.equal(result.refused,true);
  assert.equal(result.world.customStatGrowthRules,undefined);

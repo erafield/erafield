@@ -124,7 +124,12 @@ const waitForKey = (session, key, timeoutMs) => new Promise((resolve) => {
     session.waiters.delete(check);
     resolve(false);
   }, timeoutMs);
-  const check = () => {
+  const check = (stopped = false) => {
+    if (stopped) {
+      clearTimeout(timer);
+      resolve(false);
+      return true;
+    }
     if (!session.docs.has(key)) return false;
     clearTimeout(timer);
     resolve(true);
@@ -134,8 +139,10 @@ const waitForKey = (session, key, timeoutMs) => new Promise((resolve) => {
   return undefined;
 });
 
+import { PRIVATE_BUILD, assertMultiplayerAvailable } from "../../runtime/privateBuild.js";
+
 export const installRemoteRuntime = ({ target = globalThis, waitMs = 20_000 } = {}) => {
-  if (installed || typeof target?.fetch !== "function") return;
+  if (PRIVATE_BUILD || installed || typeof target?.fetch !== "function") return;
   installed = true;
   const originalFetch = target.fetch.bind(target);
 
@@ -216,6 +223,7 @@ export const installRemoteRuntime = ({ target = globalThis, waitMs = 20_000 } = 
 // document's current URL (JSON_URLS[key]); both are passed in so this module
 // stays free of the page's runtime and testable on its own.
 export const startRemoteRuntime = ({ publish, urlFor, onWrite } = {}) => {
+  assertMultiplayerAvailable();
   // `epoch` and `rev`: the view held now, by the host's name and number for
   // it; `sums`: what each held document adds up to (protocol/digest.js).
   const session = { docs: new Map(), patches: new Map(), overlays: new Map(), saves: new Map(), epoch: "", rev: 0, sums: new Map(), waiters: new Set(), publish, urlFor, onWrite };
@@ -253,6 +261,8 @@ export const startRemoteRuntime = ({ publish, urlFor, onWrite } = {}) => {
     // the verdict. A document the view sends as null is one the player does
     // not hold (an optional one falls back to this device's own again).
     apply(view) {
+      // Preflight is advisory, never an authorization token. Recheck the
+      // actual view against the live session immediately before mutation.
       const verdict = check(view);
       if (!verdict.ok) return verdict;
       const { docs } = view;
@@ -313,7 +323,12 @@ export const startRemoteRuntime = ({ publish, urlFor, onWrite } = {}) => {
 };
 
 export const stopRemoteRuntime = () => {
+  const prev = current;
   current = null;
+  if (prev?.waiters) {
+    for (const waiter of [...prev.waiters]) waiter(true);
+    prev.waiters.clear();
+  }
 };
 
 export const remoteRuntimeActive = () => current !== null;

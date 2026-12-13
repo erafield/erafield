@@ -53,3 +53,22 @@ test("event flags use structured identity, not display text or non-polity links"
  assert.equal(createEventFlagLookup(exile,{"stable-latvia":"data:image/png;base64,chosen"})({kind:"polity",polityRef:"stable-latvia"}),"data:image/png;base64,chosen");
  assert.equal(createEventFlagLookup(world,null)({kind:"polity",polityRef:"stable-latvia"}),null);
 });
+
+test("interactive event offer visually quotes the untranslated title without changing the translated suffix",()=>{
+ const src=readFileSync(new URL("./cheats.jsx",import.meta.url),"utf8");
+ assert.match(src,/<span data-no-translate>&quot;\{offeredTitle \|\| cleanEventText\(offer\.eventId\)\}&quot;<\/span> is offered now\./);
+});
+test("history switch can use available width before wrapping and retains short-height scrolling",()=>{
+ const css=readFileSync(new URL("./eventsWorkspace.css",import.meta.url),"utf8");
+ assert.match(css,/\.oh-events-history-switch\s*\{[^}]*flex:1 1 min-content;[^}]*max-width:max-content;/);
+ assert.match(css,/@media\(max-height:480px\)\s*\{[\s\S]*?\.oh-events-toolbar\s*\{[^}]*flex-wrap:nowrap;[^}]*overflow-x:auto;[^}]*\}[\s\S]*?\.oh-events-history-switch\s*\{[^}]*flex:0 0 auto;/);
+});
+
+test("private Dispatch footer reuses the native reveal controls only for the visible current reader",()=>{
+ const src=readFileSync(new URL("./time.jsx",import.meta.url),"utf8"),css=readFileSync(new URL("./eventsWorkspace.css",import.meta.url),"utf8");
+ assert.match(src,/eventFooter=\{PRIVATE_BUILD && !archiveMode && record && totalEvents > 0 && hasMoreEvents \? <div className="ef-dispatch-reveal">\{revealControls\}/);
+ assert.match(src,/!PRIVATE_BUILD && hasMoreEvents && revealControls/);
+ assert.equal((src.match(/onClick=\{\(\) => onRevealNextEvent\(\)\}/g)||[]).length,1);
+ assert.match(src,/canIntervene && !categoryFilter && typeof onIntervene === "function"/);
+ assert.match(css,/\.ef-dispatch-reveal \{[^}]*flex-shrink:0/);
+});

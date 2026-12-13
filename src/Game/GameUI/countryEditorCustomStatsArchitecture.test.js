@@ -7,7 +7,7 @@ const source = readFileSync(new URL("./cheats.jsx",import.meta.url),"utf8");
 
 test("Country Editor loads the authoritative scenario Stats definition alongside canonical country data",()=>{
   assert.match(source,/loadStatSheetDefinition\(\)/);
-  assert.match(source,/readWorldState\(\{ force: true \}\),\s*readGameData\(\{ force: true \}\),/);
+  assert.match(source,/readWorldState\(\{ force: true, strict: true \}\),\s*readGameData\(\{ force: true \}\),/);
   assert.match(source,/\.then\(\(\[world, gameData, colors, statsRead\]\) =>/);
   assert.match(source,/countryCustomStatFormFromSheet\(\{ sheet, definition: statsDefinition, liveIntelligence, treasuryCash \}\)/);
 });

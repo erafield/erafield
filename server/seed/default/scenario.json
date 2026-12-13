@@ -1,14 +1,1703 @@
 {
-  "accentColor": "#2bc1f3",
-  "coverImageContentType": "image/jpeg",
+  "accentColor": "#313f5e",
   "countryNameOverrides": {},
-  "createdAt": "2026-05-31T10:06:08.381Z",
-  "description": "The modern world: 3,662 regions, 202 polities, 2,500 cities.",
-  "eyebrow": "Scenario",
-  "heroSubtitle": "Lead any nation from 1 January 2016 on the built-in world map.",
-  "heroTitle": "Modern Day",
+  "features": {
+    "espionage": {
+      "enabled": true
+    },
+    "groups": {
+      "enabled": true
+    },
+    "fronts": {
+      "enabled": true,
+      "battlefields": true,
+      "air": true,
+      "navies": true,
+      "railTransport": true,
+      "seaTransport": true,
+      "airTransport": true
+    },
+    "socialMedia": {
+      "enabled": true,
+      "look": "phone"
+    },
+    "idleDiplomacy": {
+      "enabled": true,
+      "averageMinutes": 3
+    },
+    "pregameHistory": {
+      "enabled": true
+    },
+    "worldDirection": {
+      "enabled": true,
+      "eventPace": 120,
+      "worldShare": 40,
+      "priorityRules": "",
+      "scriptedEvents": [
+        {
+          "id": "scripted-1j863f9",
+          "date": "2026-01-02",
+          "title": "The Southern Transitional Council announces a two-year transitional period followed by an independence referendum",
+          "text": "The Southern Transitional Council announces a two-year transitional period followed by an independence referendum.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Southern Transitional Council"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Republic of Yemen"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of Yemen"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Southern Transitional Council"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-muo97e8g-rpk6",
+              "title": "On the 3rd of January, the Republic of Yemen publicly condemns the declaration made by the Southern Transitional Council and launches an inv",
+              "text": "On the 3rd of January, the Republic of Yemen publicly condemns the declaration made by the Southern Transitional Council and launches an invasion, with Saudi military support to finally crush the Southern Transitional Council.",
+              "weight": 4
+            },
+            {
+              "id": "outcome-muo97jx5-tfoo",
+              "title": "Right after the announcement, Yemen condemns the announcement by the Southern Transitional Council but does not pursue further reaction",
+              "text": "Right after the announcement, Yemen condemns the announcement by the Southern Transitional Council but does not pursue further reaction. Southern Transitional Council officially sets the date for the independence referendum on 2nd of January, 2028. [Additional notes: no further escalation should happen until 2nd of January 2028]",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "scripted-mv3r1e8j-xvkdem",
+          "date": "2026-01-03",
+          "title": "United States intervenes in Venezuela to quickly capture Nicolás Maduro on 3rd of January",
+          "text": "United States intervenes in Venezuela to quickly capture Nicolás Maduro on 3rd of January.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Bolivarian Republic of Venezuela"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "United States of America"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Bolivarian Republic of Venezuela"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United States of America"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-mv3r8fz4-gf6z",
+              "title": "Nicolás Maduro is kidnapped and captured by the United States military in Operation Absolute Resolve",
+              "text": "Nicolás Maduro is kidnapped and captured by the United States military in Operation Absolute Resolve. Delcy Rodriguez takes the helm as the president of Venezuela.",
+              "weight": 5,
+              "impactRows": [
+                {
+                  "type": "leader",
+                  "polity": "Bolivarian Republic of Venezuela",
+                  "leader": "Delcy Rodriguez",
+                  "government": ""
+                }
+              ],
+              "impacts": {
+                "polityChanges": [
+                  {
+                    "operation": "update",
+                    "code": "Bolivarian Republic of Venezuela",
+                    "stats": {
+                      "leader": "Delcy Rodriguez"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "outcome-mv3r8gf8-n7b2",
+              "title": "The operation is a catastrophic failure and an embarrassment for the United States of America as a whole",
+              "text": "The operation is a catastrophic failure and an embarrassment for the United States of America as a whole. Venezuela ramps up its anti-American position as a result and also becomes fully aligned and dependent on the Russian Federation.",
+              "weight": 0
+            }
+          ]
+        },
+        {
+          "id": "scripted-166gv96",
+          "date": "2026-01-07",
+          "title": "Short-term unrest fires up and long term resentment in the United States of America grows against Trump's administration as the inexplicable",
+          "text": "Short-term unrest fires up in the United States of America grows against Trump's administration as the inexplicable act of the murder of Renee Good by an ICE officer occurs. [Additional notes: Events relating to the unrest should only last from 1 to 5 months and not escalate into anything extremely major]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "United States of America"
+              }
+            ],
+            "percent": 90
+          }
+        },
+        {
+          "id": "scripted-mv3rfhcb-ng5ser",
+          "date": "2026-01-08",
+          "title": "A slow process of minimal democratisation, economic liberalisation and releasing mass amounts of political prisoners under Delcy Rodriguez b",
+          "text": "A slow process of minimal democratisation, economic liberalisation and releasing mass amounts of political prisoners under Delcy Rodriguez begins. As a result, ties between United States of America and Venezuela are increasingly normalised to the point America begins buying Venezuelan Oil, lifting sanctions against Venezuela and investing fully into the Venezuelan economy. Venezuela essentially is gaining tons of economic investment at the price of co-operating with America and giving some broad political overtures. [Additional notes: Bolivarian Republic of Venezuela becomes a client state of the United States of America]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "scripted_outcome_selected",
+                "eventId": "scripted-mv3r1e8j-xvkdem",
+                "outcomeId": "outcome-mv3r8fz4-gf6z"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Bolivarian Republic of Venezuela"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "United States of America"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Bolivarian Republic of Venezuela"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United States of America"
+              }
+            ],
+            "percent": 100
+          }
+        },
+        {
+          "id": "scripted-mvb8hc8x-d7h98q",
+          "date": "2026-01-09",
+          "title": "Nation-wide anti-government protests in the Islamic Republic of Iran reach their peak",
+          "text": "Nation-wide anti-government protests in the Islamic Republic of Iran reach their peak.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Islamic Republic of Iran"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Islamic Republic of Iran"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-mvb8io4y-dg6b",
+              "title": "The Rasht massacre occurs, lasting between 8th and 9th of January when Security forces of the Islamic Republic open fire on the protestors",
+              "text": "The Rasht massacre occurs, lasting between 8th and 9th of January when Security forces of the Islamic Republic open fire on the protestors. There are 392 confirmed fatalities amongst the protestors, although there are rumours circulating that the death toll of the protestors is actually as high as 3000. This event marks the beginning of severe government suppression against all protestors. [Additional notes: Events surrounding the Iran protests become less notable and the protests are slowly being crushed, de-facto suppressed fully by 31st March 2026].",
+              "weight": 2
+            },
+            {
+              "id": "outcome-mvb8ipnd-whjr",
+              "title": "Although the protest at the Rasht bazaar was crack down on using water cannons and police batons, several concessions are made",
+              "text": "Although the protest at the Rasht bazaar was crack down on using water cannons and police batons, several concessions are made. The head of government of Iran makes promises to lift the internet blackout, to invest further into the economy and to lift restrictions and historic oppressions of the ethnic minorities of Iran. [Additional notes: Protests in Iran die down but continue on a small-scale, they will erupt on a large (if not larger) scale if the promised reforms are not delivered].",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "scripted-mwfdrgf3-nvisqb",
+          "date": "2026-01-09",
+          "title": "Republic of Yemen defeats the Southern Transitional Council swiftly, annexing all of their territory in the process",
+          "text": "Republic of Yemen defeats the Southern Transitional Council swiftly, annexing all of their territory in the process",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "scripted_outcome_selected",
+                "eventId": "scripted-1j863f9",
+                "outcomeId": "outcome-muo97e8g-rpk6"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Republic of Yemen"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Southern Transitional Council"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Southern Transitional Council"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of Yemen"
+              }
+            ],
+            "percent": 100
+          },
+          "impactRows": [
+            {
+              "type": "annex",
+              "polity": "Southern Transitional Council",
+              "to": "Republic of Yemen"
+            }
+          ],
+          "impacts": {
+            "regionTransfers": [
+              {
+                "regionId": "country: Southern Transitional Council",
+                "regionName": "Southern Transitional Council",
+                "fromCode": "Southern Transitional Council",
+                "toCode": "Republic of Yemen",
+                "wholeCountry": true
+              }
+            ],
+            "polityChanges": [
+              {
+                "operation": "dissolve",
+                "code": "Southern Transitional Council"
+              }
+            ]
+          }
+        },
+        {
+          "id": "scripted-1hnwyac",
+          "date": "2026-01-13",
+          "title": "North-eastern Syria offensive against Democratic Autonomous Administration of North and East Syria begins",
+          "text": "North-eastern Syrian offensive against Democratic Autonomous Administration of North and East Syria begin.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Democratic Autonomous Administration of North and East Syria"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Syrian Arab Republic"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Syrian Arab Republic"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Democratic Autonomous Administration of North and East Syria"
+              }
+            ],
+            "percent": 95
+          },
+          "impactRows": [
+            {
+              "type": "start_war",
+              "actor": "Syrian Arab Republic",
+              "opponent": "Democratic Autonomous Administration of North and East Syria",
+              "warTitle": "North-eastern Syria offensive"
+            }
+          ]
+        },
+        {
+          "id": "scripted-mwxxwz5o-odbjm3",
+          "date": "2026-01-21",
+          "title": "Following the failure of Trump's coercive rhetoric to have any effect",
+          "text": "Following the failure of Trump's coercive rhetoric to have any effect. Trump severely de-escalates the conflict by abruptly announcing that he will not consider enacting military force against Greenland and Denmark and withdraws the idea of enacting any punitive tariffs or sanctions against NATO members in the future.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "United States of America"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Kingdom of Denmark"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Kingdom of Denmark"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "United States of America"
+              }
+            ],
+            "percent": 66
+          }
+        },
+        {
+          "id": "scripted-mwf8lfwa-j2vot2",
+          "date": "2026-01-22",
+          "title": "Board of Peace signs its charter with President Trump hosting the founding ceremony with 19 other countries",
+          "text": "Board of Peace (BoP) signs its charter with President Donald Trump hosting the founding ceremony with 19 other countries. Although its immediate intention is to oversee the processes of  the Gaza peace plan, Trump's invitations to many other countries is seen as an attempt by NATO and EU members as a underhanded jab at creating a new global alliance that could replace NATO. However BoP's creation is met with tepid enthusiasm and is more mocked and criticised rather than being seen as an actual legitimate attempt at shaking up the international order. [Additional notes: Create the 'Board of Peace' institution. United States of America, Republic of Albania, Argentine Republic, Republic of Armenia, Republic of Azerbaijan, Kingdom of Bahrain, Republic of Bulgaria, Kingdom of Cambodia, Arab Republic of Egypt, Republic of El Salvador, Hungary, Republic of Indonesia, State of Israel, Hashemite Kingdom of Jordan, Republic of Kazakhstan, Republic of Kosovo, State of Kuwait, Mongolia, Kingdom of Morocco, Islamic Republic of Pakistan, Republic of Paraguay, State of Qatar, Kingdom of Saudi Arabia, Republic of Türkiye, United Arab Emirates, Republic of Uzbekistan and Socialist Republic of Viet Nam are all members of the 'Board of Peace']",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "United States of America"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United States of America"
+              }
+            ],
+            "percent": 100
+          }
+        },
+        {
+          "id": "scripted-14c8zhx",
+          "date": "2026-01-26",
+          "title": "The two-year Dilling siege is broken and Sudan liberates the Dilling region from Government of Peace and Unity, giving some military momentu",
+          "text": "The two-year Dilling siege is broken.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "any",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Republic of the Sudan"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Government of Peace and Unity"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of the Sudan"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Government of Peace and Unity"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-muoa0xb7-rcz3",
+              "title": "Republic of the Sudan liberates the Dilling region from Government of Peace and Unity, giving some military momentum to the Republic of the",
+              "text": "Republic of the Sudan liberates the Dilling region from Government of Peace and Unity, giving some military momentum to the Republic of the Sudan as they begin renewed offensives against the Government of Peace and Unity. [Additional notes: Republic of the Sudan begins to attack the Government of Peace and Unity while the Government of Peace and Unity tries to hold the front]",
+              "weight": 2,
+              "impactRows": [
+                {
+                  "type": "transfer",
+                  "regions": [
+                    {
+                      "id": "reg_mubdhcrp5xw",
+                      "name": "Dilling"
+                    }
+                  ],
+                  "to": "Republic of the Sudan",
+                  "from": ""
+                }
+              ],
+              "impacts": {
+                "regionTransfers": [
+                  {
+                    "regionId": "reg_mubdhcrp5xw",
+                    "regionName": "Dilling",
+                    "toCode": "Republic of the Sudan"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "outcome-muoa1lr6-27xc",
+              "title": "Republic of the Sudan's forces are fully repelled from the Dilling region by Government of Peace and Unity forces, giving some military mome",
+              "text": "Republic of the the Sudan's forces are fully repelled from the Dilling region by Government of Peace and Unity forces, giving some military momentum to Government of Peace and Unity as they begin renewed offensives against the Republic of the Sudan. [Additional notes: Government of Peace and Unity begins to attack the Republic of the Sudan while the Republic of the Sudan tries to hold the front]",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "scripted-muy2kdvl-3bqo9v",
+          "date": "2026-01-30",
+          "title": "The current state (or conclusion) of the North-Eastern Syrian offensives into Democratic Autonomous Administration of North and East Syria",
+          "text": "The current state (or conclusion) of the North-Eastern Syrian offensives into Democratic Autonomous Administration of North and East Syria",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Democratic Autonomous Administration of North and East Syria"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Syrian Arab Republic"
+              },
+              {
+                "type": "scripted_event_fired",
+                "eventId": "scripted-1hnwyac"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-muy2mams-uqny",
+              "title": "The Syrian Arab Republic conquers all the regions held by Democratic Autonomous Administration of North and East Syria BESIDES Al-Hasaka and",
+              "text": "Peace is achieved. The Syrian Arab Republic conquers all the regions held by Democratic Autonomous Administration of North and East Syria BESIDES Al-Hasaka and Kobani within 17 days of combat operations. A peace agreement on the 30th of January is signed that affirms all the Syrian gains made and the Democratic Autonomous Administration of North and East Syria agrees to join Syria fully in the near future. [Additional notes: Make the Democratic Autonomous Administration of North and East Syria becomes a puppet state of the Syrian Arab Republic]",
+              "weight": 4,
+              "impactRows": [
+                {
+                  "type": "transfer",
+                  "regions": [
+                    {
+                      "id": "2452",
+                      "name": "Al-Arishah"
+                    },
+                    {
+                      "id": "reg_mubfxgtp3y9",
+                      "name": "Deir ez-Zor"
+                    },
+                    {
+                      "id": "reg_mubfyu6e3ya",
+                      "name": "Ar-Raqqa"
+                    },
+                    {
+                      "id": "reg_mubg0j1w3yc",
+                      "name": "Sarrin"
+                    },
+                    {
+                      "id": "reg_mubfzxpn3yb",
+                      "name": "Maskanah"
+                    },
+                    {
+                      "id": "4676",
+                      "name": "Ain Isa"
+                    },
+                    {
+                      "id": "4677",
+                      "name": "Suluk"
+                    }
+                  ],
+                  "to": "Syrian Arab Republic",
+                  "from": ""
+                },
+                {
+                  "type": "claim",
+                  "regions": [
+                    {
+                      "id": "reg_mubg2i1j3ye",
+                      "name": "Kobani"
+                    },
+                    {
+                      "id": "reg_mubfwko63y8",
+                      "name": "Al-Hasaka"
+                    }
+                  ],
+                  "claimant": "Syrian Arab Republic"
+                }
+              ],
+              "impacts": {
+                "regionTransfers": [
+                  {
+                    "regionId": "2452",
+                    "regionName": "Al-Arishah",
+                    "toCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfxgtp3y9",
+                    "regionName": "Deir ez-Zor",
+                    "toCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfyu6e3ya",
+                    "regionName": "Ar-Raqqa",
+                    "toCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubg0j1w3yc",
+                    "regionName": "Sarrin",
+                    "toCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfzxpn3yb",
+                    "regionName": "Maskanah",
+                    "toCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "4676",
+                    "regionName": "Ain Isa",
+                    "toCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "4677",
+                    "regionName": "Suluk",
+                    "toCode": "Syrian Arab Republic"
+                  }
+                ],
+                "regionClaims": [
+                  {
+                    "regionId": "reg_mubg2i1j3ye",
+                    "regionName": "Kobani",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfwko63y8",
+                    "regionName": "Al-Hasaka",
+                    "claimantCode": "Syrian Arab Republic"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "outcome-muy2p0gl-1sa2",
+              "title": "The Syrian Arab Republic conquer Ar-Raqqa, Maskanah and Sarrin regions from the Democratic Autonomous Administration of North and East Syria",
+              "text": "Peace is achieved. The Syrian Arab Republic conquer Ar-Raqqa, Maskanah and Sarrin regions from the Democratic Autonomous Administration of North and East Syria but fail to make any further gains after within the 17 days of combat operations. The Syrian army eventually loses steam/momentum and both sides agree to a deal on the 30th of January outlining that Syria keeps its gains and that the Democratic Autonomous Administration of North and East Syria integrates into the Syrian framework but maintains its large degree of autonomy, making it a powerful quasi-state. [Additional notes: Make the Democratic Autonomous Administration of North and East Syria a puppet state of the Syrian Arab Republic]",
+              "weight": 2,
+              "impactRows": [
+                {
+                  "type": "transfer",
+                  "regions": [
+                    {
+                      "id": "reg_mubfyu6e3ya",
+                      "name": "Ar-Raqqa"
+                    },
+                    {
+                      "id": "reg_mubfzxpn3yb",
+                      "name": "Maskanah"
+                    },
+                    {
+                      "id": "reg_mubg0j1w3yc",
+                      "name": "Sarrin"
+                    }
+                  ],
+                  "to": "Syrian Arab Republic",
+                  "from": ""
+                }
+              ],
+              "impacts": {
+                "regionTransfers": [
+                  {
+                    "regionId": "reg_mubfyu6e3ya",
+                    "regionName": "Ar-Raqqa",
+                    "toCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfzxpn3yb",
+                    "regionName": "Maskanah",
+                    "toCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubg0j1w3yc",
+                    "regionName": "Sarrin",
+                    "toCode": "Syrian Arab Republic"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "outcome-muy2prik-fgzt",
+              "title": "Despite supposed momentum behind the initial wave of offensives during the 17 days by the Syrian Arab Republic, they are fully repelled by t",
+              "text": "The war goes hot. Despite supposed momentum behind the initial wave of offensives during the 17 days by the Syrian Arab Republic, they are fully repelled by the forces of the Democratic Autonomous Administration of North and East Syria. On the 30th of January, following the failed offensives. The Democratic Autonomous Administration of North and East Syria proclaims the 'Confederation of Rojava' and officially proclaims independence from the Syrian Arab Republic, a protracted separatist uprising begins. [Additional notes: Rename 'Democratic Autonomous Administration of North and East Syria' into the 'Confederation of Rojava', keep the flag]",
+              "weight": 1,
+              "impactRows": [
+                {
+                  "type": "claim",
+                  "regions": [
+                    {
+                      "id": "4676",
+                      "name": "Ain Isa"
+                    },
+                    {
+                      "id": "2452",
+                      "name": "Al-Arishah"
+                    },
+                    {
+                      "id": "reg_mubfwko63y8",
+                      "name": "Al-Hasaka"
+                    },
+                    {
+                      "id": "reg_mubfyu6e3ya",
+                      "name": "Ar-Raqqa"
+                    },
+                    {
+                      "id": "reg_mubfxgtp3y9",
+                      "name": "Deir ez-Zor"
+                    },
+                    {
+                      "id": "reg_mubg2i1j3ye",
+                      "name": "Kobani"
+                    },
+                    {
+                      "id": "reg_mubfzxpn3yb",
+                      "name": "Maskanah"
+                    },
+                    {
+                      "id": "reg_mubg0j1w3yc",
+                      "name": "Sarrin"
+                    },
+                    {
+                      "id": "4677",
+                      "name": "Suluk"
+                    }
+                  ],
+                  "claimant": "Syrian Arab Republic"
+                }
+              ],
+              "impacts": {
+                "regionClaims": [
+                  {
+                    "regionId": "4676",
+                    "regionName": "Ain Isa",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "2452",
+                    "regionName": "Al-Arishah",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfwko63y8",
+                    "regionName": "Al-Hasaka",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfyu6e3ya",
+                    "regionName": "Ar-Raqqa",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfxgtp3y9",
+                    "regionName": "Deir ez-Zor",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubg2i1j3ye",
+                    "regionName": "Kobani",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubfzxpn3yb",
+                    "regionName": "Maskanah",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "reg_mubg0j1w3yc",
+                    "regionName": "Sarrin",
+                    "claimantCode": "Syrian Arab Republic"
+                  },
+                  {
+                    "regionId": "4677",
+                    "regionName": "Suluk",
+                    "claimantCode": "Syrian Arab Republic"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "scripted-mwttottz-9wcw3i",
+          "date": "2026-02-21",
+          "title": "Following Pakistani airstrikes on militant targets who they suspect of being Pakistani Taliban, low scale border skirmishes and retaliatory",
+          "text": "Following Pakistani airstrikes on militant targets who they suspect of being Pakistani Taliban, low scale border skirmishes and retaliatory drone strikes erupt between Afghanistan and Pakistan (not a full-out war however). [Additional notes: ALWAYS create a low momentum, low pressure storyline that begins from this event]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Islamic Republic of Pakistan"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Islamic Emirate of Afghanistan"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Islamic Republic of Pakistan"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Islamic Emirate of Afghanistan"
+              }
+            ],
+            "percent": 90
+          }
+        },
+        {
+          "id": "scripted-muy19ojq-mhkhe5",
+          "date": "2026-02-22",
+          "title": "Death of El Mencho (real name: Nemesio Rubén Oseguera Cervantes), captured by a Mexican Army during a security operation in Tapalpa but succ",
+          "text": "Death of El Mencho (real name: Nemesio Rubén Oseguera Cervantes), captured by a Mexican Army during a security operation in Tapalpa but succumbed to fatal wounds on 22nd February. Causes one-day of retaliatory violence against Mexican National guard by CJNG soon after El Mencho dies.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "United Mexican States"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United Mexican States"
+              }
+            ],
+            "percent": 85
+          }
+        },
+        {
+          "id": "scripted-muy1ho3t-nnlzdp",
+          "date": "2026-02-25",
+          "title": "Aftermath of El Mencho's death and the fate of the Jalisco New Generation Cartel (CJNG)",
+          "text": "Aftermath of El Mencho's death and the fate of the Jalisco New Generation Cartel (CJNG)",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "United Mexican States"
+              },
+              {
+                "type": "scripted_event_fired",
+                "eventId": "scripted-muy19ojq-mhkhe5"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United Mexican States"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-muy1jemw-t266",
+              "title": "CJNG remains stable but loses momentum in expanding its influence and loses control of Morelia to the United Mexican States, Mexico begins t",
+              "text": "CJNG remains stable but loses momentum in expanding its influence and loses control of Morelia to the United Mexican States, Mexico begins to conduct further similar operations targeting regional leaders and heads of cartels specifically to gain control over the country. [In terms of map changes: Jalisco New Generation Cartel loses Group control over Morelia]",
+              "weight": 3
+            },
+            {
+              "id": "outcome-muy1r69k-81a5",
+              "title": "CJNG falls apart and has a similar situation to the Sinaloa cartel",
+              "text": "CJNG falls apart and has a similar situation to the Sinaloa cartel. Two prominent figures of the cartel claim to be the \"actual leaders\" which are El Pelón and El Jardinero. The CJNG splits in two factions, \"Jalisco New Generation Cartel - Pelónistas\" and \"Jalisco New Generation Cartel - Jardineros\". Mexico takes advantage of this and orders the beginning of liberation campaigns against all cartels. [In terms of map changes: First, Jalisco New Generation Cartel loses Group control over Morelia, Acapulco, Tuxtepec, Acayucan, Tenosique and Puebla regions. Afterwards, a new Group called 'Jalisco New Generation Cartel - Jardineros' should take Group conrol over Tepic and Guadalajara regions, then finally rename the existing 'Jalisco New Generation Cartel' into 'Jalisco New Generation Cartel - Pelónistas'].",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "scripted-1k2ha2o",
+          "date": "2026-02-28",
+          "title": "Ali Khamenei, the Supreme Leader of Iran, is assassinated in a decapitation airstrike by Israel's Mossad and USA's CIA",
+          "text": "Ali Khamenei, the Supreme Leader of Iran, is assassinated in a decapitation airstrike by Israel's Mossad and USA's CIA. Within hours, Iranian missiles, rockets and drones begin to fly targeting US bases in the Middle East and the Gulf Arab states. Iran will ramp up its striking campaign until it calms it down in late April. [Additional notes: this event should not result in a war, Interim Leadership Council should replace Head of State role]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Islamic Republic of Iran"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Islamic Republic of Iran"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "State of Israel"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United States of America"
+              }
+            ],
+            "percent": 95
+          },
+          "impactRows": [
+            {
+              "type": "leader",
+              "polity": "Islamic Republic of Iran",
+              "leader": "Interim Leadership Council",
+              "government": ""
+            }
+          ],
+          "impacts": {
+            "polityChanges": [
+              {
+                "operation": "update",
+                "code": "Islamic Republic of Iran",
+                "stats": {
+                  "leader": "Interim Leadership Council"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "scripted-1hk30vl",
+          "date": "2026-03-03",
+          "title": "The start of a total bombing campaign against Iran by US and Israel",
+          "text": "The start of a total bombing campaign against Iran by US and Israel. In the process, civilian casualties in Iran begin mounting up.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "scripted_event_fired",
+                "eventId": "scripted-1k2ha2o"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Islamic Republic of Iran"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Islamic Republic of Iran"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United States of America"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "State of Israel"
+              }
+            ],
+            "percent": 90
+          }
+        },
+        {
+          "id": "scripted-16q5hx3",
+          "date": "2026-03-05",
+          "title": "The global markets begin to feel the negative effects of the biggest disruption to oil supply in the world as Iran closes the Strait of Horm",
+          "text": "The global markets begin to feel the negative effects of the biggest disruption to oil supply in the world as Iran closes the Strait of Hormuz, Gulf Arab state economies start to tank, US' starts to burn its military budget. Iran is completely devasted on the ground.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "scripted_event_fired",
+                "eventId": "scripted-1k2ha2o"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Islamic Republic of Iran"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Islamic Republic of Iran"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "State of Israel"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United States of America"
+              }
+            ],
+            "percent": 100
+          }
+        },
+        {
+          "id": "scripted-mvb971gx-fesj0z",
+          "date": "2026-03-08",
+          "title": "Mojtaba Khamenei, one of Ali Khamenei's sons, takes power as the new Supreme Leader of Iran after an interim council votes him in",
+          "text": "Mojtaba Khamenei, one of Ali Khamenei's sons, takes power as the new Supreme Leader of Iran after the Interim Leadership Council votes him in, disbanding the Interim Leadership Council in the process. He is much more anti-Western/anti-Zionist in his beliefs than his father.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "scripted_event_fired",
+                "eventId": "scripted-1k2ha2o"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Islamic Republic of Iran"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Islamic Republic of Iran"
+              }
+            ],
+            "percent": 100
+          },
+          "impactRows": [
+            {
+              "type": "leader",
+              "polity": "Islamic Republic of Iran",
+              "leader": "Mojtaba Khamenei",
+              "government": ""
+            }
+          ],
+          "impacts": {
+            "polityChanges": [
+              {
+                "operation": "update",
+                "code": "Islamic Republic of Iran",
+                "stats": {
+                  "leader": "Mojtaba Khamenei"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "scripted-1txzq5v",
+          "date": "2026-03-16",
+          "title": "Israel invades the Lebanese Yellow Line region and declares the operation to be against \"Hezbollah\", this is contentious",
+          "text": "Israel invades the Bent Jbail and Kfarkela regions and declares the operations to be against Hezbollah's control of the regions and not Lebanon, Israel's claims are disputed.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "scripted_event_fired",
+                "eventId": "scripted-1hk30vl"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Lebanese Republic"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "State of Israel"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "State of Israel"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Lebanese Republic"
+              }
+            ],
+            "percent": 75
+          }
+        },
+        {
+          "id": "scripted-fk2zl2",
+          "date": "2026-04-07",
+          "title": "Following various protests and numerous clashes by paramilitary forces backed by Syria against the 'Supreme Legal Committee in Suwayda' are",
+          "text": "Following various protests and numerous clashes by paramilitary forces backed by Syria against the 'Supreme Legal Committee in Suwayda' are dissolved replaced by the 'Administrative Council of Jabal Bashan' polity, which is much more anti-Syrian regime and more pro-Druze [Additional notes: keep the flag].",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Supreme Legal Committee in Suwayda"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Supreme Legal Committee in Suwayda"
+              }
+            ],
+            "percent": 100
+          },
+          "impactRows": [
+            {
+              "type": "rename",
+              "polity": "Supreme Legal Committee in Suwayda",
+              "name": "Administrative Council of Jabal Bashan"
+            }
+          ],
+          "impacts": {
+            "polityChanges": [
+              {
+                "operation": "rename",
+                "code": "Supreme Legal Committee in Suwayda",
+                "name": "Administrative Council of Jabal Bashan"
+              }
+            ]
+          }
+        },
+        {
+          "id": "scripted-oi08in",
+          "date": "2026-04-10",
+          "title": "Min Aung Hlaing, the military junta leader of Myanmar, officially is \"elected\" by the Myanmar electoral college as the civilian president of",
+          "text": "Min Aung Hlaing, the military junta leader of Myanmar, officially is \"elected\" by the Myanmar electoral college as the civilian president of Myanmar. [Additional: Myanmar civil war front should become active again with People's Defence and their allies starting to attack Myanmar]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Republic of the Union of Myanmar"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of the Union of Myanmar"
+              }
+            ],
+            "percent": 80
+          }
+        },
+        {
+          "id": "scripted-1m5vjw0",
+          "date": "2026-04-26",
+          "title": "Azawad Liberation Front and Jama'at Nusrat al-Islam wal-Muslimin launch a joint offensive against Mali, Mali will try and attempt to appeal",
+          "text": "Azawad Liberation Front and Jama'at Nusrat al-Islam wal-Muslimin launch a joint offensive against Mali, Mali will try and attempt to appeal for help from their AES allies and Russia. [In terms of map changes: Mali War Front should become active again]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Republic of Mali"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Jama'at Nusrat al-Islam wal-Muslimin"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Azawad Liberation Front"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of Mali"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Jama'at Nusrat al-Islam wal-Muslimin"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Azawad Liberation Front"
+              }
+            ],
+            "percent": 90
+          },
+          "outcomes": [
+            {
+              "id": "outcome-muoaszt9-0eyy",
+              "title": "Republic of Mali's appeals work, not only do they get material and armament support from their AES allies but Russia also assists them by re",
+              "text": "Republic of Mali's appeals work, not only do they get material and armament support from their AES allies but Russia also assists them by reinforcing the Africa Corps contingent in Mali with more servicemen (from 1000 to 2000 additional servicemen). The joint offensives fail entirely and both rebel groups become open to being reconquered by Mali. [Additional notes: Republic of Mali begins to attack Jama'at Nusrat al-Islam wal-Muslimin and Azawad Liberation Front while they try to hold]",
+              "weight": 1
+            },
+            {
+              "id": "outcome-muoat00n-wixx",
+              "title": "Republic of Mali's appeals work but not fully, they get material support from Russia, Burkina Faso and Niger",
+              "text": "Republic of Mali's appeals work but not fully, they get material support from Russia, Burkina Faso and Niger. It is just enough to repel most of the offensives but not enough to stop their momentum or small scale raids from both of the rebel groups which are continuously successful. The civil war is ongoing.",
+              "weight": 1,
+              "impactRows": [
+                {
+                  "type": "transfer",
+                  "regions": [
+                    {
+                      "id": "3977",
+                      "name": "Djenne"
+                    }
+                  ],
+                  "to": "Jama'at Nusrat al-Islam wal-Muslimin",
+                  "from": ""
+                }
+              ],
+              "impacts": {
+                "regionTransfers": [
+                  {
+                    "regionId": "3977",
+                    "regionName": "Djenne",
+                    "toCode": "Jama'at Nusrat al-Islam wal-Muslimin"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "outcome-muoat06g-el9l",
+              "title": "Republic of Mali's calls for help are ignored",
+              "text": "Republic of Mali's calls for help are ignored. During the offensives, within a month or two months, Jama'at Nusrat al-Islam wal-Muslimin (with ALF help) capture the Djenne region. Offensives gain momentum while chaos in Mali ensues. [Additional notes: Republic of Mali begins tries to hold while Jama'at Nusrat al-Islam wal-Muslimin and Azawad Liberation Front begin to attack the Republic of Mali]",
+              "weight": 1,
+              "impactRows": [
+                {
+                  "type": "transfer",
+                  "regions": [
+                    {
+                      "id": "3977",
+                      "name": "Djenne"
+                    },
+                    {
+                      "id": "reg_muobbdzq60b",
+                      "name": "Ségou"
+                    },
+                    {
+                      "id": "reg_muobdlie60d",
+                      "name": "Sikasso"
+                    }
+                  ],
+                  "to": "Jama'at Nusrat al-Islam wal-Muslimin",
+                  "from": ""
+                }
+              ],
+              "impacts": {
+                "regionTransfers": [
+                  {
+                    "regionId": "3977",
+                    "regionName": "Djenne",
+                    "toCode": "Jama'at Nusrat al-Islam wal-Muslimin"
+                  },
+                  {
+                    "regionId": "reg_muobbdzq60b",
+                    "regionName": "Ségou",
+                    "toCode": "Jama'at Nusrat al-Islam wal-Muslimin"
+                  },
+                  {
+                    "regionId": "reg_muobdlie60d",
+                    "regionName": "Sikasso",
+                    "toCode": "Jama'at Nusrat al-Islam wal-Muslimin"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "scripted-muilfesd-c45bna",
+          "date": "2026-05-28",
+          "title": "Evika Siliņa, the prime minister of Latvia, resigns after the controversy surrounding firing her defense minister following the 2026 drone i",
+          "text": "Evika Siliņa, the prime minister of Latvia, resigns after the controversy surrounding firing her defense minister following the 2026 drone incursions into the Baltic states and Finland situation reaching Latvia.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of Latvia"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Russian Federation"
+              }
+            ],
+            "percent": 90
+          }
+        },
+        {
+          "id": "scripted-muilh008-fcwzbu",
+          "date": "2026-06-22",
+          "title": "Following months of criticism and pressure, Keir Starmer announces his resignation as prime minister of the United Kingdom",
+          "text": "Following months of criticism and pressure, Keir Starmer announces his resignation as prime minister of the United Kingdom and for it to be done on the 20th of July.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "United Kingdom of Great Britain and Northern Ireland"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United Kingdom of Great Britain and Northern Ireland"
+              }
+            ],
+            "percent": 90
+          }
+        },
+        {
+          "id": "scripted-murqasko-v0ca2f",
+          "date": "2026-07-20",
+          "title": "Keir Starmer officially resigns as the Prime Minister of the United Kingdom of Great Britain and Northern Ireland",
+          "text": "Keir Starmer officially resigns as the Prime Minister of the United Kingdom of Great Britain and Northern Ireland.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "scripted_event_fired",
+                "eventId": "scripted-muilh008-fcwzbu"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "United Kingdom of Great Britain and Northern Ireland"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-murqdqw4-2go0",
+              "title": "Andy Burnham, who had just become the Leader of the Labour Party three days before Starmer's resignation, takes charge of the Prime Minister",
+              "text": "Andy Burnham, who had just become the Leader of the Labour Party three days before Starmer's resignation, takes charge of the Prime Minister position. The approval of the Labour Party has seen a rapid rise back once again.",
+              "weight": 1,
+              "impactRows": [
+                {
+                  "type": "leader",
+                  "polity": "United Kingdom of Great Britain and Northern Ireland",
+                  "leader": "Andy Burnham",
+                  "government": ""
+                }
+              ],
+              "impacts": {
+                "polityChanges": [
+                  {
+                    "operation": "update",
+                    "code": "United Kingdom of Great Britain and Northern Ireland",
+                    "stats": {
+                      "leader": "Andy Burnham"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "scripted-muiljqkp-bhjhi9",
+          "date": "2026-07-30",
+          "title": "Morocco–Spain border conflict occurs with 80,000 migrants from Moroccan side trying to cross Spain",
+          "text": "Morocco–Spain border conflict occurs with 80,000 migrants from Moroccan side trying to cross Spain. This causes tensions between Morocco and Spain as it is alleged Morocco has done this due to Spain's warming up with the Polisario front members.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Kingdom of Spain"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Kingdom of Morocco"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Kingdom of Morocco"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Kingdom of Spain"
+              }
+            ],
+            "percent": 70
+          }
+        },
+        {
+          "id": "scripted-1rfxfjk",
+          "date": "2026-08-07",
+          "title": "Mecca Joint Defence Agreement, a trilateral mutual defence pact between the three countries of Saudi Arabia, Pakistan, and Turkey, were sign",
+          "text": "Mecca Joint Defence Agreement, a trilateral mutual defence pact between the three countries of Saudi Arabia, Pakistan, and Turkey, were signed by its respective representatives. Its major point that any attack on one of the members will be met with a similar military response by the members of the pact [Additional notes: Create the institution 'Mecca Joint Defence Agreement'. Saudi Arabia, Pakistan, and Turkey become members of the Mecca Joint Defence Agreement]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Kingdom of Saudi Arabia"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Islamic Republic of Pakistan"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Republic of Türkiye"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of Türkiye"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Islamic Republic of Pakistan"
+              },
+              {
+                "type": "polity_player_controlled",
+                "polityId": "Kingdom of Saudi Arabia"
+              }
+            ],
+            "percent": 90
+          }
+        },
+        {
+          "id": "scripted-hf0smd",
+          "date": "2026-08-20",
+          "title": "Democratic Autonomous Administration of North and East Syria fully integrates into Syria as part of the agreement [Syria annexes Democratic",
+          "text": "Democratic Autonomous Administration of North and East Syria fully integrates into Syria as part of the agreement.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Democratic Autonomous Administration of North and East Syria"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Syrian Arab Republic"
+              },
+              {
+                "type": "polity_subordinate_to",
+                "polityId": "Democratic Autonomous Administration of North and East Syria",
+                "overlordId": "Syrian Arab Republic",
+                "kind": "satellite"
+              },
+              {
+                "type": "scripted_outcome_selected",
+                "eventId": "scripted-muy2kdvl-3bqo9v",
+                "outcomeId": "outcome-muy2mams-uqny"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Syrian Arab Republic"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Democratic Autonomous Administration of North and East Syria"
+              }
+            ],
+            "percent": 100
+          },
+          "impactRows": [
+            {
+              "type": "annex",
+              "polity": "Democratic Autonomous Administration of North and East Syria",
+              "to": "Syrian Arab Republic"
+            }
+          ],
+          "impacts": {
+            "regionTransfers": [
+              {
+                "regionId": "country: Democratic Autonomous Administration of North and East Syria",
+                "regionName": "Democratic Autonomous Administration of North and East Syria",
+                "fromCode": "Democratic Autonomous Administration of North and East Syria",
+                "toCode": "Syrian Arab Republic",
+                "wholeCountry": true
+              }
+            ],
+            "polityChanges": [
+              {
+                "operation": "dissolve",
+                "code": "Democratic Autonomous Administration of North and East Syria"
+              }
+            ]
+          }
+        },
+        {
+          "id": "scripted-muilmqtd-oi8kir",
+          "date": "2026-08-29",
+          "title": "2026 Icelandic European Union membership negotiations referendum, resulting in Icelanders rejecting the referendum",
+          "text": "2026 Icelandic European Union membership negotiations referendum begin.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Republic of Iceland"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of Iceland"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-muobmrtp-5h3q",
+              "title": "Icelanders reject the referendum",
+              "text": "Icelanders reject the referendum.",
+              "weight": 51
+            },
+            {
+              "id": "outcome-muobms4k-rplw",
+              "title": "Icelanders accept the referendum",
+              "text": "Icelanders accept the referendum.",
+              "weight": 49
+            }
+          ]
+        },
+        {
+          "id": "scripted-mwfduwn1-ndm82a",
+          "date": "2026-09-03",
+          "title": "Iran-backed Houthis (Supreme Political Council) launched an offensive against the Saudi-backed Presidential Leadership Council (PLC) mostly",
+          "text": "Iran-backed Houthis (Supreme Political Council) launched an offensive against the Saudi-backed Presidential Leadership Council (PLC) mostly aiming at the south-eastern provinces (Taiz, Mocha and Hanish Islands regions in-game) [Additional notes: Supreme Political Council begins to attack the Republic of Yemen's Taiz, Mocha and Hanish Islands regions in an attempt to take them over. However if Southern Transitional Council still exists, Supreme Political Council will attempt to take over all of the Republic of Yemen by attacking all of it]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Republic of Yemen"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Supreme Political Council"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Republic of Yemen"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Supreme Political Council"
+              }
+            ],
+            "percent": 100
+          }
+        },
+        {
+          "id": "scripted-mvmsreg8-0vy02h",
+          "date": "2026-09-18",
+          "title": "2026 French student protests occur begin due to the massive budget cuts in education and failure to maintain high quality education",
+          "text": "2026 French student protests occur begin due to the massive budget cuts in education and failure to maintain high quality education",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "French Republic"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "French Republic"
+              }
+            ],
+            "percent": 85
+          }
+        },
+        {
+          "id": "scripted-muilnvvh-8fjgx0",
+          "date": "2026-09-20",
+          "title": "2026 Russian legislative election are held and finished",
+          "text": "2026 Russian legislative election are held and finalised",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "any",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Russian Federation"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Russian Federation"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-muocnuhd-k3it",
+              "title": "The United Russia party increases its share of seats and voting percentage from 50 to 58 percent",
+              "text": "The United Russia party increases its share of seats and voting percentage from 50 to 58 percent. It holds a definitive supermajority. The election is however marred by mass allegations of voter fraud and electoral corruption from the incumbent Russian government. Allies congratulate Russia with the result while the West dismisses them as fraudulent. [Update Political chart to UR 58%, CPRF 14%, LDPR 9%, New People 8% and SR 5%, remaining percentage out of a 100% should be assigned to other, if there is any left].",
+              "weight": 5
+            },
+            {
+              "id": "outcome-muocnuos-gs27",
+              "title": "United Russia only manages to get 40 percent of the vote, the lowest since the 2003 Russian legislative election",
+              "text": "United Russia only manages to get 40 percent of the vote, the lowest since the 2003 Russian legislative election. Although United Russia maintains a majority in the State Dumba, the parties behind UR all increase their voting share . The controlled opposition is ever so slowly allowed to manoeuvre freely slightly while the incumbent UR government sees domestic results being reflected in this election. The international community takes note of the result. [Update Political chart to UR 40%, CPRF 25%, LDPR 17%, New People 10% and SR 8%, remaining percentage out of a 100% should be assigned to other, if there is any left].",
+              "weight": 2
+            },
+            {
+              "id": "outcome-muod09fx-7qar",
+              "title": "In a historic (and perhaps surprising) legislative result, United Russia ends up being the second-most voted party in the election, only get",
+              "text": "In a historic (and perhaps surprising) legislative result, United Russia ends up being the second-most voted party in the election, only getting 30 percent of the vote. They were narrowly beaten by CPRF who have gained 31 percent of the vote. They are closely followed behind by LDPR who have gained 20 percent of the vote and New People who have gained 19 percent of the vote (SR loses all votes and becomes irrelevant). There is no clear majority in the State Duma as a result. The international reaction is mostly one of interest in the developing situation while there is some internal panic at Kremlin as now the President becomes vulnerable to criticism regarding how he uses his executive powers. [Update Political chart to CPRF 31%, UR 30%, LDPR 20%, New People 19% and remove SR as a political party completely, remaining percentage out of a 100% should be assigned to other, if there is any left].",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "scripted-muils10x-iy2ofy",
+          "date": "2026-09-23",
+          "title": "Ethiopia faces internal strife as several groups begin the 2026 Ethiopian offensive",
+          "text": "Ethiopia faces internal strife as several groups begin the 2026 Ethiopian offensive. The Ethiopian Peoples' Forces Coalition for Survival led by the Tigray Defense Forces leads the offensive within the country. [Additional notes: Tigray Defense Forces and Federal Democratic Republic of Ethiopia start a war front between each other, Tigray Defense Forces begins to attack]",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Federal Democratic Republic of Ethiopia"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "Tigray People's Liberation Front"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Tigray People's Liberation Front"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Federal Democratic Republic of Ethiopia"
+              }
+            ],
+            "percent": 70
+          }
+        },
+        {
+          "id": "scripted-mvmsxb9y-3lsbh5",
+          "date": "2026-10-01",
+          "title": "The ongoing French student protests massively escalate as the French government begins to crack down on the protests with harsh crowd contro",
+          "text": "The ongoing French student protests massively escalate as the French government begins to crack down on the protests with harsh crowd control measures, riots (along with looting) begin to occur. Alongside students, regular people, amounting to about 800,000 in numbers are participating nation-wide",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "scripted_event_fired",
+                "eventId": "scripted-mvmsreg8-0vy02h"
+              },
+              {
+                "type": "polity_exists",
+                "polityId": "French Republic"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "French Republic"
+              }
+            ],
+            "percent": 100
+          }
+        },
+        {
+          "id": "scripted-mvpwx22g-1qmv4k",
+          "date": "2026-10-05",
+          "title": "Amid major housing protests in the autumn of 2026 and the parliamentary defeat of his relief plans by PP, Vox and Junts, Pedro Sánchez disso",
+          "text": "Amid major housing protests in the autumn of 2026 and the parliamentary defeat of his relief plans by PP, Vox and Junts, Pedro Sánchez dissolves the parliament and calls for the Spanish general election to happen on 29th November 2026.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "Kingdom of Spain"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "Kingdom of Spain"
+              }
+            ],
+            "percent": 75
+          }
+        },
+        {
+          "id": "scripted-mwaz2jso-74l627",
+          "date": "2026-11-03",
+          "title": "2026 United States elections (more informally known as U.S midterms) are held",
+          "text": "2026 United States elections (more informally known as U.S midterms) are held.",
+          "textMode": "generated",
+          "trigger": {
+            "mode": "rules",
+            "operator": "all",
+            "conditions": [
+              {
+                "type": "polity_exists",
+                "polityId": "United States of America"
+              },
+              {
+                "type": "polity_not_player_controlled",
+                "polityId": "United States of America"
+              }
+            ],
+            "percent": 100
+          },
+          "outcomes": [
+            {
+              "id": "outcome-mwaz4b80-fzur",
+              "title": "Democrats win both the U.S Senate and House of Congress with comfortable majorities",
+              "text": "Democrats win both the U.S Senate and House of Congress with comfortable majorities.",
+              "weight": 1
+            },
+            {
+              "id": "outcome-mwaz4cck-8rvn",
+              "title": "A stalemate, Democrats with the House of Congress and Republicans retain the U.S senate despite losing some seats",
+              "text": "A stalemate, Democrats with the House of Congress and Republicans retain the U.S senate despite losing some seats.",
+              "weight": 1
+            },
+            {
+              "id": "outcome-mwaz4cmk-2k12",
+              "title": "Republicans win both the U.S Senate and House of Congress with comfortable majorities",
+              "text": "Republicans win both the U.S Senate and House of Congress with comfortable majorities.",
+              "weight": 1
+            }
+          ]
+        }
+      ],
+      "territoryTempo": 0
+    },
+    "playerFocus": {
+      "enabled": true,
+      "level": "balanced"
+    }
+  },
+  "description": "A year of uncertainty and geopolitical chaos unravels, how will you shape geopolitics in this current day and age?\n\nA refined template based on the Modern Day base template, with the 1st January 2026 start date.",
+  "eyebrow": "Modern: Present Day",
+  "heroSubtitle": "A year of uncertainty and geopolitical chaos unravels, how will you shape geopolitics in this current day and age?",
+  "heroTitle": "Modern Day - 2026",
   "id": "default",
-  "name": "Modern Day",
-  "subtitle": "Base template",
-  "updatedAt": "2026-05-31T10:06:08.381Z"
+  "music": {
+    "loading": [],
+    "game": [],
+    "atWar": [],
+    "battle": [],
+    "volume": {
+      "loading": 0,
+      "game": 0,
+      "atWar": 0,
+      "battle": 0
+    }
+  },
+  "name": "Modern Day - 2026",
+  "subtitle": "A refined template based on the Modern Day base template, with the 1st January 2026 start date.",
+  "coverImageContentType": "image/png",
+  "createdAt": "2026-11-29T01:44:01.318Z",
+  "updatedAt": "2026-11-29T01:44:01.318Z"
 }

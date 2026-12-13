@@ -1,4 +1,5 @@
 /*! Open Historia - actor transition contract shared by desktop and web. AGPL-3.0-or-later. */
+import { sha256 } from "@noble/hashes/sha2.js";
 import { nameKey } from "./nameKey.js";
 
 const record = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -21,8 +22,13 @@ export const actorStamp = game => {
     if (!Array.isArray(former) || former.some(name=>!clean(name) || !nameKey(name) || same(name,country))
         || new Set(former.map(nameKey)).size!==former.length) fail("invalid former controlling actors");
   }
-  const round=Number(game?.round);
   const gameDate=clean(game?.gameDate);
+  // Older scenario copies omitted round entirely. Only infer the opening
+  // round at the unchanged start date, before any recorded actor transition.
+  // Never repair explicit bad round values or missing clocks in advanced saves.
+  const legacyOpening=record(game) && !Object.hasOwn(game,"round") && control===undefined
+    && gameDate===clean(game.startDate) && /^-?\d{4,6}-\d{2}-\d{2}$/.test(gameDate);
+  const round=legacyOpening ? 1 : Number(game?.round);
   if (!Number.isSafeInteger(round) || round<1 || !gameDate) fail("invalid campaign clock");
   return {country,revision,round,gameDate};
 };
@@ -73,15 +79,22 @@ export const assertControlSession=(offered,activeId,game,{explicit=false}={})=>{
 };
 export const assertUnchangedControl=(before,after)=>{
   if (controlRevisionOf(before)!==controlRevisionOf(after)) fail("ordinary write cannot change actor revision");
-  if (before?.playerControl!==undefined && !same(before.country,after?.country)) fail("ordinary write cannot change the controlling government");
+  if (before?.playerControl!==undefined) {
+    if (!same(before.country,after?.country)) fail("ordinary write cannot change the controlling government");
+    const prevFormer = Array.isArray(before.playerControl.formerCountries) ? before.playerControl.formerCountries.map(nameKey) : [];
+    const nextFormer = Array.isArray(after?.playerControl?.formerCountries) ? after.playerControl.formerCountries.map(nameKey) : [];
+    if (prevFormer.length !== nextFormer.length || prevFormer.some((name, index) => name !== nextFormer[index])) {
+      fail("ordinary write cannot change former controlling actors");
+    }
+  }
 };
 export const TRANSITION_BASE_KEYS=Object.freeze(["actions","chat","events","game","colors","world","advisor","intercepts"]);
-export const transitionBaseHashes=async docs=>Object.fromEntries(await Promise.all(TRANSITION_BASE_KEYS.map(async key=>{
+export const transitionBaseHashes=async docs=>Object.fromEntries(TRANSITION_BASE_KEYS.map(key=>{
   if (!Object.hasOwn(docs,key))fail("incomplete transition base");
   const bytes=new TextEncoder().encode(JSON.stringify(docs[key]));
-  const hash=await globalThis.crypto.subtle.digest("SHA-256",bytes);
-  return [key,Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("")];
-})));
+  const hash=sha256(bytes);
+  return [key,Array.from(hash,n=>n.toString(16).padStart(2,"0")).join("")];
+}));
 export const assertTransitionBase=(expected,actual)=>{
   if (!record(expected)||Object.keys(expected).length!==TRANSITION_BASE_KEYS.length
       || TRANSITION_BASE_KEYS.some(key=>expected[key]!==actual[key])) fail("campaign documents changed; reopen the country switch");
@@ -103,6 +116,14 @@ export const actorTransitionSidecars = payload => {
 export const assertActorTransitionRequest = (payload, liveGame) => {
   const sidecars=actorTransitionSidecars(payload);
   const present=Object.hasOwn(sidecars,"advisor");
+  // Between-round work must not advance, restore or transfer control.
+  if (Object.hasOwn(payload,"expectedIdleActor")) {
+    if (present || Object.hasOwn(payload,"expectedActor") || Object.hasOwn(payload,"expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor") || !clean(payload.expectedGameId)) fail("idle actor fence requires an expected campaign and no other actor operation");
+    const before=assertActorStamp(payload.expectedIdleActor,liveGame);
+    assertActorStamp(before,payload.game);
+    assertUnchangedControl(liveGame,payload.game);
+    return;
+  }
   if (Object.hasOwn(payload,"expectedRestoreActor")) {
     if (present || Object.hasOwn(payload,"expectedActor") || Object.hasOwn(payload,"expectedTurnActor") || !clean(payload.expectedGameId)) fail("restore actor fence requires an expected campaign");
     const before=assertActorStamp(payload.expectedRestoreActor,liveGame);

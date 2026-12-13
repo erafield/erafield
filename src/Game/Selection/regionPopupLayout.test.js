@@ -17,7 +17,7 @@ test("floating region card clamps its final visible top and never translates its
   assert.match(source, /window\.addEventListener\("resize", measure\)/);
   assert.doesNotMatch(source, /translateY\(-100%\)/);
   assert.match(geometry, /const preferred = Number\(anchorY\) - height - 1;/);
-  assert.match(source, /const pointerAligned = [\s\S]*?Math\.abs\(popupTop \+ popupBodyHeight \+ pointerHeight - screenPos\.y\) <= 12;/);
+  assert.match(source, /const pointerAligned = [\s\S]*?Math\.abs\(popupTop \+ popupBodyHeight \+ pointerHeight - screenPos\.y\) <= 12\s*&& \(!PRIVATE_BUILD \|\| \(screenPos\.x >= popupLeft \+ 8 && screenPos\.x <= popupLeft \+ POPUP_WIDTH - 8\)\);/);
   assert.match(source, /\{pointerAligned && \(/, "never draw an arrow unrelated to the clicked point");
 });
 

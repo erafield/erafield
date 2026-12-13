@@ -163,7 +163,7 @@ test("the editor looks for the same mark the preparation writes", () => {
 });
 
 test("every installer packs the generator", () => {
-  const packageJson = JSON.parse(read("../package.json"));
+  const packageJson = JSON.parse(read("../docs/upstream-packaging/package.json"));
   assert.ok(packageJson.build.files.includes("fmg/dist/**"));
   // Every electron-builder config the branch has: the multiplayer one is not on every branch.
   const configs = fs.readdirSync(new URL("../", import.meta.url)).filter((name) => /^electron-builder\..+\.yml$/.test(name));
@@ -202,11 +202,11 @@ test("a release workflow fetches the generator before it builds, and stops when 
 test("the server serves the generator from the folder the installers pack", () => {
   const server = read("./server.js");
   assert.match(server, /const fmgDistDir = path\.join\(__dirname, "\.\.\/fmg\/dist"\);/);
-  const mount = server.slice(server.indexOf("if (fs.existsSync(fmgDistDir)) {"), server.indexOf("if (fs.existsSync(fmgDistDir)) {") + 600);
+  const mount = server.slice(server.indexOf("if (fmgAvailable) {"), server.indexOf("if (fmgAvailable) {") + 600);
   const files = mount.indexOf("app.use(\"/fmg\", express.static(fmgDistDir));");
   const missing = mount.indexOf("res.status(404)");
   assert.ok(files > 0, "the folder is served");
   // A file the copy leaves out must not be answered with the app's own page.
   assert.ok(missing > files, "and what it does not hold is a 404, after the files");
-  assert.ok(server.indexOf("if (fs.existsSync(fmgDistDir)) {") < server.indexOf("express.static(distDir)"), "before the app's own files and the SPA fallback");
+  assert.ok(server.indexOf("if (fmgAvailable) {") < server.indexOf("express.static(distDir)"), "before the app's own files and the SPA fallback");
 });

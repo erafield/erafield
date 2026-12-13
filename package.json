@@ -1,5 +1,5 @@
 {
-  "name": "open-historia",
+  "name": "erafield",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "version": "0.0.0",
@@ -8,28 +8,24 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
-    "dev": "vite",
-    "dev:web": "node scripts/seed-web-defaults.mjs && node scripts/stage-map-assets.mjs public --missing-only && vite --mode web",
-    "build": "vite build",
-    "build:web": "node scripts/seed-web-defaults.mjs && vite build --mode web --outDir dist-web --emptyOutDir && node scripts/stage-map-assets.mjs dist-web",
-    "build:android": "node scripts/seed-web-defaults.mjs && vite build --mode android --outDir dist-android --emptyOutDir",
+    "dev": "node scripts/erafield-legacy-command.mjs",
+    "dev:web": "node scripts/erafield-legacy-command.mjs",
+    "build": "node scripts/erafield-compile-desktop.mjs",
+    "build:web": "node scripts/erafield-web-preview.mjs --build",
+    "build:android": "node scripts/erafield-legacy-command.mjs",
     "build:wiki": "node scripts/build-wiki.mjs",
     "wiki:check": "node scripts/check-wiki-freshness.mjs",
     "wiki:preview": "node scripts/build-wiki.mjs && node scripts/build-wiki-preview.mjs",
-    "build:site": "node scripts/build-wiki.mjs && node scripts/seed-web-defaults.mjs && vite build --mode web --base /play/ --outDir dist-web --emptyOutDir && node scripts/stage-map-assets.mjs dist-web && node scripts/assemble-site.mjs",
+    "build:site": "node scripts/erafield-legacy-command.mjs",
     "lint": "eslint .",
-    "preview": "vite preview",
-    "preview:web": "vite preview --outDir dist-web",
-    "preview:site": "vite preview --outDir dist-site",
+    "preview": "node scripts/erafield-legacy-command.mjs",
+    "preview:web": "node scripts/erafield-web-preview.mjs --serve",
+    "preview:site": "node scripts/erafield-legacy-command.mjs",
     "test": "node --test \"server/**/*.test.js\" \"src/**/*.test.js\"",
     "electron": "electron .",
-    "dist:win": "node scripts/stamp-channel.mjs stable && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --win",
-    "dist:mac": "node scripts/stamp-channel.mjs stable && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --mac",
-    "dist:linux": "node scripts/stamp-channel.mjs stable && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --linux",
-    "dist:win:beta": "node scripts/stamp-channel.mjs beta && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --win --config electron-builder.beta.yml",
-    "dist:mac:beta": "node scripts/stamp-channel.mjs beta && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --mac --config electron-builder.beta.yml",
-    "dist:linux:beta": "node scripts/stamp-channel.mjs beta && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --linux --config electron-builder.beta.yml",
-    "dist:win:multiplayer": "node scripts/stamp-channel.mjs multiplayer && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --win --config electron-builder.multiplayer.yml"
+    "dist:win": "node scripts/erafield-package.mjs --win",
+    "package:check": "node scripts/erafield-package.mjs --check",
+    "package:prepare": "node scripts/erafield-package.mjs --prepare"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.1",
@@ -94,42 +90,59 @@
     "electron": "^44.0.0",
     "electron-builder": "^26.15.3"
   },
-  "main": "electron/bootstrap.cjs",
+  "main": "electron/erafieldDesktopMain.cjs",
   "build": {
-    "appId": "io.github.arkniem.openhistoria",
-    "productName": "Open Historia",
+    "appId": "io.github.erafield.erafield",
+    "productName": "erafield",
+    "executableName": "erafield",
+    "asar": true,
+    "npmRebuild": false,
+    "publish": null,
+    "beforePack": "./scripts/erafield-before-pack.cjs",
+    "directories": {
+      "output": "release-erafield",
+      "buildResources": "build-erafield"
+    },
     "files": [
       "LICENSE",
+      "ERAFIELD_IMPORT.md",
+      "docs/ERAFIELD_UPSTREAM_RECONCILIATION.md",
       "dist/**",
       "!dist/screenshots/**",
       "!dist/screenshot.png",
+      "!dist/engine.html",
+      "!dist/assets/**/*.pmtiles",
+      "!dist/assets/**/*.geojson",
+      "!dist/assets/cities-seed.json",
       "server/**",
       "!server/data/**",
       "!server/**/*.test.js",
-      "electron/**",
-      "!electron/speech/*.{cs,swift,plist}",
-      "scripts/fetch-map-assets.mjs",
+      "electron/erafieldDesktopMain.cjs",
+      "electron/erafieldDesktopRuntime.cjs",
+      "electron/erafieldDesktopGate.cjs",
+      "electron/erafieldDesktopBoot.cjs",
+      "electron/erafieldDesktopProfile.cjs",
+      "electron/erafieldDesktopShell.cjs",
+      "electron/erafieldDesktopGeography.mjs",
+      "electron/erafieldRendererIdentity.mjs",
+      "electron/erafieldAccountStatusBridge.mjs",
+      "electron/erafieldAccountStatusPreload.cjs",
+      "electron/erafieldAccountSignInDialog.mjs",
+      "electron/erafieldAccountSignInPreload.cjs",
+      "electron/erafieldAccountSignIn.html",
+      "electron/erafieldNativeContentBridge.mjs",
+      "src/runtime/erafieldAccountController.js",
+      "electron/erafield-desktop-geography.json",
+      "electron/zoomKeys.cjs",
+      "scripts/erafield-desktop-assets.mjs",
       "scripts/map-assets.json",
+      "docs/third-party/Overture-physical-PROVENANCE.md",
+      "docs/third-party/PMTiles-4.4.0-PROVENANCE.md",
       "fmg/dist/**",
+      "build-erafield/icon.png",
       "package.json",
       "!**/*.map"
     ],
-    "asarUnpack": [
-      "scripts/**",
-      "electron/speech/**"
-    ],
-    "afterPack": "./scripts/mac-adhoc-sign.cjs",
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://github.com/Open-Historia/open-historia/releases/download/desktop-stable",
-        "channel": "latest"
-      }
-    ],
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
     "win": {
       "target": [
         {
@@ -139,8 +152,8 @@
           ]
         }
       ],
-      "icon": "public/icon-512.png",
-      "artifactName": "Open-Historia-Setup-${os}.${ext}"
+      "icon": "build-erafield/icon.png",
+      "artifactName": "erafield-setup.${ext}"
     },
     "nsis": {
       "differentialPackage": false,
@@ -149,51 +162,21 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Open Historia",
-      "artifactName": "Open-Historia-Setup.${ext}"
-    },
-    "mac": {
-      "target": [
-        {
-          "target": "zip",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ],
-      "icon": "public/icon-512.png",
-      "category": "public.app-category.strategy-games",
-      "extendInfo": {
-        "NSMicrophoneUsageDescription": "The Advisor's microphone turns what you say into a message.",
-        "NSSpeechRecognitionUsageDescription": "The Advisor's microphone uses macOS's speech recognition to turn what you say into a message. It runs on this Mac where macOS can; otherwise Apple recognises it."
-      },
-      "artifactName": "Open-Historia-mac-${arch}.${ext}"
-    },
-    "linux": {
-      "maintainer": "Arkniem <nichojkrol@gmail.com>",
-      "target": [
-        {
-          "target": "AppImage",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "public/icon-512.png",
-      "category": "Game",
-      "artifactName": "Open-Historia-${arch}.${ext}"
+      "shortcutName": "erafield",
+      "artifactName": "erafield-setup.${ext}",
+      "include": "build-erafield/installer.nsh",
+      "installerIcon": "build-erafield/installer.ico",
+      "uninstallerIcon": "build-erafield/installer.ico",
+      "runAfterFinish": false,
+      "deleteAppDataOnUninstall": false,
+      "license": "LICENSE"
     }
   },
   "overrides": {
     "react-map-gl": {
       "maplibre-gl": "$maplibre-gl"
     }
-  }
+  },
+  "description": "erafield - a living world across time.",
+  "author": "erafield"
 }

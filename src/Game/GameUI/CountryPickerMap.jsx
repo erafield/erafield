@@ -20,6 +20,7 @@ import { bundledFlagUrl, flagImageUrlFromGid, gidToAlpha2 } from "../../runtime/
 import { loadRegionLabelGeometry } from "../../runtime/countryLabels.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { isBrowserOnline } from "../../runtime/networkStatus.js";
+import { remoteMapsAvailable } from "../../runtime/privateBuild.js";
 import { SCREEN_HEIGHT, isTouchPrimary, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { createPickerHover } from "./countryPickerHover.js";
@@ -135,7 +136,7 @@ const parseGeoJSONFeatures = (geojson, { stock = false } = {}) => {
     if (props.id != null) feature.setId(String(props.id));
     // The stock tile carries the modern country as `owner`; resolve it from the
     // GADM code the way the seed did, so the playable set matches by name.
-    if (stock) feature.set("owner", toCountryName(props.gid0) || props.owner || null);
+    if (stock && feature.get("owner") == null) feature.set("owner", toCountryName(props.gid0) || null);
     else if (feature.get("owner") == null) feature.set("owner", props.gid0 || props.owner || null);
     if (feature.get("typeId") == null) feature.set("typeId", "land");
     const geometry = feature.getGeometry();
@@ -183,7 +184,7 @@ const buildBaseLayer = (customBackground) => {
   }
   // No network at all: the game's bundled relief (public/offline-relief), dimmed
   // toward the dark canvas, instead of tile requests that can only fail.
-  if (!isBrowserOnline()) {
+  if (!remoteMapsAvailable(isBrowserOnline())) {
     return new TileLayer({ source: new XYZ({ url: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3, wrapX: false }), opacity: 0.4 });
   }
   return new TileLayer({ source: new XYZ({ url: ESRI_OCEAN_TILES, maxZoom: 13, wrapX: false }), opacity: 0.6 });
@@ -218,6 +219,7 @@ const CountryPickerMap = ({
   // Null means the scenario draws on ESRI, and so does this map.
   customBackground = null,
   onPickDefault = null,
+  selectedCountryCode = undefined,
   colors = null,
   playGameId = null,
   // The scripted-event region picker (ScriptedRegionPicker.jsx): its own line
@@ -241,6 +243,8 @@ const CountryPickerMap = ({
   // the one whose row of the list is pointed at (countryPickerHover.js has who
   // wins). Made with the map, whose region layer it repaints.
   const hoverRef = useRef(null);
+  const selectedCountryRef = useRef(selectedCountryCode);
+  useEffect(()=>{ selectedCountryRef.current=selectedCountryCode; layerRef.current?.changed(); },[selectedCountryCode]);
   const hoveredRegionRef = useRef(null);
   const playableCodesRef = useRef(new Set());
   const colorPaletteRef = useRef(null);
@@ -425,6 +429,7 @@ const CountryPickerMap = ({
       const code = feature.get("owner") || feature.get("gid0");
       const isPlayable = code && playableCodesRef.current.has(code);
       const isHovered = code === hover.code;
+      const isSelected = code && code === selectedCountryRef.current;
 
       if (!isPlayable) {
         return new Style({
@@ -442,6 +447,7 @@ const CountryPickerMap = ({
         fill: new Fill({
           color: isHovered ? "rgba(255, 255, 255, 0.48)" : baseFill,
         }),
+        ...(isSelected ? { stroke: new Stroke({color:"#D4B46A",width:2}) } : {}),
       });
     };
     layer.setStyle(styleFn);
@@ -708,6 +714,7 @@ const CountryPickerMap = ({
             <button
               type="button"
               className="oh-tap-row"
+              aria-pressed={selectedCountryCode === undefined ? undefined : selectedCountryCode === ""}
               onClick={onPickDefault}
               style={{
                 alignItems: "center",
@@ -756,6 +763,7 @@ const CountryPickerMap = ({
                 key={c.code}
                 type="button"
                 className="oh-tap-row"
+                aria-pressed={selectedCountryCode === undefined ? undefined : c.code === selectedCountryCode}
                 onClick={() => onPickCountry(c.code)}
                 // Pointing at a row lights its country on the map, with the
                 // pointer or with the keyboard focus, and leaving it puts it out

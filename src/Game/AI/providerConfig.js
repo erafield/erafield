@@ -1,4 +1,5 @@
 /*! Open Historia — portions (reasoning-effort toggle persistence) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { logDebugEvent, logSettingMessage, setDebugLogContext } from "../../runtime/debugLog.js";
 import { SHARED_GAME_NEEDS_AI_MESSAGE, SHARED_GAME_AGENT_MESSAGE, entryStatus } from "./fallbackRunner.js";
 import { FORMER_TASK_KEYS, readUnderTaskKey } from "./formerTaskKeys.js";
@@ -92,7 +93,7 @@ export const AGENT_KINDS = Object.freeze(["skip", "advisor", "diplomacy", "gameM
 // The provider choices a build can offer. Without a local server (the web
 // build, the Android app) an Agent Connection could never be answered.
 export const providerOptionsFor = ({ localServer }) =>
-    PROVIDER_OPTIONS.filter((option) => localServer || option.value !== AGENT_PROVIDER);
+    PROVIDER_OPTIONS.filter((option) => (localServer && !PRIVATE_BUILD) || option.value !== AGENT_PROVIDER);
 
 // Whether an entry answers this call at all (fallbackRunner `serves`). An Agent
 // entry answers only what the player started, of a kind it ticks, while it is
@@ -104,7 +105,7 @@ export const providerOptionsFor = ({ localServer }) =>
 // (Use API key).
 export function entryServesCall(entry, { agentKind = "", spender = "", requestKind = "", sharedGame = false, skipPassedOn = false } = {}) {
     if (entry?.provider !== AGENT_PROVIDER) return true;
-    if (entry.paused === true || sharedGame) return false;
+    if (PRIVATE_BUILD || entry.paused === true || sharedGame) return false;
     // The game's own follow-up to a skip (a first stat-sheet reading as it
     // lands) is still the skip the player started; anything else in the
     // background has nobody at the terminal.
@@ -237,8 +238,8 @@ function getProviderField(provider, field) {
 // pick tries that Fallback entry first, then the list from the top. Keys
 // outside this list still work — they just always start at the top.
 export const AI_TASK_ROUTING = [
-    { key: "jumpForward", label: "Time skip", hint: "Strongest model — the main simulation call", group: "Simulation" },
-    { key: "autoJumpForward", label: "Auto time skip", hint: "Strongest model — the main simulation call", group: "Simulation" },
+    { key: "jumpForward", label: "Time skip", hint: "Strongest model - the main simulation call", group: "Simulation" },
+    { key: "autoJumpForward", label: "Auto time skip", hint: "Strongest model - the main simulation call", group: "Simulation" },
     // The time skip itself does the work of the curator, the three directors,
     // the projects pass and every spy intercept below, and their own picks are
     // not used for it. This task is a Scene's map check: the directors and the
@@ -1066,6 +1067,7 @@ export function removeEntry(id) {
     dropTaskPicksFor([id]);
     fallbackStateStore.set(id, null);
     logDebugEvent("setting", `Fallback list: removed ${describeEntry(removed.model, connectionName(removed.connectionId))}.`);
+    notifyFallbackChange();
     return true;
 }
 
@@ -1097,6 +1099,7 @@ export function clearFallbackList() {
     dropTaskPicksFor(ids);
     for (const id of ids) fallbackStateStore.set(id, null);
     logDebugEvent("setting", `Fallback list cleared: ${ids.length} entr${ids.length === 1 ? "y" : "ies"} removed.`);
+    notifyFallbackChange();
     return ids.length;
 }
 
@@ -1137,25 +1140,85 @@ export function setTaskPick(taskKey, entryId) {
     notifyFallbackChange();
 }
 
+// Workbench snapshot includes only routing identities, labels and picks, never keys.
+const projectTaskRouting = (entries,picks) => {
+    const readPick=key=>{const pick=readUnderTaskKey(picks,key);return typeof pick==="string"?pick:"";};
+    return AI_TASK_ROUTING.map(task=>{
+        const {preferredEntryId,implicit}=resolveTaskFallbackEntries(task.key,entries,readPick);
+        const explicit=readPick(task.key);
+        const explicitEntryId=entries.some(e=>e.id===explicit)?explicit:"";
+        return {...task,explicitEntryId,effectiveEntryId:preferredEntryId||entries[0]?.id||"",mode:preferredEntryId?(implicit?"inherited":"explicit"):"default",inheritedFrom:INHERITED_TASK_PICKS[task.key]||""};
+    });
+};
+function readTaskRoutingState(){
+    ensureMigrated();
+    const entries=getResolvedFallbackList().map(({id,label,connectionId,model,provider})=>({id,label,connectionId,model,provider}));
+    const stored=typeof localStorage==="undefined"?null:localStorage.getItem(TASK_PICKS_KEY);
+    let picks={},valid=true;
+    try{picks=stored===null?{}:JSON.parse(stored);valid=Boolean(picks&&typeof picks==="object"&&!Array.isArray(picks));}catch{valid=false;}
+    const version=JSON.stringify([getFallbackList().map(({id,connectionId,model})=>({id,connectionId,model})),entries,stored]);
+    return {snapshot:{entries,tasks:projectTaskRouting(entries,valid?picks:{}),version,valid},picks,valid};
+}
+export function getTaskRoutingSnapshot(){return readTaskRoutingState().snapshot;}
+
+// Build the complete change against the same authoritative resolution helper
+// used by the runner. No writes or generation during review.
+function prepareTaskRoutingBatch(changes,{expectedVersion}={}){
+    if(typeof localStorage==="undefined")throw new Error("Task routing storage is unavailable.");
+    const {snapshot,picks:raw,valid}=readTaskRoutingState();
+    if(!valid)throw new Error("Invalid stored task routing.");
+    if(typeof expectedVersion!=="string"||expectedVersion!==snapshot.version)throw new Error("Configuration changed. Review again.");
+    if(!Array.isArray(changes)||!changes.length||changes.length>AI_TASK_ROUTING.length)throw new Error("Invalid task routing selection.");
+    const keys=new Set(snapshot.tasks.map(t=>t.key)),ids=new Set(snapshot.entries.map(e=>e.id)),seen=new Set();
+    for(const change of changes){
+        if(!change||!keys.has(change.key)||seen.has(change.key)||typeof change.entryId!=="string"||(change.entryId&&!ids.has(change.entryId)))throw new Error("Invalid task or model entry.");
+        seen.add(change.key);
+    }
+    const picks={...raw};
+    for(const {key,entryId} of changes){
+        if(entryId)picks[key]=entryId;else delete picks[key];
+        if(FORMER_TASK_KEYS[key])delete picks[FORMER_TASK_KEYS[key]];
+    }
+    const projected=projectTaskRouting(snapshot.entries,picks);
+    const effects=projected.flatMap((after,i)=>{
+        const before=snapshot.tasks[i],direct=seen.has(after.key);
+        return direct||before.effectiveEntryId!==after.effectiveEntryId||before.mode!==after.mode?[{key:after.key,direct,before,after}]:[];
+    });
+    return {snapshot,picks,effects};
+}
+export function previewTaskRoutingBatch(changes,options){return prepareTaskRoutingBatch(changes,options).effects;}
+// One canonical localStorage write for the batch. Optimistic UI freshness,
+// not a cross-tab distributed transaction.
+export function applyTaskRoutingBatch(changes,options){
+    const {snapshot,picks}=prepareTaskRoutingBatch(changes,options);
+    writeJsonSetting(TASK_PICKS_KEY,picks);
+    for(const {key,entryId} of changes){
+        const task=snapshot.tasks.find(t=>t.key===key),entry=snapshot.entries.find(e=>e.id===entryId);
+        logDebugEvent("setting",entry?task.label+" tries "+entry.label+" first.":task.label+" clears its explicit pick.");
+    }
+    notifyFallbackChange();
+    return true;
+}
+
 // Resolve the effective starting entry for a task without mutating the player's
 // stored Fallback list. A task in INHERITED_TASK_PICKS with no dedicated choice
 // starts at its related task's pick (Political World verification at
 // generation's, a group chat at Leader chat's, the Advisor Report at the stat
 // sheet's); a dedicated pick still wins.
 // All other tasks keep Beta's ordinary Fallback-list behavior.
-export function resolveTaskFallbackEntries(taskKey, sourceEntries = null) {
+export function resolveTaskFallbackEntries(taskKey, sourceEntries = null, readPick = getTaskPick) {
     const key = String(taskKey ?? "").trim();
     const entries = Array.isArray(sourceEntries) ? [...sourceEntries] : getResolvedFallbackList();
     if (!key || entries.length === 0) return { entries, preferredEntryId: "", implicit: false };
 
-    const explicitPick = getTaskPick(key);
+    const explicitPick = readPick(key);
     if (explicitPick && entries.some((entry) => entry.id === explicitPick)) {
         return { entries, preferredEntryId: explicitPick, implicit: false };
     }
 
     const inheritedFrom = Object.hasOwn(INHERITED_TASK_PICKS, key) ? INHERITED_TASK_PICKS[key] : "";
     if (inheritedFrom) {
-        const inheritedPick = getTaskPick(inheritedFrom);
+        const inheritedPick = readPick(inheritedFrom);
         if (inheritedPick && entries.some((entry) => entry.id === inheritedPick)) {
             return { entries, preferredEntryId: inheritedPick, implicit: true };
         }

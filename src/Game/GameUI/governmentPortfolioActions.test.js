@@ -5,7 +5,7 @@ const read = (name) => fs.readFileSync(new URL(name, import.meta.url), "utf8");
 const actions = read("./actions.jsx");
 test("the shared Actions/Projects panel is widened but bounded to the available viewport", () => {
   assert.match(actions, /className="oh-government-portfolio"/);
-  assert.match(actions, /width: "min\(35rem, calc\(100vw - 1rem\)\)"/);
+  assert.match(actions, /width: PRIVATE_BUILD[\s\S]*? : "min\(35rem, calc\(100vw - 1rem\)\)"/);
   assert.match(actions, /boxSizing: "border-box"/);
   assert.match(actions, /className="oh-government-scroll"[\s\S]*?overflowY: "auto"/);
   assert.match(actions, /<PanelResizeHandle panelRef=\{panelRef\}/);
@@ -13,12 +13,12 @@ test("the shared Actions/Projects panel is widened but bounded to the available 
 });
 test("submitted action disclosure renders the exact original text and keeps edit/delete/overdue accessible", () => {
   const card = actions.slice(actions.indexOf("const ActionItem ="), actions.indexOf("// The caret of every collapsible part"));
-  assert.match(card, /const \[expanded, setExpanded\] = React.useState\(false\)/);
+  assert.match(card, /const \[expanded, setExpanded\] = React.useState\(inspector\)/);
   assert.match(card, /buildActionDisplayText\(normalized\)/);
-  assert.match(card, /className="oh-order-body" data-expanded=\{expanded\}[\s\S]*?\{label\}/);
+  assert.match(card, /className="oh-order-body" data-expanded=\{expanded\}[\s\S]*?\{PRIVATE_BUILD \? <OrderFormattedText text=\{label\} \/> : label\}/);
   assert.match(card, /aria-expanded=\{expanded\}/);
   assert.match(card, /data-action-edit="true"/);
-  assert.match(card, /disabled=\{Boolean\(editBlock\)\}/);
+  assert.match(card, /disabled=\{Boolean\(editBlock\) \|\| editingElsewhere\}/);
   assert.match(card, /onClick=\{onDelete\} disabled=\{locked\}/);
   assert.match(card, /\{normalized.overdue &&/);
   assert.match(card, /refusal\?\.note/);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PREPARED_MARK, checkFmgAvailable, isFmgIndexPage } from "./fmgDriver.js";
+import { PREPARED_MARK, FMG_BRIDGE_MARK, checkFmgAvailable, isFmgIndexPage } from "./fmgDriver.js";
 
 const page = (status, body) => async (url, init) => {
   page.calls.push({ url, init });
@@ -10,7 +10,7 @@ page.calls = [];
 
 // The generator's page as the game ships it: its own title, and the mark the
 // preparation writes first in <head> (scripts/fmg-vendor.mjs).
-const prepared = `<!DOCTYPE html><html><head><!-- ${PREPARED_MARK} (scripts/fmg-vendor.mjs) --><title>Azgaar's Fantasy Map Generator</title></head></html>`;
+const prepared = `<!DOCTYPE html><html><head><!-- ${PREPARED_MARK} (scripts/fmg-vendor.mjs) --><!-- ${FMG_BRIDGE_MARK} --><script src="erafield-bridge.js"></script><title>Azgaar's Fantasy Map Generator</title></head></html>`;
 // The same page as its author publishes it, which reports to his analytics.
 const asPublished = "<!DOCTYPE html><html><head><title>Azgaar's Fantasy Map Generator</title><script async src=\"https://www.googletagmanager.com/gtag/js?id=G-X\"></script></head></html>";
 
@@ -19,6 +19,10 @@ test("the generator counts as available only when /fmg/ serves the game's prepar
   assert.equal(await checkFmgAvailable(page(200, prepared)), true);
   assert.equal(page.calls[0].url, "/fmg/index.html");
   assert.equal(page.calls[0].init.cache, "no-store");
+});
+
+test("the old marker alone is not sufficient for the static bridge", async () => {
+  assert.equal(await checkFmgAvailable(page(200, prepared.replace(FMG_BRIDGE_MARK, "old preparation"))), false);
 });
 
 test("the generator as published, left in a folder by an older checkout, is not run", async () => {

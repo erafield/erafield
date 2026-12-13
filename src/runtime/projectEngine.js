@@ -113,6 +113,24 @@ const finite = (value) => {
   return Number.isFinite(number) ? number : NaN;
 };
 const round2 = (value) => Math.round(value * 100) / 100;
+// The canonical public payment is a Number encoding whole USD cents. Test
+// the encoding's round trip, not the floating-point error of multiplying it
+// by 100. At large magnitudes two neighboring cents may encode as the same
+// Number; those are not uniquely recoverable and must still be refused.
+export const projectCumulativeMinor = (value) => {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  let cents = Math.round(value * 100);
+  // Near the safe-integer boundary the multiplication can round to an
+  // adjacent cent. Recover only the candidate that encodes back exactly.
+  if (cents / 100 !== value) {
+    if ((cents - 1) / 100 === value) cents -= 1;
+    else if ((cents + 1) / 100 === value) cents += 1;
+  }
+  if (!Number.isSafeInteger(cents) || cents < 0 || cents / 100 !== value
+    || (cents > 0 && (cents - 1) / 100 === value)
+    || (cents + 1) / 100 === value) return null;
+  return cents;
+};
 // Projects pay daily, but their public paid-to-date value is in cents. Rounding
 // that value on EVERY day used to discard the fractional cents forever: a
 // $1/month project recorded $0.90 after 30 fully paid days. Carry the sub-cent
@@ -132,7 +150,8 @@ const bookProjectPayment = (project, paid, cash = null, loanMinor = 0) => {
     throw new RangeError("Project payment remainder is invalid.");
   }
   let booked, remainder;
-  if (cash === null) {
+  const cap = dailyCeilingMinor(project.plan);
+  if (cash === null && cap === null) {
     const accrued = prior + carry + paid;
     booked = round2(accrued);
     remainder = accrued - booked;
@@ -141,19 +160,23 @@ const bookProjectPayment = (project, paid, cash = null, loanMinor = 0) => {
     // receipt. Round only the ordinary payment plus its existing carry, then
     // bound that increment by the actual remaining liquid cents. A loan-only
     // day must not convert a previous fractional carry into a new cash debit.
-    const first = Math.round(prior * 100);
-    if (!Number.isSafeInteger(first) || first < 0 || !Number.isSafeInteger(loanMinor) || loanMinor < 0) {
+    const first = projectCumulativeMinor(project.spent === undefined ? 0 : project.spent);
+    if (first === null || !Number.isSafeInteger(loanMinor) || loanMinor < 0) {
       throw new RangeError("Treasury: Project payment cannot reconcile to exact cents.");
     }
     const ordinary = Math.max(0, paid - loanMinor / 100);
     const accrued = carry + ordinary;
     const rounded = ordinary === 0 ? 0 : Math.max(0, Math.round(accrued * 100));
     if (!Number.isSafeInteger(rounded)) throw new RangeError("Treasury: Project payment exceeds exact cents.");
-    const increment = BigInt(rounded) > cash ? cash : BigInt(rounded);
+    if (cap !== null && loanMinor > cap) throw new Error("Project credit exceeds authorized daily expenditure.");
+    const available = cash === null ? BigInt(Number.MAX_SAFE_INTEGER) : cash;
+    const authorized = cap === null ? available : BigInt(cap - loanMinor);
+    const limit = available < authorized ? available : authorized;
+    const increment = BigInt(rounded) > limit ? limit : BigInt(rounded);
     const exact = BigInt(first) + BigInt(loanMinor) + increment;
     if (exact > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("Treasury: Project payment exceeds exact cents.");
     booked = Number(exact) / 100;
-    if (Math.round(booked * 100) !== Number(exact)) throw new RangeError("Treasury: Project payment cannot represent exact cents.");
+    if (projectCumulativeMinor(booked) !== Number(exact)) throw new RangeError("Treasury: Project payment cannot represent exact cents.");
     remainder = accrued - Number(increment) / 100;
   }
   if (!Number.isFinite(booked) || booked < 0 || !Number.isFinite(remainder) || Math.abs(remainder) > 0.00500001) {
@@ -414,7 +437,7 @@ export const normalizeProjectEffect = (value, { scale = "once", benefitVersion, 
 // A list of effects as a plan keeps it: each bounded, a stat or a relation said
 // twice summed and bounded again, at most `most` of them, at most
 // STRUCTURES_MOST structures, one unit type and TERRITORY_MOST regions.
-export const normalizeProjectEffects = (list, { scale = "once", most = scale === "once" ? EFFECTS_MOST : YIELDS_MOST, benefitVersion, customPrecision = false } = {}) => {
+export const normalizeProjectEffects = (list, { scale = "once", most = scale === "once" ? EFFECTS_MOST : YIELDS_MOST, benefitVersion, customPrecision = false, onCapacityExceeded = null } = {}) => {
   const out = [];
   let structures = 0;
   let unitTypes = 0;
@@ -434,10 +457,45 @@ export const normalizeProjectEffects = (list, { scale = "once", most = scale ===
     if (effect.type === "structure" && (structures += 1) > STRUCTURES_MOST) continue;
     if (effect.type === "unitType" && (unitTypes += 1) > 1) continue;
     if (effect.type === "territory" && (territory += 1) > TERRITORY_MOST) continue;
-    if (out.length >= most) break;
+    if (out.length >= most) {
+      onCapacityExceeded?.();
+      break;
+    }
     out.push(effect);
   }
   return out;
+};
+
+// Inspect raw non-event Project proposals BEFORE normalization discards a
+// distinct effect beyond the native list capacity. Use the same normalizer
+// (including legitimate duplicate merging), not a competing counting rule.
+// Refuse the whole batch: a cancel and differently named replacement may be
+// dependent, and neither should take effect if the replacement loses benefits.
+// Saved plans and event normalization keep their existing bounded behavior.
+export const assertProjectOpsEffectCapacity = (ops) => {
+  for (const raw of asArray(ops)) {
+    if (!isRecord(raw)) continue;
+    const kind = asText(raw.op || raw.action).toLowerCase();
+    const source = kind === "create" ? (isRecord(raw.project) ? raw.project : raw)
+      : kind === "update" ? (raw.patch ?? raw.project ?? raw) : null;
+    const plan = source?.plan;
+    if (!isRecord(plan)) continue;
+    const name = asText(source.name || raw.name || source.title || raw.title || raw.projectId || raw.id, 120) || "Unnamed Project";
+    const refuse = (label, most) => () => {
+      throw new Error(`Project "${name}" has too many ${label} (maximum ${most}). No Project changes in this batch were applied. Revise the plan before replacing existing work.`);
+    };
+    const benefitVersion = plan.benefitVersion === PROJECT_BENEFIT_VERSION ? PROJECT_BENEFIT_VERSION : undefined;
+    normalizeProjectEffects(plan.effects, {
+      scale: "once", benefitVersion, customPrecision: true,
+      onCapacityExceeded: refuse("completion effects", EFFECTS_MOST),
+    });
+    if (plan.ongoing === true || plan.ongoing === "true") {
+      normalizeProjectEffects(plan.yields, {
+        scale: "month", customPrecision: true,
+        onCapacityExceeded: refuse("monthly yields", YIELDS_MOST),
+      });
+    }
+  }
 };
 
 // ---- the plan -----------------------------------------------------------------
@@ -478,6 +536,16 @@ export const normalizePlanMilestones = (list) => {
 
 // A plan as a project keeps it, held to the engine's absolute bounds; null for
 // no plan. What is bounded against the owner's own budget is boundPlanForOwner.
+// Exact constant-2026 USD cents. Omission is uncapped; zero is a real
+// expenditure prohibition. This field is not an AI estimate.
+export const normalizeProjectMonthlyCeiling = value => {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error("Invalid Project monthly expenditure ceiling.");
+  return value;
+};
+const dailyCeilingMinor = plan => Object.hasOwn(plan ?? {}, "monthlyCeilingMinor")
+  ? Math.floor(normalizeProjectMonthlyCeiling(plan.monthlyCeilingMinor) / DAYS_PER_MONTH)
+  : null;
+
 export const normalizeProjectPlan = (value, { proposal = false } = {}) => {
   if (!isRecord(value)) return null;
   const days = finite(value.durationDays ?? value.days ?? value.duration);
@@ -501,6 +569,8 @@ export const normalizeProjectPlan = (value, { proposal = false } = {}) => {
     ...(benefitVersion ? { benefitVersion } : {}),
     durationDays: Math.round(within(days, DURATION_LEAST, DURATION_MOST)),
     monthlyCost: Number.isFinite(cost) && cost > 0 ? Math.min(cost, 1e15) : 0,
+    ...(Object.hasOwn(value, "monthlyCeilingMinor") ? { monthlyCeilingMinor: normalizeProjectMonthlyCeiling(value.monthlyCeilingMinor) } : {}),
+    ...(Object.hasOwn(value, "budgetRevision") ? { budgetRevision: normalizeProjectMonthlyCeiling(value.budgetRevision) } : {}),
     ...(ongoing ? { ongoing: true } : {}),
     milestones: normalizePlanMilestones(value.milestones),
     effects,
@@ -837,15 +907,21 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     const minimumDays = Math.ceil(units * CAPACITY_MOST * DAYS_PER_MONTH / COST_SHARE_OF_BUDGET_MOST);
     let days = Math.max(bounded.durationDays, minimumDays);
     if (days > DURATION_MOST) throw new Error("Project benefits exceed the maximum funded duration.");
-    if (options.fundingMode === "nonmonetary") return { ...bounded, durationDays: days, monthlyCost: 0 };
+    if (options.fundingMode === "nonmonetary") {
+      if (dailyCeilingMinor(bounded) !== null) throw new Error("A monetary ceiling requires monetary Project funding.");
+      return { ...bounded, durationDays: days, monthlyCost: 0 };
+    }
     const budget = monthlyProjectBudget(sheet);
     if (budget === null) {
+      if (dailyCeilingMinor(bounded) !== null) throw new Error("A capped Project requires an assessed monetary Project allowance.");
       if (units > 0 || worth.monthly > 0) throw new Error("Project benefits require an assessed monetary Project allowance.");
       return { ...bounded, durationDays: days };
     }
     // In an established programme even low funding pays the same monthly
     // yield when fully funded. Price that yield at the lowest active rate.
-    const ceiling = Math.floor(Math.min(1e15, budget * COST_SHARE_OF_BUDGET_MOST) * 100) / 100;
+    const authorized = dailyCeilingMinor(bounded);
+    const authorizedMonthly = authorized === null ? Infinity : authorized === 0 ? 0 : bounded.monthlyCeilingMinor / 100;
+    const ceiling = Math.min(Math.floor(Math.min(1e15, budget * COST_SHARE_OF_BUDGET_MOST) * 100) / 100, authorizedMonthly);
     const whole = units * budget * CAPACITY_MOST;
     const recurring = worth.monthly * PLAN_WORTH_BUDGET_MONTHS * budget / FUNDING_RATE.low;
     if (recurring > ceiling || (whole > 0 && ceiling <= 0)) {
@@ -854,7 +930,11 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     if (whole > 0) days = Math.max(days, Math.ceil(whole * DAYS_PER_MONTH / ceiling));
     if (days > DURATION_MOST) throw new Error("Project benefits exceed the maximum funded duration.");
     const required = Math.max(whole * DAYS_PER_MONTH / days, recurring);
-    const minimum = required > 0 ? Math.max(.01, Math.ceil(required * 100 - 1e-8) / 100) : 0;
+    const eps = Math.max(1e-8, Number.EPSILON * required * 100 * 8);
+    const minimum = required > 0 ? Math.max(.01, Math.ceil(required * 100 - eps) / 100) : 0;
+    // No silent clipping of a proposed cost or a recurring promise against
+    // the government's limit. The caller must review a coherent lower plan.
+    if (authorized !== null && bounded.monthlyCost > ceiling) throw new Error("Proposed Project cost exceeds the authorized monthly ceiling. Revise the scope, cost or duration.");
     if (minimum > ceiling) throw new Error("Project benefits exceed the available monthly Project allowance.");
     return { ...bounded, durationDays: days, monthlyCost: Math.min(ceiling, Math.max(bounded.monthlyCost, minimum)) };
   }
@@ -907,6 +987,8 @@ export const assertReviewedProjectPrice = (proposed, accepted) => {
   ]);
   if (!accepted || accepted.benefitVersion !== proposed.benefitVersion
     || accepted.monthlyCost !== proposed.monthlyCost || accepted.durationDays !== proposed.durationDays
+    || accepted.monthlyCeilingMinor !== proposed.monthlyCeilingMinor
+    || accepted.budgetRevision !== proposed.budgetRevision
     || statTerms(normalizeProjectPlan(proposed)) !== statTerms(accepted)) {
     throw new Error("Project means changed since planning. Review a new plan before starting.");
   }
@@ -930,10 +1012,17 @@ export const isBelief = (project) => project?.belief === true || Boolean(asText(
 // programme that runs on, whether it is set up or not. Never a belief.
 const ticks = (project) => isOpen(project) && !isBelief(project) && Boolean(project?.plan) && asText(project?.status) !== "planning" && asText(project?.status) !== "paused" && !(asText(project?.status) === "stalled" && asText(project?.stallReason) !== "funds");
 // What a project is due a day at its funding, overruns included.
-export const dailyCostOf = (project) => {
+const requiredDailyCostOf = (project) => {
   const cost = Number(project?.plan?.monthlyCost) || 0;
   const overrun = within(Number(project?.costOverrun) || 0, 0, OVERRUN_TOTAL_MOST);
   return (cost * (1 + overrun / 100) * fundingRate(project?.funding)) / DAYS_PER_MONTH;
+};
+// Conservative daily allotments make the limit independent of turn length,
+// reload and restricted credit. Unused daily authority is not banked.
+export const dailyCostOf = project => {
+  const cap = dailyCeilingMinor(project?.plan);
+  const due = requiredDailyCostOf(project);
+  return cap === null ? due : Math.min(due, cap / 100);
 };
 // The share of the whole work one day at full pay moves it, at its funding.
 const dailyWork = (project, capacity) => (100 / Math.max(DURATION_LEAST, Number(project?.plan?.durationDays) || LEGACY_DURATION_DAYS)) * fundingRate(project?.funding) * capacity;
@@ -1056,6 +1145,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   const owners = new Map();
   board.forEach((project, index) => {
     if (!isRecord(project) || !ticks(project)) return;
+    if (nonmonetary && dailyCeilingMinor(project.plan) !== null) throw new Error("A monetary ceiling requires monetary Project funding.");
     const owner = projectOwnerOf(project, host);
     // Use the same polity identity fold as sheetOf and ownerMeans. Otherwise
     // aliases of one country create multiple independent daily funding pools.
@@ -1087,23 +1177,25 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   // Only an explicitly opted-in fiscal clock requests native daily receipts.
   // The existing Project path does not gain a second money writer.
   const payAndAudit = (project, paid, loan, owner, date) => {
-    const before = Number(project.spent) || 0;
-    const first = Math.round(before * 100), loanMinor = Math.round(loan * 100);
+    const first = projectCumulativeMinor(project.spent === undefined ? 0 : project.spent);
+    const loanMinor = Math.round(loan * 100);
     const cash = available(owner);
     if (cash !== null) paid = loan + cashLimitedPool(owner, Math.max(0, paid - loan));
     bookProjectPayment(project, paid, cash, loanMinor);
-    if (cash === null && !payments) return paid;
-    const last = Math.round(project.spent * 100);
-    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last < first
+    const cap = dailyCeilingMinor(project.plan);
+    if (cash === null && !payments && cap === null) return paid;
+    const last = projectCumulativeMinor(project.spent);
+    if (first === null || last === null || last < first
       || !Number.isSafeInteger(loanMinor) || loanMinor < 0 || loanMinor > last - first) {
       throw new Error("Treasury: Project daily payment cannot reconcile to exact cents.");
     }
+    if (cap !== null && last - first > cap) throw new Error("Project payment exceeds authorized daily expenditure.");
     if (cash !== null) cashClock.spend(owner, last - first - loanMinor);
     if (payments && last > first) payments.push({
       date, owner, projectId: project.id,
       paidMinor: last - first, loanFundedMinor: loanMinor,
     });
-    return paid;
+    return cap === null ? paid : (last - first) / 100;
   };
   const paidThisPeriod = new Map();
   const dueThisPeriod = new Map();
@@ -1185,10 +1277,12 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         const credit=creditOf.get(index) ?? 0;
         const proposed = nonmonetary ? 0 : credit + (due-credit)*baseShare;
         const paid = booked.has(index) ? booked.get(index) : payAndAudit(project, proposed, credit, owner, date);
-        const share = (financed || available(owner) !== null) && due>0 ? within(paid/due,0,1) : baseShare;
+        const required = requiredDailyCostOf(project);
+        const capped = dailyCeilingMinor(project.plan) !== null;
+        const share = (financed || available(owner) !== null || capped) && required>0 ? within(paid/required,0,1) : baseShare;
         note(paidThisPeriod, index, paid);
-        note(dueThisPeriod, index, due);
-        advanceOne(project, { date, share, capacity, owner, outcomes, due });
+        note(dueThisPeriod, index, required);
+        advanceOne(project, { date, share, capacity, owner, outcomes, due: required });
       }
       // What is left over is offered to the projects stalled for want of funds,
       // in board order: one that can have RESUME_SHARE of its due takes up again.
@@ -1199,7 +1293,8 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         if(financed && projectOwnerOf(project,host)!==owner)throw new Error("Project Finance project owner identity mismatch.");
         pool = cashLimitedPool(owner, pool);
         const restrictedAvailable=financed?Math.min(toMinor(due),financeClock.available(owner,project.id,date))/100:0;
-        if (due > 0 && pool+restrictedAvailable < due * RESUME_SHARE) continue;
+        const required = requiredDailyCostOf(project);
+        if (required > 0 && Math.min(due, pool+restrictedAvailable) < required * RESUME_SHARE) continue;
         const credit=financed?financeClock.fund(owner,project.id,date,toMinor(due))/100:0;
         const basePaid = nonmonetary ? 0 : Math.min(Math.max(0,due-credit), pool);
         const paid=payAndAudit(project, basePaid+credit, credit, owner, date);
@@ -1209,8 +1304,8 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         project.starvedDays = 0;
         outcomes.push({ type: "resume", date, projectId: project.id, project: project.name, owner });
         note(paidThisPeriod, index, paid);
-        note(dueThisPeriod, index, due);
-        advanceOne(project, { date, share: nonmonetary ? 1 : due > 0 ? paid / due : 1, capacity, owner, outcomes, due });
+        note(dueThisPeriod, index, required);
+        advanceOne(project, { date, share: nonmonetary ? 1 : required > 0 ? within(paid / required,0,1) : 1, capacity, owner, outcomes, due: required });
       }
     }
   }

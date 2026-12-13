@@ -1,0 +1,81 @@
+// Connected-only main-process composition. No renderer authority, no default
+// Auth transport, no automatic rights grants. The admitted launcher supplies
+// the real policy and an exact verified trusted runtime root.
+import fs from "node:fs";
+import path from "node:path";
+import {randomUUID,createHash} from "node:crypto";
+import {pathToFileURL} from "node:url";
+const sha=b=>createHash("sha256").update(b).digest("hex");
+const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v);
+function directory(p){const s=fs.lstatSync(p);if(!path.isAbsolute(p)||!s.isDirectory()||s.isSymbolicLink()||path.relative(fs.realpathSync.native(p),p))throw Error("Noncanonical connected profile directory.");return s;}
+function same(a,b){return a.dev===b.dev&&a.ino===b.ino;}
+function ownedFile(p){const s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.size>4096)throw Error("Invalid profile identity.");return s;}
+function child(p){try{fs.mkdirSync(p,{mode:0o700});}catch(e){if(e.code!=="EEXIST")throw e;}return directory(p);}
+export function claimConnectedProfile({app,paths,assertPrivateAcl}){
+ if(typeof assertPrivateAcl!=="function"||!app.hasSingleInstanceLock()||path.relative(app.getPath("userData"),paths.root))throw Error("Connected profile not owned.");
+ const root=directory(paths.root),data=directory(paths.data);if(path.relative(path.join(paths.root,"server","data"),paths.data))throw Error("Invalid connected data path.");
+ const parent=path.join(paths.root,"community"),created=child(parent),file=path.join(parent,"profile.json"),journalRoot=path.join(parent,"journal");
+ // Never adopt an existing unmarked journal or invent identity after its loss.
+ if(!fs.existsSync(file)){if(fs.readdirSync(parent).length!==0)throw Error("Existing unowned Community state.");fs.writeFileSync(file,JSON.stringify({schema:"erafield-connected-profile/1",profileId:randomUUID()})+"\n",{flag:"wx",mode:0o600});}
+ const initial=ownedFile(file),bytes=fs.readFileSync(file),record=JSON.parse(bytes);if(Object.keys(record).sort().join(",")!=="profileId,schema"||record.schema!=="erafield-connected-profile/1"||!uuid(record.profileId))throw Error("Invalid connected profile identity.");
+ const journal=child(journalRoot);let closed=false;
+ function owns(query){try{return !closed&&query?.root===paths.data&&query?.profileId===record.profileId&&app.hasSingleInstanceLock()&&path.relative(app.getPath("userData"),paths.root)===""&&same(directory(paths.root),root)&&same(directory(paths.data),data)&&same(directory(parent),created)&&same(directory(journalRoot),journal)&&same(ownedFile(file),initial)&&sha(fs.readFileSync(file))===sha(bytes)&&assertPrivateAcl({root:paths.root,community:parent,journalRoot})===true;}catch{return false;}}
+ const identity={root:paths.data,profileId:record.profileId};if(!owns(identity))throw Error("Connected profile ACL or ownership not admitted.");
+ return Object.freeze({profileId:record.profileId,journalRoot,owns,dispose(){closed=true;}});
+}
+export function createConnectedHostFactory({trustedRoot,publishableKey,authRequest=null,restrictedAuth=false,accountOnly=false,communityCatalogueTransport,verifyTrustedRoot,assertPrivateAcl,policy=null,productionAccounts=false,recoveryEnabled=false,socialProviders=null,openBrowser=null}){
+ if(typeof productionAccounts!=="boolean"||typeof recoveryEnabled!=="boolean"||(!productionAccounts&&(recoveryEnabled||socialProviders!==null||openBrowser!==null))||productionAccounts&&!accountOnly||(socialProviders===null?openBrowser!==null:!Array.isArray(socialProviders)||!socialProviders.length||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||typeof openBrowser!=="function"))throw Error("Invalid account lifecycle host configuration.");
+ const methods=["assertSettledCampaign","authorize","reviewOutbound","resolveDraft","authorizeDispatch"];
+ if(typeof verifyTrustedRoot!=="function"||typeof assertPrivateAcl!=="function"||typeof restrictedAuth!=="boolean"||(restrictedAuth?authRequest!==null:typeof authRequest!=="function")||!communityCatalogueTransport||typeof communityCatalogueTransport.dispose!=="function"||typeof accountOnly!=="boolean"||(accountOnly?(!restrictedAuth||policy!==null):!methods.every(k=>typeof policy?.[k]==="function")))throw Error("Actual connected host policy and transport required.");
+ return async ({app,paths,appRoot})=>{
+  if(!app.hasSingleInstanceLock())throw Error("Connected host requires the native profile lock.");
+  directory(trustedRoot);if(await verifyTrustedRoot(trustedRoot)!==true)throw Error("Trusted runtime closure not verified.");
+  const custody=claimConnectedProfile({app,paths,assertPrivateAcl});let runtime,storage,native,outbound,closePromise=null;
+  const imp=p=>import(pathToFileURL(path.join(trustedRoot,p)).href),local=p=>import(pathToFileURL(path.join(appRoot,p)).href);
+  let custodyLost=false,closing=false;
+  // The trusted recovery revoke still needs real profile custody during normal
+  // shutdown. External lifecycle calls are separately fenced once closing.
+  const ownsCustody=()=>{if(custodyLost)return false;if(custody.owns({root:paths.data,profileId:custody.profileId}))return true;custodyLost=true;void close().catch(()=>{});return false;};
+  const owns=()=>!closing&&ownsCustody();
+  function closeLibrary(){try{outbound?.dispose();}finally{try{native?.dispose();}finally{try{storage?.dispose();}finally{outbound=native=storage=null;}}}}
+  const close=()=>{if(closePromise)return closePromise;closing=true;closePromise=Promise.resolve().then(async()=>{
+   let uncertain=false;
+   try{
+    if(accountOnly&&runtime&&productionAccounts){
+     const a=runtime.accountRuntime;
+     if(ownsCustody()){
+      if(recoveryEnabled){const status=a.recoveryStatus();if(status?.phase==="revocation_unconfirmed"||["verification_unconfirmed","reset_unconfirmed"].includes(status?.phase))uncertain=true;
+       else if(["requesting","check_email","verifying","recovery_ready","updating","revoking"].includes(status?.phase)){const r=await a.cancelRecovery();if(!["cancelled","expired","password_reset_sign_in_required"].includes(r?.phase))uncertain=true;}}
+      if(socialProviders!==null){const r=await a.cancelSocial();if(r?.phase==="revocation_unconfirmed")uncertain=true;}
+     }else uncertain=true;
+    }
+   }finally{custody.dispose();try{closeLibrary();}finally{try{await runtime?.dispose();}finally{communityCatalogueTransport.dispose();}}}
+   if(uncertain)throw Error("Account lifecycle shutdown could not be confirmed.");
+  });return closePromise;};
+  try{const {createConnectedContentRuntime,createConnectedAccountRuntime}=await imp("client/connectedContentRuntime.mjs"),{createClient}=await imp("node_modules/@supabase/supabase-js/dist/index.mjs");
+   if(accountOnly){
+    runtime=createConnectedAccountRuntime({publishableKey,createClient,assertCustody:ownsCustody,productionAccounts,recoveryEnabled,socialProviders,openBrowser});
+    const a=runtime.accountRuntime,unavailable=()=>Object.freeze({phase:"unavailable",account:null}),phase=()=>Object.freeze({phase:"unavailable"});
+    const accountRuntime=Object.freeze({sessionClient:Object.freeze({getState:()=>owns()?a.sessionClient.getState():unavailable(),invalidate:()=>a.sessionClient.invalidate(),async verify(){if(!owns())return unavailable();const r=await a.sessionClient.verify();return owns()?r:unavailable();}}),subscribeSessionChange:a.subscribeSessionChange,dispose:close,
+     ...Object.fromEntries(["signIn","signOut","signUp","verifySignupEmail","profileStatus","completeProfile","signInSocial","cancelSocial","requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery"].filter(k=>typeof a[k]==="function").map(k=>[k,async (...args)=>{if(!owns())return phase();const r=await a[k](...args);return owns()?r:phase();}])),...(recoveryEnabled?{recoveryStatus:()=>owns()?a.recoveryStatus():phase()}:{} )});
+    return Object.freeze({mode:"account-only",accountRuntime,communityContent:null,communityCatalogueTransport,createCommunityLibrary:null,assertCustody:ownsCustody,dispose:close});
+   }
+   runtime=await createConnectedContentRuntime({publishableKey,createClient,authRequest,restrictedAuth,journalRoot:custody.journalRoot});
+   const unavailable=()=>Object.freeze({phase:"unavailable",account:null});
+   const phase=()=>Object.freeze({phase:"unavailable"});
+   const accountRuntime=Object.freeze({sessionClient:Object.freeze({getState:()=>owns()?runtime.accountRuntime.sessionClient.getState():unavailable(),invalidate:()=>runtime.accountRuntime.sessionClient.invalidate(),async verify(){if(!owns())return unavailable();const r=await runtime.accountRuntime.sessionClient.verify();return owns()?r:unavailable();}}),subscribeSessionChange:runtime.accountRuntime.subscribeSessionChange,async signIn(...args){if(!owns())return phase();const r=await runtime.accountRuntime.signIn(...args);return owns()?r:phase();},async signOut(){if(!owns())return phase();const r=await runtime.accountRuntime.signOut();return owns()?r:phase();},dispose:close});
+   const guardedContent=Object.freeze(Object.fromEntries(Object.entries(runtime.content).map(([name,fn])=>[name,name==="takeArchive"?(...args)=>owns()?fn(...args):null:async (...args)=>{if(!owns())return phase();const r=await fn(...args);return owns()?r:phase();}])));
+   const createCommunityLibrary=async ({paths:owned,content,accountRuntime:account})=>{
+    if(owned.root!==paths.root||content!==guardedContent||account!==accountRuntime||!owns())throw Error("Connected library ownership changed.");
+    const {createNativeCommunityStorageOwner}=await local("server/libraryStore.js"),{zipBundle,unzipBundle}=await local("src/runtime/bundleZip.js"),{splitBundleFiles,restoreBundleFiles}=await local("src/runtime/bundleFiles.js"),{createNativeContentOperations}=await imp("client/nativeContentOperations.mjs"),{createNativeOutboundOperations}=await imp("client/nativeOutboundOperations.mjs");
+    if(storage||closePromise)throw Error("Connected library already owned or disposed.");
+    try{storage=createNativeCommunityStorageOwner({root:paths.data,profileId:custody.profileId,assertExclusiveProfile:custody.owns,assertSettledCampaign:policy.assertSettledCampaign,authorize:policy.authorize});
+    native=createNativeContentOperations({content,storage,profileId:custody.profileId,getAccountState:accountRuntime.sessionClient.getState,zipBundle,unzipBundle,splitBundleFiles,restoreBundleFiles,reviewOutbound:policy.reviewOutbound});
+    outbound=createNativeOutboundOperations({content,nativeOperations:native,profileId:custody.profileId,getAccountState:accountRuntime.sessionClient.getState,resolveDraft:policy.resolveDraft,authorizeDispatch:policy.authorizeDispatch});
+    return Object.freeze({installDefault:native.installDefault,restoreDefault:native.restoreDefault,outbound,dispose:closeLibrary});
+    }catch(error){closeLibrary();throw error;}
+   };
+   return Object.freeze({accountRuntime,communityContent:guardedContent,communityCatalogueTransport,createCommunityLibrary,assertCustody:owns,dispose:close});
+  }catch(e){await close();throw e;}
+ };
+}

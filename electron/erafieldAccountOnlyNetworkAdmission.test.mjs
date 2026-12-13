@@ -4,7 +4,7 @@ import {classifyAccountOnlyRequest as check} from "./erafieldAccountOnlyNetworkA
 const host="dojiwnpjggufhpimpzmz.supabase.co",api="api.erafield.net",key="sb_publishable_fixture",jwt="Bearer a.b.c",cfg={publishableKey:key,https:true};
 const common={Accept:"application/json","Accept-Encoding":"identity","Cache-Control":"no-store"};
 const opts=(servername,method,headers)=>({method,agent:false,family:4,autoSelectFamily:false,servername,rejectUnauthorized:true,minVersion:"TLSv1.2",maxHeaderSize:16384,lookup(){},signal:new AbortController().signal,headers});
-const a=()=>opts(host,"POST",{...common,apikey:key,authorization:"Bearer "+key,"Content-Type":"application/json;charset=UTF-8","X-Supabase-Api-Version":"2024-01-01","X-Client-Info":"supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node,"Content-Length":"100"});
+const a=()=>opts(host,"POST",{...common,apikey:key,authorization:"Bearer "+key,"Content-Type":"application/json;charset=UTF-8","X-Supabase-Api-Version":"2024-01-01","X-Client-Info":"supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node+(process.versions.electron?"; framework=electron; framework-version="+process.versions.electron:""),"Content-Length":"100"});
 const url=p=>new URL("https://"+host+p),service=p=>new URL("https://"+api+p);
 test("three exact fixed Auth requests only",()=>{
  for(const route of ["/auth/v1/token?grant_type=password","/auth/v1/token?grant_type=refresh_token"])assert.equal(check(url(route),a(),cfg),"community-auth");
@@ -30,4 +30,33 @@ test("ordinary AI request classification is not a Community capability",()=>{
  assert.equal(check(new URL("https://api.openai.com/v1/chat/completions"),{method:"POST",lookup(){}},cfg),"ordinary-provider");
  assert.equal(check(new URL("https://api.openai.com/v1/chat/completions"),{method:"POST",lookup(){},hostname:api},cfg),"deny");
  assert.equal(check(new URL("https://api.openai.com/v1/chat/completions"),{method:"PUT",lookup(){}},cfg),"deny");
+});
+
+test("pinned runtime header is exact for Node and Electron; all other constraints remain",()=>{
+ const old=Object.getOwnPropertyDescriptor(process.versions,"electron"),nodeInfo="supabase-js/2.120.0; runtime=node; runtime-version="+process.versions.node,electronInfo=nodeInfo+"; framework=electron; framework-version=44.1.1";
+ // Metadata-only fixture, no SDK invocation, real requests, or renderer/guard override.
+ const setElectron=value=>{if(value===undefined)delete process.versions.electron;else Object.defineProperty(process.versions,"electron",{value,configurable:true,enumerable:true});};
+ const withInfo=info=>{const o=a();o.headers["X-Client-Info"]=info;return o;};
+ const reg={...cfg,productionAccounts:true};
+ try{
+  setElectron(undefined);
+  for(const route of ["/auth/v1/signup","/auth/v1/verify","/auth/v1/token?grant_type=password","/auth/v1/token?grant_type=refresh_token"]){
+   assert.equal(check(url(route),withInfo(nodeInfo),reg),"community-auth");
+   assert.equal(check(url(route),withInfo(electronInfo),reg),"deny");
+  }
+  setElectron("44.1.1");
+  for(const route of ["/auth/v1/signup","/auth/v1/verify","/auth/v1/token?grant_type=password","/auth/v1/token?grant_type=refresh_token"]){
+   assert.equal(check(url(route),withInfo(electronInfo),reg),"community-auth");
+   for(const info of [nodeInfo,electronInfo.replace("2.120.0","2.120.1"),electronInfo.replace("44.1.1","44.1.0"),electronInfo.replace("framework=electron","framework=browser"),electronInfo.replace("runtime-version="+process.versions.node,"runtime-version=0.0.0"),electronInfo+"; extra=1",electronInfo.replace("; framework=electron; framework-version=44.1.1","; framework-version=44.1.1; framework=electron")])assert.equal(check(url(route),withInfo(info),reg),"deny");
+  }
+  const logout=withInfo(electronInfo);logout.headers.authorization=jwt;logout.headers["Content-Length"]="0";assert.equal(check(url("/auth/v1/logout?scope=local"),logout,reg),"community-auth");
+  assert.equal(check(url("/auth/v1/signup"),withInfo(electronInfo),cfg),"deny");
+  assert.equal(check(url("/auth/v1/recover"),withInfo(electronInfo),reg),"deny");
+  assert.equal(check(url("/auth/v1/token?grant_type=pkce"),withInfo(electronInfo),reg),"deny");
+  assert.equal(check(url("/auth/v1/signup?extra=1"),withInfo(electronInfo),reg),"deny");
+  const extra=withInfo(electronInfo);extra.headers.Cookie="fixture";assert.equal(check(url("/auth/v1/signup"),extra,reg),"deny");
+  const badTls=withInfo(electronInfo);badTls.rejectUnauthorized=false;assert.equal(check(url("/auth/v1/signup"),badTls,reg),"deny");
+  const badKey=withInfo(electronInfo);badKey.headers.apikey="sb_publishable_wrong";assert.equal(check(url("/auth/v1/signup"),badKey,reg),"deny");
+  const badLength=withInfo(electronInfo);badLength.headers["Content-Length"]="16385";assert.equal(check(url("/auth/v1/signup"),badLength,reg),"deny");
+ }finally{if(old)Object.defineProperty(process.versions,"electron",old);else delete process.versions.electron;}
 });

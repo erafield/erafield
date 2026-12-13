@@ -1,0 +1,121 @@
+// Trusted desktop-process Auth transport. Construct only after independent
+// connected-entrypoint network/host admission. No ambient fetch, redirects,
+// credential discovery, persistence, registration, recovery or arbitrary URLs.
+import https from 'node:https';
+import dns from 'node:dns';
+import {publicIPv4} from './connectedContentTransport.mjs';
+import {strictJson} from '../validation/scenarioManifest.mjs';
+import {validNewAccountPassword} from './newAccountPasswordPolicy.mjs';
+import {lifecyclePaths} from './authLifecycleAdmission.mjs';
+const host='dojiwnpjggufhpimpzmz.supabase.co',origin='https://'+host;
+const passwordPath='/auth/v1/token?grant_type=password',refreshPath='/auth/v1/token?grant_type=refresh_token',logoutPath='/auth/v1/logout?scope=local';
+const failure=()=>Error('CONNECTED_AUTH_TRANSPORT_UNAVAILABLE');
+const check=v=>{if(!v)throw failure();};
+const keyShape=v=>typeof v==='string'&&v.length<=256&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(v)&&!/[^A-Za-z0-9_-]/.test(v);
+const tokenShape=v=>typeof v==='string'&&v.length<=8199&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&!/[^A-Za-z0-9_. -]/.test(v);
+const bounded=(v,max)=>typeof v==='string'&&v.length>0&&Buffer.byteLength(v,'utf8')<=max&&!v.includes('\0');
+const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const allowedHeaders=new Set(['apikey','authorization','content-type','x-client-info','x-supabase-api-version','accept']);
+const jsonType=v=>typeof v==='string'&&/^application\/json(?:;\s*charset=utf-8)?$/i.test(v);
+function route(input,key,productionAccounts,lifecycleMode,authorizeLifecycle){
+ check(input instanceof Request&&!input.signal.aborted&&(lifecycleMode!==null?['POST','PUT'].includes(input.method):input.method==='POST')&&input.redirect==='error'&&input.credentials==='omit'&&input.cache==='no-store');
+ const u=new URL(input.url),p=u.pathname+u.search;
+ check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&input.url===origin+p&&(lifecycleMode!==null?Object.hasOwn(lifecyclePaths[lifecycleMode],p)&&lifecyclePaths[lifecycleMode][p]===input.method:([passwordPath,refreshPath,logoutPath].includes(p)||productionAccounts&&['/auth/v1/signup','/auth/v1/verify'].includes(p))));
+ check([...input.headers.keys()].every(k=>allowedHeaders.has(k))&&input.headers.get('apikey')===key);
+ const auth=input.headers.get('authorization'),logout=p===logoutPath;
+ check(logout||lifecycleMode==='recovery'&&p==='/auth/v1/user'?tokenShape(auth):auth==='Bearer '+key);
+ check(jsonType(input.headers.get('content-type'))&&(!input.headers.has('accept')||input.headers.get('accept')==='application/json'));
+ const version=input.headers.get('x-supabase-api-version'),info=input.headers.get('x-client-info');
+ check(version==='2024-01-01'&&info==='supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node);
+ check(logout?!input.body:!!input.body);
+ return {u,p,logout,productionAccounts,lifecycleMode,authorizeLifecycle,method:input.method,auth,headers:{apikey:key,authorization:auth,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':version,'X-Client-Info':info,Accept:'application/json','Accept-Encoding':'identity','Cache-Control':'no-store'}};
+}
+async function body(input,r,signal){
+ if(r.logout){if(r.lifecycleMode!==null)check(r.authorizeLifecycle({path:r.p,method:r.method,authorization:r.auth,body:null})===true);return Buffer.alloc(0);}
+ const reader=input.body.getReader(),out=Buffer.alloc(16384);let total=0,complete=false;
+ const abort=()=>{void reader.cancel().catch(()=>{});};
+ signal.addEventListener('abort',abort,{once:true});
+ try{
+  for(;;){check(!signal.aborted);const v=await reader.read();check(!signal.aborted);if(v.done)break;check(v.value instanceof Uint8Array&&total+v.value.length<=out.length);out.set(v.value,total);total+=v.value.length;}
+  check(total>0);
+  const bytes=out.subarray(0,total),v=strictJson(bytes,16384,'AUTH_REQUEST_LIMIT');
+  const email=v=>bounded(v,320)&&v===v.trim()&&v.includes('@')&&!/[\x00-\x20\x7f]/.test(v);
+  const captcha=v=>exact(v,['captcha_token'])&&bounded(v.captcha_token,8192)&&!/[\x00-\x20\x7f]/.test(v.captcha_token);
+  const password=validNewAccountPassword;
+  if(r.lifecycleMode!==null)check(r.authorizeLifecycle({path:r.p,method:r.method,authorization:r.auth,body:v})===true);
+  else if(r.p===passwordPath)check(exact(v,['email','password','gotrue_meta_security'])&&email(v.email)&&bounded(v.password,1024)&&(r.productionAccounts?captcha(v.gotrue_meta_security):exact(v.gotrue_meta_security,[])));
+  else if(r.p==='/auth/v1/signup')check(exact(v,['email','password','data','gotrue_meta_security','code_challenge','code_challenge_method'])&&email(v.email)&&password(v.password)&&exact(v.data,[])&&captcha(v.gotrue_meta_security)&&v.code_challenge===null&&v.code_challenge_method===null);
+  else if(r.p==='/auth/v1/verify')check(exact(v,['email','token','type','options','gotrue_meta_security'])&&email(v.email)&&typeof v.token==='string'&&/^[0-9]{6,8}$/.test(v.token)&&v.type==='email'&&exact(v.options,['captchaToken'])&&captcha(v.gotrue_meta_security)&&v.options.captchaToken===v.gotrue_meta_security.captcha_token);
+  else check(exact(v,['refresh_token'])&&bounded(v.refresh_token,8192)&&!/[^\x21-\x7e]/.test(v.refresh_token));
+  complete=true;return bytes;
+ }finally{signal.removeEventListener('abort',abort);if(!complete){out.fill(0);void reader.cancel().catch(()=>{});}reader.releaseLock();}
+}
+function lookupFor(lookup,signal){
+ return (hostname,options,cb)=>{
+  if(hostname!==host||signal.aborted){cb(failure());return;}
+  lookup(hostname,{family:4,all:true,verbatim:true},(error,rows)=>{
+   if(error||signal.aborted||!Array.isArray(rows)||!rows.length||rows.length>32||!rows.every(r=>r?.family===4&&publicIPv4(r.address))){cb(failure());return;}
+   if(options?.all)cb(null,rows.map(r=>({address:r.address,family:4})));else cb(null,rows[0].address,4);
+  });
+ };
+}
+function project(res,r){
+ const seen=new Set(),h=new Headers();
+ check(Array.isArray(res.rawHeaders)&&res.rawHeaders.length%2===0);
+ for(let i=0;i<res.rawHeaders.length;i+=2){
+  const k=res.rawHeaders[i].toLowerCase();
+  if(['content-type','content-length','content-encoding','transfer-encoding','location','set-cookie','x-supabase-api-version'].includes(k)){
+   check(!seen.has(k));seen.add(k);h.set(k,res.rawHeaders[i+1]);
+  }
+ }
+ const status=res.statusCode,empty=r.logout&&status===204;
+ check(Number.isInteger(status)&&(r.logout?status===204:status===200)||Number.isInteger(status)&&status>=400&&status<=599);
+ check(!h.has('location')&&!h.has('set-cookie')&&!h.has('content-encoding')&&(!h.has('transfer-encoding')||h.get('transfer-encoding')==='chunked')&&!(h.has('transfer-encoding')&&h.has('content-length')));
+ const n=h.get('content-length');check(n===null||/^(0|[1-9][0-9]{0,5})$/.test(n)&&Number(n)<=262144);
+ check(empty?(!h.has('transfer-encoding')&&(n===null||n==='0')):jsonType(h.get('content-type')));
+ const headers={'Cache-Control':'no-store',...(!empty?{'Content-Type':h.get('content-type')}:{})};
+ if(h.has('x-supabase-api-version')){const v=h.get('x-supabase-api-version');check(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v));headers['X-Supabase-Api-Version']=v;}
+ return {status,empty,n,headers};
+}
+export function createConnectedAuthTransport({publishableKey,productionAccounts=false,lifecycleMode=null,authorizeLifecycle=null,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
+ check(keyShape(publishableKey)&&typeof productionAccounts==='boolean'&&typeof request==='function'&&typeof lookup==='function'&&(lifecycleMode===null?authorizeLifecycle===null:!productionAccounts&&Object.hasOwn(lifecyclePaths,lifecycleMode)&&typeof authorizeLifecycle==='function'));
+ let active=false,disposed=false;const lifetime=new AbortController();
+ async function send(input){
+  check(!disposed&&!active&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');
+  const r=route(input,publishableKey,productionAccounts,lifecycleMode,authorizeLifecycle);active=true;
+  const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(9500)]);
+  let bytes;
+  try{
+   bytes=await body(input,r,signal);check(!signal.aborted);
+   return await new Promise((resolve,reject)=>{
+    let req,res,finished=false;
+    const finish=(error,value)=>{
+     if(finished)return;finished=true;signal.removeEventListener('abort',abort);
+     if(error){res?.destroy();req?.destroy();reject(failure());}else resolve(value);
+    };
+    const abort=()=>finish(failure());signal.addEventListener('abort',abort,{once:true});
+    if(signal.aborted){abort();return;}
+    try{
+     req=request(r.u,{method:r.method,agent:false,family:4,autoSelectFamily:false,servername:host,rejectUnauthorized:true,minVersion:'TLSv1.2',maxHeaderSize:16384,lookup:lookupFor(lookup,signal),signal,headers:{...r.headers,'Content-Length':String(bytes.length)}},incoming=>{
+      res=incoming;res.on('error',()=>finish(failure()));res.on('aborted',()=>finish(failure()));res.on('close',()=>{if(!finished)finish(failure());});
+      if(finished){res.destroy();return;}
+      try{
+       const p=project(res,r),chunks=[];let total=0;
+       res.on('data',chunk=>{if(finished)return;if(!Buffer.isBuffer(chunk)||p.empty||total+chunk.length>262144){finish(failure());return;}chunks.push(chunk);total+=chunk.length;});
+       res.on('end',()=>{try{
+        check(!signal.aborted&&res.complete===true&&(p.empty?total===0:total>0)&&(p.n===null||total===Number(p.n)));
+        const b=p.empty?null:Buffer.concat(chunks,total);
+        if(b!==null)strictJson(b,262144,'AUTH_RESPONSE_LIMIT');
+        finish(null,new Response(b,{status:p.status,headers:p.headers}));
+       }catch{finish(failure());}});
+      }catch{finish(failure());}
+     });
+     req.on('error',()=>finish(failure()));
+     if(finished||signal.aborted){req.destroy();abort();return;}
+     req.end(bytes);
+    }catch{finish(failure());}
+   });
+  }finally{bytes?.fill(0);active=false;}
+ }
+ return Object.freeze({request:send,dispose(){disposed=true;lifetime.abort();}});
+}

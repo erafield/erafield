@@ -84,3 +84,15 @@ electron/channel.json
 dist-wiki-preview/
 # Temporary desktop-packaging bundle (scripts/package-desktop.mjs)
 server/scenarioDiplomacyReview.generated.mjs
+
+# erafield source-only beta custody. Materialize reviewed local runtime inputs
+# outside Git; never add private data, generated packages or deployment secrets.
+/server/seed/default/regions.geojson
+/server/seed/default/cities.geojson
+/server/seed/earlier/*.geojson
+/community-services/qa-fixtures/*
+!/community-services/qa-fixtures/alpha-postgres-ca.pem
+/community-services/.env*
+/community-services/**/credentials/
+/community-services/**/backups/
+/community-services/**/config.local.json

@@ -1,0 +1,97 @@
+// Production service composition. Explicit deployment mode, no QA allowlist,
+// no client-authored privileges or fallback admission.
+import {createHash} from 'node:crypto';
+import {createIssuerPolicyGuard,validAuthProviders} from './issuerPolicyGuard.mjs';
+import {createAlphaReadSurfaces} from './alphaReadSurfaces.mjs';
+import {createAccountSessionReadService} from './accountSessionReadService.mjs';
+import {createAlphaSocialService} from './alphaSocialService.mjs';
+import {createPostgresSocialWriteRepository} from './postgresSocialWriteRepository.mjs';
+import {createProductionProfileService} from './productionProfileService.mjs';
+import {createProductionBridge} from './productionBridge.mjs';
+import {createProductionDeliveryRepository,createProductionCloudRepository,createProductionDependencyRepository} from './productionRepositories.mjs';
+import {createPublicContentDelivery} from './publicContentDelivery.mjs';
+import {createCloudReadService} from './cloudReadService.mjs';
+import {createAlphaContentReadHandler} from './contentReadRoutes.mjs';
+import {createFilesystemObjectStore} from '../contracts/filesystemObjectStore.mjs';
+import {createContentWriterCoordinator} from './contentWriterService.mjs';
+import {createContentWriterRequestHandler} from './contentWriterRequestHandler.mjs';
+import {createPostgresContentWriterRepository} from './postgresContentWriterRepository.mjs';
+import {createWorkshopAdmissionInspector} from './workshopAdmissionInspector.mjs';
+import {exact,check} from './contentWriterContracts.mjs';
+export const origin='https://api.erafield.net';
+const project='dojiwnpjggufhpimpzmz',provider='https://'+project+'.supabase.co',host='aws-1-eu-west-1.pooler.supabase.com';
+const roles=Object.freeze({catalogue:'erafield_catalogue_login',session:'erafield_session_login',profile:'erafield_onboard_login',social:'erafield_social_login',delivery:'erafield_delivery_login',cloud:'erafield_cloud_read_login',dependency:'erafield_dependency_login',writer:'erafield_content_login'});
+const caSha='700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7';
+export function productionRoles(mode){
+ if(mode==='accounts')return ['catalogue','session','profile'];
+ if(mode==='community-read')return ['catalogue','session','profile','social','delivery','cloud'];
+ if(mode==='community-full')return ['catalogue','session','profile','social','delivery','cloud','dependency','writer'];
+ throw Error('INVALID_PRODUCTION_MODE');
+}
+const password=v=>typeof v==='string'&&v.length>=32&&v.length<=128&&!/[^\x21-\x7e]/.test(v);
+const fail=()=>Error('INVALID_PRODUCTION_CONFIG');
+const err=(code,status)=>Response.json({error:{code}},{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+export async function createProductionCommunityRuntime({config,Pool,createClient,fetchImpl=globalThis.fetch,admission=null}={}){
+ if(!config||typeof Pool!=='function'||typeof createClient!=='function'||typeof fetchImpl!=='function')throw fail();
+ const selected=productionRoles(config.mode),content=config.mode!=='accounts',write=config.mode==='community-full';
+ if(!exact(config,['mode','passwords','ca','publishableKey','storage','authProviders'])||!exact(config.passwords,selected)||!selected.every(k=>password(config.passwords[k]))||new Set(Object.values(config.passwords)).size!==selected.length||typeof config.ca!=='string'||config.ca.length>32768||createHash('sha256').update(config.ca).digest('hex')!==caSha||typeof config.publishableKey!=='string'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishableKey)||config.publishableKey.length>256)throw fail();
+ if(!validAuthProviders(config.authProviders))throw fail();
+ if(write!==Boolean(admission)||write&&(typeof admission.assess!=='function'||typeof admission.assessCloud!=='function'))throw fail();
+ if(content?!exact(config.storage,['publicRoot','privateRoot','publicMaxBytes','privateMaxBytes','maxObjects']):config.storage!==null)throw fail();
+ const guard=createIssuerPolicyGuard({providers:config.authProviders,publishableKey:config.publishableKey,fetchImpl});
+ const pools=new Map(),stores=[];let closed=false,unhealthy=false;
+ async function close(){
+  if(closed)return;closed=true;guard.close();
+  const results=await Promise.allSettled([...stores.map(s=>s.close()),...Array.from(pools.values(),p=>p.end())]);
+  if(results.some(r=>r.status==='rejected'))throw Error('PRODUCTION_CLOSE_FAILED');
+ }
+ try{
+  await guard.check();
+  for(const k of selected){
+   const p=new Pool({host,port:5432,database:'postgres',user:roles[k]+'.'+project,password:config.passwords[k],ssl:{ca:config.ca,rejectUnauthorized:true,servername:host},max:1,connectionTimeoutMillis:10000,idleTimeoutMillis:1000,query_timeout:25000,application_name:'erafield_production_'+k});
+   pools.set(k,p);p.on('error',()=>{unhealthy=true;});
+  }
+  const authFetch=(input,init)=>{
+   const r=new Request(input,init),u=new URL(r.url);
+   // Server verifier only: SDK may retrieve signing keys or a user to verify
+   // legacy JWTs. It cannot register, log in, alter users or refresh tokens.
+   check(u.origin===provider&&!u.username&&!u.password&&!u.search&&!u.hash&&r.method==='GET'&&['/auth/v1/.well-known/jwks.json','/auth/v1/user'].includes(u.pathname),'AUTH_ORIGIN_NOT_ALLOWED');
+   return fetchImpl(new Request(r,{redirect:'error',signal:AbortSignal.any([r.signal,AbortSignal.timeout(12000)]),cache:'no-store',credentials:'omit'}));
+  };
+  const sdk=createClient(provider,config.publishableKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:authFetch}});
+  const auth=Object.freeze({getClaims:async token=>{await guard.check();return sdk.auth.getClaims(token);}});
+  const surfaces=createAlphaReadSurfaces({cataloguePool:pools.get('catalogue'),sessionPool:pools.get('session'),auth,admission:'public-verified'});
+  const profileBridge=createProductionBridge(pools.get('profile'),'profile');
+  const profile=createProductionProfileService({origin,auth,bridge:profileBridge});
+  const base=createAccountSessionReadService(surfaces);
+  let reader=async r=>new URL(r.url).pathname==='/v1/me/profile'?profile(r):base(r),writer=null;
+  await surfaces.probe();await profileBridge.probe();
+  if(content){
+   const social=createPostgresSocialWriteRepository(pools.get('social'));
+   const delivery=createProductionBridge(pools.get('delivery'),'delivery'),cloud=createProductionBridge(pools.get('cloud'),'cloud');
+   await social.probe();await delivery.probe();await cloud.probe();
+   const pub=await createFilesystemObjectStore({root:config.storage.publicRoot,kind:'public',requirePrivateRoot:process.platform==='linux',maxBytes:config.storage.publicMaxBytes,maxObjects:config.storage.maxObjects});stores.push(pub);
+   const priv=await createFilesystemObjectStore({root:config.storage.privateRoot,kind:'private',requirePrivateRoot:process.platform==='linux',maxBytes:config.storage.privateMaxBytes,maxObjects:config.storage.maxObjects});stores.push(priv);
+   reader=createAlphaSocialService({readService:reader,sessionAuthority:surfaces.sessionAuthority,repository:social});
+   reader=createAlphaContentReadHandler({origin,fallback:reader,publicDelivery:createPublicContentDelivery({fallback:reader,repository:createProductionDeliveryRepository(delivery),store:pub}),cloudRead:createCloudReadService({origin,repository:createProductionCloudRepository(cloud),store:priv,sessionAuthority:surfaces.sessionAuthority})});
+   if(write){
+    const dependency=createProductionBridge(pools.get('dependency'),'dependency');
+    const repository=createPostgresContentWriterRepository(pools.get('writer'));
+    await dependency.probe();await repository.probe();
+    const inspectWorkshop=createWorkshopAdmissionInspector({db:createProductionDependencyRepository(dependency),runtimeProfile:admission.runtimeProfile,paths:admission.paths,policyProfile:admission.policyProfile,expectedPolicyProfileSha256:admission.expectedPolicyProfileSha256,permanentHoldProfile:admission.permanentHoldProfile,assess:admission.assess});
+    writer=createContentWriterRequestHandler({origin,writer:createContentWriterCoordinator({repository,sessionAuthority:surfaces.sessionAuthority,publicStore:pub,privateStore:priv,inspectWorkshop,assessCloud:admission.assessCloud})});
+   }
+  }
+  const gate=fn=>async r=>{
+   if(closed||unhealthy)return err('COMMUNITY_UNAVAILABLE',503);
+   if(!(r instanceof Request))return err('INVALID_REQUEST',400);
+   const u=new URL(r.url);
+   if(u.origin!==origin||u.hash||u.username||u.password||r.headers.has('cookie')||r.headers.has('origin')&&r.headers.get('origin')!==origin||r.headers.has('sec-fetch-site')&&!['same-origin','none'].includes(r.headers.get('sec-fetch-site')))return err('ORIGIN_NOT_ALLOWED',403);
+   try{await guard.check();}catch{return err('COMMUNITY_UNAVAILABLE',503);}
+   if(closed||unhealthy||r.signal.aborted)return err('COMMUNITY_UNAVAILABLE',503);
+   return fn(r);
+  };
+  return Object.freeze({handle:gate(reader),contentRead:content,contentWriter:writer===null?null:gate(writer),close});
+ }catch(e){await close().catch(()=>{});throw e;}
+}
+

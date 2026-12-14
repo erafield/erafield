@@ -13,6 +13,7 @@ import { readPayloadApproval, PAYLOAD_ACCEPTANCE } from "../scripts/erafield-pay
 import { REQUIRED_SEEDS, DESKTOP_ASSET_PATHS } from "../scripts/erafield-desktop-assets.mjs";
 import { PREPARED_MARK } from "../scripts/fmg-vendor.mjs";
 import { FMG_PIN_PATH, FMG_UPSTREAM_COMMIT, FMG_BRIDGE_MARK } from "./erafieldFmgAssets.js";
+import { staticCandidatePath } from "../scripts/erafield-runtime-inputs.mjs";
 import { buildScenarioDiplomacyServerBundle } from "../scripts/package-desktop.mjs";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -312,4 +313,25 @@ test("archive creation rechecks blocked launch even after a local inventory rewr
 test("native account status bridge requires all exact source dependencies in the payload",()=>{
  const paths=requiredPayloadSourcePaths(ROOT);
  for(const p of ["electron/erafieldAccountStatusBridge.mjs","electron/erafieldAccountStatusPreload.cjs","src/runtime/erafieldAccountController.js","server/erafieldNativePublicCatalogueTransport.js","electron/erafieldAccountSignInDialog.mjs","electron/erafieldAccountSignInPreload.cjs","electron/erafieldAccountSignIn.html","electron/erafieldNativeContentBridge.mjs","server/erafieldWebCommunityEdge.js"]) assert.ok(paths.has(p),p);
+});
+
+test("all eight owned Beta artwork leaves stage from the actual static producer; foreign branding is refused",t=>{
+  const f=fixture(t,"0.1.0-alpha.0");
+  const names=["compact-16","compact-32","compact-48","compact-128","compact-256","compact-512","label-128","label-512"];
+  for(const name of names){
+    const source="public/branding/beta/erafield-beta-"+name+".png",target=staticCandidatePath(source);
+    assert.equal(target,"dist/"+source.slice(7));
+    f.inp(target,fs.readFileSync(path.join(ROOT,source)));
+  }
+  const a=f.args(),result=prepareReviewedPayload(a);
+  for(const name of names){
+    const p="branding/beta/erafield-beta-"+name+".png";
+    assert.deepEqual(fs.readFileSync(path.join(result.app,"dist",p)),fs.readFileSync(path.join(ROOT,"public",p)));
+  }
+  for(const p of ["dist/branding/beta/other.png","dist/branding/beta/erafield-beta-compact-24.png","dist/branding/beta/erafield-beta-label-256.png","dist/branding/beta/erafield-beta-compact-256.exe","dist/branding/stable/erafield-beta-compact-256.png","dist/branding/beta/erafield-beta-compact-256.png.exe"]){
+    assert.throws(()=>prepareReviewedPayload(f.args(r=>r.entries.push(row(p,Buffer.from("foreign"))))),/Unapproved payload path/);
+  }
+  const p="dist/branding/beta/erafield-beta-compact-256.png";
+  fs.appendFileSync(path.join(f.input,p),Buffer.from("changed"));
+  assert.throws(()=>prepareReviewedPayload(a),/Payload hash\/size mismatch/);
 });

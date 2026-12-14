@@ -227,7 +227,7 @@ test("the UI refresh intentionally leaves the decorative page background for lat
 // buttons on a menu on the left side of the screen. restyle all 4 main menu
 // pages to fit better like this." (the owner, 2026-10-14)
 test("STATS8 desktop menu uses balanced themed page tiles and compact utilities", () => {
-  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: PRIVATE_BUILD \? "Worlds" : "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: PRIVATE_BUILD \? "Community Hub" : "Community" \}\),\s+\.\.\.\(!PRIVATE_BUILD \? \[Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\)\] : \[\]\),\s+\]\);/);
+  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: PRIVATE_BUILD \? "Worlds" : "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+\.\.\.\(!PRIVATE_BUILD \? \[Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\)\] : \[\]\),\s+\]\);/);
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   const css = fs.readFileSync(new URL("./mainMenuV2.css", import.meta.url), "utf8");
   // Utilities retain compact labelled rows; page navigation uses themed tiles.

@@ -46,7 +46,7 @@ export function deriveReviewedImageRows(p){
  const image=normalizedRows(p.image,{image:true}),byPath=new Map(image.map(r=>[r.path,r]));
  const expected=distribution.filter(r=>r.path!=="resources/default_app.asar").map(r=>r.path==="electron.exe"?{...r,path:"erafield.exe"}:r);
  const archive=byPath.get("resources/app.asar");need(archive,"Missing exact application archive");expected.push(archive);
- const prefix="resources/erafield-connected-admission/",files=new Set(["admission.json","trusted-stage-receipt.json","host-evidence.json","geography-evidence.json","catalogue-review.json","challenge-evidence.json","provider-evidence.json","community-lifecycle-evidence.json","content-policy-review.json"]);
+ const prefix="resources/erafield-connected-admission/",files=new Set(["admission.json","trusted-stage-receipt.json","host-evidence.json","geography-evidence.json","catalogue-review.json","challenge-evidence.json","provider-evidence.json","community-lifecycle-evidence.json","content-policy-review.json","verify-profile-acl.exe"]);
  const admission=image.filter(r=>r.path.startsWith(prefix));
  for(const r of admission){const relative=r.path.slice(prefix.length);need(files.has(relative)||relative.startsWith("trusted-runtime-stage/"),"Unapproved admission resource: "+relative);}
  expected.push(...admission);
@@ -63,7 +63,7 @@ export function verifyWindowsBuildPlan({bytes,signature,publicKey,expectedKeySha
  need(v&&v.stage!=="development"&&v.channel===expected.channel&&hex(expected.sourceCommit,40)&&hex(expectedTree,40),"Invalid reviewed release source");
  need(keys(p,["schema","identity","sourceTree","electronDistribution","image","archiveInventory","admissionSha256","nsis","cscSha256","predecessor","evidence"])&&p.schema==="erafield-windows-build/1"&&p.sourceTree===expectedTree&&i&&keys(p.identity,Object.keys(i))&&i.sourceState==="clean"&&i.platform==="desktop"&&i.channel===expected.channel&&i.gameVersion===expected.gameVersion&&i.sourceCommit===expected.sourceCommit,"Windows build plan identity mismatch");
  const paths=new Map(deriveReviewedImageRows(p).image.map(r=>[r.path,r]));
- for(const r of ["erafield.exe","resources/app.asar","LICENSE","LICENSES.chromium.html","resources/erafield-connected-admission/admission.json","resources/erafield-connected-admission/trusted-stage-receipt.json"])need(paths.get(r)?.bytes>0,"Incomplete admitted application image: "+r);
+ for(const r of ["erafield.exe","resources/app.asar","LICENSE","LICENSES.chromium.html","resources/erafield-connected-admission/admission.json","resources/erafield-connected-admission/trusted-stage-receipt.json","resources/erafield-connected-admission/verify-profile-acl.exe"])need(paths.get(r)?.bytes>0,"Incomplete admitted application image: "+r);
  need(hex(p.admissionSha256,64)&&paths.get("resources/erafield-connected-admission/admission.json").sha256===p.admissionSha256,"Admission pin mismatch");
  // ASAR paths include package-private names not suitable for an outer install image.
  validateInventory(p.archiveInventory);

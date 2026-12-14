@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { institutionLogoUrl } from "../../runtime/institutionLogos.js";
 import { INSTITUTION_KINDS } from "../../runtime/institutions.js";
@@ -164,7 +165,7 @@ const DecisionCard = ({ proposal }) => {
     {ballots.length > 0 && <div style={{ marginTop: ".65rem", paddingTop: ".5rem", borderTop: "1px solid rgba(255,255,255,.06)" }}>
       <button className="oh-tap-row" type="button" onClick={() => setPositionsOpen((open) => !open)} aria-expanded={positionsOpen} data-institution-recorded-positions-toggle="true" style={{ display: "inline-flex", alignItems: "center", gap: ".35rem", border: 0, background: "transparent", color: "rgba(231,231,234,.72)", padding: 0, cursor: "pointer", fontSize: ".62rem", fontWeight: 760 }}>        <span>{positionsOpen ? "Hide" : "View"} recorded member positions</span>
         <SmallPill tone="neutral">{ballots.length}</SmallPill>
-        <span aria-hidden="true" style={{ transform: positionsOpen ? "rotate(180deg)" : "none", transition: "transform .15s ease", color: "rgba(255,255,255,.4)" }}>⌄</span>
+        <DisclosureChevron direction={positionsOpen?"up":"down"} style={{color:"rgba(255,255,255,.4)"}}/>
       </button>
 
       {positionsOpen && <div data-institution-recorded-positions="expanded" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(18rem,1fr))", gap: ".45rem", marginTop: ".55rem" }}>

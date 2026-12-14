@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Open Historia — the corner button's drop-down in a shared game © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // Under the game menu button in a shared game (gameMenuItems.js): the game
 // menu, as the button opened it before, and Players, which drops down who plays
@@ -119,7 +120,7 @@ const OpenMenu = ({ items, seats, top, onOpenGameMenu, onClose }) => {
                 <span aria-hidden="true" style={{ color: "#2bc1f3", width: "1rem" }}>{"★"}</span>
                 <span style={{ flex: 1 }}>Players</span>
                 <span data-no-translate style={soft}>{seats.filter(playedByAPerson).length}</span>
-                <span aria-hidden="true" style={{ ...soft, display: "inline-block", transform: showPlayers ? "rotate(180deg)" : "none" }}>{"▾"}</span>
+                <DisclosureChevron direction={showPlayers?"up":"down"} style={soft}/>
               </button>
               {showPlayers ? <PlayerList seats={seats} /> : null}
             </React.Fragment>

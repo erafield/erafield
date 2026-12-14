@@ -45,3 +45,6 @@ export function gameBrandForIdentity(identity = GAME_BUILD) {
 const brand = gameBrandForIdentity();
 const brandBase = typeof import.meta.env === "undefined" ? "/" : import.meta.env.BASE_URL || "/";
 export const GAME_BRAND = Object.freeze({...brand,logoUrl:brandBase+brand.logoPath,largeLogoUrl:brandBase+brand.largeLogoPath});
+
+// Loading is a functional state, not a release-channel identifier.
+export const GAME_LOADING_LOGO_URL = brandBase + stableBrand.logoPath;

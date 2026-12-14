@@ -66,3 +66,15 @@ test("renderer adapter invalidates stale in-flight verification and reentrant ca
  const stop=c.subscribe(()=>{if(c.getSnapshot().phase==="checking")change();});
  assert.equal((await c.verify()).phase,"not_checked");assert.equal(calls,1);stop();c.dispose();
 });
+
+test("routine checks retain only the display name while authority remains checking; failure and invalidation clear it",async()=>{
+ const assured={phase:"verified",assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:false,username:"AtlasPlayer"}};
+ let next=Promise.resolve(assured),change;
+ const c=createErafieldAssuranceController({sessionClient:{verify:()=>next,invalidate(){}},subscribeSessionChange(fn){change=fn;return ()=>{};}});
+ await c.verify();const d=deferred();next=d.promise;const p=c.verify({quiet:true});
+ assert.deepEqual(c.getSnapshot(),{phase:"checking",assurance:null});assert.equal(c.getQuietDisplayName(),"AtlasPlayer");
+ d.resolve({phase:"session_invalid",assurance:null});assert.equal((await p).phase,"session_invalid");assert.equal(c.getQuietDisplayName(),null);
+ next=Promise.resolve(assured);await c.verify();const e=deferred();next=e.promise;const q=c.verify({quiet:true});change();assert.equal(c.getQuietDisplayName(),null);
+ e.resolve(assured);assert.equal((await q).phase,"not_checked");assert.equal(c.getQuietDisplayName(),null);
+ next=Promise.resolve(assured);await c.verify();const f=deferred();next=f.promise;const r=c.verify();assert.equal(c.getQuietDisplayName(),null);f.resolve(assured);await r;c.dispose();
+});

@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createServer} from "vite";
+import React from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+test("catalogue-only Community renders populated spotlight, browse grid and honest empty states",async()=>{
+ const server=await createServer({configFile:false,optimizeDeps:{noDiscovery:true,include:[]},cacheDir:"../populated-test-cache",server:{middlewareMode:true,hmr:false,watch:null},appType:"custom",esbuild:{jsx:"automatic"}});
+ try {
+  const {default:Discovery}=await server.ssrLoadModule("/src/Game/GameUI/ErafieldCommunityDiscovery.jsx");
+  const rows=Array.from({length:5},(_,i)=>({scenarioId:"fixture-"+i,versionId:"v1",title:"Local QA scenario "+i,creatorUsername:"Fixture",categories:["historical"],ratingCount:0,averageRating:null,verifiedDownloadAccounts:null,presentation:{description:"Synthetic presentation fixture only."}}));
+  const render=(workshop,featured,q="")=>{
+   const state={workshop,featured,workshopQuery:{q,sort:"new",category:""},privateBlocked:false};
+   return renderToStaticMarkup(React.createElement(Discovery,{state,controller:{getSnapshot:()=>state},shellHosted:true,catalogueOnly:true}));
+  };
+  const full=render(rows,rows.slice(0,3));
+  assert.match(full,/Explore a different history/);
+  assert.match(full,/ef-discovery-featured" data-count="3"/);
+  assert.equal((full.match(/data-spotlight="true"/g)||[]).length,1);
+  assert.equal((full.match(/class="ef-panel ef-discovery-card"/g)||[]).length,8);
+  assert.match(full,/5 results shown/);
+  assert.match(full,/No cover artwork available/);
+  assert.doesNotMatch(full,/No published scenarios yet/);
+  assert.doesNotMatch(render(rows,rows.slice(0,3),"fixture"),/aria-label="Featured scenarios"/);
+  assert.match(render([],[]),/No published scenarios yet/);
+  assert.match(render([],[],"missing"),/No matching scenarios/);
+ }finally{await server.close();}
+});

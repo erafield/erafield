@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Open Historia — the Scenario Editor's unit types © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // "add custom units types that have their own custom stats for scenarios so like a dragon troop that is an air troop
 // and super strong and very tough" (the owner, 2026-11-13).
@@ -205,7 +206,7 @@ const ScenarioUnitTypes = ({ value, countries = [], onChange }) => {
                 <span data-no-translate="" style={{ flex: 1, fontSize: "0.82rem", fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{type.name}</span>
                 <span style={{ ...hintStyle, whiteSpace: "nowrap" }}>{BASE_LABELS[base]}</span>
                 <span aria-hidden="true" data-no-translate="" style={{ ...hintStyle, whiteSpace: "nowrap" }}>{`×${type.attack ?? 1} · ×${type.toughness ?? 1} · ×${type.speed ?? 1}`}</span>
-                <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.7rem" }}>{expanded ? "▴" : "▾"}</span>
+                <DisclosureChevron direction={expanded?"up":"down"} style={{color:"rgba(255,255,255,0.55)"}}/>
               </button>
               {expanded ? (
                 <div style={{ display: "grid", gap: "0.8rem", padding: "0.8rem 0.75rem" }}>

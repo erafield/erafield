@@ -1,4 +1,4 @@
-import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
+import { GAME_LOADING_LOGO_URL } from "../../runtime/erafieldVersion.js";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWorldState } from "../Map/useWorldState.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT } from "../../runtime/mobileUi.js";
@@ -197,7 +197,7 @@ export const GameLoadingScreen = ({ gameName = "", scenarioName = "", countryNam
         <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.7rem", letterSpacing: "0.1em", marginTop: "0.9rem", textShadow, textTransform: "uppercase" }}>
           {PHASES[phase] ?? PHASES.world}        </div>
       </div>
-      <img className="oh-loading-logo" src={GAME_BRAND.largeLogoUrl} alt="" style={{ flexShrink: 0, height: "4rem", width: "4rem" }} />
+      <img className="oh-loading-logo" src={GAME_LOADING_LOGO_URL} alt="" style={{ flexShrink: 0, height: "4rem", width: "4rem" }} />
     </div>
   </div>
 );

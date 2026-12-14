@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Scenario baseline workbench. The scenario draft remains the only accepted value store. */
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {collectActiveScenarioPolityKeys} from "../../runtime/scenarioPolities.js";
@@ -32,7 +33,7 @@ function Composition({row,value,scratch,edit,clear,busy}){
  const colors=new Map((valid?compositionCategories(valid,row.composition):row.composition.categories??[]).map(c=>[c.key,c.color]));
  const change=next=>{if(editorRef.current?.contains(document.activeElement))setWorkingEntries(next);edit(next,()=>parseBaselineComposition(row,next));};
  return <div ref={editorRef} className="oh-bl-composition" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setWorkingEntries(null);}}>
-  <div className="oh-bl-composition-heading"><button type="button" aria-expanded={expanded||Boolean(scratch)} onClick={()=>setExpanded(v=>!v)}>{row.label} <span aria-hidden="true">{expanded||scratch?"▾":"▸"}</span></button><small data-no-translate data-valid={!scratch&&Boolean(valid)}>{scratch?total.toFixed(2)+"%":valid?"100%":uiString("Not set")}</small><button type="button" className="oh-bl-clear" disabled={busy||(value===undefined&&!scratch)} onClick={()=>{setWorkingEntries(null);clear();}} aria-label={uiString("Clear")+" "+row.label}>&times;</button></div>
+  <div className="oh-bl-composition-heading"><button type="button" aria-expanded={expanded||Boolean(scratch)} onClick={()=>setExpanded(v=>!v)}>{row.label} <DisclosureChevron direction={expanded||scratch?"down":"right"}/></button><small data-no-translate data-valid={!scratch&&Boolean(valid)}>{scratch?total.toFixed(2)+"%":valid?"100%":uiString("Not set")}</small><button type="button" className="oh-bl-clear" disabled={busy||(value===undefined&&!scratch)} onClick={()=>{setWorkingEntries(null);clear();}} aria-label={uiString("Clear")+" "+row.label}>&times;</button></div>
   <div className="oh-bl-distribution" aria-hidden="true">{entries.map((e,i)=><span key={i} style={{width:Math.max(0,Math.min(100,Number(e.percent)||0))+"%",background:colors.get(e.name)||"var(--oh-grey-muted)"}}/>)}</div>
   {(expanded||scratch)&&<div className={"oh-bl-categories"+(dynamic?" is-dynamic":"")}>{entries.map((e,i)=><div key={i} className="oh-bl-category">
    {dynamic&&i!==entries.length-1?<input aria-label={"Category "+(i+1)} placeholder={uiString("Category name")} value={e.name} disabled={busy} onChange={ev=>change(entries.map((x,j)=>i===j?{...x,name:ev.target.value}:x))}/>:<span><i style={{background:colors.get(e.name)||"var(--oh-grey-muted)"}}/>{e.label??e.name}</span>}

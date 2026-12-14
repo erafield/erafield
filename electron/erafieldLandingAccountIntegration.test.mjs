@@ -73,3 +73,8 @@ test("native progress contains the exact canonical mosaic and keeps script and c
  const m=html.match(/<div id="account-progress"[^>]*><img alt="" src="data:image\/png;base64,([A-Za-z0-9+/=]+)/);assert.ok(m);assert.deepEqual(Buffer.from(m[1],"base64"),logo);
  assert.match(html,/default-src 'none'/);assert.match(html,/connect-src 'none'/);assert.match(html,/prefers-reduced-motion/);assert.match(html,/id="account-progress"[^>]*hidden/);
 });
+
+test("renderer recognizes the native contract's three provider labels without accepting unknown or duplicate providers",()=>{
+ for(const providers of [["discord"],["discord","email","google"]])assert.deepEqual(projectAccountSecurity({...details,linkedProviders:providers},"accountStatus").linkedProviders,providers);
+ for(const providers of [["unknown"],["discord","discord"],["email","google","discord","unknown"]])assert.equal(projectAccountSecurity({...details,linkedProviders:providers},"accountStatus").phase,"unavailable");
+});

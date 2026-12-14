@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Small controls shared by the designer's warfare and unit-type workspaces. */
 import React,{useState} from "react";
 import AtlasNumberInput from "../../runtime/AtlasNumberInput.jsx";
@@ -34,7 +35,7 @@ export function CountryPicker({label,value,onChange,countries,flags,disabled,exc
  const custom=allowCustom&&exact&&!excluded.has(lower)&&!countries.some(c=>[c.name,c.code].some(s=>String(s).toLowerCase()===lower));
  const choose=code=>{onChange(code);setOpen(false);setQuery("");};
  return <div className="oh-war-country-picker">
-  <button type="button" className="oh-war-country-launch" aria-label={uiString(label)} aria-expanded={open} disabled={disabled} onClick={()=>{setOpen(v=>!v);setQuery("");}}>{value&&<PoliticsFlag url={flags(value)}/>}<span data-no-translate={value?true:undefined}>{selected?.name||value||uiString(label)}</span><span aria-hidden="true">⌄</span></button>
+  <button type="button" className="oh-war-country-launch" aria-label={uiString(label)} aria-expanded={open} disabled={disabled} onClick={()=>{setOpen(v=>!v);setQuery("");}}>{value&&<PoliticsFlag url={flags(value)}/>}<span data-no-translate={value?true:undefined}>{selected?.name||value||uiString(label)}</span><DisclosureChevron direction={open?"up":"down"}/></button>
   {open&&<div className="oh-war-country-menu">
    <input type="search" aria-label={uiString("Search country")} placeholder={uiString("Search...")} maxLength={120} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="oh-war-country-options">{matches.map(c=><button key={c.code} type="button" disabled={disabled} onClick={()=>choose(c.code)}><PoliticsFlag url={flags(c.code)}/><span data-no-translate>{c.name||c.code}</span></button>)}{!matches.length&&!custom&&<p>No results.</p>}</div>

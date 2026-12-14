@@ -12,7 +12,7 @@ const {publicKey,privateKey}=generateKeyPairSync("ed25519"); // Ephemeral fixtur
 const commit="a".repeat(40),tree="b".repeat(40),prev="c".repeat(40),d="d".repeat(64),version="0.1.0-alpha.1",expected={channel:"beta",gameVersion:version,sourceCommit:commit};
 const id=(v=version,sha=commit)=>({schemaVersion:1,...parseGameVersion(v),platform:"desktop",build:"123",sourceState:"clean",sourceCommit:sha,baseCommit:sha});
 const rows=names=>names.slice().sort().map(p=>({path:p,bytes:64,sha256:d}));
-const imageRows=rows(["LICENSE","LICENSES.chromium.html","erafield.exe","version","resources/app.asar","resources/erafield-connected-admission/admission.json","resources/erafield-connected-admission/trusted-stage-receipt.json"]);
+const imageRows=rows(["LICENSE","LICENSES.chromium.html","erafield.exe","version","resources/app.asar","resources/erafield-connected-admission/admission.json","resources/erafield-connected-admission/trusted-stage-receipt.json","resources/erafield-connected-admission/verify-profile-acl.exe"]);
 const archiveRows=rows(["package.json","electron/erafield-connected-launch.json","electron/erafield-desktop-geography.json","electron/erafieldDesktopGate.cjs","dist/index.html","dist/assets/erafield-build.json","scripts/map-assets.json"]);
 function fixture(predecessor=true){
  const p={schema:"erafield-windows-build/1",identity:id(),sourceTree:tree,electronDistribution:rows(["electron.exe","version","LICENSE","LICENSES.chromium.html","resources/default_app.asar"]),image:structuredClone(imageRows),archiveInventory:structuredClone(archiveRows),admissionSha256:d,nsis:rows([".DS_Store","Bin/makensis.exe"]),cscSha256:d,predecessor:predecessor?{identity:id("0.1.0-alpha.0",prev),rows:rows(["erafield.exe","resources/app.asar","uninstall.exe"])}:null,evidence:Object.fromEntries(["runtimeSha256","geographyRightsSha256","packagingReviewSha256","toolchainReviewSha256","profileCompatibilitySha256","freshGeographyProvisioningSha256"].map(x=>[x,d]))};
@@ -40,6 +40,7 @@ test("refuses unsigned admission, missing review and invalid or non-increasing p
  const g=fixture();g.p.evidence.geographyRightsSha256=null;assert.throws(()=>verifyWindowsBuildPlan(g.options()),/Missing independent/);
  const k=fixture();k.p.predecessor.identity=id(version,prev);assert.throws(()=>verifyWindowsBuildPlan(k.options()),/non-increasing/);
  const l=fixture();l.p.predecessor.rows.pop();assert.throws(()=>verifyWindowsBuildPlan(l.options()),/Incomplete predecessor/);
+ const helper=fixture();helper.p.image=helper.p.image.filter(r=>!r.path.endsWith("/verify-profile-acl.exe"));assert.throws(()=>verifyWindowsBuildPlan(helper.options()),/Incomplete admitted application image/);
  const m=fixture();m.p.archiveInventory=m.p.archiveInventory.filter(r=>r.path!=="electron/erafieldDesktopGate.cjs");assert.throws(()=>verifyWindowsBuildPlan(m.options()),/Incomplete admitted archive/);
 });
 test("semantic channel ordering does not use lexical version comparison",()=>{

@@ -60,7 +60,7 @@ export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot
  demand(geography.status==="approved-private-desktop"&&geography.geographyEvidence&&geography.reviewedBy);
  const stage=verifyTrustedRuntime({root:trustedRoot,receiptPath:runtimeReceipt,receiptSha256:r.runtimeReceiptSha256,inventorySha256:r.runtimeInventorySha256});
  const {createWindowsProfileAclVerifier}=require("./erafieldWindowsProfileAcl.cjs");
- const acl=createWindowsProfileAclVerifier({appData,rememberedSession:lifecycle?.rememberedSession===true});
+ const acl=createWindowsProfileAclVerifier({appData,rememberedSession:lifecycle?.rememberedSession===true,helperFile:path.join(path.dirname(admissionFile),"verify-profile-acl.exe")});
  demand(acl.preflight()===true);
  // Ordinary providers retain the P2 configured-provider mode. Native guard
  // and private renderer policy remain separate, with no arbitrary fetch.

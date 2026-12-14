@@ -162,6 +162,8 @@ function dependencyOwner(relative, packages) {
 }
 
 function allowedInput(relative, packages) {
+  // Match exactly the eight owned static Beta artwork leaves emitted by staticCandidatePath.
+  if (/^dist\/branding\/beta\/erafield-beta-(?:compact-(?:16|32|48|128|256|512)|label-(?:128|512))\.png$/.test(relative)) return true;
   if (["server/scenarioDiplomacyReview.generated.mjs", "THIRD_PARTY_NOTICES.txt"].includes(relative)) return true;
   if (/^dist\/offline-relief\/(?:SOURCE\.txt|(?:0\/0\/0|1\/[01]\/[01]|2\/[0-3]\/[0-3]|3\/[0-7]\/[0-7])\.jpg)$/.test(relative)) return true;
   if (/^dist\/(?:index\.html|assets\/.+|lang\/(?:prompts\/)?[A-Za-z0-9_-]+\.json|flags\/.+|audio\/.+|brands\/.+|fonts\/.+|logo\.png|icon-16\.png|icon-32\.png|icon-48\.png|icon-192\.png|icon-512\.png|manifest\.json|loading_screen\.jpg)$/.test(relative)) {

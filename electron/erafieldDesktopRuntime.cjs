@@ -90,7 +90,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
       title: desktopBrand.name, width: 1440, height: 900, minWidth: 1024, minHeight: 640,
       autoHideMenuBar: true, show: false, paintWhenInitiallyHidden: false, backgroundColor: "#101D20",
       icon: loadDesktopIcon(appRoot, nativeImage, desktopBrand.channel),
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...(["accountStatus","renameAccount"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(connectedHost?.workshopContentOnly===true?["--erafield-workshop-content-only"]:[]), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
+      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(connectedHost?.asyncCustody===true?["--erafield-account-event-presentation"]:[]), ...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...((typeof accountRuntime.accountStatus==="function"||typeof accountRuntime.readPresentationDetails==="function")&&typeof accountRuntime.renameAccount==="function"?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(connectedHost?.workshopContentOnly===true?["--erafield-workshop-content-only"]:[]), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
     });
     try {
       installRendererNetworkPolicy(win.webContents.session, networkPolicy);
@@ -115,7 +115,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
         if (!installAccountStatusBridge) throw Error("Account status bridge unavailable.");
         if (lifecycleEnabled) {
           if (productionAccountLifecycle) {
-            const challenge = createAccountChallenge({ BrowserWindow, session, assertCustody: connectedHost.assertCustody });
+            const challenge = createAccountChallenge({ BrowserWindow, session, ...(connectedHost.asyncCustody===true?{assertCustodyAsync:connectedHost.assertCustody}:{assertCustody:connectedHost.assertCustody}) });
             signInDialog = createAccountLifecycleDialog({ BrowserWindow, ipcMain, session, parent: win, runtime: accountRuntime, challenge, ...productionAccountLifecycle, brandChannel:desktopBrand.channel, icon:loadDesktopIcon(appRoot,nativeImage,desktopBrand.channel) });
           } else signInDialog = createAccountSignInDialog({ BrowserWindow, ipcMain, session, parent: win, runtime: accountRuntime, brandChannel:desktopBrand.channel, icon:loadDesktopIcon(appRoot,nativeImage,desktopBrand.channel) });
         }
@@ -209,7 +209,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
           const { registerNativePublicCatalogueTransport } = await import("../server/erafieldNativePublicCatalogueTransport.js");
           registerNativePublicCatalogueTransport(communityCatalogueTransport);
         }
-        if (accountRuntime) ({ installNativeAccountStatusBridge: installAccountStatusBridge } = await import("./erafieldAccountStatusBridge.mjs"));
+        if(accountRuntime){if(connectedHost?.asyncCustody===true)({installNativeAccountEventBridge:installAccountStatusBridge}=await import("./erafieldAccountEventBridge.mjs"));else ({installNativeAccountStatusBridge:installAccountStatusBridge}=await import("./erafieldAccountStatusBridge.mjs"));}
         if (lifecycleEnabled) {
           if (productionAccountLifecycle) {
             ({ createNativeAccountLifecycleDialog: createAccountLifecycleDialog } = await import("./erafieldAccountLifecycleDialog.mjs"));
@@ -244,7 +244,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
       },
       createWindow,
       onFatal: showFatal,
-    }).then(result => { if (!result.started) disposeCommunity(); return result; }, error => { disposeCommunity(); throw error; });
+    }).then(result => { if (!result.started) disposeCommunity(); else if(!quitting&&!communityDisposed)connectedHost?.startLocalReady?.(); return result; }, error => { disposeCommunity(); throw error; });
   } catch (error) {
     disposeCommunity();
     showFatal(error);

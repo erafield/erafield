@@ -109,9 +109,10 @@ export function createConnectedAccountRuntime({publishableKey,createClient,asser
  const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
  check(!accountManagement||providers===null||['google','google,discord'].includes(providers.join(',')));
  let closed=false,runtime,auth,session;
+ let drain;
  function dispose(){
-  if(closed)return;closed=true;
-  try{runtime?.dispose();}finally{try{auth?.dispose();}finally{session?.dispose();}}
+  if(closed)return drain;closed=true;
+  try{drain=runtime?.dispose();}finally{try{auth?.dispose();}finally{session?.dispose();}}return drain;
  }
  function current(){
   if(closed)return false;
@@ -142,6 +143,16 @@ export function createConnectedAccountRuntime({publishableKey,createClient,asser
   if(!current())return phase('unavailable');
   const r=await runtime[method](v);return current()?r:phase(mutation?'outcome_unknown':'unavailable');
  }
- const accountRuntime=Object.freeze({sessionClient,...(workshopLifecycle?{workshopAction:v=>community('workshopAction',v,['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw'].includes(v?.operation)),workshopReviews:v=>community('workshopReviews',v,false),invalidateCommunityLifecycle:()=>runtime.invalidateCommunityLifecycle()}:{}),...(staffModeration?{staffModeration:v=>community('staffModeration',v,v?.operation==='decide')}:{}),signIn:(email,password,captcha)=>lifecycle('signIn',[email,password,captcha]),signOut:()=>lifecycle('signOut',[]),...(sessionVault?{rememberSession:()=>lifecycle('rememberSession',[]),restoreRememberedSession:()=>lifecycle('restoreRememberedSession',[]),forgetRememberedSession:()=>lifecycle('forgetRememberedSession',[])}:{}),...(accountManagement?{accountStatus:()=>lifecycle('accountStatus',[]),renameAccount:v=>lifecycle('renameAccount',[v])}:{}),...(providers?{signInSocial:p=>lifecycle('signInSocial',[p]),cancelSocial:()=>lifecycle('cancelSocial',[])}:{}),...(recoveryEnabled?{requestRecovery:(...a)=>lifecycle('requestRecovery',a),verifyRecoveryCode:(...a)=>lifecycle('verifyRecoveryCode',a),setRecoveredPassword:(...a)=>lifecycle('setRecoveredPassword',a),cancelRecovery:()=>lifecycle('cancelRecovery',[]),recoveryStatus:()=>current()?runtime.recoveryStatus():phase('unavailable')}:{}),...(productionAccounts?{signUp:(...args)=>lifecycle('signUp',args),verifySignupEmail:(...args)=>lifecycle('verifySignupEmail',args),profileStatus:()=>lifecycle('profileStatus',[]),completeProfile:name=>lifecycle('completeProfile',[name])}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose});
+ const lifecycleMethods=typeof runtime.initializePersistence==='function'?{
+  signInChosen:(email,password,captcha,remember)=>lifecycle('signInChosen',[email,password,captcha,remember]),
+  ...(providers?{signInSocialChosen:(provider,remember,cancelRequested=null)=>lifecycle('signInSocialChosen',[provider,remember,cancelRequested])}:{}),
+  finishChosenSignIn:()=>lifecycle('finishChosenSignIn',[]),
+  initializePersistence:async v=>{if(!current())return;await runtime.initializePersistence(v);current();},
+  reconcilePresentation:async reason=>{if(!current())return;await runtime.reconcilePresentation(reason);current();},
+  getLifecycleSnapshot:()=>{if(!current())return runtime.getLifecycleSnapshot();return runtime.getLifecycleSnapshot();},
+  readPresentationDetails:async v=>{if(!current())return Object.freeze({lifecycleGeneration:runtime.getLifecycleSnapshot().lifecycleGeneration,credentialGeneration:runtime.getLifecycleSnapshot().credentialGeneration,detail:phase('unavailable')});const r=await runtime.readPresentationDetails(v);return current()?r:Object.freeze({lifecycleGeneration:runtime.getLifecycleSnapshot().lifecycleGeneration,credentialGeneration:runtime.getLifecycleSnapshot().credentialGeneration,detail:phase('unavailable')});},
+  subscribeLifecycleChange:fn=>current()?runtime.subscribeLifecycleChange(fn):()=>{}
+ }:{};
+ const accountRuntime=Object.freeze({sessionClient,...lifecycleMethods,...(workshopLifecycle?{workshopAction:v=>community('workshopAction',v,['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw'].includes(v?.operation)),workshopReviews:v=>community('workshopReviews',v,false),invalidateCommunityLifecycle:()=>runtime.invalidateCommunityLifecycle()}:{}),...(staffModeration?{staffModeration:v=>community('staffModeration',v,v?.operation==='decide')}:{}),signIn:(email,password,captcha)=>lifecycle('signIn',[email,password,captcha]),signOut:()=>lifecycle('signOut',[]),...(sessionVault?{rememberSession:()=>lifecycle('rememberSession',[]),restoreRememberedSession:()=>lifecycle('restoreRememberedSession',[]),forgetRememberedSession:()=>lifecycle('forgetRememberedSession',[])}:{}),...(accountManagement?{accountStatus:()=>lifecycle('accountStatus',[]),renameAccount:v=>lifecycle('renameAccount',[v])}:{}),...(providers?{signInSocial:p=>lifecycle('signInSocial',[p]),cancelSocial:()=>lifecycle('cancelSocial',[])}:{}),...(recoveryEnabled?{requestRecovery:(...a)=>lifecycle('requestRecovery',a),verifyRecoveryCode:(...a)=>lifecycle('verifyRecoveryCode',a),setRecoveredPassword:(...a)=>lifecycle('setRecoveredPassword',a),cancelRecovery:()=>lifecycle('cancelRecovery',[]),recoveryStatus:()=>current()?runtime.recoveryStatus():phase('unavailable')}:{}),...(productionAccounts?{signUp:(...args)=>lifecycle('signUp',args),verifySignupEmail:(...args)=>lifecycle('verifySignupEmail',args),profileStatus:()=>lifecycle('profileStatus',[]),completeProfile:name=>lifecycle('completeProfile',[name])}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose});
  return Object.freeze({accountRuntime,dispose});
 }

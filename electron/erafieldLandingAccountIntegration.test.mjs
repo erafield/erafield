@@ -78,3 +78,15 @@ test("renderer recognizes the native contract's three provider labels without ac
  for(const providers of [["discord"],["discord","email","google"]])assert.deepEqual(projectAccountSecurity({...details,linkedProviders:providers},"accountStatus").linkedProviders,providers);
  for(const providers of [["unknown"],["discord","discord"],["email","google","discord","unknown"]])assert.equal(projectAccountSecurity({...details,linkedProviders:providers},"accountStatus").phase,"unavailable");
 });
+
+test("same canonical account uses one fresh session check after initial profile reconciliation",async()=>{
+ let profiles=0;
+ const x=fixture({profile:async()=>{profiles++;return {phase:"complete",username:"AtlasPlayer"};}});
+ try{
+  const a=await x.invoke(ACCOUNT_STATUS_VERIFY),b=await x.invoke(ACCOUNT_STATUS_VERIFY);
+  assert.equal(a.phase,"verified");assert.equal(a.assurance.username,"AtlasPlayer");
+  assert.match(a.presentationEpoch,/^[a-f0-9]{32}$/);assert.equal(b.presentationEpoch,a.presentationEpoch);assert.equal(profiles,1);
+  assert.ok(!JSON.stringify(a).includes(account.accountId));
+  x.change();const c=await x.invoke(ACCOUNT_STATUS_VERIFY);assert.notEqual(c.presentationEpoch,a.presentationEpoch);assert.equal(profiles,2);
+ }finally{x.bridge.dispose();}
+});

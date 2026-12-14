@@ -374,7 +374,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   const bottom = `calc(${phoneBar ? `${DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.5}rem` : isMobile ? `${DOCK_BOTTOM_REM + (DOCK_HEIGHT_REM - 3.2) / 2}rem` : DOCK_BUTTON_BOTTOM} + ${SAFE_BOTTOM})`;
 
   return (
-    <div className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-search"].join(" ") : undefined}
+    <div data-ef-left-panel={PRIVATE_BUILD&&expanded?"search":undefined} data-ef-panel-glass={PRIVATE_BUILD&&expanded?"alpha":undefined} className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-search"].join(" ") : undefined}
       style={{
         position: "fixed",
         // Desktop: sits right of the launcher dock, level with the bottoms of
@@ -518,14 +518,14 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
       </div>
 
       {hasSuggestions && (
-        <div
+        <div className={PRIVATE_BUILD?"ef-left-search-results":undefined} data-ef-left-panel={PRIVATE_BUILD?"search-results":undefined} data-ef-panel-glass={PRIVATE_BUILD?"alpha":undefined}
           style={{
             position: "absolute",
             bottom: `calc(${size} - 1px)`,
             left: "-1px",
             right: "-1px",
             backgroundColor: "var(--oh-ui-overlay-header, var(--oh-hud-bg-strong))",
-            backdropFilter: "var(--oh-hud-blur)",
+            backdropFilter: PRIVATE_BUILD?"none":"var(--oh-hud-blur)",
             borderRadius: "10px 10px 0 0",
             border: "1px solid var(--oh-hud-border)",
             borderBottom: "none",

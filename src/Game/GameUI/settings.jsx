@@ -4030,6 +4030,7 @@ const SettingsMenu = ({
         ref={menuRef}
         className={`oh-menu-card ${menuEntrance}`}
         data-ef-quick-menu={PRIVATE_BUILD?"":undefined}
+        data-ef-left-panel={PRIVATE_BUILD?"quick-menu":undefined} data-ef-panel-glass={PRIVATE_BUILD?"alpha":undefined}
         style={{
             ...baseStyle,
             // On the button's own corner: the menu is the button, grown.

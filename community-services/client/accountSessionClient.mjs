@@ -34,29 +34,30 @@ export function createAccountSessionClient({origin,getSession,request}={}){
   generation++;controller?.abort();controller=null;state=frozen('signed_out');
   return state;
  }
- async function verify(){
+ async function verify(strict=false){
   const mine=++generation;controller?.abort();const abort=new AbortController();controller=abort;state=frozen('checking');
   const current=()=>mine===generation;
-  const finish=next=>{if(current())state=next;return state;};
+  const currentState=()=>strict&&!current()?unavailable():state;
+  const finish=next=>{if(current())state=next;return currentState();};
   try{
    // Supabase's local SDK session is input to verification, not identity proof.
    const result=await getSession();
-   if(!current())return state;
+   if(!current())return currentState();
    if(result?.error)throw Error('PROVIDER_UNAVAILABLE');
    if(result?.data?.session===null)return finish(frozen('signed_out'));
    const token=result?.data?.session?.access_token;
    if(!tokenShape(token))throw Error('INVALID_PROVIDER_SESSION');
    const response=await request(new Request(url,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(10000)])}));
-   if(!current())return state;
+   if(!current())return currentState();
    if(!(response instanceof Response)||response.redirected||(response.url&&response.url!==url))throw Error('INVALID_ACCOUNT_RESPONSE');
    if(response.status===401){await response.body?.cancel();return finish(frozen('session_invalid'));}
    if(response.status!==200){await response.body?.cancel();return finish(unavailable());}
    const identity=await readIdentity(response);
    // No stale result can restore a revoked/replaced session in the client.
-   if(!current())return state;
+   if(!current())return currentState();
    return finish(frozen('verified',identity));
   }catch{return finish(unavailable());}
   finally{if(current())controller=null;}
  }
- return Object.freeze({getState:()=>state,verify,invalidate});
+ return Object.freeze({getState:()=>state,verify:()=>verify(false),verifyFresh:()=>verify(true),invalidate});
 }

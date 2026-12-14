@@ -99,12 +99,26 @@ test("social requires declared provider; canonical proof cannot be skipped",asyn
 test("credential renderer only accepts its own exact top frame; no raw result",async()=>{
  const {runtime}=fixture(),parent=new EventEmitter();parent.isDestroyed=()=>false;
  const handlers=new Map(),session={fromPartition:()=>({webRequest:{onBeforeRequest(){}},setPermissionRequestHandler(){},setPermissionCheckHandler(){},on(){}})};
- let win;class Window extends EventEmitter{constructor(){super();win=this;this.dead=false;this.webContents=new EventEmitter();this.webContents.mainFrame={url:""};this.webContents.setWindowOpenHandler=()=>{};}isDestroyed(){return this.dead;}destroy(){this.dead=true;this.emit("closed");}show(){}async loadURL(url){this.webContents.mainFrame.url=url;}}
+ let win;class Window extends EventEmitter{constructor(options){super();this.options=options;win=this;this.dead=false;this.webContents=new EventEmitter();this.webContents.mainFrame={url:""};this.webContents.setWindowOpenHandler=()=>{};}isDestroyed(){return this.dead;}destroy(){this.dead=true;this.emit("closed");}show(){}async loadURL(url){this.webContents.mainFrame.url=url;}}
  const dialog=createNativeAccountLifecycleDialog({BrowserWindow:Window,ipcMain:{handle:(k,v)=>handlers.set(k,v),removeHandler:k=>handlers.delete(k)},session,parent,runtime,challenge:{acquire:async()=>({phase:"solved",token:"synthetic"}),dispose(){}},validateNewPassword:()=>true});
  const opened=dialog.open(),fn=handlers.values().next().value;
+ assert.equal(win.options.parent,parent);assert.equal(win.options.modal,false);
  assert.equal((await fn({sender:{},senderFrame:win.webContents.mainFrame},"init",{})).phase,"unavailable");
  assert.equal((await fn({sender:win.webContents,senderFrame:{}}, "init",{})).phase,"unavailable");
  assert.equal((await fn({sender:win.webContents,senderFrame:win.webContents.mainFrame},"init",{},"extra")).phase,"unavailable");
  const r=await fn({sender:win.webContents,senderFrame:win.webContents.mainFrame},"init",{});assert.deepEqual(Object.keys(r).sort(),["phase","providers","recoveryEnabled","screen"]);
  win.destroy();assert.deepEqual(await opened,phase("cancelled"));assert.equal(handlers.size,0);dialog.dispose();
+});
+test("remember preference only persists a new fully verified sign-in; opt-out and existing session do not persist",async()=>{
+ for(const remember of [true,false]){
+  let writes=0;const {actions:a,done}=fixture({rememberSession:async()=>{writes++;return phase("remembered");}});
+  assert.equal((await a.dispatch("init",{})).rememberedSession,true);
+  assert.equal((await a.dispatch("social",{provider:"discord"})).phase,"invalid_input");
+  assert.equal((await a.dispatch("social",{provider:"discord",remember})).screen,"profile");assert.equal(writes,0);
+  assert.equal((await a.dispatch("complete_profile",{username:"Example"})).screen,"finished");assert.equal(writes,remember?1:0);assert.deepEqual(done,[phase("signed_in_unverified")]);await a.close();
+ }
+ let writes=0;const x=fixture({rememberSession:async()=>{writes++;return phase("remembered");},profileStatus:async()=>({phase:"complete",username:"Example"}),sessionClient:{verify:async()=>({phase:"verified",account:{emailVerified:true,profileComplete:true}})}});
+ assert.equal((await x.actions.dispatch("init",{})).screen,"finished");assert.equal(writes,0);await x.actions.close();
+ const y=fixture({rememberSession:async()=>phase("storage_unavailable")});
+ await y.actions.dispatch("init",{});await y.actions.dispatch("sign_in",{email,password,remember:true});assert.equal((await y.actions.dispatch("complete_profile",{username:"Example"})).phase,"signed_in_session_only");assert.deepEqual(y.done,[phase("signed_in_session_only")]);await y.actions.close();
 });

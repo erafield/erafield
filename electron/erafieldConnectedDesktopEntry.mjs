@@ -8,7 +8,8 @@ import {pathToFileURL} from "node:url";
 import {createRequire} from "node:module";
 import {verifyTrustedRuntime,regularConnectedPath} from "./erafieldConnectedRuntimeVerification.mjs";
 import {createConnectedRequestClassifier,installConnectedMainProcessGuard} from "./erafieldConnectedMainGuard.mjs";
-import {createConnectedHostFactory} from "./erafieldConnectedHost.mjs";
+import {createConnectedHostFactory,claimConnectedProfile,connectedProfileBinding} from "./erafieldConnectedHost.mjs";
+import {createConnectedAuthWorkerHost} from "./erafieldConnectedAuthWorkerHost.mjs";
 const require=createRequire(import.meta.url);
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const digest=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
@@ -48,9 +49,9 @@ export function readConnectedAdmission({file,expectedSha256}={}){
  return Object.freeze(r);
 }
 export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot,runtimeReceipt,appData,appRoot,geographyCacheRoot=null,policyModule=null,hostEvidenceFile,geographyEvidenceFile,catalogueReviewFile,challengeEvidenceFile,providerEvidenceFile,communityLifecycleEvidenceFile,contentPolicyReviewFile}={}){
- const {app,shell,safeStorage}=require("electron");demand(!app.isReady());
+ const {app,shell,safeStorage,net,powerMonitor}=require("electron");demand(!app.isReady());
  const r=readConnectedAdmission({file:admissionFile,expectedSha256:admissionSha256});
- const lifecycle=r.accountLifecycle??null,communityLifecycle=r.communityLifecycle??null,fullProduction=r.mode==="production-full";
+ const lifecycle=r.accountLifecycle??null,communityLifecycle=r.communityLifecycle??null,fullProduction=r.mode==="production-full",workerMode=r.schema==="erafield-connected-desktop-admission/10";
  // Bind the actual reviewed evidence and the application geography record.
  for(const [file,expected] of [[hostEvidenceFile,r.hostEvidenceSha256],[geographyEvidenceFile,r.geographyEvidenceSha256],[catalogueReviewFile,r.catalogueReviewSha256],...(lifecycle?[[challengeEvidenceFile,lifecycle.challengeEvidenceSha256],[providerEvidenceFile,lifecycle.providerEvidenceSha256]]:[]),...(communityLifecycle?[[communityLifecycleEvidenceFile,communityLifecycle.evidenceSha256]]:[]),...(fullProduction?[[contentPolicyReviewFile,r.contentPolicyReviewSha256]]:[])]){
   const st=regularConnectedPath(file);demand(st.size>0&&st.size<=2_000_000&&sha(fs.readFileSync(file))===expected);
@@ -68,11 +69,12 @@ export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot
  let classify=createConnectedRequestClassifier({mode:"account-only",publishableKey:r.publishableKey,productionAccounts:!!lifecycle,recoveryEnabled:lifecycle?.recoveryEnabled??false,socialEnabled:!!lifecycle?.socialProviders.length,accountManagement:lifecycle?.accountManagement===true}),custody=null,custodyLost=false,hostCustody=null;
  const owns=()=>{
   if(custody===null||custodyLost)return false;
-  const ok=app.hasSingleInstanceLock()&&app.getPath("userData")===custody.root&&acl.assertPrivateAcl(custody)&&(!hostCustody||hostCustody());
+  // Once claimed, host custody includes the same live ACL assertion plus file/directory identity.
+  const ok=app.hasSingleInstanceLock()&&app.getPath("userData")===custody.root&&(hostCustody?hostCustody():acl.assertPrivateAcl(custody));
   if(!ok)custodyLost=true;return ok;
  };
  // No asynchronous imports before Electron profile selection and lock.
- installConnectedMainProcessGuard({classify:(...args)=>classify(...args),matchAclInvocation:acl.matchesInvocation,assertCommunityCustody:owns});
+ installConnectedMainProcessGuard({classify:(...args)=>{const k=classify(...args);return workerMode&&k!=="ordinary-provider"?"deny":k;},matchAclInvocation:acl.matchesInvocation,assertCommunityCustody:owns});
  app.setPath("appData",appData);
  for(const name of ["disable-background-networking","disable-component-update","disable-sync","no-pings"])app.commandLine.appendSwitch(name);
  app.commandLine.appendSwitch("host-resolver-rules",lifecycle?"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE api.erafield.net, EXCLUDE challenges.cloudflare.com":"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
@@ -83,7 +85,7 @@ export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot
  const prepareConnectedCommunity=async context=>{
   const {paths}=context;demand(acl.preflight()===true);
   let policy=null;
-  if(communityLifecycle&&!fullProduction){const {communityLifecycleRoute}=await trusted("api/nativeLifecycleRoutePolicy.mjs");classify=createConnectedRequestClassifier({mode:"community-read",publishableKey:r.publishableKey,productionAccounts:true,recoveryEnabled:lifecycle.recoveryEnabled,socialEnabled:!!lifecycle.socialProviders.length,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:communityLifecycle.staffModeration});}
+  if(communityLifecycle&&!fullProduction&&!workerMode){const {communityLifecycleRoute}=await trusted("api/nativeLifecycleRoutePolicy.mjs");classify=createConnectedRequestClassifier({mode:"community-read",publishableKey:r.publishableKey,productionAccounts:true,recoveryEnabled:lifecycle.recoveryEnabled,socialEnabled:!!lifecycle.socialProviders.length,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:communityLifecycle.staffModeration});}
   if(r.mode==="full"||fullProduction){
    const routes={...(await trusted("api/contentReadRoutes.mjs")),...(await trusted("api/contentWriteRoutes.mjs"))};
    const lifecycleRoute=fullProduction?(await trusted("api/nativeLifecycleRoutePolicy.mjs")).communityLifecycleRoute:null;
@@ -101,6 +103,13 @@ export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot
   demand(sha(bytes)===r.catalogueReviewSha256);
   const review=JSON.parse(bytes);demand(exact(review,["schema","origin","reviewedBy","evidence"])&&review.schema==="erafield-public-catalogue-review/1"&&review.origin===r.origin&&typeof review.reviewedBy==="string"&&review.reviewedBy.trim()&&review.reviewedBy.length<=128&&typeof review.evidence==="string"&&review.evidence.trim()&&review.evidence.length<=512);
   if(fs.existsSync(dest)){regularConnectedPath(dest);demand(sha(fs.readFileSync(dest))===r.catalogueReviewSha256);}else fs.writeFileSync(dest,bytes,{flag:"wx",mode:0o600});
+  if(workerMode){
+   // One initial profile claim, before gameplay. No SDK, vault, HTTPS or recurring custody on the game thread.
+   const identity=claimConnectedProfile({app,paths,assertPrivateAcl:acl.assertPrivateAcl});
+   const profileId=identity.profileId,profileBinding=connectedProfileBinding(paths);demand(identity.owns({root:paths.data,profileId}));identity.dispose();
+   const [{validNewAccountPassword},workshopContract]=await Promise.all([trusted("client/newAccountPasswordPolicy.mjs"),trusted("api/workshopLifecycleContract.mjs")]);
+   return createConnectedAuthWorkerHost({app,paths,appData,profileId,profileBinding,stage:{root:stage.root,receiptPath:runtimeReceipt,receiptSha256:r.runtimeReceiptSha256,inventorySha256:r.runtimeInventorySha256},helperFile:path.join(path.dirname(admissionFile),"verify-profile-acl.exe"),publishableKey:r.publishableKey,socialProviders:lifecycle.socialProviders,recoveryEnabled:lifecycle.recoveryEnabled,safeStorage,openExternal:url=>shell.openExternal(url),validSocialURL:validConnectedSocialURL,validateNewPassword:validNewAccountPassword,workshopContract,isOnline:()=>net.isOnline(),onResume:fn=>{powerMonitor.on("resume",fn);app.on("browser-window-focus",fn);},removeResume:fn=>{powerMonitor.removeListener("resume",fn);app.removeListener("browser-window-focus",fn);}});
+  }
   const factory=createConnectedHostFactory({trustedRoot:stage.root,publishableKey:r.publishableKey,restrictedAuth:true,accountOnly:r.mode==="account-only",productionFull:fullProduction,communityLifecycle,communityCatalogueTransport:createNativePublicCatalogueTransport(),verifyTrustedRoot,assertPrivateAcl:acl.assertPrivateAcl,policy,productionAccounts:!!lifecycle,recoveryEnabled:lifecycle?.recoveryEnabled??false,accountManagement:lifecycle?.accountManagement===true,rememberedSession:lifecycle?.rememberedSession===true,safeStorage:lifecycle?.rememberedSession===true?safeStorage:null,assertPrivateFile:lifecycle?.rememberedSession===true?acl.assertPrivateFile:null,socialProviders:lifecycle?.socialProviders.length?lifecycle.socialProviders:null,openBrowser:lifecycle?.socialProviders.length?async url=>{demand(owns()&&validConnectedSocialURL(url,lifecycle.socialProviders));await shell.openExternal(url);}:null});
   const host=await factory(context);
   hostCustody=host.assertCustody;

@@ -64,15 +64,15 @@ export function createConnectedRequestClassifier({mode,publishableKey,production
 // returned, and the sole subprocess exception is the exact read-only ACL
 // invocation of the selected profile verifier. This is not an OS sandbox.
 let installed=false;
-export function installConnectedMainProcessGuard({classify,matchAclInvocation,assertCommunityCustody}={}){
- if(installed||![classify,matchAclInvocation,assertCommunityCustody].every(f=>typeof f==="function"))throw Error("Connected guard installation refused.");
+export function installConnectedMainProcessGuard({classify,matchAclInvocation,assertCommunityCustody,assertDispatch=null}={}){
+ if(installed||assertDispatch!==null&&typeof assertDispatch!=="function"||![classify,matchAclInvocation,assertCommunityCustody].every(f=>typeof f==="function"))throw Error("Connected guard installation refused.");
  installed=true;
  const deny=()=>{throw Error("Outbound operation refused by connected desktop guard.");};
  for(const [transport,secure] of [[http,false],[https,true]]){
   const request=transport.request;
   transport.request=function(url,options,callback){
    const kind=classify(url,options,secure);
-   if(kind==="deny"||kind!=="ordinary-provider"&&assertCommunityCustody()!==true)return deny();
+   if(kind==="deny"||kind!=="ordinary-provider"&&assertCommunityCustody()!==true||assertDispatch!==null&&assertDispatch(url,options,kind)!==true)return deny();
    return request.call(transport,url,options,callback);
   };
   transport.get=deny;

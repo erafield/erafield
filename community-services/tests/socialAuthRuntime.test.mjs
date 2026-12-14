@@ -47,7 +47,7 @@ function fixture(config={}){
   const target=config.denied?'?error=access_denied&error_description=private':'?code='+code;
   const r=await local(redirect+target);assert.equal(r.status,200);assert.ok(!r.body.includes(code));assert.ok(!r.body.includes('private'));
  };
- const f=createDesktopOAuthRuntime({publishableKey:key,createClient,assertCustody:()=>owned,openBrowser,providers:config.providers??['google','discord'],transportFactory,diagnosticSink:(...v)=>diagnostics.push(v),timeoutMs:config.timeoutMs??10000});
+ const f=createDesktopOAuthRuntime({publishableKey:key,createClient,assertCustody:()=>owned,openBrowser,providers:config.providers??['google','discord'],transportFactory,diagnosticSink:(...v)=>diagnostics.push(v),beforeRefresh:config.beforeRefresh??null,timeoutMs:config.timeoutMs??10000});
  return {f,opened,calls,routes,diagnostics,opening,lose(){owned=false;},disposed:()=>disposed,options:()=>sdkOptions};
 }
 test('real loopback callback plus restricted PKCE exchange and bound refresh/logout, no refresh token exposed',async()=>{
@@ -165,4 +165,40 @@ test('actual locked SDK 2.120.0 reaches explicit browser adapter for both provid
   });
   try{assert.deepEqual(await r.start(provider),{phase:'denied'});assert.equal(opened,1);assert.equal(network,0);}finally{r.dispose();}
  }
+});
+
+test('chosen social paths use actual loopback and restricted synthetic wire; one canonical check, rotation consumes once',async()=>{
+ for(const provider of ['google','discord']){
+  let stored=null,clears=0,replaces=0,sessionReads=0,profileReads=0,adapter;
+  const config={};
+  const runtime=createAlphaPlayerSessionRuntime({origin,publishableKey:key,productionAccounts:true,accountManagement:true,createClient:()=>{const v=ordinaryClient();v.auth.refreshSession=()=>assert.fail('ordinary refresh must not be used');return v;},
+   sessionVault:{take(){const r=stored;stored=null;return r;},clear(){clears++;stored=null;return true;},replace(v){replaces++;stored=v;return true;}},
+   socialFactory:({beforeRefresh})=>{config.beforeRefresh=async()=>{const ok=await beforeRefresh();if(ok)assert.equal(stored,null);return ok;};adapter=fixture(config);return adapter.f;},
+   fetchImpl:async q=>{const p=new URL(q.url).pathname;if(p==='/v1/me/session')sessionReads++;else if(p==='/v1/me/profile')profileReads++;else assert.fail('unexpected route');
+    return Response.json(p.endsWith('/profile')?{schemaVersion:1,phase:'complete',username:'Fixture_Player'}:{schemaVersion:1,accountId,emailVerified:true,profileComplete:true,mfaSatisfied:false},{headers:{'Cache-Control':'no-store'}});}
+  });
+  try{await runtime.initializePersistence({rememberOnFutureSignIn:false});assert.equal((await runtime.signInSocialChosen(provider,true)).phase,'signed_in_unverified');assert.equal(sessionReads,1);assert.equal(profileReads,1);assert.equal(replaces,1);assert(stored);assert.deepEqual(adapter.routes.map(r=>r.path),[pkce]);
+   const before=clears;config.refresh=true;await runtime.reconcilePresentation('user_check');assert.equal(clears,before+1);assert.equal(replaces,2);assert.equal(sessionReads,2);assert.equal(profileReads,1);assert.deepEqual(adapter.routes.map(r=>r.path),[pkce,refresh]);assert.equal(runtime.getLifecycleSnapshot().account.accountId,accountId);assert.equal(runtime.getLifecycleSnapshot().persistence,'remembered');
+   assert.equal((await runtime.signOut()).phase,'signed_out');assert.equal(stored,null);assert.deepEqual(adapter.routes.map(r=>r.path),[pkce,refresh,logout]);
+  }finally{await runtime.dispose();}
+ }
+});
+test('chosen social cancellation at canonical link uses existing real loopback adapter revocation once',async()=>{
+ for(const provider of ['google','discord']){
+  let stored=null,adapter,release,entered;const hold=new Promise(r=>release=r),waiting=new Promise(r=>entered=r);
+  const runtime=createAlphaPlayerSessionRuntime({origin,publishableKey:key,productionAccounts:true,accountManagement:true,createClient:()=>{const v=ordinaryClient();v.auth.refreshSession=()=>assert.fail('ordinary refresh');return v;},
+   sessionVault:{take(){return null;},clear(){stored=null;return true;},replace(v){stored=v;return true;}},
+   socialFactory:({beforeRefresh})=>{adapter=fixture({beforeRefresh});return adapter.f;},
+   fetchImpl:async q=>{assert.equal(new URL(q.url).pathname,'/v1/me/session');entered();await hold;return Response.json({schemaVersion:1,accountId,emailVerified:true,profileComplete:true,mfaSatisfied:false},{headers:{'Cache-Control':'no-store'}});}
+  });
+  let p;try{await runtime.initializePersistence({rememberOnFutureSignIn:true});p=runtime.signInSocialChosen(provider,true);await waiting;assert.equal((await runtime.cancelSocial()).phase,'revocation_unconfirmed');release();assert.equal((await p).phase,'cancelled');assert.equal(runtime.getLifecycleSnapshot().phase,'signed_out');assert.equal(stored,null);assert.deepEqual(adapter.routes.map(r=>r.path),[pkce,logout]);}
+  finally{release();if(p)await p;await runtime.dispose();}
+ }
+});
+test('native-only chosen methods exist only on lifecycle-capable account composition',()=>{
+ const createClient=()=>{const v=ordinaryClient();v.auth.refreshSession=()=>assert.fail('no refresh');return v;};
+ const cfg={publishableKey:key,createClient,assertCustody:()=>true};
+ const legacy=createConnectedAccountRuntime(cfg);try{assert.equal(legacy.accountRuntime.signInChosen,undefined);assert.equal(legacy.accountRuntime.finishChosenSignIn,undefined);}finally{legacy.dispose();}
+ const managed=createConnectedAccountRuntime({...cfg,productionAccounts:true,accountManagement:true,sessionVault:{take(){return null;},clear(){return true;},replace(){return true;}}});
+ try{assert.equal(typeof managed.accountRuntime.signInChosen,'function');assert.equal(typeof managed.accountRuntime.finishChosenSignIn,'function');assert.equal(managed.accountRuntime.signInSocialChosen,undefined);}finally{managed.dispose();}
 });

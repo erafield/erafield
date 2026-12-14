@@ -72,14 +72,21 @@ export function createLocalAuthDiagnosticSink(parent){
  return Object.freeze({emit,close});
 }
 
-export function claimConnectedProfile({app,paths,assertPrivateAcl}){
+export function connectedProfileBinding(paths){
+ const records=[paths.root,paths.data,path.join(paths.root,"community"),path.join(paths.root,"community","journal")].map(p=>{const s=directory(p);return [p,s.dev,s.ino];});
+ for(const p of [path.join(paths.root,".erafield-profile.json"),path.join(paths.root,"community","profile.json")]){const s=ownedFile(p);if(path.relative(fs.realpathSync.native(p),p))throw Error("Noncanonical profile marker.");records.push([p,s.dev,s.ino,sha(fs.readFileSync(p))]);}
+ const desktop=JSON.parse(fs.readFileSync(path.join(paths.root,".erafield-profile.json")));if(desktop.application!=="io.github.erafield.erafield"||desktop.purpose!=="private-desktop"||desktop.version!==1)throw Error("Invalid desktop marker.");return sha(Buffer.from(JSON.stringify(records)));
+}
+export function claimConnectedProfile({app,paths,assertPrivateAcl,attachOnly=false,expectedProfileId=null}){
+ if(typeof attachOnly!=="boolean"||attachOnly&&!uuid(expectedProfileId))throw Error("Invalid profile attachment.");
  if(typeof assertPrivateAcl!=="function"||!app.hasSingleInstanceLock()||path.relative(app.getPath("userData"),paths.root))throw Error("Connected profile not owned.");
  const root=directory(paths.root),data=directory(paths.data);if(path.relative(path.join(paths.root,"server","data"),paths.data))throw Error("Invalid connected data path.");
- const parent=path.join(paths.root,"community"),created=child(parent),file=path.join(parent,"profile.json"),journalRoot=path.join(parent,"journal");
+ const parent=path.join(paths.root,"community"),created=attachOnly?directory(parent):child(parent),file=path.join(parent,"profile.json"),journalRoot=path.join(parent,"journal");
  // Never adopt an existing unmarked journal or invent identity after its loss.
- if(!fs.existsSync(file)){if(fs.readdirSync(parent).length!==0)throw Error("Existing unowned Community state.");fs.writeFileSync(file,JSON.stringify({schema:"erafield-connected-profile/1",profileId:randomUUID()})+"\n",{flag:"wx",mode:0o600});}
+ if(!fs.existsSync(file)){if(attachOnly||fs.readdirSync(parent).length!==0)throw Error("Existing unowned Community state.");fs.writeFileSync(file,JSON.stringify({schema:"erafield-connected-profile/1",profileId:randomUUID()})+"\n",{flag:"wx",mode:0o600});}
  const initial=ownedFile(file),bytes=fs.readFileSync(file),record=JSON.parse(bytes);if(Object.keys(record).sort().join(",")!=="profileId,schema"||record.schema!=="erafield-connected-profile/1"||!uuid(record.profileId))throw Error("Invalid connected profile identity.");
- const journal=child(journalRoot);let closed=false;
+ if(attachOnly&&record.profileId!==expectedProfileId)throw Error("Connected profile identity changed.");
+ const journal=attachOnly?directory(journalRoot):child(journalRoot);let closed=false;
  function owns(query){try{return !closed&&query?.root===paths.data&&query?.profileId===record.profileId&&app.hasSingleInstanceLock()&&path.relative(app.getPath("userData"),paths.root)===""&&same(directory(paths.root),root)&&same(directory(paths.data),data)&&same(directory(parent),created)&&same(directory(journalRoot),journal)&&same(ownedFile(file),initial)&&sha(fs.readFileSync(file))===sha(bytes)&&assertPrivateAcl({root:paths.root,community:parent,journalRoot})===true;}catch{return false;}}
  const identity={root:paths.data,profileId:record.profileId};if(!owns(identity))throw Error("Connected profile ACL or ownership not admitted.");
  return Object.freeze({profileId:record.profileId,journalRoot,owns,dispose(){closed=true;}});

@@ -1457,6 +1457,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         ref={panelRef}
         className="oh-government-portfolio"
         data-erafield-portfolio={PRIVATE_BUILD ? "" : undefined}
+        data-ef-left-panel={PRIVATE_BUILD?"portfolio":undefined} data-ef-panel-glass={PRIVATE_BUILD?"alpha":undefined}
         inert={!isOpen || undefined}
         style={{
             backdropFilter: "blur(8px)",

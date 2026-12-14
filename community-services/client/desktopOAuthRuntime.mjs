@@ -13,14 +13,15 @@ export function createDesktopOAuthRuntime({publishableKey,createClient,assertCus
  if((beforeRefresh!==null&&typeof beforeRefresh!=='function')||(diagnosticSink!==null&&typeof diagnosticSink!=='function')||typeof createClient!=='function'||typeof assertCustody!=='function'||assertCustody()!==true||typeof openBrowser!=='function'||!validSocialProviders(providers)||typeof transportFactory!=='function'||typeof callbackFactory!=='function'||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>300000)throw fail();
  const permitted=new Set(providers),admission=createLifecycleAdmission({mode:'oauth',publishableKey});
  const transport=transportFactory({publishableKey,lifecycleMode:'oauth',authorizeLifecycle:admission.consume,diagnosticSink});
- let mode='idle',closed=false,busy=false,auth,callback,attempt,operation,wireStatus=null,unsettled=false,access=null,refresh=null,possiblyIssued=false,active=null;
+ let mode='idle',closed=false,busy=false,auth,callback,attempt,operation,wireStatus=null,unsettled=false,access=null,refresh=null,expiresAt=null,possiblyIssued=false,active=null;
  const custody=()=>{try{return assertCustody()===true;}catch{return false;}};
  function check(){if(closed||!custody())throw fail();}
  function terminal(p){if(closed)return phase(mode);closed=true;mode=p;attempt?.abort();operation?.abort();callback?.cancel();admission.close();transport.dispose();auth=null;access=null;refresh=null;return phase(p);}
  async function sdkFetch(input,init){
   check();if(!operation)throw fail();
   const raw=new Request(input,init),r=new Request(raw,{redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.any([raw.signal,operation.signal])});
-  if(new URL(r.url).pathname+new URL(r.url).search==='/auth/v1/token?grant_type=refresh_token'&&beforeRefresh&&beforeRefresh()!==true)throw fail();
+  if(new URL(r.url).pathname+new URL(r.url).search==='/auth/v1/token?grant_type=refresh_token'&&beforeRefresh&&await beforeRefresh()!==true)throw fail();
+  check();if(r.signal.aborted)throw fail();
   const response=await transport.request(r);
   if(closed||!custody()||r.signal.aborted){void response.body?.cancel().catch(()=>{});throw fail();}
   wireStatus=response.status;return response;
@@ -50,7 +51,7 @@ export function createDesktopOAuthRuntime({publishableKey,createClient,assertCus
   const s=r?.data?.session;
   if(r?.error||!token(s?.access_token)||!refreshShape(s?.refresh_token))throw fail();
   if(wireStatus!==200&&!(allowCached&&wireStatus===null&&s.access_token===access&&s.refresh_token===refresh))throw fail();
-  access=s.access_token;refresh=s.refresh_token;
+  access=s.access_token;refresh=s.refresh_token;expiresAt=Number.isSafeInteger(s.expires_at)&&s.expires_at>0?s.expires_at:null;
  }
  async function start(selected){
   if(closed||mode!=='idle')return phase(busy?'busy':'unavailable');
@@ -81,7 +82,7 @@ export function createDesktopOAuthRuntime({publishableKey,createClient,assertCus
   if(closed||mode!=='ready'||busy)return unavailable();
   if(!custody()){terminal('revocation_unconfirmed');return unavailable();}
   busy=true;
-  const p=(async()=>{try{const r=await readCurrent();return includeRefresh===true?{data:{session:{access_token:access,refresh_token:refresh}}}:r;}
+  const p=(async()=>{try{const r=await readCurrent();return includeRefresh===true?{data:{session:{access_token:access,refresh_token:refresh,...(expiresAt===null?{}:{expires_at:expiresAt})}}}:r;}
    catch{terminal('revocation_unconfirmed');return unavailable();}finally{busy=false;active=null;}})();
   active=p;return p;
  }

@@ -27,13 +27,14 @@ export function acceptsChallengeDocument(details){
  const one=k=>h.get(k)?.length===1?h.get(k)[0]:null;
  return one("content-type")?.toLowerCase()==="text/html; charset=utf-8"&&one("cache-control")==="no-store"&&one("content-security-policy")===CHALLENGE_CSP&&!h.has("set-cookie")&&!h.has("location");
 }
-export function createNativeAccountChallenge({BrowserWindow,session,assertCustody}={}){
- if(typeof BrowserWindow!=="function"||typeof session?.fromPartition!=="function"||typeof assertCustody!=="function")throw Error("Invalid account challenge composition.");
+export function createNativeAccountChallenge({BrowserWindow,session,assertCustody=null,assertCustodyAsync=null}={}){
+ if(typeof BrowserWindow!=="function"||typeof session?.fromPartition!=="function"||(typeof assertCustody==="function")===(typeof assertCustodyAsync==="function"))throw Error("Invalid account challenge composition.");
  let active=null;
- const owns=()=>{try{return assertCustody()===true;}catch{return false;}};
+ const owns=()=>{try{return assertCustodyAsync?Promise.resolve(assertCustodyAsync()).then(v=>v===true,()=>false):assertCustody()===true;}catch{return false;}};
+ const authorized=fn=>{const v=owns();if(v&&typeof v.then==="function")void v.then(fn,()=>fn(false));else fn(v===true);};
  async function acquire({parent,signal}={}){
   if(active)return phase("busy");
-  if(!owns()||!parent||parent.isDestroyed()||!(signal instanceof AbortSignal)||signal.aborted)return phase("unavailable");
+  if(!parent||parent.isDestroyed()||!(signal instanceof AbortSignal)||signal.aborted||await owns()!==true||parent.isDestroyed()||signal.aborted||active)return phase("unavailable");
   const marker={};active=marker;
   return new Promise(resolve=>{
    let win,isolated,timer,settled=false,opened=false;
@@ -51,15 +52,15 @@ export function createNativeAccountChallenge({BrowserWindow,session,assertCustod
    void (async()=>{
     try{
      isolated=session.fromPartition("erafield-account-challenge-"+randomUUID(),{cache:false});
-     isolated.webRequest.onBeforeRequest((d,reply)=>reply({cancel:settled||!allowsChallengeRequest(d)||d.resourceType==="mainFrame"&&!owns()}));
-     isolated.webRequest.onHeadersReceived((d,reply)=>reply({cancel:settled||d.resourceType==="mainFrame"&&(!owns()||!acceptsChallengeDocument(d))}));
+     isolated.webRequest.onBeforeRequest((d,reply)=>{if(settled||!allowsChallengeRequest(d))return reply({cancel:true});if(d.resourceType!=="mainFrame")return reply({cancel:false});authorized(ok=>reply({cancel:!ok||settled||signal.aborted||parent.isDestroyed()}));});
+     isolated.webRequest.onHeadersReceived((d,reply)=>{if(settled)return reply({cancel:true});if(d.resourceType!=="mainFrame")return reply({cancel:false});if(!acceptsChallengeDocument(d))return reply({cancel:true});authorized(ok=>reply({cancel:!ok||settled||signal.aborted||parent.isDestroyed()}));});
      isolated.setPermissionRequestHandler((_wc,_permission,reply)=>reply(false));
      isolated.setPermissionCheckHandler(()=>false);
      isolated.on("will-download",event=>event.preventDefault());
      // Only this isolated partition is direct; the game and credential
      // windows retain their original proxy/network restrictions.
      await isolated.setProxy({mode:"direct"});
-     if(await isolated.resolveProxy(CHALLENGE_URL)!=="DIRECT"||await isolated.resolveProxy(vendor)!=="DIRECT"||settled||signal.aborted||!owns())return finish(phase("unavailable"));
+     if(await isolated.resolveProxy(CHALLENGE_URL)!=="DIRECT"||await isolated.resolveProxy(vendor)!=="DIRECT"||settled||signal.aborted||await owns()!==true||settled||signal.aborted)return finish(phase("unavailable"));
      win=new BrowserWindow({parent,modal:true,title:"erafield | Account verification",width:450,height:300,minWidth:360,minHeight:250,resizable:true,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
       webPreferences:{session:isolated,preload,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false,devTools:false}});
      win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
@@ -69,10 +70,10 @@ export function createNativeAccountChallenge({BrowserWindow,session,assertCustod
      win.webContents.once("render-process-gone",()=>finish(phase("unavailable")));
      win.once("closed",cancel);
      win.webContents.on("ipc-message",(event,name,...args)=>{
-      if(settled||!opened||name!==channel||event?.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||event.senderFrame?.url!==CHALLENGE_URL||!owns()||args.length!==1)return;
-      const v=args[0];
+      if(settled||!opened||name!==channel||event?.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||event.senderFrame?.url!==CHALLENGE_URL||args.length!==1)return;
+      const v=args[0];authorized(ok=>{if(!ok||settled||signal.aborted||win.isDestroyed()||event.senderFrame!==win.webContents.mainFrame||event.senderFrame?.url!==CHALLENGE_URL)return;
       if(v&&Object.keys(v).length===2&&v.phase==="solved"&&tokenShape(v.token))return finish(Object.freeze({phase:"solved",token:v.token}));
-      if(v&&Object.keys(v).length===1&&["expired","unavailable"].includes(v.phase))return finish(phase(v.phase));
+      if(v&&Object.keys(v).length===1&&["expired","unavailable"].includes(v.phase))return finish(phase(v.phase));});
      });
      opened=true;await win.loadURL(CHALLENGE_URL);
      if(!settled&&!win.isDestroyed())win.show();

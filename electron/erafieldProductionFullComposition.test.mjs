@@ -111,3 +111,21 @@ test("production host refuses missing real policy and inconsistent scope before 
  assert.throws(()=>createConnectedHostFactory(config),/Actual connected host policy/);
  assert.throws(()=>createConnectedHostFactory({...config,communityLifecycle:{...config.communityLifecycle,cloudEnabled:true}}),/Invalid production full/);
 });
+test("controlled hosted community-read admission separates dual OAuth from full Workshop rights",t=>{
+ const root=temp(t),file=path.join(root,"admission.json");
+ const read=r=>{const b=Buffer.from(JSON.stringify(r));fs.writeFileSync(file,b);return readConnectedAdmission({file,expectedSha256:hash(b)});};
+ const a=admission();a.schema="erafield-connected-desktop-admission/10";a.mode="community-read";delete a.contentPolicyReviewSha256;a.contentPolicySha256=null;
+ assert.deepEqual(read(a),a);
+ for(const edit of [
+  v=>v.mode="production-full",v=>v.mode="account-only",v=>v.contentPolicySha256=h,v=>v.contentPolicyReviewSha256=h,
+  v=>v.accountLifecycle.socialProviders=["google"],v=>v.accountLifecycle.socialProviders=["discord"],v=>v.accountLifecycle.socialProviders=["discord","google"],v=>v.accountLifecycle.accountManagement=false,v=>v.accountLifecycle.rememberedSession=false,v=>v.accountLifecycle.productionAccounts=false,
+  v=>v.communityLifecycle.savedScenarios=false,v=>v.communityLifecycle.workshopLifecycle=false,v=>v.communityLifecycle.staffModeration=true,v=>v.communityLifecycle.cloudEnabled=true,v=>delete v.communityLifecycle.cloudEnabled,v=>delete v.communityLifecycle.evidenceSha256,v=>delete v.accountLifecycle.providerEvidenceSha256
+ ]){const v=structuredClone(a);edit(v);assert.throws(()=>read(v));}
+ const old=structuredClone(a);old.schema="erafield-connected-desktop-admission/5";delete old.communityLifecycle.cloudEnabled;assert.throws(()=>read(old));
+ old.accountLifecycle.socialProviders=["google"];assert.equal(read(old).mode,"community-read");
+ const check=createConnectedRequestClassifier({mode:a.mode,publishableKey:a.publishableKey,productionAccounts:true,accountManagement:true,recoveryEnabled:true,socialEnabled:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false});
+ const pkg=origin+"/v1/workshop/"+id()+"/versions/"+id()+"/package",write=request("POST",{authorization:token,"content-type":"application/json","content-length":"64"});
+ assert.equal(check(new URL(pkg),request("GET",{accept:"application/zip"}),true),"deny");
+ for(const p of ["/v1/workshop/publications/reserve","/v1/me/cloud/saves","/v1/staff/moderation","/v1/me/privacy","/v1/me/sessions"])assert.equal(check(new URL(origin+p),write,true),"deny");
+ assert.equal(check(new URL(origin+"/v1/workshop/actions"),write,true),"community-workshop-lifecycle");
+});

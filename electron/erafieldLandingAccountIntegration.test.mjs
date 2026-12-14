@@ -70,6 +70,6 @@ test("account route opt-in admits exact GET and POST without content or other ro
 });
 test("native progress contains the exact canonical mosaic and keeps script and connection denial",()=>{
  const html=fs.readFileSync(new URL("./erafieldAccountLifecycle.html",import.meta.url),"utf8"),logo=fs.readFileSync(new URL("../public/logo.png",import.meta.url));
- const m=html.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/);assert.ok(m);assert.deepEqual(Buffer.from(m[1],"base64"),logo);
+ const m=html.match(/<div id="account-progress"[^>]*><img alt="" src="data:image\/png;base64,([A-Za-z0-9+/=]+)/);assert.ok(m);assert.deepEqual(Buffer.from(m[1],"base64"),logo);
  assert.match(html,/default-src 'none'/);assert.match(html,/connect-src 'none'/);assert.match(html,/prefers-reduced-motion/);assert.match(html,/id="account-progress"[^>]*hidden/);
 });

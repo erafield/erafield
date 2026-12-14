@@ -1,3 +1,10 @@
 # Beta artwork provenance
 
 Owner-selected Field Pennants family (02-pennant), supplied erafield-release-experiments ZIP SHA256 08e5f17b3d7a7708c9a59f39085d316e77e91112b0e7dc1c7ab8f1cac6d390d1. Original source stated in supplied README: Logo-V3.zip / logoedited2512.svg; vector artwork embedded unchanged within transformed groups, newly drawn surrounds and lettering. Beta teal #75A69B. Stable identity remains unchanged. Exact selected vector sources are retained here, selected original raster exports under public/branding/beta, original multiresolution ICO at build-erafield/beta-installer.ico. No additional licensing or distribution rights inferred. No other concept family imported.
+
+
+## Owner-selected release ribbons — 2026-12-14
+
+Supersedes prior Beta artwork, while retaining historical notes above. Exact supplied archive SHA-256 5002ff99bb3f234b072378edd060f7ac0bf7fc2ce384763ed0fd19982a345d29. Purple Beta art is used for the existing Beta channel, including current development versions; Stable remains the original unlabelled V3. The orange Alpha vector is retained as source artwork only, not a third channel or release-stage override. Compact/label paths intentionally share the same supplied ribbon derivative at 128/512. Exact ICO frames preserved: 16, 24, 32, 48, 64, 128, 256. The prior Beta SVG filenames now retain the supplied exact Beta source vector.
+
+Social-provider marks embedded in the native isolated documents: Google multicolour G from https://developers.google.com/static/identity/images/g-logo.png (SHA-256 d1ce9c2af0b10a7333abc99bc706f9a6a199e5b65bf3e3009624f076b8638e6a); Discord white Clyde from https://cdn.prod.website-files.com/6257adef93867e50d84d30e2/66e3d7f4ef6498ac018f2c55_Symbol.svg (SHA-256 eb3bf5a2e8b9f9aa39c1b1d38aeaa7c2997084567634c55f4141aa39cf426cec). Respective provider trademarks remain their owners' property. No network-loaded artwork, CSP expansion or provider behavior change. Review against https://developers.google.com/identity/branding-guidelines and https://discord.com/branding before distribution.

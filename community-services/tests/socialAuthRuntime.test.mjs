@@ -34,7 +34,7 @@ function fixture(config={}){
   sdkOptions=options;const fetcher=options.global.fetch;
   function send(path,body,authorization='Bearer '+key){return fetcher(issuer+path,{method:'POST',headers:{apikey:key,authorization,'Content-Type':'application/json;charset=UTF-8','X-Supabase-Api-Version':'2024-01-01','X-Client-Info':'supabase-js/2.120.0; runtime=node; runtime-version='+process.versions.node+(process.versions.electron?'; framework=electron; framework-version='+process.versions.electron:'')},...(body===null?{}:{body:JSON.stringify(body)})}).then(r=>{if(config.cookies)assert.deepEqual(r.headers.getSetCookie(),[]);return r;});}
   return {auth:{
-   async signInWithOAuth({provider,options}){calls.push(['start',provider]);assert.equal(options.skipBrowserRedirect,true);const u=new URL(issuer+'/auth/v1/authorize');u.search=new URLSearchParams({provider,redirect_to:options.redirectTo,code_challenge:challenge,code_challenge_method:config.badStart?'plain':'s256',skip_http_redirect:String(options.skipBrowserRedirect)});return {data:{provider,url:u.href,flowId},error:null};},
+   async signInWithOAuth({provider,options}){calls.push(['start',provider]);assert.equal(options.skipBrowserRedirect,true);const u=new URL(issuer+'/auth/v1/authorize');u.search=new URLSearchParams({provider,redirect_to:options.redirectTo,code_challenge:challenge,code_challenge_method:config.badStart?'plain':'s256'});return {data:{provider,url:u.href,flowId},error:null};},
    async exchangeCodeForSession(v,options){calls.push(['exchange',v,options.flowId]);assert.equal(options.flowId,flowId);const r=await send(pkce,{auth_code:v,code_verifier:config.badVerifier?'b'.repeat(43):verifier});return r.ok?{data:{session},error:null}:{data:{session:null},error:{code:'bad_code'}};},
    async getSession(){calls.push(['read']);if(config.refresh&&!didRefresh){didRefresh=true;const r=await send(refresh,{refresh_token:session.refresh_token});if(!r.ok)return {error:true};session={...session,access_token:renewed,refresh_token:'fixture-renewed'};}return {data:{session},error:null};},
    async signOut({scope}){calls.push(['logout',scope]);assert.equal(scope,'local');const r=await send(logout,null,'Bearer '+session.access_token);return {error:config.swallowLogout?null:r.ok?null:{code:'session_not_found'}};}
@@ -152,5 +152,17 @@ test('both real SDK PKCE fixtures permit only explicit profile_required before c
    return Response.json(created?{schemaVersion:1,phase:'complete',username:'Fixture_Player'}:{schemaVersion:1,phase:'profile_required'},{headers:{'Cache-Control':'no-store'}});
   }});
   try{assert.equal((await r.signInSocial(provider)).phase,'signed_in_unverified');assert.equal(posts,0);assert.equal(r.sessionClient.getState().account,null);assert.equal((await r.sessionClient.verify()).phase,'session_invalid');assert.equal((await r.profileStatus()).phase,'profile_required');assert.equal((await r.completeProfile('Fixture_Player')).phase,'complete');assert.equal(posts,1);assert.equal((await r.sessionClient.verify()).account.accountId,accountId);assert.equal((await r.signOut()).phase,'signed_out');}finally{r.dispose();}
+ }
+});
+
+test('actual locked SDK 2.120.0 reaches explicit browser adapter for both providers without network',async()=>{
+ const {createClient}=await import('@supabase/supabase-js');
+ for(const provider of ['google','discord']){
+  let opened=0,network=0;
+  const r=createDesktopOAuthRuntime({publishableKey:key,createClient,assertCustody:()=>true,providers:['google','discord'],timeoutMs:10000,
+   transportFactory:()=>({request(){network++;throw Error('unexpected network')},dispose(){}}),
+   async openBrowser(value){opened++;const u=new URL(value);assert.equal(u.origin,issuer);assert.equal(u.pathname,'/auth/v1/authorize');assert.deepEqual([...u.searchParams.keys()].sort(),['code_challenge','code_challenge_method','provider','redirect_to']);assert.equal(u.searchParams.get('provider'),provider);assert.equal(u.searchParams.get('code_challenge_method'),'s256');assert.match(u.searchParams.get('code_challenge'),/^[A-Za-z0-9_-]{43}$/);const cb=u.searchParams.get('redirect_to');assert.match(cb,/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/erafield\/oauth\/[A-Za-z0-9_-]{32}$/);assert.equal((await local(cb+'?error=access_denied')).status,200);}
+  });
+  try{assert.deepEqual(await r.start(provider),{phase:'denied'});assert.equal(opened,1);assert.equal(network,0);}finally{r.dispose();}
  }
 });

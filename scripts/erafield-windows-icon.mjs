@@ -13,7 +13,7 @@ const sha=b=>createHash("sha256").update(b).digest("hex");
 const ICON_SHA="8540b6ebd6a87bececa0e55d06eccf35e6c009abd1d66d71770859c4ba74a573";
 const sizes=[16,32,48,256];
 const iconHashes=["477642f4343882661496b69906c1ca59011e4fb5eef082d491f058afd5a26371","a7e321cabfc1a48fba3d3b80d7b50c91247b40fb66e218fa3afdd72c5eaea915","4a037c93e1b64e095f1e5e8db85525bffa9dfaa28781785feab7adaac3584b60",ICON_SHA];
-const betaHashes=["acba49e8a90058196ce666c673d25407e21e9524d79ddb710ad94a741a29f73a","4984293feae8af7958a46f29739051969f50a386e7b4ba6abe6c5d2512dbda6c","06e7243dfb790de4772e3dcd4ef393fa7bc8e547b602ce139acabed2f4938867","35356ec04625f670b5f3645e6ce59b112caba42b6566bcce3babd6b53da17ed0"];
+const betaHashes=["8f25b9c664679b6e10ca7b1a3ca9bd07c431a089dc87b6f35f7df34568db08af","d85a497c129fac1a68efffc9c5302801dbb49af9257c8392c9be6c8c2e5d1a6a","7f572ba920d2ed20232105d5fab5c05550a5d6a40e2866e9cb65f1c715eea897","aa1968798799cbb854cd279d84f9f68e7d3a11e7fac4b439ff37c0986ba248c5"];
 const hashesFor=channel=>{if(channel==="stable")return iconHashes;if(channel==="beta")return betaHashes;throw Error("Invalid icon channel.");};
 const byKey=(a,b)=>a.key.localeCompare(b.key,"en");
 const otherResources=entries=>entries.filter(e=>e.type!==3&&e.type!==14).map(e=>({key:JSON.stringify([e.type,e.id,e.lang,e.codepage]),hash:sha(Buffer.from(e.bin))})).sort(byKey);
@@ -33,7 +33,7 @@ export function readOwnedInstallerIcon(sourceRoot=root,channel="stable"){
  hashesFor(channel);
  const relative=channel==="beta"?"build-erafield/beta-installer.ico":"build-erafield/installer.ico";
  const bytes=readRegular(path.join(sourceRoot,relative),1024*1024);
- const expected=channel==="beta"?"d3e943a651670c6260aedd2233ab57a1254e7e1ad211fa8a778f6a0fdcfe2574":"ab80c6db3e93f14326f935093ef5ad278d57903f78da041b4bb612f7e5f16866";
+ const expected=channel==="beta"?"12e61846cd7c0c5afdecb5b3e442c930ad7c717cc1c20331731ebdbf6de5cb6a":"ab80c6db3e93f14326f935093ef5ad278d57903f78da041b4bb612f7e5f16866";
  if(sha(bytes)!==expected||bytes.length<6||bytes.readUInt16LE(0)!==0||bytes.readUInt16LE(2)!==1||bytes.readUInt16LE(4)<1)throw Error("Unreviewed installer icon.");
  return {relative,bytes,sha256:expected};
 }

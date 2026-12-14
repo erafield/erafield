@@ -1,12 +1,12 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "71302b5e727d68b9c69c926889b65e35f530e7078cb12c232c11cdbea76d372c",
+  "sourceClosureInventory": "1dbb977b23dccd7ea5bdc9118d184e7eef240990b95c9f55a7a0ccf67a783a98",
   "rows": [
     {
       "path": "api/accountManagementContract.mjs",
-      "bytes": 1570,
-      "sha256": "7c0a8afffa1aa643dc0f9f548c362fa5fc97f4dbb54814ea36a5c828c99f8968",
+      "bytes": 1585,
+      "sha256": "b697ea440b3c44ad6143bd7bc4cd535590c00b54746f860061407d9ea26230de",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -40,8 +40,8 @@
     },
     {
       "path": "api/sessionControlContract.mjs",
-      "bytes": 3237,
-      "sha256": "9acb4ee0fbbe77bd999a978d9825f0b069788c6f584740822a5ffc5ac7789df4",
+      "bytes": 3568,
+      "sha256": "4036a0ae8efa7efe5aef4d849c3bc2d6f4b398ec34a49605c663132185da7697",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -75,8 +75,8 @@
     },
     {
       "path": "client/alphaPlayerSessionRuntime.mjs",
-      "bytes": 36210,
-      "sha256": "6d2c6ec90f893f92e629a9bbf74dd0740c2f7a251fd8b75d1b20e18753d10031",
+      "bytes": 36638,
+      "sha256": "cb03be7915ade680a3e662bff4e72cfcf7f533bf39d03bb12215c9c1959a8bc7",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -89,8 +89,8 @@
     },
     {
       "path": "client/connectedAuthTransport.mjs",
-      "bytes": 13399,
-      "sha256": "10ebdc254edd67434b58bea5442f999f4543924c832b6f6a06287719e949e8cd",
+      "bytes": 13594,
+      "sha256": "398ab6ce659d29ceb89c8fa02f0d831bb618984c2919720923e7a785d1df7a8a",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -103,15 +103,15 @@
     },
     {
       "path": "client/connectedContentRuntime.mjs",
-      "bytes": 12023,
-      "sha256": "8997ee29b5ad01cdd465e2b70f22a71e8d0c00fce33ad55373e068aff15c9c26",
+      "bytes": 16206,
+      "sha256": "eba95b441b0d23884cc08e1672c35e374054910dd9e7b97555a321cfd5f4e1ca",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "client/connectedContentTransport.mjs",
-      "bytes": 9311,
-      "sha256": "89f629f7f8865c3be9be971d09412c4a112918adfaca9f546e2e05d8776670c6",
+      "bytes": 9770,
+      "sha256": "a3365ee71f1cdaf282d2d2d1914812b234a2205f9f8ac7560b9642823742e853",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -161,6 +161,13 @@
       "path": "client/mfaChallengeFlow.mjs",
       "bytes": 5291,
       "sha256": "9860e2c234e27f5ae184b0ecd0f8149ddfe76007322024a752358043f30dc64c",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "client/mfaSetupAdmission.mjs",
+      "sha256": "fa5642e7d1b2a121671da2863cb6ebe02868f13f02b831ff5e457e33626b66ec",
+      "bytes": 1510,
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -4555,15 +4562,15 @@
     },
     {
       "path": "validation/scenarioBinaryContent.mjs",
-      "bytes": 8823,
-      "sha256": "85d4d333a5a3f6dec081fd9dba8e9fa0199ec9c15c395a2c73a884a86c10826e",
+      "bytes": 8895,
+      "sha256": "b39bf719fa3969dbbe3f548bf796f1da1bc94eceb4e4a2fb67a346b05091d20f",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "validation/scenarioDependencies.mjs",
-      "bytes": 1946,
-      "sha256": "007907d38905c691168e66089b8831318d3f36c66952d644909e84952f89c1f2",
+      "bytes": 2490,
+      "sha256": "b7fe0db5cd1054e72b1ce6c8dd1ec3bd202278470dc70c0486f7f45d10f16a09",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -4576,15 +4583,15 @@
     },
     {
       "path": "validation/scenarioJsonContent.mjs",
-      "bytes": 6832,
-      "sha256": "30185863175627b7f41c99494a04c076bc9168cb531525d63e8d6d1e4f140436",
+      "bytes": 7642,
+      "sha256": "b8ff1684918af4527565239c2351968a7ac508fce7a265df150e11625718e5c3",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "validation/scenarioManifest.mjs",
-      "bytes": 7190,
-      "sha256": "302f3e8232b13a7d67887452cbe9b16b514e4f57b7fd8a48a65a5837dc114729",
+      "bytes": 7474,
+      "sha256": "25151ee3199ca6b9d2e4304770283af80c3ad75f0ece5ac853a84a30852d8fd4",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -4632,8 +4639,8 @@
     },
     {
       "path": "validation/zipEnvelope.mjs",
-      "bytes": 17257,
-      "sha256": "b198e74a16e1de7099140613f6e0fc41dafc3c12e4d3294b2fb119988236a9f6",
+      "bytes": 17634,
+      "sha256": "fb5bfc01e979fda5a0018e5a4eaef11b9f3f572fe50e906f77bb6b0a71b708af",
       "source": "service",
       "stagedTo": "trusted-runtime"
     }
@@ -4779,5 +4786,5 @@
     }
   ],
   "requiredNode": "v22.22.0",
-  "sourceReceiptSha256": "61a2956cb29e7634c98a526cca6a7ea940c50e6f1722061d9e8400d0ef2055a1"
+  "sourceReceiptSha256": "ae49ce7ed84cdd304b8c2966709a900d8f97935b001fde11504ba8c4983e9497"
 }

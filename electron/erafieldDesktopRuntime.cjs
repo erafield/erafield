@@ -33,7 +33,7 @@ function createCommunityShutdown({ app, cleanup, report, timeoutMs = 15000 }) {
   return Object.freeze({ begin, beforeQuit });
 }
 
-function runDesktop({ verifyGeography, communityCatalogueTransport = null, accountRuntime = null, communityContent = null, createCommunityLibrary = null, prepareConnectedCommunity = null } = {}) {
+function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatalogueTransport = null, accountRuntime = null, communityContent = null, createCommunityLibrary = null, prepareConnectedCommunity = null } = {}) {
   const { app, BrowserWindow, dialog, Menu, systemPreferences, nativeImage, ipcMain, session } = require("electron");
 
   const path = require("node:path");
@@ -90,7 +90,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
       title: desktopBrand.name, width: 1440, height: 900, minWidth: 1024, minHeight: 640,
       autoHideMenuBar: true, show: false, paintWhenInitiallyHidden: false, backgroundColor: "#101D20",
       icon: loadDesktopIcon(appRoot, nativeImage, desktopBrand.channel),
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...(["accountStatus","renameAccount"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
+      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...(["accountStatus","renameAccount"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(connectedHost?.workshopContentOnly===true?["--erafield-workshop-content-only"]:[]), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
     });
     try {
       installRendererNetworkPolicy(win.webContents.session, networkPolicy);
@@ -122,7 +122,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
         accountBridge = installAccountStatusBridge({ ipcMain, webContents: win.webContents, runtime: accountRuntime, openSignIn: signInDialog?.open ?? null });
       }
       if(nativeWorkshop)workshopBridge=installWorkshopBridge({ipcMain,webContents:win.webContents,accountRuntime,...nativeWorkshop});
-      if (contentEnabled) contentBridge = installContentBridge({ ipcMain, webContents: win.webContents, parent: win, dialog, content: communityContent, accountRuntime, nativeLibrary });
+      if (contentEnabled) contentBridge = installContentBridge({ ipcMain, webContents: win.webContents, parent: win, dialog, content: communityContent, accountRuntime, nativeLibrary, workshopContentOnly:connectedHost?.workshopContentOnly===true });
       revokeMicrophone = installPrivateMicrophone(win, { origin, dialog, systemPreferences });
       attachEditingMenu(win, Menu);
       attachRecovery(win, { app, dialog, log, isQuitting: () => quitting });
@@ -157,8 +157,12 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
       verifyGeography: async paths => {
         if (verifyGeography) await verifyGeography(paths);
         else {
-          const { verifyDesktopGeographyAsync } = await import("./erafieldDesktopGeography.mjs");
-          await verifyDesktopGeographyAsync({ appRoot, profileRoot: paths.root });
+          const { selectDesktopGeography } = await import("./erafieldDesktopGeography.mjs");
+          const selected=await selectDesktopGeography({appRoot,profileRoot:paths.root,cacheRoot:geographyCacheRoot});
+          if(selected.shared){
+            process.env.OH_ASSETS_DIR=path.join(selected.root,"public","assets");
+            process.env.OH_ERAFIELD_STOCK_REGIONS_PATH=path.join(selected.root,"server","data","stock","regions.geojson");
+          }
         }
         const { verifyPrivateRenderer } = await import("./erafieldRendererIdentity.mjs");
         verifyPrivateRenderer(path.join(appRoot, "dist", "index.html"), "desktop");
@@ -182,11 +186,12 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
             if (!next || typeof next.dispose !== "function") throw Error("Invalid connected host composition.");
             try {
               if (quitting || communityDisposed) throw Error("Connected startup cancelled.");
-              const lifecycleRead=next.mode==="community-read",accountOnly=next.mode==="account-only"||lifecycleRead;
-              if(lifecycleRead!==!!next.nativeWorkshop)throw Error("Incomplete Community lifecycle composition.");
-              if ((next.mode !== undefined && !accountOnly) || !next.accountRuntime || typeof next.accountRuntime.dispose !== "function" || !next.communityCatalogueTransport || (accountOnly ? next.communityContent !== null || next.createCommunityLibrary !== null || typeof next.accountRuntime.signIn !== "function" || typeof next.accountRuntime.signOut !== "function" : !next.communityContent || typeof next.createCommunityLibrary !== "function")) throw Error("Incomplete connected host composition.");
-              if (next.accountLifecycle && (!accountOnly || typeof next.assertCustody !== "function" || typeof next.accountLifecycle.validateNewPassword !== "function")) throw Error("Incomplete production account lifecycle.");
-              productionAccountLifecycle = next.accountLifecycle ?? null;
+              const lifecycleRead=next.mode==="community-read",productionFull=next.mode==="production-full",accountOnly=next.mode==="account-only"||lifecycleRead;
+              if((lifecycleRead||productionFull)!==!!next.nativeWorkshop)throw Error("Incomplete Community lifecycle composition.");
+              if ((next.mode !== undefined && !accountOnly && !productionFull) || !next.accountRuntime || typeof next.accountRuntime.dispose !== "function" || !next.communityCatalogueTransport || (accountOnly ? next.communityContent !== null || next.createCommunityLibrary !== null || typeof next.accountRuntime.signIn !== "function" || typeof next.accountRuntime.signOut !== "function" : !next.communityContent || typeof next.createCommunityLibrary !== "function")) throw Error("Incomplete connected host composition.");
+              if (next.accountLifecycle && (!accountOnly && !productionFull || typeof next.assertCustody !== "function" || typeof next.accountLifecycle.validateNewPassword !== "function")) throw Error("Incomplete production account lifecycle.");
+              if(productionFull&&(!next.accountLifecycle||next.workshopContentOnly!==true))throw Error("Production content requires production account lifecycle.");
+                productionAccountLifecycle = next.accountLifecycle ?? null;
               nativeWorkshop=next.nativeWorkshop??null;
               connectedHost = next;
               communityCatalogueTransport = next.communityCatalogueTransport;
@@ -232,6 +237,7 @@ function runDesktop({ verifyGeography, communityCatalogueTransport = null, accou
           } catch {
             try { await candidate?.dispose?.(); } catch { log("error", "main.communityDisposeFailed", "Community shutdown could not be confirmed."); }
             log("warn", "main.communityLibraryUnavailable", "Native Community installation and restoration are unavailable.");
+              if(connectedHost?.mode==="production-full")throw Error("Required native Workshop library could not be initialized.");
           }
         });
         try { await pendingLibrary; } finally { pendingLibrary = null; }

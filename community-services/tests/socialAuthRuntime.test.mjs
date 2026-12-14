@@ -128,3 +128,29 @@ test('cookie-bearing social logout error does not acknowledge revocation',async(
   assert.deepEqual(x.diagnostics.at(-1),['transport','oauth_logout','response_error_accepted']);
  }finally{x.f.dispose();}
 });
+
+test('closed managed account composition admits both providers together without opening the legacy or Discord-only capability',()=>{
+ const cfg={publishableKey:key,createClient:ordinaryClient,assertCustody:()=>true,productionAccounts:true,accountManagement:true,openBrowser(){assert.fail('no browser launch');}};
+ assert.throws(()=>createConnectedAccountRuntime({...cfg,socialProviders:['discord']}));
+ const x=createConnectedAccountRuntime({...cfg,socialProviders:['google','discord']});try{assert.equal(typeof x.accountRuntime.signInSocial,'function');assert.equal(typeof x.accountRuntime.accountStatus,'function');}finally{x.dispose();}
+});
+test('both pinned SDK PKCE exchanges pass through the existing canonical managed-account verifier or revoke',async()=>{
+ for(const provider of ['google','discord'])for(const denied of [false,true]){
+  const x=fixture();let seen=0;const r=createAlphaPlayerSessionRuntime({origin,publishableKey:key,createClient:ordinaryClient,productionAccounts:true,accountManagement:true,socialFactory:()=>x.f,fetchImpl:async q=>{
+   assert.equal(q.headers.get('authorization'),'Bearer '+token);seen++;return Response.json(denied?{error:{code:'SESSION_INVALID'}}:{schemaVersion:1,accountId,emailVerified:true,profileComplete:true,mfaSatisfied:false},{status:denied?401:200,headers:{'Cache-Control':'no-store'}});
+  }});
+  try{const result=await r.signInSocial(provider);assert.equal(result.phase,denied?'social_account_not_linked':'signed_in_unverified');assert.equal(seen,denied?2:1);if(!denied){assert.equal((await r.sessionClient.verify()).account.accountId,accountId);assert.equal((await r.signOut()).phase,'signed_out');}else assert.ok(x.routes.some(v=>v.path===logout));}finally{r.dispose();}
+ }
+});
+
+test('both real SDK PKCE fixtures permit only explicit profile_required before canonical bootstrap, then same-account verification',async()=>{
+ for(const provider of ['google','discord']){
+  const x=fixture();let created=false,posts=0;const r=createAlphaPlayerSessionRuntime({origin,publishableKey:key,createClient:ordinaryClient,productionAccounts:true,accountManagement:true,socialFactory:()=>x.f,fetchImpl:async q=>{
+   assert.equal(q.headers.get('authorization'),'Bearer '+token);
+   if(q.url.endsWith('/session'))return Response.json(created?{schemaVersion:1,accountId,emailVerified:true,profileComplete:true,mfaSatisfied:false}:{error:{code:'SESSION_INVALID'}},{status:created?200:401,headers:{'Cache-Control':'no-store'}});
+   assert.ok(q.url.endsWith('/profile'));if(q.method==='POST'){assert.deepEqual(await q.json(),{username:'Fixture_Player'});created=true;posts++;}
+   return Response.json(created?{schemaVersion:1,phase:'complete',username:'Fixture_Player'}:{schemaVersion:1,phase:'profile_required'},{headers:{'Cache-Control':'no-store'}});
+  }});
+  try{assert.equal((await r.signInSocial(provider)).phase,'signed_in_unverified');assert.equal(posts,0);assert.equal(r.sessionClient.getState().account,null);assert.equal((await r.sessionClient.verify()).phase,'session_invalid');assert.equal((await r.profileStatus()).phase,'profile_required');assert.equal((await r.completeProfile('Fixture_Player')).phase,'complete');assert.equal(posts,1);assert.equal((await r.sessionClient.verify()).account.accountId,accountId);assert.equal((await r.signOut()).phase,'signed_out');}finally{r.dispose();}
+ }
+});

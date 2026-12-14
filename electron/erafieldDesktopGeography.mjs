@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { REQUIRED_SEEDS, verifyDesktopAssets, verifyDesktopAssetsAsync } from "../scripts/erafield-desktop-assets.mjs";
+import { REQUIRED_SEEDS, verifyDesktopAssets, verifyDesktopAssetsAsync, findVerifiedGeographyCache } from "../scripts/erafield-desktop-assets.mjs";
 
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const isHash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -42,7 +42,7 @@ function geographyInputs({ appRoot, profileRoot }) {
   for (const relative of REQUIRED_SEEDS) {
     if (sha(readRegular(appRoot, relative)) !== seeds[relative]) throw new Error("Desktop geographic seed hash mismatch: " + relative);
   }
-  return { manifestSha256: record.manifestSha256, options: { root: profileRoot, manifest: JSON.parse(manifestBytes) } };
+  return { manifestSha256: record.manifestSha256, manifestBytes, options: { root: profileRoot, manifest: JSON.parse(manifestBytes) } };
 }
 export function verifyDesktopGeography(roots) {
   const { manifestSha256, options } = geographyInputs(roots);
@@ -51,4 +51,12 @@ export function verifyDesktopGeography(roots) {
 export async function verifyDesktopGeographyAsync(roots) {
   const { manifestSha256, options } = geographyInputs(roots);
   return { manifestSha256, assets: await verifyDesktopAssetsAsync(options) };
+}
+
+// Cache selection is bound to the same admitted manifest and seed verification.
+export async function selectDesktopGeography({appRoot,profileRoot,cacheRoot}){
+ const {manifestSha256,manifestBytes,options}=geographyInputs({appRoot,profileRoot});
+ const cached=cacheRoot?await findVerifiedGeographyCache({cacheRoot,manifestBytes}):null;
+ if(cached)return {root:cached.root,manifestSha256,assets:cached.assets,shared:true};
+ return {root:profileRoot,manifestSha256,assets:await verifyDesktopAssetsAsync(options),shared:false};
 }

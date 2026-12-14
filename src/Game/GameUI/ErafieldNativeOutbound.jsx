@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,useSyncExternalStore} from "react";
 import {PRIVATE_DESKTOP_BUILD} from "../../runtime/privateBuild.js";
 import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
 import {formatCommunityBytes} from "../../runtime/erafieldCommunityWorkbench.js";
-import {hasNativeLibraryContent} from "./ErafieldConnectedContent.jsx";
+import {hasNativeLibraryContent,hasCloudContent} from "./ErafieldConnectedContent.jsx";
 function bridge(){
  if(!PRIVATE_DESKTOP_BUILD||typeof window==="undefined"||window.location.origin!=="http://127.0.0.1:4180"||!hasNativeLibraryContent())return null;
  const v=window.erafieldNativeOutboundContent;
@@ -44,7 +44,7 @@ function targets(v,workshop){
  return Array.isArray(v)?v.filter(x=>localId(x?.id)&&(!workshop||!["default","modern-day-classic"].includes(x.id)&&!x.id.startsWith("workshop-"))).map(x=>({id:x.id,name:typeof x.name==="string"&&x.name.trim()?x.name:x.id})):[];
 }
 export default function ErafieldNativeOutbound({controller,localScenarios=[],localGames=[]}){
- const api=bridge(),admitted=isErafieldAccountController(controller);
+ const api=bridge(),cloudEnabled=hasCloudContent(),admitted=isErafieldAccountController(controller);
  const status=useSyncExternalStore(admitted?controller.subscribe:emptySubscribe,admitted?controller.getSnapshot:emptySnapshot,admitted?controller.getSnapshot:emptySnapshot);
  const ready=!!api&&status.phase==="verified"&&status.assurance?.emailVerified===true&&status.assurance?.profileComplete===true;
  const [kind,setKind]=useState("workshop"),[id,setId]=useState(""),[title,setTitle]=useState(""),[category,setCategory]=useState("historical"),[tags,setTags]=useState("");
@@ -68,17 +68,17 @@ export default function ErafieldNativeOutbound({controller,localScenarios=[],loc
   finally{active.current=false;if(mounted.current)setBusy(false);}
  }
  if(!api)return null;
- if(!ready)return <section className="ef-panel ef-community-section" aria-label="Community upload queue"><h3 className="ef-heading">Publish and sync</h3><p className="ef-caption">Sign in and verify your account to prepare publications and private saves.</p></section>;
+ if(!ready)return <section className="ef-panel ef-community-section" aria-label="Community upload queue"><h3 className="ef-heading">{cloudEnabled?"Publish and sync":"Publish scenarios"}</h3><p className="ef-caption">{cloudEnabled?"Sign in and verify your account to prepare publications and private saves.":"Sign in and verify your account to prepare scenario publications."}</p></section>;
  function prepare(e){
-  e.preventDefault();if(!chosen)return;
+  e.preventDefault();if(!chosen||kind==="cloud"&&!cloudEnabled)return;
   const input=kind==="cloud"?{kind,localId:chosen.id}:{kind,localId:chosen.id,title:title.trim(),categories:[category],tags:tags.split(",").map(x=>x.trim()).filter(Boolean)};
   void run(()=>api.prepare(input));
  }
  return <section className="ef-panel ef-community-section" aria-label="Community upload queue">
-  <h3 className="ef-heading">Publish and sync</h3>
+  <h3 className="ef-heading">{cloudEnabled?"Publish and sync":"Publish scenarios"}</h3>
   <p className="ef-caption">Prepare a frozen archive from your local library. Review it before sending. Your local progress is preserved.</p>
   <form className="ef-community-section" onSubmit={prepare}>
-   <label>Operation <select disabled={busy} value={kind} onChange={e=>{setKind(e.target.value);setId("");setTitle("");}}><option value="workshop">Workshop publication</option><option value="cloud">Private cloud save</option></select></label>
+   <label>Operation <select disabled={busy} value={kind} onChange={e=>{setKind(e.target.value);setId("");setTitle("");}}><option value="workshop">Workshop publication</option>{cloudEnabled&&<option value="cloud">Private cloud save</option>}</select></label>
    <label>{kind==="workshop"?"Local scenario":"Local campaign"} <select disabled={busy} required value={id} onChange={e=>{setId(e.target.value);setTitle(rows.find(x=>x.id===e.target.value)?.name??"");}}><option value="">Select local content</option>{rows.map(x=><option key={x.id} value={x.id}>{x.name} ({x.id})</option>)}</select></label>
    {kind==="workshop"&&<>
     <label>Publication title <input disabled={busy} required maxLength={512} value={title} onChange={e=>setTitle(e.target.value)}/></label>

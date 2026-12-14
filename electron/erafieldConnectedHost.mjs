@@ -84,13 +84,14 @@ export function claimConnectedProfile({app,paths,assertPrivateAcl}){
  const identity={root:paths.data,profileId:record.profileId};if(!owns(identity))throw Error("Connected profile ACL or ownership not admitted.");
  return Object.freeze({profileId:record.profileId,journalRoot,owns,dispose(){closed=true;}});
 }
-export function createConnectedHostFactory({trustedRoot,publishableKey,authRequest=null,restrictedAuth=false,accountOnly=false,communityLifecycle=null,communityCatalogueTransport,verifyTrustedRoot,assertPrivateAcl,policy=null,productionAccounts=false,recoveryEnabled=false,socialProviders=null,openBrowser=null,accountManagement=false,rememberedSession=false,safeStorage=null,assertPrivateFile=null}){
- const lifecycleRead=communityLifecycle!==null,accountRuntimeOnly=accountOnly||lifecycleRead;
+export function createConnectedHostFactory({trustedRoot,publishableKey,authRequest=null,restrictedAuth=false,accountOnly=false,productionFull=false,communityLifecycle=null,communityCatalogueTransport,verifyTrustedRoot,assertPrivateAcl,policy=null,productionAccounts=false,recoveryEnabled=false,socialProviders=null,openBrowser=null,accountManagement=false,rememberedSession=false,safeStorage=null,assertPrivateFile=null}){
+ const lifecycleRead=communityLifecycle!==null,accountRuntimeOnly=accountOnly||lifecycleRead&&!productionFull,managed=accountRuntimeOnly||productionFull;
+ if(typeof productionFull!=="boolean"||productionFull&&(!lifecycleRead||accountOnly||!productionAccounts||!accountManagement||!rememberedSession||socialProviders?.join(",")!=="google,discord"||communityLifecycle.staffModeration!==false||communityLifecycle.cloudEnabled!==false))throw Error("Invalid production full host configuration.");
  if(lifecycleRead&&(accountOnly||!productionAccounts||!accountManagement||communityLifecycle.workshopLifecycle!==true||Object.hasOwn(communityLifecycle,"savedScenarios")&&communityLifecycle.savedScenarios!==true||typeof communityLifecycle.staffModeration!=="boolean"||typeof communityLifecycle.evidenceSha256!=="string"||!/^[a-f0-9]{64}$/.test(communityLifecycle.evidenceSha256)))throw Error("Invalid Community lifecycle host configuration.");
  if(typeof accountManagement!=="boolean"||typeof rememberedSession!=="boolean"||(!productionAccounts&&(accountManagement||rememberedSession))||(!rememberedSession&&(safeStorage!==null||assertPrivateFile!==null))||rememberedSession&&(!safeStorage||typeof assertPrivateFile!=="function"))throw Error("Invalid account security host configuration.");
- if(typeof productionAccounts!=="boolean"||typeof recoveryEnabled!=="boolean"||(!productionAccounts&&(recoveryEnabled||socialProviders!==null||openBrowser!==null))||productionAccounts&&!accountRuntimeOnly||(socialProviders===null?openBrowser!==null:!Array.isArray(socialProviders)||!socialProviders.length||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||typeof openBrowser!=="function"))throw Error("Invalid account lifecycle host configuration.");
- const methods=["assertSettledCampaign","authorize","reviewOutbound","resolveDraft","authorizeDispatch"];
- if(typeof verifyTrustedRoot!=="function"||typeof assertPrivateAcl!=="function"||typeof restrictedAuth!=="boolean"||(restrictedAuth?authRequest!==null:typeof authRequest!=="function")||!communityCatalogueTransport||typeof communityCatalogueTransport.dispose!=="function"||typeof accountOnly!=="boolean"||(accountRuntimeOnly?(!restrictedAuth||policy!==null):!methods.every(k=>typeof policy?.[k]==="function")))throw Error("Actual connected host policy and transport required.");
+ if(typeof productionAccounts!=="boolean"||typeof recoveryEnabled!=="boolean"||(!productionAccounts&&(recoveryEnabled||socialProviders!==null||openBrowser!==null))||productionAccounts&&!managed||(socialProviders===null?openBrowser!==null:!Array.isArray(socialProviders)||!socialProviders.length||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||typeof openBrowser!=="function"))throw Error("Invalid account lifecycle host configuration.");
+ const methods=["assertSettledCampaign","authorize","reviewOutbound","resolveDraft","authorizeDispatch",...(productionFull?["reviewWorkshopSelection","reviewWorkshopArchive"]:[])];
+ if(typeof verifyTrustedRoot!=="function"||typeof assertPrivateAcl!=="function"||typeof restrictedAuth!=="boolean"||(restrictedAuth?authRequest!==null:typeof authRequest!=="function")||!communityCatalogueTransport||typeof communityCatalogueTransport.dispose!=="function"||typeof accountOnly!=="boolean"||(accountRuntimeOnly?(!restrictedAuth||policy!==null):!methods.every(k=>typeof policy?.[k]==="function")||productionFull&&!restrictedAuth))throw Error("Actual connected host policy and transport required.");
  return async ({app,paths,appRoot})=>{
   if(!app.hasSingleInstanceLock())throw Error("Connected host requires the native profile lock.");
   directory(trustedRoot);if(await verifyTrustedRoot(trustedRoot)!==true)throw Error("Trusted runtime closure not verified.");
@@ -105,7 +106,7 @@ export function createConnectedHostFactory({trustedRoot,publishableKey,authReque
   const close=()=>{if(closePromise)return closePromise;closing=true;closePromise=Promise.resolve().then(async()=>{
    let uncertain=false;
    try{
-    if(accountRuntimeOnly&&runtime&&productionAccounts){
+    if(managed&&runtime&&productionAccounts){
      const a=runtime.accountRuntime;
      if(ownsCustody()){
       if(recoveryEnabled){const status=a.recoveryStatus();if(status?.phase==="revocation_unconfirmed"||["verification_unconfirmed","reset_unconfirmed"].includes(status?.phase))uncertain=true;
@@ -117,9 +118,10 @@ export function createConnectedHostFactory({trustedRoot,publishableKey,authReque
    if(uncertain)throw Error("Account lifecycle shutdown could not be confirmed.");
   });return closePromise;};
   try{const {createConnectedContentRuntime,createConnectedAccountRuntime}=await imp("client/connectedContentRuntime.mjs"),{createClient}=await imp("node_modules/@supabase/supabase-js/dist/index.mjs");
-   if(accountRuntimeOnly){
+   if(managed){
     const sessionVault=rememberedSession?(await local("electron/erafieldRememberedSessionVault.mjs")).createRememberedSessionVault({directory:path.dirname(custody.journalRoot),profileId:custody.profileId,safeStorage,assertCustody:ownsCustody,assertPrivateFile}):null;
-    runtime=createConnectedAccountRuntime({publishableKey,createClient,assertCustody:ownsCustody,productionAccounts,recoveryEnabled,socialProviders,openBrowser,accountManagement,workshopLifecycle:lifecycleRead,savedScenarios:communityLifecycle?.savedScenarios===true,staffModeration:communityLifecycle?.staffModeration??false,sessionVault,diagnosticSink:diagnostics?.emit??null});
+    const config={publishableKey,createClient,assertCustody:ownsCustody,productionAccounts,recoveryEnabled,socialProviders,openBrowser,accountManagement,workshopLifecycle:lifecycleRead,savedScenarios:communityLifecycle?.savedScenarios===true,staffModeration:communityLifecycle?.staffModeration??false,sessionVault,diagnosticSink:diagnostics?.emit??null};
+    runtime=productionFull?await createConnectedContentRuntime({...config,restrictedAuth:true,journalRoot:custody.journalRoot}):createConnectedAccountRuntime(config);
     const a=runtime.accountRuntime,unavailable=()=>Object.freeze({phase:"unavailable",account:null}),phase=()=>Object.freeze({phase:"unavailable"});
     const accountRuntime=Object.freeze({sessionClient:Object.freeze({getState:()=>owns()?a.sessionClient.getState():unavailable(),invalidate:()=>a.sessionClient.invalidate(),async verify(){if(!owns())return unavailable();const r=await a.sessionClient.verify();return owns()?r:unavailable();}}),subscribeSessionChange:a.subscribeSessionChange,dispose:close,
      ...Object.fromEntries(["signIn","signOut","signUp","verifySignupEmail","profileStatus","completeProfile","signInSocial","cancelSocial","requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","accountStatus","renameAccount","rememberSession","restoreRememberedSession","forgetRememberedSession"].filter(k=>typeof a[k]==="function").map(k=>[k,async (...args)=>{if(!owns())return phase();const r=await a[k](...args);return owns()?r:phase();}])),...(recoveryEnabled?{recoveryStatus:()=>owns()?a.recoveryStatus():phase()}:{} )});
@@ -130,13 +132,30 @@ export function createConnectedHostFactory({trustedRoot,publishableKey,authReque
      const invalidate=()=>a.invalidateCommunityLifecycle();
      nativeWorkshop=Object.freeze({workshop:Object.freeze({action:a.workshopAction,reviews:a.workshopReviews,invalidate}),staff:staffContract?Object.freeze({run:a.staffModeration,invalidate}):null,workshopContract,staffContract,savedScenarios:communityLifecycle.savedScenarios===true,assertAdmitted:scope=>owns()&&(scope==="workshop"||scope==="savedScenarios"&&communityLifecycle.savedScenarios===true||scope==="staff"&&communityLifecycle.staffModeration)});
     }
-    return Object.freeze({mode:lifecycleRead?"community-read":"account-only",accountRuntime,communityContent:null,communityCatalogueTransport,createCommunityLibrary:null,...(nativeWorkshop?{nativeWorkshop}:{}),assertCustody:ownsCustody,dispose:close});
+    if(!productionFull)return Object.freeze({mode:lifecycleRead?"community-read":"account-only",accountRuntime,communityContent:null,communityCatalogueTransport,createCommunityLibrary:null,...(nativeWorkshop?{nativeWorkshop}:{}),assertCustody:ownsCustody,dispose:close});
+    return await composeContent(accountRuntime,nativeWorkshop);
    }
    runtime=await createConnectedContentRuntime({publishableKey,createClient,authRequest,restrictedAuth,journalRoot:custody.journalRoot});
    const unavailable=()=>Object.freeze({phase:"unavailable",account:null});
    const phase=()=>Object.freeze({phase:"unavailable"});
    const accountRuntime=Object.freeze({sessionClient:Object.freeze({getState:()=>owns()?runtime.accountRuntime.sessionClient.getState():unavailable(),invalidate:()=>runtime.accountRuntime.sessionClient.invalidate(),async verify(){if(!owns())return unavailable();const r=await runtime.accountRuntime.sessionClient.verify();return owns()?r:unavailable();}}),subscribeSessionChange:runtime.accountRuntime.subscribeSessionChange,async signIn(...args){if(!owns())return phase();const r=await runtime.accountRuntime.signIn(...args);return owns()?r:phase();},async signOut(){if(!owns())return phase();const r=await runtime.accountRuntime.signOut();return owns()?r:phase();},dispose:close});
-   const guardedContent=Object.freeze(Object.fromEntries(Object.entries(runtime.content).map(([name,fn])=>[name,name==="takeArchive"?(...args)=>owns()?fn(...args):null:async (...args)=>{if(!owns())return phase();const r=await fn(...args);return owns()?r:phase();}])));
+   return await composeContent(accountRuntime,null);
+   async function composeContent(accountRuntime,nativeWorkshop){
+   function phaseUnavailable(){return Object.freeze({phase:"unavailable"});}
+   const guardedContent=Object.freeze(Object.fromEntries(Object.entries(runtime.content).map(([name,fn])=>[name,name==="takeArchive"?(...args)=>{
+    if(!owns())return null;
+    const entry=fn(...args);
+    return !productionFull||entry&&policy.reviewWorkshopArchive(entry)?entry:null;
+   }:async (...args)=>{
+    if(!owns())return phaseUnavailable();
+    if(productionFull){
+     if(["stageCloud","cloudList","reserve","upload","reconcile"].includes(name))return phaseUnavailable();
+     if(name==="stageWorkshop"&&!policy.reviewWorkshopSelection(args[0]))return Object.freeze({phase:"not_available"});
+     if(name==="stageUpload"&&args[0]!=="workshop")return phaseUnavailable();
+    }
+    const r=await fn(...args);
+    return owns()?r:name==="dispatchReviewed"?Object.freeze({phase:"outcome_unknown"}):phaseUnavailable();
+   }])));
    const createCommunityLibrary=async ({paths:owned,content,accountRuntime:account})=>{
     if(owned.root!==paths.root||content!==guardedContent||account!==accountRuntime||!owns())throw Error("Connected library ownership changed.");
     const {createNativeCommunityStorageOwner}=await local("server/libraryStore.js"),{zipBundle,unzipBundle}=await local("src/runtime/bundleZip.js"),{splitBundleFiles,restoreBundleFiles}=await local("src/runtime/bundleFiles.js"),{createNativeContentOperations}=await imp("client/nativeContentOperations.mjs"),{createNativeOutboundOperations}=await imp("client/nativeOutboundOperations.mjs");
@@ -147,7 +166,8 @@ export function createConnectedHostFactory({trustedRoot,publishableKey,authReque
     return Object.freeze({installDefault:native.installDefault,restoreDefault:native.restoreDefault,outbound,dispose:closeLibrary});
     }catch(error){closeLibrary();throw error;}
    };
-   return Object.freeze({accountRuntime,communityContent:guardedContent,communityCatalogueTransport,createCommunityLibrary,assertCustody:owns,dispose:close});
+   return Object.freeze({...(productionFull?{mode:"production-full",nativeWorkshop,workshopContentOnly:true}:{}),accountRuntime,communityContent:guardedContent,communityCatalogueTransport,createCommunityLibrary,assertCustody:owns,dispose:close});
+   }
   }catch(e){await close();throw e;}
  };
 }

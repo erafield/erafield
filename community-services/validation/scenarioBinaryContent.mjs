@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {inspectFlagPng,FLAG_PNG_LIMITS} from './flagPng.mjs';
 import {validPmtilesHeader} from './pmtilesHeader.mjs';
 import {createPmtilesDirectoryInspector,createPmtilesTileCompressionInspector,createPmtilesTileContentInspector,createPmtilesNativeMapInspector} from './pmtilesDirectories.mjs';
-import {strictJson} from './scenarioManifest.mjs';
+import {strictJson,strictLiftedRegionJson} from './scenarioManifest.mjs';
 import {inspectNativeMediaDeclarations} from './scenarioNativeMedia.mjs';
 export const MEDIA_LIMITS=Object.freeze({captureBytes:96_000_000,tileBytes:50_000_000,coverBytes:8_000_000,imageBytes:32_000_000,imagePixels:64_000_000,references:1024});
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -20,7 +20,7 @@ export function inspectScenarioBinaryContent(bundle,payloads,{includeNativeDecla
  const receipts=[],seen=new Map();let totalBytes=0,pixels=0,occurrences=0;
  const directoryInspector=includeNativeMaps?createPmtilesNativeMapInspector():includePmtilesTileContent?createPmtilesTileContentInspector():includePmtilesTileCompression?createPmtilesTileCompressionInspector():includePmtilesDirectories?createPmtilesDirectoryInspector():null;
  const tick=()=>check(++occurrences<=MEDIA_LIMITS.references,'MEDIA_REFERENCE_LIMIT');
- const get=slot=>{const d=bundle.assets[slot];return d.mode==='default'?null:d.mode==='embedded'?d.data:strictJson(payloads.get(d.file));};
+ const get=slot=>{const d=bundle.assets[slot];return d.mode==='default'?null:d.mode==='embedded'?d.data:(slot==='regionsGeojson'?strictLiftedRegionJson:strictJson)(payloads.get(d.file));};
  const binary=(slot,max)=>{
   const d=bundle.assets[slot];if(d.mode==='default')return null;
   const b=d.mode==='embedded'?decode(d.data,max):payloads.get(d.file);

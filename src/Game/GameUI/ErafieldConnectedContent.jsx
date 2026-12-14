@@ -8,13 +8,14 @@ import {saveBlobToDisk} from "../../runtime/saveFile.js";
 const bridge=()=>{
  if(!PRIVATE_DESKTOP_BUILD||typeof window==="undefined"||window.location.origin!=="http://127.0.0.1:4180")return null;
  const v=window.erafieldConnectedContent;
- return v&&Object.keys(v).length===3&&["downloadWorkshop","cloudList","downloadCloud"].every(k=>typeof v[k]==="function")?v:null;
+ return v&&typeof v.downloadWorkshop==="function"&&(Object.keys(v).length===1||Object.keys(v).length===3&&["cloudList","downloadCloud"].every(k=>typeof v[k]==="function"))?v:null;
 };
 export const hasConnectedContent=()=>!!bridge();
+export const hasCloudContent=()=>typeof bridge()?.cloudList==="function";
 const nativeLibraryBridge=()=>{
  if(!bridge())return null;
  const v=window.erafieldNativeLibraryContent;
- return v&&Object.keys(v).length===2&&["installWorkshop","restoreCloud"].every(k=>typeof v[k]==="function")?v:null;
+ return v&&typeof v.installWorkshop==="function"&&(Object.keys(v).length===1&&!hasCloudContent()||Object.keys(v).length===2&&hasCloudContent()&&typeof v.restoreCloud==="function")?v:null;
 };
 export const hasNativeLibraryContent=()=>!!nativeLibraryBridge();
 const messages=Object.freeze({
@@ -87,7 +88,7 @@ export function CloudArchiveDownload({controller}){
  const [selection,setSelection]=useState(null),[page,setPage]=useState(0),{busy,notice,run}=useOperation();
  const selected=selection?.status===status?selection.snapshot:null;
  useEffect(()=>{setSelection(null);},[status]);
- if(!api)return <p>Private campaign revisions and cross-device restoration require a configured account service.</p>;
+ if(!hasCloudContent())return <p>Private campaign revisions and cross-device restoration require a configured account service.</p>;
  if(status.phase!=="verified"||!status.assurance?.emailVerified||!status.assurance?.profileComplete)return <p className="ef-caption">Sign in and verify your account to retrieve private cloud archives.</p>;
  return <>
   <button type="button" className="ef-button" disabled={busy} onClick={()=>{setSelection(null);setPage(0);void run(()=>api.cloudList(),snapshot=>setSelection({status,snapshot}));}}>Refresh cloud archives</button>

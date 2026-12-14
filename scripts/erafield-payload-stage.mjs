@@ -103,6 +103,7 @@ export const CONNECTED_PAYLOAD_SOURCE_PATHS = Object.freeze([
   "electron/erafieldConnectedMainGuard.mjs",
   "electron/erafieldAccountOnlyNetworkAdmission.mjs",
   "electron/erafieldConnectedHost.mjs",
+  "electron/erafieldProductionContentPolicy.mjs",
   "electron/erafieldRememberedSessionVault.mjs",
   "electron/erafieldWindowsProfileAcl.cjs",
   "electron/erafieldAccountChallenge.mjs",

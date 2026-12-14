@@ -7,6 +7,7 @@ import {createMfaChallengeFlow} from './mfaChallengeFlow.mjs';
 import {createSessionControlClient} from './sessionControlClient.mjs';
 import {createAccountManagementClient} from './accountManagementClient.mjs';
 import {createAccountSessionClient} from './accountSessionClient.mjs';
+import {strictJson} from '../validation/scenarioManifest.mjs';
 import {validNewAccountPassword} from './newAccountPasswordPolicy.mjs';
 import {createContentWriterClient} from './contentWriterClient.mjs';
 import {createConnectedContentReader} from './connectedContentReader.mjs';
@@ -245,7 +246,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(busy)return phase('busy');syncRecovery();
   if(recovery)return phase('recovery_in_progress');
   if(mode!=='signed_out')return phase(mode==='ready'?'sign_out_required':'unavailable');
-  if(!['google','discord'].includes(providerName)||accountManagement&&providerName!=='google')return phase('invalid_input');
+  if(!['google','discord'].includes(providerName))return phase('invalid_input');
   if(!discardRemembered())return phase('storage_unavailable');
   busy=true;mode='transition';invalidate();
   try{
@@ -255,8 +256,9 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
    if(disposed)return phase('unavailable');
    if(r?.phase==='signed_in_unverified'){
     mode=accountManagement?'checking_link':'ready';
-    // Private Google sign-in may only use an existing canonical profile.
-    if(accountManagement){const state=await sessionClient.verify();if(disposed)return phase('unavailable');if(state?.phase!=='verified'||state.account?.emailVerified!==true||state.account?.profileComplete!==true){mode='transition';invalidate();const out=await social.signOut();if(disposed)return phase('unavailable');if(out?.phase!=='signed_out'){mode='revocation_unconfirmed';return phase(mode);}social.dispose();social=null;mode='signed_out';return phase('social_account_not_linked');}}
+    // Existing account or an explicitly admitted first-time profile response.
+    // A session 401 alone never proves eligibility to create an account.
+    if(accountManagement){const state=await sessionClient.verify();if(disposed)return phase('unavailable');if(state?.phase!=='verified'||state.account?.emailVerified!==true||state.account?.profileComplete!==true){const onboarding=state?.phase==='session_invalid'?await requestProfile(null,'checking_link'):null;if(disposed)return phase('unavailable');if(onboarding?.phase==='profile_required'){mode='ready';return phase(r.phase);}mode='transition';invalidate();const out=await social.signOut();if(disposed)return phase('unavailable');if(out?.phase!=='signed_out'){mode='revocation_unconfirmed';return phase(mode);}social.dispose();social=null;mode='signed_out';return phase('social_account_not_linked');}}
     mode='ready';return phase(r.phase);
    }
    if(['cancelled','denied','expired','invalid_input','unavailable'].includes(r?.phase)){
@@ -352,19 +354,22 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(busy)return phase('busy');
   if(username!==null&&(typeof username!=='string'||username.length<3||username.length>24||!/^[A-Za-z0-9][A-Za-z0-9_]*[A-Za-z0-9]$/.test(username)||/[^A-Za-z0-9_]/.test(username)))return phase('invalid_input');
   busy=true;
+  try{return await requestProfile(username,'ready');}finally{busy=false;}
+ }
+ async function requestProfile(username,expectedMode){
   try{
    const s=await getSession(),mine=generation,token=s?.data?.session?.access_token;
-   if(!tokenShape(token)||disposed||mode!=='ready')return phase('unavailable');
+   if(!tokenShape(token)||disposed||mode!==expectedMode)return phase('unavailable');
    const body=username===null?null:JSON.stringify({username});
    const url=origin+'/v1/me/profile';
    const request=new Request(url,{method:body===null?'GET':'POST',headers:{Authorization:'Bearer '+token,Accept:'application/json',...(body===null?{}:{'Content-Type':'application/json','Content-Length':String(new TextEncoder().encode(body).length)})},...(body===null?{}:{body}),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.any([lifetime.signal,AbortSignal.timeout(10000)])});
    const response=await fetchImpl(request);
-   if(disposed||mode!=='ready'||generation!==mine)return phase('unavailable');
+   if(disposed||mode!==expectedMode||generation!==mine)return phase('unavailable');
    if(!(response instanceof Response)||response.redirected||response.url&&response.url!==url||response.headers.get('cache-control')!=='no-store'||response.headers.get('content-type')?.split(';')[0]!=='application/json')return phase('unavailable');
    const reader=response.body?.getReader();if(!reader)return phase('unavailable');
    let n=0;const chunks=[];try{for(;;){const x=await reader.read();if(x.done)break;if(!(x.value instanceof Uint8Array)||n+x.value.length>4096){void reader.cancel().catch(()=>{});return phase('unavailable');}n+=x.value.length;chunks.push(x.value);}}finally{reader.releaseLock();}
-   const v=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
-   if(disposed||mode!=='ready'||generation!==mine)return phase('unavailable');
+   const v=strictJson(Buffer.concat(chunks),4096,'INVALID_PROFILE_RESPONSE');
+   if(disposed||mode!==expectedMode||generation!==mine)return phase('unavailable');
    if(response.status===409&&['USERNAME_UNAVAILABLE','PROFILE_ALREADY_EXISTS'].includes(v?.error?.code))return phase(v.error.code.toLowerCase());
    if(response.status===401)return phase('session_invalid');
    if(response.status!==200||v?.schemaVersion!==1)return phase('unavailable');
@@ -373,7 +378,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
     sessionClient.invalidate();return Object.freeze({phase:'complete',username:v.username});
    }
    return phase('unavailable');
-  }catch{return phase('unavailable');}finally{busy=false;}
+  }catch{return phase('unavailable');}
  }
  async function manageAccount(method,args){
   if(disposed||!management||mode!=='ready')return phase('unavailable');if(busy)return phase('busy');busy=true;

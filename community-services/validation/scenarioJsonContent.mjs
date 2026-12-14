@@ -1,6 +1,9 @@
 // erafield E001: narrow JSON content checks. Never grants publication approval.
 export const JSON_CONTENT_LIMITS=Object.freeze({
-  liftedJsonBytes:32_000_000, capturedBytes:64_000_000, positions:1_000_000
+  liftedJsonBytes:32_000_000, capturedBytes:64_000_000, positions:1_000_000,
+  // Native Modern Day: 70,132,914 bytes, 3,416,622 positions. Region-only
+  // budget; ordinary JSON and all other map geometries retain prior bounds.
+  regionBytes:80_000_000,regionValues:12_000_000,regionPositions:4_000_000,regionRows:100_000,regionCaptureBytes:96_000_000
 });
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const own=(v,k)=>Object.hasOwn(v,k);
@@ -9,11 +12,12 @@ const list=(v,min=1)=>Array.isArray(v)&&v.length>=min;
 
 // Coordinates may use a scenario's projected layout. No assumed Earth longitude
 // bounds. Shape/closure only, NOT topology, projection or polity reconciliation.
-function geometryChecker(){
+export const isLiftedRegionPath=name=>name==="assets/regions.geojson"||name==="assets/regionsGeojson/regions.geojson";
+function geometryChecker(max=JSON_CONTENT_LIMITS.positions){
   let count=0;
   const position=p=>{
     check(list(p,2)&&p.length<=3&&p.every(v=>typeof v==='number'&&Number.isFinite(v)),'INVALID_MAP_POSITION');
-    check(++count<=JSON_CONTENT_LIMITS.positions,'MAP_POSITION_LIMIT');
+    check(++count<=max,'MAP_POSITION_LIMIT');
   };
   const line=(v,min=2)=>{
     check(list(v,min),'INVALID_MAP_GEOMETRY');v.forEach(position);
@@ -71,20 +75,21 @@ function tiledIdentity(t){
   const hashed=typeof t.hash==='string'&&/^[a-f0-9]{64}$/.test(t.hash);
   check((named&&!own(t,'hash'))||(hashed&&!own(t,'id')&&!own(t,'version')),'INVALID_TILED_MAP_DESCRIPTOR');
 }
-export function inspectJsonAssetContent(bundle,payloads,parseJson,validBase64){
+export function inspectJsonAssetContent(bundle,payloads,parseJson,validBase64,parseRegionJson){
   const values=new Map(),pendingBinary=[],defaults=[];
   const binary=new Set(['cover','cities','countries','regions']);
   for(const [key,d] of Object.entries(bundle.assets)){
     if(d.mode==='default'){defaults.push(key);continue;}
     if(binary.has(key)){pendingBinary.push(key);continue;}
-    const v=d.mode==='embedded'?d.data:parseJson(payloads.get(d.file),JSON_CONTENT_LIMITS.liftedJsonBytes,'LIFTED_JSON_SIZE_LIMIT');
+    const v=d.mode==='embedded'?d.data:key==='regionsGeojson'?parseRegionJson(payloads.get(d.file)):parseJson(payloads.get(d.file),JSON_CONTENT_LIMITS.liftedJsonBytes,'LIFTED_JSON_SIZE_LIMIT');
     // Native Stats may use arrays in legacy definitions. Other optional JSON
     // slot semantics are deferred; this is a syntax + coarse container check.
     check(object(v)||(key==='stats'&&Array.isArray(v)),'INVALID_JSON_ASSET_SHAPE');
     values.set(key,v);
   }
   const geo=geometryChecker();
-  if(values.has('regionsGeojson'))geo.collection(values.get('regionsGeojson'),['Polygon','MultiPolygon']);
+  const liftedRegion=bundle.assets.regionsGeojson.mode==='file',regionGeo=liftedRegion?geometryChecker(JSON_CONTENT_LIMITS.regionPositions):geo;
+  if(values.has('regionsGeojson')){const region=values.get('regionsGeojson');check(!Array.isArray(region.features)||region.features.length<=JSON_CONTENT_LIMITS.regionRows,'NATIVE_MAP_CATALOG_LIMIT');regionGeo.collection(region,['Polygon','MultiPolygon']);}
   if(values.has('citiesGeojson'))geo.collection(values.get('citiesGeojson'),['Point']);
   const world=bundle.data.world;
   check(object(world),'INVALID_WORLD_SHAPE');
@@ -127,7 +132,7 @@ export function inspectJsonAssetContent(bundle,payloads,parseJson,validBase64){
     used.add(m.id);
   }
   check(Object.keys(ownPayloads).every(id=>used.has(id)),'ORPHAN_OWN_MAP_PAYLOAD');
-  return Object.freeze({status:'partial',jsonAssets:values.size,positions:geo.count(),
+  return Object.freeze({status:'partial',jsonAssets:values.size,positions:geo.count()+(liftedRegion?regionGeo.count():0),
     unresolvedTiled:Object.freeze(unresolvedTiled),defaultSlots:Object.freeze(defaults),
     pendingBinary:Object.freeze(pendingBinary),nativeSemanticsVerified:false,mediaVerified:false,
     rightsVerified:false,dependenciesVerified:false});

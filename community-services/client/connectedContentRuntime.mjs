@@ -12,25 +12,34 @@ import {uuid,exact} from '../api/contentWriterContracts.mjs';
 const origin='https://api.erafield.net';
 const check=v=>{if(!v)throw Error('INVALID_CONNECTED_CONTENT_RUNTIME');};
 const phase=(p,extra={})=>Object.freeze({phase:p,...extra});
-export async function createConnectedContentRuntime({publishableKey,createClient,authRequest=null,restrictedAuth=false,productionAccounts=false,journalRoot,transport=null}={}){
+export async function createConnectedContentRuntime({publishableKey,createClient,authRequest=null,restrictedAuth=false,productionAccounts=false,journalRoot,transport=null,assertCustody=null,accountManagement=false,workshopLifecycle=false,savedScenarios=false,staffModeration=false,sessionVault=null,socialProviders=null,openBrowser=null,recoveryEnabled=false,diagnosticSink=null}={}){
  check(typeof createClient==='function'&&typeof restrictedAuth==='boolean'&&typeof productionAccounts==='boolean'&&(!productionAccounts||restrictedAuth&&transport===null)&&(restrictedAuth?authRequest===null:typeof authRequest==='function'));
+ check([accountManagement,workshopLifecycle,savedScenarios,staffModeration,recoveryEnabled].every(v=>typeof v==='boolean')&&(!savedScenarios||workshopLifecycle)&&(!staffModeration||workshopLifecycle));
+ const full=productionAccounts;
+ check(full?accountManagement&&workshopLifecycle&&typeof assertCustody==='function'&&assertCustody()===true:assertCustody===null&&!accountManagement&&!workshopLifecycle&&!savedScenarios&&!staffModeration&&!recoveryEnabled&&sessionVault===null&&socialProviders===null&&openBrowser===null&&diagnosticSink===null);
+ check((diagnosticSink===null||typeof diagnosticSink==='function')&&(socialProviders===null?openBrowser===null:full&&validSocialProviders(socialProviders)&&['google','google,discord'].includes(socialProviders.join(','))&&typeof openBrowser==='function'));
+ const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
  // Production caller must verify private profile/root and obtain reviewed
  // connected admission separately. Transport is constructed after guards.
- const ownTransport=transport===null?createConnectedContentTransport({productionAccounts}):transport;
+ const ownTransport=transport===null?createConnectedContentTransport({productionAccounts,accountManagement,workshopLifecycle,staffModeration,fullContent:full}):transport;
  check(typeof ownTransport?.request==='function'&&typeof ownTransport?.dispose==='function');
- let journal,runtime,durable,authTransport=null,closed=false,busy=false;
- const sends=r=>ownTransport.request(r);
+ let journal,runtime,durable,authTransport=null,closed=false,busy=false,custodyLost=false;
+ function current(){if(closed||custodyLost)return false;if(!full)return true;try{if(assertCustody()===true)return true;}catch{}custodyLost=true;return false;}
+ async function owned(send,r){check(current());const response=await send(r);if(!current()){void response.body?.cancel().catch(()=>{});throw Error('CONNECTED_PROFILE_UNAVAILABLE');}return response;}
+ const sends=r=>owned(ownTransport.request,r);
  try{
   journal=await createContentOperationJournal({root:journalRoot});
-  if(restrictedAuth)authTransport=createConnectedAuthTransport({publishableKey,productionAccounts});
+  if(restrictedAuth)authTransport=createConnectedAuthTransport({publishableKey,productionAccounts,diagnosticSink});
   const sendAuth=authTransport?.request??authRequest;
-  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):sendAuth(r),contentRequest:sends,contentReadRequest:sends});
-  durable=createDurableContentClient({journal,client:runtime.contentWriter,getAccountState:runtime.sessionClient.getState});
+  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,accountManagement,sessionVault,diagnosticSink,socialFactory:providers===null?null:({beforeRefresh})=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink,beforeRefresh}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):owned(sendAuth,r),contentRequest:sends,contentReadRequest:sends,savedScenarios,workshopRequest:workshopLifecycle?sends:null,staffRequest:staffModeration?sends:null});
+  check(current());
+  durable=createDurableContentClient({journal,client:runtime.contentWriter,getAccountState:()=>current()?runtime.sessionClient.getState():Object.freeze({phase:'unavailable',account:null})});
  }catch(e){try{runtime?.dispose();}finally{try{authTransport?.dispose();}finally{try{ownTransport.dispose();}finally{await journal?.close();}}}throw e;}
- const identity=()=>runtime.sessionClient.getState();
- async function run(fn){
-  if(closed)return phase('unavailable');if(busy)return phase('busy');busy=true;
-  try{return await fn();}catch{return phase('unavailable');}finally{busy=false;}
+ const unavailable=()=>Object.freeze({phase:'unavailable',account:null});
+ const identity=()=>current()?runtime.sessionClient.getState():unavailable();
+ async function run(fn,mutation=false){
+  if(!current())return phase('unavailable');if(busy)return phase('busy');busy=true;
+  try{const r=await fn();return current()?r:phase(mutation?'outcome_unknown':'unavailable');}catch{return phase(!current()&&mutation?'outcome_unknown':'unavailable');}finally{busy=false;}
  }
  // Verified archive staging for a trusted native storage adapter. No bytes
  // or inspection details cross game IPC. A later native install still needs
@@ -44,7 +53,7 @@ export async function createConnectedContentRuntime({publishableKey,createClient
    const received=await runtime.contentReader.workshop(selection);
    if(received.phase!=='verified_bytes')return received;
    const inspection=await inspectScenarioPackageNativeMapDependencies(received.bytes);
-   if(closed)return phase('unavailable');
+   if(!current())return phase('unavailable');
    check(inspection.sha256===received.sha256&&inspection.bytes===selection.packageBytes);
    const receipt=Object.freeze({...selection,sha256:received.sha256});
    const handle=Object.freeze({kind:'workshop',receipt});
@@ -57,7 +66,7 @@ export async function createConnectedContentRuntime({publishableKey,createClient
    staged=null;const selected=identity(),received=await runtime.contentReader.cloud(revision);
    if(received.phase!=='verified_bytes')return received;
    const inspection=await inspectCloudSavePackage(received.bytes),m=inspection.structure;
-   if(closed||identity()!==selected)return phase('session_changed');
+   if(!current()||identity()!==selected)return phase('session_changed');
    check(m.campaignId===revision.campaignId&&m.baseRevisionId===revision.baseRevisionId&&m.dependency.scenarioId===revision.scenarioId&&m.dependency.scenarioVersionId===revision.scenarioVersionId&&inspection.sha256===revision.sha256&&inspection.bytes===revision.bytes);
    const handle=Object.freeze({kind:'cloud',receipt:revision});
    staged={handle,bytes:Buffer.from(received.bytes),inspection,selected};
@@ -67,7 +76,7 @@ export async function createConnectedContentRuntime({publishableKey,createClient
  // Internal, one-use handoff to a reviewed native storage owner. Not IPC.
  function takeArchive(handle){
   const entry=staged?.handle===handle?staged:null;
-  if(closed||!entry||entry.selected&&identity()!==entry.selected)return null;
+  if(!current()||!entry||entry.selected&&identity()!==entry.selected)return null;
   staged=null;
   return Object.freeze({bytes:entry.bytes,inspection:entry.inspection,receipt:handle.receipt});
  }
@@ -75,8 +84,8 @@ export async function createConnectedContentRuntime({publishableKey,createClient
  // journal. No implicit logout or automatic replay on shutdown.
  const content=Object.freeze({stageWorkshop,cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud,takeArchive,
   stageUpload:(kind,m,b,localSource=null)=>run(()=>durable.stage(kind,m,b,localSource)),listOperations:()=>run(()=>durable.list()),
-  listPrepared:()=>run(()=>durable.listPrepared()),dispatchReviewed:(id,op,fingerprint,authorize,current)=>run(()=>durable.dispatchReviewed(id,op,fingerprint,authorize,current)),
-  reserve:id=>run(()=>durable.reserve(id)),upload:id=>run(()=>durable.upload(id)),reconcile:id=>run(()=>durable.reconcile(id))});
+  listPrepared:()=>run(()=>durable.listPrepared()),dispatchReviewed:(id,op,fingerprint,authorize,current)=>run(()=>durable.dispatchReviewed(id,op,fingerprint,authorize,current),true),
+  reserve:id=>run(()=>durable.reserve(id),true),upload:id=>run(()=>durable.upload(id),true),reconcile:id=>run(()=>durable.reconcile(id))});
  let disposePromise=null;
  function dispose(){
   if(disposePromise)return disposePromise;
@@ -84,7 +93,11 @@ export async function createConnectedContentRuntime({publishableKey,createClient
   disposePromise=(async()=>{while(busy)await new Promise(r=>setTimeout(r,10));await journal.close();})();
   return disposePromise;
  }
- return Object.freeze({accountRuntime:Object.freeze({sessionClient:runtime.sessionClient,signIn:runtime.signIn,signOut:runtime.signOut,...(productionAccounts?{signUp:runtime.signUp,verifySignupEmail:runtime.verifySignupEmail,profileStatus:runtime.profileStatus,completeProfile:runtime.completeProfile}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose}),content,dispose});
+ const sessionClient=Object.freeze({getState:identity,invalidate:()=>runtime.sessionClient.invalidate(),async verify(){if(!current())return unavailable();const r=await runtime.sessionClient.verify();return current()?r:unavailable();}});
+ async function lifecycle(method,args){if(!current())return phase('unavailable');const r=await runtime[method](...args);return current()?r:phase('unavailable');}
+ async function community(method,v,mutation){if(!current())return phase('unavailable');const r=await runtime[method](v);return current()?r:phase(mutation?'outcome_unknown':'unavailable');}
+ const accountRuntime=Object.freeze({sessionClient,signIn:(...args)=>lifecycle('signIn',args),signOut:()=>lifecycle('signOut',[]),...(full?{signUp:(...args)=>lifecycle('signUp',args),verifySignupEmail:(...args)=>lifecycle('verifySignupEmail',args),profileStatus:()=>lifecycle('profileStatus',[]),completeProfile:name=>lifecycle('completeProfile',[name]),accountStatus:()=>lifecycle('accountStatus',[]),renameAccount:v=>lifecycle('renameAccount',[v]),workshopAction:v=>community('workshopAction',v,['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw'].includes(v?.operation)),workshopReviews:v=>community('workshopReviews',v,false),invalidateCommunityLifecycle:()=>runtime.invalidateCommunityLifecycle()}:{}),...(staffModeration?{staffModeration:v=>community('staffModeration',v,v?.operation==='decide')}:{}),...(sessionVault?{rememberSession:()=>lifecycle('rememberSession',[]),restoreRememberedSession:()=>lifecycle('restoreRememberedSession',[]),forgetRememberedSession:()=>lifecycle('forgetRememberedSession',[])}:{}),...(providers?{signInSocial:p=>lifecycle('signInSocial',[p]),cancelSocial:()=>lifecycle('cancelSocial',[])}:{}),...(recoveryEnabled?{requestRecovery:(...a)=>lifecycle('requestRecovery',a),verifyRecoveryCode:(...a)=>lifecycle('verifyRecoveryCode',a),setRecoveredPassword:(...a)=>lifecycle('setRecoveredPassword',a),cancelRecovery:()=>lifecycle('cancelRecovery',[]),recoveryStatus:()=>current()?runtime.recoveryStatus():phase('unavailable')}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose});
+ return Object.freeze({accountRuntime,content,dispose});
 }
 
 // Deliberately narrow first authenticated desktop milestone. No journal,
@@ -94,7 +107,7 @@ export function createConnectedAccountRuntime({publishableKey,createClient,asser
  check(typeof savedScenarios==='boolean'&&(!savedScenarios||workshopLifecycle)&&typeof workshopLifecycle==='boolean'&&typeof staffModeration==='boolean'&&(!workshopLifecycle||productionAccounts&&accountManagement)&&(!staffModeration||workshopLifecycle));
  check((diagnosticSink===null||typeof diagnosticSink==='function')&&typeof createClient==='function'&&typeof productionAccounts==='boolean'&&typeof accountManagement==='boolean'&&(!accountManagement||productionAccounts)&&typeof assertCustody==='function'&&assertCustody()===true&&typeof recoveryEnabled==='boolean'&&(!recoveryEnabled||productionAccounts)&&(socialProviders===null?openBrowser===null:productionAccounts&&validSocialProviders(socialProviders)&&typeof openBrowser==='function'));
  const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
- check(!accountManagement||providers===null||providers.length===1&&providers[0]==='google');
+ check(!accountManagement||providers===null||['google','google,discord'].includes(providers.join(',')));
  let closed=false,runtime,auth,session;
  function dispose(){
   if(closed)return;closed=true;

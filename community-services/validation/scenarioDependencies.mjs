@@ -22,7 +22,11 @@ export function collectScenarioDependencyRequirements(bundle){
  // Native music references are a separate unresolved dependency domain.
  // Never silently treat omitted media as available or fetch inherited URLs.
  const other=[];
- if(own(bundle.scenario,'music')&&bundle.scenario.music!==null)other.push('scenario.music');
+ const music=bundle.scenario.music,channels=['loading','game','atWar','battle'];
+ // Native empty playlist descriptor has no audio dependencies. Preserve
+ // rejection of every nonempty/unknown descriptor, even when volume is zero.
+ const silent=music&&typeof music==='object'&&!Array.isArray(music)&&Object.keys(music).length===5&&channels.every(k=>Array.isArray(music[k])&&music[k].length===0)&&music.volume&&typeof music.volume==='object'&&!Array.isArray(music.volume)&&Object.keys(music.volume).length===4&&channels.every(k=>music.volume[k]===0);
+ if(own(bundle.scenario,'music')&&music!==null&&!silent)other.push('scenario.music');
  return Object.freeze({schema:'erafield-scenario-dependencies/1',defaultSlots:Object.freeze(defaults),
   tiled:Object.freeze(maps),unsupported:Object.freeze(other),complete:false});
 }

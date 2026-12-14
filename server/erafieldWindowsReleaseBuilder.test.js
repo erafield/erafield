@@ -1,0 +1,110 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import {createHash,generateKeyPairSync,sign} from "node:crypto";
+import {parseGameVersion} from "../src/runtime/erafieldVersion.js";
+import {verifyWindowsBuildPlan,installerPlan,renderInstallerScript,renderInstallVerifier,normalizedRows,normalizedNsisRows,versionOrder,nsisLiteral,deriveReviewedImageRows} from "../scripts/erafield-windows-install-plan.mjs";
+import {verifyInstallImage,verifyNsisTree,assembleReviewedInstallImage} from "../scripts/erafield-build-windows-release.mjs";
+const h=b=>createHash("sha256").update(b).digest("hex"),enc=v=>Buffer.from(JSON.stringify(v));
+const {publicKey,privateKey}=generateKeyPairSync("ed25519"); // Ephemeral fixture authority only.
+const commit="a".repeat(40),tree="b".repeat(40),prev="c".repeat(40),d="d".repeat(64),version="0.1.0-alpha.1",expected={channel:"beta",gameVersion:version,sourceCommit:commit};
+const id=(v=version,sha=commit)=>({schemaVersion:1,...parseGameVersion(v),platform:"desktop",build:"123",sourceState:"clean",sourceCommit:sha,baseCommit:sha});
+const rows=names=>names.slice().sort().map(p=>({path:p,bytes:64,sha256:d}));
+const imageRows=rows(["LICENSE","LICENSES.chromium.html","erafield.exe","version","resources/app.asar","resources/erafield-connected-admission/admission.json","resources/erafield-connected-admission/trusted-stage-receipt.json"]);
+const archiveRows=rows(["package.json","electron/erafield-connected-launch.json","electron/erafield-desktop-geography.json","electron/erafieldDesktopGate.cjs","dist/index.html","dist/assets/erafield-build.json","scripts/map-assets.json"]);
+function fixture(predecessor=true){
+ const p={schema:"erafield-windows-build/1",identity:id(),sourceTree:tree,electronDistribution:rows(["electron.exe","version","LICENSE","LICENSES.chromium.html","resources/default_app.asar"]),image:structuredClone(imageRows),archiveInventory:structuredClone(archiveRows),admissionSha256:d,nsis:rows([".DS_Store","Bin/makensis.exe"]),cscSha256:d,predecessor:predecessor?{identity:id("0.1.0-alpha.0",prev),rows:rows(["erafield.exe","resources/app.asar","uninstall.exe"])}:null,evidence:Object.fromEntries(["runtimeSha256","geographyRightsSha256","packagingReviewSha256","toolchainReviewSha256","profileCompatibilitySha256","freshGeographyProvisioningSha256"].map(x=>[x,d]))};
+ const options=()=>{const bytes=enc(p);return {bytes,signature:sign(null,bytes,privateKey),publicKey:publicKey.export({format:"pem",type:"spki"}),expectedKeySha256:h(publicKey.export({format:"der",type:"spki"})),expected,expectedTree:tree};};
+ return {p,options};
+}
+test("signed build plan binds actual canonical desktop identity, image, admission, predecessor and tool pins",()=>{
+ const f=fixture(),p=verifyWindowsBuildPlan(f.options()),c=installerPlan(p);
+ assert.equal(c.directory,"erafield-beta");assert.equal(c.displayName,"erafield Beta");
+ assert.equal(c.artifactName,"erafield-beta-0.1.0-alpha.1-setup.exe");
+ assert.equal(c.backupName,"erafield-beta.backup-"+prev.slice(0,12));
+ assert.equal(verifyWindowsBuildPlan(fixture(false).options()).predecessor,null);
+});
+test("rejects wrong authority, altered signature, tree, source, channel and development release",()=>{
+ const f=fixture(),o=f.options();
+ assert.throws(()=>verifyWindowsBuildPlan({...o,expectedKeySha256:"f".repeat(64)}),/authority mismatch/);
+ assert.throws(()=>verifyWindowsBuildPlan({...o,bytes:Buffer.concat([o.bytes,Buffer.from(" ")])}),/signature/);
+ assert.throws(()=>verifyWindowsBuildPlan({...o,expectedTree:"e".repeat(40)}),/identity mismatch/);
+ assert.throws(()=>verifyWindowsBuildPlan({...o,expected:{...expected,sourceCommit:prev}}),/identity mismatch/);
+ assert.throws(()=>verifyWindowsBuildPlan({...o,expected:{...expected,channel:"stable"}}),/reviewed release/);
+ assert.throws(()=>verifyWindowsBuildPlan({...o,expected:{...expected,gameVersion:"0.1.0-alpha.0"}}),/reviewed release/);
+});
+test("refuses unsigned admission, missing review and invalid or non-increasing predecessor",()=>{
+ const f=fixture();f.p.admissionSha256="e".repeat(64);assert.throws(()=>verifyWindowsBuildPlan(f.options()),/Admission pin mismatch/);
+ const g=fixture();g.p.evidence.geographyRightsSha256=null;assert.throws(()=>verifyWindowsBuildPlan(g.options()),/Missing independent/);
+ const k=fixture();k.p.predecessor.identity=id(version,prev);assert.throws(()=>verifyWindowsBuildPlan(k.options()),/non-increasing/);
+ const l=fixture();l.p.predecessor.rows.pop();assert.throws(()=>verifyWindowsBuildPlan(l.options()),/Incomplete predecessor/);
+ const m=fixture();m.p.archiveInventory=m.p.archiveInventory.filter(r=>r.path!=="electron/erafieldDesktopGate.cjs");assert.throws(()=>verifyWindowsBuildPlan(m.options()),/Incomplete admitted archive/);
+});
+test("semantic channel ordering does not use lexical version comparison",()=>{
+ for(const [a,b] of [["0.1.0-alpha.10","0.1.0-alpha.2"],["0.1.0-beta.1","0.1.0-alpha.99"],["0.1.0","0.1.0-rc.3"],["0.2.0-alpha.1","0.1.999"]])assert.equal(versionOrder(a,b),1);
+ assert.equal(versionOrder("0.1.0","0.1.0"),0);assert.equal(versionOrder("0.1.0-alpha.1","0.1.0-alpha.2"),-1);
+ assert.throws(()=>versionOrder("latest","0.1.0"),/Invalid game version/);
+});
+test("installer inventory refuses traversal, case collision, private profile and unknown executable metadata",()=>{
+ for(const p of ["../evil","resources/CON.exe","resources/profile/data.bin","resources/chromium/x","uninstall.exe"]){
+  assert.throws(()=>normalizedRows(rows([p]),{image:true}),/Unsafe payload path|Private data path|Unexpected image/);
+ }
+ assert.throws(()=>normalizedRows(rows(["resources/A/x","resources/a/y"]),{image:true}),/Case-colliding/);
+ assert.throws(()=>normalizedRows([{...rows(["erafield.exe"])[0],extra:true}],{image:true}),/Unexpected inventory fields/);
+ assert.doesNotThrow(()=>normalizedNsisRows(rows([".DS_Store","Bin/makensis.exe"])));
+ assert.throws(()=>normalizedNsisRows(rows([".other","Bin/makensis.exe"])),/Unsafe payload path/);
+});
+test("NSIS and C# generator use fixed beta path, exact predecessor and preserve profile and unknown shortcuts",()=>{
+ const {p}=fixture(),c=installerPlan(p),root=path.join(os.tmpdir(),"ef-build-input");
+ const nsi=renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),icon:path.join(root,"installer.ico"),output:path.join(root,c.artifactName),rows:p.image});
+ assert.match(nsi,/InstallDir "\$LOCALAPPDATA\\Programs\\erafield-beta"/);
+ assert.match(nsi,/verify-install\.exe" begin/);assert.match(nsi,/verify-install\.exe" apply/);assert.match(nsi,/verify-install\.exe" installed/);
+ assert.match(nsi,/IfFileExists "\$SMPROGRAMS\\erafield Beta\.lnk"/);
+ assert.doesNotMatch(nsi,/RMDir \/r|Delete "\$APPDATA|ExecShell|SetShellVarContext all|Delete "\$DESKTOP|Delete "\$SMPROGRAMS|TaskKill/i);
+ assert.ok(nsi.indexOf('verify-install.exe" apply')<nsi.indexOf("WriteRegStr"));
+ assert.throws(()=>nsisLiteral('bad"$foo'),/Unsafe NSIS/);
+ const template=fs.readFileSync(new URL("../build-erafield/VerifyInstall.cs",import.meta.url),"utf8"),cs=renderInstallVerifier(template,p,p.image,rows(["public/assets/regions.pmtiles"]),d);
+ assert.match(cs,/InstallName="erafield-beta"/);assert.match(cs,/OldVersion="0.1.0-alpha.0"/);assert.match(cs,/CreateDirectoryW\(Stage,IntPtr.Zero\)/);
+ assert.match(cs,/if\(existing&&Absent\(Target\)\)Directory.Move\(Backup,Target\)/);
+ assert.doesNotMatch(cs,/__[A-Z_]+__/);
+ const fresh=fixture(false).p;assert.match(renderInstallVerifier(template,fresh,fresh.image,[],d),/OldVersion=null/);
+});
+test("stable install and profile paths are distinct from beta",()=>{
+ const f=fixture(false);f.p.identity=id("0.1.0");f.p.image=structuredClone(imageRows);
+ const c=installerPlan(f.p);assert.equal(c.directory,"erafield");assert.equal(c.artifactName,"erafield-stable-0.1.0-setup.exe");
+ const cs=renderInstallVerifier(fs.readFileSync(new URL("../build-erafield/VerifyInstall.cs",import.meta.url),"utf8"),f.p,f.p.image,[],d);
+ assert.match(cs,/erafield-connected-stable-data/);assert.match(cs,/erafield-geography-cache/);assert.match(cs,/Check\(GeoVersion,Geography,false\)/);assert.match(cs,/acl\.SetAccessRuleProtection\(true,false\)/);assert.match(cs,/Require\(CreateDirectoryW\(parent,attrs\)/);assert.match(cs,/PrepareProfileParent\(\);CheckProfile\(\);/);assert.doesNotMatch(cs,/Parallel channels share the current profile/);
+});
+test("actual exact tree verification allows scoped dependency paths and only pinned NSIS metadata",async t=>{
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"ef-image-fixture-")));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=(base,p,b)=>{const f=path.join(base,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,b);return {path:p,bytes:b.length,sha256:h(b)};};
+ const image=path.join(root,"image"),nsis=path.join(root,"nsis"),i=[file(image,"erafield.exe",Buffer.from("MZ fixture")),file(image,"resources/erafield-connected-admission/trusted-runtime-stage/node_modules/@supabase/supabase-js/index.js",Buffer.from("fixture"))];
+ await verifyInstallImage(image,i);
+ fs.writeFileSync(path.join(image,"erafield.exe"),"different");await assert.rejects(verifyInstallImage(image,i),/Reviewed input mismatch/);
+ const n=[file(nsis,".DS_Store",Buffer.from("inert metadata")),file(nsis,"Bin/makensis.exe",Buffer.from("MZ fixture"))];await verifyNsisTree(nsis,n);
+ fs.writeFileSync(path.join(nsis,"extra.bin"),"extra");await assert.rejects(verifyNsisTree(nsis,n),/Unexpected reviewed input/);
+});
+
+test("exact image assembly copies reviewed Electron, replaces only default app, and preserves input bytes",async t=>{
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"ef-compose-image-")));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const electronRoot=path.join(root,"electron"),admissionRoot=path.join(root,"admission"),approvedArchive=path.join(root,"approved.asar"),output=path.join(root,"image");
+ const file=(base,p,b)=>{const f=path.join(base,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,b);return {path:p,bytes:b.length,sha256:h(b)};};
+ const sort=a=>a.sort((x,y)=>x.path<y.path?-1:1);
+ const electronDistribution=sort(["electron.exe","version","LICENSE","LICENSES.chromium.html","resources/default_app.asar"].map(p=>file(electronRoot,p,Buffer.from("synthetic "+p))));
+ const admission=["admission.json","trusted-stage-receipt.json","trusted-runtime-stage/node_modules/@supabase/supabase-js/index.js"].map(p=>file(admissionRoot,p,Buffer.from("synthetic "+p)));
+ const archive=file(root,"approved.asar",Buffer.from("synthetic archive"));
+ const image=sort([...electronDistribution.filter(r=>r.path!=="resources/default_app.asar").map(r=>r.path==="electron.exe"?{...r,path:"erafield.exe"}:r),{...archive,path:"resources/app.asar"},...admission.map(r=>({...r,path:"resources/erafield-connected-admission/"+r.path}))]);
+ const plan={electronDistribution,image};
+ const result=await assembleReviewedInstallImage({plan,electronRoot,approvedArchive,admissionRoot,output});
+ assert.deepEqual(result.rows,image);assert.equal(fs.existsSync(path.join(output,"resources/default_app.asar")),false);
+ assert.deepEqual(fs.readFileSync(path.join(output,"erafield.exe")),fs.readFileSync(path.join(electronRoot,"electron.exe")));
+ assert.deepEqual(fs.readFileSync(path.join(output,"resources/app.asar")),fs.readFileSync(approvedArchive));
+ assert.equal(fs.existsSync(path.join(electronRoot,"resources/default_app.asar")),true);
+ const altered=structuredClone(plan);altered.image.push({path:"unknown.bin",bytes:1,sha256:d});sort(altered.image);
+ assert.throws(()=>deriveReviewedImageRows(altered),/not an exact composition/);
+ fs.writeFileSync(approvedArchive,"tampered");
+ await assert.rejects(assembleReviewedInstallImage({plan,electronRoot,approvedArchive,admissionRoot,output:path.join(root,"other")}),/Reviewed archive mismatch/);
+ assert.equal(fs.existsSync(path.join(root,"other")),false);
+});

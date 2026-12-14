@@ -27,3 +27,5 @@ test('slow observation and backwards clock cannot extend lease',async()=>{
 });
 
 test('closed Google rollout refuses issuer signup opening while email-only controlled signup remains compatible',()=>{assert.equal(matchesIssuerPolicy({...settings({google:true}),disable_signup:false},['email','google']),false);assert.equal(matchesIssuerPolicy({...settings(),disable_signup:false},['email']),true);});
+
+test('explicit Beta onboarding requires exact both-provider settings and open signup, never implicit open mode',()=>{const p=['email','google','discord'],s={...settings({google:true,discord:true}),disable_signup:false};assert.equal(matchesIssuerPolicy(s,p),false);assert.equal(matchesIssuerPolicy(s,p,true),true);assert.equal(matchesIssuerPolicy({...s,disable_signup:true},p,true),false);assert.equal(matchesIssuerPolicy({...s,external:{...s.external,discord:false}},p,true),false);assert.equal(matchesIssuerPolicy(s,['email','google'],true),false);assert.equal(matchesIssuerPolicy(s,{},true),false);});

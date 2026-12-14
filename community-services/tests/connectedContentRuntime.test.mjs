@@ -123,3 +123,64 @@ test('connected composition: guest archive, verified Cabinet, durable upload rec
   assert.equal((await rt.content.reconcile(m.requestId)).phase,'committed');assert.equal((await rt.content.upload(m.requestId)).phase,'terminal');assert.deepEqual(b.stats(),{reserves:1,uploads:1});
  }finally{await rt?.dispose();await rm(root,{recursive:true,force:true});}
 });
+
+
+test('full production composition shares one canonical account, remembered session, Workshop and archive custody',async t=>{
+ const https=(await import('node:https')).default,root=await mkdtemp(join(tmpdir(),'erafield-full-composition-qa-'));
+ let custody=true,session=null,change,record=null,calls=[],rt,receipt=null;
+ const vault={take(){const r=record;record=null;return r;},replace(v){record=v;return true;},clear(){record=null;return true;}};
+ const auth={onAuthStateChange(f){change=f;return {data:{subscription:{unsubscribe(){}}}};},async getSession(){return {data:{session}};},async signInWithPassword(){session={access_token:token,refresh_token:'fixture-refresh'};change('SIGNED_IN',session);return {data:{session}};},async signOut(){return {error:null};},async signUp(){assert.fail();},async verifyOtp(){assert.fail();},async refreshSession(){assert.fail();}};
+ const writer={reserveWorkshop:async(_t,m)=>receipt={schemaVersion:1,requestId:m.requestId,reservationId:id(),scenarioId:id(),versionId:id(),sha256:m.sha256,bytes:m.bytes,currentVersionId:null,visibility:'draft',phase:'reserved'},reserveCloud:async()=>assert.fail(),attempt:async()=>receipt,expect:async()=>({bytes:zip.length}),finalizeWorkshop:async(_t,_k,b)=>{assert.deepEqual(b,zip);return receipt={...receipt,phase:'committed',currentVersionId:receipt.versionId,visibility:'published'};},finalizeCloud:async()=>assert.fail()};
+ const handler=createContentWriterRequestHandler({origin,writer});
+ t.mock.method(https,'request',(u,o,cb)=>{
+  const r=new EventEmitter();r.destroy=()=>{};
+  r.end=b=>{void (async()=>{
+   try{
+    calls.push(u.pathname);const headers=new Headers(o.headers);let result;
+    assert.equal(u.origin,origin);
+    if(u.pathname===packagePath){assert.equal(headers.has('authorization'),false);result=binary(zip);}
+    else{
+     assert.equal(headers.get('authorization'),'Bearer '+token);
+     if(u.pathname==='/v1/me/session')result=json({schemaVersion:1,...account(owner)});
+     else if(u.pathname==='/v1/me/account')result=json({schemaVersion:1,username:'Kernel_Player',nextRenameEpoch:null,linkedProviders:['discord','email','google'],mfaSatisfied:false});
+     else if(u.pathname==='/v1/workshop/actions'){assert.equal(JSON.parse(b).operation,'rate');result=json({schemaVersion:1,operation:'rate',result:{scenarioId,versionId,ownRating:4,bookmarked:false,canRate:true,metrics:{ratingCount:1,averageRating:4,verifiedDownloadAccounts:0}}});}
+     else if(u.pathname==='/v1/me/cloud/saves')result=json(list);
+     else if(u.pathname===cloudPath)result=binary(save);
+     else result=await handler(new Request(u,{method:o.method,headers,body:b?.length?b:undefined}));
+    }
+    const body=Buffer.from(await result.arrayBuffer()),s=new PassThrough();s.statusCode=result.status;s.rawHeaders=[...result.headers].flat();s.complete=true;cb(s);if(!s.destroyed)s.end(body);
+   }catch(e){r.emit('error',e);}
+  })();};return r;
+ });
+ const config={publishableKey:'sb_publishable_fixture',createClient:()=>({auth}),restrictedAuth:true,productionAccounts:true,accountManagement:true,workshopLifecycle:true,assertCustody:()=>custody,journalRoot:root,sessionVault:vault,socialProviders:['google','discord'],openBrowser(){assert.fail();}};
+ try{
+  await assert.rejects(createConnectedContentRuntime({...config,workshopLifecycle:false}));
+  await assert.rejects(createConnectedContentRuntime({...config,transport:{request(){assert.fail();},dispose(){}}}));
+  await assert.rejects(createConnectedContentRuntime({...config,assertCustody:()=>false}));
+  rt=await createConnectedContentRuntime(config);
+  const a=rt.accountRuntime,c=rt.content;
+  assert.equal(typeof a.signInSocial,'function');assert.equal(typeof a.restoreRememberedSession,'function');
+  assert.equal((await c.cloudList()).phase,'sign_in_required');
+  let staged=await c.stageWorkshop(target);assert.equal(staged.phase,'verified_archive');assert.deepEqual(c.takeArchive(staged.handle).bytes,zip);
+  assert.equal((await a.signIn('fixture@example.invalid','fixture-only','fixture-only')).phase,'signed_in_unverified');
+  assert.equal((await a.sessionClient.verify()).account.accountId,owner);
+  assert.equal((await a.rememberSession()).phase,'remembered');assert.equal(JSON.parse(record).accountId,owner);
+  assert.equal((await a.workshopAction({operation:'rate',scenarioId,versionId,stars:4})).phase,'accepted');
+  const l=await c.cloudList();assert.equal(l.phase,'available');
+  staged=await c.stageCloud(l.snapshot.revisions[0]);assert.equal(staged.phase,'verified_archive');assert.deepEqual(c.takeArchive(staged.handle).bytes,save);
+  const m={requestId:id(),scenarioId:null,expectedVersionId:null,title:'Fixture',sha256:hash(zip),bytes:zip.length,categories:['historical'],tags:[],profileId:id(),localScenarioId:'fixture',nativeSourceId:id(),reviewId:id(),localProjectionSha256:h,licenseDeclarationSha256:h,licenseNoticeSha256:h,submissionEvidenceSha256:h};
+  assert.equal((await c.stageUpload('workshop',m,zip)).phase,'staged');assert.equal((await c.reserve(m.requestId)).phase,'reserved');assert.equal((await c.upload(m.requestId)).phase,'committed');
+  staged=await c.stageWorkshop(target);assert.equal(staged.phase,'verified_archive');custody=false;const before=calls.length;
+  assert.equal(c.takeArchive(staged.handle),null);assert.equal(a.sessionClient.getState().phase,'unavailable');assert.equal((await c.cloudList()).phase,'unavailable');
+  custody=true;assert.equal((await a.sessionClient.verify()).phase,'unavailable');assert.equal(calls.length,before);
+ }finally{await rt?.dispose();await rm(root,{recursive:true,force:true});}
+});
+test('read-only managed Workshop transport still rejects archive and publication routes',async()=>{
+ const x=createConnectedContentTransport({productionAccounts:true,accountManagement:true,workshopLifecycle:true,request(){assert.fail('read-only route must not reach network');}});
+ try{
+  await assert.rejects(x.request(req(packagePath,{Accept:'application/zip'})));
+  await assert.rejects(x.request(req('/v1/me/cloud/saves',{Accept:'application/json',Authorization:'Bearer '+token})));
+  await assert.rejects(x.request(req('/v1/workshop/publications/reserve',{Accept:'application/json',Authorization:'Bearer '+token,'Content-Type':'application/json','Content-Length':'2'},{method:'POST',body:'{}'})));
+  assert.throws(()=>createConnectedContentTransport({fullContent:true}));
+ }finally{x.dispose();}
+});

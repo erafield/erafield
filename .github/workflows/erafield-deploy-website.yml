@@ -1,8 +1,48 @@
-# Erafield landing-page deployment. Does not build or publish the game.
+# One production Pages deployment path. Never upload a landing-only tree over /play.
 name: Deploy Erafield website
 
 on:
   workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact reviewed main commit
+        required: true
+        type: string
+      mode:
+        description: Preserve the deployed game or deploy an accepted stable release
+        required: true
+        default: website-update
+        type: choice
+        options:
+          - website-update
+          - stable-release
+      release_commit:
+        description: Stable release commit (stable-release only)
+        required: false
+        type: string
+      release_version:
+        description: Stable game version (stable-release only)
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      reviewed_commit:
+        required: true
+        type: string
+      mode:
+        required: true
+        type: string
+      release_commit:
+        required: false
+        type: string
+      release_version:
+        required: false
+        type: string
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -13,33 +53,114 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main'
+    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    environment: erafield-website-production
+    timeout-minutes: 45
+    env:
+      REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+      MODE: ${{ inputs.mode }}
+      RELEASE_COMMIT: ${{ inputs.release_commit }}
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_RELEASE_KEY_SHA256 }}
+      LIVE_IDENTITY_URL: https://erafield.net/play/assets/erafield-build.json
     steps:
+      - name: Require exact reviewed main revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$REVIEWED_COMMIT" =~ ^[0-9a-f]{40}$ && "$REVIEWED_COMMIT" == "$GITHUB_SHA" ]]
+          [[ "$MODE" == website-update || "$MODE" == stable-release ]]
+          [[ "$ERAFIELD_RELEASE_KEY_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf 'WEB_WORK=%s/erafield-website\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - name: Checkout approved main revision
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 24
+          node-version: 22
 
-      - name: Validate release safeguards and public site directory
-        run: node --test server/erafieldRelease.test.js
+      - name: Validate release safeguards and site composition
+        run: node --test server/erafieldRelease.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js
+
+      - name: Select exact published stable game
+        shell: bash
+        env:
+          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_RELEASE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$ERAFIELD_RELEASE_PUBLIC_KEY"
+          mkdir "$WEB_WORK"
+          printf '%s\n' "$ERAFIELD_RELEASE_PUBLIC_KEY" > "$WEB_WORK/release-public.pem"
+          live=""
+          if [[ "$MODE" == website-update ]]; then
+            live="$WEB_WORK/live.json"
+            curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 65536 -H 'Cache-Control: no-cache' "$LIVE_IDENTITY_URL?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --output "$live"
+          fi
+          node scripts/erafield-website-delivery.mjs select "$MODE" "$REVIEWED_COMMIT" "$RELEASE_COMMIT" "$RELEASE_VERSION" "$live" > "$WEB_WORK/selection.json"
+
+      - name: Download ordinary stable Release web assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(node -p '"v"+JSON.parse(require("fs").readFileSync(process.env.WEB_WORK+"/selection.json","utf8")).gameVersion')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$tag" --repo erafield/erafield --json tagName,isDraft,isPrerelease > "$WEB_WORK/release.json"
+          mkdir "$WEB_WORK/meta" "$WEB_WORK/archives"
+          gh release download "$tag" --repo erafield/erafield --pattern release-manifest.json --pattern release-manifest.sig --dir "$WEB_WORK/meta"
+          gh release download "$tag" --repo erafield/erafield --pattern 'erafield-web-site-*.zip' --dir "$WEB_WORK/archives"
+
+      - name: Verify and stage complete production site
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/erafield-website-delivery.mjs stage "$MODE" "$REVIEWED_COMMIT" "$WEB_WORK/selection.json" "$WEB_WORK/release.json" "$WEB_WORK/meta/release-manifest.json" "$WEB_WORK/meta/release-manifest.sig" "$WEB_WORK/release-public.pem" "$WEB_WORK/archives" "$WEB_WORK/delivery"
 
       - name: Install deployment CLI
         run: npm install --prefix "$RUNNER_TEMP/erafield-wrangler" --no-audit --no-fund --save-exact wrangler@4.170.0
 
-      - name: Deploy landing page to Erafield Pages
+      - name: Recheck staged bytes and preserved live game
+        shell: bash
+        run: |
+          set -euo pipefail
+          live=""
+          if [[ "$MODE" == website-update ]]; then
+            live="$WEB_WORK/live-before-upload.json"
+            curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 65536 -H 'Cache-Control: no-cache' "$LIVE_IDENTITY_URL?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-final" --output "$live"
+          fi
+          node scripts/erafield-website-delivery.mjs check "$WEB_WORK/delivery" "$MODE" "$live"
+
+      - name: Deploy complete website to Erafield Pages
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WRANGLER_SEND_METRICS: "false"
         run: |
+          set -euo pipefail
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$CLOUDFLARE_API_TOKEN"
           cd "$RUNNER_TEMP/erafield-wrangler"
-          ./node_modules/.bin/wrangler pages deploy "$GITHUB_WORKSPACE/erafield-site" --project-name=erafield --branch=main
+          ./node_modules/.bin/wrangler pages deploy "$WEB_WORK/delivery/site" --project-name=erafield --branch=main
+
+      - name: Verify deployed stable game identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 65536 -H 'Cache-Control: no-cache' "$LIVE_IDENTITY_URL?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$n" --output "$WEB_WORK/live-after.json" && curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 26214400 -H 'Cache-Control: no-cache' "https://erafield.net/?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$n" --output "$WEB_WORK/landing-after.html" && node scripts/erafield-website-delivery.mjs live "$WEB_WORK/delivery" "$WEB_WORK/live-after.json" "$WEB_WORK/landing-after.html"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Pages deployment returned but exact live game identity was not verified. Inspect deployment; do not silently republish."
+          exit 1

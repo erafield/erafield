@@ -5,7 +5,7 @@ import "./erafieldCommunity.css";
 import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
 import ErafieldPublicCatalogue from "./ErafieldPublicCatalogue.jsx";
 import ErafieldNativeOutbound,{hasNativeOutboundContent} from "./ErafieldNativeOutbound.jsx";
-import {CloudArchiveDownload,hasConnectedContent,hasNativeLibraryContent} from "./ErafieldConnectedContent.jsx";
+import {CloudArchiveDownload,hasCloudContent,hasNativeLibraryContent} from "./ErafieldConnectedContent.jsx";
 import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
 import {getNativeAccountLifecycle,getNativeAccountSecurity} from "../../runtime/erafieldNativeAccountPresentation.js";
 import {validPresentedRename} from "../../runtime/erafieldAccountSecurityProjection.js";
@@ -94,7 +94,7 @@ export function AccountStatus({controller}) {
   </section>;
 }
 export function NativeCloudCampaigns({controller}){
- if(!hasConnectedContent())return null;
+ if(!hasCloudContent())return null;
  return <section className="ef-panel ef-community-section ef-native-cloud-campaigns" aria-label="Cloud campaigns"><h2 className="ef-heading">Cloud campaigns</h2><p>Manage private campaign archives when your account is verified.</p><CloudArchiveDownload controller={controller}/><p className="ef-caption">Automatic cloud synchronization is not active.</p></section>;
 }
 function ClosedCommunityPanel({onOpenScenarios,onOpenGames,onCreateScenario,createDisabled,accountController,localScenarios,localGames,headingProvided}) {

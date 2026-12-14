@@ -177,3 +177,60 @@ test('session-control deployment v6 is explicit, adds isolated pool and admits o
  assert.equal((await exchange({url:'/v1/me/sessions?x=1',method:'POST',headers,body:[b]}).call(p)).status,400);
  assert.equal((await exchange({url:'/v1/me/sessions'}).call(p)).status,405);
 });
+
+test('session recovery requires explicit deployment schema v7; existing schemas cannot opt into settlement',async()=>{
+ const v6={schema:'erafield-production-deployment/6',origin,mode:'accounts',publishableKey:'sb_publishable_fixture',storage:null,admission:null,authProviders:['email'],accountManagement:true,sessionControl:true,staffModeration:false,savedScenarios:false};
+ assert.equal(parseProductionDeployment(v6).sessionRecovery,undefined);
+ assert.throws(()=>parseProductionDeployment({...v6,sessionRecovery:true}));
+ const v7={...v6,schema:'erafield-production-deployment/7',sessionRecovery:true},cfg=parseProductionDeployment(v7);
+ assert.deepEqual(cfg.roles,parseProductionDeployment(v6).roles);assert.equal(cfg.sessionRecovery,true);
+ for(const patch of [{sessionControl:false},{sessionRecovery:false},{sessionRecovery:'true'},{accountManagement:false},{staffModeration:true}])assert.throws(()=>parseProductionDeployment({...v7,...patch}));
+ const f=fakePool(),r=await createProductionCommunityRuntime({config:{...config('accounts'),accountManagement:true,sessionControl:true,sessionRecovery:true,passwords:Object.fromEntries(cfg.roles.map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))},Pool:f.Pool,createClient,fetchImpl:issuerFetch});
+ try{assert.equal(r.sessionRecovery,true);assert.equal((await r.handle(req('/v1/me/sessions','POST',{operation:'settle',requestId:'00000000-0000-0000-0000-000000000001'}))).status,401);}finally{await r.close();}
+});
+
+test('privacy export is explicit /8 only with its isolated role and exact bounded ingress',async()=>{
+ const v7={schema:'erafield-production-deployment/7',origin,mode:'accounts',publishableKey:'sb_publishable_fixture',storage:null,admission:null,authProviders:['email'],accountManagement:true,sessionControl:true,sessionRecovery:true,staffModeration:false,savedScenarios:false};
+ assert.equal(parseProductionDeployment(v7).accountPrivacy,undefined);
+ assert.throws(()=>parseProductionDeployment({...v7,accountPrivacy:true}));
+ const v8={...v7,schema:'erafield-production-deployment/8',accountPrivacy:true},cfg=parseProductionDeployment(v8);
+ assert.deepEqual(cfg.roles,[...parseProductionDeployment(v7).roles,'privacy']);assert.equal(cfg.accountPrivacy,true);
+ for(const patch of [{accountPrivacy:false},{sessionRecovery:false},{sessionControl:false},{accountManagement:false},{staffModeration:true}])assert.throws(()=>parseProductionDeployment({...v8,...patch}));
+ const f=fakePool(),r=await createProductionCommunityRuntime({config:{...config('accounts'),accountManagement:true,sessionControl:true,sessionRecovery:true,accountPrivacy:true,passwords:Object.fromEntries(cfg.roles.map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))},Pool:f.Pool,createClient,fetchImpl:issuerFetch});
+ try{assert.equal(r.accountPrivacy,true);assert.ok(f.instances.some(p=>p.options.user.startsWith('erafield_privacy_login.')));assert.equal((await r.handle(req('/v1/me/privacy','POST',{section:'profile',afterId:null,limit:1}))).status,401);}finally{await r.close();}
+ const args={origin,handle:async r=>json({path:new URL(r.url).pathname,body:r.body?await r.text():null}),production:true,accountManagement:true,sessionControl:true},old=createAlphaNodeReadIngress(args),p=createAlphaNodeReadIngress({...args,accountPrivacy:true});
+ const b=Buffer.from(JSON.stringify({section:'profile',afterId:null,limit:1})),headers=['Host','api.erafield.net','Authorization','Bearer '+token,'Content-Type','application/json','Content-Length',String(b.length)];
+ assert.equal((await exchange({url:'/v1/me/privacy',method:'POST',headers,body:[b]}).call(old)).status,404);
+ assert.equal((await exchange({url:'/v1/me/privacy',method:'POST',headers,body:[b]}).call(p)).status,200);
+ assert.equal((await exchange({url:'/v1/me/privacy?x=1',method:'POST',headers,body:[b]}).call(p)).status,400);
+ assert.equal((await exchange({url:'/v1/me/privacy'}).call(p)).status,405);
+});
+
+test('Beta managed provider config accepts both only when the exact observed issuer policy matches and signup is closed',async()=>{
+ const v={schema:'erafield-production-deployment/3',origin,mode:'accounts',publishableKey:'sb_publishable_fixture',storage:null,admission:null,authProviders:['email','google','discord'],accountManagement:true};
+ const parsed=parseProductionDeployment(v);assert.deepEqual(parsed.authProviders,v.authProviders);
+ assert.throws(()=>parseProductionDeployment({...v,schema:'erafield-production-deployment/2',accountManagement:undefined}));
+ assert.throws(()=>parseProductionDeployment({...v,authProviders:['email','discord']}));
+ const cfg={...config('accounts'),accountManagement:true,authProviders:v.authProviders,passwords:Object.fromEntries(parsed.roles.map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))},settings={...issuerSettings,external:{...issuerSettings.external,google:true,discord:true}};
+ for(const bad of [{...settings,disable_signup:false},{...settings,external:{...settings.external,discord:false}}]){
+  const f=fakePool();await assert.rejects(createProductionCommunityRuntime({config:cfg,Pool:f.Pool,createClient,fetchImpl:async()=>Response.json(bad)}),/AUTH_ISSUER_POLICY_UNAVAILABLE/);assert.equal(f.instances.length,0);
+ }
+ const f=fakePool(),r=await createProductionCommunityRuntime({config:cfg,Pool:f.Pool,createClient,fetchImpl:async()=>Response.json(settings)});try{assert.equal(r.accountManagement,true);assert.equal(f.instances.length,4);}finally{await r.close();}
+});
+
+test('Beta onboarding configuration is explicit, both providers only and excludes deferred scopes',()=>{
+ const root=join(tmpdir(),'erafield-beta-config-fixture');
+ const v={schema:'erafield-production-deployment/5',origin,mode:'community-read',publishableKey:'sb_publishable_fixture',storage:{publicRoot:join(root,'public'),privateRoot:join(root,'private'),publicMaxBytes:1000,privateMaxBytes:1000,maxObjects:10},admission:null,authProviders:['email','google','discord'],accountManagement:true,staffModeration:false,savedScenarios:true,socialOnboarding:true};
+ assert.equal(parseProductionDeployment(v).socialOnboarding,true);
+ for(const patch of [{socialOnboarding:false},{authProviders:['email','google']},{staffModeration:true},{schema:'erafield-production-deployment/6',sessionControl:true}])assert.throws(()=>parseProductionDeployment({...v,...patch}));
+});
+
+test('controlled Beta onboarding mounts Workshop read and account routes but never deferred cloud HTTP routes',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'erafield-prod-beta-qa-')),publicRoot=join(root,'public'),privateRoot=join(root,'private');
+ await mkdir(publicRoot);await mkdir(privateRoot);const storage={publicRoot,privateRoot,publicMaxBytes:1_000_000,privateMaxBytes:1_000_000,maxObjects:10},f=fakePool();
+ try{
+ const cfg={...config('community-read',storage),accountManagement:true,savedScenarios:true,socialOnboarding:true,authProviders:['email','google','discord'],passwords:Object.fromEntries(productionRoles('community-read',true,false).map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))};
+ const r=await createProductionCommunityRuntime({config:cfg,Pool:f.Pool,createClient,fetchImpl:async()=>Response.json({...issuerSettings,disable_signup:false,external:{...issuerSettings.external,google:true,discord:true}})});
+ try{assert.equal((await r.handle(req('/v1/me/cloud/saves'))).status,404);assert.equal((await r.handle(req('/v1/me/cloud/revisions/'+randomUUID()+'/package'))).status,404);assert.equal((await r.handle(req('/v1/me/profile'))).status,200);}finally{await r.close();}
+ }finally{await rm(root,{recursive:true,force:true});}
+});

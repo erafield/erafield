@@ -104,12 +104,12 @@ const legacyRoot = ({ game = null, touched = false } = {}) => {
 // Runs `body` against the store in a child process bound to `root`; the body
 // prints its result after a marker so the store's own log lines never get in
 // the way.
-const runStore = (root, body, { seed = null } = {}) => {
+const runStore = (root, body, { seed = null, sharedStock = null } = {}) => {
   const script = `const store = await import(${JSON.stringify(STORE_URL)});\n${body}`;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
     encoding: "utf-8",
     maxBuffer: 16 * 1024 * 1024, // Full authored world metadata is larger than the previous seed.
-    env: { ...process.env, OH_DATA_DIR: root, ...(seed ? { OH_BUILT_IN_SEED_DIR: seed } : {}) },
+    env: { ...process.env, OH_DATA_DIR: root, ...(seed ? { OH_BUILT_IN_SEED_DIR: seed } : {}), ...(sharedStock ? { OH_CHANNEL: "erafield", OH_ERAFIELD_STOCK_REGIONS_PATH: sharedStock } : {}) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   return JSON.parse(out.slice(out.lastIndexOf("\n@@") + 3));
@@ -481,4 +481,39 @@ test("a stamped scenario with a campaign is not automatically repaired even if i
   const file=path.join(root,"scenarios","default","regions.geojson"),b=nativeStock();writeMap(file,b);
   const result=runStore(root,`store.ensureScenarioStore(); ${report("store.getGameCatalog().games.length")}`);
   assert.equal(result,1);assert.deepEqual(readFileSync(file),b);
+});
+
+
+test("shared verified stock serves stock-based campaigns without copying mutable state between profiles", () => {
+ const beta=freshRoot(),stable=freshRoot(),cache=freshRoot(),stock=path.join(cache,"server","data","stock","regions.geojson"),pinned=nativeStock();
+ writeMap(stock,pinned);
+ for(const root of [beta,stable]){
+  const preset=path.join(root,"scenarios","hub-preset");
+  writeJson(path.join(preset,"scenario.json"),{id:"hub-preset",name:"WWII",createdAt:"2026-06-01T00:00:00.000Z",updatedAt:"2026-06-01T00:00:00.000Z"});
+  writeJson(path.join(preset,"world.json"),{ownerSchema:OWNER_SCHEMA,customRegions:true,regionOwnershipOverrides:{"POL.1_1":"Germany"}});
+  writeJson(path.join(preset,"game.json"),{country:"Germany",startDate:"1939-09-01",gameDate:"1939-09-01"});
+ }
+ const create=(root,label)=>runStore(root,[
+   'store.ensureScenarioStore();',
+   'const onPreset=store.createGame({name:'+JSON.stringify(label+" Blitz")+',scenarioId:"hub-preset",setActive:true});',
+   'const presetSource=store.readRuntimeJsonAsset("regionsGeojson").sourcePath;',
+   'const onBuiltIn=store.createGame({name:'+JSON.stringify(label+" Modern")+',scenarioId:"default",setActive:true});',
+   'const builtInSource=store.readRuntimeJsonAsset("regionsGeojson").sourcePath;',
+   report("{presetSource,builtInSource,games:[onPreset.game.id,onBuiltIn.game.id]}")
+ ].join("\n"),{sharedStock:stock});
+ const a=create(beta,"Beta"),b=create(stable,"Stable");
+ for(const [root,result] of [[beta,a],[stable,b]]){
+  assert.equal(path.resolve(result.presetSource),path.resolve(stock));
+  assert.equal(path.resolve(result.builtInSource),path.resolve(path.join(root,"scenarios","default","regions.geojson")));
+  assert.ok(!existsSync(path.join(root,"stock","regions.geojson")));
+ }
+ // Local IDs may coincide; the profile-scoped records and actual names must not.
+ for(const [root,result,label] of [[beta,a,"Beta"],[stable,b,"Stable"]]){
+  const names=result.games.map(id=>readJson(path.join(root,"games",id,"game-instance.json")).name);
+  assert.deepEqual(names,[label+" Blitz",label+" Modern"]);
+  assert.equal(runStore(root,report("store.getGameCatalog().games.length"),{sharedStock:stock}),2);
+ }
+ assert.deepEqual(readFileSync(stock),pinned);
+ const damaged=Buffer.from(pinned);damaged[0]^=1;writeMap(stock,damaged);
+ assert.throws(()=>runStore(beta,'store.createGame({name:"Refused",scenarioId:"hub-preset",setActive:true});\n'+report('store.readRuntimeJsonAsset("regionsGeojson")'),{sharedStock:stock}),/Unverified native geography/);
 });

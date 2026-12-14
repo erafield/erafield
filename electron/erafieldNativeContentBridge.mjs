@@ -46,9 +46,10 @@ async function saveNewArchive(file,bytes,isCurrent){
   if(created)await unlink(tmp).catch(()=>{});
  }
 }
-export function installNativeContentBridge({ipcMain,webContents,parent,dialog,content,accountRuntime,nativeLibrary=null}={}){
+export function installNativeContentBridge({ipcMain,webContents,parent,dialog,content,accountRuntime,nativeLibrary=null,workshopContentOnly=false}={}){
  if(typeof ipcMain?.handle!=="function"||typeof ipcMain?.removeHandler!=="function"||typeof dialog?.showSaveDialog!=="function"||!["stageWorkshop","cloudList","stageCloud","takeArchive"].every(k=>typeof content?.[k]==="function")||typeof accountRuntime?.subscribeSessionChange!=="function")throw Error("INVALID_CONTENT_BRIDGE");
  if(nativeLibrary!==null&&(!["installDefault","restoreDefault"].every(k=>typeof nativeLibrary?.[k]==="function")||typeof dialog.showMessageBox!=="function"))throw Error("INVALID_LIBRARY_CONTENT_BRIDGE");
+ if(typeof workshopContentOnly!=="boolean")throw Error("INVALID_CONTENT_SCOPE");
  const outbound=hasNativeOutboundCapability(nativeLibrary?.outbound)?nativeLibrary.outbound:null;
  let busy=false,closed=false,loading=false,generation=0,selection=null,pendingUploads=null,unsubscribe;
  const registered=[];
@@ -68,12 +69,12 @@ export function installNativeContentBridge({ipcMain,webContents,parent,dialog,co
      if(!current())return phase("selection_changed");
      if(r?.phase!=="available")return phase(outboundPhases.has(r?.phase)?r.phase:"unavailable");
      if(!Array.isArray(r.operations)||r.operations.length>128||!r.operations.every(validOperation)||new Set(r.operations.map(o=>o.requestId)).size!==r.operations.length)return phase("unavailable");
-     pendingUploads=new Map(r.operations.map(o=>[o.requestId,Object.freeze({...o})]));
+     pendingUploads=new Map(r.operations.filter(o=>!workshopContentOnly||o.kind==="workshop").map(o=>[o.requestId,Object.freeze({...o})]));
      return Object.freeze({phase:"available",operations:Object.freeze([...pendingUploads.values()])});
     }
     const input=args[0];
     if(kind==="outboundPrepare"){
-     if(!validDraft(input))return phase("invalid_input");
+     if(!validDraft(input)||workshopContentOnly&&input.kind!=="workshop")return phase("invalid_input");
      const consent=await dialog.showMessageBox(parent,{type:"question",title:input.kind==="workshop"?"Prepare Workshop publication":"Prepare private cloud save",message:input.kind==="workshop"?"Capture a frozen copy of this scenario?":"Capture a frozen copy of this campaign?",detail:"The selected local content will be reviewed and staged in a private local queue. This does not send an archive or change the original. Source: "+input.localId,buttons:["Cancel","Prepare archive"],defaultId:0,cancelId:0,noLink:true});
      if(!current())return phase("selection_changed");if(consent.response!==1)return phase("cancelled");
      pendingUploads=null;
@@ -140,6 +141,6 @@ export function installNativeContentBridge({ipcMain,webContents,parent,dialog,co
  }
  function dispose(){if(closed)return;closed=true;changed();for(const k of registered)ipcMain.removeHandler(k);for(const [k,f] of events)webContents.removeListener(k,f);unsubscribe?.();}
  const events=[["did-start-loading",start],["did-stop-loading",stop],["destroyed",dispose],["render-process-gone",dispose]];
- try{for(const [kind,k] of Object.entries(nativeLibrary===null?CONTENT_CHANNELS:{...CONTENT_CHANNELS,...LIBRARY_CHANNELS,...(outbound?OUTBOUND_CHANNELS:{})})){ipcMain.handle(k,(e,...args)=>run(e,args,kind));registered.push(k);}for(const [k,f] of events)webContents.on(k,f);unsubscribe=accountRuntime.subscribeSessionChange(changed);if(typeof unsubscribe!=="function")throw Error("INVALID_CONTENT_SUBSCRIPTION");}catch(e){dispose();throw e;}
+ try{for(const [kind,k] of Object.entries(nativeLibrary===null?CONTENT_CHANNELS:{...CONTENT_CHANNELS,...LIBRARY_CHANNELS,...(outbound?OUTBOUND_CHANNELS:{})})){if(workshopContentOnly&&["list","cloud","restore"].includes(kind))continue;ipcMain.handle(k,(e,...args)=>run(e,args,kind));registered.push(k);}for(const [k,f] of events)webContents.on(k,f);unsubscribe=accountRuntime.subscribeSessionChange(changed);if(typeof unsubscribe!=="function")throw Error("INVALID_CONTENT_SUBSCRIPTION");}catch(e){dispose();throw e;}
  return Object.freeze({dispose});
 }

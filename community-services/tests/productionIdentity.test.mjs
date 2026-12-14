@@ -181,3 +181,64 @@ test('account self-management HTTP service derives canonical context and rejects
  const result=await handle(req({expectedUsername:'Kernel_Ready',username:'Another_Name'}));assert.equal(result.status,409);assert.deepEqual(await result.json(),{error:{code:'USERNAME_COOLDOWN'}});
  await q('DELETE FROM auth.sessions WHERE id=$1',[existing.session]);assert.equal((await handle(req())).status,401);
 });
+
+test('closed Beta social successor admits both linked providers on the same canonical account, not OAuth bootstrap or other providers',async()=>{
+ const migration=await readSql('beta_social_identity_candidate.sql');await db.exec(migration);
+ const a=await identity('password');const profile=await invoke(a,'Beta_Linked_Player');assert.equal(profile.phase,'complete');
+ const binding=await as('erafield_session_reader',()=>one('SELECT * FROM erafield_session_bridge.read_current_binding($1,$2,$3)',args(a).slice(0,3)));
+ await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'email'),($1,'discord')",[a.subject]);
+ const social={subject:a.subject,session:id()};await q("INSERT INTO auth.sessions(id,user_id,aal,created_at,refresh_token_counter) VALUES($1,$2,'aal1',statement_timestamp()-interval '1 minute',0)",[social.session,a.subject]);await q("INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES($1,'oauth')",[social.session]);
+ const context=[issuer,a.subject,social.session,binding.accountId,'0',false,Math.floor(Date.now()/1000)+300];
+ const manage=async()=>as('erafield_account_manager',async()=>(await one('SELECT erafield_production_account.manage($1,$2,$3,$4,$5,$6,$7,NULL,NULL) AS result',context)).result);
+ assert.deepEqual(await invoke(social,null),profile);assert.deepEqual((await manage()).linkedProviders,['discord','email']);assert.equal((await manage()).accountId,binding.accountId);
+ await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'google')",[a.subject]);assert.deepEqual((await manage()).linkedProviders,['discord','email','google']);
+ const other=await identity('oauth');await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'email'),($1,'discord')",[other.subject]);
+ await assert.rejects(invoke(other,'Beta_Duplicate_Player'),{code:'23514',message:'SESSION_INVALID'});
+ await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'github')",[a.subject]);await assert.rejects(invoke(social,null),{code:'23514',message:'SESSION_INVALID'});
+ await q("DELETE FROM auth.identities WHERE user_id=$1 AND provider='github'",[a.subject]);await q("DELETE FROM auth.identities WHERE user_id=$1 AND provider='email'",[a.subject]);await assert.rejects(invoke(social,null),{code:'23514',message:'SESSION_INVALID'});
+ await q("INSERT INTO auth.identities(user_id,provider) VALUES($1,'email')",[a.subject]);await q("INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES($1,'password')",[social.session]);await assert.rejects(invoke(social,null),{code:'23514',message:'SESSION_INVALID'});
+ assert.deepEqual(await invoke(a,null),profile);
+ assert.equal((await one("SELECT rolcanlogin FROM pg_roles WHERE rolname='erafield_account_login'")).rolcanlogin,false);
+ await assert.rejects(db.exec(migration),/Unexpected beta social baseline/);await db.exec('ROLLBACK');
+});
+
+test('first-time verified social identities bootstrap exactly once by subject; unverified and ambiguous identity sets cannot bootstrap',async()=>{
+ await db.exec("ALTER TABLE auth.identities ADD COLUMN identity_data jsonb, ADD COLUMN provider_id text");
+ await db.exec(await readSql('beta_social_onboarding_candidate.sql'));
+ const verifyIdentity=async(a,p)=>{await q("DELETE FROM auth.identities WHERE user_id=$1",[a.subject]);await q("INSERT INTO auth.identities(user_id,provider,provider_id,identity_data) VALUES($1,$2,$3,$4)",[a.subject,p,id(),JSON.stringify({email:'verified@example.invalid',email_verified:true})]);};
+ for(const p of ['google','discord']){
+  const a=await identity('oauth');await verifyIdentity(a,p);
+  assert.deepEqual(await invoke(a,null),{schemaVersion:1,phase:'profile_required'});
+  assert.equal((await as('erafield_session_reader',()=>q('SELECT * FROM erafield_session_bridge.read_current_binding($1,$2,$3)',args(a).slice(0,3)))).rows.length,0);
+  await assert.rejects(invoke(a,'Kernel_Ready'),{code:'23514',message:'USERNAME_UNAVAILABLE'});
+  const name=p==='google'?'First_Google':'First_Discord',v=await invoke(a,name);assert.deepEqual(v,{schemaVersion:1,phase:'complete',username:name});assert.deepEqual(await invoke(a,name),v);
+  const binding=await as('erafield_session_reader',()=>one('SELECT * FROM erafield_session_bridge.read_current_binding($1,$2,$3)',args(a).slice(0,3)));
+  assert.ok(binding.accountId);
+  const s={subject:a.subject,session:id()};await q("INSERT INTO auth.sessions(id,user_id,aal,created_at,refresh_token_counter) VALUES($1,$2,'aal1',statement_timestamp()-interval '1 minute',0)",[s.session,s.subject]);await q("INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES($1,'oauth')",[s.session]);
+  const next=await as('erafield_session_reader',()=>one('SELECT * FROM erafield_session_bridge.read_current_binding($1,$2,$3)',args(s).slice(0,3)));assert.equal(next.accountId,binding.accountId);
+  const status=await as('erafield_account_manager',()=>one('SELECT erafield_production_account.manage($1,$2,$3,$4,$5,$6,$7,NULL,NULL) AS result',[issuer,s.subject,s.session,binding.accountId,'0',false,Math.floor(Date.now()/1000)+300]));assert.deepEqual(status.result.linkedProviders,[p]);
+  await q("UPDATE auth.identities SET identity_data=jsonb_set(identity_data,'{email_verified}','false') WHERE user_id=$1",[a.subject]);await assert.rejects(invoke(s,null),{code:'23514',message:'SESSION_INVALID'});
+  await q("UPDATE auth.identities SET identity_data=jsonb_set(identity_data,'{email_verified}','true') WHERE user_id=$1",[a.subject]);
+  await q("INSERT INTO auth.identities(user_id,provider,provider_id,identity_data) VALUES($1,'email',$2,'{}')",[a.subject,id()]);assert.deepEqual(await invoke(s,null),v);
+ }
+ const unbound=await identity('oauth');await verifyIdentity(unbound,'discord');await q("INSERT INTO auth.identities(user_id,provider,provider_id,identity_data) VALUES($1,'email',$2,'{}')",[unbound.subject,id()]);
+ await assert.rejects(invoke(unbound,'Ambiguous_New'),{code:'23514',message:'SESSION_INVALID'});
+ const bad=await identity('oauth');for(const data of [{email:'fixture@example.invalid'},{email:'fixture@example.invalid',email_verified:'true'},{email_verified:true},{email:'fixture@example.invalid',email_verified:false}]){
+  await q("UPDATE auth.identities SET identity_data=$2,provider_id='fixture' WHERE user_id=$1",[bad.subject,JSON.stringify(data)]);await assert.rejects(invoke(bad,'Unverified_New'),{code:'23514',message:'SESSION_INVALID'});
+ }
+ assert.equal((await one("SELECT count(*)::int AS n FROM erafield_private.accounts WHERE username IN ('Ambiguous_New','Unverified_New')")).n,0);
+ await assert.rejects(db.exec(await readSql('beta_social_onboarding_candidate.sql')),/Unexpected beta onboarding predecessor/);await db.exec('ROLLBACK');
+});
+
+test('Beta controlled signup preserves exact empty or armed email-window gate across both OAuth providers',async()=>{
+ const sql=await readSql('beta_controlled_social_signup_candidate.sql');
+ await db.exec("CREATE ROLE supabase_auth_admin NOLOGIN; CREATE SCHEMA erafield_first_signup; CREATE TABLE erafield_first_signup.admission(singleton boolean,email text,armed_at timestamptz,expires_at timestamptz); CREATE OR REPLACE FUNCTION erafield_first_signup.before_user_created(event jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $function$\nDECLARE\n    denied constant jsonb := '{\"error\":{\"http_code\":403,\"message\":\"Registration is currently restricted.\"}}'::jsonb;\n    candidate text;\n    observed_at timestamptz := clock_timestamp();\nBEGIN\n    IF jsonb_typeof(event) IS DISTINCT FROM 'object'\n       OR event #> '{metadata,name}' IS DISTINCT FROM '\"before-user-created\"'::jsonb\n       OR jsonb_typeof(event->'user') IS DISTINCT FROM 'object'\n       OR event #> '{user,app_metadata,provider}' IS DISTINCT FROM '\"email\"'::jsonb\n       OR event #> '{user,is_anonymous}' IS DISTINCT FROM 'false'::jsonb\n       OR jsonb_typeof(event #> '{user,email}') IS DISTINCT FROM 'string'\n       OR COALESCE(event #>> '{user,phone}', '') <> '' THEN\n        RETURN denied;\n    END IF;\n    candidate := lower((event #>> '{user,email}') COLLATE \"C\");\n    IF length(candidate) NOT BETWEEN 3 AND 254\n       OR candidate COLLATE \"C\" !~ '^[!-?A-~]+@[!-?A-~]+$' THEN\n        RETURN denied;\n    END IF;\n    IF EXISTS (\n        SELECT 1 FROM erafield_first_signup.admission a\n        WHERE a.singleton AND a.email COLLATE \"C\" = candidate COLLATE \"C\"\n          AND a.armed_at <= observed_at AND observed_at < a.expires_at\n    ) THEN\n        RETURN '{}'::jsonb;\n    END IF;\n    RETURN denied;\nEND;\n$function$;\nREVOKE ALL ON FUNCTION erafield_first_signup.before_user_created(jsonb) FROM PUBLIC; GRANT USAGE ON SCHEMA erafield_first_signup TO supabase_auth_admin; GRANT EXECUTE ON FUNCTION erafield_first_signup.before_user_created(jsonb) TO supabase_auth_admin; GRANT SELECT ON erafield_first_signup.admission TO supabase_auth_admin;");
+ await db.exec(sql);
+ const call=(provider,email='fixture@example.invalid',anonymous=false)=>as('supabase_auth_admin',async()=>(await one('SELECT erafield_first_signup.before_user_created($1::jsonb) AS result',[JSON.stringify({metadata:{name:'before-user-created'},user:{app_metadata:{provider},is_anonymous:anonymous,email}})])).result);
+ for(const p of ['email','google','discord','github',null])assert.equal((await call(p)).error.http_code,403);
+ await db.exec("INSERT INTO erafield_first_signup.admission VALUES(true,'fixture@example.invalid',clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 minute')");
+ for(const p of ['email','google','discord'])assert.deepEqual(await call(p),{});
+ for(const p of ['github',null])assert.equal((await call(p)).error.http_code,403);assert.equal((await call('google','other@example.invalid')).error.http_code,403);assert.equal((await call('discord','fixture@example.invalid',true)).error.http_code,403);
+ await db.exec("UPDATE erafield_first_signup.admission SET expires_at=clock_timestamp()-interval '1 second'");assert.equal((await call('google')).error.http_code,403);await db.exec('DELETE FROM erafield_first_signup.admission');
+ assert.equal((await call('discord')).error.http_code,403);
+});

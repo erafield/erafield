@@ -2821,3 +2821,19 @@ test('release writer Workshop HTTP lifecycle: restricted SQL, actual admission i
   assert.deepEqual((await pub.readScenario({scenarioId:update.scenarioId,versionId:update.versionId,sha256:update.sha256,bytes:update.bytes})).bytes,x.next);
  }finally{if(db)await db.close();if(restored)await restored.close();if(pub)await pub.close();if(priv)await priv.close();await x.cleanup();}
 });
+
+test('Beta lifted region budget is specific, bounded, and retains strict geometry and JSON checks',async()=>{
+ const b=manifest(),name=lifted(b,'regionsGeojson'),g=fc(polygon());
+ g.features[0].properties.padding='x'.repeat(32_000_000);
+ const extra=[{name:'assets/'+name,data:JSON.stringify(g),method:8}];
+ const r=await checkContent(b,extra);assert.equal(r.structure.jsonContent.rightsVerified,false);
+ await denyContent(b,'LIFTED_JSON_SIZE_LIMIT',[{name:'assets/'+name,data:'{}',method:8,size:JSON_CONTENT_LIMITS.regionBytes+1}]);
+ g.features[0].geometry.coordinates[0][0]=[0,'bad'];
+ await denyContent(b,'INVALID_MAP_POSITION',[{name:'assets/'+name,data:JSON.stringify(g),method:8}]);
+});
+test('Beta silent native playlist carries no external music dependency',async()=>{
+ const b=manifest();b.scenario.music={loading:[],game:[],atWar:[],battle:[],volume:{loading:0,game:0,atWar:0,battle:0}};
+ const {collectScenarioDependencyRequirements}=await import('../validation/scenarioDependencies.mjs');
+ assert.deepEqual(collectScenarioDependencyRequirements(b).unsupported,[]);
+ b.scenario.music.battle.push('https://example.invalid/audio');assert.deepEqual(collectScenarioDependencyRequirements(b).unsupported,['scenario.music']);
+});

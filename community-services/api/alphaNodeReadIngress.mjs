@@ -10,7 +10,7 @@ import {accountChallengePath,accountChallengeOrigin,accountChallengeHeaders,acco
 const errors={400:'INVALID_REQUEST',403:'ORIGIN_NOT_ALLOWED',404:'NOT_FOUND',405:'METHOD_NOT_ALLOWED',414:'REQUEST_TOO_LONG',503:'COMMUNITY_UNAVAILABLE'};
 const statuses=new Set([200,400,401,403,404,405,414,503]);
 const writerStatuses=new Set([...statuses,409,411,413,415,429]);
-const productionMethods=Object.freeze({"/v1/me/sessions":Object.freeze({POST:4096}),"/v1/staff/moderation":Object.freeze({POST:8192}),"/v1/workshop/actions":Object.freeze({POST:16384}),"/v1/me/account":Object.freeze({GET:0,POST:4096}),"/v1/me/profile":Object.freeze({GET:0,POST:4096}),"/v1/workshop/rating":Object.freeze({PUT:16384}),"/v1/workshop/bookmark":Object.freeze({PUT:16384}),"/v1/me/bookmarks":Object.freeze({GET:0}),"/v1/reports":Object.freeze({POST:16384})});
+const productionMethods=Object.freeze({"/v1/me/privacy":Object.freeze({POST:4096}),"/v1/me/sessions":Object.freeze({POST:4096}),"/v1/staff/moderation":Object.freeze({POST:8192}),"/v1/workshop/actions":Object.freeze({POST:16384}),"/v1/me/account":Object.freeze({GET:0,POST:4096}),"/v1/me/profile":Object.freeze({GET:0,POST:4096}),"/v1/workshop/rating":Object.freeze({PUT:16384}),"/v1/workshop/bookmark":Object.freeze({PUT:16384}),"/v1/me/bookmarks":Object.freeze({GET:0}),"/v1/reports":Object.freeze({POST:16384})});
 const bearer=v=>typeof v==='string'&&v.length<=8199&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&!/[^!-~ ]/.test(v);
 const rejectHeaders=new Set(['cookie','transfer-encoding','content-encoding','expect','upgrade','forwarded','x-original-url','x-rewrite-url']);
 const unavailable=()=>Error('INVALID_ALPHA_INGRESS_RESPONSE');
@@ -87,9 +87,9 @@ function uploadStream(req,length,signal){
  },{highWaterMark:0});
  return {stream,release(){if(!ended){ended=true;cleanup();stop();}}};
 }
-export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false}={}){
+export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false}={}){
  let u;try{u=new URL(origin);}catch{throw Error('INVALID_ALPHA_INGRESS');}
- if(u.protocol!=='https:'||u.origin!==origin||typeof handle!=='function'||typeof production!=='boolean'||typeof sessionControl!=='boolean'||sessionControl&&(!production||!accountManagement)||typeof accountManagement!=='boolean'||accountManagement&&!production||typeof staffModeration!=='boolean'||staffModeration&&(!production||!contentRead||!accountManagement)||typeof contentRead!=='boolean'||contentWriter!==null&&typeof contentWriter!=='function'||!Number.isInteger(writeDeadlineMs)||writeDeadlineMs<1||writeDeadlineMs>55000||!Number.isInteger(deadlineMs)||deadlineMs<1||deadlineMs>8000)throw Error('INVALID_ALPHA_INGRESS');
+ if(u.protocol!=='https:'||u.origin!==origin||typeof handle!=='function'||typeof production!=='boolean'||typeof accountPrivacy!=='boolean'||accountPrivacy&&(!production||!sessionControl||!accountManagement)||typeof sessionControl!=='boolean'||sessionControl&&(!production||!accountManagement)||typeof accountManagement!=='boolean'||accountManagement&&!production||typeof staffModeration!=='boolean'||staffModeration&&(!production||!contentRead||!accountManagement)||typeof contentRead!=='boolean'||contentWriter!==null&&typeof contentWriter!=='function'||!Number.isInteger(writeDeadlineMs)||writeDeadlineMs<1||writeDeadlineMs>55000||!Number.isInteger(deadlineMs)||deadlineMs<1||deadlineMs>8000)throw Error('INVALID_ALPHA_INGRESS');
  let active=0,binaryActive=false,writerActive=false;
  const budgets=new Map();let total=0,minute=-1;
  function admit(address){
@@ -135,6 +135,7 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
   }
   const readRoute=contentReadRoute(target.pathname),candidate=contentWriter===null?null:contentWriteRoute(target.pathname);
   if(target.pathname==='/v1/staff/moderation'&&!staffModeration)return reject(res,404);
+  if(target.pathname==='/v1/me/privacy'&&!accountPrivacy)return reject(res,404);
   if(target.pathname==='/v1/me/sessions'&&!sessionControl)return reject(res,404);
   if(target.pathname==='/v1/me/account'&&(!production||!accountManagement))return reject(res,404);
   if(['/v1/workshop/actions','/v1/workshop/reviews'].includes(target.pathname)&&(!production||!contentRead))return reject(res,404);
@@ -197,7 +198,7 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
      }finally{finish();}
     }
    }else{
-    const body=await payload(response,write?target.pathname==="/v1/me/bookmarks"?2_000_000:target.pathname==='/v1/me/sessions'?16384:target.pathname==='/v1/staff/moderation'?512_000:target.pathname==='/v1/workshop/actions'?256_000:4096:route?(response?.status===200?route.limit:4096):account?4096:2_000_000,write?writerStatuses:statuses);
+    const body=await payload(response,write?target.pathname==="/v1/me/bookmarks"?2_000_000:target.pathname==='/v1/me/privacy'?524288:target.pathname==='/v1/me/sessions'?16384:target.pathname==='/v1/staff/moderation'?512_000:target.pathname==='/v1/workshop/actions'?256_000:4096:route?(response?.status===200?route.limit:4096):account?4096:2_000_000,write?writerStatuses:statuses);
     if(!controller.signal.aborted)respond(res,response.status,body,response.status===401?{'WWW-Authenticate':'Bearer'}:response.status===405?{Allow:write?.method??'GET'}:{});
    }
   }catch{if(!controller.signal.aborted)reject(res,503);}
@@ -208,8 +209,8 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
   }
  };
 }
-export function createAlphaNodeReadServer({origin,handle,deadlineMs,tls,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false}={}){
- const ingress=createAlphaNodeReadIngress({origin,handle,deadlineMs,contentRead,contentWriter,writeDeadlineMs,production,accountManagement,staffModeration,sessionControl});
+export function createAlphaNodeReadServer({origin,handle,deadlineMs,tls,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false}={}){
+ const ingress=createAlphaNodeReadIngress({origin,handle,deadlineMs,contentRead,contentWriter,writeDeadlineMs,production,accountManagement,staffModeration,sessionControl,accountPrivacy});
  if(!tls||typeof tls!=='object'||!tls.key||!tls.cert||Object.keys(tls).some(k=>!['key','cert'].includes(k)))throw Error('INVALID_ALPHA_TLS_CONFIGURATION');
  const server=createServer({key:tls.key,cert:tls.cert,minVersion:'TLSv1.2',maxHeaderSize:16384,headersTimeout:5000,requestTimeout:contentWriter===null?10000:60000,keepAliveTimeout:1000,connectionsCheckingInterval:1000},(req,res)=>{void ingress(req,res).catch(()=>res.destroy());});
  server.maxConnections=16;

@@ -92,7 +92,8 @@ const DEFAULT_GAME_ID = "default";
 // ---------------------------------------------------------------------------
 const BUILT_IN_SEED_DIR = process.env.OH_BUILT_IN_SEED_DIR ? path.resolve(process.env.OH_BUILT_IN_SEED_DIR) : path.join(PROJECT_ROOT, "server", "seed", "default");
 const STOCK_DIR = path.join(SERVER_DATA_DIR, "stock");
-const STOCK_REGIONS_PATH = path.join(STOCK_DIR, "regions.geojson");
+const admittedStock=process.env.OH_CHANNEL==="erafield"&&process.env.OH_ERAFIELD_STOCK_REGIONS_PATH;
+const STOCK_REGIONS_PATH = admittedStock || path.join(STOCK_DIR, "regions.geojson");
 const MAP_ASSETS_MANIFEST = path.join(PROJECT_ROOT, "scripts", "map-assets.json");
 // Everything the seed contributes to the install's copy of the scenario.
 // Authored prompts are copied separately when the seed includes guidance.
@@ -5300,18 +5301,21 @@ const captureQaCreatorScenario = id => {
   qaCommunityRoot();
   return captureCommunityCreatorScenarioCore(id,false);
 };
+const connectedRegionPath = id => getScenarioUploadPath(id,"regionsGeojson");
+const connectedRegionBytes = 80_000_000;
 const captureCommunityCreatorScenarioCore = (id,connected) => {
   const source=inspectCommunityCreatorSourceCore(id);
   qaCommunityCheck(source.status==="candidate","QA_CREATOR_PROVENANCE_HELD");
   const required=[getScenarioMetaPath(id),creatorSourcePath(id),...Object.keys(JSON_ASSET_FILES).map(k=>getScenarioJsonPath(id,k))];
   const paths=[...required,...Object.keys(OPTIONAL_JSON_ASSET_FILES).map(k=>getScenarioJsonPath(id,k)),...Object.keys(UPLOADABLE_SCENARIO_ASSET_FILES).map(k=>getScenarioUploadPath(id,k))];
   const snapshot=()=>{
-    let total=0;
+    let total=0,ordinary=0;
     return [...new Set(paths)].sort().map(file=>{
       const stat=creatorLstat(file);
       if(!stat){qaCommunityCheck(!required.includes(file),"QA_COMMUNITY_CAPTURE_CHANGED");return [file,null];}
-      qaCommunityCheck(stat.isFile()&&!stat.isSymbolicLink()&&fs.realpathSync(file)===file&&stat.size<=50_000_000&&stat.size<=64_000_000-total,"QA_COMMUNITY_CAPTURE_LIMIT");
-      const bytes=fs.readFileSync(file);total+=bytes.length;
+      const region=connected&&file===connectedRegionPath(id);
+      qaCommunityCheck(stat.isFile()&&!stat.isSymbolicLink()&&(!connected||stat.nlink===1)&&fs.realpathSync(file)===file&&stat.size<=(region?connectedRegionBytes:50_000_000)&&stat.size<=(connected?qaCommunityLimit:64_000_000)-total&&(region||ordinary+stat.size<=64_000_000),"QA_COMMUNITY_CAPTURE_LIMIT");
+      const bytes=fs.readFileSync(file);total+=bytes.length;if(!region)ordinary+=bytes.length;
       qaCommunityCheck(bytes.length===stat.size,"QA_COMMUNITY_CAPTURE_CHANGED");
       if(file.endsWith(".json")||file.endsWith(".geojson"))JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
       return [file,createHash("sha256").update(bytes).digest("hex")];
@@ -5446,7 +5450,9 @@ const importCommunityScenarioCore = (bundle,notice,receipt,{failAt=null,connecte
   qaCommunityCheck(Buffer.byteLength(JSON.stringify(bundle))<=qaCommunityLimit,"QA_COMMUNITY_CAPTURE_LIMIT");
   // The trusted bridge currently denies registry-tiled/music dependencies.
   // Repeat the essential native exclusions here: no missing Hub asset or music.
-  qaCommunityCheck(!bundle.scenario.music&&!bundle.data.world?.background?.tiled&&!(bundle.data.world?.ownBasemaps??[]).some(x=>x?.kind==="tiled")&&Object.values(bundle.assets).every(x=>x&&["default","embedded"].includes(x.mode)),"QA_COMMUNITY_SCENARIO_DEPENDENCY");
+  const music=bundle.scenario.music,channels=["loading","game","atWar","battle"];
+  const silent=music&&typeof music==="object"&&!Array.isArray(music)&&Object.keys(music).length===5&&channels.every(k=>Array.isArray(music[k])&&music[k].length===0)&&music.volume&&typeof music.volume==="object"&&!Array.isArray(music.volume)&&Object.keys(music.volume).length===4&&channels.every(k=>music.volume[k]===0);
+  qaCommunityCheck((!music||connected&&silent)&&!bundle.data.world?.background?.tiled&&!(bundle.data.world?.ownBasemaps??[]).some(x=>x?.kind==="tiled")&&Object.values(bundle.assets).every(x=>x&&["default","embedded"].includes(x.mode)),"QA_COMMUNITY_SCENARIO_DEPENDENCY");
   if(connected)connectedManifest(SCENARIO_MANIFEST_PATH,"selectedScenarioId",SCENARIOS_DIR,"scenario.json");
   else {
     ensureScenarioStore();
@@ -5462,7 +5468,7 @@ const importCommunityScenarioCore = (bundle,notice,receipt,{failAt=null,connecte
   const record={schema:connected?"erafield-native-workshop-import/1":"erafield-qa-native-scenario-import/1",...(connected?{reviewSha256:connectedReview}:{}),receipt:{...receipt},localScenarioId:id,localProjectionSha256:projectionSha256,importInputSha256:qaCommunityHash({bundle,notice}),license:cloneJson(bundle.license)};
   if(connected?creatorLstat(dest)!==null:fs.existsSync(dest)){
     qaCommunityCheck(fs.realpathSync(dest)===dest,"QA_COMMUNITY_SCENARIO_CONFLICT");
-    if(connected)connectedTree(dest);
+    if(connected)connectedTree(dest,{regionFile:connectedRegionPath(id)});
     const previous=qaCommunityReader()(path.join(dest,marker));
     const text=path.join(dest,noticeFile);
     qaCommunityCheck(qaCommunityEqual(previous,record)&&fs.lstatSync(text).isFile()&&fs.realpathSync(text)===text&&fs.statSync(text).size<=65536&&createHash("sha256").update(fs.readFileSync(text)).digest("hex")===receipt.noticeSha256,"QA_COMMUNITY_SCENARIO_CONFLICT");
@@ -5520,7 +5526,7 @@ const connectedReadFile = (file,limit=32_000_000) => {
   return b;
 };
 // Refuse unexpected redirection even in optional assets or snapshot slots.
-const connectedTree = (dir,{maxFile=50_000_000,maxTotal=192_000_000}={}) => {
+const connectedTree = (dir,{maxFile=50_000_000,maxTotal=192_000_000,regionFile=null}={}) => {
   let count=0,total=0;
   const visit=d=>{
     connectedReadDir(d);
@@ -5530,17 +5536,17 @@ const connectedTree = (dir,{maxFile=50_000_000,maxTotal=192_000_000}={}) => {
       connectedCheck(!st.isSymbolicLink()&&fs.realpathSync(f)===f,"NATIVE_COMMUNITY_PATH");
       if(st.isDirectory())visit(f);
       else {
-        connectedCheck(st.isFile()&&st.nlink===1&&st.size<=maxFile&&total+st.size<=maxTotal,"NATIVE_COMMUNITY_LIMIT");
+        connectedCheck(st.isFile()&&st.nlink===1&&st.size<=(f===regionFile?connectedRegionBytes:maxFile)&&total+st.size<=maxTotal,"NATIVE_COMMUNITY_LIMIT");
         total+=st.size;
       }
     }
   };visit(dir);
 };
 const connectedJson = (file,limit) => JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(connectedReadFile(file,limit)));
-const connectedJsonReader = () => {
+const connectedJsonReader = (regionFile=null) => {
   let total=0;
   return file=>{
-    const bytes=connectedReadFile(file);
+    const bytes=connectedReadFile(file,file===regionFile?connectedRegionBytes:32_000_000);
     connectedCheck(total+bytes.length<=qaCommunityLimit,"NATIVE_COMMUNITY_LIMIT");
     total+=bytes.length;
     return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
@@ -5548,8 +5554,8 @@ const connectedJsonReader = () => {
 };
 const connectedScenarioExport = id => {
   connectedCheck(connectedLocalId(id),"NATIVE_COMMUNITY_SCENARIO");
-  connectedTree(getScenarioDirectory(id));
-  const read=connectedJsonReader();
+  connectedTree(getScenarioDirectory(id),{regionFile:connectedRegionPath(id)});
+  const read=connectedJsonReader(connectedRegionPath(id));
   const required=[getScenarioMetaPath(id),...Object.keys(JSON_ASSET_FILES).map(k=>getScenarioJsonPath(id,k))];
   const optional=[...Object.keys(OPTIONAL_JSON_ASSET_FILES).map(k=>getScenarioJsonPath(id,k)),...Object.keys(UPLOADABLE_SCENARIO_ASSET_FILES).map(k=>getScenarioUploadPath(id,k)).filter(p=>p.endsWith(".json")||p.endsWith(".geojson"))];
   for(const p of new Set(required))read(p);
@@ -5578,7 +5584,7 @@ const connectedGameNames = () => {
 };
 const connectedBinding = (localId,profileId) => {
   connectedCheck(connectedLocalId(localId)&&localId.startsWith("workshop-"),"NATIVE_COMMUNITY_BINDING_REQUIRED");
-  const dir=getScenarioDirectory(localId);connectedCheck(creatorLstat(dir)!==null,"NATIVE_COMMUNITY_BINDING_REQUIRED");connectedTree(dir);
+  const dir=getScenarioDirectory(localId);connectedCheck(creatorLstat(dir)!==null,"NATIVE_COMMUNITY_BINDING_REQUIRED");connectedTree(dir,{regionFile:connectedRegionPath(localId)});
   const marker=path.join(dir,"storage/erafield-workshop-import.json"),notice=path.join(dir,"storage/erafield-workshop-license.txt");
   const record=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(connectedReadFile(marker,65536)));
   const r=record?.receipt;
@@ -5664,7 +5670,7 @@ const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfil
     });},
     captureCreator(localScenarioId){return run(()=>{
       connectedCheck(connectedLocalId(localScenarioId),"NATIVE_COMMUNITY_SCENARIO");
-      connectedTree(getScenarioDirectory(localScenarioId));
+      connectedTree(getScenarioDirectory(localScenarioId),{regionFile:connectedRegionPath(localScenarioId)});
       const captured=captureCommunityCreatorScenarioCore(localScenarioId,true);
       const reviewSha256=review("capture-creator",captured);
       return Object.freeze({...captured,reviewSha256});

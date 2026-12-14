@@ -96,8 +96,21 @@ test('private social sign-in verifies existing account or revokes unlinked provi
 test('management client refuses wrong account response, stale state, injected identity and unsupported provider projections',async()=>{
  const state=Object.freeze({phase:'verified',account:Object.freeze({accountId:id,emailVerified:true,profileComplete:true,mfaSatisfied:false})});let live=state,p=projection(),n=0;
  const c=createAccountManagementClient({origin,getSession:async()=>({data:{session:{access_token:access}}}),verify:async()=>state,getState:()=>live,assertCurrent:()=>true,request:async()=>{n++;return json(p);}});
- assert.equal((await c.status()).phase,'complete');p=projection(other);assert.equal((await c.status()).phase,'unavailable');p={...projection(),linkedProviders:['discord']};assert.equal((await c.status()).phase,'unavailable');
+ assert.equal((await c.status()).phase,'complete');p=projection(other);assert.equal((await c.status()).phase,'unavailable');p={...projection(),linkedProviders:['github']};assert.equal((await c.status()).phase,'unavailable');
  live={...state};assert.equal((await c.status()).phase,'session_invalid');assert.equal(n,3);c.dispose();assert.equal((await c.status()).phase,'unavailable');
 });
 
 test('pending restore verification cannot expose a different account to public callers',async()=>{let entered,release;const ready=new Promise(r=>entered=r),gate=new Promise(r=>release=r);const f=fixture({vault:memory(saved()),accountId:other,management:true,holdVerification:()=>{entered();return gate;}});try{const p=f.x.restoreRememberedSession();await ready;assert.equal(f.x.sessionClient.getState().account,null);assert.notEqual((await f.x.sessionClient.verify()).phase,'verified');assert.notEqual((await f.x.accountStatus()).phase,'complete');release();assert.equal((await p).phase,'sign_in_required');assert.equal(f.x.sessionClient.getState().account,null);assert.equal(f.vault.stored,null);}finally{release();f.x.dispose();}});
+
+test('linked Google and Discord sessions use the existing persistence and same-account restore boundary',async()=>{
+ for(const provider of ['google','discord']){
+  let selected,revoked=0;const social=()=>({start:async p=>{selected=p;return {phase:'signed_in_unverified'};},getSession:async()=>({data:{session:{access_token:access,refresh_token:refresh}}}),signOut:async()=>{revoked++;return {phase:'signed_out'};},cancel:async()=>({phase:'cancelled'}),dispose(){}});
+  const vault=memory(),f=fixture({management:true,social,vault});
+  assert.equal((await f.x.signInSocial(provider)).phase,'signed_in_unverified');assert.equal(selected,provider);
+  assert.equal((await f.x.sessionClient.verify()).account.accountId,id);
+  assert.equal((await f.x.rememberSession()).phase,'remembered');assert.deepEqual(decodeRememberedSession(vault.stored),{accountId:id,refreshToken:refresh});f.x.dispose();
+  const next=fixture({management:true,social,vault});assert.equal((await next.x.restoreRememberedSession()).phase,'restored');assert.equal(next.x.sessionClient.getState().account.accountId,id);assert.equal(decodeRememberedSession(vault.stored).refreshToken,renewed);
+  assert.equal((await next.x.signOut()).phase,'signed_out');assert.equal(vault.stored,null);next.x.dispose();
+  const denied=fixture({management:true,social,verifyStatus:401});assert.equal((await denied.x.signInSocial(provider)).phase,'social_account_not_linked');assert.equal(revoked,1);denied.x.dispose();
+ }
+});

@@ -10,6 +10,11 @@ const PROFILE_NAME = "erafield-private-desktop";
 const PROFILE_MARKER = ".erafield-profile.json";
 const PROFILE_RECORD = Object.freeze({ application: APP_ID, purpose: "private-desktop", version: 1 });
 const DEFAULT_PORT = 4180;
+// Preserve the installed beta path exactly; stable never adopts it.
+function connectedAppDataForChannel(osAppData, channel) {
+  if(typeof osAppData!=="string"||!path.isAbsolute(osAppData)||!["beta","stable"].includes(channel))throw Error("Invalid connected profile channel.");
+  return path.join(osAppData,channel==="beta"?"erafield-connected-alpha-data":"erafield-connected-stable-data");
+}
 
 function profilePaths(appData) {
   if (typeof appData !== "string" || !path.isAbsolute(appData)) throw new Error("Absolute appData required.");
@@ -85,7 +90,7 @@ function applyPrivateEnvironment(env, paths) {
   for (const key of [
     "OH_DESKTOP_BUILD", "OH_DESKTOP_UPDATE_URL", "OH_PAYLOAD_FEED",
     "OH_DISCORD_APP_ID", "OH_BUILT_IN_SEED_DIR", "OH_HUB_TEST_ORIGIN",
-    "OH_BASEMAP_CATALOG_URL", "OH_ALLOWED_HOSTS",
+    "OH_BASEMAP_CATALOG_URL", "OH_ALLOWED_HOSTS", "OH_ERAFIELD_STOCK_REGIONS_PATH",
   ]) delete env[key];
   Object.assign(env, {
     OH_CHANNEL: "erafield",
@@ -115,5 +120,5 @@ function prepareDesktopProfile(app, { env = process.env, platform = process.plat
 
 module.exports = {
   APP_NAME, APP_ID, PROFILE_NAME, PROFILE_MARKER, DEFAULT_PORT,
-  profilePaths, ensureOwnedProfile, prepareDesktopProfile,
+  profilePaths, ensureOwnedProfile, prepareDesktopProfile, connectedAppDataForChannel,
 };

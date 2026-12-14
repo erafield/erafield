@@ -5,9 +5,9 @@ import { crc32, createInflateRaw } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { inspectArchiveInventory, inspectCloudArchiveInventory, PROTOTYPE_LIMITS } from './archiveInventory.mjs';
 import { HOSTED_COMPRESSED_LIMIT_BYTES } from './uploadReceipt.mjs';
-import { inspectScenarioManifest, MANIFEST_LIMITS, strictJson } from './scenarioManifest.mjs';
+import { inspectScenarioManifest, MANIFEST_LIMITS, strictJson,strictLiftedRegionJson } from './scenarioManifest.mjs';
 import { inspectCloudSaveManifest, CLOUD_SAVE_LIMITS } from './cloudSaveManifest.mjs';
-import { JSON_CONTENT_LIMITS } from './scenarioJsonContent.mjs';
+import { JSON_CONTENT_LIMITS,isLiftedRegionPath } from './scenarioJsonContent.mjs';
 import {collectScenarioDependencyRequirements} from './scenarioDependencies.mjs';
 import {inspectScenarioBinaryContent,MEDIA_LIMITS} from './scenarioBinaryContent.mjs';
 import {inspectNativeReferences} from './scenarioNativeReferences.mjs';
@@ -133,12 +133,14 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
       }
     }
     if(['json-content','dependencies','media','native-media','native-references','native-institution-references','native-resolver-input','pmtiles-directories','pmtiles-tile-compression','pmtiles-tile-content','native-maps','native-map-dependencies'].includes(checkManifest)){
-      let total=[...captured.values()].reduce((n,b)=>n+b.length,0);
+      let total=[...captured.values()].reduce((n,b)=>n+b.length,0),ordinary=total,regionSeen=false;
       for(const r of records){
         if(r.kind!=='file'||!r.name.startsWith('assets/')||!/\.(?:json|geojson)$/.test(r.name))continue;
-        assert(r.decodedBytes<=JSON_CONTENT_LIMITS.liftedJsonBytes,'LIFTED_JSON_SIZE_LIMIT');
-        total+=r.decodedBytes;
-        assert(total<=JSON_CONTENT_LIMITS.capturedBytes,'JSON_CAPTURE_LIMIT');
+        const region=isLiftedRegionPath(r.name);
+        assert(!region||!regionSeen,'DUPLICATE_REGION_PAYLOAD');if(region)regionSeen=true;
+        assert(r.decodedBytes<=(region?JSON_CONTENT_LIMITS.regionBytes:JSON_CONTENT_LIMITS.liftedJsonBytes),'LIFTED_JSON_SIZE_LIMIT');
+        total+=r.decodedBytes;if(!region)ordinary+=r.decodedBytes;
+        assert(ordinary<=JSON_CONTENT_LIMITS.capturedBytes&&total<=JSON_CONTENT_LIMITS.regionCaptureBytes,'JSON_CAPTURE_LIMIT');
         captured.set(r.name,Buffer.alloc(r.decodedBytes));
       }
     }
@@ -179,16 +181,16 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
     const structure=cloud?inspectCloudSaveManifest(captured,strictJson,{includePresentation:checkManifest==='cloud-save-presentation'}):checkManifest?inspectScenarioManifest(captured.get('scenario.json'),captured.get('LICENSE.txt'),inventory.entries,['json-content','dependencies','media','native-media','native-references','native-institution-references','native-resolver-input','pmtiles-directories','pmtiles-tile-compression','pmtiles-tile-content','native-maps','native-map-dependencies'].includes(checkManifest)?captured:undefined):undefined;
     const dependencies=(checkManifest==='dependencies'||checkManifest==='native-map-dependencies')?collectScenarioDependencyRequirements(strictJson(captured.get('scenario.json'))):undefined;
     const media=['media','native-media','pmtiles-directories','pmtiles-tile-compression','pmtiles-tile-content','native-maps','native-map-dependencies'].includes(checkManifest)?inspectScenarioBinaryContent(strictJson(captured.get('scenario.json')),captured,{includeNativeDeclarations:checkManifest==='native-media'||checkManifest==='pmtiles-directories'||checkManifest==='pmtiles-tile-compression'||checkManifest==='pmtiles-tile-content'||(checkManifest==='native-maps'||checkManifest==='native-map-dependencies'),includePmtilesDirectories:checkManifest==='pmtiles-directories',includePmtilesTileCompression:checkManifest==='pmtiles-tile-compression',includePmtilesTileContent:checkManifest==='pmtiles-tile-content'||checkManifest==='native-maps'||checkManifest==='native-map-dependencies',includeNativeMaps:checkManifest==='native-maps'||checkManifest==='native-map-dependencies'}):undefined;
-    const nativeReferences=['native-references','native-institution-references'].includes(checkManifest)?inspectNativeReferences(strictJson(captured.get('scenario.json')),captured,strictJson,{includeInstitutions:checkManifest==='native-institution-references'}):undefined;
+    const nativeReferences=['native-references','native-institution-references'].includes(checkManifest)?inspectNativeReferences(strictJson(captured.get('scenario.json')),captured,strictLiftedRegionJson,{includeInstitutions:checkManifest==='native-institution-references'}):undefined;
     if(checkManifest==='native-resolver-input'){
-      const probe=collectNativeResolverInput(strictJson(captured.get('scenario.json')),captured,strictJson);
+      const probe=collectNativeResolverInput(strictJson(captured.get('scenario.json')),captured,strictLiftedRegionJson);
       return Object.freeze({bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),...probe});
     }
     let regionProjection;
     if(includeRegionProjection){
       const bundle=strictJson(captured.get('scenario.json')),d=bundle.assets.regionsGeojson;
       const customRegionsRaw=typeof bundle.data.world.customRegions==='boolean'?bundle.data.world.customRegions:null;
-      regionProjection=d.mode==='default'?{mode:'default',customRegionsRaw,project:null}:{mode:d.mode,customRegionsRaw,project:projectRegionCatalogIdentity(d.mode==='embedded'?d.data:strictJson(captured.get(d.file)))};
+      regionProjection=d.mode==='default'?{mode:'default',customRegionsRaw,project:null}:{mode:d.mode,customRegionsRaw,project:projectRegionCatalogIdentity(d.mode==='embedded'?d.data:strictLiftedRegionJson(captured.get(d.file)))};
     }
     const presentation=includePresentation?collectScenarioPresentation(strictJson(captured.get('scenario.json')),captured):undefined;
     const publicationInventory=includePublicationInventory?collectPublicationInventory(strictJson(captured.get('scenario.json')),captured,captured.get('LICENSE.txt'),media):undefined;

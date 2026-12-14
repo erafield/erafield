@@ -37,14 +37,13 @@ if(process.isMainFrame){
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-connected-content")){
   contextBridge.exposeInMainWorld("erafieldConnectedContent",Object.freeze({
    downloadWorkshop:({scenarioId,versionId,packageBytes})=>ipcRenderer.invoke("erafield:content:download-workshop",{scenarioId,versionId,packageBytes}),
-   cloudList:()=>ipcRenderer.invoke("erafield:content:cloud-list"),
-   downloadCloud:revisionId=>ipcRenderer.invoke("erafield:content:download-cloud",revisionId)
+   ...(process.argv.includes("--erafield-workshop-content-only")?{}:{cloudList:()=>ipcRenderer.invoke("erafield:content:cloud-list"),downloadCloud:revisionId=>ipcRenderer.invoke("erafield:content:download-cloud",revisionId)})
   }));
  }
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-connected-content")&&process.argv.includes("--erafield-native-library-content")){
   contextBridge.exposeInMainWorld("erafieldNativeLibraryContent",Object.freeze({
    installWorkshop:({scenarioId,versionId,packageBytes})=>ipcRenderer.invoke("erafield:content:install-scenario",{scenarioId,versionId,packageBytes}),
-   restoreCloud:revisionId=>ipcRenderer.invoke("erafield:content:restore-campaign",revisionId)
+   ...(process.argv.includes("--erafield-workshop-content-only")?{}:{restoreCloud:revisionId=>ipcRenderer.invoke("erafield:content:restore-campaign",revisionId)})
   }));
  }
  if(Array.isArray(process.argv)&&["--erafield-connected-content","--erafield-native-library-content","--erafield-native-outbound-content"].every(flag=>process.argv.includes(flag))){

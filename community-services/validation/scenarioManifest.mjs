@@ -1,7 +1,7 @@
 // erafield E001: offline structural manifest checks, not content/rights admission.
 // Exact current native full bundle contract; legacy variants require a separate adapter.
 import { visit } from 'jsonc-parser';
-import { inspectJsonAssetContent } from './scenarioJsonContent.mjs';
+import { inspectJsonAssetContent,JSON_CONTENT_LIMITS } from './scenarioJsonContent.mjs';
 export const MANIFEST_LIMITS=Object.freeze({
   manifestBytes:32_000_000, licenseBytes:65_536, depth:64, values:1_000_000
 });
@@ -30,6 +30,8 @@ function utf8(bytes,max,code){
 export function strictJson(bytes,max=MANIFEST_LIMITS.manifestBytes,code='MANIFEST_SIZE_LIMIT'){
   return parseBoundedJson(bytes,max,code,MANIFEST_LIMITS.values);
 }
+// Dedicated exact lifted region slot, not a general JSON cap increase.
+export function strictLiftedRegionJson(bytes){return parseBoundedJson(bytes,JSON_CONTENT_LIMITS.regionBytes,'LIFTED_JSON_SIZE_LIMIT',JSON_CONTENT_LIMITS.regionValues);}
 // Separate operator-pinned local stock catalog domain. Never used for ZIP
 // manifests, lifted user assets, PMTiles metadata or uploaded JSON.
 export const LOCAL_REGION_JSON_LIMITS=Object.freeze({bytes:64_000_000,values:12_000_000});
@@ -117,7 +119,7 @@ export function inspectScenarioManifest(manifestBytes,licenseBytes,entries,verif
     referenced.add(d.file);files++;
   }
   check(entries.every(e=>referenced.has(e.name)),'UNREFERENCED_ARCHIVE_ENTRY');
-  const jsonContent=verifiedJsonPayloads?inspectJsonAssetContent(b,verifiedJsonPayloads,strictJson,validBase64):undefined;
+  const jsonContent=verifiedJsonPayloads?inspectJsonAssetContent(b,verifiedJsonPayloads,strictJson,validBase64,strictLiftedRegionJson):undefined;
   return Object.freeze({schema:b.schema,version:b.version,mode:b.mode,
     assetCounts:Object.freeze({defaults,embedded,files}),...(jsonContent?{jsonContent}:{})});
 }

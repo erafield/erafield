@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";import path from "node:path";import {fileURLToPath} from "node:url";
+import fs from "node:fs";import path from "node:path";import os from "node:os";import {fileURLToPath} from "node:url";
 import {createHash} from "node:crypto";
 import {NtExecutable,NtExecutableResource} from "pe-library";import {Data,Resource} from "resedit";
 import {parseGameVersion,gameBrandForIdentity,gameBrandForVersion} from "../src/runtime/erafieldVersion.js";
@@ -24,10 +24,22 @@ test("beta static leaves are exact and narrowly allowlisted, not arbitrary brand
  for(const f of ["compact-16","compact-32","compact-48","compact-128","compact-256","compact-512","label-128","label-512"]){const p=prefix+"erafield-beta-"+f+".png";assert.equal(staticCandidatePath(p),"dist/"+p.slice(7));assert.ok(read(p).length>0);}
  for(const p of [prefix+"other.png",prefix+"erafield-beta-compact-24.png",prefix+"../secret.png","build-erafield/beta-installer.ico"])assert.equal(staticCandidatePath(p),null);
 });
-test("native window selects exact beta bytes, stable remains original, and foreign channel is rejected",()=>{
- const stable=read("build-erafield/icon.png"),b=read(prefix+"erafield-beta-compact-256.png");const icon={getSize:()=>({width:256,height:256}),isEmpty:()=>false};
- for(const [channel,expected] of [["stable",stable],["beta",b]])assert.equal(shell.loadDesktopIcon(root,{createFromBuffer(bytes){assert.deepEqual(bytes,expected);return icon;}},channel),icon);
- assert.throws(()=>shell.loadDesktopIcon(root,{createFromBuffer:()=>icon},"preview"),/Invalid/);
+test("native window selects exact beta bytes, stable remains original, and foreign channel is rejected",t=>{
+ const stable=read("build-erafield/icon.png"),b=read(prefix+"erafield-beta-compact-256.png"),staged=fs.mkdtempSync(path.join(os.tmpdir(),"ef-brand-icon-"));
+ t.after(()=>fs.rmSync(staged,{recursive:true,force:true}));
+ const icon={getSize:()=>({width:256,height:256}),isEmpty:()=>false};
+ // Native shell reads packaged static output, not the source public tree.
+ const betaSource=prefix+"erafield-beta-compact-256.png",betaTarget=staticCandidatePath(betaSource);
+ assert.equal(betaTarget,"dist/branding/beta/erafield-beta-compact-256.png");
+ for(const [rel,bytes] of [["build-erafield/icon.png",stable],[betaTarget,b]]){
+  const f=path.join(staged,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,bytes,{flag:"wx"});
+ }
+ for(const [channel,expected] of [["stable",stable],["beta",b]])assert.equal(shell.loadDesktopIcon(staged,{createFromBuffer(bytes){assert.deepEqual(bytes,expected);return icon;}},channel),icon);
+ assert.throws(()=>shell.loadDesktopIcon(staged,{createFromBuffer:()=>icon},"preview"),/Invalid/);
+ const file=path.join(staged,betaTarget),corrupt=Buffer.from(b);corrupt[0]^=1;fs.writeFileSync(file,corrupt);
+ assert.throws(()=>shell.loadDesktopIcon(staged,{createFromBuffer:()=>icon},"beta"),/Unreviewed/);
+ fs.unlinkSync(file);
+ assert.throws(()=>shell.loadDesktopIcon(staged,{createFromBuffer:()=>icon},"beta"),/ENOENT/);
 });
 test("PE group and installer artwork select beta explicitly and preserve unrelated resources",()=>{
  const stable=readOwnedIcons(root),betaIcons=readOwnedIcons(root,"beta");assert.deepEqual(betaIcons.map(i=>i.size),[16,32,48,256]);assert.notEqual(sha(stable[0].bytes),sha(betaIcons[0].bytes));

@@ -83,22 +83,35 @@ test("release prerequisites fail closed and can be evaluated independently of ex
   assert.match(releaseBlockers(dir).join("\n"), /acceptance is not recorded/);
 });
 
-test("website publication is manual and confined to the independent Pages project", () => {
+test("website publication uses one manual/reusable main workflow and always stages the complete site", () => {
   const text = read(".github/workflows/erafield-deploy-website.yml");
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
-  assert.match(triggers, /^\non:\n {2}workflow_dispatch:\n*$/);
+  assert.match(triggers, /^\non:\n {2}workflow_dispatch:\n/);
+  assert.match(triggers, /^ {2}workflow_call:$/m);
+  assert.doesNotMatch(triggers, /^ {2}(push|pull_request|schedule|release|workflow_run):/m);
   assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
   assert.match(text, /^permissions:\n {2}contents: read$/m);
   assert.match(text, /persist-credentials: false/);
   assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
   assert.doesNotMatch(text, /contents: write|deployments: write|continue-on-error:|npm run build|fetch-map-assets|dist-site|open-historia/i);
-  assert.match(text, /node --test server\/erafieldRelease\.test\.js/);
+  assert.match(text, /environment: erafield-website-production/);
+  assert.match(text, /group: erafield-website-production/);
+  assert.match(text, /node --test server\/erafieldRelease\.test\.js server\/erafieldReleaseDelivery\.test\.js server\/erafieldWebsiteDelivery\.test\.js/);
+  assert.match(text, /\$REVIEWED_COMMIT" == "\$GITHUB_SHA"/);
+  assert.match(text, /mode:\n[\s\S]*?website-update[\s\S]*?stable-release/);
+  assert.match(text, /LIVE_IDENTITY_URL: https:\/\/erafield\.net\/play\/assets\/erafield-build\.json/);
+  assert.match(text, /gh release view "\$tag" --repo erafield\/erafield --json tagName,isDraft,isPrerelease/);
+  assert.match(text, /gh release download "\$tag" --repo erafield\/erafield --pattern 'erafield-web-site-\*\.zip'/);
   assert.match(text, /wrangler@4\.170\.0/);
   assert.match(text, /CLOUDFLARE_ACCOUNT_ID: \$\{\{ secrets\.CLOUDFLARE_ACCOUNT_ID \}\}/);
   assert.match(text, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);
-  assert.match(text, /wrangler pages deploy "\$GITHUB_WORKSPACE\/erafield-site" --project-name=erafield --branch=main/);
-  assert.ok(text.indexOf("node --test server/erafieldRelease.test.js") < text.indexOf("wrangler pages deploy"));
-  assert.ok(text.indexOf("Install deployment CLI") < text.indexOf("CLOUDFLARE_API_TOKEN:"));
+  assert.match(text, /wrangler pages deploy "\$WEB_WORK\/delivery\/site" --project-name=erafield --branch=main/);
+  assert.doesNotMatch(text, /wrangler pages deploy "\$GITHUB_WORKSPACE\/erafield-site"/);
+  const position = part => { const i=text.indexOf(part);assert.ok(i>=0,part);return i; };
+  assert.ok(position("node --test server/erafieldRelease.test.js") < position("gh release download"));
+  assert.ok(position("erafield-website-delivery.mjs stage") < position("Install deployment CLI"));
+  assert.ok(position("erafield-website-delivery.mjs check") < position("wrangler pages deploy"));
+  assert.ok(position("wrangler pages deploy") < position("erafield-website-delivery.mjs live"));
 });
 
 test("only the explicitly approved standalone landing page can enter the public upload", () => {

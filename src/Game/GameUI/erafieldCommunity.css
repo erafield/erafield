@@ -484,8 +484,8 @@
 .ef-atlas-account-trigger>svg:last-child{color:var(--ef-text-secondary)}
 .ef-account-toast{position:absolute;z-index:20;right:0;top:calc(100% + .4rem);width:min(22rem,80vw);margin:0;padding:.65rem .8rem;border:1px solid var(--ef-border-strong);border-radius:8px;background:var(--ef-surface-raised);color:var(--ef-text-secondary);font-size:.8rem;overflow-wrap:anywhere;box-shadow:0 8px 26px #0005}
 .ef-atlas-account-dialog.ef-account-card-dialog{width:min(38rem,calc(100% - 2rem));padding:1.4rem;border-radius:12px;background:var(--ef-surface)}
-/* Account settings are modeless. The rest of the library remains interactive. */
-.ef-atlas-account-dialog.ef-account-modeless{position:fixed;inset:1rem 1rem auto auto;margin:0;z-index:1100;max-height:calc(100dvh - 2rem);box-shadow:0 12px 40px #0007}
+/* Modeless body portal: above the library (10046), below its editor (10048). */
+.ef-atlas-account-dialog.ef-account-modeless{position:fixed;inset:1rem 1rem auto auto;margin:0;z-index:10047;max-height:calc(100dvh - 2rem);box-shadow:0 12px 40px #0007}
 .ef-account-card-dialog>header{align-items:flex-start;flex-wrap:nowrap;padding-bottom:1rem;margin-bottom:1rem;border-bottom:1px solid var(--ef-border)}
 .ef-account-card-dialog>header h2{font-size:clamp(1.7rem,3vw,2.1rem);font-weight:500;line-height:1.1}
 .ef-account-card-dialog>header p{font-size:.85rem;color:var(--ef-text-secondary);margin:.35rem 0 0}

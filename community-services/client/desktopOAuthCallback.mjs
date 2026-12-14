@@ -15,11 +15,10 @@ export function validateDesktopOAuthStart(result,selected,redirectTo){
  if(!provider(selected)||!callback(redirectTo)||result?.error||result?.data?.provider!==selected||!flow(result.data.flowId)||typeof result.data.url!=='string'||result.data.url.length>4096||/[\x00-\x20\x7f]/.test(result.data.url))throw fail();
  const u=new URL(result.data.url),p=u.searchParams;
  if(u.origin!==issuer||u.pathname!=='/auth/v1/authorize'||u.username||u.password||u.hash||
- [...p.keys()].length!==5||!['provider','redirect_to','code_challenge','code_challenge_method','skip_http_redirect'].every(k=>p.getAll(k).length===1)||p.get('skip_http_redirect')!=='true'||
+ [...p.keys()].length!==4||!['provider','redirect_to','code_challenge','code_challenge_method'].every(k=>p.getAll(k).length===1)||
  p.get('provider')!==selected||p.get('redirect_to')!==redirectTo||p.get('code_challenge_method')!=='s256'||(p.get('code_challenge')??'').length!==43||/[^A-Za-z0-9_-]/.test(p.get('code_challenge')??''))throw fail();
- // SDK skipBrowserRedirect suppresses ambient navigation and adds this flag.
- // The explicitly opened system browser must receive the redirecting endpoint.
- p.delete('skip_http_redirect');
+ // The pinned SDK suppresses ambient navigation locally; its OAuth start URL
+ // has exactly these four parameters. Never add or remove redirect flags.
  return Object.freeze({url:u.href,flowId:result.data.flowId});
 }
 const phase=p=>Object.freeze({phase:p});

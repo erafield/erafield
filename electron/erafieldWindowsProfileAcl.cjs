@@ -34,6 +34,7 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
     }catch{return false;}
   }
   const vaultName=n=>n==="remembered-session.bin"||/^\.remembered-session-[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/i.test(n);
+  const preferenceName=n=>n==="remember-preference.json"||/^\.remember-preference-[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/i.test(n);
   function basePaths(){
     const paths=[canonical(appData)];
     if(fs.existsSync(root)) {
@@ -41,7 +42,7 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
         canonical(path.join(root,"server")),canonical(path.join(root,"server","data")),canonical(path.join(root,"chromium")));
       if(fs.existsSync(community)){
         paths.push(canonical(community),canonical(path.join(community,"profile.json"),false),canonical(journalRoot));
-        if(rememberedSession){const vault=fs.readdirSync(community).filter(vaultName).sort();if(vault.length>9)throw Error("Unexpected vault files.");for(const n of vault)paths.push(canonical(path.join(community,n),false));}
+        if(rememberedSession){const names=fs.readdirSync(community),vault=names.filter(vaultName).sort(),preferences=names.filter(preferenceName).sort();if(vault.length>9||preferences.length>9)throw Error("Unexpected private files.");for(const n of [...vault,...preferences])paths.push(canonical(path.join(community,n),false));}
       }
     }
     return paths;

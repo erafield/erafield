@@ -30,7 +30,7 @@ function dialogFixture(signIn=async()=>p("signed_in_unverified")){
 }
 test("credential dialog exact document-only session and no external network, permissions or popups",async()=>{
  const x=dialogFixture(),promise=x.dialog.open(),win=x.windows[0];
- assert.equal(x.partitionNames.length,1);assert.equal(win.options.modal,true);
+ assert.equal(x.partitionNames.length,1);assert.equal(win.options.modal,false);
  assert.equal(win.options.webPreferences.session,x.isolated);
  for(const [k,v] of Object.entries({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,devTools:false}))assert.equal(win.options.webPreferences[k],v);
  assert.equal(win.url,doc);assert.deepEqual(win.openHandler(),{action:"deny"});
@@ -83,7 +83,7 @@ test("game lifecycle has no credential parameter, requires exact frame and expli
 test("navigation fences pending lifecycle; concurrent verify and sign-out denied, unconfirmed revocation stays explicit",async()=>{
  const d=deferred(),x=bridgeFixture({open:()=>d.promise,signOut:async()=>p("revocation_unconfirmed")});
  const pending=x.invoke(ACCOUNT_SIGN_IN);assert.deepEqual(await x.invoke(ACCOUNT_SIGN_OUT),p("busy"));
- assert.equal((await x.invoke(ACCOUNT_STATUS_VERIFY)).phase,"unavailable");
+ assert.equal((await x.invoke(ACCOUNT_STATUS_VERIFY)).phase,"not_checked");
  x.wc.emit("did-start-loading");x.wc.emit("did-stop-loading");d.resolve(p("signed_in_unverified"));assert.deepEqual(await pending,p("outcome_unknown"));
  assert.deepEqual(await x.invoke(ACCOUNT_SIGN_OUT),p("revocation_unconfirmed"));x.bridge.dispose();
 });

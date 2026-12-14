@@ -84,3 +84,9 @@ test("shared composition proposal keeps offline and renderer boundaries explicit
  assert.match(main,/<App accountController=\{accountController\} \/>/);
  assert.doesNotMatch(desktop,/globalThis\.fetch\s*=/);
 });
+
+test("duplicate native verification requests join exactly one in-flight read",async()=>{
+ const d=pending(),x=fixture(()=>d.promise);
+ try{const a=x.invoke(),b=x.invoke();await new Promise(setImmediate);assert.equal(x.counts().calls,1);d.resolve(valid);assert.deepEqual(await a,assurance);assert.deepEqual(await b,assurance);}
+ finally{x.bridge.dispose();}
+});

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { FROST_CLASS, FROST_LAYER_ID, cornerRadius, frostSize, isOverlay, panelBox, samePanels } from "./frostedPanels.js";
+import { FROST_CLASS, FROST_LAYER_ID, cornerRadius, frostSize, isOverlay, frostPanelMode, panelBox, samePanels } from "./frostedPanels.js";
 import { MAP_LAYER_ORDER } from "./mapLayerOrder.js";
 
 const canvas = { left: 0, top: 0, width: 384, height: 755 };
@@ -56,3 +56,5 @@ test("the small copy is never empty", () => {
   assert.deepEqual(frostSize(384, 755), [48, 95]);
   assert.deepEqual(frostSize(1, 1), [1, 1]);
 });
+
+test("explicit alpha and map modes never use the legacy tall-overlay blur fallback",()=>{const rect={height:900};assert.equal(frostPanelMode("alpha",rect),"skip");assert.equal(frostPanelMode("map",rect),"map");assert.equal(frostPanelMode(undefined,rect),"overlay");assert.equal(frostPanelMode(undefined,{height:35}),"legacy");});

@@ -1,0 +1,178 @@
+// Production /10 worker. Fixed entry, no renderer, no general request API.
+// The exact admission receipt and package root are supplied only by the
+// reviewed native entrypoint. This is a trusted lane, not an OS sandbox.
+import {parentPort,workerData,isMainThread} from "node:worker_threads";
+import path from "node:path";
+import fs from "node:fs";
+import {pathToFileURL} from "node:url";
+import {createHash} from "node:crypto";
+import {bindAuthLaneCustody} from "./erafieldAuthLaneCustody.mjs";
+import {claimConnectedProfile,createLocalAuthDiagnosticSink,connectedProfileBinding} from "./erafieldConnectedHost.mjs";
+import {verifyTrustedRuntime} from "./erafieldConnectedRuntimeVerification.mjs";
+import {installConnectedMainProcessGuard,createConnectedRequestClassifier} from "./erafieldConnectedMainGuard.mjs";
+import {createRememberedSessionVault} from "./erafieldRememberedSessionVault.mjs";
+import {createAuthPreference} from "./erafieldAuthPreference.mjs";
+import {validLaneCall,validLaneReply,laneUnavailable} from "./erafieldAuthLaneProtocol.mjs";
+import {createNativePublicCatalogueTransport} from "../server/erafieldNativePublicCatalogueTransport.js";
+import aclModule from "./erafieldWindowsProfileAcl.cjs";
+const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const demand=v=>{if(!v)throw Error("AUTH_LANE_UNAVAILABLE");};
+demand(!isMainThread&&parentPort&&exact(workerData,["epoch","state","proofPort","cryptoPort","ownerEpoch","appData","paths","profileId","profileBinding","cancelState","helperFile","stage","flags","publishableKey"]));
+const {epoch,state,proofPort,cryptoPort,ownerEpoch,appData,paths,profileId,profileBinding,cancelState,helperFile,stage,flags,publishableKey}=workerData;
+demand(/^[a-f0-9]{32}$/.test(ownerEpoch)&&exact(flags,["recoveryEnabled","socialProviders"])&&typeof flags.recoveryEnabled==="boolean"&&flags.socialProviders.join(",")==="google,discord"&&paths.root===path.join(appData,"erafield-private-desktop")&&paths.data===path.join(paths.root,"server","data"));
+demand(typeof profileBinding==="string"&&/^[a-f0-9]{64}$/.test(profileBinding)&&cancelState instanceof SharedArrayBuffer&&cancelState.byteLength===4);
+ const cancelled=new Int32Array(cancelState);
+ const lane=bindAuthLaneCustody({epoch,state,proofPort,cryptoPort}),acl=aclModule.createWindowsProfileAclVerifier({appData,systemRoot:process.env.SystemRoot,rememberedSession:true,helperFile});
+let custody,runtime,catalogue,diag,unsubscribe,closed=false,ready=false,closing=false,classification=()=>"deny",last=0,sequence=0,activeSocial=null,opening=null,started=false,starting=null,pref=null,queued=false,stopping=null;
+const pending=new Map(),catalogueSignals=new Map();
+const marker=path.join(paths.root,".erafield-profile.json");
+function markerIdentity(){const s=fs.lstatSync(marker);demand(s.isFile()&&!s.isSymbolicLink()&&s.nlink===1&&s.size<=4096&&path.relative(fs.realpathSync.native(marker),marker)==="");const bytes=fs.readFileSync(marker),x=JSON.parse(bytes);demand(x.application==="io.github.erafield.erafield"&&x.purpose==="private-desktop"&&x.version===1);return [s.dev,s.ino,createHash("sha256").update(bytes).digest("hex")].join(":");}
+let originalMarker;
+const owns=()=>{try{return !closed&&profileBinding===connectedProfileBinding(paths)&&originalMarker===markerIdentity()&&custody?.owns({root:paths.data,profileId})===true&&lane.assertOwner()===true;}catch{return false;}};
+installConnectedMainProcessGuard({classify:(...args)=>{const k=classification(...args);return k==="ordinary-provider"?"deny":k;},matchAclInvocation:acl.matchesInvocation,assertCommunityCustody:owns,assertDispatch:(url,options,kind)=>{if(options?.signal?.aborted!==false)return false;if(activeSocial&&socialCancelled(activeSocial)&&kind!=="community-catalogue"&&!(kind==="community-auth"&&options.method==="POST"&&url.pathname==="/auth/v1/logout"&&url.search==="?scope=local"))return false;return true;}});
+function post(v){if(!closed)parentPort.postMessage({ownerEpoch,...v});}
+function snapshot(){
+ if(!ready||closed||closing)return;
+ if(!owns()){post({type:"custodyLost"});void stop();return;}
+ const s=runtime.accountRuntime.getLifecycleSnapshot();
+ // The trusted owner may publish its settled proof before the native
+ // preference transaction returns. Do not expose that intermediate state.
+ if(s.phase==="verified"&&exclusiveOperation&&["signInChosen","signIn","signInSocialChosen","signInSocial","finishChosenSignIn"].includes(exclusiveOperation.method))return;
+ post({type:"snapshot",sequence:++sequence,snapshot:s});
+}
+const socialCancelled=s=>s.cancelled||Atomics.load(cancelled,0)===s.id;
+function signal(){if(queued||closed||closing)return;queued=true;queueMicrotask(()=>{queued=false;try{snapshot();}catch{void stop();}});}
+async function openBrowser(url){
+ const current=activeSocial;
+ demand(current&&!socialCancelled(current)&&owns()&&!socialCancelled(current)&&!opening&&typeof url==="string"&&url.length<=4096);
+ return await new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{opening=null;reject(Error("AUTH_BROWSER_UNAVAILABLE"));},10000);
+  opening={id:current.id,resolve,reject,timer};post({type:"browser",id:current.id,url});
+ });
+}
+function denyBrowser(){if(opening){const p=opening;opening=null;clearTimeout(p.timer);p.reject(Error("AUTH_BROWSER_UNAVAILABLE"));}}
+async function shutdown(){
+ if(closed)return false;
+ let confirmed=true;denyBrowser();
+ try{
+  const a=runtime?.accountRuntime;
+  if(a&&owns()){
+   if(flags.recoveryEnabled){const s=a.recoveryStatus();if(["verification_unconfirmed","reset_unconfirmed","revocation_unconfirmed"].includes(s?.phase))confirmed=false;else if(["requesting","check_email","verifying","recovery_ready","updating","revoking"].includes(s?.phase)){const v=await a.cancelRecovery();if(!["cancelled","expired","password_reset_sign_in_required"].includes(v?.phase))confirmed=false;}}
+   const v=await a.cancelSocial();if(v?.phase==="revocation_unconfirmed")confirmed=false;
+  }else if(a)confirmed=false;
+ }catch{confirmed=false;}
+ try{unsubscribe?.();catalogue?.dispose();await runtime?.dispose();await diag?.close();}catch{confirmed=false;}
+ custody?.dispose();return confirmed;
+}
+async function initialize(){
+ if(started)return true;if(starting)return starting;
+ const p=pref.read();if(p.phase==="unavailable")return false;
+ starting=(async()=>{await runtime.accountRuntime.initializePersistence({rememberOnFutureSignIn:p.remember});started=true;signal();return true;})();
+ try{return await starting;}finally{starting=null;}
+}
+// Trusted chosen admission owns volatile intent and vault clear. Commit the
+// nonsecret future-sign-in preference only on an accepted chosen operation.
+// Rejects and cancellations never change disk. Commit failure is uncertainty,
+// not a second provider/vault operation. A crash before commit is conservative:
+// unchecked login never writes a vault; checked login after old opt-out may
+// lose persistence but cannot gain authority.
+const chosenAccepted=new Set(["signed_in_unverified","signed_in_session_only","profile_required","profile_unconfirmed"]);
+async function chosen(a,method,args,remember,marker=null){
+ if(!owns()||!started||starting||typeof remember!=="boolean")return laneUnavailable();
+ const before=pref.read();if(before.phase==="unavailable")return laneUnavailable();
+ if(marker&&socialCancelled(marker))return {phase:"cancelled"};
+ const result=await (marker?a[method](...args,remember,()=>socialCancelled(marker)):a[method](...args,remember));
+ if(!chosenAccepted.has(result?.phase)&&!(remember===false&&result?.phase==="storage_unavailable"))return result;
+ if(closing||!owns()||!pref.write(remember))return {phase:"outcome_unknown"};
+ return result;
+}
+// Reserve the native transaction before any preference or vault side effect.
+// Cancellation, shutdown and read-only custody remain independently routable.
+let exclusiveOperation=null;
+const exclusiveMethods=new Set(["signInChosen","signIn","signInSocialChosen","signInSocial","signUp","verifySignupEmail","completeProfile","signOut","rememberSession","forgetRememberedSession","restoreRememberedSession","renameAccount","finishChosenSignIn","profileStatus","requestRecovery","verifyRecoveryCode","setRecoveredPassword"]);
+async function run(id,method,args){
+ if(!exclusiveMethods.has(method)){
+  if(exclusiveOperation!==null&&method==="reconcilePresentation")return null;
+  if(exclusiveOperation!==null&&["workshopAction","workshopReviews"].includes(method))return {phase:"busy"};
+  return runOperation(id,method,args);
+ }
+ if(exclusiveOperation!==null)return {phase:"busy"};
+ if(!started||starting)return laneUnavailable();
+ const ticket={id,method};exclusiveOperation=ticket;
+ try{return await runOperation(id,method,args);}finally{if(exclusiveOperation===ticket)exclusiveOperation=null;}
+}
+async function runOperation(id,method,args){
+ if(method==="shutdown"){closing=true;return await shutdown();}
+ if(!owns()){post({type:"custodyLost"});void stop();return method==="assertCustody"||method==="startPersistence"?false:method==="catalogue"?null:laneUnavailable();}
+ const a=runtime.accountRuntime;
+ if(method==="assertCustody")return true;
+ if(method==="startPersistence")return await initialize();
+ if(method==="getRememberPreference")return pref.read();
+ if(method==="verify")return await a.sessionClient.verify();
+ if(method==="readPresentationDetails"){const r=await a.readPresentationDetails(args[0]),s=a.getLifecycleSnapshot();return r.lifecycleGeneration===s.lifecycleGeneration&&r.credentialGeneration===s.credentialGeneration?r:{lifecycleGeneration:s.lifecycleGeneration,credentialGeneration:s.credentialGeneration,detail:laneUnavailable()};}
+ if(method==="invalidateCommunityLifecycle"){a.invalidateCommunityLifecycle();return null;}
+ if(method==="reconcilePresentation"){await a.reconcilePresentation(args[0]);return null;}
+ if(method==="catalogue"){
+  const ac=new AbortController();catalogueSignals.set(id,ac);
+  try{const req=new Request("https://api.erafield.net"+args[0],{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",headers:{accept:"application/json"},signal:ac.signal}),r=await catalogue.request(req),body=new Uint8Array(await r.arrayBuffer());return {status:r.status,body};}finally{catalogueSignals.delete(id);}
+ }
+ if(method==="cancelSocial"){if(activeSocial)activeSocial.cancelled=true;denyBrowser();return await a.cancelSocial();}
+ if(method==="signInSocialChosen"||method==="signInSocial"){
+  if(activeSocial)return {phase:"busy"};
+  const marker={id,cancelled:false};activeSocial=marker;
+  try{return await chosen(a,"signInSocialChosen",[args[0]],method==="signInSocialChosen"?args[1]:false,marker);}
+  finally{activeSocial=null;denyBrowser();}
+ }
+ if(method==="signInChosen"||method==="signIn")return await chosen(a,"signInChosen",args.slice(0,3),method==="signInChosen"?args[3]:false);
+ if(method==="rememberSession"||method==="forgetRememberedSession"){
+  if(pref.read().phase==="unavailable")return {phase:"storage_unavailable"};
+  const r=await a[method]();
+  // Explicit opt-out is recorded even if the clear fails, so startup retries.
+  // Busy/invalid/unavailable operations cannot change the disk preference.
+  if((method==="rememberSession"&&r?.phase==="remembered"||method==="forgetRememberedSession"&&["forgotten","storage_unavailable"].includes(r?.phase))&&(!owns()||closing||!pref.write(method==="rememberSession")))return {phase:"storage_unavailable"};
+  return r;
+ }
+ if(method==="workshopAction"){const v=workshopContract.actionInput(args[0]);return await a.workshopAction(v);}
+ if(method==="workshopReviews")return await a.workshopReviews(args[0]); // runtime validates exact review query
+ return await a[method](...args);
+}
+let workshopContract;
+async function boot(){
+ demand(lane.assertOwner()&&acl.preflight()&&connectedProfileBinding(paths)===profileBinding);originalMarker=markerIdentity();
+ const verified=verifyTrustedRuntime(stage),imp=p=>import(pathToFileURL(path.join(verified.root,p)).href);
+ custody=claimConnectedProfile({app:{hasSingleInstanceLock:lane.assertOwner,getPath:k=>k==="userData"?paths.root:null},paths,assertPrivateAcl:acl.assertPrivateAcl,attachOnly:true,expectedProfileId:profileId});
+ demand(owns());
+ const {communityLifecycleRoute}=await imp("api/nativeLifecycleRoutePolicy.mjs");
+ classification=createConnectedRequestClassifier({mode:"community-read",publishableKey,productionAccounts:true,recoveryEnabled:flags.recoveryEnabled,socialEnabled:true,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false});
+ workshopContract=await imp("api/workshopLifecycleContract.mjs");
+ const {createConnectedAccountRuntime}=await imp("client/connectedContentRuntime.mjs"),{createClient}=await imp("node_modules/@supabase/supabase-js/dist/index.mjs");
+ const directory=path.dirname(custody.journalRoot),vault=createRememberedSessionVault({directory,profileId,safeStorage:lane.safeStorage,assertCustody:owns,assertPrivateFile:acl.assertPrivateFile,asyncCrypto:true});
+ pref=createAuthPreference({directory,profileId,assertCustody:owns});diag=createLocalAuthDiagnosticSink(directory);
+ catalogue=createNativePublicCatalogueTransport();
+ runtime=createConnectedAccountRuntime({publishableKey,createClient,assertCustody:owns,productionAccounts:true,accountManagement:true,workshopLifecycle:true,savedScenarios:true,staffModeration:false,sessionVault:vault,socialProviders:flags.socialProviders,openBrowser,recoveryEnabled:flags.recoveryEnabled,diagnosticSink:diag.emit});
+ demand(["initializePersistence","reconcilePresentation","getLifecycleSnapshot","readPresentationDetails","subscribeLifecycleChange","signInChosen","signInSocialChosen","finishChosenSignIn"].every(k=>typeof runtime.accountRuntime[k]==="function"));
+ unsubscribe=runtime.accountRuntime.subscribeLifecycleChange(signal);ready=true;post({type:"ready"});snapshot();
+}
+parentPort.on("message",m=>{
+ if(closed)return;
+ if(m?.ownerEpoch!==ownerEpoch){void stop();return;}
+ if(m.type==="browserResult"&&exact(m,["ownerEpoch","type","id","ok"])&&opening?.id===m.id&&typeof m.ok==="boolean"){
+  const p=opening;opening=null;clearTimeout(p.timer);if(m.ok&&activeSocial&&!socialCancelled(activeSocial)&&owns()&&!socialCancelled(activeSocial))p.resolve();else p.reject(Error("AUTH_BROWSER_UNAVAILABLE"));return;
+ }
+ if(m.type==="cancelCatalogue"&&exact(m,["ownerEpoch","type","id"])&&Number.isSafeInteger(m.id)){catalogueSignals.get(m.id)?.abort();return;}
+ if(!ready||closing||!exact(m,["ownerEpoch","type","id","method","args"])||m.type!=="call"||!Number.isSafeInteger(m.id)||m.id!==last+1||pending.size>=16||!validLaneCall(m.method,m.args,flags)){void stop();return;}
+ last=m.id;const {id,method,args}=m;pending.set(id,method);
+ void (async()=>{
+  let v;try{v=await run(id,method,args);if(v===undefined)v=null;}catch{v=method==="assertCustody"||method==="startPersistence"||method==="shutdown"?false:method==="catalogue"?null:laneUnavailable();}
+  pending.delete(id);
+  if(closed)return;
+  if(method==="catalogue"&&v===null){post({type:"failure",id});return;}
+  if(!validLaneReply(method,v)){post({type:"failure",id});return;}
+  if(method!=="shutdown"&&method!=="catalogue"&&method!=="assertCustody"&&method!=="getRememberPreference")try{snapshot();}catch{void stop();return;}
+  post({type:"result",id,value:v});
+  if(method==="shutdown"){closed=true;/* Await main revocation/confirmed exit, not a racing port close. */}
+
+ })();
+});
+function stop(){if(closed)return Promise.resolve();if(stopping)return stopping;closing=true;stopping=Promise.resolve().then(async()=>{try{await shutdown();}catch{}closed=true;lane.dispose();parentPort.close();});return stopping;}
+void boot().catch(()=>{try{post({type:"bootFailed"});}finally{void stop();}});

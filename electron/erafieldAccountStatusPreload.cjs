@@ -6,6 +6,7 @@ if(process.isMainFrame){
  let active=null;
  contextBridge.exposeInMainWorld("erafieldAccountStatus",Object.freeze({
   verify:()=>ipcRenderer.invoke(verifyChannel),
+  ...(Array.isArray(process.argv)&&process.argv.includes("--erafield-account-event-presentation")?{read:()=>ipcRenderer.invoke("erafield:account-status:read")}:{}),
   subscribeSessionChange(listener){
    if(typeof listener!=="function"||active!==null)throw Error("ACCOUNT_STATUS_SUBSCRIPTION_UNAVAILABLE");
    const relay=()=>{try{listener();}catch{}};

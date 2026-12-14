@@ -1,0 +1,168 @@
+// Native /10 host. A single fixed trusted worker owns every account and
+// catalogue transport. The local game loop never performs recurring ACL,
+// SDK, vault or account network work. No renderer-facing worker handle.
+import {Worker} from "node:worker_threads";
+import path from "node:path";
+import {createAuthLaneCustody} from "./erafieldAuthLaneCustody.mjs";
+import {createAuthLaneOwnerFence} from "./erafieldAuthLaneOwnerFence.mjs";
+import {validLaneCall,validLaneReply,laneUnavailable} from "./erafieldAuthLaneProtocol.mjs";
+import {parsePublicCatalogueTarget} from "../server/erafieldPublicCatalogueContract.js";
+const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+const stateUnavailable=()=>Object.freeze({phase:"unavailable",account:null});
+const neutral=()=>Object.freeze({phase:"restoring",assurance:null,presentationEpoch:null,displayName:null,persistence:"restoring",activity:"idle"});
+const unavailableView=()=>Object.freeze({...neutral(),phase:"unavailable",persistence:"unavailable"});
+const socialMethods=new Set(["signInSocial","signInSocialChosen"]);
+const manager=createAuthLaneOwnerFence(); // process-local exclusive owner
+export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profileBinding,stage,helperFile,publishableKey,socialProviders,recoveryEnabled,safeStorage,openExternal,validSocialURL,validateNewPassword,workshopContract,isOnline,onResume,removeResume}={}){
+ if(!app.hasSingleInstanceLock()||app.getPath("userData")!==paths.root||socialProviders?.join(",")!=="google,discord"||typeof recoveryEnabled!=="boolean"||![openExternal,validSocialURL,validateNewPassword,isOnline,onResume,removeResume].every(f=>typeof f==="function")||!workshopContract)throw Error("Invalid connected worker host.");
+ if(typeof profileBinding!=="string"||!/^[a-f0-9]{64}$/.test(profileBinding))throw Error("Invalid profile binding.");
+ const cancelled=new Int32Array(new SharedArrayBuffer(4));
+ const flags=Object.freeze({recoveryEnabled,socialProviders:Object.freeze([...socialProviders])}),owner=manager.reserve();
+ let worker=null,gate=null,ready=false,started=false,starting=null,startupTimer=null,startupRetry=0,localReady=false,closing=false,closed=false,closePromise=null,next=0,bootTimer=null,view=neutral(),state=stateUnavailable(),stateGeneration=null,activeBrowser=null;
+ const pending=new Map(),sessionListeners=new Set(),viewListeners=new Set();
+ const current=()=>!closed&&!closing&&owner.isCurrent()&&gate?.isLive()===true;
+ const notify=set=>{for(const fn of [...set])try{fn();}catch{}};
+ const unavailable=()=>{view=unavailableView();state=stateUnavailable();stateGeneration=null;notify(sessionListeners);notify(viewListeners);};
+ function failPending(){for(const [id,p] of pending){clearTimeout(p.timer);p.removeAbort?.();p.resolve(p.method==="catalogue"?null:p.method==="assertCustody"||p.method==="startPersistence"||p.method==="shutdown"?false:laneUnavailable());pending.delete(id);}}
+ function fence(){
+  if(closed)return;closed=true;ready=false;clearTimeout(bootTimer);clearStartupRetry();activeBrowser=null;gate?.revoke();failPending();unavailable();removeResume(resume);
+  if(worker)void owner.close();else owner.abandonBeforeLaunch();
+ }
+ function send(method,args=[],{signal=null,allowClosing=false}={}){
+  if(!ready||closed||(!allowClosing&&closing)||!owner.isCurrent()||gate?.isLive()!==true||pending.size>=16||next>=0x7ffffffe||!validLaneCall(method,args,flags))return Promise.resolve(method==="catalogue"?null:method==="assertCustody"||method==="startPersistence"||method==="shutdown"?false:laneUnavailable());
+  if(socialMethods.has(method)&&[...pending.values()].some(p=>socialMethods.has(p.method)))return Promise.resolve({phase:"busy"});
+  if(signal?.aborted)return Promise.resolve(null);
+  const id=++next;
+  return new Promise(resolve=>{
+   const timeout=socialMethods.has(method)?180000:method==="shutdown"?12000:method==="startPersistence"?60000:30000;
+   const p={method,args,resolve,timer:null,removeAbort:null,cancelled:false};
+   p.timer=setTimeout(()=>{if(pending.has(id))fence();},timeout);
+   if(signal){const abort=()=>{if(!pending.has(id))return;p.cancelled=true;try{worker.postMessage({ownerEpoch:owner.epoch,type:"cancelCatalogue",id});}catch{fence();}};signal.addEventListener("abort",abort,{once:true});p.removeAbort=()=>signal.removeEventListener("abort",abort);}
+   pending.set(id,p);
+   try{worker.postMessage({ownerEpoch:owner.epoch,type:"call",id,method,args});}catch{fence();}
+  });
+ }
+ function acceptSnapshot(w,m){
+  const nextView=owner.accept(w,{ownerEpoch:m.ownerEpoch,sequence:m.sequence,snapshot:m.snapshot});
+  if(!nextView){fence();return;}
+  const s=m.snapshot,old=state;
+  // Canonical identity is native-only; presentation is the sole game IPC
+  // payload. The worker performs the actual fresh checks on every operation.
+  if(nextView.phase==="verified"&&s.phase==="verified"&&s.account){
+   const key=s.lifecycleGeneration+":"+s.credentialGeneration+":"+JSON.stringify(s.account);
+   if(stateGeneration!==key){stateGeneration=key;state=Object.freeze({phase:"verified",account:Object.freeze({...s.account})});}
+  }else if(state.phase!==nextView.phase||state.account!==null){stateGeneration=null;state=Object.freeze({phase:nextView.phase,account:null});}
+  view=!started&&s.revision===0&&s.phase==="signed_out"?neutral():nextView;
+  if(state!==old)notify(sessionListeners);notify(viewListeners);
+ }
+ async function browser(w,m){
+  const p=pending.get(m.id);
+  if(!current()||!p||!socialMethods.has(p.method)||activeBrowser||!validSocialURL(m.url,flags.socialProviders)||new URL(m.url).searchParams.get("provider")!==p.args[0]){fence();return;}
+  // Exact queued browser request can race cancellation. Deny without killing cleanup.
+  if(p.cancelled)return; // same-port cancel already rejects the worker opening; no stale second reply
+  const marker={id:m.id};activeBrowser=marker;let ok=false;
+  try{if(await send("assertCustody")===true&&current()&&activeBrowser===marker&&!p.cancelled&&pending.get(m.id)===p){await openExternal(m.url);ok=current()&&activeBrowser===marker&&!p.cancelled;}}catch{}
+  if(activeBrowser===marker)activeBrowser=null;
+  if(current()&&pending.get(m.id)===p&&!p.cancelled)try{w.postMessage({ownerEpoch:owner.epoch,type:"browserResult",id:m.id,ok});}catch{fence();}
+ }
+ function receive(w,m){
+  if(w!==worker||closed)return;
+  if(!owner.isCurrent()||gate?.isLive()!==true||m?.ownerEpoch!==owner.epoch){fence();return;}
+  if(m.type==="ready"&&exact(m,["ownerEpoch","type"])&&!ready){ready=true;clearTimeout(bootTimer);notify(viewListeners);resume();return;}
+  if(m.type==="bootFailed"||m.type==="custodyLost"&&exact(m,["ownerEpoch","type"])){fence();return;}
+  if(!ready){fence();return;}
+  if(m.type==="snapshot"&&exact(m,["ownerEpoch","type","sequence","snapshot"])){acceptSnapshot(w,m);return;}
+  if(m.type==="browser"&&exact(m,["ownerEpoch","type","id","url"])){void browser(w,m);return;}
+  const p=pending.get(m.id);
+  if(!p||!(m.type==="result"&&exact(m,["ownerEpoch","type","id","value"])||m.type==="failure"&&exact(m,["ownerEpoch","type","id"]))){fence();return;}
+  if(m.type==="result"&&!validLaneReply(p.method,m.value)){fence();return;}
+  pending.delete(m.id);clearTimeout(p.timer);p.removeAbort?.();
+  const fallback=p.method==="catalogue"?null:p.method==="assertCustody"||p.method==="startPersistence"||p.method==="shutdown"?false:laneUnavailable();
+  if(p.cancelled&&socialMethods.has(p.method)){
+   const settled=m.type==="result"&&["cancelled","denied","expired","revocation_unconfirmed"].includes(m.value?.phase);
+   p.resolve(settled?m.value:Object.freeze({phase:"outcome_unknown"}));return;
+  }
+  p.resolve(p.cancelled||m.type==="failure"?fallback:m.value);
+ }
+ function clearStartupRetry(){if(startupTimer!==null){clearTimeout(startupTimer);startupTimer=null;}}
+ function scheduleOfflineRetry(){
+  if(startupTimer!==null||started||starting||!localReady||!ready||!current())return;
+  // Only test connectivity until the one startup flight can run. No HTTP, SDK,
+  // vault work or periodic reconciliation while known offline.
+  const delay=[5000,15000,30000][Math.min(startupRetry++,2)];
+  startupTimer=setTimeout(()=>{startupTimer=null;void ensurePersistence();},delay);startupTimer.unref?.();
+ }
+ function ensurePersistence(){
+  if(started)return Promise.resolve(true);if(starting)return starting;
+  if(!localReady||!current()||!ready)return Promise.resolve(false);
+  if(!isOnline()){scheduleOfflineRetry();return Promise.resolve(false);}
+  clearStartupRetry();
+  const p=Promise.resolve().then(()=>current()&&isOnline()?send("startPersistence"):false).then(ok=>{
+   if(ok===true&&current()){started=true;startupRetry=0;return true;}
+   if(current()){view=unavailableView();notify(viewListeners);}return false;
+  },()=>false).finally(()=>{if(starting===p)starting=null;if(!started&&current()&&!isOnline())scheduleOfflineRetry();});
+  starting=p;return p;
+ }
+ async function reconcilePresentation(reason){
+  const initialized=started;
+  if(!await ensurePersistence()||!current())return null;
+  // Initialization itself performs the authoritative startup reconciliation.
+  if(!initialized)return null;
+  return send("reconcilePresentation",[reason]);
+ }
+ async function withPersistence(method,args){
+  // Only dialog initialization may await startup. A mutation must not be queued
+  // behind it, where closing its initiating dialog could not cancel dispatch.
+  if(method==="profileStatus"){if(!await ensurePersistence()||!current())return laneUnavailable();}
+  else if(!started||!current())return laneUnavailable();
+  return send(method,args);
+ }
+ function resume(){
+  if(!localReady||!current()||!ready)return;
+  if(!started){void ensurePersistence();return;}
+  if(isOnline())void send("reconcilePresentation",["material_resume"]); // trusted scheduler decides due
+ }
+ function startLocalReady(){
+  if(localReady||closing||closed)return;localReady=true;
+  try{
+   gate=createAuthLaneCustody({app,root:paths.root,profileId,safeStorage});
+   const transfer=gate.transfer(),systemRoot=process.env.SystemRoot??process.env.SYSTEMROOT;
+   worker=new Worker(new URL("./erafieldConnectedAuthWorker.mjs",import.meta.url),{...transfer,workerData:{...transfer.workerData,ownerEpoch:owner.epoch,appData,paths:{root:paths.root,data:paths.data},profileId,profileBinding,cancelState:cancelled.buffer,helperFile,stage,flags,publishableKey},execArgv:[],env:{SystemRoot:systemRoot,WINDIR:systemRoot,PATH:path.join(systemRoot,"System32")}});
+   owner.bind(worker,gate);const w=worker;w.on("message",m=>receive(w,m));w.on("messageerror",fence);w.once("error",fence);w.once("exit",()=>{if(!closed)fence();});
+   bootTimer=setTimeout(fence,30000);onResume(resume);
+  }catch{fence();}
+ }
+ const cancelPendingSocial=()=>{for(const [id,p] of pending)if(socialMethods.has(p.method)){p.cancelled=true;Atomics.store(cancelled,0,id);}activeBrowser=null;};
+ const cancelSocial=()=>{cancelPendingSocial();return send("cancelSocial");};
+ async function dispose(){
+  if(closePromise)return closePromise;closing=true;clearStartupRetry();cancelPendingSocial();removeResume(resume);
+  closePromise=(async()=>{let drained=!worker;
+   try{if(worker&&ready&&!closed){const r=await send("shutdown",[],{allowClosing:true});drained=r===true;}}catch{}
+   if(worker){gate?.revoke();failPending();unavailable();closed=true;clearTimeout(bootTimer);await owner.close();}
+   else if(!closed){closed=true;owner.abandonBeforeLaunch();}
+   sessionListeners.clear();viewListeners.clear();
+   if(!drained)throw Error("Account lifecycle shutdown could not be confirmed.");
+  })();return closePromise;
+ }
+ const methods=["signIn","signInChosen","signUp","verifySignupEmail","profileStatus","finishChosenSignIn","completeProfile","signOut","signInSocial","signInSocialChosen","getRememberPreference","rememberSession","restoreRememberedSession","forgetRememberedSession","renameAccount",...(recoveryEnabled?["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"]:[])];
+ const accountRuntime=Object.freeze({
+  ...Object.fromEntries(methods.map(k=>[k,(...args)=>k==="getRememberPreference"?send(k,args):withPersistence(k,args)])),signIn:(...args)=>withPersistence("signInChosen",[...args,false]),signInSocial:p=>withPersistence("signInSocialChosen",[p,false]),cancelSocial,
+  sessionClient:Object.freeze({getState:()=>current()?state:stateUnavailable(),verify:()=>send("verify"),invalidate:()=>{}}),
+  getPresentation:()=>current()?view:worker||closed?unavailableView():view,
+  reconcilePresentation,
+  readPresentationDetails:opts=>send("readPresentationDetails",[opts]),
+  subscribePresentation(fn){viewListeners.add(fn);return ()=>viewListeners.delete(fn);},
+  subscribeSessionChange(fn){sessionListeners.add(fn);return ()=>sessionListeners.delete(fn);},
+  dispose
+ });
+ const verifyCustody=()=>send("assertCustody").then(v=>v===true&&current());
+ const invalidate=()=>{if(current())void send("invalidateCommunityLifecycle");};
+ const nativeWorkshop=Object.freeze({workshop:Object.freeze({action:v=>send("workshopAction",[v]),reviews:v=>send("workshopReviews",[v]),invalidate}),staff:null,staffContract:null,workshopContract,savedScenarios:true,assertAdmitted:s=>!closed&&!closing&&app.hasSingleInstanceLock()&&app.getPath("userData")===paths.root&&(s==="workshop"||s==="savedScenarios")});
+ const communityCatalogueTransport=Object.freeze({async request(input){
+  if(!current()||!(input instanceof Request)||input.method!=="GET"||input.credentials!=="omit"||input.redirect!=="error"||input.cache!=="no-store"||input.body||input.signal.aborted||input.headers.get("accept")!=="application/json"||[...input.headers.keys()].some(k=>k!=="accept"))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
+  const u=new URL(input.url);if(u.origin!=="https://api.erafield.net"||u.username||u.password||u.hash)throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
+  const target=u.pathname+u.search;parsePublicCatalogueTarget(target);const r=await send("catalogue",[target],{signal:input.signal});if(!current()||input.signal.aborted||!validLaneReply("catalogue",r))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
+  return new Response(r.body,{status:r.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+ },dispose(){}});
+ return Object.freeze({mode:"community-read",accountRuntime,nativeWorkshop,communityCatalogueTransport,communityContent:null,createCommunityLibrary:null,accountLifecycle:Object.freeze({validateNewPassword,socialProviders:flags.socialProviders,recoveryEnabled}),assertCustody:verifyCustody,asyncCustody:true,startLocalReady,dispose});
+}

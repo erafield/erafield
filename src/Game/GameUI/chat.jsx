@@ -7,6 +7,7 @@ import { dedupeByName, landHolderNames, pickableCountries } from "../../runtime/
 import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import OFFICIAL_COUNTRY_CODES_BY_NAME from "../../runtime/generated/officialCountryAliases.js";
 import ReactDOM from "react-dom";
+import {useAnchoredWorkspace,AnchoredWorkspaceHandles} from "./AnchoredWorkspaceResize.jsx";
 import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } from "../AI/main.jsx";
 import { SharedGameRefusal, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
 import { AgreementsInForce, ProposalBox, ProposeDealButton, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
@@ -4179,6 +4180,9 @@ const ChatPanel = ({ isOpen, onClose, institutionsMode = false, onNavigateInstit
     // thumb-sized (the header trims its padding to give back some of the
     // height that takes), and the panel fits the screen a phone shows (below).
     const isTouch = useTouchPrimary();
+    const workspaceKey=institutionsMode?"institutions":"diplomacy";
+    const workspaceResizable=PRIVATE_BUILD&&!isTouch;
+    const workspaceRef=useAnchoredWorkspace(workspaceKey,workspaceResizable,isOpen);
     // A letter the advisor drafted, waiting for the conversation it belongs to to
     // mount. Tied to a chat id so navigating to a DIFFERENT chat never inherits it.
     const [composerDraft, setComposerDraft]       = useState(null);
@@ -4986,8 +4990,9 @@ const ChatPanel = ({ isOpen, onClose, institutionsMode = false, onNavigateInstit
                 frame), so the two meet with the same 0.5rem gap and never stack.
                 Nothing else is held back: the panel shrinks only once the drawer
                 would really reach it, not the moment the drawer opens. */}
-            <div className={"oh-diplomacy-shell"+(institutionsMode?" oh-institutions-panel":"")} data-oh-bottom-workspace={institutionsMode?"institutions":"diplomacy"} data-ef-institutions={PRIVATE_BUILD&&institutionsMode?"":undefined} data-ef-correspondence={PRIVATE_BUILD ? "" : undefined} inert={PRIVATE_BUILD && !isOpen ? true : undefined} style={{ position: "fixed", bottom: isOpen ? "4.25rem" : "-52rem", left: "0.5rem", width: "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))", height: "min(50rem, calc(100vh - 8rem))", minHeight: "24rem", backgroundColor: "var(--oh-ui-overlay, rgba(24,24,27,0.95))", backdropFilter: "blur(8px)", borderRadius: "16px", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", boxShadow: "-4px 0 24px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.06)", zIndex: 9998, overflow: "hidden", transition: "bottom 0.35s cubic-bezier(0.4,0,0.2,1),opacity 0.35s ease", opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? "auto" : "none", fontFamily: "sans-serif", color: "white", display: "flex", flexDirection: "column",
-                ...(isTouch ? { width: `min(58rem, calc(100vw - 1.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT}))`, height: `min(50rem, calc(${APP_HEIGHT} - 10.25rem - ${SAFE_TOP} - ${SAFE_BOTTOM}))`, minHeight: "10rem" } : {}), ...(PRIVATE_BUILD ? {left:ATLAS_WORKSPACE_LEFT,bottom:isOpen?ATLAS_WORKSPACE_BOTTOM:"-52rem",width:`min(${institutionsMode?"82":"68"}rem, ${ATLAS_WORKSPACE_WIDTH})`,...(institutionsMode?{height:`min(58rem, ${ATLAS_WORKSPACE_MAX_HEIGHT})`}:{}),maxHeight:ATLAS_WORKSPACE_MAX_HEIGHT,minHeight:0,borderRadius:"var(--ef-radius-shell)"} : {}) }}>
+            <div ref={workspaceRef} data-ef-left-panel={PRIVATE_BUILD?workspaceKey:undefined} data-ef-panel-glass={PRIVATE_BUILD?"alpha":undefined} data-ef-resizable={workspaceResizable?"":undefined} className={"oh-diplomacy-shell"+(institutionsMode?" oh-institutions-panel":"")} data-oh-bottom-workspace={institutionsMode?"institutions":"diplomacy"} data-ef-institutions={PRIVATE_BUILD&&institutionsMode?"":undefined} data-ef-correspondence={PRIVATE_BUILD ? "" : undefined} inert={PRIVATE_BUILD && !isOpen ? true : undefined} style={{ position: "fixed", bottom: isOpen ? "4.25rem" : "-52rem", left: "0.5rem", width: "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))", height: "min(50rem, calc(100vh - 8rem))", minHeight: "24rem", backgroundColor: "var(--oh-ui-overlay, rgba(24,24,27,0.95))", backdropFilter: "blur(8px)", borderRadius: "16px", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", boxShadow: "-4px 0 24px rgba(0,0,0,0.4),inset 0 1px 0 rgba(255,255,255,0.06)", zIndex: 9998, overflow: "hidden", transition: "bottom 0.35s cubic-bezier(0.4,0,0.2,1),opacity 0.35s ease", opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? "auto" : "none", fontFamily: "sans-serif", color: "white", display: "flex", flexDirection: "column",
+                ...(isTouch ? { width: `min(58rem, calc(100vw - 1.5rem - ${SAFE_LEFT} - ${SAFE_RIGHT}))`, height: `min(50rem, calc(${APP_HEIGHT} - 10.25rem - ${SAFE_TOP} - ${SAFE_BOTTOM}))`, minHeight: "10rem" } : {}), ...(PRIVATE_BUILD ? {left:ATLAS_WORKSPACE_LEFT,bottom:isOpen?ATLAS_WORKSPACE_BOTTOM:"-52rem",width:`min(${institutionsMode?"82":"68"}rem, ${ATLAS_WORKSPACE_WIDTH})`,...(institutionsMode?{height:`min(58rem, ${ATLAS_WORKSPACE_MAX_HEIGHT})`}:{}),maxHeight:ATLAS_WORKSPACE_MAX_HEIGHT,minHeight:0,borderRadius:"var(--ef-radius-shell)",backdropFilter:"none","--ef-workspace-max-width":ATLAS_WORKSPACE_WIDTH,"--ef-workspace-max-height":ATLAS_WORKSPACE_MAX_HEIGHT} : {}) }}>
+            <AnchoredWorkspaceHandles key={workspaceKey} panelRef={workspaceRef} workspaceKey={workspaceKey} shown={workspaceResizable&&isOpen}/>
 
             {chatsLoadFailed ? (
                 <StorageProblemNotice title="Could not load your conversations." detail="Nothing new is saved until they load." onRetry={retryChatsLoad} retrying={chatsRetrying} retryIcon={<RetryIcon />} />

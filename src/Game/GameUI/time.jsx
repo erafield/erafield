@@ -1,6 +1,7 @@
 /*! Open Historia — portions (defensive date rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./eventsWorkspace.css";
+import {useAnchoredWorkspace,AnchoredWorkspaceHandles} from "./AnchoredWorkspaceResize.jsx";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import HorizonChooser from "./HorizonChooser.jsx";
@@ -977,16 +978,24 @@ const PanelChrome = ({
     eventFooter = null,
 }) => {
     const hasHeaderText = Boolean(eyebrow || title || subtitle);
+    const touch=useTouchPrimary(),workspaceKey=eventMode?"dispatch-"+eventMode:null;
+    const workspaceResizable=Boolean(PRIVATE_BUILD&&eventMode&&!touch);
+    const workspaceRef=useAnchoredWorkspace(workspaceKey,workspaceResizable,isOpen);
 
     return (
         <div
         className={eventMode ? "oh-events-workspace" : horizonDockStyle ? "ef-horizon-panel" : undefined}
+        ref={workspaceRef}
         data-erafield-dispatch={PRIVATE_BUILD && eventMode ? "" : undefined}
+        data-ef-left-panel={PRIVATE_BUILD&&eventMode?"dispatch":undefined}
+        data-ef-panel-glass={PRIVATE_BUILD&&eventMode?"alpha":undefined}
+        data-ef-resizable={workspaceResizable?"":undefined}
         data-reading-mode={eventMode || undefined}
         data-open={eventMode || horizonDockStyle ? isOpen : undefined}
         inert={(eventMode || horizonDockStyle) && !isOpen ? true : undefined}
         style={{
             ...panelSurface,
+            ...(PRIVATE_BUILD&&eventMode?{backdropFilter:"none"}:{}),
             bottom: isOpen ? `calc(4.9rem + ${SAFE_BOTTOM})` : "-34rem",
             display: "flex",
             flexDirection: "column",
@@ -1068,6 +1077,7 @@ const PanelChrome = ({
         {children}
         </div>
         {eventFooter}
+        <AnchoredWorkspaceHandles key={workspaceKey} panelRef={workspaceRef} workspaceKey={workspaceKey} shown={workspaceResizable&&isOpen}/>
         </div>
     );
 };

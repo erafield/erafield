@@ -55,7 +55,7 @@ export function createNativeAccountSignInDialog({BrowserWindow,ipcMain,session,p
     closeWith(response);return response;
    }
    try{
-    win=new BrowserWindow({parent,modal:true,title:brandChannel==="beta"?"erafield Beta | Account":"erafield account",...(icon?{icon}:{}),width:450,height:420,resizable:false,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
+    win=new BrowserWindow({parent,modal:false,title:brandChannel==="beta"?"erafield Beta | Account":"erafield account",...(icon?{icon}:{}),width:450,height:420,resizable:false,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
      webPreferences:{session:isolated,preload:preloadPath,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false,devTools:false}});
     win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
     for(const name of ["will-navigate","will-redirect","will-attach-webview"])win.webContents.on(name,event=>event.preventDefault());

@@ -21,8 +21,8 @@ test("native account status is a separate admitted controller, no identity or se
 });
 test("session changes invalidate late responses and do not claim new identity",async()=>{
  const d=deferred(),x=fixture(()=>d.promise);
- const first=x.c.verify();assert.equal((await x.c.verify()).phase,"checking");x.change();assert.equal(x.c.getSnapshot().phase,"not_checked");
- d.resolve(verified);assert.equal((await first).phase,"not_checked");assert.equal(x.c.getSnapshot().assurance,null);
+ const first=x.c.verify(),joined=x.c.verify();assert.equal(joined,first);x.change();assert.equal(x.c.getSnapshot().phase,"not_checked");
+ d.resolve(verified);assert.equal((await joined).phase,"not_checked");assert.equal((await first).phase,"not_checked");assert.equal(x.c.getSnapshot().assurance,null);
  x.c.dispose();
 });
 test("invalid or private payload cannot become verified state",async()=>{
@@ -77,4 +77,16 @@ test("routine checks retain only the display name while authority remains checki
  next=Promise.resolve(assured);await c.verify();const e=deferred();next=e.promise;const q=c.verify({quiet:true});change();assert.equal(c.getQuietDisplayName(),null);
  e.resolve(assured);assert.equal((await q).phase,"not_checked");assert.equal(c.getQuietDisplayName(),null);
  next=Promise.resolve(assured);await c.verify();const f=deferred();next=f.promise;const r=c.verify();assert.equal(c.getQuietDisplayName(),null);f.resolve(assured);await r;c.dispose();
+});
+
+test("opaque presentation epoch is retained only for an explicitly quiet check",async()=>{
+ const epoch="1".repeat(32),v={phase:"verified",assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:false,username:"AtlasPlayer"},presentationEpoch:epoch};
+ let next=Promise.resolve(v),change;
+ const c=createErafieldAssuranceController({sessionClient:{verify:()=>next,invalidate(){}},subscribeSessionChange(f){change=f;return ()=>{};}});
+ await c.verify();assert.equal(c.getPresentationEpoch(),epoch);
+ const d=deferred();next=d.promise;const p=c.verify({quiet:true}),joined=c.verify();assert.equal(p,joined);assert.equal(c.getSnapshot().assurance,null);assert.equal(c.getPresentationEpoch(),epoch);
+ d.resolve(v);await p;assert.equal(c.getPresentationEpoch(),epoch);
+ change();assert.equal(c.getPresentationEpoch(),null);
+ next=Promise.resolve({...v,presentationEpoch:"invalid"});assert.equal((await c.verify()).phase,"unavailable");
+ next=Promise.resolve({...v,assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:false}});assert.equal((await c.verify()).phase,"unavailable");c.dispose();
 });

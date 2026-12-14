@@ -4,7 +4,7 @@ export const FROST_LAYER_ID = "interface-frost";
 // On the page's root while the map paints the glass: styles.css then turns the browser's blur off.
 export const FROST_CLASS = "oh-map-frost";
 // Every panel of glass reads this one setting, in its own inline style.
-export const FROST_PANELS = '[style*="--oh-hud-blur"]';
+export const FROST_PANELS = '[style*="--oh-hud-blur"], [data-ef-panel-glass="map"]';
 
 // How much smaller than the map the blurred copy is, and how far apart its taps are: together about the panels' 14px.
 const SCALE = 8;
@@ -15,6 +15,9 @@ const SATURATION = 1.18;
 // Menus and drawers cover the interface, which only the browser can blur. The map stands still behind them, so it costs nothing.
 const OVERLAY_HEIGHT = 120;
 export const isOverlay = (rect) => rect.height > OVERLAY_HEIGHT;
+// Explicit erafield panel ownership supersedes the inherited height heuristic.
+// Alpha mode has no frost work; map mode is opt-in and never uses browser blur.
+export const frostPanelMode=(explicit,rect)=>explicit==="alpha"?"skip":explicit==="map"?"map":isOverlay(rect)?"overlay":"legacy";
 
 export const frostSize = (width, height) => [Math.max(1, Math.ceil(width / SCALE)), Math.max(1, Math.ceil(height / SCALE))];
 

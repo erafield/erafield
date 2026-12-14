@@ -416,7 +416,7 @@ import "./atlasLibrary.css";
 const MENU_TABS = Object.freeze([
   Object.freeze({ id: "games", label: PRIVATE_BUILD ? "Worlds" : "Games" }),
   Object.freeze({ id: "scenarios", label: "Scenarios" }),
-  Object.freeze({ id: "community", label: PRIVATE_BUILD ? "Community Hub" : "Community" }),
+  Object.freeze({ id: "community", label: "Community" }),
   ...(!PRIVATE_BUILD ? [Object.freeze({ id: "lobbies", label: "Lobbies" })] : []),
 ]);
 const MENU_RAIL_WIDTH = "10.5rem";

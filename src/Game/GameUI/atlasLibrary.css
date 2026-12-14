@@ -125,3 +125,5 @@
 .oh-main-menu[data-atlas] .ef-library-cards[data-kind="scenario"][data-mode="list"] .oh-menu-scenario-cover { aspect-ratio:16/9; height:auto; min-height:0; align-self:center; }
 .oh-main-menu[data-atlas] .oh-menu-rail-brand[data-channel="beta"] .oh-menu-rail-name { font-size:.95rem; letter-spacing:-.02em; }
 @media(max-width:850px) { .oh-main-menu[data-atlas] .oh-menu-recent-card { grid-template-columns:minmax(0,1fr); max-width:29rem; } .oh-main-menu[data-atlas] .oh-menu-recent-card .oh-menu-scenario-cover { border-radius:var(--ef-radius) var(--ef-radius) 0 0; } }
+
+.oh-main-menu[data-atlas] .oh-menu-header-actions { margin-left:auto; justify-content:flex-end; }

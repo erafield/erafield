@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Scenario-wide warfare rules; all edits belong to the shared scenario form. */
 import React,{useState} from "react";
 import {uiString} from "../../runtime/translator.js";
@@ -51,7 +52,7 @@ function Toggle({label,description,on,disabled,onChange,children,hint}){
 function Outcomes({value,settings,onChange,countries,flags,busy}){
  const [winner,setWinner]=useState(""),[loser,setLoser]=useState("");
  const rules=settings.outcomes??[],next=appendDesignerWarOutcome(value,winner,loser);
- return <details className="oh-military-card oh-war-outcomes"><summary><span><strong>Scripted outcomes</strong><small>{rules.length===0?"No configured outcome preferences.":uiString("{{count}} configured outcomes",{count:rules.length})}</small></span><span className="oh-war-disclosure" aria-hidden="true">⌄</span></summary>
+ return <details className="oh-military-card oh-war-outcomes"><summary><span><strong>Scripted outcomes</strong><small>{rules.length===0?"No configured outcome preferences.":uiString("{{count}} configured outcomes",{count:rules.length})}</small></span><DisclosureChevron className="oh-war-disclosure"/></summary>
  <p>These preferences affect AI commanders, not the result of a war. The intended losing side uses a weaker commander only when no player controls it. Either side can still win.</p>
  <div className="oh-war-outcome-list">{rules.map((rule,i)=><div className="oh-war-outcome-row" key={rule.winner+"|"+rule.loser}><strong data-no-translate>{rule.winner}</strong><small>is meant to beat</small><strong data-no-translate>{rule.loser}</strong><button type="button" disabled={busy} onClick={()=>onChange(withoutWarOutcome(value,i))}>Remove</button></div>)}</div>
  <div className="oh-war-outcome-add"><CountryPicker label="Country meant to win" value={winner} onChange={setWinner} countries={countries} flags={flags} disabled={busy}/><span>is meant to beat</span><CountryPicker label="Country meant to lose" value={loser} onChange={setLoser} countries={countries} flags={flags} disabled={busy}/><button type="button" disabled={busy||next===value||rules.length>=WAR_OUTCOMES_MOST} onClick={()=>{onChange(next);setWinner("");setLoser("");}}>Add</button></div>

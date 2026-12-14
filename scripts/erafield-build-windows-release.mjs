@@ -88,6 +88,7 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  if(ad.communityLifecycle)refs["community-lifecycle-evidence.json"]=ad.communityLifecycle.evidenceSha256;
  if(ad.mode==="production-full"){refs["content-policy-review.json"]=ad.contentPolicyReviewSha256;need(sha(member("electron/erafieldProductionContentPolicy.mjs"))===ad.contentPolicySha256,"Content policy source pin mismatch");}
  for(const [f,h] of Object.entries(refs))need(sha(small(path.join(res,f),2_000_000))===h,"Admission evidence mismatch: "+f);
+ need(small(path.join(res,"verify-profile-acl.exe"),65536).equals(sourceBytes("build-erafield/verify-profile-acl.exe",reviewedCommit)),"Profile ACL helper differs from reviewed source");
  const runtime=verifyTrustedRuntime({root:path.join(res,"trusted-runtime-stage"),receiptPath:path.join(res,"trusted-stage-receipt.json"),receiptSha256:ad.runtimeReceiptSha256,inventorySha256:ad.runtimeInventorySha256});
  const closure=JSON.parse(sourceBytes("community-services/trusted-runtime-closure.json",reviewedCommit)),runtimeReceipt=JSON.parse(small(path.join(res,"trusted-stage-receipt.json"),2_000_000));
  need(closure.schema==="erafield-trusted-runtime-closure/1"&&closure.sourceClosureInventory===runtime.inventorySha256&&JSON.stringify(closure.rows)===JSON.stringify(runtimeReceipt.rows),"Trusted runtime differs from reviewed source closure");

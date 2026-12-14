@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 import {useBackdropDismiss} from "../../runtime/useBackdropDismiss.js";
 /*! Open Historia — national stats pane © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -716,7 +717,7 @@ const DiplomaticRelationRow = ({ relation, expanded, onToggle, onPick }) => {
                     {hasScore && <RelationMeter score={relation.score} tone={tone} />}
                 </span>
                 <span style={{ ...statusBadgeStyle(tone), justifyContent: "center", minWidth: "3.9rem" }}>{hasScore ? prettyToken(relation.displayStatus) : "Unrated"}</span>
-                <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.45)", flexShrink: 0, fontSize: "0.8rem", transform: expanded ? "rotate(180deg)" : "none" }}>⌄</span>
+                <DisclosureChevron direction={expanded?"up":"down"} style={{color:"rgba(255,255,255,0.45)"}}/>
             </button>
             {expanded && (
                 <div className="oh-country-relation-detail" style={{ background: "rgba(0,0,0,0.14)", padding: "0.55rem 0.7rem 0.65rem" }}>

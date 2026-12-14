@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 import React, { useState } from "react";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { directoryMatches } from "./councilDirectory.js";
@@ -175,7 +176,7 @@ export default function AdvisorRecipients({
         <button type="button" className="oh-advisor-recipient-trigger" aria-expanded={expanded} onClick={() => setExpanded((old) => !old)}>
           <span className="oh-advisor-recipient-trigger-name">{PRIVATE_BUILD && expanded ? "Recipient directory" : selectedGroup?.name || (selected ? selected.name : chiefName)}</span>
           {(selected?.archived || selectedGroup?.archived) && <span style={subtle}>(retired)</span>}
-          <span className="oh-advisor-recipient-chevron" aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+          <DisclosureChevron className="oh-advisor-recipient-chevron" direction={expanded?"up":"down"}/>
         </button>
         <button type="button" className="oh-advisor-add-contact" disabled={busy || saving} onClick={() => openGroupEditor()} title="Convene multiple advisors with independent voices" aria-label="Create advisor group">+ Group</button>
         <button type="button" className="oh-advisor-add-contact" disabled={busy || saving} onClick={() => openEditor()} title="Add an official or advisor" aria-label="Add advisor recipient">+ Contact</button>

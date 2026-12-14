@@ -35,17 +35,19 @@ export function createErafieldAssuranceController(options){
 }
 function createController({sessionClient,subscribeSessionChange}={},projection){
  if(typeof sessionClient?.verify!=="function"||typeof sessionClient?.invalidate!=="function"||typeof subscribeSessionChange!=="function")throw Error("INVALID_ACCOUNT_CONTROLLER");
- let current=state("not_checked"),generation=0,disposed=false,unsubscribe;
+ let current=state("not_checked"),generation=0,disposed=false,unsubscribe,quietDisplayName=null;
  const listeners=new Set();
- const emit=v=>{current=v;for(const listener of [...listeners])try{listener();}catch{/* Presentation must not affect authority. */}return current;};
+ const emit=v=>{if(v.phase!=="checking")quietDisplayName=null;current=v;for(const listener of [...listeners])try{listener();}catch{/* Presentation must not affect authority. */}return current;};
  const invalidate=()=>{
   generation++;
   try{sessionClient.invalidate();}catch{return emit(state("unavailable"));}
   return emit(state("not_checked"));
  };
- async function verify(){
+ async function verify({quiet=false}={}){
   if(disposed||current.phase==="checking")return current;
   const mine=++generation;
+  // Presentation only. Never preserve assurance, entitlement or an identity after invalidation.
+  quietDisplayName=quiet===true&&current.phase==="verified"&&current.assurance.emailVerified&&current.assurance.profileComplete?current.assurance.username??null:null;
   emit(state("checking"));
   if(disposed||mine!==generation)return current;
   let v;
@@ -58,6 +60,7 @@ function createController({sessionClient,subscribeSessionChange}={},projection){
  if(typeof unsubscribe!=="function")throw Error("INVALID_ACCOUNT_SUBSCRIPTION");
  const result=Object.freeze({
   getSnapshot:()=>current,
+  getQuietDisplayName:()=>current.phase==="checking"?quietDisplayName:null,
   subscribe(listener){if(disposed||typeof listener!=="function")return ()=>{};listeners.add(listener);return ()=>listeners.delete(listener);},
   verify,
   dispose(){if(disposed)return;disposed=true;invalidate();try{unsubscribe();}finally{listeners.clear();admitted.delete(result);}}

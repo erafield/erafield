@@ -36,8 +36,8 @@ export function createOrdinaryWorkshopHost({ownerEpoch,assertCurrent,timeoutMs=1
  }
  return Object.freeze({transfer(){if(issued||closed)throw Error("WORKSHOP_LANE_CLOSED");issued=true;return {port:port2,transferList:[port2]};},fetch:(v,f)=>call("fetch",v,null,f),list:(owner,f)=>call("list",owner,null,f),publish:(ownerId,metadata,bytes,f)=>call("publish",{ownerId,metadata},bytes,f),retry:(ownerId,requestId,f)=>call("retry",{ownerId,requestId},null,f),check:(ownerId,requestId,f)=>call("check",{ownerId,requestId},null,f),dispose:close});
 }
-export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,assertCustody,canWrite}){
- if(!(port instanceof MessagePort)||!/^[a-f0-9]{32}$/.test(ownerEpoch)||![getAccountState,assertCustody,canWrite].every(f=>typeof f==="function")||!["stageWorkshop","takeArchive","stageUpload","listOperations","reserve","upload","reconcile","checkAttempt"].every(k=>typeof content?.[k]==="function"))throw Error("INVALID_WORKSHOP_LANE");
+export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,assertCustody,canWrite,canList=canWrite}){
+ if(!(port instanceof MessagePort)||!/^[a-f0-9]{32}$/.test(ownerEpoch)||![getAccountState,assertCustody,canWrite,canList].every(f=>typeof f==="function")||!["stageWorkshop","takeArchive","stageUpload","listOperations","reserve","upload","reconcile","checkAttempt"].every(k=>typeof content?.[k]==="function"))throw Error("INVALID_WORKSHOP_LANE");
  let closed=false,busy=false,privateBusy=false,last=0;
  const owns=()=>!closed&&live(assertCustody);
  function close(){if(closed)return;closed=true;port.close();}
@@ -50,7 +50,7 @@ export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,a
    if(!owns()||!v||!Buffer.isBuffer(v.bytes)||v.bytes.length!==m.input.packageBytes||hash(v.bytes)!==m.input.sha256||v.receipt?.sha256!==m.input.sha256)return phase("selection_changed");
    return {phase:"verified_bytes",bytes:new Uint8Array(v.bytes).buffer};
   }
-  const owner=m.kind==="list"?m.input:m.input.ownerId,selected=getAccountState(),current=()=>owns()&&live(canWrite)&&getAccountState()===selected;
+  const owner=m.kind==="list"?m.input:m.input.ownerId,selected=getAccountState(),current=()=>owns()&&live(m.kind==="list"?canList:canWrite)&&getAccountState()===selected;
   if(selected?.phase!=="verified"||selected.account?.accountId!==owner)return phase("sign_in_required");
   if(!current())return phase("busy");
   const list=async()=>{const r=await content.listOperations();return current()?r:phase("session_changed");};

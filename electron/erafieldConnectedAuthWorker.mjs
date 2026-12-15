@@ -102,10 +102,31 @@ async function run(id,method,args){
   if(exclusiveOperation!==null&&["workshopAction","workshopReviews"].includes(method))return {phase:"busy"};
   return runOperation(id,method,args);
  }
- if(exclusiveOperation!==null||ordinaryControl?.isMutationBusy())return {phase:"busy"};
+ if(exclusiveOperation!==null||ordinaryControl?.isMutationBusy()){
+  if(method==="signOut")ordinaryControl?.cancelWaiting?.();
+  return {phase:"busy"};
+ }
  if(!started||starting)return laneUnavailable();
- const ticket={id,method};exclusiveOperation=ticket;
- try{return await runOperation(id,method,args);}finally{if(exclusiveOperation===ticket)exclusiveOperation=null;}
+ let release;const drained=new Promise(resolve=>{release=resolve;});
+ const drainable=method==="workshopReviews"||method==="workshopAction"&&["ownPublications","ownVersions","ownReview","state","savedScenarios"].includes(args[0]?.operation);
+ const ticket={id,method,drainable,drained};exclusiveOperation=ticket;
+ try{return await runOperation(id,method,args);}finally{if(exclusiveOperation===ticket)exclusiveOperation=null;release();}
+}
+// The ordinary lane owns one foreground intent (including its bounded wait).
+// No new exclusive lifecycle call can start while privateBusy is set. Only an
+// already running, classified read may drain; never queue behind a mutation.
+async function waitForWorkshopWrite({signal,current}){
+ if(signal.aborted||!current()||!started||starting||closing||!owns())return "session_changed";
+ const ticket=exclusiveOperation;if(!ticket)return "admitted";
+ if(!ticket.drainable)return "busy";
+ const before=runtime.accountRuntime.getLifecycleSnapshot();
+ const same=()=>{const s=runtime.accountRuntime.getLifecycleSnapshot();return s.phase==="verified"&&before.phase==="verified"&&s.lifecycleGeneration===before.lifecycleGeneration&&s.credentialGeneration===before.credentialGeneration&&s.username===before.username&&JSON.stringify(s.account)===JSON.stringify(before.account);};
+ let timer,onAbort;
+ try{
+  const result=await Promise.race([ticket.drained.then(()=>"admitted"),new Promise(resolve=>{timer=setTimeout(()=>resolve("wait_expired"),25000);onAbort=()=>resolve("session_changed");signal.addEventListener("abort",onAbort,{once:true});if(signal.aborted)onAbort();})]);
+  if(signal.aborted||!current()||!started||starting||closing||!owns()||!same())return "session_changed";
+  return result==="admitted"&&exclusiveOperation!==null?"busy":result;
+ }finally{clearTimeout(timer);if(onAbort)signal.removeEventListener("abort",onAbort);}
 }
 async function runOperation(id,method,args){
  if(method==="shutdown"){closing=true;return await shutdown();}
@@ -159,7 +180,7 @@ async function boot(){
  const options={publishableKey,createClient,assertCustody:owns,productionAccounts:true,accountManagement:true,workshopLifecycle:true,savedScenarios:true,staffModeration:false,sessionVault:vault,socialProviders:flags.socialProviders,openBrowser,recoveryEnabled:flags.recoveryEnabled,diagnosticSink:diag.emit};
  if(ordinaryWorkshopPort!==null){
   runtime=await createConnectedContentRuntime({...options,restrictedAuth:true,journalRoot:custody.journalRoot,workshopOnly:true,ordinaryWorkshop:true});
-  ordinaryControl=serveOrdinaryWorkshop({port:ordinaryWorkshopPort,ownerEpoch,content:runtime.content,getAccountState:runtime.accountRuntime.sessionClient.getState,assertCustody:()=>!closing&&owns(),canList:()=>started&&!starting&&(!exclusiveOperation||["workshopAction","workshopReviews"].includes(exclusiveOperation.method)),canWrite:()=>started&&!starting&&!exclusiveOperation});
+  ordinaryControl=serveOrdinaryWorkshop({port:ordinaryWorkshopPort,ownerEpoch,content:runtime.content,getAccountState:runtime.accountRuntime.sessionClient.getState,assertCustody:()=>!closing&&owns(),canList:()=>started&&!starting&&(!exclusiveOperation||["workshopAction","workshopReviews"].includes(exclusiveOperation.method)),canWrite:()=>started&&!starting&&!exclusiveOperation,waitForWrite:waitForWorkshopWrite});
  }else if(workshopInstall===null)runtime=createConnectedAccountRuntime(options);
  else{
   const {parseWorkshopDistributionPolicy}=await imp("api/workshopDistributionAdmission.mjs");

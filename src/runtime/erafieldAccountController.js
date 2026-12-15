@@ -40,14 +40,15 @@ export function createErafieldAssuranceController(options){
 // Event-driven native presentation. Signals request a zero-I/O snapshot,
 // never an authoritative verification; explicit user check is separate.
 function projectEventView(v){
- if(!exact(v,["phase","assurance","presentationEpoch","displayName","persistence","activity"])||
+ const fields=["phase","assurance","presentationEpoch","displayName","persistence","activity"],bound=exact(v,[...fields,"securityEpoch"])&&presentationEpoch(v.securityEpoch);
+ if(!(bound||exact(v,fields))||bound&&v.phase!=="verified"||
  !["signed_out","restoring","verified","reconnecting","session_invalid","unavailable"].includes(v.phase)||
  !["session_only","remembered","restoring","opted_out","unavailable"].includes(v.persistence)||
  !["idle","reconciling","refreshing","explicit_operation"].includes(v.activity))return null;
  if(v.phase==="verified"){
   const p=projectAssurance(v.presentationEpoch?{phase:v.phase,assurance:v.assurance,presentationEpoch:v.presentationEpoch}:{phase:v.phase,assurance:v.assurance});
   if(p.phase!=="verified"||v.displayName!==(p.assurance.username??null)||(v.displayName!==null)!==Boolean(v.presentationEpoch))return null;
-  return Object.freeze({...p,displayName:v.displayName,persistence:v.persistence,activity:v.activity});
+  return Object.freeze({...p,...(bound?{securityEpoch:v.securityEpoch}:{}),displayName:v.displayName,persistence:v.persistence,activity:v.activity});
  }
  if(v.assurance!==null||v.presentationEpoch!==null||v.displayName!==null&&(v.phase!=="reconnecting"||!validPresentedUsername(v.displayName)))return null;
  return Object.freeze({...v});
@@ -60,6 +61,9 @@ export function createErafieldEventAssuranceController(bridge){
  const apply=packet=>{
   if(disposed||!exact(packet,["sequence","view"])||!Number.isSafeInteger(packet.sequence)||packet.sequence<=sequence)return current;
   sequence=packet.sequence;const v=projectEventView(packet.view);
+  // Advance delivery ordering even when a native authority-bound view is identical.
+  // Old/unbound verified packets stay conservative; never coalesce them by display alone.
+  if(v?.securityEpoch&&v.securityEpoch===current.securityEpoch&&JSON.stringify(v)===JSON.stringify(current))return current;
   return emit(v??Object.freeze({phase:"unavailable",assurance:null,persistence:"unavailable",activity:"idle"}));
  };
  function refreshPresentation(){

@@ -9,10 +9,10 @@ import {createOrdinaryWorkshopHost,serveOrdinaryWorkshop} from './erafieldOrdina
 const source=fs.readFileSync(new URL('./erafieldConnectedAuthWorker.mjs',import.meta.url),'utf8');
 const start=source.indexOf('let exclusiveOperation=null;'),end=source.indexOf('async function runOperation(',start);
 assert.ok(start>=0&&end>start);
-const canWrite=source.match(/canWrite:(\(\)=>started&&!starting&&!exclusiveOperation)\}/)?.[1];
+const canWrite=source.match(/canWrite:(\(\)=>started&&!starting&&!exclusiveOperation)(?:,|\})/)?.[1];
 assert.ok(canWrite);
 const canList=source.match(/canList:(.*?),canWrite:/)?.[1]??canWrite;
-const factory=new Function('ordinaryWorkshopPort','ordinaryControl','runOperation','laneUnavailable','started','starting',source.slice(start,end)+';return {run,canWrite:'+canWrite+',canList:'+canList+'};');
+const factory=new Function('ordinaryWorkshopPort','ordinaryControl','runOperation','laneUnavailable','started','starting','runtime','owns','closing','setTimeout',source.slice(start,end)+';return {run,canWrite:'+canWrite+',canList:'+canList+',waitForWrite:waitForWorkshopWrite};');
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 const fence=()=>true;
 test('account mutation continues to block pending discovery',async t=>{
@@ -26,9 +26,9 @@ for(const invalidate of ['replaceSession','loseCustody'])test('local discovery f
  s[invalidate]();s.listRelease.resolve();
  assert.deepEqual(await active,{phase:'session_changed'});
 });
-function setup(t,{ordinary=true,holdLifecycle=false,holdReconcile=false,throwLifecycle=false,holdList=false}={}){
- const owner=randomUUID(),id=randomUUID(),epoch='a'.repeat(32);let state={phase:'verified',account:{accountId:owner}},custody=true;
- const lifecycleEntered=deferred(),lifecycleRelease=deferred(),reconcileEntered=deferred(),reconcileRelease=deferred(),listEntered=deferred(),listRelease=deferred(),calls=[];
+function setup(t,{ordinary=true,holdLifecycle=false,holdReconcile=false,throwLifecycle=false,holdList=false,coordinated=false,deadlineMs=null}={}){
+ const owner=randomUUID(),id=randomUUID(),epoch='a'.repeat(32);let state={phase:'verified',account:{accountId:owner}},custody=true,credentialGeneration=1,username="FixturePlayer";
+ const lifecycleEntered=deferred(),lifecycleRelease=deferred(),reconcileEntered=deferred(),reconcileRelease=deferred(),listEntered=deferred(),listRelease=deferred(),waitingEntered=deferred(),calls=[];
  const host=createOrdinaryWorkshopHost({ownerEpoch:epoch,assertCurrent:fence});
  let gate,worker;
  const runOperation=async(i,method)=>{
@@ -37,8 +37,8 @@ function setup(t,{ordinary=true,holdLifecycle=false,holdReconcile=false,throwLif
   if(throwLifecycle)throw Error('fixture failure');
   return {phase:'ok'};
  };
- gate=factory(ordinary?{}:null,{isMutationBusy:()=>worker?.isMutationBusy()??false},runOperation,()=>({phase:'unavailable'}),true,false);
- worker=serveOrdinaryWorkshop({port:host.transfer().port,ownerEpoch:epoch,getAccountState:()=>state,assertCustody:()=>custody,canWrite:gate.canWrite,canList:gate.canList,content:{
+ gate=factory(ordinary?{}:null,{isMutationBusy:()=>worker?.isMutationBusy()??false,cancelWaiting:()=>worker?.cancelWaiting()},runOperation,()=>({phase:'unavailable'}),true,false,{accountRuntime:{getLifecycleSnapshot:()=>({phase:state.phase,lifecycleGeneration:1,credentialGeneration,username,account:state.account})}},()=>custody,false,(fn,ms)=>{assert.equal(ms,25000);return setTimeout(fn,deadlineMs??ms);});
+ worker=serveOrdinaryWorkshop({port:host.transfer().port,ownerEpoch:epoch,getAccountState:()=>state,assertCustody:()=>custody,canWrite:gate.canWrite,canList:gate.canList,...(coordinated?{waitForWrite:async args=>{waitingEntered.resolve();return gate.waitForWrite(args);}}:{}),content:{
   stageWorkshop:async()=>assert.fail('download'),takeArchive:()=>assert.fail('download bytes'),stageUpload:async()=>assert.fail('stage'),
   listOperations:async()=>{listEntered.resolve();if(holdList)await listRelease.promise;return {phase:'available',operations:[{requestId:id,phase:'unavailable',terminal:false}]};},
   reserve:async v=>{assert.equal(v,id);calls.push('reserve');return {phase:'reserved'};},
@@ -47,7 +47,7 @@ function setup(t,{ordinary=true,holdLifecycle=false,holdReconcile=false,throwLif
   checkAttempt:async v=>{assert.equal(v,id);calls.push('check');reconcileEntered.resolve();if(holdReconcile)await reconcileRelease.promise;return {phase:'not_found',trace:[]};}
  }});
  t.after(()=>{lifecycleRelease.resolve();reconcileRelease.resolve();listRelease.resolve();host.dispose();worker.dispose();});
- return {host,worker,gate,owner,id,calls,lifecycleEntered,lifecycleRelease,reconcileEntered,reconcileRelease,listEntered,listRelease,replaceSession:()=>{state={phase:"signed_out"};},loseCustody:()=>{custody=false;}};
+ return {host,worker,gate,owner,id,calls,lifecycleEntered,lifecycleRelease,reconcileEntered,reconcileRelease,listEntered,listRelease,waitingEntered,rotateCredential:()=>{credentialGeneration++;},rename:()=>{username="RenamedFixture";},replaceSession:()=>{state={phase:"signed_out"};},loseCustody:()=>{custody=false;}};
 }
 for(const method of ['workshopAction','workshopReviews']){
  test(method+' permits owned local pending discovery without releasing the write gate',async t=>{
@@ -101,3 +101,37 @@ for(const method of ['workshopAction','workshopReviews']){
   try{assert.equal(s.gate.canWrite(),true);}finally{s.lifecycleRelease.resolve();await active;}
  });
 }
+
+for(const [method,args] of [['workshopAction',[{operation:'ownPublications'}]],['workshopReviews',[]]])test(method+' permits exactly one confirmed foreground after a safe read drains',async t=>{
+ const s=setup(t,{holdLifecycle:true,coordinated:true}),read=s.gate.run(1,method,args);await s.lifecycleEntered.promise;
+ const write=s.host.retry(s.owner,s.id,fence);await s.waitingEntered.promise;
+ assert.equal(s.worker.isMutationBusy(),true);
+ assert.deepEqual(await s.gate.run(2,'workshopAction',[{operation:'ownPublications'}]),{phase:'busy'});
+ assert.deepEqual(await s.host.retry(s.owner,s.id,fence),{phase:'busy'});
+ assert.deepEqual(s.calls,[method]);
+ s.lifecycleRelease.resolve();await read;assert.deepEqual(await write,{phase:'committed'});assert.deepEqual(s.calls,[method,'reconcile','reserve','upload']);
+});
+test('confirmed foreground never waits behind a lifecycle mutation',async t=>{
+ const s=setup(t,{holdLifecycle:true,coordinated:true}),read=s.gate.run(1,'workshopAction',[{operation:'withdraw'}]);await s.lifecycleEntered.promise;
+ try{assert.deepEqual(await s.host.retry(s.owner,s.id,fence),{phase:'busy'});assert.deepEqual(s.calls,['workshopAction']);}finally{s.lifecycleRelease.resolve();await read;}
+});
+for(const invalidate of ['replaceSession','loseCustody','rotateCredential','rename'])test('foreground wait revalidates '+invalidate,async t=>{
+ const s=setup(t,{holdLifecycle:true,coordinated:true}),read=s.gate.run(1,'workshopAction',[{operation:'ownPublications'}]);await s.lifecycleEntered.promise;
+ const write=s.host.retry(s.owner,s.id,fence);await s.waitingEntered.promise;s[invalidate]();s.lifecycleRelease.resolve();await read;
+ assert.deepEqual(await write,{phase:'session_changed'});assert.deepEqual(s.calls,['workshopAction']);
+});
+test('cancelled foreground cannot start after the read drains',async t=>{
+ const s=setup(t,{holdLifecycle:true,coordinated:true}),read=s.gate.run(1,'workshopAction',[{operation:'ownPublications'}]);await s.lifecycleEntered.promise;
+ const write=s.host.retry(s.owner,s.id,fence);await s.waitingEntered.promise;s.host.cancelWaiting();assert.deepEqual(await write,{phase:'session_changed'});
+ s.lifecycleRelease.resolve();await read;assert.deepEqual(s.calls,['workshopAction']);assert.deepEqual(await s.host.retry(s.owner,s.id,fence),{phase:'committed'});
+});
+test('expired foreground wait never dispatches, including after the active read drains',async t=>{
+ const s=setup(t,{holdLifecycle:true,coordinated:true,deadlineMs:10}),read=s.gate.run(1,'workshopAction',[{operation:'ownPublications'}]);await s.lifecycleEntered.promise;
+ assert.deepEqual(await s.host.retry(s.owner,s.id,fence),{phase:'wait_expired'});s.lifecycleRelease.resolve();await read;
+ assert.deepEqual(s.calls,['workshopAction']);assert.deepEqual(await s.host.retry(s.owner,s.id,fence),{phase:'committed'});
+});
+test('port disposal cancels a waiting foreground operation before dispatch',async t=>{
+ const s=setup(t,{holdLifecycle:true,coordinated:true}),read=s.gate.run(1,'workshopAction',[{operation:'ownPublications'}]);await s.lifecycleEntered.promise;
+ const write=s.host.retry(s.owner,s.id,fence);await s.waitingEntered.promise;s.host.dispose();assert.deepEqual(await write,{phase:'outcome_unknown'});
+ await new Promise(resolve=>setImmediate(resolve));s.lifecycleRelease.resolve();await read;await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(s.calls,['workshopAction']);
+});

@@ -53,15 +53,17 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  function acceptSnapshot(w,m){
   const nextView=owner.accept(w,{ownerEpoch:m.ownerEpoch,sequence:m.sequence,snapshot:m.snapshot});
   if(!nextView){fence();return;}
-  const s=m.snapshot,old=state;
+  const s=m.snapshot,old=state,oldView=view;
   // Canonical identity is native-only; presentation is the sole game IPC
   // payload. The worker performs the actual fresh checks on every operation.
   if(nextView.phase==="verified"&&s.phase==="verified"&&s.account){
-   const key=s.lifecycleGeneration+":"+s.credentialGeneration+":"+JSON.stringify(s.account);
+   // Match the exact authority scope exposed to the renderer. A username
+   // change or reconnect must also revoke an outstanding native dialog.
+   const key=s.lifecycleGeneration+":"+s.credentialGeneration+":"+JSON.stringify(s.account)+":"+nextView.securityEpoch;
    if(stateGeneration!==key){stateGeneration=key;state=Object.freeze({phase:"verified",account:Object.freeze({...s.account})});}
   }else if(state.phase!==nextView.phase||state.account!==null){stateGeneration=null;state=Object.freeze({phase:nextView.phase,account:null});}
   view=!started&&s.revision===0&&s.phase==="signed_out"?neutral():nextView;
-  if(state!==old)notify(sessionListeners);notify(viewListeners);
+  if(state!==old)notify(sessionListeners);if(state!==old||view!==oldView)notify(viewListeners);
  }
  async function browser(w,m){
   const p=pending.get(m.id);
@@ -181,7 +183,7 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   readFile:ordinaryWorkshop.readFile,decodeFile:ordinaryWorkshop.decodeFile,normalizeMetadata:ordinaryWorkshop.normalizeMetadata,
   async capture(localId,fence){if(!ordinaryStorage||!ready||!current()||!fence()||!await verifyCustody()||!fence())return null;return ordinaryStorage.captureWorkshopFile(localId,()=>current()&&storageCurrent()&&fence());},
   async install(target,fence){if(!ordinaryStorage||!ready||!current()||!fence())return laneUnavailable();const r=await ordinaryLane.fetch(target,fence);if(r.phase!=="verified_bytes")return r;if(!await verifyCustody()||!fence())return {phase:"selection_changed"};try{const v=await ordinaryStorage.installWorkshopFile(target,r.bytes,()=>current()&&storageCurrent()&&fence());return {phase:"installed",...v};}catch{return {phase:"outcome_unknown"};}},
-  list:(id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.list(id,f):Promise.resolve(laneUnavailable()),publish:(ownerId,m,b,f)=>ready&&current()&&ordinaryLane?ordinaryLane.publish(ownerId,m,b,f):Promise.resolve(laneUnavailable()),retry:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.retry(ownerId,id,f):Promise.resolve(laneUnavailable()),check:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.check(ownerId,id,f):Promise.resolve(laneUnavailable())
+  list:(id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.list(id,f):Promise.resolve(laneUnavailable()),publish:(ownerId,m,b,f)=>ready&&current()&&ordinaryLane?ordinaryLane.publish(ownerId,m,b,f):Promise.resolve(laneUnavailable()),retry:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.retry(ownerId,id,f):Promise.resolve(laneUnavailable()),check:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.check(ownerId,id,f):Promise.resolve(laneUnavailable()),cancelWaiting:()=>ordinaryLane?.cancelWaiting()
  });
  return Object.freeze({mode:"community-read",...(ordinary?{ordinaryWorkshop:ordinary}:{}),accountRuntime,nativeWorkshop,communityCatalogueTransport,communityContent:null,createCommunityLibrary:null,accountLifecycle:Object.freeze({validateNewPassword,socialProviders:flags.socialProviders,recoveryEnabled}),assertCustody:verifyCustody,asyncCustody:true,startLocalReady,...(workshopInstall?{nativeWorkshopInstall:Object.freeze({installDefault:(target,selected)=>ready&&current()&&installControl?installControl.installDefault(target,selected):Promise.resolve(laneUnavailable())})}:{}),dispose});
 }

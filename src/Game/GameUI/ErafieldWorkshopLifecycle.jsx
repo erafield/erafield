@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {getNativeWorkshopPresentation} from '../../runtime/erafieldNativeWorkshopPresentation.js';
+import {getNativeWorkshopPresentation,getWorkshopAccountScope} from '../../runtime/erafieldNativeWorkshopPresentation.js';
 
+const emptyPublications=Object.freeze({revision:0,pages:Object.freeze([]),error:null}),noPublications=()=>emptyPublications;
 const idle=Object.freeze({phase:'not_checked',assurance:null}),closed=Object.freeze({busy:false,pending:null,notice:null}),noSubscribe=()=>()=>{},noAccount=()=>idle,noState=()=>closed;
 const scopeKeys=new WeakMap();let scopeSequence=0;
 function scopeKey(account,revision){if(!scopeKeys.has(account))scopeKeys.set(account,++scopeSequence);return scopeKeys.get(account)+"/"+(revision??0);}
@@ -15,19 +16,19 @@ const reqId=()=>globalThis.crypto.randomUUID();
 const displayDate=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString():'';};
 function useAccess(controller){
  const api=getNativeWorkshopPresentation(controller);
- const account=useSyncExternalStore(controller?.subscribe??noSubscribe,controller?.getSnapshot??noAccount,controller?.getSnapshot??noAccount);
+ const account=useSyncExternalStore(controller?.subscribe??noSubscribe,controller?()=>getWorkshopAccountScope(controller):noAccount,controller?()=>getWorkshopAccountScope(controller):noAccount);
  const activity=useSyncExternalStore(api?.subscribe??noSubscribe,api?.getSnapshot??noState,api?.getSnapshot??noState);
  return {api,account,activity,verified:hasAccount(account),canWrite:hasAccount(account)&&!activity.busy&&!activity.pending};
 }
 export function hasNativeWorkshop(controller){return !!getNativeWorkshopPresentation(controller);}
-export function canPresentStaff(controller){return getNativeWorkshopPresentation(controller)?.staffEnabled===true&&hasAccount(controller.getSnapshot())&&controller.getSnapshot().assurance.mfaSatisfied===true;}
+export function canPresentStaff(controller){return getNativeWorkshopPresentation(controller)?.staffEnabled===true&&hasAccount(getWorkshopAccountScope(controller))&&getWorkshopAccountScope(controller).assurance.mfaSatisfied===true;}
 function useView(controller,account){
  const ref=useRef({active:false,epoch:0}),[feedback,setFeedback]=useState('');
  useEffect(()=>{ref.current.active=true;ref.current.epoch++;setFeedback('');return()=>{ref.current.active=false;ref.current.epoch++;};},[controller,account]);
  const run=async(fn,apply=()=>{},acceptedMessage='Operation acknowledged.')=>{
-  const mine=ref.current.epoch;const before=controller?.getSnapshot();let r;
+  const mine=ref.current.epoch;const before=getWorkshopAccountScope(controller);let r;
   try{r=await fn();}catch{r={phase:'unavailable'};}
-  if(ref.current.active&&ref.current.epoch===mine&&controller?.getSnapshot()===before){
+  if(ref.current.active&&ref.current.epoch===mine&&getWorkshopAccountScope(controller)===before){
    setFeedback(r.phase==='accepted'?acceptedMessage:message(r));if(r.phase==='accepted')apply(r.value);
   }
   return r;
@@ -67,7 +68,7 @@ function WorkshopVersionView({row,controller}){
   if(!api||!nextWorkshopInitialRead({attempted:attempted.current,verified,...activity}))return;
   // Defer until the committed view is mounted; cleanup cancels a stale or StrictMode probe.
   const timer=setTimeout(()=>{
-   if(controller.getSnapshot()!==account)return;
+   if(getWorkshopAccountScope(controller)!==account)return;
    const next=nextWorkshopInitialRead({attempted:attempted.current,verified,...api.getSnapshot()});
    if(next==='reviews')void loadReviews(null,true);
    else if(next==='state')void loadState(true);
@@ -110,17 +111,18 @@ function WorkshopVersionView({row,controller}){
   <Notice feedback={feedback}/>
  </section>;
 }
-export function CreatorPublicationManager(props){const {account,activity}=useAccess(props.controller);return <CreatorPublicationView key={scopeKey(account,activity.revision)} {...props}/>;}
-function CreatorPublicationView({controller}){
+export function CreatorPublicationManager(props){const {api,account,activity}=useAccess(props.controller);const publications=useSyncExternalStore(api?.subscribePublications??noSubscribe,api?.getPublicationSnapshot??noPublications,api?.getPublicationSnapshot??noPublications);return <CreatorPublicationView key={scopeKey(account,activity.revision)+"/"+publications.revision} publications={publications} {...props}/>;}
+function CreatorPublicationView({controller,publications}){
  const {api,account,activity,verified,canWrite}=useAccess(controller),{run,feedback}=useView(controller,account);
- const [page,setPage]=useState(null),[selected,setSelected]=useState(null),[versions,setVersions]=useState(null),[confirm,setConfirm]=useState(false);
+ const [cursor,setCursor]=useState(null),[selected,setSelected]=useState(null),[versions,setVersions]=useState(null),[confirm,setConfirm]=useState(false);
+ const page=publications.pages.find(x=>x.afterId===cursor)?.page??null;
  const attempted=useRef(false);
- useEffect(()=>{attempted.current=false;setPage(null);setSelected(null);setVersions(null);setConfirm(false);},[controller,account]);
- const load=(afterId=null,initial=false)=>{attempted.current=true;return run(()=>api.action({operation:'ownPublications',afterId,limit:25}),v=>{setPage(v);setSelected(null);setVersions(null);setConfirm(false);},initial?'':'Publication history loaded.');};
+ useEffect(()=>{attempted.current=false;setCursor(null);setSelected(null);setVersions(null);setConfirm(false);},[controller,account]);
+ const load=(afterId=null,initial=false)=>{attempted.current=true;return run(()=>api.readOwnPublications(afterId,!initial&&afterId===null),v=>{setCursor(afterId);setSelected(null);setVersions(null);setConfirm(false);},initial?'':'Publication history loaded.');};
  useEffect(()=>{
   if(!api||!verified||activity.busy||activity.pending||attempted.current)return;
   const timer=setTimeout(()=>{
-   const current=api.getSnapshot();if(controller.getSnapshot()===account&&!current.busy&&!current.pending&&!attempted.current)void load(null,true);
+   const current=api.getSnapshot();if(getWorkshopAccountScope(controller)===account&&!current.busy&&!current.pending&&!attempted.current)void load(null,true);
   },0);
   return()=>clearTimeout(timer);
  });
@@ -134,7 +136,7 @@ function CreatorPublicationView({controller}){
    {selected&&versions&&<section aria-label="Publication versions"><h4 className="ef-section-title">{selected.title}</h4><p className="ef-caption">Visibility: {selected.visibility}; current version {selected.ordinal}</p>
     {versions.items.map(v=><p key={v.versionId}>{v.title} · v{v.ordinal}{v.current?' (current)':''} · {v.bytes.toLocaleString('en-US')} bytes · {displayDate(v.publishedAt)}</p>)}
     {versions.next&&<Btn disabled={activity.busy} onClick={()=>void history(selected,versions.next)}>Older versions</Btn>}
-    {selected.visibility!=='withdrawn'&&(confirm?<div className="ef-community-section"><p>Withdraw this publication? This is terminal in creator management. Existing admitted versions and dependencies are not deleted; existing licenses are not revoked.</p><Btn disabled={!canWrite} onClick={()=>void run(()=>api.action({operation:'withdraw',requestId:reqId(),...target(selected),visibilityRevision:selected.visibilityRevision}),()=>{setPage(null);setSelected(null);setVersions(null);setConfirm(false);},'Withdrawal acknowledged. Reload publication history.')}>Confirm withdrawal</Btn><Btn onClick={()=>setConfirm(false)}>Cancel</Btn></div>:<Btn disabled={!canWrite} onClick={()=>setConfirm(true)}>Withdraw publication</Btn>)}
+    {selected.visibility!=='withdrawn'&&(confirm?<div className="ef-community-section"><p>Withdraw this publication? This is terminal in creator management. Existing admitted versions and dependencies are not deleted; existing licenses are not revoked.</p><Btn disabled={!canWrite} onClick={()=>void run(()=>api.action({operation:'withdraw',requestId:reqId(),...target(selected),visibilityRevision:selected.visibilityRevision}),()=>{setCursor(null);setSelected(null);setVersions(null);setConfirm(false);},'Withdrawal acknowledged. Reload publication history.')}>Confirm withdrawal</Btn><Btn onClick={()=>setConfirm(false)}>Cancel</Btn></div>:<Btn disabled={!canWrite} onClick={()=>setConfirm(true)}>Withdraw publication</Btn>)}
    </section>}
   </>}
   <Notice feedback={feedback}/>
@@ -174,11 +176,11 @@ function SavedCollectionView({controller,onDiscover}){
  const load=async(afterId=null)=>{
   attempted.current=true;setPage(null);setFailed(false);setConfirm(null);
   const result=await run(()=>api.action({operation:'savedScenarios',afterId,limit:25}),setPage,'');
-  if(controller.getSnapshot()===account&&result.phase!=='accepted')setFailed(true);
+  if(getWorkshopAccountScope(controller)===account&&result.phase!=='accepted')setFailed(true);
  };
  useEffect(()=>{
   if(!api||attempted.current||activity.busy||activity.pending)return;
-  const timer=setTimeout(()=>{if(controller.getSnapshot()===account&&!api.getSnapshot().busy&&!api.getSnapshot().pending&&!attempted.current)void load();},0);
+  const timer=setTimeout(()=>{if(getWorkshopAccountScope(controller)===account&&!api.getSnapshot().busy&&!api.getSnapshot().pending&&!attempted.current)void load();},0);
   return()=>clearTimeout(timer);
  });
  const remove=async row=>{

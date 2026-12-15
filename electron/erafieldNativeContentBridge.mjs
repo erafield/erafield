@@ -2,13 +2,13 @@
 // file only by default; optional admitted library operations never activate or overwrite.
 import path from "node:path";
 import {open,link,unlink,lstat,realpath} from "node:fs/promises";
-import {randomUUID,createHash} from "node:crypto";
+import {randomUUID,webcrypto} from "node:crypto";
 const origin="http://127.0.0.1:4180";
 export const CONTENT_CHANNELS=Object.freeze({workshop:"erafield:content:download-workshop",list:"erafield:content:cloud-list",cloud:"erafield:content:download-cloud"});
 export const LIBRARY_CHANNELS=Object.freeze({install:"erafield:content:install-scenario",restore:"erafield:content:restore-campaign"});
 export const OUTBOUND_CHANNELS=Object.freeze({outboundList:"erafield:content:outbound-list",outboundPrepare:"erafield:content:outbound-prepare",outboundAct:"erafield:content:outbound-act"});
 const phase=p=>Object.freeze({phase:p});
-const libraryPhases=new Set(["installed","restored","busy","invalid_input","selection_changed","session_changed","sign_in_required","account_incomplete","session_invalid","selection_required","not_available","dependency_mismatch","native_community_review_required","native_community_binding_required","native_community_binding_changed","native_community_binding_mismatch","native_community_pending_turn","native_community_selection_required","native_community_profile_lost"]);
+const libraryPhases=new Set(["installed","restored","outcome_unknown","review_required","busy","invalid_input","selection_changed","session_changed","sign_in_required","account_incomplete","session_invalid","selection_required","not_available","dependency_mismatch","native_community_review_required","native_community_binding_required","native_community_binding_changed","native_community_binding_mismatch","native_community_pending_turn","native_community_selection_required","native_community_profile_lost"]);
 const uuid=v=>typeof v==="string"&&v.length===36&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v)&&v!=="00000000-0000-0000-0000-000000000000";
 const size=v=>Number.isSafeInteger(v)&&v>0&&v<=50_000_000;
 const digest=v=>typeof v==="string"&&v.length===64&&/^[a-f0-9]{64}$/.test(v);
@@ -47,9 +47,11 @@ async function saveNewArchive(file,bytes,isCurrent){
  }
 }
 export function installNativeContentBridge({ipcMain,webContents,parent,dialog,content,accountRuntime,nativeLibrary=null,workshopContentOnly=false}={}){
- if(typeof ipcMain?.handle!=="function"||typeof ipcMain?.removeHandler!=="function"||typeof dialog?.showSaveDialog!=="function"||!["stageWorkshop","cloudList","stageCloud","takeArchive"].every(k=>typeof content?.[k]==="function")||typeof accountRuntime?.subscribeSessionChange!=="function")throw Error("INVALID_CONTENT_BRIDGE");
- if(nativeLibrary!==null&&(!["installDefault","restoreDefault"].every(k=>typeof nativeLibrary?.[k]==="function")||typeof dialog.showMessageBox!=="function"))throw Error("INVALID_LIBRARY_CONTENT_BRIDGE");
  if(typeof workshopContentOnly!=="boolean")throw Error("INVALID_CONTENT_SCOPE");
+ const contentMethods=workshopContentOnly?["stageWorkshop","takeArchive"]:["stageWorkshop","cloudList","stageCloud","takeArchive"];
+ const libraryMethods=workshopContentOnly?["installDefault"]:["installDefault","restoreDefault"];
+ if(typeof ipcMain?.handle!=="function"||typeof ipcMain?.removeHandler!=="function"||typeof dialog?.showSaveDialog!=="function"||!contentMethods.every(k=>typeof content?.[k]==="function")||typeof accountRuntime?.subscribeSessionChange!=="function")throw Error("INVALID_CONTENT_BRIDGE");
+ if(nativeLibrary!==null&&(!libraryMethods.every(k=>typeof nativeLibrary?.[k]==="function")||typeof dialog.showMessageBox!=="function"))throw Error("INVALID_LIBRARY_CONTENT_BRIDGE");
  const outbound=hasNativeOutboundCapability(nativeLibrary?.outbound)?nativeLibrary.outbound:null;
  let busy=false,closed=false,loading=false,generation=0,selection=null,pendingUploads=null,unsubscribe;
  const registered=[];
@@ -57,6 +59,7 @@ export function installNativeContentBridge({ipcMain,webContents,parent,dialog,co
  const start=()=>{loading=true;changed();},stop=()=>{loading=false;changed();};
  const valid=(e)=>{try{return !closed&&!loading&&!webContents.isDestroyed()&&e?.sender===webContents&&e.senderFrame===webContents.mainFrame&&e.senderFrame.url===origin+"/";}catch{return false;}};
  async function run(e,args,kind){
+  if(workshopContentOnly&&["list","cloud","restore"].includes(kind))return phase("unavailable");
   if(!valid(e)||args.length!==(["list","outboundList"].includes(kind)?0:1))return phase("unavailable");
   if(busy)return phase("busy");busy=true;
   const mine=generation,frame=e.senderFrame,current=()=>mine===generation&&valid(e)&&frame===webContents.mainFrame;
@@ -75,7 +78,7 @@ export function installNativeContentBridge({ipcMain,webContents,parent,dialog,co
     const input=args[0];
     if(kind==="outboundPrepare"){
      if(!validDraft(input)||workshopContentOnly&&input.kind!=="workshop")return phase("invalid_input");
-     const consent=await dialog.showMessageBox(parent,{type:"question",title:input.kind==="workshop"?"Prepare Workshop publication":"Prepare private cloud save",message:input.kind==="workshop"?"Capture a frozen copy of this scenario?":"Capture a frozen copy of this campaign?",detail:"The selected local content will be reviewed and staged in a private local queue. This does not send an archive or change the original. Source: "+input.localId,buttons:["Cancel","Prepare archive"],defaultId:0,cancelId:0,noLink:true});
+     const consent=await dialog.showMessageBox(parent,{type:"question",title:input.kind==="workshop"?"Prepare scenario":"Prepare private cloud save",message:input.kind==="workshop"?"Prepare a copy of this scenario?":"Prepare a copy of this campaign?",detail:input.kind==="workshop"?"Only share content you have permission to distribute. Nothing is uploaded yet, and your original scenario is unchanged.":"Nothing is uploaded yet, and your original campaign is unchanged.",buttons:["Cancel","Prepare"],defaultId:0,cancelId:0,noLink:true});
      if(!current())return phase("selection_changed");if(consent.response!==1)return phase("cancelled");
      pendingUploads=null;
      const r=await outbound.prepare(input,current);
@@ -86,8 +89,8 @@ export function installNativeContentBridge({ipcMain,webContents,parent,dialog,co
     const o=pendingUploads?.get(input.requestId);
     if(!o||o.fingerprint!==input.fingerprint||o.nextAction!==input.action)return phase("selection_required");
     const action=input.action,publicCopy=o.kind==="workshop";
-    const verb=action==="reserve"?"Reserve upload":action==="reconcile"?"Check remote outcome":publicCopy?"Publish frozen archive":"Upload frozen save";
-    const detail=(publicCopy?"Public Workshop scenario: "+o.title:"Private campaign save: "+o.localId)+"\n"+o.bytes.toLocaleString("en-US")+" bytes\nSHA-256: "+o.sha256+"\nRequest: "+o.requestId+"\n"+(action==="reconcile"?"This checks the existing request without starting a new upload.":action==="reserve"?"This reserves the original immutable request. The archive is not uploaded yet.":publicCopy?"The exact captured archive will be submitted for publication, not the current editable scenario.":"The exact captured save will be uploaded. It will not overwrite local progress.");
+    const verb=action==="reserve"?"Prepare upload":action==="reconcile"?"Check status":publicCopy?"Submit for publication":"Upload save";
+    const detail=(publicCopy?"Public Workshop scenario: "+o.title:"Private campaign save: "+o.localId)+"\n"+o.bytes.toLocaleString("en-US")+" bytes\nSHA-256: "+o.sha256+"\nRequest: "+o.requestId+"\n"+(action==="reconcile"?"This checks the existing request without starting a new upload.":action==="reserve"?"This prepares the same upload. No archive is uploaded yet.":publicCopy?"The prepared copy will be submitted for publication. Later edits to your scenario are not included.":"The exact captured save will be uploaded. It will not overwrite local progress.");
     const consent=await dialog.showMessageBox(parent,{type:"question",title:verb,message:verb+"?",detail,buttons:["Cancel",verb],defaultId:0,cancelId:0,noLink:true});
     if(!current())return phase("selection_changed");if(consent.response!==1)return phase("cancelled");
     pendingUploads=null;
@@ -120,7 +123,7 @@ export function installNativeContentBridge({ipcMain,webContents,parent,dialog,co
     if(!current())return phase("selection_changed");
     if(consent.response!==1)return phase("cancelled");
     const r=await (install?nativeLibrary.installDefault(input,current):nativeLibrary.restoreDefault(input,current));
-    if(!current())return phase("selection_changed");
+    if(!current())return phase(["installed","restored","outcome_unknown"].includes(r?.phase)?"outcome_unknown":"selection_changed");
     if(!libraryPhases.has(r?.phase))return phase("unavailable");
     if(r.phase==="installed"||r.phase==="restored")return Object.freeze({phase:r.phase,replayed:r.replayed===true});
     return phase(r.phase);
@@ -129,11 +132,12 @@ export function installNativeContentBridge({ipcMain,webContents,parent,dialog,co
    if(!current())return phase("selection_changed");
    if(chosen.canceled)return phase("cancelled");
    const r=await (kind==="workshop"?content.stageWorkshop(input):content.stageCloud(input));
-   if(r.phase!=="verified_archive")return phase(["not_available","session_invalid","selection_changed","session_changed","selection_required","sign_in_required"].includes(r.phase)?r.phase:"unavailable");
-   const entry=content.takeArchive(r.handle);
+   if(r.phase!=="verified_archive")return phase(["not_available","session_invalid","selection_changed","session_changed","selection_required","sign_in_required","review_required"].includes(r.phase)?r.phase:"unavailable");
+   const entry=await content.takeArchive(r.handle);
    if(!current()||!entry)return phase("selection_changed");
    const expected=kind==="workshop"?input.packageBytes:input.bytes;
-   if(!Buffer.isBuffer(entry.bytes)||entry.bytes.length!==expected||!digest(entry.receipt.sha256)||createHash("sha256").update(entry.bytes).digest("hex")!==entry.receipt.sha256||kind==="cloud"&&(entry.receipt.sha256!==input.sha256||entry.receipt.revisionId!==input.revisionId)||kind==="workshop"&&(entry.receipt.scenarioId!==input.scenarioId||entry.receipt.versionId!==input.versionId||entry.receipt.packageBytes!==input.packageBytes))throw Error("INVALID_ARCHIVE_RECEIPT");
+   if(!Buffer.isBuffer(entry.bytes)||entry.bytes.length!==expected||!digest(entry.receipt.sha256)||Buffer.from(await webcrypto.subtle.digest("SHA-256",entry.bytes)).toString("hex")!==entry.receipt.sha256||kind==="cloud"&&(entry.receipt.sha256!==input.sha256||entry.receipt.revisionId!==input.revisionId)||kind==="workshop"&&(entry.receipt.scenarioId!==input.scenarioId||entry.receipt.versionId!==input.versionId||entry.receipt.packageBytes!==input.packageBytes))throw Error("INVALID_ARCHIVE_RECEIPT");
+   if(!current())return phase("selection_changed");
    await saveNewArchive(chosen.filePath,entry.bytes,current);
    return phase("downloaded");
   }catch{return phase("unavailable");}

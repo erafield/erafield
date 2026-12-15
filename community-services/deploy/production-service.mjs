@@ -11,10 +11,14 @@ import {inspectProductionCredentialDirectory,verifyProductionCredentialFile} fro
 import {createProductionCommunityRuntime,origin} from '../api/productionCommunityRuntime.mjs';
 import {createAlphaNodeReadServer} from '../api/alphaNodeReadIngress.mjs';
 import {createVerifiedAdmission,isProductionVerifiedAdmission} from '../api/verifiedAdmission.mjs';
+import {parseWorkshopDistributionPolicy} from '../api/workshopDistributionAdmission.mjs';
+import {openActivatedWorkshopEvidenceBroker} from './externalWorkshopEvidenceTransport.mjs';
+import {createExternalWorkshopDistributionTransport} from './externalWorkshopDistributionTransport.mjs';
 import {parseAdmissionAuthorityPolicy} from '../api/admissionAuthorityPolicy.mjs';
 import {createExternalAdmissionTransport} from './externalAdmissionTransport.mjs';
 import {parseAdmissionProfiles} from './admissionProfileConfig.mjs';
 import {createAdmissionEvidenceStore} from '../contracts/admissionEvidenceStore.mjs';
+
 const fail=()=>Error('PRODUCTION_START_FAILED');
 const check=v=>{if(!v)throw fail();};
 async function material(file,max,{custody=null,immutable=false}={}){
@@ -31,7 +35,7 @@ async function material(file,max,{custody=null,immutable=false}={}){
   return bytes.subarray(0,at);
  }finally{await h.close();}
 }
-let runtime,server,evidenceStore,closing=false,stopPromise;
+let runtime,server,evidenceStore,evidenceBroker,telemetryTimer,closing=false,stopPromise;
 const pending=new Set(),sockets=new Set();
 function track(fn){
  if(fn===null)return null;
@@ -42,11 +46,11 @@ function track(fn){
 }
 async function stop(){
  if(stopPromise)return stopPromise;
- closing=true;stopPromise=(async()=>{
+ closing=true;clearInterval(telemetryTimer);stopPromise=(async()=>{
   if(server?.listening){
    await new Promise(resolve=>{server.close(()=>resolve());for(const s of sockets)s.destroy();server.closeAllConnections();});
   }
-  await Promise.allSettled([...pending]);try{await runtime?.close();}finally{await evidenceStore?.close();}
+  await Promise.allSettled([...pending]);try{await evidenceBroker?.close();}finally{try{await runtime?.close();}finally{await evidenceStore?.close();}}
  })();return stopPromise;
 }
 try{
@@ -57,19 +61,23 @@ try{
  const passwords=Object.fromEntries(await Promise.all(cfg.roles.map(async role=>[role,(await credential('db-'+role)).toString('utf8').trimEnd()])));
  const [key,cert,ca]=await Promise.all([credential('tls-key'),credential('tls-cert'),material(path.resolve(new URL('../qa-fixtures/alpha-postgres-ca.pem',import.meta.url).pathname),32768)]);
  const x509=new X509Certificate(cert);check(x509.checkHost('api.erafield.net',{wildcards:false})==='api.erafield.net'&&Date.parse(x509.validFrom)<=Date.now()&&Date.parse(x509.validTo)>Date.now());
- let admission=null;
+ let admission=null,workshopDistribution=null;
  if(cfg.admission){
   // No dynamic executable module: separately pinned declarative profiles
   // and public authority history. No signing key or injected adapter.
-  const profile=parseAdmissionProfiles(await material(cfg.admission.profileFile,4_000_000,{immutable:true}),cfg.admission.profileSha256,{excludedRoots:[cfg.storage.publicRoot,cfg.storage.privateRoot,cfg.admission.evidenceRoot,dir,cfg.admission.profileFile,cfg.admission.issuerPolicyFile,process.argv[2]]});
+  const profile=parseAdmissionProfiles(await material(cfg.admission.profileFile,4_000_000,{immutable:true}),cfg.admission.profileSha256,{excludedRoots:[cfg.storage.publicRoot,cfg.storage.privateRoot,cfg.admission.evidenceRoot,dir,cfg.admission.profileFile,cfg.admission.issuerPolicyFile,process.argv[2],...(cfg.distribution?[cfg.distribution.policyFile]:[])]});
   const authorityPolicy=parseAdmissionAuthorityPolicy(await material(cfg.admission.issuerPolicyFile,131072,{immutable:true}),cfg.admission.issuerPolicySha256);
-  const readEvidence=await createExternalAdmissionTransport(authorityPolicy);
+  const readEvidence=await createExternalAdmissionTransport(authorityPolicy,{workshopOnly:Boolean(cfg.distribution)});
   evidenceStore=await createAdmissionEvidenceStore({root:cfg.admission.evidenceRoot,maxBytes:cfg.admission.evidenceMaxBytes,maxRecords:cfg.admission.evidenceMaxRecords,requirePrivateRoot:true,authorityPolicy});
   admission=createVerifiedAdmission({...profile,authorities:authorityPolicy.activeAuthorities(Math.floor(Date.now()/1000)),readEvidence,evidenceStore,authorityPolicy});
   check(isProductionVerifiedAdmission(admission,evidenceStore));
+  check(Boolean(cfg.distribution)===(profile.policyProfile.schema==='erafield-publication-policy-profile/2'));
+  if(cfg.distribution){const policy=parseWorkshopDistributionPolicy(await material(cfg.distribution.policyFile,16384,{immutable:true}),cfg.distribution.policySha256);const requestReceipt=await createExternalWorkshopDistributionTransport(policy);workshopDistribution=admission.createDistributionProofProvider({policy,requestReceipt});}
  }
- runtime=await createProductionCommunityRuntime({config:{mode:cfg.mode,passwords,ca:ca.toString('utf8'),publishableKey:cfg.publishableKey,authProviders:cfg.authProviders,...(cfg.socialOnboarding?{socialOnboarding:true}:{}),...(cfg.accountManagement?{accountManagement:true}:{}),...(cfg.staffModeration?{staffModeration:true}:{}),...(cfg.savedScenarios?{savedScenarios:true}:{}),...(cfg.sessionControl?{sessionControl:true}:{}),...(cfg.sessionRecovery?{sessionRecovery:true}:{}),...(cfg.accountPrivacy?{accountPrivacy:true}:{}),storage:cfg.storage},Pool:pg.Pool,createClient,admission});
+ runtime=await createProductionCommunityRuntime({config:{mode:cfg.mode,...(cfg.ordinaryWorkshop?{ordinaryWorkshop:true}:{}),passwords,ca:ca.toString('utf8'),publishableKey:cfg.publishableKey,authProviders:cfg.authProviders,...(cfg.socialOnboarding?{socialOnboarding:true}:{}),...(cfg.accountManagement?{accountManagement:true}:{}),...(cfg.staffModeration?{staffModeration:true}:{}),...(cfg.savedScenarios?{savedScenarios:true}:{}),...(cfg.sessionControl?{sessionControl:true}:{}),...(cfg.sessionRecovery?{sessionRecovery:true}:{}),...(cfg.accountPrivacy?{accountPrivacy:true}:{}),storage:cfg.storage},Pool:pg.Pool,createClient,admission,workshopDistribution});
+ if(cfg.distribution){check(typeof runtime.workshopEvidence==='function');evidenceBroker=await openActivatedWorkshopEvidenceBroker(runtime.workshopEvidence);}
  server=createAlphaNodeReadServer({origin,tls:{key,cert},production:true,accountManagement:runtime.accountManagement,sessionControl:runtime.sessionControl,accountPrivacy:runtime.accountPrivacy,staffModeration:runtime.staffModeration,handle:track(runtime.handle),contentRead:runtime.contentRead,contentWriter:track(runtime.contentWriter)});
+
  server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));if(closing)socket.destroy();});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen({host:'0.0.0.0',port:443,exclusive:true},resolve);});
  server.on('error',()=>{process.exitCode=1;void stop().catch(()=>{process.exitCode=1;});});

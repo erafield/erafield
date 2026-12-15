@@ -5,6 +5,7 @@ import {createServer} from 'node:https';
 import {createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {contentReadRoute} from './contentReadRoutes.mjs';
+import {workshopNonceHeader,workshopProofHeader,workshopProofLimit} from './workshopDistributionAdmission.mjs';
 import {contentWriteRoute} from './contentWriteRoutes.mjs';
 import {accountChallengePath,accountChallengeOrigin,accountChallengeHeaders,accountChallengeBody} from './nativeAccountChallengeDocument.mjs';
 const errors={400:'INVALID_REQUEST',403:'ORIGIN_NOT_ALLOWED',404:'NOT_FOUND',405:'METHOD_NOT_ALLOWED',414:'REQUEST_TOO_LONG',503:'COMMUNITY_UNAVAILABLE'};
@@ -39,11 +40,12 @@ async function payload(response,limit,allowed=statuses){
  if(total===0)throw unavailable();
  return Buffer.concat(chunks,total);
 }
-async function binaryPayload(response,route){
+async function binaryPayload(response,route,nonce){
  if(!(response instanceof Response)||response.redirected||response.status!==200||
- response.headers.get('cache-control')!=='no-store'||response.headers.get('content-type')!==route.media||
+ response.headers.get('cache-control')!=='no-store'||(response.headers.get('content-type')!==route.media&&!(route.workshop&&response.headers.get('content-type')==='application/json'))||
  response.headers.has('content-encoding')||!response.body)throw unavailable();
- const declared=response.headers.get('content-length'),sha256=response.headers.get('x-content-sha256');
+ const declared=response.headers.get('content-length'),sha256=response.headers.get('x-content-sha256'),proof=response.headers.get(workshopProofHeader);
+ if(proof!==null&&(!route.workshop||!nonce||proof.length>workshopProofLimit||!/^[A-Za-z0-9_-]+$/.test(proof))||nonce&&proof===null)throw unavailable();
  if(!declared||!/^[1-9][0-9]{0,7}$/.test(declared)||Number(declared)>route.limit||
  typeof sha256!=='string'||sha256.length!==64||!/^[a-f0-9]{64}$/.test(sha256))throw unavailable();
  const bytes=Buffer.alloc(Number(declared)),reader=response.body.getReader(),hash=createHash('sha256');let at=0,complete=false;
@@ -53,7 +55,7 @@ async function binaryPayload(response,route){
    bytes.set(value,at);hash.update(value);at+=value.byteLength;
   }
   if(at!==bytes.length||hash.digest('hex')!==sha256)throw unavailable();
-  complete=true;return {bytes,sha256};
+  complete=true;return {bytes,sha256,proof,media:response.headers.get('content-type')};
  }finally{if(!complete)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 function rejectWrite(res,status,code,extra={}){
@@ -150,6 +152,7 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
   }
   if(!write&&req.method!=='GET')return reject(res,405);
   const route=write?null:readRoute;
+  const nonce=headers.get(workshopNonceHeader);if(nonce!==undefined&&(!route?.workshop||! /^[a-f0-9]{64}$/.test(nonce)))return reject(res,400);
   if(route&&!contentRead)return reject(res,404);
   const account=target.pathname==='/v1/me/session',privateRead=account||route?.private===true;
   if((account||route||write&&target.pathname!=='/v1/me/bookmarks')&&raw.includes('?')||(route||write)&&headers.has('range'))return reject(res,400);
@@ -161,7 +164,7 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
     if(value===undefined)return rejectWrite(res,411,'LENGTH_REQUIRED');
     if(!/^[1-9][0-9]{0,7}$/.test(value))return reject(res,400);
     length=Number(value);if(length>write.limit)return rejectWrite(res,413,'BODY_LIMIT');
-    if(headers.get('content-type')!==write.media)return rejectWrite(res,415,'UNSUPPORTED_MEDIA_TYPE');
+    if(headers.get('content-type')!==write.media&&!(write.kind==='workshop'&&write.op==='upload'&&headers.get('content-type')==='application/json'))return rejectWrite(res,415,'UNSUPPORTED_MEDIA_TYPE');
    }else if(headers.has('content-length')&&headers.get('content-length')!=='0')return reject(res,400);
   }else if(headers.has('content-length')&&headers.get('content-length')!=='0')return reject(res,400);
   if(active>=2||route?.binary&&(binaryActive||writerActive)||write&&(writerActive||binaryActive))return reject(res,503);
@@ -173,16 +176,17 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
   let upload=null;
   try{
    const inputHeaders={};
+   if(nonce!==undefined)inputHeaders[workshopNonceHeader]=nonce;
    if((privateRead||write)&&headers.has('authorization'))inputHeaders.Authorization=headers.get('authorization');
    if(write&&length){
-    inputHeaders['Content-Type']=write.media;inputHeaders['Content-Length']=String(length);
+    inputHeaders['Content-Type']=headers.get('content-type');inputHeaders['Content-Length']=String(length);
     upload=uploadStream(req,length,controller.signal);
    }
    const request=new Request(target,{method:req.method,headers:inputHeaders,signal:controller.signal,cache:'no-store',credentials:'omit',redirect:'error',...(upload?{body:upload.stream,duplex:'half'}:{})});
    const response=await (contentWrite?contentWriter:handle)(request);
    if(controller.signal.aborted){void response?.body?.cancel().catch(()=>{});return;}
    if(route?.binary&&response?.status===200){
-    const {bytes,sha256}=await binaryPayload(response,route);
+    const {bytes,sha256,proof,media}=await binaryPayload(response,route,nonce);
     if(!controller.signal.aborted){
      // Hold the single binary budget until the socket has flushed or closed,
      // not just until res.end queues a potentially large buffer.
@@ -192,7 +196,7 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
       res.once('finish',finish);res.once('close',finish);
      });
      try{
-      respond(res,200,bytes,{'Content-Type':route.media,'Content-Disposition':route.disposition,'X-Content-SHA256':sha256});
+      respond(res,200,bytes,{'Content-Type':media,'Content-Disposition':route.workshop&&media==='application/json'?'attachment; filename="scenario.json"':route.disposition,'X-Content-SHA256':sha256,...(proof===null?{}:{[workshopProofHeader]:proof})});
       if(res.destroyed||res.writableFinished)finish();
       await flushed;
      }finally{finish();}

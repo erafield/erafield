@@ -9,32 +9,34 @@ import {createDesktopOAuthRuntime,validSocialProviders} from './desktopOAuthRunt
 import {createRecoveryRuntime} from './recoveryRuntime.mjs';
 import {inspectScenarioPackageNativeMapDependencies,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
 import {uuid,exact} from '../api/contentWriterContracts.mjs';
+import {isWorkshopDistributionPolicy} from '../api/workshopDistributionAdmission.mjs';
 const origin='https://api.erafield.net';
 const check=v=>{if(!v)throw Error('INVALID_CONNECTED_CONTENT_RUNTIME');};
 const phase=(p,extra={})=>Object.freeze({phase:p,...extra});
-export async function createConnectedContentRuntime({publishableKey,createClient,authRequest=null,restrictedAuth=false,productionAccounts=false,journalRoot,transport=null,assertCustody=null,accountManagement=false,workshopLifecycle=false,savedScenarios=false,staffModeration=false,sessionVault=null,socialProviders=null,openBrowser=null,recoveryEnabled=false,diagnosticSink=null}={}){
+export async function createConnectedContentRuntime({publishableKey,createClient,authRequest=null,restrictedAuth=false,productionAccounts=false,journalRoot,transport=null,assertCustody=null,accountManagement=false,workshopLifecycle=false,savedScenarios=false,staffModeration=false,sessionVault=null,socialProviders=null,openBrowser=null,recoveryEnabled=false,diagnosticSink=null,workshopOnly=false,distributionPolicy=null,ordinaryWorkshop=false}={}){
  check(typeof createClient==='function'&&typeof restrictedAuth==='boolean'&&typeof productionAccounts==='boolean'&&(!productionAccounts||restrictedAuth&&transport===null)&&(restrictedAuth?authRequest===null:typeof authRequest==='function'));
  check([accountManagement,workshopLifecycle,savedScenarios,staffModeration,recoveryEnabled].every(v=>typeof v==='boolean')&&(!savedScenarios||workshopLifecycle)&&(!staffModeration||workshopLifecycle));
  const full=productionAccounts;
+ check(typeof ordinaryWorkshop==='boolean'&&(!ordinaryWorkshop||workshopOnly&&distributionPolicy===null)&&typeof workshopOnly==='boolean'&&(!workshopOnly||full)&&(distributionPolicy===null||workshopOnly&&isWorkshopDistributionPolicy(distributionPolicy)));
  check(full?accountManagement&&workshopLifecycle&&typeof assertCustody==='function'&&assertCustody()===true:assertCustody===null&&!accountManagement&&!workshopLifecycle&&!savedScenarios&&!staffModeration&&!recoveryEnabled&&sessionVault===null&&socialProviders===null&&openBrowser===null&&diagnosticSink===null);
  check((diagnosticSink===null||typeof diagnosticSink==='function')&&(socialProviders===null?openBrowser===null:full&&validSocialProviders(socialProviders)&&['google','google,discord'].includes(socialProviders.join(','))&&typeof openBrowser==='function'));
  const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
  // Production caller must verify private profile/root and obtain reviewed
  // connected admission separately. Transport is constructed after guards.
- const ownTransport=transport===null?createConnectedContentTransport({productionAccounts,accountManagement,workshopLifecycle,staffModeration,fullContent:full}):transport;
+ const ownTransport=transport===null?createConnectedContentTransport({productionAccounts,accountManagement,workshopLifecycle,staffModeration,fullContent:full,workshopOnly,ordinaryWorkshop}):transport;
  check(typeof ownTransport?.request==='function'&&typeof ownTransport?.dispose==='function');
- let journal,runtime,durable,authTransport=null,closed=false,busy=false,custodyLost=false;
- function current(){if(closed||custodyLost)return false;if(!full)return true;try{if(assertCustody()===true)return true;}catch{}custodyLost=true;return false;}
+ let journal,runtime,durable,authTransport=null,closed=false,busy=false,custodyLost=false,vaultDrain,staged=null,unsubscribe=null,disposePromise=null;
+ function current(){if(closed||custodyLost)return false;if(!full)return true;try{if(assertCustody()===true)return true;}catch{}custodyLost=true;if(durable)void dispose().catch(()=>{});return false;}
  async function owned(send,r){check(current());const response=await send(r);if(!current()){void response.body?.cancel().catch(()=>{});throw Error('CONNECTED_PROFILE_UNAVAILABLE');}return response;}
  const sends=r=>owned(ownTransport.request,r);
  try{
-  journal=await createContentOperationJournal({root:journalRoot});
+  journal=await createContentOperationJournal({root:journalRoot,ordinaryWorkshop});
   if(restrictedAuth)authTransport=createConnectedAuthTransport({publishableKey,productionAccounts,diagnosticSink});
   const sendAuth=authTransport?.request??authRequest;
-  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,accountManagement,sessionVault,diagnosticSink,socialFactory:providers===null?null:({beforeRefresh})=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink,beforeRefresh}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):owned(sendAuth,r),contentRequest:sends,contentReadRequest:sends,savedScenarios,workshopRequest:workshopLifecycle?sends:null,staffRequest:staffModeration?sends:null});
+  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,accountManagement,sessionVault,diagnosticSink,socialFactory:providers===null?null:({beforeRefresh})=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink,beforeRefresh}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):owned(sendAuth,r),contentRequest:sends,contentReadRequest:sends,distributionPolicy,ordinaryWorkshop,savedScenarios,workshopRequest:workshopLifecycle?sends:null,staffRequest:staffModeration?sends:null});
   check(current());
-  durable=createDurableContentClient({journal,client:runtime.contentWriter,getAccountState:()=>current()?runtime.sessionClient.getState():Object.freeze({phase:'unavailable',account:null})});
- }catch(e){try{runtime?.dispose();}finally{try{authTransport?.dispose();}finally{try{ownTransport.dispose();}finally{await journal?.close();}}}throw e;}
+  durable=createDurableContentClient({journal,client:runtime.contentWriter,workshopOnly,ordinaryWorkshop,getAccountState:()=>current()?runtime.sessionClient.getState():Object.freeze({phase:'unavailable',account:null})});
+ }catch(e){try{await runtime?.dispose();}finally{try{authTransport?.dispose();}finally{try{ownTransport.dispose();}finally{await journal?.close();}}}throw e;}
  const unavailable=()=>Object.freeze({phase:'unavailable',account:null});
  const identity=()=>current()?runtime.sessionClient.getState():unavailable();
  async function run(fn,mutation=false){
@@ -44,20 +46,22 @@ export async function createConnectedContentRuntime({publishableKey,createClient
  // Verified archive staging for a trusted native storage adapter. No bytes
  // or inspection details cross game IPC. A later native install still needs
  // reviewed dependency and rights admission; archive validity is not that.
- let staged=null;
- const unsubscribe=runtime.subscribeSessionChange(()=>{staged=null;});
+ unsubscribe=runtime.subscribeSessionChange(()=>{staged=null;});
  async function stageWorkshop(input){
-  if(!exact(input,['scenarioId','versionId','packageBytes'])||![input.scenarioId,input.versionId].every(uuid))return phase('invalid_input');
+  if(!exact(input,['scenarioId','versionId','packageBytes',...(ordinaryWorkshop?['sha256','mediaType']:[])])||![input.scenarioId,input.versionId].every(uuid))return phase('invalid_input');
   return run(async()=>{
    staged=null;const selection=Object.freeze({...input});
    const received=await runtime.contentReader.workshop(selection);
    if(received.phase!=='verified_bytes')return received;
-   const inspection=await inspectScenarioPackageNativeMapDependencies(received.bytes);
+   const inspection=ordinaryWorkshop?Object.freeze({sha256:received.sha256,bytes:received.bytes.length,mediaType:selection.mediaType}):await inspectScenarioPackageNativeMapDependencies(received.bytes);
    if(!current())return phase('unavailable');
    check(inspection.sha256===received.sha256&&inspection.bytes===selection.packageBytes);
    const receipt=Object.freeze({...selection,sha256:received.sha256});
    const handle=Object.freeze({kind:'workshop',receipt});
-   staged={handle,bytes:Buffer.from(received.bytes),inspection};
+   const admission=received.admission??null;
+   if(distributionPolicy!==null)distributionPolicy.verifyProof(admission?.proof,{...receipt,packageSha256:receipt.sha256,nonce:admission?.nonce});
+   else check(admission===null);
+   staged={handle,bytes:Buffer.from(received.bytes),inspection,...(admission===null?{}:{admission})};
    return phase('verified_archive',{handle});
   });
  }
@@ -78,25 +82,35 @@ export async function createConnectedContentRuntime({publishableKey,createClient
   const entry=staged?.handle===handle?staged:null;
   if(!current()||!entry||entry.selected&&identity()!==entry.selected)return null;
   staged=null;
-  return Object.freeze({bytes:entry.bytes,inspection:entry.inspection,receipt:handle.receipt});
+  if(entry.admission){try{distributionPolicy.verifyProof(entry.admission.proof,{...handle.receipt,packageSha256:handle.receipt.sha256,nonce:entry.admission.nonce});}catch{return null;}}
+  return Object.freeze({bytes:entry.bytes,inspection:entry.inspection,receipt:handle.receipt,...(entry.admission?{admission:entry.admission}:{})});
  }
  // The trusted process controls lifecycle and can drain before closing its
  // journal. No implicit logout or automatic replay on shutdown.
- const content=Object.freeze({stageWorkshop,cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud,takeArchive,
+ const content=Object.freeze({stageWorkshop,...(workshopOnly?{}:{cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud}),takeArchive,
   stageUpload:(kind,m,b,localSource=null)=>run(()=>durable.stage(kind,m,b,localSource)),listOperations:()=>run(()=>durable.list()),
   listPrepared:()=>run(()=>durable.listPrepared()),dispatchReviewed:(id,op,fingerprint,authorize,current)=>run(()=>durable.dispatchReviewed(id,op,fingerprint,authorize,current),true),
   reserve:id=>run(()=>durable.reserve(id),true),upload:id=>run(()=>durable.upload(id),true),reconcile:id=>run(()=>durable.reconcile(id))});
- let disposePromise=null;
  function dispose(){
   if(disposePromise)return disposePromise;
-  closed=true;staged=null;unsubscribe();durable.dispose();runtime.dispose();authTransport?.dispose();ownTransport.dispose();
-  disposePromise=(async()=>{while(busy)await new Promise(r=>setTimeout(r,10));await journal.close();})();
+  closed=true;staged=null;unsubscribe?.();durable?.dispose();vaultDrain=runtime?.dispose();authTransport?.dispose();ownTransport.dispose();
+  disposePromise=(async()=>{await vaultDrain;while(busy)await new Promise(r=>setTimeout(r,10));await journal?.close();})();
   return disposePromise;
  }
  const sessionClient=Object.freeze({getState:identity,invalidate:()=>runtime.sessionClient.invalidate(),async verify(){if(!current())return unavailable();const r=await runtime.sessionClient.verify();return current()?r:unavailable();}});
  async function lifecycle(method,args){if(!current())return phase('unavailable');const r=await runtime[method](...args);return current()?r:phase('unavailable');}
  async function community(method,v,mutation){if(!current())return phase('unavailable');const r=await runtime[method](v);return current()?r:phase(mutation?'outcome_unknown':'unavailable');}
- const accountRuntime=Object.freeze({sessionClient,signIn:(...args)=>lifecycle('signIn',args),signOut:()=>lifecycle('signOut',[]),...(full?{signUp:(...args)=>lifecycle('signUp',args),verifySignupEmail:(...args)=>lifecycle('verifySignupEmail',args),profileStatus:()=>lifecycle('profileStatus',[]),completeProfile:name=>lifecycle('completeProfile',[name]),accountStatus:()=>lifecycle('accountStatus',[]),renameAccount:v=>lifecycle('renameAccount',[v]),workshopAction:v=>community('workshopAction',v,['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw'].includes(v?.operation)),workshopReviews:v=>community('workshopReviews',v,false),invalidateCommunityLifecycle:()=>runtime.invalidateCommunityLifecycle()}:{}),...(staffModeration?{staffModeration:v=>community('staffModeration',v,v?.operation==='decide')}:{}),...(sessionVault?{rememberSession:()=>lifecycle('rememberSession',[]),restoreRememberedSession:()=>lifecycle('restoreRememberedSession',[]),forgetRememberedSession:()=>lifecycle('forgetRememberedSession',[])}:{}),...(providers?{signInSocial:p=>lifecycle('signInSocial',[p]),cancelSocial:()=>lifecycle('cancelSocial',[])}:{}),...(recoveryEnabled?{requestRecovery:(...a)=>lifecycle('requestRecovery',a),verifyRecoveryCode:(...a)=>lifecycle('verifyRecoveryCode',a),setRecoveredPassword:(...a)=>lifecycle('setRecoveredPassword',a),cancelRecovery:()=>lifecycle('cancelRecovery',[]),recoveryStatus:()=>current()?runtime.recoveryStatus():phase('unavailable')}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose});
+ const lifecycleMethods=typeof runtime.initializePersistence==='function'?{
+  signInChosen:(email,password,captcha,remember)=>lifecycle('signInChosen',[email,password,captcha,remember]),
+  ...(providers?{signInSocialChosen:(provider,remember,cancelRequested=null)=>lifecycle('signInSocialChosen',[provider,remember,cancelRequested])}:{}),
+  finishChosenSignIn:()=>lifecycle('finishChosenSignIn',[]),
+  initializePersistence:async v=>{if(!current())return;await runtime.initializePersistence(v);current();},
+  reconcilePresentation:async reason=>{if(!current())return;await runtime.reconcilePresentation(reason);current();},
+  getLifecycleSnapshot:()=>{if(!current())return runtime.getLifecycleSnapshot();return runtime.getLifecycleSnapshot();},
+  readPresentationDetails:async v=>{if(!current())return Object.freeze({lifecycleGeneration:runtime.getLifecycleSnapshot().lifecycleGeneration,credentialGeneration:runtime.getLifecycleSnapshot().credentialGeneration,detail:phase('unavailable')});const r=await runtime.readPresentationDetails(v);return current()?r:Object.freeze({lifecycleGeneration:runtime.getLifecycleSnapshot().lifecycleGeneration,credentialGeneration:runtime.getLifecycleSnapshot().credentialGeneration,detail:phase('unavailable')});},
+  subscribeLifecycleChange:fn=>current()?runtime.subscribeLifecycleChange(fn):()=>{}
+ }:{};
+ const accountRuntime=Object.freeze({sessionClient,...lifecycleMethods,signIn:(...args)=>lifecycle('signIn',args),signOut:()=>lifecycle('signOut',[]),...(full?{signUp:(...args)=>lifecycle('signUp',args),verifySignupEmail:(...args)=>lifecycle('verifySignupEmail',args),profileStatus:()=>lifecycle('profileStatus',[]),completeProfile:name=>lifecycle('completeProfile',[name]),accountStatus:()=>lifecycle('accountStatus',[]),renameAccount:v=>lifecycle('renameAccount',[v]),workshopAction:v=>community('workshopAction',v,['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw'].includes(v?.operation)),workshopReviews:v=>community('workshopReviews',v,false),invalidateCommunityLifecycle:()=>runtime.invalidateCommunityLifecycle()}:{}),...(staffModeration?{staffModeration:v=>community('staffModeration',v,v?.operation==='decide')}:{}),...(sessionVault?{rememberSession:()=>lifecycle('rememberSession',[]),restoreRememberedSession:()=>lifecycle('restoreRememberedSession',[]),forgetRememberedSession:()=>lifecycle('forgetRememberedSession',[])}:{}),...(providers?{signInSocial:p=>lifecycle('signInSocial',[p]),cancelSocial:()=>lifecycle('cancelSocial',[])}:{}),...(recoveryEnabled?{requestRecovery:(...a)=>lifecycle('requestRecovery',a),verifyRecoveryCode:(...a)=>lifecycle('verifyRecoveryCode',a),setRecoveredPassword:(...a)=>lifecycle('setRecoveredPassword',a),cancelRecovery:()=>lifecycle('cancelRecovery',[]),recoveryStatus:()=>current()?runtime.recoveryStatus():phase('unavailable')}:{}),subscribeSessionChange:runtime.subscribeSessionChange,dispose});
  return Object.freeze({accountRuntime,content,dispose});
 }
 

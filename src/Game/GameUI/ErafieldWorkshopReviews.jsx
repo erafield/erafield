@@ -47,8 +47,8 @@ export default function ErafieldWorkshopReviews({row,state,controller}){
   {state.writtenReviewError&&<p role="alert">{communityMessage(state.writtenReviewError)}</p>}
   {own&&<OwnReview key={own.head?.revisionId??"new"} row={row} own={own} controller={controller} disabled={disabled}/>}
   {list&&(list.items.length===0?<div className="ef-panel ef-community-section"><p>No written reviews yet.</p><p className="ef-caption">Share your experience to help other players discover their next campaign.</p></div>:<div className="ef-written-review-list">{list.items.map(item=><article className="ef-panel ef-written-review-card" key={item.revisionId}>
-   <header className="ef-written-review-author"><span className="ef-written-avatar" aria-hidden="true">{item.authorUsername.slice(0,2).toUpperCase()}</span><div><h3 className="ef-section-title">{item.authorUsername}</h3><span className="ef-caption">Reviewed version {item.reviewedVersionOrdinal} · {displayDate(item.createdAt)}</span></div></header>
-   <p className="ef-written-review-body">{item.body}</p>
+   <header className="ef-written-review-author"><span className="ef-written-avatar" aria-hidden="true">{item.authorUsername.slice(0,2).toUpperCase()}</span><div><h3 className="ef-section-title" data-no-translate>{item.authorUsername}</h3><span className="ef-caption">Reviewed version {item.reviewedVersionOrdinal} · {displayDate(item.createdAt)}</span></div></header>
+   <p className="ef-written-review-body" data-no-translate>{item.body}</p>
    {!state.privateBlocked&&own?.head?.revisionId!==item.revisionId&&(report===item.revisionId?<ReportForm row={row} review={item} controller={controller} disabled={disabled} onClose={()=>setReport(null)}/>:<button type="button" className="ef-button ef-written-review-report-button" disabled={disabled} onClick={()=>setReport(item.revisionId)}>Report review</button>)}
   </article>)}</div>)}
   <p className="ef-caption">Written reviews are separate from ratings. Reviews of earlier versions keep their original version label.</p>

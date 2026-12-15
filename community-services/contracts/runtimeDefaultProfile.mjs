@@ -2,6 +2,7 @@
 // or rights approval. A fresh verifier is constructed for every inspection.
 import {createHash} from 'node:crypto';
 import {inspectScenarioDependencyPlan} from './scenarioDependencyResolver.mjs';
+import {inspectScenarioPackageDependencies} from '../validation/zipEnvelope.mjs';
 import {createLocalDependencyVerifier} from './localDependencyBytes.mjs';
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const digest=v=>typeof v==='string'&&v.length===64&&/^[a-f0-9]+$/.test(v);
@@ -30,8 +31,27 @@ export function normalizeRuntimeDefaultProfile(input){
 }
 export async function inspectRuntimeDependencyPlan(input,db,profileInput,paths,options){
  const {profile,profileSha256}=normalizeRuntimeDefaultProfile(profileInput);
- const verify=createLocalDependencyVerifier(paths,options);
  const base=await inspectScenarioDependencyPlan(input,db);
+ return finishRuntimePlan(base,profile,profileSha256,paths,options);
+}
+// Native-supported archive only: no pretend DB, registry or path resolution.
+// This shares the exact plan serializer with publication. Tiled/unsupported
+// requirements are rejected before any configured asset reads.
+export async function inspectSupportedRuntimeDependencyPlan(input,profileInput,paths,options){
+ const {profile,profileSha256}=normalizeRuntimeDefaultProfile(profileInput);
+ const archive=await inspectScenarioPackageDependencies(input),d=archive.dependencies;
+ assert(d.tiled.length===0&&d.unsupported.length===0,'UNSUPPORTED_NATIVE_DEPENDENCY');
+ const base={packageSha256:archive.sha256,packageBytes:archive.bytes,defaults:d.defaultSlots.map(slot=>({slot})),tiled:[],unsupported:d.unsupported};
+ return finishRuntimePlan(base,profile,profileSha256,paths,options);
+}
+export async function verifySupportedRuntimeDependencyPlan(input,subject,profileInput,paths,options){
+ assert(subject&&digest(subject.runtimeProfileSha256)&&digest(subject.dependencyPlanSha256)&&digest(subject.packageSha256)&&Number.isSafeInteger(subject.packageBytes),'INVALID_NATIVE_DEPENDENCY_SUBJECT');
+ const plan=await inspectSupportedRuntimeDependencyPlan(input,profileInput,paths,options);
+ assert(plan.declaredReferencesByteChecked&&plan.profileSha256===subject.runtimeProfileSha256&&plan.planSha256===subject.dependencyPlanSha256&&plan.packageSha256===subject.packageSha256&&plan.packageBytes===subject.packageBytes,'NATIVE_DEPENDENCY_BINDING_MISMATCH');
+ return plan;
+}
+async function finishRuntimePlan(base,profile,profileSha256,paths,options){
+ const verify=createLocalDependencyVerifier(paths,options);
  const defaults=[];
  for(const d of base.defaults){
   const r=profile.slots[d.slot];

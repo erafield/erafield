@@ -6,6 +6,7 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {inspectFlagPng} from '../validation/flagPng.mjs';
 import {inspectScenarioPackageJsonContent,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
+import {inspectOrdinaryWorkshopFile} from '../validation/ordinaryWorkshopFile.mjs';
 import {assertCloudReservationMatches} from '../validation/cloudSaveManifest.mjs';
 import {openDurableObjectDirectory} from './durableObjectDirectory.mjs';
 const uuid=v=>typeof v==='string'&&v.length===36&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v)&&v!=='00000000-0000-0000-0000-000000000000';
@@ -18,8 +19,8 @@ const idPattern='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const publicName=new RegExp('^(?:scenario-'+idPattern+'-'+idPattern+'\\.zip|flag-[a-f0-9]{64}\\.png)$');
 const privateName=new RegExp('^save-'+idPattern+'-'+idPattern+'-'+idPattern+'\\.zip$');
 const activeRoots=new Set();
-export async function createFilesystemObjectStore({root,kind,maxBytes=500_000_000,maxObjects=1000,now=Date.now,requirePrivateRoot=false}={}){
- check(typeof root==='string'&&path.isAbsolute(root)&&path.normalize(root)===root&&['public','private'].includes(kind)&&size(maxBytes,10_000_000_000)&&size(maxObjects,10000)&&typeof now==='function'&&typeof requirePrivateRoot==='boolean'&&(!requirePrivateRoot||process.platform==='linux'),'INVALID_OBJECT_STORE_CONFIG');
+export async function createFilesystemObjectStore({root,kind,maxBytes=500_000_000,maxObjects=1000,now=Date.now,requirePrivateRoot=false,ordinaryWorkshop=false}={}){
+ check(typeof root==='string'&&path.isAbsolute(root)&&path.normalize(root)===root&&['public','private'].includes(kind)&&size(maxBytes,10_000_000_000)&&size(maxObjects,10000)&&typeof now==='function'&&typeof ordinaryWorkshop==='boolean'&&(!ordinaryWorkshop||kind==='public')&&typeof requirePrivateRoot==='boolean'&&(!requirePrivateRoot||process.platform==='linux'),'INVALID_OBJECT_STORE_CONFIG');
  // Do not create or adopt a root automatically. Reject junctions/symlinked ancestors.
  const canonical=await realpath(root),rootStat=await lstat(root);
  check(path.relative(root,canonical)===''&&rootStat.isDirectory()&&!rootStat.isSymbolicLink(),'INVALID_OBJECT_STORE_ROOT');
@@ -116,7 +117,7 @@ export async function createFilesystemObjectStore({root,kind,maxBytes=500_000_00
   stats:()=>Object.freeze({objects,bytes:retained,closed,poisoned}),
   stageScenario(m,input){
    const e=scenario(m),b=snapshot(input,e);
-   return exclusive(async()=>{const technical=await inspectScenarioPackageJsonContent(b);return {receipt:await commit(e,b),technical};});
+   return exclusive(async()=>{const technical=ordinaryWorkshop?await inspectOrdinaryWorkshopFile(b,m.mediaType):await inspectScenarioPackageJsonContent(b);return {receipt:await commit(e,b),technical};});
   },
   readScenario(m){const e=scenario(m);return exclusive(()=>read(e));},
   stageFlag(m,input){

@@ -18,7 +18,9 @@ export function projectCommunityReadRows(rows,kind,limit){
  if(!Array.isArray(rows)||rows.length>limit)throw Error('INVALID_REPOSITORY_RESPONSE');
  return rows.map(row=>{
   if(!row||typeof row!=='object'||!fields[kind].every(k=>Object.hasOwn(row,k)))throw Error('INVALID_REPOSITORY_ROW');
-  return Object.fromEntries(fields[kind].map(k=>[k,row[k]]));
+  const projected=Object.fromEntries(fields[kind].map(k=>[k,row[k]]));
+  if(kind!=='flags'&&Object.hasOwn(row,'mediaType')){if(!['application/json','application/zip'].includes(row.mediaType)||typeof row.sha256!=='string'||!/^[a-f0-9]{64}$/.test(row.sha256)||typeof row.description!=='string'||row.description.length>8000)throw Error('INVALID_REPOSITORY_ROW');Object.assign(projected,{description:row.description,sha256:row.sha256,mediaType:row.mediaType});}
+  return projected;
  });
 }
 function params(url,allowed){

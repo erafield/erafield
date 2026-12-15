@@ -16,8 +16,8 @@ function draftInput(v){
  if(v?.kind==='workshop'&&exact(v,['kind','localId','title','categories','tags'])&&local(v.localId)&&text(v.title)&&categoryList(v.categories)&&tags(v.tags))return Object.freeze({...v,categories:Object.freeze([...v.categories]),tags:Object.freeze([...v.tags])});
  return null;
 }
-export function createNativeOutboundOperations({content,nativeOperations,profileId,getAccountState,resolveDraft,authorizeDispatch}={}){
- if(!uuid(profileId)||!['listPrepared','dispatchReviewed'].every(k=>typeof content?.[k]==='function')||!['stagePublication','stageCloudUpload'].every(k=>typeof nativeOperations?.[k]==='function')||![getAccountState,resolveDraft,authorizeDispatch].every(v=>typeof v==='function'))throw Error('INVALID_NATIVE_OUTBOUND_CONFIG');
+export function createNativeOutboundOperations({content,nativeOperations,profileId,getAccountState,resolveDraft,authorizeDispatch,workshopOnly=false}={}){
+ if(typeof workshopOnly!=='boolean'||!uuid(profileId)||!['listPrepared','dispatchReviewed'].every(k=>typeof content?.[k]==='function')||!['stagePublication',...(workshopOnly?[]:['stageCloudUpload'])].every(k=>typeof nativeOperations?.[k]==='function')||![getAccountState,resolveDraft,authorizeDispatch].every(v=>typeof v==='function'))throw Error('INVALID_NATIVE_OUTBOUND_CONFIG');
  let busy=false,closed=false;
  const account=()=>{try{const x=getAccountState();return x?.phase==='verified'&&uuid(x.account?.accountId)&&x.account.emailVerified===true&&x.account.profileComplete===true?x:null;}catch{return null;}};
  const live=(selected,current)=>!closed&&account()===selected&&current();
@@ -29,7 +29,7 @@ export function createNativeOutboundOperations({content,nativeOperations,profile
   const r=await content.listPrepared();
   if(!live(selected,current))return result('selection_changed');
   if(r.phase!=='available')return result(r.phase);
-  return result('available',{operations:Object.freeze(r.operations.filter(o=>o.localSource.profileId===profileId)),unlinkedPending:r.unlinkedPending});
+  return result('available',{operations:Object.freeze(r.operations.filter(o=>o.localSource.profileId===profileId&&(!workshopOnly||o.kind==='workshop'))),unlinkedPending:r.unlinkedPending});
  }
  function projection(o){
   const m=o.metadata,w=o.kind==='workshop';
@@ -42,7 +42,7 @@ export function createNativeOutboundOperations({content,nativeOperations,profile
   });
  }
  function prepare(raw,current=()=>true){
-  const input=draftInput(raw);if(!input||typeof current!=='function')return Promise.resolve(result('invalid_input'));
+  const input=draftInput(raw);if(!input||typeof current!=='function'||workshopOnly&&input.kind!=='workshop')return Promise.resolve(result('invalid_input'));
   return run(async()=>{
    const selected=account();if(!selected)return result('sign_in_required');
    const history=await own(selected,current);if(history.phase!=='available')return history;
@@ -54,7 +54,7 @@ export function createNativeOutboundOperations({content,nativeOperations,profile
    if(prior.some(o=>!o.terminal))return result('existing_operation');
    const requestId=randomUUID();
    const query=Object.freeze({profileId,accountId:selected.account.accountId,requestId,input,history:Object.freeze(prior)});
-   const m=resolveDraft(query);
+   const m=await resolveDraft(query);
    if(!m)return result('review_required');
    if(!live(selected,current))return result('selection_changed');
    const stillCurrent=()=>live(selected,current);
@@ -73,7 +73,7 @@ export function createNativeOutboundOperations({content,nativeOperations,profile
    const stillCurrent=()=>live(selected,current);
    if(!stillCurrent())return result('selection_changed');
    return content.dispatchReviewed(requestId,action,fingerprint,(o,bytes)=>{
-    if(!stillCurrent()||o.localSource.profileId!==profileId||o.fingerprint!==fingerprint||o.nextAction!==action)return false;
+    if(!stillCurrent()||workshopOnly&&o.kind!=='workshop'||o.localSource.profileId!==profileId||o.fingerprint!==fingerprint||o.nextAction!==action)return false;
     const p=projection(o);
     if(bytes.length!==p.bytes||sha(bytes)!==p.sha256)return false;
     // The policy gets the exact journal descriptor and detached original

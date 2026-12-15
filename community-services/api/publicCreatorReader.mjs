@@ -20,11 +20,12 @@ const query='WITH target AS (SELECT owner_id,creator_username FROM '+view+' WHER
  '(SELECT coalesce(sum(rating_count),0)::text FROM owner_rows) AS "ratingCount",'+
  '(SELECT coalesce(sum(verified_download_accounts),0)::text FROM owner_rows) AS "scenarioDownloadSignals",'+
  "(SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.\"firstPublishedAt\" DESC,p.\"scenarioId\"),'[]'::jsonb) FROM page p) AS items FROM target t";
-export function createPublicCreatorReader(db){
+export function createPublicCreatorReader(db,{ordinaryWorkshop=false}={}){
+ const sql=ordinaryWorkshop?query.replace(workshopReadColumns,workshopReadColumns+',description,package_sha256 AS "sha256",media_type AS "mediaType"'):query;
  if(typeof db?.query!=='function')throw Error('INVALID_DATABASE_ADAPTER');
  return async function getCreator(scenarioId,versionId){
   if(!uuid(scenarioId)||!uuid(versionId))throw Error('INVALID_CREATOR_TARGET');
-  const {rows}=await db.query(query,[scenarioId,versionId]);
+  const {rows}=await db.query(sql,[scenarioId,versionId]);
   if(!Array.isArray(rows)||rows.length>1)throw Error('INVALID_CREATOR_PROFILE');
   if(!rows.length)return null;
   const r=rows[0];

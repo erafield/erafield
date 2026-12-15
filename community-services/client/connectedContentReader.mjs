@@ -36,9 +36,9 @@ async function json(response,url,signal){
   const snapshot=project(strictJson(Buffer.concat(chunks,total),max,'CLOUD_LIST_LIMIT'));done=true;return result('available',{snapshot});
  }finally{signal.removeEventListener('abort',abort);if(!done)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function createConnectedContentReader({origin,getSession,getAccountState,verifyRequest,contentRequest}={}){
+export function createConnectedContentReader({origin,getSession,getAccountState,verifyRequest,contentRequest,distributionPolicy=null,ordinaryWorkshop=false}={}){
  let u;try{u=new URL(origin);}catch{throw Error('INVALID_CONNECTED_READER_CONFIG');}
- if(u.origin!==origin||u.protocol!=='https:'||![getSession,getAccountState,verifyRequest,contentRequest].every(f=>typeof f==='function'))throw Error('INVALID_CONNECTED_READER_CONFIG');
+ if(typeof ordinaryWorkshop!=='boolean'||ordinaryWorkshop&&distributionPolicy!==null||u.origin!==origin||u.protocol!=='https:'||![getSession,getAccountState,verifyRequest,contentRequest].every(f=>typeof f==='function'))throw Error('INVALID_CONNECTED_READER_CONFIG');
  let busy=false,closed=false,generation=0,active=null,selection=null;
  function invalidate(){generation++;active?.abort();selection=null;}
  async function run(kind,input){
@@ -49,9 +49,10 @@ export function createConnectedContentReader({origin,getSession,getAccountState,
   let reader=null,selected=null;
   try{
    if(kind==='workshop'){
-    reader=createPackageReadClient({origin,publicRequest:r=>contentRequest(new Request(r,{signal:AbortSignal.any([r.signal,signal])})),privateRequest:()=>{throw Error('PRIVATE_ROUTE_DENIED');}});
+    reader=createPackageReadClient({origin,distributionPolicy,ordinaryWorkshop,publicRequest:r=>contentRequest(new Request(r,{signal:AbortSignal.any([r.signal,signal])})),privateRequest:()=>{throw Error('PRIVATE_ROUTE_DENIED');}});
     const response=await reader.workshop(input);return live()?response:result('selection_changed');
    }
+   if(ordinaryWorkshop)return result('invalid_input');
    if(kind==="list")selection=null;
    selected=getAccountState();
    const current=()=>live()&&getAccountState()===selected;

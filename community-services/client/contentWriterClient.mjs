@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto';
 import {createAccountSessionClient} from './accountSessionClient.mjs';
 import {workshopMetadata,cloudMetadata,uuid,exact,digest} from '../api/contentWriterContracts.mjs';
+import {ordinaryMetadata} from '../api/ordinaryWorkshopContracts.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 const prefixes=Object.freeze({workshop:'/v1/workshop/publications',cloud:'/v1/me/cloud/revisions'});
 const tokenShape=v=>typeof v==='string'&&v.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&! /[^A-Za-z0-9_.-]/.test(v);
@@ -13,7 +14,7 @@ const assert=v=>{if(!v)throw fail();};
 const nullable=v=>v===null||uuid(v);
 const known=Object.freeze({
  SESSION_INVALID:401,INVALID_CONTENT_METADATA:400,INVALID_CONTENT_TARGET:400,INVALID_CONTENT_BYTES:400,
- INVALID_BODY:400,BODY_LIMIT:413,LENGTH_REQUIRED:411,UNSUPPORTED_MEDIA_TYPE:415,
+ INVALID_SCENARIO_FILE:400,INVALID_BODY:400,BODY_LIMIT:413,LENGTH_REQUIRED:411,UNSUPPORTED_MEDIA_TYPE:415,
  RESERVATION_NOT_FOUND:404,CLOUD_REVISION_NOT_FOUND:404,NOT_OWNER:404,NOT_FOUND:404,
  PACKAGE_IDENTITY_MISMATCH:409,CLOUD_INTEGRITY_MISMATCH:409,CLOUD_RESERVATION_MISMATCH:409,
  RESERVATION_CHANGED:409,RESERVATION_INACTIVE:409,CLOUD_RESERVATION_EXPIRED:409,
@@ -26,10 +27,10 @@ const known=Object.freeze({
  CLOUD_QUOTA_EXCEEDED:409,PUBLISHED_SCENARIO_LIMIT:409,PUBLICATION_RATE_LIMIT:429
 });
 export function projectContentReceipt(v,kind,m,prior){
- const phases=['reserved','committed','unavailable'];
+ const phases=['reserved','committed','unavailable'],ordinary=kind==='workshop'&&Object.hasOwn(m,'mediaType');
  assert(v?.schemaVersion===1&&v.requestId===m.requestId&&phases.includes(v.phase));
  if(kind==='workshop'){
-  assert(exact(v,['schemaVersion','requestId','reservationId','scenarioId','versionId','sha256','bytes','currentVersionId','visibility','phase'])&&
+  assert(exact(v,['schemaVersion','requestId','reservationId','scenarioId','versionId','sha256','bytes','currentVersionId','visibility','phase',...(ordinary?['mediaType']:[])])&&(!ordinary||v.mediaType===m.mediaType)&&
    [v.reservationId,v.scenarioId,v.versionId].every(uuid)&&v.sha256===m.sha256&&v.bytes===m.bytes&&nullable(v.currentVersionId)&&
    ['draft','published','unlisted','withdrawn'].includes(v.visibility)&&(m.scenarioId===null||m.scenarioId===v.scenarioId)&&
    (m.expectedVersionId===null||m.expectedVersionId!==v.versionId));
@@ -73,15 +74,16 @@ async function read(r,url,signal){
   else if(r instanceof Response)void r.body?.cancel().catch(()=>{});
  }
 }
-export function createContentWriterClient({origin,getSession,getAccountState,verifyRequest,writeRequest}={}){
+export function createContentWriterClient({origin,getSession,getAccountState,verifyRequest,writeRequest,ordinaryWorkshop=false}={}){
  let u;try{u=new URL(origin);}catch{throw Error('INVALID_CONTENT_CLIENT_CONFIG');}
- if(u.protocol!=='https:'||u.origin!==origin||![getSession,getAccountState,verifyRequest,writeRequest].every(f=>typeof f==='function'))throw Error('INVALID_CONTENT_CLIENT_CONFIG');
+ if(typeof ordinaryWorkshop!=='boolean'||u.protocol!=='https:'||u.origin!==origin||![getSession,getAccountState,verifyRequest,writeRequest].every(f=>typeof f==='function'))throw Error('INVALID_CONTENT_CLIENT_CONFIG');
  let busy=false,closed=false,generation=0,controller=null;
  const intents=new WeakMap();
  function invalidate(){generation++;controller?.abort();}
  function prepare(kind,ownerId,metadata){
   if(closed||!Object.hasOwn(prefixes,kind)||!uuid(ownerId))throw Error('INVALID_CONTENT_INTENT');
-  const m=kind==='workshop'?workshopMetadata(metadata):cloudMetadata(metadata);
+  if(ordinaryWorkshop&&kind!=='workshop')throw Error('INVALID_CONTENT_INTENT');
+  const m=kind==='workshop'?(ordinaryWorkshop?ordinaryMetadata(metadata):workshopMetadata(metadata)):cloudMetadata(metadata);
   const intent=Object.freeze({kind,ownerId,metadata:m});
   intents.set(intent,{m,kind,ownerId,prior:null,committed:false,grant:null,uncertain:false});return intent;
  }
@@ -137,7 +139,7 @@ export function createContentWriterClient({origin,getSession,getAccountState,ver
    if(!checked.account.emailVerified||!checked.account.profileComplete)return result('account_incomplete',base);
    const url=origin+route,signal=AbortSignal.any([abort.signal,AbortSignal.timeout(60000)]);
    const headers={Authorization:'Bearer '+token,Accept:'application/json'};
-   if(body){headers['Content-Type']=op==='upload'?'application/zip':'application/json';headers['Content-Length']=String(body.length);}
+   if(body){headers['Content-Type']=op==='upload'?(kind==='workshop'&&ordinaryWorkshop?m.mediaType:'application/zip'):'application/json';headers['Content-Length']=String(body.length);}
    const request=new Request(url,{method,headers,body,cache:'no-store',credentials:'omit',redirect:'error',signal});
    if(!current())return unknown();
    dispatched=true;

@@ -5441,8 +5441,9 @@ const importQaCommunityScenario = (bundle,notice,receipt,{failAt=null}={}) => {
   qaCommunityRoot();
   return importCommunityScenarioCore(bundle,notice,receipt,{failAt});
 };
-const importCommunityScenarioCore = (bundle,notice,receipt,{failAt=null,connectedReview=null}={}) => {
+const importCommunityScenarioCore = (bundle,notice,receipt,{failAt=null,connectedReview=null,assertCommit=null}={}) => {
   const connected=connectedReview!==null;
+  qaCommunityCheck(connected?typeof assertCommit==="function":assertCommit===null,"NATIVE_COMMUNITY_COMMIT_FENCE");
   qaCommunityCheck(!qaScenarioStage,"QA_COMMUNITY_SCENARIO_BUSY");
   const keys=["requestId","accountId","profileId","scenarioId","versionId","packageSha256","packageBytes","noticeSha256"];
   qaCommunityCheck(qaCommunityExact(receipt,keys)&&["requestId","profileId","scenarioId","versionId"].every(k=>qaCommunityUuid(receipt[k]))&&(qaCommunityUuid(receipt.accountId)||connected&&receipt.accountId===null)&&["packageSha256","noticeSha256"].every(k=>qaCommunityDigest(receipt[k]))&&Number.isSafeInteger(receipt.packageBytes)&&receipt.packageBytes>0&&receipt.packageBytes<=50_000_000,"QA_COMMUNITY_SCENARIO_RECEIPT");
@@ -5472,6 +5473,7 @@ const importCommunityScenarioCore = (bundle,notice,receipt,{failAt=null,connecte
     const previous=qaCommunityReader()(path.join(dest,marker));
     const text=path.join(dest,noticeFile);
     qaCommunityCheck(qaCommunityEqual(previous,record)&&fs.lstatSync(text).isFile()&&fs.realpathSync(text)===text&&fs.statSync(text).size<=65536&&createHash("sha256").update(fs.readFileSync(text)).digest("hex")===receipt.noticeSha256,"QA_COMMUNITY_SCENARIO_CONFLICT");
+    if(connected)assertCommit();
     return {...(connected?{}:{simulation:true}),localScenarioId:id,importReceipt:previous,replayed:true};
   }
   const stageRoot=path.join(SERVER_DATA_DIR,"community-scenario-staging");
@@ -5493,6 +5495,7 @@ const importCommunityScenarioCore = (bundle,notice,receipt,{failAt=null,connecte
     qaCommunityCheck(qaCommunityEqual(qaCommunityReader()(path.join(stage,marker)),record)&&createHash("sha256").update(fs.readFileSync(path.join(stage,noticeFile))).digest("hex")===receipt.noticeSha256,"QA_COMMUNITY_SCENARIO_STAGE_MISMATCH");
     if(connected)connectedBinding(id,receipt.profileId);
     qaScenarioStage=null;
+    if(connected)assertCommit();
     qaCommunityCheck(connected?creatorLstat(dest)===null:!fs.existsSync(dest),"QA_COMMUNITY_SCENARIO_CONFLICT");
     if(failAt==="before-rename")qaCommunityError("QA_COMMUNITY_INJECTED_FAILURE");
     fs.renameSync(stage,dest);
@@ -5617,8 +5620,8 @@ const captureConnectedGame = (gameId,profileId) => {
   connectedCheck(bundle.scenarioRef?.scenarioId===raw.scenarioId&&!bundle.scenarioRef.builtIn&&!bundle.scenarioRef.missing&&!bundle.scenarioRef.hubOrigin&&qaCommunityEqual(expected,bundle.data),"NATIVE_COMMUNITY_CAPTURE_CHANGED");
   return {bundle,snapshotsText:JSON.stringify(snapshots),binding:source.binding,localScenarioExport:source.bundle};
 };
-const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfile,assertSettledCampaign,authorize}={}) => {
-  connectedCheck(connectedStorageOwner===null&&typeof root==="string"&&root===SERVER_DATA_DIR&&path.isAbsolute(root)&&qaCommunityUuid(profileId)&&typeof assertExclusiveProfile==="function"&&typeof assertSettledCampaign==="function"&&typeof authorize==="function");
+const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfile,assertSettledCampaign=null,authorize=null,workshopOnly=false,ordinaryWorkshop=false,decodeWorkshopFile=null,encodeWorkshopFile=null,installRequestId=null}={}) => {
+  connectedCheck(connectedStorageOwner===null&&typeof root==="string"&&root===SERVER_DATA_DIR&&path.isAbsolute(root)&&qaCommunityUuid(profileId)&&typeof assertExclusiveProfile==="function"&&typeof workshopOnly==="boolean"&&(workshopOnly?assertSettledCampaign===null:typeof assertSettledCampaign==="function")&&typeof ordinaryWorkshop==="boolean"&&(ordinaryWorkshop?workshopOnly&&authorize===null&&typeof decodeWorkshopFile==="function"&&typeof encodeWorkshopFile==="function"&&typeof installRequestId==="function":typeof authorize==="function"&&decodeWorkshopFile===null&&encodeWorkshopFile===null&&installRequestId===null));
   const initial=connectedReadDir(root);
   let busy=false,closed=false;
   const identity=()=> {
@@ -5645,8 +5648,93 @@ const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfil
     connectedCheck(typeof text==="string"&&Buffer.byteLength(text)<=qaCommunityLimit,"NATIVE_COMMUNITY_LIMIT");
     return JSON.parse(text);
   };
-  return Object.freeze({
-    installScenario(input){return run(()=>{
+  const operationFence=isCurrent=>{
+    connectedCheck(workshopOnly?typeof isCurrent==="function":isCurrent===null||typeof isCurrent==="function","NATIVE_COMMUNITY_SELECTION_CHANGED");
+    return ()=>{identity();connectedCheck(isCurrent===null||isCurrent()===true,"NATIVE_COMMUNITY_SELECTION_CHANGED");};
+  };
+  const storage={
+    // Ordinary file sharing has no review digest. Only the trusted native
+    // host can invoke these methods; the existing owner still owns the
+    // exclusive profile and synchronous commit. A downloaded version is a
+    // separate local copy, never an update-in-place of a player's scenario.
+    async captureWorkshopFile(localScenarioId,isCurrent){
+      connectedCheck(ordinaryWorkshop&&!closed&&!busy&&connectedStorageOwner===owner,"NATIVE_COMMUNITY_STORAGE_BUSY");
+      busy=true;
+      try{
+        connectedCheck(connectedLocalId(localScenarioId),"NATIVE_WORKSHOP_INPUT");
+        const fence=operationFence(isCurrent);fence();
+        const bundle=connectedScenarioExport(localScenarioId),dir=getScenarioDirectory(localScenarioId);
+        // Preserve the actual retained notice and metadata when re-sharing an
+        // imported copy. No synthetic license or independent rights approval.
+        const ordinary=path.join(dir,"storage/erafield-workshop-file.json"),legacy=path.join(dir,"storage/erafield-workshop-import.json");
+        let notice=null;
+        if(creatorLstat(ordinary)){
+          const license=path.join(dir,"storage/erafield-workshop-file-license.json"),text=path.join(dir,"storage/erafield-workshop-file-license.txt");
+          if(creatorLstat(license))bundle.license=connectedJson(license,65536);
+          if(creatorLstat(text))notice=connectedReadFile(text,65536);
+        }else if(creatorLstat(legacy)){
+          const record=connectedJson(legacy,65536),text=path.join(dir,"storage/erafield-workshop-license.txt");
+          if(Object.hasOwn(record,"license"))bundle.license=record.license;
+          if(creatorLstat(text))notice=connectedReadFile(text,65536);
+        }
+        const result=await encodeWorkshopFile(bundle,notice);fence();
+        connectedCheck(result&&Buffer.isBuffer(result.bytes)&&result.bytes.length>0&&result.bytes.length<=50_000_000&&["application/json","application/zip"].includes(result.mediaType)&&result.sha256===createHash("sha256").update(result.bytes).digest("hex"),"NATIVE_WORKSHOP_INPUT");
+        return result;
+      }finally{busy=false;if(closed&&connectedStorageOwner===owner)connectedStorageOwner=null;}
+    },
+    async installWorkshopFile(target,input,isCurrent){
+      connectedCheck(ordinaryWorkshop&&!closed&&!busy&&connectedStorageOwner===owner,"NATIVE_COMMUNITY_STORAGE_BUSY");
+      busy=true;
+      try{
+        const fence=operationFence(isCurrent);fence();
+        connectedCheck(qaCommunityExact(target,["scenarioId","versionId","packageBytes","sha256","mediaType"])&&[target.scenarioId,target.versionId].every(qaCommunityUuid)&&qaCommunityDigest(target.sha256)&&["application/json","application/zip"].includes(target.mediaType)&&Number.isSafeInteger(target.packageBytes)&&target.packageBytes>0&&target.packageBytes<=50_000_000&&input instanceof Uint8Array&&input.byteLength===target.packageBytes,"NATIVE_WORKSHOP_INPUT");
+        const selection=Object.freeze({...target}),bytes=Buffer.from(input);
+        connectedCheck(createHash("sha256").update(bytes).digest("hex")===selection.sha256,"NATIVE_WORKSHOP_INTEGRITY");
+        const id="workshop-"+installRequestId(profileId,selection.scenarioId,selection.versionId);
+        connectedCheck(connectedLocalId(id)&&qaCommunityUuid(id.slice(9)),"NATIVE_WORKSHOP_INPUT");
+        const dest=getScenarioDirectory(id),marker="storage/erafield-workshop-file.json",noticeFile="storage/erafield-workshop-file-license.txt";
+        const record={schema:"erafield-native-workshop-file/1",profileId,localScenarioId:id,...selection};
+        connectedManifest(SCENARIO_MANIFEST_PATH,"selectedScenarioId",SCENARIOS_DIR,"scenario.json");
+        if(creatorLstat(dest)!==null){
+          connectedTree(dest,{regionFile:connectedRegionPath(id)});
+          const previous=connectedJson(path.join(dest,marker),65536);
+          connectedCheck(qaCommunityEqual(previous,record),"NATIVE_WORKSHOP_VERSION_CONFLICT");
+          fence();return {localScenarioId:id,replayed:true};
+        }
+        const decoded=await decodeWorkshopFile(bytes,selection.mediaType);
+        fence();
+        connectedCheck(decoded&&decoded.bundle&&typeof decoded.bundle==="object"&&(decoded.notice===null||Buffer.isBuffer(decoded.notice)&&decoded.notice.length<=65536),"NATIVE_WORKSHOP_INPUT");
+        connectedTree(getScenarioDirectory(DEFAULT_SCENARIO_ID),{maxFile:512_000_000,maxTotal:1_000_000_000});
+        const bundle=snapshot(decoded.bundle);
+        // File imports must not claim an unrelated Hub publication binding.
+        delete bundle.hubOrigin;bundle.scenario={...bundle.scenario,id};
+        const stageRoot=path.join(SERVER_DATA_DIR,"community-scenario-staging");
+        ensureDirectory(stageRoot);connectedReadDir(stageRoot);connectedReadDir(SCENARIOS_DIR);
+        const parent=fs.mkdtempSync(path.join(stageRoot,"import-")),stage=path.join(parent,id);
+        try{
+          connectedCheck(!qaScenarioStage,"QA_COMMUNITY_SCENARIO_BUSY");
+          qaScenarioStage={id,directory:stage,connected:true};
+          const imported=importScenarioBundle(bundle,{setSelected:false});
+          connectedCheck(imported.scenario.id===id,"NATIVE_WORKSHOP_IMPORT_FAILED");
+          writeJsonFileAtomic(path.join(stage,marker),record);
+          if(decoded.notice!==null)fs.writeFileSync(path.join(stage,noticeFile),decoded.notice,{flag:"wx"});
+          // Preserve supplied license metadata; no synthetic license or review.
+          if(Object.hasOwn(bundle,"license"))writeJsonFileAtomic(path.join(stage,"storage/erafield-workshop-file-license.json"),bundle.license);
+          connectedTree(stage,{regionFile:connectedRegionPath(id)});
+          connectedCheck(qaCommunityEqual(connectedJson(path.join(stage,marker),65536),record),"NATIVE_WORKSHOP_IMPORT_FAILED");
+          qaScenarioStage=null;fence();
+          connectedCheck(creatorLstat(dest)===null,"NATIVE_WORKSHOP_VERSION_CONFLICT");
+          fs.renameSync(stage,dest);
+          return {localScenarioId:id,replayed:false};
+        }finally{
+          qaScenarioStage=null;invalidateCatalogs();invalidateOwnerSchemaCache("scenario",id);
+          fs.rmSync(parent,{recursive:true,force:true});
+        }
+      }finally{busy=false;if(closed&&connectedStorageOwner===owner)connectedStorageOwner=null;}
+    },
+
+    installScenario(input,isCurrent=null){return run(()=>{
+      const fence=operationFence(isCurrent);fence();
       const x=snapshot(input);
       connectedCheck(qaCommunityExact(x,["bundle","notice","receipt"])&&x.receipt?.profileId===profileId,"NATIVE_COMMUNITY_PROFILE_MISMATCH");
       connectedManifest(SCENARIO_MANIFEST_PATH,"selectedScenarioId",SCENARIOS_DIR,"scenario.json");
@@ -5654,8 +5742,8 @@ const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfil
       // migration on this path. This owner only operates after normal startup.
       connectedTree(getScenarioDirectory(DEFAULT_SCENARIO_ID),{maxFile:512_000_000,maxTotal:1_000_000_000});
       const reviewSha256=review("install-scenario",x);
-      const installed=importCommunityScenarioCore(x.bundle,x.notice,x.receipt,{connectedReview:reviewSha256});
-      if(installed.replayed)connectedBinding(installed.localScenarioId,profileId);
+      const installed=importCommunityScenarioCore(x.bundle,x.notice,x.receipt,{connectedReview:reviewSha256,assertCommit:fence});
+      if(installed.replayed){connectedBinding(installed.localScenarioId,profileId);fence();}
       return installed;
     });},
     binding(localScenarioId){return run(()=>connectedBinding(localScenarioId,profileId).binding);},
@@ -5668,11 +5756,12 @@ const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfil
       const reviewSha256=review("restore-campaign",x);
       return importCommunityGameCore(x.bundle,x.snapshots,x.receipt,{connectedReview:reviewSha256});
     });},
-    captureCreator(localScenarioId){return run(()=>{
+    captureCreator(localScenarioId,isCurrent=null){return run(()=>{
+      const fence=operationFence(isCurrent);fence();
       connectedCheck(connectedLocalId(localScenarioId),"NATIVE_COMMUNITY_SCENARIO");
       connectedTree(getScenarioDirectory(localScenarioId),{regionFile:connectedRegionPath(localScenarioId)});
       const captured=captureCommunityCreatorScenarioCore(localScenarioId,true);
-      const reviewSha256=review("capture-creator",captured);
+      const reviewSha256=review("capture-creator",captured);fence();
       return Object.freeze({...captured,reviewSha256});
     });},
     captureCampaign(gameId){return run(()=>{
@@ -5689,8 +5778,10 @@ const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfil
       connectedCheck(qaCommunityEqual(comparable(captured),comparable(fresh)),"NATIVE_COMMUNITY_CAPTURE_CHANGED");
       return Object.freeze({...captured,reviewSha256});
     });},
-    dispose(){if(!busy&&connectedStorageOwner===owner){closed=true;connectedStorageOwner=null;}}
-  });
+    dispose(){if(connectedStorageOwner===owner&&(!busy||ordinaryWorkshop)){closed=true;if(!busy)connectedStorageOwner=null;}}
+  };
+  const {installWorkshopFile,captureWorkshopFile,...reviewedStorage}=storage;
+  return Object.freeze(ordinaryWorkshop?{installWorkshopFile,captureWorkshopFile,dispose:storage.dispose}:workshopOnly?{installScenario:storage.installScenario,captureCreator:storage.captureCreator,dispose:storage.dispose}:reviewedStorage);
 };
 
 export {

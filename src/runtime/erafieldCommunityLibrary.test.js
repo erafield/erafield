@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { observeCommunityLocalImports } from "./erafieldCommunityLibrary.js";
+import { observeCommunityLocalImports, refreshNativeCommunityImport } from "./erafieldCommunityLibrary.js";
 const fixture=()=> {
   let state={result:null};
   const listeners=new Set();
@@ -36,4 +36,14 @@ test("native read failure does not alter the receipt or trigger a repeated read 
   const result={kind:"install",status:"complete",localId:"workshop-a"};
   c.update(result);await tick();await tick();
   c.update({...result});await tick();assert.equal(reads,1);assert.deepEqual(c.getSnapshot().result,result);stop();
+});
+
+
+test("confirmed native install/restore and uncertain local commits refresh the actual catalogue without retry",async()=>{
+ let reads=0;const refresh=()=>{reads++;};
+ for(const [kind,result] of [[null,{phase:"downloaded"}],["install",{phase:"review_required"}],["install",{phase:"restored"}],["restore",{phase:"cancelled"}],[null,{phase:"outcome_unknown"}]])assert.equal(await refreshNativeCommunityImport(kind,result,refresh),"not_needed");
+ assert.equal(reads,0);
+ for(const [kind,result] of [["install",{phase:"installed"}],["install",{phase:"installed",replayed:true}],["restore",{phase:"restored"}],["install",{phase:"outcome_unknown"}]])assert.equal(await refreshNativeCommunityImport(kind,result,refresh),"refreshed");
+ assert.equal(reads,4);
+ assert.equal(await refreshNativeCommunityImport("install",{phase:"installed"},async()=>{throw Error("read failed");}),"read_failed");
 });

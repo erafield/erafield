@@ -38,8 +38,9 @@ async function boundedAuthResponse(response,request){
  const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.byteLength;}
  return new Response(bytes,{status:response.status,headers});
 }
-export function createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,fetchImpl,contentRequest=null,contentReadRequest=null,workshopRequest=null,staffRequest=null,savedScenarios=false,productionAccounts=false,accountManagement=false,sessionControl=false,mfaTransportFactory=null,sessionVault=null,socialFactory=null,recoveryFactory=null,diagnosticSink=null}={}){
+export function createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,fetchImpl,contentRequest=null,contentReadRequest=null,workshopRequest=null,staffRequest=null,savedScenarios=false,productionAccounts=false,accountManagement=false,sessionControl=false,mfaTransportFactory=null,sessionVault=null,socialFactory=null,recoveryFactory=null,diagnosticSink=null,distributionPolicy=null,ordinaryWorkshop=false}={}){
  let endpoint;try{endpoint=new URL(origin);}catch{throw Error('INVALID_PLAYER_SESSION_CONFIGURATION');}
+ if(typeof ordinaryWorkshop!=='boolean'||ordinaryWorkshop&&(!productionAccounts||distributionPolicy!==null))throw Error('INVALID_LIFECYCLE_CAPABILITY');
  if(mfaTransportFactory!==null&&(!productionAccounts||!accountManagement||typeof mfaTransportFactory!=='function'))throw Error('INVALID_LIFECYCLE_CAPABILITY');
  if(typeof sessionControl!=='boolean'||sessionControl&&(!productionAccounts||!accountManagement))throw Error('INVALID_LIFECYCLE_CAPABILITY');
  if(typeof savedScenarios!=="boolean"||savedScenarios&&workshopRequest===null||workshopRequest!==null&&(!productionAccounts||!accountManagement||typeof workshopRequest!=='function')||staffRequest!==null&&(workshopRequest===null||typeof staffRequest!=='function'))throw Error('INVALID_LIFECYCLE_CAPABILITY');
@@ -153,7 +154,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(staffRequest!==null)staff=createStaffModerationClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(staffRequest)});
   // Explicit separate capability; the status-only runtime never mounts writes.
   if(contentReadRequest!==null)contentReader=createConnectedContentReader({
-   origin,getSession,getAccountState:sessionClient.getState,verifyRequest:request,
+   origin,getSession,getAccountState:lifecycleState,verifyRequest:request,distributionPolicy,ordinaryWorkshop,
    contentRequest:async raw=>{
     if(disposed||raw.signal.aborted)throw failure();
     if(raw.headers.has('authorization')&&(mode!=='ready'||chosenOperation!==null))throw failure();
@@ -161,9 +162,9 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
    }
   });
   if(contentRequest!==null)contentWriter=createContentWriterClient({
-   origin,getSession,getAccountState:sessionClient.getState,verifyRequest:request,
+   origin,getSession,getAccountState:lifecycleState,verifyRequest:request,ordinaryWorkshop,
    writeRequest:async raw=>{
-    if(disposed||mode!=='ready'||raw.signal.aborted)throw failure();
+    if(disposed||mode!=='ready'||chosenOperation!==null||raw.signal.aborted)throw failure();
     const next=new Request(raw,{signal:AbortSignal.any([raw.signal,lifetime.signal])});
     return contentRequest(next);
    }

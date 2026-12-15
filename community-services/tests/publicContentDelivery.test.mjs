@@ -121,3 +121,13 @@ test('transport refuses mismatched digest and oversize declared payload before r
   try{const r=await fetch(s.baseUrl+'/v1/flags/qa/image');assert.equal(r.status,503);assert.deepEqual(await r.json(),{error:{code:'COMMUNITY_UNAVAILABLE'}});}finally{await s.close();}
  }
 });
+
+test('cancelled public package delivery cannot return archive after storage or transaction await',async()=>{
+ const b=Buffer.from('synthetic archive bytes'),scenarioId=randomUUID(),versionId=randomUUID(),record={scenarioId,versionId,sha256:hash(b),bytes:b.length};
+ for(const point of ['before','storage','transaction']){
+  const ctl=new AbortController();let reads=0,lookups=0;
+  const service=createPublicContentDelivery({fallback:()=>assert.fail(),repository:{withScenario:async(_s,_v,fn)=>{lookups++;const response=await fn(record);if(point==='transaction')ctl.abort();return response;},withFlag:()=>assert.fail()},store:{readScenario:async()=>{reads++;if(point==='storage')ctl.abort();return {bytes:b,receipt:{sha256:record.sha256}};},readFlag:()=>assert.fail()}});
+  if(point==='before')ctl.abort();
+  const response=await service(new Request('https://api.erafield.net/v1/workshop/'+scenarioId+'/versions/'+versionId+'/package',{signal:ctl.signal}));assert.equal(response.status,503);assert.equal(response.headers.get('x-content-sha256'),null);assert.equal(lookups,point==='before'?0:1);assert.equal(reads,point==='before'?0:1);
+ }
+});

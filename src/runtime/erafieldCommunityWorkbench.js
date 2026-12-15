@@ -55,7 +55,9 @@ function workshopOf(rows){
  return freeze(rows.map(x=>{
   check(uuid(x.scenarioId)&&uuid(x.versionId)&&bytes(x.packageBytes)&&bounded(x.title,512)&&bounded(x.creatorUsername,128)&&Number.isSafeInteger(x.ordinal)&&x.ordinal>=1&&Array.isArray(x.categories)&&x.categories.length<=4&&x.categories.every(y=>categories.includes(y))&&Array.isArray(x.tags)&&x.tags.length<=10&&x.tags.every(y=>bounded(y,32))&&Number.isSafeInteger(x.ratingCount)&&x.ratingCount>=0&&(x.averageRating===null||Number.isFinite(x.averageRating)&&x.averageRating>=0&&x.averageRating<=5));
   check(x.verifiedDownloadAccounts===undefined||Number.isSafeInteger(x.verifiedDownloadAccounts)&&x.verifiedDownloadAccounts>=0);
-  return {...project(x,["scenarioId","versionId","title","creatorUsername","ordinal","packageBytes","ratingCount","averageRating"]),verifiedDownloadAccounts:x.verifiedDownloadAccounts??null,presentation:presentationOf(x.presentation),categories:[...x.categories],tags:[...x.tags]};
+  const ordinary=["sha256","mediaType","description"].some(k=>Object.hasOwn(x,k));
+  check(!ordinary||digest(x.sha256)&&["application/json","application/zip"].includes(x.mediaType)&&typeof x.description==="string"&&[...x.description].length<=4000);
+  return {...project(x,["scenarioId","versionId","title","creatorUsername","ordinal","packageBytes","ratingCount","averageRating",...(ordinary?["sha256","mediaType","description"]:[])]),verifiedDownloadAccounts:x.verifiedDownloadAccounts??null,presentation:presentationOf(x.presentation),categories:[...x.categories],tags:[...x.tags]};
  }));
 }
 function cabinetOf(v){

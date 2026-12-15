@@ -5,9 +5,10 @@ import {createHash} from 'node:crypto';
 import {uuid,digest} from '../api/contentWriterContracts.mjs';
 const result=(phase,extra={})=>Object.freeze({phase,...extra});
 const phases=new Set(['reserved','committed','unavailable','not_found','rejected','session_invalid','session_changed','sign_in_required','account_incomplete','invalid_input','reserve_required','reconciliation_required','outcome_unknown','busy']);
-export function createDurableContentClient({journal,client,getAccountState}={}){
+export function createDurableContentClient({journal,client,getAccountState,workshopOnly=false,ordinaryWorkshop=false}={}){
  if(!['stage','read','list','begin','finish'].every(k=>typeof journal?.[k]==='function')||
- !['restore','reserve','upload','reconcile'].every(k=>typeof client?.[k]==='function')||typeof getAccountState!=='function')throw Error('INVALID_DURABLE_CONTENT_CLIENT');
+ !['restore','reserve','upload','reconcile'].every(k=>typeof client?.[k]==='function')||typeof getAccountState!=='function'||typeof workshopOnly!=='boolean'||typeof ordinaryWorkshop!=='boolean'||ordinaryWorkshop&&!workshopOnly)throw Error('INVALID_DURABLE_CONTENT_CLIENT');
+ const allowed=(kind,m)=>kind==='workshop'?(Object.hasOwn(m??{},'mediaType')===ordinaryWorkshop):!workshopOnly&&kind==='cloud';
  let busy=false,closed=false;
  const intents=new Map(),grants=new Map();
  function account(){
@@ -24,6 +25,7 @@ export function createDurableContentClient({journal,client,getAccountState}={}){
   try{return await run();}catch{return result('journal_unavailable');}finally{busy=false;}
  }
  function stage(kind,metadata,bytes,localSource=null){
+  if(!allowed(kind,metadata)||ordinaryWorkshop&&localSource!==null)return Promise.resolve(result('invalid_input'));
   return exclusive(async()=>{
    const selected=account();if(!selected)return result('sign_in_required');
    const x=await journal.stage({kind,ownerId:selected.account.accountId,metadata,localSource},bytes);
@@ -36,7 +38,7 @@ export function createDurableContentClient({journal,client,getAccountState}={}){
    const out=[];
    for(const id of await journal.list()){
     const x=await journal.read(id);if(!current(selected))return result('session_changed');
-    if(x.header.ownerId===selected.account.accountId)out.push(summary(x));
+    if(x.header.ownerId===selected.account.accountId&&allowed(x.header.kind,x.header.metadata))out.push(summary(x));
    }
    return current(selected)?result('available',{operations:Object.freeze(out)}):result('session_changed');
   });
@@ -54,7 +56,7 @@ export function createDurableContentClient({journal,client,getAccountState}={}){
    const out=[];let unlinkedPending=0;
    for(const id of await journal.list()){
     const x=await journal.read(id);if(!current(selected))return result('session_changed');
-    if(x.header.ownerId===selected.account.accountId){if(x.header.localSource)out.push(descriptor(x,selected));else if(!x.state.terminal)unlinkedPending++;}
+    if(x.header.ownerId===selected.account.accountId&&allowed(x.header.kind,x.header.metadata)){if(x.header.localSource)out.push(descriptor(x,selected));else if(!x.state.terminal)unlinkedPending++;}
    }
    return current(selected)?result('available',{operations:Object.freeze(out),unlinkedPending}):result('session_changed');
   });
@@ -64,7 +66,7 @@ export function createDurableContentClient({journal,client,getAccountState}={}){
   return exclusive(async()=>{
    const selected=account();if(!selected)return result('sign_in_required');
    const base={requestId:id},x=await journal.read(id),s=x.state;
-   if(!current(selected)||x.header.ownerId!==selected.account.accountId)return result('sign_in_required');
+   if(!current(selected)||x.header.ownerId!==selected.account.accountId||!allowed(x.header.kind,x.header.metadata))return result('sign_in_required');
    if(x.header.localSource&&!review)return result('review_required',base);
    let d=null;
    if(review){

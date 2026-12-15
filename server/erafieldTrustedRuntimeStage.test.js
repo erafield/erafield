@@ -75,3 +75,19 @@ test("repinned malformed closure cannot include secrets, paths outside runtime, 
   assert.deepEqual(fs.readdirSync(f.workspaceParent),[]);
   assert.throws(()=>stageTrustedRuntime({...f.args(),workspaceParent:f.serviceRoot}),/disjoint/);
 });
+
+test("Workshop dependency staging is explicit, complete and restricted to three exact files",t=>{
+ const f=fixture(t),files=["contracts/localDependencyBytes.mjs","contracts/runtimeDefaultProfile.mjs","contracts/scenarioDependencyResolver.mjs"];
+ const rows=files.map(p=>({...f.put(p,"// fixture"),source:"service",stagedTo:"trusted-runtime"}));
+ const args=f.args(m=>m.rows.push(...rows));
+ assert.throws(()=>stageTrustedRuntime(args),/Unapproved trusted input/);
+ assert.throws(()=>stageTrustedRuntime({...args,workshopDependencyContracts:"true"}),/Invalid Workshop dependency scope/);
+ const result=stageTrustedRuntime({...args,workshopDependencyContracts:true});
+ for(const p of files)assert.ok(fs.existsSync(path.join(result.root,p)));
+ assert.throws(()=>stageTrustedRuntime({...f.args(m=>m.rows.push(...rows.slice(0,2))),workshopDependencyContracts:true}),/Incomplete Workshop dependency closure/);
+ const extra={...f.put("contracts/admissionEvidenceStore.mjs","// fixture"),source:"service",stagedTo:"trusted-runtime"};
+ assert.throws(()=>stageTrustedRuntime({...f.args(m=>m.rows.push(...rows,extra)),workshopDependencyContracts:true}),/Unapproved trusted input/);
+ const fresh=f.args(m=>m.rows.push(...rows));
+ fs.writeFileSync(path.join(f.serviceRoot,files[0]),"modified");
+ assert.throws(()=>stageTrustedRuntime({...fresh,workshopDependencyContracts:true}),/Trusted input mismatch/);
+});

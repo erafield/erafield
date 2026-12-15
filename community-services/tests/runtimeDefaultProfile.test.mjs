@@ -63,3 +63,15 @@ test('palette syntax/shape and stock geometry bytes have distinct narrow receipt
  await assert.rejects(fresh({...g.a,sha256:'bad'}),/INVALID_LOCAL_DEPENDENCY_IDENTITY/);
  const dir=path.join(root,'directory');await mkdir(dir);assert.equal((await createLocalDependencyVerifier(new Map([[g.a.sha256,dir]]))(g.a)).status,'not-regular-file');
 });
+
+import {mkdtemp as qaTemp,mkdir as qaDir,writeFile as qaWrite,symlink as qaLink,rm as qaRm} from 'node:fs/promises';
+import {tmpdir as qaTmp} from 'node:os';
+import {join as qaJoin} from 'node:path';
+test('dependency verification rejects a parent junction or symlink even with exact bytes and hash',async()=>{
+ const dir=await qaTemp(qaJoin(qaTmp(),'erafield-dependency-alias-'));try{
+  const actual=qaJoin(dir,'actual'),alias=qaJoin(dir,'alias'),bytes=Buffer.from('{"QA":[1,2,3]}');await qaDir(actual);await qaWrite(qaJoin(actual,'palette.json'),bytes);
+  await qaLink(actual,alias,process.platform==='win32'?'junction':'dir');const asset={sha256:hash(bytes),bytes:bytes.length,kind:'palette-json'};
+  assert.equal((await createLocalDependencyVerifier(new Map([[asset.sha256,qaJoin(actual,'palette.json')]]))(asset)).status,'byte-match');
+  assert.equal((await createLocalDependencyVerifier(new Map([[asset.sha256,qaJoin(alias,'palette.json')]]))(asset)).status,'noncanonical-path');
+ }finally{await qaRm(dir,{recursive:true,force:true});}
+});

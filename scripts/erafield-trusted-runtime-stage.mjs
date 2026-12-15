@@ -21,7 +21,10 @@ function read(root,p,limit=50_000_000) {
 function match(b,r){demand(b.length===r.bytes&&sha(b)===r.sha256,"Trusted input mismatch: "+r.path);}
 function within(a,b){const rel=path.relative(a,b);return !rel||(!path.isAbsolute(rel)&&rel!==".."&&!rel.startsWith(".."+path.sep));}
 function write(root,p,b){const f=path.join(root,...p.split("/"));fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,b,{flag:"wx",mode:0o600});}
-export function stageTrustedRuntime({serviceRoot,workspaceParent,expectedClosureSha256}={}) {
+// Exact read-only dependency modules; opt in only for separately reviewed Workshop staging.
+const workshopContracts=Object.freeze(["contracts/localDependencyBytes.mjs","contracts/runtimeDefaultProfile.mjs","contracts/scenarioDependencyResolver.mjs"]);
+export function stageTrustedRuntime({serviceRoot,workspaceParent,expectedClosureSha256,workshopDependencyContracts=false}={}) {
+  demand(typeof workshopDependencyContracts==="boolean","Invalid Workshop dependency scope.");
   regularConnectedPath(serviceRoot,true);regularConnectedPath(workspaceParent,true);
   demand(!within(serviceRoot,workspaceParent)&&!within(workspaceParent,serviceRoot),"Trusted input and output roots must be disjoint.");
   const closureBytes=read(serviceRoot,"trusted-runtime-closure.json",2_000_000);
@@ -41,10 +44,11 @@ export function stageTrustedRuntime({serviceRoot,workspaceParent,expectedClosure
     const evidence=r.path==="package.json"||r.path==="package-lock.json";
     const sdk=r.path.startsWith("node_modules/");
     const owner=sdk?r.path.slice(13).split("/").slice(0,r.path.startsWith("node_modules/@")?2:1).join("/"):null;
-    demand(evidence?r.source==="service"&&r.stagedTo==="evidence":sdk?packages.has(owner)&&r.path.startsWith("node_modules/"+owner+"/")&&r.source==="offline-lock-install"&&r.stagedTo==="trusted-runtime":/^(?:api|client|validation)\/[A-Za-z0-9_]+\.mjs$/.test(r.path)&&r.source==="service"&&r.stagedTo==="trusted-runtime","Unapproved trusted input: "+r.path);
+    demand(evidence?r.source==="service"&&r.stagedTo==="evidence":sdk?packages.has(owner)&&r.path.startsWith("node_modules/"+owner+"/")&&r.source==="offline-lock-install"&&r.stagedTo==="trusted-runtime":(/^(?:api|client|validation)\/[A-Za-z0-9_]+\.mjs$/.test(r.path)||(workshopDependencyContracts&&workshopContracts.includes(r.path)))&&r.source==="service"&&r.stagedTo==="trusted-runtime","Unapproved trusted input: "+r.path);
     total+=r.bytes;demand(total<=100_000_000,"Trusted closure exceeds size limit.");
     const b=read(serviceRoot,r.path);match(b,r);seen.add(r.path.toLowerCase());rows.set(r.path,r);buffers.set(r.path,b);
   }
+  if(workshopDependencyContracts)demand(workshopContracts.every(p=>rows.has(p)),"Incomplete Workshop dependency closure.");
   for(const p of ["package.json","package-lock.json"])demand(rows.has(p),"Missing trusted source evidence: "+p);
   const pkg=JSON.parse(buffers.get("package.json")),lock=JSON.parse(buffers.get("package-lock.json"));
   demand(pkg.name==="erafield-community-services"&&pkg.private===true&&lock.name===pkg.name&&lock.packages?.[""]?.name===pkg.name&&lock.packages[""].version===pkg.version,"Service lock identity mismatch.");

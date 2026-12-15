@@ -2,6 +2,7 @@
 // A disabled/administrator/reader login, ACL drift, or raw-table access fails closed.
 import {createPostgresPoolAdapter} from './postgresPoolAdapter.mjs';
 import {contextArgs,uuid,digest,size,check,exact,workshopMetadata,cloudMetadata,workshopAttempt,cloudAttempt,dependencyProjection} from './contentWriterContracts.mjs';
+import {ordinaryMetadata,ordinaryAttempt} from './ordinaryWorkshopContracts.mjs';
 const role='erafield_content_login',group='erafield_content_writer';
 const contextTypes=['text','uuid','uuid','uuid','bigint','boolean','bigint'];
 const types=Object.freeze({
@@ -10,7 +11,8 @@ const types=Object.freeze({
  cloud_attempt:['uuid','boolean'],cloud_dependency:['uuid','uuid','uuid','uuid'],
  reserve_cloud:['jsonb'],finalize_cloud:['uuid','text','integer','text','text','jsonb']
 });
-const signatures=Object.entries(types).map(([name,t])=>name+'('+[...contextTypes,...t].join(', ')+')');
+const ordinaryTypes=Object.freeze({...types,workshop_attempt:['uuid','boolean'],reserve_workshop:['jsonb'],finalize_workshop:['uuid','text','integer','text','text']});
+const signaturesFor=types=>Object.entries(types).map(([name,t])=>name+'('+[...contextTypes,...t].join(', ')+')');
 const guard=String.raw`
 WITH r AS (SELECT * FROM pg_catalog.pg_roles WHERE rolname=current_user),
 g AS (SELECT * FROM pg_catalog.pg_roles WHERE rolname=$2),
@@ -57,8 +59,9 @@ SELECT coalesce((
  FROM r CROSS JOIN g CROSS JOIN n
 ),false) AS ok
 `;
-const query=Object.fromEntries(Object.entries(types).map(([name,t])=>[name,'SELECT erafield_content_bridge.'+name+'('+[...contextTypes,...t].map((x,i)=>'$'+(i+1)+'::'+x).join(',')+') AS result']));
-export function createPostgresContentWriterRepository(pool){
+const queries=types=>Object.fromEntries(Object.entries(types).map(([name,t])=>[name,'SELECT erafield_content_bridge.'+name+'('+[...contextTypes,...t].map((x,i)=>'$'+(i+1)+'::'+x).join(',')+') AS result']));
+export function createPostgresContentWriterRepository(pool,{ordinaryWorkshop=false}={}){
+ const modeTypes=ordinaryWorkshop?ordinaryTypes:types,signatures=signaturesFor(modeTypes),query=queries(modeTypes);
  const db=createPostgresPoolAdapter(pool);
  return Object.freeze({probe:()=>db.transaction(async tx=>{await tx.query("SET LOCAL search_path = pg_catalog, pg_temp");const {rows}=await tx.query(guard,[role,group,signatures]);check(rows.length===1&&rows[0]?.ok===true,"UNSAFE_RUNTIME_DATABASE_ROLE");return true;}),withSession(context,run){
   const args=contextArgs(context),owner=args[3];
@@ -75,12 +78,13 @@ export function createPostgresContentWriterRepository(pool){
     if(nullable&&result[0].result===null)return null;
     return project(result[0].result);
    };
-   const w=v=>workshopAttempt(v,owner),c=v=>cloudAttempt(v,owner);
+   const w=v=>(ordinaryWorkshop?ordinaryAttempt:workshopAttempt)(v,owner),c=v=>cloudAttempt(v,owner);
    const id=(k,byRequest)=>{check(uuid(k)&&typeof byRequest==='boolean','INVALID_CONTENT_TARGET');return [k,byRequest];};
    const ops=Object.freeze({
     workshopAttempt:(k,byRequest=false)=>call('workshop_attempt',id(k,byRequest),w,true),
-    reserveWorkshop:m=>call('reserve_workshop',[JSON.stringify(workshopMetadata(m))],w),
+    reserveWorkshop:m=>call('reserve_workshop',[JSON.stringify((ordinaryWorkshop?ordinaryMetadata:workshopMetadata)(m))],w),
     finalizeWorkshop(k,e){
+     if(ordinaryWorkshop){check(uuid(k)&&exact(e,['sha256','bytes','mediaType','storageSha256'])&&digest(e.sha256)&&size(e.bytes)&&['application/json','application/zip'].includes(e.mediaType)&&digest(e.storageSha256),'INVALID_CONTENT_EVIDENCE');return call('finalize_workshop',[k,e.sha256,e.bytes,e.mediaType,e.storageSha256],w);}
      check(uuid(k)&&exact(e,['profileSha256','planSha256','planText','validationSha256','policySha256','storageSha256'])&&[e.profileSha256,e.planSha256,e.validationSha256,e.policySha256,e.storageSha256].every(digest)&&typeof e.planText==='string'&&Buffer.byteLength(e.planText)>=1&&Buffer.byteLength(e.planText)<=131072,'INVALID_CONTENT_EVIDENCE');
      return call('finalize_workshop',[k,e.profileSha256,e.planSha256,e.planText,e.validationSha256,e.policySha256,e.storageSha256],w);
     },

@@ -234,3 +234,20 @@ test('controlled Beta onboarding mounts Workshop read and account routes but nev
  try{assert.equal((await r.handle(req('/v1/me/cloud/saves'))).status,404);assert.equal((await r.handle(req('/v1/me/cloud/revisions/'+randomUUID()+'/package'))).status,404);assert.equal((await r.handle(req('/v1/me/profile'))).status,200);}finally{await r.close();}
  }finally{await rm(root,{recursive:true,force:true});}
 });
+test('ordinary Workshop production composition mounts writer without a review authority or dependency pool',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'erafield-ordinary-runtime-')),publicRoot=join(root,'public'),privateRoot=join(root,'private');
+ await mkdir(publicRoot,{mode:0o700});await mkdir(privateRoot,{mode:0o700});
+ const storage={publicRoot,privateRoot,publicMaxBytes:1_000_000,privateMaxBytes:1_000_000,maxObjects:10},f=fakePool();
+ const cfg={...config('community-full',storage),accountManagement:true,savedScenarios:true,socialOnboarding:true,ordinaryWorkshop:true,authProviders:['email','google','discord'],passwords:Object.fromEntries(productionRoles('community-full',true,false,false,false,true).map((k,i)=>[k,'fixture-'+String(i).repeat(40)]))};
+ try{
+  const r=await createProductionCommunityRuntime({config:cfg,Pool:f.Pool,createClient,fetchImpl:async()=>Response.json({...issuerSettings,disable_signup:false,external:{...issuerSettings.external,google:true,discord:true}})});
+  try{
+   assert.equal(typeof r.contentWriter,'function');assert.equal(r.workshopEvidence,null);assert.equal(r.workshopPublicStats,null);
+   assert.equal(f.instances.length,8);assert.ok(f.instances.some(p=>p.options.application_name==='erafield_production_writer'));assert.ok(!f.instances.some(p=>p.options.application_name==='erafield_production_dependency'));
+   assert.equal((await r.handle(req('/v1/workshop'))).status,200);
+   assert.equal((await r.contentWriter(new Request(origin+'/v1/workshop/publications/reserve',{method:'POST'}))).status,401);
+   assert.equal((await r.handle(req('/v1/me/cloud/saves'))).status,404);
+  }finally{await r.close();}
+  assert.ok(f.instances.every(p=>p.closed));
+ }finally{await rm(root,{recursive:true,force:true});}
+});

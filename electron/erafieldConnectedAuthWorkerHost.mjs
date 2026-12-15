@@ -2,6 +2,9 @@
 // catalogue transport. The local game loop never performs recurring ACL,
 // SDK, vault or account network work. No renderer-facing worker handle.
 import {Worker} from "node:worker_threads";
+import {createOrdinaryWorkshopHost} from "./erafieldOrdinaryWorkshopLane.mjs";
+import {connectedProfileBinding} from "./erafieldConnectedHost.mjs";
+import {createWorkshopInstallControlHost,validWorkshopWorkerPolicy} from "./erafieldWorkshopInstallControl.mjs";
 import path from "node:path";
 import {createAuthLaneCustody} from "./erafieldAuthLaneCustody.mjs";
 import {createAuthLaneOwnerFence} from "./erafieldAuthLaneOwnerFence.mjs";
@@ -13,19 +16,24 @@ const neutral=()=>Object.freeze({phase:"restoring",assurance:null,presentationEp
 const unavailableView=()=>Object.freeze({...neutral(),phase:"unavailable",persistence:"unavailable"});
 const socialMethods=new Set(["signInSocial","signInSocialChosen"]);
 const manager=createAuthLaneOwnerFence(); // process-local exclusive owner
-export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profileBinding,stage,helperFile,publishableKey,socialProviders,recoveryEnabled,safeStorage,openExternal,validSocialURL,validateNewPassword,workshopContract,isOnline,onResume,removeResume}={}){
+export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profileBinding,stage,helperFile,publishableKey,socialProviders,recoveryEnabled,safeStorage,openExternal,validSocialURL,validateNewPassword,workshopContract,isOnline,onResume,removeResume,workshopInstall=null,ordinaryWorkshop=null}={}){
  if(!app.hasSingleInstanceLock()||app.getPath("userData")!==paths.root||socialProviders?.join(",")!=="google,discord"||typeof recoveryEnabled!=="boolean"||![openExternal,validSocialURL,validateNewPassword,isOnline,onResume,removeResume].every(f=>typeof f==="function")||!workshopContract)throw Error("Invalid connected worker host.");
  if(typeof profileBinding!=="string"||!/^[a-f0-9]{64}$/.test(profileBinding))throw Error("Invalid profile binding.");
+ if(workshopInstall!==null&&(!exact(workshopInstall,["policy","storage","assertCustody","installRequestId"])||!validWorkshopWorkerPolicy(workshopInstall.policy)||![workshopInstall.assertCustody,workshopInstall.installRequestId,workshopInstall.storage?.installArchive,workshopInstall.storage?.captureCreator,workshopInstall.storage?.dispose].every(f=>typeof f==="function")))throw Error("Invalid native Workshop install composition.");
+ if(ordinaryWorkshop!==null&&(!exact(ordinaryWorkshop,["createStorage","readFile","decodeFile","normalizeMetadata"])||!Object.values(ordinaryWorkshop).every(f=>typeof f==="function")||workshopInstall!==null))throw Error("Invalid ordinary Workshop composition.");
  const cancelled=new Int32Array(new SharedArrayBuffer(4));
  const flags=Object.freeze({recoveryEnabled,socialProviders:Object.freeze([...socialProviders])}),owner=manager.reserve();
  let worker=null,gate=null,ready=false,started=false,starting=null,startupTimer=null,startupRetry=0,localReady=false,closing=false,closed=false,closePromise=null,next=0,bootTimer=null,view=neutral(),state=stateUnavailable(),stateGeneration=null,activeBrowser=null;
+ let installControl=null,ordinaryLane=null,ordinaryStorage=null,installClosed=false,installCloseOk=true;
+ const storageCurrent=()=>{try{return !closed&&!closing&&app.hasSingleInstanceLock()&&app.getPath("userData")===paths.root&&connectedProfileBinding(paths)===profileBinding;}catch{return false;}};
+ function closeInstall(){if(installClosed)return installCloseOk;installClosed=true;try{ordinaryLane?.dispose();if(ordinaryStorage?.dispose()===false)installCloseOk=false;}catch{installCloseOk=false;}try{installCloseOk=installCloseOk&&(installControl?installControl.dispose():workshopInstall?.storage.dispose())!==false;}catch{installCloseOk=false;}return installCloseOk;}
  const pending=new Map(),sessionListeners=new Set(),viewListeners=new Set();
  const current=()=>!closed&&!closing&&owner.isCurrent()&&gate?.isLive()===true;
  const notify=set=>{for(const fn of [...set])try{fn();}catch{}};
  const unavailable=()=>{view=unavailableView();state=stateUnavailable();stateGeneration=null;notify(sessionListeners);notify(viewListeners);};
  function failPending(){for(const [id,p] of pending){clearTimeout(p.timer);p.removeAbort?.();p.resolve(p.method==="catalogue"?null:p.method==="assertCustody"||p.method==="startPersistence"||p.method==="shutdown"?false:laneUnavailable());pending.delete(id);}}
  function fence(){
-  if(closed)return;closed=true;ready=false;clearTimeout(bootTimer);clearStartupRetry();activeBrowser=null;gate?.revoke();failPending();unavailable();removeResume(resume);
+  if(closed)return;closed=true;ready=false;clearTimeout(bootTimer);clearStartupRetry();activeBrowser=null;closeInstall();gate?.revoke();failPending();unavailable();removeResume(resume);
   if(worker)void owner.close();else owner.abandonBeforeLaunch();
  }
  function send(method,args=[],{signal=null,allowClosing=false}={}){
@@ -127,7 +135,11 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   try{
    gate=createAuthLaneCustody({app,root:paths.root,profileId,safeStorage});
    const transfer=gate.transfer(),systemRoot=process.env.SystemRoot??process.env.SYSTEMROOT;
-   worker=new Worker(new URL("./erafieldConnectedAuthWorker.mjs",import.meta.url),{...transfer,workerData:{...transfer.workerData,ownerEpoch:owner.epoch,appData,paths:{root:paths.root,data:paths.data},profileId,profileBinding,cancelState:cancelled.buffer,helperFile,stage,flags,publishableKey},execArgv:[],env:{SystemRoot:systemRoot,WINDIR:systemRoot,PATH:path.join(systemRoot,"System32")}});
+   if(workshopInstall!==null)installControl=createWorkshopInstallControlHost({...workshopInstall,ownerEpoch:owner.epoch,profileId,assertCurrent:current});
+   const installTransfer=installControl?.transfer();
+   if(ordinaryWorkshop!==null){if(!ordinaryStorage)throw Error("Workshop storage not prepared");ordinaryLane=createOrdinaryWorkshopHost({ownerEpoch:owner.epoch,assertCurrent:current});}
+   const ordinaryTransfer=ordinaryLane?.transfer();
+   worker=new Worker(new URL("./erafieldConnectedAuthWorker.mjs",import.meta.url),{transferList:[...transfer.transferList,...(installTransfer?.transferList??[]),...(ordinaryTransfer?.transferList??[])],workerData:{...transfer.workerData,ownerEpoch:owner.epoch,appData,paths:{root:paths.root,data:paths.data},profileId,profileBinding,cancelState:cancelled.buffer,helperFile,stage,flags,publishableKey,...(installTransfer?{workshopInstall:installTransfer.workerData}:{}),...(ordinaryTransfer?{ordinaryWorkshopPort:ordinaryTransfer.port}:{})},execArgv:[],env:{SystemRoot:systemRoot,WINDIR:systemRoot,PATH:path.join(systemRoot,"System32")}});
    owner.bind(worker,gate);const w=worker;w.on("message",m=>receive(w,m));w.on("messageerror",fence);w.once("error",fence);w.once("exit",()=>{if(!closed)fence();});
    bootTimer=setTimeout(fence,30000);onResume(resume);
   }catch{fence();}
@@ -135,13 +147,13 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  const cancelPendingSocial=()=>{for(const [id,p] of pending)if(socialMethods.has(p.method)){p.cancelled=true;Atomics.store(cancelled,0,id);}activeBrowser=null;};
  const cancelSocial=()=>{cancelPendingSocial();return send("cancelSocial");};
  async function dispose(){
-  if(closePromise)return closePromise;closing=true;clearStartupRetry();cancelPendingSocial();removeResume(resume);
+  if(closePromise)return closePromise;closing=true;const installDrained=closeInstall()!==false;clearStartupRetry();cancelPendingSocial();removeResume(resume);
   closePromise=(async()=>{let drained=!worker;
    try{if(worker&&ready&&!closed){const r=await send("shutdown",[],{allowClosing:true});drained=r===true;}}catch{}
    if(worker){gate?.revoke();failPending();unavailable();closed=true;clearTimeout(bootTimer);await owner.close();}
    else if(!closed){closed=true;owner.abandonBeforeLaunch();}
    sessionListeners.clear();viewListeners.clear();
-   if(!drained)throw Error("Account lifecycle shutdown could not be confirmed.");
+   if(!drained||!installDrained)throw Error("Account lifecycle shutdown could not be confirmed.");
   })();return closePromise;
  }
  const methods=["signIn","signInChosen","signUp","verifySignupEmail","profileStatus","finishChosenSignIn","completeProfile","signOut","signInSocial","signInSocialChosen","getRememberPreference","rememberSession","restoreRememberedSession","forgetRememberedSession","renameAccount",...(recoveryEnabled?["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"]:[])];
@@ -164,5 +176,12 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   const target=u.pathname+u.search;parsePublicCatalogueTarget(target);const r=await send("catalogue",[target],{signal:input.signal});if(!current()||input.signal.aborted||!validLaneReply("catalogue",r))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
   return new Response(r.body,{status:r.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
  },dispose(){}});
- return Object.freeze({mode:"community-read",accountRuntime,nativeWorkshop,communityCatalogueTransport,communityContent:null,createCommunityLibrary:null,accountLifecycle:Object.freeze({validateNewPassword,socialProviders:flags.socialProviders,recoveryEnabled}),assertCustody:verifyCustody,asyncCustody:true,startLocalReady,dispose});
+ const ordinary=ordinaryWorkshop===null?null:Object.freeze({
+  prepare(){if(ordinaryStorage||!storageCurrent())throw Error("Workshop storage unavailable");ordinaryStorage=ordinaryWorkshop.createStorage(query=>storageCurrent()&&query.root===paths.data&&query.profileId===profileId);},
+  readFile:ordinaryWorkshop.readFile,decodeFile:ordinaryWorkshop.decodeFile,normalizeMetadata:ordinaryWorkshop.normalizeMetadata,
+  async capture(localId,fence){if(!ordinaryStorage||!ready||!current()||!fence()||!await verifyCustody()||!fence())return null;return ordinaryStorage.captureWorkshopFile(localId,()=>current()&&storageCurrent()&&fence());},
+  async install(target,fence){if(!ordinaryStorage||!ready||!current()||!fence())return laneUnavailable();const r=await ordinaryLane.fetch(target,fence);if(r.phase!=="verified_bytes")return r;if(!await verifyCustody()||!fence())return {phase:"selection_changed"};try{const v=await ordinaryStorage.installWorkshopFile(target,r.bytes,()=>current()&&storageCurrent()&&fence());return {phase:"installed",...v};}catch{return {phase:"outcome_unknown"};}},
+  list:(id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.list(id,f):Promise.resolve(laneUnavailable()),publish:(ownerId,m,b,f)=>ready&&current()&&ordinaryLane?ordinaryLane.publish(ownerId,m,b,f):Promise.resolve(laneUnavailable()),retry:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.retry(ownerId,id,f):Promise.resolve(laneUnavailable())
+ });
+ return Object.freeze({mode:"community-read",...(ordinary?{ordinaryWorkshop:ordinary}:{}),accountRuntime,nativeWorkshop,communityCatalogueTransport,communityContent:null,createCommunityLibrary:null,accountLifecycle:Object.freeze({validateNewPassword,socialProviders:flags.socialProviders,recoveryEnabled}),assertCustody:verifyCustody,asyncCustody:true,startLocalReady,...(workshopInstall?{nativeWorkshopInstall:Object.freeze({installDefault:(target,selected)=>ready&&current()&&installControl?installControl.installDefault(target,selected):Promise.resolve(laneUnavailable())})}:{}),dispose});
 }

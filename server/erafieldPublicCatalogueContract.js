@@ -16,9 +16,11 @@ const sorts=["new","updated","top_rated","trending","most_downloaded"];
 const tag=v=>typeof v==="string"&&v.length>=2&&v.length<=32&&/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v)&&!/[^a-z0-9-]/.test(v);
 const invalid=()=>Error("PUBLIC_CATALOGUE_INVALID");
 const fields=["scenarioId","versionId","creatorId","creatorUsername","ordinal","title","packageBytes","firstPublishedAt","updatedAt","ratingCount","averageRating","weightedRating","verifiedDownloadAccounts","trendingDownloadAccounts","categories","tags"];
+const ordinaryFields=["description","sha256","mediaType"];
 const featureFields=["featuredSlot","featuredStartsAt","featuredEndsAt"];
 function row(v,featured=false){
- if(!exact(v,featured?[...fields,...featureFields]:fields)||![v.scenarioId,v.versionId,v.creatorId].every(uuid)||!username(v.creatorUsername)||
+ const ordinary=ordinaryFields.some(k=>Object.hasOwn(v??{},k)),expected=[...fields,...(featured?featureFields:[]),...(ordinary?ordinaryFields:[])];
+ if(!exact(v,expected)||ordinary&&(typeof v.description!=="string"||[...v.description].length>4000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffd\u202a-\u202e\u2066-\u2069]/u.test(v.description)||typeof v.sha256!=="string"||!/^[a-f0-9]{64}$/.test(v.sha256)||!["application/json","application/zip"].includes(v.mediaType))||![v.scenarioId,v.versionId,v.creatorId].every(uuid)||!username(v.creatorUsername)||
  !int(v.ordinal,1)||!int(v.packageBytes,1,50_000_000)||!text(v.title,512)||!iso(v.firstPublishedAt)||!iso(v.updatedAt)||
  !int(v.ratingCount)||!int(v.verifiedDownloadAccounts)||!int(v.trendingDownloadAccounts)||
  !(v.ratingCount===0?v.averageRating===null:rating(v.averageRating))||!rating(v.weightedRating)||

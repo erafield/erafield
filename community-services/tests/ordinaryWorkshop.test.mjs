@@ -57,7 +57,12 @@ before(async()=>{
  assert.equal((await one("SELECT count(*)::int AS n FROM pg_roles WHERE rolname IN('erafield_content_writer','erafield_content_login')")).n,0);
  await db.exec('DROP FUNCTION public.qa_extra();');
  await db.exec(sql);
- await db.exec(await sqlFile('social_writer_versioned_upgrade_candidate.sql'));await db.exec(await sqlFile('workshop_lifecycle_candidate.sql'));await db.exec(await sqlFile('saved_scenarios_candidate.sql'));await db.exec(await sqlFile('production_delivery_candidate.sql'));predecessor=await db.dumpDataDir();await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));await repairFinalizerAcl();
+ await db.exec(await sqlFile('social_writer_versioned_upgrade_candidate.sql'));await db.exec(await sqlFile('workshop_lifecycle_candidate.sql'));await db.exec(await sqlFile('saved_scenarios_candidate.sql'));await db.exec(await sqlFile('production_delivery_candidate.sql'));predecessor=await db.dumpDataDir();await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));await repairFinalizerAcl();await db.exec(await sqlFile('ordinary_workshop_presentation_candidate.sql'));
+ for(const sig of ['finalize_ordinary_with_cover(uuid,uuid,text,integer,text,text,jsonb)','workshop_own_listing(uuid,uuid,uuid)','workshop_edit_listing(uuid,jsonb,jsonb,text)']){
+  const name='erafield_private.'+sig;
+  assert.equal((await one("SELECT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=$1::regprocedure AND a.grantee='postgres'::regrole AND a.privilege_type='EXECUTE') AS granted",[name])).granted,true);
+  for(const role of ['anon','authenticated','service_role','erafield_content_login','erafield_social_login'])assert.equal((await one("SELECT has_function_privilege($1::name,$2::text,'EXECUTE') AS granted",[role,name])).granted,false);
+ }
  for(const login of ['erafield_catalogue_login','erafield_session_login','erafield_content_login','erafield_delivery_login','erafield_social_login'])await db.exec('ALTER ROLE '+login+' LOGIN');
 });
 after(async()=>{if(db)await db.close();});
@@ -91,13 +96,20 @@ function zip(items){
 const polygon=(x,y)=>[[x,y],[x+4,y],[x+4,y+4],[x,y+4],[x,y]];
 const geo=n=>({type:'FeatureCollection',features:Array.from({length:n},(_,i)=>({type:'Feature',properties:{id:'moon-'+i,gid0:'Luna',owner:'Luna'},geometry:i===0?{type:'MultiPolygon',coordinates:[[polygon(0,0)],[polygon(10,10)]]}:{type:'Polygon',coordinates:[polygon(i/100,2)]}}))});
 const bundle=n=>({schema:'open-historia-scenario-bundle/2',version:2,mode:'full',scenario:{id:'moon',name:'Moon Republics'},data:{actions:{},advisor:{},chat:{},events:{},game:{},prompts:{},world:{customRegions:true}},assets:{regionsGeojson:{mode:'embedded',fileName:'regions.geojson',data:geo(n)}}});
-const plain=Buffer.from(JSON.stringify(bundle(2)));
+import sharp from 'sharp';
+const artwork=await sharp({create:{width:800,height:600,channels:3,background:'#7f452d'}}).png().toBuffer(),artwork2=await sharp({create:{width:700,height:400,channels:3,background:'#285ea0'}}).jpeg().toBuffer();
+const noise=Buffer.alloc(320*240*3);for(let i=0;i<noise.length;i+=32)createHash('sha256').update(String(i)).digest().copy(noise,i);
+const editArtwork=await sharp(noise,{raw:{width:320,height:240,channels:3}}).jpeg({quality:65}).toBuffer();
+assert.ok(editArtwork.length>16384&&editArtwork.length<64000);
+const withCover=bundle(2);withCover.assets.cover={mode:'embedded',contentType:'image/png',data:artwork.toString('base64')};
+const plain=Buffer.from(JSON.stringify(withCover));
 const lifted=bundle(500);lifted.assets.regionsGeojson={mode:'file',file:'assets/regions.geojson',fileName:'regions.geojson',format:'json'};
-const archive=zip([['scenario.json',JSON.stringify(lifted)],['assets/regions.geojson',JSON.stringify(geo(500))]]);
+lifted.assets.cover={mode:'file',file:'assets/cover-image.bin',format:'base64',contentType:'image/jpeg'};
+const archive=zip([['scenario.json',JSON.stringify(lifted)],['assets/regions.geojson',JSON.stringify(geo(500))],['assets/cover-image.bin',artwork2]]);
 const reserve=(b,m,patch={})=>({requestId:randomUUID(),scenarioId:null,expectedVersionId:null,title:'Moon republics',description:'Fictional map.',sha256:hash(b),bytes:b.length,mediaType:m,categories:[],tags:['moon'],rightsAcknowledged:true,...patch});
 test('ordinary file recognition, optional notice and existing envelope security',async()=>{
  assert.deepEqual(await inspectOrdinaryWorkshopFile(plain,'application/json'),{bytes:plain.length,sha256:hash(plain),mediaType:'application/json'});
- const i=await inspectOrdinaryWorkshopZip(archive);assert.equal(i.entries.length,2);assert.equal(i.sha256,hash(archive));await assert.rejects(inspectZipEnvelope(archive),/MISSING_REQUIRED_ENTRY/);
+ const i=await inspectOrdinaryWorkshopZip(archive);assert.equal(i.entries.length,3);assert.equal(i.sha256,hash(archive));await assert.rejects(inspectZipEnvelope(archive),/MISSING_REQUIRED_ENTRY/);
  const withNotice=zip([['scenario.json',JSON.stringify(bundle(2))],['LICENSE.txt','Creator notice']]);assert.equal((await inspectOrdinaryWorkshopZip(withNotice)).entries.length,2);
  for(const [b,m] of [[Buffer.from('{}'),'application/json'],[plain,'application/zip'],[archive,'application/json'],[Buffer.from('{"schema":"x-scenario-bundle","scenario":{},"data":{},"__proto__":{}}'),'application/json'],[zip([['scenario.json',JSON.stringify(bundle(2))],['../bad','x']]),'application/zip'],[zip([['scenario.json',JSON.stringify(lifted)]]),'application/zip'],[zip([['scenario.json',JSON.stringify(bundle(2))],['SCENARIO.JSON','x']]),'application/zip']])await assert.rejects(inspectOrdinaryWorkshopFile(b,m),{code:'INVALID_SCENARIO_FILE'});
  const bad=Buffer.from(archive);bad[44]^=1;await assert.rejects(inspectOrdinaryWorkshopFile(bad,'application/zip'),{code:'INVALID_SCENARIO_FILE'});
@@ -122,14 +134,15 @@ test('actual migrated restricted writer, catalogue, delivery, ownership, updates
   const repo=createPostgresContentWriterRepository(pool('erafield_content_login'),{ordinaryWorkshop:true});await repo.probe();await idle();
   const writer=createContentWriterRequestHandler({origin,writer:createContentWriterCoordinator({repository:repo,sessionAuthority:authority,publicStore:pub,privateStore:priv,ordinaryWorkshop:true,assessCloud:async()=>{throw Error('CLOUD_DISABLED');}})});
   const surfaces=createAlphaReadSurfaces({cataloguePool:pool('erafield_catalogue_login'),sessionPool:pool('erafield_session_login'),auth:{getClaims:async()=>({error:{status:401}})},admission:'public-verified',ordinaryWorkshop:true});await surfaces.probe();await idle();
-  const social=createProductionWorkshopLifecycleService({origin,fallback:surfaces.readService,sessionAuthority:authority,pool:pool('erafield_social_login'),savedScenarios:true});await social.probe();await idle();
+  const social=createProductionWorkshopLifecycleService({origin,fallback:surfaces.readService,sessionAuthority:authority,pool:pool('erafield_social_login'),savedScenarios:true,ordinaryWorkshop:true});await social.probe();await idle();
   const deliveryBridge=createProductionBridge(pool('erafield_delivery_login'),'delivery');await deliveryBridge.probe();await idle();
   const delivery=createPublicContentDelivery({fallback:social.handle,repository:createProductionDeliveryRepository(deliveryBridge),store:pub});
   const reader=createAlphaContentReadHandler({origin,fallback:social.handle,publicDelivery:delivery,cloudRead:async()=>new Response(null,{status:404})});
-  const ingress=createAlphaNodeReadIngress({origin,handle:reader,contentRead:true,contentWriter:writer,production:true});
+  const ingress=createAlphaNodeReadIngress({origin,handle:reader,contentRead:true,contentWriter:writer,production:true,ordinaryWorkshop:true});
+  let guestAddress='203.0.113.3';
   async function req(path,method='GET',b=null,media='application/json',token='qa.owner.token'){
    const headers=['Host','api.erafield.net',...(token?['Authorization','Bearer '+token]:[]),...(b===null?[]:['Content-Type',media,'Content-Length',String(b.length)])];
-   const r=Object.assign(Readable.from(b===null?[]:[b],{objectMode:false}),{url:path,method,rawHeaders:headers,socket:{encrypted:true,remoteAddress:'203.0.113.1'},httpVersion:'1.1',complete:true});
+   const r=Object.assign(Readable.from(b===null?[]:[b],{objectMode:false}),{url:path,method,rawHeaders:headers,socket:{encrypted:true,remoteAddress:token?'203.0.113.1':guestAddress},httpVersion:'1.1',complete:true});
    const res=Object.assign(new EventEmitter(),{destroyed:false,writableEnded:false,headersSent:false,writableFinished:false,writeHead(status,headers){this.status=status;this.headers=headers;this.headersSent=true;},end(body){this.body=Buffer.from(body);this.writableEnded=true;this.writableFinished=true;this.emit('finish');}});
    await ingress(r,res);await idle();return res;
   }
@@ -147,11 +160,30 @@ test('actual migrated restricted writer, catalogue, delivery, ownership, updates
   assert.deepEqual(parse(await req(base+'/attempts/'+m.requestId)),committed);
   const items=parse(await catalogue()).items;assert.equal(items.length,1);assert.equal(items[0].scenarioId,first.scenarioId);assert.equal(items[0].mediaType,'application/json');assert.equal(items[0].sha256,hash(plain));assert.equal(items[0].description,m.description);
   let got=await download(first);assert.equal(got.status,200,got.body.toString());assert.equal(got.headers['Content-Type'],'application/json');assert.equal(got.headers['X-Content-SHA256'],hash(plain));assert.ok(got.body.equals(plain));assert.ok(!Object.keys(got.headers).some(k=>k.toLowerCase().includes('proof')));
+  const cover=r=>req('/v1/workshop/cover?scenarioId='+r.scenarioId+'&versionId='+r.versionId,'GET',null,'application/json',null);
+  const own=r=>post('/v1/workshop/actions',{operation:'ownListing',scenarioId:r.scenarioId,versionId:r.versionId});
+  const firstCover=parse(await cover(first)).cover;assert.equal(firstCover.mediaType,'image/jpeg');assert.equal(hash(Buffer.from(firstCover.base64,'base64')),firstCover.sha256);assert.equal(firstCover.width,640);assert.equal(firstCover.height,480);
+  const originalListing=parse(await own(first)).result;assert.deepEqual(originalListing.cover,firstCover);assert.equal(originalListing.metadataRevision,'0');
+  const edit={operation:'editListing',requestId:randomUUID(),scenarioId:first.scenarioId,versionId:first.versionId,visibilityRevision:originalListing.visibilityRevision,metadataRevision:originalListing.metadataRevision,title:'Edited Moon',description:'Revised description',categories:['fictional'],tags:['moon'],coverMode:'replace',coverBase64:editArtwork.toString('base64'),rightsAcknowledged:true};
+  assert.equal((await post('/v1/workshop/actions',edit,'qa.other.token')).status,404);
+  rr=await post('/v1/workshop/actions',edit);assert.equal(rr.status,200,rr.body.toString());const edited=parse(rr);assert.equal(edited.result.metadataRevision,'1');assert.deepEqual(parse(await post('/v1/workshop/actions',edit)),edited);
+  assert.equal((await post('/v1/workshop/actions',{...edit,title:'Another'})).status,409);
+  assert.equal((await post('/v1/workshop/actions',{...edit,requestId:randomUUID()})).status,409);
+  assert.equal(parse(await catalogue()).items[0].title,'Edited Moon');assert.equal(parse(await catalogue()).items[0].versionId,first.versionId);assert.notEqual(parse(await cover(first)).cover.sha256,firstCover.sha256);
+  const editCover=parse(await cover(first)).cover;
+  const keep={...edit,requestId:randomUUID(),metadataRevision:'1',coverMode:'keep',coverBase64:null};
+  assert.equal((await post('/v1/workshop/actions',keep)).status,200);assert.deepEqual(parse(await cover(first)).cover,editCover);
+  const remove={...keep,requestId:randomUUID(),metadataRevision:'2',coverMode:'remove'};
+  assert.equal((await post('/v1/workshop/actions',remove)).status,200);assert.equal(parse(await cover(first)).cover,null);
+  assert.equal((await post('/v1/workshop/actions',{...edit,requestId:randomUUID(),metadataRevision:'3',coverBase64:Buffer.from('not an image').toString('base64')})).status,400);
+  assert.equal(await count('scenario_versions'),1);assert.equal(await count('scenario_admissions'),1);assert.deepEqual(parse(await req(base+'/attempts/'+m.requestId)),committed);assert.ok((await download(first)).body.equals(plain));
+  guestAddress='203.0.113.2'; // second guest, independent production IP budget
   const upd=reserve(archive,'application/zip',{scenarioId:first.scenarioId,expectedVersionId:first.versionId,title:'Moon republics updated',categories:['fictional']});
   assert.equal((await post(base+'/reserve',upd,'qa.other.token')).status,404);
   rr=await post(base+'/reserve',upd);assert.equal(rr.status,200,rr.body.toString());const second=parse(rr);assert.equal(second.scenarioId,first.scenarioId);assert.notEqual(second.versionId,first.versionId);assert.equal(parse(await catalogue()).items[0].versionId,first.versionId);
   rr=await req(base+'/'+second.reservationId+'/package','PUT',archive,'application/zip');assert.equal(rr.status,200,rr.body.toString());const updated=parse(rr);assert.equal(updated.phase,'committed');assert.deepEqual(parse(await req(base+'/'+second.reservationId+'/package','PUT',archive,'application/zip')),updated);
   const current=parse(await catalogue()).items;assert.equal(current.length,1);assert.equal(current[0].versionId,second.versionId);assert.equal(current[0].mediaType,'application/zip');assert.equal(current[0].sha256,hash(archive));assert.equal((await download(first)).status,404);
+  assert.equal((await cover(first)).status,404);const batch=await req('/v1/workshop/covers?targets='+first.scenarioId+'.'+first.versionId+','+second.scenarioId+'.'+second.versionId,'GET',null,'application/json',null);assert.equal(batch.status,200,batch.body.toString());assert.deepEqual(parse(batch).items.map(x=>x.versionId),[second.versionId]);const secondCover=parse(await cover(second)).cover;assert.equal(secondCover.mediaType,'image/jpeg');assert.equal(hash(Buffer.from(secondCover.base64,'base64')),secondCover.sha256);
   got=await download(second);assert.equal(got.status,200);assert.ok(got.body.equals(archive));assert.equal(got.headers['Content-Type'],'application/zip');assert.equal(got.headers['X-Content-SHA256'],hash(archive));
   assert.equal((await post(base+'/reserve',{...upd,requestId:randomUUID()})).status,409);
   rr=await post('/v1/reports',{requestId:randomUUID(),scenarioId:second.scenarioId,versionId:second.versionId,category:'rights',explanation:'Disposable moderation report'},'qa.other.token');assert.equal(rr.status,200,rr.body.toString());assert.equal(typeof parse(rr).reportId,'string');
@@ -160,7 +192,7 @@ test('actual migrated restricted writer, catalogue, delivery, ownership, updates
   const ownRows=parse(await post('/v1/workshop/actions',{operation:'ownPublications',afterId:null,limit:10})).result;assert.ok(ownRows.items.some(x=>x.scenarioId===first.scenarioId&&x.versionId===second.versionId));
   const row=ownRows.items.find(x=>x.scenarioId===first.scenarioId);
   rr=await post('/v1/workshop/actions',{operation:'withdraw',requestId:randomUUID(),scenarioId:first.scenarioId,versionId:second.versionId,visibilityRevision:row.visibilityRevision});assert.equal(rr.status,200,rr.body.toString());
-  assert.equal(parse(await catalogue()).items.length,0);assert.equal((await download(second)).status,404);
+  const afterWithdraw=await catalogue();assert.equal(afterWithdraw.status,200,afterWithdraw.body.toString());assert.equal(parse(afterWithdraw).items.length,0);assert.equal((await download(second)).status,404);assert.equal((await cover(second)).status,404);
   assert.equal(await count('scenario_versions'),2);assert.equal(await count('scenario_admissions'),2);assert.equal(await count('scenario_dependency_bindings'),0);assert.equal(await count('creator_source_attempts'),0);
   const rows=(await q('SELECT admission_kind,validation_receipt_sha256,policy_receipt_sha256 FROM erafield_private.scenario_admissions')).rows;assert.ok(rows.every(x=>x.admission_kind==='ordinary-file'&&x.validation_receipt_sha256===null&&x.policy_receipt_sha256===null));
   assert.equal((await one("SELECT count(*)::int AS n FROM pg_roles WHERE rolname LIKE 'erafield_workshop_%_login'")).n,0);
@@ -186,7 +218,7 @@ test('successor migration retains legacy reviewed publications and existing clou
   const root=await call('reserve_cloud',[c]),presentation={name:'Fixture campaign',scenarioName:'Fixture world',gameDate:'2026-01-01',round:1};
   assert.equal((await call('finalize_cloud',[root.revisionId,h,1000,h,h,presentation])).outcome,'advanced');
   const dep=await call('cloud_dependency',[c.campaignId,null,r.scenarioId,r.versionId]);
-  await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));await repairFinalizerAcl();
+  await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));await repairFinalizerAcl();await db.exec(await sqlFile('ordinary_workshop_presentation_candidate.sql'));
   assert.equal(await count('workshop_distributable_publications'),1);
   assert.equal(await count('scenario_dependency_bindings'),1);
   assert.deepEqual(await one('SELECT admission_kind,validation_receipt_sha256,policy_receipt_sha256 FROM erafield_private.scenario_admissions'),{admission_kind:'legacy-reviewed',validation_receipt_sha256:h,policy_receipt_sha256:h});

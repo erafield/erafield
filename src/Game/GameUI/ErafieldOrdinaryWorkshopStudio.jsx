@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from "react";
+import ListingEditor from "./ErafieldWorkshopListingEditor.jsx";
 import OrdinaryWorkshopPublication from "./ErafieldOrdinaryWorkshopPublication.jsx";
 import {CreatorPublicationManager} from "./ErafieldWorkshopLifecycle.jsx";
 import {ordinaryWorkshopBridge} from "../../runtime/erafieldOrdinaryWorkshop.js";
@@ -44,8 +45,8 @@ function OrdinaryWorkshopStudioView({controller,account,localScenarios=[]}){
  if(!api)return null;
  const model={source,creations,pending,message:message||(publications.error?"Could not load your published scenarios. Refresh to try again.":""),diagnostic,busy:busy||verified&&!loaded,canRefresh:!busy,privateBlocked:!verified};
  const actions={refresh:()=>{const seq=guard.current.seq;void run(async()=>{const list=await refreshPending(seq);return {phase:list?.phase==="available"?"cancelled":list?.phase??"unavailable"};},"refresh").then(r=>{if(r.phase==="cancelled"&&current(seq))void loadListings(seq,true).catch(()=>{});});},chooseFile:()=>run(api.chooseFile,"choose"),chooseScenario:id=>run(()=>api.chooseScenario(id),"choose"),publish:v=>run(()=>api.publish(v),"publish"),retry:()=>run(()=>api.retry(pending.requestId),"retry"),check:()=>run(()=>api.check(pending.requestId),"check")};
- return editor||pending?<OrdinaryWorkshopPublication key={editor?.target?.scenarioId??"new"} model={model} actions={actions} localScenarios={localScenarios} target={editor?.target??null} onBack={closeEditor} recoveryOnly={!editor}/>:<div className="ef-workshop-library">
-  <CreatorPublicationManager controller={controller} onUpdate={row=>openEditor(row)} onCreate={()=>openEditor(null)} creatorLocked={model.busy||model.privateBlocked}/>
+ return editor?.metadata&&!pending?<ListingEditor controller={controller} row={editor.target} onBack={closeEditor} onSaved={()=>{closeEditor();setMessage("Listing saved.");void loadListings(guard.current.seq);}}/>:editor||pending?<OrdinaryWorkshopPublication key={editor?.target?.scenarioId??"new"} model={model} actions={actions} localScenarios={localScenarios} target={editor?.target??null} onBack={closeEditor} recoveryOnly={!editor}/>:<div className="ef-workshop-library">
+  <CreatorPublicationManager controller={controller} onUpdate={row=>openEditor(row)} onEdit={row=>{if(!verified||!loaded||guard.current.busy||pending)return;setEditor({target:row,metadata:true});setMessage("");}} onCreate={()=>openEditor(null)} creatorLocked={model.busy||model.privateBlocked}/>
   {model.message&&<p className="ef-workshop-feedback" role="status">{model.message}</p>}
   {verified&&!loaded&&<button type="button" className="ef-button" disabled={busy} onClick={actions.refresh}>Check unfinished uploads</button>}
  </div>;

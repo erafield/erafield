@@ -1,7 +1,7 @@
 // Read-only closed-alpha Fetch transport. Trusted composition only.
 // No deployment, public CORS, mutation routes, or client-owned dependencies.
 import {createAlphaAccountReadService} from './alphaAccountReadService.mjs';
-const paths=new Set(['/v1/workshop','/v1/workshop/featured','/v1/workshop/creator','/v1/flags','/v1/me/session']);
+const paths=new Set(['/v1/workshop','/v1/workshop/featured','/v1/workshop/creator','/v1/workshop/cover','/v1/workshop/covers','/v1/flags','/v1/me/session']);
 const statuses=new Set([200,400,401,404,405,414,503]);
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const error=(status,code,extra={})=>Response.json({error:{code}},{status,headers:{...headers,...extra}});

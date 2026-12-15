@@ -8,7 +8,7 @@ import {cloudBindingMaterial} from './admissionBinding.mjs';
 import {isWorkshopAdmissionInspector} from './workshopAdmissionInspector.mjs';
 import {check,exact,uuid,digest,size,workshopMetadata,cloudMetadata,workshopAttempt,cloudAttempt,workshopResult,cloudResult,contextArgs,dependencyProjection,workshopKeys,cloudKeys} from './contentWriterContracts.mjs';
 import {ordinaryKeys,ordinaryMetadata,ordinaryAttempt,ordinaryResult} from './ordinaryWorkshopContracts.mjs';
-import {inspectOrdinaryWorkshopFile} from '../validation/ordinaryWorkshopFile.mjs';
+import {inspectOrdinaryHostedPublication} from './ordinaryWorkshopCover.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex'),jsonHash=v=>hash(JSON.stringify(v));
 const tokenShape=v=>typeof v==='string'&&v.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&! /[^A-Za-z0-9_.-]/.test(v);
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -143,7 +143,7 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
     stored(r,await publicStore.readScenario(r),'public',bytes);return result(r);
    });
    check(initial.live,'RESERVATION_INACTIVE');
-   const evidence=ordinaryWorkshop?await inspectOrdinaryWorkshopFile(bytes,initial.mediaType):await inspectWorkshop(initial,bytes,signal);
+   const evidence=ordinaryWorkshop?await inspectOrdinaryHostedPublication(bytes,initial.mediaType):await inspectWorkshop(initial,bytes,signal);
    await current(auth);let newlyFinalized=false;
    return transaction(auth,async ops=>{
     const r=await lookup(ops,auth,'workshop',id);

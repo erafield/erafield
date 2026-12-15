@@ -11,7 +11,7 @@ const types=Object.freeze({
  cloud_attempt:['uuid','boolean'],cloud_dependency:['uuid','uuid','uuid','uuid'],
  reserve_cloud:['jsonb'],finalize_cloud:['uuid','text','integer','text','text','jsonb']
 });
-const ordinaryTypes=Object.freeze({...types,workshop_attempt:['uuid','boolean'],reserve_workshop:['jsonb'],finalize_workshop:['uuid','text','integer','text','text']});
+const ordinaryTypes=Object.freeze({...types,workshop_attempt:['uuid','boolean'],reserve_workshop:['jsonb'],finalize_workshop:['uuid','text','integer','text','text','jsonb']});
 const signaturesFor=types=>Object.entries(types).map(([name,t])=>name+'('+[...contextTypes,...t].join(', ')+')');
 const guard=String.raw`
 WITH r AS (SELECT * FROM pg_catalog.pg_roles WHERE rolname=current_user),
@@ -84,7 +84,7 @@ export function createPostgresContentWriterRepository(pool,{ordinaryWorkshop=fal
     workshopAttempt:(k,byRequest=false)=>call('workshop_attempt',id(k,byRequest),w,true),
     reserveWorkshop:m=>call('reserve_workshop',[JSON.stringify((ordinaryWorkshop?ordinaryMetadata:workshopMetadata)(m))],w),
     finalizeWorkshop(k,e){
-     if(ordinaryWorkshop){check(uuid(k)&&exact(e,['sha256','bytes','mediaType','storageSha256'])&&digest(e.sha256)&&size(e.bytes)&&['application/json','application/zip'].includes(e.mediaType)&&digest(e.storageSha256),'INVALID_CONTENT_EVIDENCE');return call('finalize_workshop',[k,e.sha256,e.bytes,e.mediaType,e.storageSha256],w);}
+     if(ordinaryWorkshop){check(uuid(k)&&exact(e,['sha256','bytes','mediaType','storageSha256','cover'])&&digest(e.sha256)&&size(e.bytes)&&['application/json','application/zip'].includes(e.mediaType)&&digest(e.storageSha256),'INVALID_CONTENT_EVIDENCE');return call('finalize_workshop',[k,e.sha256,e.bytes,e.mediaType,e.storageSha256,JSON.stringify(e.cover)],w);}
      check(uuid(k)&&exact(e,['profileSha256','planSha256','planText','validationSha256','policySha256','storageSha256'])&&[e.profileSha256,e.planSha256,e.validationSha256,e.policySha256,e.storageSha256].every(digest)&&typeof e.planText==='string'&&Buffer.byteLength(e.planText)>=1&&Buffer.byteLength(e.planText)<=131072,'INVALID_CONTENT_EVIDENCE');
      return call('finalize_workshop',[k,e.profileSha256,e.planSha256,e.planText,e.validationSha256,e.policySha256,e.storageSha256],w);
     },

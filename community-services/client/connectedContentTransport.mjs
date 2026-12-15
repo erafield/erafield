@@ -22,7 +22,7 @@ function route(input,productionAccounts,accountManagement,workshopLifecycle,staf
  check(input instanceof Request&&input.credentials==='omit'&&input.redirect==='error'&&input.cache==='no-store'&&!input.signal.aborted);
  const u=new URL(input.url);
  check(!workshopOnly||!(u.pathname==='/v1/me/cloud'||u.pathname.startsWith('/v1/me/cloud/')));
- const lifecycle=communityLifecycleRoute(u,input.method,{workshopLifecycle,staffModeration});
+ const lifecycle=communityLifecycleRoute(u,input.method,{workshopLifecycle,staffModeration,ordinaryWorkshop});
  check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&(lifecycle||!input.url.includes('?'))&&!u.pathname.includes('%'));
  const w=workshopLifecycle&&!fullContent?null:contentWriteRoute(u.pathname),r=workshopLifecycle&&!fullContent?null:contentReadRoute(u.pathname);
  const profile=productionAccounts&&(u.pathname==='/v1/me/profile'||accountManagement&&u.pathname==='/v1/me/account')&&['GET','POST'].includes(input.method);

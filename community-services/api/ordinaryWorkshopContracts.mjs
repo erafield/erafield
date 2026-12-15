@@ -5,6 +5,7 @@ const nullable=v=>v===null||uuid(v),pick=(v,k)=>Object.fromEntries(k.map(x=>[x,v
 const title=v=>typeof v==='string'&&v.trim()===v&&v.length>0&&[...v].length<=512&&!/[\x00-\x1f\x7f-\x9f\ud800-\udfff\ufffd\u202a-\u202e\u2066-\u2069]/u.test(v);
 const description=v=>typeof v==='string'&&v.trim()===v&&[...v].length<=4000&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffd\u202a-\u202e\u2066-\u2069]/u.test(v);
 const list=(v,max,test)=>Array.isArray(v)&&v.length<=max&&v.every(test)&&new Set(v).size===v.length;
+export const ordinaryListingDetails=v=>title(v.title)&&description(v.description)&&list(v.categories,4,x=>['historical','alternate-history','fictional','modern-day'].includes(x))&&list(v.tags,10,x=>typeof x==='string'&&x.length>=2&&x.length<=32&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x));
 export function ordinaryMetadata(v){
  check(exact(v,ordinaryKeys)&&uuid(v.requestId)&&nullable(v.scenarioId)&&nullable(v.expectedVersionId)&&(v.scenarioId===null)===(v.expectedVersionId===null)&&title(v.title)&&description(v.description)&&digest(v.sha256)&&size(v.bytes)&&workshopMediaType(v.mediaType)&&list(v.categories,4,x=>['historical','alternate-history','fictional','modern-day'].includes(x))&&list(v.tags,10,x=>typeof x==='string'&&x.length>=2&&x.length<=32&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x))&&v.rightsAcknowledged===true,'INVALID_CONTENT_METADATA');
  return Object.freeze({...pick(v,ordinaryKeys),categories:Object.freeze([...v.categories].sort()),tags:Object.freeze([...v.tags].sort())});

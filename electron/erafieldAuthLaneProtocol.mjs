@@ -7,9 +7,9 @@ const password=v=>text(v,1024),captcha=v=>text(v,8192)&&!/[\x00-\x20\x7f]/.test(
 const name=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9_]{1,22}[A-Za-z0-9]$/.test(v);
 const noargs=new Set(["verify","profileStatus","finishChosenSignIn","getRememberPreference","signOut","cancelSocial","cancelRecovery","recoveryStatus","rememberSession","restoreRememberedSession","forgetRememberedSession","invalidateCommunityLifecycle","assertCustody","startPersistence","shutdown"]);
 const recovery=new Set(["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"]);
-const bounded=v=>{try{return Buffer.byteLength(JSON.stringify(v))<=16384;}catch{return false;}};
+const bounded=(v,max=16384)=>{try{return Buffer.byteLength(JSON.stringify(v))<=max;}catch{return false;}};
 export function validLaneCall(method,args,flags){
- if(!Array.isArray(args)||!bounded(args)||recovery.has(method)&&flags.recoveryEnabled!==true)return false;
+ if(!Array.isArray(args)||!bounded(args,method==="workshopAction"&&args.length===1&&args[0]?.operation==="editListing"?128002:16384)||recovery.has(method)&&flags.recoveryEnabled!==true)return false;
  if(noargs.has(method))return args.length===0;
  if(method==="signIn"||method==="signUp")return args.length===3&&email(args[0])&&password(args[1])&&captcha(args[2]);
  if(method==="signInChosen")return args.length===4&&email(args[0])&&password(args[1])&&captcha(args[2])&&typeof args[3]==="boolean";

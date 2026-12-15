@@ -1,6 +1,6 @@
 // Public metadata contract shared by the independent native gateway and renderer.
 // No simulated receipts, private account data, delivery URL or capability grant.
-export const PUBLIC_CATALOGUE_PATHS=Object.freeze(["/v1/workshop","/v1/workshop/featured","/v1/workshop/creator"]);
+export const PUBLIC_CATALOGUE_PATHS=Object.freeze(["/v1/workshop","/v1/workshop/featured","/v1/workshop/creator","/v1/workshop/cover","/v1/workshop/covers"]);
 export const CATALOGUE_SERVICE_ORIGIN="https://api.erafield.net";
 export const CATALOGUE_WEB_ORIGINS=Object.freeze(["https://erafield.net","https://staging.erafield.net"]);
 export const CATALOGUE_DESKTOP_ORIGIN="http://127.0.0.1:4180";
@@ -49,11 +49,21 @@ export function parsePublicCatalogueTarget(raw){
    (p.tag!==undefined&&!tag(p.tag))||(p.limit!==undefined&&(!/^[1-9][0-9]?$/.test(p.limit)||Number(p.limit)>50)))throw invalid();
  }else if(u.pathname==="/v1/workshop/featured"){
   if(raw.includes("?"))throw invalid();
+ }else if(u.pathname==="/v1/workshop/covers"){if(!exact(p,["targets"]))throw invalid();const pairs=p.targets.split(",");if(pairs.length>8||new Set(pairs).size!==pairs.length||pairs.some(x=>{const [s,v,...rest]=x.split(".");return rest.length||!uuid(s)||!uuid(v);}))throw invalid();
  }else if(!exact(p,["scenarioId","versionId"])||!uuid(p.scenarioId)||!uuid(p.versionId))throw invalid();
  return Object.freeze({path:u.pathname,search:u.search,query:Object.freeze(p)});
 }
+export function validPublicCover(v){
+ if(v===null)return true;
+ return exact(v,["mediaType","sha256","width","height","base64"])&&v.mediaType==="image/jpeg"&&/^[a-f0-9]{64}$/.test(v.sha256)&&int(v.width,1,640)&&int(v.height,1,480)&&typeof v.base64==="string"&&v.base64.length>0&&v.base64.length<=85336&&v.base64.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(v.base64);
+}
 export function projectPublicCatalogue(value,target){
  if(!value||value.schemaVersion!==1)throw invalid();
+ if(target.path==="/v1/workshop/covers"){
+  if(!exact(value,["schemaVersion","items"])||!Array.isArray(value.items))throw invalid();
+  const keys=new Set(target.query.targets.split(",")),seen=new Set();const items=value.items.map(x=>{if(!exact(x,["scenarioId","versionId","cover"])||!validPublicCover(x.cover))throw invalid();const key=x.scenarioId+"."+x.versionId;if(!keys.has(key)||seen.has(key))throw invalid();seen.add(key);return Object.freeze({...x,cover:x.cover===null?null:Object.freeze({...x.cover})});});return Object.freeze({schemaVersion:1,items:Object.freeze(items)});
+ }
+ if(target.path==="/v1/workshop/cover"){if(!exact(value,["schemaVersion","scenarioId","versionId","cover"])||value.scenarioId!==target.query.scenarioId||value.versionId!==target.query.versionId||!validPublicCover(value.cover))throw invalid();return Object.freeze({...value,cover:value.cover===null?null:Object.freeze({...value.cover})});}
  if(target.path==="/v1/workshop"||target.path==="/v1/workshop/featured"){
   if(!exact(value,["schemaVersion","items"]))throw invalid();
   const featured=target.path.endsWith("/featured");
@@ -74,13 +84,13 @@ export async function readPublicCatalogueResponse(response,url,target){
  const reader=response.body.getReader(),chunks=[];let total=0;
  try{
   while(true){const {done,value}=await reader.read();if(done)break;
-   if(!(value instanceof Uint8Array)||total+value.byteLength>(response.status===200?2_000_000:4096)){void reader.cancel().catch(()=>{});throw invalid();}
+   if(!(value instanceof Uint8Array)||total+value.byteLength>(response.status===200?(target.path==="/v1/workshop/cover"?90_000:target.path==="/v1/workshop/covers"?720_000:2_000_000):4096)){void reader.cancel().catch(()=>{});throw invalid();}
    chunks.push(value);total+=value.byteLength;
   }
  }finally{reader.releaseLock();}
  const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.byteLength;}
  const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
- if(response.status===200)return projectPublicCatalogue(value,target);
- if(response.status===404&&target.path==="/v1/workshop/creator"&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="SCENARIO_VERSION_NOT_PUBLIC")throw Object.assign(Error("SCENARIO_VERSION_NOT_PUBLIC"),{code:"SCENARIO_VERSION_NOT_PUBLIC"});
+ if(response.status===200){const projected=projectPublicCatalogue(value,target);const covers=target.path==="/v1/workshop/covers"?projected.items.map(x=>x.cover):target.path==="/v1/workshop/cover"?[projected.cover]:[];for(const c of covers.filter(Boolean)){const decoded=atob(c.base64),b=Uint8Array.from(decoded,x=>x.charCodeAt(0));if(btoa(decoded)!==c.base64||b.length>64000||b.length<4||b[0]!==255||b[1]!==216||b.at(-2)!==255||b.at(-1)!==217)throw invalid();const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),x=>x.toString(16).padStart(2,"0")).join("");if(digest!==c.sha256)throw invalid();}return projected;}
+ if(response.status===404&&["/v1/workshop/creator","/v1/workshop/cover"].includes(target.path)&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="SCENARIO_VERSION_NOT_PUBLIC")throw Object.assign(Error("SCENARIO_VERSION_NOT_PUBLIC"),{code:"SCENARIO_VERSION_NOT_PUBLIC"});
  throw invalid();
 }

@@ -1,5 +1,6 @@
 // First provider-independent HTTP-shaped read service. No network listener,
 // authentication, mutation endpoints, downloads or provider credentials.
+import {coverProjection} from './workshopLifecycleContract.mjs';
 const sorts=new Set(['new','updated','top_rated','trending','most_downloaded']);
 const categories=new Set(['historical','alternate-history','fictional','modern-day']);
 const classes=new Set(['historical','contemporary','alternate-history','fictional']);
@@ -41,6 +42,16 @@ export function createCommunityReadService(repository){
   if(!(request instanceof Request))return error(400,'INVALID_REQUEST');
   if(request.url.length>4096)return error(414,'REQUEST_TOO_LONG');
   const url=new URL(request.url);
+  if(url.pathname==='/v1/workshop/covers'&&typeof repository.getCovers==='function'){
+   if(request.method!=='GET')return error(405,'METHOD_NOT_ALLOWED',{Allow:'GET'});
+   let targets;try{const entries=[...url.searchParams];if(entries.length!==1||entries[0][0]!=='targets')throw Error();const raw=entries[0][1].split(',');if(raw.length>8||new Set(raw).size!==raw.length)throw Error();targets=raw.map(x=>{const [scenarioId,versionId,...rest]=x.split('.');if(rest.length||!uuid(scenarioId)||!uuid(versionId))throw Error();return {scenarioId,versionId};});}catch{return error(400,'INVALID_QUERY');}
+   try{const rows=await repository.getCovers(targets);if(!Array.isArray(rows)||rows.length>targets.length)throw Error();const keys=new Set();for(const row of rows){const key=row.scenarioId+'.'+row.versionId;if(keys.has(key)||!targets.some(t=>t.scenarioId===row.scenarioId&&t.versionId===row.versionId)||!coverProjection(row.cover))throw Error();keys.add(key);}return json({schemaVersion:1,items:rows.map(x=>({scenarioId:x.scenarioId,versionId:x.versionId,cover:x.cover}))});}catch{return error(503,'COMMUNITY_UNAVAILABLE');}
+  }
+  if(url.pathname==='/v1/workshop/cover'&&typeof repository.getCover==='function'){
+   if(request.method!=='GET')return error(405,'METHOD_NOT_ALLOWED',{Allow:'GET'});
+   let p;try{p=params(url,['scenarioId','versionId']);if(!uuid(p.scenarioId)||!uuid(p.versionId))throw Error('INVALID_QUERY');}catch{return error(400,'INVALID_QUERY');}
+   try{const row=await repository.getCover(p.scenarioId,p.versionId);if(!row)return error(404,'SCENARIO_VERSION_NOT_PUBLIC');if(!coverProjection(row.cover))throw Error('INVALID_COVER');return json({schemaVersion:1,...p,cover:row.cover});}catch{return error(503,'COMMUNITY_UNAVAILABLE');}
+  }
   if(url.pathname==='/v1/workshop/creator'&&typeof repository.getCreator==='function'){
    if(request.method!=='GET')return error(405,'METHOD_NOT_ALLOWED',{Allow:'GET'});
    let p;try{p=params(url,['scenarioId','versionId']);if(!uuid(p.scenarioId)||!uuid(p.versionId))throw Error('INVALID_QUERY');}catch{return error(400,'INVALID_QUERY');}

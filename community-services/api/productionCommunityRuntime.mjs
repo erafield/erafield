@@ -95,7 +95,7 @@ export async function createProductionCommunityRuntime({config,Pool,createClient
   let reader=async r=>{const p=new URL(r.url).pathname;return p===privacyPath?(privacy?privacy(r):err('NOT_FOUND',404)):p===sessionControlPath?(sessionControl?sessionControl(r):err('NOT_FOUND',404)):p===staffModerationPath?(staff?staff.handle(r):err('NOT_FOUND',404)):p==='/v1/me/profile'?profile(r):p==='/v1/me/account'?(account?account(r):err('NOT_FOUND',404)):base(r);},writer=null,workshopEvidence=null,workshopPublicStats=null;
   await surfaces.probe();await profileBridge.probe();
   if(content){
-   const social=createProductionWorkshopLifecycleService({origin,fallback:reader,sessionAuthority:surfaces.sessionAuthority,pool:pools.get('social'),savedScenarios:savedEnabled});
+   const social=createProductionWorkshopLifecycleService({origin,fallback:reader,sessionAuthority:surfaces.sessionAuthority,pool:pools.get('social'),savedScenarios:savedEnabled,ordinaryWorkshop:config.ordinaryWorkshop===true});
    const delivery=createProductionBridge(pools.get('delivery'),'delivery'),cloud=createProductionBridge(pools.get('cloud'),'cloud');
    await social.probe();await delivery.probe();await cloud.probe();
    const pub=await createFilesystemObjectStore({root:config.storage.publicRoot,kind:'public',ordinaryWorkshop,requirePrivateRoot:process.platform==='linux',maxBytes:config.storage.publicMaxBytes,maxObjects:config.storage.maxObjects});stores.push(pub);

@@ -36,11 +36,11 @@ export function createConnectedRequestClassifier({mode,publishableKey,production
    if(base!=="deny")return base;
    if(["community-read","production-full","workshop-distribution","workshop-ordinary"].includes(mode)){
     if(!(url instanceof URL)||secure!==true||url.origin!=="https://"+community||url.username||url.password||url.hash||!options||!allowed(options,communityKeys)||options.agent!==false||options.family!==4||options.autoSelectFamily!==false||options.servername!==community||options.rejectUnauthorized!==true||options.minVersion!=="TLSv1.2"||options.maxHeaderSize!==16384||typeof options.lookup!=="function"||!(options.signal instanceof AbortSignal)||options.signal.aborted)return "deny";
-    const r=lifecycleRoute(url,options.method,{workshopLifecycle:true,staffModeration});
+    const r=lifecycleRoute(url,options.method,{workshopLifecycle:true,staffModeration,ordinaryWorkshop:ordinary});
     if(r){
     const h=headerMap(options.headers),keys=["accept","accept-encoding","cache-control",...(r.private?["authorization"]:[]),...(r.requestLimit?["content-type","content-length"]:[])];
     if(!exact(h,keys)||h.get("accept")!=="application/json"||h.get("accept-encoding")!=="identity"||h.get("cache-control")!=="no-store"||r.private&&!bearer(h.get("authorization")))return "deny";
-    if(r.requestLimit&&(!/^[1-9][0-9]{0,4}$/.test(h.get("content-length"))||Number(h.get("content-length"))>r.requestLimit||h.get("content-type")!=="application/json"))return "deny";
+    if(r.requestLimit&&(!/^[1-9][0-9]{0,5}$/.test(h.get("content-length"))||Number(h.get("content-length"))>r.requestLimit||h.get("content-type")!=="application/json"))return "deny";
     return r.kind==="staff-moderation"&&staffModeration?"community-staff-moderation":["workshop-actions","workshop-reviews"].includes(r.kind)?"community-workshop-lifecycle":"deny";
     }
     if(mode==="community-read")return "deny";

@@ -1,6 +1,8 @@
 // Exact Workshop lifecycle vocabulary. No actor, policy receipt, object key,
 // source path, provider ID or authorization claim is accepted from a caller.
 import {exact,uuid,size,check} from './contentWriterContracts.mjs';
+import {ordinaryListingDetails} from './ordinaryWorkshopContracts.mjs';
+export const WORKSHOP_EDIT_BODY_LIMIT=128000;
 export const actionPath='/v1/workshop/actions',reviewsPath='/v1/workshop/reviews';
 const nullableId=v=>v===null||uuid(v);
 const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
@@ -12,7 +14,11 @@ const time=v=>typeof v==='string'&&v.length<=64&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\
 const rating=v=>int(v,1,5);
 const page=v=>int(v,1,25);
 const target=v=>uuid(v.scenarioId)&&uuid(v.versionId);
+const base64=v=>typeof v==='string'&&v.length>=4&&v.length<=85336&&v.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(v);
+export const coverProjection=v=>v===null||exact(v,['mediaType','sha256','width','height','base64'])&&v.mediaType==='image/jpeg'&&typeof v.sha256==='string'&&/^[a-f0-9]{64}$/.test(v.sha256)&&int(v.width,1,640)&&int(v.height,1,480)&&base64(v.base64);
 const fields=Object.freeze({
+ ownListing:['scenarioId','versionId'],
+ editListing:['requestId','scenarioId','versionId','visibilityRevision','metadataRevision','title','description','categories','tags','coverMode','coverBase64','rightsAcknowledged'],
  state:['scenarioId','versionId'],
  rate:['scenarioId','versionId','stars'],
  bookmark:['scenarioId','versionId','enabled'],
@@ -29,7 +35,7 @@ export function actionInput(v){
  check(v&&Object.hasOwn(fields,v.operation)&&exact(v,['operation',...fields[v.operation]]),'INVALID_BODY');
  let ok=false;
  switch(v.operation){
- case 'state':ok=target(v);break;
+ case 'ownListing':case 'state':ok=target(v);break;
  case 'rate':ok=target(v)&&rating(v.stars);break;
  case 'bookmark':ok=target(v)&&typeof v.enabled==='boolean';break;
  case 'removeBookmark':case 'ownReview':ok=uuid(v.scenarioId);break;
@@ -37,9 +43,10 @@ export function actionInput(v){
  case 'reportReview':ok=target(v)&&uuid(v.requestId)&&uuid(v.revisionId)&&['harassment','spam','content','other'].includes(v.category)&&clean(v.explanation,1000);break;
  case 'savedScenarios':case 'ownPublications':ok=nullableId(v.afterId)&&page(v.limit);break;
  case 'ownVersions':ok=uuid(v.scenarioId)&&(v.beforeOrdinal===null||int(v.beforeOrdinal,2,2147483647))&&page(v.limit);break;
+ case 'editListing':ok=target(v)&&uuid(v.requestId)&&rev(v.visibilityRevision)&&rev(v.metadataRevision)&&BigInt(v.metadataRevision)<9223372036854775807n&&ordinaryListingDetails(v)&&['keep','remove','replace'].includes(v.coverMode)&&v.rightsAcknowledged===true&&(v.coverMode==='replace'?base64(v.coverBase64):v.coverBase64===null);break;
  case 'withdraw':ok=target(v)&&uuid(v.requestId)&&rev(v.visibilityRevision)&&BigInt(v.visibilityRevision)<9223372036854775807n;break;
  }
- check(ok,'INVALID_BODY');return Object.freeze({...v});
+ check(ok,'INVALID_BODY');if(v.operation==='editListing')return Object.freeze({...Object.fromEntries(['operation',...fields.editListing].map(k=>[k,v[k]])),categories:Object.freeze([...v.categories].sort()),tags:Object.freeze([...v.tags].sort())});return Object.freeze({...v});
 }
 export function reviewQuery(u){
  const entries=[...u.searchParams];check(entries.length>=2&&entries.length<=4&&new Set(entries.map(([k])=>k)).size===entries.length&&entries.every(([k])=>['scenarioId','versionId','afterId','limit'].includes(k)),'INVALID_QUERY');
@@ -82,14 +89,16 @@ export function actionProjection(v,input){
  case 'savedScenarios':return savedScenarioPage(v,input);
  case 'ownPublications':return paginated(v,input.limit,'scenarioId',x=>exact(x,['scenarioId','versionId','title','ordinal','visibility','visibilityRevision','distributable'])&&uuid(x.scenarioId)&&uuid(x.versionId)&&title(x.title)&&int(x.ordinal,1,2147483647)&&['published','unlisted','withdrawn'].includes(x.visibility)&&rev(x.visibilityRevision)&&typeof x.distributable==='boolean'&&(!x.distributable||x.visibility==='published'));
  case 'ownVersions':return paginated(v,input.limit,'ordinal',x=>exact(x,['versionId','ordinal','title','bytes','publishedAt','current'])&&uuid(x.versionId)&&int(x.ordinal,1,2147483647)&&title(x.title)&&size(x.bytes)&&time(x.publishedAt)&&typeof x.current==='boolean');
+ case 'ownListing':check(exact(v,['scenarioId','versionId','visibilityRevision','metadataRevision','title','description','categories','tags','cover'])&&v.scenarioId===input.scenarioId&&v.versionId===input.versionId&&rev(v.visibilityRevision)&&rev(v.metadataRevision)&&ordinaryListingDetails(v)&&coverProjection(v.cover),invalid);return v;
+ case 'editListing':check(exact(v,['requestId','scenarioId','versionId','metadataRevision'])&&v.requestId===input.requestId&&v.scenarioId===input.scenarioId&&v.versionId===input.versionId&&rev(v.metadataRevision)&&BigInt(v.metadataRevision)===BigInt(input.metadataRevision)+1n,invalid);return v;
  case 'withdraw':check(exact(v,['requestId','scenarioId','versionId','visibility','visibilityRevision'])&&v.requestId===input.requestId&&v.scenarioId===input.scenarioId&&v.versionId===input.versionId&&v.visibility==='withdrawn'&&rev(v.visibilityRevision)&&BigInt(v.visibilityRevision)===BigInt(input.visibilityRevision)+1n,invalid);return v;
  default:throw Error(invalid);
  }
 }
-export const mutation=v=>['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw'].includes(v.operation);
+export const mutation=v=>['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw','editListing'].includes(v.operation);
 export const knownErrors=Object.freeze({
  SESSION_INVALID:401,SAVED_COLLECTION_NOT_ADMITTED:404,SELF_RATING_DENIED:403,SELF_REVIEW_DENIED:403,SELF_REPORT_DENIED:403,REVIEW_MODERATION_HOLD:403,
  SCENARIO_VERSION_NOT_PUBLIC:404,SCENARIO_NOT_PUBLIC:404,REVIEW_VERSION_UNAVAILABLE:404,REVIEW_NOT_PUBLIC:404,OWN_PUBLICATION_NOT_FOUND:404,REPORT_TARGET_NOT_PUBLIC:404,
  STALE_PUBLICATION_POINTER:409,STALE_REVIEW_HEAD:409,IDEMPOTENCY_CONFLICT:409,REVIEW_ALREADY_REPORTED:409,
- REVIEW_RATE_LIMIT:429,REPORT_RATE_LIMIT:429,INVALID_CATALOGUE_QUERY:400,INVALID_REVIEW_REQUEST:400,INVALID_REVIEW_WITHDRAWAL:400,INVALID_REVIEW_BODY:400,INVALID_WITHDRAWAL:400,INVALID_RATING:400,INVALID_BOOKMARK_STATE:400,INVALID_REPORT_TARGET:400
+ REVIEW_RATE_LIMIT:429,REPORT_RATE_LIMIT:429,INVALID_CATALOGUE_QUERY:400,INVALID_REVIEW_REQUEST:400,INVALID_REVIEW_WITHDRAWAL:400,INVALID_REVIEW_BODY:400,INVALID_WITHDRAWAL:400,INVALID_RATING:400,INVALID_BOOKMARK_STATE:400,INVALID_REPORT_TARGET:400,INVALID_CONTENT_METADATA:400,INVALID_COVER:400
 });

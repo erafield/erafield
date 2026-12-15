@@ -5273,7 +5273,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           warSettings: editorState?.warSettings,
           unitTypes: editorState?.unitTypes,
         })}
-        communityCard={drawerScenario ? (
+        communityCard={!PRIVATE_BUILD && drawerScenario ? (
           <ScenarioCommunityCard
             scenario={drawerScenario}
             busy={communityBusy || isBusy || loading}
@@ -5290,7 +5290,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             onUnblockContributor={handleUnblockContributor}
           />
         ) : null}
-        onSuggestChanges={drawerScenario?.hubOrigin && (drawerScenario.hubOrigin.editedAt || (editorState && (formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)))) ? () => handleSuggestChanges(drawerScenario) : null}
+        onSuggestChanges={!PRIVATE_BUILD && drawerScenario?.hubOrigin && (drawerScenario.hubOrigin.editedAt || (editorState && (formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)))) ? () => handleSuggestChanges(drawerScenario) : null}
         countryOptions={editorCountryOptions}
         onFileSelect={handleEditorAssetSelect}
         onOpenFileDialog={(assetKey) => assetFileInputsRef.current[assetKey]?.click()}

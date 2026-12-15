@@ -108,7 +108,7 @@ async function run(id,method,args){
  }
  if(!started||starting)return laneUnavailable();
  let release;const drained=new Promise(resolve=>{release=resolve;});
- const drainable=method==="workshopReviews"||method==="workshopAction"&&["ownPublications","ownVersions","ownReview","state","savedScenarios"].includes(args[0]?.operation);
+ const drainable=method==="workshopReviews"||method==="workshopAction"&&["ownPublications","ownVersions","ownListing","ownReview","state","savedScenarios"].includes(args[0]?.operation);
  const ticket={id,method,drainable,drained};exclusiveOperation=ticket;
  try{return await runOperation(id,method,args);}finally{if(exclusiveOperation===ticket)exclusiveOperation=null;release();}
 }

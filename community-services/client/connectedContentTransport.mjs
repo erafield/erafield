@@ -91,13 +91,20 @@ async function requestBytes(input,length,signal){
   check(at===length);done=true;return out;
  }finally{signal.removeEventListener('abort',abort);if(!done)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function createConnectedContentTransport({productionAccounts=false,accountManagement=false,workshopLifecycle=false,staffModeration=false,sessionControl=false,accountPrivacy=false,fullContent=false,workshopOnly=false,ordinaryWorkshop=false,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
- check(typeof ordinaryWorkshop==='boolean'&&(!ordinaryWorkshop||workshopOnly)&&typeof workshopOnly==='boolean'&&(!workshopOnly||fullContent)&&typeof fullContent==='boolean'&&(!fullContent||productionAccounts&&accountManagement&&workshopLifecycle)&&typeof accountPrivacy==='boolean'&&(!accountPrivacy||sessionControl&&productionAccounts&&accountManagement)&&typeof sessionControl==='boolean'&&(!sessionControl||productionAccounts&&accountManagement)&&typeof productionAccounts==='boolean'&&typeof accountManagement==='boolean'&&(!accountManagement||productionAccounts)&&typeof workshopLifecycle==='boolean'&&typeof staffModeration==='boolean'&&(!workshopLifecycle||productionAccounts&&accountManagement)&&(!staffModeration||workshopLifecycle)&&typeof request==='function'&&typeof lookup==='function');
+export function createConnectedContentTransport({productionAccounts=false,accountManagement=false,workshopLifecycle=false,staffModeration=false,sessionControl=false,accountPrivacy=false,fullContent=false,workshopOnly=false,ordinaryWorkshop=false,attemptDiagnostic=null,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
+ check((attemptDiagnostic===null||ordinaryWorkshop&&typeof attemptDiagnostic==='function')&&typeof ordinaryWorkshop==='boolean'&&(!ordinaryWorkshop||workshopOnly)&&typeof workshopOnly==='boolean'&&(!workshopOnly||fullContent)&&typeof fullContent==='boolean'&&(!fullContent||productionAccounts&&accountManagement&&workshopLifecycle)&&typeof accountPrivacy==='boolean'&&(!accountPrivacy||sessionControl&&productionAccounts&&accountManagement)&&typeof sessionControl==='boolean'&&(!sessionControl||productionAccounts&&accountManagement)&&typeof productionAccounts==='boolean'&&typeof accountManagement==='boolean'&&(!accountManagement||productionAccounts)&&typeof workshopLifecycle==='boolean'&&typeof staffModeration==='boolean'&&(!workshopLifecycle||productionAccounts&&accountManagement)&&(!staffModeration||workshopLifecycle)&&typeof request==='function'&&typeof lookup==='function');
  let active=0,large=false,disposed=false;const lifetime=new AbortController();
  async function send(input){
-  check(!disposed&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');
-  const r=route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent,workshopOnly,ordinaryWorkshop),heavy=!!r.write||r.read?.binary===true;
-  check(active<2&&(!heavy||!large));active++;if(heavy)large=true;
+  // Opt-in bounded diagnostics for the exact read-only ordinary publication attempt route.
+  const u=input instanceof Request?new URL(input.url):null,w=u?.origin===origin?contentWriteRoute(u.pathname):null;
+  const observed=ordinaryWorkshop&&attemptDiagnostic!==null&&input instanceof Request&&input.method==='GET'&&w?.kind==='workshop'&&w.op==='attempt';
+  const report=(stage,status=null,code=null)=>{if(observed)try{attemptDiagnostic(Object.freeze({stage,status,code}));}catch{}};
+  const knownCodes=new Set(["NOT_FOUND","SESSION_INVALID","COMMUNITY_UNAVAILABLE","CONTENT_WRITER_BUSY","WRITE_RECONCILIATION_REQUIRED","INVALID_CONTENT_TARGET","NOT_OWNER","ACCOUNT_INACTIVE","PUBLISHING_RESTRICTED","INVALID_BODY","INVALID_REQUEST","METHOD_NOT_ALLOWED","ORIGIN_NOT_ALLOWED","UNRECOGNIZED"]);
+  let httpStatus=null,r;
+  report('transport_entered');
+  try{check(!disposed&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');r=route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent,workshopOnly,ordinaryWorkshop);}catch(e){report('route_rejected');throw e;}
+  const heavy=!!r.write||r.read?.binary===true;
+  if(!(active<2&&(!heavy||!large))){report('capacity_busy');throw fail();}active++;if(heavy)large=true;
   const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.lifecycle?29500:r.write?58000:r.read?.binary?29000:9500)]);
   try{
    const body=await requestBytes(input,r.length,signal);check(!signal.aborted);
@@ -111,21 +118,26 @@ export function createConnectedContentTransport({productionAccounts=false,accoun
     if(signal.aborted){abort();return;}
     try{
      const headers=Object.fromEntries(input.headers);headers['Accept-Encoding']='identity';headers['Cache-Control']='no-store';
+     report('request_invoked');
      req=request(r.u,{method:input.method,agent:false,family:4,autoSelectFamily:false,servername:host,rejectUnauthorized:true,minVersion:'TLSv1.2',maxHeaderSize:16384,lookup:vettedLookup(lookup,signal),signal,headers},incoming=>{
-      res=incoming;res.on('error',()=>finish(fail()));res.on('aborted',()=>finish(fail()));res.on('close',()=>{if(!finished)finish(fail());});
+      res=incoming;httpStatus=Number.isInteger(res.statusCode)&&res.statusCode>=100&&res.statusCode<=599?res.statusCode:null;report('response_received',httpStatus);res.on('error',()=>finish(fail()));res.on('aborted',()=>finish(fail()));res.on('close',()=>{if(!finished)finish(fail());});
       if(finished){res.destroy();return;}
       try{
        const p=project(res,r),chunks=[];let total=0;
        res.on('data',chunk=>{if(finished)return;if(!Buffer.isBuffer(chunk)||total+chunk.length>p.max){finish(fail());return;}chunks.push(chunk);total+=chunk.length;});
        res.on('end',()=>{try{check(!signal.aborted&&res.complete===true&&total>0&&(p.declared===null||total===Number(p.declared)));
-        finish(null,new Response(Buffer.concat(chunks,total),{status:p.status,headers:p.headers}));}catch{finish(fail());}});
+        const bytes=Buffer.concat(chunks,total);
+        let code=null;
+        if(observed&&p.status!==200){code='UNRECOGNIZED';try{const v=JSON.parse(bytes.toString('utf8'));if(v&&Object.keys(v).length===1&&v.error&&Object.keys(v.error).length===1&&knownCodes.has(v.error.code))code=v.error.code;}catch{}}
+        const response=new Response(bytes,{status:p.status,headers:p.headers});report('response_accepted',p.status,code);finish(null,response);}catch{finish(fail());}});
       }catch{finish(fail());}
      });
+     if(httpStatus===null)report('request_created');
      req.on('error',()=>finish(fail()));
      if(finished||signal.aborted){req.destroy();abort();return;}req.end(body??undefined);
     }catch{finish(fail());}
    });
-  }finally{active--;if(heavy)large=false;}
+  }catch(e){report('transport_failed',httpStatus);throw e;}finally{active--;if(heavy)large=false;}
  }
  return Object.freeze({request:send,dispose(){disposed=true;lifetime.abort();}});
 }

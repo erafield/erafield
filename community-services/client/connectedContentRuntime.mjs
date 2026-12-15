@@ -23,7 +23,8 @@ export async function createConnectedContentRuntime({publishableKey,createClient
  const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
  // Production caller must verify private profile/root and obtain reviewed
  // connected admission separately. Transport is constructed after guards.
- const ownTransport=transport===null?createConnectedContentTransport({productionAccounts,accountManagement,workshopLifecycle,staffModeration,fullContent:full,workshopOnly,ordinaryWorkshop}):transport;
+ let attemptTrace=null;
+ const ownTransport=transport===null?createConnectedContentTransport({productionAccounts,accountManagement,workshopLifecycle,staffModeration,fullContent:full,workshopOnly,ordinaryWorkshop,...(ordinaryWorkshop?{attemptDiagnostic:event=>{if(attemptTrace&&attemptTrace.length<12)attemptTrace.push(event);}}:{})}):transport;
  check(typeof ownTransport?.request==='function'&&typeof ownTransport?.dispose==='function');
  let journal,runtime,durable,authTransport=null,closed=false,busy=false,custodyLost=false,vaultDrain,staged=null,unsubscribe=null,disposePromise=null;
  function current(){if(closed||custodyLost)return false;if(!full)return true;try{if(assertCustody()===true)return true;}catch{}custodyLost=true;if(durable)void dispose().catch(()=>{});return false;}
@@ -85,12 +86,16 @@ export async function createConnectedContentRuntime({publishableKey,createClient
   if(entry.admission){try{distributionPolicy.verifyProof(entry.admission.proof,{...handle.receipt,packageSha256:handle.receipt.sha256,nonce:entry.admission.nonce});}catch{return null;}}
   return Object.freeze({bytes:entry.bytes,inspection:entry.inspection,receipt:handle.receipt,...(entry.admission?{admission:entry.admission}:{})});
  }
+ // Status-only recovery: same authenticated durable intent, never reserve or upload.
+ async function checkAttempt(id){
+  return run(async()=>{const trace=[];attemptTrace=trace;try{const r=await durable.reconcile(id);return phase(r.phase,{trace:Object.freeze([...trace])});}finally{attemptTrace=null;}});
+ }
  // The trusted process controls lifecycle and can drain before closing its
  // journal. No implicit logout or automatic replay on shutdown.
  const content=Object.freeze({stageWorkshop,...(workshopOnly?{}:{cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud}),takeArchive,
   stageUpload:(kind,m,b,localSource=null)=>run(()=>durable.stage(kind,m,b,localSource)),listOperations:()=>run(()=>durable.list()),
   listPrepared:()=>run(()=>durable.listPrepared()),dispatchReviewed:(id,op,fingerprint,authorize,current)=>run(()=>durable.dispatchReviewed(id,op,fingerprint,authorize,current),true),
-  reserve:id=>run(()=>durable.reserve(id),true),upload:id=>run(()=>durable.upload(id),true),reconcile:id=>run(()=>durable.reconcile(id))});
+  reserve:id=>run(()=>durable.reserve(id),true),upload:id=>run(()=>durable.upload(id),true),reconcile:id=>run(()=>durable.reconcile(id)),...(ordinaryWorkshop?{checkAttempt}:{})});
  function dispose(){
   if(disposePromise)return disposePromise;
   closed=true;staged=null;unsubscribe?.();durable?.dispose();vaultDrain=runtime?.dispose();authTransport?.dispose();ownTransport.dispose();

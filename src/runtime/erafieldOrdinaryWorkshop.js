@@ -1,2 +1,2 @@
 import {PRIVATE_DESKTOP_BUILD} from "./privateBuild.js";
-export function ordinaryWorkshopBridge(){if(!PRIVATE_DESKTOP_BUILD||typeof window==="undefined"||window.location.origin!=="http://127.0.0.1:4180")return null;const v=window.erafieldOrdinaryWorkshop;return v&&Object.keys(v).length===6&&["install","chooseFile","chooseScenario","publish","pending","retry"].every(k=>typeof v[k]==="function")?v:null;}
+export function ordinaryWorkshopBridge(){if(!PRIVATE_DESKTOP_BUILD||typeof window==="undefined"||window.location.origin!=="http://127.0.0.1:4180")return null;const v=window.erafieldOrdinaryWorkshop;return v&&Object.keys(v).length===7&&["install","chooseFile","chooseScenario","publish","pending","retry","check"].every(k=>typeof v[k]==="function")?v:null;}

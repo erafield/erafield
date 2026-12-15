@@ -95,6 +95,7 @@ async function chosen(a,method,args,remember,marker=null){
 // Cancellation, shutdown and read-only custody remain independently routable.
 let exclusiveOperation=null;
 const exclusiveMethods=new Set(["signInChosen","signIn","signInSocialChosen","signInSocial","signUp","verifySignupEmail","completeProfile","signOut","rememberSession","forgetRememberedSession","restoreRememberedSession","renameAccount","finishChosenSignIn","profileStatus","requestRecovery","verifyRecoveryCode","setRecoveredPassword"]);
+if(ordinaryWorkshopPort!==null){exclusiveMethods.add("workshopAction");exclusiveMethods.add("workshopReviews");}
 async function run(id,method,args){
  if(!exclusiveMethods.has(method)){
   if((exclusiveOperation!==null||ordinaryControl?.isMutationBusy())&&method==="reconcilePresentation")return null;

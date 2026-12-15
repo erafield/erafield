@@ -520,3 +520,89 @@
 .ef-account-feedback{margin:0!important;border-left:2px solid var(--ef-accent);padding:.5rem .75rem;background:var(--ef-surface-inset);color:var(--ef-text-secondary);font-size:.82rem;overflow-wrap:anywhere}
 @media(max-width:620px){.ef-landing-account{flex:0 1 min(13.5rem,100%);width:min(13.5rem,100%)}.ef-account-card-dialog.ef-atlas-account-dialog{padding:1rem}.ef-account-identity-card,.ef-account-device-main{grid-template-columns:auto minmax(0,1fr)}.ef-account-identity-card>.ef-button,.ef-account-device-main>.ef-button{grid-column:2;justify-self:start;white-space:normal}.ef-account-footer{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.ef-atlas-account-trigger .oh-loading-logo{animation:none!important}}
+
+/* Ordinary Workshop: one creator workspace, responsive to the actual content area. */
+.ef-community[data-atlas-landing][data-shell-hosted] .ef-atlas-workshop[data-ordinary-workshop]{max-width:none;width:100%;min-width:0;box-sizing:border-box}
+.ef-workshop-workspace{display:grid;grid-template-columns:minmax(17rem,.75fr) minmax(0,1.65fr);align-items:start;gap:clamp(1rem,2cqw,2rem);min-width:0}
+.ef-workshop-workspace>.ef-workshop-publications{width:100%;box-sizing:border-box;align-items:stretch;padding:clamp(1rem,1.5cqw,1.5rem);gap:1rem}
+.ef-workshop-publications h3{margin:0}
+.ef-workshop-workspace .ef-workshop-publications .ef-discovery-gallery{grid-template-columns:minmax(0,1fr);margin:0;width:100%;gap:.65rem}
+.ef-workshop-publications .ef-discovery-gallery>article{background:var(--ef-surface-inset);padding:1rem;overflow-wrap:anywhere;align-items:stretch}
+.ef-workshop-publications .ef-discovery-gallery>article>button{align-self:start;margin-top:.3rem}
+.ef-workshop-publications .ef-community-actions{margin:0}
+.ef-ordinary-publisher{display:grid;gap:1rem;width:100%;min-width:0;box-sizing:border-box;background:var(--ef-surface);border:1px solid var(--ef-border);border-radius:var(--ef-radius-card,var(--ef-radius));padding:clamp(1rem,1.6cqw,1.75rem)}
+.ef-ordinary-publisher-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem;flex-wrap:wrap}
+.ef-ordinary-publisher-heading h3,.ef-ordinary-publisher-heading p{margin:0}
+.ef-ordinary-publisher-heading p{margin-top:.35rem}
+.ef-ordinary-form{display:grid;grid-template-columns:minmax(0,1fr);gap:1.2rem;padding:0;max-width:none;width:100%;box-sizing:border-box}
+.ef-workshop-form-group{display:grid;gap:.75rem;align-content:start;min-width:0}
+.ef-workshop-form-group h4{margin:0;padding-bottom:.5rem;border-bottom:1px solid var(--ef-border)}
+.ef-workshop-form-group label{font-size:.9rem}
+.ef-workshop-file-picker{display:grid;justify-items:center;align-content:center;gap:.45rem;min-height:110px!important;width:100%;border:1px dashed var(--ef-border-strong)!important;background:var(--ef-surface-inset)!important;white-space:normal!important;text-align:center;padding:1rem}
+.ef-workshop-file-picker span{font-size:.8rem;color:var(--ef-text-secondary);font-weight:400}
+.ef-workshop-selected{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;padding:.85rem;border:1px solid var(--ef-border);background:var(--ef-surface-inset);border-radius:var(--ef-radius);min-width:0;overflow-wrap:anywhere}
+.ef-workshop-selected>div{flex:1 1 10rem;min-width:0}
+.ef-workshop-file-badge{background:var(--ef-selection);border:1px solid var(--ef-border);padding:.5rem;color:var(--ef-accent);font-size:.75rem;font-weight:650}
+.ef-workshop-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:.65rem;align-items:start}
+.ef-workshop-form-footer{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.85rem;padding-top:1rem;border-top:1px solid var(--ef-border);grid-column:1/-1}
+.ef-workshop-form-footer .ef-creator-consent{flex:1 1 16rem;min-width:0;font-size:.88rem}
+.ef-workshop-form-footer .ef-creator-consent input{width:auto;flex:none}
+.ef-workshop-recovery,.ef-workshop-feedback{margin:0;background:var(--ef-surface-inset);border:1px solid var(--ef-border);border-left:3px solid var(--ef-accent);padding:.8rem 1rem;overflow-wrap:anywhere}
+.ef-workshop-recovery h4,.ef-workshop-recovery p{margin:0 0 .4rem}
+.ef-workshop-fields [aria-invalid=true]{border-color:var(--ef-warning,var(--ef-accent))}
+@container ef-hub (min-width:1500px){.ef-ordinary-form{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}}
+@container ef-hub (max-width:980px){.ef-workshop-workspace{grid-template-columns:minmax(0,1fr)}}
+@container ef-hub (max-width:500px){.ef-workshop-fields{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:850px){.ef-workshop-workspace{grid-template-columns:minmax(0,1fr)}}
+
+/* Creator library and staged Studio */
+.ef-workshop-library,.ef-workshop-library-manager,.ef-creator-studio{width:100%;min-width:0;box-sizing:border-box;display:grid;gap:1.15rem;align-content:start}
+.ef-creator-library-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+.ef-creator-library-heading h3,.ef-creator-library-heading p{margin:0}
+.ef-creator-library-heading p{margin-top:.35rem}
+.ef-workshop-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr));gap:1.1rem;align-items:start}
+.ef-workshop-project{border:1px solid var(--ef-border);background:var(--ef-surface);border-radius:var(--ef-radius-card,var(--ef-radius));overflow:hidden;min-width:0;display:grid;align-content:start}
+.ef-workshop-project-cover{position:relative;display:grid;place-items:center;aspect-ratio:16/8;background:linear-gradient(140deg,var(--ef-surface-raised),var(--ef-bg));overflow:hidden;color:var(--ef-accent)}
+.ef-workshop-project-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ef-workshop-project-cover svg{position:absolute;inset:0;width:100%;height:100%}
+.ef-workshop-project-cover>.ef-caption{position:relative;align-self:end;margin-bottom:.6rem}
+.ef-workshop-version-badge,.ef-workshop-visibility{position:absolute;top:.7rem;padding:.3rem .6rem;border:1px solid var(--ef-border);border-radius:var(--ef-radius);background:var(--ef-bg);font-size:.77rem;font-weight:650;color:var(--ef-text)}
+.ef-workshop-version-badge{left:.7rem}.ef-workshop-visibility{right:.7rem;color:var(--ef-accent)}
+.ef-workshop-project-copy{display:grid;gap:.6rem;padding:1rem;min-width:0;overflow-wrap:anywhere}
+.ef-workshop-project-copy h4,.ef-workshop-project-copy p{margin:0}
+.ef-workshop-card-excerpt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:.88rem;line-height:1.5}
+.ef-workshop-card-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.35rem}
+.ef-workshop-card-actions .ef-button{flex:1 1 auto}
+.ef-workshop-removed,.ef-workshop-version-panel{padding:1rem;background:var(--ef-surface);border:1px solid var(--ef-border);border-radius:var(--ef-radius)}
+.ef-workshop-removed summary{cursor:pointer;color:var(--ef-text-secondary)}
+.ef-workshop-removed-row,.ef-workshop-history-row{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;padding:.8rem 0;border-bottom:1px solid var(--ef-border)}
+.ef-workshop-version-panel{display:grid;gap:.8rem;max-width:100%;box-sizing:border-box}
+.ef-workshop-version-panel h4,.ef-workshop-version-panel p{margin:0}
+.ef-creator-studio .ef-ordinary-publisher-heading>div{display:grid;justify-items:start;gap:.7rem}
+.ef-studio-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;list-style:none;padding:0;margin:0}
+.ef-studio-steps li{display:flex;align-items:center;gap:.65rem;min-width:0;color:var(--ef-text-secondary);padding:.75rem .4rem;border-bottom:2px solid var(--ef-border);font-size:.9rem}
+.ef-studio-steps li span{display:grid;place-items:center;min-width:2rem;height:2rem;border:1px solid var(--ef-border);border-radius:50%;font-size:.78rem}
+.ef-studio-steps li[aria-current="step"]{color:var(--ef-accent);border-color:var(--ef-accent)}
+.ef-studio-steps li[aria-current="step"] span{border-color:var(--ef-accent)}
+.ef-studio-steps li[data-completed="true"] span{color:var(--ef-accent)}
+.ef-studio-workbench{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:clamp(1rem,2cqw,2rem);align-items:start}
+.ef-studio-stage{width:100%;min-width:0;max-width:none;box-sizing:border-box;display:grid;gap:1rem;padding:clamp(1rem,1.6cqw,1.6rem);background:var(--ef-surface);border:1px solid var(--ef-border);border-radius:var(--ef-radius-card,var(--ef-radius))}
+.ef-studio-stage h4,.ef-studio-stage h5,.ef-studio-stage p{margin:0}
+.ef-studio-source-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;align-items:stretch}
+.ef-studio-source-options .ef-workshop-file-picker{min-height:180px!important}
+.ef-studio-local-source{display:grid;gap:.8rem;align-content:center;padding:1rem;border:1px solid var(--ef-border);border-radius:var(--ef-radius);min-width:0;background:var(--ef-surface-inset)}
+.ef-studio-local-source h5{font-size:.95rem}
+.ef-studio-preview{display:grid;gap:.6rem;min-width:0}
+.ef-studio-preview>.ef-caption{margin:0}
+.ef-workshop-tags{display:flex;gap:.4rem;flex-wrap:wrap}
+.ef-workshop-tags span{padding:.2rem .5rem;background:var(--ef-surface-inset);border:1px solid var(--ef-border);border-radius:var(--ef-radius);font-size:.8rem}
+.ef-studio-categories{display:flex;flex-wrap:wrap;gap:.75rem;border:1px solid var(--ef-border);padding:.8rem;min-width:0}
+.ef-studio-categories label{display:flex;align-items:center;gap:.35rem;font-size:.88rem}
+.ef-studio-categories input{width:auto}
+.ef-studio-review{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:.8rem 1.2rem;padding:1rem;background:var(--ef-surface-inset);border:1px solid var(--ef-border)}
+.ef-studio-review dt{color:var(--ef-text-secondary)}.ef-studio-review dd{margin:0;overflow-wrap:anywhere}
+@container ef-hub (min-width:2100px){.ef-workshop-card-grid{grid-template-columns:repeat(auto-fill,minmax(21rem,1fr))}}
+@container ef-hub (max-width:1100px){.ef-studio-source-options{grid-template-columns:minmax(0,1fr)}}
+@container ef-hub (max-width:780px){.ef-studio-workbench{grid-template-columns:minmax(0,1fr)}}
+@container ef-hub (max-width:500px){.ef-studio-steps li{font-size:.75rem;gap:.3rem;flex-direction:column;text-align:center}.ef-studio-steps li span{min-width:1.6rem;height:1.6rem}}
+@media(max-width:850px){.ef-studio-workbench,.ef-studio-source-options{grid-template-columns:minmax(0,1fr)}}

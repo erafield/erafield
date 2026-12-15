@@ -16,6 +16,22 @@ const call=(name,args=[],context=ctx())=>as(role,async()=>(await one('SELECT era
 const deny=(fn,message)=>assert.rejects(fn,{code:'23514',message});
 const count=async t=>(await one('SELECT count(*)::int AS n FROM erafield_private.'+t)).n;
 const sqlFile=f=>readFile(new URL('../database/access/'+f,import.meta.url),'utf8');
+const finalizer="erafield_private.content_finalize_ordinary_workshop(uuid,uuid,text,integer,text,text)";
+const explicitGrant=`EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid='${finalizer}'::regprocedure AND a.grantee='postgres'::regrole AND a.privilege_type='EXECUTE')`;
+async function repairFinalizerAcl(){
+ // PGlite postgres is superuser; a functional call alone cannot catch the
+ // missing explicit EXECUTE privilege in managed, nonsuperuser Postgres.
+ assert.equal((await one('SELECT '+explicitGrant+' AS granted')).granted,false);
+ const repair=await sqlFile('ordinary_workshop_finalizer_acl_candidate.sql');
+ const pre="has_function_privilege('postgres',f,'EXECUTE')";
+ assert.equal(repair.split(pre).length,3); // preflight and postflight
+ const fixtureSql=repair.split(pre).join(explicitGrant);
+ await db.exec(fixtureSql);
+ assert.equal((await one('SELECT '+explicitGrant+' AS granted')).granted,true);
+ for(const r of ['anon','authenticated','service_role','erafield_content_login','erafield_content_writer'])assert.equal((await one("SELECT has_function_privilege($1::name,$2::text,'EXECUTE') AS granted",[r,finalizer])).granted,false);
+ console.log('Explicit private finalizer grant verified; untrusted roles denied.');
+}
+
 
 before(async()=>{
  db=new PGlite();
@@ -41,7 +57,7 @@ before(async()=>{
  assert.equal((await one("SELECT count(*)::int AS n FROM pg_roles WHERE rolname IN('erafield_content_writer','erafield_content_login')")).n,0);
  await db.exec('DROP FUNCTION public.qa_extra();');
  await db.exec(sql);
- await db.exec(await sqlFile('social_writer_versioned_upgrade_candidate.sql'));await db.exec(await sqlFile('workshop_lifecycle_candidate.sql'));await db.exec(await sqlFile('saved_scenarios_candidate.sql'));await db.exec(await sqlFile('production_delivery_candidate.sql'));predecessor=await db.dumpDataDir();await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));
+ await db.exec(await sqlFile('social_writer_versioned_upgrade_candidate.sql'));await db.exec(await sqlFile('workshop_lifecycle_candidate.sql'));await db.exec(await sqlFile('saved_scenarios_candidate.sql'));await db.exec(await sqlFile('production_delivery_candidate.sql'));predecessor=await db.dumpDataDir();await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));await repairFinalizerAcl();
  for(const login of ['erafield_catalogue_login','erafield_session_login','erafield_content_login','erafield_delivery_login','erafield_social_login'])await db.exec('ALTER ROLE '+login+' LOGIN');
 });
 after(async()=>{if(db)await db.close();});
@@ -170,7 +186,7 @@ test('successor migration retains legacy reviewed publications and existing clou
   const root=await call('reserve_cloud',[c]),presentation={name:'Fixture campaign',scenarioName:'Fixture world',gameDate:'2026-01-01',round:1};
   assert.equal((await call('finalize_cloud',[root.revisionId,h,1000,h,h,presentation])).outcome,'advanced');
   const dep=await call('cloud_dependency',[c.campaignId,null,r.scenarioId,r.versionId]);
-  await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));
+  await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));await repairFinalizerAcl();
   assert.equal(await count('workshop_distributable_publications'),1);
   assert.equal(await count('scenario_dependency_bindings'),1);
   assert.deepEqual(await one('SELECT admission_kind,validation_receipt_sha256,policy_receipt_sha256 FROM erafield_private.scenario_admissions'),{admission_kind:'legacy-reviewed',validation_receipt_sha256:h,policy_receipt_sha256:h});

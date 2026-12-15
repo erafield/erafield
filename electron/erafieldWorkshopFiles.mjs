@@ -22,7 +22,8 @@ export function workshopMediaType(filename){
 export async function readWorkshopFile(file,isCurrent){
  fail(typeof file==="string"&&path.isAbsolute(file)&&path.normalize(file)===file&&typeof isCurrent==="function"&&isCurrent(),"WORKSHOP_SELECTION_CHANGED");
  const mediaType=workshopMediaType(file),st=await lstat(file);
- fail(st.isFile()&&!st.isSymbolicLink()&&st.size>0&&st.size<=limit&&path.relative(file,await realpath(file))==="","INVALID_SCENARIO_FILE");
+ fail(st.isFile()&&!st.isSymbolicLink()&&st.size>0&&path.relative(file,await realpath(file))==="","INVALID_SCENARIO_FILE");
+ fail(st.size<=limit,"SCENARIO_FILE_LIMIT");
  const h=await open(file,"r");
  try{
   const before=await h.stat();fail(before.dev===st.dev&&before.ino===st.ino&&before.size===st.size,"WORKSHOP_FILE_CHANGED");
@@ -33,8 +34,8 @@ export async function readWorkshopFile(file,isCurrent){
   return {bytes,mediaType,sha256:hash(bytes)};
  }finally{await h.close();}
 }
-export function createWorkshopFileDecoder({inspectZip,parseJson}={}){
- fail(typeof inspectZip==="function"&&typeof parseJson==="function","INVALID_WORKSHOP_FILE_CODEC");
+export function createWorkshopFileDecoder({inspectZip,parseJson,parseRegionJson}={}){
+ fail([inspectZip,parseJson,parseRegionJson].every(f=>typeof f==="function"),"INVALID_WORKSHOP_FILE_CODEC");
  const parse=b=>parseJson(b,bundleLimit);
  return async function decode(input,mediaType){
   fail(input instanceof Uint8Array&&input.byteLength>0&&input.byteLength<=limit&&media(mediaType),"INVALID_SCENARIO_FILE");
@@ -53,12 +54,16 @@ export function createWorkshopFileDecoder({inspectZip,parseJson}={}){
    fail(notice===null||notice.length<=65536,"LICENSE_SIZE_LIMIT");
    // Existing importer supports lifted assets. Check referenced file presence
    // and parse JSON using the ordinary bounded parser before restoration.
-   const formats=new Map();
-   for(const d of Object.values(bundle?.assets??{}))if(d?.mode==="file"){
+   // Use the existing dedicated regional geometry budget only for the exact
+   // native lifted region slot/path. Shared or other references remain ordinary JSON.
+   const formats=new Map(),regionFiles=new Set(),ordinaryFiles=new Set();
+   for(const [slot,d] of Object.entries(bundle?.assets??{}))if(d?.mode==="file"){
     fail(typeof d.file==="string"&&entries.has(d.file)&&!["scenario.json","LICENSE.txt"].includes(d.file)&&["base64","text","json"].includes(d.format),"INVALID_SCENARIO_ASSET_REFERENCE");
     fail(!formats.has(d.file)||formats.get(d.file)===d.format,"INVALID_SCENARIO_ASSET_REFERENCE");formats.set(d.file,d.format);
+    if(slot==="regionsGeojson"&&d.format==="json"&&["assets/regions.geojson","assets/regionsGeojson/regions.geojson"].includes(d.file))regionFiles.add(d.file);
+    else ordinaryFiles.add(d.file);
    }
-   bundle=await restoreBundleFiles(bundle,{has:n=>entries.has(n),bytes:read,text:async n=>{const b=await read(n);if(formats.get(n)==="json")parse(b);return new TextDecoder("utf-8",{fatal:true}).decode(b);}});
+   bundle=await restoreBundleFiles(bundle,{has:n=>entries.has(n),bytes:read,text:async n=>{const b=await read(n);if(formats.get(n)==="json"){if(regionFiles.has(n)&&!ordinaryFiles.has(n))parseRegionJson(b);else parse(b);}return new TextDecoder("utf-8",{fatal:true}).decode(b);}});
   }
   fail(obj(bundle)&&schema(bundle.schema)&&obj(bundle.scenario)&&obj(bundle.data)&&(bundle.assets===undefined||obj(bundle.assets)),"UNSUPPORTED_SCENARIO_BUNDLE");
   fail(!Object.values(bundle.assets??{}).some(d=>d?.mode==="file"),"MISSING_SCENARIO_ASSET");

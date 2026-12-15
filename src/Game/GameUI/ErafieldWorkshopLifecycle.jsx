@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {getNativeWorkshopPresentation,getWorkshopAccountScope} from '../../runtime/erafieldNativeWorkshopPresentation.js';
+import {readCreatorListings,matchCreatorListing} from '../../runtime/erafieldCreatorListingDetails.js';
 
 const emptyPublications=Object.freeze({revision:0,pages:Object.freeze([]),error:null}),noPublications=()=>emptyPublications;
 const idle=Object.freeze({phase:'not_checked',assurance:null}),closed=Object.freeze({busy:false,pending:null,notice:null}),noSubscribe=()=>()=>{},noAccount=()=>idle,noState=()=>closed;
@@ -112,11 +113,12 @@ function WorkshopVersionView({row,controller}){
  </section>;
 }
 export function CreatorPublicationManager(props){const {api,account,activity}=useAccess(props.controller);const publications=useSyncExternalStore(api?.subscribePublications??noSubscribe,api?.getPublicationSnapshot??noPublications,api?.getPublicationSnapshot??noPublications);return <CreatorPublicationView key={scopeKey(account,activity.revision)+"/"+publications.revision} publications={publications} {...props}/>;}
-function CreatorPublicationView({controller,publications}){
+function CreatorPublicationView({controller,publications,onCreate,onUpdate,creatorLocked=false}){
  const {api,account,activity,verified,canWrite}=useAccess(controller),{run,feedback}=useView(controller,account);
  const [cursor,setCursor]=useState(null),[selected,setSelected]=useState(null),[versions,setVersions]=useState(null),[confirm,setConfirm]=useState(false);
  const page=publications.pages.find(x=>x.afterId===cursor)?.page??null;
- const attempted=useRef(false);
+ const attempted=useRef(false),[details,setDetails]=useState([]);
+ useEffect(()=>{setDetails([]);const anchor=onUpdate&&page?.items.find(x=>x.visibility==="published");if(!anchor)return;const abort=new AbortController();void readCreatorListings(anchor,{signal:abort.signal}).then(rows=>{if(!abort.signal.aborted&&getWorkshopAccountScope(controller)===account)setDetails(rows);}).catch(()=>{});return()=>abort.abort();},[page,account,controller,!!onUpdate]);
  useEffect(()=>{attempted.current=false;setCursor(null);setSelected(null);setVersions(null);setConfirm(false);},[controller,account]);
  const load=(afterId=null,initial=false)=>{attempted.current=true;return run(()=>api.readOwnPublications(afterId,!initial&&afterId===null),v=>{setCursor(afterId);setSelected(null);setVersions(null);setConfirm(false);},initial?'':'Publication history loaded.');};
  useEffect(()=>{
@@ -128,15 +130,19 @@ function CreatorPublicationView({controller,publications}){
  });
  if(!api)return null;
  const history=(row,beforeOrdinal=null)=>run(()=>api.action({operation:'ownVersions',scenarioId:row.scenarioId,beforeOrdinal,limit:25}),v=>{setSelected(row);setVersions(v);setConfirm(false);},'Version history loaded.');
- return <section className="ef-panel ef-community-section" aria-label="Manage your Workshop publications">
-  <h3 className="ef-heading">Published scenarios</h3>
+ return <section className={onCreate?"ef-workshop-publications ef-workshop-library-manager":"ef-panel ef-community-section ef-workshop-publications"} aria-label="Manage your Workshop publications">
+  <header className="ef-creator-library-heading"><div><h3 className="ef-heading">Your scenarios</h3>{onCreate&&<p className="ef-caption">Manage your published worlds and their versions.</p>}</div>{onCreate&&<Btn data-variant="primary" disabled={!verified||creatorLocked||!!activity.pending} onClick={onCreate}>+ Share a scenario</Btn>}</header>
   {!verified?<p>Sign in with a complete account to manage your publications.</p>:<>
    <div className="ef-community-actions"><Btn disabled={activity.busy} onClick={()=>void load()}>{page?"Refresh publications":"Check publications"}</Btn>{page?.next&&<Btn disabled={activity.busy} onClick={()=>void load(page.next)}>Next page</Btn>}</div>
-   {page&&<div className="ef-discovery-gallery">{page.items.length===0?<p>No publications on this page.</p>:page.items.map(row=><article className="ef-panel ef-community-section" key={row.scenarioId}><h4 className="ef-section-title">{row.title}</h4><p>Version {row.ordinal} · {row.visibility}</p><p className="ef-caption">{row.distributable?'Available for distribution':'Not currently distributable'}</p><Btn disabled={activity.busy} onClick={()=>void history(row)}>Version history</Btn></article>)}</div>}
-   {selected&&versions&&<section aria-label="Publication versions"><h4 className="ef-section-title">{selected.title}</h4><p className="ef-caption">Visibility: {selected.visibility}; current version {selected.ordinal}</p>
-    {versions.items.map(v=><p key={v.versionId}>{v.title} · v{v.ordinal}{v.current?' (current)':''} · {v.bytes.toLocaleString('en-US')} bytes · {displayDate(v.publishedAt)}</p>)}
+   {page&&(onCreate?<><div className="ef-workshop-card-grid">{page.items.filter(x=>x.visibility!=="withdrawn").map(row=>{
+    const d=matchCreatorListing(details,row);
+    return <article className="ef-workshop-project" key={row.scenarioId}><div className="ef-workshop-project-cover" aria-label="Cover unavailable"><svg viewBox="0 0 240 110" aria-hidden="true"><g fill="none" stroke="currentColor" opacity=".23"><circle cx="120" cy="55" r="44"/><ellipse cx="120" cy="55" rx="22" ry="44"/><path d="M76 55h88M120 11v88M90 24l60 62M90 86l60-62"/></g></svg><span className="ef-workshop-version-badge">v{row.ordinal}</span><span className="ef-workshop-visibility">{row.visibility==="published"?"Published":"Unlisted"}</span></div><div className="ef-workshop-project-copy"><h4 className="ef-heading" data-no-translate>{row.title}</h4><p className="ef-caption">{d?.updatedAt?"Updated "+displayDate(d.updatedAt):"Version "+row.ordinal}</p>{d?.description&&<p className="ef-workshop-card-excerpt" data-no-translate>{d.description}</p>}<div className="ef-workshop-card-actions">{row.visibility==="published"&&<Btn data-variant="primary" disabled={!canWrite||creatorLocked} onClick={()=>onUpdate(row)}>Update</Btn>}<Btn disabled={activity.busy} onClick={()=>void history(row)}>Version history</Btn></div></div></article>;
+   })}</div>{!page.items.some(x=>x.visibility!=="withdrawn")&&<div className="ef-atlas-empty"><h4 className="ef-heading">Your next world awaits</h4><p>Share a scenario from your library or an exported file.</p></div>}
+   {page.items.some(x=>x.visibility==="withdrawn")&&<details className="ef-workshop-removed"><summary>Removed scenarios ({page.items.filter(x=>x.visibility==="withdrawn").length})</summary>{page.items.filter(x=>x.visibility==="withdrawn").map(row=><div key={row.scenarioId} className="ef-workshop-removed-row"><span data-no-translate>{row.title}</span><Btn disabled={activity.busy} onClick={()=>void history(row)}>Version history</Btn></div>)}</details>}</>:<div className="ef-discovery-gallery">{page.items.length===0?<p>You haven’t published any scenarios yet.</p>:page.items.map(row=><article className="ef-panel ef-community-section" key={row.scenarioId}><h4 className="ef-section-title">{row.title}</h4><p>Version {row.ordinal} · {row.visibility}</p><p className="ef-caption">{row.distributable?'Players can download this scenario.':'Not available to download'}</p><Btn disabled={activity.busy} onClick={()=>void history(row)}>Version history</Btn></article>)}</div>)}
+   {selected&&versions&&<section className="ef-workshop-version-panel" aria-label="Publication versions"><h4 className="ef-section-title">{selected.title}</h4><p className="ef-caption">{selected.visibility==="published"?"Published":selected.visibility==="withdrawn"?"Withdrawn":selected.visibility} · Current version {selected.ordinal}</p>
+    {versions.items.map(v=><div className="ef-workshop-history-row" key={v.versionId}><strong>Version {v.ordinal}{v.current?" · Current":""}</strong><span data-no-translate>{v.title}</span><span className="ef-caption">{displayDate(v.publishedAt)}</span></div>)}
     {versions.next&&<Btn disabled={activity.busy} onClick={()=>void history(selected,versions.next)}>Older versions</Btn>}
-    {selected.visibility!=='withdrawn'&&(confirm?<div className="ef-community-section"><p>Withdraw this publication? This is terminal in creator management. Existing admitted versions and dependencies are not deleted; existing licenses are not revoked.</p><Btn disabled={!canWrite} onClick={()=>void run(()=>api.action({operation:'withdraw',requestId:reqId(),...target(selected),visibilityRevision:selected.visibilityRevision}),()=>{setCursor(null);setSelected(null);setVersions(null);setConfirm(false);},'Withdrawal acknowledged. Reload publication history.')}>Confirm withdrawal</Btn><Btn onClick={()=>setConfirm(false)}>Cancel</Btn></div>:<Btn disabled={!canWrite} onClick={()=>setConfirm(true)}>Withdraw publication</Btn>)}
+    {selected.visibility!=='withdrawn'&&(confirm?<div className="ef-community-section"><p>Remove this scenario from the Workshop? This cannot be undone. Players who already downloaded it can keep playing.</p><Btn disabled={!canWrite} onClick={()=>void run(()=>api.action({operation:'withdraw',requestId:reqId(),...target(selected),visibilityRevision:selected.visibilityRevision}),()=>{setCursor(null);setSelected(null);setVersions(null);setConfirm(false);},'Scenario removed from the Workshop.')}>Confirm withdrawal</Btn><Btn onClick={()=>setConfirm(false)}>Cancel</Btn></div>:<Btn disabled={!canWrite} onClick={()=>setConfirm(true)}>Withdraw publication</Btn>)}
    </section>}
   </>}
   <Notice feedback={feedback}/>

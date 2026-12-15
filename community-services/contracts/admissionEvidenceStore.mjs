@@ -41,6 +41,13 @@ function decode(record){
  // audited deployment pin; embedding a key here cannot establish authority.
  return {record,s};
 }
+// Independent read-side verification of exact retained receipt bytes. No store brand, signing or write capability.
+export function verifyRetainedAdmissionReceipt(record,authorityPolicy,now=Math.floor(Date.now()/1000)){
+ check(isAdmissionAuthorityPolicy(authorityPolicy),fail);
+ const {s}=decode(record),status=authorityPolicy.historicalStatus({role:s.role,keySha256:hash(Buffer.from(record.keySpki,'base64')),validatorSha256:s.validatorSha256,issuedEpoch:s.issuedEpoch,expiresEpoch:s.expiresEpoch},now);
+ check(status.historicallyAuthorized===true&&status.revoked===false&&s.issuedEpoch<=now,fail);
+ return Object.freeze({role:s.role,subjectSha256:s.subjectSha256,evidenceSha256:s.evidenceSha256,evidence:Buffer.from(record.evidence,'base64'),status});
+}
 export function admissionEvidenceRecord({receiptSha256,keySpki,statement,signature,evidence}){
  for(const [b,max] of [[keySpki,128],[statement,16384],[signature,64],[evidence,1_000_000]])check(b instanceof Uint8Array&&bound(b.length,max),fail);
  const record=Object.freeze({schema:'erafield-retained-admission-evidence/1',receiptSha256,keySpki:Buffer.from(keySpki).toString('base64'),statement:Buffer.from(statement).toString('base64'),signature:Buffer.from(signature).toString('base64'),evidence:Buffer.from(evidence).toString('base64')});
@@ -58,7 +65,7 @@ export async function createAdmissionEvidenceStore({root,maxBytes=500_000_000,ma
  const filename=id=>{check(digest(id),fail);return id+'.json';};
  async function rootCheck(){if(dir)return dir.assertCurrent();const s=await lstat(root);check(s.isDirectory()&&!s.isSymbolicLink()&&same(st,s)&&path.relative(root,await realpath(root))==='',fail);}
  function verifyAuthority(record){const {s}=decode(record);return authorityPolicy?.historicalStatus({role:s.role,keySha256:hash(Buffer.from(record.keySpki,'base64')),validatorSha256:s.validatorSha256,issuedEpoch:s.issuedEpoch,expiresEpoch:s.expiresEpoch},Math.floor(Date.now()/1000));}
- async function read(name,{sync=false,receiptOnly=false}={}){
+ async function read(name,{sync=false,receiptOnly=false,deferBindingReferences=false}={}){
   await rootCheck();const file=path.join(root,name),before=await lstat(file);
   check(regular(before)&&bound(before.size,maxRecord),fail);
   const h=await open(file,'r');
@@ -70,7 +77,7 @@ export async function createAdmissionEvidenceStore({root,maxBytes=500_000_000,ma
    const record=strictJson(b,maxRecord,fail);
    const binding=record?.schema==='erafield-retained-admission-binding/1';
    check(!receiptOnly||!binding,fail);
-   if(binding)await verifyBinding(record);else verifyAuthority(record);
+   if(binding){if(deferBindingReferences)inspectAdmissionBindingRecord(record);else await verifyBinding(record);}else verifyAuthority(record);
    check(filename(binding?record.bindingSha256:record.receiptSha256)===name&&Buffer.from(JSON.stringify(record)).equals(b),fail);
    if(sync&&dir){await h.sync();await dir.sync();}else await rootCheck();
    return {b,record:Object.freeze(record)};
@@ -115,6 +122,22 @@ export async function createAdmissionEvidenceStore({root,maxBytes=500_000_000,ma
   retain:record=>retainRecord(record),
   retainBinding:record=>retainRecord(record,true),
   read(id){const name=filename(id);return exclusive(async()=>{check(names.has(name),fail);return (await read(name)).record;});},
+  // One bounded, exclusively owned snapshot; the broker may only request the
+  // pair for a current canonical Workshop row. No generic digest lookup across IPC.
+  readWorkshopPair(validationId,policyId){
+   const namesFor=[filename(validationId),filename(policyId)];check(validationId!==policyId,fail);
+   return exclusive(async()=>{
+    const bindings=[];for(const name of namesFor){check(names.has(name),fail);bindings.push((await read(name,{deferBindingReferences:true})).record);}
+    const [a,b]=bindings,va=inspectAdmissionBindingRecord(a),vb=inspectAdmissionBindingRecord(b);
+    check(a.bindingSha256===validationId&&b.bindingSha256===policyId&&va.roles.join(',')==='workshop-technical,workshop-policy'&&va.subjectSha256===vb.subjectSha256&&a.subjectJson===b.subjectJson&&a.technicalReceiptSha256===b.technicalReceiptSha256&&a.secondaryReceiptSha256===b.secondaryReceiptSha256,fail);
+    const receipts=[];for(const [i,id] of [a.technicalReceiptSha256,a.secondaryReceiptSha256].entries()){
+     const name=filename(id);check(names.has(name),fail);const r=(await read(name,{receiptOnly:true})).record,v=verifyRetainedAdmissionReceipt(r,authorityPolicy);
+     check(v.role===va.roles[i]&&v.subjectSha256===va.subjectSha256,fail);receipts.push(r);
+    }
+    check(receipts[0].keySpki!==receipts[1].keySpki,fail);await rootCheck();
+    return Object.freeze({validation:a,policy:b,technicalReceipt:receipts[0],policyReceipt:receipts[1]});
+   });
+  },
   authorityStatus(id){const name=filename(id);return exclusive(async()=>{check(authorityPolicy!==null&&names.has(name),fail);return verifyAuthority((await read(name,{receiptOnly:true})).record);});},
   // Offline quiesced backup inventory; no bytes copied, deleted or restored.
   inventory(){return exclusive(async()=>{

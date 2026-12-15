@@ -71,6 +71,7 @@ function inspectInventory(entries, requiredNames) {
 }
 
 export const inspectArchiveInventory=entries=>inspectInventory(entries,required);
+export const inspectOrdinaryArchiveInventory=entries=>inspectInventory(entries,['scenario.json']);
 // Dedicated cloud profile; the existing scenario profile is unchanged.
 export function inspectCloudArchiveInventory(entries){
   if(!Array.isArray(entries)||entries.some(e=>!e||e.kind!=='file'||!['cloud.json','game.json','snapshots.json'].includes(e.name)))fail('INVALID_CLOUD_ENTRY');

@@ -1,0 +1,84 @@
+// Ordinary Workshop native-only typed transfer. No generic RPC, URL, token or path.
+import {MessageChannel,MessagePort} from "node:worker_threads";
+import {createHash} from "node:crypto";
+const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
+export const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)&&v!=="00000000-0000-0000-0000-000000000000";
+const digest=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v),size=v=>Number.isSafeInteger(v)&&v>0&&v<=50_000_000,media=v=>["application/json","application/zip"].includes(v);
+export const validTarget=v=>exact(v,["scenarioId","versionId","packageBytes","sha256","mediaType"])&&uuid(v.scenarioId)&&uuid(v.versionId)&&size(v.packageBytes)&&digest(v.sha256)&&media(v.mediaType);
+const hash=b=>createHash("sha256").update(b).digest("hex"),phase=p=>Object.freeze({phase:p}),live=f=>{try{return f()===true;}catch{return false;}};
+const phases=new Set(["unavailable","busy","invalid_input","not_available","selection_changed","session_changed","session_invalid","sign_in_required","account_incomplete","journal_unavailable","outcome_unknown","reconciliation_required","rejected","committed","reserved","not_found","reserve_required","terminal","staged"]);
+const opShape=v=>exact(v,["requestId","phase","terminal"])&&uuid(v.requestId)&&phases.has(v.phase)&&typeof v.terminal==="boolean";
+const bounded=v=>{try{return Buffer.byteLength(JSON.stringify(v))<=16384;}catch{return false;}};
+const metadata=v=>exact(v,["requestId","scenarioId","expectedVersionId","title","description","sha256","bytes","mediaType","categories","tags","rightsAcknowledged"])&&uuid(v.requestId)&&size(v.bytes)&&digest(v.sha256)&&media(v.mediaType)&&bounded(v);
+const valid=(kind,input,bytes)=>kind==="fetch"?validTarget(input)&&bytes===null:kind==="list"?uuid(input)&&bytes===null:kind==="retry"?exact(input,["ownerId","requestId"])&&uuid(input.ownerId)&&uuid(input.requestId)&&bytes===null:kind==="publish"&&exact(input,["ownerId","metadata"])&&uuid(input.ownerId)&&metadata(input.metadata)&&bytes instanceof ArrayBuffer&&bytes.byteLength===input.metadata.bytes;
+function validateResult(v,p){
+ if(exact(v,["phase"])&&phases.has(v.phase))return phase(v.phase);
+ if(p.kind==="fetch"&&exact(v,["phase","bytes"])&&v.phase==="verified_bytes"&&v.bytes instanceof ArrayBuffer&&v.bytes.byteLength===p.input.packageBytes&&hash(Buffer.from(v.bytes))===p.input.sha256)return {phase:v.phase,bytes:Buffer.from(v.bytes)};
+ if(p.kind==="list"&&exact(v,["phase","operations"])&&v.phase==="available"&&Array.isArray(v.operations)&&v.operations.length<=128&&v.operations.every(opShape)&&new Set(v.operations.map(x=>x.requestId)).size===v.operations.length)return v;
+ return null;
+}
+export function createOrdinaryWorkshopHost({ownerEpoch,assertCurrent,timeoutMs=180000}){
+ if(!/^[a-f0-9]{32}$/.test(ownerEpoch)||typeof assertCurrent!=="function"||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>300000)throw Error("INVALID_WORKSHOP_LANE");
+ const {port1,port2}=new MessageChannel();let issued=false,closed=false,pending=null,seq=0;
+ const current=()=>!closed&&live(assertCurrent);
+ function close(){if(closed)return;closed=true;const p=pending;pending=null;if(p){clearTimeout(p.timer);p.resolve(phase(["publish","retry"].includes(p.kind)?"outcome_unknown":"unavailable"));}port1.close();port2.close();}
+ port1.on("message",m=>{const p=pending;if(!p||!exact(m,["ownerEpoch","id","value"])||m.ownerEpoch!==ownerEpoch||m.id!==p.id){close();return;}const v=validateResult(m.value,p);if(!v){close();return;}pending=null;clearTimeout(p.timer);p.resolve(current()&&live(p.fence)?v:phase(["publish","retry"].includes(p.kind)?"outcome_unknown":"selection_changed"));});
+ port1.on("messageerror",close);port1.on("close",close);
+ function call(kind,input,bytes,fence){
+  if(!issued||!current()||!live(fence))return Promise.resolve(phase("unavailable"));if(pending)return Promise.resolve(phase("busy"));
+  const transfer=bytes===null?null:bytes instanceof Uint8Array?new Uint8Array(bytes).buffer:null;
+  if(!valid(kind,input,transfer)||bytes!==null&&transfer===null)return Promise.resolve(phase("invalid_input"));
+  if(seq>=0x7ffffffe){close();return Promise.resolve(phase("unavailable"));}
+  const id=++seq;return new Promise(resolve=>{pending={id,kind,input,fence,resolve,timer:setTimeout(close,timeoutMs)};try{port1.postMessage({ownerEpoch,id,kind,input,bytes:transfer},transfer?[transfer]:[]);}catch{close();}});
+ }
+ return Object.freeze({transfer(){if(issued||closed)throw Error("WORKSHOP_LANE_CLOSED");issued=true;return {port:port2,transferList:[port2]};},fetch:(v,f)=>call("fetch",v,null,f),list:(owner,f)=>call("list",owner,null,f),publish:(ownerId,metadata,bytes,f)=>call("publish",{ownerId,metadata},bytes,f),retry:(ownerId,requestId,f)=>call("retry",{ownerId,requestId},null,f),dispose:close});
+}
+export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,assertCustody,canWrite}){
+ if(!(port instanceof MessagePort)||!/^[a-f0-9]{32}$/.test(ownerEpoch)||![getAccountState,assertCustody,canWrite].every(f=>typeof f==="function")||!["stageWorkshop","takeArchive","stageUpload","listOperations","reserve","upload","reconcile"].every(k=>typeof content?.[k]==="function"))throw Error("INVALID_WORKSHOP_LANE");
+ let closed=false,busy=false,privateBusy=false,last=0;
+ const owns=()=>!closed&&live(assertCustody);
+ function close(){if(closed)return;closed=true;port.close();}
+ const project=r=>phase(phases.has(r?.phase)?r.phase:"unavailable");
+ async function run(m){
+  if(!owns())return phase("unavailable");
+  if(m.kind==="fetch"){
+   const r=await content.stageWorkshop(m.input);if(r?.phase!=="verified_archive")return project(r);
+   const v=content.takeArchive(r.handle);
+   if(!owns()||!v||!Buffer.isBuffer(v.bytes)||v.bytes.length!==m.input.packageBytes||hash(v.bytes)!==m.input.sha256||v.receipt?.sha256!==m.input.sha256)return phase("selection_changed");
+   return {phase:"verified_bytes",bytes:new Uint8Array(v.bytes).buffer};
+  }
+  const owner=m.kind==="list"?m.input:m.input.ownerId,selected=getAccountState(),current=()=>owns()&&live(canWrite)&&getAccountState()===selected;
+  if(selected?.phase!=="verified"||selected.account?.accountId!==owner)return phase("sign_in_required");
+  if(!current())return phase("busy");
+  const list=async()=>{const r=await content.listOperations();return current()?r:phase("session_changed");};
+  const r=await list();if(r.phase!=="available")return project(r);
+  const pending=r.operations.filter(x=>!x.terminal);
+  if(m.kind==="list")return {phase:"available",operations:r.operations.map(x=>({requestId:x.requestId,phase:phases.has(x.phase)?x.phase:"unavailable",terminal:x.terminal}))};
+  let id;
+  if(m.kind==="publish"){
+   if(pending.length)return phase("reconciliation_required");
+   id=m.input.metadata.requestId;
+   const staged=await content.stageUpload("workshop",m.input.metadata,Buffer.from(m.bytes));
+   if(!current())return phase("session_changed");if(staged.phase!=="staged")return project(staged);
+  }else{
+   id=m.input.requestId;if(!pending.some(x=>x.requestId===id))return phase("not_found");
+   const checked=await content.reconcile(id);
+   if(!current())return phase("outcome_unknown");if(!["reserved","not_found"].includes(checked.phase))return project(checked);
+   if(checked.phase==="not_found"){const after=await list();if(after.phase!=="available")return project(after);if(after.operations.find(x=>x.requestId===id)?.terminal)return phase("not_found");}
+  }
+  if(!current())return phase("session_changed");
+  const reserved=await content.reserve(id);
+  if(!current())return phase("outcome_unknown");if(reserved.phase!=="reserved")return project(reserved);
+  if(!current())return phase("outcome_unknown");
+  const committed=await content.upload(id);
+  return current()?project(committed):phase("outcome_unknown");
+ }
+ port.on("message",m=>{
+  if(closed)return;
+  if(busy||!exact(m,["ownerEpoch","id","kind","input","bytes"])||m.ownerEpoch!==ownerEpoch||m.id!==last+1||!Number.isSafeInteger(m.id)||!valid(m.kind,m.input,m.bytes)){close();return;}
+  last=m.id;busy=true;privateBusy=m.kind!=="fetch"&&m.kind!=="list";void (async()=>{let value;try{value=await run(m);}catch{value=phase(["publish","retry"].includes(m.kind)?"outcome_unknown":"unavailable");}finally{busy=false;privateBusy=false;}
+   if(!closed)try{port.postMessage({ownerEpoch,id:m.id,value},value.bytes instanceof ArrayBuffer?[value.bytes]:[]);}catch{close();}
+  })();
+ });port.on("messageerror",close);port.on("close",close);
+ return Object.freeze({dispose:close,isMutationBusy:()=>privateBusy});
+}

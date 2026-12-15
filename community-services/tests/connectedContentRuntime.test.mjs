@@ -184,3 +184,28 @@ test('read-only managed Workshop transport still rejects archive and publication
   assert.throws(()=>createConnectedContentTransport({fullContent:true}));
  }finally{x.dispose();}
 });
+
+test('Workshop-only transport denies all cloud routes before DNS or dispatch',async()=>{
+ const t=createConnectedContentTransport({productionAccounts:true,accountManagement:true,workshopLifecycle:true,fullContent:true,workshopOnly:true,request:()=>assert.fail('network'),lookup:()=>assert.fail('DNS')});
+ try{for(const p of ['/v1/me/cloud/saves','/v1/me/cloud/revisions/'+id()+'/package','/v1/me/cloud/revisions/'+id()+'/attempt'])await assert.rejects(t.request(req(p,{Accept:'application/json',Authorization:'Bearer '+token})));
+  await assert.rejects(t.request(req('/v1/me/cloud/publications/reserve',{Accept:'application/json',Authorization:'Bearer '+token,'Content-Type':'application/json','Content-Length':'2'},{method:'POST',body:'{}'})));
+ }finally{t.dispose();}
+});
+test('full Workshop composition owns exactly one SDK, current lifecycle methods and no Cabinet capability',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'erafield-workshop-scope-'));let rt,calls=0,alive=true;
+ try{
+  rt=await createConnectedContentRuntime({publishableKey:'sb_publishable_fixture',createClient:(...args)=>{calls++;const sdk=backend().createClient(...args);for(const k of ['signUp','verifyOtp','refreshSession'])sdk.auth[k]=async()=>assert.fail('provider operation not expected');return sdk;},restrictedAuth:true,productionAccounts:true,accountManagement:true,workshopLifecycle:true,savedScenarios:true,workshopOnly:true,journalRoot:root,assertCustody:()=>alive,sessionVault:{take:async()=>null,replace:async()=>true,clear:async()=>true}});
+  for(const k of ['signInChosen','finishChosenSignIn','initializePersistence','getLifecycleSnapshot','reconcilePresentation','readPresentationDetails','subscribeLifecycleChange'])assert.equal(typeof rt.accountRuntime[k],'function',k);
+  assert.equal(calls,1);assert.equal(rt.content.cloudList,undefined);assert.equal(rt.content.stageCloud,undefined);
+  await rt.accountRuntime.initializePersistence({rememberOnFutureSignIn:false});assert.equal(rt.accountRuntime.getLifecycleSnapshot().phase,'signed_out');
+  alive=false;assert.equal((await rt.content.listOperations()).phase,'unavailable');assert.equal(rt.accountRuntime.sessionClient.getState().account,null);await rt.dispose();
+ }finally{await rt?.dispose();await rm(root,{recursive:true,force:true});}
+});
+
+test('exact transport preserves distribution proof only for nonce-bound Workshop response',async()=>{
+ const n='x-erafield-workshop-nonce',p='x-erafield-workshop-proof',nonce='a'.repeat(64),proof='e'.repeat(5000),headers=['Content-Type','application/zip','Cache-Control','no-store','Content-Length',String(zip.length),'X-Content-SHA256',hash(zip)];
+ const x=fakeTransport({body:zip,headers:[...headers,p,proof]});
+ const r=await x.transport.request(req(packagePath,{Accept:'application/zip',[n]:nonce}));assert.equal(r.headers.get(p),proof);assert.equal(x.stats().last.o.headers[n],nonce);assert.equal(x.stats().last.o.headers.authorization,undefined);x.transport.dispose();
+ for(const h of [headers,[...headers,p,'e'.repeat(6145)],[...headers,p,proof,p,proof]]){const y=fakeTransport({body:zip,headers:h});await assert.rejects(y.transport.request(req(packagePath,{Accept:'application/zip',[n]:nonce})));y.transport.dispose();}
+ const z=fakeTransport({body:zip,headers:[...headers,p,proof]});await assert.rejects(z.transport.request(req(packagePath,{Accept:'application/zip'})));await assert.rejects(z.transport.request(req(cloudPath,{Accept:'application/zip',Authorization:'Bearer '+token,[n]:nonce})));z.transport.dispose();
+});

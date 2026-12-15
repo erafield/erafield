@@ -11,32 +11,32 @@ function bridge(){
 export const hasNativeOutboundContent=()=>!!bridge();
 const empty=Object.freeze({phase:"not_checked"}),emptySubscribe=()=>()=>{},emptySnapshot=()=>empty;
 const message=Object.freeze({
- staged:"Archive prepared locally. No upload has started.",
- reserved:"Upload reserved. Review the frozen archive and submit it.",
- committed:"The service acknowledged this request.",
- cancelled:"Operation cancelled.",
- review_required:"The source, archive or request has not passed the required review.",
- existing_operation:"An unfinished request already exists for this local item. Recover it from the queue.",
- legacy_recovery_required:"An older unlinked request needs recovery before preparing new content.",
- reconciliation_required:"Check the original request before trying again.",
- outcome_unknown:"The remote result is uncertain. Check the original request before retrying.",
- not_found:"The service did not find this request. Reserve the same request again if offered.",
- rejected:"The service rejected this operation. Review its original request.",
- journal_unavailable:"The local upload queue could not be verified. No new upload should be attempted.",
+ staged:"Scenario prepared. Nothing has been uploaded.",
+ reserved:"Ready to upload. Review your scenario before submitting.",
+ committed:"Submission received. Check its publication status.",
+ cancelled:"Cancelled.",
+ review_required:"This content needs approval before it can be shared.",
+ existing_operation:"Finish the previous upload for this item first.",
+ legacy_recovery_required:"Check your previous upload before starting another.",
+ reconciliation_required:"Check its status before trying again.",
+ outcome_unknown:"Couldn't confirm the upload. Check its status before trying again.",
+ not_found:"The upload wasn't found. Continue the same request if offered.",
+ rejected:"The upload was rejected. Check its status.",
+ journal_unavailable:"Couldn't check your uploads. Don't start another until their status is known.",
  selection_changed:"The selection or session changed. Refresh the upload queue.",
  selection_required:"Refresh the upload queue before continuing.",
  session_changed:"The account changed. Refresh the upload queue.",
  sign_in_required:"Sign in and verify your account first.",
  account_incomplete:"Complete your account profile and verify your email.",
- session_invalid:"Account verification is required again.",
+ session_invalid:"Please sign in again.",
  invalid_input:"Check the selected item, title, category and tags.",
- busy:"Another Community operation is in progress.",
+ busy:"Please wait...",
  native_community_pending_turn:"Finish or resolve the pending turn before capturing this campaign.",
  native_community_binding_required:"An exact installed Workshop version is required for this campaign.",
  native_community_binding_changed:"The scenario has changed and no longer matches the original version.",
- native_community_review_required:"The local content has not passed the required review.",
- native_community_profile_lost:"The native profile is no longer available.",
- unavailable:"This operation is unavailable."
+ native_community_review_required:"This content needs approval before it can be shared.",
+ native_community_profile_lost:"Couldn't access your local game data.",
+ unavailable:"Couldn't complete this action."
 });
 const categories=[["historical","Historical"],["alternate-history","Alternate history"],["fictional","Fictional"],["modern-day","Modern day"]];
 const localId=v=>typeof v==="string"&&v.length>=1&&v.length<=256&&/^[a-z0-9][a-z0-9-]*$/.test(v)&&!/[^a-z0-9-]/.test(v);
@@ -76,27 +76,27 @@ export default function ErafieldNativeOutbound({controller,localScenarios=[],loc
  }
  return <section className="ef-panel ef-community-section" aria-label="Community upload queue">
   <h3 className="ef-heading">{cloudEnabled?"Publish and sync":"Publish scenarios"}</h3>
-  <p className="ef-caption">Prepare a frozen archive from your local library. Review it before sending. Your local progress is preserved.</p>
+  <p className="ef-caption">Prepare a copy of your scenario before sharing it. Your original stays unchanged.</p>
   <form className="ef-community-section" onSubmit={prepare}>
-   <label>Operation <select disabled={busy} value={kind} onChange={e=>{setKind(e.target.value);setId("");setTitle("");}}><option value="workshop">Workshop publication</option>{cloudEnabled&&<option value="cloud">Private cloud save</option>}</select></label>
-   <label>{kind==="workshop"?"Local scenario":"Local campaign"} <select disabled={busy} required value={id} onChange={e=>{setId(e.target.value);setTitle(rows.find(x=>x.id===e.target.value)?.name??"");}}><option value="">Select local content</option>{rows.map(x=><option key={x.id} value={x.id}>{x.name} ({x.id})</option>)}</select></label>
+   {cloudEnabled&&<label>Operation <select disabled={busy} value={kind} onChange={e=>{setKind(e.target.value);setId("");setTitle("");}}><option value="workshop">Workshop publication</option><option value="cloud">Private cloud save</option></select></label>}
+   <label>{kind==="workshop"?"Local scenario":"Local campaign"} <select disabled={busy} required value={id} onChange={e=>{setId(e.target.value);setTitle(rows.find(x=>x.id===e.target.value)?.name??"");}}><option value="">Select an item</option>{rows.map(x=><option key={x.id} value={x.id} data-no-translate>{x.name}</option>)}</select></label>
    {kind==="workshop"&&<>
-    <label>Publication title <input disabled={busy} required maxLength={512} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+    <label>Title <input disabled={busy} required maxLength={512} value={title} onChange={e=>setTitle(e.target.value)}/></label>
     <label>Category <select disabled={busy} value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
     <label>Tags (optional, comma-separated) <input disabled={busy} maxLength={330} value={tags} onChange={e=>setTags(e.target.value)} placeholder="historical, diplomacy"/></label>
-    <p className="ef-caption">Publication or update identity and licensing must be resolved from the reviewed local source. Selecting a source does not establish distribution rights.</p>
+    <p className="ef-caption">Only share content you have permission to distribute. Publication requires approval.</p>
    </>}
    {kind==="cloud"&&<p className="ef-caption">Only settled campaigns with a verified scenario-version binding can be prepared. The reviewed cloud lineage determines the revision base.</p>}
-   <button className="ef-button" data-variant="primary" type="submit" disabled={busy||!chosen}>{busy?"Working...":"Prepare archive"}</button>
+   <button className="ef-button" data-variant="primary" type="submit" disabled={busy||!chosen}>{busy?"Working...":"Prepare"}</button>
   </form>
   <div className="ef-community-heading"><h4 className="ef-heading">Upload queue</h4><button type="button" className="ef-button" disabled={busy} onClick={()=>{setQueue(null);void run(()=>api.list(),false);}}>Refresh queue</button></div>
-  {operations&&operations.length===0&&<p className="ef-caption">No prepared requests for this account and profile.</p>}
+  {operations&&operations.length===0&&<p className="ef-caption">No pending uploads or past submissions.</p>}
   {operations?.map(o=><div className="ef-panel" key={o.requestId}>
-   <strong>{o.kind==="workshop"?o.title:games.find(x=>x.id===o.localId)?.name??o.localId}</strong>
+   <strong data-no-translate>{o.kind==="workshop"?o.title:games.find(x=>x.id===o.localId)?.name??o.localId}</strong>
    <p className="ef-caption">{o.kind==="workshop"?"Workshop archive":"Private campaign archive"} · {formatCommunityBytes(o.bytes)}</p>
-   <p className="ef-caption">Request {o.requestId.slice(0,8)} · SHA-256 {o.sha256.slice(0,16)}…</p>
-   <p role="status">{o.conflict?"Conflicting revision preserved remotely; local progress was not replaced.":o.terminal?(o.phase==="committed"?"Remote acknowledgement recorded.":"This request is closed; check remote availability separately."):o.nextAction==="upload"?"Reserved — ready to send the frozen archive.":o.nextAction==="reserve"?"Prepared — reserve this exact request.":"Remote outcome needs checking."}</p>
-   {o.nextAction&&<button type="button" className="ef-button" disabled={busy} onClick={()=>void run(()=>api.act({requestId:o.requestId,action:o.nextAction,fingerprint:o.fingerprint}))}>{o.nextAction==="reserve"?"Reserve upload":o.nextAction==="reconcile"?"Check remote outcome":o.kind==="workshop"?"Publish frozen archive":"Upload frozen save"}</button>}
+   <details><summary>Upload details</summary><p className="ef-caption" data-no-translate>{o.requestId}</p><p className="ef-caption" data-no-translate>SHA-256: {o.sha256}</p></details>
+   <p role="status">{o.conflict?"Conflicting revision preserved remotely; local progress was not replaced.":o.terminal?(o.phase==="committed"?"Submission received. Check its publication status.":"This upload is closed. Check its publication status."):o.nextAction==="upload"?"Reserved — ready to send the frozen archive.":o.nextAction==="reserve"?"Prepared — reserve this exact request.":"Check upload status."}</p>
+   {o.nextAction&&<button type="button" className="ef-button" disabled={busy} onClick={()=>void run(()=>api.act({requestId:o.requestId,action:o.nextAction,fingerprint:o.fingerprint}))}>{o.nextAction==="reserve"?"Prepare upload":o.nextAction==="reconcile"?"Check status":o.kind==="workshop"?"Submit for publication":"Upload save"}</button>}
   </div>)}
   {feedback&&<p role="status" className="ef-caption">{feedback}</p>}
  </section>;

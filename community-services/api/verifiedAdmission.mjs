@@ -6,6 +6,8 @@ import {admissionBindingRecord,workshopBindingMaterial,cloudBindingMaterial,clou
 import {isAdmissionAuthorityPolicy} from './admissionAuthorityPolicy.mjs';
 import {isExternalAdmissionTransport} from '../deploy/externalAdmissionTransport.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
+import {createWorkshopEvidenceBroker} from './workshopCurrentEvidence.mjs';
+import {createWorkshopDistributionProofProvider,isProductionWorkshopDistributionProofProvider} from './workshopDistributionProofProvider.mjs';
 import {check,exact,digest,workshopAttempt,cloudAttempt,workshopKeys,cloudKeys} from './contentWriterContracts.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const pick=(v,k)=>Object.fromEntries(k.map(x=>[x,v[x]]));
@@ -21,11 +23,12 @@ const predicates=Object.freeze({
 const wKeys=['ownerId','reservationId','scenarioId','versionId','nativeSourceId','packageSha256','packageBytes','readinessSha256','planSha256'];
 const cKeys=['ownerId','campaignId','revisionId','requestId','saveSha256','saveBytes','technicalSha256'];
 const maxEvidence=1_000_000;
-const admitted=new WeakMap(),production=new WeakMap();
+const admitted=new WeakMap(),production=new WeakMap(),distributionOwners=new WeakMap();
 const realClock=()=>Math.floor(Date.now()/1000);
 export const isVerifiedAdmission=v=>admitted.has(v);
 export const isDurableVerifiedAdmission=(v,store=admitted.get(v))=>admitted.has(v)&&admitted.get(v)===store&&isDurableAdmissionEvidenceStore(store);
 export const isProductionVerifiedAdmission=(v,store=admitted.get(v))=>isDurableVerifiedAdmission(v,store)&&production.has(v)&&isAuthorityBoundEvidenceStore(store,production.get(v));
+export const isProductionDistributionForAdmission=(provider,admission)=>isProductionVerifiedAdmission(admission)&&isProductionWorkshopDistributionProofProvider(provider)&&distributionOwners.get(provider)===admission;
 // Stable, complete source binding for independently operated validators.
 // No volatile reservation state or provider credential is included.
 export function admissionSubject(kind,{reservation,binding,bytes}){
@@ -123,7 +126,7 @@ export function createVerifiedAdmission({runtimeProfile,paths,policyProfile,expe
   const pending=assessKind(kind,input,signal).finally(()=>{active=false;});
   try{return await Promise.race([pending,stopped]);}finally{signal.removeEventListener('abort',abort);}
  }
- async function assertCurrentBinding(id,signal){
+ async function prepareCurrentBindingFence(id,signal){
   check(authorityPolicy&&digest(id)&&!signal?.aborted&&isAuthorityBoundEvidenceStore(evidenceStore,authorityPolicy),fail);
   const index=await evidenceStore.read(id),expected=inspectAdmissionBindingRecord(index);check(index.bindingSha256===id,fail);
   const claims=[];for(const [i,receiptId] of [index.technicalReceiptSha256,index.secondaryReceiptSha256].entries()){
@@ -131,8 +134,17 @@ export function createVerifiedAdmission({runtimeProfile,paths,policyProfile,expe
    check(r.receiptSha256===receiptId&&s.subjectSha256===expected.subjectSha256&&s.role===expected.roles[i],fail);
    claims.push({role:s.role,keySha256:hash(Buffer.from(r.keySpki,'base64')),validatorSha256:s.validatorSha256,issuedEpoch:s.issuedEpoch,expiresEpoch:s.expiresEpoch});
   }
-  const now=clock();check(!signal?.aborted,fail);for(const claim of claims)authorityPolicy.assertCurrent(claim,now);return true;
+  const fence=()=>{const now=clock();check(!signal?.aborted,fail);for(const claim of claims)authorityPolicy.assertCurrent(claim,now);return true;};
+  fence();return fence;
  }
- const result=Object.freeze({assertCurrentBinding,runtimeProfile:profile,paths:localPaths,policyProfile:policy,expectedPolicyProfileSha256,permanentHoldProfile:hold,assess:input=>run('workshop',input),assessCloud:input=>run('cloud',input)});
+ async function assertCurrentBinding(id,signal){return (await prepareCurrentBindingFence(id,signal))();}
+ const result=Object.freeze({createEvidenceBroker({repository,publicStore}={}){
+  check(isProductionVerifiedAdmission(result)&&policy.schema==='erafield-publication-policy-profile/2',fail);
+  return createWorkshopEvidenceBroker({repository,publicStore,evidenceStore,authorityPolicy});
+ },createDistributionProofProvider({policy:distributionPolicy,requestReceipt}={}){
+  check(isProductionVerifiedAdmission(result)&&policy.schema==='erafield-publication-policy-profile/2',fail);
+  const provider=createWorkshopDistributionProofProvider({policy:distributionPolicy,requestReceipt,evidenceStore,authorityPolicy});
+  check(isProductionWorkshopDistributionProofProvider(provider),fail);distributionOwners.set(provider,result);return provider;
+ },assertCurrentBinding,prepareCurrentBindingFence,runtimeProfile:profile,paths:localPaths,policyProfile:policy,expectedPolicyProfileSha256,permanentHoldProfile:hold,assess:input=>run('workshop',input),assessCloud:input=>run('cloud',input)});
  admitted.set(result,evidenceStore);if(authorityPolicy&&clock===realClock&&isExternalAdmissionTransport(readEvidence,authorityPolicy)&&isDurableAdmissionEvidenceStore(evidenceStore))production.set(result,authorityPolicy);return result;
 }

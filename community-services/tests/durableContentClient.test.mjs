@@ -219,3 +219,16 @@ test('frame fence prevents network mutation after verification starts and host r
  assert.equal((await d.dispatchReviewed(m.requestId,'reconcile',x.fingerprint,secondDenial,()=>current)).phase,'rejected');
  assert.equal(reviews,2);assert.equal(checks,1);assert.equal(writes,0);
 }));
+
+test('Workshop-only journal preserves but never exposes or dispatches cloud intents',()=>fixture(async(_root,open)=>{
+ const s=service(),j=await open(),legacy=compose(j,s),{b,m}=cloud(),w=workshop();
+ assert.equal((await legacy.d.stage('cloud',m,b)).phase,'staged');legacy.d.dispose();legacy.client.dispose();
+ const client=s.client(),d=createDurableContentClient({journal:j,client,getAccountState:s.state,workshopOnly:true});
+ try{
+  assert.deepEqual((await d.list()).operations,[]);assert.deepEqual((await d.listPrepared()).operations,[]);assert.equal((await d.stage('cloud',cloud().m,b)).phase,'invalid_input');
+  for(const op of ['reserve','upload','reconcile'])assert.equal((await d[op](m.requestId)).phase,'sign_in_required');
+  assert.equal(s.stats().calls,0);assert.deepEqual((await j.read(m.requestId)).bytes,b);
+  assert.equal((await d.stage('workshop',w,zip)).phase,'staged');assert.equal((await d.reserve(w.requestId)).phase,'reserved');assert.equal((await d.upload(w.requestId)).phase,'committed');
+  assert.equal((await d.list()).operations.length,1);assert.equal((await j.read(m.requestId)).state.sequence,0);
+ }finally{d.dispose();client.dispose();}
+}));

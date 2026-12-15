@@ -65,13 +65,13 @@ function guardedReader(pool,role){
   });
  }});
 }
-export function createAlphaReadSurfaces({cataloguePool,sessionPool,auth,allowedSubjects,admission="closed",clock}={}){
+export function createAlphaReadSurfaces({cataloguePool,sessionPool,auth,allowedSubjects,admission="closed",clock,ordinaryWorkshop=false}={}){
  if(!cataloguePool||!sessionPool||cataloguePool===sessionPool)throw Error('SEPARATE_READ_POOLS_REQUIRED');
  const catalogue=guardedReader(cataloguePool,roles.catalogue);
  const session=guardedReader(sessionPool,roles.session);
  return Object.freeze({
   ...(admission==="public-verified"?{probe:async()=>{await catalogue.query("SELECT 1");await session.query("SELECT 1");return true;}}:{}),
-  readService:createCommunityReadService(createPostgresPublicCatalogueReadRepository(catalogue)),
+  readService:createCommunityReadService(createPostgresPublicCatalogueReadRepository(catalogue,{ordinaryWorkshop})),
   sessionAuthority:createSupabaseSessionAuthority({auth,issuer,allowedSubjects,admission,clock,readCurrentBinding:createPostgresSupabaseBindingReader(session)})
  });
 }

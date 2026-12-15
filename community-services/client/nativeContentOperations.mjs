@@ -4,6 +4,7 @@
 import {createHash} from 'node:crypto';
 import {exact,uuid,digest,size,workshopMetadata,cloudMetadata,check} from '../api/contentWriterContracts.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
+import {isWorkshopDistributionPolicy,verifyWorkshopArchiveAdmission} from '../api/workshopDistributionAdmission.mjs';
 import {inspectScenarioPackageNativeMapDependencies,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const canonical=v=>JSON.stringify(v,(_k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
@@ -30,9 +31,9 @@ const requireInput=v=>check(v,'INVALID_NATIVE_CONTENT_INPUT');
 const verify=(bytes,receipt,expected)=>{
  requireInput(Buffer.isBuffer(bytes)&&size(bytes.length)&&digest(receipt?.sha256)&&receipt.sha256===hash(bytes)&&receipt.bytes===bytes.length&&expected.bytes===bytes.length&&expected.sha256===receipt.sha256);
 };
-export function createNativeContentOperations({content,storage,profileId,getAccountState,zipBundle,unzipBundle,splitBundleFiles,restoreBundleFiles,reviewOutbound}={}){
- requireInput(uuid(profileId)&&['stageWorkshop','stageCloud','takeArchive','stageUpload'].every(k=>typeof content?.[k]==='function')&&
- ['installScenario','binding','restoreCampaign','captureCampaign','captureCreator'].every(k=>typeof storage?.[k]==='function')&&
+export function createNativeContentOperations({content,storage,profileId,getAccountState,zipBundle,unzipBundle,splitBundleFiles,restoreBundleFiles,reviewOutbound,workshopOnly=false,distributionPolicy=null}={}){
+ requireInput(typeof workshopOnly==='boolean'&&(distributionPolicy===null||workshopOnly&&isWorkshopDistributionPolicy(distributionPolicy)&&typeof storage?.installAdmittedScenario==='function')&&uuid(profileId)&&['stageWorkshop','takeArchive','stageUpload',...(workshopOnly?[]:['stageCloud'])].every(k=>typeof content?.[k]==='function')&&
+ [...(distributionPolicy===null?['installScenario']:[]),'captureCreator',...(workshopOnly?[]:['binding','restoreCampaign','captureCampaign'])].every(k=>typeof storage?.[k]==='function')&&
  [getAccountState,zipBundle,unzipBundle,splitBundleFiles,restoreBundleFiles,reviewOutbound].every(f=>typeof f==='function'));
  let busy=false,closed=false;
  const account=()=>{const x=getAccountState();return x?.phase==='verified'&&uuid(x.account?.accountId)&&x.account.emailVerified===true&&x.account.profileComplete===true?x:null;};
@@ -42,9 +43,9 @@ export function createNativeContentOperations({content,storage,profileId,getAcco
  }
  const live=(selected,privateOperation)=>!closed&&(!privateOperation||account()===selected);
  async function zip(files){const blob=await zipBundle(files);requireInput(blob instanceof Blob&&size(blob.size));return Buffer.from(await blob.arrayBuffer());}
- function outbound(kind,selected,meta,inspection,captureReviewSha256){
+ async function outbound(kind,selected,meta,inspection,captureReviewSha256){
   const query=Object.freeze({kind,profileId,accountId:selected.account.accountId,metadataSha256:hash(canonical(meta)),packageSha256:inspection.sha256,packageBytes:inspection.bytes,captureReviewSha256});
-  const evidence=reviewOutbound(query,inspection);
+  const evidence=await reviewOutbound(query,inspection);
   requireInput(exact(evidence,['kind','profileId','accountId','metadataSha256','packageSha256','packageBytes','captureReviewSha256','reviewSha256'])&&Object.keys(query).every(k=>evidence[k]===query[k])&&digest(evidence.reviewSha256));
   return evidence.reviewSha256;
  }
@@ -53,8 +54,9 @@ export function createNativeContentOperations({content,storage,profileId,getAcco
   const target=Object.freeze({...input});
   return run(async()=>{
    const r=await content.stageWorkshop(target);if(r.phase!=='verified_archive')return r;
-   const entry=content.takeArchive(r.handle);if(!entry||closed||!isCurrent())return result('selection_changed');
+   const entry=await content.takeArchive(r.handle);if(!entry||closed||!isCurrent())return result('selection_changed');
    const {bytes,inspection,receipt}=entry;
+   requireInput(distributionPolicy===null?!entry.admission:!!entry.admission);
    requireInput(receipt.scenarioId===target.scenarioId&&receipt.versionId===target.versionId&&receipt.packageBytes===target.packageBytes);
    verify(bytes,inspection,{bytes:target.packageBytes,sha256:receipt.sha256});
    requireInput(inspection.dependencies?.tiled?.length===0&&inspection.dependencies?.unsupported?.length===0);
@@ -68,7 +70,18 @@ export function createNativeContentOperations({content,storage,profileId,getAcco
    if(closed||!isCurrent())return result('selection_changed');
    // Public install is guest-capable. No fabricated canonical account.
    // Storage's independently reviewed decision binds the entire exact input.
-   const installed=storage.installScenario({bundle,notice,receipt:{requestId,accountId:null,profileId,scenarioId:target.scenarioId,versionId:target.versionId,packageSha256:inspection.sha256,packageBytes:inspection.bytes,noticeSha256:hash(noticeBytes)}});
+   const install={bundle,notice,receipt:{requestId,accountId:null,profileId,scenarioId:target.scenarioId,versionId:target.versionId,packageSha256:inspection.sha256,packageBytes:inspection.bytes,noticeSha256:hash(noticeBytes)}};
+   // Explicit successor contract on the SAME authoritative storage owner.
+   // An old controlled-review storage adapter cannot silently accept dynamic proof.
+   let installed;
+   if(distributionPolicy!==null){
+    const admission=verifyWorkshopArchiveAdmission(distributionPolicy,entry.admission,receipt,raw.license,noticeBytes);
+    if(closed||!isCurrent())return result('selection_changed');
+    try{
+     installed=await storage.installAdmittedScenario({...install,admission:Object.freeze({proof:entry.admission.proof,nonce:entry.admission.nonce,...admission})},()=>!closed&&isCurrent());
+     if(closed||!isCurrent()||installed?.localScenarioId!=='workshop-'+requestId||typeof installed.replayed!=='boolean')return result('outcome_unknown');
+    }catch{return result('outcome_unknown');}
+   }else installed=storage.installScenario(install);
    return result('installed',{localScenarioId:installed.localScenarioId,replayed:installed.replayed});
   });
  }
@@ -107,7 +120,7 @@ export function createNativeContentOperations({content,storage,profileId,getAcco
    const inspection=await inspectCloudSavePackage(bytes);
    const meta=cloudMetadata({...m,saveSha256:inspection.sha256,saveBytes:inspection.bytes,saveSchemaVersion:1,dependencyKind:'workshop',scenarioId:b.scenarioId,scenarioVersionId:b.versionId});
    if(!live(selected,true))return result('session_changed');
-   const outboundReviewSha256=outbound('cloud',selected,meta,inspection,c.reviewSha256);
+   const outboundReviewSha256=await outbound('cloud',selected,meta,inspection,c.reviewSha256);
    if(!live(selected,true)||!isCurrent())return result('session_changed');
    return content.stageUpload('cloud',meta,bytes,{schema:'erafield-local-content-source/1',profileId,localId:gameId,captureReviewSha256:c.reviewSha256,outboundReviewSha256});
   });
@@ -116,15 +129,16 @@ export function createNativeContentOperations({content,storage,profileId,getAcco
   if(typeof isCurrent!=='function'||!local(localScenarioId)||!exact(input,['requestId','scenarioId','expectedVersionId','title','categories','tags','license','notice','reviewId','submissionEvidenceSha256'])||!input.license||typeof input.notice!=='string'||!input.notice.trim()||Buffer.byteLength(input.notice)>65536)return result('invalid_input');
   return run(async()=>{
    const selected=account();if(!selected)return result('sign_in_required');
-   const m=structuredClone(input),c=storage.captureCreator(localScenarioId);
+   const m=structuredClone(input),c=await storage.captureCreator(localScenarioId,()=>live(selected,true)&&isCurrent());
+   if(!live(selected,true)||!isCurrent())return result('session_changed');
    requireInput(c.source.status==='candidate'&&uuid(c.source.sourceId)&&digest(c.reviewSha256)&&c.bundle.scenario.id===localScenarioId);
    const projectionSha256=hash(canonical(project(c.bundle))),bundle={...c.bundle,license:m.license};
-   const split=splitBundleFiles(bundle);
+   const split=await splitBundleFiles(bundle);
    const bytes=await zip({...split.files,'scenario.json':JSON.stringify(split.bundle),'LICENSE.txt':m.notice});
    const inspection=await inspectScenarioPackageNativeMapDependencies(bytes);
    const meta=workshopMetadata({requestId:m.requestId,scenarioId:m.scenarioId,expectedVersionId:m.expectedVersionId,title:m.title,sha256:inspection.sha256,bytes:inspection.bytes,categories:m.categories,tags:m.tags,profileId,localScenarioId,nativeSourceId:c.source.sourceId,reviewId:m.reviewId,localProjectionSha256:projectionSha256,licenseDeclarationSha256:hash(JSON.stringify(m.license)),licenseNoticeSha256:hash(Buffer.from(m.notice)),submissionEvidenceSha256:m.submissionEvidenceSha256});
    if(!live(selected,true))return result('session_changed');
-   const outboundReviewSha256=outbound('workshop',selected,meta,inspection,c.reviewSha256);
+   const outboundReviewSha256=await outbound('workshop',selected,meta,inspection,c.reviewSha256);
    if(!live(selected,true)||!isCurrent())return result('session_changed');
    return content.stageUpload('workshop',meta,bytes,{schema:'erafield-local-content-source/1',profileId,localId:localScenarioId,captureReviewSha256:c.reviewSha256,outboundReviewSha256});
   });
@@ -139,5 +153,5 @@ export function createNativeContentOperations({content,storage,profileId,getAcco
   const localScenarioId='workshop-'+nativeInstallRequestId(profileId,revision.scenarioId,revision.scenarioVersionId);
   return restoreCloud(revision,localScenarioId,nativeRestoreRequestId(profileId,selected.account.accountId,revision.revisionId,localScenarioId),isCurrent);
  };
- return Object.freeze({installWorkshop,restoreCloud,installDefault,restoreDefault,stageCloudUpload,stagePublication,dispose(){closed=true;}});
+ return Object.freeze({installWorkshop,installDefault,stagePublication,...(workshopOnly?{}:{restoreCloud,restoreDefault,stageCloudUpload}),dispose(){closed=true;}});
 }

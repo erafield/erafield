@@ -6,7 +6,7 @@ import {encodeRememberedSession} from '../client/rememberedSessionRecord.mjs';
 const id=randomUUID(),origin='https://api.erafield.net',provider='https://dojiwnpjggufhpimpzmz.supabase.co',key='sb_publishable_fixture',token='synthetic.refresh.0';
 const headers={'Cache-Control':'no-store'},j=(body,status=200)=>Response.json(body,{status,headers});
 const gate=()=>{let entered,release;const waiting=new Promise(r=>entered=r),hold=new Promise(r=>release=r);return {waiting,release,async pause(){entered();await hold;}};};
-function fixture({initial=null,holdTake=null,holdClear=null,holdReplace=null,holdWire=null,holdProfile=null,clearFails=false,oldCredential=false,takeFails=false,replaceOutcomeUnknown=false,replaceFalse=false,preDispatchRestore=false,socialFixture=false,holdProvider=null,holdLink=null,holdLogout=null,holdProfileRead=null,holdReplaceAt=null,providerCancelPhase="cancelled",logoutPhase="signed_out",onboarding=false}={}){
+function fixture({initial=null,holdTake=null,holdClear=null,holdReplace=null,holdWire=null,holdProfile=null,clearFails=false,oldCredential=false,takeFails=false,replaceOutcomeUnknown=false,replaceFalse=false,preDispatchRestore=false,socialFixture=false,holdProvider=null,holdLink=null,holdLogout=null,holdProfileRead=null,holdReplaceAt=null,providerCancelPhase="cancelled",logoutPhase="signed_out",onboarding=false,contentRequest=null}={}){
  let stored=initial,authSession=null,notify,opts,rotate=false,serial=0,mode='ok',closed=false,clearGate=null,failClear=clearFails,sessionHold=null,trace=[],profileCreated=!onboarding,providerCancelled=false;
  const counts={};const bump=k=>counts[k]=(counts[k]??0)+1;
  const credential=()=>({access_token:'fixture.access.t'+serial,refresh_token:'fixture-refresh-'+serial,expires_at:Math.floor(Date.now()/1000)+3600});
@@ -27,7 +27,7 @@ function fixture({initial=null,holdTake=null,holdClear=null,holdReplace=null,hol
   async signUp(){throw Error('not admitted');},async verifyOtp(){throw Error('not admitted');},
   onAuthStateChange(fn){notify=fn;fn('INITIAL_SESSION');return {data:{subscription:{unsubscribe(){closed=true;}}}};}
  };
- const x=createAlphaPlayerSessionRuntime({origin,publishableKey:key,productionAccounts:true,accountManagement:true,sessionVault:vault,...(socialFixture?{socialFactory:()=>({
+ const x=createAlphaPlayerSessionRuntime({origin,publishableKey:key,productionAccounts:true,accountManagement:true,sessionVault:vault,contentRequest,...(socialFixture?{socialFactory:()=>({
  async start(){bump('social.start');if(holdProvider)await holdProvider.pause();if(providerCancelled&&providerCancelPhase==='cancelled')return {phase:'cancelled'};authSession=credential();return {phase:'signed_in_unverified'};},
  async getSession(){bump('social.sdk');return {data:{session:authSession}};},
  async signOut(){bump('social.logout');if(holdLogout)await holdLogout.pause();if(logoutPhase==='signed_out')authSession=null;return {phase:logoutPhase};},
@@ -122,4 +122,16 @@ test('cancel during already-dispatched canonical-rejection revocation does not r
  for(const logoutPhase of ['signed_out','revocation_unconfirmed']){
   const g=gate(),f=fixture({socialFixture:true,holdLogout:g,logoutPhase});let p;try{await initialized(f,true);f.invalid();p=f.x.signInSocialChosen('google',true);await g.waiting;assert.equal((await f.x.cancelSocial()).phase,'revocation_unconfirmed');g.release();assert.equal((await p).phase,logoutPhase==='signed_out'?'cancelled':'revocation_unconfirmed');assert.equal(f.counts['social.logout'],1);assertNoIdentity(f.x);assert.equal(f.stored,null);}finally{g.release();if(p)await p;await f.x.dispose();}
  }
+});
+
+test('Workshop writer cannot use canonical session while chosen profile or credential write is unsettled',async()=>{
+ const pending=gate();let dispatches=0;const f=fixture({holdReplaceAt:pending,contentRequest:async()=>{dispatches++;return j({});}}),x=f.x;
+ const meta={requestId:randomUUID(),scenarioId:null,expectedVersionId:null,title:'Synthetic QA',sha256:'a'.repeat(64),bytes:1,categories:['historical'],tags:[],profileId:randomUUID(),localScenarioId:'fixture',nativeSourceId:randomUUID(),reviewId:randomUUID(),localProjectionSha256:'b'.repeat(64),licenseDeclarationSha256:'c'.repeat(64),licenseNoticeSha256:'d'.repeat(64),submissionEvidenceSha256:'e'.repeat(64)};
+ const intent=x.contentWriter.prepare('workshop',id,meta);
+ let signIn;try{
+  await initialized(f,false);signIn=chosen(x,true);await pending.waiting;
+  assert.equal((await x.contentWriter.reserve(intent)).phase,'sign_in_required');assert.equal(dispatches,0);
+  pending.release();assert.equal((await signIn).phase,'signed_in_unverified');
+  assert.equal(x.getLifecycleSnapshot().account.accountId,id);
+ }finally{pending.release();if(signIn)await signIn;await x.dispose();}
 });

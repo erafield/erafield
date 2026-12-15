@@ -20,8 +20,9 @@ const rating=v=>{
  const n=Number(v);if(!Number.isFinite(n)||n<0||n>5)throw Error('INVALID_RATING');return n;
 };
 const normalize=r=>({...r,ratingCount:count(r.ratingCount),averageRating:rating(r.averageRating),weightedRating:rating(r.weightedRating),verifiedDownloadAccounts:count(r.verifiedDownloadAccounts),trendingDownloadAccounts:count(r.trendingDownloadAccounts)});
-export function createPostgresCommunityReadRepository(db,{requireDependencyBinding=false}={}){
+export function createPostgresCommunityReadRepository(db,{requireDependencyBinding=false,ordinaryWorkshop=false}={}){
  if(typeof requireDependencyBinding!=='boolean')throw Error('INVALID_DISTRIBUTION_MODE');
+ const columns=workshop+(ordinaryWorkshop?',description,package_sha256 AS "sha256",media_type AS "mediaType"':'');
  const searchSource=requireDependencyBinding?'search_distributable_workshop':'search_workshop';
  const bookmarkSource=requireDependencyBinding?'list_distributable_workshop_bookmarks':'list_workshop_bookmarks';
  const featuredSource=requireDependencyBinding?'workshop_distributable_featured':'list_workshop_featured()';
@@ -29,13 +30,13 @@ export function createPostgresCommunityReadRepository(db,{requireDependencyBindi
  const query=async(sql,args)=>(await db.query(sql,args)).rows;
  return Object.freeze({
   async searchWorkshop(sort,q,category,tag,limit){
-   return (await query('SELECT '+workshop+' FROM erafield_private.'+searchSource+'($1,$2,$3,$4,$5)',[sort,q,category,tag,limit])).map(normalize);
+   return (await query('SELECT '+columns+' FROM erafield_private.'+searchSource+'($1,$2,$3,$4,$5)',[sort,q,category,tag,limit])).map(normalize);
   },
   async listBookmarks(accountId,limit){
    return (await query('SELECT '+workshop+' FROM erafield_private.'+bookmarkSource+'($1,$2)',[accountId,limit])).map(normalize);
   },
   async listFeatured(){
-   return (await query('SELECT '+workshop+',featured_slot AS "featuredSlot",featured_starts_at AS "featuredStartsAt",featured_ends_at AS "featuredEndsAt" FROM erafield_private.'+featuredSource+' ORDER BY featured_slot',[])).map(normalize);
+   return (await query('SELECT '+columns+',featured_slot AS "featuredSlot",featured_starts_at AS "featuredStartsAt",featured_ends_at AS "featuredEndsAt" FROM erafield_private.'+featuredSource+' ORDER BY featured_slot',[])).map(normalize);
   },
   searchFlags(q,subject,classification,limit){
    return query('SELECT '+flags+' FROM erafield_private.search_flags($1,$2,$3,$4)',[q,subject,classification,limit]);

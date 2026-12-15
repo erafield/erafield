@@ -5,6 +5,7 @@ import dns from 'node:dns';
 import net from 'node:net';
 import {contentWriteRoute} from '../api/contentWriteRoutes.mjs';
 import {contentReadRoute} from '../api/contentReadRoutes.mjs';
+import {workshopNonceHeader,workshopProofHeader,workshopProofLimit} from '../api/workshopDistributionAdmission.mjs';
 import {communityLifecycleRoute} from '../api/nativeLifecycleRoutePolicy.mjs';
 const origin='https://api.erafield.net',host='api.erafield.net';
 const fail=()=>Error('CONNECTED_CONTENT_TRANSPORT_UNAVAILABLE');
@@ -17,9 +18,10 @@ export function publicIPv4(address){
  return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&
  !(a===192&&(b===168||b===0&&(c===0||c===2)||b===88&&c===99))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113);
 }
-function route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent){
+function route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent,workshopOnly,ordinaryWorkshop){
  check(input instanceof Request&&input.credentials==='omit'&&input.redirect==='error'&&input.cache==='no-store'&&!input.signal.aborted);
  const u=new URL(input.url);
+ check(!workshopOnly||!(u.pathname==='/v1/me/cloud'||u.pathname.startsWith('/v1/me/cloud/')));
  const lifecycle=communityLifecycleRoute(u,input.method,{workshopLifecycle,staffModeration});
  check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&(lifecycle||!input.url.includes('?'))&&!u.pathname.includes('%'));
  const w=workshopLifecycle&&!fullContent?null:contentWriteRoute(u.pathname),r=workshopLifecycle&&!fullContent?null:contentReadRoute(u.pathname);
@@ -33,16 +35,17 @@ function route(input,productionAccounts,accountManagement,workshopLifecycle,staf
  // Flags have a separate image client. Only ZIP and cloud list here.
  check(!read||!read.binary||read.media==='application/zip');
  const privateRoute=!!write||!!account||read?.private===true;
- const keys=['accept',...(privateRoute?['authorization']:[]),...(write?.limit?['content-type','content-length']:[])];
+ const nonce=input.headers.get(workshopNonceHeader);check(nonce===null||!ordinaryWorkshop&&read?.workshop&&digest(nonce));
+ const keys=['accept',...(nonce===null?[]:[workshopNonceHeader]),...(privateRoute?['authorization']:[]),...(write?.limit?['content-type','content-length']:[])];
  check([...input.headers.keys()].every(k=>keys.includes(k))&&(!privateRoute||bearer(input.headers.get('authorization')))&&
- input.headers.get('accept')===(read?.binary?'application/zip':'application/json'));
+ (ordinaryWorkshop&&read?.workshop?['application/zip','application/json'].includes(input.headers.get('accept')):input.headers.get('accept')===(read?.binary?'application/zip':'application/json')));
  let length=0;
  if(write?.limit){
   const n=input.headers.get('content-length');
-  check(input.body&&n&&/^[1-9][0-9]{0,7}$/.test(n)&&Number(n)<=write.limit&&input.headers.get('content-type')===write.media);
+  check(input.body&&n&&/^[1-9][0-9]{0,7}$/.test(n)&&Number(n)<=write.limit&&(ordinaryWorkshop&&write.kind==='workshop'&&write.op==='upload'?['application/json','application/zip'].includes(input.headers.get('content-type')):input.headers.get('content-type')===write.media));
   length=Number(n);
  }else check(!input.body&&!input.headers.has('content-length')&&!input.headers.has('content-type'));
- return {u,write,read,account,length,privateRoute,lifecycle,sessions,privacy};
+ return {u,write,read,account,length,privateRoute,lifecycle,sessions,privacy,nonce,media:ordinaryWorkshop&&read?.workshop?input.headers.get('accept'):'application/zip'};
 }
 function vettedLookup(lookup,signal){
  return (hostname,options,callback)=>{
@@ -59,7 +62,7 @@ function project(res,route){
  check(Array.isArray(res.rawHeaders)&&res.rawHeaders.length%2===0);
  for(let i=0;i<res.rawHeaders.length;i+=2){
   const k=res.rawHeaders[i].toLowerCase(),v=res.rawHeaders[i+1];
-  if(['content-type','cache-control','content-length','content-encoding','transfer-encoding','location','set-cookie','x-content-sha256'].includes(k)){
+  if(['content-type','cache-control','content-length','content-encoding','transfer-encoding','location','set-cookie','x-content-sha256',workshopProofHeader].includes(k)){
    check(!seen.has(k));seen.add(k);out.set(k,v);
   }
  }
@@ -69,9 +72,12 @@ function project(res,route){
  (!out.has('transfer-encoding')||out.get('transfer-encoding')==='chunked')&&!(out.has('content-length')&&out.has('transfer-encoding')));
  const max=success?(route.privacy?524288:route.sessions?16384:route.lifecycle?.responseLimit??route.read?.limit??4096):4096,declared=out.get('content-length');
  check(declared===null||/^[1-9][0-9]{0,7}$/.test(declared)&&Number(declared)<=max);
- if(binary)check(declared!==null&&out.get('content-type')==='application/zip'&&digest(out.get('x-content-sha256')));
+ const proof=out.get(workshopProofHeader);
+ check(proof===null||binary&&route.read?.workshop&&route.nonce!==null&&proof.length<=workshopProofLimit&&/^[A-Za-z0-9_-]+$/.test(proof));
+ if(binary&&route.nonce!==null)check(proof!==null);
+ if(binary)check(declared!==null&&out.get('content-type')===route.media&&digest(out.get('x-content-sha256')));
  else check(out.get('content-type')?.split(';')[0]==='application/json'&&!out.has('x-content-sha256'));
- const headers={'Cache-Control':'no-store','Content-Type':out.get('content-type'),...(declared===null?{}:{'Content-Length':declared}),...(binary?{'X-Content-SHA256':out.get('x-content-sha256')}:{})};
+ const headers={'Cache-Control':'no-store','Content-Type':out.get('content-type'),...(declared===null?{}:{'Content-Length':declared}),...(binary?{'X-Content-SHA256':out.get('x-content-sha256')}:{}) ,...(proof===null?{}:{[workshopProofHeader]:proof})};
  return {status,max,declared,headers};
 }
 async function requestBytes(input,length,signal){
@@ -85,12 +91,12 @@ async function requestBytes(input,length,signal){
   check(at===length);done=true;return out;
  }finally{signal.removeEventListener('abort',abort);if(!done)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function createConnectedContentTransport({productionAccounts=false,accountManagement=false,workshopLifecycle=false,staffModeration=false,sessionControl=false,accountPrivacy=false,fullContent=false,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
- check(typeof fullContent==='boolean'&&(!fullContent||productionAccounts&&accountManagement&&workshopLifecycle)&&typeof accountPrivacy==='boolean'&&(!accountPrivacy||sessionControl&&productionAccounts&&accountManagement)&&typeof sessionControl==='boolean'&&(!sessionControl||productionAccounts&&accountManagement)&&typeof productionAccounts==='boolean'&&typeof accountManagement==='boolean'&&(!accountManagement||productionAccounts)&&typeof workshopLifecycle==='boolean'&&typeof staffModeration==='boolean'&&(!workshopLifecycle||productionAccounts&&accountManagement)&&(!staffModeration||workshopLifecycle)&&typeof request==='function'&&typeof lookup==='function');
+export function createConnectedContentTransport({productionAccounts=false,accountManagement=false,workshopLifecycle=false,staffModeration=false,sessionControl=false,accountPrivacy=false,fullContent=false,workshopOnly=false,ordinaryWorkshop=false,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
+ check(typeof ordinaryWorkshop==='boolean'&&(!ordinaryWorkshop||workshopOnly)&&typeof workshopOnly==='boolean'&&(!workshopOnly||fullContent)&&typeof fullContent==='boolean'&&(!fullContent||productionAccounts&&accountManagement&&workshopLifecycle)&&typeof accountPrivacy==='boolean'&&(!accountPrivacy||sessionControl&&productionAccounts&&accountManagement)&&typeof sessionControl==='boolean'&&(!sessionControl||productionAccounts&&accountManagement)&&typeof productionAccounts==='boolean'&&typeof accountManagement==='boolean'&&(!accountManagement||productionAccounts)&&typeof workshopLifecycle==='boolean'&&typeof staffModeration==='boolean'&&(!workshopLifecycle||productionAccounts&&accountManagement)&&(!staffModeration||workshopLifecycle)&&typeof request==='function'&&typeof lookup==='function');
  let active=0,large=false,disposed=false;const lifetime=new AbortController();
  async function send(input){
   check(!disposed&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');
-  const r=route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent),heavy=!!r.write||r.read?.binary===true;
+  const r=route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent,workshopOnly,ordinaryWorkshop),heavy=!!r.write||r.read?.binary===true;
   check(active<2&&(!heavy||!large));active++;if(heavy)large=true;
   const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.lifecycle?29500:r.write?58000:r.read?.binary?29000:9500)]);
   try{

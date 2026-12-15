@@ -73,3 +73,32 @@ test('single binary allocation stays held through actual response flush and dead
  const stalled=exchange(workshop,{flush:false});await stalled.call(short);assert.equal(stalled.res.destroyed,true);
  assert.equal((await exchange(workshop).call(short)).status,200);
 });
+
+test('distribution nonce and bounded proof survive only exact Workshop ingress route',async()=>{
+ const nonce='a'.repeat(64),proof='e'.repeat(5000),n='x-erafield-workshop-nonce',p='x-erafield-workshop-proof';
+ let mode='proof',seen=0;
+ const handle=createAlphaContentReadHandler({origin,fallback:()=>json({}),cloudRead:()=>assert.fail('wrong route'),publicDelivery:r=>{seen++;assert.equal(r.headers.get(n),nonce);assert.equal(r.headers.has('authorization'),false);return binary('application/zip',mode==='proof'?{[p]:proof}:mode==='over'?{[p]:'e'.repeat(6145)}:{});}});
+ const ingress=createAlphaNodeReadIngress({origin,handle,contentRead:true}),headers=['Host','alpha.invalid',n,nonce],call=(path=workshop,h=headers)=>exchange(path,{headers:h}).call(ingress);
+ const r=await call();assert.equal(r.status,200);assert.equal(r.headers[p],proof);assert.deepEqual(r.body,bytes);
+ mode='missing';assert.equal((await call()).status,503);mode='over';assert.equal((await call()).status,503);
+ assert.equal((await call(cloud)).status,400);assert.equal((await call(workshop,['Host','alpha.invalid',n,'bad'])).status,400);assert.equal(seen,3);
+});
+
+test('production ingress representative byte sizes, burst admission and rate ceiling (synthetic transport only)',async t=>{
+ const nonce='a'.repeat(64), headers=['Host','alpha.invalid','x-erafield-workshop-nonce',nonce];
+ for(const size of [1000000,10000000,50000000]){
+  const raw=Buffer.alloc(size,37),digest=createHash('sha256').update(raw).digest('hex');
+  for(const parallel of [1,2,4,8,16]){
+   let calls=0;const ingress=createAlphaNodeReadIngress({origin,production:true,contentRead:true,handle:r=>{if(r.url.endsWith('/package')){calls++;return new Response(raw,{headers:{'Cache-Control':'no-store','Content-Type':'application/zip','Content-Length':String(size),'X-Content-SHA256':digest,'x-erafield-workshop-proof':'a'.repeat(100)}});}return json({schemaVersion:1});}});
+   const exchanges=Array.from({length:parallel},()=>exchange(workshop,{headers,flush:false}));for(const x of exchanges)x.req.socket.remoteAddress='192.0.2.1';
+   const start=performance.now(),runs=exchanges.map(x=>x.call(ingress));await exchanges[0].completed;
+   const account=exchange('/v1/me/session');account.req.socket.remoteAddress='192.0.2.2';assert.equal((await account.call(ingress)).status,200);
+   exchanges[0].res.finish();const results=await Promise.all(runs);assert.equal(calls,1);assert.equal(results[0].status,200);assert.equal(results[0].body.length,size);assert.ok(results.slice(1).every(r=>r.status===503));
+   t.diagnostic(JSON.stringify({size,parallel,accepted:1,rejected:parallel-1,elapsedMs:Math.round((performance.now()-start)*10)/10,rss:process.memoryUsage().rss}));
+  }
+ }
+ const ingress=createAlphaNodeReadIngress({origin,production:true,contentRead:true,handle:()=>json({})});
+ const hit=async(ip)=>{const x=exchange('/v1/me/session');x.req.socket.remoteAddress=ip;return (await x.call(ingress)).status;};
+ for(let i=0;i<40;i++)assert.equal(await hit('192.0.2.9'),200);assert.equal(await hit('192.0.2.9'),429);
+ for(let i=1;i<=5;i++)for(let j=0;j<40;j++)assert.equal(await hit('198.51.100.'+i),200);assert.equal(await hit('203.0.113.1'),429);
+});

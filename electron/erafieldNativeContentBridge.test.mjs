@@ -12,7 +12,7 @@ const id=()=>randomUUID(),origin="http://127.0.0.1:4180",bytes=Buffer.from("synt
 const target=Object.freeze({scenarioId:id(),versionId:id(),packageBytes:bytes.length}),revision=Object.freeze({campaignId:id(),revisionId:id(),bytes:bytes.length,sha256,baseRevisionId:null,scenarioId:target.scenarioId,scenarioVersionId:target.versionId});
 const snapshot={quotaBytes:50_000_000,chargedBytes:bytes.length,campaigns:[{campaignId:revision.campaignId,headRevisionId:revision.revisionId}],revisions:[revision]};
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
-function fixture(root){
+function fixture(root,{asyncTake=false}={}){
  const wc=new EventEmitter(),handlers=new Map(),listeners=new Set();
  wc.mainFrame={url:origin+"/"};wc.isDestroyed=()=>false;
  const event=()=>({sender:wc,senderFrame:wc.mainFrame});
@@ -20,7 +20,7 @@ function fixture(root){
  let chosen=join(root,"download.zip"),calls=0,stages=0,holds=null,wrong=false,staged=null;
  const dialog={async showSaveDialog(_parent,options){calls++;assert.ok(options.defaultPath.endsWith(".zip"));return holds?holds.promise:chosen===null?{canceled:true}:{filePath:chosen,canceled:false};}};
  const stage=(kind,input)=>{stages++;const handle={};staged={handle,bytes,receipt:kind==="workshop"?{...input,sha256,...(wrong?{versionId:id()}:{} )}:input};return {phase:"verified_archive",handle};};
- const content={stageWorkshop:async v=>stage("workshop",v),cloudList:async()=>({phase:"available",snapshot}),stageCloud:async v=>{assert.equal(v,revision);return stage("cloud",v);},takeArchive(h){assert.equal(staged.handle,h);const out=staged;staged=null;return out;}};
+ const content={stageWorkshop:async v=>stage("workshop",v),cloudList:async()=>({phase:"available",snapshot}),stageCloud:async v=>{assert.equal(v,revision);return stage("cloud",v);},takeArchive(h){assert.equal(staged.handle,h);const out=staged;staged=null;return asyncTake?Promise.resolve(out):out;}};
  const accountRuntime={subscribeSessionChange(f){listeners.add(f);return()=>listeners.delete(f);}};
  const bridge=installNativeContentBridge({ipcMain,webContents:wc,parent:{},dialog,content,accountRuntime});
  return {wc,handlers,event,bridge,choose:v=>chosen=v,hold:v=>holds=v,wrong:v=>wrong=v,stats:()=>({calls,stages}),change(){for(const f of listeners)f();},invoke:(kind,...args)=>handlers.get(CONTENT_CHANNELS[kind])(event(),...args)};
@@ -162,4 +162,10 @@ test("outbound queue is separately admitted, refuses unlisted operations, and fe
   assert.equal((await call(act,target)).phase,"selection_required");
  }finally{bridge.dispose();}
  assert.equal(handlers.size,0);
+});
+
+
+test("asynchronous worker archive handoff preserves exact new-file and digest checks",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"erafield-async-archive-qa-")),x=fixture(root,{asyncTake:true});
+ try{assert.equal((await x.invoke("workshop",target)).phase,"downloaded");assert.deepEqual(await readFile(join(root,"download.zip")),bytes);x.choose(join(root,"wrong.zip"));x.wrong(true);assert.equal((await x.invoke("workshop",target)).phase,"unavailable");assert.deepEqual(await readdir(root),["download.zip"]);}finally{x.bridge.dispose();await rm(root,{recursive:true,force:true});}
 });

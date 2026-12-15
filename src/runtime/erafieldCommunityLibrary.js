@@ -18,3 +18,13 @@ export function observeCommunityLocalImports(controller, refresh) {
   observe();
   return () => { disposed = true; unsubscribe(); };
 }
+
+// Production native import result is a signal to re-read the real local
+// catalogue, never a renderer-authored record or an implicit activation.
+// Even an uncertain native commit can have succeeded; refresh without retry.
+export async function refreshNativeCommunityImport(kind,result,refresh){
+  if(!["install","restore"].includes(kind)||typeof refresh!=="function")return "not_needed";
+  const expected=kind==="install"?"installed":"restored";
+  if(![expected,"outcome_unknown"].includes(result?.phase))return "not_needed";
+  try{await refresh();return "refreshed";}catch{return "read_failed";}
+}

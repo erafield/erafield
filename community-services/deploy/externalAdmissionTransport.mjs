@@ -18,12 +18,14 @@ async function socketIdentity(endpoint){
  check(s.isSocket()&&!s.isSymbolicLink()&&s.uid===0&&s.nlink===1&&(s.mode&0o777)===0o660&&await realpath(endpoint)===endpoint,fail);
  return [s.dev,s.ino,s.uid,s.gid,s.mode,s.ctimeMs].join(':');
 }
-export async function createExternalAdmissionTransport(policy){
+export async function createExternalAdmissionTransport(policy,{workshopOnly=false}={}){
  check(process.platform==='linux'&&typeof process.getuid==='function'&&process.getuid()!==0&&isAdmissionAuthorityPolicy(policy),fail);
+ check(typeof workshopOnly==="boolean",fail);
+ const roles=workshopOnly?admissionRoles.filter(r=>r.startsWith("workshop-")):admissionRoles;
  const identities=new Map();
- for(const role of admissionRoles)identities.set(role,await socketIdentity(policy.endpoints[role]));
+ for(const role of roles)identities.set(role,await socketIdentity(policy.endpoints[role]));
  const read=async input=>{
-  check(admissionRoles.includes(input?.role)&&input.signal instanceof AbortSignal&&!input.signal.aborted,fail);
+  check(roles.includes(input?.role)&&input.signal instanceof AbortSignal&&!input.signal.aborted,fail);
   const endpoint=policy.endpoints[input.role],expected=identities.get(input.role);
   check(await socketIdentity(endpoint)===expected&&!input.signal.aborted,fail);
   const result=await requestIssuerReceipt(endpoint,input);

@@ -103,7 +103,7 @@ test("Workshop-only preload and IPC do not expose cloud operations",async()=>{
  runInNewContext(code,{process:{isMainFrame:true,argv:["--erafield-connected-content","--erafield-native-library-content","--erafield-native-outbound-content","--erafield-workshop-content-only"]},require:()=>({contextBridge:{exposeInMainWorld(k,v){exposed[k]=v;}},ipcRenderer:ipc})});
  assert.deepEqual(Object.keys(exposed.erafieldConnectedContent),["downloadWorkshop"]);assert.deepEqual(Object.keys(exposed.erafieldNativeLibraryContent),["installWorkshop"]);
  const wc=new EventEmitter(),handlers=new Map();wc.mainFrame={url:"http://127.0.0.1:4180/"};wc.isDestroyed=()=>false;
- const b=installNativeContentBridge({ipcMain:{handle:(k,v)=>handlers.set(k,v),removeHandler:k=>handlers.delete(k)},webContents:wc,dialog:{showSaveDialog(){assert.fail();},showMessageBox(){assert.fail();}},content:{stageWorkshop(){},cloudList(){},stageCloud(){},takeArchive(){}},accountRuntime:{subscribeSessionChange(){return ()=>{};}},nativeLibrary:{installDefault(){},restoreDefault(){},outbound:{list(){},prepare(){assert.fail();},act(){}}},workshopContentOnly:true});
+ const b=installNativeContentBridge({ipcMain:{handle:(k,v)=>handlers.set(k,v),removeHandler:k=>handlers.delete(k)},webContents:wc,dialog:{showSaveDialog(){assert.fail();},showMessageBox(){assert.fail();}},content:{stageWorkshop(){},takeArchive(){}},accountRuntime:{subscribeSessionChange(){return ()=>{};}},nativeLibrary:{installDefault(){},outbound:{list(){},prepare(){assert.fail();},act(){}}},workshopContentOnly:true});
  try{assert.deepEqual([...handlers.keys()].sort(),[CONTENT_CHANNELS.workshop,LIBRARY_CHANNELS.install,...Object.values(OUTBOUND_CHANNELS)].sort());assert.equal((await handlers.get(OUTBOUND_CHANNELS.outboundPrepare)({sender:wc,senderFrame:wc.mainFrame},{kind:"cloud",localId:"fixture"})).phase,"invalid_input");}finally{b.dispose();}
 });
 test("production host refuses missing real policy and inconsistent scope before opening profile",()=>{
@@ -128,4 +128,43 @@ test("controlled hosted community-read admission separates dual OAuth from full 
  assert.equal(check(new URL(pkg),request("GET",{accept:"application/zip"}),true),"deny");
  for(const p of ["/v1/workshop/publications/reserve","/v1/me/cloud/saves","/v1/staff/moderation","/v1/me/privacy","/v1/me/sessions"])assert.equal(check(new URL(origin+p),write,true),"deny");
  assert.equal(check(new URL(origin+"/v1/workshop/actions"),write,true),"community-workshop-lifecycle");
+});
+
+
+test("Workshop-only bridge requires no cloud capability; legacy full scope still requires it",async()=>{
+ const wc=new EventEmitter(),handlers=new Map();wc.mainFrame={url:"http://127.0.0.1:4180/"};wc.isDestroyed=()=>false;
+ const event={sender:wc,senderFrame:wc.mainFrame};let installs=0;
+ const ipcMain={handle:(k,v)=>handlers.set(k,v),removeHandler:k=>handlers.delete(k)};
+ const dialog={showSaveDialog(){assert.fail();},async showMessageBox(){return {response:1};}};
+ const content={stageWorkshop(){assert.fail();},takeArchive(){assert.fail();}};
+ const nativeLibrary={async installDefault(v,current){assert.equal(current(),true);installs++;return {phase:"installed",replayed:false};}};
+ const accountRuntime={subscribeSessionChange(){return ()=>{};}};
+ const args={ipcMain,webContents:wc,dialog,content,accountRuntime,nativeLibrary};
+ assert.throws(()=>installNativeContentBridge(args),/INVALID_CONTENT_BRIDGE/);
+ assert.throws(()=>installNativeContentBridge({...args,content:{...content,cloudList(){},stageCloud(){}}}),/INVALID_LIBRARY_CONTENT_BRIDGE/);
+ assert.throws(()=>installNativeContentBridge({...args,workshopContentOnly:"true"}),/INVALID_CONTENT_SCOPE/);
+ assert.throws(()=>installNativeContentBridge({...args,workshopContentOnly:true,content:{stageWorkshop(){}}}),/INVALID_CONTENT_BRIDGE/);
+ assert.throws(()=>installNativeContentBridge({...args,workshopContentOnly:true,nativeLibrary:{}}),/INVALID_LIBRARY_CONTENT_BRIDGE/);
+ assert.equal(handlers.size,0);
+ const b=installNativeContentBridge({...args,workshopContentOnly:true});
+ try{
+  assert.deepEqual([...handlers.keys()].sort(),[CONTENT_CHANNELS.workshop,LIBRARY_CHANNELS.install].sort());
+  assert.deepEqual(await handlers.get(LIBRARY_CHANNELS.install)(event,{scenarioId:id(),versionId:id(),packageBytes:100}),{phase:"installed",replayed:false});
+  assert.equal(installs,1);
+ }finally{b.dispose();}
+ assert.equal(handlers.size,0);
+});
+
+test("dynamic distribution guard requires exact guest nonce and excludes cloud and legacy proof paths",()=>{
+ const check=full({mode:"workshop-distribution"}),pkg=new URL(origin+"/v1/workshop/"+id()+"/versions/"+id()+"/package"),nonce="a".repeat(64),headers={accept:"application/zip","x-erafield-workshop-nonce":nonce};
+ assert.equal(check(pkg,request("GET",headers),true),"community-content-read");
+ for(const bad of [{accept:"application/zip"},{...headers,"x-erafield-workshop-nonce":"A".repeat(64)},{...headers,authorization:token},{...headers,cookie:"x=y"},{...headers,range:"bytes=0-1"}])assert.equal(check(pkg,request("GET",bad),true),"deny");
+ assert.equal(check(new URL(pkg.href+"?x=1"),request("GET",headers),true),"deny");
+ assert.equal(full()(pkg,request("GET",headers),true),"deny");
+ const write={authorization:token,"content-type":"application/json","content-length":"64"};
+ assert.equal(check(new URL(origin+"/v1/workshop/publications/reserve"),request("POST",write),true),"community-content-write");
+ assert.equal(check(new URL(origin+"/v1/workshop/publications/reserve"),request("POST",{...write,"x-erafield-workshop-nonce":nonce}),true),"deny");
+ assert.equal(check(new URL(origin+"/v1/workshop/actions"),request("POST",write),true),"community-workshop-lifecycle");
+ assert.equal(check(new URL(origin+"/v1/me/cloud/saves"),request("GET",{authorization:token}),true),"deny");
+ for(const patch of [{staffModeration:true},{cloudEnabled:true},{accountManagement:false},{productionAccounts:false}])assert.throws(()=>full({mode:"workshop-distribution",...patch}));
 });

@@ -1,11 +1,12 @@
 // Exact opt-in binary/private read route classifier. No method/authority grant.
+import {workshopNonceHeader} from './workshopDistributionAdmission.mjs';
 const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const zero='00000000-0000-0000-0000-000000000000';
 const scenario=new RegExp('^/v1/workshop/('+uuid+')/versions/('+uuid+')/package$');
 const flag=new RegExp('^/v1/flags/('+uuid+')/image$');
 const cloud=new RegExp('^/v1/me/cloud/revisions/('+uuid+')/package$');
 const types=Object.freeze({
- scenario:Object.freeze({private:false,binary:true,media:'application/zip',limit:50_000_000,disposition:'attachment; filename="scenario.zip"'}),
+ scenario:Object.freeze({workshop:true,private:false,binary:true,media:'application/zip',limit:50_000_000,disposition:'attachment; filename="scenario.zip"'}),
  flag:Object.freeze({private:false,binary:true,media:'image/png',limit:2_000_000,disposition:'inline; filename="flag.png"'}),
  cloud:Object.freeze({private:true,binary:true,media:'application/zip',limit:50_000_000,disposition:'attachment; filename="save.zip"'}),
  list:Object.freeze({private:true,binary:false,limit:4_000_000})
@@ -32,7 +33,8 @@ export function createAlphaContentReadHandler({origin,fallback,publicDelivery,cl
   if(!route)return fallback(req);
   if(req.method!=='GET')return err(405,'METHOD_NOT_ALLOWED');
   if(url.search||req.body||req.headers.has('range')||req.headers.has('content-encoding')||req.headers.has('transfer-encoding')||req.headers.has('content-length')&&req.headers.get('content-length')!=='0')return err(400,'INVALID_REQUEST');
-  const headers=new Headers();
+  const headers=new Headers(),nonce=req.headers.get(workshopNonceHeader);
+  if(nonce!==null){if(!route.workshop||! /^[a-f0-9]{64}$/.test(nonce))return err(400,'INVALID_REQUEST');headers.set(workshopNonceHeader,nonce);}
   if(route.private&&req.headers.has('authorization'))headers.set('Authorization',req.headers.get('authorization'));
   const r=new Request(req.url,{method:'GET',headers,cache:'no-store',credentials:'omit',redirect:'error',signal:req.signal});
   return route.private?cloudRead(r):publicDelivery(r);

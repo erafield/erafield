@@ -5,6 +5,7 @@ import "./erafieldCommunity.css";
 import {formatGameDateShort} from "../../runtime/gameDates.js";
 import ErafieldCommunityDiscovery from "./ErafieldCommunityDiscovery.jsx";
 import WorkshopPublication,{PublicationDossier} from "./ErafieldWorkshopPublication.jsx";
+import OrdinaryWorkshopPublication from "./ErafieldOrdinaryWorkshopPublication.jsx";
 import {SubmissionDossier} from "./ErafieldCreatorSubmission.jsx";
 
 const short=id=>id.slice(0,8);
@@ -138,7 +139,7 @@ export default function ErafieldCommunityWorkbench({controller:owner,onOpenScena
  // Only the explicit shell composition opts into automatic read operations.
  // Never create a transport, retry a failed read, or replay a mutation here.
  useEffect(()=>{
-  if(!shellHosted||cabinetOnly)return;
+  if(!shellHosted||cabinetOnly||tab==="publish"&&owner.ordinaryPublication)return;
   const action=nextCommunityRead(owner.getSnapshot(),tab);
   if(!action)return;
   void owner[action.method](...action.args).catch(()=>setActionError("The service could not complete this read."));
@@ -157,7 +158,7 @@ export default function ErafieldCommunityWorkbench({controller:owner,onOpenScena
   {state.phase!=="ready"?<section className="ef-panel ef-community-section"><p role="status">{state.phase==="connecting"?"Checking service capability...":state.capabilityError?communityMessage(state.capabilityError):"Connect the explicitly composed QA service."}</p><button type="button" className="ef-button" disabled={!!state.busy} onClick={()=>void controller.connect()}>{shellHosted?"Retry connection":"Connect QA service"}</button></section>:<>
    {tab==="publish"&&state.publishEnabled?<>
     {state.intent&&!["publication","submission"].includes(state.intent.kind)||state.result&&!["publication","submission"].includes(state.result.kind)?<ActionResult state={state} controller={controller}/>:null}
-    <WorkshopPublication shellHosted={shellHosted} localScenarios={localScenarios} state={state} controller={controller} dossier={["publication","submission"].includes(state.intent?.kind)||["publication","submission"].includes(state.result?.kind)?<ActionResult state={state} controller={controller}/>:null}/>
+    {owner.ordinaryPublication?(state.ordinaryPublication?<OrdinaryWorkshopPublication model={state.ordinaryPublication} actions={owner.ordinaryPublication} localScenarios={localScenarios}/>:<p role="status">Loading your Workshop collection...</p>):<WorkshopPublication shellHosted={shellHosted} localScenarios={localScenarios} state={state} controller={controller} dossier={["publication","submission"].includes(state.intent?.kind)||["publication","submission"].includes(state.result?.kind)?<ActionResult state={state} controller={controller}/>:null}/>}
    </>:<><ActionResult state={state} controller={controller}/>{tab==="cloud"?<Cloud state={state} controller={controller} initialGameId={initialUploadGameId}/>:<ErafieldCommunityDiscovery key={tab} state={state} controller={controller} shellHosted={shellHosted} initialMode={tab==="bookmarks"?"bookmarks":"browse"} onDiscover={()=>setTab("workshop")} onOpenScenarios={onOpenScenarios}/>}</>}
   </>}
  </section>;

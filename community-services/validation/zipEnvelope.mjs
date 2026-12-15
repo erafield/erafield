@@ -3,7 +3,7 @@
 import yauzl from 'yauzl';
 import { crc32, createInflateRaw } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { inspectArchiveInventory, inspectCloudArchiveInventory, PROTOTYPE_LIMITS } from './archiveInventory.mjs';
+import { inspectArchiveInventory, inspectOrdinaryArchiveInventory, inspectCloudArchiveInventory, PROTOTYPE_LIMITS } from './archiveInventory.mjs';
 import { HOSTED_COMPRESSED_LIMIT_BYTES } from './uploadReceipt.mjs';
 import { inspectScenarioManifest, MANIFEST_LIMITS, strictJson,strictLiftedRegionJson } from './scenarioManifest.mjs';
 import { inspectCloudSaveManifest, CLOUD_SAVE_LIMITS } from './cloudSaveManifest.mjs';
@@ -15,6 +15,7 @@ import {collectNativeResolverInput} from './scenarioNativeResolverInput.mjs';
 import {projectRegionCatalogIdentity} from './nativeMapIdentity.mjs';
 import {collectPublicationInventory} from './scenarioPublicationInventory.mjs';
 import {collectScenarioPresentation,PRESENTATION_COVER_LIMIT} from './scenarioPresentation.mjs';
+import {parseOrdinaryScenarioJson,assertOrdinaryScenarioBundle} from './ordinaryScenarioJson.mjs';
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 function assert(condition, code) { if (!condition) fail(code); }
@@ -108,7 +109,8 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
     assert(await next(zip)===null,'ENTRY_COUNT_MISMATCH');
     if(zipError) throw zipError;
     const cloud=checkManifest==='cloud-save'||checkManifest==='cloud-save-presentation';
-    const inventory=cloud?inspectCloudArchiveInventory(records):inspectArchiveInventory(records);
+    const ordinary=checkManifest==='ordinary-workshop';
+    const inventory=cloud?inspectCloudArchiveInventory(records):ordinary?inspectOrdinaryArchiveInventory(records):inspectArchiveInventory(records);
     let at=0;
     for(const r of [...records].sort((a,b)=>a.start-b.start)) {
       assert(r.start===at,'OVERLAP_OR_GAP');
@@ -125,6 +127,12 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
         assert(total<=CLOUD_SAVE_LIMITS.total,'CLOUD_CAPTURE_LIMIT');
       }
       for(const r of records)captured.set(r.name,Buffer.alloc(r.decodedBytes));
+    }else if(ordinary){
+      const r=records.find(e=>e.name==='scenario.json'&&e.kind==='file');
+      assert(r&&r.decodedBytes<=96_000_000,'MANIFEST_SIZE_LIMIT');
+      captured.set(r.name,Buffer.alloc(r.decodedBytes));
+      const notice=records.find(e=>e.name==='LICENSE.txt'&&e.kind==='file');
+      assert(!notice||notice.decodedBytes<=65536,'LICENSE_SIZE_LIMIT');
     }else if(checkManifest){
       for(const [name,max,code] of [['scenario.json',MANIFEST_LIMITS.manifestBytes,'MANIFEST_SIZE_LIMIT'],['LICENSE.txt',MANIFEST_LIMITS.licenseBytes,'LICENSE_SIZE_LIMIT']]){
         const r=records.find(e=>e.name===name&&e.kind==='file');
@@ -178,6 +186,11 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
       assert((checksum>>>0)===(r.entry.crc32>>>0),'CRC_MISMATCH');
       if(zipError) throw zipError;
     }
+    if(ordinary){
+      const b=parseOrdinaryScenarioJson(captured.get('scenario.json'));
+      assertOrdinaryScenarioBundle(b,inventory.entries);
+      return Object.freeze({bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),entries:inventory.entries,decodedBytes:inventory.declaredDecodedBytes});
+    }
     const structure=cloud?inspectCloudSaveManifest(captured,strictJson,{includePresentation:checkManifest==='cloud-save-presentation'}):checkManifest?inspectScenarioManifest(captured.get('scenario.json'),captured.get('LICENSE.txt'),inventory.entries,['json-content','dependencies','media','native-media','native-references','native-institution-references','native-resolver-input','pmtiles-directories','pmtiles-tile-compression','pmtiles-tile-content','native-maps','native-map-dependencies'].includes(checkManifest)?captured:undefined):undefined;
     const dependencies=(checkManifest==='dependencies'||checkManifest==='native-map-dependencies')?collectScenarioDependencyRequirements(strictJson(captured.get('scenario.json'))):undefined;
     const media=['media','native-media','pmtiles-directories','pmtiles-tile-compression','pmtiles-tile-content','native-maps','native-map-dependencies'].includes(checkManifest)?inspectScenarioBinaryContent(strictJson(captured.get('scenario.json')),captured,{includeNativeDeclarations:checkManifest==='native-media'||checkManifest==='pmtiles-directories'||checkManifest==='pmtiles-tile-compression'||checkManifest==='pmtiles-tile-content'||(checkManifest==='native-maps'||checkManifest==='native-map-dependencies'),includePmtilesDirectories:checkManifest==='pmtiles-directories',includePmtilesTileCompression:checkManifest==='pmtiles-tile-compression',includePmtilesTileContent:checkManifest==='pmtiles-tile-content'||checkManifest==='native-maps'||checkManifest==='native-map-dependencies',includeNativeMaps:checkManifest==='native-maps'||checkManifest==='native-map-dependencies'}):undefined;
@@ -200,6 +213,7 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
 }
 
 export const inspectZipEnvelope=input=>inspectEnvelope(input,false);
+export const inspectOrdinaryWorkshopZip=input=>inspectEnvelope(input,'ordinary-workshop');
 // Same immutable snapshot and full CRC validation; never trusts a separate manifest.
 export const inspectScenarioPackageStructure=input=>inspectEnvelope(input,true);
 

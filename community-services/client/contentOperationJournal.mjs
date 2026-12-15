@@ -4,6 +4,8 @@ import {open,lstat,realpath,opendir,link,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {exact,uuid,digest,workshopMetadata,cloudMetadata,check} from '../api/contentWriterContracts.mjs';
+import {ordinaryMetadata} from '../api/ordinaryWorkshopContracts.mjs';
+import {inspectOrdinaryWorkshopFile} from '../validation/ordinaryWorkshopFile.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 import {inspectScenarioPackageJsonContent,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
 import {assertCloudReservationMatches} from '../validation/cloudSaveManifest.mjs';
@@ -20,7 +22,7 @@ const maxEvents=128,maxHeader=16384,maxIntent=50_000_000+maxHeader+4,maxEvent=81
 const operations=['reserve','upload','reconcile'];
 const phases=['reserved','committed','unavailable','not_found','rejected','session_invalid','session_changed','sign_in_required','account_incomplete','invalid_input','reserve_required','reconciliation_required','outcome_unknown','busy'];
 const receiptPhases=['reserved','committed','unavailable'];
-const normalized=(kind,m)=>kind==='workshop'?workshopMetadata(m):cloudMetadata(m);
+const normalized=(kind,m)=>kind==='workshop'?(Object.hasOwn(m??{},'mediaType')?ordinaryMetadata(m):workshopMetadata(m)):cloudMetadata(m);
 const expected=(kind,m)=>kind==='workshop'?{bytes:m.bytes,sha256:m.sha256}:{bytes:m.saveBytes,sha256:m.saveSha256};
 function localContext(v,kind,m){
  verify(exact(v,['schema','profileId','localId','captureReviewSha256','outboundReviewSha256'])&&v.schema==='erafield-local-content-source/1'&&uuid(v.profileId)&&typeof v.localId==='string'&&v.localId.length<=256&&/^[a-z0-9][a-z0-9-]*$/.test(v.localId)&&!/[^a-z0-9-]/.test(v.localId)&&digest(v.captureReviewSha256)&&digest(v.outboundReviewSha256)&&(kind==='cloud'||v.profileId===m.profileId&&v.localId===m.localScenarioId),'INVALID_CONTENT_LOCAL_SOURCE');
@@ -28,7 +30,7 @@ function localContext(v,kind,m){
 }
 function header(v,id){
  const linked=v?.schema==='erafield-content-intent/2';
- verify(exact(v,linked?['schema','kind','ownerId','metadata','localSource']:['schema','kind','ownerId','metadata'])&&(linked||v.schema==='erafield-content-intent/1')&&['workshop','cloud'].includes(v.kind)&&uuid(v.ownerId));
+ verify(exact(v,linked?['schema','kind','ownerId','metadata','localSource']:['schema','kind','ownerId','metadata'])&&(linked||v.schema==='erafield-content-intent/1')&&['workshop','cloud'].includes(v.kind)&&uuid(v.ownerId)&&!(linked&&v.kind==='workshop'&&Object.hasOwn(v.metadata??{},'mediaType')));
  const m=normalized(v.kind,v.metadata);
  verify(m.requestId===id&&JSON.stringify(m)===JSON.stringify(v.metadata));
  return Object.freeze({...v,metadata:m,...(linked?{localSource:localContext(v.localSource,v.kind,m)}:{})});
@@ -66,12 +68,12 @@ function advance(s,e,h,digest){
   next.terminal=s.terminal||r.phase!=='reserved';
  }else{
   verify(e.phase!=='reserved'&&e.phase!=='committed');
-  if(e.phase==='not_found')verify(e.op==='reconcile'&&!s.receipt);
+  if(e.phase==='not_found'){verify(e.op==='reconcile'&&!s.receipt);if(h.kind==='workshop'&&Object.hasOwn(h.metadata,'mediaType')&&s.last?.phase==='rejected')next.terminal=true;}
  }
  next.pending=null;next.last=Object.freeze({op:e.op,phase:e.phase});return next;
 }
-export async function createContentOperationJournal({root,maxIntents=32,maxBytes=500_000_000}={}){
- verify(typeof root==='string'&&path.isAbsolute(root)&&path.normalize(root)===root&&Number.isSafeInteger(maxIntents)&&maxIntents>=1&&maxIntents<=128&&Number.isSafeInteger(maxBytes)&&maxBytes>=1&&maxBytes<=2_000_000_000,'INVALID_CONTENT_JOURNAL_CONFIG');
+export async function createContentOperationJournal({root,maxIntents=32,maxBytes=500_000_000,ordinaryWorkshop=false}={}){
+ verify(typeof ordinaryWorkshop==='boolean'&&typeof root==='string'&&path.isAbsolute(root)&&path.normalize(root)===root&&Number.isSafeInteger(maxIntents)&&maxIntents>=1&&maxIntents<=128&&Number.isSafeInteger(maxBytes)&&maxBytes>=1&&maxBytes<=2_000_000_000,'INVALID_CONTENT_JOURNAL_CONFIG');
  const canonical=await realpath(root),rootStat=await lstat(root);
  verify(path.relative(root,canonical)===''&&rootStat.isDirectory()&&!rootStat.isSymbolicLink(),'INVALID_CONTENT_JOURNAL_ROOT');
  const key=process.platform==='win32'?canonical.toLowerCase():canonical;
@@ -144,7 +146,7 @@ export async function createContentOperationJournal({root,maxIntents=32,maxBytes
  }catch(e){roots.delete(key);throw e;}
  function view(x){return Object.freeze({header:x.header,state:Object.freeze({...x.state}),bytes:Buffer.from(x.bytes)});}
  function stage({kind,ownerId,metadata,localSource=null}={},input){
-  verify(['workshop','cloud'].includes(kind)&&uuid(ownerId),'INVALID_CONTENT_INTENT');
+  verify(['workshop','cloud'].includes(kind)&&uuid(ownerId)&&(ordinaryWorkshop?kind==='workshop'&&Object.hasOwn(metadata??{},'mediaType')&&localSource===null:kind!=='workshop'||!Object.hasOwn(metadata??{},'mediaType')),'INVALID_CONTENT_INTENT');
   const m=normalized(kind,metadata),id=m.requestId,e=expected(kind,m);
   verify(input instanceof Uint8Array&&input.byteLength===e.bytes,'INVALID_CONTENT_BYTES');
   const bytes=Buffer.from(input);verify(hash(bytes)===e.sha256,'CONTENT_JOURNAL_INTEGRITY');
@@ -156,7 +158,7 @@ export async function createContentOperationJournal({root,maxIntents=32,maxBytes
    }
    verify(inventory.size<maxIntents,'CONTENT_JOURNAL_CAPACITY');
    // Narrow technical inspection only; no rights/native-import/secret-free claim.
-   if(kind==='workshop')await inspectScenarioPackageJsonContent(bytes);
+   if(kind==='workshop'){if(ordinaryWorkshop)await inspectOrdinaryWorkshopFile(bytes,m.mediaType);else await inspectScenarioPackageJsonContent(bytes);}
    else assertCloudReservationMatches(await inspectCloudSavePackage(bytes),m);
    const prefix=Buffer.alloc(4);prefix.writeUInt32BE(hb.length);
    await appendFile(intentName(id),Buffer.concat([prefix,hb,bytes]));

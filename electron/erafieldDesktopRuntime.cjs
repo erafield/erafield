@@ -52,7 +52,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
   let revokeMicrophone;
   let quitting = false;
   let installAccountStatusBridge, createAccountSignInDialog, accountBridge, signInDialog, communityDisposed = false;
-  let workshopBridge,installWorkshopBridge,nativeWorkshop=null;
+  let workshopBridge,installWorkshopBridge,nativeWorkshop=null,ordinaryBridge,installOrdinaryBridge;
   let contentBridge, installContentBridge, nativeLibrary = null, pendingLibrary = null;
   let contentEnabled = communityContent !== null && accountRuntime !== null;
   let lifecycleEnabled = typeof accountRuntime?.signIn === "function" && typeof accountRuntime?.signOut === "function";
@@ -64,7 +64,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
     communityDisposed = true;
     const tasks = [];
     // Fence renderer/native entrypoints synchronously, then drain trusted work.
-    const resources = connectedHost ? [workshopBridge, contentBridge, accountBridge, signInDialog, connectedHost] : [contentBridge, nativeLibrary, accountBridge, signInDialog, accountRuntime, communityCatalogueTransport];
+    const resources = connectedHost ? [ordinaryBridge, workshopBridge, contentBridge, accountBridge, signInDialog, connectedHost] : [contentBridge, nativeLibrary, accountBridge, signInDialog, accountRuntime, communityCatalogueTransport];
     for (const resource of resources) {
       try { tasks.push(resource?.dispose()); } catch { log("error", "main.communityDisposeFailed", "Community shutdown could not be confirmed."); }
     }
@@ -90,7 +90,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
       title: desktopBrand.name, width: 1440, height: 900, minWidth: 1024, minHeight: 640,
       autoHideMenuBar: true, show: false, paintWhenInitiallyHidden: false, backgroundColor: "#101D20",
       icon: loadDesktopIcon(appRoot, nativeImage, desktopBrand.channel),
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(connectedHost?.asyncCustody===true?["--erafield-account-event-presentation"]:[]), ...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...((typeof accountRuntime.accountStatus==="function"||typeof accountRuntime.readPresentationDetails==="function")&&typeof accountRuntime.renameAccount==="function"?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(connectedHost?.workshopContentOnly===true?["--erafield-workshop-content-only"]:[]), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
+      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, ...(accountRuntime ? { preload: path.join(__dirname, "erafieldAccountStatusPreload.cjs"), additionalArguments: [...(connectedHost?.asyncCustody===true?["--erafield-account-event-presentation"]:[]), ...(lifecycleEnabled ? ["--erafield-account-lifecycle"] : []), ...((typeof accountRuntime.accountStatus==="function"||typeof accountRuntime.readPresentationDetails==="function")&&typeof accountRuntime.renameAccount==="function"?["--erafield-account-management"]:[]), ...(["rememberSession","restoreRememberedSession","forgetRememberedSession"].every(k=>typeof accountRuntime[k]==="function")?["--erafield-remembered-session"]:[]), ...(nativeWorkshop?["--erafield-workshop-lifecycle"]:[]),...(connectedHost?.ordinaryWorkshop?["--erafield-ordinary-workshop"]:[]), ...(nativeWorkshop?.savedScenarios===true?["--erafield-saved-scenarios"]:[]), ...(nativeWorkshop?.staff?["--erafield-staff-moderation"]:[]), ...(contentEnabled ? ["--erafield-connected-content"] : []), ...(connectedHost?.workshopContentOnly===true?["--erafield-workshop-content-only"]:[]), ...(nativeLibrary ? ["--erafield-native-library-content"] : []), ...(nativeLibrary?.outbound && ["list","prepare","act"].every(k=>typeof nativeLibrary.outbound[k]==="function") ? ["--erafield-native-outbound-content"] : [])] } : {}) },
     });
     try {
       installRendererNetworkPolicy(win.webContents.session, networkPolicy);
@@ -122,6 +122,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
         accountBridge = installAccountStatusBridge({ ipcMain, webContents: win.webContents, runtime: accountRuntime, openSignIn: signInDialog?.open ?? null });
       }
       if(nativeWorkshop)workshopBridge=installWorkshopBridge({ipcMain,webContents:win.webContents,accountRuntime,...nativeWorkshop});
+      if(connectedHost?.ordinaryWorkshop){const w=connectedHost.ordinaryWorkshop;ordinaryBridge=installOrdinaryBridge({ipcMain,webContents:win.webContents,parent:win,dialog,accountRuntime,workshop:w,readFile:w.readFile,decodeFile:w.decodeFile,normalizeMetadata:w.normalizeMetadata});}
       if (contentEnabled) contentBridge = installContentBridge({ ipcMain, webContents: win.webContents, parent: win, dialog, content: communityContent, accountRuntime, nativeLibrary, workshopContentOnly:connectedHost?.workshopContentOnly===true });
       revokeMicrophone = installPrivateMicrophone(win, { origin, dialog, systemPreferences });
       attachEditingMenu(win, Menu);
@@ -217,6 +218,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
           } else ({ createNativeAccountSignInDialog: createAccountSignInDialog } = await import("./erafieldAccountSignInDialog.mjs"));
         }
         if(nativeWorkshop)({installNativeWorkshopLifecycleBridge:installWorkshopBridge}=await import("./erafieldNativeWorkshopLifecycleBridge.mjs"));
+        if(connectedHost?.ordinaryWorkshop)({installOrdinaryWorkshopBridge:installOrdinaryBridge}=await import("./erafieldOrdinaryWorkshopBridge.mjs"));
         if (contentEnabled) ({ installNativeContentBridge: installContentBridge } = await import("./erafieldNativeContentBridge.mjs"));
         const { httpServer, erafieldNetworkPolicy } = await import(pathToFileURL(path.join(appRoot, "server", "server.js")).href);
         networkPolicy = erafieldNetworkPolicy;
@@ -225,13 +227,15 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
       prepareWindow: async paths => {
         // Profile lock, geography, server initialization and exact listener
         // ownership have all succeeded. No capability is inferred from that.
+        if(connectedHost?.ordinaryWorkshop){if(quitting||communityDisposed)return;connectedHost.ordinaryWorkshop.prepare();}
         if (!contentEnabled || typeof createCommunityLibrary !== "function" || quitting || communityDisposed) return;
         pendingLibrary = Promise.resolve().then(async () => {
           let candidate;
           try {
             if (quitting || communityDisposed) return;
             candidate = await createCommunityLibrary({ paths, content: communityContent, accountRuntime });
-            if (!candidate || !["installDefault","restoreDefault","dispose"].every(k => typeof candidate[k] === "function")) throw Error("Native library capability unavailable.");
+            const libraryMethods = connectedHost?.workshopContentOnly === true ? ["installDefault","dispose"] : ["installDefault","restoreDefault","dispose"];
+            if (!candidate || !libraryMethods.every(k => typeof candidate[k] === "function")) throw Error("Native library capability unavailable.");
             if (quitting || communityDisposed) { const late = candidate; candidate = null; await late.dispose(); }
             else nativeLibrary = candidate;
           } catch {

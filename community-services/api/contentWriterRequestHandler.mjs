@@ -9,7 +9,7 @@ const json=(v,status=200,extra={})=>Response.json(v,{status,headers:{...base,...
 const err=(status,code,extra)=>json({error:{code}},status,extra);
 const known=Object.freeze({
  SESSION_INVALID:401,INVALID_CONTENT_METADATA:400,INVALID_CONTENT_TARGET:400,INVALID_CONTENT_BYTES:400,
- INVALID_BODY:400,BODY_LIMIT:413,LENGTH_REQUIRED:411,UNSUPPORTED_MEDIA_TYPE:415,
+ INVALID_SCENARIO_FILE:400,INVALID_BODY:400,BODY_LIMIT:413,LENGTH_REQUIRED:411,UNSUPPORTED_MEDIA_TYPE:415,
  RESERVATION_NOT_FOUND:404,CLOUD_REVISION_NOT_FOUND:404,NOT_OWNER:404,
  PACKAGE_IDENTITY_MISMATCH:409,CLOUD_INTEGRITY_MISMATCH:409,CLOUD_RESERVATION_MISMATCH:409,
  RESERVATION_CHANGED:409,RESERVATION_INACTIVE:409,CLOUD_RESERVATION_EXPIRED:409,
@@ -73,12 +73,14 @@ export function createContentWriterRequestHandler({origin,writer}={}){
     let value;try{value=strictJson(bytes,16384,'BODY_LIMIT');}catch{throw Object.assign(Error('INVALID_BODY'),{code:'INVALID_BODY'});}
     return json(await (kind==='workshop'?writer.reserveWorkshop(token,value,r.signal):writer.reserveCloud(token,value,r.signal)));
    }
-   check(r.headers.get('content-type')==='application/zip','UNSUPPORTED_MEDIA_TYPE');
+   const media=r.headers.get('content-type');
+   check(media==='application/zip'||kind==='workshop'&&media==='application/json','UNSUPPORTED_MEDIA_TYPE');
    const n=contentLength(r,target.limit);
    // Owner-scoped reservation and exact expected length before allocating
    // upload storage; finalization repeats session and reservation checks.
    const expected=await writer.expect(token,kind,id,r.signal);
    check(size(expected?.bytes)&&expected.bytes===n,kind==='workshop'?'PACKAGE_IDENTITY_MISMATCH':'CLOUD_INTEGRITY_MISMATCH');
+   check(media===(expected.mediaType??'application/zip'),'UNSUPPORTED_MEDIA_TYPE');
    const bytes=await body(r,n);
    return json(await (kind==='workshop'?writer.finalizeWorkshop(token,id,bytes,r.signal):writer.finalizeCloud(token,id,bytes,r.signal)));
   }catch(e){

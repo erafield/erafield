@@ -24,6 +24,17 @@ export async function inspectScenarioPublicationDependencyPlan(input,db){
  const archive=await inspectScenarioPackagePublicationDependencies(input);
  return Object.freeze({plan:await resolveArchive(archive,db),media:archive.media,regionProjection:archive.regionProjection,publicationInventory:archive.publicationInventory});
 }
+// Embedded/default only: no registry queries and no fake database adapter.
+export async function inspectSupportedScenarioPublicationDependencyPlan(input){
+ const archive=await inspectScenarioPackagePublicationDependencies(input),d=archive.dependencies;
+ if(d.tiled.length||d.unsupported.length)throw Error('UNSUPPORTED_NATIVE_DEPENDENCY');
+ return Object.freeze({plan:finishPlan(archive,[]),media:archive.media,regionProjection:archive.regionProjection,publicationInventory:archive.publicationInventory});
+}
+function finishPlan(archive,results){
+ const {defaultSlots,unsupported}=archive.dependencies;
+ const plan=Object.freeze({schema:'erafield-scenario-dependency-plan/1',packageSha256:archive.sha256,packageBytes:archive.bytes,defaults:Object.freeze(defaultSlots.map(slot=>Object.freeze({slot,status:'unresolved-runtime-default'}))),tiled:Object.freeze(results),unsupported,registryMatches:results.filter(x=>x.asset).length,dependenciesVerified:false,admissionAllowed:false});
+ return Object.freeze({...plan,planSha256:hash(plan)});
+}
 async function resolveArchive(archive,db){
  const {defaultSlots,tiled,unsupported}=archive.dependencies;
  return db.transaction(async tx=>{
@@ -47,7 +58,6 @@ async function resolveArchive(archive,db){
    }
    results.push(Object.freeze({requirement:item,status:record?'registry-match':'unresolved',asset:record}));
   }
-  const plan=Object.freeze({schema:'erafield-scenario-dependency-plan/1',packageSha256:archive.sha256,packageBytes:archive.bytes,defaults:Object.freeze(defaultSlots.map(slot=>Object.freeze({slot,status:'unresolved-runtime-default'}))),tiled:Object.freeze(results),unsupported,registryMatches:results.filter(x=>x.asset).length,dependenciesVerified:false,admissionAllowed:false});
-  return Object.freeze({...plan,planSha256:hash(plan)});
+  return finishPlan(archive,results);
  });
 }

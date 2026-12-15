@@ -1,7 +1,7 @@
 // Private, fresh diagnostic. Not a stored binding or admission decision.
 import {createHash} from 'node:crypto';
 import {normalizeRuntimeDefaultProfile} from './runtimeDefaultProfile.mjs';
-import {inspectScenarioNativeMapDependencyPlan,inspectScenarioRegionDependencyPlan,inspectScenarioPublicationDependencyPlan} from './scenarioDependencyResolver.mjs';
+import {inspectScenarioNativeMapDependencyPlan,inspectScenarioRegionDependencyPlan,inspectScenarioPublicationDependencyPlan,inspectSupportedScenarioPublicationDependencyPlan} from './scenarioDependencyResolver.mjs';
 import {createLocalDependencyContentVerifier,createLocalDependencyRegionVerifier,getLocalRegionCatalogProjection} from './localDependencyBytes.mjs';
 import {compareVerifiedRegionIdentity} from '../validation/nativeMapIdentity.mjs';
 const slots=['cities','countries','regions'];
@@ -14,10 +14,13 @@ export async function inspectRuntimeRegionDependencyEvidence(input,db,profileInp
 export async function inspectRuntimePublicationEvidence(input,db,profileInput,paths,options){
  return inspect(input,db,profileInput,paths,options,true,true);
 }
-async function inspect(input,db,profileInput,paths,options,includeRegionCatalog,includePublicationInventory=false){
+export async function inspectSupportedRuntimePublicationEvidence(input,profileInput,paths,options){
+ return inspect(input,null,profileInput,paths,options,true,true,true);
+}
+async function inspect(input,db,profileInput,paths,options,includeRegionCatalog,includePublicationInventory=false,supportedOnly=false){
  const {profile,profileSha256}=normalizeRuntimeDefaultProfile(profileInput);
  const verify=includeRegionCatalog?createLocalDependencyRegionVerifier(paths,options):createLocalDependencyContentVerifier(paths,options);
- const {plan:base,media,regionProjection,publicationInventory}=await (includePublicationInventory?inspectScenarioPublicationDependencyPlan(input,db):includeRegionCatalog?inspectScenarioRegionDependencyPlan(input,db):inspectScenarioNativeMapDependencyPlan(input,db));
+ const {plan:base,media,regionProjection,publicationInventory}=await (supportedOnly?inspectSupportedScenarioPublicationDependencyPlan(input):includePublicationInventory?inspectScenarioPublicationDependencyPlan(input,db):includeRegionCatalog?inspectScenarioRegionDependencyPlan(input,db):inspectScenarioNativeMapDependencyPlan(input,db));
  const defaults=[];
  for(const d of base.defaults){
   const r=profile.slots[d.slot];if(!r)throw Error('UNPROFILED_DEFAULT');

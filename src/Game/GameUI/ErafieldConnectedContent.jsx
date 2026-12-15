@@ -4,7 +4,10 @@ import {isErafieldAccountController} from "../../runtime/erafieldAccountControll
 import {formatCommunityBytes} from "../../runtime/erafieldCommunityWorkbench.js";
 import {createWebWorkshopArchiveClient} from "../../runtime/erafieldWebWorkshopArchive.js";
 import {saveBlobToDisk} from "../../runtime/saveFile.js";
+import {refreshLibraryCatalog} from "../../runtime/library.js";
+import {refreshNativeCommunityImport} from "../../runtime/erafieldCommunityLibrary.js";
 
+import {ordinaryWorkshopBridge} from "../../runtime/erafieldOrdinaryWorkshop.js";
 const bridge=()=>{
  if(!PRIVATE_DESKTOP_BUILD||typeof window==="undefined"||window.location.origin!=="http://127.0.0.1:4180")return null;
  const v=window.erafieldConnectedContent;
@@ -17,24 +20,26 @@ const nativeLibraryBridge=()=>{
  const v=window.erafieldNativeLibraryContent;
  return v&&typeof v.installWorkshop==="function"&&(Object.keys(v).length===1&&!hasCloudContent()||Object.keys(v).length===2&&hasCloudContent()&&typeof v.restoreCloud==="function")?v:null;
 };
-export const hasNativeLibraryContent=()=>!!nativeLibraryBridge();
+export const hasNativeLibraryContent=()=>!!nativeLibraryBridge()||!!ordinaryWorkshopBridge();
 const messages=Object.freeze({
  downloaded:"Archive saved. No local scenario or campaign was changed.",
  installed:"Scenario installed. Open the Scenario Atlas to play it.",
  restored:"A separate campaign was restored. Open the Cabinet to play it.",
  dependency_mismatch:"This local scenario does not match the saved version.",
- native_community_review_required:"This content has not passed the required local admission review.",
+ native_community_review_required:"This scenario hasn't been approved for download.",
+ review_required:"This scenario hasn't been approved for download.",
+ outcome_unknown:"Couldn't confirm the import. Check your library before trying again.",
  native_community_binding_required:"Install the exact Workshop scenario version first.",
  native_community_binding_changed:"The installed scenario has been edited. It no longer matches the original version.",
  native_community_binding_mismatch:"The installed scenario does not match the saved dependency.",
  native_community_pending_turn:"Finish or resolve the pending turn first.",
  native_community_selection_required:"A valid existing library selection is required for a separate, inactive import.",
- native_community_profile_lost:"The native profile is no longer available for this operation.",
- download_requested:"Verified archive sent to the browser download manager.",
+ native_community_profile_lost:"Couldn't access your local game data.",
+ download_requested:"Download started.",
  cancelled:"Download cancelled.",
  selection_changed:"The selection changed. Refresh and try again.",
  session_changed:"The account changed. Refresh the cloud list.",
- session_invalid:"Account verification is required again.",
+ session_invalid:"Please sign in again.",
  sign_in_required:"Sign in and verify your account first.",
  account_incomplete:"Complete your account profile and verify your email.",
  selection_required:"Refresh the cloud list before downloading.",
@@ -43,19 +48,19 @@ const messages=Object.freeze({
  unavailable:"Archive unavailable or destination could not be created."
 });
 function useOperation(){
- const active=useRef(false),mounted=useRef(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+ const active=useRef(false),mounted=useRef(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[lastPhase,setLastPhase]=useState(null);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
- async function run(fn,receive){
+ async function run(fn,receive,localKind=null){
   if(active.current)return;
-  active.current=true;setBusy(true);setNotice("");
-  try{const r=await fn();if(mounted.current){if(r?.phase==="available"&&receive)receive(r);else setNotice(r?.replayed&&r.phase==="installed"?"This exact scenario version is already installed.":r?.replayed&&r.phase==="restored"?"The previously restored campaign was preserved.":messages[r?.phase]??messages.unavailable);}}
+  active.current=true;setBusy(true);setNotice("");setLastPhase(null);
+  try{const r=await fn();const refresh=await refreshNativeCommunityImport(localKind,r,()=>refreshLibraryCatalog({force:true}));if(mounted.current){setLastPhase(r?.phase??null);if(r?.phase==="available"&&receive)receive(r);else setNotice(refresh==="read_failed"&&(r?.phase==="installed"||r?.phase==="restored")?"Saved locally. Refresh your library to see it.":r?.replayed&&r.phase==="installed"?"This exact scenario version is already installed.":r?.replayed&&r.phase==="restored"?"The previously restored campaign was preserved.":messages[r?.phase]??messages.unavailable);}}
   catch{if(mounted.current)setNotice(messages.unavailable);}
   finally{active.current=false;if(mounted.current)setBusy(false);}
  }
- return {busy,notice,run};
+ return {busy,notice,run,lastPhase};
 }
-export function WorkshopArchiveDownload({row}){
- const api=bridge(),library=nativeLibraryBridge(),web=typeof window!=="undefined"&&[true,"1"].includes(import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB)&&["https://erafield.net","https://staging.erafield.net"].includes(window.location.origin),{busy,notice,run}=useOperation();
+export function WorkshopArchiveDownload({row,onOpenScenarios}){
+ const api=bridge(),library=nativeLibraryBridge(),ordinary=ordinaryWorkshopBridge(),web=typeof window!=="undefined"&&[true,"1"].includes(import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB)&&["https://erafield.net","https://staging.erafield.net"].includes(window.location.origin),{busy,notice,run,lastPhase}=useOperation();
  const activeClient=useRef(null);
  useEffect(()=>()=>{activeClient.current?.dispose();activeClient.current=null;},[]);
  async function download(){
@@ -71,12 +76,14 @@ export function WorkshopArchiveDownload({row}){
    return {phase:"download_requested"};
   }finally{if(activeClient.current===client)activeClient.current=null;client.dispose();}
  }
- if(!api&&!web)return <p className="ef-caption">Scenario downloads are not configured.</p>;
+ if(ordinary){const target={scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes,sha256:row.sha256,mediaType:row.mediaType};const available=typeof target.sha256==="string"&&["application/json","application/zip"].includes(target.mediaType);return <>{available?<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>ordinary.install(target),null,"install")}>{busy?"Working...":"Install scenario"}</button>:<p className="ef-caption">Refresh Workshop to obtain the current scenario file.</p>}<p className="ef-caption">Existing scenarios and campaigns remain unchanged.</p>{notice&&<p role="status" className="ef-caption">{notice}</p>}{lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Scenario Atlas</button>}</>;}
+ if(!api&&!web)return <p className="ef-caption">Online downloads aren't available yet.</p>;
  return <>
-  {library&&<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>library.installWorkshop({scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes}))}>Install exact version</button>}
-  <button type="button" className="ef-button" data-variant={library?undefined:"primary"} disabled={busy} onClick={()=>void run(download)}>{busy?"Checking archive...":"Download scenario archive"}</button>
-  <p className="ef-caption">{library?"Install a separate local scenario without changing the existing selection, or save a verified ZIP.":"Save a verified ZIP file. Import remains a separate local operation."}</p>
+  {library&&<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>library.installWorkshop({scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes}),null,"install")}>Install scenario</button>}
+  <button type="button" className="ef-button" data-variant={library?undefined:"primary"} disabled={busy} onClick={()=>void run(download)}>{busy?"Working...":"Download scenario archive"}</button>
+  <p className="ef-caption">{library?"Existing scenarios and campaigns remain unchanged.":"Save a ZIP file to import later."}</p>
   {notice&&<p role="status" className="ef-caption">{notice}</p>}
+  {lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Scenario Atlas</button>}
  </>;
 }
 const empty=Object.freeze({phase:"not_checked"});
@@ -97,7 +104,7 @@ export function CloudArchiveDownload({controller}){
    {selected.revisions.length===0?<p className="ef-caption">No retained cloud revisions.</p>:<div className="ef-community-section">{selected.revisions.slice(page*50,(page+1)*50).map(r=><div key={r.revisionId} className="ef-panel">
     <strong>{r.head?"Current revision":"Retained revision"}</strong>
     <p className="ef-caption">Campaign {r.campaignId.slice(0,8)} · {r.revisionId.slice(0,8)} · {formatCommunityBytes(r.bytes)}</p>
-    {library&&<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>library.restoreCloud(r.revisionId))}>Restore separate campaign</button>}
+    {library&&<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>library.restoreCloud(r.revisionId),null,"restore")}>Restore separate campaign</button>}
     <button type="button" className="ef-button" disabled={busy} onClick={()=>void run(()=>api.downloadCloud(r.revisionId))}>Save private archive</button>
    </div>)}</div>}
    {selected.revisions.length>50&&<div><button type="button" className="ef-button" disabled={busy||page===0} onClick={()=>setPage(p=>p-1)}>Previous</button><button type="button" className="ef-button" disabled={busy||(page+1)*50>=selected.revisions.length} onClick={()=>setPage(p=>p+1)}>Next</button></div>}

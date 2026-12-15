@@ -1,6 +1,6 @@
 // Read-only local QA byte verifier. The path map is trusted operator
 // configuration, never derived from an archive, URL or client-supplied path.
-import {open,lstat} from 'node:fs/promises';
+import {open,lstat,realpath} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {strictJson,strictLocalRegionJson,LOCAL_REGION_JSON_LIMITS} from '../validation/scenarioManifest.mjs';
@@ -46,9 +46,15 @@ function createVerifier(paths,{maxTotalBytes=500_000_000}={},content){
    charged+=a.bytes;
    let file;
    try{
-    const entry=await lstat(p);if(!entry.isFile()||entry.isSymbolicLink())return result(a,'not-regular-file');
+    const entry=await lstat(p,{bigint:true});if(!entry.isFile()||entry.isSymbolicLink())return result(a,'not-regular-file');
+    // Lexical exclusions in the production profile are not sufficient for
+    // an ancestor symlink/junction or a replaced path. Read only the exact
+    // configured canonical file, and recheck its identity before returning.
+    if(path.normalize(p)!==p||path.relative(p,await realpath(p))!=='')return result(a,'noncanonical-path');
+    const same=(x,y)=>x.isFile()&&y.isFile()&&x.dev===y.dev&&x.ino===y.ino&&x.size===y.size&&x.mtimeNs===y.mtimeNs&&x.ctimeNs===y.ctimeNs;
     file=await open(p,'r');const before=await file.stat({bigint:true});
-    if(!before.isFile()||before.size!==BigInt(a.bytes))return result(a,'size-mismatch');
+    if(!same(entry,before))return result(a,'changed-during-read');
+    if(before.size!==BigInt(a.bytes))return result(a,'size-mismatch');
     const hash=createHash('sha256'),buf=Buffer.alloc(262144),header=Buffer.alloc(127);
     const palette=a.kind==='palette-json'&&a.bytes<=1_000_000?Buffer.alloc(a.bytes):null;
     const isMap=a.kind==='pmtiles'||a.kind==='tiled-map';
@@ -68,8 +74,8 @@ function createVerifier(paths,{maxTotalBytes=500_000_000}={},content){
      if(regionBytes)part.copy(regionBytes,offset);
      offset+=bytesRead;
     }
-    const after=await file.stat({bigint:true});
-    if(after.size!==before.size||after.mtimeNs!==before.mtimeNs||after.ctimeNs!==before.ctimeNs||after.ino!==before.ino||after.dev!==before.dev)return result(a,'changed-during-read');
+    const after=await file.stat({bigint:true}),atPath=await lstat(p,{bigint:true});
+    if(!same(before,after)||!same(after,atPath)||atPath.isSymbolicLink()||path.relative(p,await realpath(p))!=='')return result(a,'changed-during-read');
     if(hash.digest('hex')!==a.sha256)return result(a,'hash-mismatch');
     if(isMap){
      if(a.bytes<127||!validPmtilesHeader(header,before.size))return result(a,'format-rejected');

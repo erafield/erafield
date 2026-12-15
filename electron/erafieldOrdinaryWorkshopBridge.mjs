@@ -12,7 +12,7 @@ export function installOrdinaryWorkshopBridge({ipcMain,webContents,parent,dialog
  if(!methods.every(k=>typeof workshop?.[k==="chooseFile"?"capture":k==="chooseScenario"?"capture":k==="pending"?"list":k]==="function")||![readFile,decodeFile,normalizeMetadata].every(f=>typeof f==="function"))throw Error("INVALID_ORDINARY_WORKSHOP_BRIDGE");
  let closed=false,loading=false,generation=0,busy=false,source=null,uncertain=null;
  const valid=e=>{try{return !closed&&!loading&&!webContents.isDestroyed()&&e.sender===webContents&&e.senderFrame===webContents.mainFrame&&e.senderFrame.url==="http://127.0.0.1:4180/";}catch{return false;}};
- const changed=()=>{generation++;source=null;uncertain=null;},start=()=>{loading=true;changed();},stop=()=>{loading=false;changed();};
+ const changed=()=>{generation++;source=null;uncertain=null;workshop.cancelWaiting?.();},start=()=>{loading=true;changed();},stop=()=>{loading=false;changed();};
  const unsubscribe=accountRuntime.subscribeSessionChange(changed);
  const registered=[];
  async function run(e,args,kind){

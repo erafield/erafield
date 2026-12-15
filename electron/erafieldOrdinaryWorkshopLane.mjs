@@ -6,8 +6,10 @@ export const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0
 const digest=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v),size=v=>Number.isSafeInteger(v)&&v>0&&v<=50_000_000,media=v=>["application/json","application/zip"].includes(v);
 export const validTarget=v=>exact(v,["scenarioId","versionId","packageBytes","sha256","mediaType"])&&uuid(v.scenarioId)&&uuid(v.versionId)&&size(v.packageBytes)&&digest(v.sha256)&&media(v.mediaType);
 const hash=b=>createHash("sha256").update(b).digest("hex"),phase=p=>Object.freeze({phase:p}),live=f=>{try{return f()===true;}catch{return false;}};
-const phases=new Set(["unavailable","busy","invalid_input","not_available","selection_changed","session_changed","session_invalid","sign_in_required","account_incomplete","journal_unavailable","outcome_unknown","reconciliation_required","rejected","committed","reserved","not_found","reserve_required","terminal","staged"]);
+const phases=new Set(["unavailable","busy","wait_expired","invalid_input","not_available","selection_changed","session_changed","session_invalid","sign_in_required","account_incomplete","journal_unavailable","outcome_unknown","reconciliation_required","rejected","committed","reserved","not_found","reserve_required","terminal","staged"]);
 const opShape=v=>exact(v,["requestId","phase","terminal"])&&uuid(v.requestId)&&phases.has(v.phase)&&typeof v.terminal==="boolean";
+const foreground=kind=>["publish","retry","check"].includes(kind);
+const validCancel=(kind,c)=>foreground(kind)?c instanceof SharedArrayBuffer&&c.byteLength===4&&[0,1].includes(Atomics.load(new Int32Array(c),0)):c===null;
 const bounded=v=>{try{return Buffer.byteLength(JSON.stringify(v))<=16384;}catch{return false;}};
 const metadata=v=>exact(v,["requestId","scenarioId","expectedVersionId","title","description","sha256","bytes","mediaType","categories","tags","rightsAcknowledged"])&&uuid(v.requestId)&&size(v.bytes)&&digest(v.sha256)&&media(v.mediaType)&&bounded(v);
 const traceStages=new Set(["transport_entered","route_rejected","capacity_busy","request_invoked","request_created","response_received","response_accepted","transport_failed"]),traceCodes=new Set(["NOT_FOUND","SESSION_INVALID","COMMUNITY_UNAVAILABLE","CONTENT_WRITER_BUSY","WRITE_RECONCILIATION_REQUIRED","INVALID_CONTENT_TARGET","NOT_OWNER","ACCOUNT_INACTIVE","PUBLISHING_RESTRICTED","INVALID_BODY","INVALID_REQUEST","METHOD_NOT_ALLOWED","ORIGIN_NOT_ALLOWED","UNRECOGNIZED"]);
@@ -24,7 +26,7 @@ export function createOrdinaryWorkshopHost({ownerEpoch,assertCurrent,timeoutMs=1
  if(!/^[a-f0-9]{32}$/.test(ownerEpoch)||typeof assertCurrent!=="function"||!Number.isSafeInteger(timeoutMs)||timeoutMs<100||timeoutMs>300000)throw Error("INVALID_WORKSHOP_LANE");
  const {port1,port2}=new MessageChannel();let issued=false,closed=false,pending=null,seq=0;
  const current=()=>!closed&&live(assertCurrent);
- function close(){if(closed)return;closed=true;const p=pending;pending=null;if(p){clearTimeout(p.timer);p.resolve(phase(["publish","retry"].includes(p.kind)?"outcome_unknown":"unavailable"));}port1.close();port2.close();}
+ function close(){if(closed)return;closed=true;const p=pending;pending=null;if(p){if(p.cancel)Atomics.store(p.cancel,0,1);clearTimeout(p.timer);p.resolve(phase(["publish","retry"].includes(p.kind)?"outcome_unknown":"unavailable"));}port1.close();port2.close();}
  port1.on("message",m=>{const p=pending;if(!p||!exact(m,["ownerEpoch","id","value"])||m.ownerEpoch!==ownerEpoch||m.id!==p.id){close();return;}const v=validateResult(m.value,p);if(!v){close();return;}pending=null;clearTimeout(p.timer);p.resolve(current()&&live(p.fence)?v:phase(["publish","retry"].includes(p.kind)?"outcome_unknown":"selection_changed"));});
  port1.on("messageerror",close);port1.on("close",close);
  function call(kind,input,bytes,fence){
@@ -32,15 +34,16 @@ export function createOrdinaryWorkshopHost({ownerEpoch,assertCurrent,timeoutMs=1
   const transfer=bytes===null?null:bytes instanceof Uint8Array?new Uint8Array(bytes).buffer:null;
   if(!valid(kind,input,transfer)||bytes!==null&&transfer===null)return Promise.resolve(phase("invalid_input"));
   if(seq>=0x7ffffffe){close();return Promise.resolve(phase("unavailable"));}
-  const id=++seq;return new Promise(resolve=>{pending={id,kind,input,fence,resolve,timer:setTimeout(close,timeoutMs)};try{port1.postMessage({ownerEpoch,id,kind,input,bytes:transfer},transfer?[transfer]:[]);}catch{close();}});
+  const id=++seq,cancel=foreground(kind)?new Int32Array(new SharedArrayBuffer(4)):null;return new Promise(resolve=>{pending={id,kind,input,fence,resolve,cancel,timer:setTimeout(close,timeoutMs)};try{port1.postMessage({ownerEpoch,id,kind,input,bytes:transfer,cancel:cancel?.buffer??null},transfer?[transfer]:[]);}catch{close();}});
  }
- return Object.freeze({transfer(){if(issued||closed)throw Error("WORKSHOP_LANE_CLOSED");issued=true;return {port:port2,transferList:[port2]};},fetch:(v,f)=>call("fetch",v,null,f),list:(owner,f)=>call("list",owner,null,f),publish:(ownerId,metadata,bytes,f)=>call("publish",{ownerId,metadata},bytes,f),retry:(ownerId,requestId,f)=>call("retry",{ownerId,requestId},null,f),check:(ownerId,requestId,f)=>call("check",{ownerId,requestId},null,f),dispose:close});
+ return Object.freeze({transfer(){if(issued||closed)throw Error("WORKSHOP_LANE_CLOSED");issued=true;return {port:port2,transferList:[port2]};},fetch:(v,f)=>call("fetch",v,null,f),list:(owner,f)=>call("list",owner,null,f),publish:(ownerId,metadata,bytes,f)=>call("publish",{ownerId,metadata},bytes,f),retry:(ownerId,requestId,f)=>call("retry",{ownerId,requestId},null,f),check:(ownerId,requestId,f)=>call("check",{ownerId,requestId},null,f),cancelWaiting(){if(!closed&&pending?.cancel)try{Atomics.store(pending.cancel,0,1);port1.postMessage({ownerEpoch,kind:"cancelWaiting",id:pending.id});}catch{close();}},dispose:close});
 }
-export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,assertCustody,canWrite,canList=canWrite}){
- if(!(port instanceof MessagePort)||!/^[a-f0-9]{32}$/.test(ownerEpoch)||![getAccountState,assertCustody,canWrite,canList].every(f=>typeof f==="function")||!["stageWorkshop","takeArchive","stageUpload","listOperations","reserve","upload","reconcile","checkAttempt"].every(k=>typeof content?.[k]==="function"))throw Error("INVALID_WORKSHOP_LANE");
- let closed=false,busy=false,privateBusy=false,last=0;
+export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,assertCustody,canWrite,canList=canWrite,waitForWrite=null}){
+ if(!(port instanceof MessagePort)||!/^[a-f0-9]{32}$/.test(ownerEpoch)||![getAccountState,assertCustody,canWrite,canList].every(f=>typeof f==="function")||waitForWrite!==null&&typeof waitForWrite!=="function"||!["stageWorkshop","takeArchive","stageUpload","listOperations","reserve","upload","reconcile","checkAttempt"].every(k=>typeof content?.[k]==="function"))throw Error("INVALID_WORKSHOP_LANE");
+ let closed=false,busy=false,privateBusy=false,last=0,waiting=null;
  const owns=()=>!closed&&live(assertCustody);
- function close(){if(closed)return;closed=true;port.close();}
+ function cancelWaiting(){waiting?.abort();}
+ function close(){if(closed)return;closed=true;cancelWaiting();port.close();}
  const project=r=>phase(phases.has(r?.phase)?r.phase:"unavailable");
  async function run(m){
   if(!owns())return phase("unavailable");
@@ -50,8 +53,18 @@ export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,a
    if(!owns()||!v||!Buffer.isBuffer(v.bytes)||v.bytes.length!==m.input.packageBytes||hash(v.bytes)!==m.input.sha256||v.receipt?.sha256!==m.input.sha256)return phase("selection_changed");
    return {phase:"verified_bytes",bytes:new Uint8Array(v.bytes).buffer};
   }
-  const owner=m.kind==="list"?m.input:m.input.ownerId,selected=getAccountState(),current=()=>owns()&&live(m.kind==="list"?canList:canWrite)&&getAccountState()===selected;
+  const owner=m.kind==="list"?m.input:m.input.ownerId,selected=getAccountState(),cancel=m.cancel===null?null:new Int32Array(m.cancel),sameOwner=()=>owns()&&(!cancel||Atomics.load(cancel,0)===0)&&getAccountState()===selected,current=()=>sameOwner()&&live(m.kind==="list"?canList:canWrite);
   if(selected?.phase!=="verified"||selected.account?.accountId!==owner)return phase("sign_in_required");
+  if(cancel&&Atomics.load(cancel,0)!==0)return phase("session_changed");
+  if(m.kind!=="list"&&waitForWrite){
+   // This is the one foreground slot, not a second mutation or an automatic retry.
+   // Cancellation is effective only before admission, never an in-flight write.
+   const controller=new AbortController();waiting=controller;let admitted;
+   try{admitted=await waitForWrite({signal:controller.signal,current:sameOwner});}
+   finally{if(waiting===controller)waiting=null;}
+   if(controller.signal.aborted||!sameOwner())return phase("session_changed");
+   if(admitted!=="admitted")return phase(["busy","wait_expired","session_changed"].includes(admitted)?admitted:"unavailable");
+  }
   if(!current())return phase("busy");
   const list=async()=>{const r=await content.listOperations();return current()?r:phase("session_changed");};
   const r=await list();if(r.phase!=="available")return project(r);
@@ -83,10 +96,11 @@ export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,a
  }
  port.on("message",m=>{
   if(closed)return;
-  if(busy||!exact(m,["ownerEpoch","id","kind","input","bytes"])||m.ownerEpoch!==ownerEpoch||m.id!==last+1||!Number.isSafeInteger(m.id)||!valid(m.kind,m.input,m.bytes)){close();return;}
+  if(exact(m,["ownerEpoch","kind","id"])&&m.ownerEpoch===ownerEpoch&&m.kind==="cancelWaiting"&&m.id===last&&last>0){if(busy)cancelWaiting();return;}
+  if(busy||!exact(m,["ownerEpoch","id","kind","input","bytes","cancel"])||m.ownerEpoch!==ownerEpoch||m.id!==last+1||!Number.isSafeInteger(m.id)||!valid(m.kind,m.input,m.bytes)||!validCancel(m.kind,m.cancel)){close();return;}
   last=m.id;busy=true;privateBusy=m.kind!=="fetch"&&m.kind!=="list";void (async()=>{let value;try{value=await run(m);}catch{value=phase(["publish","retry"].includes(m.kind)?"outcome_unknown":"unavailable");}finally{busy=false;privateBusy=false;}
    if(!closed)try{port.postMessage({ownerEpoch,id:m.id,value},value.bytes instanceof ArrayBuffer?[value.bytes]:[]);}catch{close();}
   })();
  });port.on("messageerror",close);port.on("close",close);
- return Object.freeze({dispose:close,isMutationBusy:()=>privateBusy});
+ return Object.freeze({dispose:close,cancelWaiting,isMutationBusy:()=>privateBusy});
 }

@@ -49,17 +49,22 @@ export function createNativeLifecycleProjection(){
   }
   if(v.phase==="reconnecting"){
    const name=bound&&v.lifecycleGeneration===bound.generation?bound.username:null;
+   if(bound)bound.security=null;
    return current=neutral(v.phase,v.persistence,v.activity,name);
   }
   if(v.lifecycleGeneration<=fencedGeneration)return fail(v.lifecycleGeneration);
   const a=v.account;
   if(bound&&bound.accountId!==a.accountId)return fail(v.lifecycleGeneration);
-  if(!bound)bound={generation:v.lifecycleGeneration,accountId:a.accountId,epoch:randomBytes(16).toString("hex"),username:null};
+  if(!bound)bound={generation:v.lifecycleGeneration,accountId:a.accountId,epoch:randomBytes(16).toString("hex"),username:null,security:null,securityEpoch:null};
   // Unknown metadata does not become an invented name. A verified incomplete
   // account never exposes a previously known username or account details.
   bound.username=v.username;
+  // Separate opaque authority identity from presentation identity. Rotation,
+  // assurance change and reconnect invalidate private operations without exposing native generations.
+  const security=JSON.stringify([v.credentialGeneration,a.emailVerified,a.profileComplete,a.mfaSatisfied,v.username]);
+  if(bound.security!==security){bound.security=security;bound.securityEpoch=randomBytes(16).toString("hex");}
   const assurance=Object.freeze({emailVerified:a.emailVerified,profileComplete:a.profileComplete,mfaSatisfied:a.mfaSatisfied,...(v.username!==null?{username:v.username}:{})});
-  return current=Object.freeze({phase:"verified",assurance,presentationEpoch:v.username!==null?bound.epoch:null,displayName:v.username,persistence:v.persistence,activity:v.activity});
+  return current=Object.freeze({phase:"verified",assurance,presentationEpoch:v.username!==null?bound.epoch:null,securityEpoch:bound.securityEpoch,displayName:v.username,persistence:v.persistence,activity:v.activity});
  }
  return Object.freeze({accept,getSnapshot:()=>current,clear:()=>fail(null)});
 }

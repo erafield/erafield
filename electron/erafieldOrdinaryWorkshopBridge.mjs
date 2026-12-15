@@ -3,7 +3,7 @@ import {randomUUID} from "node:crypto";
 import {validTarget,uuid} from "./erafieldOrdinaryWorkshopLane.mjs";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const phase=p=>Object.freeze({phase:p});
-const methods=["install","chooseFile","chooseScenario","publish","pending","retry"];
+const methods=["install","chooseFile","chooseScenario","publish","pending","retry","check"];
 export const ordinaryChannels=Object.freeze(Object.fromEntries(methods.map(k=>[k,"erafield:ordinary-workshop:"+k])));
 const local=v=>typeof v==="string"&&v.length<=256&&/^[a-z0-9][a-z0-9-]*$/.test(v);
 const text=(v,n)=>typeof v==="string"&&[...v].length<=n;
@@ -42,6 +42,12 @@ export function installOrdinaryWorkshopBridge({ipcMain,webContents,parent,dialog
     if(!privateCurrent()||source!==s)return phase("selection_changed");if(consent.response!==1)return phase("cancelled");
     uncertain=m.requestId;const r=await workshop.publish(owner,m,s.bytes,privateCurrent);
     if(!privateCurrent())return phase("outcome_unknown");if(r.phase==="committed"){source=null;uncertain=null;}return r;
+   }
+   if(kind==="check"){
+    if(!uuid(args[0]))return phase("invalid_input");
+    const listed=await workshop.list(owner,privateCurrent);if(!privateCurrent()||listed.phase!=="available"||!listed.operations.some(x=>x.requestId===args[0]&&!x.terminal))return phase("not_found");
+    const r=await workshop.check(owner,args[0],privateCurrent);if(!privateCurrent())return phase("session_changed");
+    if(r.phase==="committed"){source=null;uncertain=null;}return r;
    }
    if(kind==="retry"){
     if(!uuid(args[0]))return phase("invalid_input");

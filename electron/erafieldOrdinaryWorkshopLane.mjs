@@ -10,9 +10,12 @@ const phases=new Set(["unavailable","busy","invalid_input","not_available","sele
 const opShape=v=>exact(v,["requestId","phase","terminal"])&&uuid(v.requestId)&&phases.has(v.phase)&&typeof v.terminal==="boolean";
 const bounded=v=>{try{return Buffer.byteLength(JSON.stringify(v))<=16384;}catch{return false;}};
 const metadata=v=>exact(v,["requestId","scenarioId","expectedVersionId","title","description","sha256","bytes","mediaType","categories","tags","rightsAcknowledged"])&&uuid(v.requestId)&&size(v.bytes)&&digest(v.sha256)&&media(v.mediaType)&&bounded(v);
-const valid=(kind,input,bytes)=>kind==="fetch"?validTarget(input)&&bytes===null:kind==="list"?uuid(input)&&bytes===null:kind==="retry"?exact(input,["ownerId","requestId"])&&uuid(input.ownerId)&&uuid(input.requestId)&&bytes===null:kind==="publish"&&exact(input,["ownerId","metadata"])&&uuid(input.ownerId)&&metadata(input.metadata)&&bytes instanceof ArrayBuffer&&bytes.byteLength===input.metadata.bytes;
+const traceStages=new Set(["transport_entered","route_rejected","capacity_busy","request_invoked","request_created","response_received","response_accepted","transport_failed"]),traceCodes=new Set(["NOT_FOUND","SESSION_INVALID","COMMUNITY_UNAVAILABLE","CONTENT_WRITER_BUSY","WRITE_RECONCILIATION_REQUIRED","INVALID_CONTENT_TARGET","NOT_OWNER","ACCOUNT_INACTIVE","PUBLISHING_RESTRICTED","INVALID_BODY","INVALID_REQUEST","METHOD_NOT_ALLOWED","ORIGIN_NOT_ALLOWED","UNRECOGNIZED"]);
+const validTrace=v=>Array.isArray(v)&&v.length<=12&&v.every(x=>exact(x,['stage','status','code'])&&traceStages.has(x.stage)&&(x.status===null||Number.isInteger(x.status)&&x.status>=100&&x.status<=599)&&(x.code===null||traceCodes.has(x.code)));
+const valid=(kind,input,bytes)=>kind==="fetch"?validTarget(input)&&bytes===null:kind==="list"?uuid(input)&&bytes===null:["retry","check"].includes(kind)?exact(input,["ownerId","requestId"])&&uuid(input.ownerId)&&uuid(input.requestId)&&bytes===null:kind==="publish"&&exact(input,["ownerId","metadata"])&&uuid(input.ownerId)&&metadata(input.metadata)&&bytes instanceof ArrayBuffer&&bytes.byteLength===input.metadata.bytes;
 function validateResult(v,p){
  if(exact(v,["phase"])&&phases.has(v.phase))return phase(v.phase);
+ if(p.kind==="check"&&exact(v,["phase","trace"])&&phases.has(v.phase)&&validTrace(v.trace))return v;
  if(p.kind==="fetch"&&exact(v,["phase","bytes"])&&v.phase==="verified_bytes"&&v.bytes instanceof ArrayBuffer&&v.bytes.byteLength===p.input.packageBytes&&hash(Buffer.from(v.bytes))===p.input.sha256)return {phase:v.phase,bytes:Buffer.from(v.bytes)};
  if(p.kind==="list"&&exact(v,["phase","operations"])&&v.phase==="available"&&Array.isArray(v.operations)&&v.operations.length<=128&&v.operations.every(opShape)&&new Set(v.operations.map(x=>x.requestId)).size===v.operations.length)return v;
  return null;
@@ -31,10 +34,10 @@ export function createOrdinaryWorkshopHost({ownerEpoch,assertCurrent,timeoutMs=1
   if(seq>=0x7ffffffe){close();return Promise.resolve(phase("unavailable"));}
   const id=++seq;return new Promise(resolve=>{pending={id,kind,input,fence,resolve,timer:setTimeout(close,timeoutMs)};try{port1.postMessage({ownerEpoch,id,kind,input,bytes:transfer},transfer?[transfer]:[]);}catch{close();}});
  }
- return Object.freeze({transfer(){if(issued||closed)throw Error("WORKSHOP_LANE_CLOSED");issued=true;return {port:port2,transferList:[port2]};},fetch:(v,f)=>call("fetch",v,null,f),list:(owner,f)=>call("list",owner,null,f),publish:(ownerId,metadata,bytes,f)=>call("publish",{ownerId,metadata},bytes,f),retry:(ownerId,requestId,f)=>call("retry",{ownerId,requestId},null,f),dispose:close});
+ return Object.freeze({transfer(){if(issued||closed)throw Error("WORKSHOP_LANE_CLOSED");issued=true;return {port:port2,transferList:[port2]};},fetch:(v,f)=>call("fetch",v,null,f),list:(owner,f)=>call("list",owner,null,f),publish:(ownerId,metadata,bytes,f)=>call("publish",{ownerId,metadata},bytes,f),retry:(ownerId,requestId,f)=>call("retry",{ownerId,requestId},null,f),check:(ownerId,requestId,f)=>call("check",{ownerId,requestId},null,f),dispose:close});
 }
 export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,assertCustody,canWrite}){
- if(!(port instanceof MessagePort)||!/^[a-f0-9]{32}$/.test(ownerEpoch)||![getAccountState,assertCustody,canWrite].every(f=>typeof f==="function")||!["stageWorkshop","takeArchive","stageUpload","listOperations","reserve","upload","reconcile"].every(k=>typeof content?.[k]==="function"))throw Error("INVALID_WORKSHOP_LANE");
+ if(!(port instanceof MessagePort)||!/^[a-f0-9]{32}$/.test(ownerEpoch)||![getAccountState,assertCustody,canWrite].every(f=>typeof f==="function")||!["stageWorkshop","takeArchive","stageUpload","listOperations","reserve","upload","reconcile","checkAttempt"].every(k=>typeof content?.[k]==="function"))throw Error("INVALID_WORKSHOP_LANE");
  let closed=false,busy=false,privateBusy=false,last=0;
  const owns=()=>!closed&&live(assertCustody);
  function close(){if(closed)return;closed=true;port.close();}
@@ -54,6 +57,11 @@ export function serveOrdinaryWorkshop({port,ownerEpoch,content,getAccountState,a
   const r=await list();if(r.phase!=="available")return project(r);
   const pending=r.operations.filter(x=>!x.terminal);
   if(m.kind==="list")return {phase:"available",operations:r.operations.map(x=>({requestId:x.requestId,phase:phases.has(x.phase)?x.phase:"unavailable",terminal:x.terminal}))};
+  if(m.kind==="check"){
+   const id=m.input.requestId;if(!pending.some(x=>x.requestId===id))return phase("not_found");
+   const checked=await content.checkAttempt(id);if(!current())return phase("session_changed");
+   const result=project(checked);return validTrace(checked?.trace)?{phase:result.phase,trace:checked.trace}:result;
+  }
   let id;
   if(m.kind==="publish"){
    if(pending.length)return phase("reconciliation_required");

@@ -37,7 +37,7 @@ if(process.isMainFrame){
  }
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-ordinary-workshop")){
   const invoke=(k,...args)=>ipcRenderer.invoke("erafield:ordinary-workshop:"+k,...args);
-  contextBridge.exposeInMainWorld("erafieldOrdinaryWorkshop",Object.freeze({install:v=>invoke("install",v),chooseFile:()=>invoke("chooseFile"),chooseScenario:id=>invoke("chooseScenario",id),publish:v=>invoke("publish",v),pending:()=>invoke("pending"),retry:id=>invoke("retry",id)}));
+  contextBridge.exposeInMainWorld("erafieldOrdinaryWorkshop",Object.freeze({install:v=>invoke("install",v),chooseFile:()=>invoke("chooseFile"),chooseScenario:id=>invoke("chooseScenario",id),publish:v=>invoke("publish",v),pending:()=>invoke("pending"),retry:id=>invoke("retry",id),check:id=>invoke("check",id)}));
  }
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-connected-content")){
   contextBridge.exposeInMainWorld("erafieldConnectedContent",Object.freeze({

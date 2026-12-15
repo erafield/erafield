@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {PublishedCover} from "./ErafieldPublishedCover.jsx";
 import ErafieldWorkshopReviews from "./ErafieldWorkshopReviews.jsx";
 import {WorkshopVersionActivity} from "./ErafieldWorkshopLifecycle.jsx";
 import {WorkshopArchiveDownload,hasNativeLibraryContent} from "./ErafieldConnectedContent.jsx";
@@ -15,7 +16,7 @@ function Cover({row}){
  const cover=row.presentation?.cover;
  if(cover)return <div className="ef-discovery-cover" data-artwork="true"><img src={"data:image/png;base64,"+cover.base64} alt={"Cover for "+row.title} width={cover.width} height={cover.height}/></div>;
  // Neutral local fallback: display only the actual scenario date, when known.
- return <div className="ef-discovery-cover" aria-label="No cover artwork available">
+ return <PublishedCover row={row} className="ef-discovery-cover">
   <svg aria-hidden="true" viewBox="0 0 320 140" preserveAspectRatio="xMidYMid slice">
    <g fill="none" stroke="currentColor" opacity=".22" strokeWidth="1">
     <circle cx="160" cy="70" r="52"/><circle cx="160" cy="70" r="39"/>
@@ -23,7 +24,7 @@ function Cover({row}){
    </g>
   </svg>
   <span>{row.presentation?.startDate?formatGameDateReadable(row.presentation.startDate,"YYYY"):row.categories.map(categoryName).join(" / ")||"Scenario"}</span>
- </div>;
+ </PublishedCover>;
 }
 function Rating({row}){
  return <span className="ef-discovery-rating">{row.ratingCount>0&&row.averageRating!==null?<><span aria-hidden="true">★ </span>{row.averageRating.toFixed(1)} <span className="ef-caption">({row.ratingCount.toLocaleString("en-US")} {row.ratingCount===1?"rating":"ratings"})</span></>:"Not yet rated"}</span>;

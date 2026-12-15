@@ -1,0 +1,28 @@
+// Hosted-only image normalization. Sharp decodes a bounded static raster,
+ // strips metadata, and creates a small canonical JPEG; never a supplied URL.
+import sharp from 'sharp';
+import {createHash} from 'node:crypto';
+import {inspectOrdinaryWorkshopCover} from '../validation/zipEnvelope.mjs';
+import {parseOrdinaryScenarioJson,assertOrdinaryScenarioBundle} from '../validation/ordinaryScenarioJson.mjs';
+import {ordinaryCoverInput,COVER_INPUT_LIMIT} from '../validation/ordinaryCoverInput.mjs';
+export const COVER_LIMIT=64000;
+const sha=b=>createHash('sha256').update(b).digest('hex');
+export async function normalizeWorkshopCover(bytes){
+ if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>COVER_INPUT_LIMIT)return null;
+ try{
+  const image=sharp(bytes,{limitInputPixels:8_000_000,failOn:'error',animated:false,sequentialRead:true});
+  const m=await image.metadata();if(!['png','jpeg','webp'].includes(m.format)||!m.width||!m.height||m.width*m.height>8_000_000||(m.pages??1)!==1)return null;
+  for(const [width,quality] of [[640,82],[480,72],[320,65]]){
+   const {data,info}=await image.clone().autoOrient().resize({width,height:480,fit:'inside',withoutEnlargement:true}).flatten({background:'#142629'}).jpeg({quality,mozjpeg:true}).toBuffer({resolveWithObject:true});
+   if(data.length<=COVER_LIMIT&&info.width>0&&info.height>0)return Object.freeze({mediaType:'image/jpeg',sha256:sha(data),width:info.width,height:info.height,base64:data.toString('base64')});
+  }
+ }catch{/* malformed or unsupported artwork is not a new scenario admission gate */}
+ return null;
+}
+export async function inspectOrdinaryHostedPublication(bytes,mediaType){
+ try{if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>50_000_000||!['application/zip','application/json'].includes(mediaType))throw Error();
+ const inspected=mediaType==='application/zip'?await inspectOrdinaryWorkshopCover(bytes):null;
+ const coverInput=inspected?inspected.coverInput:ordinaryCoverInput(assertOrdinaryScenarioBundle(parseOrdinaryScenarioJson(bytes)));
+ return Object.freeze({bytes:bytes.length,sha256:sha(bytes),mediaType,cover:await normalizeWorkshopCover(coverInput)});
+ }catch{throw Object.assign(Error('INVALID_SCENARIO_FILE'),{code:'INVALID_SCENARIO_FILE'});}
+}

@@ -1,12 +1,14 @@
 // Mounted only in reviewed community-read/full production modes. Reuses the
 // existing social login/transaction guard, version-aware SQL and review ledger.
+import {createHash} from 'node:crypto';
+import {normalizeWorkshopCover} from './ordinaryWorkshopCover.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 import {createProductionBridge} from './productionBridge.mjs';
 import {contextArgs,exact,uuid,check} from './contentWriterContracts.mjs';
 import {reportData} from './authenticatedCommunityService.mjs';
 import {normalizeWorkshopReadRow,workshopReadColumns} from './postgresCommunityReadRepository.mjs';
 import {projectCommunityReadRows} from './communityReadService.mjs';
-import {actionPath,reviewsPath,actionInput,reviewQuery,actionProjection,reviewPageProjection,knownErrors,mutation} from './workshopLifecycleContract.mjs';
+import {actionPath,reviewsPath,actionInput,reviewQuery,actionProjection,reviewPageProjection,knownErrors,mutation,WORKSHOP_EDIT_BODY_LIMIT} from './workshopLifecycleContract.mjs';
 const types=['text','uuid','uuid','uuid','bigint','boolean','bigint'];
 const operations=Object.freeze({
  state:['get_current_state',['uuid','uuid'],['scenarioId','versionId']],
@@ -27,16 +29,16 @@ async function scalar(tx,name,types,values){const {rows}=await tx.query(statemen
 const json=(v,status=200,extra={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
 const err=(code,status)=>json({error:{code}},status,status===401?{'WWW-Authenticate':'Bearer'}:{});
 const bearer=v=>typeof v==='string'&&v.length<=8199&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&!/[^\x21-\x7e ]/.test(v);
-async function body(r){
+async function body(r,max=16384){
  if(r.headers.get('content-type')!=='application/json')throw Error('UNSUPPORTED_MEDIA_TYPE');
- const n=r.headers.get('content-length');if(!n||!/^[1-9][0-9]{0,4}$/.test(n)||Number(n)>16384||!r.body)throw Error('INVALID_BODY');
+ const n=r.headers.get('content-length');if(!n||!/^[1-9][0-9]{0,5}$/.test(n)||Number(n)>max||!r.body)throw Error('INVALID_BODY');
  const out=Buffer.alloc(Number(n)),reader=r.body.getReader();let at=0,complete=false;
- try{for(;;){if(r.signal.aborted)throw Error();const x=await reader.read();if(x.done)break;if(!(x.value instanceof Uint8Array)||at+x.value.length>out.length)throw Error();out.set(x.value,at);at+=x.value.length;}if(at!==out.length||r.signal.aborted)throw Error();const v=strictJson(out,16384,'INVALID_BODY');complete=true;return v;}
+ try{for(;;){if(r.signal.aborted)throw Error();const x=await reader.read();if(x.done)break;if(!(x.value instanceof Uint8Array)||at+x.value.length>out.length)throw Error();out.set(x.value,at);at+=x.value.length;}if(at!==out.length||r.signal.aborted)throw Error();const v=strictJson(out,max,'INVALID_BODY');complete=true;return v;}
  finally{if(!complete)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function createProductionWorkshopLifecycleService({origin,fallback,sessionAuthority,pool,savedScenarios=false}={}){
- check(typeof savedScenarios==='boolean'&&origin==='https://api.erafield.net'&&typeof fallback==='function'&&['resolve','currentWriteContext','isCurrent'].every(k=>typeof sessionAuthority?.[k]==='function'),'INVALID_WORKSHOP_SERVICE');
- const bridge=createProductionBridge(pool,savedScenarios?'workshopSaved':'workshop');
+export function createProductionWorkshopLifecycleService({origin,fallback,sessionAuthority,pool,savedScenarios=false,ordinaryWorkshop=false}={}){
+ check(typeof ordinaryWorkshop==='boolean'&&typeof savedScenarios==='boolean'&&origin==='https://api.erafield.net'&&typeof fallback==='function'&&['resolve','currentWriteContext','isCurrent'].every(k=>typeof sessionAuthority?.[k]==='function'),'INVALID_WORKSHOP_SERVICE');
+ const bridge=createProductionBridge(pool,ordinaryWorkshop?(savedScenarios?'workshopSavedOrdinary':'workshopOrdinary'):(savedScenarios?'workshopSaved':'workshop'));
  async function handle(r){
   if(!(r instanceof Request))return err('INVALID_REQUEST',400);
   const u=new URL(r.url),p=u.pathname;
@@ -54,7 +56,7 @@ export function createProductionWorkshopLifecycleService({origin,fallback,sessio
   try{
    if(guest)input=reviewQuery(u);
    else if(p==='/v1/me/bookmarks'){const entries=[...u.searchParams];if(entries.length>1||entries.some(([k,v])=>k!=='limit'||!(/^[1-9][0-9]?$/.test(v))||Number(v)>50))throw Error('INVALID_QUERY');for(const part of u.search.slice(1).split('&'))if(part)decodeURIComponent(part.replace(/\+/g,' '));if(entries.length)limit=Number(entries[0][1]);}
-   else {const v=await body(r);input=p===actionPath?actionInput(v):reportData(v);}
+   else {const v=await body(r,ordinaryWorkshop&&p===actionPath?WORKSHOP_EDIT_BODY_LIMIT:16384);input=p===actionPath?actionInput(v):reportData(v);if(input.operation!=='editListing'&&Number(r.headers.get('content-length'))>16384)throw Error('INVALID_BODY');}
   }catch(e){return err(e.message==='UNSUPPORTED_MEDIA_TYPE'?'UNSUPPORTED_MEDIA_TYPE':e.message==='INVALID_QUERY'?'INVALID_QUERY':'INVALID_BODY',e.message==='UNSUPPORTED_MEDIA_TYPE'?415:400);}
   try{
    if(guest){
@@ -65,6 +67,12 @@ export function createProductionWorkshopLifecycleService({origin,fallback,sessio
    if(!snapshot||r.signal.aborted)return err('SESSION_INVALID',401);
    const c=await sessionAuthority.currentWriteContext(token,snapshot);if(!c||c.accountId!==snapshot.accountId||c.governanceRevision!==snapshot.governanceRevision||r.signal.aborted)return err('SESSION_INVALID',401);
    if(p===actionPath&&input.operation==='savedScenarios'&&!savedScenarios)return err('SAVED_COLLECTION_NOT_ADMITTED',404);
+   if(p===actionPath&&['ownListing','editListing'].includes(input.operation)&&!ordinaryWorkshop)return err('OWN_PUBLICATION_NOT_FOUND',404);
+   let cover=null;
+   if(p===actionPath&&input.operation==='editListing'&&input.coverMode==='replace'){
+    const bytes=Buffer.from(input.coverBase64,'base64');if(bytes.toString('base64')!==input.coverBase64)return err('INVALID_COVER',400);
+    cover=await normalizeWorkshopCover(bytes);if(!cover)return err('INVALID_COVER',400);
+   }
    const prefix=contextArgs(c);
    let ran=false;
    const current=async()=>!r.signal.aborted&&await sessionAuthority.isCurrent(token,snapshot)===true&&!r.signal.aborted;
@@ -73,8 +81,16 @@ export function createProductionWorkshopLifecycleService({origin,fallback,sessio
    try{result=await bridge.transaction(async tx=>{
     let v;
     if(p===actionPath){
-     const [name,extra,fields]=operations[input.operation];
-     v={schemaVersion:1,operation:input.operation,result:actionProjection(await scalar(tx,name,types.concat(extra),prefix.concat(fields.map(k=>input[k]))),input)};
+     let raw;
+     if(input.operation==='ownListing')raw=await scalar(tx,'own_listing',types.concat(['uuid','uuid']),prefix.concat([input.scenarioId,input.versionId]));
+     else if(input.operation==='editListing'){
+      const {coverBase64,...meta}=input;
+      raw=await scalar(tx,'edit_listing',types.concat(['jsonb','jsonb','text']),prefix.concat([JSON.stringify(meta),JSON.stringify(cover),createHash('sha256').update(JSON.stringify(input)).digest('hex')]));
+     }else{
+      const [name,extra,fields]=operations[input.operation];
+      raw=await scalar(tx,name,types.concat(extra),prefix.concat(fields.map(k=>input[k])));
+     }
+     v={schemaVersion:1,operation:input.operation,result:actionProjection(raw,input)};
     }else if(p==='/v1/reports'){
      const reportId=await scalar(tx,'submit_report',types.concat(['uuid','uuid','uuid','uuid','text','text']),prefix.concat([input.requestId,input.scenarioId,input.versionId,input.flagId,input.category,input.explanation]));
      check(uuid(reportId),'INVALID_WORKSHOP_RESULT');v={schemaVersion:1,reportId};

@@ -3,6 +3,15 @@ import {randomUUID} from "node:crypto";
 import {validTarget,uuid} from "./erafieldOrdinaryWorkshopLane.mjs";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const phase=p=>Object.freeze({phase:p});
+// Only fixed, player-readable categories cross IPC; never a path or exception.
+const fileFailure=code=>{
+ if(code==="SCENARIO_FILE_LIMIT"||code==="TOO_LARGE")return "file_too_large";
+ if(["WORKSHOP_FILE_CHANGED","WORKSHOP_SELECTION_CHANGED"].includes(code))return "file_changed";
+ if(["JSON_VALUE_LIMIT","JSON_DEPTH_LIMIT","SCENARIO_BUNDLE_LIMIT","MANIFEST_SIZE_LIMIT","LIFTED_JSON_SIZE_LIMIT","ENTRY_SIZE_LIMIT","DECODED_SIZE_LIMIT","ENTRY_COUNT_LIMIT","COMPRESSED_SIZE_LIMIT","LICENSE_SIZE_LIMIT"].includes(code))return "file_complex";
+ return "file_invalid";
+};
+// The decoder owns actual PNG verification. Bound the IPC projection too.
+const coverPreview=v=>v&&typeof v.base64==="string"&&v.base64.length<=85336&&v.base64.length>0&&v.base64.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(v.base64)&&Number.isSafeInteger(v.width)&&v.width>0&&v.width<=1024&&Number.isSafeInteger(v.height)&&v.height>0&&v.height<=768?{base64:v.base64,width:v.width,height:v.height}:null;
 const methods=["install","chooseFile","chooseScenario","publish","pending","retry","check"];
 export const ordinaryChannels=Object.freeze(Object.fromEntries(methods.map(k=>[k,"erafield:ordinary-workshop:"+k])));
 const local=v=>typeof v==="string"&&v.length<=256&&/^[a-z0-9][a-z0-9-]*$/.test(v);
@@ -29,16 +38,16 @@ export function installOrdinaryWorkshopBridge({ipcMain,webContents,parent,dialog
     if(kind==="chooseFile"){const r=await dialog.showOpenDialog(parent,{title:"Choose a scenario",properties:["openFile"],filters:[{name:"Scenario files",extensions:["zip","json"]}]});if(!privateCurrent())return phase("session_changed");if(r.canceled||r.filePaths.length!==1)return phase("cancelled");source=null;captured=await readFile(r.filePaths[0],privateCurrent);}
     else{if(!local(args[0]))return phase("invalid_input");source=null;captured=await workshop.capture(args[0],privateCurrent);}
     if(!privateCurrent()||!captured||!Buffer.isBuffer(captured.bytes))return phase("selection_changed");
-    const {bundle}=await decodeFile(captured.bytes,captured.mediaType);
+    const {bundle,preview}=await decodeFile(captured.bytes,captured.mediaType);
     if(!privateCurrent())return phase("session_changed");
     const title=typeof bundle.scenario.name==="string"?bundle.scenario.name.slice(0,512):"Untitled scenario";
-    source={...captured,sourceId:randomUUID(),title};return {phase:"selected",sourceId:source.sourceId,title,packageBytes:source.bytes.length,mediaType:source.mediaType};
+    source={...captured,sourceId:randomUUID(),title};const cover=coverPreview(preview);return {phase:"selected",sourceId:source.sourceId,title,packageBytes:source.bytes.length,mediaType:source.mediaType,...(cover?{coverPreview:cover}:{})};
    }
    if(kind==="publish"){
     if(uncertain)return phase("reconciliation_required");
     const v=args[0],s=source;if(!input(v)||!s||v.sourceId!==s.sourceId)return phase("invalid_input");
     const {sourceId,...fields}=v,m=normalizeMetadata({requestId:randomUUID(),...fields,sha256:s.sha256,bytes:s.bytes.length,mediaType:s.mediaType});
-    const consent=await dialog.showMessageBox(parent,{type:"question",title:"Publish scenario",message:v.scenarioId?"Publish a new version of this listing?":"Publish this scenario to the public Workshop?",detail:m.title+"\n"+m.bytes.toLocaleString("en-US")+" bytes\nOnly share content you have permission to distribute.",buttons:["Cancel","Publish"],defaultId:0,cancelId:0,noLink:true});
+    const consent=await dialog.showMessageBox(parent,{type:"question",title:"Publish scenario",message:v.scenarioId?"Publish an update to this scenario?":"Share this scenario publicly?",detail:m.title+"\n"+m.bytes.toLocaleString("en-US")+" bytes\nOther players will be able to download and play it. Only share content you have permission to share.",buttons:["Cancel","Publish"],defaultId:0,cancelId:0,noLink:true});
     if(!privateCurrent()||source!==s)return phase("selection_changed");if(consent.response!==1)return phase("cancelled");
     uncertain=m.requestId;const r=await workshop.publish(owner,m,s.bytes,privateCurrent);
     if(!privateCurrent())return phase("outcome_unknown");if(r.phase==="committed"){source=null;uncertain=null;}return r;
@@ -52,12 +61,12 @@ export function installOrdinaryWorkshopBridge({ipcMain,webContents,parent,dialog
    if(kind==="retry"){
     if(!uuid(args[0]))return phase("invalid_input");
     const listed=await workshop.list(owner,privateCurrent);if(!privateCurrent()||listed.phase!=="available"||!listed.operations.some(x=>x.requestId===args[0]&&!x.terminal))return phase("not_found");
-    const consent=await dialog.showMessageBox(parent,{type:"question",title:"Recover publication",message:"Check and resume the same publication?",detail:"The existing request and captured bytes will be reused. No new listing or version will be created by the retry.",buttons:["Cancel","Resume"],defaultId:0,cancelId:0,noLink:true});
+    const consent=await dialog.showMessageBox(parent,{type:"question",title:"Resume upload",message:"Resume your unfinished upload?",detail:"We will continue your previous upload using the same file. This will not create a duplicate scenario or version.",buttons:["Cancel","Resume"],defaultId:0,cancelId:0,noLink:true});
     if(!privateCurrent())return phase("session_changed");if(consent.response!==1)return phase("cancelled");
     uncertain=args[0];const r=await workshop.retry(owner,args[0],privateCurrent);if(!privateCurrent())return phase("outcome_unknown");if(r.phase==="committed"){source=null;uncertain=null;}return r;
    }
    return phase("invalid_input");
-  }catch{return phase("unavailable");}finally{busy=false;}
+  }catch(e){if(kind==="chooseFile"||kind==="chooseScenario"){source=null;return phase(privateCurrent()?fileFailure(e?.code):"session_changed");}return phase("unavailable");}finally{busy=false;}
  }
  function dispose(){if(closed)return;closed=true;changed();unsubscribe();for(const ch of registered)ipcMain.removeHandler(ch);webContents.removeListener("did-start-loading",start);webContents.removeListener("did-stop-loading",stop);webContents.removeListener("destroyed",dispose);webContents.removeListener("render-process-gone",dispose);}
  try{for(const k of methods){const ch=ordinaryChannels[k];ipcMain.handle(ch,(e,...args)=>run(e,args,k));registered.push(ch);}webContents.on("did-start-loading",start);webContents.on("did-stop-loading",stop);webContents.once("destroyed",dispose);webContents.once("render-process-gone",dispose);return Object.freeze({dispose});}catch(e){dispose();throw e;}

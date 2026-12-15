@@ -16,6 +16,7 @@ import {projectRegionCatalogIdentity} from './nativeMapIdentity.mjs';
 import {collectPublicationInventory} from './scenarioPublicationInventory.mjs';
 import {collectScenarioPresentation,PRESENTATION_COVER_LIMIT} from './scenarioPresentation.mjs';
 import {parseOrdinaryScenarioJson,assertOrdinaryScenarioBundle} from './ordinaryScenarioJson.mjs';
+import {ordinaryCoverInput,COVER_INPUT_LIMIT} from './ordinaryCoverInput.mjs';
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 function assert(condition, code) { if (!condition) fail(code); }
@@ -163,7 +164,7 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
     }
     if(includePresentation){
       // Capture only the bounded possible lifted cover, never the map assets.
-      for(const r of records)if(r.kind==='file'&&['assets/cover-image.bin','assets/cover/cover-image.bin'].includes(r.name)&&r.decodedBytes<=PRESENTATION_COVER_LIMIT)captured.set(r.name,Buffer.alloc(r.decodedBytes));
+      for(const r of records)if(r.kind==='file'&&['assets/cover-image.bin','assets/cover/cover-image.bin'].includes(r.name)&&r.decodedBytes<=(ordinary?COVER_INPUT_LIMIT:PRESENTATION_COVER_LIMIT))captured.set(r.name,Buffer.alloc(r.decodedBytes));
     }
     for(const r of records) {
       // Include directories: empty stored directory data must also match CRC.
@@ -189,7 +190,7 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
     if(ordinary){
       const b=parseOrdinaryScenarioJson(captured.get('scenario.json'));
       assertOrdinaryScenarioBundle(b,inventory.entries);
-      return Object.freeze({bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),entries:inventory.entries,decodedBytes:inventory.declaredDecodedBytes});
+      return Object.freeze({bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),entries:inventory.entries,decodedBytes:inventory.declaredDecodedBytes,...(includePresentation?{coverInput:ordinaryCoverInput(b,captured)}:{})});
     }
     const structure=cloud?inspectCloudSaveManifest(captured,strictJson,{includePresentation:checkManifest==='cloud-save-presentation'}):checkManifest?inspectScenarioManifest(captured.get('scenario.json'),captured.get('LICENSE.txt'),inventory.entries,['json-content','dependencies','media','native-media','native-references','native-institution-references','native-resolver-input','pmtiles-directories','pmtiles-tile-compression','pmtiles-tile-content','native-maps','native-map-dependencies'].includes(checkManifest)?captured:undefined):undefined;
     const dependencies=(checkManifest==='dependencies'||checkManifest==='native-map-dependencies')?collectScenarioDependencyRequirements(strictJson(captured.get('scenario.json'))):undefined;
@@ -214,6 +215,8 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
 
 export const inspectZipEnvelope=input=>inspectEnvelope(input,false);
 export const inspectOrdinaryWorkshopZip=input=>inspectEnvelope(input,'ordinary-workshop');
+// Server-only call site consumes the extracted raster bytes; default inspection remains unchanged.
+export const inspectOrdinaryWorkshopCover=input=>inspectEnvelope(input,'ordinary-workshop',false,false,true);
 // Same immutable snapshot and full CRC validation; never trusts a separate manifest.
 export const inspectScenarioPackageStructure=input=>inspectEnvelope(input,true);
 

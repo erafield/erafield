@@ -126,6 +126,13 @@ test("Overview reuses existing asset, bundle, community, music and language auth
   assert.match(designer,/onClick=\{\(\)=>attemptNavigation\((?:async )?\(\)=>\{if\((?:await )?discardBaselineScratch\(\)\)latestMapOpen\.current\(\);\}\)\}/);
   assert.match(drawer,/designerBaselineInputRef.current/);
 });
+test("erafield hides legacy suggestion entry points without hiding exports",()=>{
+ assert.match(drawer,/communityCard=\{!PRIVATE_BUILD && drawerScenario \? \(/);
+ assert.match(drawer,/onSuggestChanges=\{!PRIVATE_BUILD && drawerScenario\?\.hubOrigin/);
+ assert.match(designer,/\{communityCard&&<fieldset[^>]*>\{communityCard\}<\/fieldset>\}/);
+ assert.match(designer,/className=\{communityCard\?"oh-ad-overview-grid":"oh-ad-sharing-grid"\}/);
+ assert.match(designer,/href=\{SCENARIO_LICENSE_URL\}/);
+});
 test("both editors use the same starting-condition controls and keep funding distinct",()=>{
   const shared=read("./ScenarioStartingConditions.jsx");
   assert.match(drawer,/<ScenarioStartingConditions formState=\{formState\}/);

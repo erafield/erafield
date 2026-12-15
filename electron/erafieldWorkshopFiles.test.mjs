@@ -8,6 +8,23 @@ if(process.argv.length===2){
  const profile=fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()),"erafield-ordinary-workshop-"));
  try{for(const d of ["data","assets","seed"])fs.mkdirSync(path.join(profile,d));const env=Object.fromEntries(["SystemRoot","WINDIR","PATH","PATHEXT","TEMP","TMP","SystemDrive","COMSPEC"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));const out=execFileSync(process.execPath,[fileURLToPath(import.meta.url),profile],{env:{...env,OH_DATA_DIR:path.join(profile,"data"),OH_ASSETS_DIR:path.join(profile,"assets"),OH_BUILT_IN_SEED_DIR:path.join(profile,"seed")},encoding:"utf8",timeout:120000,maxBuffer:1000000});const result=JSON.parse(out);assert.equal(result.passed,18);assert.equal(result.geographicAdmission,false);assert.equal(result.reviewCredentials,false);assert.deepEqual(result.regionCounts,[2,500]);}finally{fs.rmSync(profile,{recursive:true,force:true});}
  });
+
+ test("large lifted regions use the existing region budget only for the canonical slot and path",async()=>{
+  const {createWorkshopFileDecoder}=await imp("electron/erafieldWorkshopFiles.mjs"),{inspectOrdinaryWorkshopZip}=await imp("community-services/validation/zipEnvelope.mjs"),{parseOrdinaryScenarioJson}=await imp("community-services/validation/ordinaryScenarioJson.mjs"),{strictLiftedRegionJson}=await imp("community-services/validation/scenarioManifest.mjs"),{zipBundle}=await imp("src/runtime/bundleZip.js");
+  const decode=createWorkshopFileDecoder({inspectZip:inspectOrdinaryWorkshopZip,parseJson:parseOrdinaryScenarioJson,parseRegionJson:strictLiftedRegionJson});
+  const region={type:"FeatureCollection",features:[{type:"Feature",properties:{},geometry:{type:"Polygon",coordinates:[Array.from({length:340000},()=>[0,0])]}}]},payload=JSON.stringify(region);
+  assert.throws(()=>parseOrdinaryScenarioJson(Buffer.from(payload)),/JSON_VALUE_LIMIT/);
+  const fixture=async(slot,file,alias=false,body=payload)=>{
+   const d={mode:"file",file,format:"json",fileName:"regions.geojson"},bundle={schema:"open-historia-scenario-bundle/2",scenario:{name:"QA"},data:{},assets:{[slot]:d,...(alias?{flags:d}:{})}};
+   return Buffer.from(await (await zipBundle({"scenario.json":JSON.stringify(bundle),[file]:body})).arrayBuffer());
+  };
+  for(const file of ["assets/regions.geojson","assets/regionsGeojson/regions.geojson"]){
+   const b=await fixture("regionsGeojson",file);const result=await decode(b,"application/zip");assert.equal(result.bundle.assets.regionsGeojson.data.features[0].geometry.coordinates[0].length,340000);
+  }
+  for(const [slot,file,alias] of [["flags","assets/regions.geojson",false],["regionsGeojson","assets/other.geojson",false],["regionsGeojson","assets/regions.geojson",true]])await assert.rejects(decode(await fixture(slot,file,alias),"application/zip"),/JSON_VALUE_LIMIT/);
+  await assert.rejects(decode(await fixture("regionsGeojson","assets/regions.geojson",false,'{"__proto__":{}}'),"application/zip"),/UNSAFE_JSON_KEY/);
+  await assert.rejects(decode(await fixture("regionsGeojson","assets/regions.geojson",false,'{"type":1,"type":2}'),"application/zip"),/DUPLICATE_JSON_KEY/);
+ });
 }else{
  const temp=process.argv[2],data=path.join(temp,"data");assert.match(path.basename(temp),/^erafield-ordinary-workshop-[A-Za-z0-9]+$/);assert.equal(fs.realpathSync(temp),temp);assert.equal(fs.realpathSync(path.dirname(temp)),fs.realpathSync(tmpdir()));assert.equal(process.env.OH_DATA_DIR,data);globalThis.fetch=()=>{throw Error("QA_NETWORK_FORBIDDEN");};assert.equal((await imp("server/dataDir.js")).DATA_DIR,data);
  const store=await imp("server/libraryStore.js"),codec=await imp("src/runtime/bundleZip.js"),files=await imp("src/runtime/bundleFiles.js"),zip=await imp("community-services/validation/zipEnvelope.mjs"),manifest=await imp("community-services/validation/scenarioManifest.mjs"),{nativeInstallRequestId}=await imp("community-services/client/nativeContentOperations.mjs"),{createWorkshopFileDecoder,readWorkshopFile,encodeWorkshopFile}=await imp("electron/erafieldWorkshopFiles.mjs"),{OWNER_SCHEMA}=await imp("server/ownerMigration.js");
@@ -22,7 +39,8 @@ if(process.argv.length===2){
  const moon={type:"FeatureCollection",features:[feature("moon-north","Luna",{type:"MultiPolygon",coordinates:[[ring(0,0)],[ring(10,10)]]}),feature("moon-south","Selene",{type:"Polygon",coordinates:[ring(2,2)]})]};
  base.assets={...base.assets,regionsGeojson:{mode:"embedded",fileName:"regions.geojson",data:moon}};
  delete base.license;delete base.hubOrigin;
- const decode=createWorkshopFileDecoder({inspectZip:zip.inspectZipEnvelope,parseJson:manifest.strictJson});
+ const {parseOrdinaryScenarioJson}=await imp("community-services/validation/ordinaryScenarioJson.mjs");
+ const decode=createWorkshopFileDecoder({inspectZip:zip.inspectOrdinaryWorkshopZip,parseJson:parseOrdinaryScenarioJson,parseRegionJson:manifest.strictLiftedRegionJson});
  let current=true,custody=true,gate=null;
  const owner=store.createNativeCommunityStorageOwner({root:data,profileId,assertExclusiveProfile:x=>custody&&x.root===data&&x.profileId===profileId,workshopOnly:true,ordinaryWorkshop:true,decodeWorkshopFile:async(...a)=>{if(gate)await gate;return decode(...a);},encodeWorkshopFile,installRequestId:nativeInstallRequestId});
  const target=(bytes,mediaType,versionId=randomUUID())=>({scenarioId,versionId,packageBytes:bytes.length,sha256:sha(bytes),mediaType});

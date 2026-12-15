@@ -1,7 +1,7 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "e1ce4ff0fc93db3baaca031b0cb156889b19dc1159ffba3319271607ff51a7f7",
+  "sourceClosureInventory": "8c25cccdd4665dd842bd691a32115b5056f4b02f25ab6be6b2f8e9dd33859cf0",
   "rows": [
     {
       "path": "api/accountManagementContract.mjs",
@@ -33,15 +33,15 @@
     },
     {
       "path": "api/nativeLifecycleRoutePolicy.mjs",
-      "bytes": 1688,
-      "sha256": "9b4d84a00ef71c3fd2475f628dd001fcf1b88980e4197a223e59f53d993ed294",
+      "bytes": 1815,
+      "sha256": "739c68c7014be68d101da291f098c0ee908d55e77a385fb8b7e9bc8381e7488e",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "api/ordinaryWorkshopContracts.mjs",
-      "bytes": 2662,
-      "sha256": "7c4538c3a3e78f145b91a035b1a9d80eef5c30b43cda5c450d5395677cbdd0ad",
+      "bytes": 2947,
+      "sha256": "af789603718684f391783865d800b8df8880d0e5e65fb2e86d2c76d809d532be",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -68,8 +68,8 @@
     },
     {
       "path": "api/workshopLifecycleContract.mjs",
-      "bytes": 8449,
-      "sha256": "0ebeb01b77afcf036398f9e802e693d1115790374c25978abf9cef8773b25966",
+      "bytes": 10427,
+      "sha256": "6b8dfc77fbec0184abbbf0e27aca4be0c224319568361e5162be7ecba2658b38",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -89,8 +89,8 @@
     },
     {
       "path": "client/alphaPlayerSessionRuntime.mjs",
-      "bytes": 70839,
-      "sha256": "31c26fdf51eb514388e4a9007b2c56f67f587b19b2565a6e46125280c24ea171",
+      "bytes": 70855,
+      "sha256": "95f09f15aa3a5a4b59139775f11b67e0c026edb347d92e45a96ad0c4ec330b51",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -124,8 +124,8 @@
     },
     {
       "path": "client/connectedContentTransport.mjs",
-      "bytes": 12717,
-      "sha256": "515696f443775628af00c3936c96690fbeaf3317583905101d8c6d8a4d697b5c",
+      "bytes": 12734,
+      "sha256": "91a418cf9543f5d212e705ed91d9432acb800618e496dfb72507590c0dc83991",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -243,8 +243,8 @@
     },
     {
       "path": "client/workshopLifecycleClient.mjs",
-      "bytes": 7501,
-      "sha256": "6ac15f785c67b841f08158fe42a9d0f77d213cef86dc7fe46e730626020af902",
+      "bytes": 7792,
+      "sha256": "94e8e34d6b163c8f3ab37b88ef3a3bc4018f10ddbc0743c63c0de505c53c4b77",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -4520,15 +4520,15 @@
     },
     {
       "path": "package-lock.json",
-      "bytes": 11115,
-      "sha256": "adc27d44afb9b377e3d8bb7a3a93481d80d084bc309782a650589e8e3efa8b58",
+      "bytes": 30043,
+      "sha256": "ec4746f3d26f840abbfa740ddd65f3bd4d24f383bf0246e27594d4e59f53c848",
       "source": "service",
       "stagedTo": "evidence"
     },
     {
       "path": "package.json",
-      "bytes": 415,
-      "sha256": "83beb3f548c0d3e4ffff96fadf51d3429bdce4976ca8e6ec410ffdc7e57fdb79",
+      "bytes": 438,
+      "sha256": "b49eee564a2ae49655a0896dbcf48a515dfb4e014082828895a5695c1e805e40",
       "source": "service",
       "stagedTo": "evidence"
     },
@@ -4564,6 +4564,13 @@
       "path": "validation/nativeMapIdentity.mjs",
       "bytes": 9514,
       "sha256": "d4f37c94003bbf163d5abce9579c68f77a4149719e8c7f355c9cca1e259638a6",
+      "source": "service",
+      "stagedTo": "trusted-runtime"
+    },
+    {
+      "path": "validation/ordinaryCoverInput.mjs",
+      "bytes": 836,
+      "sha256": "f18163d700b79e2675704e71b091531d1e8c3258ff118da9e0cea20477333a65",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -4688,8 +4695,8 @@
     },
     {
       "path": "validation/zipEnvelope.mjs",
-      "bytes": 18663,
-      "sha256": "3cee8f2aa37db424f6edf3a01195de0fbcc5b757024e29a2564e66b1fd6ac0a0",
+      "bytes": 19053,
+      "sha256": "e308dea128753edeefd8286fb1e0f56a7bb86def2585bb4c1a01867bddbd4558",
       "source": "service",
       "stagedTo": "trusted-runtime"
     }

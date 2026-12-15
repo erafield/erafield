@@ -12,8 +12,8 @@ export function getWorkshopAccountScope(controller){
  const scope=Object.freeze({phase:snapshot.phase,assurance:snapshot.assurance,presentationEpoch:snapshot.presentationEpoch,securityEpoch:snapshot.securityEpoch});scopes.set(controller,scope);return scope;
 }
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>typeof v[x]==='function');
-const readActions=new Set(['state','ownReview','ownPublications','ownVersions','savedScenarios']);
-const writeActions=new Set(['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw']);
+const readActions=new Set(['state','ownReview','ownPublications','ownVersions','ownListing','savedScenarios']);
+const writeActions=new Set(['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw','editListing']);
 const result=phase=>Object.freeze({phase});
 const valid=s=>s?.phase==='verified'&&s.assurance?.emailVerified===true&&s.assurance?.profileComplete===true;
 export const getNativeWorkshopPresentation=c=>isErafieldAccountController(c)?controllers.get(c)??null:null;
@@ -82,7 +82,7 @@ export function registerNativeWorkshopPresentation({controller,desktop=false,cur
   }catch{r=result(mut?'outcome_unknown':'unavailable');}
   finally{busy=false;}
   if(!disposed){
-   if(mut&&input.operation==='withdraw'&&['accepted','outcome_unknown'].includes(r.phase))invalidatePublications();
+   if(mut&&['withdraw','editListing'].includes(input.operation)&&['accepted','outcome_unknown'].includes(r.phase))invalidatePublications();
    if(mut&&r.phase==='outcome_unknown'){
     pending=generation===mine&&getWorkshopAccountScope(controller)===snapshot?{input,kind,snapshot,checked:false}:{input:null,kind:null,snapshot:null,checked:false};
     notice='The operation outcome is unknown. Do not submit a new request to repeat it.';
@@ -99,6 +99,7 @@ export function registerNativeWorkshopPresentation({controller,desktop=false,cur
   if(p.kind==='staff'){k='staff';v={operation:'page',kind:i.kind,afterId:null,limit:25};}
   else if(i.operation==='writeReview')v={operation:'ownReview',scenarioId:i.scenarioId};
   else if(i.operation==='reportReview'){k='reviews';v={scenarioId:i.scenarioId,versionId:i.versionId,afterId:null,limit:24};}
+  else if(i.operation==='editListing')v={operation:'ownListing',scenarioId:i.scenarioId,versionId:i.versionId};
   else if(i.operation==='withdraw')v={operation:'ownPublications',afterId:null,limit:25};
   else if(i.operation==='removeBookmark'){if(!savedScenariosEnabled){notice='Reload your saved scenarios to reconcile this removal. No automatic retry is available.';emit();return result('unavailable');}v={operation:'savedScenarios',afterId:null,limit:25};}
   else v={operation:'state',scenarioId:i.scenarioId,versionId:i.versionId};

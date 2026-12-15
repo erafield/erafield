@@ -25,6 +25,7 @@
 .oh-ad-intro { margin:0 0 1.8rem; }
 .oh-ad-intro h1 { font-size:clamp(1.65rem,3vw,2.65rem); line-height:1.12; letter-spacing:-.04em; margin:.45rem 0; overflow-wrap:anywhere; }
 .oh-ad-intro p,.oh-ad-card p,.oh-ad-placeholder p { color:var(--oh-grey-muted); line-height:1.55; margin:.35rem 0 0; }
+.oh-ad-sharing-grid { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; }
 .oh-ad-overview-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(260px,1fr); gap:1rem; align-items:start; }
 .oh-ad-stack { display:grid; gap:1rem; min-width:0; }
 .oh-ad-card { border:1px solid var(--oh-grey-border); background:var(--oh-grey-surface); border-radius:var(--ef-native-card, 14px); padding:1.15rem; min-width:0; }

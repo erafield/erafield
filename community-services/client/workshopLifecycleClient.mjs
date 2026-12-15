@@ -1,7 +1,7 @@
 // Trusted service client. Native host must admit the exact routes separately.
 // No ambient fetch, renderer token, automatic retry or alternate account authority.
 import {createAccountSessionClient} from './accountSessionClient.mjs';
-import {actionPath,reviewsPath,actionInput,reviewQuery,actionProjection,reviewPageProjection,mutation,knownErrors} from '../api/workshopLifecycleContract.mjs';
+import {actionPath,reviewsPath,actionInput,reviewQuery,actionProjection,reviewPageProjection,mutation,knownErrors,WORKSHOP_EDIT_BODY_LIMIT} from '../api/workshopLifecycleContract.mjs';
 import {exact,uuid,check} from '../api/contentWriterContracts.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 const origin='https://api.erafield.net';
@@ -35,8 +35,8 @@ async function read(r,url){
  if(declared!==null&&Number(declared)!==total)throw fail();
  return strictJson(Buffer.concat(chunks,total),max,'INVALID_WORKSHOP_RESPONSE');
 }
-export function createWorkshopLifecycleClient({getSession,request,getAccountState,savedScenarios=false}={}){
- check(typeof savedScenarios==='boolean'&&[getSession,request,getAccountState].every(f=>typeof f==='function'),'INVALID_WORKSHOP_CLIENT_CONFIGURATION');
+export function createWorkshopLifecycleClient({getSession,request,getAccountState,savedScenarios=false,ordinaryWorkshop=false}={}){
+ check(typeof ordinaryWorkshop==='boolean'&&typeof savedScenarios==='boolean'&&[getSession,request,getAccountState].every(f=>typeof f==='function'),'INVALID_WORKSHOP_CLIENT_CONFIGURATION');
  let generation=0,controller=null,busy=false;
  function invalidate(){generation++;controller?.abort();}
  async function run({path,input,guest,mut,project}){
@@ -63,7 +63,7 @@ export function createWorkshopLifecycleClient({getSession,request,getAccountStat
     headers.Authorization='Bearer '+token;
    }
    const url=origin+path,body=guest?undefined:JSON.stringify(input);
-   if(body!==undefined){const n=Buffer.byteLength(body);if(n>16384)return result('invalid_input');headers['Content-Type']='application/json';headers['Content-Length']=String(n);}
+   if(body!==undefined){const n=Buffer.byteLength(body);if(n>(ordinaryWorkshop&&input.operation==='editListing'?WORKSHOP_EDIT_BODY_LIMIT:16384))return result('invalid_input');headers['Content-Type']='application/json';headers['Content-Length']=String(n);}
    if(!current())return stale();
    const req=new Request(url,{method:guest?'GET':'POST',headers,body,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
    dispatched=true;const response=await request(req);if(!current()){await response?.body?.cancel().catch(()=>{});return stale();}
@@ -80,6 +80,7 @@ export function createWorkshopLifecycleClient({getSession,request,getAccountStat
  return Object.freeze({invalidate,
   action(v){
    let input;try{input=actionInput(v);}catch{return Promise.resolve(result('invalid_input'));}
+   if(['ownListing','editListing'].includes(input.operation)&&!ordinaryWorkshop)return Promise.resolve(result('invalid_input'));
    if(input.operation==='savedScenarios'&&!savedScenarios)return Promise.resolve(result('rejected',{code:'SAVED_COLLECTION_NOT_ADMITTED'}));
    return run({path:actionPath,input,guest:false,mut:mutation(input),project:actionResult});
   },

@@ -150,7 +150,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   if(sessionControl)sessionControls=createSessionControlClient({origin,getSession,verify:verifyAccountOnce,getState:sessionClient.getState,request:fetchImpl,assertCurrent:()=>!disposed&&mode==='ready'});
   const lifecycleState=()=>mode==='ready'&&!disposed&&!chosenOperation?sessionClient.getState():Object.freeze({phase:'unavailable',account:null});
   const lifecycleRequest=send=>raw=>{if(disposed||raw.signal.aborted||raw.headers.has('authorization')&&(mode!=='ready'||chosenOperation!==null))throw failure();return send(new Request(raw,{signal:AbortSignal.any([raw.signal,lifetime.signal])}));};
-  if(workshopRequest!==null)workshop=createWorkshopLifecycleClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(workshopRequest),savedScenarios});
+  if(workshopRequest!==null)workshop=createWorkshopLifecycleClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(workshopRequest),savedScenarios,ordinaryWorkshop});
   if(staffRequest!==null)staff=createStaffModerationClient({getSession,getAccountState:lifecycleState,request:lifecycleRequest(staffRequest)});
   // Explicit separate capability; the status-only runtime never mounts writes.
   if(contentReadRequest!==null)contentReader=createConnectedContentReader({

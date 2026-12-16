@@ -107,7 +107,7 @@ export async function createProductionCommunityRuntime({config,Pool,createClient
    if(write){
     const repository=createPostgresContentWriterRepository(pools.get('writer'),{ordinaryWorkshop});
     await repository.probe();
-    if(ordinaryWorkshop){writer=createContentWriterRequestHandler({origin,writer:createContentWriterCoordinator({repository,sessionAuthority:surfaces.sessionAuthority,publicStore:pub,privateStore:priv,ordinaryWorkshop:true,assessCloud:async()=>{throw Error('CLOUD_DISABLED');}})});}
+    if(ordinaryWorkshop){writer=createContentWriterRequestHandler({origin,ordinaryWorkshop:true,writer:createContentWriterCoordinator({repository,sessionAuthority:surfaces.sessionAuthority,publicStore:pub,privateStore:priv,ordinaryWorkshop:true,assessCloud:async()=>{throw Error('CLOUD_DISABLED');}})});}
     else{const dependency=createProductionBridge(pools.get('dependency'),'dependency');await dependency.probe();
     const inspectWorkshop=createWorkshopAdmissionInspector({db:createProductionDependencyRepository(dependency),runtimeProfile:admission.runtimeProfile,paths:admission.paths,policyProfile:admission.policyProfile,expectedPolicyProfileSha256:admission.expectedPolicyProfileSha256,permanentHoldProfile:admission.permanentHoldProfile,assess:admission.assess});
     writer=createContentWriterRequestHandler({origin,writer:createContentWriterCoordinator({repository,sessionAuthority:surfaces.sessionAuthority,publicStore:pub,privateStore:priv,inspectWorkshop,assessCloud:admission.assessCloud,verifyAdmissionBinding:admission.assertCurrentBinding,prepareAdmissionBindingFence:admission.prepareCurrentBindingFence})});}

@@ -8,7 +8,7 @@ import {cloudBindingMaterial} from './admissionBinding.mjs';
 import {isWorkshopAdmissionInspector} from './workshopAdmissionInspector.mjs';
 import {check,exact,uuid,digest,size,workshopMetadata,cloudMetadata,workshopAttempt,cloudAttempt,workshopResult,cloudResult,contextArgs,dependencyProjection,workshopKeys,cloudKeys} from './contentWriterContracts.mjs';
 import {ordinaryKeys,ordinaryMetadata,ordinaryAttempt,ordinaryResult} from './ordinaryWorkshopContracts.mjs';
-import {inspectOrdinaryHostedPublication} from './ordinaryWorkshopCover.mjs';
+import {inspectOrdinaryHostedPublication,normalizeWorkshopCover} from './ordinaryWorkshopCover.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex'),jsonHash=v=>hash(JSON.stringify(v));
 const tokenShape=v=>typeof v==='string'&&v.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&! /[^A-Za-z0-9_.-]/.test(v);
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -32,7 +32,7 @@ function verifyStage(staged,receipt){
  check(staged?.receipt&&equal(staged.receipt,receipt),'CONTENT_STORAGE_INTEGRITY');
 }
 export function createContentWriterCoordinator({repository,sessionAuthority,publicStore,privateStore,inspectWorkshop,assessCloud,verifyAdmissionBinding=null,prepareAdmissionBindingFence=null,ordinaryWorkshop=false}={}){
- const keys=ordinaryWorkshop?ordinaryKeys:workshopKeys,workshopIdentity=[...keys,'ownerId','reservationId','versionId','kind'];
+ const keys=ordinaryWorkshop?[...ordinaryKeys,"coverBase64"]:workshopKeys,workshopIdentity=[...keys,'ownerId','reservationId','versionId','kind'];
  const metadata=ordinaryWorkshop?ordinaryMetadata:workshopMetadata,project=ordinaryWorkshop?ordinaryAttempt:workshopAttempt,result=ordinaryWorkshop?ordinaryResult:workshopResult;
  check(typeof ordinaryWorkshop==='boolean'&&(!ordinaryWorkshop||inspectWorkshop===undefined),'INVALID_CONTENT_WRITER_CONFIG');
  check(typeof repository?.withSession==='function'&&['resolve','isCurrent','currentWriteContext'].every(k=>typeof sessionAuthority?.[k]==='function')&&
@@ -90,6 +90,7 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
   const m=metadata(input);
   return active(async()=>{
    const auth=await session(token,signal);
+   if(ordinaryWorkshop&&Object.hasOwn(m,'coverBase64')){check(await normalizeWorkshopCover(Buffer.from(m.coverBase64,'base64'))!==null,'INVALID_CONTENT_METADATA');await current(auth);}
    return transaction(auth,async ops=>{
     const r=w(await ops.reserveWorkshop(m),auth);
     check(r.requestId===m.requestId&&immutable(r,m,keys.filter(k=>k!=='scenarioId'))&&(m.scenarioId===null?r.kind==='new':r.scenarioId===m.scenarioId),'INVALID_CONTENT_RESULT');
@@ -143,7 +144,8 @@ export function createContentWriterCoordinator({repository,sessionAuthority,publ
     stored(r,await publicStore.readScenario(r),'public',bytes);return result(r);
    });
    check(initial.live,'RESERVATION_INACTIVE');
-   const evidence=ordinaryWorkshop?await inspectOrdinaryHostedPublication(bytes,initial.mediaType):await inspectWorkshop(initial,bytes,signal);
+   let evidence=ordinaryWorkshop?await inspectOrdinaryHostedPublication(bytes,initial.mediaType):await inspectWorkshop(initial,bytes,signal);
+   if(ordinaryWorkshop&&Object.hasOwn(initial,'coverBase64')){const cover=await normalizeWorkshopCover(Buffer.from(initial.coverBase64,'base64'));check(cover!==null,'INVALID_CONTENT_METADATA');evidence={...evidence,cover};}
    await current(auth);let newlyFinalized=false;
    return transaction(auth,async ops=>{
     const r=await lookup(ops,auth,'workshop',id);

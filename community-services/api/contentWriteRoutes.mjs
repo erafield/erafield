@@ -2,8 +2,10 @@
 // The cloud package path also has a GET read owner; method dispatch must
 // preserve that existing contentReadRoute boundary.
 import {uuid} from './contentWriterContracts.mjs';
-export function contentWriteRoute(path){
+import {WORKSHOP_ARTWORK_RESERVE_LIMIT} from './ordinaryWorkshopContracts.mjs';
+export function contentWriteRoute(path,ordinaryWorkshop=false){
  if(typeof path!=='string')return null;
+ if(ordinaryWorkshop===true&&path==='/v1/workshop/publications/reserve-artwork')return Object.freeze({kind:'workshop',op:'reserve',artwork:true,method:'POST',limit:WORKSHOP_ARTWORK_RESERVE_LIMIT,media:'application/json'});
  for(const [kind,prefix] of [['workshop','/v1/workshop/publications'],['cloud','/v1/me/cloud/revisions']]){
   if(path===prefix+'/reserve')return Object.freeze({kind,op:'reserve',method:'POST',limit:16384,media:'application/json'});
   const suffix=path.startsWith(prefix+'/')?path.slice(prefix.length+1):null;

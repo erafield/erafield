@@ -24,7 +24,7 @@ function route(input,productionAccounts,accountManagement,workshopLifecycle,staf
  check(!workshopOnly||!(u.pathname==='/v1/me/cloud'||u.pathname.startsWith('/v1/me/cloud/')));
  const lifecycle=communityLifecycleRoute(u,input.method,{workshopLifecycle,staffModeration,ordinaryWorkshop});
  check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&(lifecycle||!input.url.includes('?'))&&!u.pathname.includes('%'));
- const w=workshopLifecycle&&!fullContent?null:contentWriteRoute(u.pathname),r=workshopLifecycle&&!fullContent?null:contentReadRoute(u.pathname);
+ const w=workshopLifecycle&&!fullContent?null:contentWriteRoute(u.pathname,ordinaryWorkshop),r=workshopLifecycle&&!fullContent?null:contentReadRoute(u.pathname);
  const profile=productionAccounts&&(u.pathname==='/v1/me/profile'||accountManagement&&u.pathname==='/v1/me/account')&&['GET','POST'].includes(input.method);
  const sessions=sessionControl&&u.pathname==='/v1/me/sessions'&&input.method==='POST';
  const privacy=accountPrivacy&&u.pathname==='/v1/me/privacy'&&input.method==='POST';
@@ -96,7 +96,7 @@ export function createConnectedContentTransport({productionAccounts=false,accoun
  let active=0,large=false,disposed=false;const lifetime=new AbortController();
  async function send(input){
   // Opt-in bounded diagnostics for the exact read-only ordinary publication attempt route.
-  const u=input instanceof Request?new URL(input.url):null,w=u?.origin===origin?contentWriteRoute(u.pathname):null;
+  const u=input instanceof Request?new URL(input.url):null,w=u?.origin===origin?contentWriteRoute(u.pathname,ordinaryWorkshop):null;
   const observed=ordinaryWorkshop&&attemptDiagnostic!==null&&input instanceof Request&&input.method==='GET'&&w?.kind==='workshop'&&w.op==='attempt';
   const report=(stage,status=null,code=null)=>{if(observed)try{attemptDiagnostic(Object.freeze({stage,status,code}));}catch{}};
   const knownCodes=new Set(["NOT_FOUND","SESSION_INVALID","COMMUNITY_UNAVAILABLE","CONTENT_WRITER_BUSY","WRITE_RECONCILIATION_REQUIRED","INVALID_CONTENT_TARGET","NOT_OWNER","ACCOUNT_INACTIVE","PUBLISHING_RESTRICTED","INVALID_BODY","INVALID_REQUEST","METHOD_NOT_ALLOWED","ORIGIN_NOT_ALLOWED","UNRECOGNIZED"]);

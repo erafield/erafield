@@ -43,16 +43,16 @@ async function body(r,n){
   check(at===n,'INVALID_BODY');done=true;return b;
  }catch{throw Object.assign(Error('INVALID_BODY'),{code:'INVALID_BODY'});}finally{if(!done)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function createContentWriterRequestHandler({origin,writer}={}){
+export function createContentWriterRequestHandler({origin,writer,ordinaryWorkshop=false}={}){
  let u;try{u=new URL(origin);}catch{throw Error('INVALID_CONTENT_WRITER_ORIGIN');}
- check(u.protocol==='https:'&&u.origin===origin&&['reserveWorkshop','reserveCloud','attempt','expect','finalizeWorkshop','finalizeCloud'].every(k=>typeof writer?.[k]==='function'),'INVALID_CONTENT_WRITER_CONFIG');
+ check(typeof ordinaryWorkshop==="boolean"&&u.protocol==='https:'&&u.origin===origin&&['reserveWorkshop','reserveCloud','attempt','expect','finalizeWorkshop','finalizeCloud'].every(k=>typeof writer?.[k]==='function'),'INVALID_CONTENT_WRITER_CONFIG');
  let busy=false;
  return async r=>{
   if(!(r instanceof Request))return err(400,'INVALID_REQUEST');
   if(r.url.length>4096)return err(414,'REQUEST_TOO_LONG');
   const url=new URL(r.url);
   if(url.origin!==origin||url.hash||url.username||url.password||r.headers.has('cookie')||r.headers.has('origin')&&r.headers.get('origin')!==origin||r.headers.has('sec-fetch-site')&&!['same-origin','none'].includes(r.headers.get('sec-fetch-site')))return err(403,'ORIGIN_NOT_ALLOWED');
-  const target=contentWriteRoute(url.pathname);
+  const target=contentWriteRoute(url.pathname,ordinaryWorkshop);
   if(!target)return err(404,'NOT_FOUND');
   if(r.method!==target.method)return err(405,'METHOD_NOT_ALLOWED',{Allow:target.method});
   if(url.search||r.headers.has('transfer-encoding')||r.headers.has('content-encoding')||r.headers.has('range'))return err(400,'INVALID_REQUEST');
@@ -70,7 +70,8 @@ export function createContentWriterRequestHandler({origin,writer}={}){
    if(op==='reserve'){
     check(r.headers.get('content-type')==='application/json','UNSUPPORTED_MEDIA_TYPE');
     const n=contentLength(r,target.limit),bytes=await body(r,n);
-    let value;try{value=strictJson(bytes,16384,'BODY_LIMIT');}catch{throw Object.assign(Error('INVALID_BODY'),{code:'INVALID_BODY'});}
+    let value;try{value=strictJson(bytes,target.limit,'BODY_LIMIT');}catch{throw Object.assign(Error('INVALID_BODY'),{code:'INVALID_BODY'});}
+    check(Object.hasOwn(value??{},'coverBase64')===(target.artwork===true),'INVALID_BODY');
     return json(await (kind==='workshop'?writer.reserveWorkshop(token,value,r.signal):writer.reserveCloud(token,value,r.signal)));
    }
    const media=r.headers.get('content-type');

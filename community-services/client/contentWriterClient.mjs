@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {createAccountSessionClient} from './accountSessionClient.mjs';
 import {workshopMetadata,cloudMetadata,uuid,exact,digest} from '../api/contentWriterContracts.mjs';
-import {ordinaryMetadata} from '../api/ordinaryWorkshopContracts.mjs';
+import {ordinaryMetadata,WORKSHOP_ARTWORK_RESERVE_LIMIT} from '../api/ordinaryWorkshopContracts.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 const prefixes=Object.freeze({workshop:'/v1/workshop/publications',cloud:'/v1/me/cloud/revisions'});
 const tokenShape=v=>typeof v==='string'&&v.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)&&! /[^A-Za-z0-9_.-]/.test(v);
@@ -112,7 +112,7 @@ export function createContentWriterClient({origin,getSession,getAccountState,ver
    if(!(input instanceof Uint8Array)||input.byteLength!==length)return result('invalid_input',base);
    body=Buffer.from(input);if(hash(body)!==sha)return result('invalid_input',base);
    route+='/'+(kind==='workshop'?grant.receipt.reservationId:grant.receipt.revisionId)+'/package';method='PUT';
-  }else if(op==='reserve'){body=Buffer.from(JSON.stringify(m),'utf8');if(body.length>16384)return result('invalid_input',base);route+='/reserve';method='POST';}
+  }else if(op==='reserve'){body=Buffer.from(JSON.stringify(m),'utf8');const artwork=ordinaryWorkshop&&kind==='workshop'&&Object.hasOwn(m,'coverBase64');if(body.length>(artwork?WORKSHOP_ARTWORK_RESERVE_LIMIT:16384))return result('invalid_input',base);route+=artwork?'/reserve-artwork':'/reserve';method='POST';}
   else route+='/attempts/'+requestId;
   let selected;try{selected=getAccountState();}catch{return result('unavailable',base);}
   if(selected?.phase!=='verified'||selected.account?.accountId!==ownerId)return result('sign_in_required',base);

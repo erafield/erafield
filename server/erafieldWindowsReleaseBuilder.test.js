@@ -204,3 +204,15 @@ test("setup embeds three vector plates and selects once per interactive launch",
   assert.doesNotMatch(svg,/<(?:image|script|foreignObject|text)\b|href=|<!DOCTYPE/i);
  }
 });
+
+test("signed beta.2 predecessor upgrades to numeric Beta 0.1.3 in the same directory",()=>{
+ const f=fixture();
+ f.p.identity={...id(),...parseGameVersion("0.1.3","beta")};
+ f.p.predecessor.identity=id("0.1.0-beta.2",prev);
+ const check=()=>verifyWindowsBuildPlan({...f.options(),expected:{...expected,gameVersion:"0.1.3"}});
+ const c=installerPlan(check());
+ assert.equal(c.directory,"erafield-beta");
+ assert.equal(c.artifactName,"erafield-beta-0.1.3-setup.exe");
+ f.p.predecessor.identity=id("0.1.2",prev);
+ assert.throws(check);
+});

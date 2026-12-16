@@ -6,8 +6,8 @@ import os from 'node:os';
 import {generateKeyPairSync,sign,createHash} from 'node:crypto';
 import {runTeamBeta,selectBeta,verifyAssets} from '../scripts/erafield-team-beta.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
-const v='0.1.0-beta.2',repo='erafield/erafield';
-const release=x=>({tag_name:'v'+x,draft:false,prerelease:true});
+const v='0.1.3',legacy='0.1.0-beta.2',repo='erafield/erafield';
+const release=x=>({tag_name:(x.includes('-')?'v':'beta-v')+x,draft:false,prerelease:true});
 function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ef-team-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const dir=path.join(root,'assets');fs.mkdirSync(dir);
@@ -19,14 +19,14 @@ function fixture(t){
  return {dir,root,trust,assets,keys};
 }
 test('fresh uses newest beta, upgrades take next numeric version and ignore drafts/stable',()=>{
- const rows=[release('0.1.0-beta.10'),release(v),release('0.1.0-beta.1'),release('0.1.0'),{...release('0.1.0-beta.11'),draft:true}];
- assert.equal(selectBeta(rows,'fresh'),'0.1.0-beta.10');assert.equal(selectBeta(rows,'0.1.0-beta.1'),v);
+ const rows=[release('0.1.0-beta.10'),release(legacy),release('0.1.0-beta.1'),{...release(v),tag_name:'v0.1.0'},{...release('0.1.0-beta.11'),draft:true}];
+ assert.equal(selectBeta(rows,'fresh'),'0.1.0-beta.10');assert.equal(selectBeta(rows,'0.1.0-beta.1'),legacy);
  assert.equal(selectBeta(rows,'0.1.0-beta.10'),null);assert.throws(()=>selectBeta(rows,'0.1.0-beta.5'));
 });
 test('private authenticated download stages only a verified installer',async t=>{
  const f=fixture(t),dir=path.join(f.root,'new');const run=args=>{
  if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?[[{...release(v),assets:f.assets}]]:{private:true,full_name:repo});
- assert.equal(args[args.indexOf('--repo')+1],repo);assert.equal(args[1],'download');assert.equal(args[2],'v'+v);for(const a of f.assets)fs.copyFileSync(path.join(f.dir,a.name),path.join(dir,a.name));};
+ assert.equal(args[args.indexOf('--repo')+1],repo);assert.equal(args[1],'download');assert.equal(args[2],'beta-v'+v);for(const a of f.assets)fs.copyFileSync(path.join(f.dir,a.name),path.join(dir,a.name));};
  const r=await runTeamBeta({mode:'download',current:'fresh',dir,trust:f.trust,run});assert(r.verified&&!r.executed);
 });
 test('wrong authority, wrong tag, extra files and changed bytes fail closed',async t=>{
@@ -39,8 +39,8 @@ test('public destination blocked before upload',async()=>{await assert.rejects(r
 test('draft only, verify uploaded digests',async t=>{
  const f=fixture(t);let created=false,target='a'.repeat(40);
  const run=args=>{if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?(created?[[{...release(v),draft:true,target_commitish:target,assets:f.assets,html_url:'fixture'}]]:[[]]):{private:true,full_name:repo});
- if(args[1]==='create'){assert.equal(args[args.indexOf('--target')+1],'a'.repeat(40));assert.equal(args[args.indexOf('--repo')+1],repo);assert(args.includes('--draft')&&args.includes('--prerelease'));created=true;return '';}
- return JSON.stringify({isDraft:true,isPrerelease:true,tagName:'v'+v,assets:f.assets,url:'fixture'});};
+ if(args[1]==='create'){assert.equal(args[2],'beta-v0.1.3');assert.equal(args[args.indexOf('--target')+1],'a'.repeat(40));assert.equal(args[args.indexOf('--repo')+1],repo);assert(args.includes('--draft')&&args.includes('--prerelease'));created=true;return '';}
+ return JSON.stringify({isDraft:true,isPrerelease:true,tagName:'beta-v'+v,assets:f.assets,url:'fixture'});};
  assert((await runTeamBeta({...f,mode:'draft',current:v,run})).verified&&created);
  created=false;target='main';await assert.rejects(runTeamBeta({...f,mode:'draft',current:v,run}),/verification failed/);
  created=false;target='a'.repeat(40);f.assets[0].digest='bad';await assert.rejects(runTeamBeta({...f,mode:'draft',current:v,run}),/verification failed/);
@@ -70,6 +70,7 @@ async function mapped(t){
  const opts={...f.trust,expected,bundleRoot:path.dirname(first),manifestBytes:bytes,signature:sign(null,bytes,f.keys.privateKey)};
  const dst=path.join(f.root,'delivery');
  const receipt=await prepareReleaseDelivery(opts,dst);
+ assert.equal(receipt.tag,'beta-v0.1.3');
  const dir=path.join(dst,'release-assets');
  const assets=receipt.assets.map(name=>{
   const b=fs.readFileSync(path.join(dir,name));
@@ -89,7 +90,7 @@ async function mapped(t){
   const output=path.join(f.root,'download-'+attempt++);
   function run(args){
    if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?
-    [[release('0.1.0-beta.1'),{...release(v),assets:remote}]]:{private:true,full_name:repo});
+    [[release(legacy),{...release(v),assets:remote}]]:{private:true,full_name:repo});
    for(const [i,arg] of args.entries())if(arg==='--pattern'){
     const name=args[i+1];
     fs.copyFileSync(path.join(dir,name),path.join(output,name));
@@ -118,7 +119,7 @@ test('single beta draft and fresh download carry one copy of each required map',
  assert((await runTeamBeta({mode:'draft',current:v,dir:f.dir,trust:f.trust,run})).verified);
 });
 test('upgrades fetch unavailable maps, reuse an exact cache and reject corrupted cache',async t=>{
- const f=await mapped(t),old='0.1.0-beta.1';
+ const f=await mapped(t),old=legacy;
  assert.equal((await f.download(old)).mapParts,7);
  f.populate();
  const update=await f.download(old);
@@ -128,7 +129,7 @@ test('upgrades fetch unavailable maps, reuse an exact cache and reject corrupted
  await assert.rejects(f.download(old),/Hash mismatch/);
 });
 test('reject unexpected, missing, duplicate or corrupted map parts even on a cache hit',async t=>{
- const f=await mapped(t),old='0.1.0-beta.1';
+ const f=await mapped(t),old=legacy;
  f.populate();
  const a=f.assets;
  for(const rows of [a.slice(0,-1),[...a,a.at(-1)],[...a,{...a.at(-1),name:'extra.exe'}],
@@ -151,4 +152,17 @@ test('unsafe or incomplete signed geography cannot redefine the installation lay
   fs.writeFileSync(path.join(f.dir,'release-manifest.sig'),sign(null,bytes,f.keys.privateKey));
   await assert.rejects(verifyAssets(f.dir,v,f.trust));
  }
+});
+
+test('legacy history leads to numeric betas only, even when stable is ahead or equal',()=>{
+ const rows=[release(legacy),release(v),release('0.1.10'),release('0.1.4'),
+  {...release('0.1.12'),draft:true},{...release('0.1.13'),prerelease:false},
+  {...release('0.1.14'),tag_name:'v0.1.14'},
+  {...release('0.1.15'),tag_name:'beta-v0.1.15-beta.1'},
+  {tag_name:'v0.1.3',draft:false,prerelease:false}];
+ assert.equal(selectBeta(rows,legacy),v);
+ assert.equal(selectBeta(rows,v),'0.1.4');
+ assert.equal(selectBeta(rows,'fresh'),'0.1.10');
+ assert.equal(selectBeta(rows,'0.1.10'),null);
+ assert.throws(()=>selectBeta([...rows,release(v)],legacy),/Duplicate/);
 });

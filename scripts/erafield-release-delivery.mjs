@@ -54,6 +54,14 @@ function identity(raw,expected,platform){
  need(x&&keys(raw,Object.keys(x))&&x.platform===platform&&x.channel===expected.channel&&x.gameVersion===expected.gameVersion&&x.sourceState==="clean"&&x.sourceCommit===expected.sourceCommit,"Build identity mismatch: "+platform);
  return x;
 }
+// Keep immutable legacy prerelease tags addressable. New beta and stable
+// releases can share a numeric version without sharing a Git ref.
+export function releaseTag(channel,version){
+ const v=parseGameVersion(version,channel);
+ need(v && v.channel===channel,"Invalid release tag identity");
+ return (channel==="beta" && !version.includes("-") ? "beta-v" : "v")+version;
+}
+
 export function readReleaseExpectation({root=ROOT,channel,reviewedCommit}){
  const s=inspectGameSource(root),v=readGameVersion(root);
  need(hex(reviewedCommit,40)&&s.sourceState==="clean"&&s.sourceCommit===reviewedCommit,"Release requires exact clean reviewed source");
@@ -144,7 +152,7 @@ export function verifySignedReleaseManifest({manifestBytes,signature,publicKey,e
  need(Buffer.isBuffer(manifestBytes)&&manifestBytes.length>0&&manifestBytes.length<=8*1024*1024,"Invalid manifest size");
  const key=createPublicKey(publicKey);need(key.asymmetricKeyType==="ed25519"&&hex(expectedKeySha256,64)&&keyDigest(key)===expectedKeySha256,"Release authority mismatch");
  need(Buffer.isBuffer(signature)&&signature.length===64&&verify(null,manifestBytes,key,signature),"Invalid release signature");
- const m=JSON.parse(manifestBytes.toString("utf8")),v=parseGameVersion(expected?.gameVersion);
+ const m=JSON.parse(manifestBytes.toString("utf8")),v=parseGameVersion(expected?.gameVersion,expected?.channel);
  need(v&&v.stage!=="development"&&v.channel===expected.channel&&hex(expected.sourceCommit,40),"Invalid release expectation");
  need(keys(m,["schema","channel","gameVersion","sourceCommit","desktop","web","evidence"])&&(m.schema==="erafield-release-delivery/1"||m.schema==="erafield-release-delivery/2"&&m.channel==="beta")&&m.channel===expected.channel&&m.gameVersion===expected.gameVersion&&m.sourceCommit===expected.sourceCommit,"Release manifest identity mismatch");
  const stable=m.channel==="stable";
@@ -173,7 +181,7 @@ export async function verifyStableSite({site,m,expected,landingBytes}){
  const rows=new Map(m.web.files.map(r=>[r.path,r]));
  await checkTree(site,m.web.files);
  need(sha(landingBytes)===rows.get("index.html").sha256,"Landing page differs from exact reviewed source");
- verifyPrivateRenderer(path.join(site,"play","index.html"),"web",m.gameVersion);
+ verifyPrivateRenderer(path.join(site,"play","index.html"),"web",m.gameVersion,m.channel);
  const raw=JSON.parse(small(path.join(site,"play","assets","erafield-build.json"),65536));identity(raw,expected,"web");
  need(raw.build===m.web.identity.build,"Web compiler build differs from signed identity");
  const html=small(path.join(site,"play","index.html"),25*1024*1024).toString("utf8");
@@ -207,7 +215,7 @@ export async function prepareReleaseDelivery(options,output){
   for(const r of m.web.files){const d=path.join(site,r.path);fs.mkdirSync(path.dirname(d),{recursive:true});fs.copyFileSync(path.join(options.bundleRoot,"site",r.path),d,fs.constants.COPYFILE_EXCL);}
   await checkTree(site,m.web.files);assertStaticWebBudget(site);
  }
- const receipt={schema:"erafield-release-delivery-receipt/1",status:"verified-delivery-inputs",repository:"erafield/erafield",tag:"v"+m.gameVersion,target:m.sourceCommit,channel:m.channel,prerelease:m.channel==="beta",assets:[i.path,"release-manifest.json","release-manifest.sig",...parts.map(r=>r.path)],manifestSha256:sha(options.manifestBytes),site:m.web?"site":null,webRoute:m.web?"/play/":null,published:false,deployed:false};
+ const receipt={schema:"erafield-release-delivery-receipt/1",status:"verified-delivery-inputs",repository:"erafield/erafield",tag:releaseTag(m.channel,m.gameVersion),target:m.sourceCommit,channel:m.channel,prerelease:m.channel==="beta",assets:[i.path,"release-manifest.json","release-manifest.sig",...parts.map(r=>r.path)],manifestSha256:sha(options.manifestBytes),site:m.web?"site":null,webRoute:m.web?"/play/":null,published:false,deployed:false};
  fs.writeFileSync(path.join(output,"delivery-receipt.json"),JSON.stringify(receipt,null,2)+"\n",{flag:"wx"});
  return receipt;
 }

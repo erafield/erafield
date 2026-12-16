@@ -60,7 +60,7 @@ export function verifyWindowsBuildPlan({bytes,signature,publicKey,expectedKeySha
  const key=createPublicKey(publicKey);
  need(key.asymmetricKeyType==="ed25519"&&hex(expectedKeySha256,64)&&hash(key.export({type:"spki",format:"der"}))===expectedKeySha256,"Windows build authority mismatch");
  need(Buffer.isBuffer(signature)&&signature.length===64&&verify(null,bytes,key,signature),"Invalid Windows build plan signature");
- const p=JSON.parse(bytes.toString("utf8")),i=normalizeGameBuildIdentity(p?.identity),v=parseGameVersion(expected?.gameVersion);
+ const p=JSON.parse(bytes.toString("utf8")),i=normalizeGameBuildIdentity(p?.identity),v=parseGameVersion(expected?.gameVersion,expected?.channel);
  need(v&&v.stage!=="development"&&v.channel===expected.channel&&hex(expected.sourceCommit,40)&&hex(expectedTree,40),"Invalid reviewed release source");
  need(keys(p,["schema","identity","sourceTree","electronDistribution","image","archiveInventory","admissionSha256","nsis","cscSha256","predecessor","evidence"])&&p.schema==="erafield-windows-build/1"&&p.sourceTree===expectedTree&&i&&keys(p.identity,Object.keys(i))&&i.sourceState==="clean"&&i.platform==="desktop"&&i.channel===expected.channel&&i.gameVersion===expected.gameVersion&&i.sourceCommit===expected.sourceCommit,"Windows build plan identity mismatch");
  const paths=new Map(deriveReviewedImageRows(p).image.map(r=>[r.path,r]));

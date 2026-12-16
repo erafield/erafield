@@ -5,19 +5,25 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parseGameVersion} from '../src/runtime/erafieldVersion.js';
 import {versionOrder} from './erafield-windows-install-plan.mjs';
-import {cachedGeography,checkTree,verifySignedReleaseManifest} from './erafield-release-delivery.mjs';
+import {releaseTag,cachedGeography,checkTree,verifySignedReleaseManifest} from './erafield-release-delivery.mjs';
 import {createHash} from 'node:crypto';
 
 const repo='erafield/erafield', api='repos/'+repo;
 const requireOk=(v,msg)=>{if(!v)throw Error(msg);};
-const beta=v=>parseGameVersion(v)?.stage==='beta';
+const beta=v=>parseGameVersion(v,'beta')?.stage==='beta';
+const tagFor=v=>releaseTag('beta',v);
+function betaVersion(row){
+ if(row.draft!==false || row.prerelease!==true || typeof row.tag_name!=='string')return null;
+ const v=row.tag_name.replace(/^(?:beta-)?v/,'');
+ return beta(v)&&tagFor(v)===row.tag_name?v:null;
+}
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const gh=args=>execFileSync('gh',args,{encoding:'utf8',windowsHide:true,timeout:900000,maxBuffer:16000000,env:{...process.env,GH_HOST:'github.com',GH_PROMPT_DISABLED:'1'}});
 const manifest='release-manifest.json',signature='release-manifest.sig';
 const installer=v=>'erafield-beta-'+v+'-setup.exe';
 export function selectBeta(rows,current){
  requireOk(current==='fresh'||beta(current),'Expected fresh or an installed beta version');
- const versions=rows.filter(r=>!r.draft&&r.prerelease&&r.tag_name?.startsWith('v')&&beta(r.tag_name.slice(1))).map(r=>r.tag_name.slice(1)).sort(versionOrder);
+ const versions=rows.map(betaVersion).filter(Boolean).sort(versionOrder);
  requireOk(new Set(versions).size===versions.length,'Duplicate release');
  if(current==='fresh')return versions.at(-1)??null;
  requireOk(versions.includes(current),'Installed version missing from release history. Check the upgrade path.');
@@ -55,9 +61,9 @@ export async function runTeamBeta({mode,current,dir,trust,run=gh,appData=process
  if(mode==='check')return {next,repository:repo};
  requireOk(path.isAbsolute(dir),'Absolute directory required');
  if(mode==='draft'){
-  requireOk(beta(current)&&(!next||versionOrder(current,next)>0)&&!rows.some(r=>r.tag_name==='v'+current),'Duplicate or non-increasing beta');
+  requireOk(beta(current)&&!current.includes('-')&&(!next||versionOrder(current,next)>0)&&!rows.some(r=>r.tag_name===tagFor(current)),'Duplicate or non-increasing beta');
   const verified=await verifyAssets(dir,current,trust);
-  const tag='v'+current;
+  const tag=tagFor(current);
   run(['release','create',tag,'--repo',repo,'--draft','--prerelease','--target',verified.sourceCommit,'--title','erafield Beta '+current,'--notes','Windows x64. Close erafield before installing. Source '+verified.sourceCommit,...verified.assets.map(a=>path.join(dir,a.path))]);
   const draft=JSON.parse(run(['api','--paginate','--slurp',api+'/releases?per_page=100'])).flat().find(r=>r.tag_name===tag);
   requireOk(draft?.draft&&draft.target_commitish===verified.sourceCommit&&draft.prerelease&&draft.tag_name===tag&&exactAssets(draft.assets,verified.assets),'Draft upload verification failed. Leave unpublished.');
@@ -65,13 +71,13 @@ export async function runTeamBeta({mode,current,dir,trust,run=gh,appData=process
  }
  requireOk(mode==='download','Invalid operation');
  if(!next)return {next:null};
- const release=rows.find(r=>r.tag_name==='v'+next);
+ const release=rows.find(r=>betaVersion(r)===next);
  const names=[manifest,signature,installer(next)];
  requireOk(Array.isArray(release.assets)&&release.assets.length<=67&&names.every(n=>
   release.assets.some(a=>a.name===n&&a.state==='uploaded'&&a.size>0&&a.size<=(n===signature?64:n===manifest?8388608:2147483647))),
   'Missing or unexpected asset');
  fs.mkdirSync(dir);
- const fetchFiles=files=>run(['release','download','v'+next,'--repo',repo,'--dir',dir,...files.flatMap(n=>['--pattern',n])]);
+ const fetchFiles=files=>run(['release','download',tagFor(next),'--repo',repo,'--dir',dir,...files.flatMap(n=>['--pattern',n])]);
  fetchFiles(names);
  const delivery=readDelivery(dir,next,trust);
  const geography=delivery.m.desktop.geography;

@@ -56,7 +56,7 @@ export function runtimePlan(pkg, lock) {
   }
   return {
     manifest: {
-      name: pkg.name, version: pkg.version, private: true, type: "module",
+      name: pkg.name, version: pkg.version, erafieldChannel: pkg.erafieldChannel, private: true, type: "module",
       license: pkg.license, main: pkg.main, description: pkg.description || "erafield",
       dependencies: direct,
     },

@@ -11,7 +11,7 @@ const ROOT=fileURLToPath(new URL("../",import.meta.url));
 const sha="a".repeat(40);
 const read=p=>fs.readFileSync(path.join(ROOT,p),"utf8");
 
-test("game versions use one ordered SemVer-style release progression",()=>{
+test("legacy game versions preserve their original stage and channel",()=>{
   for(const [v,stage,channel] of [["0.1.0-alpha.0","development","beta"],["0.1.0-alpha.1","alpha","beta"],["0.1.0-beta.1","beta","beta"],["0.1.0-rc.1","rc","beta"],["0.1.0","stable","stable"],["1.2.3","stable","stable"]]){
     assert.deepEqual(parseGameVersion(v),{gameVersion:v,stage,channel});
   }
@@ -68,7 +68,8 @@ test("compiled game version UI presents the same game version in desktop and web
   const {pathToFileURL}=await import("node:url");
   const prev=process.env.VITE_ERAFIELD_PRIVATE_WEB;
   t.after(()=>{if(prev===undefined)delete process.env.VITE_ERAFIELD_PRIVATE_WEB;else process.env.VITE_ERAFIELD_PRIVATE_WEB=prev;});
-  const dir=fs.mkdtempSync(path.join(ROOT,"node_modules",".ef-version-ui-"));
+  // Keep ../../src rooted in this worktree when node_modules is a junction.
+  const dir=fs.mkdtempSync(path.join(ROOT,"server",".ef-version-ui-"));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const entry=path.join(dir,"fixture.jsx");
   fs.writeFileSync(entry,[
@@ -95,7 +96,7 @@ test("compiled game version UI presents the same game version in desktop and web
     for(const placement of ["rail","mobile","game"]){
       assert.ok(actual[placement].includes("v"+v));
       assert.ok(actual[placement].includes('data-placement="'+placement+'"'));
-      const stage=parseGameVersion(v).stage;
+      const stage=readGameVersion(ROOT).stage;
       assert.equal(actual.identity.stage,stage);
       const label={development:"Development build",alpha:"Alpha",beta:"Beta",rc:"Release candidate",stable:"Stable"}[stage];
       assert.ok(actual[placement].includes("<span>"+label+"</span>"));
@@ -106,4 +107,21 @@ test("compiled game version UI presents the same game version in desktop and web
     assert.ok(actual.about.includes(actual.identity.sourceState==="clean"?actual.identity.sourceCommit:actual.identity.sourceState==="modified"?"Uncommitted changes":"Unavailable"));
     assert.ok(actual.about.includes("Based on Open Historia"));
   }
+});
+
+test("equal numeric versions are isolated by explicit package channel",t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),"ef-channel-"));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const version="1.0.4", name="erafield";
+  fs.writeFileSync(path.join(root,"package-lock.json"),JSON.stringify({name,version,packages:{"":{name,version}}}));
+  const set=erafieldChannel=>fs.writeFileSync(path.join(root,"package.json"),JSON.stringify({name,private:true,version,erafieldChannel}));
+  for(const channel of ["beta","stable"]){
+    set(channel);
+    assert.deepEqual(readGameVersion(root),{channel,stage:channel,gameVersion:version});
+    const id=createGameBuildIdentity({root,platform:"desktop",build:"2",runGit:()=>""});
+    assert.equal(id.channel,channel);
+    assert.equal(normalizeGameBuildIdentity({...id,stage:channel==="beta"?"stable":"beta"}),null);
+  }
+  for(const bad of [undefined,"test",null]){set(bad);assert.throws(()=>readGameVersion(root));}
+  assert.equal(parseGameVersion("0.1.0-beta.2","stable"),null);
 });

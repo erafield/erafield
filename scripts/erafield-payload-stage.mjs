@@ -276,9 +276,11 @@ export function prepareReviewedPayload({ sourceRoot, inputRoot, geographyRoot, w
   // Existing geography verifier checks reviewed manifest, seeds and all six
   // separate runtime assets. The asset root is never copied into app.asar.
   verifyDesktopGeography({appRoot:source,profileRoot:geography});
-  verifyPrivateRenderer(path.join(input,"dist","index.html"),"desktop",plan.manifest.version);
+  const channel=plan.manifest.erafieldChannel;
+  if(channel!=="beta" && channel!=="stable") throw new Error("Missing package release channel.");
+  verifyPrivateRenderer(path.join(input,"dist","index.html"),"desktop",plan.manifest.version,channel);
   const gameBuild=normalizeGameBuildIdentity(JSON.parse(regularBytes(input,"dist/assets/erafield-build.json")));
-  if(!gameBuild || gameBuild.gameVersion!==plan.manifest.version || gameBuild.platform!=="desktop") throw Error("Reviewed renderer build manifest does not match package version.");
+  if(!gameBuild || gameBuild.channel!==channel || gameBuild.gameVersion!==plan.manifest.version || gameBuild.platform!=="desktop") throw Error("Reviewed renderer build manifest does not match package version.");
   const fmg = readFmgPin(source).privateEntries;
   const fmgRows = entries.filter(e=>e.path.startsWith("fmg/dist/"));
   if (fmgRows.length !== fmg.length) throw Error("FMG reviewed inventory count mismatch.");

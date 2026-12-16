@@ -65,6 +65,7 @@ const NEW_UPDATES = [
           "If a leader sends only thinking notes, you can retry the message.",
           "The notes no longer count as the leader's answer.",
           "Earlier messages in your campaign stay as they were.",
+          "Beta versions now use three numbers, starting with 0.1.3.",
         ],
       },
     ],

@@ -140,7 +140,7 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  const identity=normalizeGameBuildIdentity(json("dist/assets/erafield-build.json"));
  need(identity&&JSON.stringify(identity)===JSON.stringify(normalizeGameBuildIdentity(plan.identity)),"Embedded compiler identity mismatch");
  const pkg=json("package.json");
- need(pkg.name==="erafield"&&pkg.version===expected.gameVersion&&pkg.main==="electron/erafieldConnectedMain.mjs","Unexpected packaged entrypoint");
+ need(pkg.name==="erafield"&&pkg.version===expected.gameVersion&&pkg.erafieldChannel===expected.channel&&pkg.main==="electron/erafieldConnectedMain.mjs","Unexpected packaged entrypoint");
  const launch=json("electron/erafield-connected-launch.json");
  need(Object.keys(launch).sort().join(",")==="admissionSha256,schema,status"&&launch.schema==="erafield-connected-launch/1"&&launch.status==="approved"&&launch.admissionSha256===plan.admissionSha256,"Launch admission remains blocked");
  const res=path.join(imageRoot,"resources","erafield-connected-admission"),ad=readConnectedAdmission({file:path.join(res,"admission.json"),expectedSha256:plan.admissionSha256});
@@ -161,7 +161,7 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  need(Object.keys(geo.seedSha256??{}).sort().join(",")===seeds.slice().sort().join(",")&&seeds.every(p=>sha(member(p))===geo.seedSha256[p]),"Geographic seeds differ from admission");
  const geography=fixedProfileGeography(JSON.parse(map));
  const html=member("dist/index.html").toString("utf8");
- need(html.split('<meta name="erafield-private-renderer" content="desktop">').length===2&&html.split('<meta name="erafield-game-version" content="'+expected.gameVersion+'">').length===2,"Renderer identity mismatch");
+ need(html.split('<meta name="erafield-private-renderer" content="desktop">').length===2&&html.split('<meta name="erafield-game-version" content="'+expected.gameVersion+'">').length===2&&html.split('<meta name="erafield-release-channel" content="'+expected.channel+'">').length===2&&(html.match(/erafield-release-channel/gi)||[]).length===1,"Renderer identity mismatch");
  need(member("electron/erafieldDesktopGate.cjs").equals(sourceBytes("electron/erafieldDesktopGate.cjs",reviewedCommit)),"Native quarantine source mismatch");
  const {requiredPayloadSourcePaths}=await import("./erafield-payload-stage.mjs");
  const heldHistorical="server/seed/earlier/modern-day-world-2026-10-v1.geojson";

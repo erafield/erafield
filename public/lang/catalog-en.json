@@ -20249,6 +20249,7 @@
  "The map could not be read to see whose ground that is: try again.",
  "The map could not be read: try again.",
  "The map editor is laid out anew in the menus' style, with its sidebar on the right or the left, quicker tools, smooth zooming even on very detailed maps, pasted regions kept to the map's own detail, a Simplify button, and fewer notes in the way. A new map starts on the world map, the hand-drawn one with the most regions, or on the legacy world map, Modern Day's own.",
+ "The map editor shows sharper terrain and ocean depths when you zoom in on Earth.",
  "The map editor was closed because this scenario's map could not be loaded, so nothing was saved over it. {{value}}",
  "The map editor's Generate drawer now builds fantasy maps in the desktop app.",
  "The map follows the story: a country that replaces another takes its land, an annexation you order reaches the map when the turn tells it, a war under an armistice can still be settled, and a war fought overseas opens a battlefield where your troops stand on the enemy's land.",

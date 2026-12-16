@@ -66,6 +66,7 @@ const NEW_UPDATES = [
           "See mountains and ocean depths in Midnight Terrain, Slate Atlas and Ocean Dark, even offline.",
           "Turn on 3D buildings, zoom in and tilt the map with the right mouse button.",
           "Your chosen offline atlas takes over if the connection drops.",
+          "The map editor shows sharper terrain and ocean depths when you zoom in on Earth.",
           "You can install Workshop scenarios after deleting the built-in Modern Day world.",
         ],
       },

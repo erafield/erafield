@@ -1,6 +1,7 @@
 // Renderer presentation only. The native IPC and service remain authoritative.
 // A pending write is never silently repeated with a new request identity.
 import {isErafieldAccountController} from './erafieldAccountController.js';
+import {browserPublishedCoverStore} from './erafieldPublishedCoverStore.js';
 const controllers=new WeakMap(),scopes=new WeakMap();
 // Presentation scope only. Native authority remains independently checked.
 // An opaque native security epoch permits ignoring activity/persistence-only updates.
@@ -82,7 +83,10 @@ export function registerNativeWorkshopPresentation({controller,desktop=false,cur
   }catch{r=result(mut?'outcome_unknown':'unavailable');}
   finally{busy=false;}
   if(!disposed){
-   if(mut&&['withdraw','editListing'].includes(input.operation)&&['accepted','outcome_unknown'].includes(r.phase))invalidatePublications();
+   if(mut&&['withdraw','editListing'].includes(input.operation)&&['accepted','outcome_unknown'].includes(r.phase)){
+    // Metadata edits and withdrawal can change public artwork without changing the version.
+    browserPublishedCoverStore(currentOrigin)?.invalidate(input);invalidatePublications();
+   }
    if(mut&&r.phase==='outcome_unknown'){
     pending=generation===mine&&getWorkshopAccountScope(controller)===snapshot?{input,kind,snapshot,checked:false}:{input:null,kind:null,snapshot:null,checked:false};
     notice='The operation outcome is unknown. Do not submit a new request to repeat it.';

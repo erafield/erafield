@@ -14,9 +14,9 @@ export function PublishedCover({row,children,className,alt,revision}){
  useEffect(()=>{
   if(!visible||disabled||!store)return;
   const abort=new AbortController();
-  void store.read({scenarioId,versionId},abort.signal).then(value=>{if(!abort.signal.aborted)setResult({id,value});});
+  void store.read({scenarioId,versionId,updatedAt:row.updatedAt},abort.signal).then(value=>{if(!abort.signal.aborted)setResult({id,value});});
   return()=>abort.abort();
- },[id,visible,disabled,store,scenarioId,versionId]);
+ },[id,visible,disabled,store,scenarioId,versionId,row.updatedAt]);
  const cached=disabled?undefined:store?.peek(row),settled=result?.id===id;
  const value=disabled?null:cached!==undefined?cached:settled?result.value:undefined;
  const loading=!disabled&&!!store&&value===undefined&&!settled,unavailable=!disabled&&value===undefined&&(!store||settled);

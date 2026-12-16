@@ -148,6 +148,7 @@ import { ENGINE_CREDENTIAL_HEADER, hostedWriteRefusal } from "./oneWriter.js";
 import { createDiscordPresence, DISCORD_APPLICATION_ID, normalizePresence } from "./discordPresence.js";
 import { HOST as PRIVATE_HOST, loadPrivateNetworkPolicy } from "./erafieldNetworkPolicy.js";
 import { acceptanceLookup } from "./erafieldProviderAcceptance.js";
+import { createTranslationGateway } from "./erafieldTranslationGateway.js";
 import { verifyPrivateFmg } from "./erafieldFmgAssets.js";
 import { COMMUNITY_ROOT } from "./erafieldCommunityContract.js";
 import { createCartographyGateway } from "./erafieldCartography.js";
@@ -2299,6 +2300,9 @@ app.delete("/api/flags/:id", (req, res) => {
     sendError(res, 400, error);
   }
 });
+
+// Model downloads use the private loopback and origin checks.
+if (PRIVATE_ERAFIELD) app.use("/api/erafield/translation-model", createTranslationGateway());
 
 // ---- Basemap library ("Your basemaps") -----------------------------------
 // Same-origin desktop transport, behind the private loopback and origin checks.

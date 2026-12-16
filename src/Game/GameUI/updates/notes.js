@@ -65,7 +65,23 @@ const NEW_UPDATES = [
           "Choose Cartographic, Bright or Dark in Map settings to stream modern streets on desktop.",
           "Turn on 3D buildings, zoom in and tilt the map with the right mouse button.",
           "Your chosen offline atlas takes over if the connection drops.",
-            "You can install Workshop scenarios after deleting the built-in Modern Day world.",
+          "You can install Workshop scenarios after deleting the built-in Modern Day world.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-translation-downloads",
+    kind: "minor",
+    date: "2026-12-16",
+    channel: "beta",
+    banners: [
+      {
+        title: "Offline translation on desktop",
+        items: [
+          "Choose a language and download its translation model once.",
+          "If the download stops, retry to keep the files that finished.",
+          "Once the model is saved, you can translate without an internet connection.",
         ],
       },
     ],

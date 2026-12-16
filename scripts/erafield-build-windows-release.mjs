@@ -59,6 +59,41 @@ export function verifyWorkshopEvidence(res,ad){
  need(sha(evidence)===ad.ordinaryWorkshopEvidenceSha256,"Workshop admission evidence mismatch");
 }
 
+// Windows servicing may hardlink Framework64's compiler to WinSxS.
+// Accept a second name only when both canonical system files share the
+// reviewed bytes and the same NTFS file ID. Payload files stay single-link.
+export function checkInstallerCompiler(csc,digest){
+ const root=process.env.WINDIR;
+ need(process.platform==="win32"&&samePath(csc,path.join(root,"Microsoft.NET","Framework64","v4.0.30319","csc.exe")),"Unexpected compiler path");
+ const stat=fs.lstatSync(csc,{bigint:true});
+ if(stat.nlink===1n){
+  need(sha(small(csc,32*1024*1024))===digest,"Reviewed C# compiler digest mismatch");
+  return;
+ }
+ need(stat.isFile()&&stat.nlink===2n&&stat.ino>0n&&stat.size>0n&&stat.size<=33554432n,"Invalid serviced compiler");
+ const store=path.join(root,"WinSxS");
+ dir(store);
+ const matches=fs.readdirSync(store).filter(name=>/^amd64_netfx4-csc_exe_b03f5f7f11d50a3a_[0-9.]+_none_[0-9a-f]{16}$/i.test(name))
+  .map(name=>path.join(store,name,"csc.exe")).filter(file=>{
+   if(!fs.existsSync(file))return false;
+   const side=fs.lstatSync(file,{bigint:true});
+   return side.isFile()&&side.nlink===2n&&stat.dev===side.dev&&stat.ino===side.ino;
+  });
+ need(matches.length===1&&[csc,matches[0]].every(file=>samePath(file,fs.realpathSync.native(file))&&sha(fs.readFileSync(file))===digest),"Windows servicing identity or digest mismatch");
+}
+export function requireGuiHelper(bytes){
+ const pe=bytes.length>=64?bytes.readUInt32LE(60):0;
+ need(pe>=64&&pe+94<=bytes.length&&bytes.readUInt16LE(0)===0x5a4d&&bytes.readUInt32LE(pe)===0x4550&&
+  bytes.readUInt16LE(pe+20)>=70&&[0x10b,0x20b].includes(bytes.readUInt16LE(pe+24))&&
+  bytes.readUInt16LE(pe+24+68)===2,"Installer verifier must use the Windows GUI subsystem");
+}
+export function compileInstallerHelper(csc,digest,output,cs,helper){
+ checkInstallerCompiler(csc,digest);
+ put(path.join(output,"csc.log"),execFileSync(csc,["/nologo","/target:winexe","/optimize+","/out:"+helper,cs],{cwd:output,windowsHide:true,maxBuffer:4*1024*1024}));
+ checkInstallerCompiler(csc,digest);
+ requireGuiHelper(small(helper));
+}
+
 export async function buildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,imageRoot,nsisRoot,output}){
  need(process.platform==="win32","Windows release builder requires Windows");
  const expected=readReleaseExpectation({root:ROOT,channel,reviewedCommit});
@@ -71,7 +106,7 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  for(const input of [ROOT,imageRoot,nsisRoot])need(!overlap(input,output)&&!overlap(output,input),"Output overlaps reviewed input");
  await verifyInstallImage(imageRoot,plan.image);await verifyNsisTree(nsisRoot,plan.nsis);
  const csc=path.join(process.env.WINDIR,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
- need(sha(small(csc,32*1024*1024))===plan.cscSha256,"Reviewed C# compiler digest mismatch");
+ checkInstallerCompiler(csc,plan.cscSha256);
  // The actual accepted archive is supplied, never fabricated from a blocked
  // launch record. Recheck every member, the native admission and stage custody.
  const {verifyPayloadArchive}=await import("./erafield-payload-archive.mjs");
@@ -133,8 +168,10 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  await verifyInstallImage(image,rows);
  const c=installerPlan(plan),cs=path.join(output,"VerifyInstall.cs"),helper=path.join(output,"verify-install.exe"),ico=path.join(output,"installer.ico"),nsi=path.join(output,"installer.nsi"),setup=path.join(output,c.artifactName);
  put(ico,icon.bytes);put(cs,renderInstallVerifier(sourceBytes("build-erafield/VerifyInstall.cs",reviewedCommit).toString("utf8"),plan,rows,geography,sha(map)));
- put(path.join(output,"csc.log"),execFileSync(csc,["/nologo","/target:exe","/optimize+","/out:"+helper,cs],{cwd:output,windowsHide:true,maxBuffer:4*1024*1024}));
- put(nsi,renderInstallerScript({p:plan,image,helper,icon:ico,output:setup,rows}));
+ compileInstallerHelper(csc,plan.cscSha256,output,cs,helper);
+ const artwork=path.join(output,"welcome.bmp");
+ put(artwork,sourceBytes("build-erafield/branding/setup-"+channel+".bmp",reviewedCommit));
+ put(nsi,renderInstallerScript({p:plan,image,helper,icon:ico,artwork,output:setup,rows}));
  // Recheck the tool and image just before the only installer compiler call.
  await verifyNsisTree(nsisRoot,plan.nsis);await verifyInstallImage(image,rows);
  put(path.join(output,"nsis.log"),execFileSync(path.join(nsisRoot,"Bin","makensis.exe"),["/NOCONFIG","/V2",nsi],{cwd:output,windowsHide:true,maxBuffer:8*1024*1024}));

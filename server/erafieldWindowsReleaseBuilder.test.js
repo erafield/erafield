@@ -135,3 +135,47 @@ test("ordinary Workshop images require the exact admission evidence at build tim
   assert.throws(()=>verifyWorkshopEvidence(root,ad),/evidence mismatch/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+import {requireGuiHelper} from "../scripts/erafield-build-windows-release.mjs";
+
+test("the installer accepts GUI helpers and refuses console or malformed PE files",()=>{
+ const b=Buffer.alloc(512);
+ b.write("MZ");b.writeUInt32LE(128,60);b.write("PE",128);
+ b.writeUInt16LE(224,148);b.writeUInt16LE(0x10b,152);
+ b.writeUInt16LE(3,220);
+ assert.throws(()=>requireGuiHelper(b),/GUI subsystem/);
+ b.writeUInt16LE(2,220);
+ requireGuiHelper(b);
+ b.writeUInt16LE(0x20b,152);
+ requireGuiHelper(b);
+ assert.throws(()=>requireGuiHelper(b.subarray(0,221)),/GUI subsystem/);
+ b.writeUInt32LE(0xffffffff,60);
+ assert.throws(()=>requireGuiHelper(b),/GUI subsystem/);
+});
+
+for(const channel of ["beta","stable"])test(channel+" setup shows welcome before verification and preserves preflight on silent installs",()=>{
+ const {p}=fixture(false);
+ if(channel==="stable")p.identity=id("0.1.0");
+ const root=path.join(os.tmpdir(),"ef-build-input");
+ const artwork=path.join(root,"welcome.bmp");
+ const nsi=renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),
+  icon:path.join(root,"installer.ico"),artwork,output:path.join(root,installerPlan(p).artifactName),rows:p.image});
+ assert.ok(nsi.includes("!define MUI_WELCOMEFINISHPAGE_BITMAP "+nsisLiteral(artwork)));
+ const init=nsi.slice(nsi.indexOf("Function .onInit"),nsi.indexOf("FunctionEnd"));
+ assert.doesNotMatch(init,/ExecWait|verify-install\.exe/);
+ const section=nsi.split("\r\nSection\r\n")[1].split("SectionEnd")[0];
+ const calls=[...section.matchAll(/ExecWait .*verify-install\.exe" (\w+)/g)];
+ assert.deepEqual(calls.map(x=>x[1]),["preflight","begin","apply","installed"]);
+ assert.ok(section.indexOf("Checking your installation and maps")<calls[0].index);
+ assert.ok(section.indexOf("0x040A 1 40")<calls[0].index);
+ assert.ok(section.indexOf("0x040A 0 0")>calls[1].index);
+ for(const call of calls){
+  assert.match(section.slice(0,call.index),/SetDetailsPrint none\s+ClearErrors\s+$/);
+  assert.match(section.slice(call.index),/^[^\n]+\s+SetDetailsPrint textonly\s+IfErrors \w+\s+StrCmp \$0 0 \+2/);
+ }
+ assert.match(section,/IfErrors checkFailed/);
+ assert.ok(section.indexOf("SetOutPath \"$LOCALAPPDATA")>calls[1].index);
+ const bmp=fs.readFileSync(new URL("../build-erafield/branding/setup-"+channel+".bmp",import.meta.url));
+ assert.equal(bmp.toString("ascii",0,2),"BM");
+ assert.deepEqual([bmp.readUInt32LE(18),bmp.readUInt32LE(22),bmp.readUInt16LE(28)],[164,314,24]);
+});

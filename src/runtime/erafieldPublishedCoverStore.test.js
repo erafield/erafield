@@ -35,3 +35,34 @@ test('first meaningful catalogue render includes prefetched cover; superseded se
  const store=createPublishedCoverStore({origin,request,warmMs:1000});const c=createPublicCatalogueController({origin,desktop:true,request,coverStore:store});c.subscribe(()=>{const s=c.getSnapshot();if(s.phase==='ready')seen.push({id:s.workshop[0].scenarioId,art:store.peek(s.workshop[0])?.sha256});});
  const prior=c.search({q:'old'});await started.promise;const next=c.search({q:'new'});old.resolve();await Promise.all([prior,next]);assert.deepEqual(seen,[{id:y.scenarioId,art:cover.sha256}]);assert.equal(coverCalls,2);c.dispose();
 });
+test('same-version public listing timestamp change revalidates artwork, including removal',async()=>{
+ const x=row();let calls=0,mode=cover;const store=createPublishedCoverStore({origin,request:async r=>{calls++;return json(keys(r).map(k=>({...k,cover:mode})));}});
+ await store.read(x);assert.deepEqual(store.peek(x),cover);
+ const edited={...x,updatedAt:'2026-12-16T00:01:00.000Z'};mode=null;
+ assert.equal(store.peek(edited),undefined);assert.equal(await store.read(edited),null);assert.equal(store.peek(x),null);assert.equal(calls,2);
+});
+test('accepted edit invalidation fences old in-flight artwork and private owner rows can read fresh',async()=>{
+ const x=row(),started=wait(),held=wait();let calls=0;const store=createPublishedCoverStore({origin,request:async r=>{calls++;if(calls===1){started.resolve();await held.promise;return json(keys(r).map(k=>({...k,cover})));}return json(keys(r).map(k=>({...k,cover:null})));}});
+ const stale=store.read(x);await started.promise;store.invalidate(x);assert.equal(await stale,undefined);assert.equal(store.peek(x),undefined);
+ const next=store.read({scenarioId:x.scenarioId,versionId:x.versionId});held.resolve();assert.equal(await next,null);assert.equal(calls,2);
+ const edited={...x,updatedAt:'2026-12-16T00:01:00.000Z'};assert.equal(await store.read(edited),null);assert.equal(calls,3);
+});
+
+test('newer public listing timestamp fences an older in-flight response',async()=>{
+ const x=row(),edited={...x,updatedAt:'2026-12-16T00:01:00.000Z'},started=wait(),held=wait();let calls=0;
+ const store=createPublishedCoverStore({origin,request:async r=>{calls++;if(calls===1){started.resolve();await held.promise;return json(keys(r).map(k=>({...k,cover})));}return json(keys(r).map(k=>({...k,cover:null})));}});
+ const stale=store.read(x);await started.promise;const current=store.read(edited);assert.equal(await stale,undefined);held.resolve();assert.equal(await current,null);assert.equal(store.peek(edited),null);assert.equal(calls,2);
+});
+test('native accepted listing edit invalidates the exact public cover immediately',async t=>{
+ const {browserPublishedCoverStore}=await import('./erafieldPublishedCoverStore.js');
+ const {createErafieldAccountController}=await import('./erafieldAccountController.js');
+ const {registerNativeWorkshopPresentation}=await import('./erafieldNativeWorkshopPresentation.js');
+ const x=row(),y=row(),previous=globalThis.fetch;let current=cover;
+ globalThis.fetch=async r=>{assert.equal(new URL(r.url).origin,origin);return json(keys(r).map(k=>({...k,cover:k.scenarioId===x.scenarioId?current:cover})));};t.after(()=>{globalThis.fetch=previous;});
+ const store=browserPublishedCoverStore(origin);
+ const controller=createErafieldAccountController({sessionClient:{verify:async()=>({phase:'verified',account:{accountId:randomUUID(),emailVerified:true,profileComplete:true,mfaSatisfied:false}}),invalidate(){}},subscribeSessionChange:()=>()=>{}});await controller.verify();
+ const api=registerNativeWorkshopPresentation({controller,desktop:true,currentOrigin:origin,workshop:{action:async i=>{assert.equal(i.operation,'editListing');current=null;return {phase:'accepted',value:{}};},reviews:async()=>({phase:'accepted',value:{}})}});t.after(()=>{api.dispose();controller.dispose();});
+ await store.prime([x,y]);assert.deepEqual(store.peek(x),cover);assert.deepEqual(store.peek(y),cover);
+ assert.equal((await api.action({operation:'editListing',scenarioId:x.scenarioId,versionId:x.versionId})).phase,'accepted');
+ assert.equal(store.peek(x),undefined);assert.deepEqual(store.peek(y),cover);assert.equal(await store.read(x),null);
+});

@@ -68,6 +68,7 @@ test('previous default with explicit map is forked and existing campaign content
 });
 test('Overture physical layers are decorative, below political layers and independent of scenario identity',()=>{
  const dem='http://127.0.0.1:4180/assets/physical-relief.pmtiles',visual='http://127.0.0.1:4180/assets/overture-physical.pmtiles';
+ const oceanOpacity = { "midnight-terrain": .035, "slate-atlas": .08, "ocean-dark": .045 };
  for(const atlas of PHYSICAL_ATLAS_STYLES){
   const style=buildPhysicalAtlasStyle(atlas.id,dem,visual);assert.deepEqual(validateStyleMin(style),[]);
   assert.deepEqual(style.layers.map(l=>l.id),['strategy-map-base','physical-relief-color','overture-visual-land','overture-visual-cover','physical-relief-shade','overture-visual-ocean','overture-visual-water','overture-visual-rivers']);
@@ -77,7 +78,7 @@ test('Overture physical layers are decorative, below political layers and indepe
   assert.ok(layers.filter(l=>l.type==='fill').every(l=>l.paint['fill-antialias']===false));
   assert.ok(layers.every(l=>!JSON.stringify(l).includes('division_area')&&!JSON.stringify(l).includes('owner')));
   assert.ok(source.attribution.includes('ESA WorldCover project 2020'));
-  assert.equal(style.layers.find(l=>l.id==='overture-visual-ocean').paint['fill-opacity'],.30);
+  assert.equal(style.layers.find(l=>l.id==='overture-visual-ocean').paint['fill-opacity'],oceanOpacity[atlas.id] ?? .30);
   assert.equal(buildPhysicalAtlasStyle(atlas.id,dem).sources['visual-physical'],undefined);
  }
 });

@@ -32,7 +32,7 @@ import {
   resolveBasemapId,
 } from "../../runtime/assets.js";
 import { configureMapRuntime, ensureBasemapProtocol, ensurePmtilesProtocol } from "./mapLibreSetup.js";
-import { CartographyContext, STREET_FILL, useCartography } from "./useCartography.js";
+import { CartographyContext, STREAM_CARTOGRAPHY, useCartography } from "./useCartography.js";
 import { useBrowserOnline } from "../../runtime/networkStatus.js";
 import { remoteMapsAvailable, PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { SETTLE_MARGIN_MS, awaitingSettledIdle, markMapIdle } from "../../runtime/mapReadiness.js";
@@ -1287,7 +1287,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         onMove={handleMove}
         onMoveEnd={handleMoveEnd}
       >
-        <CartographyContext.Provider value={stream.style ? STREET_FILL : null}>
+        <CartographyContext.Provider value={stream.style ? STREAM_CARTOGRAPHY : nativeEarth ? worldStyle.metadata?.["erafield:cartography"] : null}>
           <MapScene isGlobe={isGlobe} midnight={stream.style ? stream.dark : usesMidnightPresentation({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas })} />
         </CartographyContext.Provider>
       </Map>

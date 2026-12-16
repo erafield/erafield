@@ -29,6 +29,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
+import { CartographyContext } from "./useCartography.js";
 import { useDiplomaticView } from "./useDiplomaticView.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { TROOP_STATES } from "../../runtime/fronts/constants.js";
@@ -286,9 +287,11 @@ const FrontLayers = ({ midnight = false }) => {
   // making it not be the same color as your country" (the owner, 2026-10-15). One view for the whole map
   // (useDiplomaticView.js): the fills' and this are the same computation.
   const diplomaticView = useDiplomaticView();
+  const atlasOpacity = React.useContext(CartographyContext)?.politicalOpacity;
   // ...and as strongly as the regions round it: the diplomatic map lays its colours stronger (presentationPolicy.js).
   const groundStrengthRef = useRef(politicalFillOpacityAtZoom);
-  groundStrengthRef.current = diplomaticView ? diplomaticFillOpacityAtZoom : politicalFillOpacityAtZoom;
+  groundStrengthRef.current = diplomaticView ? diplomaticFillOpacityAtZoom
+    : atlasOpacity != null ? () => atlasOpacity : politicalFillOpacityAtZoom;
   const groundStrength = useCallback((zoom) => groundStrengthRef.current(zoom), []);
   // The war room's marks on the troops: the general whose troops are lit, and
   // the troops picked out (warRoomStore.js).
@@ -1060,7 +1063,7 @@ const FrontLayers = ({ midnight = false }) => {
             }}
             paint={{
               // (Drawn by the ground's own layer, or by the one that puts the bare map back, where either works.)
-              "raster-opacity": seenThrough || !groundFailed ? 0 : PAINT_OPACITY,
+              "raster-opacity": seenThrough || !groundFailed ? 0 : atlasOpacity ?? PAINT_OPACITY,
               "raster-resampling": "linear",
               "raster-fade-duration": 0,
             }}

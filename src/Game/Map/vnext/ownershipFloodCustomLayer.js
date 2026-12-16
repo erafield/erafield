@@ -211,6 +211,7 @@ const materializeField = (gl, raw) => {
 
 export const createOwnershipFloodCustomLayer = ({
   id = OWNERSHIP_FLOOD_LAYER_ID,
+  opacityOverride = null,
   onError = null,
 } = {}) => ({
   id,
@@ -402,7 +403,7 @@ void main() {
       gl.enableVertexAttribArray(this._locations.position);
       gl.enableVertexAttribArray(this._locations.uv);
 
-      const opacity = politicalFillOpacityAtZoom(this._map?.getZoom?.());
+      const opacity = opacityOverride ?? politicalFillOpacityAtZoom(this._map?.getZoom?.());
       gl.uniform1f(this._locations.opacity, opacity);
 
       for (const field of this._fields) {

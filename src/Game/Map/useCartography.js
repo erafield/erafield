@@ -7,7 +7,8 @@ import { PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
 // Only the active streamed map eases political paint at street scale.
 // Ownership, diplomatic highlights, hit targets and authored styles stay native.
 export const CartographyContext = createContext(null);
-export const STREET_FILL = [[1.5, 0.46], [3.75, 0.56], [5, 0.62], [7, 0.53], [10, 0.36], [13, 0.23], [16, 0.12]];
+const STREET_FILL = [[1.5, 0.46], [3.75, 0.56], [5, 0.62], [7, 0.53], [10, 0.36], [13, 0.23], [16, 0.12]];
+export const STREAM_CARTOGRAPHY = Object.freeze({ streetFill: STREET_FILL });
 let sequence = 0;
 
 async function request(path, signal) {

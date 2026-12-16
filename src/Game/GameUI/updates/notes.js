@@ -63,6 +63,7 @@ const NEW_UPDATES = [
         title: "A closer look at Earth",
         items: [
           "Choose from seven online styles in Map settings, including Parchment and Blueprint.",
+          "See mountains and ocean depths in Midnight Terrain, Slate Atlas and Ocean Dark, even offline.",
           "Turn on 3D buildings, zoom in and tilt the map with the right mouse button.",
           "Your chosen offline atlas takes over if the connection drops.",
           "You can install Workshop scenarios after deleting the built-in Modern Day world.",

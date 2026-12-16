@@ -1,7 +1,7 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "8c25cccdd4665dd842bd691a32115b5056f4b02f25ab6be6b2f8e9dd33859cf0",
+  "sourceClosureInventory": "869d3935af070fc928e35cf0e1ccef8d8721923f6ba3d251b9cc0bae712e5c4a",
   "rows": [
     {
       "path": "api/accountManagementContract.mjs",
@@ -26,8 +26,8 @@
     },
     {
       "path": "api/contentWriteRoutes.mjs",
-      "bytes": 1007,
-      "sha256": "78e8bf49a19be848b374896ec42e59a27cc1e01a18680b3ec1eb7acdf942957a",
+      "bytes": 1333,
+      "sha256": "1b1a00d839ba22c3024dab9bcfc7ad8ddcc24261761c324aaeeb1de697c4ebd6",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -40,8 +40,8 @@
     },
     {
       "path": "api/ordinaryWorkshopContracts.mjs",
-      "bytes": 2947,
-      "sha256": "af789603718684f391783865d800b8df8880d0e5e65fb2e86d2c76d809d532be",
+      "bytes": 3615,
+      "sha256": "a3c690962df7fcb64248c6c70fec8e51940216cf6aba787e267a43996a818c47",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -124,22 +124,22 @@
     },
     {
       "path": "client/connectedContentTransport.mjs",
-      "bytes": 12734,
-      "sha256": "91a418cf9543f5d212e705ed91d9432acb800618e496dfb72507590c0dc83991",
+      "bytes": 12768,
+      "sha256": "bc19464a9df5726e09762ec1d2b672f2c914b54d709fbd75e75774e59fe649a0",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "client/contentOperationJournal.mjs",
-      "bytes": 12843,
-      "sha256": "74e198cc99cbe536ac90bb6ef6df9c15fe49ff7175bfa6b004cc949e58f9f485",
+      "bytes": 13284,
+      "sha256": "c6810864fdfd7bf281d0163d44fd7c5f9b5843e1bdb531ad71e258c921819930",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "client/contentWriterClient.mjs",
-      "bytes": 12675,
-      "sha256": "d377e388a2154a24e4dfe8126e3490e75550ce11b806b858b9af012f0adce361",
+      "bytes": 12856,
+      "sha256": "07976cc74c6bde47b083643f80cb1bdb27e99a14e769dd28fe18ce05f2b73508",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },

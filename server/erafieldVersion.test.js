@@ -95,12 +95,15 @@ test("compiled game version UI presents the same game version in desktop and web
     for(const placement of ["rail","mobile","game"]){
       assert.ok(actual[placement].includes("v"+v));
       assert.ok(actual[placement].includes('data-placement="'+placement+'"'));
-      assert.ok(actual[placement].includes("Development build"));
+      const stage=parseGameVersion(v).stage;
+      assert.equal(actual.identity.stage,stage);
+      const label={development:"Development build",alpha:"Alpha",beta:"Beta",rc:"Release candidate",stable:"Stable"}[stage];
+      assert.ok(actual[placement].includes("<span>"+label+"</span>"));
     }
     assert.ok(actual.about.includes(v));
     assert.ok(actual.about.includes("Copy build information"));
     assert.ok(actual.about.includes(platform==="desktop"?"Desktop":"Web"));
-    assert.ok(actual.about.includes("Uncommitted changes"));
+    assert.ok(actual.about.includes(actual.identity.sourceState==="clean"?actual.identity.sourceCommit:actual.identity.sourceState==="modified"?"Uncommitted changes":"Unavailable"));
     assert.ok(actual.about.includes("Based on Open Historia"));
   }
 });

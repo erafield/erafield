@@ -140,8 +140,8 @@ const WaxSeal = ({ size = 34 }) => (
     <circle cx="20" cy="20" r="12.2" fill="#a3241a" />
     <circle cx="20" cy="20" r="12.2" fill="none" stroke="#6e140d" strokeWidth="1.2" />
     <circle cx="20" cy="20" r="10.4" fill="none" stroke="#c2402f" strokeWidth="0.7" strokeDasharray="1.2 1.4" />
-    <text x="20" y="25.6" textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize="15" fontWeight="700" fill="#6e140d">R</text>
-    <text x="20" y="25" textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize="15" fontWeight="700" fill="#d6604d" opacity="0.55">R</text>
+    <text x="20" y="25.6" textAnchor="middle" fontFamily="Crimson Text, serif" fontSize="15" fontWeight="700" fill="#6e140d">R</text>
+    <text x="20" y="25" textAnchor="middle" fontFamily="Crimson Text, serif" fontSize="15" fontWeight="700" fill="#d6604d" opacity="0.55">R</text>
     <path d="M10 11.5c2-2.4 5-3.8 8.4-4" fill="none" stroke="#d6604d" strokeWidth="1.1" strokeLinecap="round" opacity="0.7" />
   </svg>
 );
@@ -172,7 +172,7 @@ const Laurel = ({ size = 40 }) => (
       ))}
     </g>
     <path d="M16.5 34.5l3.5-1.6 3.5 1.6M20 32.9v3" fill="none" stroke="#3f2b0c" strokeWidth="0.9" strokeLinecap="round" />
-    <text x="20" y="25.2" textAnchor="middle" fontFamily="'Perpetua Titling MT', 'Times New Roman', serif" fontSize="13" fontWeight="700" fill="#3a2a10">R</text>
+    <text x="20" y="25.2" textAnchor="middle" fontFamily="'Perpetua Titling MT', 'Crimson Text', serif" fontSize="13" fontWeight="700" fill="#3a2a10">R</text>
   </svg>
 );
 

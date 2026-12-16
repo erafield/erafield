@@ -112,7 +112,7 @@ const styles = {
     padding: "6vw",
     background: "#050403",
     color: "#f2e8cc",
-    fontFamily: "Georgia, 'EB Garamond', serif",
+    fontFamily: "var(--ef-font-editorial, 'Crimson Text', serif)",
   },
   card: {
     maxWidth: "30rem",

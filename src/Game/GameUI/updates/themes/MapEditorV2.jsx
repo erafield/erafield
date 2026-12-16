@@ -7,7 +7,7 @@ import React, { useState } from "react";
 import { Brackets, FeatureCards, Plate, Reveal, Rule, motion, forever, noticeDate, useNarrow, useStill } from "../updateKit.jsx";
 import { ATLAS as C } from "./mapEditorV2Chrome.js";
 
-const SERIF = "Georgia, 'Times New Roman', serif";
+const SERIF = "Crimson Text, serif";
 const MONO = "'Consolas', 'Courier New', monospace";
 const SCENES = {
   draft: { number: "01 / 03", kicker: "THE CARTOGRAPHER'S TABLE", side: "A NEW WORKSHOP", stamp: "SURVEY / EDIT / DRAW" },

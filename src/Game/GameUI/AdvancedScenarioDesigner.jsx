@@ -1,5 +1,6 @@
 /*! Open Historia - Advanced Scenario Designer workspace. */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ScenarioMusicPanel from "./ScenarioMusicPanel.jsx";
 import {DesignerAssets,DesignerMapAppearance} from "./DesignerScenarioPresentation.jsx";
@@ -257,7 +258,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const militarySaveDisabled=operationBusy||saveBlocked||Boolean(statsSaveIssue)||!dirty;
   const statsCount = statsFailed ? null : (statsValue?.sections ?? []).reduce((n, section) => n + (section.stats?.length ?? 0), 0);
   const contextFocused=(page.key==="world"&&worldTab==="context"||page.key==="prompts")&&contextFocus;
-  return <div className="oh-ad-shell" data-context-focus={contextFocused||undefined} role="dialog" inert={settingsOpen||debugOpen||undefined} aria-modal={settingsOpen||debugOpen?undefined:true} aria-label={uiString("Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
+  return <div className="oh-ad-shell" data-context-focus={contextFocused||undefined} role="dialog" inert={settingsOpen||debugOpen||undefined} aria-modal={settingsOpen||debugOpen?undefined:true} aria-label={uiString(PRIVATE_BUILD ? "World Designer" : "Scenario Designer")} onBlurCapture={()=>{typing.current=null;}} onKeyDown={e => {
     // Portal managers own their own keyboard events, including Escape.
     if(settingsOpen||debugOpen||e.defaultPrevented||!e.currentTarget.contains(e.target))return;
     if(e.key==="Escape"&&preferences){e.stopPropagation();setPreferences(false);return;}
@@ -270,7 +271,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   }}>
     <header className="oh-ad-top">
       <button ref={focus} className="oh-ad-back" type="button" disabled={navigationDisabled} onClick={returnToEditor}><span aria-hidden="true">&#8592;</span> Scenarios</button>
-      <div className="oh-ad-brand"><span>{uiString("Scenario Designer")}{(page.key==="stats"||page.key==="politics"||page.key==="military")&&<><span className="oh-ad-brand-separator" aria-hidden="true"> / </span><span className="oh-ad-brand-workspace">{uiString(page.key==="politics"?"Politics":page.key==="military"?"Military":"National statistics")}</span></>}</span><small>{form.name}</small></div>
+      <div className="oh-ad-brand"><span>{uiString(PRIVATE_BUILD ? "World Designer" : "Scenario Designer")}{(page.key==="stats"||page.key==="politics"||page.key==="military")&&<><span className="oh-ad-brand-separator" aria-hidden="true"> / </span><span className="oh-ad-brand-workspace">{uiString(page.key==="politics"?"Politics":page.key==="military"?"Military":"National statistics")}</span></>}</span><small>{form.name}</small></div>
       <div className="oh-ad-top-actions"><span className="oh-ad-status" data-politics-dirty={politicsDomain.dirty||undefined} data-validation={Boolean(statsSaveIssue)||undefined} role={statsSaveIssue?"alert":undefined} tabIndex={statsSaveIssue?0:undefined} title={statsSaveIssue?uiString(statsSaveIssue):undefined}>{statsSaveIssue?uiString(statsSaveIssue):languageRunning ? uiString("Generating translations") : historyDomain.busy ? uiString("Working on starting history") : historyDomain.dirty ? uiString("Unsaved starting history") : politicsDomain.busy ? uiString(politicsDomain.operation==="generating"?"Generating\u2026":"Saving...") : politicsDomain.dirty ? uiString("Unsaved changes") : (dirty||hasBaselineScratch) ? uiString("Unsaved changes") : uiString("No unsaved changes")}</span>{typeof onOpenDebugConsole==="function"&&<button type="button" className="oh-ad-back oh-ad-settings" aria-label={uiString("AI debug console")} title={uiString("AI debug console")} onClick={onOpenDebugConsole}><span aria-hidden="true">{"\u25c8"}</span> {uiString("AI debug console")}</button>}{typeof onOpenSettings==="function"&&<button ref={settingsLauncher} type="button" className="oh-ad-back oh-ad-settings" aria-label={uiString("Settings")} onClick={onOpenSettings}><span aria-hidden="true">&#9881;</span> {uiString("Settings")}</button>}<button ref={saveButton} type="button" className="oh-ad-primary" disabled={operationBusy || saveBlocked || Boolean(statsSaveIssue) || !dirty} onClick={onSave}>{busy ? uiString("Saving...") : uiString("Save")}</button></div>
     </header>
     <div className="oh-ad-body">

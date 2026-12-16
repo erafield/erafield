@@ -414,8 +414,8 @@ import { filterScenarioEra } from "./atlasLibraryModel.js";
 import "./atlasLibrary.css";
 
 const MENU_TABS = Object.freeze([
-  Object.freeze({ id: "games", label: PRIVATE_BUILD ? "Worlds" : "Games" }),
-  Object.freeze({ id: "scenarios", label: "Scenarios" }),
+  Object.freeze({ id: "games", label: "Games" }),
+  Object.freeze({ id: "scenarios", label: PRIVATE_BUILD ? "Worlds" : "Scenarios" }),
   Object.freeze({ id: "community", label: "Community" }),
   ...(!PRIVATE_BUILD ? [Object.freeze({ id: "lobbies", label: "Lobbies" })] : []),
 ]);
@@ -2770,7 +2770,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       const loaded=await openScenarioEditor(id,{initialTab:"sharing"});
       if(!loaded){
         resetEditor();
-        setEditorError("The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.");
+        setEditorError(PRIVATE_BUILD ? "The reviewed world could not be reloaded. Reopen the World Designer before editing it again." : "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.");
       }
     }
     setReviewTarget(null);
@@ -3032,7 +3032,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // player with nothing.
         setEditorError(
           `“${oversizeScenario.name}” is ${formatZipSize(oversizeScenario.bytes)} — too large to travel inside a game file, ` +
-          `so this export carries everything except the map. Send the scenario separately from the Scenarios tab.`,
+          `so this export carries everything except the map. Send the scenario separately from the ${PRIVATE_BUILD?"Worlds":"Scenarios"} tab.`,
         );
       }
       // Awaited, so a failed write (the Android app's Downloads or share sheet)
@@ -4278,11 +4278,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   ] : [
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
     activeTab === "scenarios"
-      ? { icon: "import", label: "Import Scenario", phoneLabel: "Import Scenario", run: () => importScenarioInputRef.current?.click() }
-      : { icon: "import", label: PRIVATE_BUILD?"Import campaign":"Import Game", phoneLabel: PRIVATE_BUILD?"Import campaign":"Import Game", run: () => importGameInputRef.current?.click() },
-    ...(activeTab === "scenarios" ? [{ icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
+      ? { icon: "import", label: PRIVATE_BUILD ? "Import World" : "Import Scenario", phoneLabel: PRIVATE_BUILD ? "Import World" : "Import Scenario", run: () => importScenarioInputRef.current?.click() }
+      : { icon: "import", label: "Import Game", phoneLabel: "Import Game", run: () => importGameInputRef.current?.click() },
+    ...(activeTab === "scenarios" ? [{ icon: "create", label: PRIVATE_BUILD ? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
     ...(activeTab === "games" && cloudController ? [{ icon: "import", label: "Cloud saves", run: ()=>openCabinetCloud(), disabled: isBusy }] : []),
-    ...(PRIVATE_BUILD && activeTab === "games" ? [{ icon: "create", label: "New campaign", run: ()=>selectLibraryTab("scenarios"), primary: true }] : []),
+    ...(PRIVATE_BUILD && activeTab === "games" ? [{ icon: "create", label: "New game", run: ()=>selectLibraryTab("scenarios"), primary: true }] : []),
   ];
 
   return (
@@ -4775,7 +4775,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 , which isn't in your library — so there is no map to open it on.
                 {pending.importedScenarioOrigin
                   ? " It's on the community hub, so it can be fetched now."
-                  : " Ask whoever sent you the game for the scenario file, then import it from the Scenarios tab."}
+                  : (PRIVATE_BUILD ? " Ask whoever sent you the game for the scenario file, then import it from the Worlds tab." : " Ask whoever sent you the game for the scenario file, then import it from the Scenarios tab.")}
               </div>
               {/* Why Import & play did not work. Said here because no editor is
                   open behind this prompt to show it, and one reason is not
@@ -5069,7 +5069,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New campaign"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
+            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
@@ -5103,7 +5103,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               ) : (
                 <>
                   {continueGames.length > 0 && (
-                    <MenuRow description="Pick up exactly where you left off." icon="▶" title={PRIVATE_BUILD?"Continue your world":"Continue Playing"} layout="continue">
+                    <MenuRow description="Pick up exactly where you left off." icon="▶" title="Continue Playing" layout="continue">
                       {continueGames.map((game, index) => (
                         <GameCard resume={index === 0} onInspect={PRIVATE_BUILD ? setGameInspectId : undefined} inspected={game.id===gameInspectId} key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
                       ))}
@@ -5112,7 +5112,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   <LibraryCollection
                     kind="game"
 
-                    title={PRIVATE_BUILD?"Your worlds":"Campaign library"}
+                    title={PRIVATE_BUILD?"Your games":"Campaign library"}
                     description="Select a campaign to inspect or continue it."
                     emptyText={gameSearch ? "No games match your search." : "No games in this view."}
                     controls={(
@@ -5150,7 +5150,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             ) : (
               <>
                 {recentScenarios.length > 0 && (
-                  <MenuRow description="The scenarios behind your latest games and edits." icon="🕐" title="Recently Used" layout="recent">
+                  <MenuRow description={PRIVATE_BUILD?"The worlds behind your latest games and edits.":"The scenarios behind your latest games and edits."} icon="🕐" title="Recently Used" layout="recent">
                     {recentScenarios.slice(0,3).map((scenario) => (
                       <ScenarioCard
                         compact
@@ -5173,22 +5173,22 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 )}
                 <LibraryCollection
 
-                  title={PRIVATE_BUILD?"Scenario library":"Scenario Library"}
-                  description="Your authored scenarios and imported worlds."
-                  emptyText={scenarioSearch ? "No scenarios match your search." : "No scenarios in this view."}
+                  title={PRIVATE_BUILD?"World library":"Scenario Library"}
+                  description={PRIVATE_BUILD?"Your authored and imported worlds.":"Your authored scenarios and imported worlds."}
+                  emptyText={scenarioSearch ? (PRIVATE_BUILD?"No worlds match your search.":"No scenarios match your search.") : (PRIVATE_BUILD?"No worlds in this view.":"No scenarios in this view.")}
                   controls={(
                     <div style={{ alignItems: "center", display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: isMobile ? undefined : "wrap", gap: "0.5rem", width: isMobile ? "100%" : "auto" }}>
                       {PRIVATE_BUILD && <select aria-label="Starting era" value={scenarioEraFilter} onChange={event=>setScenarioEraFilter(event.target.value)} style={inputStyle}>
-                        <option value="all">All eras</option><option value="bce">Before common era</option><option value="early">1–1499</option><option value="early-modern">1500–1799</option><option value="nineteenth">1800–1899</option><option value="world-wars">1900–1945</option><option value="late-twentieth">1946–1999</option><option value="modern">2000 onwards</option><option value="unknown">Undated scenarios</option>
+                        <option value="all">All eras</option><option value="bce">Before common era</option><option value="early">1–1499</option><option value="early-modern">1500–1799</option><option value="nineteenth">1800–1899</option><option value="world-wars">1900–1945</option><option value="late-twentieth">1946–1999</option><option value="modern">2000 onwards</option><option value="unknown">Undated worlds</option>
                       </select>}
-                      <input aria-label="Search scenarios" onChange={(event) => setScenarioSearch(event.target.value)} placeholder="Search scenarios…" value={scenarioSearch} style={{ ...inputStyle, borderRadius: "10px", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
+                      <input aria-label={PRIVATE_BUILD?"Search worlds":"Search scenarios"} onChange={(event) => setScenarioSearch(event.target.value)} placeholder={PRIVATE_BUILD?"Search worlds…":"Search scenarios…"} value={scenarioSearch} style={{ ...inputStyle, borderRadius: "10px", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
                       <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", overflowX: isMobile ? "auto" : undefined, width: isMobile ? "100%" : "auto" }}>
                         <div style={{ display: "flex", flex: isMobile ? 1 : undefined, gap: "0.35rem" }}>
                           {[['all', 'All'], ['yours', 'Yours'], ['community', 'Community'], ['updates', 'Updates']].map(([value, label]) => (
                             <BrowsePill key={value} active={scenarioView === value} onClick={() => setScenarioView(value)} style={isMobile ? { flex: "1 0 auto", justifyContent: "center", padding: "0 0.45rem" } : undefined}>{label}</BrowsePill>
                           ))}
                         </div>
-                        <select aria-label="Sort scenarios" onChange={(event) => setScenarioSort(event.target.value)} value={scenarioSort} style={{ ...inputStyle, borderRadius: "10px", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
+                        <select aria-label={PRIVATE_BUILD?"Sort worlds":"Sort scenarios"} onChange={(event) => setScenarioSort(event.target.value)} value={scenarioSort} style={{ ...inputStyle, borderRadius: "10px", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
                           <option value="recent">Recently used</option>
                           <option value="updated">Recently updated</option>
                           <option value="played">Most played</option>

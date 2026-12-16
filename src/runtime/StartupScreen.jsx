@@ -104,7 +104,7 @@ const StartupScreen = ({
         height: ${APP_HEIGHT};
         overflow: hidden;
         background: #050403;
-        font-family: 'EB Garamond', Georgia, serif;
+        font-family: var(--ef-font-editorial, 'Crimson Text', serif);
       }
 
       /* Cross-fading artwork layers (one per loaded image) */

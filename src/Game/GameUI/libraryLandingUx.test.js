@@ -15,8 +15,8 @@ test("desktop library chrome stays grouped and uses named icon actions", () => {
   // Settings is at the foot of the main menu's rail, by name, on a wide screen.
   assert.match(source, /<ButtonIcon kind="settings" size=\{MENU_RAIL_ICON\} \/>\s*<span>Settings<\/span>/);
   assert.match(source, /icon: "refresh", label: "Refresh"/);
-  assert.match(source, /icon: "import", label: PRIVATE_BUILD\?"Import campaign":"Import Game"/);
-  assert.match(source, /icon: "import", label: "Import Scenario"/);
+  assert.match(source, /icon: "import", label: "Import Game"/);
+  assert.match(source, /icon: "import", label: PRIVATE_BUILD \? "Import World" : "Import Scenario"/);
   assert.doesNotMatch(source, /Import game/);
 });
 
@@ -31,10 +31,10 @@ test("library landing uses one meaningful browse collection instead of duplicate
   assert.doesNotMatch(source, /LIBRARY_GRID_MAX_WIDTH/);
   assert.ok((source.match(/<section style=\{\{ marginBottom: isMobile \? "1\.75rem"/g) || []).length >= 2);
   assert.match(source, /lastPlayedGames\.slice\(0,1\)/);
-  assert.match(source, /title=\{PRIVATE_BUILD\?"Continue your world":"Continue Playing"\}/);
-  assert.match(source, /title=\{PRIVATE_BUILD\?"Your worlds":"Campaign library"\}/);
+  assert.match(source, /title="Continue Playing"/);
+  assert.match(source, /title=\{PRIVATE_BUILD\?"Your games":"Campaign library"\}/);
   assert.match(source, /title="Recently Used"/);
-  assert.match(source, /title=\{PRIVATE_BUILD\?"Scenario library":"Scenario Library"\}/);
+  assert.match(source, /title=\{PRIVATE_BUILD\?"World library":"Scenario Library"\}/);
   assert.doesNotMatch(source, /title="Most Played"/);
   assert.doesNotMatch(source, /title="Last Updated"/);
   // Recently deleted stays under both libraries.
@@ -46,7 +46,7 @@ test("games and scenarios expose search, filters and in-place sorting", () => {
   assert.match(source, /aria-label="Search games"/);
   assert.match(source, /\[['"]active['"], ['"]Active['"]\]/);
   assert.match(source, /<option value="turns">Most turns<\/option>/);
-  assert.match(source, /aria-label="Search scenarios"/);
+  assert.match(source, /aria-label=\{PRIVATE_BUILD\?"Search worlds":"Search scenarios"\}/);
   assert.match(source, /\[['"]community['"], ['"]Community['"]\]/);
   assert.match(source, /<option value="updated">Recently updated<\/option>/);
 });
@@ -227,7 +227,7 @@ test("the UI refresh intentionally leaves the decorative page background for lat
 // buttons on a menu on the left side of the screen. restyle all 4 main menu
 // pages to fit better like this." (the owner, 2026-10-14)
 test("STATS8 desktop menu uses balanced themed page tiles and compact utilities", () => {
-  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: PRIVATE_BUILD \? "Worlds" : "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+\.\.\.\(!PRIVATE_BUILD \? \[Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\)\] : \[\]\),\s+\]\);/);
+  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: PRIVATE_BUILD \? "Worlds" : "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+\.\.\.\(!PRIVATE_BUILD \? \[Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\)\] : \[\]\),\s+\]\);/);
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   const css = fs.readFileSync(new URL("./mainMenuV2.css", import.meta.url), "utf8");
   // Utilities retain compact labelled rows; page navigation uses themed tiles.
@@ -283,7 +283,7 @@ test("each page has a header of its own on a wide screen: its name and its actio
   assert.match(hub, /justifyContent: "flex-end", marginLeft: "auto" \}\}>\s+<button/);
   assert.match(hub, /className="oh-hub-filter-bar"[\s\S]*?aria-label="Search community scenarios"[\s\S]*?aria-label="From"[\s\S]*?aria-label="To"/);
   assert.match(menu, /className="oh-main-menu-scroll"/);
-  assert.match(source,/icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
+  assert.match(source,/icon: "create", label: PRIVATE_BUILD \? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
   assert.doesNotMatch(source,/const CreateScenarioTile = /);
 });
 

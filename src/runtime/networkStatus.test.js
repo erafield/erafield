@@ -10,10 +10,22 @@ test("private map capability is separate from network connectivity", () => {
   assert.equal(remoteMapsAvailable(true, false), true);
   assert.equal(remoteMapsAvailable(false, false), false);
   for (const [file, pattern] of [
-    ["../Game/Map/World.jsx", /remoteMapsAvailable\(useBrowserOnline\(\)\)/],
+    ["../Game/Map/World.jsx", /const browserOnline = useBrowserOnline\(\);[\s\S]+const online = remoteMapsAvailable\(browserOnline\);/],
     ["../Editor/OlMap.jsx", /remoteMapsAvailable\(useBrowserOnline\(\)\)/],
     ["../Game/GameUI/CountryPickerMap.jsx", /!remoteMapsAvailable\(isBrowserOnline\(\)\)/],
   ]) assert.match(fs.readFileSync(new URL(file,import.meta.url),"utf8"),pattern);
+});
+
+test("streaming is opt-in on built-in desktop Earth and never authorizes inherited providers", () => {
+  const read = name => fs.readFileSync(new URL("../Game/Map/" + name, import.meta.url), "utf8");
+  const world = read("World.jsx");
+  assert.match(world, /nativeEarth = PRIVATE_BUILD && !effectiveCustomBg && !effectiveBgDeclared;/);
+  assert.match(world, /useCartography\(nativeEarth && shownMap.kind === "builtin", browserOnline\)/);
+  assert.match(world, /if \(stream.style\) return stream.style;/);
+  const stream = read("useCartography.js");
+  assert.match(stream, /enabled = PRIVATE_DESKTOP_BUILD && earth && Boolean\(choice\)/);
+  assert.match(stream, /key = enabled && online \?/);
+  assert.doesNotMatch(stream, /https?:\/\/|remoteMapsAvailable/);
 });
 
 const withGlobals = (globals, run) => {

@@ -1,4 +1,5 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { CartographyContext } from "./useCartography.js";
 import { MIDNIGHT_PRESENTATION } from "./physicalAtlas.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { NATIVE_GEOGRAPHY } from "../../runtime/nativeGeography.js";
@@ -3331,7 +3332,8 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
 
   // A scenario's own lighter fill ramp, only while its relief tiles are shown.
   const shownRelief = useSyncExternalStore(subscribeShownRelief, getShownRelief, getShownRelief);
-  const reliefFillStops = shownRelief?.fillOpacity || null;
+  const streetFill = React.useContext(CartographyContext);
+  const reliefFillStops = shownRelief?.fillOpacity || streetFill;
   const politicalFillOpacity = useMemo(
     () => (reliefFillStops ? buildScenarioReliefFillOpacity(reliefFillStops) : POLITICAL_FILL_OPACITY),
     [reliefFillStops],

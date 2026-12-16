@@ -32,6 +32,7 @@ import {
   resolveBasemapId,
 } from "../../runtime/assets.js";
 import { configureMapRuntime, ensureBasemapProtocol, ensurePmtilesProtocol } from "./mapLibreSetup.js";
+import { CartographyContext, STREET_FILL, useCartography } from "./useCartography.js";
 import { useBrowserOnline } from "../../runtime/networkStatus.js";
 import { remoteMapsAvailable, PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { SETTLE_MARGIN_MS, awaitingSettledIdle, markMapIdle } from "../../runtime/mapReadiness.js";
@@ -692,7 +693,11 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   const physicalAtlas = normalizePhysicalAtlas(useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas));
   const renderQuality = normalizeMapRenderQuality(useMapSettingValue(MAP_SETTING_KEYS.renderQuality));
   const nativeEarth = PRIVATE_BUILD && !effectiveCustomBg && !effectiveBgDeclared;
-  const appearanceKey = physicalAppearanceKey({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas, quality: renderQuality });
+  const browserOnline = useBrowserOnline();
+  const stream = useCartography(nativeEarth && shownMap.kind === "builtin", browserOnline);
+  const appearanceKey = stream.style
+    ? ":" + stream.key + ":" + renderQuality
+    : physicalAppearanceKey({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas, quality: renderQuality });
   const appearanceIdentity = effectiveBasemap + appearanceKey;
   const ptrMountedBeforeBasemapCommit = Boolean(
     globalThis.__OH_POLITY_TEXT_PTR__?.requested
@@ -762,9 +767,9 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   // layers locally. Keep the official source JSON cached for the session; while
   // it arrives, render the already-label-free Atlas Relief Dark composition so
   // the user never sees a bright or politically-labelled flash.
-  // No network at all: buildWorldStyle draws the bundled relief instead of any
-  // remote basemap, and the NatGeo vector style is not fetched.
-  const online = remoteMapsAvailable(useBrowserOnline());
+  // This flag controls the inherited map providers only. The private desktop
+  // uses its own opt-in stream above, falling back to the local physical atlas.
+  const online = remoteMapsAvailable(browserOnline);
   const natGeoDarkActive = effectiveBasemap === "natgeo-dark"
     && !effectiveCustomBg
     && !effectiveBgDeclared
@@ -806,6 +811,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   ]);
 
   const worldStyle = useMemo(() => {
+    if (stream.style) return stream.style;
     if (natGeoDarkActive) {
       return natGeoDarkStyle ?? buildWorldStyle(
         "atlas-relief-dark",
@@ -830,6 +836,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
     effectiveCustomBg,
     natGeoDarkActive,
     natGeoDarkStyle,
+    stream.style,
     online,
     nativeEarth,
     physicalAtlas,
@@ -1220,7 +1227,8 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         doubleClickZoom={false}
         maxBounds={maxBounds}
         cursor="default"
-        attributionControl={nativeEarth ? { compact: true } : false}
+        attributionControl={nativeEarth ? { compact: !stream.style } : false}
+        onError={stream.style ? stream.onError : undefined}
         // A right-button drag turns the map (sideways) and tilts it (up and
         // down), and two fingers on a trackpad do the same (mapGestures.js,
         // which turns only while dragRotate is on). MapLibre keeps the
@@ -1279,7 +1287,9 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         onMove={handleMove}
         onMoveEnd={handleMoveEnd}
       >
-        <MapScene isGlobe={isGlobe} midnight={usesMidnightPresentation({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas })} />
+        <CartographyContext.Provider value={stream.style ? STREET_FILL : null}>
+          <MapScene isGlobe={isGlobe} midnight={stream.style ? stream.dark : usesMidnightPresentation({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas })} />
+        </CartographyContext.Provider>
       </Map>
       {isGlobe && (
         <canvas
@@ -1345,7 +1355,13 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
           </div>
         </div>
       )}
-      {loading && !basemapTransition.active && (
+      {stream.failed && (
+        <div className="ef-map-fallback" role="status">
+          Online map unavailable. Showing your offline atlas.
+          <button type="button" onClick={stream.retry}>Retry</button>
+        </div>
+      )}
+      {(loading || stream.pending) && !basemapTransition.active && (
         <div style={{
           position: "absolute",
           bottom: 20,

@@ -150,6 +150,7 @@ import { HOST as PRIVATE_HOST, loadPrivateNetworkPolicy } from "./erafieldNetwor
 import { acceptanceLookup } from "./erafieldProviderAcceptance.js";
 import { verifyPrivateFmg } from "./erafieldFmgAssets.js";
 import { COMMUNITY_ROOT } from "./erafieldCommunityContract.js";
+import { createCartographyGateway } from "./erafieldCartography.js";
 import { closedCommunityMiddleware } from "./erafieldCommunityGateway.js";
 import { createPublicCatalogueGateway, loadPublicCatalogueReview } from "./erafieldPublicCatalogueGateway.js";
 import { takeNativePublicCatalogueRequest } from "./erafieldNativePublicCatalogueTransport.js";
@@ -2300,6 +2301,9 @@ app.delete("/api/flags/:id", (req, res) => {
 });
 
 // ---- Basemap library ("Your basemaps") -----------------------------------
+// Same-origin desktop transport, behind the private loopback and origin checks.
+if (PRIVATE_ERAFIELD) app.use("/api/erafield/atlas", createCartographyGateway());
+
 app.get("/api/basemaps", (_req, res) => {
   try {
     res.json(getBasemapCatalog());

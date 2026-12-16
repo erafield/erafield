@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-online-maps",
+    kind: "minor",
+    date: "2026-12-16",
+    channel: "beta",
+    banners: [
+      {
+        title: "A closer look at Earth",
+        items: [
+          "Choose Cartographic, Bright or Dark in Map settings to stream modern streets on desktop.",
+          "Turn on 3D buildings, zoom in and tilt the map with the right mouse button.",
+          "Your chosen offline atlas takes over if the connection drops.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-diplomatic-reply",
     kind: "minor",
     date: "2026-12-16",

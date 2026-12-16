@@ -10,6 +10,7 @@
           "key": "nationalStability",
           "label": "National Stability",
           "kind": "index",
+          "nativeMetric": "nationalStability",
           "icon": "⚖",
           "color": "#609071",
           "description": "Overall political, social stability and internal cohesion within a polity at the present time.",
@@ -24,6 +25,7 @@
           "key": "intelligenceService",
           "label": "Intelligence Service",
           "kind": "index",
+          "nativeMetric": "intelligenceService",
           "icon": "♟",
           "color": "#a78bfa",
           "description": "Capabilities of the polity's intelligence, counter-intelligence apparatus and diplomatic subterfuge.",
@@ -38,6 +40,7 @@
           "key": "militaryForces",
           "label": "Military Readiness",
           "kind": "index",
+          "nativeMetric": "militaryReadiness",
           "icon": "⚔️",
           "color": "#b22e3d",
           "description": "Combined statistics of the perception and actual combat readiness of the polity's military forces.",
@@ -55,6 +58,7 @@
           "icon": "🔬",
           "color": "#4084e2",
           "description": "The capacities of polity's businesses, universities, academia, research institutions, government and even singular entities (people) to create, fund, scale and conceptualise new technologies and ideas.",
+          "simulationInfluence": "Affects what kind of technology and innovations a polity can come up with and what kind of projects they are able to conceptualise. Countries that focus highly innovation will have projects that are more successful, efficient and more ground-breaking. Projects for ${PLAYER_POLITY} will be much more impactful.",
           "prefix": "",
           "suffix": "",
           "decimals": 0,
@@ -73,6 +77,7 @@
           "key": "sovereignty",
           "label": "Sovereignty",
           "kind": "index",
+          "nativeMetric": "sovereignty",
           "icon": "⚑",
           "color": "#8b5cf6",
           "description": "Practical political sovereignty and freedom of action on the international stage.",
@@ -87,6 +92,7 @@
           "key": "foodAutonomy",
           "label": "Food Autonomy",
           "kind": "index",
+          "nativeMetric": "foodAutonomy",
           "icon": "🌾",
           "color": "#22c55e",
           "description": "Ability to meet food within your own territory without the need to accept external supply.",
@@ -101,6 +107,7 @@
           "key": "energyAutonomy",
           "label": "Energy Autonomy",
           "kind": "index",
+          "nativeMetric": "energyAutonomy",
           "icon": "⚡",
           "color": "#eab308",
           "description": "Ability to meet energy needs within the polity's territory without vulnerable external supply.",
@@ -115,6 +122,7 @@
           "key": "economicIndependence",
           "label": "Economic Independence",
           "kind": "index",
+          "nativeMetric": "economicIndependence",
           "icon": "🏦",
           "color": "#06b6d4",
           "description": "Economic resilience in the face of unexpected (or expected) external factors and freedom from dependency on others economically.",
@@ -129,6 +137,7 @@
           "key": "internalSecurity",
           "label": "Internal Security",
           "kind": "index",
+          "nativeMetric": "internalSecurity",
           "icon": "🛡",
           "color": "#292929",
           "description": "Domestic security, institutional control, and resistance to internal disruption or potential socio-political pressure within the country.",
@@ -146,6 +155,7 @@
           "icon": "🤝",
           "color": "#9bc1fd",
           "description": "International trust, legitimacy, and standing. International image on the world stage.",
+          "simulationInfluence": "The reputation and perception of that country on the diplomatic stage on a scale. Lower numbers for a polity will result in being negatively perceived by most who they do not have ongoing bilateral relations with and in diplomacy with more obstacles while higher numbers for a polity makes them be perceived much more positively and, as a result, allow them to conduct diplomacy much easier.",
           "prefix": "",
           "suffix": "",
           "decimals": 0,
@@ -159,72 +169,11 @@
           "kind": "index",
           "icon": "🎭",
           "color": "#b12b79",
-          "description": "Polity's cultural and historical significance outside of their borders, allowing their ideas and concepts to spread beyond their home territories.",
+          "description": "Present-day (2026) power to spread language, ideas, values and norms abroad: media, education, brands, diaspora, language use, institutions. Pop-culture fame, ancient heritage and tourism alone by themselves count very little but still contribute to the rating. 85+ = global norm-setter; 65-85 = major cross-regional influence; 40-65 = significant regional polity; 20-40 = neighbours only to some degree; under 20 = minimal or no influence.",
+          "simulationInfluence": "Makes a country's geopolitical influence much more relevant and tangible. A country with no or low cultural soft power will not be able to influence their neighbours in any way, shape or form (or be relevant on the international stage). On the other hand, those with a higher cultural soft power number will not only find it easier to project influence outside of their borders but also be seen as generally more relevant on the geopolitical stage.",
           "prefix": "",
           "suffix": "",
           "decimals": 0,
-          "compact": false,
-          "minimum": 0,
-          "maximum": 100
-        }
-      ]
-    },
-    {
-      "key": "population",
-      "label": "Population",
-      "icon": "♟",
-      "stats": [
-        {
-          "key": "totalPopulation",
-          "label": "Total population",
-          "kind": "number",
-          "icon": "♟",
-          "color": "#ffffff",
-          "description": "Population within the current polity's lands.",
-          "prefix": "",
-          "suffix": "people",
-          "decimals": 0,
-          "compact": true,
-          "minimum": 0
-        },
-        {
-          "key": "populationGrowthRate",
-          "label": "Population growth rate",
-          "kind": "percentage",
-          "icon": "↓↑",
-          "color": "#ffffff",
-          "description": "Determines the population growth of our population. Affects the 'Total population' number going down or up. Calculated each year.",
-          "prefix": "",
-          "suffix": "%",
-          "decimals": 1,
-          "compact": false,
-          "minimum": -50,
-          "maximum": 10000
-        },
-        {
-          "key": "lifeExpectancyAtBirth",
-          "label": "Life expectancy at birth",
-          "kind": "number",
-          "icon": "🧑‍⚕️",
-          "color": "#ffffff",
-          "description": "Life expectancy at birth indicates the number of years a newborn infant would live if prevailing patterns of mortality at the time of its birth were to stay the same throughout its life.",
-          "prefix": "",
-          "suffix": "",
-          "decimals": 1,
-          "compact": false,
-          "minimum": 0,
-          "maximum": 190
-        },
-        {
-          "key": "literacyRate",
-          "label": "Literacy rate",
-          "kind": "number",
-          "icon": "📖",
-          "color": "#ffffff",
-          "description": "The literacy rate in the polity for all people aged 15 and above.",
-          "prefix": "",
-          "suffix": "%",
-          "decimals": 1,
           "compact": false,
           "minimum": 0,
           "maximum": 100
@@ -240,6 +189,7 @@
           "key": "gdp",
           "label": "GDP (nominal)",
           "kind": "currency",
+          "nativeMetric": "gdp",
           "icon": "💶",
           "color": "#34d399",
           "description": "The Gross Domestic Product (nominal), also abbreviated as GDP (nominal) is the measurement of the total economic output. It measures the general economic activity of a country/polity/state by calculating total value of a country's finished goods and services (gross domestic product) divided by its total population (per capita).",
@@ -253,6 +203,7 @@
           "key": "gdpGrowthPerMonth",
           "label": "GDP (nominal) growth per month",
           "kind": "percentage",
+          "nativeMetric": "gdpGrowthMonthly",
           "icon": "◆",
           "color": "#368145",
           "description": "Helps determine whether the GDP (nominal) of a country is growing or not. Affects the GDP (nominal) statistic in either increasing it or decreasing it.",
@@ -260,13 +211,14 @@
           "suffix": "%",
           "decimals": 1,
           "compact": false,
-          "minimum": -100000,
-          "maximum": 100000
+          "minimum": -100,
+          "maximum": 5.94630943593
         },
         {
           "key": "gdpPerCapita",
           "label": "GDP (nominal) per capita",
           "kind": "currency",
+          "nativeMetric": "gdpPerCapita",
           "icon": "◫",
           "color": "#e5e7eb",
           "description": "The gross domestic product (nominal) number split up and spread across all of the population evenly to find the average. Meant to generally find out what the average income of a person/household is.",
@@ -280,6 +232,7 @@
           "key": "inflation",
           "label": "Inflation",
           "kind": "percentage",
+          "nativeMetric": "inflation",
           "icon": "↗",
           "color": "#34d399",
           "description": "Price inflation in percent.",
@@ -287,13 +240,14 @@
           "suffix": "%",
           "decimals": 1,
           "compact": false,
-          "minimum": 0,
-          "maximum": 10000
+          "minimum": -100,
+          "maximum": 1000
         },
         {
           "key": "unemployment",
           "label": "Unemployment",
           "kind": "percentage",
+          "nativeMetric": "unemployment",
           "icon": "♟",
           "color": "#34d399",
           "description": "Unemployment in percent.",
@@ -306,8 +260,9 @@
         },
         {
           "key": "publicDebt",
-          "label": "Public debt",
+          "label": "Public debt (% of GDP)",
           "kind": "percentage",
+          "nativeMetric": "publicDebt",
           "icon": "▥",
           "color": "#34d399",
           "description": "Public debt is the percentage of how much money a government owns to its creditors, portrayed in percentage according to Debt-to-GDP ratio.",
@@ -320,8 +275,9 @@
         },
         {
           "key": "budgetBalance",
-          "label": "Budget balance",
+          "label": "Budget balance (% of GDP)",
           "kind": "percentage",
+          "nativeMetric": "budgetBalance",
           "icon": "±",
           "color": "#34d399",
           "description": "The Budget balance/treasury of a country. In percent; negative values represent deficits.",
@@ -333,48 +289,436 @@
           "maximum": 1000
         },
         {
-          "key": "agricultureShare",
-          "label": "Agriculture",
+          "key": "nationalTreasuryLiquidCash2",
+          "label": "National Treasury (liquid cash)",
+          "kind": "currency",
+          "nativeMetric": "treasuryCash",
+          "icon": "💰",
+          "color": "#ffffff",
+          "description": "Liquid government cash, not GDP or the annual budget balance. Often held up in foreign exchange reserves or sovereign wealth funds, makes it so that the cash is there and ready to be spent on whatever project there is.",
+          "prefix": "",
+          "suffix": "",
+          "decimals": 0,
+          "compact": true,
+          "minimum": 0
+        },
+        {
+          "key": "economicOutputShare",
+          "label": "Economic Output share",
+          "kind": "composition",
+          "composition": {
+            "categories": [
+              {
+                "key": "cat3ad509b79ecb4ee7b184b",
+                "label": "Agriculture",
+                "color": "#009337"
+              },
+              {
+                "key": "catf5ec54e072374b4987f67",
+                "label": "Industry and Manufacturing",
+                "color": "#f94b16"
+              },
+              {
+                "key": "catfe1ce7af8d2046e2869a7",
+                "label": "Services",
+                "color": "#59595a"
+              }
+            ]
+          },
+          "icon": "🌽🏭🏢",
+          "color": "#ffffff",
+          "description": "The shares of the economic output of a polity. There are three categories: 1) Agriculture, which accounts for all agricultural-related activity,, 2) Industry and Manufacturing, which accounts for all industries involved in extracting raw materials and/or processing raw materials into goods and 3) Services, which accounts for all services in the country like retail, finance, social care etc.",
+          "simulationInfluence": "Determines a polity's economy based on the economic output share. It should also determine what prioritisations a polity has when it comes to economy-related matters. The dominance of a share (above 80%) shows an over reliance on specific industries to the economy.",
+          "prefix": "",
+          "suffix": "",
+          "decimals": 2,
+          "compact": false
+        }
+      ]
+    },
+    {
+      "key": "population",
+      "label": "Demographics",
+      "icon": "♟",
+      "stats": [
+        {
+          "key": "totalPopulation",
+          "label": "Total population",
+          "kind": "number",
+          "nativeMetric": "totalPopulation",
+          "icon": "♟",
+          "color": "#ffffff",
+          "description": "Population within the current polity's lands.",
+          "prefix": "",
+          "suffix": "people",
+          "decimals": 0,
+          "compact": true,
+          "minimum": 0
+        },
+        {
+          "key": "populationGrowthRate",
+          "label": "Population growth rate",
           "kind": "percentage",
-          "icon": "🌾",
-          "color": "#22c55e",
-          "description": "Agriculture share of all economic output.",
+          "nativeMetric": "annualPopulationGrowth",
+          "icon": "↓↑",
+          "color": "#ffffff",
+          "description": "Determines the population growth of our population. Affects the 'Total population' number going down or up. Calculated each year.",
           "prefix": "",
           "suffix": "%",
-          "decimals": 0,
+          "decimals": 1,
+          "compact": false,
+          "minimum": -20,
+          "maximum": 20
+        },
+        {
+          "key": "lifeExpectancyAtBirth",
+          "label": "Life expectancy at birth",
+          "kind": "number",
+          "icon": "🧑‍⚕️",
+          "color": "#ffffff",
+          "description": "Life expectancy at birth indicates the number of years a newborn infant would live if prevailing patterns of mortality at the time of its birth were to stay the same throughout its life.",
+          "simulationInfluence": "It is indicative of the overall health of the population. A population with a high life expectancy at birth (provided its not at war) indicates a generally healthy population that lives to a long age while a population with a low expectancy at birth does not.",
+          "prefix": "",
+          "suffix": "years",
+          "decimals": 1,
+          "compact": false,
+          "minimum": 0,
+          "maximum": 190
+        },
+        {
+          "key": "literacyRate",
+          "label": "Literacy rate",
+          "kind": "number",
+          "icon": "📖",
+          "color": "#ffffff",
+          "description": "The literacy rate in the polity for all people aged 15 and above.",
+          "simulationInfluence": "The general competency of its population. Its population is more able to be employed into various positions and they are more able to learn various skills. A mostly illiterate population will cause problems in the polity when it comes to many actions and projects as most of the population will find it extremely hard to learn or attain new skills.",
+          "prefix": "",
+          "suffix": "%",
+          "decimals": 1,
           "compact": false,
           "minimum": 0,
           "maximum": 100
         },
         {
-          "key": "industryShare",
-          "label": "Industry",
-          "kind": "percentage",
-          "icon": "🏭",
-          "color": "#3b82f6",
-          "description": "Industry share of all economic output.",
+          "key": "ethnicComposition",
+          "label": "Ethnic composition",
+          "kind": "composition",
+          "composition": {
+            "mode": "dynamic",
+            "maxCategories": 6,
+            "totalMetric": "totalPopulation"
+          },
+          "icon": "◔",
+          "color": "#ffffff",
+          "description": "Shows six (or less) biggest ethnic (not national) groups within the country by percentage relative to the population.",
+          "simulationInfluence": "The cultural composition of a polity. A polity that is multicultural should be reflected in-game and acknowledged as existing on the map.",
           "prefix": "",
-          "suffix": "%",
-          "decimals": 0,
-          "compact": false,
-          "minimum": 0,
-          "maximum": 100
+          "suffix": "",
+          "decimals": 2,
+          "compact": false
         },
         {
-          "key": "servicesShare",
-          "label": "Services",
-          "kind": "percentage",
-          "icon": "◆",
-          "color": "#8b5cf6",
-          "description": "Services share of all economic output.",
+          "key": "religion",
+          "label": "Religion",
+          "kind": "composition",
+          "composition": {
+            "mode": "dynamic",
+            "maxCategories": 6,
+            "totalMetric": "totalPopulation"
+          },
+          "icon": "🛐",
+          "color": "#ffffff",
+          "description": "List of religious populations as percentage within the polity. It should also take in account the amount (as a percentage) of irreligious people which should include atheists, agnostics and non-religious believers as well (all of them lumped into the 'Irreligious' category).",
+          "simulationInfluence": "Slightly affects the behaviour of a polity should the polity place significance on religion. Otherwise gives flavour to polities and portrays the faith/non-faith of their populations.",
           "prefix": "",
-          "suffix": "%",
-          "decimals": 0,
-          "compact": false,
-          "minimum": 0,
-          "maximum": 100
+          "suffix": "",
+          "decimals": 2,
+          "compact": false
         }
       ]
     }
-  ]
+  ],
+  "layout": {
+    "version": 1,
+    "widgets": [
+      {
+        "id": "widget5",
+        "metricKey": "sovereignty",
+        "sectionKey": "strategic",
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget6",
+        "metricKey": "foodAutonomy",
+        "sectionKey": "strategic",
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget7",
+        "metricKey": "energyAutonomy",
+        "sectionKey": "strategic",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget9",
+        "metricKey": "internalSecurity",
+        "sectionKey": "strategic",
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget10",
+        "metricKey": "internationalReputation",
+        "sectionKey": "strategic",
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget11",
+        "metricKey": "culturalSoftPower",
+        "sectionKey": "strategic",
+        "x": 0,
+        "y": 2,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget12",
+        "metricKey": "totalPopulation",
+        "sectionKey": "population",
+        "x": 0,
+        "y": 0,
+        "w": 7,
+        "h": 3,
+        "appearance": "line",
+        "options": {
+          "opacity": 0.3
+        }
+      },
+      {
+        "id": "widget13",
+        "metricKey": "populationGrowthRate",
+        "sectionKey": "population",
+        "x": 7,
+        "y": 2,
+        "w": 5,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget14",
+        "metricKey": "lifeExpectancyAtBirth",
+        "sectionKey": "population",
+        "x": 7,
+        "y": 0,
+        "w": 5,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget15",
+        "metricKey": "literacyRate",
+        "sectionKey": "population",
+        "x": 7,
+        "y": 1,
+        "w": 5,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget8",
+        "metricKey": "economicIndependence",
+        "sectionKey": "strategic",
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget1",
+        "metricKey": "nationalStability",
+        "sectionKey": "national",
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget2",
+        "metricKey": "intelligenceService",
+        "sectionKey": "national",
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget3",
+        "metricKey": "militaryForces",
+        "sectionKey": "national",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget4",
+        "metricKey": "innovation",
+        "sectionKey": "national",
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget16",
+        "metricKey": "gdp",
+        "sectionKey": "economy",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 3,
+        "appearance": "line"
+      },
+      {
+        "id": "widget17",
+        "metricKey": "gdpGrowthPerMonth",
+        "sectionKey": "economy",
+        "x": 0,
+        "y": 3,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget18",
+        "metricKey": "gdpPerCapita",
+        "sectionKey": "economy",
+        "x": 4,
+        "y": 3,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget22",
+        "metricKey": "budgetBalance",
+        "sectionKey": "economy",
+        "x": 8,
+        "y": 3,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget21",
+        "metricKey": "publicDebt",
+        "sectionKey": "economy",
+        "x": 0,
+        "y": 4,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget19",
+        "metricKey": "inflation",
+        "sectionKey": "economy",
+        "x": 4,
+        "y": 4,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget20",
+        "metricKey": "unemployment",
+        "sectionKey": "economy",
+        "x": 8,
+        "y": 4,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget23",
+        "metricKey": "economicOutputShare",
+        "sectionKey": "economy",
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 1,
+        "appearance": "stacked",
+        "options": {
+          "align": "center"
+        }
+      },
+      {
+        "id": "widget24",
+        "metricKey": "nationalTreasuryLiquidCash2",
+        "sectionKey": "economy",
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 1,
+        "appearance": "number",
+        "options": {
+          "align": "center"
+        }
+      },
+      {
+        "id": "widget25",
+        "metricKey": "ethnicComposition",
+        "sectionKey": "population",
+        "x": 0,
+        "y": 3,
+        "w": 12,
+        "h": 4,
+        "appearance": "pie",
+        "options": {
+          "textSize": "large",
+          "align": "center"
+        }
+      },
+      {
+        "id": "widget26",
+        "metricKey": "religion",
+        "sectionKey": "population",
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 4,
+        "appearance": "donut",
+        "options": {
+          "textSize": "large",
+          "align": "center"
+        }
+      }
+    ]
+  }
 }

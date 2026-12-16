@@ -12,15 +12,17 @@ const validPoint=point=>Array.isArray(point)&&point.length>=2&&point.slice(0,2).
 // dataset marks devolved and dependency capitals as primary too. This is
 // NOT a gameplay capital registry; never overrides declared or relocated
 // seats; requires the stock scenario/map identity and exact native city ID.
+const modernDaySeats=Object.freeze({
+    "United Kingdom of Great Britain and Northern Ireland":capitalCityId("London",[-0.12071144016593346,51.523244712710124]),
+    "Republic of Latvia":capitalCityId("Rīga",[24.1194,56.94323]),
+  });
 const STOCK_LOADING_SEATS=Object.freeze({
   "modern-day-world-2026-10-v1":Object.freeze({"United Kingdom":capitalCityId("London",[-0.12071144016593346,51.523244712710124])}),
   // Exact city identities from the adopted authored city collection. Riga
   // lacks a primary marker; London competes with devolved capitals. These
   // hints affect artwork only, never gameplay capitals or city metadata.
-  "erafield-modern-day-2026-v2":Object.freeze({
-    "United Kingdom of Great Britain and Northern Ireland":capitalCityId("London",[-0.12071144016593346,51.523244712710124]),
-    "Republic of Latvia":capitalCityId("Rīga",[24.1194,56.94323]),
-  }),
+  "erafield-modern-day-2026-v2":modernDaySeats,
+  "erafield-modern-day-2026-v3":modernDaySeats,
 });
 export function capitalCandidates(world,owner,collection,{scenarioId}={}){
   if(!world||!owner||world.polityOverrides?.[owner]?.status==="dissolved")return [];

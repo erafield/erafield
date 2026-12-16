@@ -11,7 +11,7 @@ import {buildPhysicalAtlasStyle,PHYSICAL_ATLAS_STYLES} from '../src/Game/Map/phy
 import {hasExactRegionTileIdentity} from '../src/Game/Map/vnext/regionTileAuthority.js';
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),seed=path.join(root,'server/seed/default'),sha=b=>createHash('sha256').update(b).digest('hex');
 const read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
-const geoHash='985016fbcfbfdb91bc2f938ffa0e93ccbf3acbf6f91b13286ba432800d7eeb6f',oldHash='34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a',stamp='erafield-modern-day-2026-v2';
+const geoHash='65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b',oldHash='34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a',stamp='erafield-modern-day-2026-v3';
 const legacyFile=path.join(root,'server/seed/earlier/modern-day-world-2026-10-v1.geojson');
 const storeUrl=pathToFileURL(path.join(root,'server/libraryStore.js')).href;
 const sourceGeo=()=>read(path.join(seed,'regions.geojson'));
@@ -23,12 +23,12 @@ const run=(dir,body)=>{
 };
 test('authored default bytes, complete identity and ownership correspondence, original licensing',()=>{
  const bytes=fs.readFileSync(path.join(seed,'regions.geojson')),g=JSON.parse(bytes),w=read(path.join(seed,'world.json')),game=read(path.join(seed,'game.json'));
- assert.equal(sha(bytes),geoHash);assert.equal(g.features.length,6617);assert.equal(w.builtInMap,stamp);assert.equal(game.startDate,'2026-01-01');assert.equal(game.gameDate,game.startDate);
- const ids=new Set(g.features.map(f=>f.properties.id));assert.equal(ids.size,6617);assert.equal(Object.keys(w.regionOwnershipOverrides).length,6603);
+ assert.equal(sha(bytes),geoHash);assert.equal(g.features.length,6623);assert.equal(w.builtInMap,stamp);assert.equal(game.startDate,'2026-01-01');assert.equal(game.gameDate,game.startDate);
+ const ids=new Set(g.features.map(f=>f.properties.id));assert.equal(ids.size,6623);assert.equal(Object.keys(w.regionOwnershipOverrides).length,6609);
  for(const f of g.features){const p=f.properties;assert.equal(w.regionOwnershipOverrides[p.id]??'',p.owner);if(p.owner){assert.ok(w.ownerCodes.includes(p.owner));assert.ok(w.polityOverrides[p.owner]);}}
  assert.ok(Object.keys(w.regionOwnershipOverrides).every(id=>ids.has(id)));
  assert.equal(sha(fs.readFileSync(legacyFile)),oldHash);
- const provenance=read(path.join(seed,'MODERN_DAY_SOURCE.json'));assert.equal(provenance.sourceArchiveSha256,'3d78020f30f86c4717c7a8fec0576fb60c90b469ce9e2773001539de5754578f');
+ const provenance=read(path.join(seed,'MODERN_DAY_SOURCE.json'));assert.equal(provenance.sourceArchiveSha256,'4197206c6191ef5b132da0a20369b137bac078b595ebd9c72408859f1354c7f4');
  assert.equal(sha(fs.readFileSync(path.join(seed,'LICENSE.txt'))),'e90e1e31298f622fe86dd6d83d84a69503b139dd5de8ce3058209605f638a531');
  assert.equal(hasExactRegionTileIdentity(g.features.map(f=>({id:f.properties.id})),ids,geoHash),false);
 });
@@ -36,24 +36,25 @@ test('native fresh default campaign reads exact authored geometry, dates and acc
  const dir=profile(t);
  run(dir, String.raw`
  store.ensureScenarioStore();const d=store.getScenarioDetails("default");
- assert.equal(d.scenario.name,"Modern Day - 2026");assert.equal(d.data.game.gameDate,"2026-01-01");assert.equal(d.data.world.builtInMap,"erafield-modern-day-2026-v2");assert.equal(Object.keys(d.data.world.regionOwnershipOverrides).length,6603);
+ assert.equal(d.scenario.name,"Modern Day - 2026");assert.equal(d.data.game.gameDate,"2026-01-01");assert.equal(d.data.world.builtInMap,"erafield-modern-day-2026-v3");assert.equal(Object.keys(d.data.world.regionOwnershipOverrides).length,6609);
  const sd=path.join(dir,"scenarios/default");const seed=process.env.OH_BUILT_IN_SEED_DIR;
  for(const f of ["regions.geojson","cities.geojson","flags.json","colors.json","tags.json","stats.json","institution-logos.json","cover-image.bin","prompts.json"])assert.equal(sha(fs.readFileSync(path.join(sd,f))),sha(fs.readFileSync(path.join(seed,f))),f);
  const g=store.createGame({id:"qa-new-2026",scenarioId:"default",name:"QA 2026",setActive:true,gamePatch:{country:"Latvia",difficulty:"hard",economicDisplayCurrency:"EUR"}});
  assert.equal(g.data.game.country,"Republic of Latvia");assert.equal(g.data.game.gameDate,"2026-01-01");assert.equal(g.data.game.round,1);
- const asset=store.resolveRuntimeGeojsonAsset("regionsGeojson");assert.equal(sha(fs.readFileSync(asset.sourcePath)),"985016fbcfbfdb91bc2f938ffa0e93ccbf3acbf6f91b13286ba432800d7eeb6f");
- assert.equal(Object.keys(g.data.world.regionOwnershipOverrides).length,6603);
+ const asset=store.resolveRuntimeGeojsonAsset("regionsGeojson");assert.equal(sha(fs.readFileSync(asset.sourcePath)),"65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b");
+ assert.equal(Object.keys(g.data.world.regionOwnershipOverrides).length,6609);
  const clone=store.createScenario({id:"qa-new-workshop",name:"QA new workshop"});
  const cloneMap=path.join(dir,"scenarios",clone.scenario.id,"regions.geojson");assert.equal(sha(fs.readFileSync(cloneMap)),sha(fs.readFileSync(asset.sourcePath)));
  console.log("new campaign and Workshop geometry verified");
  `);
 });
-test('previous default with explicit map is forked and existing campaign content remains intact',t=>{
+for (const previousStamp of ['modern-day-world-2026-10-v1','erafield-modern-day-2026-v2'])
+test('previous default with explicit map is forked and existing campaign content remains intact: '+previousStamp,t=>{
  const dir=profile(t),old=path.join(dir,'scenarios/default'),gameDir=path.join(dir,'games/qa-old');fs.mkdirSync(old,{recursive:true});
  fs.copyFileSync(legacyFile,path.join(old,'regions.geojson'));
  const when='2026-10-01T00:00:00.000Z';
  writeJson(path.join(old,'scenario.json'),{id:'default',name:'Modern Day',createdAt:when,updatedAt:when});
- const oldWorld={ownerSchema:4,builtInMap:'modern-day-world-2026-10-v1',customRegions:true,regionOwnershipOverrides:{'LVA.3_1':'Latvia'}};
+ const oldWorld={ownerSchema:4,builtInMap:previousStamp,customRegions:true,regionOwnershipOverrides:{'LVA.3_1':'Latvia'}};
  writeJson(path.join(old,'world.json'),oldWorld);
  writeJson(path.join(old,'game.json'),{country:'Latvia',startDate:'2016-01-01',gameDate:'2016-01-01'});
  writeJson(path.join(dir,'scenario-manifest.json'),{order:['default'],selectedScenarioId:'default',version:2});
@@ -62,7 +63,7 @@ test('previous default with explicit map is forked and existing campaign content
  writeJson(path.join(gameDir,'world.json'),oldWorld);
  writeJson(path.join(dir,'game-manifest.json'),{activeGameId:'qa-old',order:['qa-old'],version:2});
  const gameBefore=fs.readFileSync(path.join(gameDir,'game.json')),worldBefore=fs.readFileSync(path.join(gameDir,'world.json'));
- run(dir, String.raw`store.ensureScenarioStore();const gameMeta=JSON.parse(fs.readFileSync(path.join(dir,"games/qa-old/game-instance.json")));assert.equal(gameMeta.scenarioId,"modern-day-classic");assert.equal(sha(fs.readFileSync(path.join(dir,"scenarios/modern-day-classic/regions.geojson"))),"34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a");assert.equal(sha(fs.readFileSync(path.join(dir,"scenarios/default/regions.geojson"))),"985016fbcfbfdb91bc2f938ffa0e93ccbf3acbf6f91b13286ba432800d7eeb6f");`);
+ run(dir, String.raw`store.ensureScenarioStore();const gameMeta=JSON.parse(fs.readFileSync(path.join(dir,"games/qa-old/game-instance.json")));assert.equal(gameMeta.scenarioId,"modern-day-classic");assert.equal(sha(fs.readFileSync(path.join(dir,"scenarios/modern-day-classic/regions.geojson"))),"34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a");assert.equal(sha(fs.readFileSync(path.join(dir,"scenarios/default/regions.geojson"))),"65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b");`);
  assert.deepEqual(fs.readFileSync(path.join(gameDir,'game.json')),gameBefore);assert.deepEqual(fs.readFileSync(path.join(gameDir,'world.json')),worldBefore);
 });
 test('Overture physical layers are decorative, below political layers and independent of scenario identity',()=>{

@@ -122,9 +122,9 @@ test("palette separates all detected neighbors or refuses an exhausted graph",()
  assert.equal(run(colorCoverageOwners(clique(14),new Uint8Array(15).fill(1),1)),null);
 });
 
-test("adopted 6617-region catalog fits bounded artwork without reading off-frame context",async()=>{
+test("adopted 6623-region catalog fits bounded artwork without reading off-frame context",async()=>{
  const a=box("a","A",10,10,12,12),b=box("b","B",12,10,14,12);
- const features=[a,b,...Array.from({length:6615},(_,i)=>box("far-"+i,"Far",100,10,101,11))];
+ const features=[a,b,...Array.from({length:6621},(_,i)=>box("far-"+i,"Far",100,10,101,11))];
  const records=rows(features).map((r,i)=>({...r,rawBounds:i===0?[10,10,12,12]:i===1?[12,10,14,12]:[100,10,101,11]}));
  const ownershipOverrides=Object.fromEntries(features.map(f=>[f.properties.id,f.properties.owner]));
  const p=await make(features,{records,ownershipOverrides,capitalCandidates:[{coordinates:[11,11]}]});

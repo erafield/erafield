@@ -54,6 +54,25 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-online-maps",
+    kind: "minor",
+    date: "2026-12-16",
+    channel: "beta",
+    banners: [
+      {
+        title: "A closer look at Earth",
+        items: [
+          "Choose from seven online styles in Map settings, including Parchment and Blueprint.",
+          "See mountains and ocean depths in Midnight Terrain, Slate Atlas and Ocean Dark, even offline.",
+          "Turn on 3D buildings, zoom in and tilt the map with the right mouse button.",
+          "Your chosen offline atlas takes over if the connection drops.",
+          "The map editor shows sharper terrain and ocean depths when you zoom in on Earth.",
+          "You can install Workshop scenarios after deleting the built-in Modern Day world.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-translation-downloads",
     kind: "minor",
     date: "2026-12-16",

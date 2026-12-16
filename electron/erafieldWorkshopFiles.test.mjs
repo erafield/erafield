@@ -6,7 +6,7 @@ const q=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(q,".."),s
 if(process.argv.length===2){
  test("ordinary Workshop files use the native importer, not geographic or reviewer admission",()=>{
  const profile=fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()),"erafield-ordinary-workshop-"));
- try{for(const d of ["data","assets","seed"])fs.mkdirSync(path.join(profile,d));const env=Object.fromEntries(["SystemRoot","WINDIR","PATH","PATHEXT","TEMP","TMP","SystemDrive","COMSPEC"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));const out=execFileSync(process.execPath,[fileURLToPath(import.meta.url),profile],{env:{...env,OH_DATA_DIR:path.join(profile,"data"),OH_ASSETS_DIR:path.join(profile,"assets"),OH_BUILT_IN_SEED_DIR:path.join(profile,"seed")},encoding:"utf8",timeout:120000,maxBuffer:1000000});const result=JSON.parse(out);assert.equal(result.passed,18);assert.equal(result.geographicAdmission,false);assert.equal(result.reviewCredentials,false);assert.deepEqual(result.regionCounts,[2,500]);}finally{fs.rmSync(profile,{recursive:true,force:true});}
+ try{for(const d of ["data","assets","seed"])fs.mkdirSync(path.join(profile,d));const env=Object.fromEntries(["SystemRoot","WINDIR","PATH","PATHEXT","TEMP","TMP","SystemDrive","COMSPEC"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));const out=execFileSync(process.execPath,[fileURLToPath(import.meta.url),profile],{env:{...env,OH_DATA_DIR:path.join(profile,"data"),OH_ASSETS_DIR:path.join(profile,"assets"),OH_BUILT_IN_SEED_DIR:path.join(profile,"seed")},encoding:"utf8",timeout:120000,maxBuffer:1000000});const result=JSON.parse(out);assert.equal(result.passed,21);assert.equal(result.geographicAdmission,false);assert.equal(result.reviewCredentials,false);assert.deepEqual(result.regionCounts,[2,500]);}finally{fs.rmSync(profile,{recursive:true,force:true});}
  });
 
  test("large lifted regions use the existing region budget only for the canonical slot and path",async()=>{
@@ -70,7 +70,46 @@ if(process.argv.length===2){
   assert.equal(store.getScenarioCatalog().selectedScenarioId,selection);assert.equal(store.getGameCatalog().activeGameId,active);assert.equal(h(store.exportGameBundle(game).data),gameBefore);assert.deepEqual(list().filter(x=>!before.includes(x)).sort(),[one.localScenarioId,two.localScenarioId].sort());pass("existing-campaign-preserved");
   owner.dispose();
   const reopen=store.createNativeCommunityStorageOwner({root:data,profileId,assertExclusiveProfile:()=>true,workshopOnly:true,ordinaryWorkshop:true,decodeWorkshopFile:decode,encodeWorkshopFile,installRequestId:nativeInstallRequestId});
-  try{assert.deepEqual(await reopen.installWorkshopFile(t2,archive,now),{...two,replayed:true});assert.equal(store.getScenarioDetails(two.localScenarioId).scenario.name,second.scenario.name);pass("owner-reopen-version-replay");}finally{reopen.dispose();}
+  try{
+    assert.deepEqual(await reopen.installWorkshopFile(t2,archive,now),{...two,replayed:true});
+    assert.equal(store.getScenarioDetails(two.localScenarioId).scenario.name,second.scenario.name);
+    pass("owner-reopen-version-replay");
+
+    // A separately installed Modern Day has a Workshop ID, even when its
+    // title matches the built-in scenario the player moved to trash.
+    const copy=Buffer.from(JSON.stringify({...base,scenario:{...base.scenario,name:"Modern Day - 2026"}}));
+    const modern=await reopen.installWorkshopFile(target(copy,"application/json"),copy,now);
+    store.deleteScenario("default");
+    const noDefault=target(archive,"application/zip");
+    const imported=await reopen.installWorkshopFile(noDefault,archive,now);
+    assert.equal(imported.replayed,false);
+    assert.deepEqual(await reopen.installWorkshopFile(noDefault,archive,now),{...imported,replayed:true});
+    assert.equal(store.getScenarioDetails(modern.localScenarioId).scenario.name,"Modern Day - 2026");
+    assert.equal(readGeo(imported.localScenarioId).features.length,500);
+    assert.equal(store.getScenarioCatalog().selectedScenarioId,selection);
+    assert.equal(h(store.exportGameBundle(game).data),gameBefore);
+    assert.ok(!list().includes("default"));pass("deleted-default-with-same-title-workshop-copy");
+
+    // Deleting the final scenario produces a valid empty v2 manifest.
+    store.deleteGame(game);
+    for(const id of [one.localScenarioId,two.localScenarioId,modern.localScenarioId,imported.localScenarioId,anchor])store.deleteScenario(id);
+    assert.deepEqual(list(),[]);
+    const manifest=path.join(data,"scenario-manifest.json"),empty=fs.readFileSync(manifest);
+    const first=target(json,"application/json");
+    fs.writeFileSync(manifest,JSON.stringify({...JSON.parse(empty),order:["missing"]}));
+    await assert.rejects(reopen.installWorkshopFile(first,json,now),/NATIVE_COMMUNITY_SELECTION_REQUIRED/);
+    fs.writeFileSync(manifest,empty);
+    fs.mkdirSync(path.join(data,"scenarios","unexpected"));
+    await assert.rejects(reopen.installWorkshopFile(first,json,now),/NATIVE_COMMUNITY_SELECTION_REQUIRED/);
+    fs.rmdirSync(path.join(data,"scenarios","unexpected"));
+    assert.deepEqual(list(),[]);pass("inconsistent-empty-library-rejected");
+    const firstInstall=await reopen.installWorkshopFile(first,json,now);
+    assert.equal(firstInstall.replayed,false);
+    assert.deepEqual(await reopen.installWorkshopFile(first,json,now),{...firstInstall,replayed:true});
+    assert.deepEqual(list(),[firstInstall.localScenarioId]);
+    assert.equal(store.getScenarioCatalog().selectedScenarioId,firstInstall.localScenarioId);
+    assert.deepEqual(list(),[firstInstall.localScenarioId]);pass("first-install-into-empty-library");
+  }finally{reopen.dispose();}
   console.log(JSON.stringify({actualNativeStore:true,syntheticWorlds:true,network:false,reviewCredentials:false,geographicAdmission:false,oldZipEnvelopeLicenseRequired:true,checks,passed:checks.length,jsonBytes:json.length,zipBytes:archive.length,regionCounts:[2,500]}));
  }finally{owner.dispose();}
 }

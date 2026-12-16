@@ -5566,13 +5566,26 @@ const connectedScenarioExport = id => {
   const summary=buildScenarioCatalogEntry(id);
   return exportScenarioBundleFromSummary(id,summary,getScenarioDetailsFromSummary(id,summary));
 };
-const connectedManifest = (file,field,root,meta) => {
-  const v=connectedJson(file,1_000_000);
+const connectedManifest = (file,field,root,meta) =>
+  connectedSelection(connectedJson(file,1_000_000),field,root,meta);
+const connectedSelection = (v,field,root,meta) => {
   const id=v[field];
   connectedCheck(Array.isArray(v.order)&&typeof id==="string"&&/^[a-z0-9][a-z0-9-]*$/.test(id)&&id.length<=256&&!/[^a-z0-9-]/.test(id),"NATIVE_COMMUNITY_SELECTION_REQUIRED");
   connectedReadDir(path.join(root,id));
   connectedReadFile(path.join(root,id,meta));
   return id;
+};
+// Only ordinary Workshop imports may be the first world in a deliberately
+// emptied library. Before the next catalogue refresh the same version can
+// already be on disk. Its full marker is verified by the replay path below.
+const checkWorkshopLibrary = id => {
+  const manifest=connectedJson(SCENARIO_MANIFEST_PATH,1_000_000);
+  if (qaCommunityEqual(manifest,{version:2,order:[],activeScenarioId:"",selectedScenarioId:""})) {
+    const entries=fs.readdirSync(SCENARIOS_DIR);
+    connectedCheck(entries.length===0 || (entries.length===1 && entries[0]===id),"NATIVE_COMMUNITY_SELECTION_REQUIRED");
+    return;
+  }
+  connectedSelection(manifest,"selectedScenarioId",SCENARIOS_DIR,"scenario.json");
 };
 const connectedGameNames = () => {
   const names=[];
@@ -5694,7 +5707,7 @@ const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfil
         connectedCheck(connectedLocalId(id)&&qaCommunityUuid(id.slice(9)),"NATIVE_WORKSHOP_INPUT");
         const dest=getScenarioDirectory(id),marker="storage/erafield-workshop-file.json",noticeFile="storage/erafield-workshop-file-license.txt";
         const record={schema:"erafield-native-workshop-file/1",profileId,localScenarioId:id,...selection};
-        connectedManifest(SCENARIO_MANIFEST_PATH,"selectedScenarioId",SCENARIOS_DIR,"scenario.json");
+        checkWorkshopLibrary(id);
         if(creatorLstat(dest)!==null){
           connectedTree(dest,{regionFile:connectedRegionPath(id)});
           const previous=connectedJson(path.join(dest,marker),65536);
@@ -5704,7 +5717,10 @@ const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfil
         const decoded=await decodeWorkshopFile(bytes,selection.mediaType);
         fence();
         connectedCheck(decoded&&decoded.bundle&&typeof decoded.bundle==="object"&&(decoded.notice===null||Buffer.isBuffer(decoded.notice)&&decoded.notice.length<=65536),"NATIVE_WORKSHOP_INPUT");
-        connectedTree(getScenarioDirectory(DEFAULT_SCENARIO_ID),{maxFile:512_000_000,maxTotal:1_000_000_000});
+        // The player can delete the built-in world. Validate any seed tree
+        // before copying. When absent, createScenario uses its JSON defaults.
+        const seed=getScenarioDirectory(DEFAULT_SCENARIO_ID);
+        if(creatorLstat(seed)!==null)connectedTree(seed,{maxFile:512_000_000,maxTotal:1_000_000_000});
         const bundle=snapshot(decoded.bundle);
         // File imports must not claim an unrelated Hub publication binding.
         delete bundle.hubOrigin;bundle.scenario={...bundle.scenario,id};
@@ -5723,6 +5739,7 @@ const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfil
           connectedTree(stage,{regionFile:connectedRegionPath(id)});
           connectedCheck(qaCommunityEqual(connectedJson(path.join(stage,marker),65536),record),"NATIVE_WORKSHOP_IMPORT_FAILED");
           qaScenarioStage=null;fence();
+          checkWorkshopLibrary(id);
           connectedCheck(creatorLstat(dest)===null,"NATIVE_WORKSHOP_VERSION_CONFLICT");
           fs.renameSync(stage,dest);
           return {localScenarioId:id,replayed:false};

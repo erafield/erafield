@@ -22,6 +22,8 @@ export const MAP_SETTING_KEYS = {
     defaultBasemap: "map_basemap_default",
     defaultBasemapOn: "map_basemap_default_on",
     physicalAtlas: "map_physical_atlas",
+    cartography: "map_streamed_cartography",
+    buildings3D: "map_streamed_buildings",
     renderQuality: "map_render_quality",
     displayMode: "display_window_mode",
     mapMode: "map_mode",
@@ -246,6 +248,8 @@ export function getMapSettingValue(key, fallback = "") {
 const VALUE_SETTING_LABELS = {
     [MAP_SETTING_KEYS.defaultBasemap]: "Default basemap",
     [MAP_SETTING_KEYS.physicalAtlas]: "Physical atlas",
+    [MAP_SETTING_KEYS.cartography]: "Online maps",
+    [MAP_SETTING_KEYS.buildings3D]: "3D buildings",
     [MAP_SETTING_KEYS.renderQuality]: "Map rendering quality",
     [MAP_SETTING_KEYS.labelFont]: "Label font",
     [MAP_SETTING_KEYS.polityLabelMaxZoom]: "Polity name visibility",

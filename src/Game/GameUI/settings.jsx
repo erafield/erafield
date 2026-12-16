@@ -118,7 +118,8 @@ import { DEFAULT_BASEMAP_ID, ESRI_BASEMAPS, decodeAllowedBasemaps, decodeOwnBase
 import { DEFAULT_BASEMAP_KEY, DEFAULT_BASEMAP_ON_KEY, basemapShownFor, scenarioMapsOfWorld } from "../../runtime/basemapPick.js";
 import { useGameBasemapPick } from "../Map/useBasemapPick.js";
 import UiThemeSettings from "./UiThemeSettings.jsx";
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
+import CartographyFields from "./CartographyFields.jsx";
 import { PHYSICAL_ATLAS_STYLES, MAP_RENDER_QUALITIES, normalizePhysicalAtlas, normalizeMapRenderQuality } from "../Map/physicalAtlas.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import { createConnectionDraft, changeConnectionDraft, changeDraftProvider, connectionDraftDirty, connectionDraftHasProviderData, planConnectionSave, commitConnectionDraft } from "./connectionDraft.js";
@@ -466,12 +467,14 @@ const PhysicalAtlasFields = () => {
     const quality = normalizeMapRenderQuality(useMapSettingValue(MAP_SETTING_KEYS.renderQuality));
     return <>
         <div style={fieldGroupStyle}>
+            {PRIVATE_DESKTOP_BUILD && <strong style={labelStyle}>Offline atlas</strong>}
             <div role="group" aria-label="Basemap" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,9rem),1fr))",gap:8}}>
                 {PHYSICAL_ATLAS_STYLES.map(t=><button type="button" key={t.id} aria-pressed={atlas===t.id} onClick={()=>setMapSettingValue(MAP_SETTING_KEYS.physicalAtlas,t.id)} style={{...smallButtonStyle,display:"grid",gap:8,padding:8,borderColor:atlas===t.id?"var(--ef-accent)":"var(--ef-border)",background:atlas===t.id?"var(--ef-selection)":"var(--ef-surface)"}}><svg viewBox="0 0 120 64" aria-hidden="true" style={{width:"100%"}}><rect width="120" height="64" fill={t.water[2][1]}/><path d="M0 17 20 9 44 14 53 24 48 36 31 39 22 53 0 60Z M70 0 120 0 120 50 99 45 83 28 62 18Z" fill={t.land[1][1]}/><path d="M8 18 26 15 37 22 31 32 19 39 8 44Z M79 7 110 4 120 25 99 32 86 19Z" fill={t.land[3][1]}/><path d="M18 20 29 18 35 25 22 29Z M91 8 108 7 111 18 96 16Z" fill={t.land[5][1]}/></svg><span>{t.label}</span></button>)}
             </div>
             <div style={helperStyle}>Built-in Earth appearance on this device. Colour samples use the actual atlas palette. Physical data: NOAA NCEI ETOPO 2022 (CC0-1.0). Not for navigation.</div>
         </div>
         <div style={fieldGroupStyle}>
+            {PRIVATE_DESKTOP_BUILD && <CartographyFields />}
             <label style={labelStyle} htmlFor="map-render-quality">Rendering quality</label>
             <select id="map-render-quality" value={quality} onChange={event => setMapSettingValue(MAP_SETTING_KEYS.renderQuality, event.target.value)} style={inputStyle}>
                 {MAP_RENDER_QUALITIES.map(t => <option key={t.id} value={t.id} style={{ color: "black" }}>{t.label}</option>)}

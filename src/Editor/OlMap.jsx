@@ -16,6 +16,9 @@ import View from "ol/View";
 import TileLayer from "ol/layer/Tile";
 import OSM from "ol/source/OSM";
 import XYZ from "ol/source/XYZ";
+import DataTileSource from "ol/source/DataTile";
+import { getPmtilesArchive } from "../runtime/assets.js";
+import { EDITOR_RELIEF_CREDIT, EDITOR_RELIEF_MAX_ZOOM, editorReliefReader, editorReliefUrl } from "./editorRelief.js";
 import { editorBasemapById, esriXyzUrl } from "./basemaps.js";
 import { streetReferenceActive } from "./editorStreetReference.js";
 import {
@@ -29,7 +32,7 @@ import { splitRegionFeature } from "./regionScissors.js";
 import { toolForHotkey } from "./editorToolHotkeys.js";
 import { editorShortcutKey,editorShortcutBlocked,isEditorTextInput } from "../runtime/editorShortcutKey.js";
 import { useBrowserOnline } from "../runtime/networkStatus.js";
-import { remoteMapsAvailable } from "../runtime/privateBuild.js";
+import { PRIVATE_DESKTOP_BUILD, remoteMapsAvailable } from "../runtime/privateBuild.js";
 import { alertDialog, hasOpenUiDialog } from "../runtime/uiDialog.js";
 import VectorLayer from "ol/layer/Vector";
 import VectorImageLayer from "ol/layer/VectorImage";
@@ -4128,8 +4131,8 @@ const OlMap = ({
     pointLayerRef.current?.changed();
   }, [featureSelectionIds]);
 
-  // No network at all: the ESRI services cannot answer, so the editor draws the
-  // game's bundled relief instead (public/offline-relief, levels 0-3).
+  // Private builds never use inherited providers. Desktop can read the local
+  // physical archive even when the device has no network connection.
   const online = remoteMapsAvailable(useBrowserOnline());
 
   useEffect(() => {
@@ -4146,18 +4149,42 @@ const OlMap = ({
     const esri = customActive || usingStreetReference ? null : editorBasemapById(basemap);
     let base = null;
     const useOfflineRelief = !customActive && !online && (esri || basemap === "osm" || basemap === "light");
+    const fallback = { kind: "tiles", template: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3 };
     fitBackgroundsRef.current.tiles = useOfflineRelief
-      ? { kind: "tiles", template: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3 }
+      ? fallback
       : esri
         ? { kind: "tiles", template: esriXyzUrl(esri.service), maxZoom: esri.maxZoom }
         : !customActive && (usingStreetReference || basemap === "osm")
           ? { kind: "tiles", template: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxZoom: 19 }
           : null;
     if (useOfflineRelief) {
-      base = new TileLayer({
-        source: new XYZ({ url: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3 }),
-        opacity: 0.72,
-      });
+      const bundled = () => new XYZ({ url: fallback.template, maxZoom: fallback.maxZoom });
+      if (PRIVATE_DESKTOP_BUILD) {
+        const loadTile = editorReliefReader(getPmtilesArchive(editorReliefUrl()), basemap);
+        const maxZoom = EDITOR_RELIEF_MAX_ZOOM;
+        const detailed = new DataTileSource({
+          tileSize: 256, maxZoom, wrapX: true, interpolate: true,
+          attributions: EDITOR_RELIEF_CREDIT,
+          loader: async (z, x, y, options) => {
+            try {
+              return await loadTile(z, x, y, options);
+            } catch (error) {
+              // Switch the whole layer and tracing source together. A cancelled
+              // or superseded request must never replace a newer background.
+              if (!options.signal.aborted && mapRef.current === map &&
+                  baseLayerRef.current === base && base.getSource() === detailed) {
+                fitBackgroundsRef.current.tiles = fallback;
+                base.setSource(bundled());
+              }
+              throw error;
+            }
+          },
+        });
+        fitBackgroundsRef.current.tiles = { kind: "tiles", maxZoom, loadTile };
+        base = new TileLayer({ source: detailed, opacity: 0.72 });
+      } else {
+        base = new TileLayer({ source: bundled(), opacity: 0.72 });
+      }
     } else if (esri) {
       base = new TileLayer({
         source: new XYZ({ url: esriXyzUrl(esri.service), maxZoom: esri.maxZoom, crossOrigin: "anonymous" }),

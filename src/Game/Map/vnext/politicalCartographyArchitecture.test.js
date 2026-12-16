@@ -375,7 +375,7 @@ test("political fill opacity expressions keep zoom at MapLibre top level", () =>
   assert.match(nations, /const FILL_HIDDEN = \["boolean", \["feature-state", "ownershipTransitionHidden"\], false\];/);
   assert.match(
     nations,
-    /const hiddenAwareFillOpacity = useMemo\([\s\S]*?buildDiplomaticFillOpacity\(FILL_HIDDEN, highlightColors\)[\s\S]*?buildScenarioReliefFillOpacity\(reliefFillStops, FILL_HIDDEN\)[\s\S]*?buildPoliticalFillOpacity\(FILL_HIDDEN\)\)/,
+    /const hiddenAwareFillOpacity = useMemo\([\s\S]*?buildDiplomaticFillOpacity\(FILL_HIDDEN, highlightColors\)[\s\S]*?buildScenarioReliefFillOpacity\(reliefFillStops, FILL_HIDDEN\)[\s\S]*?atlasOpacity != null\s+\? \["case", FILL_HIDDEN, 0, withTypeFillOpacity\(atlasOpacity\)\]\s+: buildPoliticalFillOpacity\(FILL_HIDDEN\)\)/,
   );
   assert.match(nations, /const transitionAwareFillOpacity = customFlag \? hiddenAwareFillOpacity : 0;/);
   // The diplomatic ramp keeps zoom on top too, the highlight inside each stop.
@@ -389,6 +389,8 @@ test("political fill opacity expressions keep zoom at MapLibre top level", () =>
     nations,
     /const hiddenAwareFillOpacity = useMemo\([\s\S]*?\[\s*"case",[\s\S]*?POLITICAL_FILL_OPACITY/,
   );
+  assert.match(nations, /opacityOverride: atlasOpacity/);
+  assert.match(nations, /"ownership-transition-sweep-fill", "fill-opacity", atlasOpacity \?\? POLITICAL_FILL_OPACITY/);
   assert.match(nations, /const DISPUTED_TILE_FILL_OPACITY = POLITICAL_FILL_OPACITY/);
   assert.doesNotMatch(nations, /\["\*", POLITICAL_FILL_OPACITY,/);
   assert.doesNotMatch(nations, /\["\*", TILE_FILL_FADE,/);

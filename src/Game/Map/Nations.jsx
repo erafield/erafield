@@ -1,4 +1,5 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { CartographyContext } from "./useCartography.js";
 import { MIDNIGHT_PRESENTATION } from "./physicalAtlas.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { NATIVE_GEOGRAPHY } from "../../runtime/nativeGeography.js";
@@ -334,6 +335,11 @@ const DISPUTED_TILE_FILL_OPACITY = POLITICAL_FILL_OPACITY;
 const PERF_MAP_WARN_MS = 40;
 
 const WorldMap = ({ isGlobe = false, midnight = false }) => {
+  // Scenario relief keeps its authored stops. A physical atlas only controls
+  // country paint while that atlas is the rendered base.
+  const shownRelief = useSyncExternalStore(subscribeShownRelief, getShownRelief, getShownRelief);
+  const cartography = React.useContext(CartographyContext);
+  const atlasOpacity = shownRelief ? null : cartography?.politicalOpacity;
   const { current: map } = useMap();
   // Between a WebGL context loss and its restore MapLibre has no style, and
   // getLayer throws. A render in that window (a turn landing) must not crash;
@@ -2916,6 +2922,7 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
         try {
           if (!mapInstance.getLayer?.(OWNERSHIP_FLOOD_LAYER_ID)) {
             floodLayer = createOwnershipFloodCustomLayer({
+              opacityOverride: atlasOpacity,
               onError: (error) => console.warn("Ownership flood custom layer failed:", error),
             });
             const beforeId = mapInstance.getLayer?.("polity-boundaries-shadow")
@@ -3016,7 +3023,7 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
           // so worker/source scheduling can never expose the target state early.
           sourceReady.setData?.(sliceData);
           enforceMapLayerOrder(mapInstance);
-          mapInstance.setPaintProperty("ownership-transition-sweep-fill", "fill-opacity", POLITICAL_FILL_OPACITY);
+          mapInstance.setPaintProperty("ownership-transition-sweep-fill", "fill-opacity", atlasOpacity ?? POLITICAL_FILL_OPACITY);
           mapInstance.setPaintProperty(
             "ownership-transition-sweep-fill",
             "fill-color",
@@ -3101,6 +3108,7 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
       });
     }
   }, [
+    atlasOpacity,
     customActive,
     map,
     ownerColorCss,
@@ -3329,9 +3337,7 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
     };
   }, [customFillSourceEpoch, customFlag, map, ownerByRegionId, regionTypeZoom, repairedRegionIdSet, shouldMountStockRegions, tileFillSourceEpoch, typedRegionStyles]);
 
-  // A scenario's own lighter fill ramp, only while its relief tiles are shown.
-  const shownRelief = useSyncExternalStore(subscribeShownRelief, getShownRelief, getShownRelief);
-  const reliefFillStops = shownRelief?.fillOpacity || null;
+  const reliefFillStops = shownRelief?.fillOpacity || cartography?.streetFill;
   const politicalFillOpacity = useMemo(
     () => (reliefFillStops ? buildScenarioReliefFillOpacity(reliefFillStops) : POLITICAL_FILL_OPACITY),
     [reliefFillStops],
@@ -3344,7 +3350,9 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
     ? buildDiplomaticFillOpacity(FILL_HIDDEN, highlightColors)
     : reliefFillStops
       ? buildScenarioReliefFillOpacity(reliefFillStops, FILL_HIDDEN)
-      : buildPoliticalFillOpacity(FILL_HIDDEN)), [diplomaticOn, highlightColors, reliefFillStops]);
+      : atlasOpacity != null
+        ? ["case", FILL_HIDDEN, 0, withTypeFillOpacity(atlasOpacity)]
+        : buildPoliticalFillOpacity(FILL_HIDDEN)), [diplomaticOn, highlightColors, reliefFillStops, atlasOpacity]);
   const stockRegionsFillPaint = useMemo(
     () => customActive
       ? {

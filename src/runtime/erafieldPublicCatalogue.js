@@ -6,6 +6,20 @@ export const publicCatalogueOriginAllowed=({origin,desktop=false,web=false}={})=
 const defaults=Object.freeze({q:"",sort:"new",category:""});
 const initial=()=>Object.freeze({phase:"idle",busy:null,workshop:null,featured:Object.freeze([]),workshopQuery:defaults,workshopError:null,creatorProfile:null,socialError:null,featuredError:false,privateBlocked:false,socialEnabled:false,cloud:null,cloudError:null,intent:null});
 const unavailable="COMMUNITY_UNAVAILABLE";
+// At most one bounded retry of an exact, validated transient public-read
+// error. No replay of mutations, malformed responses, 429s or stale reads.
+function retryDelay(signal){return new Promise((resolve,reject)=>{
+ if(signal.aborted){reject(signal.reason);return;}
+ const abort=()=>{clearTimeout(timer);signal.removeEventListener("abort",abort);reject(signal.reason);};
+ const timer=setTimeout(()=>{signal.removeEventListener("abort",abort);resolve();},250);
+ signal.addEventListener("abort",abort,{once:true});
+});}
+export async function readCatalogueWithRetry({origin,request,raw,signal,timeoutMs=12000}){
+ if(origin!==CATALOGUE_DESKTOP_ORIGIN&&!CATALOGUE_WEB_ORIGINS.includes(origin))throw Error("INVALID_PUBLIC_CATALOGUE_CONFIGURATION");
+ const target=parsePublicCatalogueTarget(raw),url=origin+target.path+target.search,deadline=AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)]);
+ const once=async()=>{if(deadline.aborted)throw deadline.reason;const response=await request(new Request(url,{method:"GET",headers:{Accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:deadline}));return readPublicCatalogueResponse(response,url,target);};
+ try{return await once();}catch(e){if(e?.code!==unavailable||deadline.aborted)throw e;await retryDelay(deadline);return once();}
+}
 export function createPublicCatalogueController({origin,desktop=false,web=false,request}={}){
  if(!publicCatalogueOriginAllowed({origin,desktop,web})||typeof request!=="function")throw Error("INVALID_PUBLIC_CATALOGUE_CONFIGURATION");
  let state=initial(),generation=0,abort=null,disposed=false;
@@ -14,9 +28,7 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
  const begin=()=>{generation++;abort?.abort();abort=new AbortController();return {mine:generation,signal:abort.signal};};
  const current=mine=>!disposed&&mine===generation;
  async function call(raw,signal){
-  const target=parsePublicCatalogueTarget(raw),url=origin+target.path+target.search;
-  const r=await request(new Request(url,{method:"GET",headers:{Accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])}));
-  return readPublicCatalogueResponse(r,url,target);
+  return readCatalogueWithRetry({origin,request,raw,signal});
  }
  async function search(input=defaults){
   if(disposed)return state;
@@ -30,10 +42,14 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
    parsePublicCatalogueTarget(raw);
   }catch{return emit({phase:"unavailable",busy:null,workshop:null,featured:Object.freeze([]),creatorProfile:null,workshopError:"INVALID_CATALOGUE_QUERY"});}
   emit({phase:"loading",busy:"workshop",workshop:null,featured:Object.freeze([]),workshopQuery:q,workshopError:null,featuredError:false,creatorProfile:null,socialError:null});
-  const [results,featured]=await Promise.allSettled([call(raw,signal),!q.q&&!q.category?call("/v1/workshop/featured",signal):Promise.resolve({items:Object.freeze([])})]);
+  // Catalogue and optional editorial shelf share the hosted capacity with
+  // account and publication operations. Do not start both simultaneously.
+  let results,featured=Object.freeze([]),featuredError=false;
+  try{results=await call(raw,signal);}catch{if(!current(mine))return state;return emit({phase:"unavailable",busy:null,workshopError:unavailable,featured:Object.freeze([])});}
   if(!current(mine))return state;
-  if(results.status!=="fulfilled")return emit({phase:"unavailable",busy:null,workshopError:unavailable,featured:Object.freeze([])});
-  return emit({phase:"ready",busy:null,workshop:results.value.items,featured:featured.status==="fulfilled"?featured.value.items:Object.freeze([]),featuredError:featured.status!=="fulfilled"});
+  if(!q.q&&!q.category){try{featured=(await call("/v1/workshop/featured",signal)).items;}catch{featuredError=true;}}
+  if(!current(mine))return state;
+  return emit({phase:"ready",busy:null,workshop:results.items,featured,featuredError});
  }
  async function loadCreator(scenarioId,versionId){
   if(disposed)return state;

@@ -245,8 +245,8 @@
 .ef-studio-empty p { max-width:55ch; margin:0 0 .7rem; color:var(--ef-text-secondary); }
 .ef-studio-emblem { font-size:2.5rem; color:var(--ef-accent); }
 .ef-studio-steps { display:flex; flex-wrap:wrap; gap:.6rem; }
-.ef-studio-steps span { flex:1 1 12rem; padding:.7rem; border-bottom:2px solid var(--ef-border); color:var(--ef-text-secondary); }
-.ef-studio-steps span[data-active=true] { border-bottom-color:var(--ef-accent); color:var(--ef-accent); }
+.ef-studio-steps > span { flex:1 1 12rem; padding:.7rem; border-bottom:2px solid var(--ef-border); color:var(--ef-text-secondary); }
+.ef-studio-steps > span[data-active=true] { border-bottom-color:var(--ef-accent); color:var(--ef-accent); }
 .ef-studio .ef-creator-collection { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:.8rem; }
 .ef-studio .ef-creator-collection>:not(article) { grid-column:1/-1; }
 .ef-studio .ef-creator-form,.ef-studio-review .ef-publication-dossier { max-width:70rem; width:100%; margin-inline:auto; box-sizing:border-box; }
@@ -580,9 +580,9 @@
 .ef-workshop-version-panel{display:grid;gap:.8rem;max-width:100%;box-sizing:border-box}
 .ef-workshop-version-panel h4,.ef-workshop-version-panel p{margin:0}
 .ef-creator-studio .ef-ordinary-publisher-heading>div{display:grid;justify-items:start;gap:.7rem}
-.ef-studio-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;list-style:none;padding:0;margin:0}
+ol.ef-studio-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;list-style:none;padding:0;margin:0}
 .ef-studio-steps li{display:flex;align-items:center;gap:.65rem;min-width:0;color:var(--ef-text-secondary);padding:.75rem .4rem;border-bottom:2px solid var(--ef-border);font-size:.9rem}
-.ef-studio-steps li span{display:grid;place-items:center;min-width:2rem;height:2rem;border:1px solid var(--ef-border);border-radius:50%;font-size:.78rem}
+.ef-studio-steps li > span{display:grid;place-items:center;flex:0 0 2rem;width:2rem;height:2rem;min-width:2rem;padding:0;box-sizing:border-box;border:1px solid var(--ef-border);border-radius:50%;font-size:.78rem}
 .ef-studio-steps li[aria-current="step"]{color:var(--ef-accent);border-color:var(--ef-accent)}
 .ef-studio-steps li[aria-current="step"] span{border-color:var(--ef-accent)}
 .ef-studio-steps li[data-completed="true"] span{color:var(--ef-accent)}
@@ -605,5 +605,5 @@
 @container ef-hub (min-width:2100px){.ef-workshop-card-grid{grid-template-columns:repeat(auto-fill,minmax(21rem,1fr))}}
 @container ef-hub (max-width:1100px){.ef-studio-source-options{grid-template-columns:minmax(0,1fr)}}
 @container ef-hub (max-width:780px){.ef-studio-workbench{grid-template-columns:minmax(0,1fr)}}
-@container ef-hub (max-width:500px){.ef-studio-steps li{font-size:.75rem;gap:.3rem;flex-direction:column;text-align:center}.ef-studio-steps li span{min-width:1.6rem;height:1.6rem}}
+@container ef-hub (max-width:500px){.ef-studio-steps li{font-size:.75rem;gap:.3rem;flex-direction:column;text-align:center}.ef-studio-steps li > span{flex-basis:1.6rem;width:1.6rem;min-width:1.6rem;height:1.6rem}}
 @media(max-width:850px){.ef-studio-workbench,.ef-studio-source-options{grid-template-columns:minmax(0,1fr)}}

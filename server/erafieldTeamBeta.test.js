@@ -6,7 +6,7 @@ import os from 'node:os';
 import {generateKeyPairSync,sign,createHash} from 'node:crypto';
 import {runTeamBeta,selectBeta,verifyAssets} from '../scripts/erafield-team-beta.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
-const v='0.1.0-beta.2',repo='erafield/beta-downloads';
+const v='0.1.0-beta.2',repo='erafield/erafield';
 const release=x=>({tag_name:'v'+x,draft:false,prerelease:true});
 function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ef-team-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -26,7 +26,7 @@ test('fresh uses newest beta, upgrades take next numeric version and ignore draf
 test('private authenticated download stages only a verified installer',async t=>{
  const f=fixture(t),dir=path.join(f.root,'new');const run=args=>{
  if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?[[{...release(v),assets:f.assets}]]:{private:true,full_name:repo});
- assert.equal(args[1],'download');assert.equal(args[2],'v'+v);for(const a of f.assets)fs.copyFileSync(path.join(f.dir,a.name),path.join(dir,a.name));};
+ assert.equal(args[args.indexOf('--repo')+1],repo);assert.equal(args[1],'download');assert.equal(args[2],'v'+v);for(const a of f.assets)fs.copyFileSync(path.join(f.dir,a.name),path.join(dir,a.name));};
  const r=await runTeamBeta({mode:'download',current:'fresh',dir,trust:f.trust,run});assert(r.verified&&!r.executed);
 });
 test('wrong authority, wrong tag, extra files and changed bytes fail closed',async t=>{
@@ -37,10 +37,11 @@ test('wrong authority, wrong tag, extra files and changed bytes fail closed',asy
 });
 test('public destination blocked before upload',async()=>{await assert.rejects(runTeamBeta({mode:'draft',current:v,run:()=>JSON.stringify({full_name:repo,private:false})}),/non-private/);});
 test('draft only, verify uploaded digests',async t=>{
- const f=fixture(t);let created=false;
- const run=args=>{if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?(created?[[{...release(v),draft:true,assets:f.assets,html_url:'fixture'}]]:[[]]):{private:true,full_name:repo});
- if(args[1]==='create'){assert(args.includes('--draft')&&args.includes('--prerelease'));created=true;return '';}
+ const f=fixture(t);let created=false,target='a'.repeat(40);
+ const run=args=>{if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?(created?[[{...release(v),draft:true,target_commitish:target,assets:f.assets,html_url:'fixture'}]]:[[]]):{private:true,full_name:repo});
+ if(args[1]==='create'){assert.equal(args[args.indexOf('--target')+1],'a'.repeat(40));assert.equal(args[args.indexOf('--repo')+1],repo);assert(args.includes('--draft')&&args.includes('--prerelease'));created=true;return '';}
  return JSON.stringify({isDraft:true,isPrerelease:true,tagName:'v'+v,assets:f.assets,url:'fixture'});};
  assert((await runTeamBeta({...f,mode:'draft',current:v,run})).verified&&created);
- created=false;f.assets[0].digest='bad';await assert.rejects(runTeamBeta({...f,mode:'draft',current:v,run}),/verification failed/);
+ created=false;target='main';await assert.rejects(runTeamBeta({...f,mode:'draft',current:v,run}),/verification failed/);
+ created=false;target='a'.repeat(40);f.assets[0].digest='bad';await assert.rejects(runTeamBeta({...f,mode:'draft',current:v,run}),/verification failed/);
 });

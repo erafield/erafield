@@ -1,4 +1,4 @@
-// Temporary private distribution. No embedded credentials or automatic execution.
+// Private source repository releases. No embedded credentials or automatic execution.
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -8,7 +8,7 @@ import {versionOrder} from './erafield-windows-install-plan.mjs';
 import {checkTree,verifySignedReleaseManifest} from './erafield-release-delivery.mjs';
 import {createHash} from 'node:crypto';
 
-const repo='erafield/beta-downloads', api='repos/'+repo;
+const repo='erafield/erafield', api='repos/'+repo;
 const requireOk=(v,msg)=>{if(!v)throw Error(msg);};
 const beta=v=>parseGameVersion(v)?.stage==='beta';
 const digest=b=>createHash('sha256').update(b).digest('hex');
@@ -47,9 +47,9 @@ export async function runTeamBeta({mode,current,dir,trust,run=gh}){
   requireOk(beta(current)&&(!next||versionOrder(current,next)>0)&&!rows.some(r=>r.tag_name==='v'+current),'Duplicate or non-increasing beta');
   const verified=await verifyAssets(dir,current,trust);
   const tag='v'+current;
-  run(['release','create',tag,'--repo',repo,'--draft','--prerelease','--target','main','--title','erafield Beta '+current,'--notes','Windows x64. Close erafield before installing. Source '+verified.sourceCommit,...verified.assets.map(a=>path.join(dir,a.path))]);
+  run(['release','create',tag,'--repo',repo,'--draft','--prerelease','--target',verified.sourceCommit,'--title','erafield Beta '+current,'--notes','Windows x64. Close erafield before installing. Source '+verified.sourceCommit,...verified.assets.map(a=>path.join(dir,a.path))]);
   const draft=JSON.parse(run(['api','--paginate','--slurp',api+'/releases?per_page=100'])).flat().find(r=>r.tag_name===tag);
-  requireOk(draft?.draft&&draft.prerelease&&draft.tag_name===tag&&draft.assets.length===3&&verified.assets.every(a=>draft.assets.some(x=>x.name===a.path&&x.size===a.bytes&&x.digest==='sha256:'+a.sha256)),'Draft upload verification failed. Leave unpublished.');
+  requireOk(draft?.draft&&draft.target_commitish===verified.sourceCommit&&draft.prerelease&&draft.tag_name===tag&&draft.assets.length===3&&verified.assets.every(a=>draft.assets.some(x=>x.name===a.path&&x.size===a.bytes&&x.digest==='sha256:'+a.sha256)),'Draft upload verification failed. Leave unpublished.');
   return {draft:draft.html_url,verified:true};
  }
  requireOk(mode==='download','Invalid operation');

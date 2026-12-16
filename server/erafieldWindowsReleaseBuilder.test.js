@@ -6,7 +6,7 @@ import os from "node:os";
 import {createHash,generateKeyPairSync,sign} from "node:crypto";
 import {parseGameVersion} from "../src/runtime/erafieldVersion.js";
 import {verifyWindowsBuildPlan,installerPlan,renderInstallerScript,renderInstallVerifier,normalizedRows,normalizedNsisRows,versionOrder,nsisLiteral,deriveReviewedImageRows} from "../scripts/erafield-windows-install-plan.mjs";
-import {verifyInstallImage,verifyNsisTree,assembleReviewedInstallImage} from "../scripts/erafield-build-windows-release.mjs";
+import {verifyWorkshopEvidence,verifyInstallImage,verifyNsisTree,assembleReviewedInstallImage} from "../scripts/erafield-build-windows-release.mjs";
 const h=b=>createHash("sha256").update(b).digest("hex"),enc=v=>Buffer.from(JSON.stringify(v));
 const {publicKey,privateKey}=generateKeyPairSync("ed25519"); // Ephemeral fixture authority only.
 const commit="a".repeat(40),tree="b".repeat(40),prev="c".repeat(40),d="d".repeat(64),version="0.1.0-alpha.1",expected={channel:"beta",gameVersion:version,sourceCommit:commit};
@@ -108,4 +108,30 @@ test("exact image assembly copies reviewed Electron, replaces only default app, 
  fs.writeFileSync(approvedArchive,"tampered");
  await assert.rejects(assembleReviewedInstallImage({plan,electronRoot,approvedArchive,admissionRoot,output:path.join(root,"other")}),/Reviewed archive mismatch/);
  assert.equal(fs.existsSync(path.join(root,"other")),false);
+});
+
+test("beta accepts offline map parts only in preflight and begin, never during apply or uninstall",()=>{
+ const {p}=fixture(),root=path.join(os.tmpdir(),"ef-build-input");
+ const render=()=>renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),icon:path.join(root,"installer.ico"),output:path.join(root,installerPlan(p).artifactName),rows:p.image});
+ const script=render();
+ assert.deepEqual(script.split(/\r?\n/).filter(x=>x.includes('$EXEDIR')).map(x=>x.match(/verify-install.exe" (\w+) "\$INSTDIR" "\$EXEDIR"/)?.[1]),['preflight','begin']);
+ p.identity={...p.identity,channel:'stable',gameVersion:'0.1.0',stage:'stable'};p.predecessor=null;
+ assert(!render().includes('$EXEDIR'));
+});
+
+test("ordinary Workshop images require the exact admission evidence at build time",()=>{
+ const {p,options}=fixture(false);
+ const name="ordinary-workshop-evidence.json";
+ p.image=rows([...p.image.map(r=>r.path),"resources/erafield-connected-admission/"+name]);
+ assert.ok(deriveReviewedImageRows(verifyWindowsBuildPlan(options())).admission.some(r=>r.path===name));
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"erafield-workshop-"));
+ try{
+  const bytes=enc({fixture:true}),ad={mode:"workshop-ordinary",ordinaryWorkshopEvidenceSha256:h(bytes)};
+  verifyWorkshopEvidence(root,{mode:"account-only"});
+  assert.throws(()=>verifyWorkshopEvidence(root,ad),{code:"ENOENT"});
+  fs.writeFileSync(path.join(root,name),bytes);
+  verifyWorkshopEvidence(root,ad);
+  fs.appendFileSync(path.join(root,name)," ");
+  assert.throws(()=>verifyWorkshopEvidence(root,ad),/evidence mismatch/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

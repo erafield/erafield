@@ -138,8 +138,58 @@ internal static class VerifyInstall {
         }
         CheckProfileParent(parent);
     }
-    static void CheckProfile(){
-        // Preflight is read-only. Only Apply may exclusively create an
+    const long PartSize=1073741824L;
+    const string CacheMarker="{\"schema\":\"erafield-geography-cache/1\",\"purpose\":\"verified-geography-only\"}\n";
+    static void CheckCacheRoot(){
+        Chain(GeoCache);
+        string marker=Path.Combine(GeoCache,".erafield-geography-cache.json");
+        Require((File.GetAttributes(marker)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Invalid cache marker");
+        Require(new FileInfo(marker).Length==76L&&File.ReadAllText(marker)==CacheMarker,"Unowned geography cache");
+    }
+    static void ReadParts(string folder,Entry e,Stream output){
+        long left=e.Bytes;
+        for(int i=0;left>0;i++){
+            long size=Math.Min(left,PartSize);
+            string file=Path.Combine(folder,"erafield-geo-"+e.Hash+"-"+i.ToString("D4",System.Globalization.CultureInfo.InvariantCulture)+".part");
+            Require((File.GetAttributes(file)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Invalid map part");
+            using(var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                Require(input.Length==size,"Wrong map part size");
+                if(output!=null)input.CopyTo(output,1024*1024);
+            }
+            left-=size;
+        }
+    }
+    static void PrepareMaps(string folder,bool install){
+        Require(InstallName=="erafield-beta"&&folder!=null&&Path.IsPathRooted(folder)&&Same(Path.GetFullPath(folder),folder),"Missing verified geography");
+        Chain(folder);
+        foreach(var e in Geography)ReadParts(folder,e,null);
+        if(!install)return;
+        Chain(Path.GetDirectoryName(GeoCache));
+        if(Absent(GeoCache)){
+            Require(CreateDirectoryW(GeoCache,IntPtr.Zero),"Cache creation refused");
+            Chain(GeoCache);
+            using(var marker=new FileStream(Path.Combine(GeoCache,".erafield-geography-cache.json"),FileMode.CreateNew,FileAccess.Write)){
+                var bytes=System.Text.Encoding.ASCII.GetBytes(CacheMarker);marker.Write(bytes,0,bytes.Length);
+            }
+        }
+        CheckCacheRoot();
+        string stage=Path.Combine(GeoCache,".staging-"+Guid.NewGuid().ToString("N"));
+        Require(CreateDirectoryW(stage,IntPtr.Zero),"Cache staging refused");
+        Chain(stage);
+        foreach(var e in Geography){
+            string file=Local(stage,e.Rel);
+            string dir=Path.GetDirectoryName(file);
+            Directory.CreateDirectory(dir);Chain(dir);
+            using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))ReadParts(folder,e,output);
+        }
+        // Verify all compiled-in paths, sizes and full hashes before exposing a cache.
+        Check(stage,Geography,false);
+        CheckCacheRoot();Directory.Move(stage,GeoVersion);
+        Check(GeoVersion,Geography,false);
+    }
+
+    static void CheckProfile(string folder=null,bool install=false){
+        // Only Apply may exclusively create an
         // absent private channel parent, after verifying the cache and stage.
         string parent=Path.GetDirectoryName(Profile);
         if(!Absent(parent))CheckProfileParent(parent);
@@ -151,17 +201,15 @@ internal static class VerifyInstall {
             Require((a&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Missing or linked owned profile marker");
         }
         if(!Absent(GeoCache)){
-            Chain(GeoCache);
-            string marker=Path.Combine(GeoCache,".erafield-geography-cache.json");
-            var a=File.GetAttributes(marker);
-            Require((a&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Invalid geography cache marker");
-            Require(new FileInfo(marker).Length==76L&&File.ReadAllText(marker)=="{\"schema\":\"erafield-geography-cache/1\",\"purpose\":\"verified-geography-only\"}\n","Unowned geography cache");
+            CheckCacheRoot();
             if(!Absent(GeoVersion)){Check(GeoVersion,Geography,false);return;}
         }
         // Existing beta profiles retain the exact historical input path.
         // Never pull missing geography from the other channel's profile.
-        Chain(Profile);
-        foreach(var e in Geography)CheckFile(Profile,e);
+        if(!Absent(Profile)&&Geography.All(e=>!Absent(Local(Profile,e.Rel)))){
+            Chain(Profile);foreach(var e in Geography)CheckFile(Profile,e);return;
+        }
+        PrepareMaps(folder,install);
     }
     static bool Existing(){
         if(Absent(Target)){Registration(null);return false;}
@@ -170,16 +218,21 @@ internal static class VerifyInstall {
         Check(Target,Old,false);
         return true;
     }
-    static void Preflight(bool staged){
-        Closed();Chain(Parent);
+    static void Preflight(bool staged,string folder=null,bool install=false){
+        Closed();
+        if(Absent(Parent)){
+            Chain(Path.GetDirectoryName(Parent));
+            if(install)Require(CreateDirectoryW(Parent,IntPtr.Zero),"Programs directory creation refused");
+        }
+        if(!Absent(Parent))Chain(Parent);
         Require(Absent(Backup)&&Absent(Failed),"Prior upgrade workspace exists; preserve and inspect");
         // Each channel now has a distinct profile; concurrent play still uses one fixed port.
         if(staged)Check(Stage,New,true);
         else Require(Absent(Stage),"Existing staging directory");
-        CheckProfile();Existing();
+        Existing();CheckProfile(folder,install);
     }
-    static void Begin(){
-        Preflight(false);
+    static void Begin(string folder){
+        Preflight(false,folder,true);
         Require(CreateDirectoryW(Stage,IntPtr.Zero),"Stage directory creation refused");
         Chain(Stage);
     }
@@ -202,10 +255,12 @@ internal static class VerifyInstall {
     }
     static int Main(string[] args){
         try{
-            Require(args.Length==2&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target),"Incorrect fixed target");
+            bool parts=args.Length==3&&InstallName=="erafield-beta"&&(args[0]=="preflight"||args[0]=="begin");
+            string folder=parts?args[2]:null;
+            Require((args.Length==2||parts)&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target),"Incorrect fixed target");
             switch(args[0]){
-                case "preflight": Preflight(false);return 0;
-                case "begin": Begin();return 0;
+                case "preflight": Preflight(false,folder);return 0;
+                case "begin": Begin(folder);return 0;
                 case "apply": Apply();return 0;
                 case "installed": Registration(Version);Check(Target,New,true);return 0;
                 case "uninstall": Closed();Registration(Version);Check(Target,New,true);return 0;

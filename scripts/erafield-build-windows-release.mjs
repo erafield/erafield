@@ -53,6 +53,12 @@ function fixedProfileGeography(m){
  for(const r of sorted)need(Number.isSafeInteger(r.bytes)&&r.bytes>0&&r.bytes<=8*1024**3&&/^[a-f0-9]{64}$/.test(r.sha256),"Invalid geography pin");
  return sorted;
 }
+export function verifyWorkshopEvidence(res,ad){
+ if(ad.mode!=="workshop-ordinary")return;
+ const evidence=small(path.join(res,"ordinary-workshop-evidence.json"),2_000_000);
+ need(sha(evidence)===ad.ordinaryWorkshopEvidenceSha256,"Workshop admission evidence mismatch");
+}
+
 export async function buildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,imageRoot,nsisRoot,output}){
  need(process.platform==="win32","Windows release builder requires Windows");
  const expected=readReleaseExpectation({root:ROOT,channel,reviewedCommit});
@@ -83,6 +89,7 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  const launch=json("electron/erafield-connected-launch.json");
  need(Object.keys(launch).sort().join(",")==="admissionSha256,schema,status"&&launch.schema==="erafield-connected-launch/1"&&launch.status==="approved"&&launch.admissionSha256===plan.admissionSha256,"Launch admission remains blocked");
  const res=path.join(imageRoot,"resources","erafield-connected-admission"),ad=readConnectedAdmission({file:path.join(res,"admission.json"),expectedSha256:plan.admissionSha256});
+ verifyWorkshopEvidence(res,ad);
  const refs={"host-evidence.json":ad.hostEvidenceSha256,"geography-evidence.json":ad.geographyEvidenceSha256,"catalogue-review.json":ad.catalogueReviewSha256};
  if(ad.accountLifecycle){refs["challenge-evidence.json"]=ad.accountLifecycle.challengeEvidenceSha256;refs["provider-evidence.json"]=ad.accountLifecycle.providerEvidenceSha256;}
  if(ad.communityLifecycle)refs["community-lifecycle-evidence.json"]=ad.communityLifecycle.evidenceSha256;

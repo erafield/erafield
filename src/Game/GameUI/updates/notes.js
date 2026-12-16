@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-translation-downloads",
+    kind: "minor",
+    date: "2026-12-16",
+    channel: "beta",
+    banners: [
+      {
+        title: "Offline translation on desktop",
+        items: [
+          "Choose a language and download its translation model once.",
+          "If the download stops, retry to keep the files that finished.",
+          "Once the model is saved, you can translate without an internet connection.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-diplomatic-reply",
     kind: "minor",
     date: "2026-12-16",

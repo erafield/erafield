@@ -1,8 +1,6 @@
 /*! Open Historia — the translation model, off the main thread © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // Runs one Opus-MT model (translationModels.js) for the translator, through
-// Transformers.js on ONNX Runtime's CPU build. The weights come from the model
-// host (Hugging Face, or the scenario repository for a model converted for the
-// game: translationModels.js modelSources) once and stay on the device
+// Transformers.js on ONNX Runtime. Weights stay on this device after download
 // (modelStore.js: the browser's Cache Storage under MODEL_CACHE, which the page's sweep of old caches in assets.js leaves
 // alone, or IndexedDB where there is none, as in the Android app); the runtime's
 // WebAssembly is part of the build (vite.config.ts), so only the first use
@@ -15,6 +13,8 @@
 // `outputs` has one entry per string: its translation, or "" when the model
 // gave none. One worker is one model: the first message names its language.
 
+import { PRIVATE_DESKTOP_BUILD } from "./privateBuild.js";
+import { cachedModelFile, desktopModelFetch, prepareDesktopModel } from "./desktopModelFetch.js";
 import ortWasm from "oh-ort-transformers/ort-wasm-simd-threaded.wasm?url";
 import { MODEL_FILES, groupByLength, modelFileUrl, modelSources, translationModelFor } from "./translationModels.js";
 import { deleteModelCache, openModelCache } from "./modelStore.js";
@@ -25,10 +25,12 @@ const MODEL_CACHE = "oh-translation-model-v1";
 
 let entry = null;
 let total = 0;
+let fetchModel = (url) => fetch(url);
 const fixModel = (language) => {
   if (entry) return;
   entry = translationModelFor(language);
   total = entry?.bytes || 0;
+  if (entry && PRIVATE_DESKTOP_BUILD) fetchModel = desktopModelFetch(entry);
 };
 
 // Threads need a cross-origin-isolated page, which the game is not; one it is.
@@ -42,7 +44,7 @@ const cached = async () => {
     const cache = await openModelCache(MODEL_CACHE);
     if (!cache) return false;
     for (const file of MODEL_FILES) {
-      if (!(await cache.match(modelFileUrl(entry, file)))) return false;
+      if (!(await cachedModelFile(entry, file, cache))) return false;
     }
     return true;
   } catch {
@@ -59,7 +61,7 @@ const readJson = async (file) => {
   const cache = await openModelCache(MODEL_CACHE).catch(() => null);
   let response = await cache?.match(url);
   if (!response) {
-    response = await fetch(url);
+    response = await fetchModel(url);
     if (!response.ok) throw new Error(`${file}: ${response.status}`);
     await cache?.put(url, response.clone()).catch(() => {});
   }
@@ -93,6 +95,8 @@ const load = () => {
       const library = await import("@huggingface/transformers");
       const { env, MarianTokenizer, AutoModelForSeq2SeqLM } = library;
       Tensor = library.Tensor;
+      // Use the erafield URLs as revision-specific cache keys. Only a
+      // cache miss uses the restricted same-origin desktop download route.
       env.allowLocalModels = false;
       env.useBrowserCache = true;
       env.cacheKey = MODEL_CACHE;
@@ -100,6 +104,11 @@ const load = () => {
       // Storage where the page has none.
       const store = await openModelCache(MODEL_CACHE);
       if (!store) throw new Error("This device cannot keep a translation model.");
+      if (PRIVATE_DESKTOP_BUILD) {
+        await prepareDesktopModel(entry, store, fetchModel, (loaded) => post({ type: "progress", loaded, total }));
+        // A missing file after preparation must never start another network request.
+        env.fetch = async () => { throw Error("Translation model cache miss"); };
+      }
       env.useCustomCache = true;
       env.customCache = store;
       // The runtime's glue is in the bundle; only its WebAssembly is a file.
@@ -108,7 +117,7 @@ const load = () => {
       const loaded = new Map();
       let last = 0;
       const progress_callback = (event) => {
-        if (event?.status !== "progress" || !event.file || !Number.isFinite(event.loaded)) return;
+        if (PRIVATE_DESKTOP_BUILD || event?.status !== "progress" || !event.file || !Number.isFinite(event.loaded)) return;
         loaded.set(event.file, event.loaded);
         const now = Date.now();
         if (now - last < 250) return;

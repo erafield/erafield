@@ -1,0 +1,147 @@
+{
+  "bat": {
+    "model": "Helsinki-NLP/opus-mt-en-bat",
+    "revision": "25dcda35adeb25b398324bc032530e029e55c8d4",
+    "languages": {
+      "lv": ">>lav<<",
+      "lt": ">>lit<<"
+    },
+    "licenseMetadata": "apache-2.0",
+    "files": {
+      "README.md": "git:faed72c1a4fcea928a512986f68e5f5087859bb3",
+      "config.json": "git:12981d013fbab123fbd32485063734874fcbaaa3",
+      "generation_config.json": "git:b821d105b14c4477dd729a8fa125b3d2e35b21c6",
+      "pytorch_model.bin": "sha256:0f68d7581a80162493efd23d6e72a0525562bb338f9728901a31f182bfb646e5",
+      "source.spm": "git:676aed4b2dc36764ade27d29b4c75db21019b3ef",
+      "target.spm": "git:815aca16c2813bafc819b4aac1f366abdd4e19de",
+      "tokenizer_config.json": "git:b6f9bc45321d0b843cb28c1c5c3a38f06aeee1dc",
+      "vocab.json": "git:814cc78be5390dc60103b7e1887bc59cc7c1f31a"
+    }
+  },
+  "gmq": {
+    "model": "Helsinki-NLP/opus-mt-en-gmq",
+    "revision": "1011a691a63e61b4beb68d47332790e072f685f0",
+    "languages": {
+      "sv": ">>swe<<"
+    },
+    "licenseMetadata": "apache-2.0",
+    "files": {
+      "README.md": "git:e7c5fa8df00cc0b1d897648bbf9d27f90531a8d9",
+      "config.json": "git:ea2c6222acf116258bbed647ec8eca8e1c536996",
+      "generation_config.json": "git:9f1a5fc199f726f921ca343411da4a5efdaa60bc",
+      "pytorch_model.bin": "sha256:e2396224fb7afa76cdeec4ffc6a4d252151817cefd0ddc5189814ffe5c969326",
+      "source.spm": "git:6e79ed7bcd8042d6861ba28eeed76ff098aaf699",
+      "target.spm": "git:c51d7ae7762cea4489f502dd36928e6d2200bcb2",
+      "tokenizer_config.json": "git:2a09314e664e4817d312398cf0f827917913bca1",
+      "vocab.json": "git:30f0301a0e9698b969179df10f6a7654aa813a4e"
+    }
+  },
+  "et": {
+    "model": "Helsinki-NLP/opus-mt-en-et",
+    "revision": "624b0dc8ad8f4a620ebb6331f06bc47937471f08",
+    "languages": {
+      "et": ""
+    },
+    "licenseMetadata": "apache-2.0",
+    "files": {
+      "README.md": "git:59e86aa9e8b1fdebe67fe92a6880a25a2ee34e40",
+      "config.json": "git:b9601e8a3f4dadeef4565ce2039109b2f4f605d3",
+      "generation_config.json": "git:5aa5f42cd32eee3d5a8725818d66981eaa03e5e6",
+      "pytorch_model.bin": "sha256:79ad907c073eecdaad1d5b7600a7db03f1116af9af527a3efbba332a31421733",
+      "source.spm": "git:671f6ac4410556856ea94d00731d49a4c96fb009",
+      "target.spm": "git:1fe1ee04854400774c09290417c82fab2a7c875b",
+      "tokenizer_config.json": "git:4716ee94cb617a315de6e43ff70b400beb006468",
+      "vocab.json": "git:7e89527073ed2c0e94e5e07f129a3570be7c3f51"
+    }
+  },
+  "sk": {
+    "model": "Helsinki-NLP/opus-mt-en-sk",
+    "revision": "04d19ccd4566720bceeff93623d5cf93be659816",
+    "languages": {
+      "sk": ""
+    },
+    "licenseMetadata": "apache-2.0",
+    "files": {
+      "README.md": "git:7fb94752bcdf5c49591a455abd7f06e0c07720bd",
+      "config.json": "git:a27f8497b75a1f3ddcf95c687c77038c71c1063a",
+      "generation_config.json": "git:d13b10b37f067d9ce8daab263497b8f1bbf481a6",
+      "pytorch_model.bin": "sha256:1e4c2ed6e87dfd315ea440df7d302e3c5f36d7207e11b92cdee59e186fa235fc",
+      "source.spm": "git:eda006fee85c568ee1908918e676eece331fe355",
+      "target.spm": "git:650e0197d623a683a286e07560ed525bb21b74bb",
+      "tokenizer_config.json": "git:a392475559befcc52a581875a68becbcf8d9747e",
+      "vocab.json": "git:a5b761e0e76883422c7bd3850ee7e26eec2511b1"
+    }
+  },
+  "el": {
+    "model": "Helsinki-NLP/opus-mt-en-el",
+    "revision": "1653673990e6f1e3baf0a903f38e231730704444",
+    "languages": {
+      "el": ""
+    },
+    "licenseMetadata": "apache-2.0",
+    "files": {
+      "README.md": "git:f056a026f961e846c233672cb1fe7f295b30399f",
+      "config.json": "git:4cc2d0ae60a0ad459c93d2db350b811d292bba57",
+      "generation_config.json": "git:64562ef50c29ee96bfe95dec5219e6123ab693ee",
+      "pytorch_model.bin": "sha256:11dc5a1b560806b1096c96cbf722ef5198ebb28b7b4115ea579261c54de40207",
+      "source.spm": "git:8c417e6bb5efd4b912607bdc03c33dcc9be05e99",
+      "target.spm": "git:dfb7d059b3dcbcc5fcb5dcacb1f349ad559b0f8e",
+      "tokenizer_config.json": "git:877f0ce612e758e75d2f0abbeb7c547619b0d0ba",
+      "vocab.json": "git:ab253e57260accf22972efb2e05aa4c4309c9d9e"
+    }
+  },
+  "he": {
+    "model": "Helsinki-NLP/opus-mt-en-he",
+    "revision": "b3df900afbb13bc343b0d28a03ac6f7990091f54",
+    "languages": {
+      "he": ""
+    },
+    "licenseMetadata": "apache-2.0",
+    "files": {
+      "README.md": "git:ab94d1f67fcd818eda9d00b41977b7ebc4a77eab",
+      "config.json": "git:209f488e26665b3896abd0d1d25df92c4712dd2c",
+      "generation_config.json": "git:55bbaf5029c8e1f37ae0747d6fef0c3c9c8b2f50",
+      "pytorch_model.bin": "sha256:c0aad3671d8043d87ecbead016c218162f4c1549a4eb6ad8785e59657d22708b",
+      "source.spm": "git:fe70fde219f41b6c0cfa152970d6acaae8949f0d",
+      "target.spm": "git:92fd040bd80c1f0d41718dd61e7b3f04e8906d4c",
+      "tokenizer_config.json": "git:629cc289c11887031792757d871d91cfc3ba24fc",
+      "vocab.json": "git:84990efb3508dbc1f9c4360be576710b926a9bb8"
+    }
+  },
+  "ga": {
+    "model": "Helsinki-NLP/opus-mt-en-ga",
+    "revision": "10337fc4a7a24e2ac0c7443b1dca3ed187207d0d",
+    "languages": {
+      "ga": ""
+    },
+    "licenseMetadata": "apache-2.0",
+    "files": {
+      "README.md": "git:02eeaaf974ba0010ecc9b5a04bfa3a3ea4406200",
+      "config.json": "git:3d97d7968acb423d8da6698f956436b15918abf6",
+      "generation_config.json": "git:f51d583d0df926d51e6e43e9cdac9939fe6a36bb",
+      "pytorch_model.bin": "sha256:514ea95c6f1d21b202b73ebb850060afc515dcf8ae6d3f294122b436377dcc0d",
+      "source.spm": "git:7b873114314e6be4ff3fddc6b35d34f1be3cb6cb",
+      "target.spm": "git:52efba8623e5c4e233d4c80b5ca5917164b77d6b",
+      "tokenizer_config.json": "git:9a55346cf0746cc49da410c5c2f9988cc4b6e075",
+      "vocab.json": "git:f1c8dd43c5d03649c9037ebf03b26b318be78af1"
+    }
+  },
+  "mt": {
+    "model": "Helsinki-NLP/opus-mt-en-mt",
+    "revision": "c0ce1eed30f6c419955730df41faffb3f0b1119c",
+    "languages": {
+      "mt": ""
+    },
+    "licenseMetadata": "apache-2.0",
+    "files": {
+      "README.md": "git:7be2e300ff289d7219e32c965ba76e7c60f0fbe1",
+      "config.json": "git:d71ef3a97baddef5552e74da339670a8ec20a3cb",
+      "generation_config.json": "git:7e7720918e13812e8d9566c37b934319367870f2",
+      "pytorch_model.bin": "sha256:22825b629f34145d993d09b5363679c1c682ac307b26f33d0f6a136d8c31fce9",
+      "source.spm": "git:a3e4b6bf9e9054def3e63ed3edd06f521ebf5e00",
+      "target.spm": "git:3a2b8dbf614e1741a79d936f86e394a97857a567",
+      "tokenizer_config.json": "git:fef76a252aabc5ff2c73b937e2ab0fffe6bb1d62",
+      "vocab.json": "git:a1b1eb2e7b26ee9d4b01ec16d25676c4cb43b2d0"
+    }
+  }
+}

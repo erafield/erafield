@@ -3,7 +3,7 @@ import React from "react";
 import { Brackets, FeatureCards, Plate, Reveal, Rule, motion, noticeDate, useNarrow, useStill } from "../updateKit.jsx";
 import { RECORDS as C } from "./campaignRecordsChrome.js";
 
-const SERIF = "Georgia, 'Times New Roman', serif";
+const SERIF = "Crimson Text, serif";
 
 const Lines = ({ x, y, width = 140, count = 5 }) => Array.from({ length: count }, (_, index) => (
   <line

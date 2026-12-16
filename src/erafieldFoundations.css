@@ -1,6 +1,8 @@
 /* erafield shared visual vocabulary. Opt-in component classes: do not restyle
    protected authoring screens or canonical map/party colours. The existing
    theme owner supplies overrides; no second preference or storage system. */
+@import "./assets/fonts/crimson-text.css";
+
 :root {
   --ef-bg: var(--oh-ui-bg, #101D20);
   --ef-surface: var(--oh-ui-surface, #162C32);
@@ -23,7 +25,7 @@
   --ef-danger: #E79B91;
   --ef-info: #91C3D0;
   --ef-font-ui: "Segoe UI", system-ui, sans-serif;
-  --ef-font-editorial: "EB Garamond", Georgia, serif;
+  --ef-font-editorial: "Crimson Text", serif;
   --ef-space-1: 4px;
   --ef-space-2: 8px;
   --ef-space-3: 12px;

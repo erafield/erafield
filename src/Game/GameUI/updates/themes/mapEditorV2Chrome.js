@@ -24,7 +24,7 @@ export const MAP_EDITOR_V2_CHROME = Object.freeze({
     borderRadius: "3px",
     boxShadow: "3px 3px 0 #0b1112",
     color: ATLAS.ink,
-    fontFamily: "Georgia, 'Times New Roman', serif",
+    fontFamily: "Crimson Text, serif",
     fontWeight: 800,
     letterSpacing: "0.02em",
   },
@@ -35,5 +35,5 @@ export const MAP_EDITOR_V2_CHROME = Object.freeze({
     color: ATLAS.brass,
   },
   dot: { on: ATLAS.brass, off: "rgba(223,183,117,0.24)", radius: "1px" },
-  skip: { color: ATLAS.muted, fontFamily: "Georgia, 'Times New Roman', serif" },
+  skip: { color: ATLAS.muted, fontFamily: "Crimson Text, serif" },
 });

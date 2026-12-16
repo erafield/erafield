@@ -370,7 +370,7 @@
 /* Landing only: carry atlas typography and the site's warm editorial identity
    into the library shell without changing any in-game surface. */
 .oh-main-menu[data-atlas] .ef-landing-identity { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem 1.5rem; padding:.65rem clamp(.8rem,2vw,1.6rem); border-bottom:1px solid var(--ef-border); background:var(--ef-surface); flex-shrink:0; }
-.ef-landing-signature { display:flex; align-items:center; gap:.65rem; min-width:0; color:var(--ef-text-secondary); font:italic 1rem Georgia,serif; }
+.ef-landing-signature { display:flex; align-items:center; gap:.65rem; min-width:0; color:var(--ef-text-secondary); font:italic 1rem var(--ef-font-editorial); }
 .ef-landing-signature img { flex:none; }
 .ef-landing-account { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; min-width:0; max-width:100%; }
 .ef-landing-account strong { color:var(--ef-text); overflow-wrap:anywhere; }

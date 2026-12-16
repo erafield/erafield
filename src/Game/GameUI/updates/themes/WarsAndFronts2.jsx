@@ -167,7 +167,7 @@ const WarsAndFronts2 = ({ banner, update }) => {
         </Reveal>
         {banner.lead && (
           <Reveal delay={420}>
-            <p style={{ color: BONE_SOFT, fontFamily: "Georgia, \"Times New Roman\", serif", fontSize: "0.98rem", fontStyle: "italic", lineHeight: 1.55, margin: "1rem 0 0" }}>{banner.lead}</p>
+            <p style={{ color: BONE_SOFT, fontFamily: "Crimson Text, serif", fontSize: "0.98rem", fontStyle: "italic", lineHeight: 1.55, margin: "1rem 0 0" }}>{banner.lead}</p>
           </Reveal>
         )}
         <Rule colour={BRASS}>

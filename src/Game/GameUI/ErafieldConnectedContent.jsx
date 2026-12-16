@@ -23,7 +23,7 @@ const nativeLibraryBridge=()=>{
 export const hasNativeLibraryContent=()=>!!nativeLibraryBridge()||!!ordinaryWorkshopBridge();
 const messages=Object.freeze({
  downloaded:"Archive saved. No local scenario or campaign was changed.",
- installed:"Scenario installed. Open the Scenario Atlas to play it.",
+ installed:"Scenario installed. Open Worlds to play it.",
  restored:"A separate campaign was restored. Open the Cabinet to play it.",
  dependency_mismatch:"This local scenario does not match the saved version.",
  native_community_review_required:"This scenario hasn't been approved for download.",
@@ -76,14 +76,14 @@ export function WorkshopArchiveDownload({row,onOpenScenarios}){
    return {phase:"download_requested"};
   }finally{if(activeClient.current===client)activeClient.current=null;client.dispose();}
  }
- if(ordinary){const target={scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes,sha256:row.sha256,mediaType:row.mediaType};const available=typeof target.sha256==="string"&&["application/json","application/zip"].includes(target.mediaType);return <>{available?<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>ordinary.install(target),null,"install")}>{busy?"Working...":"Install scenario"}</button>:<p className="ef-caption">Refresh Workshop to obtain the current scenario file.</p>}<p className="ef-caption">Existing scenarios and campaigns remain unchanged.</p>{notice&&<p role="status" className="ef-caption">{notice}</p>}{lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Scenario Atlas</button>}</>;}
+ if(ordinary){const target={scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes,sha256:row.sha256,mediaType:row.mediaType};const available=typeof target.sha256==="string"&&["application/json","application/zip"].includes(target.mediaType);return <>{available?<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>ordinary.install(target),null,"install")}>{busy?"Working...":"Install scenario"}</button>:<p className="ef-caption">Refresh Workshop to obtain the current scenario file.</p>}<p className="ef-caption">Existing scenarios and campaigns remain unchanged.</p>{notice&&<p role="status" className="ef-caption">{notice}</p>}{lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Worlds</button>}</>;}
  if(!api&&!web)return <p className="ef-caption">Online downloads aren't available yet.</p>;
  return <>
   {library&&<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>library.installWorkshop({scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes}),null,"install")}>Install scenario</button>}
   <button type="button" className="ef-button" data-variant={library?undefined:"primary"} disabled={busy} onClick={()=>void run(download)}>{busy?"Working...":"Download scenario archive"}</button>
   <p className="ef-caption">{library?"Existing scenarios and campaigns remain unchanged.":"Save a ZIP file to import later."}</p>
   {notice&&<p role="status" className="ef-caption">{notice}</p>}
-  {lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Scenario Atlas</button>}
+  {lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Worlds</button>}
  </>;
 }
 const empty=Object.freeze({phase:"not_checked"});

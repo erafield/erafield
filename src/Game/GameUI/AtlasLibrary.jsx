@@ -18,7 +18,7 @@ export function AtlasCollection({ children, controls, description, emptyText, ti
   const canGroup = isGames && cards.length > 0 && cards.every(card => card.props?.game?.id);
   const byId = new Map(cards.map(card => [card.props?.game?.id,card]));
   const groups = canGroup && grouped ? groupCampaigns(cards.map(card => card.props.game)) : [];
-  const renderCards=items=><div className="ef-library-cards" data-kind={kind} data-mode={mode}>{isGames&&mode==="list"&&<div className="ef-library-table-heading" aria-hidden="true"><span>Country / world</span><span>Scenario</span><span>Current date</span><span>Round</span><span/></div>}{items}</div>;
+  const renderCards=items=><div className="ef-library-cards" data-kind={kind} data-mode={mode}>{isGames&&mode==="list"&&<div className="ef-library-table-heading" aria-hidden="true"><span>Country / game</span><span>World</span><span>Current date</span><span>Round</span><span/></div>}{items}</div>;
   return (
     <section className="ef-library-collection" aria-label={title}>
       <div className="ef-library-heading">
@@ -26,7 +26,7 @@ export function AtlasCollection({ children, controls, description, emptyText, ti
         <details className="ef-library-view-options"><summary className="ef-button">View options</summary><div className="ef-library-modes">
           <button type="button" className="ef-button" aria-pressed={mode==="gallery"} onClick={()=>setMode("gallery")}>Gallery</button>
           <button type="button" className="ef-button" aria-pressed={mode==="list"} onClick={()=>setMode("list")}>List</button>
-          {isGames && <button type="button" className="ef-button" aria-pressed={grouped} onClick={()=>setGrouped(!grouped)}>Group by scenario</button>}
+          {isGames && <button type="button" className="ef-button" aria-pressed={grouped} onClick={()=>setGrouped(!grouped)}>Group by world</button>}
         </div></details>
       </div>
       <div className="ef-library-controls">{controls}</div>
@@ -34,7 +34,7 @@ export function AtlasCollection({ children, controls, description, emptyText, ti
         <div className="ef-library-results">
           {!cards.length ? <div className="ef-panel ef-library-empty">{emptyText}</div> : groups.length ? groups.map(group=>(
             <section key={group.key} className="ef-library-group">
-              <h3 className="ef-section-title">{group.name || "Unassigned scenario"}</h3>
+              <h3 className="ef-section-title">{group.name || "Unassigned world"}</h3>
               {renderCards(group.records.map(record=>byId.get(record.id)))}
             </section>
           )) : renderCards(cards)}
@@ -52,21 +52,21 @@ export function AtlasLibraryDossier({ record, kind, onClose, onAction, onSelect,
   const game = kind === "game";
   const date = game ? record.currentDate : record.startDate;
   return (
-    <section className="ef-library-detail" aria-label={game?"Campaign details":"Scenario details"}>
-      <div className="ef-detail-toolbar"><button type="button" className="ef-button" onClick={onClose}>Back to {game?"Worlds":"Scenarios"}</button><button type="button" className="ef-button" data-variant="primary" disabled={disabled} onClick={onAction}>{actionLabel}</button></div>
+    <section className="ef-library-detail" aria-label={game?"Game details":"World details"}>
+      <div className="ef-detail-toolbar"><button type="button" className="ef-button" onClick={onClose}>{game?"Back to Games":"Back to Worlds"}</button><button type="button" className="ef-button" data-variant="primary" disabled={disabled} onClick={onAction}>{actionLabel}</button></div>
       <div className="ef-panel ef-detail-hero">
         {record.coverImageUrl?<img className="ef-detail-cover" src={record.coverImageUrl} alt=""/>:<div className="ef-detail-cover ef-detail-cover-empty"><img src={GAME_BRAND.logoUrl} alt=""/></div>}
-        <div className="ef-detail-identity"><span className="ef-caption">{game?"Campaign":"Scenario"}</span><h2 className="ef-heading" ref={headingRef} tabIndex={-1} data-no-translate="">{game?(record.country||record.name):record.name}</h2>
+        <div className="ef-detail-identity"><span className="ef-caption">{game?"Game":"World"}</span><h2 className="ef-heading" ref={headingRef} tabIndex={-1} data-no-translate="">{game?(record.country||record.name):record.name}</h2>
           {game&&<><p data-no-translate="">{record.name}</p><p className="ef-caption" data-no-translate="">{record.scenarioName}</p></>}
           <dl><dt>{game?"Current date":"Starting date"}</dt><dd>{formatGameDateShort(date,getStoredLanguage())||date||"Unavailable"}</dd>
           {game?<><dt>Round</dt><dd>{record.round??"-"}</dd><dt>Events</dt><dd>{record.eventCount??"-"}</dd><dt>Actions</dt><dd>{record.pendingActions??"-"}</dd>{record.difficulty&&<><dt>Difficulty</dt><dd>{record.difficulty}</dd></>}</>:<><dt>Campaigns</dt><dd>{record.gameCount??"-"}</dd></>}
           </dl>
-          {onSelect&&<button type="button" className="ef-button" onClick={onSelect} disabled={disabled}>Set as starting scenario</button>}
+          {onSelect&&<button type="button" className="ef-button" onClick={onSelect} disabled={disabled}>Set as starting world</button>}
           {game && onCloud && <button type="button" className="ef-button" onClick={()=>onCloud(record.id)} disabled={disabled}>Back up campaign</button>}
           {game && onDelete && <button type="button" className="ef-button" data-variant="danger" onClick={onDelete} disabled={disabled}>Delete campaign</button>}
         </div>
       </div>
-      {!game&&record.description&&<article className="ef-detail-description"><h3 className="ef-heading">About this scenario</h3><p data-no-translate="">{record.description}</p></article>}
+      {!game&&record.description&&<article className="ef-detail-description"><h3 className="ef-heading">About this world</h3><p data-no-translate="">{record.description}</p></article>}
       {game&&<p className="ef-caption">Resume this campaign to inspect its current world and recorded history.</p>}
     </section>
   );

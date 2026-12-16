@@ -21,7 +21,7 @@
 .ef-shared-rules ul { margin:6px 0 2px; padding-inline-start:18px }
 .ef-shared-rules li + li { margin-top:6px }
 .ef-shared-trust { color:var(--ef-warning); border-inline-start:2px solid var(--ef-warning); padding-inline-start:10px; margin:8px 0; line-height:1.45 }
-.ef-shared-drawer-heading { font:500 1.28rem/1.2 var(--ef-font-editorial, Georgia, serif); margin:0 0 10px }
+.ef-shared-drawer-heading { font:500 1.28rem/1.2 var(--ef-font-editorial, "Crimson Text", serif); margin:0 0 10px }
 .ef-shared-drawer { min-width:0; overflow-wrap:anywhere }
 .ef-shared-toolbar .ef-shared-ready-count { font-size:.72rem; color:var(--ef-text-secondary); min-width:0; flex-shrink:2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 :is(.ef-shared-lobby,.ef-shared-hud) :is(button,input,select,textarea,summary):focus-visible { outline:2px solid var(--ef-focus); outline-offset:2px }

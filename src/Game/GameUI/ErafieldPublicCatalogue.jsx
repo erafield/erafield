@@ -1,6 +1,7 @@
 import {useEffect,useState,useSyncExternalStore} from "react";
 import {createPublicCatalogueController,publicCatalogueOriginAllowed} from "../../runtime/erafieldPublicCatalogue.js";
 import ErafieldCommunityDiscovery from "./ErafieldCommunityDiscovery.jsx";
+import {browserPublishedCoverStore} from "../../runtime/erafieldPublishedCoverStore.js";
 
 function Catalogue({controller,accountController,onOpenScenarios}){
  const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
@@ -17,7 +18,7 @@ export default function ErafieldPublicCatalogue({accountController=null,onOpenSc
  useEffect(()=>{
   const config={origin:window.location.origin,desktop:[true,"1"].includes(import.meta.env?.VITE_ERAFIELD_PRIVATE_DESKTOP),web:[true,"1"].includes(import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB)};
   if(!publicCatalogueOriginAllowed(config))return;
-  const c=createPublicCatalogueController({...config,request:r=>fetch(r)});
+  const c=createPublicCatalogueController({...config,request:r=>fetch(r),coverStore:browserPublishedCoverStore(config.origin)});
   setController(c);
   void c.search();
   return ()=>c.dispose();

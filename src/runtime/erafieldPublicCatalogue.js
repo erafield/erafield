@@ -20,11 +20,11 @@ export async function readCatalogueWithRetry({origin,request,raw,signal,timeoutM
  const once=async()=>{if(deadline.aborted)throw deadline.reason;const response=await request(new Request(url,{method:"GET",headers:{Accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error",signal:deadline}));return readPublicCatalogueResponse(response,url,target);};
  try{return await once();}catch(e){if(e?.code!==unavailable||deadline.aborted)throw e;await retryDelay(deadline);return once();}
 }
-export function createPublicCatalogueController({origin,desktop=false,web=false,request}={}){
- if(!publicCatalogueOriginAllowed({origin,desktop,web})||typeof request!=="function")throw Error("INVALID_PUBLIC_CATALOGUE_CONFIGURATION");
+export function createPublicCatalogueController({origin,desktop=false,web=false,request,coverStore=null}={}){
+ if(!publicCatalogueOriginAllowed({origin,desktop,web})||typeof request!=="function"||coverStore!==null&&typeof coverStore?.prime!=="function")throw Error("INVALID_PUBLIC_CATALOGUE_CONFIGURATION");
  let state=initial(),generation=0,abort=null,disposed=false;
  const listeners=new Set();
- const emit=patch=>{state=Object.freeze({...state,...patch});for(const l of [...listeners])try{l();}catch{}return state;};
+ const emit=patch=>{state=Object.freeze({...state,...patch});for(const l of [...listeners])try{l();}catch{/* Isolate a failing subscriber from catalogue state. */}return state;};
  const begin=()=>{generation++;abort?.abort();abort=new AbortController();return {mine:generation,signal:abort.signal};};
  const current=mine=>!disposed&&mine===generation;
  async function call(raw,signal){
@@ -49,6 +49,8 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
   if(!current(mine))return state;
   if(!q.q&&!q.category){try{featured=(await call("/v1/workshop/featured",signal)).items;}catch{featuredError=true;}}
   if(!current(mine))return state;
+  if(coverStore)try{await coverStore.prime([...featured,...results.items],signal);}catch{/* Artwork failure must not block catalogue metadata. */}
+  if(!current(mine))return state;
   return emit({phase:"ready",busy:null,workshop:results.items,featured,featuredError});
  }
  async function loadCreator(scenarioId,versionId){
@@ -60,6 +62,8 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
    const result=await call("/v1/workshop/creator?"+new URLSearchParams({scenarioId,versionId}),signal);
    if(!current(mine))return state;
    if(result.items.some(x=>x.creatorId!==selected.creatorId)||result.creatorUsername!==selected.creatorUsername)throw Error();
+   if(coverStore)try{await coverStore.prime(result.items,signal);}catch{/* Artwork failure must not block creator metadata. */}
+   if(!current(mine))return state;
    return emit({busy:null,creatorProfile:result});
   }catch(e){return current(mine)?emit({busy:null,socialError:e.code==="SCENARIO_VERSION_NOT_PUBLIC"?e.code:unavailable}):state;}
  }

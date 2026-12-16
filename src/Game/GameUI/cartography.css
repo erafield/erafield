@@ -11,10 +11,10 @@
 .ef-cartography input { margin: 0; width: 1rem; height: 1rem; accent-color: var(--ef-accent, #d4b46a); }
 .ef-cartography label:has(:disabled) { opacity: .65; }
 .ef-cartography p { margin: 0; font-size: .82rem; color: var(--ef-text-muted, #b5c5c2); }
-.ef-cartography-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.ef-cartography-options { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
 @media (max-width: 480px) {
   .ef-cartography-options { gap: .3rem; }
-  .ef-cartography .ef-cartography-options button { font-size: .75rem; padding: .2rem .2rem .45rem; }
+  .ef-cartography .ef-cartography-options button { flex-basis: calc(33.333% - .3rem); font-size: .75rem; padding: .2rem .2rem .45rem; }
 }
 .ef-cartography button, .ef-map-fallback button {
   background: var(--ef-surface, #162c32);
@@ -31,8 +31,8 @@
 }
 .ef-cartography button[aria-pressed=true] { background: var(--ef-selection, #304342); box-shadow: inset 0 0 0 1px var(--ef-accent, #d4b46a); }
 .ef-cartography button:focus-visible, .ef-map-fallback button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.ef-cartography-options button { display: grid; gap: .45rem; padding: .35rem .35rem .5rem; overflow-wrap: anywhere; }
-.ef-cartography svg { width: 100%; max-height: 5.5rem; border-radius: 3px; }
+.ef-cartography-options button { flex: 0 0 calc(25% - .375rem); box-sizing: border-box; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; padding: .35rem .35rem .5rem; overflow-wrap: anywhere; }
+.ef-cartography svg { width: 100%; max-height: 4.25rem; border-radius: 3px; }
 .ef-map-fallback {
   position: absolute;
   bottom: 12%;

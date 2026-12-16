@@ -1,6 +1,6 @@
 import { createContext, useCallback, useEffect, useState } from "react";
 import { addProtocol, removeProtocol } from "maplibre-gl";
-import { streamChoice, streamedStyle, STREAM_SOURCE } from "./streamedStyle.js";
+import { streamPalette, streamedStyle, STREAM_SOURCE } from "./streamedStyle.js";
 import { MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
 import { PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
 
@@ -22,7 +22,9 @@ async function request(path, signal) {
 // Every mount owns its protocol and abort scope. A late response from a
 // previous camera or style cannot tear down the new one.
 export function useCartography(earth, online) {
-  const choice = streamChoice(useMapSettingValue(MAP_SETTING_KEYS.cartography));
+  const palette = streamPalette(useMapSettingValue(MAP_SETTING_KEYS.cartography));
+  const choice = palette?.id;
+  const base = palette?.base ?? choice;
   const buildings = useMapSettingValue(MAP_SETTING_KEYS.buildings3D) === "1";
   const enabled = PRIVATE_DESKTOP_BUILD && earth && Boolean(choice);
   const [attempt, setAttempt] = useState(0);
@@ -56,7 +58,7 @@ export function useCartography(earth, online) {
         throw error;
       }
     });
-    request("style/" + choice, group.signal)
+    request("style/" + base, group.signal)
       .then(response => response.json())
       .then(data => {
         if (group.signal.aborted) return;
@@ -71,7 +73,7 @@ export function useCartography(earth, online) {
       group.abort();
       removeProtocol(protocol);
     };
-  }, [key, choice]);
+  }, [key, choice, base]);
 
   const current = key && result?.key === key ? result : null;
   const onError = useCallback(event => {
@@ -81,7 +83,7 @@ export function useCartography(earth, online) {
   return {
     style: buildings ? current?.raised : current?.flat,
     key: current?.protocol ? current.protocol + (buildings ? "-3d" : "-2d") : "",
-    dark: choice === "dark", retry, onError,
+    dark: Boolean(palette?.dark), retry, onError,
     failed: current?.failed === true,
     pending: Boolean(key && !current),
   };

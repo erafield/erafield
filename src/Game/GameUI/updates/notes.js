@@ -62,7 +62,7 @@ const NEW_UPDATES = [
       {
         title: "A closer look at Earth",
         items: [
-          "Choose Cartographic, Bright or Dark in Map settings to stream modern streets on desktop.",
+          "Choose from seven online styles in Map settings, including Parchment and Blueprint.",
           "Turn on 3D buildings, zoom in and tilt the map with the right mouse button.",
           "Your chosen offline atlas takes over if the connection drops.",
           "You can install Workshop scenarios after deleting the built-in Modern Day world.",

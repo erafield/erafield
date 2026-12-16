@@ -96,7 +96,7 @@ export function createCartographyGateway(fetchImpl = nativeMapRequest) {
     if (req.method !== "GET" || req.headers["x-erafield-map"] !== "stream" ||
         (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") ||
         path.length > 100 || /[^a-z0-9./_-]/.test(path)) return res.status(403).end();
-    const style = /^\/style\/(liberty|bright|dark)$/.exec(path);
+    const style = /^\/style\/(liberty|bright|dark|positron|fiord)$/.exec(path);
     const resource = upstreamPath(path);
     if (!style && !resource) return res.status(404).end();
     const controller = new AbortController();

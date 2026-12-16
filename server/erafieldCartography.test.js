@@ -26,7 +26,7 @@ const reply = async (url, fetchImpl, fields = {}) => {
 test("map transport accepts only the opted-in desktop resource shapes", async () => {
   let calls = 0;
   const unexpected = () => { calls++; };
-  for (const bad of ["/style/terrain", "/style/bright?x=1", "/style/bright/", "/style/%64ark",
+  for (const bad of ["/style/terrain", "/style/parchment", "/style/blueprint", "/style/bright?x=1", "/style/bright/", "/style/%64ark",
     "/planet", "/tile/" + revision + "/15/0/0.pbf", route.replace("/3/", "/4/"),
     route.replace("/3/", "/03/"), route + "?query", "/tile/../../file", "/http://example.invalid"])
     assert.ok((await reply(bad, unexpected)).code >= 400, bad);
@@ -64,7 +64,7 @@ test("reads fresh versioned metadata for each style, rejects foreign templates",
   const provider = template => url => Response.json(url === origin + "/planet"
     ? { maxzoom: 14, tiles: [template] }
     : { version: 8, sources: { openmaptiles: { url: origin + "/planet" } }, layers: [] });
-  for (const id of ["bright","dark","liberty"]) {
+  for (const id of ["bright","dark","liberty","positron","fiord"]) {
     assert.deepEqual((await reply("/style/" + id, provider(planet))).data, { version: revision, layers: [] });
     assert.equal((await reply("/style/" + id, provider(planet.replace(origin, "https://example.invalid")))).code, 502);
   }

@@ -94,6 +94,26 @@ export function compileInstallerHelper(csc,digest,output,cs,helper){
  requireGuiHelper(small(helper));
 }
 
+export function compileAtlasSetup({csc,digest,output,read,logo,icon}){
+ const wpf=path.join(path.dirname(csc),"WPF");
+ const input=path.join(output,"AtlasSetup.cs"),shell=path.join(output,"setup-ui.exe");
+ const args=["/nologo","/target:winexe","/optimize+","/codepage:65001","/out:"+shell,"/win32icon:"+icon];
+ for(const name of ["WindowsBase","PresentationCore","PresentationFramework"])
+  args.push("/reference:"+path.join(wpf,name+".dll"));
+ args.push("/reference:System.Xml.Linq.dll","/reference:System.Xaml.dll");
+ put(input,read("build-erafield/AtlasSetup.cs"));
+ for(const name of ["riga.svg","paris.svg","washington.svg","Introduction.svg","Installing.svg","logo.png"]){
+  const file=path.join(output,name);
+  put(file,name==="logo.png"?logo:read("build-erafield/atlas/"+name));
+  args.push("/resource:"+file+","+name);
+ }
+ checkInstallerCompiler(csc,digest);
+ put(path.join(output,"atlas-csc.log"),execFileSync(csc,[...args,input],{cwd:output,windowsHide:true,maxBuffer:4*1024*1024}));
+ checkInstallerCompiler(csc,digest);
+ requireGuiHelper(small(shell));
+ return shell;
+}
+
 export async function buildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,imageRoot,nsisRoot,output}){
  need(process.platform==="win32","Windows release builder requires Windows");
  const expected=readReleaseExpectation({root:ROOT,channel,reviewedCommit});
@@ -169,15 +189,15 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  const c=installerPlan(plan),cs=path.join(output,"VerifyInstall.cs"),helper=path.join(output,"verify-install.exe"),ico=path.join(output,"installer.ico"),nsi=path.join(output,"installer.nsi"),setup=path.join(output,c.artifactName);
  put(ico,icon.bytes);put(cs,renderInstallVerifier(sourceBytes("build-erafield/VerifyInstall.cs",reviewedCommit).toString("utf8"),plan,rows,geography,sha(map)));
  compileInstallerHelper(csc,plan.cscSha256,output,cs,helper);
- const artwork=path.join(output,"welcome.bmp");
- put(artwork,sourceBytes("build-erafield/branding/setup-"+channel+".bmp",reviewedCommit));
- put(nsi,renderInstallerScript({p:plan,image,helper,icon:ico,artwork,output:setup,rows}));
+ const shell=compileAtlasSetup({csc,digest:plan.cscSha256,output,read:file=>sourceBytes(file,reviewedCommit),
+  logo:readOwnedIcons(ROOT,"stable").find(row=>row.size===256).bytes,icon:ico});
+ put(nsi,renderInstallerScript({p:plan,image,helper,icon:ico,shell,output:setup,rows}));
  // Recheck the tool and image just before the only installer compiler call.
  await verifyNsisTree(nsisRoot,plan.nsis);await verifyInstallImage(image,rows);
  put(path.join(output,"nsis.log"),execFileSync(path.join(nsisRoot,"Bin","makensis.exe"),["/NOCONFIG","/V2",nsi],{cwd:output,windowsHide:true,maxBuffer:8*1024*1024}));
  await verifyInstallImage(image,rows);await verifyInstallImage(imageRoot,plan.image);
  const installer=await digestFile(setup);need(installer.bytes<2*1024**3,"Installer exceeds GitHub release asset limit");
- const receipt={schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity,sourceTree:tree,planSha256:sha(bytes),installer:{path:c.artifactName,...installer},image:rows,admissionSha256:plan.admissionSha256,verifiedRuntimeFiles:runtime.verifiedFiles,installerIconSha256:icon.sha256,peIconGroup:stamped.group,helper:await digestFile(helper),freshGeographyProvisioningRequired:true,predecessor:plan.predecessor?.identity??null,signatureAccepted:false,installedAcceptance:false,releasePublished:false};
+ const receipt={schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity,sourceTree:tree,planSha256:sha(bytes),installer:{path:c.artifactName,...installer},image:rows,admissionSha256:plan.admissionSha256,verifiedRuntimeFiles:runtime.verifiedFiles,installerIconSha256:icon.sha256,peIconGroup:stamped.group,helper:await digestFile(helper),setupUi:await digestFile(shell),freshGeographyProvisioningRequired:true,predecessor:plan.predecessor?.identity??null,signatureAccepted:false,installedAcceptance:false,releasePublished:false};
  put(path.join(output,"windows-builder-receipt.json"),JSON.stringify(receipt,null,2)+"\n");
  return receipt;
 }

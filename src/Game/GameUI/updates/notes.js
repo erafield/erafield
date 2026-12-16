@@ -65,6 +65,7 @@ const NEW_UPDATES = [
           "Choose Cartographic, Bright or Dark in Map settings to stream modern streets on desktop.",
           "Turn on 3D buildings, zoom in and tilt the map with the right mouse button.",
           "Your chosen offline atlas takes over if the connection drops.",
+            "You can install Workshop scenarios after deleting the built-in Modern Day world.",
         ],
       },
     ],

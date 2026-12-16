@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from "react";
 import {getNativeWorkshopPresentation,getWorkshopAccountScope} from "../../runtime/erafieldNativeWorkshopPresentation.js";
+import {prepareWorkshopArtwork} from "../../runtime/erafieldWorkshopListingInput.js";
 const categories=["historical","alternate-history","fictional","modern-day"];
 const emptyState=Object.freeze({busy:false,pending:null}),empty=()=>emptyState,noop=()=>()=>{};
 export default function ListingEditor({controller,row,onBack,onSaved}){
@@ -11,10 +12,7 @@ export default function ListingEditor({controller,row,onBack,onSaved}){
  async function load(){if(!api||!current())return;setLoading(true);const r=await api.action({operation:"ownListing",scenarioId:row.scenarioId,versionId:row.versionId});if(!current())return;setLoading(false);if(r.phase==="accepted"){setData(r.value);setTags(r.value.tags.join(", "));setMode("keep");setReplacement(null);setRights(false);setMessage("");}else setMessage("Could not load this listing. Try again.");}
  useEffect(()=>{void load();},[]);
  async function choose(file){const n=++seq.current;setReplacement(null);setRights(false);if(!file)return;setProcessing(true);try{
-  if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>8_000_000)throw Error();
-  const bitmap=await createImageBitmap(file);let base64=null;
-  try{if(bitmap.width*bitmap.height>8_000_000)throw Error();const scale=Math.min(1,640/bitmap.width,480/bitmap.height);const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));const ctx=canvas.getContext("2d");ctx.fillStyle="#142629";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);for(const q of [.82,.68,.5,.3]){const candidate=canvas.toDataURL("image/jpeg",q).split(",")[1];if(candidate?.length<=85332){base64=candidate;break;}}}finally{bitmap.close();}
-  if(!base64)throw Error();if(current()&&seq.current===n){setReplacement(base64);setMode("replace");setMessage("");}
+  const base64=await prepareWorkshopArtwork(file);if(current()&&seq.current===n){setReplacement(base64);setMode("replace");setMessage("");}
  }catch{if(current()&&seq.current===n)setMessage("Choose a supported image under 8 MB (PNG, JPEG or WebP).");}finally{if(current()&&seq.current===n)setProcessing(false);}}
  const locked=activity.busy||!!activity.pending||processing||loading;
  async function save(e){e.preventDefault();if(!data||locked||!current())return;

@@ -4,7 +4,7 @@ import {open,lstat,realpath,opendir,link,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {exact,uuid,digest,workshopMetadata,cloudMetadata,check} from '../api/contentWriterContracts.mjs';
-import {ordinaryMetadata} from '../api/ordinaryWorkshopContracts.mjs';
+import {ordinaryMetadata,WORKSHOP_ARTWORK_RESERVE_LIMIT} from '../api/ordinaryWorkshopContracts.mjs';
 import {inspectOrdinaryWorkshopFile} from '../validation/ordinaryWorkshopFile.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 import {inspectScenarioPackageJsonContent,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
@@ -18,7 +18,7 @@ const roots=new Set(),idPattern='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}
 const namePattern=new RegExp('^('+idPattern+')\\.(intent|[0-9]{4}\\.event)$');
 const intentName=id=>id+'.intent';
 const eventName=(id,n)=>id+'.'+String(n).padStart(4,'0')+'.event';
-const maxEvents=128,maxHeader=16384,maxIntent=50_000_000+maxHeader+4,maxEvent=8192;
+const maxEvents=128,maxHeader=16384,maxCoverHeader=WORKSHOP_ARTWORK_RESERVE_LIMIT+1024,maxEvent=8192;
 const operations=['reserve','upload','reconcile'];
 const phases=['reserved','committed','unavailable','not_found','rejected','session_invalid','session_changed','sign_in_required','account_incomplete','invalid_input','reserve_required','reconciliation_required','outcome_unknown','busy'];
 const receiptPhases=['reserved','committed','unavailable'];
@@ -35,11 +35,12 @@ function header(v,id){
  verify(m.requestId===id&&JSON.stringify(m)===JSON.stringify(v.metadata));
  return Object.freeze({...v,metadata:m,...(linked?{localSource:localContext(v.localSource,v.kind,m)}:{})});
 }
-function decode(b,id){
+const customHeader=h=>h.kind==="workshop"&&Object.hasOwn(h.metadata,"mediaType")&&Object.hasOwn(h.metadata,"coverBase64");
+function decode(b,id,ordinaryWorkshop){
  verify(b.length>4);const n=b.readUInt32BE(0);
- verify(n>0&&n<=maxHeader&&4+n<b.length);
- const h=header(strictJson(b.subarray(4,4+n),maxHeader,'JOURNAL_HEADER_LIMIT'),id),bytes=b.subarray(4+n),e=expected(h.kind,h.metadata);
- verify(bytes.length===e.bytes&&hash(bytes)===e.sha256);
+ const cap=ordinaryWorkshop?maxCoverHeader:maxHeader;verify(n>0&&n<=cap&&4+n<b.length);
+ const h=header(strictJson(b.subarray(4,4+n),cap,'JOURNAL_HEADER_LIMIT'),id),bytes=b.subarray(4+n),e=expected(h.kind,h.metadata);
+ verify((ordinaryWorkshop&&customHeader(h)||!customHeader(h)&&n<=maxHeader)&&bytes.length===e.bytes&&hash(bytes)===e.sha256);
  return {header:h,bytes};
 }
 function initial(digest){return {sequence:0,digest,pending:null,last:null,receipt:null,terminal:false,committed:false};}
@@ -74,6 +75,7 @@ function advance(s,e,h,digest){
 }
 export async function createContentOperationJournal({root,maxIntents=32,maxBytes=500_000_000,ordinaryWorkshop=false}={}){
  verify(typeof ordinaryWorkshop==='boolean'&&typeof root==='string'&&path.isAbsolute(root)&&path.normalize(root)===root&&Number.isSafeInteger(maxIntents)&&maxIntents>=1&&maxIntents<=128&&Number.isSafeInteger(maxBytes)&&maxBytes>=1&&maxBytes<=2_000_000_000,'INVALID_CONTENT_JOURNAL_CONFIG');
+ const maxIntent=50_000_000+(ordinaryWorkshop?maxCoverHeader:maxHeader)+4;
  const canonical=await realpath(root),rootStat=await lstat(root);
  verify(path.relative(root,canonical)===''&&rootStat.isDirectory()&&!rootStat.isSymbolicLink(),'INVALID_CONTENT_JOURNAL_ROOT');
  const key=process.platform==='win32'?canonical.toLowerCase():canonical;
@@ -113,7 +115,7 @@ export async function createContentOperationJournal({root,maxIntents=32,maxBytes
  }
  async function load(id){
   verify(uuid(id)&&inventory.has(id),'CONTENT_INTENT_NOT_FOUND');
-  const files=inventory.get(id),raw=await read(intentName(id),maxIntent),decoded=decode(raw,id);
+  const files=inventory.get(id),raw=await read(intentName(id),maxIntent),decoded=decode(raw,id,ordinaryWorkshop);
   let state=initial(hash(raw));
   for(let n=1;n<=files.events;n++){
    const b=await read(eventName(id,n),maxEvent),e=strictJson(b,maxEvent,'JOURNAL_EVENT_LIMIT');
@@ -151,7 +153,7 @@ export async function createContentOperationJournal({root,maxIntents=32,maxBytes
   verify(input instanceof Uint8Array&&input.byteLength===e.bytes,'INVALID_CONTENT_BYTES');
   const bytes=Buffer.from(input);verify(hash(bytes)===e.sha256,'CONTENT_JOURNAL_INTEGRITY');
   const h=Object.freeze({schema:localSource===null?'erafield-content-intent/1':'erafield-content-intent/2',kind,ownerId,metadata:m,...(localSource===null?{}:{localSource:localContext(localSource,kind,m)})}),hb=Buffer.from(JSON.stringify(h));
-  verify(hb.length<=maxHeader,'CONTENT_JOURNAL_CAPACITY');
+  verify(hb.length<=(ordinaryWorkshop&&customHeader(h)?maxCoverHeader:maxHeader),'CONTENT_JOURNAL_CAPACITY');
   return exclusive(async()=>{
    if(inventory.has(id)){
     const old=await load(id);verify(JSON.stringify(old.header)===JSON.stringify(h)&&old.bytes.equals(bytes),'CONTENT_INTENT_CONFLICT');return view(old);

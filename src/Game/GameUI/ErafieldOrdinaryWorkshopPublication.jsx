@@ -2,7 +2,7 @@
 // publication remain authoritative. The renderer never receives archive bytes.
 import {useEffect,useRef,useState} from "react";
 import {formatCommunityBytes} from "../../runtime/erafieldCommunityWorkbench.js";
-import {workshopTags} from "../../runtime/erafieldWorkshopListingInput.js";
+import {workshopTags,prepareWorkshopArtwork} from "../../runtime/erafieldWorkshopListingInput.js";
 import {creatorLocalPresentation} from "../../runtime/erafieldCreatorPresentation.js";
 import {readCreatorListings,updateListingFields} from "../../runtime/erafieldCreatorListingDetails.js";
 
@@ -14,8 +14,9 @@ function Preview({title,description,chosen,tags,cover,version}){
 }
 export default function OrdinaryWorkshopPublication({model,actions,localScenarios=[],target=null,onBack=()=>{},recoveryOnly=false}){
  const [step,setStep]=useState(0),[title,setTitle]=useState(target?.title??""),[description,setDescription]=useState(""),[chosen,setChosen]=useState([]),[tags,setTags]=useState(""),[localId,setLocalId]=useState(""),[rights,setRights]=useState(false),[preview,setPreview]=useState(null);
+ const [artwork,setArtwork]=useState(null),[artworkBusy,setArtworkBusy]=useState(false),artworkSequence=useRef(0);
  const [metadata,setMetadata]=useState(target?"loading":"ready"),[reload,setReload]=useState(0),[error,setError]=useState(""),[working,setWorking]=useState(false),busy=useRef(false),active=useRef(false);
- useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
+ useEffect(()=>{active.current=true;return()=>{active.current=false;artworkSequence.current++;};},[]);
  useEffect(()=>{
   if(!target)return;
   const abort=new AbortController();setMetadata("loading");
@@ -28,14 +29,20 @@ export default function OrdinaryWorkshopPublication({model,actions,localScenario
   return()=>abort.abort();
  },[target,reload]);
  const source=model.source,tagResult=workshopTags(tags),targetCurrent=!target||model.creations?.some(r=>r.scenarioId===target.scenarioId&&r.versionId===target.versionId&&r.visibility==="published");
- const locked=working||model.busy||model.privateBlocked||!!model.pending;
+ const locked=artworkBusy||working||model.busy||model.privateBlocked||!!model.pending;
  const validDetails=metadata==="ready"&&!!title.trim()&&!tagResult.error&&targetCurrent;
  const run=async(fn,retry=false)=>{if(working||model.busy||model.privateBlocked||(!retry&&model.pending)||busy.current)return;busy.current=true;setWorking(true);setError("");try{await fn();}catch{if(active.current)setError("Something went wrong. Please try again.");}finally{busy.current=false;if(active.current)setWorking(false);}};
- function choose(pick,id=null){void run(async()=>{const r=await pick();if(!active.current)return;if(r?.phase==="selected"){if(!target)setTitle(r.title??"");setRights(false);setPreview(r.coverPreview?.mediaType==="image/jpeg"&&r.coverPreview.base64?"data:image/jpeg;base64,"+r.coverPreview.base64:id?creatorLocalPresentation(localScenarios,id)?.url??null:null);}else if(r?.phase!=="cancelled")setPreview(null);});}
+ function choose(pick,id=null){void run(async()=>{const r=await pick();if(!active.current)return;if(r?.phase==="selected"){artworkSequence.current++;setArtwork(null);if(!target)setTitle(r.title??"");setRights(false);setPreview(r.coverPreview?.mediaType==="image/jpeg"&&r.coverPreview.base64?"data:image/jpeg;base64,"+r.coverPreview.base64:id?creatorLocalPresentation(localScenarios,id)?.url??null:null);}else if(r?.phase!=="cancelled"){artworkSequence.current++;setArtwork(null);setPreview(null);}});}
+ async function chooseArtwork(file){
+  if(locked||!source||!file)return;const seq=++artworkSequence.current;setArtworkBusy(true);setError("");setRights(false);
+  try{const base64=await prepareWorkshopArtwork(file);if(active.current&&seq===artworkSequence.current)setArtwork(base64);}
+  catch{if(active.current&&seq===artworkSequence.current)setError("Choose a supported image under 8 MB (PNG, JPEG or WebP).");}
+  finally{if(active.current&&seq===artworkSequence.current)setArtworkBusy(false);}
+ }
  function submit(e){
   e.preventDefault();
   if(step!==2||locked||!source||!rights||!validDetails)return;
-  void run(()=>actions.publish({sourceId:source.sourceId,scenarioId:target?.scenarioId??null,expectedVersionId:target?.versionId??null,title:title.trim(),description:description.trim(),categories:chosen,tags:tagResult.tags,rightsAcknowledged:true}));
+  void run(()=>actions.publish({sourceId:source.sourceId,scenarioId:target?.scenarioId??null,expectedVersionId:target?.versionId??null,title:title.trim(),description:description.trim(),categories:chosen,tags:tagResult.tags,rightsAcknowledged:true,...(artwork?{coverBase64:artwork}:{})}));
  }
  const feedback=error||model.message;
  return <section className="ef-creator-studio" aria-label="Creator Studio">
@@ -54,13 +61,14 @@ export default function OrdinaryWorkshopPublication({model,actions,localScenario
        <label>Title<input className="ef-community-input" value={title} onChange={e=>setTitle(e.target.value)} maxLength={512} required disabled={locked}/></label>
        <label>Description<textarea className="ef-community-input" value={description} onChange={e=>setDescription(e.target.value)} rows={5} maxLength={4000} disabled={locked} placeholder="What kind of world awaits the player?"/></label>
        <fieldset className="ef-studio-categories"><legend>Categories (optional)</legend>{categories.map(([id,label])=><label key={id}><input type="checkbox" checked={chosen.includes(id)} onChange={e=>setChosen(prev=>e.target.checked?[...prev,id]:prev.filter(x=>x!==id))} disabled={locked}/>{label}</label>)}</fieldset>
+       <fieldset disabled={locked}><legend>Workshop cover artwork</legend><p className="ef-caption">Choose a separate image for the Community listing. This does not change your world artwork.</p><label>Upload custom cover<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];e.target.value="";void chooseArtwork(file);}}/></label><div className="ef-community-actions"><Btn disabled={locked||!artwork} onClick={()=>{artworkSequence.current++;setArtwork(null);setRights(false);setError("");}}>Use world artwork</Btn><span className="ef-caption" role="status">{artworkBusy?"Preparing cover...":artwork?"Custom Workshop cover":"Using world artwork"}</span></div></fieldset>
        <label>Tags (optional)<input className="ef-community-input" value={tags} onChange={e=>setTags(e.target.value)} maxLength={340} disabled={locked} placeholder="e.g. cold war, europe" aria-invalid={!!tagResult.error} aria-describedby="ef-workshop-tag-help"/><span id="ef-workshop-tag-help" className="ef-caption">{tagResult.error??"Separate tags with commas."}</span></label>
       </>}</>}
-      {step===2&&<><h4 className="ef-heading">Ready to share?</h4><p className="ef-caption">{target?"Your new version will appear on the existing listing. Previous versions remain in its history.":"Your scenario will be available for other players to discover and download."}</p><dl className="ef-studio-review"><dt>Scenario</dt><dd data-no-translate>{source?.title}</dd><dt>File size</dt><dd>{source?formatCommunityBytes(source.packageBytes):"Choose a scenario"}</dd><dt>Version</dt><dd>{target?target.ordinal+" → "+(target.ordinal+1):"1"}</dd></dl><label className="ef-creator-consent"><input type="checkbox" checked={rights} onChange={e=>setRights(e.target.checked)} disabled={locked}/>I have permission to share the contents of this scenario.</label></>}
+      {step===2&&<><h4 className="ef-heading">Ready to share?</h4><p className="ef-caption">{target?"Your new version will appear on the existing listing. Previous versions remain in its history.":"Your scenario will be available for other players to discover and download."}</p><dl className="ef-studio-review"><dt>Scenario</dt><dd data-no-translate>{source?.title}</dd><dt>File size</dt><dd>{source?formatCommunityBytes(source.packageBytes):"Choose a scenario"}</dd><dt>Version</dt><dd>{target?target.ordinal+" → "+(target.ordinal+1):"1"}</dd></dl><label className="ef-creator-consent"><input type="checkbox" checked={rights} onChange={e=>setRights(e.target.checked)} disabled={locked}/>{artwork?"I have permission to share this scenario and the custom Workshop cover.":"I have permission to share the contents of this scenario."}</label></>}
       {feedback&&<p className="ef-workshop-feedback" role={error?"alert":"status"}>{feedback}</p>}
       <footer className="ef-workshop-form-footer"><Btn disabled={locked} onClick={()=>{setRights(false);if(step>0)setStep(n=>n-1);else onBack();}}>{step>0?"Back":"Cancel"}</Btn>{step<2?<Btn data-variant="primary" disabled={locked||!source||!targetCurrent||step===1&&!validDetails} onClick={()=>{setRights(false);setStep(n=>n+1);}}>Continue →</Btn>:<button type="submit" className="ef-button" data-variant="primary" disabled={locked||!source||!rights||!validDetails}>{working?"Please wait…":target?"Publish update":"Publish scenario"}</button>}</footer>
      </form>
-     <Preview title={title} description={description} chosen={chosen} tags={tagResult.error?[]:tagResult.tags} cover={source?preview:null} version={target?target.ordinal+1:1}/>
+     <Preview title={title} description={description} chosen={chosen} tags={tagResult.error?[]:tagResult.tags} cover={source?(artwork?"data:image/jpeg;base64,"+artwork:preview):null} version={target?target.ordinal+1:1}/>
     </div>
    </>}
    {(recoveryOnly||model.pending)&&feedback&&<p className="ef-workshop-feedback" role="status">{feedback}</p>}

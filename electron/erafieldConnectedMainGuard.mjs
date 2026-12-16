@@ -49,7 +49,7 @@ export function createConnectedRequestClassifier({mode,publishableKey,production
    // Use the exact independently frozen service route owners, including the
    // shared cloud package GET/PUT path. Never admit flags in the ZIP client.
    if((mode==="production-full"||dynamic||ordinary)&&!cloudEnabled&&url.pathname.startsWith("/v1/me/cloud/"))return "deny";
-   const w=contentWriteRoute(url.pathname),write=w?.method===options.method?w:null;
+   const w=contentWriteRoute(url.pathname,ordinary),write=w?.method===options.method?w:null;
    const read=!write&&options.method==="GET"?contentReadRoute(url.pathname):null;
    if(!write&&!read||read?.binary&&read.media!=="application/zip")return "deny";
    const h=headerMap(options.headers),privateRoute=!!write||read?.private===true;

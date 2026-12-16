@@ -10,8 +10,12 @@ const fileFailure=code=>{
  if(["JSON_VALUE_LIMIT","JSON_DEPTH_LIMIT","SCENARIO_BUNDLE_LIMIT","MANIFEST_SIZE_LIMIT","LIFTED_JSON_SIZE_LIMIT","ENTRY_SIZE_LIMIT","DECODED_SIZE_LIMIT","ENTRY_COUNT_LIMIT","COMPRESSED_SIZE_LIMIT","LICENSE_SIZE_LIMIT"].includes(code))return "file_complex";
  return "file_invalid";
 };
-// The decoder owns actual PNG verification. Bound the IPC projection too.
-const coverPreview=v=>v&&typeof v.base64==="string"&&v.base64.length<=85336&&v.base64.length>0&&v.base64.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(v.base64)&&Number.isSafeInteger(v.width)&&v.width>0&&v.width<=1024&&Number.isSafeInteger(v.height)&&v.height>0&&v.height<=768?{base64:v.base64,width:v.width,height:v.height}:null;
+// The decoder owns actual raster verification and thumbnail encoding. Bound the IPC projection too.
+const coverPreview=v=>{
+ if(!v||v.mediaType!=="image/jpeg"||typeof v.base64!=="string"||v.base64.length>85336||v.base64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(v.base64)||!Number.isSafeInteger(v.width)||v.width<=0||v.width>640||!Number.isSafeInteger(v.height)||v.height<=0||v.height>480)return null;
+ const b=Buffer.from(v.base64,"base64");if(b.length<4||b.length>64_000||b.toString("base64")!==v.base64||b[0]!==255||b[1]!==216||b.at(-2)!==255||b.at(-1)!==217)return null;
+ return {mediaType:v.mediaType,base64:v.base64,width:v.width,height:v.height};
+};
 const methods=["install","chooseFile","chooseScenario","publish","pending","retry","check"];
 export const ordinaryChannels=Object.freeze(Object.fromEntries(methods.map(k=>[k,"erafield:ordinary-workshop:"+k])));
 const local=v=>typeof v==="string"&&v.length<=256&&/^[a-z0-9][a-z0-9-]*$/.test(v);

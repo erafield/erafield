@@ -9,7 +9,6 @@ function Catalogue({controller,accountController,onOpenScenarios}){
   <button type="button" className="ef-button" data-variant="primary" onClick={()=>void controller.search()}>Browse Workshop</button>
  </div>;
  return <>
-  {state.featuredError&&<p role="status" className="ef-caption">Featured scenarios are temporarily unavailable.</p>}
   <ErafieldCommunityDiscovery state={state} controller={controller} shellHosted catalogueOnly accountController={accountController} onOpenScenarios={onOpenScenarios}/>
  </>;
 }

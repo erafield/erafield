@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
-import {CATALOGUE_DESKTOP_ORIGIN,CATALOGUE_WEB_ORIGINS,parsePublicCatalogueTarget,readPublicCatalogueResponse} from "../../../server/erafieldPublicCatalogueContract.js";
+import {CATALOGUE_DESKTOP_ORIGIN,CATALOGUE_WEB_ORIGINS} from "../../../server/erafieldPublicCatalogueContract.js";
+import {readCatalogueWithRetry} from "../../runtime/erafieldPublicCatalogue.js";
 // Batch up to eight visible exact version identities per request, serially,
 // rather than spending the production rate budget on individual cards.
 let waiting=[],timer=null,running=false;
@@ -10,7 +11,7 @@ async function flush(){
  const group=[];const keys=new Set();
  for(const x of waiting){if(keys.has(x.key)||keys.size<8){group.push(x);keys.add(x.key);}}
  waiting=waiting.filter(x=>!group.includes(x));const origin=location.origin;
- try{const raw="/v1/workshop/covers?"+new URLSearchParams({targets:[...keys].join(",")}),target=parsePublicCatalogueTarget(raw),url=origin+raw;const response=await fetch(url,{headers:{Accept:"application/json"},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});const result=await readPublicCatalogueResponse(response,url,target),byKey=new Map(result.items.map(x=>[x.scenarioId+"."+x.versionId,x.cover]));for(const x of group)if(!x.signal.aborted)x.apply(byKey.get(x.key)??null);}catch{}
+ try{const raw="/v1/workshop/covers?"+new URLSearchParams({targets:[...keys].join(",")});const result=await readCatalogueWithRetry({origin,request:r=>fetch(r),raw,signal:AbortSignal.timeout(10000),timeoutMs:10000}),byKey=new Map(result.items.map(x=>[x.scenarioId+"."+x.versionId,x.cover]));for(const x of group)if(!x.signal.aborted)x.apply(byKey.get(x.key)??null);}catch{}
  }}finally{running=false;if(waiting.length&&timer===null)timer=setTimeout(flush,30);}
 }
 export function PublishedCover({row,children,className,alt,revision}){

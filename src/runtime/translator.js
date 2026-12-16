@@ -864,7 +864,6 @@ const askForModel = (code) => new Promise((resolve) => {
       finish(false);
     };
     const download = () => {
-      storeModelChoice("yes", code);
       const card = modelCard(code);
       if (!card) {
         finish(false);
@@ -882,7 +881,10 @@ const askForModel = (code) => new Promise((resolve) => {
         const value = Math.max(0, Math.min(100, Math.floor(percent)));
         text.textContent = say(MODEL_PROMPT_TEXT.downloading, { progress: value }, words);
         fill.style.width = `${value}%`;
-      }).then(() => finish(true), (error) => {
+      }).then(() => {
+        storeModelChoice("yes", code);
+        finish(true);
+      }, (error) => {
         console.warn(`[i18n] the translation model did not download (${error?.message || "unknown"}).`);
         failed();
       });
@@ -1266,14 +1268,9 @@ const whenStartupScreenGone = () => new Promise((resolve) => {
   check();
 });
 
-// A language the game can be shown in (i18n.js canTranslateTo), else English,
-// kept so: a language with neither a pack nor a model was translated by the
-// AI, which no longer translates.
-const usableLanguage = (code) => {
-  if (canTranslateTo(code)) return code;
-  void setStoredLanguage(DEFAULT_LANGUAGE);
-  return DEFAULT_LANGUAGE;
-};
+// A saved language may be unavailable in this build. Fall back for this
+// session without overwriting the player’s preference on other devices.
+const usableLanguage = (code) => canTranslateTo(code) ? code : DEFAULT_LANGUAGE;
 
 export const startTranslator = () => {
   if (typeof document === "undefined") {

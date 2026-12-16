@@ -13,12 +13,16 @@ import { SHIPPED_PACK_LANGUAGES, canTranslateTo, chatTextDirection, getLanguageO
 test("the interface is offered only in a language a pack or a model on the device covers", () => {
   assert.equal(canTranslateTo("en"), true);
   for (const code of SHIPPED_PACK_LANGUAGES) assert.equal(canTranslateTo(code), true, code);
-  for (const code of ["da", "hu", "ro", "cs", "fi", "lv", "lt", "sk", "et", "el", "he", "ga", "mt"]) {
+  for (const code of ["da", "hu", "ro", "cs", "fi"]) {
     assert.equal(canTranslateTo(code), true, `${code}: its model translates the interface`);
   }
   for (const code of ["sw", "mr", "ms", "am"]) assert.equal(canTranslateTo(code), false, `${code}: only the AI could translate it, and it no longer does`);
   const offered = getUiLanguageOptions().map((entry) => entry.code);
   assert.equal(offered.length, 36);
+  assert.ok(offered.includes("sv"), "Swedish keeps its shipped interface");
+  for (const code of ["lv", "lt", "sk", "et", "el", "he", "ga", "mt"]) {
+    assert.equal(canTranslateTo(code), true, "reviewed erafield pack available for " + code);
+  }
   assert.ok(offered.every(canTranslateTo));
   assert.equal(getLanguageOptions().length, 56, "the AI still writes in any of the fifty, and in the six a model brought");
   const names = Object.fromEntries(getLanguageOptions().map((entry) => [entry.code, entry.native]));

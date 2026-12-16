@@ -1,18 +1,13 @@
 {
-  "Russian Federation": [
-    43,
-    80,
-    47
+  "Japan": [
+    208,
+    203,
+    192
   ],
-  "Republic of Kazakhstan": [
-    132,
-    186,
-    210
-  ],
-  "United States of America": [
-    78,
-    134,
-    162
+  "Democratic People's Republic of Korea": [
+    194,
+    107,
+    121
   ],
   "People's Republic of China": [
     202,
@@ -24,80 +19,40 @@
     109,
     98
   ],
-  "Ukraine": [
-    113,
-    143,
-    174
+  "Russian Federation": [
+    43,
+    80,
+    47
   ],
-  "Republic of Belarus": [
-    189,
-    117,
-    112
-  ],
-  "Japan": [
-    208,
-    203,
-    192
-  ],
-  "Democratic People's Republic of Korea": [
-    194,
-    107,
-    121
-  ],
-  "Kyrgyz Republic": [
-    169,
-    99,
-    76
-  ],
-  "Republic of Uzbekistan": [
-    118,
-    188,
-    158
-  ],
-  "Republic of South Ossetia": [
-    77,
-    143,
-    83
-  ],
-  "Republic of Azerbaijan": [
-    47,
-    152,
-    131
-  ],
-  "Republic of Georgia": [
-    215,
-    178,
-    178
-  ],
-  "Republic of Armenia": [
-    98,
-    70,
-    109
-  ],
-  "Turkmenistan": [
-    122,
-    141,
-    111
-  ],
-  "Republic of Türkiye": [
-    184,
-    81,
-    81
-  ],
-  "Republic of Abkhazia": [
-    77,
-    143,
-    83
+  "Republic of Kazakhstan": [
+    132,
+    186,
+    210
   ],
   "Republic of Korea": [
     229,
     226,
     214
   ],
+  "Kyrgyz Republic": [
+    169,
+    99,
+    76
+  ],
   "Republic of Tajikistan": [
     169,
     147,
     117
+  ],
+  "Republic of Uzbekistan": [
+    118,
+    188,
+    158
+  ],
+  "Turkmenistan": [
+    122,
+    141,
+    111
   ],
   "Islamic Emirate of Afghanistan": [
     203,
@@ -113,6 +68,21 @@
     78,
     95,
     79
+  ],
+  "Republic of Azerbaijan": [
+    47,
+    152,
+    131
+  ],
+  "Republic of Armenia": [
+    98,
+    70,
+    109
+  ],
+  "Republic of Türkiye": [
+    184,
+    81,
+    81
   ],
   "Republic of Iraq": [
     133,
@@ -144,50 +114,40 @@
     65,
     65
   ],
-  "Republic of Finland": [
-    207,
-    207,
-    207
+  "Republic of South Ossetia": [
+    77,
+    143,
+    83
   ],
-  "Republic of Estonia": [
-    75,
-    102,
-    114
+  "Republic of Georgia": [
+    215,
+    178,
+    178
   ],
-  "Republic of Latvia": [
-    108,
-    20,
-    39
+  "Ukraine": [
+    113,
+    143,
+    174
   ],
-  "Kingdom of Norway": [
-    97,
+  "Republic of Abkhazia": [
+    77,
+    143,
+    83
+  ],
+  "United States of America": [
+    78,
+    134,
+    162
+  ],
+  "Republic of Belarus": [
+    189,
     117,
-    143
-  ],
-  "Republic of Lithuania": [
-    206,
-    183,
-    105
+    112
   ],
   "Republic of Poland": [
     187,
     124,
     142
-  ],
-  "Kingdom of Sweden": [
-    86,
-    125,
-    159
-  ],
-  "Kingdom of Denmark": [
-    214,
-    154,
-    154
-  ],
-  "Federal Republic of Germany": [
-    107,
-    107,
-    107
   ],
   "Pridnestrovian Moldavian Republic": [
     129,
@@ -238,6 +198,11 @@
     152,
     180,
     151
+  ],
+  "Federal Republic of Germany": [
+    107,
+    107,
+    107
   ],
   "Italian Republic": [
     98,
@@ -294,55 +259,45 @@
     65,
     65
   ],
-  "Kingdom of the Netherlands": [
-    202,
-    140,
-    63
+  "Republic of Finland": [
+    207,
+    207,
+    207
   ],
-  "Ireland": [
-    91,
-    133,
-    98
+  "Republic of Estonia": [
+    75,
+    102,
+    114
   ],
-  "Canada": [
-    162,
-    109,
-    123
+  "Republic of Latvia": [
+    108,
+    20,
+    39
   ],
-  "Republic of Iceland": [
-    81,
-    126,
-    169
+  "Kingdom of Norway": [
+    97,
+    117,
+    143
   ],
-  "Swiss Confederation": [
-    191,
-    115,
+  "Republic of Lithuania": [
+    206,
+    183,
     105
   ],
-  "Principality of Liechtenstein": [
-    114,
-    135,
-    172
+  "Kingdom of Sweden": [
+    86,
+    125,
+    159
   ],
-  "Principality of Monaco": [
-    242,
-    242,
-    242
-  ],
-  "Kingdom of Belgium": [
-    181,
-    194,
-    81
+  "Kingdom of Denmark": [
+    214,
+    154,
+    154
   ],
   "French Republic": [
     67,
     91,
     122
-  ],
-  "Grand Duchy of Luxembourg": [
-    76,
-    141,
-    174
   ],
   "Principality of Andorra": [
     215,
@@ -368,6 +323,51 @@
     117,
     142,
     107
+  ],
+  "Canada": [
+    162,
+    109,
+    123
+  ],
+  "Principality of Liechtenstein": [
+    114,
+    135,
+    172
+  ],
+  "Swiss Confederation": [
+    191,
+    115,
+    105
+  ],
+  "Principality of Monaco": [
+    242,
+    242,
+    242
+  ],
+  "Kingdom of the Netherlands": [
+    202,
+    140,
+    63
+  ],
+  "Kingdom of Belgium": [
+    181,
+    194,
+    81
+  ],
+  "Grand Duchy of Luxembourg": [
+    76,
+    141,
+    174
+  ],
+  "Ireland": [
+    91,
+    133,
+    98
+  ],
+  "Republic of Iceland": [
+    81,
+    126,
+    169
   ],
   "Republic of China (Taiwan)": [
     77,
@@ -459,10 +459,10 @@
     115,
     70
   ],
-  "Arakan Army": [
-    56,
-    54,
-    186
+  "People's Defence Force": [
+    177,
+    43,
+    43
   ],
   "Shan State Progress Party": [
     92,
@@ -474,10 +474,10 @@
     54,
     106
   ],
-  "People's Defence Force": [
-    177,
-    43,
-    43
+  "Arakan Army": [
+    56,
+    54,
+    186
   ],
   "Karenni Nationalities Defence Force": [
     109,
@@ -629,25 +629,25 @@
     200,
     137
   ],
-  "United Arab Emirates": [
-    125,
-    140,
-    112
-  ],
   "Sultanate of Oman": [
     146,
     104,
     93
   ],
-  "Kingdom of Bahrain": [
-    223,
-    119,
-    119
+  "United Arab Emirates": [
+    125,
+    140,
+    112
   ],
   "State of Qatar": [
     141,
     88,
     101
+  ],
+  "Kingdom of Bahrain": [
+    223,
+    119,
+    119
   ],
   "Southern Transitional Council": [
     70,
@@ -799,11 +799,6 @@
     186,
     94
   ],
-  "Republic of Uganda": [
-    136,
-    103,
-    53
-  ],
   "Republic of Rwanda": [
     69,
     91,
@@ -813,6 +808,11 @@
     57,
     177,
     81
+  ],
+  "Republic of Uganda": [
+    136,
+    103,
+    53
   ],
   "Democratic Republic of the Congo": [
     95,
@@ -949,20 +949,20 @@
     135,
     104
   ],
-  "Antigua and Barbuda": [
-    141,
-    132,
-    104
+  "Federation of Saint Kitts and Nevis": [
+    120,
+    114,
+    151
   ],
   "Commonwealth of Dominica": [
     49,
     99,
     52
   ],
-  "Federation of Saint Kitts and Nevis": [
-    120,
-    114,
-    151
+  "Antigua and Barbuda": [
+    141,
+    132,
+    104
   ],
   "Saint Lucia": [
     141,
@@ -1019,15 +1019,15 @@
     169,
     96
   ],
-  "Republic of Benin": [
-    97,
-    152,
-    98
-  ],
   "Togolese Republic": [
     157,
     133,
     168
+  ],
+  "Republic of Benin": [
+    97,
+    152,
+    98
   ],
   "Republic of Côte d'Ivoire": [
     205,
@@ -1044,15 +1044,15 @@
     157,
     194
   ],
-  "Republic of Equatorial Guinea": [
-    171,
-    171,
-    171
-  ],
   "Democratic Republic of São Tomé and Príncipe": [
     63,
     196,
     54
+  ],
+  "Republic of Equatorial Guinea": [
+    171,
+    171,
+    171
   ],
   "Republic of Liberia": [
     125,
@@ -1074,15 +1074,15 @@
     144,
     105
   ],
-  "Barbados": [
-    155,
-    115,
-    120
-  ],
   "Republic of The Gambia": [
     81,
     97,
     164
+  ],
+  "Barbados": [
+    155,
+    115,
+    120
   ],
   "Republic of Guinea-Bissau": [
     46,

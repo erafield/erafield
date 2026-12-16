@@ -80,7 +80,7 @@ test("stock Modern Day presentation hint resolves devolved capitals without over
 test("adopted map exact city hints restore Riga and London without overriding live seats",()=>{
  const riga=[24.1194,56.94323],london=[-0.12071144016593346,51.523244712710124];
  const cities=collection(city("Rīga",riga,""),city("London",london),city("Cardiff",[-3,51]));
- const world={builtInMap:"erafield-modern-day-2026-v2"},opts={scenarioId:"default"};
+ const world={builtInMap:"erafield-modern-day-2026-v3"},opts={scenarioId:"default"};
  assert.deepEqual(capitalCandidates(world,"Republic of Latvia",cities,opts),[{name:"Rīga",coordinates:riga}]);
  assert.deepEqual(capitalCandidates(world,"United Kingdom of Great Britain and Northern Ireland",cities,opts),[{name:"London",coordinates:london}]);
  assert.deepEqual(capitalCandidates({...world,countryStats:{"Republic of Latvia":{capital:"Cardiff"}}},"Republic of Latvia",cities,opts),[{name:"Cardiff",coordinates:[-3,51]}]);

@@ -16,7 +16,7 @@ function fixture(t){
  const b=Buffer.alloc(64);b.write('MZ');const installer={path:'erafield-beta-'+v+'-setup.exe',bytes:b.length,sha256:hash(b)};
  const m=Buffer.from(JSON.stringify({schema:'erafield-release-delivery/1',channel:'beta',gameVersion:v,sourceCommit,desktop:{identity,installer},web:null,evidence:{runtimeSha256:hash('r'),geographyRightsSha256:hash('g'),packagingSha256:hash('p'),installerSignatureSha256:hash('s'),webAcceptanceSha256:null}}));
  const assets=Object.entries({[installer.path]:b,'release-manifest.json':m,'release-manifest.sig':sign(null,m,keys.privateKey)}).map(([name,data])=>{fs.writeFileSync(path.join(dir,name),data);return {name,state:'uploaded',size:data.length,digest:'sha256:'+hash(data)};});
- return {dir,root,trust,assets};
+ return {dir,root,trust,assets,keys};
 }
 test('fresh uses newest beta, upgrades take next numeric version and ignore drafts/stable',()=>{
  const rows=[release('0.1.0-beta.10'),release(v),release('0.1.0-beta.1'),release('0.1.0'),{...release('0.1.0-beta.11'),draft:true}];
@@ -44,4 +44,111 @@ test('draft only, verify uploaded digests',async t=>{
  assert((await runTeamBeta({...f,mode:'draft',current:v,run})).verified&&created);
  created=false;target='main';await assert.rejects(runTeamBeta({...f,mode:'draft',current:v,run}),/verification failed/);
  created=false;target='a'.repeat(40);f.assets[0].digest='bad';await assert.rejects(runTeamBeta({...f,mode:'draft',current:v,run}),/verification failed/);
+});
+
+
+import {addBetaMaps} from '../scripts/erafield-beta-maps.mjs';
+import {prepareReleaseDelivery} from '../scripts/erafield-release-delivery.mjs';
+
+async function mapped(t){
+ const f=fixture(t), first=path.join(f.root,'bundle','desktop');
+ fs.mkdirSync(first,{recursive:true});
+ const source=JSON.parse(fs.readFileSync(new URL('../scripts/map-assets.json',import.meta.url)));
+ const files=source.assets.map(({path:name,sha256})=>{
+  const data=Buffer.from(sha256),h=hash(data);
+  fs.writeFileSync(path.join(first,'erafield-geo-'+h+'-0000.part'),data);
+  return {path:name,bytes:data.length,sha256:h};
+ });
+ const copy=n=>fs.readFileSync(path.join(f.dir,n));
+ const manifest='release-manifest.json',signature='release-manifest.sig';
+ const exe=f.assets[0].name;
+ fs.writeFileSync(path.join(first,exe),copy(exe));
+ const expected={channel:'beta',gameVersion:v,sourceCommit:'a'.repeat(40)};
+ const base={...f.trust,expected,firstInstall:first,mapManifest:Buffer.from(JSON.stringify({assets:files})),
+  manifestBytes:copy(manifest),signature:copy(signature)};
+ const bytes=await addBetaMaps(base);
+ const opts={...f.trust,expected,bundleRoot:path.dirname(first),manifestBytes:bytes,signature:sign(null,bytes,f.keys.privateKey)};
+ const dst=path.join(f.root,'delivery');
+ const receipt=await prepareReleaseDelivery(opts,dst);
+ const dir=path.join(dst,'release-assets');
+ const assets=receipt.assets.map(name=>{
+  const b=fs.readFileSync(path.join(dir,name));
+  return {name,size:b.length,digest:'sha256:'+hash(b),state:'uploaded'};
+ });
+ const geo=JSON.parse(bytes).desktop.geography;
+ const appData=path.join(f.root,'appData');
+ const cache=path.join(appData,'erafield-geography-cache',geo.manifestSha256);
+ function populate(){
+  for(const file of geo.files){
+   const filePath=path.join(cache,file.path);
+   fs.mkdirSync(path.dirname(filePath),{recursive:true});
+   fs.copyFileSync(path.join(dir,'erafield-geo-'+file.sha256+'-0000.part'),filePath);
+  }
+ }
+ async function download(current='fresh',remote=assets){
+  const output=path.join(f.root,'download-'+attempt++);
+  function run(args){
+   if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?
+    [[release('0.1.0-beta.1'),{...release(v),assets:remote}]]:{private:true,full_name:repo});
+   for(const [i,arg] of args.entries())if(arg==='--pattern'){
+    const name=args[i+1];
+    fs.copyFileSync(path.join(dir,name),path.join(output,name));
+   }
+  }
+  return runTeamBeta({mode:'download',current,dir:output,trust:f.trust,run,appData});
+ }
+ let attempt=0;
+ return {...f,base,opts,dir,assets,geo,cache,populate,download};
+}
+
+test('single beta draft and fresh download carry one copy of each required map',async t=>{
+ const f=await mapped(t);
+ assert.equal(f.geo.parts.length,7);
+ const r=await f.download();
+ assert.equal(r.mapParts,7);
+ assert.equal(fs.readdirSync(path.dirname(r.installer)).length,10);
+ let created=false;
+ const run=args=>{
+  if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?
+   [created?[{...release(v),draft:true,target_commitish:'a'.repeat(40),assets:f.assets}]:[]]:{private:true,full_name:repo});
+  assert.equal(args[1],'create');
+  assert.equal(args.filter(x=>x.endsWith('.part')).length,7);
+  created=true;
+ };
+ assert((await runTeamBeta({mode:'draft',current:v,dir:f.dir,trust:f.trust,run})).verified);
+});
+test('upgrades fetch unavailable maps, reuse an exact cache and reject corrupted cache',async t=>{
+ const f=await mapped(t),old='0.1.0-beta.1';
+ assert.equal((await f.download(old)).mapParts,7);
+ f.populate();
+ const update=await f.download(old);
+ assert.equal(update.mapParts,0);
+ assert.equal(fs.readdirSync(path.dirname(update.installer)).length,3);
+ fs.writeFileSync(path.join(f.cache,f.geo.files[0].path),Buffer.alloc(64));
+ await assert.rejects(f.download(old),/Hash mismatch/);
+});
+test('reject unexpected, missing, duplicate or corrupted map parts even on a cache hit',async t=>{
+ const f=await mapped(t),old='0.1.0-beta.1';
+ f.populate();
+ const a=f.assets;
+ for(const rows of [a.slice(0,-1),[...a,a.at(-1)],[...a,{...a.at(-1),name:'extra.exe'}],
+  [...a.slice(0,-1),{...a.at(-1),digest:'sha256:'+hash('changed')}]]){
+  await assert.rejects(f.download(old,rows),/inventory/);
+ }
+ const part=f.geo.parts[0];
+ fs.writeFileSync(path.join(f.dir,part.path),Buffer.alloc(part.bytes));
+ await assert.rejects(f.download(),/Hash mismatch/);
+ fs.writeFileSync(path.join(f.base.firstInstall,part.path),Buffer.alloc(part.bytes));
+ await assert.rejects(addBetaMaps(f.base),/differs/);
+});
+test('unsafe or incomplete signed geography cannot redefine the installation layout',async t=>{
+ const f=await mapped(t);
+ for(const change of [g=>g.parts.pop(),g=>g.files.pop(),g=>g.parts[0].path='../x.part',g=>g.parts[0].bytes++,
+  g=>g.files[0].path='private/profile',g=>g.parts[0].sha256=hash('different')]){
+  const m=JSON.parse(f.opts.manifestBytes);change(m.desktop.geography);
+  const bytes=Buffer.from(JSON.stringify(m));
+  fs.writeFileSync(path.join(f.dir,'release-manifest.json'),bytes);
+  fs.writeFileSync(path.join(f.dir,'release-manifest.sig'),sign(null,bytes,f.keys.privateKey));
+  await assert.rejects(verifyAssets(f.dir,v,f.trust));
+ }
 });

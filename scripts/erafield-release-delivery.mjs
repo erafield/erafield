@@ -66,18 +66,94 @@ function webPath(p){
  if(rootAlias.test(p))return true;
  return p.startsWith("play/")&&!p.split("/").some(s=>/^(?:_worker\.js|_routes\.json|_headers|_redirects|functions|node_modules|server|community-services|credentials?|secrets?|profiles?|saves?|\.env)$/i.test(s))&&!/\.(?:exe|dll|asar|pfx|pem|key|sqlite|db|log|ps1|bat|cmd)$/i.test(p);
 }
+// The installer consumes 1 GiB parts named by the SHA-256 of the complete file.
+// Two installed paths share the same bytes. Ship that content only once.
+const partSize = 1024 ** 3;
+const geoPaths = [
+ "public/assets/cities-seed.json", "public/assets/cities.pmtiles",
+ "public/assets/countries.pmtiles", "public/assets/overture-physical.pmtiles",
+ "public/assets/physical-relief.pmtiles", "public/assets/regions-seed.geojson",
+ "public/assets/regions.pmtiles", "server/data/stock/regions.geojson"
+];
+function layout(files) {
+ validateRows(files);
+ need(files.length===geoPaths.length && files.every((r,i)=>r.path===geoPaths[i] &&
+  r.bytes>0 && r.bytes<=8*partSize),"Invalid beta map inventory");
+ const sizes=new Map(), rows=[];
+ for(const file of files) {
+  const hash=file.sha256;
+  if(sizes.has(hash)) {
+   need(sizes.get(hash)===file.bytes,"Inconsistent shared geography");
+   continue;
+  }
+  sizes.set(hash,file.bytes);
+  for(let offset=0,index=0;offset<file.bytes;offset+=partSize,index++) {
+   rows.push({path:"erafield-geo-"+hash+"-"+String(index).padStart(4,"0")+".part",
+    bytes:Math.min(partSize,file.bytes-offset),hash});
+  }
+ }
+ return rows.sort((a,b)=>a.path<b.path?-1:1);
+}
+function validateGeography(g) {
+ need(keys(g,["manifestSha256","files","parts"]) && hex(g.manifestSha256,64),"Invalid geography descriptor");
+ const expected=layout(g.files);
+ validateRows(g.parts);
+ need(g.parts.length===expected.length && g.parts.every((r,i)=>
+  r.path===expected[i].path && r.bytes===expected[i].bytes &&
+  (r.bytes===partSize || i>0 && expected[i-1].hash===expected[i].hash || r.sha256===expected[i].hash)),
+  "Unexpected map part");
+}
+export async function describeGeography(manifest,dir) {
+ directory(dir);
+ const files=JSON.parse(manifest).assets.map(({path,bytes,sha256})=>({path,bytes,sha256}))
+  .sort((a,b)=>a.path<b.path?-1:1);
+ const parts=[],expected=layout(files);
+ let full;
+ for(const [i,row] of expected.entries()) {
+  const file=path.join(dir,row.path);
+  need(regular(file).size===row.bytes,"Map part size mismatch");
+  if(row.hash!==expected[i-1]?.hash)full=createHash("sha256");
+  const part=createHash("sha256");
+  for await(const chunk of fs.createReadStream(file)){part.update(chunk);full.update(chunk);}
+  need(row.hash===expected[i+1]?.hash || full.digest("hex")===row.hash,"Map content differs from installer");
+  parts.push({path:row.path,bytes:row.bytes,sha256:part.digest("hex")});
+ }
+ return {manifestSha256:sha(manifest),files,parts};
+}
+export async function cachedGeography(g,appData=process.env.APPDATA) {
+ if(!appData || !path.isAbsolute(appData))return false;
+ validateGeography(g);
+ const cache=path.join(appData,"erafield-geography-cache",g.manifestSha256);
+ if(fs.existsSync(cache)){
+  await checkTree(cache,g.files);
+  return true;
+ }
+ // The Windows verifier also accepts a complete pre-cache beta profile.
+ const profile=path.join(appData,"erafield-connected-alpha-data","erafield-private-desktop");
+ if(!g.files.every(r=>fs.existsSync(path.join(profile,r.path))))return false;
+ directory(profile);
+ for(const r of g.files){
+  const f=path.join(profile,r.path);
+  directory(path.dirname(f));
+  await checkFile(f,r);
+ }
+ return true;
+}
+
 export function verifySignedReleaseManifest({manifestBytes,signature,publicKey,expectedKeySha256,expected}){
  need(Buffer.isBuffer(manifestBytes)&&manifestBytes.length>0&&manifestBytes.length<=8*1024*1024,"Invalid manifest size");
  const key=createPublicKey(publicKey);need(key.asymmetricKeyType==="ed25519"&&hex(expectedKeySha256,64)&&keyDigest(key)===expectedKeySha256,"Release authority mismatch");
  need(Buffer.isBuffer(signature)&&signature.length===64&&verify(null,manifestBytes,key,signature),"Invalid release signature");
  const m=JSON.parse(manifestBytes.toString("utf8")),v=parseGameVersion(expected?.gameVersion);
  need(v&&v.stage!=="development"&&v.channel===expected.channel&&hex(expected.sourceCommit,40),"Invalid release expectation");
- need(keys(m,["schema","channel","gameVersion","sourceCommit","desktop","web","evidence"])&&m.schema==="erafield-release-delivery/1"&&m.channel===expected.channel&&m.gameVersion===expected.gameVersion&&m.sourceCommit===expected.sourceCommit,"Release manifest identity mismatch");
+ need(keys(m,["schema","channel","gameVersion","sourceCommit","desktop","web","evidence"])&&(m.schema==="erafield-release-delivery/1"||m.schema==="erafield-release-delivery/2"&&m.channel==="beta")&&m.channel===expected.channel&&m.gameVersion===expected.gameVersion&&m.sourceCommit===expected.sourceCommit,"Release manifest identity mismatch");
  const stable=m.channel==="stable";
  need(keys(m.evidence,["runtimeSha256","packagingSha256","geographyRightsSha256","installerSignatureSha256","webAcceptanceSha256"]),"Incomplete signed acceptance references");
  for(const k of ["runtimeSha256","packagingSha256","geographyRightsSha256","installerSignatureSha256"])need(hex(m.evidence[k],64),"Missing acceptance reference: "+k);
  need(stable?hex(m.evidence.webAcceptanceSha256,64):m.evidence.webAcceptanceSha256===null,"Web acceptance scope mismatch");
- need(keys(m.desktop,["identity","installer"]),"Invalid desktop delivery");
+ const withMaps=m.schema==="erafield-release-delivery/2";
+ need(keys(m.desktop,withMaps?["identity","installer","geography"]:["identity","installer"]),"Invalid desktop delivery");
+ if(withMaps)validateGeography(m.desktop.geography);
  identity(m.desktop.identity,expected,"desktop");
  const i=m.desktop.installer,name="erafield-"+m.channel+"-"+m.gameVersion+"-setup.exe";
  validateRows([i]);need(i.path===name&&i.bytes>=64&&i.bytes<2*1024**3,"Invalid installer asset");
@@ -107,7 +183,7 @@ export async function verifyStableSite({site,m,expected,landingBytes}){
 export async function verifyReleaseDelivery({bundleRoot,landingBytes,...options}){
  const m=verifySignedReleaseManifest(options),stable=m.channel==="stable",i=m.desktop.installer;
  directory(bundleRoot);need(JSON.stringify(fs.readdirSync(bundleRoot).sort())===JSON.stringify(stable?["desktop","site"]:["desktop"]),"Unexpected release input roots");
- await checkTree(path.join(bundleRoot,"desktop"),[i]);
+ await checkTree(path.join(bundleRoot,"desktop"),[i,...(m.desktop.geography?.parts??[])]);
  const fd=fs.openSync(path.join(bundleRoot,"desktop",i.path),"r");
  try{const b=Buffer.alloc(2);need(fs.readSync(fd,b,0,2,0)===2&&b.toString()==="MZ","Installer is not a Windows executable");}finally{fs.closeSync(fd);}
  if(stable)await verifyStableSite({site:path.join(bundleRoot,"site"),m,expected:options.expected,landingBytes});
@@ -119,8 +195,11 @@ export async function prepareReleaseDelivery(options,output){
  directory(path.dirname(output));fs.mkdirSync(output);
  const assets=path.join(output,"release-assets");fs.mkdirSync(assets);
  const i=m.desktop.installer;
- fs.copyFileSync(path.join(options.bundleRoot,"desktop",i.path),path.join(assets,i.path),fs.constants.COPYFILE_EXCL);
- await checkFile(path.join(assets,i.path),i);
+ const parts=m.desktop.geography?.parts??[];
+ for(const r of [i,...parts]){
+  fs.copyFileSync(path.join(options.bundleRoot,"desktop",r.path),path.join(assets,r.path),fs.constants.COPYFILE_EXCL);
+  await checkFile(path.join(assets,r.path),r);
+ }
  fs.writeFileSync(path.join(assets,"release-manifest.json"),options.manifestBytes,{flag:"wx"});
  fs.writeFileSync(path.join(assets,"release-manifest.sig"),options.signature,{flag:"wx"});
  if(m.web){
@@ -128,7 +207,7 @@ export async function prepareReleaseDelivery(options,output){
   for(const r of m.web.files){const d=path.join(site,r.path);fs.mkdirSync(path.dirname(d),{recursive:true});fs.copyFileSync(path.join(options.bundleRoot,"site",r.path),d,fs.constants.COPYFILE_EXCL);}
   await checkTree(site,m.web.files);assertStaticWebBudget(site);
  }
- const receipt={schema:"erafield-release-delivery-receipt/1",status:"verified-delivery-inputs",repository:"erafield/erafield",tag:"v"+m.gameVersion,target:m.sourceCommit,channel:m.channel,prerelease:m.channel==="beta",assets:[i.path,"release-manifest.json","release-manifest.sig"],manifestSha256:sha(options.manifestBytes),site:m.web?"site":null,webRoute:m.web?"/play/":null,published:false,deployed:false};
+ const receipt={schema:"erafield-release-delivery-receipt/1",status:"verified-delivery-inputs",repository:"erafield/erafield",tag:"v"+m.gameVersion,target:m.sourceCommit,channel:m.channel,prerelease:m.channel==="beta",assets:[i.path,"release-manifest.json","release-manifest.sig",...parts.map(r=>r.path)],manifestSha256:sha(options.manifestBytes),site:m.web?"site":null,webRoute:m.web?"/play/":null,published:false,deployed:false};
  fs.writeFileSync(path.join(output,"delivery-receipt.json"),JSON.stringify(receipt,null,2)+"\n",{flag:"wx"});
  return receipt;
 }

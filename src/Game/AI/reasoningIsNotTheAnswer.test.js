@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { extractOpenAIMessageText } from "./openAIAnswer.js";
+import { applyOpenAIFrame, createOpenAIStreamState, finishOpenAIStream } from "./streamAssembly.js";
+import { parseDiplomaticEnvelope } from "../../runtime/diplomaticEnvelope.js";
 import test from "node:test";
 
 import { REASONING_ONLY_MESSAGE, REASONING_ONLY_NOTE, UNPARSEABLE_STRUCTURED_TEXT_MESSAGE } from "./providerErrors.js";
@@ -14,11 +17,45 @@ const main = fs.readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
 const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
 const task = gameplay.slice(gameplay.indexOf("const runJsonTask = async"));
 
-test("a structured task is never handed the model's reasoning as its answer", () => {
-  // The fallback to reasoning (#540) stays for a reply in words, and only there.
-  assert.match(main, /function extractOpenAIMessageText\(data, \{ reasoningFallback = true \} = \{\}\)/);
-  assert.match(main, /if \(!text && reasoningFallback\) text = stripThinking\(message\?\.reasoning\);/);
-  assert.match(main, /const text = extractOpenAIMessageText\(data, \{ reasoningFallback: !tool \}\);/);
+const response = message => ({ choices: [{ message }] });
+const draft = "Private planning only.";
+
+test("neither prose nor structured tasks substitute reasoning for an answer", () => {
+  assert.match(main, /const text = extractOpenAIMessageText\(data\);/);
+  assert.doesNotMatch(main, /reasoningFallback/);
+  for (const key of ["reasoning", "reasoning_content"]) {
+    for (const content of [undefined, null, "", "  ", [], "<think>draft</think>", "<think>unfinished"]) {
+      const text = extractOpenAIMessageText(response({ [key]: draft, content }));
+      assert.equal(text, "");
+      assert.throws(() => parseDiplomaticEnvelope(text), /no visible diplomatic reply/);
+    }
+    assert.equal(extractOpenAIMessageText(response({ [key]: draft, content: " Yes. " })), "Yes.");
+  }
+});
+
+test("diplomacy reads only the final answer after a stream is reassembled", () => {
+  for (const key of ["reasoning_content", "reasoning"]) {
+    const state = createOpenAIStreamState();
+    const add = delta => applyOpenAIFrame(state, { choices: [{ delta }] });
+    add({ [key]: draft });
+    const data = finishOpenAIStream(state);
+    assert.equal(data.choices[0].message.reasoning, draft);
+    assert.equal(extractOpenAIMessageText(data), "");
+    add({ content: "<thi" });
+    add({ content: "nk>hidden</think>Agreed.\nDIPLOMATIC_" });
+    add({ content: "MEMORY: Both parties agreed." });
+    const answer = parseDiplomaticEnvelope(extractOpenAIMessageText(finishOpenAIStream(state)));
+    assert.equal(answer.reply, "Agreed.");
+    assert.equal(answer.memorySummary, "Both parties agreed.");
+  }
+});
+
+test("typed reasoning blocks are never flattened into visible content", () => {
+  const hidden = ["thinking", "reasoning", "reasoning_content", "analysis"].map(type => ({ type, text: draft }));
+  hidden.push({ thought: true, text: draft });
+  assert.equal(extractOpenAIMessageText(response({ content: hidden })), "");
+  const content = [...hidden, "We ", { text: "are " }, { type: "text", text: "in " }, { type: "output_text", text: "agreement." }];
+  assert.equal(extractOpenAIMessageText(response({ content })), "We are in agreement.");
 });
 
 test("the reasoning goes back beside an empty answer, under its own name", () => {

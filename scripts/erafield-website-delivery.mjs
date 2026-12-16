@@ -109,7 +109,7 @@ async function main(){
   verifyReleaseMetadata({release,tagCommit,expected});
   git("merge-base","--is-ancestor",expected.sourceCommit,reviewedCommit);
   const pkg=JSON.parse(git("show",expected.sourceCommit+":package.json")),lock=JSON.parse(git("show",expected.sourceCommit+":package-lock.json"));
-  need(pkg.name==="erafield"&&pkg.private===true&&pkg.version===expected.gameVersion&&lock.name===pkg.name&&lock.version===pkg.version&&lock.packages?.[""]?.name===pkg.name&&lock.packages[""].version===pkg.version,"Stable release version and Git package metadata differ.");
+  need(pkg.name==="erafield"&&pkg.private===true&&pkg.erafieldChannel==="stable"&&pkg.version===expected.gameVersion&&lock.name===pkg.name&&lock.version===pkg.version&&lock.packages?.[""]?.name===pkg.name&&lock.packages[""].version===pkg.version,"Stable release version and Git package metadata differ.");
   const releaseLanding=git("show",expected.sourceCommit+":erafield-site/index.html");
   const reviewedLanding=mode==="stable-release"?releaseLanding:git("show",reviewedCommit+":erafield-site/index.html");
   const receipt=await stageWebsiteDeployment({mode,archives,output,manifestOptions:{manifestBytes:regular(manifestFile,8*1024*1024),signature:regular(signatureFile,64),publicKey:regular(keyFile,16384),expectedKeySha256:process.env.ERAFIELD_RELEASE_KEY_SHA256,expected},releaseLanding,reviewedLanding,reviewedCommit:mode==="stable-release"?expected.sourceCommit:reviewedCommit,liveIdentity:expected.liveIdentity});

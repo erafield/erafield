@@ -135,3 +135,84 @@ test("ordinary Workshop images require the exact admission evidence at build tim
   assert.throws(()=>verifyWorkshopEvidence(root,ad),/evidence mismatch/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+import {requireGuiHelper} from "../scripts/erafield-build-windows-release.mjs";
+
+test("the installer accepts GUI helpers and refuses console or malformed PE files",()=>{
+ const b=Buffer.alloc(512);
+ b.write("MZ");b.writeUInt32LE(128,60);b.write("PE",128);
+ b.writeUInt16LE(224,148);b.writeUInt16LE(0x10b,152);
+ b.writeUInt16LE(3,220);
+ assert.throws(()=>requireGuiHelper(b),/GUI subsystem/);
+ b.writeUInt16LE(2,220);
+ requireGuiHelper(b);
+ b.writeUInt16LE(0x20b,152);
+ requireGuiHelper(b);
+ assert.throws(()=>requireGuiHelper(b.subarray(0,221)),/GUI subsystem/);
+ b.writeUInt32LE(0xffffffff,60);
+ assert.throws(()=>requireGuiHelper(b),/GUI subsystem/);
+});
+
+for(const channel of ["beta","stable"])test(channel+" setup shows welcome before verification and preserves preflight on silent installs",()=>{
+ const {p}=fixture(false);
+ if(channel==="stable")p.identity=id("0.1.0");
+ const root=path.join(os.tmpdir(),"ef-build-input");
+ const shell=path.join(root,"setup-ui.exe");
+ const nsi=renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),
+  icon:path.join(root,"installer.ico"),shell,output:path.join(root,installerPlan(p).artifactName),rows:p.image});
+ assert.ok(nsi.includes("File "+nsisLiteral(shell)));
+ const init=nsi.slice(nsi.indexOf("Function .onInit"),nsi.indexOf("FunctionEnd"));
+ assert.doesNotMatch(init,/ExecWait|verify-install\.exe/);
+ const section=nsi.split("\r\nSection\r\n")[1].split("SectionEnd")[0];
+ const calls=[...section.matchAll(/ExecWait .*verify-install\.exe" (\w+)/g)];
+ assert.deepEqual(calls.map(x=>x[1]),["preflight","begin","apply","installed"]);
+ assert.ok(section.indexOf("Checking your installation and maps")<calls[0].index);
+ assert.ok(init.includes("IfSilent atlasSkip"));
+ assert.ok(init.indexOf("IfSilent atlasSkip")<init.indexOf("CreateProcessW"));
+ assert.ok(init.includes("WaitForMultipleObjects"));
+ assert.ok(init.includes("$Signal_accept,p $AtlasProcess"));
+ assert.ok(init.includes("SetErrorLevel 1"));
+ assert.ok(init.includes("SetSilent silent"));
+ assert.ok(init.includes("setup-ui.exe $AtlasId "+channel+" "+p.identity.gameVersion));
+ assert.ok(!section.includes("SetEvent(p $Signal_accept"));
+ for(const [index,name] of ["maps","copy","register","done"].entries()){
+  const pos=section.indexOf("SetEvent(p $Signal_"+name+")");
+  assert.ok(pos>calls[index].index,name);
+  if(index<3)assert.ok(pos<calls[index+1].index,name);
+ }
+ for(const call of calls){
+  assert.match(section.slice(0,call.index),/SetDetailsPrint none\s+ClearErrors\s+$/);
+  assert.match(section.slice(call.index),/^[^\n]+\s+SetDetailsPrint textonly\s+IfErrors \w+\s+StrCmp \$0 0 \+2/);
+ }
+ assert.match(section,/IfErrors refused/);
+ assert.ok(section.indexOf("SetOutPath \"$LOCALAPPDATA")>calls[1].index);
+});
+
+test("setup embeds three vector plates and selects once per interactive launch",()=>{
+ const read=p=>fs.readFileSync(new URL("../build-erafield/"+p,import.meta.url),"utf8");
+ const shell=read("AtlasSetup.cs");
+ assert.deepEqual(shell.match(/PickCity\(\)/g),["PickCity()","PickCity()"]);
+ assert.match(shell,/while\(b\[0\]==255\)/);
+ assert.match(shell,/b\[0\]%Cities.length/i);
+ assert.ok(shell.includes('{"riga", "paris", "washington"}'));
+ assert.ok(shell.includes("Plate(Cities[city])"));
+ assert.ok(shell.includes("Captions[city]"));
+ assert.doesNotMatch(shell,/Process\.Start|WebClient|HttpClient|XamlReader/);
+ for(const name of ["riga","paris","washington","Introduction","Installing"]){
+  const svg=read("atlas/"+name+".svg");
+  assert.match(svg,/^<svg /);
+  assert.doesNotMatch(svg,/<(?:image|script|foreignObject|text)\b|href=|<!DOCTYPE/i);
+ }
+});
+
+test("signed beta.2 predecessor upgrades to numeric Beta 0.1.3 in the same directory",()=>{
+ const f=fixture();
+ f.p.identity={...id(),...parseGameVersion("0.1.3","beta")};
+ f.p.predecessor.identity=id("0.1.0-beta.2",prev);
+ const check=()=>verifyWindowsBuildPlan({...f.options(),expected:{...expected,gameVersion:"0.1.3"}});
+ const c=installerPlan(check());
+ assert.equal(c.directory,"erafield-beta");
+ assert.equal(c.artifactName,"erafield-beta-0.1.3-setup.exe");
+ f.p.predecessor.identity=id("0.1.2",prev);
+ assert.throws(check);
+});

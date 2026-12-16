@@ -16,6 +16,7 @@ import {
     sharedRoundAnswerer,
     updateEntry,
 } from "./providerConfig.js";
+import { extractOpenAIMessageText, stripThinking } from "./openAIAnswer.js";
 import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallbackRunner.js";
 import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, unlimitedRequests } from "./requestBudget.js";
 import { requestActivity } from "./requestActivity.js";
@@ -94,6 +95,7 @@ import {
     isProseWithoutPayload,
     isUnreachableError,
     providerErrorReplyMessage,
+    REASONING_ONLY_MESSAGE,
     shouldRetryProviderFailure,
     stoppedAtOutputLimit,
     TOOL_CALL_INSISTENCE,
@@ -421,47 +423,6 @@ function pickLikelyChatModel(models) {
     ));
 
     return safeFallbackModel ?? modelIds[0] ?? "";
-}
-
-// Qwen/DeepSeek thinking models emit reasoning either in a separate field or inline in
-// <think>...</think>. Strip the think block so we return the actual answer; an unclosed
-// <think> means the stream was cut mid-thought, leaving no answer, so drop it too.
-function stripThinking(value) {
-    if (typeof value !== "string") return "";
-    let out = value.replace(/<think>[\s\S]*?<\/think>/gi, "");
-    const open = out.search(/<think>/i);
-    if (open !== -1) out = out.slice(0, open);
-    return out.trim();
-}
-
-// `reasoningFallback`: a reply in words whose content came back empty is given
-// its reasoning rather than an error (#540). A structured task is NOT: its
-// reasoning is the model planning, and handing that to the JSON reader as the
-// answer is how a time skip failed with "$.events is required." over thirty
-// thousand characters of thinking that had small JSON in it (a player's log,
-// 2026-10-12). Such a task gets the content alone, and the reasoning beside it
-// (extractOpenAIReasoning), marked as what it is.
-function extractOpenAIMessageText(data, { reasoningFallback = true } = {}) {
-    const message = data?.choices?.[0]?.message;
-    const raw = message?.content;
-    let text = "";
-
-    if (typeof raw === "string") {
-        text = raw;
-    } else if (Array.isArray(raw)) {
-        text = raw
-        .map((part) => {
-            if (typeof part === "string") return part;
-            if (typeof part?.text === "string") return part.text;
-            return "";
-        })
-        .join("");
-    }
-
-    text = stripThinking(text);
-    // All reasoning, no answer (#540): fall back to the reasoning text rather than error.
-    if (!text && reasoningFallback) text = stripThinking(message?.reasoning);
-    return text;
 }
 
 // What the model thought, where the provider returns it apart from the answer:
@@ -1853,7 +1814,7 @@ async function callOpenAIStyleChatCompletions({
         // extractOpenAIMessageText): `reasoningText` goes back with an answer
         // that has no content, so the task can say the model wrote only its
         // reasoning, and is never parsed as the answer itself.
-        const text = extractOpenAIMessageText(data, { reasoningFallback: !tool });
+        const text = extractOpenAIMessageText(data);
         const reasoningText = tool && !text ? extractOpenAIReasoning(data) : "";
         const thoughtOnly = reasoningText ? { reasoningText } : {};
 
@@ -1993,10 +1954,14 @@ async function callOpenAIStyleChatCompletions({
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
                 continue;
             }
+            // Keep gateway errors and lookup calls authoritative. A missing
+            // answer must reach the normal Retry path without exposing the
+            // provider's reasoning in the reply or the copyable diagnostics.
+            const thoughtChars = bufferedError ? 0 : extractOpenAIReasoning(data).length;
             const bufferedMessage = bufferedError
                 ? (bufferedBusy ? busyProviderMessage(providerLabel, bufferedDetail, retriedAfterOverload)
                     : providerErrorReplyMessage(providerLabel, bufferedDetail))
-                : emptyReplyMessage(providerLabel);
+                : (thoughtChars ? REASONING_ONLY_MESSAGE : emptyReplyMessage(providerLabel));
             const err = aiFailureError(bufferedMessage, {
                 provider: providerLabel,
                 model,
@@ -2005,10 +1970,10 @@ async function callOpenAIStyleChatCompletions({
                 reasoningEnabled: wantsReasoning,
                 requestedMaxTokens: Number(maxTokens) || 0,
                 finishReason: data?.choices?.[0]?.finish_reason || "(none reported)",
-                // The whole envelope, minus anything that could carry a key.
+                // Describe the envelope without copying private model output.
                 responseShape: Object.keys(data ?? {}),
                 messageKeys: Object.keys(data?.choices?.[0]?.message ?? {}),
-                rawResponse: JSON.stringify(data ?? {}).slice(0, 1500),
+                reasoningChars: thoughtChars,
             });
             if (bufferedError) err.providerFailure = classifyProviderFailure({ payload: bufferedError });
             throw err;

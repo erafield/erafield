@@ -57,6 +57,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Verify the reviewed package channel
+        run: node --input-type=module -e "import {readGameVersion} from './scripts/erafield-version.mjs'; if (readGameVersion().channel !== 'beta') throw Error('Wrong release channel')"
+
       - name: Validate release safeguards
         run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js
 

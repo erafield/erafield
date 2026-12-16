@@ -4,7 +4,7 @@ import fs from "node:fs";import path from "node:path";import os from "node:os";i
 import {createHash} from "node:crypto";
 import {NtExecutable,NtExecutableResource} from "pe-library";import {Data,Resource} from "resedit";
 import {parseGameVersion,gameBrandForIdentity,gameBrandForVersion} from "../src/runtime/erafieldVersion.js";
-import {stampPrivateRendererHtml} from "../electron/erafieldRendererIdentity.mjs";
+import {stampPrivateRendererHtml,verifyPrivateRenderer} from "../electron/erafieldRendererIdentity.mjs";
 import shell from "../electron/erafieldDesktopShell.cjs";
 import {readOwnedIcons,embedOwnedIcons,readOwnedInstallerIcon} from "../scripts/erafield-windows-icon.mjs";
 import {staticCandidatePath} from "../scripts/erafield-runtime-inputs.mjs";
@@ -72,4 +72,18 @@ test("all functional loading surfaces use the unlabelled mosaic and static brand
  for(const file of ["src/Game/GameUI/ErafieldCommunityPanel.jsx","src/Game/GameUI/gameLoadingScreen.jsx","src/runtime/LivingMosaicStartup.jsx","src/runtime/StartupScreen.jsx"])assert.match(read(file).toString("utf8"),/src=\{GAME_LOADING_LOGO_URL\}/);
  for(const file of ["electron/erafieldAccountLifecycle.html","electron/erafieldAccountLifecycleBeta.html"]){const html=read(file).toString("utf8"),m=html.match(/<div id="account-progress"[^>]*><img alt="" src="data:image\/png;base64,([A-Za-z0-9+/=]+)/);assert.ok(m);assert.deepEqual(Buffer.from(m[1],"base64"),read("public/logo.png"));}
  assert.match(read("src/Game/GameUI/libraryBar.jsx").toString("utf8"),/src=\{GAME_BRAND.logoUrl\}/);
+});
+
+test("a numeric beta keeps its icons and cannot substitute for stable HTML",t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"ef-brand-tag-"));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"index.html");
+ for(const channel of ["beta","stable"]){
+  const html=stampPrivateRendererHtml(read("index.html").toString("utf8"),"desktop","1.0.4",channel);
+  assert.equal(html.includes("<title>erafield Beta</title>"),channel==="beta");
+  assert.equal(html.includes("branding/beta/erafield-beta-compact-32.png"),channel==="beta");
+  fs.writeFileSync(file,html);
+  verifyPrivateRenderer(file,"desktop","1.0.4",channel);
+  assert.throws(()=>verifyPrivateRenderer(file,"desktop","1.0.4",channel==="beta"?"stable":"beta"),/channel/);
+ }
 });

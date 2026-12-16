@@ -5,16 +5,20 @@ const number = "(?:0|[1-9][0-9]*)";
 const pattern = new RegExp("^("+number+")\\.("+number+")\\.("+number+")(?:-(alpha|beta|rc)\\.("+number+"))?$");
 const commit = v => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
 
-export function parseGameVersion(value) {
+// Numeric releases use the channel declared by the build. Version-only callers
+// retain the historical stable default for reading older data and comparing numbers.
+export function parseGameVersion(value, channel) {
   if (typeof value !== "string" || value.length > 64) return null;
   const m = pattern.exec(value);
   if (!m || (m[4] && m[4] !== "alpha" && m[5] === "0")) return null;
-  const stage = !m[4] ? "stable" : m[4] === "alpha" && m[5] === "0" ? "development" : m[4];
-  return Object.freeze({gameVersion:value, channel:m[4] ? "beta" : "stable", stage});
+  if (channel === undefined) channel = m[4] ? "beta" : "stable";
+  if ((channel !== "beta" && channel !== "stable") || (m[4] && channel !== "beta")) return null;
+  const stage = !m[4] ? channel : m[4] === "alpha" && m[5] === "0" ? "development" : m[4];
+  return Object.freeze({gameVersion:value, channel, stage});
 }
 
 export function normalizeGameBuildIdentity(value) {
-  const v = parseGameVersion(value?.gameVersion);
+  const v = parseGameVersion(value?.gameVersion, value?.channel);
   if (!v || value.schemaVersion !== 1 || value.channel !== v.channel || value.stage !== v.stage ||
       !["desktop","web"].includes(value.platform) || typeof value.build !== "string" ||
       !/^[1-9][0-9]{0,19}$/.test(value.build)) return null;
@@ -36,11 +40,11 @@ export function gameBuildDiagnostic(identity = GAME_BUILD) {
 }
 const stableBrand = Object.freeze({channel:"stable",name:"erafield",logoPath:"logo.png",largeLogoPath:"logo.png"});
 const betaBrand = Object.freeze({channel:"beta",name:"erafield Beta",logoPath:"branding/beta/erafield-beta-compact-256.png",largeLogoPath:"branding/beta/erafield-beta-label-512.png"});
-export function gameBrandForVersion(version) {
-  return parseGameVersion(version)?.channel === "beta" ? betaBrand : stableBrand;
+export function gameBrandForVersion(version, channel) {
+  return parseGameVersion(version, channel)?.channel === "beta" ? betaBrand : stableBrand;
 }
 export function gameBrandForIdentity(identity = GAME_BUILD) {
-  return gameBrandForVersion(normalizeGameBuildIdentity(identity)?.gameVersion);
+  return normalizeGameBuildIdentity(identity)?.channel === "beta" ? betaBrand : stableBrand;
 }
 const brand = gameBrandForIdentity();
 const brandBase = typeof import.meta.env === "undefined" ? "/" : import.meta.env.BASE_URL || "/";

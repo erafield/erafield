@@ -77,7 +77,8 @@ for (const [mode, kind] of [["erafield-desktop", "desktop"], ["web", "web"]]) {
       if (previous === undefined) delete process.env.VITE_ERAFIELD_PRIVATE_WEB;
       else process.env.VITE_ERAFIELD_PRIVATE_WEB = previous;
     });
-    const dir = fs.mkdtempSync(path.join(ROOT, "node_modules", ".erafield-renderer-"));
+    // Keep ../../src rooted in this worktree when node_modules is a junction.
+    const dir = fs.mkdtempSync(path.join(ROOT, "server", ".erafield-renderer-"));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const config = await configOf(mode, "1");
     const plugin = config.plugins.find(p => p.name === "erafield-private-renderer-identity");
@@ -111,7 +112,7 @@ for (const [mode, kind] of [["erafield-desktop", "desktop"], ["web", "web"]]) {
     assert.ok(html);
     fs.writeFileSync(path.join(dir, "index.html"), html.source);
     const identity=JSON.parse(config.define["import.meta.env.VITE_ERAFIELD_BUILD_IDENTITY"]);
-    verifyPrivateRenderer(path.join(dir, "index.html"), kind, identity.gameVersion);
+    verifyPrivateRenderer(path.join(dir, "index.html"), kind, identity.gameVersion, identity.channel);
     const manifest=output.find(part=>part.fileName==="assets/erafield-build.json");
     assert.deepEqual(JSON.parse(manifest.source),identity);
     const chunks = output.filter(part => part.type === "chunk");

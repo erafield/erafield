@@ -12,8 +12,9 @@ try{
  const appRoot=app.getAppPath(),launch=JSON.parse(fs.readFileSync(path.join(appRoot,"electron/erafield-connected-launch.json"),"utf8"));
  if(!app.isPackaged||Object.keys(launch).sort().join(",")!=="admissionSha256,schema,status"||launch.schema!=="erafield-connected-launch/1"||launch.status!=="approved"||typeof launch.admissionSha256!=="string"||!/^[a-f0-9]{64}$/.test(launch.admissionSha256))throw Error("Launch admission blocked.");
  const identity=normalizeGameBuildIdentity(JSON.parse(fs.readFileSync(path.join(appRoot,"dist/assets/erafield-build.json"),"utf8")));
- if(!identity||identity.platform!=="desktop"||identity.sourceState!=="clean"||JSON.parse(fs.readFileSync(path.join(appRoot,"package.json"),"utf8")).version!==identity.gameVersion)throw Error("Invalid packaged channel.");
- verifyPrivateRenderer(path.join(appRoot,"dist/index.html"),"desktop",identity.gameVersion);
+ const pkg=JSON.parse(fs.readFileSync(path.join(appRoot,"package.json"),"utf8"));
+ if(!identity||identity.platform!=="desktop"||pkg.erafieldChannel!==identity.channel||identity.sourceState!=="clean"||pkg.version!==identity.gameVersion)throw Error("Invalid packaged channel.");
+ verifyPrivateRenderer(path.join(appRoot,"dist/index.html"),"desktop",identity.gameVersion,identity.channel);
  const {connectedAppDataForChannel}=require("./erafieldDesktopProfile.cjs");
  const osAppData=app.getPath("appData"),appData=connectedAppDataForChannel(osAppData,identity.channel);
  const resources=path.join(process.resourcesPath,"erafield-connected-admission"),file=name=>path.join(resources,name);

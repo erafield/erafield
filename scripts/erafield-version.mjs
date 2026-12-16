@@ -10,11 +10,11 @@ const ROOT = fileURLToPath(new URL("../",import.meta.url));
 export function readGameVersion(root=ROOT) {
   const pkg=JSON.parse(fs.readFileSync(path.join(root,"package.json"),"utf8"));
   const lock=JSON.parse(fs.readFileSync(path.join(root,"package-lock.json"),"utf8"));
-  const version=parseGameVersion(pkg.version);
-  if (!version || pkg.name!=="erafield" || pkg.private!==true ||
+  const version=parseGameVersion(pkg.version,pkg.erafieldChannel);
+  if (!version || (pkg.erafieldChannel===undefined && !pkg.version.includes("-")) || pkg.name!=="erafield" || pkg.private!==true ||
       lock.name!==pkg.name || lock.version!==pkg.version ||
       lock.packages?.[""]?.name!==pkg.name || lock.packages[""].version!==pkg.version) {
-    throw Error("erafield game version and package lock do not agree.");
+    throw Error("erafield game version, release channel and package lock do not agree.");
   }
   return version;
 }

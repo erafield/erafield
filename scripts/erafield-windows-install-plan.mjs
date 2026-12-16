@@ -1,3 +1,4 @@
+import {atlasHost,notifyAtlas} from "./erafield-atlas-host.mjs";
 // Repository-owned Windows installer plan. No admission generation, launch,
 // acquisition, signing key access, publication, or modification of live data.
 import path from "node:path";
@@ -59,7 +60,7 @@ export function verifyWindowsBuildPlan({bytes,signature,publicKey,expectedKeySha
  const key=createPublicKey(publicKey);
  need(key.asymmetricKeyType==="ed25519"&&hex(expectedKeySha256,64)&&hash(key.export({type:"spki",format:"der"}))===expectedKeySha256,"Windows build authority mismatch");
  need(Buffer.isBuffer(signature)&&signature.length===64&&verify(null,bytes,key,signature),"Invalid Windows build plan signature");
- const p=JSON.parse(bytes.toString("utf8")),i=normalizeGameBuildIdentity(p?.identity),v=parseGameVersion(expected?.gameVersion);
+ const p=JSON.parse(bytes.toString("utf8")),i=normalizeGameBuildIdentity(p?.identity),v=parseGameVersion(expected?.gameVersion,expected?.channel);
  need(v&&v.stage!=="development"&&v.channel===expected.channel&&hex(expected.sourceCommit,40)&&hex(expectedTree,40),"Invalid reviewed release source");
  need(keys(p,["schema","identity","sourceTree","electronDistribution","image","archiveInventory","admissionSha256","nsis","cscSha256","predecessor","evidence"])&&p.schema==="erafield-windows-build/1"&&p.sourceTree===expectedTree&&i&&keys(p.identity,Object.keys(i))&&i.sourceState==="clean"&&i.platform==="desktop"&&i.channel===expected.channel&&i.gameVersion===expected.gameVersion&&i.sourceCommit===expected.sourceCommit,"Windows build plan identity mismatch");
  const paths=new Map(deriveReviewedImageRows(p).image.map(r=>[r.path,r]));
@@ -90,17 +91,44 @@ export function nsisLiteral(s){
  need(typeof s==="string"&&s.length>0&&!/["$\r\n\0*?]/.test(s),"Unsafe NSIS literal");
  return '"'+s+'"';
 }
-export function renderInstallerScript({p,image,helper,icon,output,rows}){
+export function renderInstallerScript({p,image,helper,icon,output,rows,shell=path.join(path.dirname(helper),"setup-ui.exe")}){
  const c=installerPlan(p),Q=nsisLiteral,win=p=>p.replaceAll("/","\\"),prefix="$LOCALAPPDATA\\Programs\\",target=prefix+c.directory,stage=prefix+c.stageName;
  normalizedRows(rows,{image:true});
  const sourceNames=new Set(rows.map(r=>r.path));need(sourceNames.has("erafield.exe"),"Missing executable");
  const beta=c.channel==="beta",mapFolder=beta?' "$EXEDIR"':"";
- const lines=['Unicode true','Name '+Q(c.displayName),'OutFile '+Q(output),'RequestExecutionLevel user','InstallDir "'+target+'"','SetCompressor /SOLID lzma','!define MUI_ICON '+Q(icon),'!define MUI_UNICON '+Q(icon),'!include MUI2.nsh',beta?'!define MUI_WELCOMEPAGE_TEXT "Close erafield before installing. For a first installation, put the matching map parts beside Setup. Updates reuse verified maps. Existing saves and settings are preserved."':'!define MUI_WELCOMEPAGE_TEXT "Install or upgrade erafield. Close the game first. Existing application files are verified and retained for rollback. The installer does not change saves, settings, credentials or geography."','!insertmacro MUI_PAGE_WELCOME','!insertmacro MUI_PAGE_INSTFILES','!insertmacro MUI_PAGE_FINISH','!insertmacro MUI_UNPAGE_CONFIRM','!insertmacro MUI_UNPAGE_INSTFILES','!insertmacro MUI_LANGUAGE "English"','Function .onInit','  SetShellVarContext current','  StrCpy $INSTDIR "'+target+'"','  InitPluginsDir','  SetOutPath "$PLUGINSDIR"','  File '+Q(helper),'  ExecWait \'"$PLUGINSDIR\\verify-install.exe" preflight "$INSTDIR"'+mapFolder+'\' $0','  StrCmp $0 0 +3','  SetErrorLevel 2',beta?'  Abort "Close erafield and check the installation. For a first install, place all matching map parts beside Setup. No application files replaced."':'  Abort "Installation prerequisites are not satisfied. No application files replaced."','FunctionEnd','Section','  SetOverwrite off','  ClearErrors','  SetOutPath "$PLUGINSDIR"','  ExecWait \'"$PLUGINSDIR\\verify-install.exe" begin "$INSTDIR"'+mapFolder+'\' $0','  StrCmp $0 0 +2','  Goto failed'];
+ const verify=(mode,error)=>[
+  '  SetDetailsPrint none','  ClearErrors',
+  '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" '+mode+' "$INSTDIR"'+(['begin','preflight'].includes(mode)?mapFolder:'')+'\' $0',
+  '  SetDetailsPrint textonly','  IfErrors '+error,
+  '  StrCmp $0 0 +2','  Goto '+error
+ ];
+ const lines=[
+  'Unicode true','Name '+Q(c.displayName),'OutFile '+Q(output),'RequestExecutionLevel user',
+  'InstallDir "'+target+'"','SetCompressor /SOLID lzma','ManifestSupportedOS all',
+  'ShowInstDetails nevershow','BrandingText '+Q(c.displayName+'   '+c.version),
+  '!define MUI_ICON '+Q(icon),'!define MUI_UNICON '+Q(icon),
+  '!include MUI2.nsh','Page instfiles',
+  '!insertmacro MUI_UNPAGE_CONFIRM','!insertmacro MUI_UNPAGE_INSTFILES','!insertmacro MUI_LANGUAGE "English"',
+  ...atlasHost(Q(shell),c.channel,c.version,target),
+  'Section','  SetOverwrite off','  InitPluginsDir','  SetOutPath "$PLUGINSDIR"',
+  '  ClearErrors','  File '+Q(helper),'  IfErrors refused',
+  '  SetDetailsPrint textonly',
+  '  DetailPrint "Checking your installation and maps..."',
+  ...verify('preflight','refused'),
+  ...notifyAtlas('maps'),
+  ...verify('begin','refused'),
+  ...notifyAtlas('copy'),
+  '  DetailPrint "Installing game files..."',
+  '  SetDetailsPrint listonly','  ClearErrors'
+ ];
  for(const r of rows){
   const dir=path.win32.dirname(win(r.path));
   lines.push('  SetOutPath "'+stage+(dir==="."?"":"\\"+dir)+'"','  File '+Q(path.join(image,r.path)),'  IfErrors failed');
  }
- lines.push('  WriteUninstaller "'+stage+'\\uninstall.exe"','  IfErrors failed','  SetOutPath "$PLUGINSDIR"','  ExecWait \'"$PLUGINSDIR\\verify-install.exe" apply "$INSTDIR"\' $0','  StrCmp $0 0 +2','  Goto failed','  ClearErrors','  SetOverwrite on','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayName" "'+c.displayName+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion" "'+c.version+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "InstallLocation" "$INSTDIR"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "UninstallString" \'"$INSTDIR\\uninstall.exe"\'','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayIcon" "$INSTDIR\\erafield.exe"','  IfErrors registrationFailed','  IfFileExists "$SMPROGRAMS\\'+c.displayName+'.lnk" +3 0','  CreateShortCut "$SMPROGRAMS\\'+c.displayName+'.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0','  IfErrors registrationFailed','  SetOutPath "$PLUGINSDIR"','  ExecWait \'"$PLUGINSDIR\\verify-install.exe" installed "$INSTDIR"\' $0','  StrCmp $0 0 done registrationFailed','registrationFailed:','  SetErrorLevel 3','  Abort "Application installed but registration or shortcut failed. Previous application backup retained; review manually."','failed:','  SetErrorLevel 2','  Abort "Installation refused or failed. Preserving previous application and staged files."','done:','SectionEnd','Function un.onInit','  SetShellVarContext current','  InitPluginsDir','  SetOutPath "$PLUGINSDIR"','  File '+Q(helper),'  ExecWait \'"$PLUGINSDIR\\verify-install.exe" uninstall "$INSTDIR"\' $0','  StrCmp $0 0 +3','  SetErrorLevel 2','  Abort "Close the game or installed files differ. Preserved."','FunctionEnd','Section "Uninstall"','  SetOutPath "$TEMP"');
+ lines.push('  WriteUninstaller "'+stage+'\\uninstall.exe"','  IfErrors failed','  SetOutPath "$PLUGINSDIR"','  SetDetailsPrint textonly',...notifyAtlas('apply'),...verify('apply','failed'),...notifyAtlas('register'),'  ClearErrors','  SetOverwrite on','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayName" "'+c.displayName+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion" "'+c.version+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "InstallLocation" "$INSTDIR"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "UninstallString" \'"$INSTDIR\\uninstall.exe"\'','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayIcon" "$INSTDIR\\erafield.exe"','  IfErrors registrationFailed','  IfFileExists "$SMPROGRAMS\\'+c.displayName+'.lnk" +3 0','  CreateShortCut "$SMPROGRAMS\\'+c.displayName+'.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0','  IfErrors registrationFailed','  SetOutPath "$PLUGINSDIR"','  DetailPrint "Checking the installed files..."',...verify('installed','registrationFailed'),'  Goto done',
+  'refused:',...notifyAtlas('refused',true),'  SetErrorLevel 2',
+  beta?'  Abort "Close erafield and check the map parts beside Setup."':'  Abort "Close erafield and check your installation. No game files were replaced."',
+  'registrationFailed:',...notifyAtlas('registration',true),'  SetDetailsPrint textonly','  SetErrorLevel 3','  Abort "Setup could not verify registration. Check the installation."','failed:',...notifyAtlas('failed',true),'  SetDetailsPrint textonly','  SetErrorLevel 2','  Abort "Installation stopped. Check the game files and try again."','done:',...notifyAtlas('done',true),'SectionEnd','Function un.onInit','  SetShellVarContext current','  InitPluginsDir','  SetOutPath "$PLUGINSDIR"','  File '+Q(helper),'  ExecWait \'"$PLUGINSDIR\\verify-install.exe" uninstall "$INSTDIR"\' $0','  IfErrors +2','  StrCmp $0 0 +3','  SetErrorLevel 2','  Abort "Close the game or installed files differ. Preserved."','FunctionEnd','Section "Uninstall"','  SetOutPath "$TEMP"');
  for(const r of rows)lines.push('  Delete "$INSTDIR\\'+win(r.path)+'"');
  const dirs=new Set();for(const r of rows){let d=path.win32.dirname(win(r.path));while(d!=="."){dirs.add(d);d=path.win32.dirname(d);}}
  for(const d of [...dirs].sort((a,b)=>b.length-a.length||a.localeCompare(b,"en")))lines.push('  RMDir "$INSTDIR\\'+d+'"');

@@ -480,7 +480,7 @@ localStorage is a ~5 MB budget per origin, shared with the translator cache and 
 | `fetchDesktopLog()` | `{ status: "included" \| "unavailable" \| "none", entries }` from `GET /api/log?since=<span start>`. Never throws |
 | `buildDebugLogReport({ incident, desktop }?)` | The plain-text file from what is passed in — header, reported problem, entries oldest-first, sized as above. Text, not JSON: it is going into a Discord message or a GitHub issue |
 | `getLoggingFileEntries({ desktop })` | The file's entries, newest first, with `problem` — for View log |
-| `debugLogFilename(tag?)` | `open-historia-log-<ISO stamp>[-tag].txt` |
+| `debugLogFilename(tag?)` | `erafield-log-<ISO stamp>[-tag].txt` |
 | `clearDebugLog({ silent })` | Empties it. The player path leaves a "cleared" note so a gap never reads as lost entries; `silent` is for the tests |
 | `flushDebugLog()` | Persist now, skipping the debounce |
 | `getDebugLogEntries()` / `getDebugLogSize()` / `getDebugLogContext()` | Reads |

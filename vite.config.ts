@@ -205,7 +205,7 @@ export default defineConfig(({ mode }) => {
       name: 'erafield-private-renderer-identity',
       apply: 'build',
       transformIndexHtml(html) {
-        return stampPrivateRendererHtml(html, kind, gameBuild?.gameVersion)
+        return stampPrivateRendererHtml(html, kind, gameBuild?.gameVersion, gameBuild?.channel)
       },
       generateBundle() {
         if (gameBuild) this.emitFile({ type: 'asset', fileName: 'assets/erafield-build.json', source: JSON.stringify(gameBuild, null, 2) + '\n' })

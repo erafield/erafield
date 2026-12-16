@@ -5,25 +5,31 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parseGameVersion} from '../src/runtime/erafieldVersion.js';
 import {versionOrder} from './erafield-windows-install-plan.mjs';
-import {checkTree,verifySignedReleaseManifest} from './erafield-release-delivery.mjs';
+import {releaseTag,cachedGeography,checkTree,verifySignedReleaseManifest} from './erafield-release-delivery.mjs';
 import {createHash} from 'node:crypto';
 
 const repo='erafield/erafield', api='repos/'+repo;
 const requireOk=(v,msg)=>{if(!v)throw Error(msg);};
-const beta=v=>parseGameVersion(v)?.stage==='beta';
+const beta=v=>parseGameVersion(v,'beta')?.stage==='beta';
+const tagFor=v=>releaseTag('beta',v);
+function betaVersion(row){
+ if(row.draft!==false || row.prerelease!==true || typeof row.tag_name!=='string')return null;
+ const v=row.tag_name.replace(/^(?:beta-)?v/,'');
+ return beta(v)&&tagFor(v)===row.tag_name?v:null;
+}
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const gh=args=>execFileSync('gh',args,{encoding:'utf8',windowsHide:true,timeout:900000,maxBuffer:16000000,env:{...process.env,GH_HOST:'github.com',GH_PROMPT_DISABLED:'1'}});
 const manifest='release-manifest.json',signature='release-manifest.sig';
 const installer=v=>'erafield-beta-'+v+'-setup.exe';
 export function selectBeta(rows,current){
  requireOk(current==='fresh'||beta(current),'Expected fresh or an installed beta version');
- const versions=rows.filter(r=>!r.draft&&r.prerelease&&r.tag_name?.startsWith('v')&&beta(r.tag_name.slice(1))).map(r=>r.tag_name.slice(1)).sort(versionOrder);
+ const versions=rows.map(betaVersion).filter(Boolean).sort(versionOrder);
  requireOk(new Set(versions).size===versions.length,'Duplicate release');
  if(current==='fresh')return versions.at(-1)??null;
  requireOk(versions.includes(current),'Installed version missing from release history. Check the upgrade path.');
  return versions.find(v=>versionOrder(v,current)>0)??null;
 }
-export async function verifyAssets(dir,version,trust){
+function readDelivery(dir,version,trust){
  requireOk(beta(version),'Invalid beta');
  const read=(name,max)=>{const file=path.join(dir,name),s=fs.lstatSync(file);requireOk(s.isFile()&&s.nlink===1&&s.size>0&&s.size<=max,'Invalid metadata');return fs.readFileSync(file);};
  const manifestBytes=read(manifest,8388608),sig=read(signature,64);
@@ -31,12 +37,23 @@ export async function verifyAssets(dir,version,trust){
  const m=verifySignedReleaseManifest({...trust,manifestBytes,signature:sig,expected});
  const i=m.desktop.installer;
  const rows=[i,...[[manifest,manifestBytes],[signature,sig]].map(([name,b])=>({path:name,bytes:b.length,sha256:digest(b)}))];
- await checkTree(dir,rows);
+ return {m,i,rows};
+}
+function exactAssets(remote,rows){
+ return Array.isArray(remote)&&remote.length===rows.length&&rows.every(r=>
+  remote.some(a=>a.name===r.path&&a.state==='uploaded'&&a.size===r.bytes&&a.digest==='sha256:'+r.sha256));
+}
+async function verifyLocal(dir,version,{m,i,rows},includeMaps){
+ const assets=[rows[0],...(includeMaps?m.desktop.geography?.parts??[]:[]),...rows.slice(1)];
+ await checkTree(dir,assets);
  const fd=fs.openSync(path.join(dir,i.path),'r');
  try{const b=Buffer.alloc(2);fs.readSync(fd,b);requireOk(b.toString()==='MZ','Invalid installer');}finally{fs.closeSync(fd);}
- return {version,sourceCommit:m.sourceCommit,assets:rows,installer:path.join(dir,i.path)};
+ return {version,sourceCommit:m.sourceCommit,assets,installer:path.join(dir,i.path)};
 }
-export async function runTeamBeta({mode,current,dir,trust,run=gh}){
+export async function verifyAssets(dir,version,trust){
+ return verifyLocal(dir,version,readDelivery(dir,version,trust),true);
+}
+export async function runTeamBeta({mode,current,dir,trust,run=gh,appData=process.env.APPDATA}){
  const meta=JSON.parse(run(['api',api]));
  requireOk(meta.private===true&&meta.full_name===repo&&!meta.archived,'Wrong or non-private repository');
  const rows=JSON.parse(run(['api','--paginate','--slurp',api+'/releases?per_page=100'])).flat();
@@ -44,23 +61,32 @@ export async function runTeamBeta({mode,current,dir,trust,run=gh}){
  if(mode==='check')return {next,repository:repo};
  requireOk(path.isAbsolute(dir),'Absolute directory required');
  if(mode==='draft'){
-  requireOk(beta(current)&&(!next||versionOrder(current,next)>0)&&!rows.some(r=>r.tag_name==='v'+current),'Duplicate or non-increasing beta');
+  requireOk(beta(current)&&!current.includes('-')&&(!next||versionOrder(current,next)>0)&&!rows.some(r=>r.tag_name===tagFor(current)),'Duplicate or non-increasing beta');
   const verified=await verifyAssets(dir,current,trust);
-  const tag='v'+current;
+  const tag=tagFor(current);
   run(['release','create',tag,'--repo',repo,'--draft','--prerelease','--target',verified.sourceCommit,'--title','erafield Beta '+current,'--notes','Windows x64. Close erafield before installing. Source '+verified.sourceCommit,...verified.assets.map(a=>path.join(dir,a.path))]);
   const draft=JSON.parse(run(['api','--paginate','--slurp',api+'/releases?per_page=100'])).flat().find(r=>r.tag_name===tag);
-  requireOk(draft?.draft&&draft.target_commitish===verified.sourceCommit&&draft.prerelease&&draft.tag_name===tag&&draft.assets.length===3&&verified.assets.every(a=>draft.assets.some(x=>x.name===a.path&&x.size===a.bytes&&x.digest==='sha256:'+a.sha256)),'Draft upload verification failed. Leave unpublished.');
+  requireOk(draft?.draft&&draft.target_commitish===verified.sourceCommit&&draft.prerelease&&draft.tag_name===tag&&exactAssets(draft.assets,verified.assets),'Draft upload verification failed. Leave unpublished.');
   return {draft:draft.html_url,verified:true};
  }
  requireOk(mode==='download','Invalid operation');
  if(!next)return {next:null};
- const release=rows.find(r=>r.tag_name==='v'+next);
+ const release=rows.find(r=>betaVersion(r)===next);
  const names=[manifest,signature,installer(next)];
- requireOk(release.assets.length===3&&names.every(n=>release.assets.some(a=>a.name===n&&a.state==='uploaded'&&a.size>0&&a.size<=(n===signature?64:n===manifest?8388608:2147483647))),'Missing or unexpected asset');
+ requireOk(Array.isArray(release.assets)&&release.assets.length<=67&&names.every(n=>
+  release.assets.some(a=>a.name===n&&a.state==='uploaded'&&a.size>0&&a.size<=(n===signature?64:n===manifest?8388608:2147483647))),
+  'Missing or unexpected asset');
  fs.mkdirSync(dir);
- run(['release','download','v'+next,'--repo',repo,'--dir',dir,...names.flatMap(n=>['--pattern',n])]);
- const verified=await verifyAssets(dir,next,trust);
- return {next,installer:verified.installer,sourceCommit:verified.sourceCommit,verified:true,executed:false};
+ const fetchFiles=files=>run(['release','download',tagFor(next),'--repo',repo,'--dir',dir,...files.flatMap(n=>['--pattern',n])]);
+ fetchFiles(names);
+ const delivery=readDelivery(dir,next,trust);
+ const geography=delivery.m.desktop.geography;
+ const parts=geography?.parts??[];
+ requireOk(exactAssets(release.assets,[...delivery.rows,...parts]),'Unexpected release inventory or digest');
+ const includeMaps=!!geography&&(current==='fresh'||!await cachedGeography(geography,appData));
+ if(includeMaps)fetchFiles(parts.map(r=>r.path));
+ const verified=await verifyLocal(dir,next,delivery,includeMaps);
+ return {next,mapParts:includeMaps?parts.length:0,installer:verified.installer,sourceCommit:verified.sourceCommit,verified:true,executed:false};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [mode,current,dir,key]=process.argv.slice(2);

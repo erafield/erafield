@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-diplomatic-reply",
+    kind: "minor",
+    date: "2026-12-16",
+    channel: "beta",
+    banners: [
+      {
+        title: "A missing reply in diplomacy",
+        items: [
+          "If a leader sends only thinking notes, you can retry the message.",
+          "The notes no longer count as the leader's answer.",
+          "Earlier messages in your campaign stay as they were.",
+        ],
+      },
+    ],
+  },
+  {
     // Orbital beams: runtime/strikes.js "orbital beam" (BEAM_WEAPONS), drawn by Map/strikeScene.js planBeam/beamItemsAt; the story is
     // told it in Game/AI/gameplay.js, and writes it by its name like every other weapon.
     id: "2026-11-orbital-beams",

@@ -137,10 +137,18 @@ export const parseDiplomaticEnvelope = (raw, identity = {}) => {
     text = text.slice(0, reactionMatch.index).trimEnd();
   }
 
-  const memoryMatch = text.match(/\n?\s*DIPLOMATIC_MEMORY\s*:\s*([\s\S]+)$/i);
+  const memoryMatch = text.match(/^[ \t]*DIPLOMATIC_MEMORY[ \t]*:\s*([\s\S]+)$/im);
   if (memoryMatch) {
     memorySummary = memoryMatch[1].replace(/\s+/g, " ").trim();
     text = text.slice(0, memoryMatch.index).trimEnd();
+  }
+
+  // A provider can put drafting notes directly in content. The reserved
+  // marker has no visible form. If it survived metadata extraction, reject
+  // the whole turn, including any apparent decisions in the draft. Never
+  // guess which of several quoted proposals the leader meant to send.
+  if (/\bDIPLOMATIC_MEMORY\b/i.test(text)) {
+    throw new Error("The leader returned drafting notes instead of a reply. Retry the message.");
   }
 
   // Metadata alone cannot stand in for a leader speaking. Failing here makes

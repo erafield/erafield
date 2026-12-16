@@ -66,7 +66,7 @@ test("the supplied logo derivative is local and byte-pinned", () => {
   assert.equal(icon.readUInt32BE(20), 256);
   assert.equal(createHash("sha256").update(icon).digest("hex"), "8540b6ebd6a87bececa0e55d06eccf35e6c009abd1d66d71770859c4ba74a573");
   assert.ok(pkg.build.files.includes("build-erafield/icon.png"));
-  assert.match(read("electron/erafieldDesktopRuntime.cjs"), /icon: loadDesktopIcon\(appRoot, nativeImage\)/);
+  assert.match(read("electron/erafieldDesktopRuntime.cjs"), /icon: loadDesktopIcon\(appRoot, nativeImage, desktopBrand\.channel\)/);
   assert.match(read("electron/erafieldDesktopShell.cjs"), /path\.join\(appRoot, "build-erafield", "icon\.png"\)/);
 });
 

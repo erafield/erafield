@@ -18,7 +18,9 @@ test("catalogue-only Community renders populated spotlight, browse grid and hone
   assert.equal((full.match(/data-spotlight="true"/g)||[]).length,1);
   assert.equal((full.match(/class="ef-panel ef-discovery-card"/g)||[]).length,8);
   assert.match(full,/5 results shown/);
-  assert.match(full,/No cover artwork available/);
+  // Static rendering has no public-origin cover store: unavailable is not confirmed absence.
+  assert.equal((full.match(/data-cover-state="unavailable"/g)||[]).length,8);
+  assert.doesNotMatch(full,/data-cover-state="absent"|data-artwork="true"/);
   assert.doesNotMatch(full,/No published scenarios yet/);
   assert.doesNotMatch(render(rows,rows.slice(0,3),"fixture"),/aria-label="Featured scenarios"/);
   assert.match(render([],[]),/No published scenarios yet/);

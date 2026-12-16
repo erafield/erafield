@@ -607,3 +607,8 @@ ol.ef-studio-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));ga
 @container ef-hub (max-width:780px){.ef-studio-workbench{grid-template-columns:minmax(0,1fr)}}
 @container ef-hub (max-width:500px){.ef-studio-steps li{font-size:.75rem;gap:.3rem;flex-direction:column;text-align:center}.ef-studio-steps li > span{flex-basis:1.6rem;width:1.6rem;min-width:1.6rem;height:1.6rem}}
 @media(max-width:850px){.ef-studio-workbench,.ef-studio-source-options{grid-template-columns:minmax(0,1fr)}}
+
+/* Never present a known pending cover as the no-artwork fallback. */
+.ef-discovery-cover[data-cover-state="loading"] { background:linear-gradient(110deg,var(--ef-surface-inset) 24%,var(--ef-surface-raised) 48%,var(--ef-surface-inset) 72%); background-size:200% 100%; animation:ef-cover-loading 1.8s ease-in-out infinite; }
+@keyframes ef-cover-loading { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
+@media (prefers-reduced-motion:reduce) { .ef-discovery-cover[data-cover-state="loading"] { animation:none; } }

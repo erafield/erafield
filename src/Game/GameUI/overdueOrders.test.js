@@ -4,8 +4,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { refusedOrdersKey, refusedOrdersOf } from "./overdueOrders.js";
+import { refusedOrdersKey, refusedOrdersOf, latestSkipIdsKey, incompleteOrderEventsKey } from "./overdueOrders.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
+
+test("only retained incomplete events from the latest skip explain exact overdue orders",()=>{
+  const ids = JSON.parse(latestSkipIdsKey({simulationHistory:[{mode:"scene"},{mode:"jump",eventIds:["a","b"]}]}));
+  const source = {id:"a",title:"Joint outcome",politicalOutcomeIncomplete:true,impacts:{actionIds:["first","second"]}};
+  const events = [source,{...source,id:"b",politicalOutcomeIncomplete:false,impacts:{actionIds:["complete"]}},
+    {...source,id:"old",impacts:{actionIds:["unrelated"]}}];
+  assert.deepEqual(JSON.parse(incompleteOrderEventsKey(events,ids)),{first:"Joint outcome",second:"Joint outcome"});
+  assert.equal(incompleteOrderEventsKey(events,[]),"{}");
+});
 
 const card = (title, actionIds, route) => ({ title, description: "", date: "1914-08-03", route, actionIds });
 

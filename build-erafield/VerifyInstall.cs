@@ -1,5 +1,5 @@
 // Installer custody helper. Compiled with exact reviewed C# compiler.
-// No profile writes, download, process termination or recursive deletion.
+// Profile data is never rewritten. Hosted setup supplies its own map transport.
 using System;
 using System.IO;
 using System.Linq;
@@ -11,14 +11,16 @@ using Microsoft.Win32;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
-internal static class VerifyInstall {
+internal static partial class VerifyInstall {
     static readonly string InstallName=__DIRECTORY__;
-    static readonly string Parent=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs");
-    static readonly string Target=Path.Combine(Parent,InstallName);
-    static readonly string Stage=Path.Combine(Parent,__STAGE__);
+    static readonly string DefaultParent=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs");
+    static string Parent=DefaultParent;
+    static string Target=Path.Combine(Parent,InstallName);
+    static readonly string StageName=__STAGE__, FailedName=__FAILED__;
+    static string Stage=Path.Combine(Parent,StageName);
     static readonly string BackupName=__BACKUP__;
     static string Backup=BackupName==null?null:Path.Combine(Parent,BackupName);
-    static readonly string Failed=Path.Combine(Parent,__FAILED__);
+    static string Failed=Path.Combine(Parent,FailedName);
     static readonly string Version=__VERSION__;
     static string OldVersion=__OLD_VERSION__;
     static readonly string Profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),__PROFILE__);
@@ -114,6 +116,9 @@ internal static class VerifyInstall {
         Require(files.Count==0&&dirs.Count==0,"Missing installation files");
         foreach(Entry e in rows)CheckFile(dir,e);
         if(generatedUninstaller){
+#if ATLAS_BOOTSTRAP
+            CheckFile(dir,Uninstaller);
+#endif
             using(var f=new FileStream(Path.Combine(dir,"uninstall.exe"),FileMode.Open,FileAccess.Read,FileShare.Read))
                 Require(f.Length>64&&f.ReadByte()==77&&f.ReadByte()==90,"Invalid generated uninstaller");
         }
@@ -152,6 +157,10 @@ internal static class VerifyInstall {
         string parent=Path.GetDirectoryName(Profile);
         if(!Absent(parent)){CheckProfileParent(parent);return;}
         Chain(Path.GetDirectoryName(parent));
+        CreatePrivateStage(parent);
+        CheckProfileParent(parent);
+    }
+    static void CreatePrivateStage(string parent){
         // Exclusive creation with the final private ACL, not a permission
         // repair of an existing directory or a broadly accessible precursor.
         var owner=WindowsIdentity.GetCurrent().User;
@@ -171,7 +180,6 @@ internal static class VerifyInstall {
             if(attrs!=IntPtr.Zero)Marshal.FreeHGlobal(attrs);
             if(descriptor!=IntPtr.Zero)Marshal.FreeHGlobal(descriptor);
         }
-        CheckProfileParent(parent);
     }
     const long PartSize=1073741824L;
     const string CacheMarker="{\"schema\":\"erafield-geography-cache/1\",\"purpose\":\"verified-geography-only\"}\n";
@@ -265,6 +273,9 @@ internal static class VerifyInstall {
     }
     static bool Existing(){
         check=Refusal.Registration;
+#if ATLAS_BOOTSTRAP
+        if(repair){CheckRepair();return adopt;}
+#endif
         if(Absent(Target)){Registration(null);return false;}
         Require(OldVersion!=null&&Backup!=null,"No reviewed upgrade predecessor for existing installation");
         Registration(OldVersion);
@@ -281,6 +292,9 @@ internal static class VerifyInstall {
             if(install)Require(CreateDirectoryW(Parent,IntPtr.Zero),"Programs directory creation refused");
         }
         if(!Absent(Parent))Chain(Parent);
+#if ATLAS_BOOTSTRAP
+        if(!repair)
+#endif
         SelectPredecessor();
         check=Refusal.Workspace;
         Require(Absent(Backup)&&Absent(Failed),"Prior upgrade workspace exists; preserve and inspect");
@@ -292,7 +306,11 @@ internal static class VerifyInstall {
     static void Begin(string folder){
         Preflight(false,folder,true);
         check=Refusal.Location;
+#if ATLAS_BOOTSTRAP
+        CreatePrivateStage(Stage);
+#else
         Require(CreateDirectoryW(Stage,IntPtr.Zero),"Stage directory creation refused");
+#endif
         Chain(Stage);
     }
     static void Apply(){
@@ -334,6 +352,10 @@ internal static class VerifyInstall {
     }
     static int Main(string[] args){
         try{
+#if ATLAS_REMOVE
+            if(args.Length!=2||args[0]!="uninstall")return 2;
+            ChooseTarget(args[1]);
+#endif
             if(args.Length==3&&args[0]=="rollback"&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target)){
                 RollbackRegistration(args[2]);return 0;
             }

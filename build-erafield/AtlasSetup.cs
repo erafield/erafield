@@ -1,5 +1,5 @@
-// Standalone presentation for the signed installer. The parent owns all
-// verification, file operations and rollback. This process never runs a command.
+// Shared artwork and controls. Hosted Windows beta builds run the setup
+// controller in this process. Legacy builds use a separate presentation host.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -17,7 +17,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Xml.Linq;
 
-internal sealed class AtlasSetup : Window {
+internal sealed partial class AtlasSetup : Window {
     const string Paper="#F3EAD4", Gold="#DEB96F", Sea="#0C2024", Muted="#B2C4BF";
     static readonly string[] Cities = {"riga", "paris", "washington"};
     static readonly string[] Captions = {
@@ -42,16 +42,21 @@ internal sealed class AtlasSetup : Window {
         "Checking the installation and maps", "Preparing verified maps",
         "Installing game files", "Verifying and applying game files", "Checking the installed game"
     };
+#if !ATLAS_BOOTSTRAP
     readonly EventWaitHandle[] events = new EventWaitHandle[Signals.Length];
     readonly Process parent;
+#endif
     readonly Canvas page=new Canvas { Width=1120, Height=700, Background=Paint(Sea) };
     readonly Canvas pane=new Canvas { Width=510, Height=465 };
     readonly DispatcherTimer timer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(125) };
     readonly bool beta;
     Button closeButton;
-    TextBlock status, stage, hint;
+    TextBlock status, hint;
     Border bar;
+#if !ATLAS_BOOTSTRAP
+    TextBlock stage;
     int step=-1;
+#endif
     bool working;
 
     static int PickCity(){
@@ -171,6 +176,7 @@ internal sealed class AtlasSetup : Window {
         return b;
     }
     void Heading(string name){Place(pane,Plate(name),0,0);}
+#if !ATLAS_BOOTSTRAP
     void Welcome(){
         Heading("Introduction");
         Place(pane,new Border{Background=Paint(Gold),Width=178,Height=1,Opacity=.65},16,187);
@@ -202,6 +208,7 @@ internal sealed class AtlasSetup : Window {
         bar.Width=394*(step+1)/5.0;
         hint.Text=step<2?"Checking the maps can take a few minutes.":"Keep Setup open until installation finishes.";
     }
+#endif
     static string StopMessage(string signal){
         switch(signal){
             case "blockedRunning": return "E10  Close erafield and wait for it to exit. If it is already closed, restart Windows and try again.";
@@ -221,6 +228,7 @@ internal sealed class AtlasSetup : Window {
             default: return "Setup could not finish. Check your installation.";
         }
     }
+#if !ATLAS_BOOTSTRAP
     void Finish(int result){
         timer.Stop();bar.BeginAnimation(OpacityProperty,null);working=false;closeButton.IsEnabled=true;closeButton.Opacity=1;
         pane.Children.Clear();
@@ -242,10 +250,13 @@ internal sealed class AtlasSetup : Window {
             if(i>step)ShowStep(i);
         }
     }
+#endif
     AtlasSetup(int parentId,int city,bool isBeta,string version){
+#if !ATLAS_BOOTSTRAP
         parent=Process.GetProcessById(parentId);
         for(int i=0;i<Signals.Length;i++)
             events[i]=EventWaitHandle.OpenExisting(@"Local\erafield.setup."+parentId+"."+Signals[i]);
+#endif
         beta=isBeta;
         Title=beta?"erafield Beta Setup":"erafield Setup";
         WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.CanMinimize;
@@ -277,11 +288,18 @@ internal sealed class AtlasSetup : Window {
         Place(page,pane,65,160);
         ActionButton(page,"−","Minimize",1014,8,false,delegate{WindowState=WindowState.Minimized;});
         closeButton=ActionButton(page,"×","Close",1064,8,false,Close);
+#if ATLAS_BOOTSTRAP
+        Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(working){e.Cancel=true;if(cancel!=null)cancel.Cancel();}};
+        PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape&&!working)Close();};
+        Welcome();
+#else
         Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){e.Cancel=working&&!parent.HasExited;};
         PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape&&!working)Close();};
         Welcome();
         timer.Tick+=Tick;timer.Start();
+#endif
     }
+#if !ATLAS_BOOTSTRAP
     [STAThread]
     static int Main(string[] args){
         try{
@@ -291,4 +309,5 @@ internal sealed class AtlasSetup : Window {
             return 0;
         }catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}
     }
+#endif
 }

@@ -115,7 +115,7 @@ if(mode==="propose"){
   const output=join(temp,"setup");
   const receipt=await assembleAndBuildReviewedWindows({channel:"beta",reviewedCommit:commit,planFile:join(proposal,"plan.json"),
    signatureFile:join(temp,"approved/plan.sig"),keyFile,electronRoot:join(base,"electron"),approvedArchive:archive,
-   admissionRoot:adm,nsisRoot:join(base,"nsis"),output});
+   admissionRoot:adm,nsisRoot:join(base,"nsis"),transport:read(join(base,"manifest.json")),output});
   fs.copyFileSync(join(output,"compiled",receipt.installer.path),file,fs.constants.COPYFILE_EXCL);
   put(join(out,"windows.json"),enc(receipt));
  }else{

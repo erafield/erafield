@@ -144,12 +144,28 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
   '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" rollback "$INSTDIR" "$R9"\' $0',
   'noRollback:']:[]),...notifyAtlas('registration',true),'  SetDetailsPrint textonly','  SetErrorLevel 3','  Abort "Setup could not verify registration. Check the installation."','failed:',...notifyAtlas('failed',true),'  SetDetailsPrint textonly','  SetErrorLevel 2','  Abort "Installation stopped. Check the game files and try again."','done:',...notifyAtlas('done',true),
   ...(beta?['  ${GetParameters} $0','  StrCmp $0 "/ERAFIELDUPDATE" 0 skipRestart',
-  '  SetOutPath "$INSTDIR"','  Exec \'"$INSTDIR\\erafield.exe"\'','skipRestart:']:[]),'SectionEnd','Function un.onInit','  SetShellVarContext current','  InitPluginsDir','  SetOutPath "$PLUGINSDIR"','  File '+Q(helper),'  ExecWait \'"$PLUGINSDIR\\verify-install.exe" uninstall "$INSTDIR"\' $0','  IfErrors +2','  StrCmp $0 0 +3','  SetErrorLevel 2','  Abort "Close the game or installed files differ. Preserved."','FunctionEnd','Section "Uninstall"','  SetOutPath "$TEMP"');
+  '  SetOutPath "$INSTDIR"','  Exec \'"$INSTDIR\\erafield.exe"\'','skipRestart:']:[]),'SectionEnd',...uninstallSection(c,helper,rows));
+ return lines.join("\r\n")+"\r\n";
+}
+function uninstallSection(c,helper,rows){
+ const Q=nsisLiteral,win=p=>p.replaceAll("/","\\");
+ const lines=['Function un.onInit','  SetShellVarContext current','  InitPluginsDir','  SetOutPath "$PLUGINSDIR"','  File '+Q(helper),'  ExecWait \'"$PLUGINSDIR\\verify-install.exe" uninstall "$INSTDIR"\' $0','  IfErrors +2','  StrCmp $0 0 +3','  SetErrorLevel 2','  Abort "Close the game or installed files differ. Preserved."','FunctionEnd','Section "Uninstall"','  SetOutPath "$TEMP"'];
  for(const r of rows)lines.push('  Delete "$INSTDIR\\'+win(r.path)+'"');
  const dirs=new Set();for(const r of rows){let d=path.win32.dirname(win(r.path));while(d!=="."){dirs.add(d);d=path.win32.dirname(d);}}
  for(const d of [...dirs].sort((a,b)=>b.length-a.length||a.localeCompare(b,"en")))lines.push('  RMDir "$INSTDIR\\'+d+'"');
  lines.push('  DeleteRegKey HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'"','  Delete "$INSTDIR\\uninstall.exe"','  RMDir "$INSTDIR"','SectionEnd');
- return lines.join("\r\n")+"\r\n";
+ return lines;
+}
+// Run only on the build runner. Keep NSIS's native self-removing uninstaller,
+// but do not use an NSIS host to extract or launch the graphical installer.
+export function renderUninstallerFactory({p,helper,icon,output,rows}){
+ const c=installerPlan(p);
+ need(c.channel==="beta","Beta uninstaller only");
+ normalizedRows(rows,{image:true});
+ return ["Unicode true","RequestExecutionLevel user","SilentInstall silent","Name "+nsisLiteral(c.displayName),
+  "OutFile "+nsisLiteral(output),"UninstallIcon "+nsisLiteral(icon),"UninstPage uninstConfirm","UninstPage instfiles",
+  "Section",'  WriteUninstaller "$EXEDIR\\uninstall.exe"',"  IfErrors 0 +2","  SetErrorLevel 1","SectionEnd",
+  ...uninstallSection(c,helper,rows)].join("\r\n")+"\r\n";
 }
 export function renderInstallVerifier(template,p,rows,geography,manifestSha256){
  need(hex(manifestSha256,64),"Exact geography manifest digest required");

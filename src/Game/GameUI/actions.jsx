@@ -39,7 +39,7 @@ import { queueManualFiscalAction } from "../../runtime/manualFiscalActionApprova
 import { formatEconomicDisplayMinor } from "../../runtime/economicDisplayCurrency.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
-import { refusedOrdersKey } from "./overdueOrders.js";
+import { refusedOrdersKey, latestSkipIdsKey, incompleteOrderEventsKey } from "./overdueOrders.js";
 import { filedFateLabel } from "../../runtime/filedEvents.js";
 import { ProjectsBoard, ProjectsTabIcon } from "./projects.jsx";
 import { isKnownToPlayer, isProjectOpen } from "../../runtime/projects.js";
@@ -414,7 +414,19 @@ const fiscalTermsLabel=(intent,currency)=>{
     const amount=formatEconomicDisplayMinor(intent.maxDeltaMinor.replace(/^-/,""),currency);
     return `${label} · ${uiString("Maximum")}: ${intent.metric==="cashDeltaMinor"?"":negative?"−":"+"}${amount}${intent.metric==="cashDeltaMinor"?"":" · "+uiString("Monthly")}`;
 };
-const ActionItem = ({ action, inspector = false, displayCurrency, onDelete, onEdit, onEditState, editingElsewhere = false, editBlock = "", sharedGame = false, locked = false, refusal = null }) => {
+export const OverdueNotice = ({refusal, politicalEvent}) => (
+    <div role="status" style={{borderTop:"1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",paddingTop:"0.5rem",color:"rgba(253,186,116,0.95)",fontSize:"0.73rem",lineHeight:"1.45"}}>
+        {(politicalEvent != null || refusal) && <strong>{uiString("Overdue order")}</strong>}
+        {politicalEvent != null ? <>
+            {politicalEvent && <div data-no-translate="">{politicalEvent}</div>}
+            <div>{uiString("A political change in this event could not be applied. Check the event before repeating the order.")}</div>
+        </> : refusal ? <div>{uiString("The game left this event off the timeline. Your order is still queued.")}</div>
+          : <div>{uiString("Overdue: the last time skip gave this order no outcome. The next one answers it first.")}</div>}
+        {refusal?.note && <div>{`${filedFateLabel(refusal.fate)}: ${refusal.note}`}</div>}
+    </div>
+);
+
+const ActionItem = ({ action, inspector = false, displayCurrency, onDelete, onEdit, onEditState, editingElsewhere = false, editBlock = "", sharedGame = false, locked = false, refusal = null, politicalEvent = null }) => {
     const [editing, setEditing] = React.useState(false);
     const [expanded, setExpanded] = React.useState(inspector);
     const normalized = normalizeActionEntry(action);
@@ -492,12 +504,7 @@ const ActionItem = ({ action, inspector = false, displayCurrency, onDelete, onEd
         </button>
         {/* Carried over unanswered: keep the refusal and priority visible even
             when the full text is collapsed. */}
-        {normalized.overdue && (
-            <div role="status" style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", paddingTop: "0.5rem", color: "rgba(253,186,116,0.95)", fontSize: "0.73rem", lineHeight: "1.45" }}>
-            <div>Overdue: the last time skip gave this order no outcome. The next one answers it first.</div>
-            {refusal?.note && <div>{`${filedFateLabel(refusal.fate)}: ${refusal.note}`}</div>}
-            </div>
-        )}
+        {normalized.overdue && <OverdueNotice refusal={refusal} politicalEvent={politicalEvent} />}
         </article>
     );
 };
@@ -1202,6 +1209,10 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     // A card's order already in the queue shows as queued, restored cards too.
     const queuedSuggestionIds = React.useMemo(() => queuedActionIds(actions), [actions]);
     // Why the last skip's event for an overdue order was refused, by its id.
+    const skipIds = useRuntimeState("world", latestSkipIdsKey);
+    const latestIds = React.useMemo(() => JSON.parse(skipIds || "[]"), [skipIds]);
+    const incompleteKey = useRuntimeState("events", events => incompleteOrderEventsKey(events, latestIds), skipIds);
+    const incompleteEvents = React.useMemo(() => JSON.parse(incompleteKey || "{}"), [incompleteKey]);
     const refusedKey = useRuntimeState("world", refusedOrdersKey);
     const refusedOrders = React.useMemo(() => JSON.parse(refusedKey || "{}"), [refusedKey]);
 
@@ -1445,6 +1456,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
 
     const renderOrder=({normalized,originalIndex},inspector=false)=><ActionItem key={normalized.id || originalIndex}
         action={normalized} inspector={inspector} displayCurrency={game.economicDisplayCurrency} refusal={refusedOrders[normalized.id] ?? null}
+        politicalEvent={Object.hasOwn(incompleteEvents,normalized.id) ? incompleteEvents[normalized.id] : null}
         locked={turnRunning && (movesUnit(normalized) || Boolean(normalized.fiscalIntent))} editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
         sharedGame={sharedGame} onEdit={(fields)=>handleEdit(normalized.id,fields)} onDelete={()=>handleDelete(originalIndex)}
         editingElsewhere={Boolean(editingOrder && editingOrderId!==normalized.id)}

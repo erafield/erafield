@@ -68,7 +68,12 @@ function product(target,dir,plan){
 }
 async function maps(dir){
  fs.mkdirSync(dir);
- for(const part of geography.parts)download(game,"beta-v0.1.3",part.path,dir);
+ // The signed immediate predecessor is already required for upgrade tests.
+ // Never reach back to a hard-coded historical release for fresh installs.
+ const previous=currentState().windows[0].identity.gameVersion;
+ assert.equal(history(),previous);
+ if(previous!=="0.1.3")assert.deepEqual(JSON.parse(read(file("prior/previous.json"))).desktop.geography,geography);
+ for(const part of geography.parts)download(game,releaseTag("beta",previous),part.path,dir);
  assert.deepEqual(await describeGeography(read("scripts/map-assets.json"),dir),geography);
 }
 if(mode==="resolve"){

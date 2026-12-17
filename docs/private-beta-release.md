@@ -6,7 +6,9 @@ Use the private erafield/erafield repository. One beta tag carries Setup, the si
 
 The version and channel policy is in [ERAFIELD_VERSIONING.md](ERAFIELD_VERSIONING.md). Use bare 0.1.3 for VERSION, beta-v0.1.3 for the GitHub prerelease and 0.1.0-beta.2 for CURRENT on the first upgrade. Use the updated team CLI or a manual install. Preserve v0.1.0-beta.2.
 
-## Installing on Windows
+## Installing on Windows with the legacy manual build
+
+For hosted 0.1.5 and later installers, follow [the current Windows instructions](desktop-beta-updates.md#for-testers-after-activation).
 
 For a fresh install, download the setup executable and every .part file from the same release into an empty local folder. Keep their names unchanged. Close erafield and run Setup. Setup verifies and joins the parts, and future installs reuse verified maps. An existing beta with the same maps needs only the new installer for a manual update. Keep the SHA-256 digest and signing information in the release notes.
 

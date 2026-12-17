@@ -15,19 +15,22 @@ export async function nextRelease(github,saved,current,platform,key){
  const rows=await github.list(saved);
  const releases=rows.filter(r=>betaVersion(r)&&versionOrder(betaVersion(r),current)>0)
   .sort((a,b)=>versionOrder(betaVersion(b),betaVersion(a)));
- if(!releases.length)return null;
+ let applicable=false;
  for(const release of releases){
   const read=async(name,max)=>bounded(await github.asset(findAsset(release,name,max).id),max);
   const bytes=await read("desktop-index.json",256*1024);
   const signature=await read("desktop-index.sig",64);
   const index=verifyIndex(bytes,signature,release.tag_name,key);
   const item=index.installers[platform];
+  if(index.schema==="erafield-windows/1"&&platform!=="win32-x64")continue;
   check(item);
+  applicable=true;
   if(!item.from.includes(current))continue;
   const {id}=findAsset(release,item.name,item.bytes,item.sha256);
   const maps=index.geography.parts.map(part=>({...part,id:findAsset(release,part.path,part.bytes,part.sha256).id}));
   return {version:index.version,id,item,geography:index.geography,maps};
  }
+ if(!applicable)return null;
  throw Error("No compatible upgrade");
 }
 async function run({client,saved,current,platform,dir,osAppData}){

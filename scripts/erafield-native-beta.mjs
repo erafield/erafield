@@ -56,7 +56,7 @@ export function renderPosix({target,version,review,map}){
   .replace(/__([A-Z]+)__/g,(s,key)=>vars[key]??s).trimEnd()+"\n";
  return text.replace("__START__",String(text.split("\n").length));
 }
-function verifyUpdater(archive){
+export function verifyUpdater(archive){
  const asar=createRequire(import.meta.url)("@electron/asar");
  const member=n=>asar.extractFile(archive,n.split("/").join(path.sep),false);
  const pkg=JSON.parse(member("package.json"));

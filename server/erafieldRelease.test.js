@@ -167,7 +167,16 @@ test("beta PRs cannot reach a release runner or obtain write privileges",()=>{
   assert.match(wf,/test:beta\n[\s\S]+build:\n {4}needs: test/);
   assert.match(wf,/target: \[win32-x64, darwin-arm64, linux-x64\]/);
   assert.match(wf,/publish:\n {4}needs: build\n {4}if: inputs\.publish && github\.ref == 'refs\/heads\/beta'/);
-  assert.equal(wf.match(/contents: write/g)?.length,1);
+  const [matrix,windows]=wf.split("\n  windows-draft:\n");
+  assert.match(matrix,/options:\n +- windows-draft\n +- all-platforms\n +default: windows-draft/);
+  assert.equal(matrix.match(/inputs.route == 'all-platforms'/g)?.length,2);
+  assert.equal(matrix.match(/contents: write/g)?.length,1);
+  assert.match(windows,/^ +needs: test\n +if: github\.ref == 'refs\/heads\/beta' && github\.event\.repository\.private == true && inputs.route == 'windows-draft'/);
+  assert.match(windows,/runs-on: ubuntu-latest/);
+  assert.match(windows,/ERAFIELD_PUBLISH: \$\{\{ inputs\.publish \}\}\n +run: node scripts\/erafield-windows-draft\.mjs actions/);
+  assert.equal(windows.match(/contents: write/g)?.length,1);
+  assert.equal(windows.match(/run:/g)?.length,1);
+  assert.doesNotMatch(windows,/self-hosted|environment:|npm ci|signer|download-artifact/);
   assert.ok(wf.indexOf("contents: write")>wf.indexOf("needs: build"));
   // The hosted Windows account can expose an 8.3 alias through TEMP or TMP.
   for (const [workflow, count] of [[pr, 1], [wf, 2]]) {

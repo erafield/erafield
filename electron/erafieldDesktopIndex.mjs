@@ -18,12 +18,14 @@ const digest=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 export function verifyIndex(bytes,signature,tag,key=authority){
  requireUpdate(Buffer.isBuffer(bytes)&&bytes.length<=256*1024&&signature.length===64&&verify(null,bytes,key,signature));
  const index=JSON.parse(bytes.toString("utf8"));
- requireUpdate(index.schema==="erafield-desktop/1"&&index.channel==="beta"&&index.repository==="erafield/erafield"&&
+ const windowsOnly=index.schema==="erafield-windows/1";
+ requireUpdate((windowsOnly||index.schema==="erafield-desktop/1")&&index.channel==="beta"&&index.repository==="erafield/erafield"&&
   typeof index.commit==="string"&&/^[a-f0-9]{40}$/.test(index.commit)&&releaseTag("beta",index.version)===tag);
  validateGeography(index.geography);
  const {installers}=index;
- requireUpdate(Object.keys(installers).length===3);
- for(const platform of Object.keys(formats)){
+ const targets=windowsOnly?["win32-x64"]:Object.keys(formats);
+ requireUpdate(Object.keys(installers).length===targets.length);
+ for(const platform of targets){
   const item=installers[platform];
   requireUpdate(item?.name===installerName(index.version,platform)&&digest(item.sha256)&&Number.isSafeInteger(item.bytes)&&
    item.bytes>0&&item.bytes<2**31&&Array.isArray(item.blocks)&&item.blocks.length===Math.ceil(item.bytes/blockSize)&&item.blocks.every(digest));

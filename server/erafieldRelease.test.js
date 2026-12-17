@@ -107,8 +107,8 @@ test("only the explicitly approved standalone landing page can enter the public 
   assert.ok(fs.statSync(new URL("index.html", dir)).size <= 25 * 1024 * 1024);
 });
 
-test("stable and beta release entries are manual, exact-ref-bound and nonpublishing", () => {
-  for (const [channel, label, branch] of [["stable", "Stable", "main"], ["beta", "Beta", "beta"]]) {
+test("stable release checks are manual, exact-ref-bound and nonpublishing", () => {
+  for (const [channel, label, branch] of [["stable", "Stable", "main"]]) {
     const text = read(".github/workflows/erafield-" + channel + "-release.yml");
     assert.ok(text.includes("name: erafield " + label + " Release\n"));
     const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
@@ -131,4 +131,14 @@ test("stable and beta release entries are manual, exact-ref-bound and nonpublish
     assert.match(text, /path: erafield-build-receipt\.json/);
     assert.match(text, /published = \$false/);
   }
+});
+
+test("beta dispatch on main offers the same switch but cannot build or publish",()=>{
+ const text=read(".github/workflows/erafield-beta-release.yml");
+ assert.match(text,/^name: Desktop beta installers\non:\n  workflow_dispatch:/);
+ assert.match(text,/publish:\n        type: boolean/);
+ assert.match(text,/default: false/);
+ assert.match(text,/Select the beta branch/);
+ assert.match(text,/exit 1/);
+ assert.doesNotMatch(text,/contents: write|secrets\.|self-hosted|uses:|pull_request|push:/);
 });

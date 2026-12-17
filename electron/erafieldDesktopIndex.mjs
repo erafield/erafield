@@ -3,7 +3,7 @@ import {createHash,verify} from "node:crypto";
 import {parseGameVersion,versionOrder} from "../src/runtime/erafieldVersion.js";
 import {releaseTag,validateGeography} from "./erafieldReleaseVerification.mjs";
 
-export const authority="-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAswbuZWkARgtIcXrNe+FCmkniaorg4zO+UMUG9rV9p8A=\n-----END PUBLIC KEY-----";
+export const authority="-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAHVw9zIhKRjHKkTcph/5LP0u72HiWX6Xh2YLE8oFQJl0=\n-----END PUBLIC KEY-----";
 export const blockSize=4*1024*1024;
 export const sha=data=>createHash("sha256").update(data).digest("hex");
 export const formats={"win32-x64":"exe","darwin-arm64":"command","linux-x64":"run"};

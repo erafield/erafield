@@ -1,5 +1,7 @@
 # Private Windows beta releases
 
+For automated three-platform releases see [Desktop beta updates](desktop-beta-updates.md). This page describes the earlier manual Windows procedure.
+
 Use the private erafield/erafield repository. One beta tag carries Setup, the signed release manifest and every geography part. Updater-enabled deliveries also include desktop-index.json and desktop-index.sig. Keep the two source archives GitHub generates separate from the release inventory.
 
 The version and channel policy is in [ERAFIELD_VERSIONING.md](ERAFIELD_VERSIONING.md). Use bare 0.1.3 for VERSION, beta-v0.1.3 for the GitHub prerelease and 0.1.0-beta.2 for CURRENT on the first upgrade. Use the updated team CLI or a manual install. Preserve v0.1.0-beta.2.

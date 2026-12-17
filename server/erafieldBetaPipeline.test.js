@@ -56,7 +56,7 @@ test("private release stays unpublished on stale source, incomplete uploads or c
  }
 });
 test("POSIX installers pin the compressed image, executable archive and every local map",()=>{
- assert.equal(fingerprint,"aefa3d05b1fccf91930ad1d16178009ac355c5983dcd4dcc4b232e37dd2ddca5");
+ assert.equal(fingerprint,"ec3be3c40f22ecae740f4c0cfc5ad6a54a691631c1b5ad3e672b57fe26d58ba8");
  const map=fs.readFileSync(new URL("../scripts/map-assets.json",import.meta.url));
  const review={predecessors:{"0.1.3":"d".repeat(64)},payload:"e".repeat(64),archive:"f".repeat(64)};
  for(const target of ["darwin-arm64","linux-x64"]){

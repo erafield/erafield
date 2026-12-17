@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {generateKeyPairSync,sign,verify} from "node:crypto";
+import {createRequire} from "node:module";
+import fs from "node:fs";
+import worker,{authorize} from "../tools/beta-signing/worker.mjs";
+import {signMetadata} from "../scripts/desktop/sign.mjs";
+import {gate,checkProduct,hash,game} from "../scripts/desktop/policy.mjs";
+const ref="refs/heads/beta",sha="b".repeat(40);
+const workflow=game+"/.github/workflows/erafield-beta-release.yml@"+ref;
+const bytes=Buffer.from(JSON.stringify({schema:"erafield-desktop/1",channel:"beta",version:"0.1.4",repository:game,commit:sha,
+ installers:{"linux-x64":{},"darwin-arm64":{},"win32-x64":{}}}));
+test("GitHub authorizes dispatchers. Wrong repository, stale source, fork, PR or retry fails",()=>{
+ const env={GITHUB_REPOSITORY:game,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_WORKFLOW_REF:workflow,GITHUB_REF:ref,
+  GITHUB_RUN_ATTEMPT:"1",RUNNER_ENVIRONMENT:"github-hosted",GITHUB_SHA:sha};
+ const repo={id:1481630439,full_name:game,private:true,archived:false};
+ for(const actor of ["owner","other-admin","maintainer"])gate({...env,GITHUB_ACTOR:actor},repo,sha);
+ for(const key of Object.keys(env))assert.throws(()=>gate({...env,[key]:"wrong"},repo,sha),key);
+ for(const change of [{private:false},{archived:true},{id:1},{full_name:"test"}])assert.throws(()=>gate(env,{...repo,...change},sha));
+ assert.throws(()=>gate(env,repo,"a".repeat(40)));
+});
+test("the signer accepts one exact document from an authenticated beta job and rejects altered claims or bytes",async()=>{
+ const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+ const jwk={...publicKey.export({format:"jwk"}),alg:"RS256",kid:"test",use:"sig"};
+ const k=async()=>[jwk],part=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
+ const claims={iss:"https://token.actions.githubusercontent.com",repository:game,repository_id:"1481630439",repository_visibility:"private",
+  ref,event_name:"workflow_dispatch",runner_environment:"github-hosted",run_attempt:"1",workflow_ref:workflow,workflow_sha:sha,
+  sha,run_id:"123",nbf:999,iat:999,exp:1300,aud:"erafield-beta:"+hash(bytes)};
+ function jwt(changes={},alg="RS256"){
+  const msg=part({alg,kid:"test"})+"."+part({...claims,...changes});
+  return msg+"."+sign("sha256",Buffer.from(msg),privateKey).toString("base64url");
+ }
+ await authorize(jwt(),bytes,k,1000);
+ for(const key of Object.keys(claims))await assert.rejects(authorize(jwt({[key]:"invalid"}),bytes,k,1000),key);
+ await assert.rejects(authorize(jwt(),bytes,k,1300));
+ await assert.rejects(authorize(jwt(),Buffer.concat([bytes,Buffer.from("\n")]),k,1000));
+ await assert.rejects(authorize(jwt({},"none"),bytes,k,1000));
+ await assert.rejects(authorize(jwt(),bytes,async()=>[],1000));
+ const now=Math.floor(Date.now()/1000);
+ const issue=jwt({nbf:now-5,iat:now-5,exp:now+60});
+ const signer=generateKeyPairSync("ed25519");
+ const env={BETA_SIGNING_KEY:signer.privateKey.export({format:"der",type:"pkcs8"}).toString("base64")};
+ const request=data=>new Request("https://sign.example/sign",{method:"POST",body:data,
+  headers:{Authorization:"Bearer "+issue,"Content-Length":String(data.length)}});
+ const previous=globalThis.fetch;
+ try{
+  globalThis.fetch=async url=>{
+   assert.equal(url,"https://token.actions.githubusercontent.com/.well-known/jwks");
+   return Response.json({keys:[jwk]});
+  };
+  const response=await worker.fetch(request(bytes),env);
+  assert.equal(response.status,200);
+  assert(verify(null,bytes,signer.publicKey,new Uint8Array(await response.arrayBuffer())));
+  assert.equal((await worker.fetch(request(Buffer.from("other")),env)).status,403);
+ }finally{globalThis.fetch=previous;}
+ const stable=Buffer.from(bytes.toString().replace('"channel":"beta"','"channel":"stable"'));
+ await assert.rejects(authorize(jwt({aud:"erafield-beta:"+hash(stable)}),stable,k,1000));
+});
+test("signer client verifies the pinned Ed25519 key before accepting metadata",async()=>{
+ const {privateKey,publicKey}=generateKeyPairSync("ed25519");
+ const env={ERAFIELD_SIGNER_URL:"https://sign.example/sign",ACTIONS_ID_TOKEN_REQUEST_URL:"https://a.actions.githubusercontent.com/test",
+  ACTIONS_ID_TOKEN_REQUEST_TOKEN:"fixture"};
+ const request=async(url,params)=>{
+  assert.equal(params.redirect,"error");
+  if(url.hostname==="sign.example"){
+   assert.equal(params.headers.Authorization,"Bearer "+"x".repeat(50));
+   return new Response(sign(null,params.body,privateKey));
+  }
+  assert.equal(url.searchParams.get("audience"),"erafield-beta:"+hash(bytes));
+  return Response.json({value:"x".repeat(50)});
+ };
+ const sig=await signMetadata(bytes,publicKey,env,request);
+ assert(verify(null,bytes,publicKey,sig));
+ await assert.rejects(signMetadata(bytes,generateKeyPairSync("ed25519").publicKey,env,request));
+ await assert.rejects(signMetadata(bytes,publicKey,{...env,ERAFIELD_SIGNER_URL:"http://example.org/sign"},request));
+});
+test("only metadata jobs can request identity. Only deliberate publication jobs have write access",()=>{
+ const yaml=createRequire(import.meta.url)("js-yaml");
+ const {jobs,on,permissions}=yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-beta-release.yml",import.meta.url),"utf8"));
+ assert.deepEqual(Object.keys(on),["workflow_dispatch"]);assert.equal(on.workflow_dispatch.inputs.publish.default,false);
+ assert.equal(permissions.contents,"read");
+ for(const [name,j] of Object.entries(jobs)){
+  assert.equal(j.permissions?.["id-token"]==="write",["authorize","verify"].includes(name));
+  assert.equal(j.permissions?.contents==="write",["publish","windows-draft"].includes(name));
+  assert(!JSON.stringify(j).includes("secrets."));
+  for(const s of j.steps)if(s.uses)assert.match(s.uses,/^actions\/[a-z-]+@[0-9a-f]{40}$/);
+ }
+ assert.deepEqual(jobs.build.strategy.matrix.include.map(m=>m.target),["win32-x64","darwin-arm64","linux-x64"]);
+ assert.match(jobs.publish.if,/inputs.publish/);
+ assert.equal(jobs.test.steps.filter(s=>s.run?.includes("build.mjs propose")).length,1);
+});
+test("installers cannot be substituted across jobs",()=>{
+ const id={commit:sha,build:"321",version:"0.1.4",target:"linux-x64",plan:"p",archive:"a"};
+ const receipt={...id,installer:{path:"app.run",bytes:bytes.length,sha256:hash(bytes)}};
+ checkProduct(receipt,bytes,{...id,name:"app.run"});
+ assert.throws(()=>checkProduct(receipt,Buffer.from("other"),{...id,name:"app.run"}));
+ for(const key of Object.keys(id))assert.throws(()=>checkProduct(receipt,bytes,{...id,[key]:"wrong",name:"app.run"}),key);
+});

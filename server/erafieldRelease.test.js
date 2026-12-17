@@ -9,8 +9,8 @@ const root = new URL("../", import.meta.url);
 const workflowPath = ".github/workflows/erafield-private-release.yml";
 const read = relative => fs.readFileSync(new URL(relative, root), "utf8").replace(/\r\n/g, "\n");
 
-test("only the four explicitly allowlisted manually dispatched erafield workflows are active", () => {
-  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-beta-release.yml", "erafield-deploy-website.yml", "erafield-private-release.yml", "erafield-stable-release.yml"]);
+test("only the reviewed erafield workflows are active", () => {
+  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-beta-release.yml", "erafield-deploy-website.yml", "erafield-private-release.yml", "erafield-stable-release.yml", "erafield-weekly-beta.yml"]);
   const text = read(workflowPath);
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
   assert.match(triggers, /^\non:\n  workflow_dispatch:/);
@@ -19,6 +19,17 @@ test("only the four explicitly allowlisted manually dispatched erafield workflow
   assert.match(text, /^permissions:\n  contents: read$/m);
   assert.match(text, /persist-credentials: false/);
   assert.doesNotMatch(text, /secrets\.|gh release|wrangler|signpath|contents: write|continue-on-error:|--publish (always|onTag|onTagOrDraft)/i);
+  assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
+});
+
+test("weekly checks run the full beta suite independently of installer jobs", () => {
+  const text = read(".github/workflows/erafield-weekly-beta.yml");
+  assert.match(text, /^on:\n {2}schedule:\n {4}- cron: "17 5 \* \* 0"\n {6}timezone: Europe\/Riga\n {2}workflow_dispatch:\n\npermissions:\n {2}contents: read$/m);
+  assert.match(text, /github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
+  assert.match(text, /runs-on: windows-latest/);
+  assert.match(text, /ref: refs\/heads\/beta\n +persist-credentials: false/);
+  assert.match(text, /run: npm test\n +env:\n +TEMP: \$\{\{ runner\.temp \}\}\n +TMP: \$\{\{ runner\.temp \}\}/);
+  assert.doesNotMatch(text, /secrets\.|self-hosted|environment:|write|continue-on-error|test:beta|--publish|gh release/i);
   assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
 });
 

@@ -1,0 +1,42 @@
+name: Weekly beta regression tests
+on:
+  schedule:
+    - cron: "17 5 * * 0"
+      timezone: Europe/Riga
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: erafield-weekly-beta
+  cancel-in-progress: false
+
+jobs:
+  full-suite:
+    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # Scheduled workflows start on main. Test the current beta tree instead.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: refs/heads/beta
+          persist-credentials: false
+      - name: Record the tested beta revision
+        shell: pwsh
+        run: |
+          $revision = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot identify beta revision' }
+          "Tested beta commit $revision" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+      - name: Run the full server and client regression suite
+        run: npm test
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

@@ -1,5 +1,6 @@
 // Read-only game jobs. Never import this file on a runner holding signing or publishing credentials.
 import fs from "node:fs";
+import {hostedCscHash,provisionCompiler} from "./compiler.mjs";
 import path from "node:path";
 import {createRequire} from "node:module";
 import {execFileSync} from "node:child_process";
@@ -88,7 +89,7 @@ if(mode==="propose"){
  const image=historic.image.map(r=>r.path==="resources/app.asar"?row(r.path,read(archive)):r);
  const evidence={...historic.evidence,packagingReviewSha256:sha(enc(archiveInventory)),
   profileCompatibilitySha256:sha(enc(state.windows)),toolchainReviewSha256:sha(read("scripts/erafield-build-windows-release.mjs"))};
- const plan={...historic,schema:"erafield-windows-build/2",identity,sourceTree:tree,image,archiveInventory,
+ const plan={...historic,cscSha256:hostedCscHash,schema:"erafield-windows-build/2",identity,sourceTree:tree,image,archiveInventory,
   predecessor:state.windows[0],additionalPredecessors:state.windows.slice(1),evidence};
  assert.equal(git("status","--porcelain"),"");
  put(join(proposal,"plan.json"),enc(plan));
@@ -106,6 +107,8 @@ if(mode==="propose"){
  const target=process.platform+"-"+process.arch,file=join(out,installerName(version,target));
  fs.mkdirSync(out);
  if(target==="win32-x64"){
+  assert.equal(plan.cscSha256,hostedCscHash);
+  await provisionCompiler(temp);
   prepareSeeds(seed);
   const keyFile=join(temp,"public.pem");put(keyFile,authority);
   process.env.ERAFIELD_RELEASE_KEY_SHA256=fingerprint;

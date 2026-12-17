@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {generateKeyPairSync,sign,verify} from "node:crypto";
 import {createRequire} from "node:module";
 import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import {hostedCscHash,hostedCompilerPath,provisionCompiler,checkHostedCompiler} from "../scripts/desktop/compiler.mjs";
 import worker,{authorize} from "../tools/beta-signing/worker.mjs";
 import {signMetadata} from "../scripts/desktop/sign.mjs";
 import {gate,checkProduct,hash,game} from "../scripts/desktop/policy.mjs";
@@ -42,17 +45,43 @@ test("the signer accepts one exact document from an authenticated beta job and r
  const env={BETA_SIGNING_KEY:signer.privateKey.export({format:"der",type:"pkcs8"}).toString("base64")};
  const request=data=>new Request("https://sign.example/sign",{method:"POST",body:data,
   headers:{Authorization:"Bearer "+issue,"Content-Length":String(data.length)}});
- const previous=globalThis.fetch;
+ const previous=globalThis.fetch,warning=console.warn;
+ const messages=[];
+ console.warn=(...args)=>messages.push(args);
  try{
-  globalThis.fetch=async url=>{
+  globalThis.fetch=async (url,options)=>{
+   assert.equal(options.redirect,"manual");
    assert.equal(url,"https://token.actions.githubusercontent.com/.well-known/jwks");
    return Response.json({keys:[jwk]});
   };
   const response=await worker.fetch(request(bytes),env);
   assert.equal(response.status,200);
   assert(verify(null,bytes,signer.publicKey,new Uint8Array(await response.arrayBuffer())));
-  assert.equal((await worker.fetch(request(Buffer.from("other")),env)).status,403);
- }finally{globalThis.fetch=previous;}
+  const denied=async(req,label)=>{
+   const response=await worker.fetch(req,env);
+   assert.equal(response.status,403);
+   assert.equal(await response.text(),"Denied");
+   assert.equal(response.headers.get("Cache-Control"),"no-store");
+   assert.deepEqual(messages.splice(0),[["beta signer denied",label]]);
+  };
+  await denied(request(Buffer.from("other")),"audience");
+  const noToken=request(bytes);
+  noToken.headers.delete("Authorization");
+  await denied(noToken,"authorization");
+  for(const status of [301,302,307,308,403,503]){
+   let calls=0;
+   globalThis.fetch=async (url,options)=>{
+    calls++;
+    assert.equal(url,"https://token.actions.githubusercontent.com/.well-known/jwks");
+    assert.equal(options.redirect,"manual");
+    return Response.json({keys:[jwk]},{status,headers:{Location:"https://other.invalid/keys"}});
+   };
+   await denied(request(bytes),"github-response");
+   assert.equal(calls,1);
+  }
+  globalThis.fetch=async()=>{throw Error("private diagnostic detail");};
+  await denied(request(bytes),"github-keys");
+ }finally{globalThis.fetch=previous;console.warn=warning;}
  const stable=Buffer.from(bytes.toString().replace('"channel":"beta"','"channel":"stable"'));
  await assert.rejects(authorize(jwt({aud:"erafield-beta:"+hash(stable)}),stable,k,1000));
 });
@@ -95,4 +124,22 @@ test("installers cannot be substituted across jobs",()=>{
  checkProduct(receipt,bytes,{...id,name:"app.run"});
  assert.throws(()=>checkProduct(receipt,Buffer.from("other"),{...id,name:"app.run"}));
  for(const key of Object.keys(id))assert.throws(()=>checkProduct(receipt,bytes,{...id,[key]:"wrong",name:"app.run"}),key);
+});
+
+test("hosted Windows packaging rejects unverified compiler archives and substituted executables",async t=>{
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),"ef-compiler-"));
+ t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ assert.equal(hostedCscHash,"2dc1461b1a6e95be9c1beceb4b263141b7bb90e704029344a0c2d1a5693d9007");
+ if(process.platform==="win32"){
+  await assert.rejects(provisionCompiler(temp,async(url,options)=>{
+   assert.equal(new URL(url).hostname,"api.nuget.org");
+   assert.equal(options.redirect,"error");
+   return new Response("wrong package");
+  }),/package digest mismatch/);
+  assert.deepEqual(fs.readdirSync(temp),[]);
+ }
+ const csc=hostedCompilerPath(temp);
+ fs.mkdirSync(path.dirname(csc),{recursive:true});
+ fs.writeFileSync(csc,"wrong compiler");
+ assert.throws(()=>checkHostedCompiler(csc),/compiler digest mismatch/);
 });

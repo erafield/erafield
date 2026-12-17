@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import fs from "node:fs";
+import {hostedCscHash} from "./compiler.mjs";
 export const foundation="801bbd197d2e7916c231a487a87e8daabb2ce4345978675167902e77f460dec3";
 export const basePlan="0533c56ab73b6cef67907880082d0850103b2124db047957cd5185d3b904a164";
 export const game="erafield/erafield";
@@ -25,7 +26,8 @@ export function review(a,base,state,{commit,build,version,tree}){
  assert.deepEqual(p.identity,{schemaVersion:1,gameVersion:version,channel:"beta",stage:"beta",platform:"desktop",
   build,sourceState:"clean",sourceCommit:commit,baseCommit:commit});
  assert.equal(p.sourceTree,tree);
- for(const key of ["admissionSha256","nsis","cscSha256","electronDistribution"])assert.deepEqual(p[key],base[key]);
+ for(const key of ["admissionSha256","nsis","electronDistribution"])assert.deepEqual(p[key],base[key]);
+ assert.equal(p.cscSha256,hostedCscHash,"Unreviewed hosted compiler");
  assert.deepEqual([p.predecessor,...p.additionalPredecessors],state.windows);
  assert(state.windows.length>=2&&state.windows.length<=8);
  const same=p=>p.image.filter(r=>r.path!=="resources/app.asar");

@@ -2,6 +2,9 @@
 // This is a separate release assembly entry, not a way to turn a quarantined
 // payload or a local test fixture into an accepted production installer.
 import fs from "node:fs";
+import {createGzip} from "node:zlib";
+import {pipeline} from "node:stream/promises";
+import {validateGeography} from "../electron/erafieldReleaseVerification.mjs";
 import {hostedCscHash,hostedCompilerPath,checkHostedCompiler} from "./desktop/compiler.mjs";
 import path from "node:path";
 import {createHash} from "node:crypto";
@@ -10,7 +13,7 @@ import {fileURLToPath} from "node:url";
 import {createRequire} from "node:module";
 import {normalizeGameBuildIdentity} from "../src/runtime/erafieldVersion.js";
 import {readReleaseExpectation} from "./erafield-release-delivery.mjs";
-import {verifyWindowsBuildPlan,installerPlan,renderInstallerScript,renderInstallVerifier,normalizedRows,normalizedNsisRows,deriveReviewedImageRows} from "./erafield-windows-install-plan.mjs";
+import {verifyWindowsBuildPlan,installerPlan,renderInstallerScript,renderUninstallerFactory,renderInstallVerifier,normalizedRows,normalizedNsisRows,deriveReviewedImageRows} from "./erafield-windows-install-plan.mjs";
 const ROOT=fileURLToPath(new URL("../",import.meta.url));
 const require=createRequire(import.meta.url);
 const sha=b=>createHash("sha256").update(b).digest("hex");
@@ -120,7 +123,66 @@ export function compileAtlasSetup({csc,digest,output,read,logo,icon}){
  return shell;
 }
 
-export async function buildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,imageRoot,nsisRoot,output}){
+// Pin the previously reviewed transport manifest as well as the complete map
+// hashes compiled into the verifier. Release assets cannot supply new paths.
+export function setupMapPins(bytes,manifestSha256,client){
+ need(sha(bytes)==="53c705d07be9de6a15263d9da2a65b4238070d9cda7110a5af0da145eb29a480","Unknown geography delivery");
+ const g=JSON.parse(bytes).desktop.geography;
+ validateGeography(g);
+ need(g.manifestSha256===manifestSha256&&/^[\w.-]{8,64}$/.test(client)&&typeof client==="string","Invalid setup binding");
+ return "internal static partial class VerifyInstall {\n"+
+  "const string Client="+JSON.stringify(client)+";\nstatic readonly Entry[] Parts={"+
+  g.parts.map(r=>'new Entry('+JSON.stringify(r.path)+','+r.bytes+'L,"'+r.sha256+'")').join(",\n")+"};\n}\n";
+}
+
+// One managed setup application. Its gzip resource contains only the reviewed
+// rows in inventory order. There are no archive-supplied paths or executables
+// to run from a staging directory. NSIS only produces uninstall.exe at build time.
+export async function buildAtlasBeta({csc,digest,output,read,logo,icon,setup,cs,helper,image,rows,p,nsisRoot,pins}){
+ const compile=(log,args)=>{
+  checkInstallerCompiler(csc,digest);
+  put(path.join(output,log),execFileSync(csc,["/nologo","/optimize+","/codepage:65001","/target:winexe",...args],
+   {cwd:output,windowsHide:true,maxBuffer:4*1024*1024}));
+  checkInstallerCompiler(csc,digest);
+ };
+ const source=name=>{const f=path.join(output,name);put(f,read("build-erafield/"+name));return f;};
+ const location=source("AtlasLocation.cs");
+ compile("remove.log",["/define:ATLAS_REMOVE","/out:"+helper,cs,location]);
+ requireGuiHelper(small(helper));
+ const factory=path.join(output,"make-uninstaller.exe"),nsi=path.join(output,"remove.nsi");
+ put(nsi,renderUninstallerFactory({p,helper,icon,output:factory,rows}));
+ await verifyNsisTree(nsisRoot,p.nsis);
+ put(path.join(output,"remove-nsis.log"),execFileSync(path.join(nsisRoot,"Bin","makensis.exe"),["/NOCONFIG","/V2",nsi],{cwd:output,windowsHide:true}));
+ requireGuiHelper(small(factory));
+ execFileSync(factory,[],{cwd:output,windowsHide:true,timeout:60000});
+ const uninstall=path.join(output,"uninstall.exe"),u=small(uninstall);
+ requireGuiHelper(u);
+ const bind=path.join(output,"AtlasPins.cs");
+ const versions=[p.predecessor,...p.additionalPredecessors].map(x=>JSON.stringify(x.identity.gameVersion));
+ put(bind,pins+'internal static partial class VerifyInstall { static readonly string[] KnownVersions={'+versions.join(",")+'}; }\n'+'internal static partial class VerifyInstall { static readonly Entry Uninstaller=new Entry("uninstall.exe",'+u.length+'L,"'+sha(u)+'"); }\n');
+ const payload=path.join(output,"image.gz");
+ async function* bytes(){
+  for(const r of rows)yield* fs.createReadStream(path.join(image,r.path));
+  yield u;
+ }
+ await pipeline(bytes(),createGzip({level:6}),fs.createWriteStream(payload,{flags:"wx"}));
+ const args=["/define:ATLAS_BOOTSTRAP","/main:AtlasSetup","/platform:x64","/out:"+setup,"/win32icon:"+icon,
+  "/win32manifest:"+source("AtlasSetup.manifest"),"/resource:"+payload+",image.gz",
+  "/reference:System.Xml.Linq.dll","/reference:System.Xaml.dll","/reference:System.Windows.Forms.dll",
+  "/reference:System.Net.Http.dll","/reference:System.Web.Extensions.dll","/reference:Microsoft.CSharp.dll"];
+ for(const name of ["WindowsBase","PresentationCore","PresentationFramework"])
+  args.push("/reference:"+path.join(framework(),"WPF",name+".dll"));
+ for(const name of ["riga.svg","paris.svg","washington.svg","Introduction.svg","Installing.svg","logo.png"]){
+  const file=path.join(output,name);
+  put(file,name==="logo.png"?logo:read("build-erafield/atlas/"+name));
+  args.push("/resource:"+file+","+name);
+ }
+ compile("atlas-csc.log",[...args,cs,location,bind,source("AtlasSetup.cs"),source("AtlasInstall.cs"),source("AtlasDownloads.cs"),source("AtlasWindow.cs")]);
+ const fd=fs.openSync(setup,"r"),header=Buffer.alloc(4096);
+ try{fs.readSync(fd,header);requireGuiHelper(header);}finally{fs.closeSync(fd);}
+}
+
+export async function buildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,imageRoot,nsisRoot,output,transport}){
  need(process.platform==="win32","Windows release builder requires Windows");
  const expected=readReleaseExpectation({root:ROOT,channel,reviewedCommit});
  const tree=git("rev-parse","HEAD^{tree}").toString().trim();
@@ -195,13 +257,21 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  await verifyInstallImage(image,rows);
  const c=installerPlan(plan),cs=path.join(output,"VerifyInstall.cs"),helper=path.join(output,"verify-install.exe"),ico=path.join(output,"installer.ico"),nsi=path.join(output,"installer.nsi"),setup=path.join(output,c.artifactName);
  put(ico,icon.bytes);put(cs,renderInstallVerifier(sourceBytes("build-erafield/VerifyInstall.cs",reviewedCommit).toString("utf8"),plan,rows,geography,sha(map)));
+ let shell;
+ if(channel==="beta"&&plan.cscSha256===hostedCscHash){
+  const pins=setupMapPins(transport,sha(map),pkg.erafieldUpdateClientId);
+  await buildAtlasBeta({csc,digest:plan.cscSha256,output,cs,helper,image,rows,p:plan,setup,nsisRoot,pins,
+   read:file=>sourceBytes(file,reviewedCommit),icon:ico,logo:readOwnedIcons(ROOT,"stable").find(row=>row.size===256).bytes});
+  shell=setup;
+ }else{
  compileInstallerHelper(csc,plan.cscSha256,output,cs,helper);
- const shell=compileAtlasSetup({csc,digest:plan.cscSha256,output,read:file=>sourceBytes(file,reviewedCommit),
+ shell=compileAtlasSetup({csc,digest:plan.cscSha256,output,read:file=>sourceBytes(file,reviewedCommit),
   logo:readOwnedIcons(ROOT,"stable").find(row=>row.size===256).bytes,icon:ico});
  put(nsi,renderInstallerScript({p:plan,image,helper,icon:ico,shell,output:setup,rows}));
  // Recheck the tool and image just before the only installer compiler call.
  await verifyNsisTree(nsisRoot,plan.nsis);await verifyInstallImage(image,rows);
  put(path.join(output,"nsis.log"),execFileSync(path.join(nsisRoot,"Bin","makensis.exe"),["/NOCONFIG","/V2",nsi],{cwd:output,windowsHide:true,maxBuffer:8*1024*1024}));
+ }
  await verifyInstallImage(image,rows);await verifyInstallImage(imageRoot,plan.image);
  const installer=await digestFile(setup);need(installer.bytes<2*1024**3,"Installer exceeds GitHub release asset limit");
  const receipt={schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity,sourceTree:tree,planSha256:sha(bytes),installer:{path:c.artifactName,...installer},image:rows,admissionSha256:plan.admissionSha256,verifiedRuntimeFiles:runtime.verifiedFiles,installerIconSha256:icon.sha256,peIconGroup:stamped.group,helper:await digestFile(helper),setupUi:await digestFile(shell),freshGeographyProvisioningRequired:true,predecessor:plan.predecessor?.identity??null,additionalPredecessors:(plan.additionalPredecessors??[]).map(x=>x.identity),signatureAccepted:false,installedAcceptance:false,releasePublished:false};
@@ -231,7 +301,7 @@ export async function assembleReviewedInstallImage({plan,electronRoot,approvedAr
  const after=await digestFile(approvedArchive);need(after.bytes===archive.bytes&&after.sha256===archive.sha256,"Reviewed archive changed");
  return {image:output,rows:image};
 }
-export async function assembleAndBuildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,electronRoot,approvedArchive,admissionRoot,nsisRoot,output}){
+export async function assembleAndBuildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,electronRoot,approvedArchive,admissionRoot,nsisRoot,output,transport}){
  need(process.platform==="win32","Windows release builder requires Windows");
  const expected=readReleaseExpectation({root:ROOT,channel,reviewedCommit}),tree=git("rev-parse","HEAD^{tree}").toString().trim();
  const plan=verifyWindowsBuildPlan({bytes:small(planFile),signature:small(signatureFile,64),publicKey:small(keyFile,16384),expectedKeySha256:process.env.ERAFIELD_RELEASE_KEY_SHA256,expected,expectedTree:tree});
@@ -246,7 +316,7 @@ export async function assembleAndBuildReviewedWindows({channel,reviewedCommit,pl
  fs.mkdirSync(output);
  const inputImage=path.join(output,"input-image");
  await assembleReviewedInstallImage({plan,electronRoot,approvedArchive,admissionRoot,output:inputImage});
- return buildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,imageRoot:inputImage,nsisRoot,output:path.join(output,"compiled")});
+ return buildReviewedWindows({channel,reviewedCommit,planFile,signatureFile,keyFile,imageRoot:inputImage,nsisRoot,transport,output:path.join(output,"compiled")});
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [channel,reviewedCommit,planFile,signatureFile,keyFile,electronRoot,approvedArchive,admissionRoot,nsisRoot,output,...extra]=process.argv.slice(2);

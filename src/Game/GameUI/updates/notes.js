@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-windows-setup",
+    kind: "minor",
+    date: "2026-12-17",
+    channel: "beta",
+    banners: [
+      {
+        title: "Easier Windows setup",
+        items: [
+          "Choose a folder for the Windows beta. Your saves and settings stay in your profile.",
+          "Setup downloads missing maps from GitHub and reuses verified maps.",
+          "If the download stops, reopen Setup to resume it.",
+          "If Windows lists a missing installation, Setup can offer to repair it.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-desktop-updates",
     kind: "minor",
     date: "2026-12-17",

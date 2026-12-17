@@ -1,10 +1,22 @@
 # Desktop beta updates
 
-This is the local 0.1.4 implementation. The last shipped 0.1.3 client cannot discover it. Both existing Windows cohorts need one manual upgrade. The installer must recognize the exact 0.1.0-beta.2 and 0.1.3 inventories including their uninstallers. Preserve any previous backups.
+The 0.1.3 client cannot discover 0.1.4. Both existing Windows cohorts need one manual upgrade. The installer must recognize the exact 0.1.0-beta.2 and 0.1.3 inventories including their uninstallers. Preserve any previous backups.
 
 ## Release operator
 
-After the default branch and beta workflow changes are installed and release hosts provisioned, open Actions, choose **Desktop beta installers**, select **beta**, and run. Leave **Publish** clear for a build-only rehearsal. Select it to publish the next versioned private prerelease after all checks. Keep the package version and root lockfile in sync before merging. Existing tags and published assets are never replaced.
+Open **Actions â†’ Desktop beta installers** and choose the **beta** branch. Keep the package version and root lockfile in sync before merging. Use the same exact commit for preparation and dispatch. If beta advances, rebuild and review the new candidate. Existing tags and published assets are never replaced.
+
+### Windows draft (default)
+
+Follow the [private Windows procedure](private-beta-release.md) to prepare and sign the candidate locally. This route needs a private draft and uses GitHub-hosted machines. It requires no deployment environments or signing keys on GitHub.
+
+Leave **Publish** clear for the first run. Windows runs the focused tests and compile. A separate Ubuntu job downloads only the four metadata files, verifies both signatures, checks the release against the source map inventory and compares all asset names, sizes and SHA-256 digests with GitHub. Draft listings require push access, so only the draft job has contents write access on this route. Its verification step uses no package install or downloaded release code.
+
+After verification and approval, dispatch the same commit with **Publish** selected. The job repeats all checks before turning the existing draft into a prerelease. If publication or readback fails, inspect GitHub before retrying. Do not delete or overwrite a release to force a retry.
+
+### All platforms
+
+Select **all-platforms** only after provisioning the native hosts and signing service. Leave **Publish** clear to build only. Select it to create and publish a new private prerelease after verification.
 
 The manual job tests the dispatched beta SHA, compiles the desktop renderer and fans out to three isolated native hosts. Each host checks local licensed inputs, rebuilds the renderer against an independently signed plan and returns the installer plus a signed run receipt. Windows rebuilds the application archive. macOS and Linux require reviewed images with matching archive contents. A separate authority verifies all three outputs and the geography parts, signs both manifests, creates a draft and checks all uploaded names, sizes and digests before publication. A mismatch leaves the draft for inspection. Check GitHub before retrying any interrupted publish.
 
@@ -19,7 +31,7 @@ The workflow depends on approval and signing infrastructure. A merge alone canno
 
 Hosted runs lack the four licensed map inputs. Shipped translations also fall below the historical 90% coverage goal. The short check exercises extraction, translation counts and placeholders. Live relay and private-runtime tests need separate isolated QA inputs.
 
-## One-time infrastructure
+## One-time infrastructure for all platforms
 
 1. Keep the workflow path and dispatch inputs aligned on main and beta. Main must reject builds. Restrict beta-build and beta-publish to the protected beta branch. Restrict ephemeral runner groups to the reviewed workflow and ref. Never allow PR workflows on these hosts. The build jobs have read-only repository access. Only the publish job receives write access.
 2. Register a GitHub App with device flow, Contents read and installation restricted to the private game repo. Testers need repository access. Set the nonsecret client ID as ERAFIELD_UPDATE_CLIENT_ID in beta-build. Include the same ID as erafieldUpdateClientId in the approved application package. Keep app secrets and signing credentials out of the game. The worker first tries anonymous release access, so existing clients can discover public releases once the repository opens. Test this before retiring the app. Public publishing requires a separate workflow review.

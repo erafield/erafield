@@ -2,9 +2,17 @@ name: Desktop beta installers
 on:
   workflow_dispatch:
     inputs:
+      route:
+        description: Installer source
+        type: choice
+        options:
+          - windows-draft
+          - all-platforms
+        default: windows-draft
+        required: true
       publish:
         type: boolean
-        description: Publish a verified private prerelease (clear to build installers only)
+        description: Publish the verified private prerelease (clear to verify the Windows draft or build all platforms only)
         default: false
         required: true
 permissions:
@@ -40,7 +48,7 @@ jobs:
 
   build:
     needs: test
-    if: github.ref == 'refs/heads/beta'
+    if: github.ref == 'refs/heads/beta' && inputs.route == 'all-platforms'
     environment: beta-build
     env:
       ERAFIELD_UPDATE_CLIENT_ID: ${{ vars.ERAFIELD_UPDATE_CLIENT_ID }}
@@ -77,7 +85,7 @@ jobs:
 
   publish:
     needs: build
-    if: inputs.publish && github.ref == 'refs/heads/beta' && github.event.repository.private == true
+    if: inputs.publish && github.ref == 'refs/heads/beta' && github.event.repository.private == true && inputs.route == 'all-platforms'
     permissions:
       contents: write
     environment: beta-publish
@@ -102,3 +110,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/erafield-publish-beta.mjs publish
+
+  windows-draft:
+    needs: test
+    if: github.ref == 'refs/heads/beta' && github.event.repository.private == true && inputs.route == 'windows-draft'
+    # Draft listings require push access. Keep the token out of the test job.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Verify the signed Windows draft and apply the publication choice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ERAFIELD_PUBLISH: ${{ inputs.publish }}
+        run: node scripts/erafield-windows-draft.mjs actions

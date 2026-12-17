@@ -2,9 +2,17 @@ name: Desktop beta installers
 on:
   workflow_dispatch:
     inputs:
+      route:
+        description: Installer source
+        type: choice
+        options:
+          - windows-draft
+          - all-platforms
+        default: windows-draft
+        required: true
       publish:
         type: boolean
-        description: Publish a verified private prerelease (clear to build installers only)
+        description: Publish the verified private prerelease (clear to verify the Windows draft or build all platforms only)
         default: false
         required: true
 permissions:

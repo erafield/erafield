@@ -1,0 +1,10 @@
+name = "desktop-beta-630439"
+main = "worker.mjs"
+compatibility_date = "2026-12-17"
+preview_urls = false
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true

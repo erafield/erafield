@@ -5,6 +5,7 @@ import {createRequire} from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import {waitForDesktop} from "../scripts/desktop/launch.mjs";
 import {hostedCscHash,hostedCompilerPath,provisionCompiler,checkHostedCompiler} from "../scripts/desktop/compiler.mjs";
 import worker,{authorize} from "../tools/beta-signing/worker.mjs";
 import {signMetadata} from "../scripts/desktop/sign.mjs";
@@ -142,4 +143,33 @@ test("hosted Windows packaging rejects unverified compiler archives and substitu
  fs.mkdirSync(path.dirname(csc),{recursive:true});
  fs.writeFileSync(csc,"wrong compiler");
  assert.throws(()=>checkHostedCompiler(csc),/compiler digest mismatch/);
+});
+
+test("only Windows sets the smoke process owner, in the same step as the launch",()=>{
+ const yaml=createRequire(import.meta.url)("js-yaml");
+ const {jobs}=yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-beta-release.yml",import.meta.url),"utf8"));
+ const launch=jobs.install.steps.filter(s=>s.run?.includes("smoke.mjs"));
+ assert.deepEqual(launch.map(s=>s.if).sort(),["runner.os == 'Linux'","runner.os == 'Windows'","runner.os == 'macOS'"]);
+ const win=launch.find(s=>s.if==="runner.os == 'Windows'");
+ assert.equal(win.shell,"pwsh");
+ assert.equal(win.run.trim(),"./scripts/desktop/windows-owner.ps1\nnode scripts/desktop/smoke.mjs");
+ assert.equal(JSON.stringify(jobs).split("windows-owner.ps1").length,2);
+});
+test("desktop verification requires two matching responses from a live launch and reports safe failure stages",async()=>{
+ const html='<meta name="erafield-game-version" content="0.1.4"><meta name="erafield-release-channel" content="beta">';
+ const launch=async (responses,exited=()=>null)=>{
+  const waits=[];
+  await waitForDesktop({version:"0.1.4",exited,diagnose:()=>"profile rejected",
+   request:async()=>{const body=responses.shift();if(!body)throw Error("sensitive path");return new Response(body);},
+   delay:async ms=>waits.push(ms)});
+  return waits;
+ };
+ assert.deepEqual(await launch([null,html,html]),[1500,4000]);
+ for(const [text,reason] of [[null,/no response/],[html.replace("beta","stable"),/channel/],[html.replace("0.1.4","0.1.3"),/version/]]){
+  await assert.rejects(launch(Array(101).fill(text)),e=>reason.test(e.message)&&e.message.includes("profile rejected")&&!e.message.includes("sensitive"));
+ }
+ await assert.rejects(launch([html,null]),/no response/);
+ await assert.rejects(launch([...Array(100).fill(null),html]),/no response/);
+ let live=true;
+ await assert.rejects(launch([html,html],()=>{if(live){live=false;return null;}return "exit 1";}),/exit 1/);
 });

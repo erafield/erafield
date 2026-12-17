@@ -38,7 +38,7 @@ function ensureChild(root, child) {
   let current = root;
   for (const part of parts) {
     current = path.join(current, part);
-    try { fs.mkdirSync(current); } catch (error) {
+    try { fs.mkdirSync(current,{mode:0o700}); } catch (error) {
       if (error.code !== "EEXIST") throw error;
     }
     requireDirectory(current);
@@ -51,12 +51,12 @@ function ensureOwnedProfile(appData) {
   // follow a link at the dedicated profile or any selected descendant.
   const paths = profilePaths(fs.realpathSync(appData));
   let created = false;
-  try { fs.mkdirSync(paths.root); created = true; } catch (error) {
+  try { fs.mkdirSync(paths.root,{mode:0o700}); created = true; } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
   requireDirectory(paths.root);
   if (created) {
-    fs.writeFileSync(paths.marker, JSON.stringify(PROFILE_RECORD) + "\n", { flag: "wx" });
+    fs.writeFileSync(paths.marker, JSON.stringify(PROFILE_RECORD) + "\n", { flag: "wx", mode: 0o600 });
   } else {
     let saved;
     try {

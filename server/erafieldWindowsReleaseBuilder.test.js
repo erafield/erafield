@@ -216,3 +216,76 @@ test("signed beta.2 predecessor upgrades to numeric Beta 0.1.3 in the same direc
  f.p.predecessor.identity=id("0.1.2",prev);
  assert.throws(check);
 });
+
+test("verifier refusal codes reach only the matching terminal setup message",()=>{
+ const read=p=>fs.readFileSync(new URL("../build-erafield/"+p,import.meta.url),"utf8");
+ const verifier=read("VerifyInstall.cs"),shell=read("AtlasSetup.cs");
+ const reasons=[...verifier.match(/enum Refusal \{([^}]*)\}/)[1].matchAll(/(\w+)=(\d+)/g)]
+  .filter(([_,name])=>name!=="Unknown");
+ const names=reasons.map(([_,name])=>"blocked"+name);
+ const codes=reasons.map(([_,name,code])=>code);
+ assert.deepEqual(names,["blockedRunning","blockedWorkspace","blockedRegistration","blockedFiles",
+  "blockedProfile","blockedCache","blockedParts","blockedStorage","blockedMapDigest",
+  "blockedLocation","blockedCurrent","blockedDiskFull"]);
+ assert.equal(new Set(codes).size,names.length);
+ const declared=[...shell.match(/string\[\] Signals = \{([^}]*)\}/)[1].matchAll(/"(\w+)"/g)].map(m=>m[1]);
+ assert.deepEqual(declared.slice(9),names);
+ assert.doesNotMatch(shell,/Keep all matching \.part files beside Setup/);
+ assert.match(shell,/details\.TextWrapping=TextWrapping\.Wrap/);
+ for(const channel of ["beta","stable"]){
+  const {p}=fixture(false),root=path.join(os.tmpdir(),"ef-build-input");
+  if(channel==="stable")p.identity=id("0.1.0");
+  const script=renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),
+   icon:path.join(root,"installer.ico"),output:path.join(root,installerPlan(p).artifactName),rows:p.image});
+  const section=script.split("\r\nSection\r\n")[1].split("SectionEnd")[0];
+  assert.equal((section.match(/IfErrors refused\s+StrCmp \$0 0 \+2\s+Goto checkRefusal/g)||[]).length,2);
+  assert.match(section,/Goto refused\r\nblockedRunning:/);
+  assert.match(section,/stopRefused:\s+SetErrorLevel 2\s+Abort/);
+  for(const [i,name] of names.entries()){
+   assert.ok(script.includes("Var Signal_"+name+"\r\n"));
+   assert.ok(section.includes("StrCmp $0 "+codes[i]+" "+name+"\r\n"));
+   const terminal=section.split("\r\n"+name+":\r\n")[1].split("  Goto stopRefused")[0];
+   assert.ok(terminal.includes("SetEvent(p $Signal_"+name+")"));
+   assert.ok(terminal.includes("WaitForSingleObject(p $AtlasProcess,i -1)"));
+   assert.ok(shell.includes('case "'+name+'": return "E'+codes[i]+'  '));
+  }
+ }
+});
+
+test("repeat setup needs both the current registration and exact installed image",()=>{
+ const source=fs.readFileSync(new URL("../build-erafield/VerifyInstall.cs",import.meta.url),"utf8");
+ const diagnostic=source.slice(source.indexOf("static int RefusalCode"),source.indexOf("static void Require"));
+ assert.match(diagnostic,/Registration\(Version\);\s+Check\(Target,New,true\);\s+return \(int\)Refusal.Current;/);
+ assert.doesNotMatch(diagnostic,/return 0|Directory\.Move|\.Delete\(/);
+ assert.match(source,/args\[0\]=="preflight"\|\|args\[0\]=="begin"\)\?RefusalCode\(e\):2/);
+ assert.match(source,/check=Refusal.Workspace;\s+Require\(Absent\(Backup\)&&Absent\(Failed\)/);
+ assert.match(source,/check=Refusal.Files;\s+Check\(Target,Old,false\)/);
+ assert.match(source,/check=Refusal.Cache;\s+if\(!Absent\(GeoCache\)\)/);
+ assert.match(source,/check=Refusal.MapDigest;\s+Check\(stage,Geography,false\)/);
+});
+
+test("one signed beta plan admits both historical versions with separate exact inventories",()=>{
+ const f=fixture(),p=f.p;
+ p.schema="erafield-windows-build/2";
+ const build=(v,sha)=>({...id(v,sha),...parseGameVersion(v,"beta")});
+ p.identity=build("0.1.4",commit);
+ p.predecessor.identity=build("0.1.3",prev);
+ const extra=structuredClone(p.predecessor);
+ extra.identity=build("0.1.0-beta.2","e".repeat(40));
+ p.additionalPredecessors=[extra];
+ const root=path.join(os.tmpdir(),"ef-build-input");
+ const nsi=renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),icon:path.join(root,"setup.ico"),output:path.join(root,"setup.exe"),rows:p.image});
+ assert.ok(nsi.indexOf("registrationFailed:")<nsi.indexOf('verify-install.exe" rollback'));
+ assert.ok(nsi.indexOf('verify-install.exe" rollback')<nsi.indexOf("done:"));
+ assert.ok(nsi.indexOf("done:")<nsi.indexOf("/ERAFIELDUPDATE"));
+ const verify=()=>verifyWindowsBuildPlan({...f.options(),expected:{...expected,gameVersion:"0.1.4"}});
+ assert.equal(verify().additionalPredecessors.length,1);
+ const template=fs.readFileSync(new URL("../build-erafield/VerifyInstall.cs",import.meta.url),"utf8");
+ const cs=renderInstallVerifier(template,p,p.image,rows(["public/assets/regions.pmtiles"]),d);
+ assert.match(cs,/registered=="0.1.0-beta.2"/);
+ assert.match(cs,/OldVersion="0.1.3"/);
+ assert.ok(cs.includes("erafield-beta.backup-eeeeeeeeeeee"));
+ assert.ok(cs.includes("Check(Backup,Old,false)")&&cs.includes("RollbackRegistration"));
+ p.additionalPredecessors.push(extra);assert.throws(verify,/Ambiguous/);
+ p.additionalPredecessors.pop();extra.rows.pop();assert.throws(verify,/Incomplete/);
+});

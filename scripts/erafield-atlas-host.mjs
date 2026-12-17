@@ -1,6 +1,20 @@
 // NSIS owns setup and verifies the image. A single WPF process owns all
 // interactive pages. The /S path goes straight to the same guarded section.
-const signals=["accept","maps","copy","apply","register","done","refused","failed","registration"];
+export const setupRefusals={
+ 10:"blockedRunning",
+ 11:"blockedWorkspace",
+ 12:"blockedRegistration",
+ 13:"blockedFiles",
+ 14:"blockedProfile",
+ 15:"blockedCache",
+ 16:"blockedParts",
+ 17:"blockedStorage",
+ 18:"blockedMapDigest",
+ 19:"blockedLocation",
+ 20:"blockedCurrent",
+ 21:"blockedDiskFull"
+};
+const signals=["accept","maps","copy","apply","register","done","refused","failed","registration",...Object.values(setupRefusals)];
 
 export function atlasHost(shell,channel,version,target){
  const lines=[

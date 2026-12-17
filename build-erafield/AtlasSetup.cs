@@ -25,7 +25,19 @@ internal sealed class AtlasSetup : Window {
         "PARIS    ·    48°51′ N   2°21′ E",
         "WASHINGTON, DC    ·    38°54′ N   77°02′ W"
     };
-    static readonly string[] Signals = {"accept","maps","copy","apply","register","done","refused","failed","registration"};
+    static readonly string[] Signals = {"accept","maps","copy","apply","register","done","refused","failed","registration",
+        "blockedRunning",
+        "blockedWorkspace",
+        "blockedRegistration",
+        "blockedFiles",
+        "blockedProfile",
+        "blockedCache",
+        "blockedParts",
+        "blockedStorage",
+        "blockedMapDigest",
+        "blockedLocation",
+        "blockedCurrent",
+        "blockedDiskFull"};
     static readonly string[] Steps = {
         "Checking the installation and maps", "Preparing verified maps",
         "Installing game files", "Verifying and applying game files", "Checking the installed game"
@@ -190,17 +202,35 @@ internal sealed class AtlasSetup : Window {
         bar.Width=394*(step+1)/5.0;
         hint.Text=step<2?"Checking the maps can take a few minutes.":"Keep Setup open until installation finishes.";
     }
+    static string StopMessage(string signal){
+        switch(signal){
+            case "blockedRunning": return "E10  Close erafield and wait for it to exit. If it is already closed, restart Windows and try again.";
+            case "blockedWorkspace": return "E11  Setup found a previous backup or unfinished installation. Keep those files and contact support.";
+            case "blockedRegistration": return "E12  The installed version or location does not match this update. Check your version in Windows Installed apps.";
+            case "blockedFiles": return "E13  The installed game files differ from the expected build. Keep the installation intact and contact support.";
+            case "blockedProfile": return "E14  Setup could not verify the game profile. Use the Windows account you normally play on. Keep your saves.";
+            case "blockedCache": return "E15  Setup could not verify the existing maps. Keep the map cache and contact support.";
+            case "blockedParts": return "E16  Setup could not read the required .part files. Check their original names and sizes beside Setup.";
+            case "blockedStorage": return "E17  Setup could not prepare the map cache. Check free space and write access on your Windows drive.";
+            case "blockedMapDigest": return "E18  The combined maps failed verification. Check that every .part file came from this release.";
+            case "blockedLocation": return "E19  Setup could not prepare the install folder. Check free space and access for your Windows account.";
+            case "blockedCurrent": return "E20  This version is already installed. Open erafield from the Start menu.";
+            case "blockedDiskFull": return "E21  Windows reported that the drive is full. Free up space and try again.";
+            case "refused": return "E02  Setup could not run its checks. Contact support with this code.";
+            case "registration": return "Setup could not verify registration or the shortcut.";
+            default: return "Setup could not finish. Check your installation.";
+        }
+    }
     void Finish(int result){
         timer.Stop();bar.BeginAnimation(OpacityProperty,null);working=false;closeButton.IsEnabled=true;closeButton.Opacity=1;
         pane.Children.Clear();
         bool ok=result==5;
-        Text(pane,ok?"Ready to play":"Setup stopped",13,18,52,ok?Paper:Gold).FontFamily=new FontFamily("Georgia");
+        Text(pane,ok?"Ready to play":Signals[result]=="blockedCurrent"?"Already installed":"Setup stopped",13,18,52,ok?Paper:Gold).FontFamily=new FontFamily("Georgia");
         string message=ok?"Open erafield"+(beta?" Beta":"")+" from the Start menu to play.":
-          result==6?"Close erafield and check your installation.":
-          result==8?"Setup could not verify registration or the shortcut.":
-          "Setup could not finish. Check your installation.";
-        Text(pane,message,16,132,18,Muted);
-        if(result==6&&beta)Text(pane,"Keep all matching .part files beside Setup.",16,169,18,Muted);
+          StopMessage(Signals[result]);
+        var details=Text(pane,message,16,132,18,Muted);
+        details.Width=394;
+        details.TextWrapping=TextWrapping.Wrap;
         ActionButton(pane,ok?"Finish":"Close","Close setup",16,324,true,Close).Focus();
     }
     void Tick(object sender,EventArgs args){

@@ -1,6 +1,7 @@
 // Normal connected entrypoint composition for a reviewed closed-alpha
 // assembly. Not a QA fixture or release authorization. No default positive
 // review, credentials, DNS override, synthetic service or geography bypass.
+import {attachDesktopUpdates} from "./erafieldDesktopUpdates.mjs";
 import path from "node:path";
 import fs from "node:fs";
 import {createHash} from "node:crypto";
@@ -49,8 +50,21 @@ export function readConnectedAdmission({file,expectedSha256}={}){
  if(communityRead){const c=r.communityLifecycle;demand(r.accountLifecycle.accountManagement===true&&(dualProviderScope?r.accountLifecycle.socialProviders.join(",")==="google,discord"&&r.accountLifecycle.rememberedSession===true:r.accountLifecycle.socialProviders.every(p=>p==="google"))&&exact(c,["workshopLifecycle","staffModeration","evidenceSha256",...(savedCollection?["savedScenarios"]:[]),...(dualProviderScope?["cloudEnabled"]:[])])&&(!savedCollection||c.savedScenarios===true)&&c.workshopLifecycle===true&&typeof c.staffModeration==="boolean"&&digest(c.evidenceSha256)&&(!dualProviderScope||c.staffModeration===false&&c.cloudEnabled===false));Object.freeze(c);}
  return Object.freeze(r);
 }
-export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot,runtimeReceipt,appData,appRoot,geographyCacheRoot=null,policyModule=null,hostEvidenceFile,geographyEvidenceFile,catalogueReviewFile,challengeEvidenceFile,providerEvidenceFile,communityLifecycleEvidenceFile,contentPolicyReviewFile,ordinaryWorkshopEvidenceFile}={}){
- const {app,shell,safeStorage,net,powerMonitor,nativeImage}=require("electron");demand(!app.isReady());
+export function startConnectedDesktop({updateIdentity=null,updateClientId=null,admissionFile,admissionSha256,trustedRoot,runtimeReceipt,appData,appRoot,geographyCacheRoot=null,policyModule=null,hostEvidenceFile,geographyEvidenceFile,catalogueReviewFile,challengeEvidenceFile,providerEvidenceFile,communityLifecycleEvidenceFile,contentPolicyReviewFile,ordinaryWorkshopEvidenceFile}={}){
+ const {app,shell,safeStorage:osStorage,net,powerMonitor,nativeImage}=require("electron");demand(!app.isReady());
+ const safeStorage=process.platform!=="linux"?osStorage:new Proxy(osStorage,{
+  get(target,property){
+   const f=target[property];
+   if(typeof f!=="function")return f;
+   return (...args)=>{
+    if(property!=="getSelectedStorageBackend"&& !["gnome_libsecret","kwallet","kwallet5","kwallet6"].includes(target.getSelectedStorageBackend())){
+     if(property==="isAsyncEncryptionAvailable"||property==="isEncryptionAvailable")return false;
+     throw Error("No private keyring available.");
+    }
+    return f.apply(target,args);
+   };
+  }
+ });
  const r=readConnectedAdmission({file:admissionFile,expectedSha256:admissionSha256});
  const lifecycle=r.accountLifecycle??null,communityLifecycle=r.communityLifecycle??null,fullProduction=r.mode==="production-full",ordinary=r.schema==="erafield-connected-desktop-admission/11",workerMode=ordinary||r.schema==="erafield-connected-desktop-admission/10";
  // Bind the actual reviewed evidence and the application geography record.
@@ -124,5 +138,8 @@ export function startConnectedDesktop({admissionFile,admissionSha256,trustedRoot
  globalThis.__efLocalPlaytestProviders=true;
  const {runDesktop}=require("./erafieldDesktopRuntime.cjs");
  // The shared runtime performs actual native geography acceptance itself.
- return runDesktop({prepareConnectedCommunity,geographyCacheRoot});
+ const onWindowReady=ordinary&&updateIdentity?.channel==="beta"
+  ? win=>attachDesktopUpdates({win,app,dialog:require("electron").dialog,safeStorage,shell,identity:updateIdentity,clientId:updateClientId,owns})
+  : null;
+ return runDesktop({prepareConnectedCommunity,geographyCacheRoot,onWindowReady});
 }

@@ -4,6 +4,9 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {parseGameVersion} from '../src/runtime/erafieldVersion.js';
+import {verifyIndex} from '../electron/erafieldDesktopIndex.mjs';
+import {selectBeta,exactAssets,betaVersion} from '../electron/erafieldReleaseVerification.mjs';
+export {selectBeta};
 import {versionOrder} from './erafield-windows-install-plan.mjs';
 import {releaseTag,cachedGeography,checkTree,verifySignedReleaseManifest} from './erafield-release-delivery.mjs';
 import {createHash} from 'node:crypto';
@@ -12,23 +15,10 @@ const repo='erafield/erafield', api='repos/'+repo;
 const requireOk=(v,msg)=>{if(!v)throw Error(msg);};
 const beta=v=>parseGameVersion(v,'beta')?.stage==='beta';
 const tagFor=v=>releaseTag('beta',v);
-function betaVersion(row){
- if(row.draft!==false || row.prerelease!==true || typeof row.tag_name!=='string')return null;
- const v=row.tag_name.replace(/^(?:beta-)?v/,'');
- return beta(v)&&tagFor(v)===row.tag_name?v:null;
-}
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const gh=args=>execFileSync('gh',args,{encoding:'utf8',windowsHide:true,timeout:900000,maxBuffer:16000000,env:{...process.env,GH_HOST:'github.com',GH_PROMPT_DISABLED:'1'}});
 const manifest='release-manifest.json',signature='release-manifest.sig';
 const installer=v=>'erafield-beta-'+v+'-setup.exe';
-export function selectBeta(rows,current){
- requireOk(current==='fresh'||beta(current),'Expected fresh or an installed beta version');
- const versions=rows.map(betaVersion).filter(Boolean).sort(versionOrder);
- requireOk(new Set(versions).size===versions.length,'Duplicate release');
- if(current==='fresh')return versions.at(-1)??null;
- requireOk(versions.includes(current),'Installed version missing from release history. Check the upgrade path.');
- return versions.find(v=>versionOrder(v,current)>0)??null;
-}
 function readDelivery(dir,version,trust){
  requireOk(beta(version),'Invalid beta');
  const read=(name,max)=>{const file=path.join(dir,name),s=fs.lstatSync(file);requireOk(s.isFile()&&s.nlink===1&&s.size>0&&s.size<=max,'Invalid metadata');return fs.readFileSync(file);};
@@ -39,12 +29,9 @@ function readDelivery(dir,version,trust){
  const rows=[i,...[[manifest,manifestBytes],[signature,sig]].map(([name,b])=>({path:name,bytes:b.length,sha256:digest(b)}))];
  return {m,i,rows};
 }
-function exactAssets(remote,rows){
- return Array.isArray(remote)&&remote.length===rows.length&&rows.every(r=>
-  remote.some(a=>a.name===r.path&&a.state==='uploaded'&&a.size===r.bytes&&a.digest==='sha256:'+r.sha256));
-}
 async function verifyLocal(dir,version,{m,i,rows},includeMaps){
  const assets=[rows[0],...(includeMaps?m.desktop.geography?.parts??[]:[]),...rows.slice(1)];
+ assets.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
  await checkTree(dir,assets);
  const fd=fs.openSync(path.join(dir,i.path),'r');
  try{const b=Buffer.alloc(2);fs.readSync(fd,b);requireOk(b.toString()==='MZ','Invalid installer');}finally{fs.closeSync(fd);}
@@ -82,7 +69,19 @@ export async function runTeamBeta({mode,current,dir,trust,run=gh,appData=process
  const delivery=readDelivery(dir,next,trust);
  const geography=delivery.m.desktop.geography;
  const parts=geography?.parts??[];
- requireOk(exactAssets(release.assets,[...delivery.rows,...parts]),'Unexpected release inventory or digest');
+ const extra=[];
+ if(release.assets.some(a=>a.name==='desktop-index.json')){
+  const indexNames=['desktop-index.json','desktop-index.sig'];
+  requireOk(indexNames.every(n=>release.assets.some(a=>a.name===n&&a.size>0&&a.size<=(n.endsWith('.sig')?64:262144))),'Invalid desktop metadata');
+  fetchFiles(indexNames);
+  const bytes=indexNames.map(n=>fs.readFileSync(path.join(dir,n)));
+  const index=verifyIndex(bytes[0],bytes[1],tagFor(next),trust.publicKey);
+  const win=index.installers['win32-x64'];
+  requireOk(index.commit===delivery.m.sourceCommit&&win.sha256===delivery.i.sha256&&win.bytes===delivery.i.bytes,'Cross-release index');
+  for(const [key,r] of Object.entries(index.installers))if(key!=='win32-x64')extra.push({path:r.name,bytes:r.bytes,sha256:r.sha256});
+  for(const [i,name] of indexNames.entries())delivery.rows.push({path:name,bytes:bytes[i].length,sha256:digest(bytes[i])});
+ }
+ requireOk(exactAssets(release.assets,[...delivery.rows,...parts,...extra]),'Unexpected release inventory or digest');
  const includeMaps=!!geography&&(current==='fresh'||!await cachedGeography(geography,appData));
  if(includeMaps)fetchFiles(parts.map(r=>r.path));
  const verified=await verifyLocal(dir,next,delivery,includeMaps);

@@ -17,9 +17,10 @@ internal static class VerifyInstall {
     static readonly string Target=Path.Combine(Parent,InstallName);
     static readonly string Stage=Path.Combine(Parent,__STAGE__);
     static readonly string BackupName=__BACKUP__;
-    static readonly string Backup=BackupName==null?null:Path.Combine(Parent,BackupName);
+    static string Backup=BackupName==null?null:Path.Combine(Parent,BackupName);
     static readonly string Failed=Path.Combine(Parent,__FAILED__);
-    static readonly string Version=__VERSION__, OldVersion=__OLD_VERSION__;
+    static readonly string Version=__VERSION__;
+    static string OldVersion=__OLD_VERSION__;
     static readonly string Profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),__PROFILE__);
     static readonly string GeoCache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"erafield-geography-cache");
     static readonly string GeoVersion=Path.Combine(GeoCache,__GEO_VERSION__);
@@ -28,11 +29,45 @@ internal static class VerifyInstall {
         public readonly string Rel,Hash; public readonly long Bytes;
         public Entry(string r,long b,string h){Rel=r;Bytes=b;Hash=h;}
     }
-    static readonly Entry[] Old={__OLD__};
+    static Entry[] Old={__OLD__};
     static readonly Entry[] New={__NEW__};
     static readonly Entry[] Geography={__GEO__};
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool CreateDirectoryW(string path,IntPtr securityAttributes);
+    // One command per process. Report only a fixed category to Setup, never
+    // paths, registry contents or exception strings from the local machine.
+    enum Refusal {
+        Unknown=2,
+        Running=10,
+        Workspace=11,
+        Registration=12,
+        Files=13,
+        Profile=14,
+        Cache=15,
+        Parts=16,
+        Storage=17,
+        MapDigest=18,
+        Location=19,
+        Current=20,
+        DiskFull=21
+    }
+    static Refusal check=Refusal.Unknown;
+    static int RefusalCode(Exception error){
+        if(error is IOException && (error.HResult==unchecked((int)0x80070070) || error.HResult==unchecked((int)0x80070027)))
+            return (int)Refusal.DiskFull;
+        // A completed upgrade retains its predecessor backup. Diagnose a
+        // repeated attempt only after the current registration AND image pass.
+        if(check==Refusal.Workspace || check==Refusal.Registration){
+            try{
+                Registration(Version);
+                Check(Target,New,true);
+                return (int)Refusal.Current;
+            }catch(IOException){}
+            catch(UnauthorizedAccessException){}
+            catch(System.Security.SecurityException){}
+        }
+        return (int)check;
+    }
     static void Require(bool ok,string message){if(!ok)throw new IOException(message);}
     static bool Same(string a,string b){return String.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
     static bool Absent(string p){
@@ -160,10 +195,12 @@ internal static class VerifyInstall {
         }
     }
     static void PrepareMaps(string folder,bool install){
+        check=Refusal.Parts;
         Require(InstallName=="erafield-beta"&&folder!=null&&Path.IsPathRooted(folder)&&Same(Path.GetFullPath(folder),folder),"Missing verified geography");
         Chain(folder);
         foreach(var e in Geography)ReadParts(folder,e,null);
         if(!install)return;
+        check=Refusal.Storage;
         Chain(Path.GetDirectoryName(GeoCache));
         if(Absent(GeoCache)){
             Require(CreateDirectoryW(GeoCache,IntPtr.Zero),"Cache creation refused");
@@ -183,6 +220,7 @@ internal static class VerifyInstall {
             using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))ReadParts(folder,e,output);
         }
         // Verify all compiled-in paths, sizes and full hashes before exposing a cache.
+        check=Refusal.MapDigest;
         Check(stage,Geography,false);
         CheckCacheRoot();Directory.Move(stage,GeoVersion);
         Check(GeoVersion,Geography,false);
@@ -192,6 +230,7 @@ internal static class VerifyInstall {
         // Only Apply may exclusively create an
         // absent private channel parent, after verifying the cache and stage.
         string parent=Path.GetDirectoryName(Profile);
+        check=Refusal.Profile;
         if(!Absent(parent))CheckProfileParent(parent);
         else Chain(Path.GetDirectoryName(parent));
         if(!Absent(Profile)){
@@ -200,6 +239,7 @@ internal static class VerifyInstall {
             var a=File.GetAttributes(marker);
             Require((a&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Missing or linked owned profile marker");
         }
+        check=Refusal.Cache;
         if(!Absent(GeoCache)){
             CheckCacheRoot();
             if(!Absent(GeoVersion)){Check(GeoVersion,Geography,false);return;}
@@ -211,20 +251,38 @@ internal static class VerifyInstall {
         }
         PrepareMaps(folder,install);
     }
+    static void SelectPredecessor(){
+        check=Refusal.Registration;
+        using(var key=Registry.CurrentUser.OpenSubKey(RegistryKey)){
+            if(key==null)return;
+            string registered=key.GetValue("DisplayVersion","") as string;
+            SelectVersion(registered);
+        }
+    }
+    static void SelectVersion(string registered){
+        if(registered==OldVersion)return;
+        __SELECT_PREDECESSOR__
+    }
     static bool Existing(){
+        check=Refusal.Registration;
         if(Absent(Target)){Registration(null);return false;}
         Require(OldVersion!=null&&Backup!=null,"No reviewed upgrade predecessor for existing installation");
         Registration(OldVersion);
+        check=Refusal.Files;
         Check(Target,Old,false);
         return true;
     }
     static void Preflight(bool staged,string folder=null,bool install=false){
+        check=Refusal.Running;
         Closed();
+        check=Refusal.Location;
         if(Absent(Parent)){
             Chain(Path.GetDirectoryName(Parent));
             if(install)Require(CreateDirectoryW(Parent,IntPtr.Zero),"Programs directory creation refused");
         }
         if(!Absent(Parent))Chain(Parent);
+        SelectPredecessor();
+        check=Refusal.Workspace;
         Require(Absent(Backup)&&Absent(Failed),"Prior upgrade workspace exists; preserve and inspect");
         // Each channel now has a distinct profile; concurrent play still uses one fixed port.
         if(staged)Check(Stage,New,true);
@@ -233,6 +291,7 @@ internal static class VerifyInstall {
     }
     static void Begin(string folder){
         Preflight(false,folder,true);
+        check=Refusal.Location;
         Require(CreateDirectoryW(Stage,IntPtr.Zero),"Stage directory creation refused");
         Chain(Stage);
     }
@@ -253,8 +312,31 @@ internal static class VerifyInstall {
             throw;
         }
     }
+    // Only the fixed, verified backup used in this upgrade is eligible.
+    // Unknown or edited files are always preserved for manual recovery.
+    static void RollbackRegistration(string previous){
+        Closed();
+        SelectVersion(previous);
+        Require(Backup!=null&&OldVersion==previous&&Absent(Failed),"Unknown rollback target");
+        Check(Backup,Old,false);
+        Check(Target,New,true);
+        using(var key=Registry.CurrentUser.OpenSubKey(RegistryKey,true)){
+            Require(key!=null&&Same(key.GetValue("InstallLocation","") as string,Target),"Registration changed");
+            string version=key.GetValue("DisplayVersion","") as string;
+            Require(version==Version||version==OldVersion,"Foreign registration");
+            Directory.Move(Target,Failed);
+            try{Directory.Move(Backup,Target);}
+            catch{if(Absent(Target))Directory.Move(Failed,Target);throw;}
+            key.SetValue("DisplayVersion",OldVersion,RegistryValueKind.String);
+        }
+        Check(Target,Old,false);
+        Registration(OldVersion);
+    }
     static int Main(string[] args){
         try{
+            if(args.Length==3&&args[0]=="rollback"&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target)){
+                RollbackRegistration(args[2]);return 0;
+            }
             bool parts=args.Length==3&&InstallName=="erafield-beta"&&(args[0]=="preflight"||args[0]=="begin");
             string folder=parts?args[2]:null;
             Require((args.Length==2||parts)&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target),"Incorrect fixed target");
@@ -266,6 +348,9 @@ internal static class VerifyInstall {
                 case "uninstall": Closed();Registration(Version);Check(Target,New,true);return 0;
                 default:return 3;
             }
-        }catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}
+        }catch(Exception e){
+            Console.Error.WriteLine(e.Message);
+            return args.Length>0&&(args[0]=="preflight"||args[0]=="begin")?RefusalCode(e):2;
+        }
     }
 }

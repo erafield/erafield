@@ -52,3 +52,9 @@ export const GAME_BRAND = Object.freeze({...brand,logoUrl:brandBase+brand.logoPa
 
 // Loading is a functional state, not a release-channel identifier.
 export const GAME_LOADING_LOGO_URL = brandBase + stableBrand.logoPath;
+
+export function versionOrder(a,b){
+ const parse=v=>{const x=parseGameVersion(v);if(!x)throw Error("Invalid game version");const [num,pre]=v.split("-"),[major,minor,patch]=num.split(".").map(BigInt),[stage,seq]=pre?pre.split("."):["stable","0"];return [major,minor,patch,BigInt(["alpha","beta","rc","stable"].indexOf(stage)),BigInt(seq)];};
+ const x=parse(a),y=parse(b);
+ for(let i=0;i<x.length;i++){if(x[i]>y[i])return 1;if(x[i]<y[i])return -1;}return 0;
+}

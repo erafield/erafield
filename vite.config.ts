@@ -161,7 +161,9 @@ const transformersRuntimeAliases = [
 // local/desktop app that ships in "Download for Windows".
 export default defineConfig(({ mode }) => {
   const kind = privateRendererKind(mode, process.env)
-  const gameBuild = kind ? createGameBuildIdentity({ platform: kind, build: WEB_BUILD_ID }) : null
+  // An admitted desktop rebuild must reproduce its reviewed build identity.
+  const buildId = kind === 'desktop' ? process.env.ERAFIELD_DESKTOP_BUILD_ID ?? WEB_BUILD_ID : WEB_BUILD_ID
+  const gameBuild = kind ? createGameBuildIdentity({ platform: kind, build: buildId }) : null
   return ({
   define: {
     'import.meta.env.VITE_ERAFIELD_BUILD_IDENTITY': JSON.stringify(gameBuild),

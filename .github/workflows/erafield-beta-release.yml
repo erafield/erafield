@@ -1,106 +1,98 @@
-# Independent release channel validation. No game publication or deployment.
-name: erafield Beta Release
-
+name: Desktop beta installers
 on:
   workflow_dispatch:
     inputs:
-      reviewed_commit:
-        description: "Exact reviewed commit SHA (40 lowercase hexadecimal characters)"
-        type: string
+      publish:
+        type: boolean
+        description: Publish a verified private prerelease (clear to build installers only)
+        default: false
         required: true
-      target:
-        description: "Compile-only validation or check release prerequisites (no publishing)"
-        type: choice
-        required: true
-        default: validate
-        options:
-          - validate
-          - release-readiness
-
 permissions:
   contents: read
-
 concurrency:
   group: erafield-beta-release
   cancel-in-progress: false
 
 jobs:
-  validate:
+  test:
     if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
-      - name: Require exact reviewed beta revision
+      - name: Require beta
         shell: pwsh
-        env:
-          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
-        run: |
-          if ($env:GITHUB_REF -cne 'refs/heads/beta') { throw 'Wrong release branch. Select beta.' }
-          if ($env:REVIEWED_COMMIT -cnotmatch '^[0-9a-f]{40}$' -or $env:REVIEWED_COMMIT -cne $env:GITHUB_SHA) { throw 'Reviewed commit does not match dispatched revision.' }
-
-      - name: Checkout exact dispatched source
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        run: if ($env:GITHUB_REF -cne 'refs/heads/beta') { throw 'Select beta' }
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Require independent release tooling
-        shell: pwsh
-        run: |
-          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Checkout revision mismatch.' }
-          foreach ($file in @('scripts/erafield-compile-desktop.mjs','scripts/erafield-package.mjs','server/erafieldPackagePreparation.test.js')) {
-            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Independent release tooling missing: $file. Converge reviewed beta source first." }
-          }
-
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+      - run: npm run test:beta
+      - run: node scripts/erafield-compile-desktop.mjs
 
-      - name: Verify the reviewed package channel
-        run: node --input-type=module -e "import {readGameVersion} from './scripts/erafield-version.mjs'; if (readGameVersion().channel !== 'beta') throw Error('Wrong release channel')"
-
-      - name: Validate release safeguards
-        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js
-
-      - name: Check release prerequisites (no packaging)
-        if: inputs.target == 'release-readiness'
-        shell: pwsh
-        run: |
-          node scripts/erafield-release-preflight.mjs
-          if ($LASTEXITCODE -ne 0) { throw 'Release preflight blocked.' }
-          node scripts/erafield-package.mjs --check
-          if ($LASTEXITCODE -ne 0) { throw 'Installer prerequisites blocked.' }
-          throw 'Release publication is not configured. Separate reviewed release implementation and authorization required.'
-
-      - name: Install locked dependencies for compile-only validation
-        if: inputs.target == 'validate'
-        run: npm ci --no-audit --no-fund --ignore-scripts
-
-      - name: Compile independent renderer in memory
-        if: inputs.target == 'validate'
-        shell: pwsh
-        run: |
-          $lines = @(node scripts/erafield-compile-desktop.mjs)
-          if ($LASTEXITCODE -ne 0) { throw 'Private renderer compilation failed' }
-          $lines | Write-Output
-          $receipt = $lines[-1] | ConvertFrom-Json
-          if ($receipt.mode -ne 'compile-only' -or $receipt.entries -lt 1 -or $receipt.runtimeAccepted -ne $false -or $receipt.fullSuiteRun -ne $false) { throw 'Invalid compilation receipt' }
-          @{
-            channel = 'beta'
-            source = $env:GITHUB_SHA
-            mode = 'compile-only'
-            entries = $receipt.entries
-            runtimeAccepted = $false
-            fullSuiteRun = $false
-            published = $false
-          } | ConvertTo-Json | Set-Content -Encoding utf8 erafield-build-receipt.json
-
-      - name: Upload compilation receipt (not a runnable game)
-        if: inputs.target == 'validate'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+  build:
+    needs: test
+    if: github.ref == 'refs/heads/beta'
+    environment: beta-build
+    env:
+      ERAFIELD_UPDATE_CLIENT_ID: ${{ vars.ERAFIELD_UPDATE_CLIENT_ID }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [win32-x64, darwin-arm64, linux-x64]
+    runs-on: [self-hosted, erafield-beta, "${{ matrix.target }}"]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          name: erafield-beta-compilation-receipt
-          path: erafield-build-receipt.json
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+      - run: node scripts/erafield-native-beta.mjs prepare ${{ matrix.target }}
+      - run: npm run test:beta:assets
+      - run: node scripts/erafield-native-beta.mjs build ${{ matrix.target }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: erafield-beta-${{ matrix.target }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/erafield-out/
           if-no-files-found: error
           retention-days: 3
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: inputs.publish && github.ref == 'refs/heads/beta' && github.event.repository.private == true
+    permissions:
+      contents: write
+    environment: beta-publish
+    runs-on: [self-hosted, erafield-beta, release-authority]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: erafield-beta-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/erafield-matrix
+      - name: Verify native receipts and sign the release
+        run: node scripts/erafield-publish-beta.mjs prepare
+      - name: Verify uploads before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/erafield-publish-beta.mjs publish

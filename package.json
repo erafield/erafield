@@ -2,7 +2,7 @@
   "name": "erafield",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "erafieldChannel": "beta",
   "type": "module",
   "engines": {
@@ -22,6 +22,8 @@
     "preview": "node scripts/erafield-legacy-command.mjs",
     "preview:web": "node scripts/erafield-web-preview.mjs --serve",
     "preview:site": "node scripts/erafield-legacy-command.mjs",
+    "test:beta:assets": "node --test server/erafieldModernDay2026Seed.test.js server/erafieldPayloadStage.test.js",
+    "test:beta": "node scripts/erafield-beta-tests.mjs",
     "test": "node --test \"server/**/*.test.js\" \"src/**/*.test.js\"",
     "electron": "electron .",
     "dist:win": "node scripts/erafield-package.mjs --win",

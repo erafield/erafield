@@ -33,6 +33,9 @@ jobs:
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
       - run: npm run test:beta
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - run: node scripts/erafield-compile-desktop.mjs
 
   build:
@@ -60,6 +63,9 @@ jobs:
       - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
       - run: node scripts/erafield-native-beta.mjs prepare ${{ matrix.target }}
       - run: npm run test:beta:assets
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - run: node scripts/erafield-native-beta.mjs build ${{ matrix.target }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

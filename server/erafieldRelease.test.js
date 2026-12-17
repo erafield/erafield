@@ -169,6 +169,14 @@ test("beta PRs cannot reach a release runner or obtain write privileges",()=>{
   assert.match(wf,/publish:\n {4}needs: build\n {4}if: inputs\.publish && github\.ref == 'refs\/heads\/beta'/);
   assert.equal(wf.match(/contents: write/g)?.length,1);
   assert.ok(wf.indexOf("contents: write")>wf.indexOf("needs: build"));
+  // The hosted Windows account can expose an 8.3 alias through TEMP or TMP.
+  for (const [workflow, count] of [[pr, 1], [wf, 2]]) {
+    const steps = workflow.split(/^ {6}- /m).filter(step => step.startsWith("run: npm run test:beta"));
+    assert.equal(steps.length, count);
+    for (const step of steps) {
+      assert.match(step, /^ {8}env:\n {10}TEMP: \$\{\{ runner\.temp \}\}\n {10}TMP: \$\{\{ runner\.temp \}\}$/m);
+    }
+  }
   for(const text of [wf,pr]){
     assert.doesNotMatch(text,/uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
     assert.equal(text.match(/actions\/checkout@/g).length,text.match(/persist-credentials: false/g).length);

@@ -12,10 +12,12 @@ The workflow depends on approval and signing infrastructure. A merge alone canno
 
 ## Test scope
 
-- `npm run test:beta` runs the core regressions, including game state, saves, turn handling, release policy, installer security, account boundaries and updater behavior. The process has a three-minute test budget, 100-file ceiling and 1,000-test ceiling. Budget breaches fail the job. No selection is truncated.
+- `npm run test:beta` runs the core regressions, including game state, saves, turn handling, release policy, installer security, account boundaries and updater behavior. The runner executes the entire selection and fails if Node reports more than 1,000 tests. It has no separate elapsed-time or file-count cutoff. The Actions job timeout still applies to the whole job.
 - Pull requests to beta also include changed test files and directly named companion tests in server, src and electron. Renamed or indirectly affected logic may require an explicit additional case. Hosted PR jobs have read-only checkout and no signing environment.
 - `npm run test:beta:assets` runs the seed and payload integration tests on each provisioned host. Source-only machines do not contain the four held map inputs.
-- `npm test` retains the historical server and src suite. The shipped translations are below the historical 90% coverage goal. The short check exercises current catalog extraction, existing translation counts and placeholders. It does not certify language completeness. Live relay and private-runtime tests still need explicit isolated QA inputs.
+- `npm test` runs the historical server and src suite without the beta test cap. The **Weekly beta regression tests** workflow on main checks out beta every Sunday at 05:17 Europe/Riga. You can also start it manually from main. Its result is independent of installer builds.
+
+Hosted runs lack the four licensed map inputs. Shipped translations also fall below the historical 90% coverage goal. The short check exercises extraction, translation counts and placeholders. Live relay and private-runtime tests need separate isolated QA inputs.
 
 ## One-time infrastructure
 

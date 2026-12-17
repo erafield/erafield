@@ -24,4 +24,7 @@ jobs:
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
       - run: npm run test:beta -- ${{ github.event.pull_request.base.sha }}
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - run: node scripts/erafield-compile-desktop.mjs

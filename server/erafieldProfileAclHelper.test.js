@@ -38,6 +38,22 @@ if($q.extra){
   const root=path.join(tmp,"erafield-private-desktop"),community=path.join(root,"community"),journalRoot=path.join(community,"journal"),vault=path.join(community,"remembered-session.bin");
   for(const p of [journalRoot,path.join(root,"server","data"),path.join(root,"chromium")])fs.mkdirSync(p,{recursive:true});
   for(const p of [path.join(root,".erafield-profile.json"),path.join(community,"profile.json"),vault])fs.writeFileSync(p,"fixture");
+  // An elevated runner may assign its Administrators group as the default
+  // owner. Model a per-user install on the fresh fixture before checking it.
+  const ownerSetup=String.raw`
+$ErrorActionPreference='Stop'
+$root=[Console]::In.ReadToEnd()
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+Get-ChildItem -LiteralPath $root -Force -Recurse | ForEach-Object {
+ if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected fixture link' }
+ $acl=$_.GetAccessControl([Security.AccessControl.AccessControlSections]::Owner)
+ if (-not $sid.Equals($acl.GetOwner([Security.Principal.SecurityIdentifier]))) {
+  $acl.SetOwner($sid)
+  $_.SetAccessControl($acl)
+ }
+}
+`;
+  realExec(ps,["-NoLogo","-NoProfile","-NonInteractive","-EncodedCommand",Buffer.from(ownerSetup,"utf16le").toString("base64")],{input:tmp,timeout:10000,windowsHide:true});
   assert.equal(verifier.preflight(),true);
   assert.equal(verifier.assertPrivateAcl({root,community,journalRoot}),true);
   assert.equal(verifier.assertPrivateFile(vault),true);

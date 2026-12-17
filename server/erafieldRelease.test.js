@@ -147,7 +147,7 @@ test("stable release checks are manual, exact-ref-bound and nonpublishing", () =
 test("beta dispatch on main offers the same switch but cannot build or publish",()=>{
  const text=read(".github/workflows/erafield-beta-release.yml");
  assert.match(text,/^name: Desktop beta installers\non:\n  workflow_dispatch:/);
- assert.match(text,/options:\n +- windows-draft\n +- all-platforms\n +default: windows-draft/);
+ assert.match(text,/options:\n +- all-platforms\n +- windows-draft\n +default: all-platforms/);
  assert.match(text,/publish:\n        type: boolean/);
  assert.match(text,/default: false/);
  assert.match(text,/Select the beta branch/);

@@ -6,13 +6,13 @@ on:
         description: Installer source
         type: choice
         options:
-          - windows-draft
           - all-platforms
-        default: windows-draft
+          - windows-draft
+        default: all-platforms
         required: true
       publish:
         type: boolean
-        description: Publish the verified private prerelease (clear to verify the Windows draft or build all platforms only)
+        description: Publish verified private beta (leave clear for tests and artifacts only)
         default: false
         required: true
 permissions:

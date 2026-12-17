@@ -195,8 +195,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/desktop/smoke.mjs
-      - if: runner.os != 'Linux'
+      - if: runner.os == 'macOS'
         run: node scripts/desktop/smoke.mjs
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/desktop/windows-owner.ps1
+          node scripts/desktop/smoke.mjs
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: verified-${{ matrix.target }}-${{ matrix.start }}

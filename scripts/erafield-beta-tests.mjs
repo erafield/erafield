@@ -9,6 +9,7 @@ const core=[
  "src/runtime/native/fileSave.test.js","src/Editor/playerCountryAfterSave.test.js",
  "src/runtime/turnCommit.test.js","src/runtime/gameState.turnCommitSwitch.test.js",
  "src/runtime/nationalTreasuryTurn.test.js","src/Game/AI/turnOrdering.test.js",
+ "src/Game/AI/orderOutcomes.test.js","src/Game/GameUI/overdueOrders.test.js",
  "src/Game/AI/playerTurnFailures.test.js","src/Game/AI/heldTurnReplay.test.js",
  "src/Game/Map/unitsController.turnLock.test.js"
 ];

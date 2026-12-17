@@ -60,8 +60,10 @@ const NEW_UPDATES = [
     channel: "beta",
     banners: [
       {
-        title: "Easier Windows setup",
+        title: "Orders and Windows setup",
         items: [
+          "An unsupported government change no longer makes the game repeat orders already answered in a strategy update.",
+          "The Orders Register explains why an order stayed queued.",
           "Choose a folder for the Windows beta. Your saves and settings stay in your profile.",
           "Setup downloads missing maps from GitHub and reuses verified maps.",
           "If the download stops, reopen Setup to resume it.",

@@ -40,3 +40,20 @@ export const refusedOrdersOf = (world) => {
 // For a useRuntimeState selector: a string, so the panel renders again only
 // when the reasons themselves change.
 export const refusedOrdersKey = (world) => JSON.stringify(refusedOrdersOf(world));
+
+// Use retained event IDs from this skip only. Old saves also have the
+// incomplete flag, even though they lack finer-grained admission evidence.
+export const latestSkipIdsKey = world => JSON.stringify(newestSkip(world)?.eventIds ?? []);
+export const incompleteOrderEventsKey = (events, ids) => {
+  const latest = new Set(ids);
+  const titles = Object.create(null);
+  if (latest.size && Array.isArray(events)) {
+    for (const event of events) {
+      if (!latest.has(event?.id) || event.politicalOutcomeIncomplete !== true) continue;
+      for (const id of Array.isArray(event.impacts?.actionIds) ? event.impacts.actionIds : []) {
+        if (clean(id)) titles[clean(id)] ??= clean(event.title);
+      }
+    }
+  }
+  return JSON.stringify(titles);
+};

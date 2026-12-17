@@ -33,6 +33,7 @@ const opsOf = event=>list(event?.impacts?.politicalActorOps);
 export const resetPoliticalOutcomeAnnotations=(events,preflightRefusals)=>{
   for(const event of list(events)){
     if(!event)continue;
+    delete event.orderClaimEvidence;
     if(preflightRefusals?.has(event.id))event.politicalOutcomeIncomplete=true;
     else delete event.politicalOutcomeIncomplete;
   }

@@ -124,6 +124,7 @@ const state = () => ({
     {
       id: "e1", date: "2014-03-30", title: "Russia moves troops toward Estonia", description: "Columns roll west.",
       importance: "major", kind: "world", playerRelated: true, storylineIds: ["story-1"],
+      orderClaimEvidence: { polityKey: RUSSIA, actionIds: ["order-ru-1", "order-lv-1"] },
       agency: { principal: RUSSIA, principalKind: "polity", sovereignPolity: RUSSIA, authority: "player-order", authorityRef: "order-ru-1", sovereignActors: [{ polity: RUSSIA, authority: "player-order", authorityRef: "order-ru-1" }] },
       impacts: {
         actionIds: ["order-ru-1"],
@@ -264,6 +265,7 @@ test("each player sees all of its own, as single player shows it", () => {
   assert.equal(ru.world.puppets[0].loyalty, 37, "the overlord knows its puppet's loyalty");
   assert.deepEqual(ru.world.reports.map((report) => report.id).sort(), ["rep-lv", "rep-public", "rep-ru"]);
   assert.deepEqual(ru.events[0].impacts.actionIds, ["order-ru-1"]);
+  assert.equal(ru.events[0].orderClaimEvidence, undefined, "host settlement evidence stays private");
   assert.equal(ru.events[0].impacts.unitOps.length, 1, "its own march order");
   assert.equal(ru.events[0].playerRelated, true);
 

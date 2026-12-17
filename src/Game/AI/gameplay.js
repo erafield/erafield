@@ -156,6 +156,7 @@ import {
   validatePoliticalImpactCompleteness,
 } from "./politicalImpactCompleteness.js";
 import {POLITICAL_CLAIM_WIRE_EFFECTS} from "./politicalClaimWire.js";
+import {annotateOrderClaim,orderDiagnostics} from "./orderOutcomes.js";
 import {buildTimelineConsequencePlan,runTimelineConsequenceCorrection,timelineConsequenceCorrectionTool,recoverPoliticalEventConcerns,resetPoliticalOutcomeAnnotations} from "./timelineConsequenceCorrection.js";
 import {recoverExactScriptedSlots,buildScriptedSlotBindingPlan,deduplicateAuthoredSlotEffects} from "./scriptedEventSlots.js";
 import {
@@ -8206,8 +8207,9 @@ export const validateGeneratedWorldChanges = async (candidate, world, {
   if(gracefulTimeline){
     for(const issue of politicalIssues){
       const event=candidate.events?.[issue.index];
+      annotateOrderClaim(event,issue,politicalClaimContext,Boolean(event && scriptedBeats.some(beat=>beatIsWritten(beat,[event]))));
       if(event)event.politicalOutcomeIncomplete=true;
-      noteReceipt(receipt,"withheld",issue.message,receiptPlayerNote("politicalRefused",{},issue.title));
+      noteReceipt(receipt,"withheld",issue.message,receiptPlayerNote(event?.orderClaimEvidence?"governmentClaimOnly":"politicalRefused",{},issue.title));
     }
   }else{
     if (politicalIssues.length && strict) return politicalIssues[0].message;
@@ -9519,12 +9521,18 @@ const applySimulationResult = async ({
   // actionIds once should not leave a player's queue growing quietly.
   const carriedOrders = playerActionsFor(nextActions,baseGame,baseWorld).filter((action) => action.status === "planned" && action.overdue === true).length;
   if (carriedOrders) {
-    noteReceipt(
+    const reasons = orderDiagnostics(playerActionsFor(nextActions,baseGame,baseWorld), freshEvents, filedEvents);
+    logDebugEvent("turn","Orders still queued after settlement",reasons,{problem:true});
+    if (reasons.political) noteReceipt(receipt,"short",
+      `${reasons.political} queued order(s) have an event with an incomplete political outcome. Only the outstanding changes remain due. Preserve all accepted consequences.`,
+      countedNote(reasons.political,"incompleteOrderOne","incompleteOrderMany"));
+    const unanswered = carriedOrders - reasons.political;
+    if (unanswered) noteReceipt(
       receipt,
       "short",
-      `${carriedOrders} of the player's queued order${carriedOrders === 1 ? " was" : "s were"} left without an outcome and ${carriedOrders === 1 ? "is" : "are"} carried over as overdue. `
+      `${unanswered} of the player's queued order${unanswered === 1 ? " was" : "s were"} left without an outcome and ${unanswered === 1 ? "is" : "are"} carried over as overdue. `
         + "Answer each of them this period, in an event that lists that order's id in impacts.actionIds and completes its outstanding consequences. Do not replay changes already recorded in canonical state. An event that tells the story without naming the id does not resolve it.",
-      countedNote(carriedOrders, "overdueOrdersOne", "overdueOrdersMany"),
+      countedNote(unanswered, "overdueOrdersOne", "overdueOrdersMany"),
     );
   }
   // "Stop when my events fail" (AI/playerTurnFailures.js): the player's refused
@@ -18938,6 +18946,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               },
             });
             if(correction.attempted){
+              if(correction.error)logDebugEvent("turn","Timeline correction failed. Retained events still require native validation.",undefined,{problem:true});
               if(correction.applied)noteReceipt(draft,"adjusted","Recovered coherent political consequences for "+correction.applied+" event(s).");
               if(correction.fiscalApplied)noteReceipt(draft,"adjusted","Recovered source-bound fiscal consequences for "+correction.fiscalApplied+" event(s).");
               for(const adjustment of correction.bindings||[])noteReceipt(draft,"adjusted",adjustment.event+": "+adjustment.reason);

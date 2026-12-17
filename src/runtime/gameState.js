@@ -3862,6 +3862,11 @@ export const normalizeEventEntry = (entry, index = 0) => {
     ...(fiscalIncomplete ? {fiscalEffectIncomplete:true} : {}),
     // Native admission evidence, not an AI-writable political record.
     ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
+    ...(entry.politicalOutcomeIncomplete === true && typeof entry.orderClaimEvidence?.polityKey === "string" &&
+      Array.isArray(entry.orderClaimEvidence.actionIds) ? {orderClaimEvidence:{
+        polityKey:entry.orderClaimEvidence.polityKey,
+        actionIds:normalizeActionParticipants(entry.orderClaimEvidence.actionIds),
+      }} : {}),
     agency: normalizeEventAgency(entry.agency),
     importance: normalizeOptionalString(entry.importance) || "minor",
     kind: normalizeRenamedKind(entry.kind) || "world",

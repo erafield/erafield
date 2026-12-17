@@ -50,7 +50,9 @@ if(windows){
  const profile=profiles.profilePaths(appData);
  const verifier=acl.createWindowsProfileAclVerifier({appData,rememberedSession:true,
   helperFile:join(root,"resources/erafield-connected-admission/verify-profile-acl.exe")});
- assert(verifier.preflight(),"Setup did not leave an admissible Windows profile");
+ const preflight=verifier.preflightReport();
+ console.log("Windows profile preflight",preflight.reason,"attempt",preflight.attempt);
+ assert(preflight.ok,"Setup did not leave an admissible Windows profile: "+preflight.reason);
  checkProfile=()=>assert(fs.existsSync(profile.marker)&&verifier.preflight(),"Launched Windows profile failed ownership checks");
  diagnose=()=>{
   if(!verifier.preflight())return "Windows profile ACL rejected";

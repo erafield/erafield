@@ -35,6 +35,46 @@ if($q.extra){
   const verifier=createWindowsProfileAclVerifier({appData:tmp,rememberedSession:true});
   assert.equal(verifier.preflight(),false);
   acl();
+  // Inject only startup faults. Success must come from the real pinned helper.
+  const calls=[];
+  const timeout=()=>{throw Object.assign(Error("sensitive path"),{code:"ETIMEDOUT"});};
+  const probe=(fault,check)=>{
+   calls.length=0;
+   cp.execFileSync=(...args)=>{
+    calls.push(args);
+    return calls.length===1?fault():realExec(...args);
+   };
+   try{check();}finally{cp.execFileSync=realExec;}
+  };
+  probe(timeout,()=>{
+   assert.deepEqual(verifier.preflightReport(),{ok:true,reason:"verified",attempt:2});
+   assert.equal(calls.length,2);
+   assert.equal(calls[0][2].timeout,4000);
+   assert.deepEqual(calls[0],calls[1]);
+   assert.equal(verifier.matchesInvocation(...calls[1]),true);
+  });
+  for(const [fault,reason] of [
+   [()=>{throw Object.assign(Error("sensitive path"),{status:2});},"helper-rejected"],
+   [()=>{throw Object.assign(Error("sensitive path"),{code:"EACCES"});},"inspection-error"],
+   [()=>"ERAFIELD_PRIVATE_ACL_OK extra","verification-failed"]
+  ])probe(fault,()=>{
+   assert.deepEqual(verifier.preflightReport(),{ok:false,reason,attempt:1});
+   assert.equal(calls.length,1);
+  });
+  let attempts=0;
+  try{
+   cp.execFileSync=()=>{attempts++;timeout();};
+   assert.deepEqual(verifier.preflightReport(),{ok:false,reason:"helper-timeout",attempt:2});
+   assert.equal(attempts,2);
+  }finally{cp.execFileSync=realExec;}
+  const altered=path.join(tmp,"altered.exe");
+  fs.copyFileSync(helper,altered);
+  const changed=createWindowsProfileAclVerifier({appData:tmp,helperFile:altered});
+  probe(()=>{fs.appendFileSync(altered,"changed");timeout();},()=>{
+   assert.equal(changed.preflight(),false);
+   assert.equal(calls.length,1);
+  });
+  fs.unlinkSync(altered);
   const root=path.join(tmp,"erafield-private-desktop"),community=path.join(root,"community"),journalRoot=path.join(community,"journal"),vault=path.join(community,"remembered-session.bin");
   for(const p of [journalRoot,path.join(root,"server","data"),path.join(root,"chromium")])fs.mkdirSync(p,{recursive:true});
   for(const p of [path.join(root,".erafield-profile.json"),path.join(community,"profile.json"),vault])fs.writeFileSync(p,"fixture");
@@ -57,6 +97,10 @@ Get-ChildItem -LiteralPath $root -Force -Recurse | ForEach-Object {
   assert.equal(verifier.preflight(),true);
   assert.equal(verifier.assertPrivateAcl({root,community,journalRoot}),true);
   assert.equal(verifier.assertPrivateFile(vault),true);
+  probe(timeout,()=>{
+   assert.equal(verifier.preflight(),false);
+   assert.equal(calls.length,1);
+  });
   let invocation;
   cp.execFileSync=(...args)=>{invocation=args;return realExec(...args);};
   assert.equal(verifier.preflight(),true);

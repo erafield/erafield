@@ -28,15 +28,13 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
     try{return file===exe&&verifiedHelper()&&isDeepStrictEqual(offeredArgs,args())&&isDeepStrictEqual(offeredOptions,options(basePaths()));}catch{return false;}
   }
   function inspect(paths) {
-    try {
-      if(posix)return process.getuid()>0&&paths.every(file=>{
-        const stat=fs.lstatSync(file);
-        return stat.uid===process.getuid()&&(stat.mode&0o077)===0;
-      });
-      if(!verifiedHelper())return false;
-      const out=cp.execFileSync(exe,args(),options(paths));
-      return out==="ERAFIELD_PRIVATE_ACL_OK";
-    }catch{return false;}
+    if(posix)return process.getuid()>0&&paths.every(file=>{
+      const stat=fs.lstatSync(file);
+      return stat.uid===process.getuid()&&(stat.mode&0o077)===0;
+    });
+    if(!verifiedHelper())return false;
+    const out=cp.execFileSync(exe,args(),options(paths));
+    return out==="ERAFIELD_PRIVATE_ACL_OK";
   }
   const vaultName=n=>n==="remembered-session.bin"||/^\.remembered-session-[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/i.test(n);
   const preferenceName=n=>n==="remember-preference.json"||/^\.remember-preference-[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.tmp$/i.test(n);
@@ -52,7 +50,26 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
     }
     return paths;
   }
-  const preflight=()=>{try{return inspect(basePaths());}catch{return false;}};
+  // A fresh install can be the first invocation of the helper on this host.
+  // Retry only a timed-out launch, once. Rebuild paths and authenticate the
+  // binary again. A refusal, malformed output or an existing profile is final.
+  function preflightReport(){
+    for(let attempt=1;;attempt++){
+      let paths;
+      try{paths=basePaths();}
+      catch{return {ok:false,reason:"profile-path",attempt};}
+      try{
+        const ok=inspect(paths);
+        return {ok,reason:ok?"verified":"verification-failed",attempt};
+      }catch(error){
+        const timedOut=!posix&&error?.code==="ETIMEDOUT"&&error.status!==2;
+        if(timedOut&&attempt===1&&paths.length===1)continue;
+        const reason=timedOut?"helper-timeout":error?.status===2?"helper-rejected":"inspection-error";
+        return {ok:false,reason,attempt};
+      }
+    }
+  }
+  const preflight=()=>preflightReport().ok;
   const assertPrivateAcl=actual=>{
     try {
       if(actual?.root!==root||actual?.community!==community||actual?.journalRoot!==journalRoot||!fs.existsSync(community))return false;
@@ -60,6 +77,6 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
     }catch{return false;}
   };
   const assertPrivateFile=file=>{try{return rememberedSession&&path.dirname(file)===community&&vaultName(path.basename(file))&&basePaths().includes(canonical(file,false))&&inspect(basePaths());}catch{return false;}};
-  return Object.freeze({preflight,assertPrivateAcl,matchesInvocation:posix?()=>false:matchesInvocation,assertPrivateFile});
+  return Object.freeze({preflight,preflightReport,assertPrivateAcl,matchesInvocation:posix?()=>false:matchesInvocation,assertPrivateFile});
 }
 module.exports={createWindowsProfileAclVerifier};

@@ -33,7 +33,7 @@ function createCommunityShutdown({ app, cleanup, report, timeoutMs = 15000 }) {
   return Object.freeze({ begin, beforeQuit });
 }
 
-function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatalogueTransport = null, accountRuntime = null, communityContent = null, createCommunityLibrary = null, prepareConnectedCommunity = null } = {}) {
+function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot = null, communityCatalogueTransport = null, accountRuntime = null, communityContent = null, createCommunityLibrary = null, prepareConnectedCommunity = null } = {}) {
   const { app, BrowserWindow, dialog, Menu, systemPreferences, nativeImage, ipcMain, session } = require("electron");
 
   const path = require("node:path");
@@ -128,6 +128,7 @@ function runDesktop({ verifyGeography, geographyCacheRoot = null, communityCatal
       attachEditingMenu(win, Menu);
       attachRecovery(win, { app, dialog, log, isQuitting: () => quitting });
       displayMode.attach(win);
+      if(onWindowReady)win.once("show", () => onWindowReady(win));
       win.once("show", () => log("info", "window.shown", "Private game window shown.", displayMode.get()));
       return win;
     } catch (error) {

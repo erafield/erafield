@@ -97,6 +97,12 @@ const fixedSource = [
 // The connected target is a separate, explicitly reviewed *blocked* package.
 export const CONNECTED_PAYLOAD_SOURCE_PATHS = Object.freeze([
   "electron/erafieldConnectedMain.mjs",
+  "electron/erafieldDesktopUpdates.mjs",
+  "electron/erafieldDesktopIndex.mjs",
+  "electron/erafieldUpdateCache.mjs",
+  "electron/erafieldUpdateWorker.mjs",
+  "electron/erafieldGithubUpdates.mjs",
+  "electron/erafieldReleaseVerification.mjs",
   "electron/erafield-connected-launch.json",
   "electron/erafieldConnectedDesktopEntry.mjs",
   "electron/erafieldConnectedRuntimeVerification.mjs",

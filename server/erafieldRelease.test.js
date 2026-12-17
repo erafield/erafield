@@ -11,8 +11,8 @@ const root = new URL("../", import.meta.url);
 const workflowPath = ".github/workflows/erafield-private-release.yml";
 const read = relative => fs.readFileSync(new URL(relative, root), "utf8").replace(/\r\n/g, "\n");
 
-test("only the four explicitly allowlisted manually dispatched erafield workflows are active", () => {
-  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-beta-release.yml", "erafield-deploy-website.yml", "erafield-private-release.yml", "erafield-stable-release.yml"]);
+test("only the reviewed erafield workflow files are active", () => {
+  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-beta-release.yml", "erafield-beta-tests.yml", "erafield-deploy-website.yml", "erafield-private-release.yml", "erafield-stable-release.yml"]);
   const text = read(workflowPath);
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
   assert.match(triggers, /^\non:\n {2}workflow_dispatch:/);
@@ -126,14 +126,14 @@ test("only the explicitly approved standalone landing page can enter the public 
   assert.ok(fs.statSync(new URL("index.html", dir)).size <= 25 * 1024 * 1024);
 });
 
-test("stable and beta release entries are manual, exact-ref-bound and nonpublishing", () => {
-  for (const [channel, label, branch] of [["stable", "Stable", "main"], ["beta", "Beta", "beta"]]) {
+test("stable release checks are manual, exact-ref-bound and nonpublishing", () => {
+  for (const [channel, label, branch] of [["stable", "Stable", "main"]]) {
     const text = read(".github/workflows/erafield-" + channel + "-release.yml");
     assert.ok(text.includes("name: erafield " + label + " Release\n"));
     const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
-    assert.match(triggers, /^\non:\n  workflow_dispatch:/);
+    assert.match(triggers, /^\non:\n {2}workflow_dispatch:/);
     assert.doesNotMatch(triggers, /^ {2}(push|pull_request|schedule|release|workflow_run|workflow_call):/m);
-    assert.match(text, /^permissions:\n  contents: read$/m);
+    assert.match(text, /^permissions:\n {2}contents: read$/m);
     assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.event_name == 'workflow_dispatch'/);
     assert.ok(text.includes("$env:GITHUB_REF -cne 'refs/heads/" + branch + "'"));
     assert.ok(text.includes("$env:REVIEWED_COMMIT -cne $env:GITHUB_SHA"));
@@ -149,5 +149,28 @@ test("stable and beta release entries are manual, exact-ref-bound and nonpublish
     assert.equal((text.match(/uses: actions\/upload-artifact@/g)||[]).length,1);
     assert.match(text, /path: erafield-build-receipt\.json/);
     assert.match(text, /published = \$false/);
+  }
+});
+
+test("beta PRs cannot reach a release runner or obtain write privileges",()=>{
+  const pr=read(".github/workflows/erafield-beta-tests.yml");
+  assert.match(pr,/pull_request:\n {4}branches: \[beta\]/);
+  assert.match(pr,/contents: read/);
+  assert.match(pr,/npm run test:beta -- .*base.sha/);
+  assert.doesNotMatch(pr,/self-hosted|secrets\.|write|pull_request_target|environment:|continue-on-error/);
+  const wf=read(".github/workflows/erafield-beta-release.yml");
+  assert.match(wf,/^name: Desktop beta installers\non:\n {2}workflow_dispatch:/);
+  assert.doesNotMatch(wf,/pull_request|push:|continue-on-error|secrets\.|fetch-map-assets|fetch-fmg/);
+  assert.match(wf,/default: false/);
+  assert.match(wf,/github\.event\.repository\.private == true/);
+  assert.match(wf,/GITHUB_REF -cne 'refs\/heads\/beta'/);
+  assert.match(wf,/test:beta\n[\s\S]+build:\n {4}needs: test/);
+  assert.match(wf,/target: \[win32-x64, darwin-arm64, linux-x64\]/);
+  assert.match(wf,/publish:\n {4}needs: build\n {4}if: inputs\.publish && github\.ref == 'refs\/heads\/beta'/);
+  assert.equal(wf.match(/contents: write/g)?.length,1);
+  assert.ok(wf.indexOf("contents: write")>wf.indexOf("needs: build"));
+  for(const text of [wf,pr]){
+    assert.doesNotMatch(text,/uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
+    assert.equal(text.match(/actions\/checkout@/g).length,text.match(/persist-credentials: false/g).length);
   }
 });

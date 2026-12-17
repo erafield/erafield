@@ -1,6 +1,6 @@
 // Read-only Windows ACL admission for a separately approved connected host.
 // Never fixes permissions, reads credentials, executes user-provided commands,
-// or provides a generic subprocess capability. No non-Windows fallback.
+// or provides a generic subprocess capability. POSIX uses owner and mode checks.
 const path = require("node:path");
 const fs = require("node:fs");
 const cp = require("node:child_process");
@@ -15,11 +15,12 @@ function canonical(p,dir=true) {
   return p;
 }
 function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.SystemRoot, rememberedSession=false, helperFile=path.resolve(__dirname,"../build-erafield/verify-profile-acl.exe") }={}) {
-  if(typeof rememberedSession!=="boolean"||process.platform!=="win32")throw Error("Windows ACL verifier required.");
-  canonical(appData);canonical(systemRoot);
+  const posix=["linux","darwin"].includes(process.platform);
+  if(typeof rememberedSession!=="boolean"||(!posix&&process.platform!=="win32"))throw Error("Windows ACL verifier required.");
+  canonical(appData);if(!posix)canonical(systemRoot);
   const exe=helperFile;
   function verifiedHelper(){try{canonical(exe,false);const stat=fs.lstatSync(exe);return stat.size>0&&stat.size<=65536&&createHash("sha256").update(fs.readFileSync(exe)).digest("hex")===HELPER_SHA256;}catch{return false;}}
-  if(!verifiedHelper())throw Error("Unreviewed Windows ACL helper.");
+  if(!posix&&!verifiedHelper())throw Error("Unreviewed Windows ACL helper.");
   const root=path.join(appData,PROFILE),community=path.join(root,"community"),journalRoot=path.join(community,"journal");
   const args=()=>[];
   const options=paths=>({input:JSON.stringify({appData,paths}),encoding:"utf8",timeout:4000,maxBuffer:16384,windowsHide:true,stdio:["pipe","pipe","pipe"],env:{SystemRoot:systemRoot,WINDIR:systemRoot,PATH:path.join(systemRoot,"System32")}});
@@ -28,6 +29,10 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
   }
   function inspect(paths) {
     try {
+      if(posix)return process.getuid()>0&&paths.every(file=>{
+        const stat=fs.lstatSync(file);
+        return stat.uid===process.getuid()&&(stat.mode&0o077)===0;
+      });
       if(!verifiedHelper())return false;
       const out=cp.execFileSync(exe,args(),options(paths));
       return out==="ERAFIELD_PRIVATE_ACL_OK";
@@ -55,6 +60,6 @@ function createWindowsProfileAclVerifier({ appData, systemRoot=process.env.Syste
     }catch{return false;}
   };
   const assertPrivateFile=file=>{try{return rememberedSession&&path.dirname(file)===community&&vaultName(path.basename(file))&&basePaths().includes(canonical(file,false))&&inspect(basePaths());}catch{return false;}};
-  return Object.freeze({preflight,assertPrivateAcl,matchesInvocation,assertPrivateFile});
+  return Object.freeze({preflight,assertPrivateAcl,matchesInvocation:posix?()=>false:matchesInvocation,assertPrivateFile});
 }
 module.exports={createWindowsProfileAclVerifier};

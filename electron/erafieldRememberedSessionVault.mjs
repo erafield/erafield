@@ -1,4 +1,4 @@
-// Native main-process Windows-only vault. The caller must own the admitted
+// Native desktop vault. The caller must own the admitted
 // profile lock, verify directory/ACL custody and pass Electron safeStorage.
 // No plaintext disk fallback, generic paths, credential exposure or network.
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
 const recordLimit=16384,cipherLimit=65536,filename='remembered-session.bin';
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v);
 export function createRememberedSessionVault({directory,profileId,safeStorage,assertCustody,assertPrivateFile,asyncCrypto=false}={}){
- check(process.platform==='win32'&&typeof directory==='string'&&path.isAbsolute(directory)&&path.normalize(directory)===directory&&uuid(profileId)&&typeof assertCustody==='function'&&typeof assertPrivateFile==='function'&&typeof asyncCrypto==='boolean'&&(asyncCrypto?['beginVaultOperation','finishVaultOperation','isAsyncEncryptionAvailable','encryptStringAsync','decryptStringAsync']:['isEncryptionAvailable','encryptString','decryptString']).every(k=>typeof safeStorage?.[k]==='function'));
+ check(['win32','darwin','linux'].includes(process.platform)&&typeof directory==='string'&&path.isAbsolute(directory)&&path.normalize(directory)===directory&&uuid(profileId)&&typeof assertCustody==='function'&&typeof assertPrivateFile==='function'&&typeof asyncCrypto==='boolean'&&(asyncCrypto?['beginVaultOperation','finishVaultOperation','isAsyncEncryptionAvailable','encryptStringAsync','decryptStringAsync']:['isEncryptionAvailable','encryptString','decryptString']).every(k=>typeof safeStorage?.[k]==='function'));
  const initial=fs.lstatSync(directory),file=path.join(directory,filename);
  let busy=false;
  function custody(){

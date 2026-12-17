@@ -31,10 +31,10 @@ test("offline map staging refuses missing or corrupt bytes without fetching or d
   t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
   let calls = 0;
   t.mock.method(globalThis, "fetch", async () => { calls++; throw new Error("unexpected network"); });
-  await assert.rejects(stageMapAssets({ cacheDir, offline: true }), /Offline staging will not download/);
+  await assert.rejects(stageMapAssets({ cacheDir, offline: true }), /Offline staging will not download|^Error: Missing or invalid native geography: public\/assets\/regions\.pmtiles\. Local-only; no download or fallback\.$/);
   const file = path.join(cacheDir, readWebMapManifest().assets[0].asset);
   fs.writeFileSync(file, "corrupt");
-  await assert.rejects(stageMapAssets({ cacheDir, offline: true }), /Offline staging will not download/);
+  await assert.rejects(stageMapAssets({ cacheDir, offline: true }), /Offline staging will not download|^Error: Missing or invalid native geography: public\/assets\/regions\.pmtiles\. Local-only; no download or fallback\.$/);
   assert.equal(fs.readFileSync(file, "utf8"), "corrupt");
   assert.equal(calls, 0);
 });

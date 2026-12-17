@@ -197,7 +197,7 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  put(path.join(output,"nsis.log"),execFileSync(path.join(nsisRoot,"Bin","makensis.exe"),["/NOCONFIG","/V2",nsi],{cwd:output,windowsHide:true,maxBuffer:8*1024*1024}));
  await verifyInstallImage(image,rows);await verifyInstallImage(imageRoot,plan.image);
  const installer=await digestFile(setup);need(installer.bytes<2*1024**3,"Installer exceeds GitHub release asset limit");
- const receipt={schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity,sourceTree:tree,planSha256:sha(bytes),installer:{path:c.artifactName,...installer},image:rows,admissionSha256:plan.admissionSha256,verifiedRuntimeFiles:runtime.verifiedFiles,installerIconSha256:icon.sha256,peIconGroup:stamped.group,helper:await digestFile(helper),setupUi:await digestFile(shell),freshGeographyProvisioningRequired:true,predecessor:plan.predecessor?.identity??null,signatureAccepted:false,installedAcceptance:false,releasePublished:false};
+ const receipt={schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity,sourceTree:tree,planSha256:sha(bytes),installer:{path:c.artifactName,...installer},image:rows,admissionSha256:plan.admissionSha256,verifiedRuntimeFiles:runtime.verifiedFiles,installerIconSha256:icon.sha256,peIconGroup:stamped.group,helper:await digestFile(helper),setupUi:await digestFile(shell),freshGeographyProvisioningRequired:true,predecessor:plan.predecessor?.identity??null,additionalPredecessors:(plan.additionalPredecessors??[]).map(x=>x.identity),signatureAccepted:false,installedAcceptance:false,releasePublished:false};
  put(path.join(output,"windows-builder-receipt.json"),JSON.stringify(receipt,null,2)+"\n");
  return receipt;
 }

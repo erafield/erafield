@@ -81,7 +81,8 @@
   [data-ef-resizable] > .ef-workspace-resize-height {top:0;left:1rem;right:1.75rem;height:6px;cursor:ns-resize}
   [data-ef-resizable] > .ef-workspace-resize-width {right:0;top:1.75rem;bottom:.6rem;width:6px;cursor:ew-resize}
   [data-ef-resizable] > .ef-workspace-resize-both {top:0;right:0;width:14px;height:14px;cursor:nesw-resize;
-    background:linear-gradient(45deg,transparent 58%,var(--ef-border-strong) 59% 65%,transparent 66% 76%,var(--ef-border-strong) 77% 83%,transparent 84%)!important}
+    background:transparent!important}
+  [data-ef-resizable] > .ef-workspace-resize::after {content:"";position:absolute;inset:auto 2px 3px auto;width:10px;height:3px;border-block:1px solid var(--ef-border-strong);transform:rotate(-45deg);pointer-events:none!important}
   [data-ef-resizable] > .ef-workspace-resize:hover,[data-ef-resizable] > .ef-workspace-resize:focus-visible {background-color:var(--ef-accent)!important}
 }
 @media(max-width:767px),(max-height:480px),(pointer:coarse){.ef-workspace-resize{display:none!important}}

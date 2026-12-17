@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-desktop-updates",
+    kind: "minor",
+    date: "2026-12-17",
+    channel: "beta",
+    banners: [
+      {
+        title: "Desktop beta updates",
+        items: [
+          "Connect GitHub to check for private beta updates when you open the game.",
+          "Press Ctrl+Shift+U to check again or pause a download.",
+          "Keep playing while an update downloads. Save your campaign before you restart to install it.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-online-maps",
     kind: "minor",
     date: "2026-12-16",

@@ -66,7 +66,7 @@ test("preload is optional, exposes only named operations and strips arbitrary re
 test("shared composition remains explicitly gated; no import, arbitrary download path or web capability",()=>{
  const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
  const runtime=read("./erafieldDesktopRuntime.cjs"),ui=read("../src/Game/GameUI/ErafieldConnectedContent.jsx");
- assert.match(runtime,/communityContent = null/);assert.match(runtime,/let contentEnabled = communityContent !== null && accountRuntime !== null/);assert.match(runtime,/Connected host must be composed through one ownership path/);assert.match(runtime,/pendingCommunity = Promise\.resolve\(\)\.then/);assert.match(runtime,/connectedHost \? \[workshopBridge, contentBridge, accountBridge, signInDialog, connectedHost\]/);
+ assert.match(runtime,/communityContent = null/);assert.match(runtime,/let contentEnabled = communityContent !== null && accountRuntime !== null/);assert.match(runtime,/Connected host must be composed through one ownership path/);assert.match(runtime,/pendingCommunity = Promise\.resolve\(\)\.then/);assert.match(runtime,/connectedHost \? \[ordinaryBridge, workshopBridge, contentBridge, accountBridge, signInDialog, connectedHost\]/);
  assert.match(runtime,/if \(contentEnabled\) contentBridge = installContentBridge/);assert.match(runtime,/\[contentBridge, nativeLibrary, accountBridge, signInDialog, accountRuntime, communityCatalogueTransport\]/);assert.match(runtime,/tasks\.push\(resource\?\.dispose\(\)\)/);assert.match(runtime,/shutdown\.beforeQuit\(event\)/);
  assert.match(ui,/PRIVATE_DESKTOP_BUILD/);assert.match(ui,/window\.location\.origin!==\"http:\/\/127\.0\.0\.1:4180\"/);
  assert.doesNotMatch(ui,/access_token|refresh_token|filePath|importScenario|importGame/);

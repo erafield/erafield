@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {generateKeyPairSync,sign,verify} from "node:crypto";
 import {createRequire} from "node:module";
 import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import {hostedCscHash,hostedCompilerPath,provisionCompiler,checkHostedCompiler} from "../scripts/desktop/compiler.mjs";
 import worker,{authorize} from "../tools/beta-signing/worker.mjs";
 import {signMetadata} from "../scripts/desktop/sign.mjs";
 import {gate,checkProduct,hash,game} from "../scripts/desktop/policy.mjs";
@@ -121,4 +124,22 @@ test("installers cannot be substituted across jobs",()=>{
  checkProduct(receipt,bytes,{...id,name:"app.run"});
  assert.throws(()=>checkProduct(receipt,Buffer.from("other"),{...id,name:"app.run"}));
  for(const key of Object.keys(id))assert.throws(()=>checkProduct(receipt,bytes,{...id,[key]:"wrong",name:"app.run"}),key);
+});
+
+test("hosted Windows packaging rejects unverified compiler archives and substituted executables",async t=>{
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),"ef-compiler-"));
+ t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ assert.equal(hostedCscHash,"2dc1461b1a6e95be9c1beceb4b263141b7bb90e704029344a0c2d1a5693d9007");
+ if(process.platform==="win32"){
+  await assert.rejects(provisionCompiler(temp,async(url,options)=>{
+   assert.equal(new URL(url).hostname,"api.nuget.org");
+   assert.equal(options.redirect,"error");
+   return new Response("wrong package");
+  }),/package digest mismatch/);
+  assert.deepEqual(fs.readdirSync(temp),[]);
+ }
+ const csc=hostedCompilerPath(temp);
+ fs.mkdirSync(path.dirname(csc),{recursive:true});
+ fs.writeFileSync(csc,"wrong compiler");
+ assert.throws(()=>checkHostedCompiler(csc),/compiler digest mismatch/);
 });

@@ -2,6 +2,7 @@
 // This is a separate release assembly entry, not a way to turn a quarantined
 // payload or a local test fixture into an accepted production installer.
 import fs from "node:fs";
+import {hostedCscHash,hostedCompilerPath,checkHostedCompiler} from "./desktop/compiler.mjs";
 import path from "node:path";
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
@@ -59,11 +60,16 @@ export function verifyWorkshopEvidence(res,ad){
  need(sha(evidence)===ad.ordinaryWorkshopEvidenceSha256,"Workshop admission evidence mismatch");
 }
 
+const framework=()=>path.join(process.env.WINDIR,"Microsoft.NET","Framework64","v4.0.30319");
 // Windows servicing may hardlink Framework64's compiler to WinSxS.
 // Accept a second name only when both canonical system files share the
 // reviewed bytes and the same NTFS file ID. Payload files stay single-link.
 export function checkInstallerCompiler(csc,digest){
  const root=process.env.WINDIR;
+ if(digest===hostedCscHash){
+  need(process.platform==="win32"&&samePath(csc,hostedCompilerPath(process.env.RUNNER_TEMP)),"Unexpected hosted compiler path");
+  return checkHostedCompiler(csc);
+ }
  need(process.platform==="win32"&&samePath(csc,path.join(root,"Microsoft.NET","Framework64","v4.0.30319","csc.exe")),"Unexpected compiler path");
  const stat=fs.lstatSync(csc,{bigint:true});
  if(stat.nlink===1n){
@@ -95,7 +101,7 @@ export function compileInstallerHelper(csc,digest,output,cs,helper){
 }
 
 export function compileAtlasSetup({csc,digest,output,read,logo,icon}){
- const wpf=path.join(path.dirname(csc),"WPF");
+ const wpf=path.join(framework(),"WPF");
  const input=path.join(output,"AtlasSetup.cs"),shell=path.join(output,"setup-ui.exe");
  const args=["/nologo","/target:winexe","/optimize+","/codepage:65001","/out:"+shell,"/win32icon:"+icon];
  for(const name of ["WindowsBase","PresentationCore","PresentationFramework"])
@@ -125,7 +131,8 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  const overlap=(a,b)=>{const r=path.relative(a,b);return !r||!path.isAbsolute(r)&&r!==".."&&!r.startsWith(".."+path.sep);};
  for(const input of [ROOT,imageRoot,nsisRoot])need(!overlap(input,output)&&!overlap(output,input),"Output overlaps reviewed input");
  await verifyInstallImage(imageRoot,plan.image);await verifyNsisTree(nsisRoot,plan.nsis);
- const csc=path.join(process.env.WINDIR,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
+ const csc=channel==="beta"&&plan.cscSha256===hostedCscHash
+  ?hostedCompilerPath(process.env.RUNNER_TEMP):path.join(framework(),"csc.exe");
  checkInstallerCompiler(csc,plan.cscSha256);
  // The actual accepted archive is supplied, never fabricated from a blocked
  // launch record. Recheck every member, the native admission and stage custody.

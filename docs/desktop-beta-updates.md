@@ -22,6 +22,8 @@ Only a checked Publish option allows all-platforms to create a private prereleas
 4. The Worker checks GitHub's signed identity, the private repository ID, workflow, beta ref, event, commit, run, attempt and exact document digest. All writers who can change the beta workflow must be trusted to authorize updates. The Worker cannot independently attest that tests ran. Only the plan and final metadata jobs get GitHub OIDC tokens. Update signatures bind the installers by hash. The legacy installerSignatureSha256 evidence field records the hash of desktop-index.sig in this route.
 5. Check Actions usage and billing limits before running. The first run uses five install jobs in addition to the test, plan, packaging and verification jobs. Set artifact retention to one day. The publish job saves a hash-addressed inventory under the private input tag for subsequent upgrades. Changes to toolchains, runtime dependencies, geography or admission need fresh review. Keep the signed metadata and previous installers available.
 
+Hosted Windows builds use Microsoft.Net.Compilers.Toolset 4.14.0 from NuGet. The signed plan pins its compiler separately from the legacy Windows system compiler. Verify the NuGet catalog SHA-512 before extraction and the complete net472 file inventory before and after compilation. The compiler stays in runner temp. WPF references still come from the Windows .NET Framework. A toolchain upgrade requires a fresh package, compiler and inventory review.
+
 The [Windows draft procedure](private-beta-release.md) is a legacy option for releases prepared under the matching pinned authority. An old-key draft cannot pass verification after switching the pin. Do not copy the Worker key to a workstation for this route.
 
 ## Test scope

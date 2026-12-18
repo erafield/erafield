@@ -1,4 +1,9 @@
-# Erafield website deployment
+# erafield website deployment
+
+For the stable game delivery path and prelaunch gate, see [the browser build guide](ERAFIELD_WEB_PRIVATE_PREVIEW.md). The landing-only procedure below applies to the historical site before game activation. Never use it to update a site serving a game.
+
+## Original landing site
+
 
 The production website is hosted on the independently created Cloudflare Pages Direct Upload project named erafield. Both https://erafield.net/ and https://erafield.pages.dev/ returned the same existing homepage on 2026-12-03. The initial Git source is the exact deployed HTML response, not a reconstruction or a copy of the upstream game's website.
 

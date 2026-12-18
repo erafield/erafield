@@ -99,7 +99,11 @@ test("website publication uses one manual/reusable main workflow and always stag
   assert.match(text, /node --test server\/erafieldRelease\.test\.js server\/erafieldReleaseDelivery\.test\.js server\/erafieldWebsiteDelivery\.test\.js/);
   assert.match(text, /\$REVIEWED_COMMIT" == "\$GITHUB_SHA"/);
   assert.match(text, /mode:\n[\s\S]*?website-update[\s\S]*?stable-release/);
-  assert.match(text, /LIVE_IDENTITY_URL: https:\/\/erafield\.net\/play\/assets\/erafield-build\.json/);
+  assert.equal((text.match(/node scripts\/erafield-play-probe\.mjs "\$live"/g)||[]).length,2);
+  assert.match(text,/node scripts\/erafield-play-probe\.mjs "\$WEB_WORK\/live-after-\$n\.json"/);
+  assert.match(read("scripts/erafield-play-probe.mjs"),/https:\/\/erafield\.net/);
+  assert.match(read("scripts/erafield-play-probe.mjs"),/\/play\/assets\/erafield-build\.json/);
+  assert.match(text,/cp scripts\/erafield-play-gate\.mjs "\$WEB_WORK\/delivery\/site\/_worker\.js"/);
   assert.match(text, /gh release view "\$tag" --repo erafield\/erafield --json tagName,isDraft,isPrerelease/);
   assert.match(text, /gh release download "\$tag" --repo erafield\/erafield --pattern 'erafield-web-site-\*\.zip'/);
   assert.match(text, /wrangler@4\.170\.0/);
@@ -108,9 +112,13 @@ test("website publication uses one manual/reusable main workflow and always stag
   assert.match(text, /wrangler pages deploy "\$WEB_WORK\/delivery\/site" --project-name=erafield --branch=main/);
   assert.doesNotMatch(text, /wrangler pages deploy "\$GITHUB_WORKSPACE\/erafield-site"/);
   const position = part => { const i=text.indexOf(part);assert.ok(i>=0,part);return i; };
+  assert.ok(position("npm ci --no-audit --no-fund --ignore-scripts") < position("node --test server/erafieldRelease.test.js"));
+  assert.match(text,/deploy:\n    needs: test/);
   assert.ok(position("node --test server/erafieldRelease.test.js") < position("gh release download"));
   assert.ok(position("erafield-website-delivery.mjs stage") < position("Install deployment CLI"));
-  assert.ok(position("erafield-website-delivery.mjs check") < position("wrangler pages deploy"));
+  assert.ok(position("erafield-website-delivery.mjs check") < position("erafield-play-probe.mjs --policy"));
+  assert.ok(position("erafield-play-probe.mjs --policy") < position("cp scripts/erafield-play-gate.mjs"));
+  assert.ok(position("cp scripts/erafield-play-gate.mjs") < position("wrangler pages deploy"));
   assert.ok(position("wrangler pages deploy") < position("erafield-website-delivery.mjs live"));
 });
 
@@ -126,7 +134,7 @@ test("only the explicitly approved standalone landing page can enter the public 
   assert.ok(fs.statSync(new URL("index.html", dir)).size <= 25 * 1024 * 1024);
 });
 
-test("stable release checks are manual, exact-ref-bound and nonpublishing", () => {
+test("stable validation is manual, exact-ref-bound and isolated from protected publication", () => {
   for (const [channel, label, branch] of [["stable", "Stable", "main"]]) {
     const text = read(".github/workflows/erafield-" + channel + "-release.yml");
     assert.ok(text.includes("name: erafield " + label + " Release\n"));
@@ -140,11 +148,27 @@ test("stable release checks are manual, exact-ref-bound and nonpublishing", () =
     assert.ok(text.indexOf("Require exact reviewed") < text.indexOf("actions/checkout@"));
     assert.match(text, /persist-credentials: false/);
     assert.match(text, /npm ci --no-audit --no-fund --ignore-scripts/);
-    assert.match(text, /node scripts\/erafield-package\.mjs --check/);
+    const [checks,afterChecks] = text.split("\n  site_preflight:\n");
+    const [preflight,privileged] = afterChecks.split("\n  release:\n");
     assert.ok(text.indexOf("Require independent release tooling") < text.indexOf("npm ci"));
-    assert.ok(text.indexOf("node scripts/erafield-release-preflight.mjs") < text.indexOf("node scripts/erafield-package.mjs --check"));
-    assert.match(text, /throw 'Release publication is not configured/);
-    assert.doesNotMatch(text, /secrets\.|contents: write|continue-on-error:|fetch-fmg|fetch-map-assets|package-desktop\.mjs|electron-builder|gh release|wrangler|--publish/i);
+    assert.doesNotMatch(checks,/secrets\.|contents: write|environment:|gh release|wrangler|--publish/);
+    assert.doesNotMatch(text,/continue-on-error:|fetch-fmg|fetch-map-assets|package-desktop\.mjs|electron-builder|secrets: inherit/);
+    assert.match(checks,/default: validate/);
+    assert.match(checks,/deploy_play:[\s\S]*?default: false/);
+    assert.match(preflight,/needs: validate\n    if: inputs\.target == 'publish' && inputs\.deploy_play/);
+    assert.match(preflight,/environment: erafield-website-production/);
+    assert.match(preflight,/node scripts\/erafield-play-probe\.mjs --policy/);
+    assert.doesNotMatch(preflight,/contents: write|wrangler|npm /);
+    assert.match(privileged,/needs: \[validate, site_preflight\]/);
+    assert.match(privileged,/needs\.validate\.result == 'success' && \(!inputs\.deploy_play \|\| needs\.site_preflight\.result == 'success'\)/);
+    assert.match(privileged,/environment: erafield-stable-release/);
+    assert.match(privileged,/release-readiness\) node scripts\/erafield-stable-release\.mjs check-draft/);
+    assert.match(privileged,/publish\) node scripts\/erafield-stable-release\.mjs publish/);
+    assert.equal(text.match(/contents: write/g)?.length,1);
+    assert.doesNotMatch(privileged,/npm |download-artifact|git push|--clobber/);
+    assert.match(privileged,/website:\n    needs: release\n    if: inputs\.target == 'publish' && inputs\.deploy_play && needs\.release\.outputs\.version != ''/);
+    assert.match(privileged,/uses: \.\/\.github\/workflows\/erafield-deploy-website.yml/);
+    assert.match(privileged,/release_version: \$\{\{ needs\.release\.outputs\.version \}\}/);
     assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
     assert.equal((text.match(/uses: actions\/upload-artifact@/g)||[]).length,1);
     assert.match(text, /path: erafield-build-receipt\.json/);

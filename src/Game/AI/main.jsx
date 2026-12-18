@@ -1,4 +1,9 @@
 /*! Open Historia — portions (server relay for OpenAI-style APIs + reasoning toggle) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { PLAY_BROWSER, playProviderFetch } from "../../runtime/web/playProviders.js";
+
+const fetchAI = (url, init, geminiKey) => PLAY_BROWSER
+    ? playProviderFetch(url, init, geminiKey)
+    : fetch(url, init);
 import {
     AGENT_PROVIDER,
     GEMINI_DEFAULT_CHAIN,
@@ -484,12 +489,14 @@ function extractAnthropicToolInput(data, tool) {
 }
 
 function getGeminiUrl(model, apiKey) {
+    if (PLAY_BROWSER) return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${apiKey}`;
 }
 
 // The same call as an event stream. Used for the advisor (tokens to the UI) and
 // for tool calls (keep-alive) — see the streaming comment in callGemini.
 function getGeminiStreamUrl(model, apiKey) {
+    if (PLAY_BROWSER) return getGeminiUrl(model, apiKey).replace(":generateContent", ":streamGenerateContent?alt=sse");
     return getGeminiUrl(model, apiKey).replace(":generateContent?", ":streamGenerateContent?alt=sse&");
 }
 
@@ -591,7 +598,7 @@ export const acceptStructuredModeSuggestion = (key, mode) => {
     logDebugEvent("ai", `Structured output set to ${mode} for a Fallback entry.`, { key });
 };
 
-const PAGE_IS_LOCAL = isLocallyServed();
+const PAGE_IS_LOCAL = !PLAY_BROWSER && isLocallyServed();
 // The Android app: no server and so no relay, but Capacitor's HTTP plugin makes
 // a request from the app process, where CORS does not exist. It stands in for
 // the relay for the same endpoints — a model on the LAN — with one difference
@@ -659,7 +666,7 @@ const relayFetch = async (url, { method = "POST", headers = {}, payload, signal 
 };
 
 const directFetch = (url, { method = "POST", headers = {}, payload, signal } = {}) =>
-    fetch(url, {
+    fetchAI(url, {
         method,
         headers,
         ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
@@ -1242,7 +1249,7 @@ async function callGemini(systemPrompt, history, {
         let chatToolsRefused = false;
         for (let pass = 1; ; pass += 1) {
             const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
-            const response = await fetch(streamUrl, {
+            const response = await fetchAI(streamUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -1265,7 +1272,7 @@ async function callGemini(systemPrompt, history, {
                     } : {}),
                 }),
                 signal,
-            });
+            }, apiKey);
             onRequest?.(response.status);
             if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
                 await retryOrFail(response, pass, OVERLOADED_RETRY_DELAY);
@@ -1315,11 +1322,11 @@ async function callGemini(systemPrompt, history, {
     try {
         return await askGeminiAnswer({
             fetch: async (url, init) => {
-                if (!pacing) return fetch(url, init);
+                if (!pacing) return fetchAI(url, init, apiKey);
                 return pacing.request({signal,deadline,beforeSend:politicalWorldBeforeProviderRequest,
                     onWait: row => onTransport?.({stage:"quota-wait",...row})},sentAt=>{
                     onSend?.();
-                    return observeProviderTransport("direct",()=>fetch(url,init),event=>onTransport?.({
+                    return observeProviderTransport("direct",()=>fetchAI(url, init, apiKey),event=>onTransport?.({
                         ...event,...(event?.stage==="send"?{sentAt}:{})
                     }),{streamRequested:Boolean(tool)});
                 });
@@ -2038,6 +2045,8 @@ async function callOpenAICompatible(systemPrompt, history, opts = {}) {
         throw missingSetupError("Go to **settings** and enter the OpenAI Compatible endpoint (for example http://localhost:11434/v1).", "no endpoint set");
     }
 
+    if (PLAY_BROWSER && entrySettings.playKeyRequired && !settings.apiKey.trim())
+        throw missingSetupError("Re-enter the API key for this tab in Settings.", "no API key");
     const headers = {
         "Content-Type": "application/json",
         ...(settings.apiKey.trim() ? { Authorization: `Bearer ${settings.apiKey.trim()}` } : {}),
@@ -2199,6 +2208,8 @@ async function callAnthropicTransport(systemPrompt, history, {
     const endpoint = compatible ? normalizeEndpoint(settings.endpoint) : ANTHROPIC_API_ENDPOINT;
     const apiKey = settings.apiKey.trim();
 
+    if (PLAY_BROWSER && entrySettings.playKeyRequired && !apiKey)
+        throw missingSetupError("Re-enter the API key for this tab in Settings.", "no API key");
     if (compatible) {
         if (!endpoint) {
             throw missingSetupError("Go to **settings** and enter the Anthropic Compatible endpoint (a self-hosted Anthropic Messages API proxy).", "no endpoint set");
@@ -2300,7 +2311,7 @@ async function callAnthropicTransport(systemPrompt, history, {
             response = await providerFetch(`${endpoint}/messages`, { headers: sessionHeaders(`${endpoint}/messages`, headers), payload: body, signal, onTransport });
         } else {
             onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
-            response = await fetch(`${endpoint}/messages`, {
+            response = await fetchAI(`${endpoint}/messages`, {
                 method: "POST",
                 headers,
                 body: serializedBody,
@@ -4679,7 +4690,7 @@ export async function submitAIBatch({ customId, systemPrompt, history, taskKey, 
         : null;
 
     try {
-        const response = await fetch(`${ANTHROPIC_API_ENDPOINT}/messages/batches`, {
+        const response = await fetchAI(`${ANTHROPIC_API_ENDPOINT}/messages/batches`, {
             method: "POST",
             headers: { "Content-Type": "application/json", ...anthropicBatchHeaders(apiKey) },
             body: JSON.stringify({ requests: [{ custom_id: customId, params }] }),
@@ -4729,7 +4740,7 @@ export async function retrieveAIBatch(customId) {
 
     let batch;
     try {
-        const response = await fetch(`${ANTHROPIC_API_ENDPOINT}/messages/batches/${encodeURIComponent(batchId)}`, { headers });
+        const response = await fetchAI(`${ANTHROPIC_API_ENDPOINT}/messages/batches/${encodeURIComponent(batchId)}`, { headers });
         if (response.status === 404) {
             pendingBatchIds.delete(customId);
             return { status: "failed", payload: null, rawText: "" };
@@ -4747,7 +4758,9 @@ export async function retrieveAIBatch(customId) {
     if (batch?.processing_status !== "ended") return { status: "pending", payload: null, rawText: "" };
 
     try {
-        const resultsResponse = await fetch(batch.results_url, { headers });
+        if (PLAY_BROWSER && new URL(batch.results_url).origin !== "https://api.anthropic.com")
+            throw new Error("Unexpected batch results address.");
+        const resultsResponse = await fetchAI(batch.results_url, { headers });
         if (!resultsResponse.ok) {
             if (resultsResponse.status === 429 || resultsResponse.status >= 500) {
                 return { status: "pending", payload: null, rawText: "" };

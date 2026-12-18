@@ -1,4 +1,5 @@
 /*! Open Historia — in-game diagnostics log © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { playKeys } from "./web/playProviders.js";
 // The log a player can paste into a bug report.
 //
 // Before this, the only diagnostics the game could hand out were per-incident:
@@ -293,7 +294,7 @@ const collectApiKeyFields = (node, into, depth = 0) => {
 
 // The stored entries named like secrets, as [name, value] pairs.
 const readSecretEntries = () => {
-    const entries = [];
+    const entries = playKeys ? playKeys.redactionEntries() : [];
     if (typeof localStorage === "undefined") return entries;
     try {
         for (let index = 0; index < localStorage.length; index += 1) {

@@ -6,7 +6,7 @@ import os from "node:os";
 import {createHash,generateKeyPairSync,sign} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {stampPrivateRendererHtml} from "../electron/erafieldRendererIdentity.mjs";
-import {selectWebRelease,verifyReleaseMetadata,packStableWebsite,stageWebsiteDeployment,checkWebsiteDeployment,verifyLiveWebsite} from "../scripts/erafield-website-delivery.mjs";
+import {prepareWebCandidate,selectWebRelease,verifyReleaseMetadata,packStableWebsite,stageWebsiteDeployment,checkWebsiteDeployment,verifyLiveWebsite} from "../scripts/erafield-website-delivery.mjs";
 const sha=b=>createHash("sha256").update(b).digest("hex"),enc=x=>Buffer.from(JSON.stringify(x));
 const {publicKey,privateKey}=generateKeyPairSync("ed25519"); // Ephemeral test key only.
 const old="a".repeat(40),next="b".repeat(40),version="0.1.0",identity={schemaVersion:1,gameVersion:version,channel:"stable",stage:"stable",platform:"web",build:"123",sourceState:"clean",sourceCommit:old,baseCommit:old};
@@ -101,4 +101,140 @@ test("archive partitioning stays deterministic and below the normal release asse
  const result=JSON.parse(execFileSync(python,["-B","-c",code,workerPath],{encoding:"utf8"}));
  assert.deepEqual(result.map(([n,count])=>[n,count]),[["erafield-web-site-0001.zip",40],["erafield-web-site-0002.zip",40],["erafield-web-site-0003.zip",3]]);
  assert.ok(result.every(x=>x[2]<=1024**3));
+});
+
+test("unsigned web candidate binds the two compiler outputs and survives signed packaging",async t=>{
+ const {site,m,landing,pack,stage}=fixture(t);
+ const args={site,expected,desktopIdentity:m.desktop.identity,landingBytes:landing};
+ const candidate=await prepareWebCandidate(args);
+ assert.deepEqual(candidate.web,m.web);
+ assert.deepEqual(candidate.desktopIdentity,m.desktop.identity);
+ assert.equal(candidate.schema,"erafield-web-candidate/1");
+ m.web=candidate.web;
+ await pack();
+ await stage();
+});
+test("web candidate rejects the wrong channel, desktop, landing, aliases and unexpected routes",async t=>{
+ const {site,m,landing}=fixture(t);
+ const args={site,expected,desktopIdentity:m.desktop.identity,landingBytes:landing};
+ const check=patch=>prepareWebCandidate({...args,...patch});
+ await assert.rejects(check({expected:{...expected,channel:"beta"}}),/stable/);
+ await assert.rejects(check({desktopIdentity:identity}),/identity/);
+ await assert.rejects(check({desktopIdentity:{...m.desktop.identity,sourceCommit:next,baseCommit:next}}),/identity/);
+ await assert.rejects(check({landingBytes:Buffer.from("other")}),/Landing/);
+ fs.writeFileSync(path.join(site,"logo.png"),"wrong");
+ await assert.rejects(check({}),/alias/);
+ fs.writeFileSync(path.join(site,"logo.png"),"artwork");
+ fs.writeFileSync(path.join(site,"play/_worker.js"),"unexpected");
+ await assert.rejects(check({}),/Unexpected/);
+});
+test("the web identity must be clean and match the exact desktop source",async t=>{
+ const {site,m,landing}=fixture(t);
+ for(const wrong of [{sourceCommit:next,baseCommit:next},{gameVersion:"0.2.0"},{sourceCommit:null,sourceState:"modified"}]){
+  fs.writeFileSync(path.join(site,"play/assets/erafield-build.json"),enc({...identity,...wrong}));
+  await assert.rejects(prepareWebCandidate({site,expected,desktopIdentity:m.desktop.identity,landingBytes:landing}),/identity/);
+ }
+});
+
+import {assertDispatch,packStableAssets,reviewDraft} from "../scripts/erafield-stable-release.mjs";
+
+async function draftFixture(t,fault) {
+ const {root,site,m,landing,options}=fixture(t);
+ const map=Buffer.alloc(fault==="short"?16:16384);
+ if(fault!=="missing"){
+   fs.writeFileSync(path.join(site,"play/assets/regions.pmtiles"),map);
+   m.web.files.push({path:"play/assets/regions.pmtiles",bytes:map.length,sha256:sha(map)});
+   m.web.files.sort((a,b)=>a.path<b.path?-1:1);
+ }
+ const shell=path.join(site,"play/index.html");
+ const html=Buffer.from(fs.readFileSync(shell,"utf8").replace("</body>",'<script type="module" crossorigin src="/play/assets/'+(fault==="module"?"missing":"game")+'.js"></script></body>'));
+ fs.writeFileSync(shell,html);
+ Object.assign(m.web.files.find(r=>r.path==="play/index.html"),{bytes:html.length,sha256:sha(html)});
+ const installer=path.join(root,m.desktop.installer.path);
+ const setup=Buffer.concat([Buffer.from("MZ"),Buffer.alloc(62)]);
+ fs.writeFileSync(installer,setup);
+ m.desktop.installer.sha256=sha(setup);
+ const output=path.join(root,"upload");
+ const manifestOptions=options();
+ const packArgs={site,installer,output,manifestOptions,landingBytes:landing};
+ const pack=await packStableAssets(packArgs);
+ const draft={id:123,draft:true,prerelease:false,target_commitish:old,tag_name:"v"+version,
+  name:"test",body:"test",updated_at:"v1",assets:pack.assets.map((a,i)=>({
+    id:10+i,name:a.path,state:"uploaded",size:a.bytes,digest:"sha256:"+a.sha256
+  }))};
+ const state={private:true,main:old,tag:null,releases:[]};
+ const writes=[];
+ const api={
+   state:async()=>structuredClone(state),
+   release:async()=>structuredClone(draft),
+   download:async(id,to)=>{
+     const name=draft.assets.find(a=>a.id===id).name;
+     fs.copyFileSync(path.join(output,name),to,fs.constants.COPYFILE_EXCL);
+   },
+   publish:async(id,e)=>{writes.push(id);draft.draft=false;state.tag=e.sourceCommit;}
+ };
+ const args={expected,id:draft.id,pin:pack.manifestSha256,publicKey:manifestOptions.publicKey,
+  expectedKeySha256:manifestOptions.expectedKeySha256,landingBytes:landing,work:path.join(root,"audit"),api};
+ return {draft,state,writes,args,api,output,packArgs};
+}
+
+test("a signed inventory must include the referenced module and a usable map range",async t=>{
+ for(const fault of ["missing","short","module"])await assert.rejects(draftFixture(t,fault),/region map|entry module/);
+});
+
+test("stable dispatch binds the repository, exact reviewed main, draft and release authority inputs",()=>{
+ const env={GITHUB_REPOSITORY:"erafield/erafield",GITHUB_REF:"refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",
+  GITHUB_SHA:old,GITHUB_WORKFLOW_REF:"erafield/erafield/.github/workflows/erafield-stable-release.yml@refs/heads/main",
+  DRAFT_ID:"123",MANIFEST_SHA256:"f".repeat(64)};
+ assertDispatch(env,expected);
+ for(const key of Object.keys(env))assert.throws(()=>assertDispatch({...env,[key]:"wrong"},expected));
+ assert.throws(()=>assertDispatch(env,{...expected,channel:"beta"}));
+});
+
+test("stable pack, private draft download, signed site restoration and explicit publication readback",async t=>{
+ const {args,writes,packArgs}=await draftFixture(t);
+ await assert.rejects(packStableAssets(packArgs),/Fresh/);
+ const first=await reviewDraft(args);
+ assert.equal(first.published,false);
+ assert.deepEqual(writes,[]);
+ assert.equal(fs.readFileSync(path.join(args.work,"staged/site/play/assets/game.js"),"utf8"),"export const game=1;");
+ const live=await reviewDraft({...args,publish:true,work:args.work+"2"});
+ assert.equal(live.published,true);
+ assert.deepEqual(writes,[123]);
+ await assert.rejects(reviewDraft({...args,publish:true,work:args.work+"3"}),/tag/);
+ assert.deepEqual(writes,[123]);
+});
+
+test("stale main, downgrade, changed draft, invalid signatures and incomplete uploads cannot publish",async t=>{
+ const {args,api,draft,state,writes}=await draftFixture(t);
+ let trial=0;
+ const attempt=(patch={},client={})=>reviewDraft({...args,...patch,work:args.work+(++trial),publish:true,api:{...api,...client}});
+ for(const change of [{main:next},{tag:old},{private:false},{releases:[{tag_name:"v9.0.0",draft:false,prerelease:false}]}]){
+   await assert.rejects(attempt({}, {state:async()=>({...state,...change})}));
+ }
+ for(const change of [{draft:false},{prerelease:true},{target_commitish:"main"},{id:321},{tag_name:"beta-v"+version},
+  {assets:draft.assets.slice(1)},{assets:[...draft.assets,draft.assets[1]]},
+  {assets:draft.assets.map(a=>({...a,state:"new"}))}]){
+   await assert.rejects(attempt({},{release:async()=>({...draft,...change})}));
+ }
+ await assert.rejects(attempt({pin:"a".repeat(64)}),/Unreviewed/);
+ await assert.rejects(attempt({expectedKeySha256:"b".repeat(64)}),/authority/);
+ let reads=0;
+ await assert.rejects(attempt({}, {release:async()=>({...draft,body:String(++reads)})}),/changed/);
+ let checks=0;
+ await assert.rejects(attempt({}, {state:async()=>({...state,main:++checks===1?old:next})}),/main/);
+ for(const suffix of [".exe",".sig",".zip"]){
+   await assert.rejects(attempt({}, {download:async(id,to)=>{
+     await api.download(id,to);
+     if(to.endsWith(suffix))fs.appendFileSync(to,"modified");
+   }}),/mismatch/);
+ }
+ assert.deepEqual(writes,[]);
+});
+
+test("readback detects a tag pointing to a different source after the publish request",async t=>{
+ const {args,api,state}=await draftFixture(t);
+ await assert.rejects(reviewDraft({...args,publish:true,api:{...api,publish:async(id,e)=>{
+   await api.publish(id,e);state.tag=next;
+ }}}),/target mismatch/);
 });

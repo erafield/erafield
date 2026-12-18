@@ -234,7 +234,9 @@ test("STATS8 desktop menu uses balanced themed page tiles and compact utilities"
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   const css = fs.readFileSync(new URL("./mainMenuV2.css", import.meta.url), "utf8");
   // Utilities retain compact labelled rows; page navigation uses themed tiles.
-  assert.match(rail, /borderRadius: "7px",/);
+  assert.match(rail, /borderRadius: "var\(--ef-native-control, 7px\)",/);
+  const foundations = fs.readFileSync(new URL("../../erafieldFoundations.css", import.meta.url), "utf8");
+  assert.match(foundations, /:root\[data-ef-private\]\s*\{[^}]*--ef-native-control:\s*var\(--ef-radius-control\);/);
   assert.match(rail, /flexDirection: "row",/);
   assert.match(rail, /minHeight: "2\.6rem",/);
   assert.match(rail, /width: "100%",/);

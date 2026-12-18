@@ -1,0 +1,20 @@
+riga|RĪGA|56°57' N   24°06' E
+paris|PARIS|48°51' N   2°21' E
+washington|WASHINGTON, DC|38°54' N   77°02' W
+liepaja|LIEPĀJA|56°30' N   21°01' E
+kryvyi-rih|KRYVYI RIH|47°55' N   33°24' E
+rabat|RABAT|34°01' N   6°50' W
+london|LONDON|51°30' N   0°08' W
+providence|PROVIDENCE|41°49' N   71°25' W
+st-petersburg|ST PETERSBURG|59°56' N   30°19' E
+beijing|BEIJING|39°54' N   116°24' E
+tallinn|TALLINN|59°26' N   24°45' E
+vilnius|VILNIUS|54°41' N   25°17' E
+kyiv|KYIV|50°27' N   30°31' E
+tokyo|TOKYO|35°41' N   139°42' E
+rio-de-janeiro|RIO DE JANEIRO|22°54' S   43°10' W
+quebec-city|QUÉBEC CITY|46°49' N   71°13' W
+rome|ROME|41°54' N   12°30' E
+dubai|DUBAI|25°12' N   55°16' E
+tehran|TEHRAN|35°41' N   51°23' E
+cape-town|CAPE TOWN|33°55' S   18°25' E

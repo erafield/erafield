@@ -22,8 +22,8 @@ async function request(path, signal) {
 
 // Every mount owns its protocol and abort scope. A late response from a
 // previous camera or style cannot tear down the new one.
-export function useCartography(earth, online) {
-  const palette = streamPalette(useMapSettingValue(MAP_SETTING_KEYS.cartography));
+export function useCartography(earth, online, styleId) {
+  const palette = streamPalette(styleId);
   const choice = palette?.id;
   const base = palette?.base ?? choice;
   const buildings = useMapSettingValue(MAP_SETTING_KEYS.buildings3D) === "1";

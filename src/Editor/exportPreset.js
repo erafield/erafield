@@ -14,7 +14,7 @@
 
 import COUNTRY_NAMES from "../runtime/generated/countryNames.js";
 import { OWNER_SCHEMA } from "./documentMigration.js";
-import { findGroupKey, normalizeGroupAreas, normalizeGroups } from "../runtime/groups.js";
+import { findGroupKey, normalizeGroupAreas, exportGroupFlags } from "../runtime/groups.js";
 import { buildMarkersForGame, isMapFeature } from "./mapFeatures.js";
 import { buildPuppetsForGame } from "./scenarioPuppets.js";
 import { applyStartingRelationEdits } from "./scenarioStartingRelations.js";
@@ -353,7 +353,8 @@ export const buildGameSeed = (doc, regionsFC, palette = {}, { playerCountry } = 
     groupAreaRows[id] = group;
     if (!findGroupKey(groupRegistry, group)) groupRegistry[group] = { name: group };
   }
-  const groups = normalizeGroups(groupRegistry);
+  const { groups, flags } = exportGroupFlags(groupRegistry, doc.flags,
+    [...owners, ...claimants, ...Object.keys(doc.polities || {})]);
   const groupAreas = normalizeGroupAreas(groupAreaRows, groups);
 
   // Scenario Workshop / owner schema 4: region ownership is a stable
@@ -517,7 +518,7 @@ export const buildGameSeed = (doc, regionsFC, palette = {}, { playerCountry } = 
     // the game re-polls every 5s — these are re-fetched only when the scenario
     // changes, exactly like colors. Empty object when the map sets no flags, so the
     // upload is skipped and the game keeps its code-derived flags.
-    flags: doc.flags && Object.keys(doc.flags).length > 0 ? { ...doc.flags } : null,
+    flags,
     // tags.json: owner code -> string[]. Same reasoning as flags — static author
     // data, not part of the 5s world poll. These are the STARTING tags; the AI's
     // later changes live in world.countryTags and are merged over these on read.

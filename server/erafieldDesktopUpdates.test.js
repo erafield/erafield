@@ -9,6 +9,72 @@ import {downloadInstaller,downloadMaps,vault,verifyFile} from "../electron/erafi
 import {nextRelease} from "../electron/erafieldUpdateWorker.mjs";
 import {githubUpdates} from "../electron/erafieldGithubUpdates.mjs";
 
+import {EventEmitter} from "node:events";
+import {cities,createUpdateWindow,updatePage} from "../electron/erafieldUpdateWindow.mjs";
+import {CONNECTED_PAYLOAD_SOURCE_PATHS} from "../scripts/erafield-payload-stage.mjs";
+
+import {cityTable,parseCities} from "../electron/erafieldCities.mjs";
+
+test("reject unsafe, duplicate, malformed and incomplete city tables",()=>{
+ const table=fs.readFileSync(new URL("../"+cityTable,import.meta.url),"utf8");
+ for(const bad of ["../riga","paris","", "riga|extra"])assert.throws(()=>parseCities(table.replace("riga",bad)));
+ assert.throws(()=>parseCities(table.replace("PARIS","<script>")));
+ assert.throws(()=>parseCities(table.split("\n").slice(1).join("\n")));
+ assert.deepEqual(parseCities(table.trim().replaceAll("\n","\r\n")),cities);
+});
+
+test("all twenty updater scenes are bundled and the page cannot inject markup",()=>{
+ assert.deepEqual(cities.map(([id])=>id),["riga", "paris", "washington", "liepaja", "kryvyi-rih", "rabat", "london", "providence", "st-petersburg", "beijing", "tallinn", "vilnius", "kyiv", "tokyo", "rio-de-janeiro", "quebec-city", "rome", "dubai", "tehran", "cape-town"]);
+ for(const file of [cityTable,"electron/erafieldCities.mjs"])assert.ok(CONNECTED_PAYLOAD_SOURCE_PATHS.includes(file));
+ assert.ok(CONNECTED_PAYLOAD_SOURCE_PATHS.includes("electron/erafieldUpdateWindow.mjs"));
+ for(const [i,[id,caption]] of cities.entries()){
+  assert.ok(CONNECTED_PAYLOAD_SOURCE_PATHS.includes("build-erafield/atlas/"+id+".svg"));
+  const html=updatePage(i,{title:"<script>",detail:"<&",code:"DEMO-TEST",primary:"Install"});
+  assert.ok(html.includes(caption)&&html.includes("data:image/svg+xml;base64,"));
+  assert.match(html,/default-src 'none'/);
+  assert.match(html,/&lt;script&gt;/);
+  assert.doesNotMatch(html,/<script/i);
+ }
+});
+
+test("only visible updater actions work, progress survives loading and Escape cancels",async()=>{
+ let child;
+ class Panel extends EventEmitter{
+  constructor(options){
+   super(); child=this;
+   assert.equal(options.webPreferences.nodeIntegration,false);
+   assert.ok(options.webPreferences.sandbox&&options.webPreferences.contextIsolation);
+   this.webContents=Object.assign(new EventEmitter(),{
+    session:{setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}}},
+    setWindowOpenHandler(f){assert.equal(f().action,"deny");},
+    executeJavaScript:async script=>{this.script=script;}
+   });
+  }
+  async loadURL(url){assert.ok(url.startsWith("data:text/html;base64,"));}
+  isDestroyed(){return !!this.dead;}
+  destroy(){this.dead=true;this.emit("closed");}
+  show(){}
+ }
+ const ui=createUpdateWindow({getBounds:()=>({x:0,y:0,width:900,height:600}),isDestroyed:()=>false},Panel);
+ const action=ui.show({title:"Progress",progress:true,secondary:"Pause"});
+ ui.progress(5,10,1);
+ await Promise.resolve();
+ assert.match(child.script,/50%/);
+ const event={preventDefault(){this.blocked=true;}};
+ const navigate=url=>{event.blocked=false;child.webContents.emit("will-navigate",event,url);assert.ok(event.blocked);};
+ navigate("https://example.invalid/");
+ navigate("erafield-update://accept/");
+ assert.ok(!child.isDestroyed());
+ navigate("erafield-update://secondary/");
+ assert.equal(await action,"secondary");
+ const hidden=ui.show({title:"Checking"});
+ const ready=ui.show({title:"Ready",primary:"Restart and install"});
+ assert.equal(await hidden,"close");
+ child.webContents.emit("before-input-event",event,{type:"keyDown",key:"Escape"});
+ assert.equal(await ready,"close");
+ assert.ok(child.isDestroyed());
+});
+
 const {privateKey,publicKey}=generateKeyPairSync("ed25519");
 const version="0.1.4",tag="beta-v"+version,platform="win32-x64";
 const payload=Buffer.from("installer");

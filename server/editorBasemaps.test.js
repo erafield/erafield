@@ -20,8 +20,11 @@ test("the editor exposes both dark physical basemaps", () => {
 
 test("dark basemap cards visibly preview their grade", () => {
   assert.match(basemaps, /previewFilter:/);
-  assert.match(picker, /imageFilter=\{PRIVATE_BUILD \? undefined : b\.previewFilter\}/);
-  assert.match(picker, /imageUrl=\{PRIVATE_BUILD \? "\/offline-relief\/0\/0\/0\.jpg" : esriPreviewUrl\(b\.service\)\}/);
+  assert.match(picker, /!browse && !PRIVATE_BUILD && \([\s\S]*imageUrl=\{esriPreviewUrl\(b\.service\)\}/);
+  assert.match(picker, /imageFilter=\{b\.previewFilter\}/);
+  assert.doesNotMatch(picker, /offline-relief\/0\/0\/0\.jpg/);
+  const atlas = fs.readFileSync(path.resolve(here, "../src/Editor/ScenarioAtlasPicker.jsx"), "utf8");
+  assert.match(atlas, /editorReliefReader\(getPmtilesArchive\(editorReliefUrl\(\)\), atlas.id\)/);
   assert.match(picker, /filter: imageFilter \|\| "none"/);
 });
 

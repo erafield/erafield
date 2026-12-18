@@ -1,6 +1,7 @@
 // Compile an already admitted, independently reviewed exact image.
 // This is a separate release assembly entry, not a way to turn a quarantined
 // payload or a local test fixture into an accepted production installer.
+import {cityTable,parseCities} from "../electron/erafieldCities.mjs";
 import fs from "node:fs";
 import {createGzip} from "node:zlib";
 import {pipeline} from "node:stream/promises";
@@ -103,6 +104,17 @@ export function compileInstallerHelper(csc,digest,output,cs,helper){
  requireGuiHelper(small(helper));
 }
 
+// Read both the roster and its plates from the reviewed source.
+function embedAtlas(args,output,read,logo){
+ const table=read(cityTable);
+ const plates=parseCities(table).map(([id])=>id+".svg");
+ for(const name of ["cities.txt",...plates,"Introduction.svg","Installing.svg","logo.png"]){
+  const file=path.join(output,name);
+  put(file,name==="cities.txt"?table:name==="logo.png"?logo:read("build-erafield/atlas/"+name));
+  args.push("/resource:"+file+","+name);
+ }
+}
+
 export function compileAtlasSetup({csc,digest,output,read,logo,icon}){
  const wpf=path.join(framework(),"WPF");
  const input=path.join(output,"AtlasSetup.cs"),shell=path.join(output,"setup-ui.exe");
@@ -111,11 +123,7 @@ export function compileAtlasSetup({csc,digest,output,read,logo,icon}){
   args.push("/reference:"+path.join(wpf,name+".dll"));
  args.push("/reference:System.Xml.Linq.dll","/reference:System.Xaml.dll");
  put(input,read("build-erafield/AtlasSetup.cs"));
- for(const name of ["riga.svg","paris.svg","washington.svg","Introduction.svg","Installing.svg","logo.png"]){
-  const file=path.join(output,name);
-  put(file,name==="logo.png"?logo:read("build-erafield/atlas/"+name));
-  args.push("/resource:"+file+","+name);
- }
+ embedAtlas(args,output,read,logo);
  checkInstallerCompiler(csc,digest);
  put(path.join(output,"atlas-csc.log"),execFileSync(csc,[...args,input],{cwd:output,windowsHide:true,maxBuffer:4*1024*1024}));
  checkInstallerCompiler(csc,digest);
@@ -172,11 +180,7 @@ export async function buildAtlasBeta({csc,digest,output,read,logo,icon,setup,cs,
   "/reference:System.Net.Http.dll","/reference:System.Web.Extensions.dll","/reference:Microsoft.CSharp.dll"];
  for(const name of ["WindowsBase","PresentationCore","PresentationFramework"])
   args.push("/reference:"+path.join(framework(),"WPF",name+".dll"));
- for(const name of ["riga.svg","paris.svg","washington.svg","Introduction.svg","Installing.svg","logo.png"]){
-  const file=path.join(output,name);
-  put(file,name==="logo.png"?logo:read("build-erafield/atlas/"+name));
-  args.push("/resource:"+file+","+name);
- }
+ embedAtlas(args,output,read,logo);
  compile("atlas-csc.log",[...args,cs,location,bind,source("AtlasSetup.cs"),source("AtlasInstall.cs"),source("AtlasDownloads.cs"),source("AtlasWindow.cs")]);
  const fd=fs.openSync(setup,"r"),header=Buffer.alloc(4096);
  try{fs.readSync(fd,header);requireGuiHelper(header);}finally{fs.closeSync(fd);}

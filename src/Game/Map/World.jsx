@@ -16,7 +16,8 @@ import { isMapPerfVerbose, recordMapFreeze, recordMapTrace } from "../../runtime
 import { attachMapInstrumentation } from "./mapInstrumentation.js";
 import { attachMapGestures } from "./mapGestures.js";
 import { reduceMotionEnabled, MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
-import { buildPhysicalAtlasStyle, normalizePhysicalAtlas, normalizeMapRenderQuality, mapRenderPixelRatio, physicalAppearanceKey, usesMidnightPresentation } from "./physicalAtlas.js";
+import { scenarioAppearance } from "../../runtime/scenarioAtlases.js";
+import { buildPhysicalAtlasStyle, normalizeMapRenderQuality, mapRenderPixelRatio, physicalAppearanceKey, usesMidnightPresentation } from "./physicalAtlas.js";
 import { mapArchiveUrl } from "../../runtime/worldFiles.js";
 import {
   DEFAULT_BASEMAP_ID,
@@ -637,7 +638,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   // else its starting map. Only maps the author offers count: the regions are
   // drawn for them, so a made-up world never gets the Earth under it.
   const { background: worldBackground } = useWorldBackground();
-  const { gamePick, defaultBasemap, useDefault, showDetailed } = useGameBasemapPick();
+  const { gamePick, defaultBasemap, useDefault, showDetailed, deviceAppearance } = useGameBasemapPick();
   const scenarioMapList = useMemo(() => scenarioMapsOfWorld({
     background: worldBackground,
     basemap: worldBasemap,
@@ -690,11 +691,15 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   // Snapshot this during render, before a changed map key can unmount the old
   // MapScene/PTR effect during commit. Reading it later inside the effect is too
   // late: PolityTextLayer cleanup may already have deleted the old probe.
-  const physicalAtlas = normalizePhysicalAtlas(useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas));
+  const { atlas: physicalAtlas, stream: onlineStyle } = scenarioAppearance(
+    deviceAppearance ? null : shownMap.builtinId,
+    useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas),
+    useMapSettingValue(MAP_SETTING_KEYS.cartography),
+  );
   const renderQuality = normalizeMapRenderQuality(useMapSettingValue(MAP_SETTING_KEYS.renderQuality));
   const nativeEarth = PRIVATE_BUILD && !effectiveCustomBg && !effectiveBgDeclared;
   const browserOnline = useBrowserOnline();
-  const stream = useCartography(nativeEarth && shownMap.kind === "builtin", browserOnline);
+  const stream = useCartography(nativeEarth && shownMap.kind === "builtin", browserOnline, onlineStyle);
   const appearanceKey = stream.style
     ? ":" + stream.key + ":" + renderQuality
     : physicalAppearanceKey({ desktop: PRIVATE_BUILD, earth: nativeEarth, atlas: physicalAtlas, quality: renderQuality });

@@ -9,7 +9,45 @@ using System.Collections.Generic;
 using Microsoft.Win32;
 
 internal static partial class VerifyInstall {
-    static bool repair,adopt;
+    static bool repair,adopt,restoreFiles;
+    // A partially damaged image is never executed, merged or discarded. Only
+    // repair a registered copy anchored by a known, intact binary. Foreign
+    // folders, links and unknown versions remain outside this path.
+    static void InspectRetained(string dir,int depth){
+        Require(depth<48,"Unexpected directory depth");
+        Chain(dir);
+        foreach(var file in Directory.GetFileSystemEntries(dir)){
+            var attr=File.GetAttributes(file);
+            Require((attr&FileAttributes.ReparsePoint)==0,"Linked install entry");
+            if((attr&FileAttributes.Directory)!=0)InspectRetained(file,depth+1);
+        }
+    }
+    static void CheckRetained(string dir){
+        InspectRetained(dir,0);
+        foreach(var e in Old){
+            if(e.Rel!="erafield.exe"&&e.Rel!="resources/app.asar"&&e.Rel!="uninstall.exe")continue;
+            try{CheckFile(dir,e);return;}catch(IOException){}
+        }
+        throw new IOException("No verified application binary");
+    }
+    static void CheckPrior(string dir){
+        if(restoreFiles)CheckRetained(dir);
+        else Check(dir,Old,false);
+    }
+    static bool OfferFileRepair(string[] prior,Func<string,bool> consent){
+        if(consent==null||prior==null||OldVersion!=prior[1]||!prior.SequenceEqual(Values(Target,OldVersion))||!Matches(prior))return false;
+        CheckRetained(Target);
+        if(!consent("Some game files are missing, changed or unexpected. Repair from this installer? The entire old folder will be kept as a backup."))return false;
+        restoreFiles=true;
+        return true;
+    }
+    // Never adopt, overwrite or recursively remove previous workspaces.
+    static void SelectWorkspace(){
+        string suffix=Guid.NewGuid().ToString("N").Substring(0,12);
+        if(!Absent(Stage))Stage=Path.Combine(Parent,InstallName+".retry-"+suffix);
+        if(!Absent(Failed))Failed=Path.Combine(Parent,InstallName+".failed-"+suffix);
+        if(Backup!=null&&!Absent(Backup))Backup=Path.Combine(Parent,InstallName+".backup-"+suffix);
+    }
     static string priorLocation,priorVersion;
     static readonly string[] Fields={"DisplayName","DisplayVersion","InstallLocation","UninstallString","DisplayIcon"};
     static string[] Values(string folder,string version){
@@ -24,6 +62,17 @@ internal static partial class VerifyInstall {
     static bool Matches(string[] prior){
         var now=Snapshot();
         return prior==null?now==null:now!=null&&now.SequenceEqual(prior);
+    }
+    // Skip the location wizard only for an existing registered version.
+    // Install still runs all custody checks and asks before repairing files.
+    internal static string UpdateLocation(){
+        var values=Snapshot();
+        if(values==null||!KnownVersions.Contains(values[1])||String.IsNullOrEmpty(values[2])||
+            !values.SequenceEqual(Values(values[2],values[1])))return null;
+        try{
+            ChooseTarget(values[2]);
+            return Absent(Target)?null:Target;
+        }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
     }
     internal static string Suggested(){
         var value=Snapshot();
@@ -148,23 +197,37 @@ internal static partial class VerifyInstall {
     internal static int Install(string path,Func<string,bool> consent,Func<string> download,Action<int> progress){
         try{
             string folder=Source;
+            // Electron can pass down the installed directory as the process
+            // working directory. Release that Windows handle before any swap.
+            Directory.SetCurrentDirectory(Source);
             ChooseTarget(path);
+            if(Same(Source,Target)||Source.StartsWith(Target+"\\",StringComparison.OrdinalIgnoreCase))
+                return (int)Refusal.Swap;
             var prior=Snapshot();
+            if(prior!=null&&Same(prior[2],Target)&&prior[1]==Version){
+                OldVersion=Version;
+                Old=New.Concat(new[]{Uninstaller}).ToArray();
+                Backup=Path.Combine(Parent,InstallName+".backup-"+Guid.NewGuid().ToString("N").Substring(0,12));
+            }
+            SelectPredecessor();
+            SelectWorkspace();
             progress(0);
             try{Preflight(false,folder);}
             catch(Exception e){
                 int code=RefusalCode(e);
-                if(code==12&&consent!=null&&OfferRepair(consent)){
+                if((code==12&&consent!=null&&OfferRepair(consent))||
+                   (code==13&&OfferFileRepair(prior,consent))){
                     try{Preflight(false,folder);}catch(Exception retry){code=RefusalCode(retry);if(code!=16)return code;}
                 }else if(code!=16)return code;
             }
             // Only a missing/incomplete source may request the network. E12,
-            // profile ownership errors and corrupt installed caches stop first.
+            // profile ownership errors and unsafe directory trees stop first.
             if(check==Refusal.Parts&&download!=null&&!CompleteLocalParts(folder)){
                 folder=download();
                 Preflight(false,folder);
             }
             Require(Matches(prior),"Registration changed");
+            if(OldVersion==Version&&!restoreFiles&&!repair&&check!=Refusal.Parts)return (int)Refusal.Current;
             check=Refusal.Storage;
             if(new DriveInfo(Path.GetPathRoot(Target)).AvailableFreeSpace<New.Sum(e=>e.Bytes)+Uninstaller.Bytes)
                 return (int)Refusal.DiskFull;
@@ -183,7 +246,7 @@ internal static partial class VerifyInstall {
             }catch{
                 Check(Target,New,true);
                 Require(Absent(Failed),"Rollback conflict");
-                if(existing)Check(Backup,Old,false);
+                if(existing)CheckPrior(Backup);
                 Directory.Move(Target,Failed);
                 if(existing)Directory.Move(Backup,Target);
                 throw;

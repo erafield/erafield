@@ -55,7 +55,7 @@ import { loadCountryNames, normalizeOwnBasemaps, readJson, writeJson, JSON_URLS 
 import { ownBasemapsFromGame } from "../../Editor/ownBasemaps.js";
 import { LABEL_FONT_SUGGESTIONS } from "../../runtime/mapSettings.js";
 import FactionCreator from "./FactionCreator.jsx";
-import { groupRegions, normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
+import { groupFlag, groupRegions, normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
 import FeaturesSectionEditor from "./FeaturesSectionEditor.jsx";
 import { normalizeStatsEditorValue } from "./StatsSheetEditor.jsx";
 import AdvancedScenarioDesigner from "./AdvancedScenarioDesigner.jsx";
@@ -2485,10 +2485,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         const colors = await readJson(JSON_URLS.colors, { defaultValue: {}, force: true });
         await writeJson(JSON_URLS.colors, { ...colors, [key]: hexToRgbArray(hexColor) }, { pretty: true });
       } catch { /* colours are cosmetic — the group's area draws in its own colour */ }
-      if (group.flag) {
+      const authoredKey = world.groups[key]?.flagKey;
+      if (group.flag || authoredKey) {
         try {
           const flags = await readJson(JSON_URLS.flags, { defaultValue: {}, force: true });
-          await writeJson(JSON_URLS.flags, { ...flags, [key]: group.flag }, { pretty: true });
+          const image = group.flag || groupFlag(flags[authoredKey]);
+          if (image) await writeJson(JSON_URLS.flags, { ...flags, [key]: image }, { pretty: true });
         } catch { /* flag is cosmetic */ }
       }
     } catch (nextError) {
@@ -2564,7 +2566,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         downloadScenarioJsonAsset(scenario.id, "colors")
           .then((colors) => { if (colors && typeof colors === "object" && isCurrent()) setPickerColors(colors); })
           .catch(() => {});
-        setPickerGroups(scenarioGroupsFor(details?.data?.world));
+        const groups = scenarioGroupsFor(details?.data?.world);
+        setPickerGroups(groups);
+        if (groups.some(group => group.flagKey)) {
+          downloadScenarioJsonAsset(scenario.id, "flags").then(images => {
+            if (isCurrent()) setPickerGroups(groups.map(group => group.flagKey
+              ? { ...group, flag: groupFlag(images?.[group.flagKey]) } : group));
+          }).catch(() => {});
+        }
         // Load custom region geometry so the map renders the scenario's actual
         // boundaries instead of the stock world seed.
         if (details?.data?.world?.customRegions) {
@@ -4662,7 +4671,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                             onClick={() => pickGroup({ name: entry.name, color: entry.color, description: entry.description, existing: true })}
                             style={touchFit({ ...themeButtonStyle, alignItems: "center", display: "flex", gap: "0.6rem", justifyContent: "flex-start", textAlign: "left" }, touch)}
                           >
-                            <span aria-hidden="true" style={{ background: entry.color, borderRadius: 4, flex: "0 0 auto", height: 16, width: 16 }} />
+                            {entry.flag
+                              ? <img src={bundledFlagUrl(entry.flag)} alt="" style={{ width: 27, height: 18, objectFit: "contain", borderRadius: 3 }} />
+                              : <span aria-hidden="true" style={{ background: entry.color, borderRadius: 4, flex: "0 0 auto", height: 16, width: 16 }} />}
                             <span style={{ display: "flex", flexDirection: "column", gap: "0.1rem", minWidth: 0 }}>
                               <span data-no-translate style={{ fontWeight: 700 }}>{entry.name}</span>
                               <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.7rem" }}>

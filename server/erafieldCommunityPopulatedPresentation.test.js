@@ -12,7 +12,16 @@ test("catalogue-only Community renders populated spotlight, browse grid and hone
    const state={workshop,featured,workshopQuery:{q,sort:"new",category:""},privateBlocked:false};
    return renderToStaticMarkup(React.createElement(Discovery,{state,controller:{getSnapshot:()=>state},shellHosted:true,catalogueOnly:true}));
   };
+  rows[0].updatedAt="2026-12-17T15:00:00.000Z";
+  rows[1].updatedAt="2026-02-31T12:00:00.000Z";
+  rows[2].firstPublishedAt=rows[0].updatedAt;
   const full=render(rows,rows.slice(0,3));
+  assert.equal((full.match(/Last updated/g)||[]).length,8);
+  assert.equal((full.match(/dateTime="2026-12-17T15:00:00.000Z"/gi)||[]).length,2);
+  assert.equal((full.match(/>Unknown</g)||[]).length,6);
+  assert.equal((full.match(/File compatibility/g)||[]).length,8);
+  assert.equal((full.match(/Not checked/g)||[]).length,8);
+  assert.match(full,/Recently updated/);
   assert.match(full,/Explore a different history/);
   assert.match(full,/ef-discovery-featured" data-count="3"/);
   assert.equal((full.match(/data-spotlight="true"/g)||[]).length,1);

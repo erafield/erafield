@@ -6,6 +6,15 @@ export const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0
 const digest=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v),size=v=>Number.isSafeInteger(v)&&v>0&&v<=50_000_000,media=v=>["application/json","application/zip"].includes(v);
 export const validTarget=v=>exact(v,["scenarioId","versionId","packageBytes","sha256","mediaType"])&&uuid(v.scenarioId)&&uuid(v.versionId)&&size(v.packageBytes)&&digest(v.sha256)&&media(v.mediaType);
 const hash=b=>createHash("sha256").update(b).digest("hex"),phase=p=>Object.freeze({phase:p}),live=f=>{try{return f()===true;}catch{return false;}};
+// Never expose bytes, exception text or an install capability to the renderer.
+export async function inspectVerifiedWorkshopFile(target,transfer,decodeFile,current){
+ if(!live(current)||!validTarget(target)||transfer?.phase!=="verified_bytes"||!Buffer.isBuffer(transfer.bytes)||
+    transfer.bytes.length!==target.packageBytes||hash(transfer.bytes)!==target.sha256)return phase("unavailable");
+ let status="file_readable";
+ try{await decodeFile(transfer.bytes,target.mediaType);}
+ catch{status="file_rejected";}
+ return phase(live(current)?status:"selection_changed");
+}
 const phases=new Set(["unavailable","busy","wait_expired","invalid_input","not_available","selection_changed","session_changed","session_invalid","sign_in_required","account_incomplete","journal_unavailable","outcome_unknown","reconciliation_required","rejected","committed","reserved","not_found","reserve_required","terminal","staged"]);
 const opShape=v=>exact(v,["requestId","phase","terminal"])&&uuid(v.requestId)&&phases.has(v.phase)&&typeof v.terminal==="boolean";
 const foreground=kind=>["publish","retry","check"].includes(kind);

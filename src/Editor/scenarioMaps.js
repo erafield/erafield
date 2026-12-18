@@ -18,7 +18,7 @@
 // The operations answer { patch } for d.patchMetadata, or { refused } with
 // the reason to show the author.
 
-import { DEFAULT_BASEMAP_ID, ESRI_BASEMAPS, builtinBasemapChoices } from "../runtime/assets.js";
+import { DEFAULT_BASEMAP_ID, SCENARIO_BASEMAPS, ESRI_BASEMAPS, builtinBasemapChoices } from "../runtime/assets.js";
 import { STARTING_DRAWN_PICK } from "../runtime/basemapPick.js";
 import { canonicalJson } from "../runtime/scenarioChanges.js";
 import { editorBasemapById } from "./basemaps.js";
@@ -34,7 +34,7 @@ const BUILTIN = "builtin:";
 // i18n-ignore: a key prefix.
 const OWN = "own:";
 
-const builtinName = (id) => ESRI_BASEMAPS.find((basemap) => basemap.id === id)?.label || editorBasemapById(id)?.label || id;
+const builtinName = (id) => SCENARIO_BASEMAPS.find((basemap) => basemap.id === id)?.label || editorBasemapById(id)?.label || id;
 const isDrawn = (background) => background?.kind === "vector" && Array.isArray(background.geojson?.features);
 const startingBackgroundOf = (metadata) => {
   const background = metadata?.customBackground;
@@ -57,8 +57,8 @@ const offeredBuiltinIds = (metadata) => builtinBasemapChoices(
 // What "allowedBasemaps" to save for a set of offered built-in maps: null when
 // that is what null already means (every one, on a real-world scenario).
 const allowedFor = (ids, { ownMap, startingBuiltin }) => {
-  const offered = ESRI_BASEMAPS.map((basemap) => basemap.id).filter((id) => ids.includes(id) && id !== startingBuiltin);
-  const every = ESRI_BASEMAPS.every((basemap) => basemap.id === startingBuiltin || offered.includes(basemap.id));
+  const offered = SCENARIO_BASEMAPS.map((basemap) => basemap.id).filter((id) => ids.includes(id) && id !== startingBuiltin);
+  const every = offered.every(id => ESRI_BASEMAPS.some(map => map.id === id)) && ESRI_BASEMAPS.every((basemap) => basemap.id === startingBuiltin || offered.includes(basemap.id));
   return !ownMap && every ? null : offered;
 };
 
@@ -66,6 +66,11 @@ const allowedFor = (ids, { ownMap, startingBuiltin }) => {
 // version, the author's own by checksum.
 const namingOf = (detailed) => (detailed?.id ? { id: detailed.id, version: detailed.version } : detailed?.hash ? { hash: detailed.hash } : null);
 const sameNaming = (a, b) => Boolean(a && b) && (a.id ? a.id === b.id : Boolean(a.hash) && a.hash === b.hash);
+
+export const builtinMapEntry = (id, starting = false) => ({
+  key: starting ? STARTING_MAP_KEY : BUILTIN + id, kind: "builtin",
+  name: builtinName(id), starting, builtinId: id,
+});
 
 export const scenarioMaps = (metadata, { scenarioName = "" } = {}) => {
   const background = startingBackgroundOf(metadata);
@@ -81,7 +86,7 @@ export const scenarioMaps = (metadata, { scenarioName = "" } = {}) => {
     maps.push({ key: STARTING_MAP_KEY, kind: background.kind, name: startingNameOf(metadata, scenarioName), starting: true, background });
   } else {
     const id = metadata?.basemap || DEFAULT_BASEMAP_ID;
-    maps.push({ key: STARTING_MAP_KEY, kind: "builtin", name: builtinName(id), starting: true, builtinId: id });
+    maps.push(builtinMapEntry(id, true));
   }
   for (const entry of own) {
     maps.push(entry.detailed
@@ -90,7 +95,7 @@ export const scenarioMaps = (metadata, { scenarioName = "" } = {}) => {
   }
   const startingBuiltin = background ? "" : metadata?.basemap || DEFAULT_BASEMAP_ID;
   for (const id of offeredBuiltinIds(metadata)) {
-    if (id !== startingBuiltin) maps.push({ key: `${BUILTIN}${id}`, kind: "builtin", name: builtinName(id), starting: false, builtinId: id });
+    if (id !== startingBuiltin) maps.push(builtinMapEntry(id));
   }
   return maps;
 };
@@ -143,7 +148,7 @@ const sameBackground = (a, b) => Boolean(a && b) && a.kind === b.kind && (a.kind
 
 export const addBuiltinMap = (metadata, id) => {
   const state = stateOf(metadata);
-  if (!ESRI_BASEMAPS.some((basemap) => basemap.id === id)) return refused("That is not one of the built-in maps.");
+  if (!SCENARIO_BASEMAPS.some((basemap) => basemap.id === id)) return refused("That is not one of the built-in maps.");
   if (!state.builtin.includes(id)) state.builtin = [...state.builtin, id];
   return patchOf(state);
 };
@@ -214,7 +219,7 @@ export const makeStartingMap = (metadata, key, { scenarioName = "" } = {}) => {
   const state = stateOf(metadata);
   if (key.startsWith(BUILTIN)) {
     const id = key.slice(BUILTIN.length);
-    if (!ESRI_BASEMAPS.some((basemap) => basemap.id === id)) return refused("That is not one of the built-in maps.");
+    if (!SCENARIO_BASEMAPS.some((basemap) => basemap.id === id)) return refused("That is not one of the built-in maps.");
     demoteStartingMap(state, scenarioName);
     state.basemap = id;
     state.builtin = state.builtin.filter((other) => other !== id);

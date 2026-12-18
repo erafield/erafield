@@ -38,9 +38,15 @@ async function run({client,saved,current,platform,dir,osAppData}){
  const next=await nextRelease(github,saved,current,platform);
  if(!next){parentPort.postMessage({type:"current"});return;}
  const {version,id,item}=next;
- const maps=await cachedGeography(next.geography,osAppData)?[]:next.maps;
+ // Windows Setup verifies the authoritative inventory again, preserves
+ // a damaged cache and fetches only the replacements it needs.
+ const windows=platform==="win32-x64";
+ let cached=false;
+ try{cached=await cachedGeography(next.geography,osAppData);}
+ catch(error){if(!windows)throw error;}
+ const maps=windows||cached?[]:next.maps;
  const mapSize=maps.reduce((n,x)=>n+x.bytes,0),size=mapSize+item.bytes;
- await confirm("offer",{version,size,maps:maps.length});
+ await confirm("offer",{version,size,maps:maps.length,repair:windows&&!cached});
  const report=value=>parentPort.postMessage({type:"progress",value:{...value,size}});
  await downloadMaps({dir,maps,asset:id=>github.asset(id),progress:report});
  const file=await downloadInstaller({dir,item,fetchRange:range=>github.asset(id,range),

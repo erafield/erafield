@@ -54,6 +54,69 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-workshop-compatibility",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "Check a scenario before installing",
+      items: [
+        "Workshop cards show when the listing was last updated, including edits to its description.",
+        "On desktop, open a scenario and choose Check compatibility to see if this build can read the file.",
+        "The check downloads the file without installing it or testing gameplay.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-water-brush-group-flags",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "Paint seas and choose group flags",
+      items: [
+        "Press R in the map editor to paint water around islands. Review each stroke before applying it.",
+        "Select a water region to extend it. Undo removes one stroke at a time.",
+        "Give a group a flag when you create it or change it in Appearance. Diplomacy shows the same flag.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-desktop-repair",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [
+      {
+        title: "Desktop updates and Windows repair",
+        items: [
+          "Press Ctrl+Shift+U to check for updates or see download progress. You can keep playing while the update downloads.",
+          "Windows Setup and the desktop updater now pick from 20 illustrated cities each time they open.",
+          "Windows Setup can restore missing or changed game files and keep the old folder as a backup.",
+          "Setup reuses verified maps and downloads only the parts needed to repair damaged maps.",
+          "Set a starting map and offer alternatives in the scenario editor. Choose from six offline atlases and seven optional online styles.",
+          "Command Code requests now include a conversation ID.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-optimise-geometry",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [
+      {
+        title: "Lighter map outlines",
+        items: [
+          "Select regions and choose Optimise to preview simpler outlines and see how much space they save.",
+          "Keep borders between polities locked or adjust both sides together. Undo restores the whole edit.",
+          "Export a compact copy from Documents to keep every vertex and store repeated coordinates once.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-windows-setup",
     kind: "minor",
     date: "2026-12-17",

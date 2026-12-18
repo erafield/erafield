@@ -43,5 +43,8 @@ export function useGameBasemapPick() {
   const defaultBasemap = useMapSettingValue(DEFAULT_BASEMAP_KEY, "");
   const useDefault = useMapSetting(DEFAULT_BASEMAP_ON_KEY);
   const showDetailed = useMapSettingValue(MAP_SETTING_KEYS.scenarioTerrain) !== SCENARIO_TERRAIN_PAINTED;
-  return { gamePick, setGamePick, defaultBasemap, useDefault, showDetailed };
+  const deviceKey = key + ":device-appearance";
+  const deviceAppearance = useMapSettingValue(deviceKey, "") === "1";
+  const setDeviceAppearance = useCallback(enabled => setMapSettingValue(deviceKey, enabled ? "1" : ""), [deviceKey]);
+  return { gamePick, setGamePick, defaultBasemap, useDefault, showDetailed, deviceAppearance, setDeviceAppearance };
 }

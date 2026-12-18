@@ -26,16 +26,21 @@ test("Windows offline installation, private login, interruption, bad bytes, repa
  const map=row("maps/example","01234567"),part="erafield-geo-"+map.sha256+"-0000.part";
  const verifier=renderInstallVerifier(read("VerifyInstall.cs"),p,rows,[map],"c".repeat(64));
  const uninstall=row("uninstall.exe","MZ"+"x".repeat(80));
- const inputs=[verifier,read("AtlasLocation.cs"),read("AtlasInstall.cs"),read("AtlasDownloads.cs")].map((src,i)=>{
+ const isolated=(src,i)=>{
   // Redirect all special folders and the registry before compiling. No live installation,
   // user data, registration, network or geography is used by this fixture.
   const text=src.replaceAll("Registry.CurrentUser","FakeKey.CurrentUser")
    .replace(/Environment.GetFolderPath\(Environment.SpecialFolder\.(\w+)\)/g,(_,name)=>'Path.GetFullPath("'+(name==="Windows"?"ignored":"data")+'")');
   assert.doesNotMatch(text,/Registry\.CurrentUser|Environment\.GetFolderPath/);
   const name=join(dir,i+".cs");writeFileSync(name,text);return name;
- });
- const bind=join(dir,"pins.cs");
- writeFileSync(bind,'internal static partial class VerifyInstall {const string Client="fixture-only";static readonly Entry[] Parts={new Entry("'+part+'",8,"'+map.sha256+'")};static readonly Entry Uninstaller=new Entry("uninstall.exe",82,"'+uninstall.sha256+'");static readonly string[] KnownVersions={"0.1.4"};}');
+ };
+ const inputs=[verifier,read("AtlasLocation.cs"),read("AtlasInstall.cs"),read("AtlasDownloads.cs")].map(isolated);
+ const pinsFor=(name,files)=>{
+  const bind=join(dir,name);
+  writeFileSync(bind,'internal static partial class VerifyInstall {const string Client="fixture-only";static readonly Entry[] Parts={'+files.map(m=>'new Entry("erafield-geo-'+m.sha256+'-0000.part",'+m.bytes+',"'+m.sha256+'")').join(",")+'};static readonly Entry Uninstaller=new Entry("uninstall.exe",82,"'+uninstall.sha256+'");static readonly string[] KnownVersions={"0.1.4"};}');
+  return bind;
+ };
+ const bind=pinsFor("pins.cs",[map]);
  const image=join(dir,"image.gz"),exe=join(dir,"fixture.exe");
  writeFileSync(image,gzipSync("sampleMZ"+"x".repeat(80)));
  const csc=join(process.env.WINDIR,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
@@ -44,10 +49,19 @@ test("Windows offline installation, private login, interruption, bad bytes, repa
  run(csc,["/nologo","/define:ATLAS_BOOTSTRAP","/main:EntryPoint","/out:"+exe,"/resource:"+image+",image.gz",
   "/reference:System.Net.Http.dll","/reference:System.Web.Extensions.dll","/reference:Microsoft.CSharp.dll",
   ...inputs,bind,resolve("server/AtlasInstallFixture.cs")],dir);
- for(const mode of ["fresh","resume","digest","corrupt","moved","saves","offline","reuse","upgrade","orphan","stale","decline","foreign","unknown","rollback","path"]){
+ for(const mode of ["fresh","resume","digest","corrupt","moved","saves","offline","reuse","upgrade","orphan","stale","decline","foreign","unknown","rollback","path","working","staged","damaged","missing","extra","decline-files","unknown-files","same","repair-rollback","swap-lock","map-repair","map-interrupted","cache-marker"]){
   const sandbox=mkdtempSync(join(dir,"case-"));
   run(exe,[mode],sandbox);
  }
+ // Compile a second inventory with no sidecar for the intact file.
+ const intact=row("maps/intact","verified");
+ const two=join(dir,"two.exe"),files=[map,intact];
+ const extra=isolated(renderInstallVerifier(read("VerifyInstall.cs"),p,rows,files,"c".repeat(64)),"two");
+ const pins=pinsFor("two-pins.cs",files);
+ run(csc,["/nologo","/define:ATLAS_BOOTSTRAP","/main:EntryPoint","/out:"+two,"/resource:"+image+",image.gz",
+  "/reference:System.Net.Http.dll","/reference:System.Web.Extensions.dll","/reference:Microsoft.CSharp.dll",
+  extra,...inputs.slice(1),pins,resolve("server/AtlasInstallFixture.cs")],dir);
+ run(two,["partial-cache"],mkdtempSync(join(dir,"case-")));
  // Also run the same silent WPF entry point as the hosted smoke job. Keep
  // both special folders and the registry isolated exactly as above.
  const setup=join(dir,"silent.exe"),framework=join(process.env.WINDIR,"Microsoft.NET","Framework64","v4.0.30319");

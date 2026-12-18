@@ -5,7 +5,7 @@
 
 import MultiPolygon from "ol/geom/MultiPolygon.js";
 import Polygon from "ol/geom/Polygon.js";
-import { douglasPeucker } from "ol/geom/flat/simplify.js";
+import { reduceCoverage } from "./reduceCoverage.js";
 
 const EARTH_RADIUS = 6378137;
 const SAMPLE_SEGMENTS = 200000;
@@ -46,25 +46,6 @@ export const mapDetailMeters = (geometries) => {
 };
 
 export const detailToleranceMeters = (geometries) => Math.min(MAX_DETAIL_METERS, Math.max(MIN_DETAIL_METERS, mapDetailMeters(geometries) / 2));
-
-const simplifyChain = (ids, xs, ys, squared) => {
-  if (ids.length <= 2) return ids;
-  const flat = new Array(ids.length * 2);
-  for (let i = 0; i < ids.length; i += 1) {
-    flat[2 * i] = xs[ids[i]];
-    flat[2 * i + 1] = ys[ids[i]];
-  }
-  const out = [];
-  const end = douglasPeucker(flat, 0, flat.length, 2, squared, out, 0);
-  const kept = [];
-  let at = 0;
-  for (let i = 0; i < end; i += 2) {
-    while (xs[ids[at]] !== out[i] || ys[ids[at]] !== out[i + 1]) at += 1;
-    kept.push(ids[at]);
-    at += 1;
-  }
-  return kept;
-};
 
 // Reshapes the rings of `geometries` one chain at a time, where a chain is a run
 // of edges shared by the same rings, so a border two regions share is reshaped
@@ -267,12 +248,15 @@ export const reshapeShared = (geometries, { changes, reshape, validRing = null, 
   });
 };
 
-export const simplifyShared = (geometries, { tolerance, movable = null, toleranceAt = null }) => reshapeShared(geometries, {
-  changes: (owners) => owners.some((owner) => !movable || movable[owner] === true),
-  reshape: (chain, xs, ys) => {
-    const local = toleranceAt ? toleranceAt(ys[chain[0]]) : tolerance;
-    return simplifyChain(chain, xs, ys, local * local).map((at) => [xs[at], ys[at]]);
-  },
-});
+export const simplifyShared = (geometries, { tolerance = 0, movable = null, toleranceAt = null }) => {
+  const { output } = reduceCoverage(geometries.map(polygonsOf), {
+    movable, toleranceAt: toleranceAt || (() => tolerance),
+  });
+  return geometries.map((geometry, i) => {
+    if (!output[i].length) return geometry;
+    const lighter = geometry.getType() === "Polygon" ? new Polygon(output[i][0]) : new MultiPolygon(output[i]);
+    return lighter.getFlatCoordinates().length < geometry.getFlatCoordinates().length ? lighter : geometry;
+  });
+};
 
 export const toleranceAtLatitude = (meters) => (y) => meters / Math.max(0.05, groundScale(y));

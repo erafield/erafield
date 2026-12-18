@@ -139,7 +139,7 @@ export function startConnectedDesktop({updateIdentity=null,updateClientId=null,a
  const {runDesktop}=require("./erafieldDesktopRuntime.cjs");
  // The shared runtime performs actual native geography acceptance itself.
  const onWindowReady=ordinary&&updateIdentity?.channel==="beta"
-  ? win=>attachDesktopUpdates({win,app,dialog:require("electron").dialog,safeStorage,shell,identity:updateIdentity,clientId:updateClientId,owns})
+  ? win=>attachDesktopUpdates({win,app,BrowserWindow:require("electron").BrowserWindow,safeStorage,shell,identity:updateIdentity,clientId:updateClientId,owns})
   : null;
  return runDesktop({prepareConnectedCommunity,geographyCacheRoot,onWindowReady});
 }

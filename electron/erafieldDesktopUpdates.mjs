@@ -1,4 +1,5 @@
 import path from "node:path";
+import {createUpdateWindow} from "./erafieldUpdateWindow.mjs";
 import {Worker} from "node:worker_threads";
 import {installerName,formats,requireUpdate as check} from "./erafieldDesktopIndex.mjs";
 import {deviceURL} from "./erafieldGithubUpdates.mjs";
@@ -7,35 +8,51 @@ import {versionOrder} from "../src/runtime/erafieldVersion.js";
 
 // Only the approved archive supplies the public GitHub App client ID.
 const mib=n=>(n/1048576).toFixed(1);
-export function attachDesktopUpdates({win,app,dialog,safeStorage,shell,identity,clientId,owns}){
+export function attachDesktopUpdates({win,app,BrowserWindow,safeStorage,shell,identity,clientId,owns}){
  const platform=process.platform+"-"+process.arch;
  if(!app.isPackaged||identity.channel!=="beta"||identity.sourceState!=="clean"||!Object.hasOwn(formats,platform))return;
  let active=null,closing=false;
  const live=()=>!closing&&!win.isDestroyed();
- const prompt=async(message,detail,buttons=["OK"])=>{
-  if(!live())return false;
-  const result=await dialog.showMessageBox(win,{type:"info",title:"erafield beta",message,detail,buttons,
-   defaultId:0,cancelId:buttons.length-1,noLink:true});
-  return live()&&result.response===0;
- };
+ const ui=createUpdateWindow(win,BrowserWindow);
+ let reveal=null;
+ const prompt=async(title,detail,buttons=["Close"],code)=>live()&&
+  await ui.show({title,detail,primary:buttons[0],secondary:buttons[1],code})==="accept"&&live();
  function stop(){
   const worker=active;
-  active=null;
+  active=null;reveal=null;ui.close();
   if(worker)void worker.terminate();
   if(live()){win.setProgressBar(-1);win.setTitle(win.webContents.getTitle());}
  }
  async function start(manual){
-  if(!live()||active||!owns())return;
+  if(!live()||active)return;
+  if(!owns()){
+   if(manual)await prompt("Check unavailable","Reopen erafield to verify your private profile and try again.");
+   return;
+  }
   const dir=localDirectory(app.getPath("userData"),"beta-updates"),storage=vault(dir,safeStorage);
   const worker=new Worker(new URL("./erafieldUpdateWorker.mjs",import.meta.url),{execArgv:[],env:{},
    workerData:{task:"beta-updates",client:clientId,saved:storage.read(),current:identity.gameVersion,osAppData:path.dirname(app.getPath("appData")),dir,platform}});
   active=worker;
   let offered=null,approved=false,downloading=false;
   const current=()=>live()&&worker===active;
+  let visible=manual,last=null;
+  const checking=()=>{visible=true;void ui.show({title:"Checking for updates",detail:"Looking for a newer private beta on GitHub.",label:"Installed  ·  "+identity.gameVersion,secondary:"Hide"});};
+  if(manual)checking();
+  reveal=checking;
+  const showProgress=()=>{
+   visible=true;
+   void ui.show({title:"Downloading update",label:"erafield beta  ·  "+offered,detail:"You can keep playing while the update downloads.",primary:"Keep playing",secondary:"Pause download",progress:true}).then(action=>{
+    if(current()&&downloading&&action==="secondary"){
+     stop();
+     void prompt("Download paused","Press Ctrl+Shift+U to resume. Verified blocks are kept.");
+    }
+   });
+   if(last)ui.progress(last.bytes,last.size,last.speed);
+  };
   const failed=()=>{
    if(!current())return;
    stop();
-   if(manual||downloading)void prompt("Update unavailable","Check your connection, GitHub access and disk space. Press Ctrl+Shift+U to retry. Your installed game has not changed.");
+   if(visible||downloading)void prompt("Update unavailable","Check your connection, GitHub access and disk space. Press Ctrl+Shift+U to retry. Your installed game has not changed.");
   };
   worker.on("error",failed);
   worker.on("exit",failed);
@@ -43,8 +60,11 @@ export function attachDesktopUpdates({win,app,dialog,safeStorage,shell,identity,
    if(!current())return;
    try{
     if(type==="progress"){
+     check(downloading);
+     last=value;
+     ui.progress(value.bytes,value.size,value.speed);
      win.setProgressBar(value.bytes/value.size);
-     win.setTitle("erafield - "+mib(value.bytes)+" / "+mib(value.size)+" MiB - "+mib(value.speed)+" MiB/s - Ctrl+Shift+U to pause");
+     win.setTitle("erafield - "+mib(value.bytes)+" / "+mib(value.size)+" MiB - "+mib(value.speed)+" MiB/s - Ctrl+Shift+U for details");
      return;
     }
     check(owns());
@@ -52,36 +72,44 @@ export function attachDesktopUpdates({win,app,dialog,safeStorage,shell,identity,
      case "session":storage.save(value);break;
      case "device":
       check(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(value));
-      if(!await prompt("Connect GitHub for private updates","Enter "+value+" at github.com/login/device. You can play offline and try later with Ctrl+Shift+U.",["Open GitHub","Later"]))return stop();
+      visible=true;reveal=ui.focus;
+      if(!await prompt("Connect GitHub","Enter this code at github.com/login/device to check private updates.",["Open GitHub","Later"],value))return current()&&stop();
       if(!current())return;
       await shell.openExternal(deviceURL);
-      if(current()&&!await prompt("GitHub device code",value+"   •   Confirm the code in your browser.",["Continue","Cancel"]))return stop();
+      if(!current())return;
+      if(!await prompt("Confirm access","Enter the code in your browser, then return here.",["Continue","Cancel"],value))return current()&&stop();
+      if(!current())return;
+      reveal=checking;checking();
       break;
      case "current":
       stop();
-      if(manual)await prompt("You're up to date","erafield beta "+identity.gameVersion);
+      if(visible)await prompt("You're up to date","erafield beta "+identity.gameVersion);
       return;
      case "offer":
       offered=value.version;
-      if(!await prompt("erafield beta "+offered+" is available",(value.maps?"Includes verified maps. ":"")+"Download up to "+mib(value.size)+" MiB. You can keep playing while it downloads.",["Download","Later"]))return stop();
-      downloading=true;
+      visible=true;reveal=ui.focus;
+      if(!await prompt("Update available","erafield beta "+offered+" is ready. Download up to "+mib(value.size)+" MiB."+
+       (value.repair?" Setup will check your maps and may download replacements.":value.maps?" Includes verified maps.":" You can keep playing while it downloads."),["Download","Later"]))return current()&&stop();
+      if(!current())return;
+      downloading=true;reveal=showProgress;showProgress();
       break;
      case "install":
       check(value===offered&&downloading);
-      win.setProgressBar(-1);
-      if(!await prompt("Update ready","Save your campaign before continuing. Setup will close erafield and restart it after installation.",["Restart and install","Later"]))return stop();
+      downloading=false;reveal=ui.focus;win.setProgressBar(-1);
+      if(!await prompt("Update ready","Save your campaign before continuing. Setup will close erafield and restart it after installation.",["Restart and install","Later"]))return current()&&stop();
       approved=true;
       break;
      case "ready":{
       check(approved&&value.version===offered&&versionOrder(offered,identity.gameVersion)>0&&value.item.name===installerName(offered,platform));
       const file=path.join(dir,value.item.name);
+      verifyFile(file,value.item);
       stop();
       app.once("will-quit",event=>{
        if(event.defaultPrevented)return;
        try{
         verifyFile(file,value.item);
         app.relaunch({execPath:file,args:process.platform==="win32"?["/ERAFIELDUPDATE"]:["--update"]});
-       }catch{dialog.showErrorBox("erafield beta","Setup verification failed. Reopen the game to retry.");}
+       }catch{console.error("Update cancelled. Setup verification or relaunch failed.");}
       });
       app.quit();return;
      }
@@ -97,7 +125,7 @@ export function attachDesktopUpdates({win,app,dialog,safeStorage,shell,identity,
   if(key.type!=="keyDown"||key.isAutoRepeat||!(key.control||key.meta)||!key.shift||key.code!=="KeyU")return;
   event.preventDefault();
   clearTimeout(timer);
-  if(active){stop();return;}
+  if(active){reveal?.();return;}
   if(key.alt){
    try{
     check(owns());

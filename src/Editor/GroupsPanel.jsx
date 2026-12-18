@@ -2,6 +2,7 @@
  * Open Historia Map Editor - non-sovereign group management workspace.
  * Native world.groups / groupAreas remain distinct from sovereign ownership.
  */
+import { bundledFlagUrl } from "../runtime/countryFlags.js";
 import ColorPicker from "../runtime/ColorPicker.jsx";
 import { useMemo, useRef, useState } from "react";
 import Panel from "./Panel.jsx";
@@ -14,7 +15,7 @@ import {
 import { formatPopulationFigure, readPopulationFigure } from "../runtime/populationFigure.js";
 import {
   GROUP_DESCRIPTION_MAX, GROUP_NAME_MAX, GROUP_PALETTE, MAX_GROUPS, canRenameGroup,
-  defaultGroupColor, findGroupKey, normalizeGroupColor, normalizeGroupDescription,
+  defaultGroupColor, findGroupKey, groupFlag, normalizeGroupColor, normalizeGroupDescription,
   normalizeGroupName,
 } from "../runtime/groups.js";
 import { groupEraseSteps, groupRenameSteps } from "./documentUndo.js";
@@ -35,11 +36,24 @@ const Swatch = ({ color, size = 16 }) => <span aria-hidden="true" style={{
   width: size, height: size, borderRadius: 5, flexShrink: 0,
   background: color, border: "1px solid var(--oh-ui-line, rgba(255,255,255,.2))",
 }}/>;
+const GroupImage = ({ flag, color, size = 20 }) => groupFlag(flag)
+  ? <img src={bundledFlagUrl(flag)} alt="" style={{ width: size * 1.5, height: size, objectFit: "contain", flexShrink: 0,
+    borderRadius: 3, border: "1px solid var(--oh-ui-line, rgba(255,255,255,.2))" }} />
+  : <Swatch color={color} size={size} />;
+
+const GroupFlagField = ({ flag, onChoose }) => (
+  <WorkspaceActions>
+    <span style={labelDim}>Flag</span>
+    {flag && <GroupImage flag={flag} size={18}/>}
+    <button type="button" style={pillButton(false)} onClick={onChoose}>{flag ? "Change" : "Choose flag"}</button>
+  </WorkspaceActions>
+);
+
 const labeledInput = { ...inputStyle, padding: "8px 10px" };
 
 const GroupsPanel = ({
   api, groups = {}, setGroups, polities = {}, selection = [], regionEpoch = 0,
-  militaryDefaults = null, onClose,
+  militaryDefaults = null, onClose, onOpenFlagPicker,
 }) => {
   const [selectedName, setCurrent] = useState("");
   const [tab, setTab] = useState("overview");
@@ -48,6 +62,7 @@ const GroupsPanel = ({
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
+  const [newFlag, setNewFlag] = useState(null);
   const [newColor, setNewColor] = useState(GROUP_PALETTE[0]);
   const [assignSelection, setAssignSelection] = useState(false);
   const [draftName, setDraftName] = useState("");
@@ -85,6 +100,35 @@ const GroupsPanel = ({
     setGroups((registry) => ({
       ...registry, [name]: { ...recordOf(name), ...(registry?.[name] ?? {}), ...patch, name },
     }));
+  };
+
+  const chooseFlag = (draft) => {
+    const name = draft ? newName.trim() : current;
+    const flag = draft ? newFlag : record.flag;
+    const previous = groups[current];
+    const fallback = !draft && recordOf(name);
+    onOpenFlagPicker?.({
+      kind: "group", name, flag,
+      onPick: value => {
+        const next = groupFlag(value);
+        if (value && !next) { setNote("Choose a built-in flag or upload a valid flag image."); return; }
+        if (draft) { setNewFlag(next); return; }
+        const live = liveGroupStateRef.current;
+        if (!live.allNames.has(name) || live.groups[name] !== previous || (flag || null) === next) return;
+        const change = image => setGroups(registry => {
+          const updated = { ...(registry[name] || fallback) };
+          if (image) updated.flag = image;
+          else delete updated.flag;
+          const result = { ...registry, [name]: updated };
+          if (!previous && !image && Object.keys(updated).every(key => updated[key] === fallback[key])) {
+            delete result[name];
+            }
+          return result;
+        });
+        change(next);
+        live.api?.pushStep?.({ undo: () => change(flag), redo: () => change(next) });
+      },
+    });
   };
 
   const confirmingRef = useRef(false);
@@ -137,7 +181,7 @@ const GroupsPanel = ({
     }
     const color = normalizeGroupColor(newColor) || defaultGroupColor(name);
     const description = normalizeGroupDescription(newDescription);
-    const createdRecord = { name, description, color };
+    const createdRecord = { name, description, color, ...(newFlag ? { flag: newFlag } : {}) };
     const assignedCount = targetSelection.length;
     const applyGroup = () => setGroups((registry) => ({ ...registry, [name]: createdRecord }));
     const removeGroup = () => setGroups((registry) => {
@@ -163,7 +207,7 @@ const GroupsPanel = ({
       applyGroup();
       if (assignedCount) liveApi?.setRegionAttrs(targetSelection, { group: name });
     }
-    setNewName(""); setNewDescription(""); setAssignSelection(false); setCreating(false);
+    setNewName(""); setNewDescription(""); setNewFlag(null); setAssignSelection(false); setCreating(false);
     open(name);
     setNote(`Created ${name}${assignedCount ? ` with ${assignedCount} controlled regions` : ""}.`);
   };
@@ -258,6 +302,7 @@ const GroupsPanel = ({
         <label style={{ display: "flex", alignItems: "center", gap: 8, ...workspaceMuted }}>
           <ColorPicker aria-label="Map tint" style={{width:48,flex:"0 0 48px"}} value={newColor} onChange={nextColor => setNewColor(nextColor)}/> Map tint
         </label>
+        <GroupFlagField flag={newFlag} onChoose={() => chooseFlag(true)} />
         {selection.length > 0 && <label style={{ display: "flex", alignItems: "center", gap: 7, ...workspaceMuted }}>
           <input type="checkbox" checked={assignSelection} onChange={(e) => setAssignSelection(e.target.checked)}/>
           Also give this group control over the {selection.length} selected map regions
@@ -271,7 +316,7 @@ const GroupsPanel = ({
       <div role="list" aria-label="Groups roster" style={{ display: "grid", gap: 5 }}>
         {rows.map(({ key, record: group, regions }) => <div role="listitem" key={key}>
           <button type="button" onClick={() => open(key)} style={{ ...workspaceRow(), width: "100%", display: "flex", alignItems: "center", gap: 9, textAlign: "left", color: "var(--oh-ui-text, white)", cursor: "pointer" }}>
-            <Swatch color={normalizeGroupColor(group?.color) || defaultGroupColor(key)}/>
+            <GroupImage flag={group?.flag} color={normalizeGroupColor(group?.color) || defaultGroupColor(key)}/>
             <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
               <strong style={{ fontSize: 12.5, overflowWrap: "anywhere" }}>{key}</strong>
               <span style={workspaceMuted}>{group?.description ? `${group.description.slice(0, 105)}${group.description.length > 105 ? "…" : ""}` : "Description not yet defined"}</span>
@@ -289,7 +334,7 @@ const GroupsPanel = ({
         <span style={{ ...workspaceMuted, marginLeft: "auto" }}>Non-sovereign actor</span>
       </WorkspaceActions>
       <div style={{ ...workspaceCard, display: "flex", alignItems: "center", gap: 11 }}>
-        <Swatch color={normalizeGroupColor(record.color) || defaultGroupColor(current)} size={34}/>
+        <GroupImage flag={record.flag} color={normalizeGroupColor(record.color) || defaultGroupColor(current)} size={34}/>
         <div style={{ minWidth: 0, flex: 1, display: "grid", gap: 4 }}>
           <strong style={{ fontSize: 16, overflowWrap: "anywhere" }}>{current}</strong>
           <span style={workspaceMuted}>{usage[current]
@@ -384,6 +429,7 @@ const GroupsPanel = ({
           <Swatch color={normalizeGroupColor(record.color) || defaultGroupColor(current)} size={30}/>
           <strong style={{ fontSize: 12 }}>{normalizeGroupColor(record.color) || defaultGroupColor(current)}</strong>
         </WorkspaceActions>
+        <GroupFlagField flag={record.flag} onChoose={() => chooseFlag(false)} />
         <div aria-label="Group tint palette" style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
           {GROUP_PALETTE.map((color) => <button type="button" key={color} aria-label={`Set group tint ${color}`}
             aria-pressed={normalizeGroupColor(record.color) === color} onClick={() => patchRecord(current, { color })}

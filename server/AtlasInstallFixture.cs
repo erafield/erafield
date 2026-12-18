@@ -82,6 +82,7 @@ internal static partial class VerifyInstall {
                 return 0;
             }
             if(mode=="path"){
+                Require(UpdateLocation()==null,"Unregistered update");
                 foreach(string path in new[]{root,@"\\server\share\erafield-beta",Path.Combine(root,@"..\erafield-beta"),Path.Combine(root,"erafield"),Path.Combine(dest,"erafield-beta")})
                     try{ChooseTarget(path);return 3;}catch(IOException){}
                 Require(Destination(dest)==dest&&Destination(root)==dest,"Nested installation");
@@ -116,6 +117,76 @@ internal static partial class VerifyInstall {
                     Require(Install(dest,null,()=>{throw new Exception("Network");},i=>{})==0,"Reused cache");
                 }
                 Check(Target,New,true);
+                return 0;
+            }
+            if(new[]{"working","staged","damaged","missing","extra","decline-files","unknown-files","same","repair-rollback","swap-lock"}.Contains(mode)){
+                bool same=mode=="same";
+                string version=same?Version:OldVersion;
+                WriteValues(Values(dest,version));
+                Directory.CreateDirectory(dest);
+                string exe=Local(dest,"erafield.exe"),un=Local(dest,"uninstall.exe");
+                File.WriteAllText(exe,"prior");
+                File.WriteAllText(un,same?"MZ"+new string('x',80):"prior");
+                Require(UpdateLocation()==(same?null:dest),"Update destination");
+                if(mode=="working")Directory.SetCurrentDirectory(dest);
+                if(mode=="staged"){
+                    ChooseTarget(dest);
+                    Directory.CreateDirectory(Stage);
+                    File.WriteAllText(Local(Stage,"unknown.txt"),"preserve");
+                }
+                if(mode=="missing")File.Delete(exe);
+                if(mode=="extra")File.WriteAllText(Local(dest,"extra.txt"),"preserve");
+                if(mode=="unknown-files")File.WriteAllText(un,"unknown");
+                if(mode=="damaged"||mode=="unknown-files"||mode=="decline-files"||same||mode=="repair-rollback")
+                    File.WriteAllText(exe,"damaged");
+                bool asked=false;
+                FakeKey.failWrite=mode=="repair-rollback";
+                int result;
+                using(var locked=mode=="swap-lock"?new FileStream(exe,FileMode.Open,FileAccess.Read,FileShare.Read):null){
+                    result=Install(dest,msg=>{asked=true;return mode!="decline-files";},null,i=>{});
+                }
+                if(mode=="unknown-files"||mode=="decline-files"||mode=="repair-rollback"||mode=="swap-lock"){
+                    Require(result==(mode=="swap-lock"?23:mode=="repair-rollback"?12:13),"Wrong failure "+result);
+                    Registration(version);
+                    Require(File.ReadAllText(exe)==(mode=="swap-lock"?"prior":"damaged"),"Original damaged");
+                    return 0;
+                }
+                Require(result==0,"File recovery "+result);
+                Require(asked==(mode=="damaged"||mode=="missing"||mode=="extra"||same),"Repair prompt");
+                Registration(Version);Check(dest,New,true);
+                if(mode=="staged")Require(File.ReadAllText(Local(Path.Combine(root,StageName),"unknown.txt"))=="preserve","Stale stage changed");
+                if(mode=="extra")Require(File.ReadAllText(Local(Backup,"extra.txt"))=="preserve","Old files lost");
+                return 0;
+            }
+            if(mode=="partial-cache"){
+                Directory.CreateDirectory(Path.GetDirectoryName(Local(GeoVersion,Geography[0].Rel)));
+                File.WriteAllText(Local(GeoCache,".erafield-geography-cache.json"),CacheMarker);
+                File.WriteAllText(Local(GeoVersion,Geography[0].Rel),"damaged!");
+                File.WriteAllText(Local(GeoVersion,Geography[1].Rel),"verified");
+                File.WriteAllText(side,"01234567");
+                PlanMaps();
+                Require(Needed.Length==1&&Needed[0]==Parts[0]&&MapBytes==8,"Unexpected download plan");
+                Require(Install(dest,null,()=>{throw new Exception("Network");},i=>{})==0,"Partial reuse");
+                Check(GeoVersion,Geography,false);
+                return 0;
+            }
+            if(mode=="map-repair"||mode=="map-interrupted"||mode=="cache-marker"){
+                Directory.CreateDirectory(Path.GetDirectoryName(Local(GeoVersion,Geography[0].Rel)));
+                File.WriteAllText(Local(GeoCache,".erafield-geography-cache.json"),mode=="cache-marker"?"foreign":CacheMarker);
+                File.WriteAllText(Local(GeoVersion,Geography[0].Rel),"damaged!");
+                File.Delete(side);
+                CreatePrivateStage(Downloads);
+                var http=new FakeGitHub{interrupted=mode=="map-interrupted"};
+                var dl=new MapSession(new HttpClient(http),CancellationToken.None,x=>{},(a,b)=>{});
+                int result=Install(dest,null,()=>dl.Fetch(Downloads),i=>{});
+                if(mode=="map-repair"){
+                    Require(result==0,"Map repair "+result);Check(GeoVersion,Geography,false);
+                    var preserved=Directory.GetDirectories(GeoCache,".preserved-*").Single();
+                    Require(File.ReadAllText(Local(preserved,Geography[0].Rel))=="damaged!","Previous cache lost");
+                }else{
+                    Require(result==(mode=="cache-marker"?15:22),"Unsafe recovery "+result);
+                    Require(File.ReadAllText(Local(GeoVersion,Geography[0].Rel))=="damaged!","Old cache affected");
+                }
                 return 0;
             }
             if(mode=="foreign"){

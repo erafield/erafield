@@ -6,7 +6,7 @@
 // light tint over the countries' own colours — and it carries a description,
 // which is what the AI is told the group is.
 //
-//   world.groups     { [name]: { name, description, color, formerNames?, owner? } }
+//   world.groups     { [name]: { name, description, color, flagKey?, formerNames?, owner? } }
 //   world.groupAreas { [regionId]: groupName }   one group per region, sparse
 //
 // `owner`, where there is one, is the country whose force the group is: a
@@ -20,6 +20,7 @@
 
 import { normalizeMilitaryStats } from "./militaryStats.js";
 import { populationFigureOf } from "./populationFigure.js";
+import { validateFlagDataUrl } from "../../server/flagValidation.js";
 import { firstSentence } from "../../server/sentences.js";
 
 export const GROUP_NAME_MAX = 80;
@@ -77,16 +78,64 @@ export const canRenameGroup = (groups, key, newName) => {
   return !holder || holder === key;
 };
 
+// Only accept images the picker can store, never arbitrary remote image URLs.
+// Keep the flag on its own group so a rename or same-named polity is harmless.
+export const groupFlag = value => {
+  if (typeof value !== "string" || !value) return null;
+  if (/^https:\/\/flagcdn\.com\/[a-z]{2}\.svg$/.test(value)) return value;
+  try { validateFlagDataUrl(value); return value; }
+  catch { return null; }
+};
+
+// Only the key travels in the polled world. The editor document keeps
+// the image with the group, so clipboard, history and renames are atomic.
+const isGroupAsset = key => typeof key === "string" && /^@group-flag\/[1-9]\d*$/.test(key);
+export function exportGroupFlags(records, flags, polityKeys) {
+  const groups = normalizeGroups(records);
+  const images = { ...flags };
+  const reserved = new Set([...Object.keys(images), ...polityKeys].map(fold));
+  let index = 0;
+  for (const group of Object.values(groups)) {
+    const flag = group.flag;
+    delete group.flag;
+    delete group.flagKey;
+    if (!flag) continue;
+    let key;
+    do { key = "@group-flag/" + (++index); } while (reserved.has(fold(key)));
+    group.flagKey = key;
+    images[key] = flag;
+  }
+  return { groups, flags: Object.keys(images).length ? images : null };
+}
+
+export function importGroupFlags(records, flags, polities) {
+  const groups = normalizeGroups(records);
+  const images = { ...flags };
+  for (const group of Object.values(groups)) {
+    const key = group.flagKey;
+    if (!key) continue;
+    delete group.flagKey;
+    if (Object.hasOwn(polities || {}, key)) continue;
+    const image = groupFlag(flags?.[key]);
+    if (image) group.flag = image;
+    delete images[key];
+  }
+  return { groups, flags: images };
+}
+
 const normalizeGroup = (key, value) => {
   const name = normalizeGroupName(key || value?.name);
   if (!name) return null;
   const record = isRecord(value) ? value : {};
   const formerNames = [...new Set((Array.isArray(record.formerNames) ? record.formerNames : []).map(normalizeGroupName).filter((former) => former && fold(former) !== fold(name)))].slice(0, 12);
   const owner = normalizeGroupName(record.owner);
+  const flag = groupFlag(record.flag);
   return {
     name,
     description: normalizeGroupDescription(record.description ?? record.note),
     color: normalizeGroupColor(record.color) || defaultGroupColor(name),
+    ...(flag ? { flag } : {}),
+    ...(isGroupAsset(record.flagKey) ? { flagKey: record.flagKey } : {}),
     // Its people when the scenario begins, where its author says (populationFigure.js).
     ...(populationFigureOf(record) > 0 ? { population: populationFigureOf(record) } : {}),
     // Its own military figures, where its author gives them (militaryStats.js).

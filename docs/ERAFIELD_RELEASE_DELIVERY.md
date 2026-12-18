@@ -42,20 +42,35 @@ Stable Releases retain their exact web tree as deterministically partitioned ord
 
     node scripts/erafield-website-delivery.mjs pack REVIEWED_COMMIT ABS_MANIFEST ABS_SIGNATURE ABS_PUBLIC_KEY ABS_SITE ABS_ARCHIVE_OUTPUT
 
-Upload all returned ZIP files to the same normal stable GitHub Release together with the existing installer, signed release manifest and signature. That publication step remains to be implemented with the actual Windows/web builders. Never attach beta website archives to the stable production route. Configure the independently pinned public key and its fingerprint in trusted GitHub variables and explicitly protect the designated erafield-website-production environment before activation; existing Cloudflare credentials remain scoped to the deploy step. No keys or credentials are provisioned by this proposal. Cloudflare's documented direct upload uses the prebuilt complete tree; the existing 20,000 file and 25 MiB per-file budgets remain enforced. The GitHub Release asset size limit is 2 GiB per file.
+## Preparing a private stable release with /play
 
-Future caller (illustrative, not yet connected to the active compile-only stable workflow): the successful actual stable publication job must expose the exact game version and invoke the existing workflow as a reusable job:
+This procedure supersedes the older publication proposal above. The implementation is local pending review. Use it only after the independent game and these workflows reach main with a stable X.Y.Z version. A beta release cannot update erafield.net/play. A website PR is needed only for changes to the site or its delivery code.
 
-    deploy_website:
-      needs: publish_stable
-      uses: ./.github/workflows/erafield-deploy-website.yml
-      with:
-        mode: stable-release
-        reviewed_commit: ${{ github.sha }}
-        release_commit: ${{ github.sha }}
-        release_version: ${{ needs.publish_stable.outputs.game_version }}
-      secrets:
-        CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+### Before activation
 
-Never connect a compilation receipt or a draft release to this call. Reuse the same workflow for retry or landing-only changes after first stable deployment. Existing private web preview and installer admission remain separate. Actual stable build, asset distribution rights, reusable Windows installer, protected environment, signing key custody, deployed /play, actual hosted runner acceptance and updater remain outstanding. This is a source proposal and no deploy/release action has occurred.
+- Protect the GitHub environments `erafield-stable-release` and `erafield-website-production`. Restrict both to reviewed main runs. Configure `ERAFIELD_RELEASE_PUBLIC_KEY` (Ed25519 SPKI PEM) and `ERAFIELD_RELEASE_KEY_SHA256` (lowercase SHA-256 of SPKI DER) as trusted variables visible to both jobs. Keep signing keys offline. The beta signer has no role in this procedure.
+- Configure the website environment with `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and `ERAFIELD_PLAY_PASSWORD`. Follow [private access setup](ERAFIELD_WEB_PRIVATE_PREVIEW.md). Require Pages production fail-closed routing, the matching encrypted password and the plain production variable `ERAFIELD_PLAY_PROVIDERS=direct`. The API check can confirm the secret binding, but only an authenticated request can verify that the passwords match.
+- Keep the landing-only workflow until the coordinated transition. Never use a landing-only upload once a game is installed. No step below authorizes signing, uploading, publishing or changing production settings.
+
+### Offline Windows and browser preparation
+
+Use a fresh, clean checkout at the exact reviewed main SHA, locked dependencies and held, verified web inputs. Use absolute paths and fresh output locations outside the checkout for the Windows files, manifest and upload set. Set `ERAFIELD_WEB_MAP_CACHE` and `ERAFIELD_WEB_SEED_ROOT` as described in the browser build guide. Set the trusted `ERAFIELD_RELEASE_KEY_SHA256` locally. The approved input directory must contain the signed Windows build plan (`plan.json`, `plan.sig`), `electron/`, `app.asar`, `admission/` and `nsis/` for this source tree.
+
+    node scripts/erafield-prepare-stable.mjs build REVIEWED_SHA INPUTS PUBLIC_PEM WINDOWS_OUTPUT
+
+The builder produces an unsigned setup and receipt under `compiled/`, a pending `review-template.json` and the complete local `dist-erafield-stable-site/`. Preserve these outputs. Sign a separate copy of the setup with Authenticode, keeping the name `erafield-stable-X.Y.Z-setup.exe`. Pin the reviewed DER certificate SHA-256 in `ERAFIELD_STABLE_CERT_SHA256`. Test that exact signed installer on a fresh install and, for an existing predecessor, an upgrade. Verify map provisioning and browser gameplay. Complete a separate copy of the review with the reviewer, evidence outcomes, signed installer and certificate hashes. Mark it approved only after acceptance. Never substitute a compile receipt for these checks.
+
+    node scripts/erafield-prepare-stable.mjs manifest REVIEWED_SHA INPUTS PUBLIC_PEM WINDOWS_OUTPUT SIGNED_SETUP APPROVED_REVIEW MANIFEST
+
+Have the independent release authority verify the evidence and sign the exact manifest bytes with Ed25519. Use a raw detached 64-byte signature. Prepare the final upload set on the same clean checkout.
+
+    node scripts/erafield-stable-release.mjs pack REVIEWED_SHA SIGNED_SETUP MANIFEST SIGNATURE PUBLIC_PEM UPLOAD_DIRECTORY
+
+Retain the returned manifest SHA-256 and asset inventory outside the upload directory. With separate authorization, create a private GitHub draft in erafield/erafield for a new tag `vX.Y.Z` targeting the full reviewed commit SHA. Leave prerelease off and do not create the tag ahead of time. Upload exactly the files from the completed pack. Record the numeric draft ID.
+
+### Dispatch and recovery
+
+1. Run **erafield Stable Release** from main at the approved SHA. The default `validate` runs tests and compiles in memory. It cannot publish.
+2. Select `release-readiness` with that SHA, draft ID and manifest SHA-256 to rehearse the complete draft verification. The protected job requires write permission to see private drafts but this command only reads. It restores the signed website and checks the installer, tag, repository and previous stable versions.
+3. When authorized, select `publish` with the same inputs. Tick `deploy_play` for the combined rollout. The combined path checks Pages settings before publication. Publication repeats draft verification, rechecks for changes and reads the published assets and tag back. Only a successful readback can trigger the reusable website workflow. It uses the exact same version and SHA. Environment approvals may still apply.
+4. GitHub publication and Pages deployment can fail separately. After a publication error inspect the actual tag, draft and release before retrying. If GitHub succeeded and Pages failed, use the website workflow in `stable-release` mode with the exact published version and source SHA and a reviewed main SHA. Never republish the release to retry Pages. Check authenticated gameplay after the automated probes pass. For subsequent landing edits use `website-update` to preserve the installed game.

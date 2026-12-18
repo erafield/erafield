@@ -5,7 +5,9 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { stageMapAssets, layMapAssets } from "./stage-map-assets.mjs";
+import { verifyDesktopAssetsAsync } from "./erafield-desktop-assets.mjs";
+import { readReleaseExpectation } from "./erafield-release-delivery.mjs";
+import { layMapAssets } from "./stage-map-assets.mjs";
 import { stageWebPhysicalArchives, assertStaticWebBudget } from "./erafield-web-physical-assets.mjs";
 import { REQUIRED_SEEDS } from "./erafield-release-preflight.mjs";
 import { verifyPrivateRenderer } from "../electron/erafieldRendererIdentity.mjs";
@@ -14,7 +16,10 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const OUTPUT = "dist-erafield-private";
 export const RECORD = "docs/erafield-web-acceptance.json";
 export const MANIFEST = "scripts/map-assets.web.json";
-export const PREVIEW_CSP = "default-src 'self'; connect-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { playCommandCode, playPolicy } from "./erafield-play-gate.mjs";
+export const PREVIEW_CSP = playPolicy();
 const hash = file => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const matches = (file, expected) => {
   try {
@@ -23,7 +28,7 @@ const matches = (file, expected) => {
   } catch { return false; }
 };
 
-export function previewBlockers(root = ROOT) {
+export function previewBlockers(root = ROOT, seedRoot = root) {
   let record;
   try { record = JSON.parse(fs.readFileSync(path.join(root, RECORD), "utf8")); } catch {}
   const blockers = [];
@@ -34,14 +39,47 @@ export function previewBlockers(root = ROOT) {
     blockers.push("Web map manifest is not bound to the reviewed SHA-256.");
   }
   for (const relative of REQUIRED_SEEDS) {
-    if (!matches(path.join(root, relative), record?.seedSha256?.[relative])) {
+    if (!matches(path.join(seedRoot, relative), record?.seedSha256?.[relative])) {
       blockers.push("Missing or unreviewed geographic seed: " + relative);
     }
   }
   return blockers;
 }
 
-export const localPreviewOptions = root => ({
+// Loopback preview implements the same fixed Command Code route as Pages.
+// The browser's own origin and Host must both match this listener.
+export function commandCodePreview() {
+  return {
+    name: "erafield-command-code-preview",
+    configurePreviewServer(server) {
+      server.middlewares.use(async (req,res,next)=>{
+        if (!req.url.startsWith("/play/_ai/")) return next();
+        const host = "127.0.0.1:" + req.socket.localPort;
+        if (req.headers.host !== host || req.socket.remoteAddress !== "127.0.0.1") {
+          res.writeHead(403).end(); return;
+        }
+        const controller = new AbortController();
+        res.on("close",()=>{ if(!res.writableFinished)controller.abort(); });
+        try {
+          const request = new Request("http://" + host + req.url, {
+            method:req.method, headers:req.headers, signal:controller.signal,
+            ...(req.method === "POST" ? {body:req,duplex:"half"} : {})
+          });
+          const reply = await playCommandCode(request);
+          res.writeHead(reply.status,Object.fromEntries(reply.headers));
+          if (!reply.body) return res.end();
+          await pipeline(Readable.fromWeb(reply.body),res);
+        } catch {
+          if (!res.headersSent) res.writeHead(502);
+          res.end();
+        }
+      });
+    }
+  };
+}
+
+export const localPreviewOptions = (root, mode) => ({
+  plugins: mode === "direct" ? [commandCodePreview()] : [],
   configFile: false,
   root,
   build: { outDir: path.join(root, OUTPUT) },
@@ -54,7 +92,7 @@ export const localPreviewOptions = root => ({
     cors: false,
     proxy: {},
     headers: {
-      "Content-Security-Policy": PREVIEW_CSP + "; frame-ancestors 'none'",
+      "Content-Security-Policy": playPolicy(mode) + "; frame-ancestors 'none'",
       "X-Robots-Tag": "noindex, nofollow",
       "Referrer-Policy": "no-referrer",
     },
@@ -93,6 +131,67 @@ export function stageRootStaticAssets(out) {
   return rows.map(({relative,bytes,sha256})=>({path:relative,bytes,sha256}));
 }
 
+// Include the runtime resources and their notices, never inherited site
+// pages, private local map inputs, or an earlier origin's service worker.
+export function stagePlayerResources(root,play){
+  const source=path.join(root,"public");
+  const folders=["audio","branding","brands","flags","fonts","lang","models","offline-relief"];
+  const files=["assets/colors.json","assets/translation-model-licenses.txt","logo.png","manifest.json",
+    "scenario-placeholder.webp","screenshot.png",...[16,32,48,192,512].map(x=>"icon-"+x+".png"),
+    ...[1,2,3,4].map(x=>"loading_screen"+(x===1?"":"_"+x)+".jpg"),"loading_screen_5.webp"];
+  for(const name of [...folders,...files]){
+    fs.cpSync(path.join(source,name),path.join(play,name),{
+      recursive:true,force:false,errorOnExist:true,
+      filter:file=>{
+        const stat=fs.lstatSync(file);
+        if(stat.isSymbolicLink()||(!stat.isDirectory()&&!stat.isFile())||path.basename(file).startsWith("."))
+          throw Error("Unexpected browser resource: "+path.basename(file));
+        return true;
+      }
+    });
+  }
+}
+
+const readJson = p => JSON.parse(fs.readFileSync(p,"utf8"));
+export function stableWebTarget(root, commit) {
+  return readReleaseExpectation({root,channel:"stable",reviewedCommit:commit});
+}
+
+// Consume an existing, complete desktop tree in place, never a remote map
+// provider. The political world used by the editor differs from the scenario.
+export async function desktopWebInputs({root=ROOT,assetRoot,seedRoot}) {
+  for(const dir of [assetRoot,seedRoot]){
+    if(!dir || !path.isAbsolute(dir) || !fs.lstatSync(dir).isDirectory() ||
+       path.relative(fs.realpathSync.native(dir),dir)!=="")throw Error("Use absolute local desktop geography and seed roots.");
+  }
+  const blockers=previewBlockers(root,seedRoot);
+  if(blockers.length)throw Error(blockers.join("\n"));
+  const record=readJson(path.join(root,RECORD)), web=readJson(path.join(root,MANIFEST));
+  const desktop=readJson(path.join(root,"scripts/map-assets.json"));
+  const receipt=readJson(path.join(root,"server/seed/default/MODERN_DAY_SOURCE.json"));
+  const pins={"server/seed/earlier/modern-day-world-2026-10-v1.geojson":desktop.sourceSha256,
+    "server/seed/earlier/fault-lines-2014-v1.geojson":"42169491044907c2a23240324ee48961bf0c75dca52a25ad31c214fe063efa32"};
+  for(const name of ["cities.geojson","regions.geojson"]){
+    const row=receipt.sourceFiles.find(x=>x.path==="assets/"+name);
+    pins["server/seed/default/"+name]=row.sha256;
+  }
+  for(const [relative,digest] of Object.entries(pins)){
+    const file=path.join(seedRoot,relative);
+    if(record.seedSha256[relative]!==digest || !matches(file,digest) ||
+       path.relative(fs.realpathSync.native(file),file)!=="")throw Error("Desktop seed differs: "+relative);
+  }
+  if(web.geographyVersion!==desktop.geographyVersion || web.sourceSha256!==desktop.sourceSha256)
+    throw Error("Desktop and browser geography differ.");
+  await verifyDesktopAssetsAsync({root:assetRoot,manifest:desktop});
+  return web.assets.map(entry=>{
+    const rel=entry.path==="assets/default-regions.geojson"?"public/assets/regions-seed.geojson":"public/"+entry.path;
+    const source=desktop.assets.find(r=>r.path===rel);
+    if(!source || source.sha256!==entry.sha256 || source.bytes!==entry.bytes)
+      throw Error("Web asset differs from desktop: "+entry.path);
+    return {...entry,file:path.join(assetRoot,rel)};
+  });
+}
+
 const run = (args, env) => {
   const result = spawnSync(process.execPath, args, { cwd: ROOT, env, stdio: "inherit" });
   if (result.status !== 0) throw new Error("Local build step failed: " + args[0]);
@@ -100,43 +199,67 @@ const run = (args, env) => {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length && !["--check", "--build", "--serve"].includes(args[0]))) throw new Error("Use --check, --build or --serve.");
-  const blockers = previewBlockers();
-  if (blockers.length) throw new Error(blockers.join("\n"));
-  const cacheDir = process.env.ERAFIELD_WEB_MAP_CACHE;
-  if (!cacheDir || !path.isAbsolute(cacheDir) || !fs.existsSync(cacheDir)) {
-    throw new Error("Specify an existing absolute ERAFIELD_WEB_MAP_CACHE directory.");
-  }
-  const staged = await stageMapAssets({ cacheDir, offline: true });
+  const stable=args[0]==="--stable";
+  if(stable ? args.length!==2 : args.length>1 || (args.length && !["--check","--build","--serve"].includes(args[0])))
+    throw Error("Use --check, --build, --serve or --stable <reviewed commit>.");
+  const version=stable ? stableWebTarget(ROOT,args[1]) : null;
+  const assetRoot=process.env.ERAFIELD_WEB_MAP_CACHE, seedRoot=process.env.ERAFIELD_WEB_SEED_ROOT || ROOT;
+  const staged=await desktopWebInputs({assetRoot,seedRoot});
   if (args[0] === "--serve") {
     const out = path.join(ROOT, OUTPUT);
     if (!fs.existsSync(path.join(out, ".local-preview-ready"))) throw new Error("No completed local preview.");
     verifyPrivateRenderer(path.join(out, "play", "index.html"), "web");
     const { preview } = await import("vite");
-    const server = await preview(localPreviewOptions(ROOT));
+    const server = await preview(localPreviewOptions(ROOT,process.env.ERAFIELD_PLAY_PROVIDERS));
     server.printUrls();
     return;
   }
-  if (args[0] !== "--build") {
+  if (!stable && args[0] !== "--build") {
     console.log("Local prerequisites verified. No build or publication was performed.");
     return;
   }
-  const out = path.join(ROOT, OUTPUT);
+  return assemble({out:path.join(ROOT,stable?"dist-erafield-stable-site":OUTPUT),assetRoot,seedRoot,staged,version,commit:args[1]});
+}
+
+// Exercise the same private build in a fresh directory without taking a
+// developer's existing loopback session offline. Never creates a stable build.
+export async function buildLocalPreview({out,assetRoot,seedRoot}){
+  if(!path.isAbsolute(out)||fs.existsSync(out))throw Error("Fresh absolute preview output required");
+  const staged=await desktopWebInputs({assetRoot,seedRoot});
+  return assemble({out,assetRoot,seedRoot,staged});
+}
+
+function assemble({out,assetRoot,seedRoot,staged,version,commit}){
+  const stable=Boolean(version);
   if (fs.existsSync(out)) throw new Error("Preview output already exists; preserve it or move it explicitly first.");
-  const env = { ...process.env, VITE_ERAFIELD_PRIVATE_WEB: "1", VITE_OH_HUB_URL: "" };
+  const env = { ...process.env, ERAFIELD_WEB_SEED_ROOT:seedRoot, VITE_ERAFIELD_PRIVATE_WEB: "1", VITE_OH_HUB_URL: "" };
   run(["scripts/seed-web-defaults.mjs"], env);
   run(["node_modules/vite/bin/vite.js", "build", "--mode", "web", "--base", "/play/", "--outDir", path.join(out, "play")], env);
   verifyPrivateRenderer(path.join(out, "play", "index.html"), "web");
+  stagePlayerResources(ROOT,path.join(out,"play"));
+  if(fs.existsSync(path.join(out,"play/engine.html")))throw Error("Unexpected desktop engine entry.");
   layMapAssets(staged, path.join(out, "play"));
-  stageWebPhysicalArchives({root: ROOT, outDir: path.join(out, "play")});
+  for(const e of staged)if(!matches(path.join(out,"play",e.path),e.sha256))throw Error("Staged map changed: "+e.path);
+  stageWebPhysicalArchives({root: ROOT, assetRoot, outDir: path.join(out, "play")});
   const landing = fs.readFileSync(path.join(ROOT, "erafield-site/index.html"), "utf8");
+  if(stable){
+    const identity=readJson(path.join(out,"play/assets/erafield-build.json"));
+    stableWebTarget(ROOT,commit);
+    if(identity.channel!=="stable" || identity.platform!=="web" || identity.sourceState!=="clean" ||
+       identity.sourceCommit!==commit || identity.gameVersion!==version.gameVersion)throw Error("Wrong compiled web identity.");
+    fs.writeFileSync(path.join(out,"index.html"),landing,{flag:"wx"});
+    stageRootStaticAssets(out);
+    console.log("Stable site compiled locally",assertStaticWebBudget(out));
+    return;
+  }
   if (!landing.includes("</header>")) throw new Error("Landing page layout changed; review preview entry.");
   const link = '<div style="text-align:center;padding:12px"><a class="btn" href="/play/">Local browser preview</a></div>';
   fs.writeFileSync(path.join(out, "index.html"), landing.replace("</header>", "</header>" + link));
   stageRootStaticAssets(out);
   // Protect preview documents even when loaded without the intended HTTP headers.
-  const meta = '<meta http-equiv="Content-Security-Policy" content="' + PREVIEW_CSP + '"><meta name="robots" content="noindex,nofollow">';
-  for (const file of [path.join(out, "index.html"), path.join(out, "play", "index.html"), path.join(out, "play", "engine.html")]) {
+  for (const file of [path.join(out, "index.html"), path.join(out, "play", "index.html")]) {
+    const policy = file === path.join(out, "index.html") ? PREVIEW_CSP : playPolicy(process.env.ERAFIELD_PLAY_PROVIDERS);
+    const meta = '<meta http-equiv="Content-Security-Policy" content="' + policy + '"><meta name="robots" content="noindex,nofollow">';
     const html = fs.readFileSync(file, "utf8");
     if (!/<head\b[^>]*>/i.test(html)) throw new Error("Missing HTML head: " + file);
     fs.writeFileSync(file, html.replace(/<head\b[^>]*>/i, head => head + meta));

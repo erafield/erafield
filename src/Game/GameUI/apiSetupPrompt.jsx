@@ -20,6 +20,7 @@ import { endpointIsLocal } from "../AI/localEndpoint.js";
 import { setNoRequestLimit } from "../AI/requestBudget.js";
 import { useBrowserOnline } from "../../runtime/networkStatus.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { PLAY_BROWSER, playKeyNotice, playEndpointNotice, playNeedsKey } from "../../runtime/web/playProviders.js";
 
 // Shown when a game starts and the selected AI provider has nothing to call
 // with — no key for a hosted provider, no endpoint for a self-hosted one. The
@@ -391,7 +392,8 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
   const meta = getProviderMeta(provider);
   const commandCode = { label: COMMANDCODE_TEMPLATE.name };
   const recentModels = useMemo(() => getRecentModels(provider), [provider]);
-  const canSave = selfHosted ? endpoint.trim().length > 0 : apiKey.trim().length > 0;
+  const optionalKey = selfHosted && (!PLAY_BROWSER || !playNeedsKey(provider,endpoint));
+  const canSave = (!selfHosted || endpoint.trim().length > 0) && (optionalKey || apiKey.trim().length > 0);
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
   const leaving = usePresenceLeaving();
@@ -489,7 +491,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
   );
 
   const keyField = (label, placeholder, helper) => (
-    <KeyField id={`${modelListId}-key`} label={label} value={apiKey} onChange={setApiKey} onEnter={save} placeholder={placeholder} helper={helper} />
+    <KeyField id={`${modelListId}-key`} label={label} value={apiKey} onChange={setApiKey} onEnter={save} placeholder={placeholder} helper={PLAY_BROWSER ? playKeyNotice : helper} />
   );
 
   const geminiSteps = (
@@ -600,21 +602,21 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
               type="text"
               value={endpoint}
               onChange={(event) => setEndpoint(event.target.value)}
-              placeholder={ENDPOINT_PLACEHOLDERS[provider] || "https://…"}
+              placeholder={PLAY_BROWSER ? "https://openrouter.ai/api/v1" : ENDPOINT_PLACEHOLDERS[provider] || "https://…"}
               autoComplete="off"
               spellCheck={false}
               style={inputStyle}
             />
             <div style={helperStyle}>
-              {provider === "openai-compatible"
+              {PLAY_BROWSER ? playEndpointNotice : provider === "openai-compatible"
                 ? "Base URL that exposes /chat/completions and /models (Ollama, LM Studio, OpenRouter, a gateway)."
                 : "Base URL of a self-hosted proxy that speaks the Anthropic Messages API."}
             </div>
           </div>
         )}
         {keyField(
-          selfHosted ? "API key (optional)" : `${meta.label} API key`,
-          selfHosted ? "Leave empty if your server needs none" : `Paste your ${meta.label} API key`,
+          optionalKey ? "API key (optional)" : `${meta.label} API key`,
+          optionalKey ? "Leave empty if your server needs none" : `Paste your ${meta.label} API key`,
           `Stored only in this browser. It is sent to ${meta.label} and nowhere else.`,
         )}
         {modelField}
@@ -675,7 +677,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
           <div style={{ fontSize: "1.05rem", fontWeight: 900 }}>Set up your AI provider</div>
         )}
 
-        {PRIVATE_BUILD && choice !== null && <div data-private-provider-notice="" style={helperStyle}>Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy.</div>}
+        {PRIVATE_BUILD && !PLAY_BROWSER && choice !== null && <div data-private-provider-notice="" style={helperStyle}>Saving these settings does not approve provider access. Generation remains subject to your request settings and the native network policy.</div>}
         {choice === null && chooser}
         {choice === "gemini" && geminiSteps}
         {choice === "commandcode" && commandCodeSteps}

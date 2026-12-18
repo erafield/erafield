@@ -4,6 +4,7 @@ import path from "node:path";
 import {spawnSync,execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {createHash} from "node:crypto";
+import {describeStableWeb,identity} from "../electron/erafieldReleaseVerification.mjs";
 import {normalizeGameBuildIdentity,parseGameVersion} from "../src/runtime/erafieldVersion.js";
 import {verifySignedReleaseManifest,verifyStableSite,checkTree,readReleaseExpectation} from "./erafield-release-delivery.mjs";
 const ROOT=fileURLToPath(new URL("../",import.meta.url));
@@ -72,8 +73,29 @@ export function verifyLiveWebsite(output,liveIdentity,landingBytes){
  return {gameCommit:receipt.gameCommit,gameVersion:receipt.gameVersion,landingSha256:receipt.landingSha256};
 }
 const git=(...args)=>execFileSync("git",["-C",ROOT,...args],{maxBuffer:32*1024*1024});
+// This unsigned handoff cannot authorize a deployment or replace a signature.
+export async function prepareWebCandidate({site,expected,desktopIdentity,landingBytes}){
+ need(expected?.channel==="stable"&&hex(expected.sourceCommit,40),"Expected reviewed stable release");
+ const desktop=identity(desktopIdentity,expected,"desktop");
+ const web=await describeStableWeb(site,expected);
+ await verifyStableSite({site,m:{...expected,web},expected,landingBytes});
+ return {schema:"erafield-web-candidate/1",...expected,desktopIdentity:desktop,web};
+}
 async function main(){
  const [command,...args]=process.argv.slice(2);
+ if(command==="candidate"){
+  const [reviewedCommit,desktopFile,output]=args;
+  need(args.length===3&&hex(reviewedCommit,40)&&git("rev-parse","HEAD").toString().trim()===reviewedCommit,"Checkout mismatch");
+  const expected=readReleaseExpectation({root:ROOT,channel:"stable",reviewedCommit});
+  const site=path.join(ROOT,"dist-erafield-stable-site");
+  const dest=path.resolve(output);
+  const rel=path.relative(ROOT,fs.realpathSync.native(path.dirname(dest)));
+  need(rel===".."||rel.startsWith(".."+path.sep)||path.isAbsolute(rel),"Keep candidate outside the source and site");
+  const review=await prepareWebCandidate({site,expected,desktopIdentity:JSON.parse(regular(desktopFile,65536)),landingBytes:git("show",reviewedCommit+":erafield-site/index.html")});
+  readReleaseExpectation({root:ROOT,channel:"stable",reviewedCommit});
+  fs.writeFileSync(dest,JSON.stringify(review)+"\n",{flag:"wx"});
+  console.log(JSON.stringify({status:"unsigned",files:review.web.files.length,gameVersion:review.gameVersion}));return;
+ }
  if(command==="pack"){
   const [reviewedCommit,manifestFile,signatureFile,keyFile,site,assets]=args;
   need(args.length===6&&hex(reviewedCommit,40)&&git("rev-parse","HEAD").toString().trim()===reviewedCommit,"Checkout mismatch");

@@ -136,6 +136,35 @@ export async function cachedGeography(g,appData=process.env.APPDATA) {
  return true;
 }
 
+function validateStableWeb(web,expected){
+  need(expected?.channel==="stable","Expected a stable release");
+  need(keys(web,["identity","files"]),"Missing stable web delivery");
+  identity(web.identity,expected,"web");validateRows(web.files);
+  need(web.files.every(r=>webPath(r.path)&&r.bytes<=25*1024*1024),"Disallowed web delivery path or file size");
+  const rows=new Map(web.files.map(r=>[r.path,r]));
+  for(const p of ["index.html","play/index.html","play/assets/erafield-build.json"])need(rows.has(p),"Missing stable web entry: "+p);
+  for(const r of web.files.filter(r=>!r.path.startsWith("play/")&&r.path!=="index.html"))need(rows.get("play/"+r.path)?.sha256===r.sha256,"Static alias mismatch: "+r.path);
+}
+
+// Produce only the web inventory for release review. The signed manifest
+// still goes through verifySignedReleaseManifest and full byte verification.
+export async function describeStableWeb(site,expected){
+ directory(site);
+ const paths=walk(site);
+ need(paths.length<=20000&&paths.every(webPath),"Unexpected stable website content");
+ const raw=JSON.parse(small(path.join(site,"play/assets/erafield-build.json"),65536));
+ const web={identity:identity(raw,expected,"web"),files:[]};
+ for(const p of paths){
+  const file=path.join(site,p),bytes=regular(file).size;
+  need(bytes<=25*1024*1024,"Static asset exceeds 25 MiB");
+  const h=createHash("sha256");
+  for await(const b of fs.createReadStream(file))h.update(b);
+  web.files.push({path:p,bytes,sha256:h.digest("hex")});
+ }
+ validateStableWeb(web,expected);
+ return web;
+}
+
 export function verifySignedReleaseManifest({manifestBytes,signature,publicKey,expectedKeySha256,expected}){
  need(Buffer.isBuffer(manifestBytes)&&manifestBytes.length>0&&manifestBytes.length<=8*1024*1024,"Invalid manifest size");
  const key=createPublicKey(publicKey);need(key.asymmetricKeyType==="ed25519"&&hex(expectedKeySha256,64)&&keyDigest(key)===expectedKeySha256,"Release authority mismatch");
@@ -155,12 +184,7 @@ export function verifySignedReleaseManifest({manifestBytes,signature,publicKey,e
  validateRows([i]);need(i.path===name&&i.bytes>=64&&i.bytes<2*1024**3,"Invalid installer asset");
  if(!stable)need(m.web===null,"Beta must not deploy stable web");
  else{
-  need(keys(m.web,["identity","files"]),"Missing stable web delivery");
-  identity(m.web.identity,expected,"web");validateRows(m.web.files);
-  need(m.web.files.every(r=>webPath(r.path)&&r.bytes<=25*1024*1024),"Disallowed web delivery path or file size");
-  const rows=new Map(m.web.files.map(r=>[r.path,r]));
-  for(const p of ["index.html","play/index.html","play/assets/erafield-build.json"])need(rows.has(p),"Missing stable web entry: "+p);
-  for(const r of m.web.files.filter(r=>!r.path.startsWith("play/")&&r.path!=="index.html"))need(rows.get("play/"+r.path)?.sha256===r.sha256,"Static alias mismatch: "+r.path);
+  validateStableWeb(m.web,expected);
  }
  return m;
 }

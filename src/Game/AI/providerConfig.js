@@ -1,4 +1,5 @@
 /*! Open Historia — portions (reasoning-effort toggle persistence) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { PLAY_BROWSER, playKeys, playEndpointAllowed, playNeedsKey, playEndpointNotice } from "../../runtime/web/playProviders.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { logDebugEvent, logSettingMessage, setDebugLogContext } from "../../runtime/debugLog.js";
 import { SHARED_GAME_NEEDS_AI_MESSAGE, SHARED_GAME_AGENT_MESSAGE, entryStatus } from "./fallbackRunner.js";
@@ -428,6 +429,7 @@ const readJsonSetting = (key, fallback) => {
         const stored = localStorage.getItem(key);
         if (stored === null) return fallback;
         const parsed = JSON.parse(stored);
+        if (playKeys && key === CONNECTIONS_KEY && Array.isArray(parsed)) return playKeys.load(parsed);
         return parsed ?? fallback;
     } catch {
         return fallback;
@@ -436,7 +438,9 @@ const readJsonSetting = (key, fallback) => {
 
 const writeJsonSetting = (key, value) => {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(key, JSON.stringify(value));
+    const persist = rows => localStorage.setItem(key, JSON.stringify(rows));
+    if (playKeys && key === CONNECTIONS_KEY) playKeys.save(value, persist);
+    else persist(value);
     // "My key has no request limit" follows the main provider until it is set
     // (requestBudget.js defaultNoRequestLimit): Settings hears the change.
     if (key === FALLBACK_LIST_KEY || key === CONNECTIONS_KEY) {
@@ -455,6 +459,7 @@ const normalizeConnection = (connection) => ({
     provider: normalizeProvider(connection?.provider),
     name: connection?.name == null ? getProviderMeta(connection?.provider).label : String(connection.name),
     apiKey: String(connection?.apiKey ?? ""),
+    ...(PLAY_BROWSER ? {playKeyRequired: Boolean(connection?.apiKey?.trim() || connection?.playKeyRequired)} : {}),
     endpoint: String(connection?.endpoint ?? ""),
     customParams: String(connection?.customParams ?? ""),
     toolStrict: connection?.toolStrict === true,
@@ -491,7 +496,7 @@ function migrateFromProviderSettings() {
     const connectionFor = {};
     for (const provider of Object.keys(PROVIDER_SETTINGS)) {
         const old = PROVIDER_SETTINGS[provider];
-        const apiKey = storedOldValue(old.apiKey) ?? "";
+        const apiKey = PLAY_BROWSER ? "" : storedOldValue(old.apiKey) ?? "";
         const endpoint = storedOldValue(old.endpoint) ?? "";
         if (provider !== active && !apiKey.trim() && !endpoint.trim()) continue;
         const connection = normalizeConnection({
@@ -514,7 +519,7 @@ function migrateFromProviderSettings() {
         connections.push(normalizeConnection({
             provider: preset?.provider,
             name: preset?.name,
-            apiKey: preset?.settings?.apiKey,
+            apiKey: PLAY_BROWSER ? "" : preset?.settings?.apiKey,
             endpoint: preset?.settings?.endpoint,
             customParams: preset?.settings?.customParams,
             suggestedModel: preset?.settings?.model,
@@ -689,6 +694,7 @@ const resolveEntry = (entry, connectionsById) => {
         connectionId: connection.id,
         provider: connection.provider,
         connectionName: connectionDisplayName(connection),
+        ...(PLAY_BROWSER ? {playKeyRequired: connection.playKeyRequired} : {}),
         apiKey: connection.apiKey,
         endpoint: connection.endpoint,
         model,
@@ -710,6 +716,8 @@ export function getResolvedFallbackList() {
 // Whether an entry has what its provider needs before a call can go out: a
 // hosted provider its key, a self-hosted one its endpoint.
 const entryIsConfigured = (entry) => {
+    if (PLAY_BROWSER) return playEndpointAllowed(entry.provider, entry.endpoint) &&
+        (Boolean(entry.apiKey?.trim()) || (!entry.playKeyRequired && !playNeedsKey(entry.provider,entry.endpoint)));
     const requirement = providerSetupRequirement(entry.provider);
     return requirement === "none" || String(entry[requirement] ?? "").trim().length > 0;
 };
@@ -845,12 +853,16 @@ export function applyQuickAiSetup({ provider, apiKey = "", endpoint = "", model 
     const key = String(apiKey ?? "").trim();
     const url = String(endpoint ?? "").trim();
     const modelName = String(model ?? "").trim();
+    if (PLAY_BROWSER && !playEndpointAllowed(normalized, url)) throw new Error(playEndpointNotice);
+    if (PLAY_BROWSER && playNeedsKey(normalized,url) && !key) throw new Error("Paste an API key first.");
     if (requirement === "endpoint" ? !url : !key) {
         throw new Error(requirement === "endpoint" ? "Enter the server endpoint first." : "Paste an API key first.");
     }
     const connections = getConnections();
     const list = getFallbackList();
-    const lacks = (connection) => !String(connection?.[requirement] ?? "").trim();
+    const lacks = (connection) => PLAY_BROWSER && requirement === "endpoint"
+        ? connection.endpoint.trim().replace(/\/+$/, "") === url.replace(/\/+$/, "")
+        : !String(connection?.[requirement] ?? "").trim();
     const top = connections.find((connection) => connection.id === list[0]?.connectionId);
     const target = (top && top.provider === normalized && lacks(top) ? top : null)
         ?? connections.find((connection) => connection.provider === normalized && lacks(connection))
@@ -1002,6 +1014,13 @@ export function updateConnection(id, patch) {
     if (index === -1) return false;
     const before = connections[index];
     const next = normalizeConnection({ ...before, ...keyLeftBehind(before, patch), ...patch, id });
+    if (PLAY_BROWSER && (next.provider !== before.provider || next.endpoint !== before.endpoint) &&
+        next.apiKey === before.apiKey) next.apiKey = "";
+    // Moving a keyed connection must not silently opt it into anonymous requests.
+    // Quick setup can explicitly save an empty key for a compatible server.
+    if (PLAY_BROWSER && "apiKey" in patch) {
+        next.playKeyRequired = Boolean(next.apiKey.trim() || (patch.apiKey?.trim() && before.playKeyRequired));
+    }
     connections[index] = next;
     saveConnections(connections);
     // A new key or address may well have a fresh allowance, so every mark on

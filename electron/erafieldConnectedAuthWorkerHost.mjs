@@ -2,7 +2,7 @@
 // catalogue transport. The local game loop never performs recurring ACL,
 // SDK, vault or account network work. No renderer-facing worker handle.
 import {Worker} from "node:worker_threads";
-import {createOrdinaryWorkshopHost,inspectVerifiedWorkshopFile} from "./erafieldOrdinaryWorkshopLane.mjs";
+import {createOrdinaryWorkshopHost,inspectVerifiedWorkshopFile,installVerifiedWorkshopFile} from "./erafieldOrdinaryWorkshopLane.mjs";
 import {connectedProfileBinding} from "./erafieldConnectedHost.mjs";
 import {createWorkshopInstallControlHost,validWorkshopWorkerPolicy} from "./erafieldWorkshopInstallControl.mjs";
 import path from "node:path";
@@ -171,7 +171,7 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  });
  const verifyCustody=()=>send("assertCustody").then(v=>v===true&&current());
  const invalidate=()=>{if(current())void send("invalidateCommunityLifecycle");};
- const nativeWorkshop=Object.freeze({workshop:Object.freeze({action:v=>send("workshopAction",[v]),reviews:v=>send("workshopReviews",[v]),invalidate}),staff:null,staffContract:null,workshopContract,savedScenarios:true,assertAdmitted:s=>!closed&&!closing&&app.hasSingleInstanceLock()&&app.getPath("userData")===paths.root&&(s==="workshop"||s==="savedScenarios")});
+ const nativeWorkshop=Object.freeze({workshop:Object.freeze({action:v=>v?.operation==="download"?Promise.resolve(laneUnavailable()):send("workshopAction",[v]),reviews:v=>send("workshopReviews",[v]),invalidate}),staff:null,staffContract:null,workshopContract,savedScenarios:true,assertAdmitted:s=>!closed&&!closing&&app.hasSingleInstanceLock()&&app.getPath("userData")===paths.root&&(s==="workshop"||s==="savedScenarios")});
  const communityCatalogueTransport=Object.freeze({async request(input){
   if(!current()||!(input instanceof Request)||input.method!=="GET"||input.credentials!=="omit"||input.redirect!=="error"||input.cache!=="no-store"||input.body||input.signal.aborted||input.headers.get("accept")!=="application/json"||[...input.headers.keys()].some(k=>k!=="accept"))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
   const u=new URL(input.url);if(u.origin!=="https://api.erafield.net"||u.username||u.password||u.hash)throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
@@ -194,7 +194,15 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
    const r=await fetchWorkshopFile(target,fence);
    return inspectVerifiedWorkshopFile(target,r,ordinaryWorkshop.decodeFile,()=>current()&&storageCurrent()&&fence());
   },
-  async install(target,fence){const r=await fetchWorkshopFile(target,fence);if(r.phase!=="verified_bytes")return r;try{const v=await ordinaryStorage.installWorkshopFile(target,r.bytes,()=>current()&&storageCurrent()&&fence());return {phase:"installed",...v};}catch{return {phase:"outcome_unknown"};}},
+  install(target,fence){
+   return installVerifiedWorkshopFile(target,{
+    getAccountState:accountRuntime.sessionClient.getState,
+    fetchFile:()=>fetchWorkshopFile(target,fence),
+    active:()=>current()&&storageCurrent()&&fence(),
+    install:(...args)=>ordinaryStorage.installWorkshopFile(...args),
+    acknowledge:action=>send("workshopAction",[action])
+   });
+  },
   list:(id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.list(id,f):Promise.resolve(laneUnavailable()),publish:(ownerId,m,b,f)=>ready&&current()&&ordinaryLane?ordinaryLane.publish(ownerId,m,b,f):Promise.resolve(laneUnavailable()),retry:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.retry(ownerId,id,f):Promise.resolve(laneUnavailable()),check:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.check(ownerId,id,f):Promise.resolve(laneUnavailable()),cancelWaiting:()=>ordinaryLane?.cancelWaiting()
  });
  return Object.freeze({mode:"community-read",...(ordinary?{ordinaryWorkshop:ordinary}:{}),accountRuntime,nativeWorkshop,communityCatalogueTransport,communityContent:null,createCommunityLibrary:null,accountLifecycle:Object.freeze({validateNewPassword,socialProviders:flags.socialProviders,recoveryEnabled}),assertCustody:verifyCustody,asyncCustody:true,startLocalReady,...(workshopInstall?{nativeWorkshopInstall:Object.freeze({installDefault:(target,selected)=>ready&&current()&&installControl?installControl.installDefault(target,selected):Promise.resolve(laneUnavailable())})}:{}),dispose});

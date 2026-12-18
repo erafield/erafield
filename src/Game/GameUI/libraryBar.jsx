@@ -46,6 +46,7 @@ import {
   selectScenario,
   uploadGameAsset,
   uploadScenarioAsset,
+  getLibraryState,
   useLibraryState,
   withSingleLibraryRefresh,
   writeGameSnapshotsText,
@@ -242,7 +243,7 @@ const themeButtonStyle = {
   ...actionButtonStyle,
   background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.06))",
   border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.12))",
-  borderRadius: "9px",
+  borderRadius: "var(--ef-native-control, 9px)",
   boxShadow: "none",
 };
 
@@ -273,6 +274,8 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
   };
 
   switch (kind) {
+    case "trash":
+      return <svg {...common} aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>;
     case "close":
       return (
         <svg aria-hidden="true" {...common}>
@@ -412,6 +415,8 @@ import AtlasCover from "./AtlasCover.jsx";
 import AtlasMandate from "./AtlasMandate.jsx";
 import { filterScenarioEra } from "./atlasLibraryModel.js";
 import "./atlasLibrary.css";
+import {LibrarySelection} from "./LibrarySelection.jsx";
+import {scenarioSource} from "./librarySelection.js";
 
 const MENU_TABS = Object.freeze([
   Object.freeze({ id: "games", label: "Games" }),
@@ -424,11 +429,28 @@ const MENU_RAIL_ICON = 17;
 const MENU_TILE_ICON = 24;
 
 // Compact utility rows at the foot of the rail.
+export function DesktopUpdateCheck() {
+  const [unavailable, setUnavailable] = useState(false);
+  const api = globalThis.window?.erafieldDesktopUpdates;
+  if (typeof api?.check !== "function") return null;
+  const check = async () => {
+    setUnavailable(false);
+    try { if (!await api.check()) setUnavailable(true); }
+    catch { setUnavailable(true); }
+  };
+  return <div className="ef-update-check">
+    <button className="oh-tap-row" data-oh-theme-nav="" style={railButtonStyle(false)} type="button" onClick={check} aria-keyshortcuts="Control+Shift+U">
+      <ButtonIcon kind="refresh" size={MENU_RAIL_ICON} /><span>Check for updates</span>
+    </button>
+    {unavailable && <span role="alert">Update check unavailable. Try again.</span>}
+  </div>;
+}
+
 const railButtonStyle = (active) => ({
   alignItems: "center",
   background: active ? "var(--oh-ui-active, rgba(255,255,255,0.11))" : "transparent",
   border: `1px solid ${active ? "var(--oh-ui-accent, rgba(255,255,255,0.24))" : "transparent"}`,
-  borderRadius: "7px",
+  borderRadius: "var(--ef-native-control, 7px)",
   boxShadow: "none",
   color: active ? "var(--oh-ui-text, #fff)" : "var(--oh-ui-muted, rgba(236,236,240,0.7))",
   cursor: "pointer",
@@ -471,7 +493,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
       aria-label="Update history"
       className="oh-tap oh-menu-rail-brand" data-channel={GAME_BRAND.channel}
       onClick={onOpenHistory}
-      title="Update history: inherited Open Historia archive"
+      title="Update history"
       type="button"
     >
       <div className="oh-menu-rail-mark">
@@ -509,6 +531,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
         <span>Settings</span>
       </button>
     )}
+    {PRIVATE_BUILD&&<DesktopUpdateCheck/>}
     {PRIVATE_BUILD&&<ErafieldVersionStamp placement="rail"/>}
   </nav>
 );
@@ -540,7 +563,7 @@ const fieldLabelStyle = {
 const inputStyle = {
   background: "rgba(255,255,255,0.04)",
   border: "1px solid rgba(255,255,255,0.1)",
-  borderRadius: "12px",
+  borderRadius: "var(--ef-native-control, 12px)",
   color: "#f8fafc",
   fontSize: "0.9rem",
   outline: "none",
@@ -769,7 +792,7 @@ const PromptSectionEditor = ({
       style={{
         background: "rgba(255,255,255,0.03)",
         border: "1px solid rgba(255,255,255,0.08)",
-        borderRadius: "18px",
+        borderRadius: "var(--ef-native-card, 18px)",
         padding: "0.9rem",
       }}
     >
@@ -831,7 +854,7 @@ const PromptSectionEditor = ({
           style={{
             background: promptTransferStatus.error ? "rgba(239,68,68,0.1)" : "rgba(34,197,94,0.08)",
             border: `1px solid ${promptTransferStatus.error ? "rgba(239,68,68,0.28)" : "rgba(34,197,94,0.2)"}`,
-            borderRadius: "10px",
+            borderRadius: "var(--ef-native-card, 10px)",
             color: promptTransferStatus.error ? "#fca5a5" : "rgba(220,252,231,0.86)",
             fontSize: "0.72rem",
             lineHeight: 1.4,
@@ -890,7 +913,7 @@ const PromptSectionEditor = ({
         style={{
           background: "rgba(255,255,255,0.03)",
           border: "1px solid rgba(255,255,255,0.11)",
-          borderRadius: "12px",
+          borderRadius: "var(--ef-native-card, 12px)",
           color: "rgba(255,255,255,0.62)",
           fontSize: "0.76rem",
           lineHeight: 1.45,
@@ -1004,7 +1027,7 @@ const UPDATE_UNCHECKED_NOTE = "This copy was downloaded before the community hub
 // only ever asked for the old link, and keeps New Game: its Update is a button
 // of its own beside the reason, and asks before it replaces their changes
 // (handleScenarioUpdate).
-const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false, compact = false, onInspect, inspected = false }) => {
+const ScenarioCard = ({ post, duplicate, onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false, compact = false, onInspect, inspected = false }) => {
   const updateAvailable = Boolean(updateReason);
   const updateIsPrimary = updateAvailable && !scenario.hubOrigin?.editedAt;
   const isBuiltIn = scenario.id === "default";
@@ -1023,8 +1046,11 @@ const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, s
       <div className="oh-menu-scenario-body">
         <h3 title={scenario.heroTitle||scenario.name}>{scenario.heroTitle||scenario.name}</h3>
         <div className="oh-menu-meta" title={scenario.subtitle}>{PRIVATE_BUILD?(formatGameDateShort(scenario.startDate,getStoredLanguage())||scenario.startDate||"Undated scenario"):scenario.subtitle}</div>
+        {PRIVATE_BUILD && <div className="ef-copy-id" title={scenario.id}>
+          {scenarioSource(scenario,updateReason,post)}{duplicate && <> · <bdi data-no-translate="">{scenario.id.startsWith("workshop-") ? scenario.id.slice(9,17) : scenario.id}</bdi></>}
+        </div>}
         {!compact && <div className="oh-menu-scenario-origin">
-          <span>{isBuiltIn ? "Built-In" : scenario.hubOrigin?.editedAt ? "Edited copy in your library" : scenario.hubOrigin ? "Community" : scenario.eyebrow || "Scenario"}</span>
+          {!PRIVATE_BUILD && <span>{isBuiltIn ? "Built-In" : scenario.hubOrigin?.editedAt ? "Edited copy in your library" : scenario.hubOrigin ? "Community" : scenario.eyebrow || "Scenario"}</span>}
           <span>{scenario.gameCount} {scenario.gameCount === 1 ? "game" : "games"}</span>
         </div>}
         {suggestions>0 && <SuggestionCountBadge count={suggestions} onClick={()=>onEdit(scenario.id,{initialTab:"sharing"})}/>}
@@ -1172,6 +1198,10 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
       <div className="oh-menu-campaign-actions">
         <button type="button" className="oh-tap-row oh-menu-primary" onClick={()=>onActivate(game.id)} style={touchFit(themeButtonStyle,touch)}>{resume ? <><ButtonIcon kind="play" /> {PRIVATE_BUILD?"Resume campaign":"Resume"}</> : active ? "Current" : <><ButtonIcon kind="play" /> Play</>}</button>
         {onInspect&&resume&&<button type="button" className="ef-button" aria-pressed={inspected} onClick={()=>onInspect(game.id)}>View details</button>}
+        {PRIVATE_BUILD && onDelete && game.canDelete && !game.standIn &&
+          <button type="button" className="ef-button ef-quick-delete" title="Delete campaign" aria-label="Delete campaign" disabled={busy} onClick={()=>onDelete(game)}>
+            <ButtonIcon kind="trash" />
+          </button>}
                 <div style={{ flex: "0 0 auto", position: "relative" }}>
           <button
             ref={cardMenuButtonRef}
@@ -1202,7 +1232,7 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
               role="menu"
               style={{
                 ...themeSurfaceStyle,
-                borderRadius: 12,
+                borderRadius: "var(--ef-native-shell, 12px)",
                 display: "flex",
                 flexDirection: "column",
                 minWidth: "13rem",
@@ -1363,7 +1393,7 @@ const DeletedCard = ({ busy, entry, onRestore, touch }) => (
   <div
     style={{
       ...themeSurfaceStyle,
-      borderRadius: "24px",
+      borderRadius: "var(--ef-native-card, 24px)",
       display: "flex",
       flex: `0 0 ${SHELF_CARD_WIDTH}`,
       flexDirection: "column",
@@ -1439,7 +1469,7 @@ const RecentlyDeletedRow = ({ kind, onChanged, trash }) => {
   return (
     <>
       {rowError && (
-        <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "14px", color: "#fecaca", marginBottom: "0.9rem", padding: "0.8rem 0.9rem" }}>
+        <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "var(--ef-native-card, 14px)", color: "#fecaca", marginBottom: "0.9rem", padding: "0.8rem 0.9rem" }}>
           {rowError}
         </div>
       )}
@@ -1651,7 +1681,7 @@ const EditorDrawer = ({
         className="oh-tap-row"
         disabled={promptsTooLong}
         onClick={onSave}
-        style={touchFit({ ...themeButtonStyle, background: accent, borderColor: accent, borderRadius: "11px", boxShadow: `0 3px 12px ${accent}33`, color: "#fff", cursor: promptsTooLong ? "not-allowed" : themeButtonStyle.cursor, flex: isMobile ? "1 1 7rem" : undefined, fontWeight: 700, minHeight: "2.4rem", opacity: promptsTooLong ? 0.5 : 1, width: isMobile ? undefined : "100%" }, touch)}
+        style={touchFit({ ...themeButtonStyle, background: accent, borderColor: accent, borderRadius: "var(--ef-native-control, 11px)", boxShadow: `0 3px 12px ${accent}33`, color: "#fff", cursor: promptsTooLong ? "not-allowed" : themeButtonStyle.cursor, flex: isMobile ? "1 1 7rem" : undefined, fontWeight: 700, minHeight: "2.4rem", opacity: promptsTooLong ? 0.5 : 1, width: isMobile ? undefined : "100%" }, touch)}
         title={promptsTooLong ? PROMPT_TOO_LONG_TEXT : undefined}
         type="button"
       >
@@ -1694,7 +1724,7 @@ const EditorDrawer = ({
         style={{
           background: EDITOR_PANEL,
           border: isMobile ? "none" : "1px solid rgba(255,255,255,0.09)",
-          borderRadius: isMobile ? 0 : "22px",
+          borderRadius: isMobile ? 0 : "var(--ef-native-shell, 22px)",
           boxShadow: "0 24px 70px rgba(0,0,0,0.55)",
           color: "#fff",
           display: "flex",
@@ -1725,7 +1755,7 @@ const EditorDrawer = ({
               style={{
                 background: coverUrl ? `url("${coverUrl}") center/cover, #1c1f27` : "#1c1f27",
                 border: `2px solid ${accent}`,
-                borderRadius: "12px",
+                borderRadius: "var(--ef-native-card, 12px)",
                 flexShrink: 0,
                 height: isMobile ? "2.6rem" : "3.1rem",
                 width: isMobile ? "2.6rem" : "3.1rem",
@@ -1947,7 +1977,7 @@ const EditorDrawer = ({
       )}
 
       {editorSection === "assets" && (
-        <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
+        <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "var(--ef-native-card, 18px)", marginBottom: "0.95rem", padding: "0.9rem" }}>
           <div style={{ display: "grid", gap: "0.7rem" }}>
             {Object.entries(gameAssetLabels).map(([assetKey, label]) => {
               const isCoverAsset = assetKey === "cover";
@@ -1969,7 +1999,7 @@ const EditorDrawer = ({
               return (
                 // On a phone the Upload and Reset buttons drop below the text
                 // rather than squeezing it to a word per line.
-                <div key={assetKey} style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "14px", display: "flex", flexWrap: isMobile ? "wrap" : undefined, gap: "0.75rem", justifyContent: "space-between", padding: "0.72rem 0.78rem" }}>
+                <div key={assetKey} style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "var(--ef-native-card, 14px)", display: "flex", flexWrap: isMobile ? "wrap" : undefined, gap: "0.75rem", justifyContent: "space-between", padding: "0.72rem 0.78rem" }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: "0.9rem", fontWeight: 600 }}>{label}</div>
                     <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.78rem", marginTop: "0.15rem" }}>
@@ -1987,7 +2017,7 @@ const EditorDrawer = ({
                         src={previewUrl}
                         style={{
                           border: "1px solid rgba(255,255,255,0.08)",
-                          borderRadius: "12px",
+                          borderRadius: "var(--ef-native-card, 12px)",
                           display: "block",
                           height: "4.8rem",
                           marginTop: "0.7rem",
@@ -2032,7 +2062,7 @@ const EditorDrawer = ({
       )}
 
       {editorError && (
-        <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "14px", color: "#fecaca", marginTop: "0.4rem", padding: "0.8rem 0.9rem" }}>
+        <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "var(--ef-native-card, 14px)", color: "#fecaca", marginTop: "0.4rem", padding: "0.8rem 0.9rem" }}>
           {editorError}
         </div>
       )}
@@ -2174,6 +2204,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const designerBaselineInputRef = useRef(false);
   const [promptSectionKey, setPromptSectionKey] = useState("leader");
   const [isBusy, setIsBusy] = useState(false);
+  const [selection,setSelection] = useState(null);
   // Save-owner maintenance, accessible even when an over-cap old save cannot
   // be normalized into a live world. Never a gameplay/foreign-intel view.
   const [projectRecoveryGame, setProjectRecoveryGame] = useState(null);
@@ -2978,7 +3009,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       : `Delete the game "${name}"? You can restore it from Recently deleted for ${trash.keepDays} days.`);
 
   const handleGameDelete = async (game) => {
-    if (isBusy || !game?.canDelete || game.standIn || !window.confirm(gameDeleteQuestion(game.name))) return;
+    if (isBusy || !game?.canDelete || game.standIn) return;
+    if (PRIVATE_BUILD) { setSelection({kind:"games",single:true,records:[game]}); return; }
+    if (!window.confirm(gameDeleteQuestion(game.name))) return;
     setEditorError(null);
     setIsBusy(true);
     try {
@@ -4282,9 +4315,40 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
   const landingAccount = PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
+  const duplicates = useMemo(()=>{
+    const seen=new Set(), repeated=new Set();
+    for(const entry of scenarios){
+      const title=entry.heroTitle||entry.name;
+      if(seen.has(title))repeated.add(title);
+      seen.add(title);
+    }
+    return repeated;
+  },[scenarios]);
+  const removeSelectionItem = async record => {
+    const isGame = selection.kind==="games";
+    const latest=getLibraryState();
+    const current=(isGame ? latest.games : latest.scenarios).find(item=>item.id===record.id);
+    if(!current || current.cacheToken!==record.cacheToken || !current.canDelete || current.standIn ||
+       (!isGame && (current.gameCount || scenarioUpdates.running().has(current.id)))) {
+      throw new Error("This item changed. Refresh your library and try again.");
+    }
+    if(isGame){
+      const wasOpen=latest.activeGameId===record.id && hasEnteredGame();
+      await removeGame(record.id);
+      if(wasOpen)leaveGame();
+      setGameInspectId(id=>id===record.id?null:id);
+    }else{
+      await removeScenario(record.id);
+      setScenarioInspectId(id=>id===record.id?null:id);
+    }
+  };
   const tabActions = activeTab === "games" && cloudController && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
+    ...(PRIVATE_BUILD && ["games","scenarios"].includes(activeTab) ? [{
+      icon:"trash",label:"Select",disabled:isBusy || !(activeTab==="games"?browsedGames:browsedScenarios).length,
+      run:()=>setSelection({kind:activeTab,records:activeTab==="games"?browsedGames:browsedScenarios})
+    }] : []),
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
     activeTab === "scenarios"
       ? { icon: "import", label: PRIVATE_BUILD ? "Import World" : "Import Scenario", phoneLabel: PRIVATE_BUILD ? "Import World" : "Import Scenario", run: () => importScenarioInputRef.current?.click() }
@@ -4296,6 +4360,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   return (
     <>
+      {selection && <LibrarySelection {...selection} updating={updatingScenarioIds} trash={trash}
+        remove={removeSelectionItem} onClose={()=>{setSelection(null);refreshTrash();}}/>}
       {/* In-game the full-width top bar is gone — the map gets the space. What
           remains is a compact floating cluster beside the ⋮ settings button: a
           small sleek pill with the session summary, plus Exit Game.
@@ -4387,7 +4453,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             onClick={exitToMenu}
             title="Leave this game and return to the main menu"
             type="button"
-            style={touchFit({ ...actionButtonStyle, ...surfaceStyle, borderRadius: "12px", fontSize: "1rem", height: "3.2rem", minHeight: "0", minWidth: "0", padding: 0, width: "3.2rem" }, touch, { icon: true })}
+            style={touchFit({ ...actionButtonStyle, ...surfaceStyle, borderRadius: "var(--ef-native-control, 12px)", fontSize: "1rem", height: "3.2rem", minHeight: "0", minWidth: "0", padding: 0, width: "3.2rem" }, touch, { icon: true })}
           >
             ⌂
           </button>
@@ -4494,7 +4560,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   const flagUrl = flagImageUrlFromGid(selectedCountryOption.code) || flagImageUrlFromGid(selectedCountryOption.name)
                     || (gidToAlpha2(selectedCountryOption.code) ? bundledFlagUrl(`https://flagcdn.com/${gidToAlpha2(selectedCountryOption.code)}.svg`) : null);
                   return (
-                    <div style={{ alignItems: "center", display: "flex", fontSize: "0.95rem", fontWeight: 700, gap: "0.6rem", marginBottom: "0.85rem", padding: "0.6rem 0.85rem", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10 }}>
+                    <div style={{ alignItems: "center", display: "flex", fontSize: "0.95rem", fontWeight: 700, gap: "0.6rem", marginBottom: "0.85rem", padding: "0.6rem 0.85rem", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "var(--ef-native-card, 10px)" }}>
                       {flagUrl ? (
                         <img
                           src={bundledFlagUrl(flagUrl)}
@@ -4512,7 +4578,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   );
                 })()}
                 {difficultyPick?.group && (
-                  <div style={{ alignItems: "center", display: "flex", fontSize: "0.95rem", fontWeight: 700, gap: "0.6rem", marginBottom: "0.85rem", padding: "0.6rem 0.85rem", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10 }}>
+                  <div style={{ alignItems: "center", display: "flex", fontSize: "0.95rem", fontWeight: 700, gap: "0.6rem", marginBottom: "0.85rem", padding: "0.6rem 0.85rem", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "var(--ef-native-card, 10px)" }}>
                     <span aria-hidden="true" style={{ background: difficultyPick.group.color || "#a1a1aa", borderRadius: 4, display: "inline-block", height: 20, width: 20 }} />
                     <div style={{ display: "flex", flexDirection: "column" }}>
                       <span data-no-translate>{difficultyPick.group.name}</span>
@@ -4560,7 +4626,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   ))}
                 </div>
                 )}
-                <button type="button" className="oh-tap-row" onClick={() => setDifficultyPick(null)} style={touchFit({ ...themeButtonStyle, marginTop: "0.85rem", borderRadius: 8, padding: "0.6rem" }, touch)}>
+                <button type="button" className="oh-tap-row" onClick={() => setDifficultyPick(null)} style={touchFit({ ...themeButtonStyle, marginTop: "0.85rem", borderRadius: "var(--ef-native-control, 8px)", padding: "0.6rem" }, touch)}>
                   Back
                 </button>
               </>
@@ -4588,7 +4654,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         display: "flex",
                         background: "rgba(0,0,0,0.35)",
                         padding: 3,
-                        borderRadius: 10,
+                        borderRadius: "var(--ef-native-card, 10px)",
                         border: "1px solid rgba(255,255,255,0.1)",
                         gap: 2,
                       }}
@@ -4600,7 +4666,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         style={touchFit({
                           ...themeButtonStyle,
                           border: "none",
-                          borderRadius: 7,
+                          borderRadius: "var(--ef-native-control, 7px)",
                           fontSize: "0.8rem",
                           fontWeight: 700,
                           background: pickerTab === "country" ? "rgba(255,255,255,0.14)" : "transparent",
@@ -4617,7 +4683,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         style={touchFit({
                           ...themeButtonStyle,
                           border: "none",
-                          borderRadius: 7,
+                          borderRadius: "var(--ef-native-control, 7px)",
                           fontSize: "0.8rem",
                           fontWeight: 700,
                           background: pickerTab === "faction" ? "rgba(255,255,255,0.14)" : "transparent",
@@ -4635,7 +4701,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         style={touchFit({
                           ...themeButtonStyle,
                           border: "none",
-                          borderRadius: 7,
+                          borderRadius: "var(--ef-native-control, 7px)",
                           fontSize: "0.8rem",
                           fontWeight: 700,
                           background: pickerTab === "group" ? "rgba(255,255,255,0.14)" : "transparent",
@@ -4746,7 +4812,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         style={touchFit({
                           ...themeButtonStyle,
                           background: "rgba(255,255,255,0.06)",
-                          borderRadius: 8,
+                          borderRadius: "var(--ef-native-control, 8px)",
                           padding: "0.45rem 1.25rem",
                           fontSize: "0.85rem",
                           fontWeight: 600,
@@ -4775,7 +4841,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           >
             <div
               onClick={(event) => event.stopPropagation()}
-              style={{ ...themeSurfaceStyle, borderRadius: 16, color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
+              style={{ ...themeSurfaceStyle, borderRadius: "var(--ef-native-shell, 16px)", color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
             >
               <div style={{ fontSize: "1rem", fontWeight: 800 }}>This game's scenario isn't here</div>
               <div style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.82rem", lineHeight: 1.5, margin: "0.5rem 0 1rem" }}>
@@ -4793,7 +4859,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   cured by a second press: the hub no longer offers the file
                   the game was played on. */}
               {missingScenarioError && (
-                <div role="alert" style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "12px", color: "#fecaca", fontSize: "0.8rem", lineHeight: 1.45, marginBottom: "0.8rem", padding: "0.6rem 0.75rem" }}>
+                <div role="alert" style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "var(--ef-native-card, 12px)", color: "#fecaca", fontSize: "0.8rem", lineHeight: 1.45, marginBottom: "0.8rem", padding: "0.6rem 0.75rem" }}>
                   {missingScenarioError}
                 </div>
               )}
@@ -4852,7 +4918,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               data-testid="bypass-limit-warning"
               onClick={(event) => event.stopPropagation()}
               role="dialog"
-              style={{ ...themeSurfaceStyle, borderRadius: 16, color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
+              style={{ ...themeSurfaceStyle, borderRadius: "var(--ef-native-shell, 16px)", color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
             >
               <div style={{ fontSize: "1rem", fontWeight: 800 }}>Longer prompts</div>
               <div data-no-translate style={{ color: "rgba(255,255,255,0.86)", fontSize: "0.86rem", fontWeight: 700, marginTop: "0.35rem", overflowWrap: "anywhere" }}>
@@ -4894,7 +4960,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               aria-modal="true"
               onClick={(event) => event.stopPropagation()}
               role="dialog"
-              style={{ ...themeSurfaceStyle, borderRadius: 16, color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
+              style={{ ...themeSurfaceStyle, borderRadius: "var(--ef-native-shell, 16px)", color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
             >
               <div style={{ fontSize: "1rem", fontWeight: 800 }}>Replace your changes?</div>
               <div data-no-translate style={{ color: "rgba(255,255,255,0.86)", fontSize: "0.86rem", fontWeight: 700, marginTop: "0.35rem", overflowWrap: "anywhere" }}>
@@ -4983,7 +5049,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 }}
               >
                 {/* On a phone too, the mark opens the history of the game's updates. */}
-                <button aria-label="Update history" className="oh-tap" onClick={() => setHistoryOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title="Update history: inherited Open Historia archive" type="button">
+                <button aria-label="Update history" className="oh-tap" onClick={() => setHistoryOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title="Update history" type="button">
                   <img alt="" src={GAME_BRAND.logoUrl} style={{ display: "block", height: "1.85rem", width: "1.85rem" }} />
                 </button>
                 {MENU_TABS.map((tab) => (
@@ -4997,7 +5063,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       ...themeButtonStyle,
                       background: activeTab === tab.id ? "var(--oh-grey-selected)" : "rgba(255,255,255,0.04)",
                       borderColor: activeTab === tab.id ? "var(--oh-grey-border-strong)" : "rgba(255,255,255,0.08)",
-                      borderRadius: "10px",
+                      borderRadius: "var(--ef-native-control, 10px)",
                       fontSize: "0.86rem",
                       fontWeight: activeTab === tab.id ? 700 : 500,
                       minHeight: "2.35rem",
@@ -5128,14 +5194,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     emptyText={gameSearch ? "No games match your search." : "No games in this view."}
                     controls={(
                       <div style={{ alignItems: "center", display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: isMobile ? undefined : "wrap", gap: "0.5rem", width: isMobile ? "100%" : "auto" }}>
-                        <input aria-label="Search games" onChange={(event) => setGameSearch(event.target.value)} placeholder="Search games…" value={gameSearch} style={{ ...inputStyle, borderRadius: "10px", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
+                        <input aria-label="Search games" onChange={(event) => setGameSearch(event.target.value)} placeholder="Search games…" value={gameSearch} style={{ ...inputStyle, borderRadius: "var(--ef-native-control, 10px)", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
                         <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", width: isMobile ? "100%" : "auto" }}>
                           <div style={{ display: "flex", flex: isMobile ? 1 : undefined, gap: "0.35rem" }}>
                             {[['active', 'Active'], ['all', 'All'], ['archived', 'Archived']].map(([value, label]) => (
                               <BrowsePill key={value} active={gameView === value} onClick={() => setGameView(value)} style={isMobile ? { flex: 1, justifyContent: "center", padding: "0 0.4rem" } : undefined}>{label}</BrowsePill>
                             ))}
                           </div>
-                          <select aria-label="Sort games" onChange={(event) => setGameSort(event.target.value)} value={gameSort} style={{ ...inputStyle, borderRadius: "10px", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
+                          <select aria-label="Sort games" onChange={(event) => setGameSort(event.target.value)} value={gameSort} style={{ ...inputStyle, borderRadius: "var(--ef-native-control, 10px)", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
                             <option value="recent">Recently played</option>
                             <option value="turns">Most turns</option>
                             <option value="played">Most played</option>
@@ -5166,6 +5232,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       <ScenarioCard
                         compact
                         key={scenario.id}
+                        duplicate={duplicates.has(scenario.heroTitle||scenario.name)}
+                        post={hubPostById?.[scenario.hubOrigin?.postId]}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
                         onPlay={handleScenarioPlay}
@@ -5192,14 +5260,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       {PRIVATE_BUILD && <select aria-label="Starting era" value={scenarioEraFilter} onChange={event=>setScenarioEraFilter(event.target.value)} style={inputStyle}>
                         <option value="all">All eras</option><option value="bce">Before common era</option><option value="early">1–1499</option><option value="early-modern">1500–1799</option><option value="nineteenth">1800–1899</option><option value="world-wars">1900–1945</option><option value="late-twentieth">1946–1999</option><option value="modern">2000 onwards</option><option value="unknown">Undated worlds</option>
                       </select>}
-                      <input aria-label={PRIVATE_BUILD?"Search worlds":"Search scenarios"} onChange={(event) => setScenarioSearch(event.target.value)} placeholder={PRIVATE_BUILD?"Search worlds…":"Search scenarios…"} value={scenarioSearch} style={{ ...inputStyle, borderRadius: "10px", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
+                      <input aria-label={PRIVATE_BUILD?"Search worlds":"Search scenarios"} onChange={(event) => setScenarioSearch(event.target.value)} placeholder={PRIVATE_BUILD?"Search worlds…":"Search scenarios…"} value={scenarioSearch} style={{ ...inputStyle, borderRadius: "var(--ef-native-control, 10px)", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
                       <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", overflowX: isMobile ? "auto" : undefined, width: isMobile ? "100%" : "auto" }}>
                         <div style={{ display: "flex", flex: isMobile ? 1 : undefined, gap: "0.35rem" }}>
                           {[['all', 'All'], ['yours', 'Yours'], ['community', 'Community'], ['updates', 'Updates']].map(([value, label]) => (
                             <BrowsePill key={value} active={scenarioView === value} onClick={() => setScenarioView(value)} style={isMobile ? { flex: "1 0 auto", justifyContent: "center", padding: "0 0.45rem" } : undefined}>{label}</BrowsePill>
                           ))}
                         </div>
-                        <select aria-label={PRIVATE_BUILD?"Sort worlds":"Sort scenarios"} onChange={(event) => setScenarioSort(event.target.value)} value={scenarioSort} style={{ ...inputStyle, borderRadius: "10px", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
+                        <select aria-label={PRIVATE_BUILD?"Sort worlds":"Sort scenarios"} onChange={(event) => setScenarioSort(event.target.value)} value={scenarioSort} style={{ ...inputStyle, borderRadius: "var(--ef-native-control, 10px)", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
                           <option value="recent">Recently used</option>
                           <option value="updated">Recently updated</option>
                           <option value="played">Most played</option>
@@ -5214,6 +5282,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     ? browsedScenarios.map((scenario) => (
                       <ScenarioCard
                         key={scenario.id}
+                        duplicate={duplicates.has(scenario.heroTitle||scenario.name)}
+                        post={hubPostById?.[scenario.hubOrigin?.postId]}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
                         onPlay={handleScenarioPlay}

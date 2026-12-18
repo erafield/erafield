@@ -29,11 +29,57 @@ test('aborted queued cover never dispatches, no cache bleed between origins, 64-
  let calls=0;const x=row();const loader=async r=>{calls++;return json(keys(r).map(k=>({...k,cover})));};const store=createPublishedCoverStore({origin,request:loader}),web=createPublishedCoverStore({origin:'https://erafield.net',request:loader});const abort=new AbortController();const p=store.read(x,abort.signal);abort.abort();assert.equal(await p,undefined);assert.equal(calls,0);
  const rows=Array.from({length:65},row);for(let i=0;i<rows.length;i+=8)await Promise.all(rows.slice(i,i+8).map(r=>store.read(r)));assert.equal(store.peek(rows[0]),undefined);assert.deepEqual(store.peek(rows[64]),cover);assert.equal(web.peek(rows[64]),undefined);
 });
-test('first meaningful catalogue render includes prefetched cover; superseded search cannot publish stale results',async()=>{
+test('cards are interactive before covers settle and superseded artwork cannot reappear',async()=>{
  const x=row();const y=row();const old=wait(),started=wait();let coverCalls=0;const seen=[];
  const request=async r=>{const u=new URL(r.url);if(u.pathname.endsWith('/covers')){const k=keys(r);coverCalls++;if(k.some(t=>t.scenarioId===x.scenarioId)){started.resolve();await old.promise;}return json(k.map(t=>({...t,cover})));}if(u.pathname.endsWith('/featured'))return json([]);return json([u.searchParams.get('q')==='old'?x:y]);};
  const store=createPublishedCoverStore({origin,request,warmMs:1000});const c=createPublicCatalogueController({origin,desktop:true,request,coverStore:store});c.subscribe(()=>{const s=c.getSnapshot();if(s.phase==='ready')seen.push({id:s.workshop[0].scenarioId,art:store.peek(s.workshop[0])?.sha256});});
- const prior=c.search({q:'old'});await started.promise;const next=c.search({q:'new'});old.resolve();await Promise.all([prior,next]);assert.deepEqual(seen,[{id:y.scenarioId,art:cover.sha256}]);assert.equal(coverCalls,2);c.dispose();
+ const prior=c.search({q:'old'});await started.promise;assert.equal(c.getSnapshot().busy,null);assert.deepEqual(seen,[{id:x.scenarioId,art:undefined}]);
+ const next=c.search({q:'new'});old.resolve();await Promise.all([prior,next]);
+ assert.deepEqual(seen,[{id:x.scenarioId,art:undefined},{id:y.scenarioId,art:undefined}]);
+ assert.equal(store.peek(x),undefined);assert.deepEqual(store.peek(y),cover);assert.equal(coverCalls,2);c.dispose();
+});
+test('Discover releases the first page before artwork and featured reads, even with 100 publications',async()=>{
+ const rows=Array.from({length:100},row),held=wait(),started=wait(),shelf=wait(),featuredStarted=wait(),calls=[];
+ const request=async r=>{
+  const u=new URL(r.url);calls.push(u.pathname);
+  if(u.pathname.endsWith('/covers')){
+   const batch=keys(r);started.resolve(batch);await held.promise;return json(batch.map(k=>({...k,cover})));
+  }
+  if(u.pathname.endsWith('/featured')){
+   featuredStarted.resolve();await shelf.promise;
+   return json([{...rows[99],featuredSlot:1,featuredStartsAt:'2026-12-11T00:00:00.000Z',featuredEndsAt:'2026-12-13T00:00:00.000Z'}]);
+  }
+  return json(rows.slice(0,Number(u.searchParams.get('limit'))));
+ };
+ const store=createPublishedCoverStore({origin,request});
+ const c=createPublicCatalogueController({origin,desktop:true,request,coverStore:store});
+ const work=c.search();
+ try{
+  const batch=await started.promise;
+  assert.equal(batch.length,8);assert.deepEqual(calls,['/v1/workshop','/v1/workshop/covers']);
+  const page=c.getSnapshot();assert.equal(page.busy,null);assert.equal(page.phase,'ready');assert.deepEqual(page.workshop,rows.slice(0,24));
+  const visible=store.read(rows[0]);held.resolve();await featuredStarted.promise;
+  assert.deepEqual(await visible,cover);assert.equal(c.getSnapshot().workshop,page.workshop);
+  shelf.resolve();await work;
+  assert.equal(c.getSnapshot().workshop,page.workshop);assert.equal(c.getSnapshot().featured[0].scenarioId,rows[99].scenarioId);
+  assert.deepEqual(calls,['/v1/workshop','/v1/workshop/covers','/v1/workshop/featured']);
+ }finally{held.resolve();shelf.resolve();c.dispose();}
+});
+test('a late featured response cannot replace a newer search or publish after disposal',async()=>{
+ for(const dispose of [false,true]){
+  const x=row(),y=row(),held=wait(),started=wait();
+  const request=async r=>{
+   const u=new URL(r.url);
+   if(u.pathname.endsWith('/featured')){started.resolve(r);await held.promise;return json([{...x,featuredSlot:1,featuredStartsAt:'2026-12-11T00:00:00.000Z',featuredEndsAt:'2026-12-13T00:00:00.000Z'}]);}
+   return json([u.searchParams.get('q')?y:x]);
+  };
+  const c=createPublicCatalogueController({origin,desktop:true,request});
+  const first=c.search(),r=await started.promise;
+  assert.equal(c.getSnapshot().busy,null);assert.deepEqual(c.getSnapshot().workshop,[x]);
+  if(dispose)c.dispose();else await c.search({q:'other'});
+  assert.equal(r.signal.aborted,true);held.resolve();await first;
+  assert.deepEqual(c.getSnapshot().featured,[]);assert.deepEqual(c.getSnapshot().workshop,dispose?null:[y]);c.dispose();
+ }
 });
 test('same-version public listing timestamp change revalidates artwork, including removal',async()=>{
  const x=row();let calls=0,mode=cover;const store=createPublishedCoverStore({origin,request:async r=>{calls++;return json(keys(r).map(k=>({...k,cover:mode})));}});
@@ -52,6 +98,48 @@ test('newer public listing timestamp fences an older in-flight response',async()
  const x=row(),edited={...x,updatedAt:'2026-12-16T00:01:00.000Z'},started=wait(),held=wait();let calls=0;
  const store=createPublishedCoverStore({origin,request:async r=>{calls++;if(calls===1){started.resolve();await held.promise;return json(keys(r).map(k=>({...k,cover})));}return json(keys(r).map(k=>({...k,cover:null})));}});
  const stale=store.read(x);await started.promise;const current=store.read(edited);assert.equal(await stale,undefined);held.resolve();assert.equal(await current,null);assert.equal(store.peek(edited),null);assert.equal(calls,2);
+});
+function fixtureDisk(){
+ const data=new Map();
+ return {data,async read(keys){return keys.map(k=>structuredClone(data.get(k)));},
+  async save(entries){for(const e of entries)data.set(e.key,structuredClone(e));},
+  async remove(key){data.delete(key);}};
+}
+test('fresh listing after restart restores only exact artwork and fetches only changed or corrupt entries',async()=>{
+ const rows=Array.from({length:5},row),disk=fixtureDisk(),calls=[];
+ const request=async r=>{const targets=keys(r);calls.push(targets.map(x=>x.scenarioId));return json(targets.map(k=>({...k,cover})));};
+ const open=()=>createPublishedCoverStore({origin,request,disk});
+ await open().prime(rows);assert.equal(disk.data.size,5);
+ const next=open();await next.prime(rows);assert.equal(calls.length,1);
+ for(const x of rows)assert.deepEqual(next.peek(x),cover);
+ const [a,b,c,d,e]=rows;
+ disk.data.get(b.scenarioId+'.'+b.versionId).cover.sha256='a'.repeat(64);
+ const edited={...a,updatedAt:'2026-12-17T00:00:00.000Z'};
+ await open().prime([edited,b,{...c,versionId:randomUUID()},d,{...e,distributable:false}]);
+ assert.deepEqual(calls[1],[a.scenarioId,b.scenarioId,c.scenarioId]);
+ next.invalidate(d);assert(!disk.data.has(d.scenarioId+'.'+d.versionId));
+});
+test('disk reuse expires without sliding and never persists a removed cover or an unstamped read',async()=>{
+ const x=row(),disk=fixtureDisk();let time=0,calls=0,value=cover;
+ const open=()=>createPublishedCoverStore({origin,now:()=>time,disk,request:async r=>{
+  calls++;return json(keys(r).map(k=>({...k,cover:value})));
+ }});
+ await open().read(x);time=6*86400000;assert.deepEqual(await open().read(x),cover);assert.equal(calls,1);
+ time=7*86400000;value=null;assert.equal(await open().read(x),null);assert.equal(disk.data.size,0);
+ value=cover;await open().read({...x,updatedAt:undefined});assert.equal(calls,3);assert.equal(disk.data.size,0);
+});
+test('blocked storage, quota failure and invalidation during a disk read preserve online fallback and cancellation',async()=>{
+ const x=row();let calls=0;
+ const request=async r=>{calls++;return json(keys(r).map(k=>({...k,cover})));};
+ const disk={read:()=>new Promise(()=>{}),save:async()=>{throw Error('quota');}};
+ const c=createPublishedCoverStore({origin,request,disk});assert.deepEqual(await c.read(x),cover);assert.equal(calls,1);
+ const started=wait(),held=wait();
+ disk.read=()=>{started.resolve();return held.promise;};
+ const store=createPublishedCoverStore({origin,request,disk});
+ const old=store.read(x);await started.promise;store.invalidate(x);
+ held.resolve([{key:x.scenarioId+'.'+x.versionId,stamp:Date.parse(x.updatedAt),cover,savedAt:Date.now()}]);
+ assert.equal(await old,undefined);await new Promise(r=>setImmediate(r));assert.equal(store.peek(x),undefined);assert.equal(calls,1);
+ disk.read=async()=>{throw Error('unavailable');};assert.deepEqual(await store.read(x),cover);assert.equal(calls,2);
 });
 test('native accepted listing edit invalidates the exact public cover immediately',async t=>{
  const {browserPublishedCoverStore}=await import('./erafieldPublishedCoverStore.js');

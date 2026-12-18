@@ -58,6 +58,8 @@ before(async()=>{
  await db.exec('DROP FUNCTION public.qa_extra();');
  await db.exec(sql);
  await db.exec(await sqlFile('social_writer_versioned_upgrade_candidate.sql'));await db.exec(await sqlFile('workshop_lifecycle_candidate.sql'));await db.exec(await sqlFile('saved_scenarios_candidate.sql'));await db.exec(await sqlFile('production_delivery_candidate.sql'));predecessor=await db.dumpDataDir();await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));await repairFinalizerAcl();await db.exec(await sqlFile('ordinary_workshop_presentation_candidate.sql'));await db.exec(await sqlFile('ordinary_workshop_publication_artwork_candidate.sql'));
+ await db.exec(await sqlFile('ordinary_workshop_discovery_candidate.sql'));
+ await db.exec(await sqlFile('ordinary_workshop_download_candidate.sql'));
  for(const sig of ['finalize_ordinary_with_cover(uuid,uuid,text,integer,text,text,jsonb)','workshop_own_listing(uuid,uuid,uuid)','workshop_edit_listing(uuid,jsonb,jsonb,text)']){
   const name='erafield_private.'+sig;
   assert.equal((await one("SELECT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=$1::regprocedure AND a.grantee='postgres'::regrole AND a.privilege_type='EXECUTE') AS granted",[name])).granted,true);
@@ -77,7 +79,9 @@ import {createProductionDeliveryRepository} from '../api/productionRepositories.
 import {createPublicContentDelivery} from '../api/publicContentDelivery.mjs';
 import {createAlphaReadSurfaces} from '../api/alphaReadSurfaces.mjs';
 import {createAlphaContentReadHandler} from '../api/contentReadRoutes.mjs';
-import {createProductionWorkshopLifecycleService} from '../api/productionWorkshopLifecycleService.mjs';
+import {workshopDownloadAction} from '../../electron/erafieldOrdinaryWorkshopLane.mjs';
+import {createWorkshopLifecycleClient} from '../client/workshopLifecycleClient.mjs';
+import {createProductionWorkshopLifecycleService,createDownloadVerifier} from '../api/productionWorkshopLifecycleService.mjs';
 import {createAlphaNodeReadIngress} from '../api/alphaNodeReadIngress.mjs';
 import {inspectOrdinaryWorkshopZip,inspectZipEnvelope} from '../validation/zipEnvelope.mjs';
 import {inspectOrdinaryWorkshopFile} from '../validation/ordinaryWorkshopFile.mjs';
@@ -134,8 +138,8 @@ test('actual migrated restricted writer, catalogue, delivery, ownership, updates
   const repo=createPostgresContentWriterRepository(pool('erafield_content_login'),{ordinaryWorkshop:true});await repo.probe();await idle();
   const writer=createContentWriterRequestHandler({origin,ordinaryWorkshop:true,writer:createContentWriterCoordinator({repository:repo,sessionAuthority:authority,publicStore:pub,privateStore:priv,ordinaryWorkshop:true,assessCloud:async()=>{throw Error('CLOUD_DISABLED');}})});
   const surfaces=createAlphaReadSurfaces({cataloguePool:pool('erafield_catalogue_login'),sessionPool:pool('erafield_session_login'),auth:{getClaims:async()=>({error:{status:401}})},admission:'public-verified',ordinaryWorkshop:true});await surfaces.probe();await idle();
-  const social=createProductionWorkshopLifecycleService({origin,fallback:surfaces.readService,sessionAuthority:authority,pool:pool('erafield_social_login'),savedScenarios:true,ordinaryWorkshop:true});await social.probe();await idle();
   const deliveryBridge=createProductionBridge(pool('erafield_delivery_login'),'delivery');await deliveryBridge.probe();await idle();
+  const social=createProductionWorkshopLifecycleService({origin,fallback:surfaces.readService,sessionAuthority:authority,pool:pool('erafield_social_login'),savedScenarios:true,ordinaryWorkshop:true,verifyDownload:createDownloadVerifier(createProductionDeliveryRepository(deliveryBridge),pub)});await social.probe();await idle();
   const delivery=createPublicContentDelivery({fallback:social.handle,repository:createProductionDeliveryRepository(deliveryBridge),store:pub});
   const reader=createAlphaContentReadHandler({origin,fallback:social.handle,publicDelivery:delivery,cloudRead:async()=>new Response(null,{status:404})});
   const ingress=createAlphaNodeReadIngress({origin,handle:reader,contentRead:true,contentWriter:writer,production:true,ordinaryWorkshop:true});
@@ -160,6 +164,28 @@ test('actual migrated restricted writer, catalogue, delivery, ownership, updates
   assert.deepEqual(parse(await req(base+'/attempts/'+m.requestId)),committed);
   const items=parse(await catalogue()).items;assert.equal(items.length,1);assert.equal(items[0].scenarioId,first.scenarioId);assert.equal(items[0].mediaType,'application/json');assert.equal(items[0].sha256,hash(plain));assert.equal(items[0].description,m.description);
   let got=await download(first);assert.equal(got.status,200,got.body.toString());assert.equal(got.headers['Content-Type'],'application/json');assert.equal(got.headers['X-Content-SHA256'],hash(plain));assert.ok(got.body.equals(plain));assert.ok(!Object.keys(got.headers).some(k=>k.toLowerCase().includes('proof')));
+  const receipt=workshopDownloadAction(first,got.body,other);
+  const ack=(v,t='qa.other.token')=>post('/v1/workshop/actions',v,t);
+  assert.equal(parse(await catalogue()).items[0].verifiedDownloadAccounts,0);
+  assert.equal((await ack(receipt,null)).status,401);
+  assert.equal((await ack({...receipt,proof:hash(plain)})).status,400);
+  assert.equal((await ack(receipt,'qa.owner.token')).status,400);
+  assert.equal((await ack(workshopDownloadAction(first,plain,actor),'qa.owner.token')).status,403);
+  assert.equal(await count('workshop_download_receipts'),0);
+  const downloader={phase:'verified',account:{accountId:other,emailVerified:true,profileComplete:true}};
+  const lifecycle=createWorkshopLifecycleClient({getAccountState:()=>downloader,ordinaryWorkshop:true,
+   getSession:async()=>({data:{session:{access_token:'qa.other.token'}}}),
+   request:async r=>{
+    if(r.method==='GET')return Response.json({schemaVersion:1,...downloader.account,mfaSatisfied:false},{headers:{'Cache-Control':'no-store'}});
+    assert.equal(r.headers.get('authorization'),'Bearer qa.other.token');
+    const response=await ack(await r.json());
+    return new Response(response.body,{status:response.status,headers:response.headers});
+   }});
+  assert.deepEqual(await lifecycle.action(receipt),{phase:'accepted',value:true});
+  assert.equal((await ack(receipt)).status,200);
+  assert.equal((await ack(workshopDownloadAction(first,plain,other))).status,200);
+  assert.equal(await count('workshop_download_receipts'),1);
+  assert.equal(parse(await catalogue()).items[0].verifiedDownloadAccounts,1);
   const cover=r=>req('/v1/workshop/cover?scenarioId='+r.scenarioId+'&versionId='+r.versionId,'GET',null,'application/json',null);
   const own=r=>post('/v1/workshop/actions',{operation:'ownListing',scenarioId:r.scenarioId,versionId:r.versionId});
   const firstCover=parse(await cover(first)).cover;assert.equal(firstCover.mediaType,'image/jpeg');assert.equal(hash(Buffer.from(firstCover.base64,'base64')),firstCover.sha256);assert.equal(firstCover.width,640);assert.equal(firstCover.height,480);
@@ -185,6 +211,9 @@ test('actual migrated restricted writer, catalogue, delivery, ownership, updates
   const current=parse(await catalogue()).items;assert.equal(current.length,1);assert.equal(current[0].versionId,second.versionId);assert.equal(current[0].mediaType,'application/zip');assert.equal(current[0].sha256,hash(archive));assert.equal((await download(first)).status,404);
   assert.equal((await cover(first)).status,404);const batch=await req('/v1/workshop/covers?targets='+first.scenarioId+'.'+first.versionId+','+second.scenarioId+'.'+second.versionId,'GET',null,'application/json',null);assert.equal(batch.status,200,batch.body.toString());assert.deepEqual(parse(batch).items.map(x=>x.versionId),[second.versionId]);const secondCover=parse(await cover(second)).cover;assert.equal(secondCover.mediaType,'image/jpeg');assert.equal(hash(Buffer.from(secondCover.base64,'base64')),secondCover.sha256);
   got=await download(second);assert.equal(got.status,200);assert.ok(got.body.equals(archive));assert.equal(got.headers['Content-Type'],'application/zip');assert.equal(got.headers['X-Content-SHA256'],hash(archive));
+  assert.equal((await ack(receipt)).status,400);
+  assert.equal((await ack(workshopDownloadAction(second,archive,other))).status,200);
+  assert.equal(parse(await catalogue()).items[0].verifiedDownloadAccounts,1);
   assert.equal((await post(base+'/reserve',{...upd,requestId:randomUUID()})).status,409);
   rr=await post('/v1/reports',{requestId:randomUUID(),scenarioId:second.scenarioId,versionId:second.versionId,category:'rights',explanation:'Disposable moderation report'},'qa.other.token');assert.equal(rr.status,200,rr.body.toString());assert.equal(typeof parse(rr).reportId,'string');
   rr=await post('/v1/workshop/actions',{operation:'bookmark',scenarioId:second.scenarioId,versionId:second.versionId,enabled:true},'qa.other.token');assert.equal(rr.status,200,rr.body.toString());
@@ -276,6 +305,7 @@ test('successor migration retains legacy reviewed publications and existing clou
   assert.equal((await call('finalize_cloud',[root.revisionId,h,1000,h,h,presentation])).outcome,'advanced');
   const dep=await call('cloud_dependency',[c.campaignId,null,r.scenarioId,r.versionId]);
   await db.exec(await sqlFile('ordinary_workshop_candidate.sql'));await repairFinalizerAcl();await db.exec(await sqlFile('ordinary_workshop_presentation_candidate.sql'));await db.exec(await sqlFile('ordinary_workshop_publication_artwork_candidate.sql'));
+  await db.exec(await sqlFile('ordinary_workshop_discovery_candidate.sql'));
   assert.equal(await count('workshop_distributable_publications'),1);
   assert.equal(await count('scenario_dependency_bindings'),1);
   assert.deepEqual(await one('SELECT admission_kind,validation_receipt_sha256,policy_receipt_sha256 FROM erafield_private.scenario_admissions'),{admission_kind:'legacy-reviewed',validation_receipt_sha256:h,policy_receipt_sha256:h});
@@ -286,6 +316,11 @@ test('successor migration retains legacy reviewed publications and existing clou
   assert.equal(await call('cloud_attempt',[next.revisionId,false],ctx(other,otherSubject,otherSession)),null);
   assert.equal(await count('cloud_revision_receipts'),2);
   assert.equal(await count('cloud_revision_presentations'),2);
+  const discover=()=>as('erafield_catalogue_reader',async()=>
+   (await q("SELECT scenario_id,version_id FROM erafield_private.search_distributable_workshop('new','',NULL,NULL,24)")).rows);
+  assert.deepEqual(await discover(),[{scenario_id:r.scenarioId,version_id:r.versionId}]);
+  await as(owner,()=>q("INSERT INTO erafield_private.scenario_dependency_revocations(asset_sha256,reason,evidence_sha256) VALUES($1,'QA hold',$2)",[asset,h]));
+  assert.deepEqual(await discover(),[]);
  }finally{await db.close();db=original;}
 });
 

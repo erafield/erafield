@@ -8,7 +8,21 @@ import {versionOrder} from "../src/runtime/erafieldVersion.js";
 
 // Only the approved archive supplies the public GitHub App client ID.
 const mib=n=>(n/1048576).toFixed(1);
-export function attachDesktopUpdates({win,app,BrowserWindow,safeStorage,shell,identity,clientId,owns}){
+// Both keyboard and sidebar request the same window-owned operation.
+export function bindManualCheck(contents, origin, request) {
+ const channel="erafield:desktop:check-updates";
+ contents.ipc.handle(channel,(event,...args)=>{
+  if(args.length||event.sender!==contents||!event.senderFrame||event.senderFrame!==contents.mainFrame)return false;
+  try {
+   const url=new URL(event.senderFrame.url);
+   if(url.protocol!=="http:"||url.origin!==origin||url.username||url.password)return false;
+   request();
+   return true;
+  } catch {return false;}
+ });
+ return ()=>{if(!contents.isDestroyed())contents.ipc.removeHandler(channel);};
+}
+export function attachDesktopUpdates({win,origin,app,BrowserWindow,safeStorage,shell,identity,clientId,owns}){
  const platform=process.platform+"-"+process.arch;
  if(!app.isPackaged||identity.channel!=="beta"||identity.sourceState!=="clean"||!Object.hasOwn(formats,platform))return;
  let active=null,closing=false;
@@ -44,7 +58,7 @@ export function attachDesktopUpdates({win,app,BrowserWindow,safeStorage,shell,id
    void ui.show({title:"Downloading update",label:"erafield beta  ·  "+offered,detail:"You can keep playing while the update downloads.",primary:"Keep playing",secondary:"Pause download",progress:true}).then(action=>{
     if(current()&&downloading&&action==="secondary"){
      stop();
-     void prompt("Download paused","Press Ctrl+Shift+U to resume. Verified blocks are kept.");
+     void prompt("Download paused","Choose Check for updates to resume. Verified blocks are kept.");
     }
    });
    if(last)ui.progress(last.bytes,last.size,last.speed);
@@ -52,7 +66,7 @@ export function attachDesktopUpdates({win,app,BrowserWindow,safeStorage,shell,id
   const failed=()=>{
    if(!current())return;
    stop();
-   if(visible||downloading)void prompt("Update unavailable","Check your connection, GitHub access and disk space. Press Ctrl+Shift+U to retry. Your installed game has not changed.");
+   if(visible||downloading)void prompt("Update unavailable","Check your connection, GitHub access and disk space. Your installed game has not changed.",["Retry","Close"]).then(retry=>{if(retry)requestCheck();});
   };
   worker.on("error",failed);
   worker.on("exit",failed);
@@ -121,6 +135,12 @@ export function attachDesktopUpdates({win,app,BrowserWindow,safeStorage,shell,id
  }
  const run=manual=>void start(manual).catch(()=>{if(manual)void prompt("Update unavailable","Check your profile permissions and try again.");});
  const timer=setTimeout(()=>run(false),4000);
+ const requestCheck=()=>{
+  clearTimeout(timer);
+  if(active)reveal?.();
+  else run(true);
+ };
+ const unbind=bindManualCheck(win.webContents,origin,requestCheck);
  win.webContents.on("before-input-event",(event,key)=>{
   if(key.type!=="keyDown"||key.isAutoRepeat||!(key.control||key.meta)||!key.shift||key.code!=="KeyU")return;
   event.preventDefault();
@@ -134,9 +154,9 @@ export function attachDesktopUpdates({win,app,BrowserWindow,safeStorage,shell,id
    }catch{void prompt("Could not disconnect","Check profile permissions and try again.");}
    return;
   }
-  run(true);
+  requestCheck();
  });
- function close(){closing=true;clearTimeout(timer);stop();}
+ function close(){if(closing)return;closing=true;unbind();clearTimeout(timer);stop();}
  win.once("closed",close);
  app.once("before-quit",close);
 }

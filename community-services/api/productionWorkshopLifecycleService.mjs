@@ -13,6 +13,7 @@ const types=['text','uuid','uuid','uuid','bigint','boolean','bigint'];
 const operations=Object.freeze({
  state:['get_current_state',['uuid','uuid'],['scenarioId','versionId']],
  rate:['rate_current',['uuid','uuid','integer'],['scenarioId','versionId','stars']],
+ download:['download_current',['uuid','uuid','uuid'],['scenarioId','versionId','requestId']],
  bookmark:['bookmark_current',['uuid','uuid','boolean'],['scenarioId','versionId','enabled']],
  removeBookmark:['remove_bookmark',['uuid'],['scenarioId']],
  ownReview:['own_review',['uuid'],['scenarioId']],
@@ -36,7 +37,21 @@ async function body(r,max=16384){
  try{for(;;){if(r.signal.aborted)throw Error();const x=await reader.read();if(x.done)break;if(!(x.value instanceof Uint8Array)||at+x.value.length>out.length)throw Error();out.set(x.value,at);at+=x.value.length;}if(at!==out.length||r.signal.aborted)throw Error();const v=strictJson(out,max,'INVALID_BODY');complete=true;return v;}
  finally{if(!complete)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function createProductionWorkshopLifecycleService({origin,fallback,sessionAuthority,pool,savedScenarios=false,ordinaryWorkshop=false}={}){
+// A public catalogue digest alone must never authorize a download signal.
+// Recheck the current bytes outside the writer transaction. The SQL action
+// independently locks the publication and revalidates the session.
+export function createDownloadVerifier(repository,store){
+ return ({scenarioId,versionId,requestId,proof},accountId,signal)=>
+  repository.withScenario(scenarioId,versionId,async record=>{
+   if(signal.aborted||!record||record.scenarioId!==scenarioId||record.versionId!==versionId||
+      !Number.isSafeInteger(record.bytes)||record.bytes<1||record.bytes>50_000_000)return false;
+   const {bytes,receipt}=await store.readScenario(record);
+   if(signal.aborted||!(bytes instanceof Uint8Array)||bytes.length!==record.bytes||
+      receipt?.sha256!==record.sha256||createHash('sha256').update(bytes).digest('hex')!==record.sha256)return false;
+   return createHash('sha256').update(['workshop-download-v1',accountId,scenarioId,versionId,requestId].join('/')).update(bytes).digest('hex')===proof;
+  });
+}
+export function createProductionWorkshopLifecycleService({origin,fallback,sessionAuthority,pool,savedScenarios=false,ordinaryWorkshop=false,verifyDownload=null}={}){
  check(typeof ordinaryWorkshop==='boolean'&&typeof savedScenarios==='boolean'&&origin==='https://api.erafield.net'&&typeof fallback==='function'&&['resolve','currentWriteContext','isCurrent'].every(k=>typeof sessionAuthority?.[k]==='function'),'INVALID_WORKSHOP_SERVICE');
  const bridge=createProductionBridge(pool,ordinaryWorkshop?(savedScenarios?'workshopSavedOrdinary':'workshopOrdinary'):(savedScenarios?'workshopSaved':'workshop'));
  async function handle(r){
@@ -68,6 +83,9 @@ export function createProductionWorkshopLifecycleService({origin,fallback,sessio
    const c=await sessionAuthority.currentWriteContext(token,snapshot);if(!c||c.accountId!==snapshot.accountId||c.governanceRevision!==snapshot.governanceRevision||r.signal.aborted)return err('SESSION_INVALID',401);
    if(p===actionPath&&input.operation==='savedScenarios'&&!savedScenarios)return err('SAVED_COLLECTION_NOT_ADMITTED',404);
    if(p===actionPath&&['ownListing','editListing'].includes(input.operation)&&!ordinaryWorkshop)return err('OWN_PUBLICATION_NOT_FOUND',404);
+   if(p===actionPath&&input.operation==='download'){
+    if(!ordinaryWorkshop||!verifyDownload||!await verifyDownload(input,c.accountId,r.signal))return err('INVALID_DOWNLOAD',400);
+   }
    let cover=null;
    if(p===actionPath&&input.operation==='editListing'&&input.coverMode==='replace'){
     const bytes=Buffer.from(input.coverBase64,'base64');if(bytes.toString('base64')!==input.coverBase64)return err('INVALID_COVER',400);

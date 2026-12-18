@@ -1,11 +1,36 @@
 // Ordinary Workshop native-only typed transfer. No generic RPC, URL, token or path.
 import {MessageChannel,MessagePort} from "node:worker_threads";
-import {createHash} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 export const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)&&v!=="00000000-0000-0000-0000-000000000000";
 const digest=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v),size=v=>Number.isSafeInteger(v)&&v>0&&v<=50_000_000,media=v=>["application/json","application/zip"].includes(v);
 export const validTarget=v=>exact(v,["scenarioId","versionId","packageBytes","sha256","mediaType"])&&uuid(v.scenarioId)&&uuid(v.versionId)&&size(v.packageBytes)&&digest(v.sha256)&&media(v.mediaType);
 const hash=b=>createHash("sha256").update(b).digest("hex"),phase=p=>Object.freeze({phase:p}),live=f=>{try{return f()===true;}catch{return false;}};
+// Acknowledgement stays in the trusted process. Never send credentials,
+// installation paths or a local library identifier with a public transfer.
+export function workshopDownloadAction({scenarioId,versionId},bytes,accountId){
+ const requestId=randomUUID();
+ const proof=createHash("sha256").update(["workshop-download-v1",accountId,scenarioId,versionId,requestId].join("/")).update(bytes).digest("hex");
+ return {operation:"download",scenarioId,versionId,requestId,proof};
+}
+export async function installVerifiedWorkshopFile(target,{getAccountState,fetchFile,active,install,acknowledge}){
+ const selected=getAccountState();
+ const transfer=await fetchFile();
+ if(transfer.phase!=="verified_bytes")return transfer;
+ let result;
+ try{result={phase:"installed",...await install(target,transfer.bytes,active)};}
+ catch{return phase("outcome_unknown");}
+ // A re-download also fetched and verified the complete archive. A replay
+ // only skips writing the local copy. The service deduplicates receipts.
+ try{
+  if(result.phase==="installed"&&typeof result.replayed==="boolean"&&live(active)&&selected?.phase==="verified"&&
+     selected.account.emailVerified===true&&selected.account.profileComplete===true&&getAccountState()===selected){
+   const action=workshopDownloadAction(target,transfer.bytes,selected.account.accountId);
+   void acknowledge(action).catch(()=>{});
+  }
+ }catch{/* Accounting is optional and cannot change the local install result. */}
+ return result;
+}
 // Never expose bytes, exception text or an install capability to the renderer.
 export async function inspectVerifiedWorkshopFile(target,transfer,decodeFile,current){
  if(!live(current)||!validTarget(target)||transfer?.phase!=="verified_bytes"||!Buffer.isBuffer(transfer.bytes)||

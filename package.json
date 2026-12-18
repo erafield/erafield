@@ -2,7 +2,7 @@
   "name": "erafield",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "erafieldChannel": "beta",
   "type": "module",
   "engines": {

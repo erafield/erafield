@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {createIssuerPolicyGuard,validAuthProviders} from './issuerPolicyGuard.mjs';
 import {createAlphaReadSurfaces} from './alphaReadSurfaces.mjs';
 import {createAccountSessionReadService} from './accountSessionReadService.mjs';
-import {createProductionWorkshopLifecycleService} from './productionWorkshopLifecycleService.mjs';
+import {createProductionWorkshopLifecycleService,createDownloadVerifier} from './productionWorkshopLifecycleService.mjs';
 import {createProductionStaffModerationService,staffModerationPath} from './productionStaffModerationService.mjs';
 import {createProductionSessionControlService} from './productionSessionControlService.mjs';
 import {sessionControlPath} from './sessionControlContract.mjs';
@@ -95,12 +95,13 @@ export async function createProductionCommunityRuntime({config,Pool,createClient
   let reader=async r=>{const p=new URL(r.url).pathname;return p===privacyPath?(privacy?privacy(r):err('NOT_FOUND',404)):p===sessionControlPath?(sessionControl?sessionControl(r):err('NOT_FOUND',404)):p===staffModerationPath?(staff?staff.handle(r):err('NOT_FOUND',404)):p==='/v1/me/profile'?profile(r):p==='/v1/me/account'?(account?account(r):err('NOT_FOUND',404)):base(r);},writer=null,workshopEvidence=null,workshopPublicStats=null;
   await surfaces.probe();await profileBridge.probe();
   if(content){
-   const social=createProductionWorkshopLifecycleService({origin,fallback:reader,sessionAuthority:surfaces.sessionAuthority,pool:pools.get('social'),savedScenarios:savedEnabled,ordinaryWorkshop:config.ordinaryWorkshop===true});
    const delivery=createProductionBridge(pools.get('delivery'),'delivery'),cloud=createProductionBridge(pools.get('cloud'),'cloud');
-   await social.probe();await delivery.probe();await cloud.probe();
+   await delivery.probe();await cloud.probe();
    const pub=await createFilesystemObjectStore({root:config.storage.publicRoot,kind:'public',ordinaryWorkshop,requirePrivateRoot:process.platform==='linux',maxBytes:config.storage.publicMaxBytes,maxObjects:config.storage.maxObjects});stores.push(pub);
    const priv=await createFilesystemObjectStore({root:config.storage.privateRoot,kind:'private',requirePrivateRoot:process.platform==='linux',maxBytes:config.storage.privateMaxBytes,maxObjects:config.storage.maxObjects});stores.push(priv);
    const deliveryRepository=createProductionDeliveryRepository(delivery);
+   const social=createProductionWorkshopLifecycleService({origin,fallback:reader,sessionAuthority:surfaces.sessionAuthority,pool:pools.get('social'),savedScenarios:savedEnabled,ordinaryWorkshop:config.ordinaryWorkshop===true,verifyDownload:ordinaryWorkshop?createDownloadVerifier(deliveryRepository,pub):null});
+   await social.probe();
    if(dynamic){workshopPublicStats=()=>pub.stats();const read=admission.createEvidenceBroker({repository:deliveryRepository,publicStore:pub});workshopEvidence=(input,signal)=>{check(!closed&&!unhealthy,'WORKSHOP_EVIDENCE_UNAVAILABLE');return read(input,signal);};}
    reader=social.handle;
    reader=createAlphaContentReadHandler({origin,fallback:reader,publicDelivery:createPublicContentDelivery({fallback:reader,repository:deliveryRepository,store:pub,distribution:workshopDistribution}),cloudRead:createCloudReadService({origin,repository:createProductionCloudRepository(cloud),store:priv,sessionAuthority:surfaces.sessionAuthority})});

@@ -54,7 +54,10 @@ test("games and scenarios expose search, filters and in-place sorting", () => {
 
 test("private atlas artwork preserves the complete authored image and campaign deletion is confirmed",()=>{
   const cover=fs.readFileSync(new URL("./AtlasCover.jsx",import.meta.url),"utf8");assert.match(cover,/objectFit:"contain"/);assert.doesNotMatch(cover,/objectFit:"cover"/);
-  assert.match(source,/if \(isBusy \|\| !game\?\.canDelete \|\| game\.standIn \|\| !window\.confirm\(gameDeleteQuestion\(game\.name\)\)\) return;/);
+  assert.match(source,/if \(isBusy \|\| !game\?\.canDelete \|\| game\.standIn\) return;\s*if \(PRIVATE_BUILD\) \{ setSelection\(\{kind:"games",single:true,records:\[game\]\}\); return; \}\s*if \(!window\.confirm\(gameDeleteQuestion\(game\.name\)\)\) return;/);
+  const review=fs.readFileSync(new URL("./LibrarySelection.jsx",import.meta.url),"utf8");
+  assert.match(review,/if\(!review \|\| running\.current \|\| !chosen\.length/);
+  assert.match(review,/review && e\.target===confirm\.current/);
   assert.match(source,/setGameInspectId\(current=>current===game\.id\?null:current\)/);
 });
 

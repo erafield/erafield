@@ -232,6 +232,9 @@ export default defineConfig(({ mode }) => {
     },
   },
   build: {
+    // The erafield browser assembler copies only runtime assets. The inherited
+    // public tree also contains a separate website and legacy service worker.
+    copyPublicDir: kind !== 'web',
     rollupOptions: {
       // The game, and (on desktop) the hidden page a desktop host runs a shared
       // game's engine in (engine.html, src/multiplayer/host/engineMain.js).

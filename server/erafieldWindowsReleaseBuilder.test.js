@@ -295,3 +295,44 @@ test("one signed beta plan admits both historical versions with separate exact i
  p.additionalPredecessors.push(extra);assert.throws(verify,/Ambiguous/);
  p.additionalPredecessors.pop();extra.rows.pop();assert.throws(verify,/Incomplete/);
 });
+
+import {makeStableManifest} from "../scripts/erafield-prepare-stable.mjs";
+import {prepareWebCandidate} from "../scripts/erafield-website-delivery.mjs";
+import {verifySignedReleaseManifest} from "../electron/erafieldReleaseVerification.mjs";
+import {stampPrivateRendererHtml} from "../electron/erafieldRendererIdentity.mjs";
+
+test("stable release binds a signed Windows plan, reviewed signed output and exact browser inventory",async t=>{
+ const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),"ef-stable-plan-")));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=(rel,b)=>{const f=path.join(root,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,b);return f;};
+ const f=fixture(false),version="0.2.0",desktop=id(version),expected={channel:"stable",gameVersion:version,sourceCommit:commit};
+ f.p.identity=desktop;
+ const planOptions={...f.options(),expected};
+ const name="erafield-stable-"+version+"-setup.exe";
+ const bytes=Buffer.concat([Buffer.from("MZ"),Buffer.alloc(100)]),final=Buffer.concat([bytes,Buffer.from("fixture")]);
+ const unsignedInstaller=file("compiled/"+name,bytes),signedInstaller=file("signed/"+name,final);
+ const receiptBytes=enc({schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity:desktop,
+   planSha256:h(planOptions.bytes),sourceTree:tree,admissionSha256:d,installer:{path:name,bytes:bytes.length,sha256:h(bytes)}});
+ const landingBytes=Buffer.from("<html>landing</html>"),site=path.join(root,"site");
+ file("site/index.html",landingBytes);
+ file("site/play/index.html",stampPrivateRendererHtml("<html><head></head><body></body></html>","web",version,"stable"));
+ file("site/play/assets/erafield-build.json",enc({...desktop,platform:"web",build:"456"}));
+ const {web}=await prepareWebCandidate({site,expected,desktopIdentity:desktop,landingBytes});
+ const review={schema:"erafield-stable-review/1",status:"approved",reviewedBy:"fixture",
+   signerCertificateSha256:d,receiptSha256:h(receiptBytes),installerSha256:h(final),freshInstall:true,
+   geographyProvisioned:true,webAccepted:true,webSha256:h(JSON.stringify(web)+"\n"),predecessor:null};
+ const args={planOptions,receiptBytes,unsignedInstaller,signedInstaller,site,landingBytes,certificate:d,reviewBytes:enc(review)};
+ const m=await makeStableManifest(args);
+ assert.equal(m.web.identity.build,"456");
+ assert.deepEqual(m.desktop.installer,{path:name,bytes:final.length,sha256:h(final)});
+ const manifestBytes=enc(m);
+ assert.deepEqual(verifySignedReleaseManifest({...planOptions,manifestBytes,signature:sign(null,manifestBytes,privateKey)}),m);
+ for(const patch of [{status:"pending"},{freshInstall:false},{webAccepted:false},{geographyProvisioned:false},
+  {installerSha256:d},{receiptSha256:d},{signerCertificateSha256:h("other")},{predecessor:"0.1.7"},{webSha256:d}]){
+   await assert.rejects(makeStableManifest({...args,reviewBytes:enc({...review,...patch})}));
+ }
+ await assert.rejects(makeStableManifest({...args,signedInstaller:unsignedInstaller}),/signed installer/);
+ await assert.rejects(makeStableManifest({...args,planOptions:{...planOptions,signature:Buffer.alloc(64)}}),/signature/);
+ fs.writeFileSync(path.join(site,"play/new.js"),"changed");
+ await assert.rejects(makeStableManifest(args),/inventory changed/);
+});

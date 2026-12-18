@@ -15,20 +15,21 @@ const key = "synthetic-gemini-key";
 const target = "https://generativelanguage.googleapis.com/v1beta/models/" + model;
 const entry = new URL("../src/Game/AI/main.jsx", import.meta.url);
 const bundles = new Map();
-function bundle(desktop) {
-    if (bundles.has(desktop)) return bundles.get(desktop);
+function bundle(desktop, play) {
+    const mode = play ? 'play' : desktop;
+    if (bundles.has(mode)) return bundles.get(mode);
     const source = readFileSync(entry, "utf8") + "\nexport { callGemini };";
     const { outputFiles } = buildSync({
         stdin: { contents: source, resolveDir: fileURLToPath(new URL(".", entry)), loader: "jsx" },
         platform: "node", format: "cjs", bundle: true, write: false, jsx: "automatic",
-        define: { "import.meta.env": JSON.stringify({ VITE_ERAFIELD_PRIVATE_DESKTOP: desktop }) },
+        define: { "import.meta.env": JSON.stringify({ VITE_ERAFIELD_PRIVATE_DESKTOP: desktop, VITE_ERAFIELD_PRIVATE_WEB: play }) },
         logLevel: "silent",
     });
-    bundles.set(desktop, outputFiles[0].text);
+    bundles.set(mode, outputFiles[0].text);
     return outputFiles[0].text;
 }
 
-function renderer(desktop) {
+function renderer(desktop, play = false) {
     const mod = { exports: {} };
     const env = { origin: ORIGIN };
     const calls = [];
@@ -41,7 +42,7 @@ function renderer(desktop) {
     };
     // Install the window after module initialization so no client boot hooks run.
     const init = new Function("module", "require", "fetch", "env",
-        "let window;\n" + bundle(desktop) + "\nwindow = {location: env};");
+        "let window;\n" + bundle(desktop, play) + "\nwindow = {location: env};");
     init(mod, createRequire(entry), fetch, env);
     const run = (options = {}) => mod.exports.callGemini("fixture", [{ role: "user", parts: [{ text: "advance" }] }], {
         entrySettings: { model, apiKey: key }, taskKey: "autoJumpForward", reasoningEnabled: false,
@@ -126,4 +127,25 @@ test("ordinary web Gemini retains its direct provider route", async () => {
     assert.equal(await run(), "ok");
     assert.deepEqual(calls.map(c => c.url), [target + ":generateContent?key=" + key]);
     assert.equal(JSON.parse(calls[0].init.body).system_instruction.parts[0].text, "fixture");
+});
+
+test("/play Gemini uses the browser transport and keeps keys out of URLs for skips, advisors and buffered replies", async () => {
+    const { env, calls, run } = renderer(false, true);
+    env.origin = "https://erafield.net";
+    env.reply = () => answer(true);
+    const skip = await run({ tool: { name: "autoJumpForward", description: "advance", schema: { type: "object" } } });
+    assert.equal(skip.rawText, "ok");
+    assert.equal(await run({ taskKey: "advisor", onChunk: () => {} }), "ok");
+    env.reply = () => answer(false);
+    assert.equal(await run({ taskKey: "summary" }), "ok");
+    assert.equal(await run({ taskKey: "politicalWorldGeneration" }), "ok");
+    const stream = target + ":streamGenerateContent?alt=sse";
+    const buffered = target + ":generateContent";
+    assert.deepEqual(calls.map(c => c.url), [stream, stream, buffered, buffered]);
+    for (const { init } of calls) {
+        assert.equal(init.headers.get("x-goog-api-key"), key);
+        assert.equal(init.credentials, "omit");
+        assert.equal(init.redirect, "error");
+        assert.ok(!init.body.includes(key));
+    }
 });

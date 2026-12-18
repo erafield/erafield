@@ -119,6 +119,7 @@ import { DEFAULT_BASEMAP_KEY, DEFAULT_BASEMAP_ON_KEY, basemapShownFor, scenarioM
 import { useGameBasemapPick } from "../Map/useBasemapPick.js";
 import UiThemeSettings from "./UiThemeSettings.jsx";
 import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
+import { PLAY_BROWSER, playKeyNotice, playEndpointNotice, playEndpointAllowed, playNeedsKey } from "../../runtime/web/playProviders.js";
 import CartographyFields from "./CartographyFields.jsx";
 import { scenarioAtlas } from "../../runtime/scenarioAtlases.js";
 import { PHYSICAL_ATLAS_STYLES, MAP_RENDER_QUALITIES, normalizePhysicalAtlas, normalizeMapRenderQuality } from "../Map/physicalAtlas.js";
@@ -1452,7 +1453,9 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
         const ids=new Set(used.map(e=>e.id));
         return {models:used.length,tasks:routing.tasks.filter(t=>t.mode!=="default"&&ids.has(t.effectiveEntryId)).length};
     };
-    const configured=c=>allowed.includes(c.provider)&&Boolean(String(c[providerSetupRequirement(c.provider)]??"").trim());
+    const configured=c=>allowed.includes(c.provider)&&(PLAY_BROWSER
+        ? (Boolean(c.apiKey.trim()) || (!c.playKeyRequired && !playNeedsKey(c.provider,c.endpoint))) && playEndpointAllowed(c.provider,c.endpoint)
+        : Boolean(String(c[providerSetupRequirement(c.provider)]??"").trim()));
     const status=c=>!allowed.includes(c.provider)?"Provider unavailable":configured(c)?"Configuration saved":"Not configured";
     const begin=(existing=null,template=null)=>{
         if(!discardDraft()) return;
@@ -1479,6 +1482,10 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
     };
     const save=another=>{
         // Check the fresh canonical connection, not the periodically refreshed view.
+        if (PLAY_BROWSER && !playEndpointAllowed(draft.fields.provider,draft.fields.endpoint)) {
+            setError(playEndpointNotice);
+            return;
+        }
         const plan=planConnectionSave(draft,getConnections(),allowed);
         if(!plan.ok){
             setError({provider:"Choose an available provider.",stale:"This connection changed elsewhere. Cancel and reopen it before saving.",endpoint:"Enter an HTTP or HTTPS endpoint without embedded credentials or a fragment.",params:"Custom parameters must be a JSON object.",empty:"Enter a connection name or configuration before saving.",duplicate:"An identical connection is already saved."}[plan.reason]);return;
@@ -1547,9 +1554,9 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
                 {!draft.id&&<details className="ef-connection-templates"><summary>Connection templates</summary><div className="ef-control-toolbar">{CONNECTION_TEMPLATES.filter(t=>allowed.includes(t.provider)).map(t=><button key={t.name} type="button" className="ef-control-button" onClick={()=>begin(null,t)}>{t.name}</button>)}</div></details>}
                 <SettingsInput label="Connection name" value={fields.name} onChange={v=>change("name",v)} placeholder={provider.label}/>
                 {selfHosted&&<SettingsInput label="API endpoint" value={fields.endpoint} onChange={v=>change("endpoint",v)}
-                    placeholder={fields.provider==="openai-compatible"?"http://localhost:11434/v1":"https://my-proxy.example/v1"}
-                    helperText={fields.provider==="openai-compatible"?"Base URL that exposes /chat/completions and /models.":"Base URL of a self-hosted proxy that speaks the Anthropic Messages API (POST /messages)."}/>}
-                <SettingsInput key={fields.provider} label={selfHosted?"API key (optional)":"API key"} type="password" value={fields.apiKey} onChange={v=>change("apiKey",v)} placeholder={selfHosted?"Leave empty if your server needs none":"Paste API key"} helperText="Stored only in this browser."/>
+                    placeholder={PLAY_BROWSER ? "https://openrouter.ai/api/v1" : fields.provider==="openai-compatible"?"http://localhost:11434/v1":"https://my-proxy.example/v1"}
+                    helperText={PLAY_BROWSER ? playEndpointNotice : fields.provider==="openai-compatible"?"Base URL that exposes /chat/completions and /models.":"Base URL of a self-hosted proxy that speaks the Anthropic Messages API (POST /messages)."}/>}
+                <SettingsInput key={fields.provider} label={selfHosted&&(!PLAY_BROWSER||!playNeedsKey(fields.provider,fields.endpoint))?"API key (optional)":"API key"} type="password" value={fields.apiKey} onChange={v=>change("apiKey",v)} placeholder={selfHosted&&(!PLAY_BROWSER||!playNeedsKey(fields.provider,fields.endpoint))?"Leave empty if your server needs none":"Paste API key"} helperText={PLAY_BROWSER ? playKeyNotice : "Stored only in this browser."}/>
                 <details className="ef-connection-advanced">
                     <summary>Advanced parameters</summary>
                     <SettingsInput label="Custom parameters (JSON)" multiline value={fields.customParams} onChange={v=>change("customParams",v)} placeholder={fields.provider==="gemini"?'{"generationConfig":{"topP":0.9}}':'{"top_p":0.9}'} helperText="Optional JSON object merged into requests from this connection. Individual models can override it."/>
@@ -1566,7 +1573,7 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
                 <div className="ef-connection-inspector-heading"><span className="ef-control-kicker">Selected connection</span><button type="button" className="ef-control-button" disabled={!allowed.includes(selected.provider)} onClick={()=>begin(selected)}>Edit connection</button></div>
                 <strong data-no-translate="">{connectionDisplayName(selected)}</strong>
                 <span className="ef-control-notice">{getProviderMeta(selected.provider).label} · {uiString(status(selected))}</span>
-                <span className="ef-control-notice">{selected.apiKey.trim()?"API key saved":"No API key saved"} · {selected.endpoint.trim()?endpointHostForLog(selected.endpoint):"No custom endpoint"}</span>
+                <span className="ef-control-notice">{selected.apiKey.trim()?(PLAY_BROWSER ? "Key active in this tab" : "API key saved"):"No API key saved"} · {selected.endpoint.trim()?endpointHostForLog(selected.endpoint):"No custom endpoint"}</span>
                 <p className="ef-control-notice">Saved settings are not evidence of provider availability or network authorization.</p>
             </div>:<p className="ef-control-notice">Add a connection to configure a provider.</p>}
             {!draft&&error&&<p role="alert" className="ef-connection-error">{uiString(error)}</p>}

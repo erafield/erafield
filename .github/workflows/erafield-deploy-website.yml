@@ -39,6 +39,8 @@ on:
         required: false
         type: string
     secrets:
+      ERAFIELD_PLAY_PASSWORD:
+        required: false
       CLOUDFLARE_ACCOUNT_ID:
         required: false
       CLOUDFLARE_API_TOKEN:
@@ -52,7 +54,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.reviewed_commit == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install locked test dependencies without deployment credentials
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Validate release safeguards and site composition
+        run: node --test server/erafieldRelease.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js
+
   deploy:
+    needs: test
     if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: erafield-website-production
@@ -63,7 +84,6 @@ jobs:
       RELEASE_COMMIT: ${{ inputs.release_commit }}
       RELEASE_VERSION: ${{ inputs.release_version }}
       ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_RELEASE_KEY_SHA256 }}
-      LIVE_IDENTITY_URL: https://erafield.net/play/assets/erafield-build.json
     steps:
       - name: Require exact reviewed main revision
         shell: bash
@@ -88,22 +108,21 @@ jobs:
         with:
           node-version: 22
 
-      - name: Validate release safeguards and site composition
-        run: node --test server/erafieldRelease.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js
-
       - name: Select exact published stable game
         shell: bash
         env:
+          ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
           ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_RELEASE_PUBLIC_KEY }}
         run: |
           set -euo pipefail
+          [[ "$ERAFIELD_PLAY_PASSWORD" =~ ^[A-Za-z0-9_-]{32}$ ]]
           test -n "$ERAFIELD_RELEASE_PUBLIC_KEY"
           mkdir "$WEB_WORK"
           printf '%s\n' "$ERAFIELD_RELEASE_PUBLIC_KEY" > "$WEB_WORK/release-public.pem"
           live=""
           if [[ "$MODE" == website-update ]]; then
             live="$WEB_WORK/live.json"
-            curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 65536 -H 'Cache-Control: no-cache' "$LIVE_IDENTITY_URL?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --output "$live"
+            node scripts/erafield-play-probe.mjs "$live"
           fi
           node scripts/erafield-website-delivery.mjs select "$MODE" "$REVIEWED_COMMIT" "$RELEASE_COMMIT" "$RELEASE_VERSION" "$live" > "$WEB_WORK/selection.json"
 
@@ -130,13 +149,15 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/erafield-wrangler" --no-audit --no-fund --save-exact wrangler@4.170.0
 
       - name: Recheck staged bytes and preserved live game
+        env:
+          ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
           live=""
           if [[ "$MODE" == website-update ]]; then
             live="$WEB_WORK/live-before-upload.json"
-            curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 65536 -H 'Cache-Control: no-cache' "$LIVE_IDENTITY_URL?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-final" --output "$live"
+            node scripts/erafield-play-probe.mjs "$live"
           fi
           node scripts/erafield-website-delivery.mjs check "$WEB_WORK/delivery" "$MODE" "$live"
 
@@ -149,15 +170,24 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$CLOUDFLARE_API_TOKEN"
+          node scripts/erafield-play-probe.mjs --policy
+          # Signed releases are data only. Install the trusted Pages handler
+          # from the reviewed main revision after every static inventory check.
+          test ! -e "$WEB_WORK/delivery/site/_worker.js"
+          test ! -e "$WEB_WORK/delivery/site/_routes.json"
+          cp scripts/erafield-play-gate.mjs "$WEB_WORK/delivery/site/_worker.js"
+          printf '%s\n' '{"version":1,"include":["/*"],"exclude":[]}' > "$WEB_WORK/delivery/site/_routes.json"
           cd "$RUNNER_TEMP/erafield-wrangler"
           ./node_modules/.bin/wrangler pages deploy "$WEB_WORK/delivery/site" --project-name=erafield --branch=main
 
       - name: Verify deployed stable game identity
+        env:
+          ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
           for n in 1 2 3 4 5 6; do
-            if curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 65536 -H 'Cache-Control: no-cache' "$LIVE_IDENTITY_URL?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$n" --output "$WEB_WORK/live-after.json" && curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 26214400 -H 'Cache-Control: no-cache' "https://erafield.net/?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$n" --output "$WEB_WORK/landing-after.html" && node scripts/erafield-website-delivery.mjs live "$WEB_WORK/delivery" "$WEB_WORK/live-after.json" "$WEB_WORK/landing-after.html"; then
+            if node scripts/erafield-play-probe.mjs "$WEB_WORK/live-after-$n.json" "$WEB_WORK/delivery/site" && curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 26214400 -H 'Cache-Control: no-cache' "https://erafield.net/?check=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$n" --output "$WEB_WORK/landing-after.html" && node scripts/erafield-website-delivery.mjs live "$WEB_WORK/delivery" "$WEB_WORK/live-after-$n.json" "$WEB_WORK/landing-after.html"; then
               exit 0
             fi
             sleep 10

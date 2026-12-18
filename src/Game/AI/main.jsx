@@ -1,4 +1,9 @@
 /*! Open Historia — portions (server relay for OpenAI-style APIs + reasoning toggle) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { PLAY_BROWSER, playProviderFetch } from "../../runtime/web/playProviders.js";
+
+const fetchAI = (url, init, geminiKey) => PLAY_BROWSER
+    ? playProviderFetch(url, init, geminiKey)
+    : fetch(url, init);
 import {
     AGENT_PROVIDER,
     GEMINI_DEFAULT_CHAIN,
@@ -484,12 +489,12 @@ function extractAnthropicToolInput(data, tool) {
 }
 
 // Gemini uses SSE for tool calls and for replies streamed to the advisor.
-// The desktop relay takes the key in an upstream header, never in the target URL.
+// The desktop relay and /play both send the key in a header, never in the target URL.
 const desktopGemini = [true, "1"].includes(import.meta.env.VITE_ERAFIELD_PRIVATE_DESKTOP);
 function getGeminiUrl(model, apiKey, stream) {
     const action = stream ? "streamGenerateContent?alt=sse" : "generateContent";
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${action}`;
-    return desktopGemini ? url : `${url}${stream ? "&" : "?"}key=${encodeURIComponent(apiKey)}`;
+    return (desktopGemini || PLAY_BROWSER) ? url : `${url}${stream ? "&" : "?"}key=${encodeURIComponent(apiKey)}`;
 }
 
 // How a Gemini task's answer is asked for (as a function call, as streamed JSON
@@ -590,7 +595,7 @@ export const acceptStructuredModeSuggestion = (key, mode) => {
     logDebugEvent("ai", `Structured output set to ${mode} for a Fallback entry.`, { key });
 };
 
-const PAGE_IS_LOCAL = isLocallyServed();
+const PAGE_IS_LOCAL = !PLAY_BROWSER && isLocallyServed();
 // The Android app: no server and so no relay, but Capacitor's HTTP plugin makes
 // a request from the app process, where CORS does not exist. It stands in for
 // the relay for the same endpoints — a model on the LAN — with one difference
@@ -658,7 +663,7 @@ const relayFetch = async (url, { method = "POST", headers = {}, payload, signal 
 };
 
 const directFetch = (url, { method = "POST", headers = {}, payload, signal } = {}) =>
-    fetch(url, {
+    fetchAI(url, {
         method,
         headers,
         ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
@@ -1198,7 +1203,7 @@ async function callGemini(systemPrompt, history, {
     const sendGemini = (url, init, observer = onTransport) => {
         const streamRequested = url.includes(":streamGenerateContent?");
         if (!desktopGemini) {
-            return observeProviderTransport("direct", () => fetch(url, init), observer, { streamRequested });
+            return observeProviderTransport("direct", () => fetchAI(url, init, apiKey), observer, { streamRequested });
         }
         return providerFetch(url, {
             method: init.method,
@@ -2054,6 +2059,8 @@ async function callOpenAICompatible(systemPrompt, history, opts = {}) {
         throw missingSetupError("Go to **settings** and enter the OpenAI Compatible endpoint (for example http://localhost:11434/v1).", "no endpoint set");
     }
 
+    if (PLAY_BROWSER && entrySettings.playKeyRequired && !settings.apiKey.trim())
+        throw missingSetupError("Re-enter the API key for this tab in Settings.", "no API key");
     const headers = {
         "Content-Type": "application/json",
         ...(settings.apiKey.trim() ? { Authorization: `Bearer ${settings.apiKey.trim()}` } : {}),
@@ -2215,6 +2222,8 @@ async function callAnthropicTransport(systemPrompt, history, {
     const endpoint = compatible ? normalizeEndpoint(settings.endpoint) : ANTHROPIC_API_ENDPOINT;
     const apiKey = settings.apiKey.trim();
 
+    if (PLAY_BROWSER && entrySettings.playKeyRequired && !apiKey)
+        throw missingSetupError("Re-enter the API key for this tab in Settings.", "no API key");
     if (compatible) {
         if (!endpoint) {
             throw missingSetupError("Go to **settings** and enter the Anthropic Compatible endpoint (a self-hosted Anthropic Messages API proxy).", "no endpoint set");
@@ -2316,7 +2325,7 @@ async function callAnthropicTransport(systemPrompt, history, {
             response = await providerFetch(`${endpoint}/messages`, { headers: sessionHeaders(`${endpoint}/messages`, headers), payload: body, signal, onTransport });
         } else {
             onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
-            response = await fetch(`${endpoint}/messages`, {
+            response = await fetchAI(`${endpoint}/messages`, {
                 method: "POST",
                 headers,
                 body: serializedBody,
@@ -4695,7 +4704,7 @@ export async function submitAIBatch({ customId, systemPrompt, history, taskKey, 
         : null;
 
     try {
-        const response = await fetch(`${ANTHROPIC_API_ENDPOINT}/messages/batches`, {
+        const response = await fetchAI(`${ANTHROPIC_API_ENDPOINT}/messages/batches`, {
             method: "POST",
             headers: { "Content-Type": "application/json", ...anthropicBatchHeaders(apiKey) },
             body: JSON.stringify({ requests: [{ custom_id: customId, params }] }),
@@ -4745,7 +4754,7 @@ export async function retrieveAIBatch(customId) {
 
     let batch;
     try {
-        const response = await fetch(`${ANTHROPIC_API_ENDPOINT}/messages/batches/${encodeURIComponent(batchId)}`, { headers });
+        const response = await fetchAI(`${ANTHROPIC_API_ENDPOINT}/messages/batches/${encodeURIComponent(batchId)}`, { headers });
         if (response.status === 404) {
             pendingBatchIds.delete(customId);
             return { status: "failed", payload: null, rawText: "" };
@@ -4763,7 +4772,9 @@ export async function retrieveAIBatch(customId) {
     if (batch?.processing_status !== "ended") return { status: "pending", payload: null, rawText: "" };
 
     try {
-        const resultsResponse = await fetch(batch.results_url, { headers });
+        if (PLAY_BROWSER && new URL(batch.results_url).origin !== "https://api.anthropic.com")
+            throw new Error("Unexpected batch results address.");
+        const resultsResponse = await fetchAI(batch.results_url, { headers });
         if (!resultsResponse.ok) {
             if (resultsResponse.status === 429 || resultsResponse.status >= 500) {
                 return { status: "pending", payload: null, rawText: "" };

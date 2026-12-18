@@ -635,3 +635,11 @@ ol.ef-studio-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));ga
 .ef-listing-preview .ef-workshop-project-copy h4{font-size:clamp(1.35rem,1.8cqw,1.8rem)}
 @container ef-hub (max-width:780px){.ef-listing-workbench{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:850px){.ef-listing-workbench{grid-template-columns:minmax(0,1fr)}}
+
+.ef-workshop-file-facts { display:grid; gap:.2rem; min-width:0; line-height:1.4; overflow-wrap:anywhere; }
+.ef-workshop-file-facts > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 .6rem; }
+.ef-workshop-file-facts small { font-size:inherit; }
+.ef-workshop-file-facts small:empty { display:none; }
+.ef-workshop-file-facts :is(time,strong) { font-weight:550; font-variant-numeric:tabular-nums; }
+.ef-workshop-file-facts [data-check="file_readable"] { color:var(--ef-success,var(--ef-accent)); }
+.ef-workshop-file-facts [data-check="file_rejected"] { color:var(--ef-danger,var(--ef-accent)); }

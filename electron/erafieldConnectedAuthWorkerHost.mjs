@@ -2,7 +2,7 @@
 // catalogue transport. The local game loop never performs recurring ACL,
 // SDK, vault or account network work. No renderer-facing worker handle.
 import {Worker} from "node:worker_threads";
-import {createOrdinaryWorkshopHost} from "./erafieldOrdinaryWorkshopLane.mjs";
+import {createOrdinaryWorkshopHost,inspectVerifiedWorkshopFile} from "./erafieldOrdinaryWorkshopLane.mjs";
 import {connectedProfileBinding} from "./erafieldConnectedHost.mjs";
 import {createWorkshopInstallControlHost,validWorkshopWorkerPolicy} from "./erafieldWorkshopInstallControl.mjs";
 import path from "node:path";
@@ -178,11 +178,23 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   const target=u.pathname+u.search;parsePublicCatalogueTarget(target);const r=await send("catalogue",[target],{signal:input.signal});if(!current()||input.signal.aborted||!validLaneReply("catalogue",r))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
   return new Response(r.body,{status:r.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
  },dispose(){}});
+ // The transfer lane validates target, byte count and SHA-256 before decoding.
+ async function fetchWorkshopFile(target,fence){
+  if(!ordinaryStorage||!ready||!current()||!fence())return laneUnavailable();
+  const r=await ordinaryLane.fetch(target,fence);
+  if(r.phase!=="verified_bytes")return r;
+  if(!await verifyCustody()||!fence())return {phase:"selection_changed"};
+  return r;
+ }
  const ordinary=ordinaryWorkshop===null?null:Object.freeze({
   prepare(){if(ordinaryStorage||!storageCurrent())throw Error("Workshop storage unavailable");ordinaryStorage=ordinaryWorkshop.createStorage(query=>storageCurrent()&&query.root===paths.data&&query.profileId===profileId);},
   readFile:ordinaryWorkshop.readFile,decodeFile:ordinaryWorkshop.decodeFile,normalizeMetadata:ordinaryWorkshop.normalizeMetadata,
   async capture(localId,fence){if(!ordinaryStorage||!ready||!current()||!fence()||!await verifyCustody()||!fence())return null;return ordinaryStorage.captureWorkshopFile(localId,()=>current()&&storageCurrent()&&fence());},
-  async install(target,fence){if(!ordinaryStorage||!ready||!current()||!fence())return laneUnavailable();const r=await ordinaryLane.fetch(target,fence);if(r.phase!=="verified_bytes")return r;if(!await verifyCustody()||!fence())return {phase:"selection_changed"};try{const v=await ordinaryStorage.installWorkshopFile(target,r.bytes,()=>current()&&storageCurrent()&&fence());return {phase:"installed",...v};}catch{return {phase:"outcome_unknown"};}},
+  async inspect(target,fence){
+   const r=await fetchWorkshopFile(target,fence);
+   return inspectVerifiedWorkshopFile(target,r,ordinaryWorkshop.decodeFile,()=>current()&&storageCurrent()&&fence());
+  },
+  async install(target,fence){const r=await fetchWorkshopFile(target,fence);if(r.phase!=="verified_bytes")return r;try{const v=await ordinaryStorage.installWorkshopFile(target,r.bytes,()=>current()&&storageCurrent()&&fence());return {phase:"installed",...v};}catch{return {phase:"outcome_unknown"};}},
   list:(id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.list(id,f):Promise.resolve(laneUnavailable()),publish:(ownerId,m,b,f)=>ready&&current()&&ordinaryLane?ordinaryLane.publish(ownerId,m,b,f):Promise.resolve(laneUnavailable()),retry:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.retry(ownerId,id,f):Promise.resolve(laneUnavailable()),check:(ownerId,id,f)=>ready&&current()&&ordinaryLane?ordinaryLane.check(ownerId,id,f):Promise.resolve(laneUnavailable()),cancelWaiting:()=>ordinaryLane?.cancelWaiting()
  });
  return Object.freeze({mode:"community-read",...(ordinary?{ordinaryWorkshop:ordinary}:{}),accountRuntime,nativeWorkshop,communityCatalogueTransport,communityContent:null,createCommunityLibrary:null,accountLifecycle:Object.freeze({validateNewPassword,socialProviders:flags.socialProviders,recoveryEnabled}),assertCustody:verifyCustody,asyncCustody:true,startLocalReady,...(workshopInstall?{nativeWorkshopInstall:Object.freeze({installDefault:(target,selected)=>ready&&current()&&installControl?installControl.installDefault(target,selected):Promise.resolve(laneUnavailable())})}:{}),dispose});

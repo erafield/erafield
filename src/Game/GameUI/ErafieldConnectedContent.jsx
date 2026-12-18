@@ -8,6 +8,26 @@ import {refreshLibraryCatalog} from "../../runtime/library.js";
 import {refreshNativeCommunityImport} from "../../runtime/erafieldCommunityLibrary.js";
 
 import {ordinaryWorkshopBridge} from "../../runtime/erafieldOrdinaryWorkshop.js";
+import {inspectWorkshopFile,installWorkshopFile,subscribeWorkshopChecks,workshopCheck} from "../../runtime/erafieldWorkshopCompatibility.js";
+import {GAME_BUILD} from "../../runtime/erafieldVersion.js";
+
+const buildLabel=GAME_BUILD?(GAME_BUILD.channel==="beta"?"Beta ":"")+GAME_BUILD.gameVersion:"this build";
+const labels={unchecked:"Not checked",checking:"Checking...",file_readable:"Readable",file_rejected:"Check failed",check_unavailable:"Check unavailable"};
+const dateFormat=new Intl.DateTimeFormat(typeof navigator==="undefined"?"en-GB":navigator.language,{day:"numeric",month:"short",year:"numeric"});
+function useWorkshopCheck(row){
+ return useSyncExternalStore(subscribeWorkshopChecks,()=>workshopCheck(row),()=>"unchecked");
+}
+export function WorkshopFileFacts({row,detail=false}){
+ const status=useWorkshopCheck(row);
+ const date=typeof row.updatedAt==="string"&&Number.isFinite(Date.parse(row.updatedAt))?new Date(row.updatedAt):null;
+ const dated=date&&date.toISOString()===row.updatedAt;
+ return <div className="ef-caption ef-workshop-file-facts">
+  <div><span>Last updated</span> {dated?<time dateTime={row.updatedAt} title={date.toLocaleString()}>{dateFormat.format(date)}</time>:<span>Unknown</span>}</div>
+  {detail&&dated&&<small>Includes edits to the listing.</small>}
+  <div><span>File compatibility</span> <strong data-check={status}>{labels[status]}{(detail||status==="file_readable"||status==="file_rejected")&&<> · {buildLabel}</>}</strong></div>
+  {detail&&<small>{status==="file_rejected"?"This build couldn't read the file. Check again before installing.":!ordinaryWorkshopBridge()?.inspect?"File checks require a supported desktop build.":null}</small>}
+ </div>;
+}
 const bridge=()=>{
  if(!PRIVATE_DESKTOP_BUILD||typeof window==="undefined"||window.location.origin!=="http://127.0.0.1:4180")return null;
  const v=window.erafieldConnectedContent;
@@ -22,6 +42,9 @@ const nativeLibraryBridge=()=>{
 };
 export const hasNativeLibraryContent=()=>!!nativeLibraryBridge()||!!ordinaryWorkshopBridge();
 const messages=Object.freeze({
+ file_readable:"File check passed. Nothing was installed.",
+ file_rejected:"File check failed. Nothing was installed.",
+ check_unavailable:"Couldn't verify the file. Try again later.",
  downloaded:"Archive saved. No local scenario or campaign was changed.",
  installed:"Scenario installed. Open Worlds to play it.",
  restored:"A separate campaign was restored. Open the Cabinet to play it.",
@@ -76,7 +99,22 @@ export function WorkshopArchiveDownload({row,onOpenScenarios}){
    return {phase:"download_requested"};
   }finally{if(activeClient.current===client)activeClient.current=null;client.dispose();}
  }
- if(ordinary){const target={scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes,sha256:row.sha256,mediaType:row.mediaType};const available=typeof target.sha256==="string"&&["application/json","application/zip"].includes(target.mediaType);return <>{available?<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>ordinary.install(target),null,"install")}>{busy?"Working...":"Install scenario"}</button>:<p className="ef-caption">Refresh Workshop to obtain the current scenario file.</p>}<p className="ef-caption">Existing scenarios and campaigns remain unchanged.</p>{notice&&<p role="status" className="ef-caption">{notice}</p>}{lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Worlds</button>}</>;}
+ const status=useWorkshopCheck(row),checking=status==="checking",rejected=status==="file_rejected";
+ if(ordinary){
+  const {scenarioId,versionId,packageBytes,sha256,mediaType}=row;
+  const target={scenarioId,versionId,packageBytes,sha256,mediaType};
+  const available=typeof sha256==="string"&&["application/json","application/zip"].includes(mediaType);
+  return <>
+   {available?<>{ordinary.inspect&&<>
+    <button type="button" className="ef-button" data-variant={rejected?"primary":undefined} disabled={busy||checking} onClick={()=>void run(()=>inspectWorkshopFile(ordinary,target))}>{checking?"Checking...":"Check compatibility"}</button>
+    <p className="ef-caption">Downloads {formatCommunityBytes(packageBytes)} to check the file without installing it. Gameplay isn't tested.</p>
+   </>}
+   <button type="button" className="ef-button" data-variant={rejected?undefined:"primary"} disabled={busy||checking||rejected} onClick={()=>void run(()=>installWorkshopFile(ordinary,target),null,"install")}>{busy&&!checking?"Working...":"Install scenario"}</button></>:<p className="ef-caption">Refresh Workshop to obtain the current scenario file.</p>}
+   <p className="ef-caption">Existing scenarios and campaigns remain unchanged.</p>
+   {notice&&<p role="status" className="ef-caption">{notice}</p>}
+   {lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Worlds</button>}
+  </>;
+ }
  if(!api&&!web)return <p className="ef-caption">Online downloads aren't available yet.</p>;
  return <>
   {library&&<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>library.installWorkshop({scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes}),null,"install")}>Install scenario</button>}

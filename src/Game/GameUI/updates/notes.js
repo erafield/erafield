@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-workshop-compatibility",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "Check a scenario before installing",
+      items: [
+        "Workshop cards show when the listing was last updated, including edits to its description.",
+        "On desktop, open a scenario and choose Check compatibility to see if this build can read the file.",
+        "The check downloads the file without installing it or testing gameplay.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-water-brush-group-flags",
     kind: "minor",
     date: "2026-12-18",

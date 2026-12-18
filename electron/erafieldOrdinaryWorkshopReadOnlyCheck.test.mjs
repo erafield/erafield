@@ -40,3 +40,45 @@ test('native read-only IPC checks only an owned pending request, with no confirm
  assert.deepEqual(await invoke({...e,senderFrame:{url:'http://127.0.0.1:4180/'}},id),{phase:'unavailable'});assert.deepEqual(await invoke(e,randomUUID()),{phase:'not_found'});assert.deepEqual(await invoke(e,'invalid'),{phase:'invalid_input'});assert.deepEqual(calls,[]);
  assert.deepEqual(await invoke(e,id),{phase:'not_found',trace});assert.deepEqual(calls,[id]);
 });
+
+test("public file inspection validates identity, decodes only verified bytes and exposes only status",async t=>{
+ const {inspectVerifiedWorkshopFile}=await import("./erafieldOrdinaryWorkshopLane.mjs");
+ const {createWorkshopFileDecoder}=await import("./erafieldWorkshopFiles.mjs");
+ const {inspectOrdinaryWorkshopZip}=await import("../community-services/validation/zipEnvelope.mjs");
+ const {parseOrdinaryScenarioJson}=await import("../community-services/validation/ordinaryScenarioJson.mjs");
+ const {strictLiftedRegionJson}=await import("../community-services/validation/scenarioManifest.mjs");
+ const {zipBundle}=await import("../src/runtime/bundleZip.js");
+ const {createHash}=await import("node:crypto");
+ const decode=createWorkshopFileDecoder({inspectZip:inspectOrdinaryWorkshopZip,parseJson:parseOrdinaryScenarioJson,parseRegionJson:strictLiftedRegionJson});
+ const bytes=Buffer.from(JSON.stringify({schema:"open-historia-scenario-bundle/2",scenario:{name:"QA"},data:{}}));
+ const target=(b,mediaType="application/json")=>({scenarioId:owner,versionId:id,packageBytes:b.length,sha256:createHash("sha256").update(b).digest("hex"),mediaType});
+ const transfer=bytes=>({phase:"verified_bytes",bytes});
+ const check=(b,type)=>inspectVerifiedWorkshopFile(target(b,type),transfer(b),decode,()=>true);
+ assert.deepEqual(await check(bytes),{phase:"file_readable"});
+ const zip=Buffer.from(await (await zipBundle({"scenario.json":bytes.toString()})).arrayBuffer());
+ assert.deepEqual(await check(zip,"application/zip"),{phase:"file_readable"});
+ assert.deepEqual(await check(Buffer.from("{}")),{phase:"file_rejected"});
+ assert.deepEqual(await check(bytes,"application/zip"),{phase:"file_rejected"});
+ assert.deepEqual(await inspectVerifiedWorkshopFile(target(bytes),transfer(Buffer.alloc(bytes.length)),decode,()=>true),{phase:"unavailable"});
+ assert.deepEqual(await inspectVerifiedWorkshopFile(target(bytes),{phase:"unavailable"},decode,()=>true),{phase:"unavailable"});
+ let valid=true;
+ assert.deepEqual(await inspectVerifiedWorkshopFile(target(bytes),transfer(bytes),async()=>{valid=false},()=>valid),{phase:"selection_changed"});
+ const handlers=new Map(),wc=new EventEmitter(),frame={url:"http://127.0.0.1:4180/"};
+ wc.isDestroyed=()=>false;wc.mainFrame=frame;
+ let calls=0;
+ const forbidden=()=>{throw Error("unexpected writer")};
+ const workshop={install:forbidden,capture:forbidden,publish:forbidden,retry:forbidden,list:forbidden,check:forbidden,
+  inspect:async(v,fence)=>{calls++;const r=await inspectVerifiedWorkshopFile(v,transfer(bytes),decode,fence);return {...r,bytes,path:"private"};}};
+ const bridge=installOrdinaryWorkshopBridge({ipcMain:{handle:(k,v)=>handlers.set(k,v),removeHandler:k=>handlers.delete(k)},webContents:wc,dialog:{},workshop,accountRuntime:{subscribeSessionChange:()=>()=>{},sessionClient:{getState:()=>({phase:"signed_out"})}},readFile:forbidden,decodeFile:decode,normalizeMetadata:forbidden});
+ t.after(()=>bridge.dispose());
+ const run=handlers.get(ordinaryChannels.inspect),event={sender:wc,senderFrame:frame};
+ assert.deepEqual(await run({...event,senderFrame:{...frame}},target(bytes)),{phase:"unavailable"});
+ assert.deepEqual(await run(event,{...target(bytes),path:"x"}),{phase:"invalid_input"});
+ assert.equal(calls,0);
+ assert.deepEqual(await run(event,target(bytes)),{phase:"file_readable"});
+ const pending=run(event,target(bytes));
+ assert.deepEqual(await run(event,target(bytes)),{phase:"busy"});
+ wc.emit("did-start-loading");
+ assert.deepEqual(await pending,{phase:"selection_changed"});
+ bridge.dispose();assert.equal(handlers.size,0);
+});

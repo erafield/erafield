@@ -106,13 +106,13 @@ test("the Game Master draws a type of the player's own as the family picked for 
   assert.equal(gmFeatureFamily("other", ""), "");
   assert.equal(gmFeatureFamily("temporary marker", "military"), "", "a type the tools offer keeps its own");
   assert.deepEqual(GM_MAP_FEATURE_FAMILIES.map((family) => family.id).sort(), [...MARKER_FAMILIES].sort());
-  // Wired into both of its tools (cheats.jsx cannot be imported under node).
-  const cheats = read("../Game/GameUI/cheats.jsx");
-  assert.equal(cheats.match(/<label style=\{labelStyle\}>Drawn as<\/label>/g)?.length, 2);
-  assert.match(cheats, /family: formFamily\(marker\),/);
-  // Sparse edits preserve the existing explicit family unless the kind or family changes.
-  assert.match(cheats, /if \(nextMarker\.family!==marker\.family \|\| nextMarker\.kind!==marker\.kind\) changes\.family=nextMarker\.family \|\| "landmark";/);
-  assert.match(cheats, /kind:\s*isCity\s*\?\s*"city"\s*:\s*customKind,\s*\.\.\.\(family\s*\?\s*\{\s*family\s*\}\s*:\s*\{\s*\}\),/);
+  // One symbol picker for both editing and creating, independent of custom type text.
+  const editor=read("../Game/GameUI/MapFeatureTools.jsx"),draft=read("../Game/GameUI/mapFeatureDraft.js");
+  assert.match(editor,/aria-label="Map symbol"/);
+  assert.match(editor,/families\.map\(f=>/);
+  assert.match(draft,/family=normalizeMarkerFamily\(fields.family\)/);
+  assert.match(draft,/family!==markerFamilyOf\(original\)\|\|changes.kind/);
+  assert.match(draft,/if\(!original\)return \[\{op:"build",marker:values\}\]/);
   // And the card on the map shows the family's emoji, not a word's.
   const card = read("../Game/Selection/Features.jsx");
   assert.match(card, /FAMILY_EMOJI\[markerFamilyOf\(structure\)\]/);

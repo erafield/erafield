@@ -32,6 +32,7 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const layers = new Set(["custom-regions-fill", "regions-fill", "units-fill", "markers-shapes-rig"]);
   const deps = {
+    consumeFeaturePick,
     useCallback: (fn) => fn,
     map: {
       getLayer: (name) => layers.has(name),
@@ -141,4 +142,18 @@ test("failed deployment cannot re-arm after the interaction generation changes",
   assert.deepEqual(retry.find(([name])=>name==="set-mode"),["set-mode",{...mode,error:"Deployment refused"}]);
   const switched=await runClick({mode,refused:true,changeBeforeReply:true});
   assert.equal(switched.some(([name])=>name==="set-mode"),false);
+});
+
+import {armFeaturePick,consumeFeaturePick} from "./featurePick.js";
+test("World Tools picks a structure before opening cards or selecting its host",async()=>{
+  let hit;
+  const off=armFeaturePick(value=>{hit=value;});
+  try{
+    const feature={layer:{id:"markers-shapes-rig"},properties:{id:"m1",name:"Port"},geometry:{coordinates:[12,43]}};
+    const calls=await runClick({feature});
+    assert.equal(hit.feature.id,"m1");
+    assert.equal(hit.lngLat.lat,43);
+    assert.deepEqual(selection(calls),[]);
+    assert.equal(selection(await runClick({feature}))[0][0],"feature");
+  }finally{off();}
 });

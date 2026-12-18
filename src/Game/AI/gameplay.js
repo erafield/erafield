@@ -179,7 +179,8 @@ import { GAME_MASTER_MODES, GM_AUTO_MODE, validateGameMasterModeSelection } from
 import { STATS_DEMOGRAPHIC_TAGS, STATS_ECONOMIC_TAGS, eventConcernsTarget, eventHasAnyTag } from "./statsEventEvidence.js";
 import { mayReuseCountryStatsAssessment, mayScopeStandardStatsAssessment } from "./statsRefreshEligibility.js";
 import { eventPartyNames } from "./eventParties.js";
-import { GAME_MASTER_EDIT_TOOL, applyGameMasterPreviewEdits, validateGameMasterEditResponse } from "./gameMasterPreviewEdit.js";
+import { gmAskUnits, gmResumeUnits, gmUnitQuestions, gmContentError } from "./gameMasterPending.js";
+import { decodeGmPreviewEdits, gmLocalEdit, GAME_MASTER_EDIT_TOOL, applyGameMasterPreviewEdits, validateGameMasterEditResponse } from "./gameMasterPreviewEdit.js";
 import { POLITICAL_TRAIT_KEYS } from "../../runtime/politicalTraitRegistry.js";
 import {
   applyPoliticalActorOperation,
@@ -4616,7 +4617,8 @@ const runJsonTask = async (taskKey, {
       const contractFit = (value) => {
         if(JUMP_TASK_KEYS.has(taskKey))return jumpAnswerContractFit(value,{taskKey,tool,fixedJumpWindow,customTurnRows,statSheetDefinition:customFullStatSheet?statSheetDefinition:null,validate:checkToolPayload});
         const unwrapped = unwrapMimickedToolCall(value, tool?.name);
-        const shaped = scopedAssessment ? prepareScopedCountryAssessment(unwrapped, scopedWireOptions).payload : normalizeGameplayPayload(taskKey, unwrapped);
+        const shaped = tool === GAME_MASTER_EDIT_TOOL ? decodeGmPreviewEdits(unwrapped)
+          : scopedAssessment ? prepareScopedCountryAssessment(unwrapped, scopedWireOptions).payload : normalizeGameplayPayload(taskKey, unwrapped);
         if (!shaped || typeof shaped !== "object" || Array.isArray(shaped)) return 0;
         const held = contractKeys.filter((key) => shaped[key] !== undefined).length;
         if (!held) return 0;
@@ -4672,7 +4674,9 @@ const runJsonTask = async (taskKey, {
       // subsystem); decode it here so schema validation sees the structured
       // transaction and a broken array is reported like any other invalid payload.
       let transportDecodeError = "";
-      if (taskKey === "gameMaster" && !customToolPayload && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      if (tool === GAME_MASTER_EDIT_TOOL) {
+        parsed = decodeGmPreviewEdits(parsed);
+      } else if (taskKey === "gameMaster" && !customToolPayload && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         const decoded = decodeGameMasterTransportPayload(parsed);
         transportDecodeError = normalizeString(decoded?.error);
         parsed = decoded?.payload;
@@ -21355,7 +21359,7 @@ const pruneOrphanedGameMasterHistory = (historyInput, eventsInput) => {
 // Generate and validate a GM transaction WITHOUT persisting it. Preview receives
 // stable transaction/event ids now so Apply persists exactly the object the
 // administrator inspected; Apply never asks the AI to reinterpret it.
-export const previewGameMasterCommand = async (requestText, { mode = GM_AUTO_MODE } = {}) => {
+export const previewGameMasterCommand = async (requestText, { mode = GM_AUTO_MODE, pending = null, answers = {}, correctionOnly = false } = {}) => {
   const request = normalizeString(requestText);
   const selectedMode = normalizeString(mode).toLowerCase();
   if (!request) throw new Error("Enter a GM request first.");
@@ -21375,40 +21379,58 @@ export const previewGameMasterCommand = async (requestText, { mode = GM_AUTO_MOD
     // What could not be made and was left out of the preview, in the
     // administrator's words (validateGameMasterPreviewPayload).
     let notes = [];
-    const variables = {
-      ...(await buildTemplateVariables(bundle, { taskKey: "gameMaster", gameMasterRequest: request, lookups: true })),
-      gameMasterMode: selectedMode,
-      gameMasterBaseGeographyCatalog: renderGameMasterBaseGeographyCatalog(baseGeographyCatalog),
+    const baseFingerprint = gameMasterStateFingerprint({ game: bundle.game, world: bundle.world, events: bundle.events, colors });
+    const basis = { reviewBasis, baseFingerprint, request, selectedMode, correctionOnly };
+    const validatePlan = async (candidate, { finalAttempt } = {}) => {
+      const effectiveMode = selectedMode === GM_AUTO_MODE
+        ? normalizeString(candidate?.mode).toLowerCase()
+        : selectedMode;
+      const routingError = validateGameMasterModeSelection({
+        requestedMode: selectedMode,
+        selectedMode: effectiveMode,
+        countryStatPatches: candidate?.countryStatPatches,
+      });
+      if (routingError) return routingError;
+      const contentError = gmContentError(candidate, correctionOnly);
+      if (contentError) return contentError;
+      // Do not let ordinary simulation name matching guess which twin to remove.
+      // An unresolved answer is returned as a question, never a preview.
+      if (gmUnitQuestions(candidate, bundle.world).length) return "";
+      const error = await validateGameMasterPreviewPayload(candidate, {
+        mode: effectiveMode, world: bundle.world, game: bundle.game, request,
+        baseGeographyCatalog, finalAttempt: finalAttempt === true, notes,
+      });
+      return error || gmContentError(candidate, correctionOnly);
     };
 
-    const { generation, payload, removed } = await runJsonTask("gameMaster", {
-      agentKind: "gameMaster",
-      lookups: buildTaskLookups(bundle),
-      userMessage: `Generate a ${selectedMode} GM transaction preview for the administrator request. Do not apply anything.`,
-      // Each answer's notes are its own: the last one checked is the one kept.
-      validatePayload: (candidate, { finalAttempt } = {}) => {
-        const effectiveMode = selectedMode === GM_AUTO_MODE
-          ? normalizeString(candidate?.mode).toLowerCase()
-          : selectedMode;
-        const routingError = validateGameMasterModeSelection({
-          requestedMode: selectedMode,
-          selectedMode: effectiveMode,
-          countryStatPatches: candidate?.countryStatPatches,
-        });
-        if (routingError) return routingError;
-        notes = [];
-        return validateGameMasterPreviewPayload(candidate, {
-          mode: effectiveMode,
-          world: bundle.world,
-          game: bundle.game,
-          request,
-          baseGeographyCatalog,
-          finalAttempt: finalAttempt === true,
-          notes,
-        });
-      },
-      variables,
-    });
+    let response;
+    if (pending) {
+      assertGmReviewBasis(pending.reviewBasis, campaignId, gameUrl, bundle.game);
+      response = gmResumeUnits(pending, basis, answers, bundle.world);
+      const error = await validatePlan(response.payload);
+      if (error) throw new Error(error);
+    } else {
+      const variables = {
+        ...(await buildTemplateVariables(bundle, { taskKey: "gameMaster", gameMasterRequest: request, lookups: true })),
+        gameMasterMode: selectedMode,
+        gameMasterBaseGeographyCatalog: renderGameMasterBaseGeographyCatalog(baseGeographyCatalog),
+      };
+      response = await runJsonTask("gameMaster", {
+        agentKind: "gameMaster",
+        lookups: buildTaskLookups(bundle),
+        userMessage: correctionOnly
+          ? "Preview a direct correction without writing a timeline event. Use an empty events array."
+          : `Generate a ${selectedMode} GM transaction preview for the administrator request. Do not apply anything.`,
+        validatePayload: validatePlan,
+        variables,
+      });
+    }
+    const { generation, payload, removed } = response;
+    const questions = gmUnitQuestions(payload, bundle.world);
+    if (questions.length) {
+      assertGmReviewBasis(reviewBasis, activeCampaignId(), String(JSON_URLS.game), await readGameData({force:true,strict:true}));
+      return gmAskUnits(questions, basis, response);
+    }
     // What the answer carried that the engine has no operation for (a structure
     // op that is none of the five: runJsonTask) is left out of the preview, and
     // the administrator is told, beside its other notes.
@@ -21449,7 +21471,8 @@ export const previewGameMasterCommand = async (requestText, { mode = GM_AUTO_MOD
       request,
       date: bundle.game.gameDate || bundle.game.startDate || "",
       round: bundle.game.round || 0,
-      baseFingerprint: gameMasterStateFingerprint({ game: bundle.game, world: bundle.world, events: bundle.events, colors }),
+      baseFingerprint,
+      correctionOnly,
       summary: normalizeString(payload?.summary),
       notes,
       transaction: {
@@ -21483,7 +21506,7 @@ Produce only targeted JSON Pointer edits. Each edit is {"op":"replace|add|remove
 Examples: replacing an office inside a political operation uses path /events/0/impacts/politicalActorOps/0/argsJson/office with valueJson holding the JSON string literal for headOfState, including its quotes. To append a political operation to the existing event, use /events/0/impacts/politicalActorOps/- with valueJson containing that one complete operation as JSON text. To edit a ledger entry use /relationUpdates/0/score, etc.
 Only modify the exact fields required by the administrator's new revision instruction. The engine preserves every other field and operation deterministically. Include a replace edit for /summary with a concise, accurate description of the COMPLETE revised transaction. Use existing canonical IDs and valid operation shapes. This is preview only; no Apply and no new canonical state yet.`;
 
-export const previewGameMasterRevision = async (previousPreview, requestedEdit) => {
+export const previewGameMasterRevision = async (previousPreview, requestedEdit, localEdit = null) => {
   const amendment = normalizeString(requestedEdit);
   const prior = previousPreview;
   const mode = normalizeString(prior?.mode);
@@ -21508,29 +21531,6 @@ export const previewGameMasterRevision = async (previousPreview, requestedEdit) 
     if (normalizeArray(bundle.world?.gmAudit).some((entry) => normalizeString(entry?.transactionId) === prior.id)) {
       throw new Error("This GM preview was already applied and cannot be edited.");
     }
-    const geography = await loadGameMasterBaseGeographyCatalog(bundle.world);
-    const variables = {
-      ...(await buildTemplateVariables(bundle, {
-        taskKey: "gameMaster",
-        gameMasterRequest: `${normalizeString(prior.request)}\n${amendment}`,
-        lookups: true,
-      })),
-      gameMasterMode: mode,
-      gameMasterBaseGeographyCatalog: renderGameMasterBaseGeographyCatalog(geography),
-    };
-    // The previous preview must travel in this request itself: no chat history
-    // or prior model call is implicitly available to the GM.
-    const userMessage = `EDIT THIS PENDING GM PREVIEW. Nothing has been applied.
-BASE TRANSACTION:
-${JSON.stringify(prior.transaction)}
-
-ORIGINAL REQUEST:
-${normalizeString(prior.request)}
-
-ADMINISTRATOR'S REVISION:
-${amendment}
-
-Retain all unaffected operations and the original authored event. Output only your targeted edit instructions using the edit tool.`;
     const revisionCount = Math.max(0, Number(prior.revisionCount) || 0) + 1;
     let notes = [];
     const validateEdits = async (response) => {
@@ -21544,6 +21544,11 @@ Retain all unaffected operations and the original authored event. Output only yo
       try { amended = applyGameMasterPreviewEdits(prior.transaction, response); }
       catch (error) { return error.message; }
       const candidate = gameMasterTransactionCandidate(amended);
+      const contentError = gmContentError(candidate, prior.correctionOnly);
+      if (contentError) return contentError;
+      if (gmUnitQuestions(candidate, bundle.world).length) {
+        return "The revised order names more than one unit. Use the exact unit ID from the preview.";
+      }
       // Revising an Auto-selected preview must not bypass its original
       // concrete-mode authority. A field-level edit can otherwise smuggle
       // absolute Stats patches into a narrative transaction before Apply.
@@ -21570,17 +21575,48 @@ Retain all unaffected operations and the original authored event. Output only yo
       notes = currentNotes;
       return "";
     };
-    const { generation, payload } = await runJsonTask("gameMaster", {
-      agentKind: "gameMaster",
-      lookups: buildTaskLookups(bundle),
-      toolOverride: GAME_MASTER_EDIT_TOOL,
-      customToolPayload: true,
-      validateToolPayload: validateGameMasterEditResponse,
-      systemPromptSuffix: GM_PREVIEW_EDIT_DIRECTIVE,
-      userMessage,
-      variables,
-      validatePayload: validateEdits,
-    });
+    let generation, payload;
+    if (localEdit) {
+      payload = gmLocalEdit(prior.transaction, localEdit.path, localEdit.value);
+      const error = await validateEdits(payload);
+      if (error) throw new Error(error);
+      generation = { source: "manual" };
+    } else {
+      const geography = await loadGameMasterBaseGeographyCatalog(bundle.world);
+      const variables = {
+        ...(await buildTemplateVariables(bundle, {
+          taskKey: "gameMaster",
+          gameMasterRequest: `${normalizeString(prior.request)}\n${amendment}`,
+          lookups: true,
+        })),
+        gameMasterMode: mode,
+        gameMasterBaseGeographyCatalog: renderGameMasterBaseGeographyCatalog(geography),
+      };
+      // The previous preview must travel in this request itself: no chat history
+      // or prior model call is implicitly available to the GM.
+      const userMessage = `EDIT THIS PENDING GM PREVIEW. Nothing has been applied.
+  BASE TRANSACTION:
+  ${JSON.stringify(prior.transaction)}
+
+  ORIGINAL REQUEST:
+  ${normalizeString(prior.request)}
+
+  ADMINISTRATOR'S REVISION:
+  ${amendment}
+
+  Retain all unaffected operations and the original authored event. Output only your targeted edit instructions using the edit tool.`;
+      ({ generation, payload } = await runJsonTask("gameMaster", {
+        agentKind: "gameMaster",
+        lookups: buildTaskLookups(bundle),
+        toolOverride: GAME_MASTER_EDIT_TOOL,
+        customToolPayload: true,
+        validateToolPayload: validateGameMasterEditResponse,
+        systemPromptSuffix: GM_PREVIEW_EDIT_DIRECTIVE,
+        userMessage,
+        variables,
+        validatePayload: validateEdits,
+      }));
+    }
     // Repeat the deterministic merge on the exact accepted edit list, never
     // on a regenerated full transaction. Keep original event and transaction
     // identity so Apply's existing id/fingerprint safeguards still apply.
@@ -21615,6 +21651,8 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
     throw new Error("This GM preview is missing its transaction identity. Generate a fresh preview.");
   }
   if (!GAME_MASTER_MODE_SET.has(mode)) throw new Error(`Unsupported GM mode "${mode}".`);
+  const contentError = gmContentError(preview.transaction, preview.correctionOnly);
+  if (contentError) throw new Error(contentError);
   const routingError = validateGameMasterModeSelection({
     requestedMode: preview?.requestedMode || mode,
     selectedMode: mode,
@@ -21652,11 +21690,13 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
 
     const liveFingerprint = gameMasterStateFingerprint({ game: bundle.game, world: liveWorld, events: bundle.events, colors });
     if (liveFingerprint !== normalizeString(preview.baseFingerprint)) {
-      throw new Error("Canonical state changed after this preview was generated. Nothing was applied; regenerate the preview against the current world.");
+      // No write has started. The player can safely rebuild against the new state.
+      throw Object.assign(new Error("The world changed. Rebuild the preview before applying."), { code: "GM_STALE_PREVIEW" });
     }
 
     const transaction = cloneValue(preview.transaction);
     const candidate = gameMasterTransactionCandidate(transaction);
+    if (gmUnitQuestions(candidate, liveWorld).length) throw new Error("Ambiguous unit. Generate a fresh preview.");
     const candidateBeforeValidation = JSON.stringify(candidate);
     const validationError = await validateGameMasterPreviewPayload(candidate, {
       mode,

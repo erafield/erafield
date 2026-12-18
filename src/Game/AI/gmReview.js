@@ -38,3 +38,16 @@ export const assertGmCommitBasis=(before,latest,{touchesChats=false}={})=>{
     if(!before||!latest||keys.some(key=>!own(before,key)||!own(latest,key)||!same(before[key],latest[key])))throw new Error("Canonical state changed while applying the GM preview. Generate a fresh preview.");
 };
 export const gmReceiptLinks=receipt=>["eventIds","storylineIds","warIds","relationIds","agreementIds","chatIds","statCountries"].map(key=>({key,values:Array.isArray(receipt?.[key])?receipt[key]:[]})).filter(row=>row.values.length);
+
+// Keep the first difference visible. The expanded inspector retains the full values.
+export function gmDiffExcerpt(value, counterpart) {
+    const text = JSON.stringify(value) ?? "—";
+    if (text.length <= 120) return text;
+    const chars = Array.from(text);
+    const other = Array.from(JSON.stringify(counterpart) ?? "—");
+    let offset = 0;
+    while (offset < chars.length && chars[offset] === other[offset]) offset++;
+    const start = Math.max(0, Math.min(offset - 40, chars.length - 120));
+    return (start ? "…" : "") + chars.slice(start, start + 120).join("")
+        + (start + 120 < chars.length ? "…" : "");
+}

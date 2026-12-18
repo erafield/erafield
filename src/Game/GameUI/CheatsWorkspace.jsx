@@ -6,13 +6,15 @@ import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 const viewportNow = () => ({width:Math.max(1,window.innerWidth),height:Math.max(1,window.innerHeight)});
 const localStore = () => { try { return window.localStorage; } catch { return null; } };
 const handles = ["n","ne","e","se","s","sw","w","nw"];
-export const CheatsWorkspace = ({ mobile, hidden, onClose, navigation, children }) => {
+export const CheatsWorkspace = ({ mobile, hidden, onClose, navigation, campaign, children }) => {
     const [viewport,setViewport] = useState(viewportNow);
     const [preferred,setPreferred] = useState(() => readCheatsGeometry(localStore()));
     const [draft,setDraft] = useState(null);
     const gesture = useRef(null);
     const compact = compactCheatsViewport(viewport,mobile);
-    const geometry = fitCheatsGeometry(draft || preferred,viewport);
+    const [maximized,maximize]=useState(false);
+    const geometry = fitCheatsGeometry(maximized?{x:8,y:8,width:viewport.width-16,height:viewport.height-16}:draft || preferred,viewport);
+    const toggleSize=()=>{if(!compact){gesture.current=null;setDraft(null);maximize(value=>!value);}};
     useEffect(() => {
         const resize = () => { gesture.current = null; setDraft(null); setViewport(viewportNow()); };
         window.addEventListener("resize",resize);
@@ -20,7 +22,7 @@ export const CheatsWorkspace = ({ mobile, hidden, onClose, navigation, children 
     },[]);
     const commit = value => { setPreferred(value); saveCheatsGeometry(localStore(),value); };
     const begin = (event,handle) => {
-        if(compact || event.button !== 0 || !event.isPrimary || gesture.current) return;
+        if(compact || maximized || event.button !== 0 || !event.isPrimary || gesture.current) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         gesture.current={pointerId:event.pointerId,handle,x:event.clientX,y:event.clientY,start:geometry};
@@ -46,7 +48,8 @@ export const CheatsWorkspace = ({ mobile, hidden, onClose, navigation, children 
         onLostPointerCapture:event=>finish(event,true),
     });
     const onTitleKey = event => {
-        if(compact || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
+        if(event.key==="Enter"&&!compact){event.preventDefault();toggleSize();return;}
+        if(compact || maximized || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
         event.preventDefault();
         const dx=event.key==="ArrowLeft"?-16:event.key==="ArrowRight"?16:0;
         const dy=event.key==="ArrowUp"?-16:event.key==="ArrowDown"?16:0;
@@ -56,19 +59,21 @@ export const CheatsWorkspace = ({ mobile, hidden, onClose, navigation, children 
         <section className="oh-cheats-workspace oh-hud-panel" data-oh-cheats-workspace="" data-ef-worldwright={PRIVATE_BUILD ? "" : undefined} data-compact={compact?"true":"false"} data-moving={draft?"true":"false"} hidden={hidden}
             aria-label={PRIVATE_BUILD ? "World Tools" : "Cheats"} style={compact?undefined:{left:geometry.x,top:geometry.y,width:geometry.width,height:geometry.height}}>
             <header className="oh-cheats-titlebar">
-                <div className="oh-cheats-drag" role="group" aria-label={compact?undefined:"Window position and size. Arrow keys move; Shift plus arrow keys resize."} tabIndex={compact?-1:0} onKeyDown={onTitleKey} {...bindings("move")}>
+                <div className="oh-cheats-drag" role="group" aria-label={compact?undefined:"Window position and size. Arrow keys move; Shift plus arrow keys resize."} tabIndex={compact?-1:0} onDoubleClick={toggleSize} title="Double-click to maximise or restore" onKeyDown={onTitleKey} {...bindings("move")}>
                     <span className="oh-cheats-emblem" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 3 8v2h18V8L12 3ZM5 20h14M7 10v7m5-7v7m5-7v7M3 20h18"/></svg>
                     </span>
                     <div><strong>{PRIVATE_BUILD ? "World Tools" : "Cheats"}</strong><small>Game Master, world editing, and simulation administration</small></div>
                 </div>
+                {campaign}
                 <div className="oh-cheats-window-actions">
-                    {!compact && <button type="button" className="oh-cheats-window-button" onClick={()=>{gesture.current=null;setDraft(null);commit(null);}} aria-label="Reset layout" title="Reset layout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10a9 9 0 1 1 2.7 8.5M3 10V4m0 6h6"/></svg></button>}
+                    {!compact&&maximized&&<button type="button" className="oh-cheats-window-button" onClick={toggleSize} aria-label="Restore window">&#10697;</button>}
+                    {!compact && <button type="button" className="oh-cheats-window-button" onClick={()=>{gesture.current=null;setDraft(null);maximize(false);commit(null);}} aria-label="Reset layout" title="Reset layout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10a9 9 0 1 1 2.7 8.5M3 10V4m0 6h6"/></svg></button>}
                     <button type="button" className="oh-cheats-window-button" aria-label={PRIVATE_BUILD?"Close World Tools":"Close cheats"} title={PRIVATE_BUILD?"Close World Tools":"Close cheats"} onClick={onClose}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
                 </div>
             </header>
             <div className="oh-cheats-workspace-body">{navigation}<main className="oh-cheats-content">{children}</main></div>
-            {!compact && handles.map(handle=><div key={handle} className="oh-cheats-resize" data-oh-cheats-resize={handle} aria-hidden="true" {...bindings(handle)}/>)}
+            {!compact && !maximized && handles.map(handle=><div key={handle} className="oh-cheats-resize" data-oh-cheats-resize={handle} aria-hidden="true" {...bindings(handle)}/>)}
         </section>
     );
 };

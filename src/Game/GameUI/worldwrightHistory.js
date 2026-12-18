@@ -18,10 +18,33 @@ export function historyEditBasis(world){
     const passes=(world?.consolidatedHistory??[]).map(({createdAt:_created,...entry})=>entry);
     return JSON.stringify({document:doc?semantic:null,passes,canon:world?.canonFacts??[]});
 }
-export function prepareHistoryEdit(world,basis,draft,game,{reset=false,flatten=false}={}){
+// Only offer sections present on disk. A tiered document may also contain
+// a free-standing note appended by a later, summary-only time skip.
+export function historySections(doc){
+  if(!hasHistoryTiers(doc))return [];
+  return [
+    ...(doc.eras??[]).map((era,i)=>({key:"era-"+i,label:era.from+" – "+era.to,text:era.text,field:"eras",index:i})),
+    ...(doc.years??[]).map((year,i)=>({key:"year-"+i,label:String(year.year),text:year.text,field:"years",index:i})),
+    ...(doc.text?[{key:"note",label:"Additional notes",text:doc.text,field:"text"}]:[]),
+  ];
+}
+
+export function prepareHistoryEdit(world,basis,draft,game,{reset=false,flatten=false,section=null}={}){
     if(historyEditBasis(world)!==basis)throw new Error("The history document or pass ledger changed. Reload the inspector.");
     const current=world.historyDocument??null,passes=world.consolidatedHistory??[];
-    if(reset){
+    if(section!==null){
+    // The full semantic basis above guards the position, dates and prior text,
+    // including multiple era records with the same span.
+    const selected=historySections(current).find(entry=>entry.key===section);
+    if(!selected||reset||flatten)throw new Error("Select an existing summary section.");
+    const text=clean(draft);
+    if(!text||text===clean(selected.text))throw new Error("Enter new text for this section.");
+    const {field,index}=selected;
+    const value=field==="text"?text:current[field].map((entry,i)=>i===index?{...entry,text}:entry);
+    const historyDocument={...current,[field]:value,revision:(current.revision??0)+1,updatedAt:new Date().toISOString(),source:"manual"};
+    return recordGmChange({...world,historyDocument},{kind:"history",summary:"Edited one section of the campaign summary by hand.",round:game.round,date:game.gameDate});
+  }
+  if(reset){
         if(!current&&!passes.length)throw new Error("There is no compression to reset.");
         return recordGmChange({...world,historyDocument:null,consolidatedHistory:[]},{kind:"history",summary:"Reset the history compression document and pass ledger by hand.",round:game.round,date:game.gameDate});
     }

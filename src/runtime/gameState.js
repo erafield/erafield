@@ -1405,7 +1405,7 @@ const normalizePolityChange = (entry) => {
   };
 };
 
-export const normalizeUnitEntry = (entry, index = 0) => {
+export const normalizeUnitEntry = (entry, index = 0, { stampMissing = true } = {}) => {
   if (!entry || typeof entry !== "object") {
     return null;
   }
@@ -1425,7 +1425,9 @@ export const normalizeUnitEntry = (entry, index = 0) => {
   const source = normalizeOptionalString(entry.source).toLowerCase();
   const posture = normalizeOptionalString(entry.posture).toLowerCase();
   const unitType = unitTypeRef(entry.unitType);
-  const timestamp = new Date().toISOString();
+  // Creating a formation may stamp it. Reading an existing roster must never
+  // invent a new modification time and invalidate a pending GM review.
+  const timestamp = stampMissing ? new Date().toISOString() : "";
 
   return {
     id: normalizeOptionalString(entry.id) || generateId(`unit-${index}`),
@@ -1484,7 +1486,7 @@ export const normalizeUnitEntry = (entry, index = 0) => {
 
 export const normalizeUnits = (units) =>
   normalizeArray(units)
-    .map((entry, index) => normalizeUnitEntry(entry, index))
+    .map((entry, index) => normalizeUnitEntry(entry, index, { stampMissing: false }))
     .filter(Boolean);
 
 // Great-circle distance in km. The implementation now lives in unitMotion.js —

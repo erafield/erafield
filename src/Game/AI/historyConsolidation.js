@@ -338,8 +338,8 @@ export const judgeSkipHistoryAnswer = (answer, { currentText = "", span = null, 
 };
 
 // The plain-words state the Cheats tool shows above the document.
-export const describeHistoryConsolidation = (bundle) => {
-  const plan = planHistoryConsolidation(bundle);
+export const describeHistoryConsolidation = (bundle, { round = null } = {}) => {
+  const plan = planHistoryConsolidation(bundle, { round });
   const world = normalizeWorldState(bundle?.world);
   const passes = world.consolidatedHistory.length;
   const since = plan.unconsolidatedEvents.length;
@@ -354,6 +354,8 @@ export const describeHistoryConsolidation = (bundle) => {
     passes,
     eventsSinceLastPass: since,
     dueNow: plan.due,
+    scheduledEvents: plan.eventsToConsolidate.length,
+    scheduledChats: plan.closedChats.length,
     documentWords,
     documentWordBudget,
     text: `${since} event${since === 1 ? "" : "s"} since the last pass. A turn folds them by itself once more than ${sizeThreshold} have piled up, or on every ${intervalRounds}th round once more than ${retainEvents} have; the newest ${retainEvents} always stay in full. ${documentText}`,

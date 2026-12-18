@@ -27,6 +27,7 @@ import { UNIT_STATUSES, UNIT_TYPES } from "../../runtime/gameState.js";
 import { OWN_TYPE, projectForceRegistry, forceOwners, formationDraft, formationDraftDirty, formationTypeChoices, prepareFormationRepair } from "./forceRegistry.js";
 import { uiString } from "../../runtime/translator.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import WorldForceManager from "./WorldForceManager.jsx";
 import AdminFormationPanel from "./AdminFormationPanel.jsx";
 import { ensurePolityNames, polityDisplayName, subscribePolityNames } from "../../runtime/polityNames.js";
 import { SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
@@ -74,14 +75,14 @@ export const POSTURE_LABEL = {
 const MODE_HINT = {
   deploy: "Click the map to place your unit",
   "admin-place": "Click the map to move this unit",
-  "admin-create": "Click the map to set the draft formation position",
+  "admin-create": "Click the map to preview a formation position",
   "structure-place": "Click the map where this structure really is",
 };
 // The same instruction where there is no mouse to click with.
 const TOUCH_MODE_HINT = {
   deploy: "Tap the map to place your unit",
   "admin-place": "Tap the map to move this unit",
-  "admin-create": "Tap the map to set the draft formation position",
+  "admin-create": "Tap the map to preview a formation position",
   "structure-place": "Tap the map where this structure really is",
 };
 
@@ -362,60 +363,8 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
     if(savingRef.current||turnRunning||isSimulationBusy()||dirty||!selected?.target||!unitAdminTargetCurrent(selected.target))return;
     setError("");setSavedNotice(false);setInteractionMode({kind:"admin-place",unitId:selected.unit.id,target:selected.target});
   };
-  const renderUnit=(unit,index)=> <UnitRow key={unit.id+":"+index} unit={unit} selected={live===unit} onClick={()=>{if(selectUnit(unit))flyTo(unit);}}/>;
-
-  return (
-    <>
-      {/* Mode banner — global instruction while deploying / moving / attacking. */}
-      {mode.kind !== "idle" && (
-        <div
-          style={{
-            ...surface,
-            position: "fixed",
-            top: `calc(4.5rem + ${SAFE_TOP})`,
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 10000,
-            display: "flex",
-            alignItems: "center",
-            gap: "12px",
-            padding: "8px 14px",
-            fontSize: "13px",
-            // Centred from left: 50%, the banner may only be half the screen
-            // wide, which squeezed the hint into a column on a phone. There it
-            // is as wide as its words, up to the screen, and wraps past that.
-            ...(isMobile
-              ? { flexWrap: "wrap", justifyContent: "center", maxWidth: "calc(100vw - 1rem)", width: "max-content" }
-              : null),
-          }}
-        >
-          {/* A placement that could not be saved stays armed and says why. */}
-          <span role={mode.error ? "alert" : undefined} style={mode.error ? { color: "#fca5a5" } : undefined}>
-            {mode.error || ((isTouch ? TOUCH_MODE_HINT : MODE_HINT)[mode.kind] ?? "Select a target")}
-            {mode.error && mode.kind==="admin-place" && <small> If the formation changed, cancel and reload the inspector.</small>}
-          </span>
-          <button
-            className="oh-tap-row"
-            onClick={() => clearInteractionMode()}
-            style={{
-              background: "rgba(220,70,70,0.25)",
-              border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))",
-              borderRadius: "6px",
-              color: "var(--oh-ui-text, white)",
-              cursor: "pointer",
-              fontSize: "11px",
-              padding: "3px 9px",
-            }}
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {open && embeddedHost && createPortal(
-        <div className="oh-cheats-forces" data-oh-force-manager="">
-          {/* Deploy controls */}
-          <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
+  const deployment=(
+    <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
             <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", marginBottom: "6px" }}>{PRIVATE_BUILD ? "Request a deployment" : "Deploy a unit"}</div>
             <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
               <select
@@ -484,8 +433,64 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
               </div>
             )}
           </div>
+  );
+  const renderUnit=(unit,index)=> <UnitRow key={unit.id+":"+index} unit={unit} selected={live===unit} onClick={()=>{if(selectUnit(unit))flyTo(unit);}}/>;
 
-          {PRIVATE_BUILD&&<AdminFormationPanel key={context} disabled={turnRunning||readOnly||saving} onFocus={flyTo}/>}
+  return (
+    <>
+      {/* Mode banner — global instruction while deploying / moving / attacking. */}
+      {mode.kind !== "idle" && (
+        <div
+          style={{
+            ...surface,
+            position: "fixed",
+            top: `calc(4.5rem + ${SAFE_TOP})`,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 10000,
+            display: "flex",
+            alignItems: "center",
+            gap: "12px",
+            padding: "8px 14px",
+            fontSize: "13px",
+            // Centred from left: 50%, the banner may only be half the screen
+            // wide, which squeezed the hint into a column on a phone. There it
+            // is as wide as its words, up to the screen, and wraps past that.
+            ...(isMobile
+              ? { flexWrap: "wrap", justifyContent: "center", maxWidth: "calc(100vw - 1rem)", width: "max-content" }
+              : null),
+          }}
+        >
+          {/* A placement that could not be saved stays armed and says why. */}
+          <span role={mode.error ? "alert" : undefined} style={mode.error ? { color: "#fca5a5" } : undefined}>
+            {mode.error || ((isTouch ? TOUCH_MODE_HINT : MODE_HINT)[mode.kind] ?? "Select a target")}
+            {mode.error && mode.kind==="admin-place" && <small> If the formation changed, cancel and reload the inspector.</small>}
+          </span>
+          <button
+            className="oh-tap-row"
+            onClick={() => clearInteractionMode()}
+            style={{
+              background: "rgba(220,70,70,0.25)",
+              border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))",
+              borderRadius: "6px",
+              color: "var(--oh-ui-text, white)",
+              cursor: "pointer",
+              fontSize: "11px",
+              padding: "3px 9px",
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {open && embeddedHost && createPortal(
+        PRIVATE_BUILD?<WorldForceManager key={context} context={context} registry={registry} owners={owners} labels={labels}
+          filters={activeFilters} setFilter={setFilter} allowedTypes={allowedTypes} disabled={turnRunning||readOnly||saving}
+          deploy={deployment} focus={flyTo} typeNames={TYPE_LABEL} postures={POSTURE_LABEL} statusNames={STATUS_LABEL}
+          create={template=>PRIVATE_BUILD&&<AdminFormationPanel key={context} template={template} disabled={turnRunning||readOnly||saving} onFocus={flyTo}/>}/>:
+        <div className="oh-cheats-forces" data-oh-force-manager="">
+          {deployment}
           <section className="ef-force-registry" aria-label="Formation registry">
             <div className="ef-force-filters">
               <input type="search" aria-label="Search formations" placeholder="Search formations, owners, composition..." value={filters.query} onChange={e=>setFilter("query",e.target.value)} style={fieldStyle}/>

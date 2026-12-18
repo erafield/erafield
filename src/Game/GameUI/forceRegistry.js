@@ -28,7 +28,7 @@ export function forceOwners(groups, labels) {
     return [...seen].map(([key,label])=>({key,label})).sort((a,b)=>a.label.localeCompare(b.label)||a.key.localeCompare(b.key));
 }
 export function formationDraft(unit) {
-    return {name:unit.name??"",type:formationTypeKey(unit),strength:String(unit.strength??""),status:unit.status??"",note:unit.note??""};
+    return {name:unit.name??"",type:formationTypeKey(unit),strength:String(unit.strength??""),status:unit.status??"",note:unit.note??"",composition:unit.composition??"",posture:unit.posture??""};
 }
 export const formationDraftDirty = (unit,draft) => JSON.stringify(formationDraft(unit))!==JSON.stringify(draft);
 export function formationTypeChoices(unit,types,allowed,ownerCode=unit.ownerCode) {
@@ -47,6 +47,8 @@ export function prepareFormationRepair(unit,draft,types,allowed,statuses,ownerCo
     if(!typed || !Number.isInteger(strength)||strength<0||strength>100)throw new Error("Enter a whole strength percentage from 0 to 100.");
     if(!statuses.includes(draft.status) || (draft.status==="pending" && unit.status!=="pending"))throw new Error("Choose a valid formation status.");
     if(name!==unit.name)patch.name=name;
+    if(draft.composition!==undefined&&draft.composition.trim()!==(unit.composition??""))patch.composition=draft.composition.trim();
+    if(draft.posture!==undefined&&draft.posture!==(unit.posture??""))patch.posture=draft.posture;
     if(note!==(unit.note??""))patch.note=note;
     if(strength!==unit.strength)patch.strength=strength;
     if(draft.status!==unit.status)patch.status=draft.status;

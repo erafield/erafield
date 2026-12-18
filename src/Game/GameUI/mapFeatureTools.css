@@ -1,0 +1,36 @@
+/* erafield | Map Feature Editor. AGPL-3.0-or-later. */
+.ef-map-tools{overflow:auto;min-height:0;scrollbar-width:thin}
+.ef-map-tools .ef-c-body{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px}
+.ef-map-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px;align-items:start}
+.ef-map-editor,.ef-map-index,.ef-map-fields{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px}
+.ef-map-fields{grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr))}
+.ef-map-fields label{align-self:end}
+.ef-map-tools details>summary{margin-bottom:6px}
+.ef-map-tools button[aria-pressed=true]{background:var(--wt-lit);border-color:var(--cmd-accent)}
+.ef-map-rows{overflow:auto;max-height:42vh;scrollbar-width:thin}
+.ef-map-rows button{width:100%;display:grid;grid-template-columns:23px 1fr minmax(0,25%);text-align:left;align-items:center;gap:6px;border-radius:0;padding:9px}
+.ef-map-rows small{display:block;color:var(--wt-faint)}
+.ef-map-rows button>small{text-align:right}
+.ef-map-index input[aria-label=Page]{width:75px}
+.ef-map-preview{position:relative;display:grid;place-items:center;overflow:hidden;background:#1a3549;min-height:132px;border-radius:5px;border:1px solid var(--cmd-line);color:#e6ecf5}
+.ef-map-preview span,.ef-map-preview button,.ef-map-preview small{position:absolute;background:#15202e;color:#eef6ff;padding:4px 7px;font-size:.73rem;border-radius:4px}
+.ef-map-preview span{left:6px;bottom:6px;max-width:65%}
+.ef-map-preview button{right:6px;top:6px}
+.ef-map-preview small{left:6px;top:6px;max-width:52%}
+.ef-map-preview svg{width:100%;max-height:185px}
+.ef-map-diff{display:grid;grid-template-columns:minmax(88px,25%) 1fr;gap:7px;border-top:1px solid var(--cmd-line);padding:7px}
+.ef-zoom{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+.ef-zoom span{background:#233b3d;color:#eef6ff;text-align:center;padding:5px;display:grid;align-content:start}
+.ef-map-tools .ef-zoom small{color:#dbe4eb}
+@container worldwright-content (max-width:780px){
+ .ef-map-grid{grid-template-columns:minmax(0,1fr)}
+ .ef-map-grid[data-detail=true] .ef-map-index,.ef-map-grid>p{display:none}
+}
+
+.ef-map-fields label:has(input[aria-label="Feature name"]){grid-column:span 2;order:-1}
+@container worldwright-content (max-width:380px){.ef-map-fields label:has(input[aria-label="Feature name"]){grid-column:auto}}
+.ef-map-editor>.ef-c-line:last-child{position:sticky;bottom:-12px;background:var(--oh-ui-overlay,#20242b);padding:6px 0;border-top:1px solid var(--cmd-line)}
+
+.ef-map-tools{scroll-padding-bottom:72px}
+.ef-map-tools .ef-map-editor>.ef-c-line:last-child{padding:7px 0 12px}
+@container worldwright-content (max-width:780px){.ef-map-preview{min-height:100px}.ef-map-preview svg{max-height:110px}.ef-map-editor{gap:7px}.ef-map-tools .ef-map-fields{gap:7px}}

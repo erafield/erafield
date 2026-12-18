@@ -2858,7 +2858,17 @@ export const decodeGameMasterTransportPayload = (value) => {
       ...(typeof value.modeReason === "string" ? { modeReason: value.modeReason.trim() } : {}),
     };
     for (const [field, key] of GAME_MASTER_TRANSPORT_FIELDS) {
-      payload[key] = parseGameMasterTransportArray(value[field], field);
+      // Some providers mix the shallow and structured contracts in one
+      // answer. Never discard a structured family just because a sibling
+      // used JSON text. Conflicting duplicates go back for correction.
+      const native = Object.prototype.hasOwnProperty.call(value, key);
+      const encoded = Object.prototype.hasOwnProperty.call(value, field);
+      if (native && !Array.isArray(value[key])) throw new Error(key + " must be an array.");
+      const decoded = encoded ? parseGameMasterTransportArray(value[field], field) : [];
+      if (native && encoded && JSON.stringify(decoded) !== JSON.stringify(value[key])) {
+        throw new Error("Conflicting " + field + " and " + key + ". Supply one copy.");
+      }
+      payload[key] = native ? value[key] : decoded;
     }
     // Carried only when the answer has them, so an older answer decodes as it did.
     if (typeof value.requestedSubordination === "boolean") payload.requestedSubordination = value.requestedSubordination;

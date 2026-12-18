@@ -1,0 +1,49 @@
+/* erafield World Tools • Countries & Territory. AGPL-3.0-or-later. */
+.ef-records.ef-land-inline {display:flex;flex:none;overflow:visible;margin:10px 0}
+.ef-land fieldset {border:0;min-width:0;max-width:100%;margin:0;padding:0}
+.ef-land [hidden] {display:none!important}
+.ef-land-stack {display:flex;flex-direction:column;gap:10px;min-width:0}
+.ef-land-stack>* {margin:0}
+.ef-land-stack label {display:flex;flex-direction:column;gap:6px;min-width:0}
+.ef-land-stack :is(input,textarea,select) {width:100%;max-width:100%;min-width:0}
+.ef-land-stack :is(input.ef-land-hex,input[type=number][aria-label]) {width:7.6rem;flex:none}
+.ef-land-stack :is(input[type=range],progress) {accent-color:var(--record-ink);padding:0}
+.ef-land-fields,.ef-land-palette,.ef-land-grid {display:grid;align-items:start;gap:12px;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+.ef-land-grid {grid-template-columns:minmax(0, .9fr) minmax(0,1.3fr);gap:18px}
+.ef-land-grid>* {min-width:0}
+.ef-land-palette {grid-template-columns:repeat(auto-fill,minmax(min(100%,120px),1fr));gap:5px;max-height:230px;overflow:auto}
+.ef-land-palette button {height:100%;display:flex;flex-direction:column;align-items:center;gap:6px}
+.ef-land-flag {display:inline-flex;object-fit:contain;vertical-align:middle;align-items:center;justify-content:center;width:39px;height:26px;background:var(--oh-ui-overlay-strong,#191c21);border:1px solid var(--record-rule);border-radius:3px;flex-shrink:0}
+.ef-record-card .ef-record-actions>.ef-land-flag {width:74px;height:49px}
+.ef-records button.ef-land-chip {width:26px;min-height:26px;height:26px;padding:0;flex:none;border:1px solid #0006}
+.ef-records button.ef-land-chip[aria-pressed=true] {outline:2px solid currentColor;outline-offset:2px}
+.ef-land-dot {width:1rem;height:1rem;border-radius:4px;margin-left:auto;flex-shrink:0}
+.ef-land-sample {border-left:7px solid var(--record-ink);background:var(--oh-ui-overlay-strong,#191c21);padding:10px}
+.ef-land-list {max-height:18rem;overflow:auto;scrollbar-width:thin;padding:2px}
+.ef-land-index>.ef-land-list {max-height:clamp(210px,52vh,620px)}
+.ef-land-list button {display:flex;align-items:center;gap:10px;text-align:left;width:100%;margin:4px 0;padding:10px}
+.ef-land-list button>small {margin-left:auto}
+.ef-land-list progress {display:block;width:60px;height:5px}
+.ef-land-list summary {display:list-item}
+.ef-records .ef-land-tile {display:flex;align-items:flex-start;flex-direction:column;text-align:left;gap:5px;padding:12px;height:100%}
+.ef-land-list button[aria-pressed=true],.ef-records .ef-land-tile[aria-pressed=true] {border-color:var(--record-ink);background:var(--ef-selection,#444e5c);box-shadow:inset 3px 0 var(--record-ink)}
+.ef-land-foot {position:sticky;bottom:0;background:var(--record-paper);padding:9px;justify-content:flex-end;z-index:2}
+.ef-land-plot {background:var(--oh-ui-overlay-strong,#191c21);border:1px solid var(--record-rule);padding:10px;text-align:center;margin:0;font-size:.8rem}
+.ef-land-plot svg {width:100%;max-height:195px}
+@container worldwright-content (max-width:780px){
+  .ef-land-grid {grid-template-columns:minmax(0,1fr)}
+  .ef-land-grid[data-selected=true]>.ef-land-index,.ef-land-grid[data-selected=false]>.ef-record-empty {display:none}
+  .ef-land-index>.ef-land-list {max-height:none;overflow:visible}
+}
+@container worldwright-content (max-width:440px){
+  .ef-land-fields {grid-template-columns:minmax(0,1fr)}
+  .ef-land-foot {position:static}
+  .ef-land-list button {gap:6px;flex-wrap:wrap}
+  .ef-land-list button>span:not(.ef-land-flag,.ef-land-dot) {flex:1 1 7rem}
+}
+.ef-land-stack button.oh-color-trigger {display:inline-flex;align-items:stretch;width:42px;height:36px;padding:4px;flex:none}
+.ef-land-stack .oh-color-trigger-swatch {display:block;flex:1}
+@container worldwright-content (max-width:620px){
+  .oh-cheats-country-tabs {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
+  .oh-cheats-country-tabs button {min-width:0;white-space:normal}
+}

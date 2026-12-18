@@ -22,13 +22,13 @@ const indexOf = (part) => /^(0|[1-9][0-9]*)$/.test(part) ? Number(part) : -1;
 
 export const GAME_MASTER_EDIT_TOOL = Object.freeze({
   name: "submit_game_master_preview_edits",
-  description: "Submit only changes to the existing, un-applied Game Master preview; the game preserves all unmentioned operations.",
+  description: "Edit the pending preview. Replace /summary and change at least one requested field. Preserve all unmentioned operations.",
   schema: {
     type: "object",
     properties: {
       edits: {
         type: "array",
-        minItems: 1,
+        minItems: 2,
         maxItems: MAX_EDITS,
         items: {
           type: "object",
@@ -160,6 +160,87 @@ export const applyGameMasterPreviewEdits = (transaction, response) => {
     }
     patchAt(next, parts, edit);
   }
-  if (JSON.stringify(next) === JSON.stringify(transaction)) throw new Error("GM edits did not change the preview.");
+  if (JSON.stringify({ ...next, summary: transaction.summary }) === JSON.stringify(transaction)) throw new Error("GM edits did not change the preview.");
   return next;
 };
+
+// Offer only bounded, already present targets. Each choice builds the same
+// restricted patch format as a free-text revision, never a world write.
+export function gmEditTargets(transaction) {
+  const targets = [];
+  for (const [i, event] of (transaction?.events ?? []).entries()) {
+    for (const field of ["title", "description"]) {
+      if (typeof event[field] === "string") targets.push({
+        path: "/events/" + i + "/" + field, value: event[field], kind: field,
+        label: "Event " + (i + 1) + (field === "title" ? " · Title" : " · Description"),
+      });
+    }
+    for (const [j, op] of (event.impacts?.unitOps ?? []).entries()) {
+      if (op.op !== "move" || !op.unitId) continue;
+      targets.push({ path: "/events/" + i + "/impacts/unitOps/" + j, kind: "move", value: op,
+        label: "Event " + (i + 1) + " · Move " + op.unitId + " · Order " + (j + 1) });
+    }
+  }
+  return targets;
+}
+
+export function gmLocalEdit(transaction, path, input) {
+  const target = gmEditTargets(transaction).find(item => item.path === path);
+  if (!target) throw new Error("Select an existing field in this preview.");
+  const replace = (key, value) => ({ op: "replace", path: key, valueJson: JSON.stringify(value) });
+  let value;
+  let description;
+  if (target.kind === "move") {
+    const { lng, lat } = input ?? {};
+    if (!Number.isFinite(lng) || Math.abs(lng) > 180 || !Number.isFinite(lat) || Math.abs(lat) > 90) {
+      throw new Error("Choose a destination on the map.");
+    }
+    value = { ...target.value, toLng: lng, toLat: lat };
+    delete value.at;
+    delete value.regionId;
+    description = target.label + " to " + lat + ", " + lng;
+  } else {
+    value = typeof input === "string" ? input.trim() : "";
+    if (!value) throw new Error("Enter the revised text.");
+    description = target.label + " updated";
+  }
+  // Old prose may describe a different destination or title. Do not
+  // present it as a new account of the operation.
+  return { edits: [replace(path, value), replace("/summary", description + ". Review all changes below.")] };
+}
+
+// Some JSON-only providers use standard JSON Patch "value" or encode the
+// edits array itself. Accept only unambiguous representations. Do not repair
+// broken JSON strings or discard unknown properties. The strict patch and
+// native transaction validators still run after this wire conversion.
+export function decodeGmPreviewEdits(answer) {
+  if (!isRecord(answer) || Object.keys(answer).length !== 1 || !own(answer, "edits")) return answer;
+  let edits = answer.edits;
+  if (typeof edits === "string") {
+    try { edits = JSON.parse(edits); } catch { return answer; }
+  }
+  if (!Array.isArray(edits) || edits.length > MAX_EDITS) return answer;
+  return { edits: edits.map(edit => {
+    if (!isRecord(edit)) return edit;
+    if (own(edit, "valueJson")) {
+      // Some providers send literal prose for the text-only summary alongside
+      // correctly encoded patches. Never reinterpret JSON or operation values.
+      if (edit.path === "/summary" && edit.op === "replace" && typeof edit.valueJson === "string"
+        && /^(?!(?:null|true|false)\b)\p{L}/u.test(edit.valueJson.trimStart())) {
+        return { ...edit, valueJson: JSON.stringify(edit.valueJson) };
+      }
+      return edit;
+    }
+    if (edit.op === "remove" && !own(edit, "value")) return { ...edit, valueJson: "" };
+    if (!own(edit, "value") || !["replace", "add"].includes(edit.op)) return edit;
+    const { value, ...rest } = edit;
+    return { ...rest, valueJson: JSON.stringify(value) };
+  }) };
+}
+
+export function gmReviewedChanges(preview, records) {
+  if (!preview?.id || !preview.transaction || !Array.isArray(records)) return null;
+  const receipt = records.find(row => row?.transactionId === preview.id && row.status === "applied"
+    && row.source === "gm-console" && JSON.stringify(row.transaction) === JSON.stringify(preview.transaction));
+  return receipt ? { ...receipt, auditId: receipt.id, applied: true } : null;
+}

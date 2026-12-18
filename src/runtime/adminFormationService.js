@@ -1,4 +1,5 @@
 /*! erafield campaign-fenced administrative formation review and apply. AGPL-3.0-or-later. */
+import { formationNeedsMap,prepareFormationChanges } from "./formationChanges.js";
 import { PRIVATE_BUILD } from "./privateBuild.js";
 import { JSON_URLS,readJson } from "./assets.js";
 import { getLibraryState } from "./library.js";
@@ -19,6 +20,7 @@ export function createAdminFormationService({
   allowed=()=>PRIVATE_BUILD,shared=isSharedMultiplayerSession,readOnly=unitAdminReadOnly,
   viewKey=unitAdminContextKey,busy=isSimulationBusy,begin=beginSimulation,end=endSimulation,
   library=getLibraryState,endpoints=JSON_URLS,gameRead=readGameData,worldRead=readWorldState,
+  actionsRead=url=>readJson(url,{force:true}),
   mapRead=url=>readJson(url,{force:true,cache:false}),mutate=mutateWorldState,
   unseen=world=>unseenEvents.unseenFor(world),wars=activeWars,
   makeId=()=>"unit-admin-"+globalThis.crypto.randomUUID(),now=()=>new Date().toISOString(),
@@ -83,9 +85,51 @@ export function createAdminFormationService({
       return {unit,receipt};
     }finally{end();}
   };
-  return {load,review,apply};
+  const planChange=async(context,draft,world,id,at)=>{
+    assertRevealed(world);
+    const [actions,geo]=await Promise.all([actionsRead(endpoints.actions),formationNeedsMap(draft)?mapRead(context.mapUrl):null]);
+    const game=await assertContext(context);
+    const rows=geo?adminFormationMap(geo,world):[];
+    return prepareFormationChanges({world,game,actions,rows,wars:wars(),draft,id,at});
+  };
+  const reviewChange=async(view,input)=>{
+    assertIdle();
+    const draft=structuredClone(input);
+    const campaign=library()?.activeGameId,gameUrl=endpoints.game,mapUrl=endpoints.regionsGeojson;
+    if(!view||view!==viewKey()||!campaign||!gameUrl||!mapUrl)throw stale();
+    const game=await gameRead({force:true,strict:true});
+    const context={view,gameUrl,mapUrl,writeOptions:playerWriteOptions(game,campaign)};
+    await assertContext(context);
+    const world=await worldRead({force:true,strict:true}),id=makeId(),at=now();
+    const {changes,receipt}=await planChange(context,draft,world,id,at);
+    assertIdle();
+    return {context,draft,id,at,changes,receipt};
+  };
+  const applyChange=async input=>{
+    assertIdle();
+    const {context,draft,id,at,changes,receipt}=structuredClone(input);
+    if(!context||!changes?.length||!receipt||receipt.id!==id)throw stale();
+    begin();
+    try{
+      await assertContext(context);
+      const saved=await mutate(async world=>{
+        const plan=await planChange(context,draft,world,id,at);
+        if(!equal(plan.changes,changes)||!equal(plan.receipt,receipt))throw stale();
+        return plan.world;
+      },{strictRead:true,...context.writeOptions});
+      if(!saved||!equal(saved.gmChanges.find(c=>c.id===id),receipt)||changes.some(c=>
+        !equal(saved.units.filter(u=>u.id===c.before.id),c.after?[c.after]:[])||
+        !equal(saved.pendingUnitOrders.filter(o=>o.unitId===c.before.id),c.afterOrder?[c.afterOrder]:[])))
+        throw Error("Formation changes unconfirmed. Reload the registry before retrying.");
+      return receipt;
+    }finally{end();}
+  };
+  return {load,review,apply,reviewChange,applyChange};
 }
 const native=createAdminFormationService();
 export const loadAdminFormationContext=native.load;
 export const reviewAdminFormation=native.review;
 export const applyAdminFormation=native.apply;
+
+export const reviewFormationChange=native.reviewChange;
+export const applyFormationChange=native.applyChange;

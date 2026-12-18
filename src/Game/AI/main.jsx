@@ -483,14 +483,13 @@ function extractAnthropicToolInput(data, tool) {
     return block?.input && typeof block.input === "object" ? block.input : null;
 }
 
-function getGeminiUrl(model, apiKey) {
-    return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${apiKey}`;
-}
-
-// The same call as an event stream. Used for the advisor (tokens to the UI) and
-// for tool calls (keep-alive) — see the streaming comment in callGemini.
-function getGeminiStreamUrl(model, apiKey) {
-    return getGeminiUrl(model, apiKey).replace(":generateContent?", ":streamGenerateContent?alt=sse&");
+// Gemini uses SSE for tool calls and for replies streamed to the advisor.
+// The desktop relay takes the key in an upstream header, never in the target URL.
+const desktopGemini = [true, "1"].includes(import.meta.env.VITE_ERAFIELD_PRIVATE_DESKTOP);
+function getGeminiUrl(model, apiKey, stream) {
+    const action = stream ? "streamGenerateContent?alt=sse" : "generateContent";
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${action}`;
+    return desktopGemini ? url : `${url}${stream ? "&" : "?"}key=${encodeURIComponent(apiKey)}`;
 }
 
 // How a Gemini task's answer is asked for (as a function call, as streamed JSON
@@ -671,7 +670,7 @@ const directFetch = (url, { method = "POST", headers = {}, payload, signal } = {
 // trigger the relay fallback.
 async function providerFetch(url, options = {}) {
     const origin = endpointOrigin(url);
-    const send = (route, request) => observeProviderTransport(route, request, options.onTransport, {streamRequested: options.payload?.stream === true});
+    const send = (route, request) => observeProviderTransport(route, request, options.onTransport, {streamRequested: options.streamRequested ?? (options.payload?.stream === true)});
 
     // The independent desktop uses one native relay for compatible providers.
     // Do not try a direct request first: a browser retry could bypass the
@@ -1194,6 +1193,23 @@ async function callGemini(systemPrompt, history, {
     const samplingConfig = temperatureBody(taskKey);
     const paced = isGeminiPoliticalPacedTask(taskKey);
 
+    // Keep retries and quota admission with the Gemini caller. A desktop request
+    // must use the same guarded local route as the other configured providers.
+    const sendGemini = (url, init, observer = onTransport) => {
+        const streamRequested = url.includes(":streamGenerateContent?");
+        if (!desktopGemini) {
+            return observeProviderTransport("direct", () => fetch(url, init), observer, { streamRequested });
+        }
+        return providerFetch(url, {
+            method: init.method,
+            headers: { ...init.headers, "x-goog-api-key": apiKey },
+            payload: JSON.parse(init.body),
+            signal: init.signal,
+            onTransport: observer,
+            streamRequested,
+        });
+    };
+
     // Sorted once for every retryable status either path below can see, so the
     // Fallback list and the retry count agree (shouldRetryProviderFailure).
     // Chat waits less for a busy model than a turn does: a player is watching.
@@ -1233,7 +1249,7 @@ async function callGemini(systemPrompt, history, {
     // caps this reply at the requested budget — the buffered jump path below
     // deliberately sends NO cap so long simulations are never truncated.
     if (onChunk && !tool) {
-        const streamUrl = getGeminiStreamUrl(model, apiKey);
+        const streamUrl = getGeminiUrl(model, apiKey, true);
         // A busy or Rate limited status is retried as the Fallback list's rule
         // says (one retry when there is somewhere to fall back to). An
         // overloaded error INSIDE the stream arrives as an HTTP 200, never
@@ -1242,7 +1258,7 @@ async function callGemini(systemPrompt, history, {
         let chatToolsRefused = false;
         for (let pass = 1; ; pass += 1) {
             const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
-            const response = await fetch(streamUrl, {
+            const response = await sendGemini(streamUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -1315,16 +1331,16 @@ async function callGemini(systemPrompt, history, {
     try {
         return await askGeminiAnswer({
             fetch: async (url, init) => {
-                if (!pacing) return fetch(url, init);
+                if (!pacing) return sendGemini(url, init);
                 return pacing.request({signal,deadline,beforeSend:politicalWorldBeforeProviderRequest,
                     onWait: row => onTransport?.({stage:"quota-wait",...row})},sentAt=>{
                     onSend?.();
-                    return observeProviderTransport("direct",()=>fetch(url,init),event=>onTransport?.({
+                    return sendGemini(url, init, event => onTransport?.({
                         ...event,...(event?.stage==="send"?{sentAt}:{})
-                    }),{streamRequested:Boolean(tool)});
+                    }));
                 });
             },
-            url: (stream) => (stream ? getGeminiStreamUrl(model, apiKey) : getGeminiUrl(model, apiKey)),
+            url: (stream) => getGeminiUrl(model, apiKey, stream),
             retryOrFail: (response, attempt) => retryOrFail(response, attempt),
             // A quota error inside an HTTP 200 stream is still a quota error.
             retryStreamQuota: pacing ? async (error,attempt) => {

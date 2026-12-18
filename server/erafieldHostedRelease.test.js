@@ -36,6 +36,16 @@ test("the signer accepts one exact document from an authenticated beta job and r
   return msg+"."+sign("sha256",Buffer.from(msg),privateKey).toString("base64url");
  }
  await authorize(jwt(),bytes,k,1000);
+ // Exercise the same admission digest as the reviewed desktop plan. The
+ // separately deployed signer deliberately keeps its own independent pin.
+ const approved=workshopPlan({image:[],archiveInventory:[]}).admissionSha256;
+ const checkPlan=async admissionSha256=>{
+  const plan=Buffer.from(JSON.stringify({schema:"erafield-windows-build/2",admissionSha256,
+   identity:{channel:"beta",platform:"desktop",sourceState:"clean",sourceCommit:sha,build:claims.run_id,gameVersion:"0.1.7"}}));
+  await authorize(jwt({aud:"erafield-beta:"+hash(plan)}),plan,k,1000);
+ };
+ await checkPlan(approved);
+ await assert.rejects(checkPlan(hash("unreviewed admission")),e=>e.check==="admission");
  for(const key of Object.keys(claims))await assert.rejects(authorize(jwt({[key]:"invalid"}),bytes,k,1000),key);
  await assert.rejects(authorize(jwt(),bytes,k,1300));
  await assert.rejects(authorize(jwt(),Buffer.concat([bytes,Buffer.from("\n")]),k,1000));

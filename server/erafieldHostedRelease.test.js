@@ -9,7 +9,8 @@ import {waitForDesktop} from "../scripts/desktop/launch.mjs";
 import {hostedCscHash,hostedCompilerPath,provisionCompiler,checkHostedCompiler} from "../scripts/desktop/compiler.mjs";
 import worker,{authorize} from "../tools/beta-signing/worker.mjs";
 import {signMetadata} from "../scripts/desktop/sign.mjs";
-import {gate,checkProduct,hash,game} from "../scripts/desktop/policy.mjs";
+import {review,gate,checkProduct,hash,game} from "../scripts/desktop/policy.mjs";
+import {workshopPlan,workshopPins,closureSha256} from "../scripts/desktop/workshop-pins.mjs";
 const ref="refs/heads/beta",sha="b".repeat(40);
 const workflow=game+"/.github/workflows/erafield-beta-release.yml@"+ref;
 const bytes=Buffer.from(JSON.stringify({schema:"erafield-desktop/1",channel:"beta",version:"0.1.4",repository:game,commit:sha,
@@ -172,4 +173,41 @@ test("desktop verification requires two matching responses from a live launch an
  await assert.rejects(launch([...Array(100).fill(null),html]),/no response/);
  let live=true;
  await assert.rejects(launch([html,html],()=>{if(live){live=false;return null;}return "exit 1";}),/exit 1/);
+});
+
+test("Workshop source bytes and inventory match the private desktop pins",()=>{
+ const file=new URL("../community-services/trusted-runtime-closure.json",import.meta.url);
+ const source=fs.readFileSync(file),closure=JSON.parse(source);
+ assert.equal(hash(source),closureSha256);
+ assert.equal(hash(JSON.stringify(closure.rows.map(({stagedTo,...row})=>row))),closure.sourceClosureInventory);
+ const runtime="resources/erafield-connected-admission/trusted-runtime-stage/";
+ for(const row of closure.rows.filter(x=>x.source==="service")){
+  const b=fs.readFileSync(new URL(row.path,file));
+  assert.equal(b.length,row.bytes,row.path);
+  assert.equal(hash(b),row.sha256,row.path);
+  const pin=workshopPins.find(p=>p.path===runtime+row.path);
+  if(pin)assert.deepEqual(pin,{path:runtime+row.path,bytes:b.length,sha256:hash(b)});
+ }
+});
+
+test("plan review rejects stale Workshop runtime, launch and admission bytes",()=>{
+ const launch="electron/erafield-connected-launch.json";
+ const old=path=>({path,bytes:16,sha256:hash("old "+path)});
+ const base={image:[old("resources/app.asar"),...workshopPins.filter(p=>p.path!==launch).map(p=>old(p.path))],
+  admissionSha256:hash("old admission"),archiveInventory:[old(launch)],evidence:{runtimeSha256:sha,geographyRightsSha256:sha}};
+ const state={windows:[{id:1},{id:2}]};
+ const expected={commit:sha,build:"321",version:"0.1.7",tree:sha};
+ const pinned=workshopPlan(base),encode=x=>Buffer.from(JSON.stringify(x,null,2)+"\n");
+ const p={...pinned,schema:"erafield-windows-build/2",identity:{schemaVersion:1,gameVersion:expected.version,channel:"beta",stage:"beta",platform:"desktop",
+  build:expected.build,sourceState:"clean",sourceCommit:sha,baseCommit:sha},sourceTree:sha,cscSha256:hostedCscHash,
+  predecessor:state.windows[0],additionalPredecessors:state.windows.slice(1),
+  evidence:{...base.evidence,packagingReviewSha256:hash(encode(pinned.archiveInventory)),profileCompatibilitySha256:hash(encode(state.windows))}};
+ const accept=candidate=>review(encode(candidate),base,state,expected);
+ assert.doesNotThrow(()=>accept(p));
+ assert.throws(()=>accept({...p,admissionSha256:base.admissionSha256}));
+ for(const row of p.image.slice(1)){
+  assert.throws(()=>accept({...p,image:p.image.map(x=>x===row?old(x.path):x)}),row.path);
+ }
+ assert.throws(()=>accept({...p,archiveInventory:base.archiveInventory,
+  evidence:{...p.evidence,packagingReviewSha256:hash(encode(base.archiveInventory))}}));
 });

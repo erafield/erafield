@@ -11,7 +11,7 @@ const core=[
  "src/runtime/nationalTreasuryTurn.test.js","src/Game/AI/turnOrdering.test.js",
  "src/Game/AI/orderOutcomes.test.js","src/Game/GameUI/overdueOrders.test.js",
  "src/Game/AI/playerTurnFailures.test.js","src/Game/AI/heldTurnReplay.test.js",
- "src/Game/Map/unitsController.turnLock.test.js"
+ "src/Game/Map/unitsController.turnLock.test.js","src/Game/GameUI/libraryLandingUx.test.js"
 ];
 // Source-only runners do not have licensed, untracked geography. Run these
 // integration contracts separately on the provisioned packaging checkout.

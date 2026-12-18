@@ -12,8 +12,10 @@ export async function normalizeWorkshopCover(bytes){
  try{
   const image=sharp(bytes,{limitInputPixels:8_000_000,failOn:'error',animated:false,sequentialRead:true});
   const m=await image.metadata();if(!['png','jpeg','webp'].includes(m.format)||!m.width||!m.height||m.width*m.height>8_000_000||(m.pages??1)!==1)return null;
-  for(const [width,quality] of [[640,82],[480,72],[320,65]]){
-   const {data,info}=await image.clone().autoOrient().resize({width,height:480,fit:'inside',withoutEnlargement:true}).flatten({background:'#142629'}).jpeg({quality,mozjpeg:true}).toBuffer({resolveWithObject:true});
+  // Try a high-fidelity full-size encode first. Protect type and flag edges
+  // from chroma bleed, then step quality down before reducing dimensions.
+  for(const [width,quality,chromaSubsampling] of [[640,93,"4:4:4"],[640,88,"4:2:0"],[640,82,"4:2:0"],[640,76,"4:2:0"],[560,78,"4:2:0"],[480,72,"4:2:0"],[320,65,"4:2:0"]]){
+   const {data,info}=await image.clone().autoOrient().resize({width,height:480,fit:'inside',withoutEnlargement:true}).flatten({background:'#142629'}).jpeg({quality,chromaSubsampling,mozjpeg:true}).toBuffer({resolveWithObject:true});
    if(data.length<=COVER_LIMIT&&info.width>0&&info.height>0)return Object.freeze({mediaType:'image/jpeg',sha256:sha(data),width:info.width,height:info.height,base64:data.toString('base64')});
   }
  }catch{/* malformed or unsupported artwork is not a new scenario admission gate */}

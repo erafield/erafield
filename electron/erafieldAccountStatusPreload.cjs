@@ -3,6 +3,11 @@
 const {contextBridge,ipcRenderer}=require("electron");
 const verifyChannel="erafield:account-status:verify",changedChannel="erafield:account-status:changed";
 if(process.isMainFrame){
+ if(Array.isArray(process.argv)&&process.argv.includes("--erafield-desktop-updates")){
+  contextBridge.exposeInMainWorld("erafieldDesktopUpdates",Object.freeze({
+   check:()=>ipcRenderer.invoke("erafield:desktop:check-updates")
+  }));
+ }
  let active=null;
  contextBridge.exposeInMainWorld("erafieldAccountStatus",Object.freeze({
   verify:()=>ipcRenderer.invoke(verifyChannel),

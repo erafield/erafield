@@ -1,8 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {createOrdinaryWorkshopHost,serveOrdinaryWorkshop} from './erafieldOrdinaryWorkshopLane.mjs';
+import {createOrdinaryWorkshopHost,serveOrdinaryWorkshop,installVerifiedWorkshopFile} from './erafieldOrdinaryWorkshopLane.mjs';
 const owner=randomUUID(),id=randomUUID(),epoch='a'.repeat(32);
+test('only a completed transfer and install in one verified account can acknowledge a download',async()=>{
+ const selected={phase:'verified',account:{accountId:owner,emailVerified:true,profileComplete:true}};
+ const target={scenarioId:randomUUID(),versionId:randomUUID()},calls=[];
+ const deps={getAccountState:()=>selected,active:()=>true,
+  fetchFile:async()=>({phase:'verified_bytes',bytes:Buffer.from('fixture')}),
+  install:async()=>({replayed:false,localScenarioId:'local-only'}),
+  acknowledge:async action=>{calls.push(action);throw Error('offline');}};
+ const run=overrides=>installVerifiedWorkshopFile(target,{...deps,...overrides});
+ assert.equal((await run({fetchFile:async()=>({phase:'unavailable'})})).phase,'unavailable');
+ assert.equal((await run({install:async()=>{throw Error('invalid archive');}})).phase,'outcome_unknown');
+ for(const getAccountState of [()=>({phase:'signed_out'}),()=>({...selected}),()=>null]){
+  assert.equal((await run({getAccountState})).phase,'installed');
+ }
+ assert.equal((await run({active:()=>false})).phase,'installed');
+ assert.deepEqual(calls,[]);
+ assert.deepEqual(await run({}),{phase:'installed',replayed:false,localScenarioId:'local-only'});
+ assert.equal((await run({install:async()=>({replayed:true})})).replayed,true);
+ assert.equal(calls.length,2);
+ assert.notEqual(calls[0].requestId,calls[1].requestId);
+ assert.notEqual(calls[0].proof,calls[1].proof);
+ for(const action of calls){
+  assert.deepEqual(Object.keys(action).sort(),['operation','proof','requestId','scenarioId','versionId']);
+  assert.equal(action.operation,'download');assert.equal(action.scenarioId,target.scenarioId);
+  assert.equal(action.versionId,target.versionId);assert.match(action.proof,/^[a-f0-9]{64}$/);
+ }
+});
 const trace=[{stage:'transport_entered',status:null,code:null},{stage:'response_accepted',status:404,code:'NOT_FOUND'}];
 function setup(t,{result={phase:'not_found',trace},state={phase:'verified',account:{accountId:owner}},operations=[{requestId:id,phase:'outcome_unknown',terminal:false}],hold=null}={}){
  let current=state;const calls=[];const fence=()=>true;

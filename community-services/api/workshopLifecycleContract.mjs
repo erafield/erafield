@@ -21,6 +21,7 @@ const fields=Object.freeze({
  editListing:['requestId','scenarioId','versionId','visibilityRevision','metadataRevision','title','description','categories','tags','coverMode','coverBase64','rightsAcknowledged'],
  state:['scenarioId','versionId'],
  rate:['scenarioId','versionId','stars'],
+ download:['scenarioId','versionId','requestId','proof'],
  bookmark:['scenarioId','versionId','enabled'],
  removeBookmark:['scenarioId'],
  ownReview:['scenarioId'],
@@ -37,6 +38,7 @@ export function actionInput(v){
  switch(v.operation){
  case 'ownListing':case 'state':ok=target(v);break;
  case 'rate':ok=target(v)&&rating(v.stars);break;
+ case 'download':ok=target(v)&&uuid(v.requestId)&&typeof v.proof==='string'&&v.proof.length===64&&/^[a-f0-9]+$/.test(v.proof);break;
  case 'bookmark':ok=target(v)&&typeof v.enabled==='boolean';break;
  case 'removeBookmark':case 'ownReview':ok=uuid(v.scenarioId);break;
  case 'writeReview':ok=target(v)&&uuid(v.requestId)&&nullableId(v.expectedRevisionId)&&(v.body===null?v.expectedRevisionId!==null:clean(v.body,2000,true));break;
@@ -82,6 +84,7 @@ export function savedScenarioPage(rows,input){
 export function actionProjection(v,input){
  switch(input.operation){
  case 'state':case 'rate':case 'bookmark':return state(v,input);
+ case 'download':check(v===true,invalid);return true;
  case 'removeBookmark':check(v===false,invalid);return {enabled:false};
  case 'ownReview':check(v===null||exact(v,['revisionId','reviewedVersionId','body','moderationHeld'])&&uuid(v.revisionId)&&uuid(v.reviewedVersionId)&&(v.body===null||clean(v.body,2000,true))&&typeof v.moderationHeld==='boolean',invalid);return {review:v};
  case 'writeReview':check(v===input.requestId,invalid);return {revisionId:v};
@@ -95,9 +98,9 @@ export function actionProjection(v,input){
  default:throw Error(invalid);
  }
 }
-export const mutation=v=>['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw','editListing'].includes(v.operation);
+export const mutation=v=>['download','rate','bookmark','removeBookmark','writeReview','reportReview','withdraw','editListing'].includes(v.operation);
 export const knownErrors=Object.freeze({
- SESSION_INVALID:401,SAVED_COLLECTION_NOT_ADMITTED:404,SELF_RATING_DENIED:403,SELF_REVIEW_DENIED:403,SELF_REPORT_DENIED:403,REVIEW_MODERATION_HOLD:403,
+ SELF_DOWNLOAD_SIGNAL_DENIED:403,INVALID_DOWNLOAD:400,SESSION_INVALID:401,SAVED_COLLECTION_NOT_ADMITTED:404,SELF_RATING_DENIED:403,SELF_REVIEW_DENIED:403,SELF_REPORT_DENIED:403,REVIEW_MODERATION_HOLD:403,
  SCENARIO_VERSION_NOT_PUBLIC:404,SCENARIO_NOT_PUBLIC:404,REVIEW_VERSION_UNAVAILABLE:404,REVIEW_NOT_PUBLIC:404,OWN_PUBLICATION_NOT_FOUND:404,REPORT_TARGET_NOT_PUBLIC:404,
  STALE_PUBLICATION_POINTER:409,STALE_REVIEW_HEAD:409,IDEMPOTENCY_CONFLICT:409,REVIEW_ALREADY_REPORTED:409,
  REVIEW_RATE_LIMIT:429,REPORT_RATE_LIMIT:429,INVALID_CATALOGUE_QUERY:400,INVALID_REVIEW_REQUEST:400,INVALID_REVIEW_WITHDRAWAL:400,INVALID_REVIEW_BODY:400,INVALID_WITHDRAWAL:400,INVALID_RATING:400,INVALID_BOOKMARK_STATE:400,INVALID_REPORT_TARGET:400,INVALID_CONTENT_METADATA:400,INVALID_COVER:400

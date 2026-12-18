@@ -57,6 +57,14 @@ export function validPublicCover(v){
  if(v===null)return true;
  return exact(v,["mediaType","sha256","width","height","base64"])&&v.mediaType==="image/jpeg"&&/^[a-f0-9]{64}$/.test(v.sha256)&&int(v.width,1,640)&&int(v.height,1,480)&&typeof v.base64==="string"&&v.base64.length>0&&v.base64.length<=85336&&v.base64.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(v.base64);
 }
+// The same byte and digest checks apply to network and local artwork.
+export async function verifyPublicCover(c){
+ if(!c||!validPublicCover(c))throw invalid();
+ const decoded=atob(c.base64),b=Uint8Array.from(decoded,x=>x.charCodeAt(0));
+ if(btoa(decoded)!==c.base64||b.length>64000||b.length<4||b[0]!==255||b[1]!==216||b.at(-2)!==255||b.at(-1)!==217)throw invalid();
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),x=>x.toString(16).padStart(2,"0")).join("");
+ if(digest!==c.sha256)throw invalid();
+}
 export function projectPublicCatalogue(value,target){
  if(!value||value.schemaVersion!==1)throw invalid();
  if(target.path==="/v1/workshop/covers"){
@@ -90,7 +98,7 @@ export async function readPublicCatalogueResponse(response,url,target){
  }finally{reader.releaseLock();}
  const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.byteLength;}
  const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
- if(response.status===200){const projected=projectPublicCatalogue(value,target);const covers=target.path==="/v1/workshop/covers"?projected.items.map(x=>x.cover):target.path==="/v1/workshop/cover"?[projected.cover]:[];for(const c of covers.filter(Boolean)){const decoded=atob(c.base64),b=Uint8Array.from(decoded,x=>x.charCodeAt(0));if(btoa(decoded)!==c.base64||b.length>64000||b.length<4||b[0]!==255||b[1]!==216||b.at(-2)!==255||b.at(-1)!==217)throw invalid();const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),x=>x.toString(16).padStart(2,"0")).join("");if(digest!==c.sha256)throw invalid();}return projected;}
+ if(response.status===200){const projected=projectPublicCatalogue(value,target);const covers=target.path==="/v1/workshop/covers"?projected.items.map(x=>x.cover):target.path==="/v1/workshop/cover"?[projected.cover]:[];for(const c of covers.filter(Boolean))await verifyPublicCover(c);return projected;}
  if(response.status===503&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="COMMUNITY_UNAVAILABLE")throw Object.assign(Error("COMMUNITY_UNAVAILABLE"),{code:"COMMUNITY_UNAVAILABLE"});
  if(response.status===404&&["/v1/workshop/creator","/v1/workshop/cover"].includes(target.path)&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="SCENARIO_VERSION_NOT_PUBLIC")throw Object.assign(Error("SCENARIO_VERSION_NOT_PUBLIC"),{code:"SCENARIO_VERSION_NOT_PUBLIC"});
  throw invalid();

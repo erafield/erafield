@@ -154,6 +154,7 @@ try {
 // scenario editors, one list. Suggestions only: labels rasterize from the
 // player's own fonts, so any installed family works.
 export const LABEL_FONT_SUGGESTIONS = Object.freeze([
+    "Crimson Text", "Montserrat",
     "Georgia", "Times New Roman", "Garamond", "Palatino Linotype", "Impact",
     "Arial Black", "Arial", "Trebuchet MS", "Verdana", "Courier New", "Comic Sans MS",
 ]);

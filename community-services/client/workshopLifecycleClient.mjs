@@ -80,7 +80,7 @@ export function createWorkshopLifecycleClient({getSession,request,getAccountStat
  return Object.freeze({invalidate,
   action(v){
    let input;try{input=actionInput(v);}catch{return Promise.resolve(result('invalid_input'));}
-   if(['ownListing','editListing'].includes(input.operation)&&!ordinaryWorkshop)return Promise.resolve(result('invalid_input'));
+   if(['download','ownListing','editListing'].includes(input.operation)&&!ordinaryWorkshop)return Promise.resolve(result('invalid_input'));
    if(input.operation==='savedScenarios'&&!savedScenarios)return Promise.resolve(result('rejected',{code:'SAVED_COLLECTION_NOT_ADMITTED'}));
    return run({path:actionPath,input,guest:false,mut:mutation(input),project:actionResult});
   },

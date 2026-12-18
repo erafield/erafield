@@ -54,7 +54,10 @@ test("games and scenarios expose search, filters and in-place sorting", () => {
 
 test("private atlas artwork preserves the complete authored image and campaign deletion is confirmed",()=>{
   const cover=fs.readFileSync(new URL("./AtlasCover.jsx",import.meta.url),"utf8");assert.match(cover,/objectFit:"contain"/);assert.doesNotMatch(cover,/objectFit:"cover"/);
-  assert.match(source,/if \(isBusy \|\| !game\?\.canDelete \|\| game\.standIn \|\| !window\.confirm\(gameDeleteQuestion\(game\.name\)\)\) return;/);
+  assert.match(source,/if \(isBusy \|\| !game\?\.canDelete \|\| game\.standIn\) return;\s*if \(PRIVATE_BUILD\) \{ setSelection\(\{kind:"games",single:true,records:\[game\]\}\); return; \}\s*if \(!window\.confirm\(gameDeleteQuestion\(game\.name\)\)\) return;/);
+  const review=fs.readFileSync(new URL("./LibrarySelection.jsx",import.meta.url),"utf8");
+  assert.match(review,/if\(!review \|\| running\.current \|\| !chosen\.length/);
+  assert.match(review,/review && e\.target===confirm\.current/);
   assert.match(source,/setGameInspectId\(current=>current===game\.id\?null:current\)/);
 });
 
@@ -231,7 +234,9 @@ test("STATS8 desktop menu uses balanced themed page tiles and compact utilities"
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   const css = fs.readFileSync(new URL("./mainMenuV2.css", import.meta.url), "utf8");
   // Utilities retain compact labelled rows; page navigation uses themed tiles.
-  assert.match(rail, /borderRadius: "7px",/);
+  assert.match(rail, /borderRadius: "var\(--ef-native-control, 7px\)",/);
+  const foundations = fs.readFileSync(new URL("../../erafieldFoundations.css", import.meta.url), "utf8");
+  assert.match(foundations, /:root\[data-ef-private\]\s*\{[^}]*--ef-native-control:\s*var\(--ef-radius-control\);/);
   assert.match(rail, /flexDirection: "row",/);
   assert.match(rail, /minHeight: "2\.6rem",/);
   assert.match(rail, /width: "100%",/);

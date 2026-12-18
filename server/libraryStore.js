@@ -927,6 +927,7 @@ const readScenarioMeta = (scenarioId) => {
     // Its own text in other languages (scenarioLanguages.js). Only there while
     // it has a pack; never in a listing (buildScenarioCatalogEntry).
     ...scenarioLanguagesField(raw?.languages),
+    ...(raw?.workshopEdited===true && scenarioId.startsWith("workshop-") ? {workshopEdited:true} : {}),
     name,
     playCount: normalizePlayCount(raw?.playCount),
     subtitle,
@@ -1006,6 +1007,9 @@ const writeScenarioMeta = (scenarioId, updates, { touch = true } = {}) => {
   delete next.languageCodes;
   Object.assign(next, scenarioLanguagesField(updates?.languages !== undefined ? updates.languages : current.languages));
 
+  if (touch && !qaScenarioStage && !current.workshopEdited && workshopDisplayInfo(scenarioId).workshopRevision) {
+    next.workshopEdited=true;
+  }
   writeJsonFile(getScenarioMetaPath(scenarioId), next);
   // A track this scenario named and no longer does may be nobody's now.
   if (musicTracksDropped(current.music, next.music)) sweepKeptMusic();
@@ -1744,13 +1748,19 @@ const ensureGameStore = () => {
 };
 
 const getScenarioAssetStatus = (scenarioId) => {
-  const status = {};
-
-  for (const [assetKey] of Object.entries(UPLOADABLE_SCENARIO_ASSET_FILES)) {
-    status[assetKey] = fs.existsSync(getScenarioUploadPath(scenarioId, assetKey));
-  }
-
-  return status;
+  // A library card needs presence only. Read the directory once instead of
+  // probing every optional asset, most of which are normally absent.
+  const directory = getScenarioDirectory(scenarioId);
+  let entries;
+  const key = name => process.platform === "win32" ? name.toLowerCase() : name;
+  try { entries = new Map(fs.readdirSync(directory, {withFileTypes:true}).map(d => [key(d.name),d])); }
+  catch { /* Missing or inaccessible parent, keep the individual path checks. */ }
+  return Object.fromEntries(Object.entries(UPLOADABLE_SCENARIO_ASSET_FILES).map(([asset,file]) => {
+    const entry = entries?.get(key(file));
+    const present = !entries || entry?.isSymbolicLink() || path.basename(file) !== file
+      ? fs.existsSync(path.join(directory,file)) : Boolean(entry);
+    return [asset,present];
+  }));
 };
 
 const getGameAssetStatus = (gameId) => {
@@ -1786,10 +1796,11 @@ const resolveOrderedIds = (manifestOrder, rootDir, defaultId) => {
   : [];
 
   const known = new Set(manifestOrder ?? []);
+  const present = new Set(dirs);
   const ordered = [];
 
   for (const entry of manifestOrder ?? []) {
-    if (dirs.includes(entry)) {
+    if (present.has(entry)) {
       ordered.push(entry);
     }
   }
@@ -2061,6 +2072,22 @@ const getScenarioSummary = (scenarioId) => {
   return scenario;
 };
 
+// Display only. The import marker is never a grant of rights or evidence
+// that the installed revision still matches the remote catalogue.
+function workshopDisplayInfo(id) {
+  if(!id.startsWith("workshop-") || !qaCommunityUuid(id.slice(9)))return {};
+  try {
+    const root=getScenarioDirectory(id),dir=path.join(root,"storage");
+    connectedReadDir(root);
+    connectedReadDir(dir);
+    const file=path.join(dir,"erafield-workshop-file.json");
+    const marker=connectedJson(file,65536);
+    if(marker.schema!=="erafield-native-workshop-file/1" || marker.localScenarioId!==id ||
+       !qaCommunityUuid(marker.versionId) || !qaCommunityUuid(marker.scenarioId) || !qaCommunityDigest(marker.sha256))return {};
+    return {workshopRevision:marker.versionId.slice(0,8)};
+  } catch {return {};}
+}
+
 // A scenario as the library describes it, whether it is in the catalog
 // (buildScenarioCatalog) or only named by a game (getGameScenarioSummary,
 // buildGameCatalog): one shape, built here and nowhere else.
@@ -2077,6 +2104,7 @@ const buildScenarioCatalogEntry = (scenarioId, { gameCount = 0, canDelete = true
   const cacheToken = missing ? `${scenarioId}-missing` : `${scenarioId}-${meta.updatedAt}`;
   return {
     ...meta,
+    ...workshopDisplayInfo(scenarioId),
     assetStatus,
     cacheToken,
     startDate,
@@ -2201,7 +2229,18 @@ const setSelectedScenario = (scenarioId) => {
     (entry) => entry !== scenarioId,
   );
   manifest.order.unshift(scenarioId);
+  // Only selection and order changed. Restore the already validated summaries
+  // after the atomic manifest write if membership is identical. File changes
+  // through the store invalidate the original cache before we reach here.
+  const previous = scenarioCatalogCache;
   saveScenarioManifest(manifest);
+  if (previous && previous.scenarios.length === manifest.order.length) {
+    const byId = new Map(previous.scenarios.map(record => [record.id,record]));
+    const ordered = manifest.order.map(id => byId.get(id));
+    if (ordered.every(Boolean) && new Set(manifest.order).size === ordered.length) {
+      scenarioCatalogCache = {selectedScenarioId:scenarioId, activeScenarioId:scenarioId, scenarios:ordered};
+    }
+  }
   return getLibraryCatalog();
 };
 

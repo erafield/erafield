@@ -2,6 +2,7 @@
    protected authoring screens or canonical map/party colours. The existing
    theme owner supplies overrides; no second preference or storage system. */
 @import "./assets/fonts/crimson-text.css";
+@import "./assets/fonts/montserrat.css";
 
 :root {
   --ef-bg: var(--oh-ui-bg, #101D20);
@@ -85,7 +86,7 @@
   display: inline-flex; align-items: center; justify-content: center;
   gap: var(--ef-space-2); min-height: var(--ef-control-height);
   min-width: 0; padding: 6px 12px; border: 1px solid var(--ef-border-strong);
-  border-radius: var(--ef-radius); background: var(--ef-surface);
+  border-radius: var(--ef-native-control, var(--ef-radius)); background: var(--ef-surface);
   color: var(--ef-text); font: 600 13px/1.35 var(--ef-font-ui);
   cursor: pointer; overflow-wrap: anywhere;
   transition: background-color var(--ef-motion), border-color var(--ef-motion);
@@ -217,3 +218,14 @@ button.ef-engraved[aria-pressed=true],button.ef-engraved[aria-expanded=true],.ef
 
 @media (min-width:781px){.ef-engraved-menu{border-right-width:0!important}.ef-engraved-exit{position:relative;}.ef-timeline-strip>.ef-button{align-self:stretch}.ef-timeline-date{align-self:center}}
 [data-ef-control] .oh-tap{border-radius:var(--ef-radius-control)!important}
+/* Inline legacy button radii previously won over the shared controls. Keep
+   round marks, segmented controls, swatches and map handles out of scope. */
+:root[data-ef-private] :is(.oh-main-menu[data-atlas],.ef-session-cluster,.ef-chronicle,.ef-library-selection)
+ :is(button.oh-tap-row,button.ef-button,summary.ef-button,.oh-menu-scenario-more>summary,select,input[type="search"]):not([aria-haspopup="menu"],[role="menuitem"]),
+:root[data-ef-private] :is(.oh-ad-primary,.oh-ad-back,.oh-ad-nav button,.oh-ad-tabs button,.ef-horizon-confirmation button,.ef-horizon-preset) {
+  border-radius:var(--ef-radius-control)!important;
+}
+:root[data-ef-private] .oh-main-menu[data-atlas] :is(.oh-menu-empty,.oh-menu-game-card:not(.oh-menu-campaign-row),.oh-menu-scenario-card,.oh-menu-campaign-list) {
+  border-radius:var(--ef-radius-card)!important;
+}
+:root[data-ef-private] .oh-main-menu[data-atlas] .oh-menu-scenario-more-panel {border-radius:var(--ef-radius-shell)!important;}

@@ -42,16 +42,21 @@ export function createPublicCatalogueController({origin,desktop=false,web=false,
    parsePublicCatalogueTarget(raw);
   }catch{return emit({phase:"unavailable",busy:null,workshop:null,featured:Object.freeze([]),creatorProfile:null,workshopError:"INVALID_CATALOGUE_QUERY"});}
   emit({phase:"loading",busy:"workshop",workshop:null,featured:Object.freeze([]),workshopQuery:q,workshopError:null,featuredError:false,creatorProfile:null,socialError:null});
-  // Catalogue and optional editorial shelf share the hosted capacity with
-  // account and publication operations. Do not start both simultaneously.
-  let results,featured=Object.freeze([]),featuredError=false;
+  let results;
   try{results=await call(raw,signal);}catch{if(!current(mine))return state;return emit({phase:"unavailable",busy:null,workshopError:unavailable,featured:Object.freeze([])});}
   if(!current(mine))return state;
-  if(!q.q&&!q.category){try{featured=(await call("/v1/workshop/featured",signal)).items;}catch{featuredError=true;}}
+  // Only validated listings gate interaction. Visible covers join the first
+  // batch in the shared store. Keep the optional shelf off the critical path.
+  emit({phase:"ready",busy:null,workshop:results.items});
   if(!current(mine))return state;
-  if(coverStore)try{await coverStore.prime([...featured,...results.items],signal);}catch{/* Artwork failure must not block catalogue metadata. */}
-  if(!current(mine))return state;
-  return emit({phase:"ready",busy:null,workshop:results.items,featured,featuredError});
+  if(coverStore)try{await coverStore.prime(results.items,signal);}catch{/* Cards remain usable without artwork. */}
+  if(!current(mine)||q.q||q.category)return state;
+  // Preserve serial catalogue reads. A new search or creator view owns
+  // the next generation even if the previous request ignores cancellation.
+  try{
+   const {items}=await call("/v1/workshop/featured",signal);
+   return current(mine)&&items.length?emit({featured:items}):state;
+  }catch{return current(mine)?emit({featuredError:true}):state;}
  }
  async function loadCreator(scenarioId,versionId){
   if(disposed)return state;

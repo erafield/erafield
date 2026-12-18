@@ -11,7 +11,7 @@ assert.ok(a>0&&b>a);
 const bind=(runtime,remember)=>{
  let preference=remember,writes=0;
  const pref={read:()=>({phase:"known",remember:preference}),write:v=>{writes++;preference=v;return true;}};
- const run=new Function("runtime","pref",'let started=true,starting=null,activeSocial=null,closing=false;const owns=()=>true,laneUnavailable=()=>({phase:"unavailable"}),socialCancelled=s=>s.cancelled,denyBrowser=()=>{};'+worker.slice(a,b)+';return run;')({accountRuntime:runtime},pref);
+ const run=new Function("runtime","pref",'let started=true,starting=null,activeSocial=null,closing=false;const ordinaryWorkshopPort=null,ordinaryControl=null;const owns=()=>true,laneUnavailable=()=>({phase:"unavailable"}),socialCancelled=s=>s.cancelled,denyBrowser=()=>{};'+worker.slice(a,b)+';return run;')({accountRuntime:runtime},pref);
  return {run,get preference(){return preference;},get writes(){return writes;}};
 };
 const id=randomUUID(),origin='https://api.erafield.net',provider='https://dojiwnpjggufhpimpzmz.supabase.co',key='sb_publishable_fixture',token='synthetic.refresh.0';

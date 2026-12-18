@@ -15,12 +15,15 @@ test("catalogue-only Community renders populated spotlight, browse grid and hone
   rows[0].updatedAt="2026-12-17T15:00:00.000Z";
   rows[1].updatedAt="2026-02-31T12:00:00.000Z";
   rows[2].firstPublishedAt=rows[0].updatedAt;
+  rows[0].verifiedDownloadAccounts=0;
+  rows[1].verifiedDownloadAccounts=1;
+  rows[2].verifiedDownloadAccounts=1234;
   const full=render(rows,rows.slice(0,3));
   assert.equal((full.match(/Last updated/g)||[]).length,8);
   assert.equal((full.match(/dateTime="2026-12-17T15:00:00.000Z"/gi)||[]).length,2);
   assert.equal((full.match(/>Unknown</g)||[]).length,6);
-  assert.equal((full.match(/File compatibility/g)||[]).length,8);
-  assert.equal((full.match(/Not checked/g)||[]).length,8);
+  assert.doesNotMatch(full,/File compatibility|Not checked|Check compatibility|verified downloaders/i);
+  assert.deepEqual([...full.matchAll(/<span>Downloads<\/span> <strong>([\d,]+)<\/strong>/g)].map(m=>m[1]),["0","1","1,234","0","1","1,234"]);
   assert.match(full,/Recently updated/);
   assert.match(full,/Explore a different history/);
   assert.match(full,/ef-discovery-featured" data-count="3"/);

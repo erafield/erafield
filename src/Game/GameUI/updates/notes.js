@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-library-controls",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "A tidier library and easier updates",
+      items: [
+        "On desktop, choose Check for updates above the version number to check again or see a download in progress.",
+        "Select several games or worlds to delete together. Library buttons and search boxes now have matching corners.",
+        "World cards help you tell copies apart. Workshop cards fit your window, show Downloads and reuse saved covers.",
+        "Pick a map font from the list, including Crimson Text and Montserrat.",
+        "Rendering quality and Performance mode now sit together in Map settings.",
+        "Open the update history to read full previews or browse older Open Historia updates.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-workshop-compatibility",
     kind: "minor",
     date: "2026-12-18",
@@ -203,6 +220,11 @@ const NEW_UPDATES = [
       },
     ],
   },
+];
+
+// Keep provenance explicit. Channels and dates alone cannot distinguish the two projects.
+export const ERAFIELD_NOTICE_IDS = new Set(NEW_UPDATES.map(update => update.id));
+const INHERITED_NOTICES = [
   {
     // Orbital beams: runtime/strikes.js "orbital beam" (BEAM_WEAPONS), drawn by Map/strikeScene.js planBeam/beamItemsAt; the story is
     // told it in Game/AI/gameplay.js, and writes it by its name like every other weapon.
@@ -4256,8 +4278,8 @@ const newestFirst = (list) => Object.freeze(list
   .sort((a, b) => (a.update.date < b.update.date ? 1 : a.update.date > b.update.date ? -1 : a.index - b.index))
   .map(({ update }) => update));
 // Every update, for the history.
-export const UPDATES = newestFirst([...RELEASES, ...NEW_UPDATES, ...PAST_UPDATES]);
+export const UPDATES = newestFirst([...RELEASES, ...NEW_UPDATES, ...INHERITED_NOTICES, ...PAST_UPDATES]);
 // The updates a device may be shown behind the door: those written as notices, never the history from before
 // notices existed (notesPast.js). "make sure people ONLY see the update popup things for the updates that are
 // actually being added (plus the music one), not for every update in the history" (the owner, 2026-10-16).
-export const NOTICE_UPDATES = newestFirst([...RELEASES, ...NEW_UPDATES]);
+export const NOTICE_UPDATES = newestFirst([...RELEASES, ...NEW_UPDATES, ...INHERITED_NOTICES]);

@@ -1,5 +1,8 @@
 // Read-only game jobs. Never import this file on a runner holding signing or publishing credentials.
 import fs from "node:fs";
+import {basePlan} from "./policy.mjs";
+import {prepareWorkshopRuntime} from "./workshop-runtime.mjs";
+import {workshopPlan} from "./workshop-pins.mjs";
 import {hostedCscHash,provisionCompiler} from "./compiler.mjs";
 import path from "node:path";
 import {createRequire} from "node:module";
@@ -36,11 +39,13 @@ const locked=json("package-lock.json"),pkg=json("package.json");
 const {manifest}=runtimePlan(pkg,locked);
 delete locked.version;delete locked.packages[""].version;
 assert.equal(sha(JSON.stringify(locked)),"6351845898a1980a135f71e81d604f17f3c94359f2b6d439b4706ddbc03761a0","Review changed runtime lock before refreshing the foundation");
-assert.equal(sha(read("community-services/trusted-runtime-closure.json")),"bbe1295973e11f0cec6b5e0fcc82fb9b6a95626c55a5b0db33dec9c89a528c2c");
+assert.equal(sha(read(join(base,"plan.json"))),basePlan);
 const map=read("scripts/map-assets.json");
 assert.equal(sha(map),"c3f4905a49eba2ae6cf17683e7e3c56064d55233477df2d22541bfaace8876c4");
-const historic=json(join(base,"plan.json")),adm=join(base,"admission");
-const admission=readConnectedAdmission({file:join(adm,"admission.json"),expectedSha256:historic.admissionSha256});
+const historic=json(join(base,"plan.json")),adm=join(temp,"workshop-admission");
+const {launch}=prepareWorkshopRuntime({base,plan:historic,service:"community-services",output:adm});
+const reviewed=workshopPlan(historic);
+const admission=readConnectedAdmission({file:join(adm,"admission.json"),expectedSha256:reviewed.admissionSha256});
 assert.equal(admission.schema,"erafield-connected-desktop-admission/11");
 verifyWorkshopEvidence(adm,admission);
 verifyTrustedRuntime({root:join(adm,"trusted-runtime-stage"),receiptPath:join(adm,"trusted-stage-receipt.json"),
@@ -68,7 +73,8 @@ if(mode==="propose"){
   if(oldOutputs.has(n))continue;
   let b=read(join(base,"payload",n));
   assert.equal(sha(b),r.sha256,n);
-  if(n==="package.json")b=enc({...manifest,main:"electron/erafieldConnectedMain.mjs",erafieldUpdateClientId:client});
+  if(n==="electron/erafield-connected-launch.json")b=launch;
+  else if(n==="package.json")b=enc({...manifest,main:"electron/erafieldConnectedMain.mjs",erafieldUpdateClientId:client});
   else if(required.has(n)&&!fixed.has(n))b=read(n);
   else if(n.startsWith("dist/")&&tracked.has("public/"+n.slice(5)))b=read("public/"+n.slice(5));
   else if(tracked.has(n)&&!fixed.has(n))b=read(n);
@@ -86,10 +92,10 @@ if(mode==="propose"){
  await asar.createPackage(payload,archive);
  verifyPayloadArchive(asar,archive,archiveInventory);
  verifyUpdater(archive);
- const image=historic.image.map(r=>r.path==="resources/app.asar"?row(r.path,read(archive)):r);
+ const image=reviewed.image.map(r=>r.path==="resources/app.asar"?row(r.path,read(archive)):r);
  const evidence={...historic.evidence,packagingReviewSha256:sha(enc(archiveInventory)),
   profileCompatibilitySha256:sha(enc(state.windows)),toolchainReviewSha256:sha(read("scripts/erafield-build-windows-release.mjs"))};
- const plan={...historic,cscSha256:hostedCscHash,schema:"erafield-windows-build/2",identity,sourceTree:tree,image,archiveInventory,
+ const plan={...reviewed,cscSha256:hostedCscHash,schema:"erafield-windows-build/2",identity,sourceTree:tree,image,archiveInventory,
   predecessor:state.windows[0],additionalPredecessors:state.windows.slice(1),evidence};
  assert.equal(git("status","--porcelain"),"");
  put(join(proposal,"plan.json"),enc(plan));

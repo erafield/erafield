@@ -172,7 +172,7 @@ const labelStyle = {
 const inputStyle = {
     width: "100%",
     padding: "0.55rem 0.75rem",
-    borderRadius: "8px",
+    borderRadius: "var(--ef-native-control, 8px)",
     border: "1px solid rgba(255,255,255,0.1)",
     backgroundColor: "rgba(255,255,255,0.04)",
     color: "#f8fafc",
@@ -196,7 +196,7 @@ const fieldGroupStyle = {
 
 const smallButtonStyle = {
     padding: "0.45rem 0.75rem",
-    borderRadius: "8px",
+    borderRadius: "var(--ef-native-control, 8px)",
     border: "1px solid rgba(255,255,255,0.1)",
     backgroundColor: "rgba(255,255,255,0.06)",
     color: "#f8fafc",
@@ -219,7 +219,7 @@ const listCardStyle = {
     justifyContent: "space-between",
     gap: "0.5rem",
     padding: "0.6rem 0.75rem",
-    borderRadius: "8px",
+    borderRadius: "var(--ef-native-card, 8px)",
     border: "1px solid rgba(255,255,255,0.08)",
     backgroundColor: "rgba(255,255,255,0.025)",
     marginBottom: "0.45rem",
@@ -482,6 +482,7 @@ const PhysicalAtlasFields = ({ scenario = null }) => {
             </select>
             <div style={helperStyle}>Higher density sharpens the map and uses more GPU memory. Changing quality reloads the map; terrain detail is limited to the source resolution.</div>
         </div>
+        <PerformanceModeSetting />
     </>;
 };
 const GameBasemapField = () => {
@@ -734,7 +735,7 @@ const ApiProviderSelector = ({ provider, onProviderChange }) => {
         style={{
             width: "100%",
             padding: "0.8rem 0.9rem",
-            borderRadius: "10px",
+            borderRadius: "var(--ef-native-control, 10px)",
             border: "1px solid rgba(255,255,255,0.12)",
             backgroundColor: "rgba(0,0,0,0.18)",
             color: "white",
@@ -766,7 +767,7 @@ const ApiProviderSelector = ({ provider, onProviderChange }) => {
             style={{
                 marginTop: "0.7rem",
                 padding: "0.75rem",
-                borderRadius: "10px",
+                borderRadius: "var(--ef-native-card, 10px)",
                 border: "1px solid rgba(255,255,255,0.1)",
                 backgroundColor: "rgba(255,255,255,0.04)",
             }}
@@ -801,7 +802,7 @@ const ApiProviderSelector = ({ provider, onProviderChange }) => {
                         style={{
                             width: "100%",
                             padding: "0.7rem 0.75rem",
-                            borderRadius: "8px",
+                            borderRadius: "var(--ef-native-control, 8px)",
                             border: "1px solid",
                             borderColor: selected ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.08)",
                             backgroundColor: selected ? "rgba(0,0,0,0.42)" : "rgba(0,0,0,0.16)",
@@ -946,7 +947,7 @@ const SettingsInput = ({
                     alignItems: "center",
                     background: "transparent",
                     border: "none",
-                    borderRadius: "6px",
+                    borderRadius: "var(--ef-native-control, 6px)",
                     color: revealed ? "#38bdf8" : "inherit",
                     cursor: "pointer",
                     display: "inline-flex",
@@ -1297,7 +1298,7 @@ const FillPanel = ({ connections, onDone }) => {
         setAdded(fillFallbackList(order, models.split(/[\n,]/)));
     };
     return (
-        <div style={{ marginTop: "0.7rem", padding: "0.75rem", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.1)", backgroundColor: "rgba(255,255,255,0.03)" }}>
+        <div style={{ marginTop: "0.7rem", padding: "0.75rem", borderRadius: "var(--ef-native-card, 10px)", border: "1px solid rgba(255,255,255,0.1)", backgroundColor: "rgba(255,255,255,0.03)" }}>
         <div style={{ fontSize: "0.8rem", fontWeight: 700, marginBottom: "0.4rem" }}>Fill the list</div>
         <div style={{ ...helperStyle, marginTop: 0, marginBottom: "0.6rem" }}>
         Every model on every ticked connection, strongest model first across all of
@@ -1859,7 +1860,7 @@ const RequestBudgetSection = () => {
                 )}
             </div>
 
-            <div style={{ border: "1px solid rgba(248,113,113,0.18)", borderRadius: "10px", background: "rgba(239,68,68,0.055)", marginBottom: "0.95rem", padding: "0.7rem 0.75rem" }}>
+            <div style={{ border: "1px solid rgba(248,113,113,0.18)", borderRadius: "var(--ef-native-card, 10px)", background: "rgba(239,68,68,0.055)", marginBottom: "0.95rem", padding: "0.7rem 0.75rem" }}>
                 <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.6rem", justifyContent: "space-between" }}>
                     <div style={{ minWidth: 0 }}>
                         <div style={{ color: "rgba(255,255,255,0.9)", fontSize: "0.76rem", fontWeight: 800 }}>Emergency AI stop</div>
@@ -1985,7 +1986,7 @@ const SocialLinks = ({ discordUrl, redditUrl, githubUrl }) => {
                 style={{
                     background: "rgba(255,255,255,0.04)",
                     border: "1px solid rgba(255,255,255,0.08)",
-                    borderRadius: "7px",
+                    borderRadius: "var(--ef-native-control, 7px)",
                     color: "rgba(255,255,255,0.58)",
                     fontSize: "0.68rem",
                     fontWeight: 700,
@@ -2158,7 +2159,7 @@ const NetworkSharing = () => {
             <div style={{
                 background: "rgba(59,130,246,0.12)",
                 border: "1px solid rgba(96,165,250,0.35)",
-                borderRadius: "8px",
+                borderRadius: "var(--ef-native-card, 8px)",
                 fontSize: "0.74rem",
                 lineHeight: 1.5,
                 marginBottom: "0.5rem",
@@ -2180,7 +2181,7 @@ const NetworkSharing = () => {
             <div style={{
                 background: "rgba(245,158,11,0.12)",
                 border: "1px solid rgba(245,158,11,0.35)",
-                borderRadius: "8px",
+                borderRadius: "var(--ef-native-card, 8px)",
                 color: "#fbbf24",
                 fontSize: "0.72rem",
                 lineHeight: 1.45,
@@ -2330,7 +2331,7 @@ const DiagnosticsLogViewer = () => {
             The desktop app&apos;s own entries could not be read just now.
             </div>
         )}
-        <div style={{ maxHeight: "18rem", overflowY: "auto", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "6px" }}>
+        <div style={{ maxHeight: "18rem", overflowY: "auto", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "var(--ef-native-card, 6px)" }}>
         {shown === null && <div style={viewerNoteStyle}>Reading the log…</div>}
         {shown !== null && entries.length === 0 && (
             <div style={viewerNoteStyle}>{onlyProblems ? "No problems logged." : "Nothing logged yet."}</div>
@@ -2351,7 +2352,7 @@ const DiagnosticsLogViewer = () => {
             </div>
             {expanded === index && (
                 <pre style={{
-                    background: "rgba(0,0,0,0.35)", borderRadius: 6, color: "rgba(255,255,255,0.8)",
+                    background: "rgba(0,0,0,0.35)", borderRadius: "var(--ef-native-card, 6px)", color: "rgba(255,255,255,0.8)",
                     fontSize: "0.68rem", margin: "0.3rem 0 0", maxHeight: "12rem", overflow: "auto", padding: "0.45rem",
                     whiteSpace: "pre-wrap", wordBreak: "break-word",
                 }}>{entry.detail}</pre>
@@ -2630,7 +2631,7 @@ const diagnosticsButton = {
     alignItems: "center",
     background: "rgba(255,255,255,0.08)",
     border: "1px solid rgba(255,255,255,0.18)",
-    borderRadius: "8px",
+    borderRadius: "var(--ef-native-control, 8px)",
     color: "white",
     cursor: "pointer",
     display: "flex",
@@ -2889,7 +2890,7 @@ const PlayerFocusSetting = () => {
 };
 
 const SettingsSection = ({ title, description, right, children }) => (
-    <section className={PRIVATE_BUILD?"ef-control-section":undefined} style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
+    <section className={PRIVATE_BUILD?"ef-control-section":undefined} style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "var(--ef-native-card, 14px)", padding: "1.1rem 1.25rem" }}>
         <div style={{ alignItems: "flex-start", display: "flex", gap: "0.75rem", justifyContent: "space-between", marginBottom: "0.85rem" }}>
             <div style={{ minWidth: 0 }}>
                 <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
@@ -3094,7 +3095,7 @@ const PrivacyPolicyLink = () => {
         target="_blank"
         rel="noopener noreferrer"
         className="oh-tap-row"
-        style={{ background: "rgba(59,130,246,0.12)", border: "1px solid rgba(96,165,250,0.28)", borderRadius: "8px", color: "#93c5fd", fontSize: "0.72rem", fontWeight: 750, padding: "0.45rem 0.65rem", textDecoration: "none", whiteSpace: "nowrap", transition: "background-color 140ms ease", ...(touch ? { alignItems: "center", display: "inline-flex" } : null) }}
+        style={{ background: "rgba(59,130,246,0.12)", border: "1px solid rgba(96,165,250,0.28)", borderRadius: "var(--ef-native-control, 8px)", color: "#93c5fd", fontSize: "0.72rem", fontWeight: 750, padding: "0.45rem 0.65rem", textDecoration: "none", whiteSpace: "nowrap", transition: "background-color 140ms ease", ...(touch ? { alignItems: "center", display: "inline-flex" } : null) }}
         >
         {"Privacy policy"}
         </a>
@@ -3245,7 +3246,7 @@ const EconomicDisplayCurrencySetting = () => {
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.7rem" }}>
             <label htmlFor="oh-economic-display-currency" style={{ color: "rgba(255,255,255,0.84)", fontSize: "0.77rem", fontWeight: 700 }}>GDP display currency</label>
-            <select id="oh-economic-display-currency" value={currency} onChange={change} disabled={saving} style={{ background: "var(--oh-hud-bg)", border: "1px solid var(--oh-hud-border)", borderRadius: 8, color: "white", minHeight: "2.4rem", padding: "0.4rem" }}>
+            <select id="oh-economic-display-currency" value={currency} onChange={change} disabled={saving} style={{ background: "var(--oh-hud-bg)", border: "1px solid var(--oh-hud-border)", borderRadius: "var(--ef-native-control, 8px)", color: "white", minHeight: "2.4rem", padding: "0.4rem" }}>
                 {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => <option value={code} key={code}>{name} ({code}, {symbol})</option>)}
             </select>
             <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.7rem", lineHeight: 1.5 }}>
@@ -3340,7 +3341,7 @@ const SettingsWorkspace = ({
                         alignItems: "center",
                         background: selected ? "var(--oh-ui-active, rgba(59,130,246,0.12))" : "transparent",
                         border: `1px solid ${selected ? "rgba(96,165,250,0.3)" : "transparent"}`,
-                        borderRadius: "10px",
+                        borderRadius: "var(--ef-native-control, 10px)",
                         color: selected ? "var(--oh-ui-text, #ffffff)" : "rgba(255,255,255,0.6)",
                         cursor: "pointer",
                         display: "flex",
@@ -3500,19 +3501,13 @@ const SettingsWorkspace = ({
                         scenario set, which itself defaults to Georgia. */}
                     <div style={fieldGroupStyle}>
                         <label style={labelStyle} htmlFor="game-label-font">Country label font</label>
-                        <input
-                        id="game-label-font"
-                        data-no-translate
-                        list="oh-settings-label-font-options"
-                        placeholder="Scenario default"
-                        style={inputStyle}
-                        value={labelFont}
-                        onChange={(event) => updateLabelFont(event.target.value)}
-                        />
-                        <datalist id="oh-settings-label-font-options">
-                            {LABEL_FONT_SUGGESTIONS.map((font) => <option key={font} value={font} />)}
-                        </datalist>
-                        <div style={helperStyle}>Empty uses the font the scenario author chose. Any font installed on this computer works; overrides apply immediately.</div>
+                        <select id="game-label-font" data-no-translate style={inputStyle}
+                            value={labelFont} onChange={(event) => updateLabelFont(event.target.value)}>
+                            <option value="">Scenario default</option>
+                            {labelFont && !LABEL_FONT_SUGGESTIONS.includes(labelFont) && <option value={labelFont}>{labelFont}</option>}
+                            {LABEL_FONT_SUGGESTIONS.map(font => <option key={font} value={font} style={{fontFamily:font}}>{font}</option>)}
+                        </select>
+                        <div style={helperStyle}>Choose Scenario default to use the author's font. Crimson Text and Montserrat work offline.</div>
                     </div>
                     <Toggle label="Hide country labels" enabled={mapSettings.hideCountryLabels} onToggle={() => updateMapSetting("hideCountryLabels", MAP_SETTING_KEYS.hideCountryLabels, !mapSettings.hideCountryLabels)} />
                     <PolityLabelVisibilitySetting hidden={mapSettings.hideCountryLabels} />
@@ -3528,7 +3523,7 @@ const SettingsWorkspace = ({
                             </div>
                         </>
                     )}
-                    <PerformanceModeSetting />
+                    {!PRIVATE_BUILD && <PerformanceModeSetting />}
                 </SettingsSection>
                 <SettingsSection title="3D map" description="Globe and terrain rendering are presentation features; they do not change world state.">
                     <ExperimentalPill />
@@ -3594,7 +3589,7 @@ const SettingsWorkspace = ({
                     type="button"
                     className="oh-tap-row"
                     onClick={() => onSectionChange("ai")}
-                    style={{ background: "rgba(59,130,246,0.12)", border: "1px solid rgba(96,165,250,0.24)", borderRadius: "8px", color: "#bfdbfe", cursor: "pointer", fontSize: "0.72rem", fontWeight: 750, padding: "0.45rem 0.65rem", whiteSpace: "nowrap" }}
+                    style={{ background: "rgba(59,130,246,0.12)", border: "1px solid rgba(96,165,250,0.24)", borderRadius: "var(--ef-native-control, 8px)", color: "#bfdbfe", cursor: "pointer", fontSize: "0.72rem", fontWeight: 750, padding: "0.45rem 0.65rem", whiteSpace: "nowrap" }}
                     >
                     AI settings
                     </button>
@@ -3610,7 +3605,7 @@ const SettingsWorkspace = ({
                     type="button"
                     className="oh-tap-row"
                     onClick={onOpenDebugConsole}
-                    style={{ background: "rgba(59,130,246,0.12)", border: "1px solid rgba(96,165,250,0.24)", borderRadius: "8px", color: "#bfdbfe", cursor: "pointer", fontSize: "0.72rem", fontWeight: 750, padding: "0.45rem 0.65rem", whiteSpace: "nowrap" }}
+                    style={{ background: "rgba(59,130,246,0.12)", border: "1px solid rgba(96,165,250,0.24)", borderRadius: "var(--ef-native-control, 8px)", color: "#bfdbfe", cursor: "pointer", fontSize: "0.72rem", fontWeight: 750, padding: "0.45rem 0.65rem", whiteSpace: "nowrap" }}
                     >
                     Open console
                     </button>
@@ -3653,7 +3648,7 @@ const SettingsWorkspace = ({
         <div {...backdropDismiss} role="dialog" aria-modal="true" aria-label={PRIVATE_BUILD&&!forGame?"Application Settings":"Game settings"} onKeyDown={PRIVATE_BUILD?event=>{if(event.key!=="Tab")return;const nodes=[...event.currentTarget.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],summary,[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);if(nodes.length&&((event.shiftKey&&document.activeElement===nodes[0])||(!event.shiftKey&&document.activeElement===nodes.at(-1)))){event.preventDefault();(event.shiftKey?nodes.at(-1):nodes[0]).focus();}}:undefined} className={leaving ? "oh-fade-out" : closing ? "oh-fade-out-slow" : fromRect ? undefined : "oh-fade-in"} style={{ alignItems: "center", background: "rgba(8,9,11,0.75)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? `calc(0.45rem + ${SAFE_TOP}) calc(0.45rem + ${SAFE_RIGHT}) calc(0.45rem + ${SAFE_BOTTOM}) calc(0.45rem + ${SAFE_LEFT})` : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000, contain: "strict" }}>
             <div ref={cardRef} className="oh-ws-card" data-ef-control={PRIVATE_BUILD?"":undefined} style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: PRIVATE_BUILD ? "var(--ef-radius-shell)" : isMobile ? "12px" : "18px", boxShadow: PRIVATE_BUILD ? "var(--ef-modal-shadow)" : "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
                 <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", padding: "0.85rem 1.1rem" }}>
-                    <button type="button" className="oh-tap" onClick={onBack} aria-label="Back to game menu" title="Back to game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>←</button>
+                    <button type="button" className="oh-tap" onClick={onBack} aria-label="Back to game menu" title="Back to game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "var(--ef-native-control, 8px)", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>←</button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem 0.65rem" }}>
                             <span style={{ backgroundColor: "var(--oh-ui-accent, #3b82f6)", borderRadius: "3px", display: "inline-block", height: "1.05rem", width: "4px" }} />
@@ -3666,7 +3661,7 @@ const SettingsWorkspace = ({
                                 : "For every game. A game's own settings are in its ☰ menu."}
                         </div>
                     </div>
-                    <button type="button" className="oh-tap" onClick={onClose} aria-label="Close settings" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1.1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>×</button>
+                    <button type="button" className="oh-tap" onClick={onClose} aria-label="Close settings" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "var(--ef-native-control, 8px)", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1.1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>×</button>
                 </div>
                 <div className={PRIVATE_BUILD?"ef-control-body":undefined} style={{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "235px minmax(0, 1fr)", gridTemplateRows: isMobile ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", minHeight: 0 }}>
                     <aside className={PRIVATE_BUILD?"ef-control-rail":undefined} style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
@@ -3695,7 +3690,7 @@ const QuickMenuTabButton = ({ label, selected, onClick, fill = false }) => (
     style={{
         background: selected ? "var(--oh-ui-active, rgba(0,0,0,0.42))" : "transparent",
         border: `1px solid ${selected ? "var(--oh-ui-accent, rgba(255,255,255,0.28))" : "transparent"}`,
-        borderRadius: "8px",
+        borderRadius: "var(--ef-native-control, 8px)",
         color: selected ? "#f4f4f5" : "rgba(255,255,255,0.56)",
         cursor: "pointer",
         fontFamily: "inherit",
@@ -3729,7 +3724,7 @@ const ContextSummaryCard = ({ context }) => {
     ];
 
     return (
-        <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "11px", padding: "0.8rem 0.85rem" }}>
+        <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "var(--ef-native-card, 11px)", padding: "0.8rem 0.85rem" }}>
             <div style={{ color: "rgba(255,255,255,0.82)", fontSize: "0.74rem", fontWeight: 800, marginBottom: "0.6rem" }}>Current session</div>
             <div style={{ display: "grid", gap: "0.45rem" }}>
                 {rows.map((row) => (
@@ -3854,17 +3849,7 @@ const SettingsMenu = ({
         if (!requestAppUpdateCheck()) setUpdateCheckResult({ status: "unsupported" });
     };
     const labelFont = useMapSettingValue(MAP_SETTING_KEYS.labelFont);
-    // The field shows the keystrokes; the setting stores them trimmed. Storing
-    // on every keystroke through setMapSettingValue's trim and echoing the
-    // stored value back used to eat a space the moment it was typed, so "Times
-    // New Roman" could not be typed at all. The draft is shown while it is the
-    // stored value plus whitespace; a change made elsewhere wins over it.
-    const [labelFontDraft, setLabelFontDraft] = useState(labelFont);
-    const labelFontShown = labelFontDraft.trim() === labelFont ? labelFontDraft : labelFont;
-    const updateLabelFont = (value) => {
-        setLabelFontDraft(value);
-        setMapSettingValue(MAP_SETTING_KEYS.labelFont, value);
-    };
+    const updateLabelFont = value => setMapSettingValue(MAP_SETTING_KEYS.labelFont, value);
 
     // Telemetry switches (telemetry.js): their own keys; recording is on by
     // default (off in the Android app), rating off.
@@ -3931,7 +3916,7 @@ const SettingsMenu = ({
             updateMapSetting={updateMapSetting}
             scenarioTerrain={scenarioTerrain}
             updateScenarioTerrain={updateScenarioTerrain}
-            labelFont={labelFontShown}
+            labelFont={labelFont}
             updateLabelFont={updateLabelFont}
             telemetryOn={telemetryOn}
             onToggleTelemetry={toggleTelemetry}
@@ -4080,7 +4065,7 @@ const SettingsMenu = ({
                         {[context?.countryName ? `Playing as ${context.countryName}` : "", context?.date || ""].filter(Boolean).join(" · ") || "Game menu"}
                     </div>
                 </div>
-                <button type="button" className="oh-tap" onClick={() => onClose?.()} aria-label="Close game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.58)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2rem", justifyContent: "center", width: "2rem" }}>×</button>
+                <button type="button" className="oh-tap" onClick={() => onClose?.()} aria-label="Close game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "var(--ef-native-control, 8px)", color: "rgba(255,255,255,0.58)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2rem", justifyContent: "center", width: "2rem" }}>×</button>
             </div>
 
             {!PRIVATE_BUILD&&<div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>

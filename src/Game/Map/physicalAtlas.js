@@ -228,9 +228,9 @@ export const MIDNIGHT_PRESENTATION = Object.freeze({
 });
 export const DEFAULT_PHYSICAL_ATLAS = "obsidian-atlas";
 export const MAP_RENDER_QUALITIES = Object.freeze([
-  { id: "balanced", label: "Balanced (1x)", pixelRatio: 1 },
-  { id: "sharp", label: "Sharp (1.5x)", pixelRatio: 1.5 },
-  { id: "ultra", label: "Ultra (2x)", pixelRatio: 2 },
+  { id: "balanced", label: "Low", pixelRatio: 1 },
+  { id: "sharp", label: "Medium", pixelRatio: 1.5 },
+  { id: "ultra", label: "High", pixelRatio: 2 },
 ]);
 export const DEFAULT_MAP_RENDER_QUALITY = "sharp";
 export const normalizePhysicalAtlas = value => PHYSICAL_ATLAS_STYLES.some(t => t.id === value) ? value : DEFAULT_PHYSICAL_ATLAS;

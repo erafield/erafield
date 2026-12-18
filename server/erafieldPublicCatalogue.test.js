@@ -157,7 +157,7 @@ test("normal native and web application entry use the same public view without e
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},erafieldOrdinaryWorkshop:capability}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row:exactRow?ordinaryRow:row}));
-   assert.equal(html.includes("Check compatibility"),expected&&typeof capability.inspect==="function");
+   assert.doesNotMatch(html,/Check compatibility|File compatibility|Not checked/);
    assert.equal(html.includes("Install scenario"),expected);assert.doesNotMatch(html,/Download scenario archive|Restore campaign/);
    if(desktop&&location===origin&&capability===ordinary&&!exactRow)assert.match(html,/Refresh Workshop to obtain the current scenario file/);
   }

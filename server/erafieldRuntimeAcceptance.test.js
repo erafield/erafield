@@ -124,7 +124,11 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   profile.prepareDesktopProfile({isReady:()=>false,getPath:key=>{assert.equal(key,"appData");return appData;},setName:()=>{},setPath:()=>{},setAppUserModelId:()=>{}},{env});
   let stop=await startNative(t,env);
   const landing=await request("/");
-  assert.match(landing.body.toString(),/<title>erafield<\/title>/);
+  const channel=read(path.join(root,"package.json")).erafieldChannel;
+  assert.ok(channel==="beta" || channel==="stable");
+  const title=channel==="beta" ? "erafield Beta" : "erafield";
+  assert.equal(landing.body.toString().match(/<title>([^<]+)<\/title>/)?.[1],title);
+  assert.ok(landing.body.toString().includes(`name="erafield-release-channel" content="${channel}"`));
   assert.match(landing.body.toString(),/erafield-private-renderer/);
   assert.match(landing.res.headers.get("content-security-policy"),/connect-src 'self' blob: data:;/);
   assert.equal(landing.res.headers.get("x-robots-tag"),"noindex, nofollow");
@@ -172,12 +176,12 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   assert.deepEqual((await request("/api/games")).json().games.map(g=>g.id),before);
   const created=(await request("/api/games",201,write("POST",{
     id:"erafield-qa",name:"QA only",scenarioId:"default",setActive:true,
-    gamePatch:{country:"France",difficulty:"hard",economicDisplayCurrency:"EUR"},
+    gamePatch:{country:"French Republic",difficulty:"hard",economicDisplayCurrency:"EUR"},
   }))).json();
   const id=created.game.id;
   const detail=(await request("/api/games/"+id)).json();
-  assert.equal(detail.data.game.country,"France");
-  assert.equal(detail.data.game.gameDate,"2016-01-01");
+  assert.equal(detail.data.game.country,"French Republic");
+  assert.equal(detail.data.game.gameDate,"2026-01-01");
   assert.equal(detail.data.game.difficulty,"hard");
   assert.equal(detail.data.game.economicDisplayCurrency,"EUR");
   await request("/api/games/"+id,200,write("PUT",{name:"QA persisted",gamePatch:{economicDisplayCurrency:"GBP",round:1}}));
@@ -204,9 +208,9 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   assert.ok(Array.isArray(base.events));
   assert.equal(base.game.round,1);
   const stamp={country:base.game.country,revision:0,round:1,gameDate:base.game.gameDate};
-  const snapshot={id:"qa-restore",campaignId:id,round:1,fromDate:"2016-01-01",toDate:"2016-02-01",capturedAt:new Date().toISOString(),state:base};
+  const snapshot={id:"qa-restore",campaignId:id,round:1,fromDate:"2026-01-01",toDate:"2026-02-01",capturedAt:new Date().toISOString(),state:base};
   await request("/api/games/"+id+"/snapshots",200,write("PUT",[snapshot]));
-  const turn={...base,game:{...base.game,round:2,gameDate:"2016-02-01"},events:[...base.events,{id:"qa-deterministic-event",date:"2016-02-01",title:"QA deterministic replay",description:"Transport acceptance only."}],expectedGameId:id,expectedTurnActor:stamp};
+  const turn={...base,game:{...base.game,round:2,gameDate:"2026-02-01"},events:[...base.events,{id:"qa-deterministic-event",date:"2026-02-01",title:"QA deterministic replay",description:"Transport acceptance only."}],expectedGameId:id,expectedTurnActor:stamp};
   await request("/api/runtime/turn-commit",400,write("PUT",{...turn,expectedGameId:"wrong-campaign"}));
   assert.deepEqual(await readGeneration(),base);
   const committed=(await request("/api/runtime/turn-commit",200,write("PUT",turn))).json();
@@ -221,8 +225,8 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   const persisted=(await request("/api/games/"+id)).json();
   assert.equal(persisted.game.name,"QA persisted");
   assert.equal(persisted.data.game.economicDisplayCurrency,"GBP");
-  assert.equal(persisted.data.game.country,"France");
-  assert.equal(persisted.data.game.gameDate,"2016-02-01");
+  assert.equal(persisted.data.game.country,"French Republic");
+  assert.equal(persisted.data.game.gameDate,"2026-02-01");
   assert.equal(persisted.data.game.round,2);
   assert.deepEqual(await readGeneration(),committed.assets);
   const library=(await request("/api/library")).json();
@@ -230,7 +234,7 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   const restoredPoint=(await request("/api/runtime/snapshots/qa-restore")).json();
   assert.deepEqual(restoredPoint.state,base);
   const restored=(await request("/api/runtime/turn-commit",200,write("PUT",{
-    ...restoredPoint.state,expectedGameId:id,expectedRestoreActor:{...stamp,round:2,gameDate:"2016-02-01"},
+    ...restoredPoint.state,expectedGameId:id,expectedRestoreActor:{...stamp,round:2,gameDate:"2026-02-01"},
   }))).json();
   assert.ok(restored.transactionId);
   assert.deepEqual(restored.assets,canonicalBase);

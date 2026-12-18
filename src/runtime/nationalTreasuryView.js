@@ -61,7 +61,7 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
   const asOfDate = last?.toDate ?? account.cashAsOfDate;
   // Boundary payments are accepted at the same date, outside ordinary period
   // receipts. Read the actual replayed balance, never the preceding close.
-  const needsReplay = Boolean(treasury.settlement.agreementBoundaries?.length || treasury.settlement.marketDraws?.length);
+  const needsReplay = Boolean(treasury.settlement.agreementBoundaries?.length || treasury.settlement.marketDraws?.length || treasury.settlement.gmAdjustments?.length);
   const replayed = needsReplay ? fiscalTreasuryReplay(treasury) : null;
   const liquidCashMinor = replayed
     ? replayed.balances.find(row=>row.owner===actor).liquidCashMinor

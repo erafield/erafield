@@ -347,6 +347,8 @@ const isNoStoreJsonUrl = (url) =>
 // let mutable game state be satisfied from Cache Storage. In-memory caching
 // still works normally, and writeJson/primeJson still update that cache.
 const isMutableRuntimeJsonUrl = (url) =>
+  // The active city collection is editable. A same-size edit must invalidate a layer review.
+  url === JSON_URLS.citiesGeojson ||
   url === JSON_URLS.advisor ||
   url === JSON_URLS.actions ||
   url === JSON_URLS.chat ||

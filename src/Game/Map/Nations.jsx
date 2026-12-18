@@ -1,4 +1,5 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { consumeFeaturePick } from "./featurePick.js";
 import { CartographyContext } from "./useCartography.js";
 import { MIDNIGHT_PRESENTATION } from "./physicalAtlas.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -1072,6 +1073,7 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
         }
         : {
           source: "city",
+          baseCity: props.city || props.name || "",
           name: (() => {
             const raw = props.city || props.name || "";
             const renames = getWorldStateSnapshot()?.cityRenames;
@@ -1095,6 +1097,9 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
           lat,
         };
     };
+
+    // An explicit editor pick consumes this click before feature cards and orders.
+    if (consumeFeaturePick(event.lngLat, featureAt)) return;
 
     // On the diplomatic map's Relations view the country clicked (or the one a
     // clicked city or structure stands in) becomes the focus; its card still

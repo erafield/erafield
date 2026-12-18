@@ -129,8 +129,9 @@ test("map UI uses detached preview and fenced serialized native application",()=
     assert.match(region,/mutateWorldState\(async world/);assert.match(region,/mapAdminRegionKey\(plan\.after\) !== pending\.afterKey/);
     assert.match(source,/prepareMapMarkerImpact\(\{world,catalog,ops:markerOps,expectedMarkers:items\.markers/);
     assert.match(source,/readScenarioCityCollection\(await readJson\(url,\{force:true\}\)\)/);
-    assert.match(source,/resolveScenarioCity\(collection\.features,citySelection\(feature\)\)/);
-    assert.match(source,/const plan=prepareScenarioCityEdit\(/);
+    const draft=readFileSync(new URL("./mapFeatureDraft.js",import.meta.url),"utf8");
+    assert.match(draft,/resolveScenarioCity\(collection\.features,citySelection\(original\)\)/);
+    assert.match(draft,/const plan=prepareScenarioCityEdit\(/);
 });
 test("clearing third-party claims retains the occupied legal sovereign stripe",()=>{
     const occupied=prepare(baseWorld(),{regionControlOps:[{op:"control",regionId:"r1",fromCode:"France",toCode:"Spain"}]});
@@ -152,15 +153,76 @@ test("native marker build and sparse coordinate update preserve unrelated stable
     assert.equal(moved.markers.find(m=>m.id===created.id).lng,13);
     assert.deepEqual(moved.markers.find(m=>m.id===marker.id),world.markers[0]);
 });
-test("registry selection is independent of bounded filtered results and placement is staged",()=>{
+import {mapMatch,markerDraftOps,pageOf,bulkMarkerOps,featureFields,planCityChange} from "./mapFeatureDraft.js";
+import {armFeaturePick,consumeFeaturePick} from "../Map/featurePick.js";
+test("registry pages cover both entire layers and placement stays in a draft",()=>{
     const source=readFileSync(new URL("./cheats.jsx",import.meta.url),"utf8");
-    assert.match(source,/markerRows=filteredMarkers\.slice\(0,80\),cityRows=filteredCities\.slice\(0,80\)/);
-    assert.match(source,/renderMarkerEditor\(featureRecord\)/);
-    assert.match(source,/renderCityEditor\(featureRecord\)/);
-    const add=source.slice(source.indexOf('if (tool === "add-feature")'),source.indexOf('if (tool === "clear-features")',source.indexOf('if (tool === "add-feature")')));
-    const placement=add.slice(add.indexOf("const beginPlacement"),add.indexOf("const createFeature"));
-    assert.match(placement,/setFields\(current=>\(\{\.\.\.current,placement\}\)\)/);
-    assert.doesNotMatch(placement,/applyAdminMarkerOps|saveScenarioCities|writeJson|mutateWorldState/);
-    assert.match(add,/onClick=\{createFeature\}/);
+    const editor=readFileSync(new URL("./MapFeatureTools.jsx",import.meta.url),"utf8");
+    assert.ok(!source.includes('id: "clear-features"'));
     assert.match(source,/allClaimants:true/);
+    const placement=editor.slice(editor.indexOf("const pick=selecting"),editor.indexOf("const focus=",editor.indexOf("const pick=selecting")));
+    assert.match(placement,/change\(mapAdminCoordinates/);
+    assert.doesNotMatch(placement,/applyAdminMarkerOps|saveScenarioCities|writeJson|mutateWorldState/);
+    assert.match(editor,/pageOf\(view,page\)/);
+    assert.match(editor,/plan\.action==="clear"/);
+    for(const n of [0,1,80,82,15904]){
+        const rows=Array.from({length:n},(_,i)=>i);
+        const {count}=pageOf(rows,0);
+        const all=Array.from({length:count},(_,i)=>pageOf(rows,i).rows).flat();
+        assert.deepEqual(all,rows);
+        assert.equal(pageOf(rows,n).index,count-1);
+    }
+});
+test("map picks do not fall through and cleanup does not cancel a newer pick",()=>{
+    let got;
+    const disarm=armFeaturePick(()=>assert.fail("old handler"));
+    armFeaturePick(e=>{got=e;});disarm();
+    assert.ok(consumeFeaturePick({lng:1,lat:2},()=>({source:"marker",id:"a"})));
+    assert.equal(got.feature.id,"a");
+    assert.equal(consumeFeaturePick(null,()=>assert.fail("normal click")),false);
+    const off=armFeaturePick(()=>assert.fail("cancelled"));off();
+    assert.equal(consumeFeaturePick(null,()=>null),false);
+});
+test("feature picker requires a stable id or one authored city near the hit",()=>{
+    const f={type:"Feature",properties:{city:"Riga"},geometry:{type:"Point",coordinates:[24,57]}};
+    const data={markers:[marker],customCities:true,cities:[f]};
+    const hit={source:"city",baseCity:"Riga",lng:24.001,lat:57};
+    assert.equal(mapMatch(data,hit).item,f);
+    assert.equal(mapMatch(data,{source:"marker",id:marker.id}).item,marker);
+    assert.throws(()=>mapMatch(data,{source:"marker",id:"missing",name:marker.name}));
+    assert.throws(()=>mapMatch({...data,cities:[f,f]},hit));
+    assert.throws(()=>mapMatch({...data,customCities:false},hit));
+});
+test("custom types, independent symbols and multi-feature status reach native marker operations",()=>{
+    const w=baseWorld({markers:[{...marker,kind:"naval port",family:"landmark"},{...marker,name:"Other",id:"second",lng:3}]});
+    const a=w.markers[0],fields=featureFields(a,false,w,game.gameDate);
+    const ops=markerDraftOps(w,a,{...fields,family:"military"});
+    assert.deepEqual(Object.keys(ops[0]).sort(),["family","markerId","name","op"]);
+    const changed=markerPlan(w,ops);
+    assert.equal(changed.markers[0].family,"military");
+    assert.equal(changed.markers[0].kind,"naval port");
+    const bulk=bulkMarkerOps(w.markers,w.markers,"damaged","Spain");
+    const applied=markerPlan(w,bulk);
+    assert.ok(applied.markers.every(m=>m.status==="damaged"&&m.ownerCode==="Spain"));
+    assert.throws(()=>bulkMarkerOps(w.markers,[a,a],"damaged",null));
+    assert.throws(()=>markerDraftOps(w,null,fields));
+    const build=markerDraftOps(w,null,{...fields,name:"Harbour",customKind:"naval port",lng:35,lat:31});
+    assert.equal(markerPlan(w,build).markers.length,3);
+    const stale=baseWorld({markers:[...w.markers,{...marker,id:"third",name:"Third"}]});
+    assert.throws(()=>markerPlan(stale,w.markers.map(m=>({op:"remove",markerId:m.id})),w.markers,true));
+});
+test("scenario city add, edit, remove and clear verify reviewed identities and layer snapshots",()=>{
+    const w=baseWorld({customCities:true}),blank={type:"FeatureCollection",features:[]};
+    const fields={name:"Port",tier:"3",population:"700",lng:0,lat:0};
+    const collection=planCityChange({action:"create",fields},blank,w,game).collection;
+    const original=collection.features[0],data={collection,cities:[original],customCities:true};
+    const updated=planCityChange({action:"edit",original,fields:{...featureFields(original,true,w,game.gameDate),lng:2}},collection,w,game);
+    assert.equal(updated.collection.features[0].geometry.coordinates[0],2);
+    for(const action of ["clear","delete"]){
+        const p={action,original,data};
+        assert.throws(()=>planCityChange(p,updated.collection,w,game));
+        assert.deepEqual(planCityChange(p,collection,w,game).collection,blank);
+    }
+    assert.throws(()=>planCityChange({action:"create",fields},collection,w,game));
+    assert.throws(()=>planCityChange({action:"create",fields:{...fields,population:"-10"}},blank,w,game));
 });

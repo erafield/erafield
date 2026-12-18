@@ -1014,7 +1014,7 @@ const Main = ({
       </Suspense>
       <Suspense fallback={null}>
         <Presence open={isCheatsOpen}>
-          <LazyCheatsPanel key={activeGame?.id} open={isCheatsOpen && gameEntered && !sharedRole && !mainMenuOpen} onClose={() => setIsCheatsOpen(false)} onForceHost={setForceHost} />
+          <LazyCheatsPanel mapRef={mapRef} key={activeGame?.id} open={isCheatsOpen && gameEntered && !sharedRole && !mainMenuOpen} onClose={() => setIsCheatsOpen(false)} onForceHost={setForceHost} />
         </Presence>
       </Suspense>
       <Suspense fallback={null}>

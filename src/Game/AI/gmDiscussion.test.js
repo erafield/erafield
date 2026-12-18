@@ -122,3 +122,80 @@ test("the discussion UI can only populate a text draft; existing transaction pre
   assert.match(cheats,/await previewGameMasterCommand\(text\.trim\(\), \{ mode: gmMode \}\)/);
   assert.match(cheats,/await applyGameMasterPreview\(gmPreview\)/);
 });
+
+import {gmDiscussionPeriod} from "./gmDiscussionPeriod.js";
+
+test("OOC reads dates in the question on the game clock, with inclusive ranges",()=>{
+  for(const [text,from,to=from] of [
+    ["recent","1912-01-02","1912-01-31"],
+    ["what happened recently?","1912-01-02","1912-01-31"],
+    ["latest developments","1912-01-02","1912-01-31"],
+    ["last week","1912-01-25","1912-01-31"],
+    ["past two weeks","1912-01-18","1912-01-31"],
+    ["last month","1911-12-01","1911-12-31"],
+    ["during 1911","1911-01-01","1911-12-31"],
+    ["since 1911","1911-01-01","1912-01-31"],
+    ["today","1912-01-31"],["yesterday","1912-01-30"],
+    ["What happened on 10 January 1912?","1912-01-10"],
+    ["Jan. 10th, 1912","1912-01-10"],["10.01.1912","1912-01-10"],
+    ["on 1912-01-10","1912-01-10"],
+    ["in December","1911-12-01","1911-12-31"],
+    ["since 10 Jan","1912-01-10","1912-01-31"],
+    ["before 10 Jan 1912","","1912-01-09"],
+    ["through January 10, 1912","","1912-01-10"],
+    ["after January 10, 1912","1912-01-11","1912-01-31"],
+    ["between December and January 1912","1911-12-01","1912-01-31"],
+    ["10–15 January 1912","1912-01-10","1912-01-15"],
+    ["Jan 10-15, 1912","1912-01-10","1912-01-15"],
+    ["from 1912-01-01 through 1912-01-20","1912-01-01","1912-01-20"],
+    ["for the whole campaign","","1912-01-31"],
+  ])assert.deepEqual(gmDiscussionPeriod(text,"1912-01-31"),{from,to},text);
+  for(const text of ["And why?", "What may I change?", "Did 2000 troops arrive?"])
+    assert.equal(gmDiscussionPeriod(text,"1912-01-31"),null);
+});
+test("OOC dates follow leap days and the missing year zero",()=>{
+  assert.equal(gmDiscussionPeriod("yesterday","1912-03-01").from,"1912-02-29");
+  assert.equal(gmDiscussionPeriod("yesterday","0001-01-01").from,"-0001-12-31");
+  assert.equal(gmDiscussionPeriod("15 March 44 BC","0001-01-01").from,"-0044-03-15");
+  assert.equal(gmDiscussionPeriod("-0218-03-01","-0218-04-20").from,"-0218-03-01");
+});
+test("invalid, ambiguous, reversed and future dates require correction before sending",()=>{
+  for(const text of ["31 February 1911","1912-02-31","in 1915","01/02/1912","last 0 days","from 20 Jan to 10 Jan"])
+    assert.throws(()=>gmDiscussionPeriod(text,"1912-01-31"),/date|earlier/i,text);
+});
+test("date shifts carry conversation text without reassigning E1 to another event",async()=>{
+  const f=fixture();
+  f.docs["a/events"].push({id:"other",date:"1912-01-20",title:"Later event"});
+  const first=await f.native.capture(gmDiscussionPeriod("10 Jan","1912-01-31"));
+  const earlier={...await f.native.send(first,"10 Jan"),context:first};
+  const next=await f.native.capture(gmDiscussionPeriod("20 Jan","1912-01-31"));
+  await f.native.send(next,"20 Jan",[earlier]);
+  assert.equal(f.calls.length,2);
+  const payload=JSON.parse(f.calls[1].history[0].parts[0].text);
+  assert.equal(payload.record.sources.find(s=>s.ref==="E1").sourceId,"other");
+  assert.equal(first.sources.find(s=>s.ref==="E1").sourceId,"public-event");
+  assert.deepEqual(payload.previousDiscussion,[{question:"10 Jan",answer:response.answer,references:[],period:{from:"1912-01-10",to:"1912-01-10"}}]);
+  assert.doesNotMatch(JSON.stringify(payload),/never-|public-event|draftRequest/);
+  await assert.rejects(f.native.send(next,"What?",[{...earlier,context:{...first,campaignId:"b"}}]),/record changed/);
+  assert.equal(f.calls.length,2);
+});
+test("oversized undated questions fall back locally to recent history without broadening an explicit period",async()=>{
+  const f=fixture();
+  f.docs["a/events"].push({id:"older",date:"1912-01-01",title:"Earlier",description:"x".repeat(GM_DISCUSSION_MAX_BYTES)});
+  const recent=await f.native.capture({auto:true});
+  assert.equal(recent.coverage.from,"1912-01-02");assert.equal(recent.coverage.eventCount,1);
+  assert.doesNotMatch(recent.input,/never-|Earlier/);
+  await assert.rejects(f.native.capture({from:"1912-01-01"}),/too large|too much/i);
+  assert.equal(f.calls.length,0);
+});
+test("recent alone requests a recap, retaining the original question and leaving topical questions intact",async()=>{
+  const f=fixture(),context=await f.native.capture(gmDiscussionPeriod("recent","1912-01-31"));
+  const first=await f.native.send(context,"Recent?");
+  const topical="How has trade changed recently?";
+  await f.native.send(context,topical,[first]);
+  assert.equal(first.question,"Recent?");assert.equal(f.calls.length,2);
+  const [recap,followup]=f.calls.map(call=>JSON.parse(call.history[0].parts[0].text));
+  assert.match(recap.question,/Summarize the main events/);
+  assert.equal(recap.record.coverage.from,"1912-01-02");
+  assert.equal(followup.question,topical);assert.equal(followup.previousDiscussion[0].question,"Recent?");
+});

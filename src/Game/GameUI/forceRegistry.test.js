@@ -31,11 +31,13 @@ test("owner filter keys deduplicate admitted aliases without changing canonical 
     const groups={myUnits:[formation("a",{ownerCode:"FRA"}),formation("b",{ownerCode:"French Republic"})],otherUnits:[formation("c",{ownerCode:"Spain"})]};
     assert.deepEqual(forceOwners(groups,labels),[{key:"france",label:"France"},{key:"spain",label:"Spain"}]);
 });
-test("repair patch is sparse, retains zero, and does not write composition or posture",()=>{
+test("repair patch retains zero and includes composition or posture only when edited",()=>{
     const unit=formation("a",{unitType:"royal-guard",composition:"Historic composition",posture:"holding",note:"Old note"});
     assert.equal(formationDraftDirty(unit,formationDraft(unit)),false);
     assert.deepEqual(repair(unit,{strength:"0",note:""}),{note:"",strength:0});
     assert.deepEqual(repair(unit,{name:" Renamed "}),{name:"Renamed"});
+    assert.deepEqual(repair(unit,{composition:" Two companies ",posture:"exercise"}),{composition:"Two companies",posture:"exercise"});
+    assert.deepEqual(repair(unit,{composition:"",posture:""}),{composition:"",posture:""});
     assert.throws(()=>repair(unit,{}),/No writable changes/);
     for(const strength of ["","-1","101","NaN","0.5"])assert.throws(()=>repair(unit,{strength}),/strength percentage/);
     assert.throws(()=>repair(unit,{status:"pending"}),/valid formation status/);

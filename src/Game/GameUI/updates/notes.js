@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-game-master",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "World Tools",
+      items: [
+        "Pin tools and search by action. Ask the Game Master about a date or recent events in your own words.",
+        "Browse every map record. Preview placements, edit symbols, change several features together and manage city layers.",
+        "Review formations, orders and battle bonuses. Search countries and confirm a switch before saving.",
+        "Command Code GLM-5.3 FlashX now works with Model reasoning turned on.",
+        "Review treasury changes and land transfers. Create countries, set group flags and see the cost of annexing a subject.",
+        "Edit Campaign Memory by year, check reminders, search events and review a rollback before you confirm.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-library-controls",
     kind: "minor",
     date: "2026-12-18",

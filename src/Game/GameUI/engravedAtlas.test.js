@@ -30,15 +30,30 @@ test("one country identity and existing details route",()=>{
  assert.ok(s.includes("onClick={()=>openCountryPanel(flagArgs.polity)}"));
  assert.ok(s.indexOf('className="ef-register-details"')<s.indexOf('className={PRIVATE_BUILD ? "ef-register-sticky"'));
 });
-test("Game Master is featured in both views; search and tool route retained",()=>{
- const s=read("./cheats.jsx");
- assert.ok(s.includes('category==="overview" || category==="gm-history"'));
- assert.ok(s.includes('onClick={()=>chooseTool("master-ai")}'));
- assert.ok(s.includes('filter(entry=>!featuredMaster||entry.id!=="master-ai")'));
+import {matchesTool,normalizeShortcuts,updateShortcuts} from "./worldToolsDirectory.js";
+test("Game Master remains featured with an explicit draft handoff",()=>{
+ const s=read("./cheats.jsx"),home=read("./WorldToolsHome.jsx");
+ assert.ok(home.includes('category==="overview"||category==="gm-history"'));
+ assert.ok(home.includes('startMaster(draft)'));
+ assert.ok(home.includes('filter(e=>!featuredMaster||e.id!=="master-ai")'));
+ assert.ok(s.includes('chooseTool("master-ai","",value)'));
+ assert.ok(s.includes('tool==="master-ai"?initialRequest'));
  assert.ok(s.includes('title: PRIVATE_BUILD ? "Game Master" : "GM Console"'));
- assert.ok(s.includes('Describe what you want to change in the world.'));
+ assert.ok(!home.includes("gameplay"));
 });
-
+test("World Tools action search, bounded pin list, and deduplicated recent destinations",()=>{
+ const group={title:"Section"},ids=["edit-country","forces","roll-back-turn","edit-feature","reminders","history-document","events","difficulty"];
+ const find=query=>ids.filter(id=>matchesTool({id,title:"Tool",subtitle:""},group,query));
+ for(const [query,id] of [["Change flag",ids[0]],["money",ids[0]],["army",ids[1]],["undo",ids[2]],["clear cities",ids[3]]])
+   assert.deepEqual(find(query),[id]);
+ assert.deepEqual(find("memory"),ids.slice(4,6));
+ let s=normalizeShortcuts({pins:["unknown",ids[0],ids[0]],recent:"oops"},ids);
+ assert.deepEqual(s,{pins:ids.slice(0,1),recent:[]});
+ for(const id of ids.slice(1))s=updateShortcuts(s,id,ids,true);
+ assert.deepEqual(s.pins,ids.slice(0,4));
+ for(const id of [...ids,ids[0],ids[5]])s=updateShortcuts(s,id,ids);
+ assert.deepEqual(s.recent,[ids[5],ids[7],ids[6]]);
+});
 
 test("engraved separators do not depend on adjacency of retained workspace nodes",()=>{
  const css=read("../../erafieldFoundations.css");

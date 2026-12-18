@@ -1,5 +1,5 @@
 /*! Open Historia — portions (server relay for OpenAI-style APIs + reasoning toggle) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { PLAY_BROWSER, playProviderFetch } from "../../runtime/web/playProviders.js";
+import { PLAY_BROWSER, isCommandBase, playProviderFetch } from "../../runtime/web/playProviders.js";
 
 const fetchAI = (url, init, geminiKey) => PLAY_BROWSER
     ? playProviderFetch(url, init, geminiKey)
@@ -1526,6 +1526,10 @@ async function callOpenAIStyleChatCompletions({
     const ownTemperature = temperatureBody(taskKey);
     let disableTemperature = temperatureRefusals.refuses(samplingKey);
     const wantsReasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
+    // Command Code FlashX rejects the automatic effort field for both chat and
+    // tools. Leave reasoning to the provider and preserve explicit custom parameters.
+    const providerManagesEffort = (customParams?.model ?? model) === "z-ai/glm-5.3-flashx" && isCommandBase(endpoint);
+    const sendDefaultEffort = wantsReasoning && !providerManagesEffort;
     const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
     const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
 
@@ -1591,7 +1595,7 @@ async function callOpenAIStyleChatCompletions({
                 // fell back to non-tool modes, which DID carry it). Providers that
                 // reject the tools+reasoning combination surface the documented
                 // error below and the call retries without it.
-                ...(wantsReasoning && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
+                ...(sendDefaultEffort && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
                 // Thinking-class local models (Qwen3, Seed-OSS) key on
                 // enable_thinking, not reasoning_effort — textgen/oobabooga
                 // honors it per-request, llama.cpp/LM Studio ignore unknown
@@ -1716,7 +1720,7 @@ async function callOpenAIStyleChatCompletions({
                 const reasoningConflict = errorParamOf(payload) === "reasoning_effort"
                     || /function tools.*reasoning_effort.*not supported|reasoning_effort.*not supported.*function tools/i.test(errorMessage);
 
-                if (!disableToolReasoning && reasoningConflict) {
+                if (!providerManagesEffort && !disableToolReasoning && reasoningConflict) {
                     disableToolReasoning = true;
                     continue;
                 }
@@ -1857,7 +1861,7 @@ async function callOpenAIStyleChatCompletions({
                     data, mode:structuredMode, text, reasoning:extractOpenAIReasoning(data),
                     toolRaw:extractOpenAIToolRaw(data,tool), toolInput,
                     reasoningRequested:wantsReasoning,
-                    explicitReasoningControl:Boolean(wantsReasoning||Object.keys(factReasoningOff).length||requestCustomParams.reasoning_effort!==undefined||requestCustomParams.reasoning!==undefined||disableToolReasoning),
+                    explicitReasoningControl:Boolean(sendDefaultEffort||Object.keys(factReasoningOff).length||requestCustomParams.reasoning_effort!==undefined||requestCustomParams.reasoning!==undefined||disableToolReasoning),
                     streamRequested:streamThisRequest,
                 })); } catch {/* diagnostic only */}
             }

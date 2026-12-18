@@ -494,8 +494,44 @@ const marketDrawEntry = (draw, account, date, receipts, boundaryCount, enrollmen
   afterReceiptCount: receipts.length, afterReceiptId: receipts.at(-1)?.id??null,
   afterBoundaryCount: boundaryCount, afterEnrollmentCount: enrollmentCount,
 });
+
+// Private World Tools entries settle immediately at one exact journal position.
+// Keep the opening balance, period receipts, obligations and rate schedules intact.
+const GM_CASH_LIMIT = 1024;
+const gmCashEntry = (account, state, sequence, anchor, direction, amountMinor) => {
+  const amount=minor(amountMinor);
+  if (!amount || !["credit","debit"].includes(direction)) fail("invalid World Tools cash adjustment");
+  return {
+    sequence, accountId:treasuryReparationAccountId(account), date:state.asOfDate,
+    ...anchor, direction, amountMinor:minorOut(amount),
+    beforeMinor:minorOut(state.cash), afterMinor:minorOut(state.cash+(direction==="credit"?amount:-amount)),
+  };
+};
+
+export const appendReviewedTreasuryAdjustment = (treasury, {
+  owner, gameDate, amountMinor, direction, authorize, projectFinance, resolveOwner=owner=>owner,
+}={}) => {
+  if (!treasury?.settlement || typeof authorize!=="function") fail("no authorized World Tools adjustment");
+  const {settlement,states}=settlementSnapshot(treasury.accounts,treasury.settlement,resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts,settlement,states,projectFinance,resolveOwner);
+  dateOf(gameDate);
+  const index=treasury.accounts.findIndex(a=>a.owner===owner);
+  if (index<0 || states.some(s=>s.asOfDate!==gameDate)) fail("cash account or clock mismatch");
+  const entries=settlement.gmAdjustments??[];
+  if(entries.length>=GM_CASH_LIMIT)fail("World Tools cash journal is full");
+  const entry=gmCashEntry(treasury.accounts[index],states[index],entries.length+1,{
+    afterReceiptCount:settlement.receipts.length,afterReceiptId:settlement.receipts.at(-1)?.id??null,
+    afterEnrollmentCount:settlement.accountEnrollments?.length??0,afterBoundaryCount:settlement.agreementBoundaries?.length??0,
+    afterDrawCount:settlement.marketDraws?.length??0,
+  },direction,amountMinor);
+  if(authorize({...entry})!==true)fail("World Tools cash adjustment refused");
+  const next=settlementSnapshot(treasury.accounts,{...settlement,gmAdjustments:[...entries,entry]},resolveOwner);
+  assertFinanceReceiptIntegrity(treasury.accounts,next.settlement,next.states,projectFinance,resolveOwner);
+  return {...treasury,settlement:next.settlement};
+};
+
 const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner) => {
-  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries", "agreementPeriods", "accountEnrollments", "marketDraws"]);
+  exactKeys(settlement, ["version", "receipts"], ["rateAmendments", "ordinaryArrearsSince", "reparationPeriods", "agreementBoundaries", "agreementPeriods", "accountEnrollments", "marketDraws", "gmAdjustments"]);
   if (![LEGACY_SETTLEMENT_VERSION, TREASURY_SETTLEMENT_VERSION].includes(settlement.version) || !Array.isArray(settlement.receipts)
     || settlement.receipts.length > TREASURY_SETTLEMENT_RECEIPT_LIMIT) {
     fail("unsupported or oversized fiscal settlement journal");
@@ -542,8 +578,25 @@ const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner)
   const rawMarketDraws=settlement.marketDraws??[],marketDraws=[],marketIds=new Set();
   if(has(settlement,"marketDraws")&&(!Array.isArray(rawMarketDraws)||!rawMarketDraws.length||rawMarketDraws.length>MARKET_DRAW_LIMIT))fail("invalid market draw journal capacity");
   let marketIndex=0;
+  const rawAdjustments=settlement.gmAdjustments??[],gmAdjustments=[];
+  if(has(settlement,"gmAdjustments")&&(!Array.isArray(rawAdjustments)||!rawAdjustments.length||rawAdjustments.length>GM_CASH_LIMIT))fail("invalid World Tools cash journal");
   const applyBoundaries=(reparationRows=[])=>{
     for (;;) {
+      const adjustment=rawAdjustments[gmAdjustments.length];
+      if(adjustment?.afterReceiptCount===receipts.length && adjustment.afterBoundaryCount===boundaryIndex
+        && adjustment.afterEnrollmentCount===enrollmentIndex && adjustment.afterDrawCount===marketIndex){
+        const index=accounts.slice(0,activeCount).findIndex(a=>treasuryReparationAccountId(a)===adjustment.accountId);
+        if(index<0||states.some(s=>s.asOfDate!==adjustment.date))fail("invalid World Tools cash boundary");
+        const expected=gmCashEntry(accounts[index],states[index],gmAdjustments.length+1,{
+          afterReceiptCount:receipts.length,afterReceiptId:receipts.at(-1)?.id??null,
+          afterEnrollmentCount:enrollmentIndex,afterBoundaryCount:boundaryIndex,afterDrawCount:marketIndex,
+        },adjustment.direction,adjustment.amountMinor);
+        exactKeys(adjustment,Object.keys(expected));
+        if(Object.keys(expected).some(k=>expected[k]!==adjustment[k]))fail("World Tools cash adjustment differs from replay");
+        states[index]={...states[index],cash:minor(expected.afterMinor)};
+        gmAdjustments.push(expected);
+        continue;
+      }
       const deposit=rawMarketDraws[marketIndex];
       if(deposit?.afterReceiptCount===receipts.length&&deposit.afterBoundaryCount===boundaryIndex&&deposit.afterEnrollmentCount===enrollmentIndex){
         const index=accounts.slice(0,activeCount).findIndex(account=>treasuryReparationAccountId(account)===deposit.accountId);
@@ -634,6 +687,7 @@ const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner)
   }
   if(enrollmentIndex!==enrollments.length||activeCount!==accounts.length)fail("unmatched or misordered fiscal enrollment boundary");
   if(boundaryIndex!==rawBoundaries.length)fail("unmatched or misordered Agreement boundary");
+  if(gmAdjustments.length!==rawAdjustments.length)fail("unmatched World Tools cash adjustment");
   if(marketIndex!==rawMarketDraws.length)fail("unmatched or misordered market draw boundary");
   if(agreementPeriodIndex!==rawAgreementPeriods.length)fail("unmatched or misordered Agreement daily period");
   if(reparationIndex!==rawReparations.length)fail("unmatched or misordered reparation period");
@@ -648,6 +702,7 @@ const settlementSnapshot = (accounts, settlement, resolveOwner = owner => owner)
       ...(reparationPeriods.length ? {reparationPeriods} : {}),
       ...(agreementBoundaries.length ? {agreementBoundaries} : {}),
       ...(agreementPeriods.length ? {agreementPeriods} : {}),
+      ...(gmAdjustments.length ? {gmAdjustments} : {}),
       ...(marketDraws.length ? {marketDraws} : {}),
     },
     states, schedules, reparationHistory,agreementProgress,

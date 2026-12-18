@@ -1,4 +1,5 @@
 /*! erafield read-only GM discussion. AGPL-3.0-or-later. */
+import { gmDiscussionPeriod } from "./gmDiscussionPeriod.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { JSON_URLS, readJson } from "../../runtime/assets.js";
 import { getLibraryState } from "../../runtime/library.js";
@@ -19,7 +20,7 @@ const MAX_DRAFT = 2000;
 const INVALIDATORS = ["oh:active-game-changed","oh:rolled-back","oh:runtime-json-updated","oh:unseen-events-changed"];
 const clean = value => typeof value === "string" ? value.trim() : "";
 const bytesOf = text => new TextEncoder().encode(text).length;
-const stale = () => new Error("The campaign record changed. Capture a fresh discussion context.");
+const stale = () => new Error("The campaign record changed. Start a new discussion and try again.");
 const TOOL = {
   name:"submit_gm_discussion",
   description:"Return read-only analysis, a clarification, or a proposed transaction request as text. No game operations.",
@@ -49,10 +50,22 @@ function contextPayload(context,question,history) {
   const prior=history.map(entry=>{
     const previous=clean(entry?.question);
     if(!previous||previous.length>GM_DISCUSSION_MAX_QUESTION)throw new Error("Invalid previous discussion question.");
-    const reply=validateGmDiscussion(entry,context.sources);
+    // Reference numbers are local to a record. Retain the conversation across date
+    // changes without attaching a different event to an earlier answer.
+    const earlier=entry.context;
+    if(earlier&&(earlier.campaignId!==context.campaignId||earlier.gameUrl!==context.gameUrl||
+       JSON.stringify(earlier.actor)!==JSON.stringify(context.actor)))throw stale();
+    const reply=validateGmDiscussion(entry,earlier?.sources??context.sources);
+    if(earlier&&earlier.input!==context.input){
+      const {from,to}=earlier.coverage;
+      return {question:previous,answer:reply.answer,references:[],period:{from,to}};
+    }
     return {question:previous,answer:reply.answer,references:reply.references};
   });
-  const input=JSON.stringify({record:JSON.parse(context.input),previousDiscussion:prior,question:text});
+  // A standalone time shortcut asks for a recap. Keep the original in the transcript.
+  const recap=/^(?:recent(?:ly)?|latest|lately)[.!?]*$/i.test(text);
+  const input=JSON.stringify({record:JSON.parse(context.input),previousDiscussion:prior,
+    question:recap?"Summarize the main events in the selected campaign period and explain what changed.":text});
   if(bytesOf(input)>GM_DISCUSSION_MAX_BYTES)throw new Error("The selected record and discussion are too large. Narrow the date range or start a fresh discussion.");
   return input;
 }
@@ -90,7 +103,12 @@ export function createGmDiscussion({
     assertAdmitted();signal?.throwIfAborted();
     if(!id||!actor||library()?.activeGameId!==id||endpoints.game!==url)throw stale();
     const plan=planCampaignChronicle(lore);
-    if(!plan.fits)throw new Error("The selected campaign record is too large. Narrow the date range.");
+    if(!plan.fits&&options.auto&&!scope.from&&!scope.to){
+      const recent=await capture(gmDiscussionPeriod("recent",actor.gameDate),{signal});
+      if(recent.campaignId!==id||recent.gameUrl!==url||JSON.stringify(recent.actor)!==JSON.stringify(actor))throw stale();
+      return recent;
+    }
+    if(!plan.fits)throw new Error("The selected campaign record is too large. Ask about a shorter period in your question.");
     return {campaignId:id,gameUrl:url,actor,scope,input:plan.input,bytes:plan.bytes,sources:plan.sources,
       coverage:plan.coverage,campaign:plan.campaign};
   };

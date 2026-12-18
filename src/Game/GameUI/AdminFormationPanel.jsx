@@ -8,9 +8,12 @@ import {uiString} from "../../runtime/translator.js";
 const empty=()=>({owner:"",typeChoice:"",name:"",strength:"100",composition:"",note:"",lng:"",lat:""});
 const TYPE_NAMES={infantry:"Infantry",armor:"Armor",air:"Air",naval:"Naval",artillery:"Artillery",garrison:"Garrison"};
 
-export default function AdminFormationPanel({disabled,onFocus}) {
+export default function AdminFormationPanel({disabled,onFocus,template=null}) {
   const [context,setContext]=useState(null);
-  const [draft,setDraft]=useState(empty);
+  const [draft,setDraft]=useState(()=>template?{
+    ...empty(),owner:template.ownerCode,typeChoice:template.unitType?"own:"+template.unitType:template.type,
+    composition:template.composition??"",strength:String(template.strength),note:template.note??"",
+  }:empty());
   const [review,setReview]=useState(null);
   const [receipt,setReceipt]=useState(null);
   const [working,setWorking]=useState(false);
@@ -40,7 +43,11 @@ export default function AdminFormationPanel({disabled,onFocus}) {
     const next=await loadAdminFormationContext();
     if(!valid())return;
     setContext(next);setReview(null);setReceipt(null);setUncertain(false);
-    setDraft(old=>({...old,owner:next.owners.some(row=>row.owner===old.owner)?old.owner:"",typeChoice:""}));
+    setDraft(old=>{
+      const choices=next.owners.find(row=>row.owner===old.owner);
+      const permitted=choices&&(choices.base.includes(old.typeChoice)||choices.custom.some(t=>"own:"+t.id===old.typeChoice));
+      return {...old,owner:choices?old.owner:"",typeChoice:permitted?old.typeChoice:""};
+    });
   });
   const pick=()=>{
     if(locked||stale||uncertain||!context||latch.current||unitAdminReadOnly()||isSimulationBusy()||getInteractionMode().kind!=="idle")return;
@@ -69,10 +76,10 @@ export default function AdminFormationPanel({disabled,onFocus}) {
     }
   });
   const canEdit=Boolean(context&&!stale&&!locked&&!uncertain);
-  return <details className="ef-admin-formation">
-    <summary>Create an administrative formation</summary>
+  return <section className="ef-admin-formation">
+    {template&&<p>Template · {template.name}. Choose a new name and position. Orders and combat status are not copied.</p>}
     <p className="ef-force-hint">Creates an immediate authored map formation for an existing polity, not a pending deployment. No player order, recruitment cost, treasury change or time advance is generated.</p>
-    <button className="ef-button" type="button" disabled={locked} onClick={load}>{context?"Reload creation context":"Load creation context"}</button>
+    <button className="ef-button" type="button" disabled={locked} onClick={load}>{context?"Reload eligible countries":"Load countries and map"}</button>
     {stale&&<p role="alert" className="ef-force-error">Campaign context changed. Reload before creating a formation.</p>}
     {context&&<>
       <fieldset className="ef-force-fields ef-admin-formation-fields" disabled={!canEdit}>
@@ -89,17 +96,18 @@ export default function AdminFormationPanel({disabled,onFocus}) {
           <label>Latitude<input aria-label="Administrative formation latitude" type="number" step="any" value={draft.lat} onChange={event=>change("lat",event.target.value)}/></label>
         </div>
         <button className="ef-button" type="button" onClick={pick}>Pick formation position</button>
-        <button className="ef-button" type="button" disabled={!draft.owner||!draft.typeChoice||!draft.name.trim()||!draft.lng.trim()||!draft.lat.trim()} onClick={makeReview}>Review administrative formation</button>
+        <button className="ef-button" type="button" disabled={!draft.owner||!draft.typeChoice||!draft.name.trim()||!draft.lng.trim()||!draft.lat.trim()} onClick={makeReview}>Review formation</button>
       </fieldset>
       {review&&<section className="ef-admin-formation-review" aria-label="Administrative formation review">
-        <h3>Exact native formation review</h3>
+        <h3>Review new formation</h3>
+        <div>{review.unit.composition}</div><div>{review.unit.note}</div>
         <p data-no-translate="">{review.unit.name} · {review.unit.ownerCode} · {review.unit.strength}% · {review.unit.unitType||review.unit.type}</p>
         <p data-no-translate="">{review.position.medium} · {review.position.regionName||"—"} · {review.unit.lng}, {review.unit.lat}</p>
         {review.position.controller&&<p>{uiString("Controller")}: <span data-no-translate="">{review.position.controller}</span></p>}
         {review.unit.covert&&<p role="alert" className="ef-force-hint">Native supply classification marks this formation as an unconfirmed presence.</p>}
         <p className="ef-force-hint">Only the displayed formation and its GM change receipt will be added. Native formation limits, terrain, ownership and current campaign are checked again at Apply.</p>
         <details><summary>Inspect exact formation record</summary><pre data-no-translate="">{JSON.stringify(review.unit,null,2)}</pre></details>
-        <button className="ef-button" data-variant="primary" type="button" disabled={!canEdit||uncertain} onClick={apply}>Apply administrative formation</button>
+        <button className="ef-button" data-variant="primary" type="button" disabled={!canEdit||uncertain} onClick={apply}>Create formation</button>
       </section>}
       {receipt&&<section className="ef-admin-formation-review" role="status">
         <strong>Administrative formation created</strong>
@@ -111,5 +119,5 @@ export default function AdminFormationPanel({disabled,onFocus}) {
     {working&&<p role="status">Checking native formation state…</p>}
     {uncertain&&<p role="alert" className="ef-force-error">Application was not confirmed. Reload creation context and inspect the formation registry before retrying.</p>}
     {error&&<p role="alert" className="ef-force-error">{error}</p>}
-  </details>;
+  </section>;
 }

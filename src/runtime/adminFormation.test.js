@@ -1,3 +1,4 @@
+import {prepareFormationChanges} from "./formationChanges.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -61,15 +62,16 @@ test("duplicate names across owner aliases and native volume/pruning refusal pro
  assert.throws(()=>plan(far,{type:"garrison",lng:3,lat:47},{rows:adminFormationMap({...geo,features:[...geo.features,polygon("far","France",-120,35)]},far),draft:{...draft,type:"garrison",lng:-119,lat:36}}),/did not accept/);
 });
 function fixture(){
+ let actions=[];
  let w=worldOf(),g=structuredClone(game),m=structuredClone(geo),id="campaign-a",view="view-a",allowed=true,shared=false,ro=false,busy=false,unseen=false,commitCalls=0,writeCount=0;
  const endpoints={game:"a/game",regionsGeojson:"a/map"};
- const svc=createAdminFormationService({allowed:()=>allowed,shared:()=>shared,readOnly:()=>ro,busy:()=>busy,viewKey:()=>view,
+ const svc=createAdminFormationService({actionsRead:async()=>structuredClone(actions),allowed:()=>allowed,shared:()=>shared,readOnly:()=>ro,busy:()=>busy,viewKey:()=>view,
   begin:()=>{assert.equal(busy,false);busy=true;},end:()=>{busy=false;},library:()=>({activeGameId:id}),endpoints,
   gameRead:async o=>{assert.equal(o.strict,true);return structuredClone(g);},worldRead:async o=>{assert.equal(o.strict,true);return structuredClone(w);},
   mapRead:async url=>{assert.equal(url,endpoints.regionsGeojson);return structuredClone(m);},unseen:()=>new Set(unseen?["hidden"]:[]),wars:()=>war,
   makeId:()=>"unit-admin-test",now:()=>at,
   mutate:async (fn,opts)=>{commitCalls++;assert.equal(opts.strictRead,true);assert.equal(opts.expectedGameId,"campaign-a");assert.equal(opts.expectedActor.gameDate,game.gameDate);const result=await fn(structuredClone(w));w=result;writeCount++;return structuredClone(w);}});
- return {svc,get world(){return w;},get writes(){return writeCount;},get commits(){return commitCalls;},get busy(){return busy;},
+ return {svc,queue:rows=>actions=rows,get world(){return w;},get writes(){return writeCount;},get commits(){return commitCalls;},get busy(){return busy;},
    changeWorld:x=>w=x,changeGame:x=>g=x,changeMap:x=>m=x,changeView:x=>view=x,changeId:x=>id=x,allowed:x=>allowed=x,shared:x=>shared=x,readOnly:x=>ro=x,setBusy:x=>busy=x,unseen:x=>unseen=x};
 }
 test("native service read-only load/review, exact apply, captured actor and one world receipt",async()=>{
@@ -109,4 +111,87 @@ test("UI is separate from pending deployment and map position selection never ap
  assert.match(ui,/await reviewAdminFormation/);assert.match(ui,/await applyAdminFormation\(review\)/);
  assert.match(map,/if \(mode.kind === "admin-create"\) \{\s*clearInteractionMode\(\);\s*mode.onPoint\?\.\(\{lng:clicked.lng,lat:clicked.lat\}\);\s*return;/);
  assert.doesNotMatch(ui,/deployUnit|writeWorldState|mutateWorldState|callAI/);
+});
+
+const roster=()=>worldOf({units:[
+ {id:"a",name:"Guard",ownerCode:"Spain",type:"infantry",lng:6,lat:41,strength:75,regionId:"es",posture:"patrol",orderId:"oa"},
+ {id:"b",name:"Kerry",ownerCode:"France",type:"infantry",lng:3,lat:47,strength:50,regionId:"fr",posture:"transit",status:"moving"},
+],pendingUnitOrders:[
+ {id:"oa",unitId:"a",kind:"patrol",toLng:6,toLat:41,radiusKm:90},
+ {id:"ob",unitId:"b",kind:"move",toLng:6,toLat:41},
+]});
+function change(world,draft,extra={}){
+ return prepareFormationChanges({world,game,actions:[],rows:adminFormationMap(geo,world),wars:war,
+    draft:{selected:[world.units[0]],...draft},id:"review",at,...extra});
+}
+test("a reviewed edit can change composition and posture while resolving an order explicitly",()=>{
+ const w=roster(),edit={op:"edit",patch:{composition:"Two batteries",posture:"holding"}};
+ assert.throws(()=>change(w,edit),/retain or cancel/);
+ const kept=change(w,{...edit,keepOrder:true});
+ assert.deepEqual(kept.world.pendingUnitOrders,w.pendingUnitOrders);
+ const p=change(w,{...edit,cancelOrder:true});
+ assert.deepEqual(p.world.pendingUnitOrders,[w.pendingUnitOrders[1]]);
+ assert.equal(p.world.units[0].orderId,"");
+ assert.equal(p.world.units[0].posture,"holding");
+ assert.equal(p.world.units[0].composition,"Two batteries");
+ assert.equal(w.units[0].posture,"patrol");
+ for(const patch of [{posture:"invented"},{ownerCode:"France"},{strength:1.9},{status:"pending"},{composition:"a".repeat(201)}])
+   assert.throws(()=>change(w,{op:"edit",patch}));
+});
+test("bulk adjustment and reinforcement preserve orders and positions, reject duplicate, stale and pending units",()=>{
+ const w=roster(),draft={selected:w.units,op:"strength",strength:80};
+ const next=change(w,draft).world;
+ assert.deepEqual(next.units,w.units.map(u=>({...u,strength:80,updatedAt:at})));
+ assert.deepEqual(next.pendingUnitOrders,w.pendingUnitOrders);
+ assert.deepEqual(change(w,{...draft,op:"reinforce"}).world.units.map(u=>u.strength),[100,100]);
+ assert.throws(()=>change(w,{...draft,selected:[w.units[0],w.units[0]]}));
+ assert.throws(()=>change(w,{...draft,strength:101}));
+ assert.throws(()=>change(next,draft,{id:"second"}),/changed/);
+ for(const patch of [{committedTo:"front"},{status:"pending"}]){
+   const snapshot=structuredClone(w);Object.assign(snapshot.units[1],patch);
+   assert.throws(()=>change(snapshot,{...draft,selected:snapshot.units}),/battlefield|pending/);
+   assert.equal(snapshot.units[0].strength,75);
+ }
+ assert.throws(()=>change(w,draft,{actions:[{unitRevert:{unitId:"b"}}]}),/queued/);
+});
+test("relocation moves patrol station and updates region, preserves reviewed movement and rejects wrong terrain",()=>{
+ const w=roster(),move={op:"move",lng:3.3,lat:47.1};
+ const p=change(w,move);
+ assert.equal(p.world.units[0].regionId,"fr");
+ assert.equal(p.world.pendingUnitOrders[0].toLng,3.3);
+ assert.deepEqual(p.world.pendingUnitOrders[1],w.pendingUnitOrders[1]);
+ assert.throws(()=>change(w,{...move,lng:9,lat:41}),/terrain/);
+ assert.throws(()=>change(w,{...move,selected:[w.units[1]]}),/retain or cancel/);
+ assert.deepEqual(change(w,{...move,selected:[w.units[1]],keepOrder:true}).world.pendingUnitOrders,w.pendingUnitOrders);
+});
+test("transfer and disband keep unrelated orders, enforce owner restrictions and preserve provenance",()=>{
+ const w=roster(),transfer={op:"transfer",owner:"France"};
+ const next=change(w,transfer).world;
+ assert.equal(next.units[0].ownerCode,"France");
+ assert.equal(next.units[0].source,w.units[0].source);
+ assert.equal(next.units[0].id,"a");
+ assert.deepEqual(next.pendingUnitOrders,[w.pendingUnitOrders[1]]);
+ assert.deepEqual(change(w,{op:"disband"}).world.units,[w.units[1]]);
+ assert.deepEqual(change(w,{op:"disband"}).world.pendingUnitOrders,[w.pendingUnitOrders[1]]);
+ for(const owner of ["Spain","Gone","Unknown","FRA"])assert.throws(()=>change(w,{...transfer,owner}));
+ w.unitTypes=[{id:"guards",base:"infantry",name:"Guards",owners:["Spain"]}];w.units[0].unitType="guards";
+ assert.throws(()=>change(w,transfer),/unavailable/);
+});
+test("serialized admin review refuses stale order, stale map, changed campaign, missing queue and replay without partial writes",async()=>{
+ const x=fixture();x.changeWorld(roster());
+ const request={op:"move",selected:[x.world.units[0]],lng:3.3,lat:47.1};
+ const review=await x.svc.reviewChange("view-a",request);
+ assert.equal(x.writes,0);
+ x.world.pendingUnitOrders[0].radiusKm=100;
+ await assert.rejects(x.svc.applyChange(review),/changed/);
+ x.world.pendingUnitOrders[0].radiusKm=90;
+ x.changeMap({type:"FeatureCollection",features:[polygon("new","France",2,46)]});
+ await assert.rejects(x.svc.applyChange(review),/changed/);x.changeMap(geo);
+ x.changeId("other");await assert.rejects(x.svc.applyChange(review));x.changeId("campaign-a");
+ x.queue(null);await assert.rejects(x.svc.applyChange(review),/queue/);
+ x.queue([{unitRevert:{unitId:"a"}}]);await assert.rejects(x.svc.applyChange(review),/queued/);x.queue([]);
+ x.shared(true);await assert.rejects(x.svc.applyChange(review));x.shared(false);
+ assert.equal(x.writes,0);assert.equal(x.busy,false);
+ await x.svc.applyChange(review);assert.equal(x.writes,1);
+ await assert.rejects(x.svc.applyChange(review));assert.equal(x.writes,1);
 });

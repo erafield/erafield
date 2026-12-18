@@ -17,11 +17,42 @@ using System.Globalization;
 internal static partial class VerifyInstall {
     sealed class DownloadException:Exception {}
     static readonly string Downloads=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"erafield-beta-map-downloads");
-    internal static long MapBytes {get{return Parts.Sum(p=>p.Bytes);}}
+    // Only the files whose full, pinned digest matched can be reused. Keep
+    // downloads separate from maps and never write into a legacy profile.
+    static readonly Dictionary<string,string> Reusable=new Dictionary<string,string>();
+    static bool replaceCache;
+    static Entry[] needed;
+    static Entry[] Needed {get{return needed??Parts;}}
+    internal static long MapBytes {get{return Needed.Sum(p=>p.Bytes);}}
+    static void PlanMaps(){
+        Reusable.Clear();replaceCache=false;
+        if(!Absent(GeoCache))CheckCacheRoot();
+        if(!Absent(GeoVersion)){
+            InspectRetained(GeoVersion,0);
+            replaceCache=true;
+        }
+        foreach(var e in Geography){
+            foreach(var root in new[]{GeoVersion,Profile}){
+                if(Absent(root)||Absent(Local(root,e.Rel)))continue;
+                var file=Local(root,e.Rel);
+                Chain(Path.GetDirectoryName(file));
+                Require((File.GetAttributes(file)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Invalid map file");
+                try{CheckFile(root,e);Reusable.Add(e.Rel,root);break;}
+                catch(IOException){/* Rebuild only from a separately verified source. */}
+            }
+        }
+        needed=Parts.Where(p=>Geography.Any(e=>!Reusable.ContainsKey(e.Rel)&&
+            p.Rel.StartsWith("erafield-geo-"+e.Hash+"-",StringComparison.Ordinal))).ToArray();
+        if(replaceCache&&Reusable.Count==Geography.Length&&Reusable.Values.All(x=>x==GeoVersion)){
+            // Preserve strict tree checks, including unexpected files.
+            try{CheckShape(GeoVersion,Geography,false);replaceCache=false;}
+            catch(IOException){replaceCache=true;}
+        }
+    }
     static bool CompleteLocalParts(string root){
         try{
             Chain(root);
-            foreach(var p in Parts)CheckFile(root,p);
+            foreach(var p in Needed)CheckFile(root,p);
             return true;
         }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
     }
@@ -175,7 +206,7 @@ internal static partial class VerifyInstall {
         public string Fetch(string dir){
             Dictionary<string,long> ids=null;
             long done=0;
-            foreach(var p in Parts){
+            foreach(var p in Needed){
                 cancel.ThrowIfCancellationRequested();
                 CheckProfileParent(dir);
                 string file=Path.Combine(dir,p.Rel);
@@ -205,7 +236,7 @@ internal static partial class VerifyInstall {
             if(Absent(Downloads))CreatePrivateStage(Downloads);
             CheckProfileParent(Downloads);
             long extra=0;
-            foreach(var p in Parts){
+            foreach(var p in Needed){
                 string file=Local(Downloads,p.Rel);
                 if(!Absent(file))continue;
                 if(Absent(file+".partial"))extra+=p.Bytes;
@@ -234,7 +265,7 @@ internal static partial class VerifyInstall {
         if(!Same(dir,Downloads))return;
         try{
             CheckProfileParent(dir);
-            foreach(var part in Parts){
+            foreach(var part in Needed){
                 var file=Local(dir,part.Rel);
                 if(!Absent(file)&&(File.GetAttributes(file)&FileAttributes.ReparsePoint)==0)File.Delete(file);
             }

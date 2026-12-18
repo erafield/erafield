@@ -30,6 +30,7 @@ export const TOOL_GROUPS = [
     label: "Move & paint",
     tools: [
       { id: "move", icon: "move", label: "Move selected regions together (drag any selected region; one undo)", hotkey: "B" },
+      { id: "water-brush", icon: "waterBrush", label: "Water brush (paint a new sea or extend selected water)", hotkey: "R" },
       { id: "paint", icon: "paint", label: "Paint polity (click or drag across regions; one stroke = one undo)", hotkey: "P" },
     ],
   },

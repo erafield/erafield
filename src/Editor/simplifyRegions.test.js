@@ -64,10 +64,11 @@ test("only the regions that may move are simplified, but a border they share mov
   assert.equal(vertices(untouched), vertices(lonely), "a region apart from those moving is left as it was");
 });
 
-test("islets too small to keep are dropped, and a region is never lost", () => {
+test("small islets survive aggressive simplification, and a region is never lost", () => {
   const islands = new MultiPolygon([[[[0, 0], [1000, 0], [1000, 1000], [0, 1000], [0, 0]]], [[[5000, 5000], [5001, 5000], [5001, 5001], [5000, 5001], [5000, 5000]]]]);
   const [kept] = simplifyShared([islands], { tolerance: 5 });
-  assert.equal(kept.getCoordinates().length, 1);
+  assert.equal(kept.getCoordinates().length, 2);
+  assert.ok(kept.intersectsCoordinate([5000.5, 5000.5]));
   const speck = new Polygon([[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]);
   assert.equal(simplifyShared([speck], { tolerance: 5 })[0], speck);
 });

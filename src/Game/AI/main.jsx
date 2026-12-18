@@ -18,6 +18,7 @@ import {
 } from "./providerConfig.js";
 import { extractOpenAIMessageText, stripThinking } from "./openAIAnswer.js";
 import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallbackRunner.js";
+import { generationHeaders, forgetCommandCodeThread } from "./commandCodeSession.js";
 import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, unlimitedRequests } from "./requestBudget.js";
 import { requestActivity } from "./requestActivity.js";
 import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
@@ -1404,6 +1405,7 @@ const forcesToolChoice = (model, refusalKey) => !refusesForcedToolChoice(model) 
 const customParamsThink = (customParams) => ["enabled", "adaptive"].includes(String(customParams?.thinking?.type ?? "").trim().toLowerCase());
 
 async function callOpenAIStyleChatCompletions({
+    sessionHeaders,
     endpoint,
     headers,
     model,
@@ -1548,7 +1550,7 @@ async function callOpenAIStyleChatCompletions({
         // from here, again on every retry (requestActivity.js).
         onSend?.();
         const response = await providerFetch(`${normalizeEndpoint(endpoint)}/chat/completions`, {
-            headers,
+            headers: sessionHeaders(`${normalizeEndpoint(endpoint)}/chat/completions`, headers),
             signal,
             onTransport,
             payload: {
@@ -2156,6 +2158,7 @@ const renderConversationTemplate = (template, values) => {
 };
 
 async function callAnthropicTransport(systemPrompt, history, {
+    sessionHeaders,
     canFallBack = false,
     deadline,
     entrySettings,
@@ -2294,7 +2297,7 @@ async function callAnthropicTransport(systemPrompt, history, {
         onSend?.();
         let response;
         if (compatible) {
-            response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal, onTransport });
+            response = await providerFetch(`${endpoint}/messages`, { headers: sessionHeaders(`${endpoint}/messages`, headers), payload: body, signal, onTransport });
         } else {
             onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
             response = await fetch(`${endpoint}/messages`, {
@@ -2755,9 +2758,10 @@ export async function callAI(systemPrompt, history, opts = {}) {
     const {
         languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, __metricsSink: metricsSink = null, __pinnedModel: pinnedModel = null, lookups = null,
         requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "", agentKind = "",
-        groupDebug = null,
+        groupDebug = null, conversationThread = null,
         ...providerOpts
     } = opts;
+    const sessionHeaders = generationHeaders(conversationThread ? getLibraryState()?.activeGameId : null, conversationThread);
     // The difficulty's priority line opens every system prompt the game sends
     // about the player's world (runtime/difficulty.js): a time skip, a leader,
     // the advisor, an interactive event, a director. Here, because every call
@@ -3004,6 +3008,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                     return dispatchToProvider(entry.provider, systemPrompt, roundHistory, {
                         ...providerOpts,
                         ...roundOpts,
+                        sessionHeaders,
                         onChunk,
                         entrySettings: entry,
                         canFallBack,
@@ -3849,7 +3854,7 @@ export async function sendAdvisorGroupMessage({ threadId, messages, onSpeakerChu
                 const raw = await callAI(systemPrompt + "\n\n" + prompt,
                     [{ role: "user", parts: [{ text: "Return all invited group replies as one exact JSON object, preserving speaker identity and order." }] }],
                     { maxTokens: Math.min(24000, 2400 * batch.length),
-                        languageMode: "chat", logLabel: "advisor group", taskKey: "advisor", agentKind: "advisor",
+                        languageMode: "chat", logLabel: "advisor group", conversationThread: ["group", threadId], taskKey: "advisor", agentKind: "advisor",
                         __debugSink: sink,
                         groupDebug: { turnId: groupTurnId, name: group.name,
                             batchIndex: batchIndex + 1, totalSpeakers: speakers.length, speakerIds: batch } });
@@ -3913,7 +3918,7 @@ Decide independently whether you need to speak as ${name}. Address a substantive
         try {
             const raw = await callAI(`${systemPrompt}\n\n${meetingDirective}`,
                 [{ role: "user", parts: [{ text: "Apply the group participation decision above. Speak when you have a substantive answer, necessary clarification or important objection. Otherwise return exactly [[PASS]]. Do not produce a courtesy reply or imply silent execution." }] }],
-                { maxTokens: 2400, languageMode: "chat", logLabel: "advisor group", taskKey: "advisor",
+                { maxTokens: 2400, languageMode: "chat", logLabel: "advisor group", conversationThread: ["group", threadId], taskKey: "advisor",
                     agentKind: "advisor", __debugSink: sink,
                     groupDebug: { turnId: groupTurnId, name: group.name,
                         batchIndex: batchIndex + 1, totalSpeakers: speakers.length, speakerIds: batch },
@@ -3949,7 +3954,7 @@ Decide independently whether you need to speak as ${name}. Address a substantive
                       + "Return precisely [[PASS]] and nothing else. Do not write memory, speech or operations.",
                     [{ role: "user", parts: [{ text: "Return exactly [[PASS]]. No suffix or private memory." }] }],
                     { maxTokens: 64, languageMode: "chat", logLabel: "advisor group pass correction",
-                        taskKey: "advisor", agentKind: "advisor", __debugSink: repairSink,
+                        conversationThread: ["group", threadId], taskKey: "advisor", agentKind: "advisor", __debugSink: repairSink,
                         groupDebug: { turnId: groupTurnId, name: group.name,
                             batchIndex: batchIndex + 1, totalSpeakers: speakers.length, speakerIds: batch } },
                 );
@@ -4277,7 +4282,7 @@ export async function sendMessage(userMessage, options) {
                     }] : [];
                     const answer = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history, ...repair],
                         { maxTokens: 8192, ...opts, onChunk: undefined, tool, languageMode: "chat", logLabel: "advisor " + requestMode + (attempt ? " correction" : ""),
-                            taskKey: "advisor", agentKind: "advisor", ...(typedLookups ? { lookups: typedLookups } : {}) });
+                            conversationThread: ["advisor", threadId], taskKey: "advisor", agentKind: "advisor", ...(typedLookups ? { lookups: typedLookups } : {}) });
                     logDebugEvent("advisor", "Typed Advisor " + requestMode + " response.", answer, { verbose: true });
                     return answer;
                 },
@@ -4297,7 +4302,7 @@ export async function sendMessage(userMessage, options) {
         // the streaming callback is forwarded. Minister/chief options remain
         // unchanged for compatibility.
         const callOptions = character ? { onChunk: opts.onChunk } : opts;
-        const reply = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history], { maxTokens: 8192, ...callOptions, languageMode: "chat", logLabel: "advisor", taskKey: "advisor", agentKind: "advisor", ...(lookups ? { lookups } : {}) });
+        const reply = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history], { maxTokens: 8192, ...callOptions, languageMode: "chat", logLabel: "advisor", conversationThread: ["advisor", threadId], taskKey: "advisor", agentKind: "advisor", ...(lookups ? { lookups } : {}) });
         // The memory line comes off before the reply joins the history: the
         // model is given it once, ahead of the turns. A reply that dropped it
         // keeps the last one. The raw reply goes back to the panel, which
@@ -4360,6 +4365,7 @@ export function loadHistory(savedMessages, threadId = "chief", { character = fal
 }
 
 export function startChat(threadId = "chief") {
+    forgetCommandCodeThread(getLibraryState()?.activeGameId, ["advisor", threadId]);
     const state = advisorState(threadId);
     state.conversation.replace();
     state.history = [];
@@ -4461,7 +4467,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         conversationShape(freshPrompt, historyWithInstruction), { verbose: true });
 
     try {
-        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy → ${speakingAs}`, taskKey: "diplomacy", agentKind: "diplomacy" });
+        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy → ${speakingAs}`, conversationThread: chatId ? ["diplomacy", chatId] : null, taskKey: "diplomacy", agentKind: "diplomacy" });
         const { reply, reaction, memorySummary: generatedMemorySummary, peace, treaty } = parseDiplomaticEnvelope(raw, identity);
         // A reply that dropped the memory line keeps the last one; the
         // thread never forgets what it knew because one answer was terse.
@@ -4560,7 +4566,7 @@ export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, 
         playerMessage, { verbose: true });
 
     try {
-        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy (advisor draft) → ${speakingAs}`, taskKey: "diplomacy", agentKind: "diplomacy" });
+        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy (advisor draft) → ${speakingAs}`, conversationThread: chatId ? ["diplomacy", chatId] : null, taskKey: "diplomacy", agentKind: "diplomacy" });
         const parsed = parseDiplomaticEnvelope(raw, request.identity);
         if (!parsed.memorySummary && priorMemory?.summary) parsed.memorySummary = priorMemory.summary;
         logDebugEvent("diplomacy",

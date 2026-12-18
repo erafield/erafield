@@ -2,6 +2,7 @@
 // No maplibre-gl here: nearly every file imports this one, so a MapLibre import
 // put the 1 MB map library in the page's first download. What MapLibre is told
 // (its worker count, the pmtiles and ohbase protocols) is Map/mapLibreSetup.js.
+import { SCENARIO_ATLASES } from "./scenarioAtlases.js";
 import { PMTiles, Protocol, SharedPromiseCache } from "pmtiles";
 import { resolveRegionName } from "./regionNameFixes.js";
 import { logDebugEvent } from "./debugLog.js";
@@ -160,17 +161,20 @@ const DEFAULT_BASEMAP_STORAGE_KEY = "map_basemap_default";
 const DEFAULT_BASEMAP_ON_STORAGE_KEY = "map_basemap_default_on";
 export const LEGACY_BASEMAP_STORAGE_KEY = "map_basemap_style";
 
-export const isBuiltinBasemapId = (id) => ESRI_BASEMAPS.some((basemap) => basemap.id === id);
+// An absent allow-list still has its original meaning for imported scenarios.
+// Native atlases are added explicitly, never inferred from old Esri names.
+export const SCENARIO_BASEMAPS = [...ESRI_BASEMAPS, ...SCENARIO_ATLASES];
+export const isBuiltinBasemapId = (id) => SCENARIO_BASEMAPS.some((basemap) => basemap.id === id);
 // Which built-in maps a scenario lets players switch to in Settings → Map
 // (world.allowedBasemaps, chosen in the Map Editor): null or absent = all of
 // them, as before; a list = only those; an empty list = only the scenario's own
 // map, as a made-up world wants. Unknown ids are ignored.
 export const normalizeAllowedBasemaps = (value) => (Array.isArray(value)
-  ? ESRI_BASEMAPS.map((basemap) => basemap.id).filter((id) => value.includes(id))
+  ? SCENARIO_BASEMAPS.map((basemap) => basemap.id).filter((id) => value.includes(id))
   : null);
 export const allowedBuiltinBasemaps = (allowed) => (allowed == null
   ? ESRI_BASEMAPS
-  : ESRI_BASEMAPS.filter((basemap) => allowed.includes(basemap.id)));
+  : SCENARIO_BASEMAPS.filter((basemap) => allowed.includes(basemap.id)));
 // The list as world state carries it (one comma-joined string, so an unchanged
 // list keeps its identity between polls: useWorldState.js), read back.
 export const decodeAllowedBasemaps = (key) => (key == null ? null : String(key).split(",").filter(Boolean));

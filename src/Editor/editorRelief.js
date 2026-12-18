@@ -1,6 +1,7 @@
 // The desktop editor uses the same local ETOPO 2022 archive as gameplay.
 // This is a visual tracing aid. It never supplies region identities or geometry.
 import { PHYSICAL_ATLAS_STYLES } from "../Game/Map/physicalAtlas.js";
+import { scenarioAtlas } from "../runtime/scenarioAtlases.js";
 import { mapArchiveUrl } from "../runtime/worldFiles.js";
 
 export const EDITOR_RELIEF_MAX_ZOOM = 6;
@@ -29,7 +30,9 @@ function buildColors(atlas) {
 
 const palettes = new Map();
 export function colorEditorRelief(pixels, basemap, z) {
-  const id = basemap === "midnight-terrain" || basemap === "ocean-dark" ? basemap : "slate-atlas";
+  const authored = scenarioAtlas(basemap);
+  const legacy = basemap === "midnight-terrain" || basemap === "ocean-dark" ? basemap : "slate-atlas";
+  const id = authored && !authored.online ? authored.style.id : legacy;
   if (!palettes.has(id)) palettes.set(id, buildColors(PHYSICAL_ATLAS_STYLES.find(a => a.id === id)));
   const colors = palettes.get(id);
   const heights = new Uint16Array(SIZE * SIZE);

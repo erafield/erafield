@@ -6,8 +6,9 @@ import { EDITOR_WORKSPACES, EDITOR_PANEL_IDS, workspaceOfPanel } from "./editorW
 import { COUNTRY_DETAIL_TABS } from "./countryDetailTabs.js";
 const src = name => readFileSync(new URL(name, import.meta.url), "utf8");
 
-test("all original native map tools remain, plus the new rectangle marquee for regions", () => {
-  assert.equal(TOOLS.length, 19);
+test("native map tools include the water brush and retain the existing selection and editing tools", () => {
+  assert.equal(TOOLS.length, 20);
+  assert.ok(TOOLS.some(tool => tool.id === "water-brush" && tool.hotkey === "R"));
   assert.equal(TOOL_GROUPS.length, 5);
   const ids=TOOLS.map(x=>x.id);
   assert.equal(new Set(ids).size,ids.length);
@@ -17,7 +18,7 @@ test("all original native map tools remain, plus the new rectangle marquee for r
   ]) assert.ok(ids.includes(existing), "Lost original native tool: " + existing);
   assert.ok(ids.includes("region-box"));
   assert.ok(ids.includes("scissors"));
-  assert.equal(new Set(TOOLS.map(x=>x.hotkey)).size, 19);
+  assert.equal(new Set(TOOLS.map(x=>x.hotkey)).size, 20);
   const dock=src("./EditorToolDock.jsx");
   const sidebar=src("./EditorSidebar.jsx");
   const map=src("./MapEditor.jsx");

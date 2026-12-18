@@ -1,4 +1,5 @@
 // Offline payload assembly primitives. No Electron/NSIS invocation or approval.
+import {cityTable,parseCities} from "../electron/erafieldCities.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -98,6 +99,9 @@ const fixedSource = [
 export const CONNECTED_PAYLOAD_SOURCE_PATHS = Object.freeze([
   "electron/erafieldConnectedMain.mjs",
   "electron/erafieldDesktopUpdates.mjs",
+  "electron/erafieldUpdateWindow.mjs",
+  "electron/erafieldCities.mjs", cityTable,
+  ...parseCities(fs.readFileSync(new URL("../"+cityTable,import.meta.url))).map(([id]) => "build-erafield/atlas/"+id+".svg"),
   "electron/erafieldDesktopIndex.mjs",
   "electron/erafieldUpdateCache.mjs",
   "electron/erafieldUpdateWorker.mjs",

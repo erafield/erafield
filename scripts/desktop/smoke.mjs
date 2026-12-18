@@ -27,7 +27,8 @@ let exited,diagnose,checkProfile;
 if(windows){
  const root=join(env.LOCALAPPDATA,"Programs","erafield-beta");
  assert(!fs.existsSync(root));
- const install=f=>execFileSync(f,["/S"],{timeout:600000,stdio:"ignore"});
+ // The installed game can pass its working directory to Setup on relaunch.
+ const install=f=>execFileSync(f,["/S"],{cwd:f===setup&&start!=="fresh"?root:undefined,timeout:600000,stdio:"ignore"});
  const checkRows=rows=>{
   for(const r of rows){
    const f=join(root,r.path);assert(path.relative(root,f).split(path.sep)[0]!=="..");

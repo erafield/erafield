@@ -41,6 +41,7 @@ internal sealed partial class AtlasSetup {
         Copy("Game files",95,18,Paper);
         var path=Copy(destination,126);
         path.MaxHeight=70;path.TextTrimming=TextTrimming.CharacterEllipsis;path.ToolTip=destination;
+        var hint=Copy("Existing installations update in place. Your saves and map cache stay in your Windows profile.",254,16);
         Secondary("Choose another folder",205,delegate{
             using(var chooser=new System.Windows.Forms.FolderBrowserDialog()){
                 chooser.Description="Choose a local folder. Setup adds an erafield-beta subfolder.";
@@ -48,10 +49,9 @@ internal sealed partial class AtlasSetup {
                 try{
                     destination=VerifyInstall.Destination(chooser.SelectedPath);
                     LocationPage();
-                }catch{MessageBox.Show(this,"Choose a shorter local folder on an NTFS drive, outside other installations.","Install location");}
+                }catch{hint.Text="Choose a shorter local folder on an NTFS drive, outside other installations.";hint.Foreground=Paint(Gold);}
             }
         });
-        Copy("Existing installations update in place. Your saves and map cache stay in your Windows profile.",254,16);
         ActionButton(pane,"Install erafield","Install erafield",16,324,true,StartInstall);
         Secondary("Back",397,Welcome);
     }
@@ -119,8 +119,15 @@ internal sealed partial class AtlasSetup {
         }
     }
     bool Consent(string text){
-        return (bool)Dispatcher.Invoke(new Func<bool>(()=>MessageBox.Show(this,text+Environment.NewLine+destination,
-            "Repair erafield Beta",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes));
+        var answer=new TaskCompletionSource<bool>();
+        Dispatcher.Invoke(new Action(delegate{
+            pane.Children.Clear();TitleLine("Repair installation");
+            Copy(text,110,18,Paper);
+            var path=Copy(destination,232,15);path.MaxHeight=62;path.TextTrimming=TextTrimming.CharacterEllipsis;path.ToolTip=destination;
+            ActionButton(pane,"Repair","Repair installation",16,324,true,delegate{answer.TrySetResult(true);});
+            Secondary("Cancel",397,delegate{answer.TrySetResult(false);}).Focus();
+        }));
+        return answer.Task.GetAwaiter().GetResult();
     }
     async void StartInstall(){
         if(working)return;
@@ -130,10 +137,12 @@ internal sealed partial class AtlasSetup {
         if(result==1){Close();return;}
         pane.Children.Clear();
         bool ok=result==0;
+        if(ok&&restart){Close();return;}
         TitleLine(ok?"Ready to play":result==20?"Already installed":result==22?"Download stopped":"Setup stopped");
         string details=ok?(VerifyInstall.shortcutCreated?"Open erafield Beta from the Start menu to play.":"Open erafield.exe in your installation folder.") :
             result==22?"E22  Check your internet connection and private beta access. Reopen Setup to resume verified downloads.":
             result>=10&&result<=21?StopMessage(Signals[result-1]):StopMessage("refused");
+        if(result==23)details="E23  Windows could not replace the game folder. Close erafield and any windows using that folder, then reopen Setup from Downloads.";
         if(result==12)details="E12  Windows could not match this folder to a supported installation. Keep your files. Reopen Setup and select the parent of the original erafield-beta folder.";
         Copy(details,111,18);
         ActionButton(pane,ok?"Finish":"Close","Close setup",16,324,true,Close).Focus();
@@ -149,6 +158,10 @@ internal sealed partial class AtlasSetup {
                 if(!mine){if(!silent)MessageBox.Show("Setup is already running.","erafield Beta");return 10;}
                 if(silent)return VerifyInstall.Install(VerifyInstall.Suggested(),null,null,i=>{});
                 var win=new AtlasSetup(0,PickCity(),true,VerifyInstall.CurrentVersion);
+                if(restart){
+                    win.destination=VerifyInstall.UpdateLocation();
+                    if(win.destination!=null)win.ContentRendered+=delegate{win.StartInstall();};
+                }
                 win.ShowDialog();
                 if(win.result==0&&restart){
                     string exe=VerifyInstall.LaunchPath;

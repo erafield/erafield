@@ -51,7 +51,10 @@ internal static partial class VerifyInstall {
         MapDigest=18,
         Location=19,
         Current=20,
-        DiskFull=21
+        DiskFull=21,
+#if ATLAS_BOOTSTRAP
+        Swap=23
+#endif
     }
     static Refusal check=Refusal.Unknown;
     static int RefusalCode(Exception error){
@@ -106,7 +109,7 @@ internal static partial class VerifyInstall {
             } else Require(expectedFiles.Remove(relative),"Unexpected file: "+relative);
         }
     }
-    static void Check(string dir,Entry[] rows,bool generatedUninstaller){
+    static void CheckShape(string dir,Entry[] rows,bool generatedUninstaller){
         Chain(dir);
         var files=new HashSet<string>(rows.Select(e=>e.Rel),StringComparer.Ordinal);
         var dirs=new HashSet<string>(StringComparer.Ordinal);
@@ -114,6 +117,9 @@ internal static partial class VerifyInstall {
         foreach(string p in files){string d=p;while(d.Contains("/")){d=d.Substring(0,d.LastIndexOf('/'));dirs.Add(d);}}
         Walk(dir,dir,files,dirs);
         Require(files.Count==0&&dirs.Count==0,"Missing installation files");
+    }
+    static void Check(string dir,Entry[] rows,bool generatedUninstaller){
+        CheckShape(dir,rows,generatedUninstaller);
         foreach(Entry e in rows)CheckFile(dir,e);
         if(generatedUninstaller){
 #if ATLAS_BOOTSTRAP
@@ -206,7 +212,12 @@ internal static partial class VerifyInstall {
         check=Refusal.Parts;
         Require(InstallName=="erafield-beta"&&folder!=null&&Path.IsPathRooted(folder)&&Same(Path.GetFullPath(folder),folder),"Missing verified geography");
         Chain(folder);
-        foreach(var e in Geography)ReadParts(folder,e,null);
+        foreach(var e in Geography){
+#if ATLAS_BOOTSTRAP
+            if(Reusable.ContainsKey(e.Rel))continue;
+#endif
+            ReadParts(folder,e,null);
+        }
         if(!install)return;
         check=Refusal.Storage;
         Chain(Path.GetDirectoryName(GeoCache));
@@ -225,13 +236,40 @@ internal static partial class VerifyInstall {
             string file=Local(stage,e.Rel);
             string dir=Path.GetDirectoryName(file);
             Directory.CreateDirectory(dir);Chain(dir);
+#if ATLAS_BOOTSTRAP
+            string verified;
+            if(Reusable.TryGetValue(e.Rel,out verified)){
+                CheckFile(verified,e);
+                File.Copy(Local(verified,e.Rel),file);
+                continue;
+            }
+#endif
             using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))ReadParts(folder,e,output);
         }
         // Verify all compiled-in paths, sizes and full hashes before exposing a cache.
         check=Refusal.MapDigest;
         Check(stage,Geography,false);
-        CheckCacheRoot();Directory.Move(stage,GeoVersion);
+        CheckCacheRoot();
+#if ATLAS_BOOTSTRAP
+        string previous=null;
+        if(!Absent(GeoVersion)){
+            Require(replaceCache,"Cache appeared during install");
+            InspectRetained(GeoVersion,0);
+            previous=Path.Combine(GeoCache,".preserved-"+Guid.NewGuid().ToString("N"));
+            Directory.Move(GeoVersion,previous);
+        }
+        try{
+            Directory.Move(stage,GeoVersion);
+            try{Check(GeoVersion,Geography,false);}
+            catch{Directory.Move(GeoVersion,stage);throw;}
+        }catch{
+            if(previous!=null&&Absent(GeoVersion))Directory.Move(previous,GeoVersion);
+            throw;
+        }
+#else
+        Directory.Move(stage,GeoVersion);
         Check(GeoVersion,Geography,false);
+#endif
     }
 
     static void CheckProfile(string folder=null,bool install=false){
@@ -248,6 +286,10 @@ internal static partial class VerifyInstall {
             Require((a&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Missing or linked owned profile marker");
         }
         check=Refusal.Cache;
+#if ATLAS_BOOTSTRAP
+        PlanMaps();
+        if(!replaceCache&&Reusable.Count==Geography.Length)return;
+#else
         if(!Absent(GeoCache)){
             CheckCacheRoot();
             if(!Absent(GeoVersion)){Check(GeoVersion,Geography,false);return;}
@@ -257,6 +299,7 @@ internal static partial class VerifyInstall {
         if(!Absent(Profile)&&Geography.All(e=>!Absent(Local(Profile,e.Rel)))){
             Chain(Profile);foreach(var e in Geography)CheckFile(Profile,e);return;
         }
+#endif
         PrepareMaps(folder,install);
     }
     static void SelectPredecessor(){
@@ -280,7 +323,11 @@ internal static partial class VerifyInstall {
         Require(OldVersion!=null&&Backup!=null,"No reviewed upgrade predecessor for existing installation");
         Registration(OldVersion);
         check=Refusal.Files;
+#if ATLAS_BOOTSTRAP
+        CheckPrior(Target);
+#else
         Check(Target,Old,false);
+#endif
         return true;
     }
     static void Preflight(bool staged,string folder=null,bool install=false){
@@ -317,12 +364,19 @@ internal static partial class VerifyInstall {
         Preflight(true);
         bool existing=Existing();
         PrepareProfileParent();CheckProfile();
+#if ATLAS_BOOTSTRAP
+        check=Refusal.Swap;
+#endif
         if(existing)Directory.Move(Target,Backup);
         bool moved=false;
         try{
             Directory.Move(Stage,Target);moved=true;
             Check(Target,New,true);
+#if ATLAS_BOOTSTRAP
+            if(existing)CheckPrior(Backup);
+#else
             if(existing)Check(Backup,Old,false);
+#endif
         }catch{
             // Never move a foreign target that appeared after preflight.
             if(moved){Require(Absent(Failed),"Rollback conflict");Directory.Move(Target,Failed);}

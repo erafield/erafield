@@ -316,15 +316,17 @@ const resolveFlagImageUrl = ({ code, name } = {}) => {
 
     const promise = Promise.all([getScenarioFlagMap(), getWorldForFlags()])
         .then(([flags, world]) => {
+            const groupKey = !code && name ? findGroupKey(world?.groups, name) : "";
+            if (groupKey) {
+                const group = world.groups[groupKey];
+                return groupBannerDataUrl(group.color, group.flag || (group.flagKey && flags?.[group.flagKey]));
+            }
             try {
                 const resolved = resolvePolityFlag({ polity: { name, code }, world: world || {}, flags: flags || {} });
                 if (resolved?.imageUrl) return resolved.imageUrl;
             } catch {
                 /* fall through to the stock artwork */
             }
-            // A group (runtime/groups.js) has no flag: its banner, in its colour.
-            const groupKey = !code && name ? findGroupKey(world?.groups, name) : "";
-            if (groupKey) return groupBannerDataUrl(world.groups[groupKey]?.color);
             const builtIn = flagImageUrlFromGid(code) ?? flagImageUrlFromGid(name);
             if (builtIn) return builtIn;
             const scenarioFlag = code && flags?.[code];
@@ -1135,9 +1137,24 @@ const CountrySelectorModal = ({
     }, [uniqueCountries, search]);
     const filteredFlagUrls = useCountryFlagUrls(filtered);
     const selectedFlagUrls = useCountryFlagUrls(selected);
-    const groupColorByName = useMemo(
-        () => new Map((Array.isArray(groups) ? groups : []).map((group) => [group.name, group.color])),
-        [groups],
+    const [groupImages, setGroupImages] = useState({});
+    const needsFlags = groups.some(group => group.flagKey);
+    useEffect(() => {
+        if (!needsFlags) return;
+        let active = true;
+        const load = () => getScenarioFlagMap().then(images => { if (active) setGroupImages(images || {}); });
+        load();
+        window.addEventListener("oh:flags-updated", load);
+        window.addEventListener("oh:active-game-changed", load);
+        return () => {
+            active = false;
+            window.removeEventListener("oh:flags-updated", load);
+            window.removeEventListener("oh:active-game-changed", load);
+        };
+    }, [needsFlags]);
+    const groupImageByName = useMemo(
+        () => new Map((groups || []).map(group => [group.name, groupBannerDataUrl(group.color, group.flag || (group.flagKey && groupImages[group.flagKey]))])),
+        [groups, groupImages],
     );
     const isSelectedEntry = (name, code = "") => selected.some((entry) => entry.name === name && entry.code === code);
     const toggle = ({ name, code }) => setSelected((previous) => previous.some((entry) => entry.name === name && entry.code === code)
@@ -1176,7 +1193,7 @@ const CountrySelectorModal = ({
                             ? <span className="oh-diplomacy-picker-empty-selection">{emptyLabel}</span>
                             : selected.map((country) => (
                                 <button type="button" key={`${country.code || "0"}:${country.name}`} className="oh-diplomacy-picker-chip" onClick={() => toggle(country)} aria-label={"Remove " + country.name} title={"Remove " + country.name}>
-                                    <FlagImg url={!country.code && groupColorByName.has(country.name) ? groupBannerDataUrl(groupColorByName.get(country.name)) : selectedFlagUrls[country.name]} alt={country.name} size="0.9em" />
+                                    <FlagImg url={!country.code && groupImageByName.has(country.name) ? groupImageByName.get(country.name) : selectedFlagUrls[country.name]} alt={country.name} size="0.9em" />
                                     <span>{country.name}</span><span aria-hidden="true">×</span>
                                 </button>
                             ))}
@@ -1216,7 +1233,7 @@ const CountrySelectorModal = ({
                                 <CountryTile
                                     key={`group:${group.name}`}
                                     country={group.name}
-                                    flagUrl={groupBannerDataUrl(group.color)}
+                                    flagUrl={groupImageByName.get(group.name)}
                                     isSelected={isSelectedEntry(group.name, "")}
                                     onToggle={() => toggle({ name: group.name, code: "" })}
                                 />

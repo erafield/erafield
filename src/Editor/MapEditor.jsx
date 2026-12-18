@@ -54,6 +54,7 @@ import WarMapPanel from "./WarMapPanel.jsx";
 import { WAR_LISTS, isWarTool, newClimateZone, newFortification, newTerrainArea, warGeographyOf } from "./warGeographyDoc.js";
 import SearchBar from "./SearchBar.jsx";
 import BasemapPicker from "./BasemapPicker.jsx";
+import { useWaterBrush, WaterBrushControls } from "./WaterBrushControls.jsx";
 import FlagPicker from "./FlagPicker.jsx";
 import { useMapDocument, createDocument, newId, openStoredDocument } from "./useMapDocument.js";
 import { loadBackgroundFile, rebuildPersistedBackground, vectorLayerToGeoJSON } from "./customBackground.js";
@@ -65,6 +66,7 @@ import PictureSetupPanel from "./PictureSetupPanel.jsx";
 import { mapKm, mapMeasureOf } from "../../server/mapDistance.js";
 import { SCALE_TOOL, scaleLabelOf } from "./scaleLineLayer.js";
 import { addBackgroundToLibrary, getBasemapPayload } from "../runtime/basemapLibrary.js";
+import { packMap, parseCompactMap } from "./compactMap.js";
 import { saveDocument, loadDocument, downloadJson } from "./documentIO.js";
 import { createVerifiedMapRecovery } from "./mapRecoveryCheckpoint.js";
 import { createSaveRunner, isUnsavedStatus, saveRetryDelay, settleUnsavedWork } from "./documentSaving.js";
@@ -74,7 +76,7 @@ import { useBackToClose } from "../runtime/backToClose.js";
 import { moveOwnBasemapsBetween, ownBasemapFromLibrary, ownBasemapIdOfLibrary } from "./ownBasemaps.js";
 import { addBuiltinMap, addOwnMap, makeStartingMap, removeMap, scenarioMaps, setShownOver } from "./scenarioMaps.js";
 import { DETAILED_MAP_NEEDS_BASIC_MAP_MESSAGE, buildGameSeed, gameCityToFeature } from "./exportPreset.js";
-import { normalizeGroups } from "../runtime/groups.js";
+import { normalizeGroups, importGroupFlags } from "../runtime/groups.js";
 import { isWaterType, MAX_REGION_TYPES, normalizeRegionTypes } from "../runtime/regionTypes.js";
 import { inputStyle, pillButton } from "./editorStyles.js";
 import FmgPanel from "./fmg/FmgPanel.jsx";
@@ -1330,6 +1332,23 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   // the game's seed. The id is read from the ref because a first autosave can
   // create the document while the cleanup below is still running.
   const exportDocument = () => downloadJson({ ...buildPayload(), id: docIdRef.current, version: 1 });
+  // Exact snapshot, without the standalone game export's border repair.
+  const exportCompact = async () => {
+    if (!api || borderCleanup || cleanAnswerRef.current || (scenarioMode && !hydrated)) return;
+    try {
+      const doc = { ...buildPayload(), id: null, version: 1 };
+      const packed = packMap(doc);
+      const size = value => new Blob([JSON.stringify(value)]).size;
+      const before = size(doc), after = size(packed);
+      const amount = bytes => (bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 });
+      const question = `Save a compact copy of the whole map? All vertices are kept. JSON size goes from ${amount(before)} KiB to ${amount(after)} KiB.`;
+      if (await confirmDialog(question, { confirmLabel: "Save copy" })) {
+        await downloadJson(packed, (doc.name || "map") + ".erafield-map");
+      }
+    } catch (error) {
+      await alertDialog(error?.message || "Could not export this map.");
+    }
+  };
   const exportGameSeed = () =>
     downloadJson(buildGameSeed(d.doc, api?.serializeRegions() || { type: "FeatureCollection", features: [] }, d.colors));
 
@@ -1438,7 +1457,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
 
   const newDoc = async (kind) => {
     if (!(await settleBeforeReplacing("This map has changes that could not be saved. Start a new map and lose them?"))) return;
-    d.setDoc(createDocument({ name: kind === "blank" ? "Untitled Map" : kind === "modern-day" ? "Modern Day" : "World Map", kind }));
+    d.setDoc(createDocument({ fresh: true, name: kind === "blank" ? "Untitled Map" : kind === "modern-day" ? "Modern Day" : "World Map", kind }));
     if (kind === "blank") api?.loadRegions({ type: "FeatureCollection", features: [] });
     else writeAgainOnceLoaded(api?.reseedWorld(kind));
     setCustomBg(null);
@@ -1455,14 +1474,14 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   // (its row in Saved maps) would otherwise read the stored copy from before
   // the flush and put it on screen over the edits just saved. An edit made
   // while the fetch runs is settled again before the swap.
-  const openDoc = async (id) => {
+  const openDoc = async (id, copy = null) => {
     const question = "This map has changes that could not be saved. Open the other map and lose them?";
     if (!(await settleBeforeReplacing(question))) return;
     const editsSettled = d.editCount();
     let opened;
     let background;
     try {
-      opened = openStoredDocument(await loadDocument(id));
+      opened = openStoredDocument(copy || await loadDocument(id));
       background = rebuildPersistedBackground(opened.doc.metadata.customBackground);
     } catch (e) {
       console.warn("[editor] open failed:", e);
@@ -1480,6 +1499,21 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     d.setDoc(opened.doc);
     setCustomBg(background);
     markLoaded(opened.doc.id);
+    if (copy) {
+      d.setSelection([]);
+      d.setSaveStatus("dirty");
+    }
+  };
+
+  const openCompact = async file => {
+    if (!api || !file || borderCleanup || cleanAnswerRef.current || (scenarioMode && !hydrated)) return;
+    try {
+      const copy = parseCompactMap(await file.text());
+      if (!(await confirmDialog("Open this compact map as a new copy? The current map will close.", { confirmLabel: "Open copy" }))) return;
+      await openDoc(null, { ...copy, id: null });
+    } catch (error) {
+      await alertDialog(error?.message || "Could not open this map copy.");
+    }
   };
 
   // Debounced autosave whenever the document is dirty.
@@ -1598,7 +1632,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     if (initialMap.polities && typeof initialMap.polities === "object") {
       base.polities = structuredClone(initialMap.polities);
     }
-    base.groups = normalizeGroups(initialMap.groups);
+    const authored = importGroupFlags(initialMap.groups, initialMap.flags, base.polities);
+    base.groups = authored.groups;
     // The scenario's puppet states, as its world has them (scenarioPuppets.js).
     base.puppets = Array.isArray(initialMap.puppets) ? structuredClone(initialMap.puppets) : [];
     // Keep scenario-authoritative scores without re-generating them on map save.
@@ -1612,7 +1647,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     // Coastal for a scenario saved before they were).
     const regionTypes = normalizeRegionTypes(initialMap.regionTypes);
     if (regionTypes.length) base.types = regionTypes;
-    if (initialMap.flags) base.flags = normalizePolityKeyedMap(initialMap.flags, base.polities);
+    if (initialMap.flags) base.flags = normalizePolityKeyedMap(authored.flags, base.polities);
     // Same reasoning as flags: without this a round-trip clears the scenario's tags.
     if (initialMap.tags) base.tags = normalizePolityKeyedMap(initialMap.tags, base.polities);
     // Keeps the city set the map's own even if the author empties it here.
@@ -1878,7 +1913,12 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     </div>
   ) : exitButton);
 
-  const toolOptions = d.activeTool === "paint" ? (
+  const customPicker = flagPickerFor?.kind === "country-draft" || flagPickerFor?.kind === "group";
+  const brush = useWaterBrush(d, api);
+  const openTypes = () => { setOpenPanel("types"); setSidebarOpen(false); };
+  const toolOptions = brush.enabled ? (
+    <WaterBrushControls brush={brush} onTypes={openTypes} />
+  ) : d.activeTool === "paint" ? (
     <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
       <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
         {d.colors[paintOwner] && (
@@ -1969,6 +2009,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         seedKind={scenarioMode ? "deferred" : d.metadata.kind}
         scenarioMode={scenarioMode}
         defaultTypeId={d.types[0]?.id || "land"}
+        waterBrush={brush.options}
         paintOwner={paintOwner}
         paintOnlyOwner={paintOnlyOwner}
         units={d.units}
@@ -2178,6 +2219,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           api={api}
           groups={d.groups}
           setGroups={d.setGroups}
+          onOpenFlagPicker={setFlagPickerFor}
           polities={d.polities}
           selection={d.selection}
           regionEpoch={regionEpoch}
@@ -2348,9 +2390,12 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         />
       )}
 
+      {brush.enabled && (isMobile ? !sidebarOpen : sidebarHidden) && !openPanel && (
+        <WaterBrushControls brush={brush} onTypes={openTypes} floating />
+      )}
       <SelectionInspector
         api={api}
-        selection={d.selection}
+        selection={brush.enabled ? [] : d.selection}
         types={d.types}
         colors={d.colors}
         colorOverrides={d.colorOverrides}
@@ -2449,6 +2494,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
             onExport={() => exportFromMenu(exportDocument)}
             onExportGame={() => exportFromMenu(exportGameSeed)}
             onOpen={openDoc}
+            onCompact={exportCompact}
+            onOpenCompact={openCompact}
           />
         }
         search={
@@ -2522,12 +2569,14 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       <FlagPicker
         open={Boolean(flagPickerFor)}
         onClose={() => setFlagPickerFor(null)}
-        ownerCode={flagPickerFor?.kind === "country-draft" ? flagPickerFor.name : flagPickerFor}
-        currentFlag={flagPickerFor?.kind === "country-draft" ? flagPickerFor.flag : flagPickerFor ? d.flags?.[flagPickerFor] : null}
+        ownerCode={customPicker ? flagPickerFor.name : flagPickerFor}
+        currentFlag={customPicker ? flagPickerFor.flag : flagPickerFor ? d.flags?.[flagPickerFor] : null}
+        groupMode={flagPickerFor?.kind === "group"}
+        groupFlags={d.groups}
         mapFlags={d.flags}
         author={d.author}
         onPick={(value) => {
-          if (flagPickerFor?.kind === "country-draft") flagPickerFor.onPick?.(value);
+          if (customPicker) flagPickerFor.onPick?.(value);
           else if (typeof flagPickerFor === "string") d.setFlag(flagPickerFor, value);
         }}
       />

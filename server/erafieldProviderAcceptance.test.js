@@ -33,6 +33,30 @@ const request=(changes={})=>{
 };
 const renderer=(url,method="POST",resourceType="xhr")=>({url,method,resourceType});
 
+import {generationHeaders,forgetCommandCodeThread} from "../src/Game/AI/commandCodeSession.js";
+
+test("Command Code scopes opaque generation IDs by conversation and destination", t=>{
+  const base="https://api.commandcode.ai/provider/v1",url=base+"/chat/completions";
+  const name="CommandCode-Session-Id",headers=request().headers,thread=["advisor","chief"];
+  const first=generationHeaders("campaign",thread);
+  const id=first(url,headers)[name];
+  assert.match(id,/^[a-f0-9-]{36}$/);
+  for(const path of ["chat/completions","messages","responses"])assert.equal(first(base+"/"+path,headers)[name],id);
+  assert.equal(generationHeaders("campaign",[...thread])(url,headers)[name],id);
+  assert.notEqual(generationHeaders("other",thread)(url,headers)[name],id);
+  assert.notEqual(generationHeaders("campaign",["diplomacy","chief"])(url,headers)[name],id);
+  assert.notEqual(generationHeaders()(url,headers)[name],generationHeaders()(url,headers)[name]);
+  forgetCommandCodeThread("campaign",thread);
+  assert.notEqual(generationHeaders("campaign",thread)(url,headers)[name],id);
+  for(const other of [base+"/models",endpoint,url.replace("https:","http:"),url.replace(".ai/",".ai.invalid/"),url.replace(".ai/",".ai:8443/")])
+    assert.equal(first(other,headers),headers);
+  assert.equal(headers[name],undefined);
+  const p=fixture(t,{endpoint:url}).load().providerAcceptance;
+  for(const bad of ["","fake",id+"\n",id+" extra"])assert.throws(()=>p.reserve(request({url,headers:{...headers,[name]:bad}})),/headers/);
+  assert.throws(()=>fixture(t).load().providerAcceptance.reserve(request({headers:first(url,headers)})),/headers/);
+  p.reserve(request({url,headers:first(url,headers)}));
+});
+
 test("bounded acceptance is an exact endpoint and model, with relay-only renderer policy",t=>{
   const f=fixture(t),p=f.load();
   assert.ok(p.providerAcceptance);

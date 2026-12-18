@@ -188,17 +188,20 @@ for(const channel of ["beta","stable"])test(channel+" setup shows welcome before
  assert.ok(section.indexOf("SetOutPath \"$LOCALAPPDATA")>calls[1].index);
 });
 
-test("setup embeds three vector plates and selects once per interactive launch",()=>{
+test("setup embeds twenty vector plates and selects once per interactive launch",()=>{
  const read=p=>fs.readFileSync(new URL("../build-erafield/"+p,import.meta.url),"utf8");
  const shell=read("AtlasSetup.cs");
  assert.deepEqual(shell.match(/PickCity\(\)/g),["PickCity()","PickCity()"]);
- assert.match(shell,/while\(b\[0\]==255\)/);
- assert.match(shell,/b\[0\]%Cities.length/i);
- assert.ok(shell.includes('{"riga", "paris", "washington"}'));
- assert.ok(shell.includes("Plate(Cities[city])"));
- assert.ok(shell.includes("Captions[city]"));
+ assert.match(shell,/limit=256-256%Cities.Length/);
+ assert.match(shell,/while\(b\[0\]>=limit\)/);
+ assert.match(shell,/b\[0\]%Cities.Length/);
+ assert.ok(shell.includes('Resource("cities.txt")'));
+ assert.ok(shell.includes("Plate(Cities[city][0])"));
+ assert.ok(shell.includes("Cities[city][1]")&&shell.includes("Cities[city][2]"));
+ const plates=read("atlas/cities.txt").trim().split(/\r?\n/).map(line=>line.split("|")[0]);
+ assert.equal(new Set(plates.map(id=>read("atlas/"+id+".svg"))).size,20);
  assert.doesNotMatch(shell,/Process\.Start|WebClient|HttpClient|XamlReader/);
- for(const name of ["riga","paris","washington","Introduction","Installing"]){
+ for(const name of [...plates,"Introduction","Installing"]){
   const svg=read("atlas/"+name+".svg");
   assert.match(svg,/^<svg /);
   assert.doesNotMatch(svg,/<(?:image|script|foreignObject|text)\b|href=|<!DOCTYPE/i);
@@ -220,7 +223,10 @@ test("signed beta.2 predecessor upgrades to numeric Beta 0.1.3 in the same direc
 test("verifier refusal codes reach only the matching terminal setup message",()=>{
  const read=p=>fs.readFileSync(new URL("../build-erafield/"+p,import.meta.url),"utf8");
  const verifier=read("VerifyInstall.cs"),shell=read("AtlasSetup.cs");
- const reasons=[...verifier.match(/enum Refusal \{([^}]*)\}/)[1].matchAll(/(\w+)=(\d+)/g)]
+ const legacy=verifier.replace(/#if ATLAS_BOOTSTRAP\s+Swap=23\s+#endif/,"");
+ assert.match(verifier,/#if ATLAS_BOOTSTRAP\s+Swap=23\s+#endif/);
+ assert.match(read("AtlasWindow.cs"),/if\(result==23\)details="E23 /);
+ const reasons=[...legacy.match(/enum Refusal \{([^}]*)\}/)[1].matchAll(/(\w+)=(\d+)/g)]
   .filter(([_,name])=>name!=="Unknown");
  const names=reasons.map(([_,name])=>"blocked"+name);
  const codes=reasons.map(([_,name,code])=>code);
@@ -259,8 +265,8 @@ test("repeat setup needs both the current registration and exact installed image
  assert.doesNotMatch(diagnostic,/return 0|Directory\.Move|\.Delete\(/);
  assert.match(source,/args\[0\]=="preflight"\|\|args\[0\]=="begin"\)\?RefusalCode\(e\):2/);
  assert.match(source,/check=Refusal.Workspace;\s+Require\(Absent\(Backup\)&&Absent\(Failed\)/);
- assert.match(source,/check=Refusal.Files;\s+Check\(Target,Old,false\)/);
- assert.match(source,/check=Refusal.Cache;\s+if\(!Absent\(GeoCache\)\)/);
+ assert.match(source,/check=Refusal.Files;\s+#if ATLAS_BOOTSTRAP\s+CheckPrior\(Target\);\s+#else\s+Check\(Target,Old,false\)/);
+ assert.match(source,/check=Refusal.Cache;\s+#if ATLAS_BOOTSTRAP\s+PlanMaps\(\);\s+if\(!replaceCache&&Reusable.Count==Geography.Length\)return;\s+#else\s+if\(!Absent\(GeoCache\)\)/);
  assert.match(source,/check=Refusal.MapDigest;\s+Check\(stage,Geography,false\)/);
 });
 

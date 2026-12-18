@@ -19,12 +19,23 @@ using System.Xml.Linq;
 
 internal sealed partial class AtlasSetup : Window {
     const string Paper="#F3EAD4", Gold="#DEB96F", Sea="#0C2024", Muted="#B2C4BF";
-    static readonly string[] Cities = {"riga", "paris", "washington"};
-    static readonly string[] Captions = {
-        "RĪGA    ·    56°57′ N   24°06′ E",
-        "PARIS    ·    48°51′ N   2°21′ E",
-        "WASHINGTON, DC    ·    38°54′ N   77°02′ W"
-    };
+    // Silent installation must not depend on presentation resources.
+    static readonly Lazy<string[][]> Roster = new Lazy<string[][]>(ReadCities);
+    static string[][] Cities { get { return Roster.Value; } }
+    static string[][] ReadCities(){
+        // The build validates the embedded UTF-8 roster before compiling.
+        var rows=new List<string[]>();
+        using(var reader=new StreamReader(Resource("cities.txt"))){
+            string line;
+            while((line=reader.ReadLine())!=null){
+                var row=line.Split('|');
+                if(row.Length!=3)throw new InvalidDataException("Invalid city artwork");
+                rows.Add(row);
+            }
+        }
+        if(rows.Count<1||rows.Count>256)throw new InvalidDataException("Invalid city count");
+        return rows.ToArray();
+    }
     static readonly string[] Signals = {"accept","maps","copy","apply","register","done","refused","failed","registration",
         "blockedRunning",
         "blockedWorkspace",
@@ -60,10 +71,11 @@ internal sealed partial class AtlasSetup : Window {
     bool working;
 
     static int PickCity(){
-        // Rejection sampling gives each of the three plates exactly 85 outcomes.
+        // Reject the incomplete last group so every city is equally likely.
+        int limit=256-256%Cities.Length;
         byte[] b=new byte[1];
         using(var rng=RandomNumberGenerator.Create()){
-            do { rng.GetBytes(b); } while(b[0]==255);
+            do { rng.GetBytes(b); } while(b[0]>=limit);
         }
         return b[0]%Cities.Length;
     }
@@ -281,8 +293,8 @@ internal sealed partial class AtlasSetup : Window {
                 CornerRadius=new CornerRadius(3),Width=60,Height=24},274,83);
             Text(page,"B E T A",285,86,12,Gold,true);
         }
-        Place(page,Plate(Cities[city]),555,48);
-        var cityLabel=Text(page,Captions[city],555,643,14,"#D0B376",true);
+        Place(page,Plate(Cities[city][0]),555,48);
+        var cityLabel=Text(page,Cities[city][1]+"    ·    "+Cities[city][2].Replace("'","′"),555,643,14,"#D0B376",true);
         cityLabel.Width=510;cityLabel.TextAlignment=TextAlignment.Center;
         Text(page,"v"+version,81,635,14,"#88A4A0");
         Place(page,pane,65,160);

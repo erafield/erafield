@@ -105,12 +105,15 @@ function requestLimit(payload, body, record) {
   if (bytes > record.maxRequestBytes) throw new Error("Reviewed provider request byte limit exceeded.");
   return {requestBytes:bytes,outputCap:payload[caps[0]]};
 }
-function checkHeaders(headers) {
+function checkHeaders(headers, target) {
   if (!object(headers)) throw new Error("Invalid reviewed provider headers.");
   const names = new Set();
   for (const [name,value] of Object.entries(headers)) {
     const key = name.toLowerCase();
-    if (names.has(key) || !["authorization","content-type","accept"].includes(key) ||
+    const session = key === "commandcode-session-id" &&
+      target.href === "https://api.commandcode.ai/provider/v1/chat/completions" &&
+      typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+    if (names.has(key) || (!session && !["authorization","content-type","accept"].includes(key)) ||
         typeof value !== "string" || value.length > 8192 || /[\r\n]/.test(value)) throw new Error("Invalid reviewed provider headers.");
     names.add(key);
     if (key === "authorization" && !/^Bearer [^\s]+$/.test(value)) throw new Error("A bearer credential is required.");
@@ -167,7 +170,7 @@ export function createProviderAcceptance(record,{dataDir,recordFile,recordBytes,
   };
   function reserve({url,method,headers,payload,body}) {
     if (!allows(url,method)) throw new Error("Provider acceptance scope is unavailable.");
-    checkHeaders(headers);
+    checkHeaders(headers, target);
     const limits = requestLimit(payload,body,record);
     const count = readSlots();
     if (count >= record.maxRequests) throw new Error("Reviewed provider request budget is exhausted.");
@@ -213,7 +216,7 @@ export function createProviderAcceptanceSet(record,options={}) {
     allows(url,method){return [...scopes.values()].some(scope=>scope.allows(url,method));},
     reserve(request){
       let key;
-      try{key=JSON.stringify([new URL(request.url).href,request.payload?.model]);}catch{}
+      try{key=JSON.stringify([new URL(request.url).href,request.payload?.model]);}catch{/* Fall through to the same scope refusal for malformed URLs. */}
       const scope=scopes.get(key);
       if(!scope)throw new Error("Endpoint and model are outside the reviewed provider acceptance set.");
       return scope.reserve(request);

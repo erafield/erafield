@@ -11,6 +11,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { migrateDocumentOwners, OWNER_SCHEMA } from "./documentMigration.js";
+import { PRIVATE_DESKTOP_BUILD } from "../runtime/privateBuild.js";
+import { atlasBasemapId } from "../runtime/scenarioAtlases.js";
+import { DEFAULT_PHYSICAL_ATLAS } from "../Game/Map/physicalAtlas.js";
 import { normalizeTagList } from "../runtime/countryTags.js";
 import { findPolityKey, renamePolityInDocument } from "../../server/polityRename.js";
 import { mergeCityMarkers } from "./cityMarkers.js";
@@ -70,7 +73,7 @@ let _uid = 0;
 export const newId = (prefix = "reg") =>
   `${prefix}_${Date.now().toString(36)}${(_uid++).toString(36)}`;
 
-export const createDocument = ({ name = "Untitled Map", kind = "import-world" } = {}) => {
+export const createDocument = ({ name = "Untitled Map", kind = "import-world", fresh = false } = {}) => {
   const now = new Date().toISOString();
   return {
     id: null,
@@ -79,7 +82,11 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
       name,
       kind,
       author: "",
-      basemap: "ocean",
+      // Only a new desktop document starts with a native atlas. Hydration
+      // must retain the old meaning of missing maps and allow-lists.
+      ...(fresh && PRIVATE_DESKTOP_BUILD
+        ? { basemap: atlasBasemapId(DEFAULT_PHYSICAL_ATLAS), allowedBasemaps: [] }
+        : { basemap: "ocean" }),
       view: { center: [0, 20], zoom: 2, rotation: 0 },
       reference: { image: null },
       createdAt: now,
@@ -179,7 +186,7 @@ export const openStoredDocument = (stored) => {
 
 export const useMapDocument = (initial) => {
   const [doc, setDoc] = useState(
-    () => initial || createDocument({ name: "Modern Day", kind: "modern-day" }),
+    () => initial || createDocument({ name: "Modern Day", kind: "modern-day", fresh: true }),
   );
   const [colors, setColors] = useState({});
   const [activeTool, setActiveTool] = useState("select");

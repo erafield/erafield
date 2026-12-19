@@ -1,0 +1,316 @@
+/* Institutions workspace — desktop, compact web, touch and Android.
+ * Pure presentation: governance, membership, and chats remain canonical owners.
+ * Uses the same neutral-blue UI tokens as the Advisor and Country redesign.
+ */
+.oh-institutions-panel {
+  --oh-institution-accent: var(--oh-ui-accent, #8dcced);
+  --oh-institution-muted: var(--oh-ui-muted, #93aabb);
+  --oh-institution-line: var(--oh-ui-line, rgba(157,193,215,.18));
+  --oh-institution-surface: var(--oh-ui-surface, #172837);
+  background: var(--oh-ui-bg, #101c29) !important;
+  border-color: var(--oh-institution-line) !important;
+  box-shadow: 0 28px 90px rgba(0,0,0,.54), 0 0 0 1px rgba(189,219,238,.035) inset !important;
+}
+.oh-institutions-app-header {
+  background: var(--oh-ui-header, #0c1926) !important;
+  border-color: var(--oh-institution-line) !important;
+}
+.oh-institutions-panel button:focus-visible,
+.oh-institutions-panel input:focus-visible,
+.oh-institutions-launcher:focus-visible,
+.oh-diplomacy-notification button:focus-visible {
+  outline: 2px solid var(--oh-ui-accent, #8dcced);
+  outline-offset: 2px;
+}
+.oh-institution-home {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(170,205,225,.28) transparent;
+  background: var(--oh-ui-bg, #101c29);
+}
+.oh-institution-home-inner {
+  padding: clamp(.8rem, 2vw, 1.45rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: min-content;
+}
+.oh-institution-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+}
+.oh-institution-eyebrow {
+  color: var(--oh-institution-accent);
+  font-size: .64rem;
+  font-weight: 850;
+  text-transform: uppercase;
+  letter-spacing: .11em;
+}
+.oh-institution-hero h2 {
+  font-size: clamp(1.45rem, 2.4vw, 2.25rem);
+  line-height: 1.1;
+  letter-spacing: -.035em;
+  margin: .34rem 0 .38rem;
+  font-weight: 850;
+}
+.oh-institution-hero p {
+  color: var(--oh-institution-muted);
+  font-size: .78rem;
+  line-height: 1.5;
+  max-width: 42rem;
+  margin: 0;
+}
+.oh-institution-create {
+  flex: 0 0 auto;
+  padding: .63rem .85rem;
+  background: var(--oh-ui-active, #24455e);
+  color: #eff7ff;
+  border: 1px solid rgba(145,204,241,.39);
+  border-radius: 9px;
+  font-size: .74rem;
+  font-weight: 750;
+  cursor: pointer;
+  min-height: 2.4rem;
+}
+.oh-institution-create:hover { background: var(--oh-ui-hover, #31546e); }
+.oh-institution-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: .62rem;
+}
+.oh-institution-metric {
+  background: var(--oh-institution-surface);
+  border: 1px solid var(--oh-institution-line);
+  border-radius: 11px;
+  padding: .78rem .95rem;
+  min-width: 0;
+}
+.oh-institution-metric strong {
+  display: block;
+  color: #edf5fb;
+  font-size: 1.4rem;
+  line-height: 1.1;
+  font-weight: 830;
+  font-variant-numeric: tabular-nums;
+}
+.oh-institution-metric span {
+  display: block;
+  color: var(--oh-institution-muted);
+  margin-top: .3rem;
+  font-size: .67rem;
+  line-height: 1.4;
+}
+.oh-institution-metric[data-attention="true"] {
+  border-color: rgba(231,182,87,.33);
+}
+.oh-institution-dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1.9fr) minmax(15rem,.8fr);
+  gap: .85rem;
+  min-height: 0;
+}
+.oh-institution-directory,
+.oh-institution-snapshot {
+  background: var(--oh-ui-surface, #172836);
+  border: 1px solid var(--oh-institution-line);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+.oh-institution-directory-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+  padding: .75rem .8rem;
+  border-bottom: 1px solid var(--oh-institution-line);
+  background: var(--oh-ui-header, #132333);
+}
+.oh-institution-segment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .28rem;
+  align-items: center;
+}
+.oh-institution-segment button {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--oh-institution-muted);
+  font-family: inherit;
+  border-radius: 7px;
+  font-size: .69rem;
+  padding: .46rem .63rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.oh-institution-segment button[aria-pressed="true"] {
+  background: var(--oh-ui-active, #24445b);
+  border-color: var(--oh-institution-line);
+  color: #fff;
+}
+.oh-institution-search {
+  margin-left: auto;
+  min-width: min(12rem,100%);
+  max-width: 18rem;
+  flex: 1 1 11rem;
+  background: var(--oh-ui-bg, #101d2b);
+  border: 1px solid var(--oh-institution-line);
+  border-radius: 8px;
+  color: #fff;
+  font: inherit;
+  font-size: .72rem;
+  min-height: 2.15rem;
+  padding: .44rem .65rem;
+  outline: none;
+}
+.oh-institution-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr));
+  gap: .55rem;
+  padding: .75rem;
+  align-content: start;
+}
+.oh-institution-card {
+  position: relative;
+  transition: border-color .15s ease, background .15s ease, transform .15s ease;
+  min-height: 5.5rem;
+}
+.oh-institution-card:hover {
+  background: var(--oh-ui-hover, rgba(65,105,129,.3)) !important;
+  border-color: rgba(152,210,246,.42) !important;
+  transform: translateY(-1px);
+}
+.oh-institution-card small {
+  display: block;
+  font-size: .64rem;
+  color: var(--oh-institution-muted);
+  line-height: 1.35;
+}
+.oh-institution-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .32rem;
+  margin-top: .35rem;
+  align-items: center;
+}
+.oh-institution-side-heading {
+  font-size: .75rem;
+  font-weight: 830;
+  margin: 0;
+}
+.oh-institution-snapshot {
+  padding: .85rem;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: .8rem;
+}
+.oh-institution-side-caption {
+  color: var(--oh-institution-muted);
+  font-size: .66rem;
+  line-height: 1.5;
+}
+.oh-institution-activity-button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--oh-institution-line);
+  background: var(--oh-ui-overlay-card, rgba(255,255,255,.035));
+  color: #ebf4fc;
+  border-radius: 8px;
+  padding: .62rem .7rem;
+  cursor: pointer;
+}
+.oh-institution-activity-button strong {
+  display: block;
+  font-size: .69rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.oh-institution-activity-button span {
+  display: block;
+  margin-top: .26rem;
+  font-size: .62rem;
+  color: var(--oh-institution-muted);
+}
+.oh-institution-detail {
+  background: var(--oh-ui-bg, #101d2b);
+}
+.oh-institution-detail-heading {
+  background: var(--oh-ui-header, #122231);
+  border-color: var(--oh-institution-line) !important;
+}
+.oh-institution-detail [data-institution-tabs="persistent"] {
+  background: var(--oh-ui-header, #10202f);
+  border-color: var(--oh-institution-line) !important;
+  scrollbar-width: thin;
+}
+.oh-institution-detail [data-institution-facts="persistent"] {
+  background: var(--oh-ui-surface, #182b3b);
+}
+.oh-institution-detail [data-institution-content] {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(155,192,216,.25) transparent;
+}
+.oh-diplomacy-toast {
+  background: var(--oh-ui-surface, #213649) !important;
+  border-color: var(--oh-ui-line, rgba(161,198,222,.25)) !important;
+  border-left: 3px solid var(--oh-ui-accent, #8dcced) !important;
+}
+.oh-diplomacy-notification {
+  color: #ebf4fd;
+}
+.oh-diplomacy-notification-center {
+  background: var(--oh-ui-bg, #101e2d) !important;
+  border-color: var(--oh-ui-line, rgba(154,198,225,.2)) !important;
+}
+.oh-diplomacy-notification-entry {
+  transition: background .14s ease;
+}
+.oh-diplomacy-notification-entry:hover {
+  background: var(--oh-ui-hover, rgba(105,163,202,.1)) !important;
+}
+.oh-diplomacy-notification-bell {
+  border-color: var(--oh-ui-line, rgba(145,194,227,.35)) !important;
+  background: var(--oh-ui-surface, #22384b) !important;
+  box-shadow: 0 8px 24px rgba(0,0,0,.32);
+}
+@media (max-width: 980px) {
+  .oh-institution-dashboard-grid { grid-template-columns: 1fr; }
+  .oh-institution-snapshot { align-self: stretch; }
+}
+@media (max-width: 650px) {
+  .oh-institution-home-inner { padding: .65rem; gap: .65rem; }
+  .oh-institution-hero { gap: .4rem; }
+  .oh-institution-hero p { display: none; }
+  .oh-institution-create { padding: .46rem .58rem; font-size: .66rem; min-height: 2.1rem; }
+  .oh-institution-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .35rem; }
+  .oh-institution-metric { padding: .48rem .6rem; }
+  .oh-institution-metric strong { font-size: 1.02rem; }
+  .oh-institution-metric span { font-size: .6rem; }
+  .oh-institution-directory-header { padding: .5rem; }
+  .oh-institution-search { max-width: none; }
+  .oh-institution-cards { grid-template-columns: 1fr; padding: .45rem; }
+  .oh-institution-snapshot { padding: .55rem; }
+  .oh-institution-detail-heading { padding: .5rem !important; }
+}
+@media (max-width: 420px) {
+  .oh-command-dock { width: calc(100vw - 1rem - var(--oh-safe-left,0px) - var(--oh-safe-right,0px)) !important; gap: .15rem !important; justify-content: space-around !important; }
+  .oh-command-dock > button { width: min(3.1rem,calc((100vw - 2rem) / 4)) !important; height: min(3.1rem,calc((100vw - 2rem) / 4)) !important; }
+  .oh-institution-hero h2 { font-size: 1.32rem; }
+  .oh-institution-segment button { padding: .36rem .43rem; }
+}
+@media (max-height: 570px) {
+  .oh-institution-hero { margin-bottom: 0; }
+  .oh-institution-hero p { display: none; }
+  .oh-institution-metrics { gap: .35rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oh-institution-card { transition: none; }
+  .oh-institution-card:hover { transform: none; }
+}

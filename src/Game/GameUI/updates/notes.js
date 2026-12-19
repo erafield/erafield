@@ -54,6 +54,42 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-living-institutions",
+    kind: "major",
+    date: "2026-12-19",
+    channel: "beta",
+    edition: { label: "Private beta", number: "0.1.9" },
+    banners: [{
+      theme: "council",
+      title: "Living Institutions",
+      lead: "A crisis in Greenland. Denmark takes the floor. What will your delegation say?",
+      sections: [
+        { heading: "Inside the Council", icon: "people", symbol: "people",
+          summary: "Member governments can raise issues, debate proposals and return to them as events unfold.",
+          items: [
+            "Your briefing brings together pending discussions, votes, amendments and invitations.",
+            "In solo play, opening a queued topic requests an opening statement from an eligible AI delegation.",
+            "Expand the Council to read a debate or switch delegations without losing your draft.",
+            "Follow a proposal through debate, amendments and a vote under the institution's charter.",
+          ] },
+        { heading: "Diplomatic contact", icon: "book", symbol: "letter",
+          summary: "Write directly to an institution, even if your country isn't a member.",
+          items: [
+            "In solo play, open the world directory and choose an institution with a diplomatic office.",
+            "Use Diplomatic contact to write to the office and revisit your correspondence.",
+            "Replies cannot bind member governments. Internal Council discussions stay private.",
+          ] },
+        { heading: "World Designer", icon: "book", symbol: "charter",
+          summary: "Write a charter, choose members and test a vote before starting a campaign.",
+          items: [
+            "Edit an institution's profile, members, charter and voting rules in separate tabs.",
+            "Try a sample ballot to see how weights, vetoes and attendance affect the result.",
+            "When founding an institution in a campaign, choose a logo and review your invitations before sending them.",
+          ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-game-master",
     kind: "minor",
     date: "2026-12-18",

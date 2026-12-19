@@ -204,7 +204,13 @@ test("a jump asks for as many events as the period holds, not two to four a mont
 test("the live records go into the template, and the request ends on the writing reminder", () => {
   assert.equal(defaultPrompts.helpers.JUMP_LIVE_STATE, "${jumpLiveState}");
   assert.match(gameplaySource, /jumpLiveState: await buildJumpLiveState\(/);
-  assert.match(gameplaySource, /buildScriptedEventsInstruction\(scriptedBeats, \{ language: scriptedLanguage \}\),\s*buildScriptedImpactsInstruction\(scriptedBeats\),\s*scriptedPoliticalInstruction,\s*WRITING_REMINDER\]/);
+  // The optional, native-scoped Council instruction precedes the SAME final
+  // writing reminder. It must not move live records out of the cached template
+  // or append text after the last reminder in any ordinary/auto time skip.
+  assert.match(gameplaySource, /buildScriptedEventsInstruction\(scriptedBeats, \{ language: scriptedLanguage \}\),\s*buildScriptedImpactsInstruction\(scriptedBeats\),\s*scriptedPoliticalInstruction,\s*institutionalAgendaJumpDirective\(agendaForSegment\),\s*agendaForSegment && councilDecisionPolitics\?\.text/);
+  assert.match(gameplaySource, /councilDecisionPolitics\.text[\s\S]*?\s*: "",\s*WRITING_REMINDER\]/);
+  assert.match(gameplaySource, /maxActors: 6, perActorMaxChars: 900, maxTotalChars: 6000,/);
+  assert.match(gameplaySource, /Each capsule is private to its OWN government\. Do not reveal confidential political data/);
   for (const gone of ["[Native World Director — authoritative", "[Diplomatic Consequence Bridge]", "[Actions You Can Take]", "[Counterfactual Knowledge Boundary"]) {
     assert.ok(!gameplaySource.includes(gone), `${gone} is appended again`);
   }

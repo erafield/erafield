@@ -5,6 +5,8 @@
 import { institutionStrategicPriority, institutionsForPolity, normalizeInstitutions, resolveInstitutionRecord } from "./institutions.js";
 import { institutionCanCallProposalVote, institutionCanProposeAmendment, institutionCanTableProposal } from "./institutionalGovernance.js";
 
+import { isActiveInstitutionProposal } from "./institutionAgendaLedger.js";
+
 const UNTITLED_PROPOSAL_LABEL = "Untitled proposal";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -143,7 +145,6 @@ export const buildInstitutionDiplomacyView = ({ world = {}, institutionId = "", 
     && lower(member.status || "member") !== "suspended";
   const canTableProposal = canParticipate
     && institutionCanTableProposal(institution, playerCountry, { type: "resolution" });
-  const activeStatuses = new Set(["draft", "debate", "amendment", "formalized", "voting"]);
   const decisionStatuses = new Set(["passed", "failed", "vetoed", "implementation", "archived"]);
   const proposalRuleEntries = Object.entries(institution?.charter?.proposalRules || {}).map(([type, rule]) => ({
     type,
@@ -162,7 +163,7 @@ export const buildInstitutionDiplomacyView = ({ world = {}, institutionId = "", 
     canParticipate,
     canTableProposal,
     proposals,
-    activeProposals: proposals.filter((proposal) => activeStatuses.has(proposal.status)),
+    activeProposals: proposals.filter(isActiveInstitutionProposal),
     decisionHistory: proposals.filter((proposal) => decisionStatuses.has(proposal.status)).slice(0, 12),
     openBallots: proposals.filter((proposal) => proposal.status === "voting"),
     members,

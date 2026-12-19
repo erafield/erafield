@@ -10,7 +10,14 @@ import "./designerPoliticalProfile.css";
 import "./designerInstitutionProfile.css";
 
 const human=value=>String(value??"").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase());
-const sections=[["identity","Identity & lifecycle"],["charter","Charter"],["voting","Voting"],["membership","Membership policy"],["members","Members"],["visual","Visual identity"],["advanced","Advanced details"]];
+const profileSections = [["identity","Identity & logo"],["visual","Visual identity"],["advanced","Advanced details"]];
+const memberSections = [["members","Members"],["membership","Membership policy"],["history","History"]];
+const sectionGroups = {identity:profileSections, members:memberSections};
+
+export function institutionTab(section) {
+  return Object.keys(sectionGroups).find(key=>sectionGroups[key].some(([id])=>id===section)) || section;
+}
+
 function Card({title,action,children}){
   return <section className="oh-pwp-card"><header><h3>{title}</h3>{action}</header>{children}</section>;
 }
@@ -60,11 +67,27 @@ function Visual({draft,Logo,previewUrl,setLogo,fileRef,uploadLogo}){
   <Card title="Historical emblem"><div className="oh-institution-emblems">{Object.keys(BUILTIN_INSTITUTION_LOGOS).map(badgeKey=><button type="button" key={badgeKey} aria-pressed={!draft.logoUrl&&!draft.logoAsset&&draft.badgeKey===badgeKey} onClick={()=>setLogo({badgeKey,logoUrl:"",logoAsset:false})}><Logo draft={{badgeKey,shortName:badgeKey}} size="3.1rem"/><span data-no-translate>{badgeKey.toUpperCase()}</span></button>)}</div></Card></div>;
 }
 export default function DesignerInstitutionProfile(props){
-  const {draft,edit,section,setSection,blocked,Logo,previewUrl,selectedIsNew,displayName,memberNames}=props;
+  const {draft,edit,section,setSection,blocked,Logo,previewUrl,selectedIsNew,displayName,memberNames,fileRef,uploadLogo,setLogo,selectedInstitution}=props;
+  const sections = sectionGroups[institutionTab(section)];
   return <div className="oh-pwp oh-institution-profile" data-designer-institution-profile="true"><div className="oh-pwp-hero"><div className="oh-pwp-hero-main"><Logo draft={draft} previewUrl={previewUrl} size="4.3rem"/><div><small>Institutions</small><h1 data-no-translate>{displayName}</h1><p data-no-translate>{[draft.shortName,human(draft.kind)].filter(Boolean).join(" / ")}</p></div><span className="oh-pwp-state">{selectedIsNew?"New draft":draft.id?"Scenario canon":"New institution"}</span></div><dl className="oh-pwp-facts"><div><dt>Founded</dt><dd data-no-translate={Boolean(draft.foundedDate)||undefined}>{show(draft.foundedDate)}</dd></div><div><dt>Members</dt><dd data-no-translate>{memberNames.length}</dd></div></dl></div>
-  <PoliticsSections sections={sections} value={section} onChange={setSection} disabled={blocked}/>
+  {sections && <PoliticsSections sections={sections} value={section} onChange={setSection} disabled={blocked}/>}
   <fieldset className="oh-pwp-body" disabled={blocked} key={draft.id||"new"}>
-    {section==="identity"&&<Identity {...props}/>}
+    {section==="history"&&<Card title="Membership history">
+      {selectedInstitution?.membershipHistory?.length ? selectedInstitution.membershipHistory.map(entry=>
+        <div className="ef-ia-history" key={entry.id}><time>{entry.date}</time><strong data-no-translate>{entry.polity || displayName}</strong>
+          <span>{human(entry.action)}</span>{entry.reason&&<p data-no-translate>{entry.reason}</p>}</div>)
+        : <p>No membership changes recorded.</p>}
+    </Card>}
+    {section==="identity"&&<div className="oh-pwp-stack">
+      <Identity {...props}/>
+      <Card title="Institution logo" action={<div className="oh-institution-actions">
+        <button type="button" onClick={()=>fileRef.current?.click()}>{draft.logoAsset || draft.logoUrl || draft.badgeKey ? "Replace logo" : "Upload logo"}</button>
+        <input type="file" accept=".gif,.jpeg,.jpg,.png,.webp" onChange={uploadLogo} hidden ref={fileRef}/>
+        <button type="button" onClick={()=>setLogo({badgeKey:"",logoUrl:"",logoAsset:false})}>Remove</button>
+      </div>}>
+        <small>Stored in the scenario archive · 256 KB maximum</small>
+      </Card>
+    </div>}
     {["charter","voting","membership"].includes(section)&&<DesignerInstitutionGovernance {...props}/>}
     {section==="members"&&<Members {...props}/>}
     {section==="visual"&&<Visual {...props}/>}

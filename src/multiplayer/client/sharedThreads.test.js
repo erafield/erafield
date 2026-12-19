@@ -152,7 +152,9 @@ test("both shared-game sends shut the composer until the ack and follow a thread
   assert.match(submit, /if \(inSharedGame\(\)\) \{\s*return sayToHost\(chat, text, messagesRef\.current, \{ fromDraft, demand, poll \}\);\s*\}/);
   // The composer keeps a shared game's line until the host has taken it: a refused letter was gone with the box.
   const composer = chat.slice(chat.indexOf("const handlePlayerSubmit = async "), chat.indexOf("const submitPlayerText = async "));
-  assert.match(composer, /if \(!shared\) setPlayerInput\(""\);/);
+  assert.match(composer, /const waitsForCommit = shared \|\| isInstitutionCouncil;/);
+  assert.match(composer, /if \(!waitsForCommit\) setPlayerInput\(""\);/);
+  assert.match(composer, /if \(!waitsForCommit\) return;/);
   assert.match(composer, /if \(taken === true\) setPlayerInput\(/);
   assert.match(helper, /return false;[\s\S]*return true;/, "sayToHost says whether the line was taken");
   // And a vote's form, once the host has taken the line that calls it.

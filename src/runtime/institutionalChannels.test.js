@@ -264,3 +264,21 @@ test("a Council comment the player makes twice, word for word, is in the transcr
   assert.equal(twice.channel.messages.filter((message) => message.text === "Agreed.").length, 2);
   assert.equal(twice.channel.events.filter((event) => event.kind === "message" && event.text === "Agreed.").length, 2);
 });
+
+test("a new Council chat has an owner and never follows a government switch", async () => {
+  const { playerChatsFor } = await import("./playerControlActions.js");
+  const { assertCouncilSeat } = await import("./institutionalChannels.js");
+  const created = materializeInstitutionalChannel({
+    world: makeWorld(), chats: [], institutionId: "council", playerCountry: "A",
+  });
+  const { world, chats } = JSON.parse(JSON.stringify(created));
+  const game = { country: "A", playerControl: { version: 1, revision: 1, formerCountries: ["D"] } };
+  const args = { game, chats, world, institutionId: "council", playerCountry: "A" };
+  assert.deepEqual(playerChatsFor(chats, game, world).map(row => row.id), [created.channel.id]);
+  assert.doesNotThrow(() => assertCouncilSeat(args));
+  const switched = { ...game, country: "B" };
+  assert.deepEqual(playerChatsFor(chats, switched, world), []);
+  assert.throws(() => assertCouncilSeat({ ...args, game: switched, playerCountry: "B" }), /another government/);
+  assert.throws(() => assertCouncilSeat({ ...args, game: switched }), /another government/);
+  assert.equal(chats[0].player, "A");
+});

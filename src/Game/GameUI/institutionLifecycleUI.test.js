@@ -7,8 +7,12 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
 test("Institutions workspace exposes a live founding wizard instead of scenario-authoring-only creation", () => {
   const source = read("./InstitutionsWorkspace.jsx");
   assert.match(source, /data-institution-founding-wizard="true"/);
-  assert.match(source, /＋ Found institution/);
-  assert.match(source, /Create the institution first\. Let diplomacy decide who joins it\./);
+  const atlas = read("./InstitutionAtlas.jsx");
+  assert.match(atlas,/Found institution/);
+  assert.match(source, /<InstitutionCommandCenter/);
+  assert.match(source, /found=\{\(\) => \{ home\("briefing"\); setFoundingOpen\(true\); \}\}/);
+  assert.match(source, /<InvitationReview[^>]*onSubmit=\{onSubmit\}/);
+  assert.match(source, /logoUrl: founding.logoUrl/);
   assert.match(source, /Advanced settings/);
   assert.match(source, /Hide advanced settings/);
   assert.match(source, /Political character/);

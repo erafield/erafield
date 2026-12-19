@@ -3,6 +3,7 @@ export const DESIGNER_WORKSPACES = Object.freeze([
   { key: "scenario", label: "Overview", icon: "scenario", group: "Scenario" },
   { key: "world", label: "World", icon: "world", group: "World building" },
   { key: "politics", label: "Politics", icon: "politics", group: "World building" },
+  { key: "institutions", label: "Institutions", icon: "institutions", group: "World building" },
   { key: "military", label: "Military", icon: "military", group: "World building" },
   { key: "stats", label: "Statistics", icon: "stats", group: "World building" },
   { key: "simulation", label: "Simulation", icon: "features", group: "Configuration" },

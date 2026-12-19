@@ -314,6 +314,8 @@ test("group chats and ballots are built as conversations, without the region voc
   const fs = await import("node:fs");
   const source = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
   const calls = source.match(/buildTemplateVariables\(bundle, \{ taskKey: "chatActions"[^}]*\}\)/g) ?? [];
+  // Direct chats and post-turn formal ballots retain the region-free
+  // conversation contract. Council agendas now travel in jumpForward itself.
   assert.equal(calls.length, 2);
   for (const call of calls) assert.match(call, /conversation: true/);
   const { regions, world } = bigWorld();

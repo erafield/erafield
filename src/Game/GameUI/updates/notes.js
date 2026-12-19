@@ -54,6 +54,34 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-living-institutions",
+    kind: "major",
+    date: "2026-12-19",
+    channel: "beta",
+    banners: [{
+      theme: "council",
+      title: "Living Institutions",
+      lead: "A dispute can reach the Council floor while you are busy elsewhere.",
+      sections: [
+        { heading: "Your delegation", icon: "people", items: [
+          "Open Institutions to see which votes and amendments need your attention.",
+          "Open a queued topic in Council to hear a member delegation speak first in solo play.",
+          "Use Diplomatic contact to write directly to an institution, even from outside its membership.",
+          "Expand the Council to read a debate or switch delegations without losing your draft.",
+          "Choose a logo and review your invitations before founding an institution.",
+        ] },
+        { heading: "World Designer", icon: "people", items: [
+          "Edit an institution's profile, members, charter and voting rules in separate tabs. Save changes from the inspector.",
+          "Try a sample ballot to see how weights, vetoes and attendance affect the result.",
+        ] },
+        { heading: "On the floor", icon: "book", items: [
+          "Member governments can raise issues and return to them as time passes.",
+          "Follow a motion through debate, amendments and a vote under the charter.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-game-master",
     kind: "minor",
     date: "2026-12-18",

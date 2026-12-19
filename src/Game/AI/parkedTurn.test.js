@@ -147,3 +147,28 @@ test("a skip with no budget or review keeps none, and gets none back", async () 
   assert.equal(restoreJumpRequests(null), null);
   assert.equal(restoreJumpRequests({ used: 2 }), null);
 });
+
+
+test("accepted Council decision and native offer survive the persisted parked-turn round trip", async () => {
+  const applyArgs = await keptSkip();
+  const candidate = {kind:"opening-issue", sourceIssueRef:"war:w1", forumChoices:[{institutionId:"council",eligibleActors:["Memberland"]}]};
+  const offer = {candidate, sourceCheckedDate:applyArgs.baseGame.gameDate, sourceGameRound:applyArgs.baseGame.round};
+  const decision = {...offer, decision:{institutionId:"council",sourceIssueRef:"war:w1",decision:"discuss",actorName:"Memberland",message:"Consult."}};
+  applyArgs.institutionAgendaCandidate = offer;
+  applyArgs.institutionAgendaDecision = decision;
+  const restored = restoreParkedTurn(stored(parkedTurnRecord({campaignId:"game-a",applyArgs})),{campaignId:"game-a"}).applyArgs;
+  assert.deepEqual(restored.institutionAgendaCandidate,offer);
+  assert.deepEqual(restored.institutionAgendaDecision,decision);
+});
+
+test("a parked turn preserves a genuine unanswered offer but not a fabricated decision", async () => {
+  const applyArgs=await keptSkip();
+  const candidate={kind:"member-amendment",proposalId:"proposal-a"};
+  applyArgs.institutionAgendaCandidate={candidate,sourceCheckedDate:applyArgs.baseGame.gameDate,sourceGameRound:applyArgs.baseGame.round};
+  const record=stored(parkedTurnRecord({campaignId:"game-a",applyArgs}));
+  const restored=restoreParkedTurn(record,{campaignId:"game-a"}).applyArgs;
+  assert.deepEqual(restored.institutionAgendaCandidate,applyArgs.institutionAgendaCandidate);
+  assert.equal(restored.institutionAgendaDecision ?? null,null);
+  record.turn.institutionAgendaCandidate.sourceGameRound=99;
+  assert.equal(restoreParkedTurn(record,{campaignId:"game-a"}).applyArgs.institutionAgendaCandidate ?? null,null);
+});

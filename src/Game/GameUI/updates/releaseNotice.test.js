@@ -83,5 +83,5 @@ test("a release is shown as its own page, from the door and from the history", (
   assert.match(notice, /const ReleaseNotice = lazy\(\(\) => import\("\.\/ReleaseNotice\.jsx"\)\);/);
   const history = read("./UpdateHistory.jsx");
   assert.match(history, /const release = update\.kind === "release";/);
-  assert.match(read("./notes.js"), /export const NOTICE_UPDATES = newestFirst\(\[\.\.\.RELEASES, \.\.\.NEW_UPDATES\]\);/);
+  assert.match(read("./notes.js"), /export const NOTICE_UPDATES = newestFirst\(\[\.\.\.RELEASES, \.\.\.NEW_UPDATES, \.\.\.INHERITED_NOTICES\]\);/);
 });

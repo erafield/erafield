@@ -59,6 +59,7 @@ export const restoreJumpRequests = (saved) => {
 export const parkedTurnRecord = ({ campaignId, applyArgs, parkedAt = new Date().toISOString() }) => {
   const {
     baseActions, baseChats, baseColors, baseEvents, baseGame, baseWorld, result, reveal, projects, replay,
+    institutionAgendaCandidate, institutionAgendaDecision,
   } = applyArgs;
   return {
     version: PARKED_TURN_VERSION,
@@ -69,7 +70,11 @@ export const parkedTurnRecord = ({ campaignId, applyArgs, parkedAt = new Date().
     round: Number(baseGame?.round) || 1,
     fromDate: String(baseGame?.gameDate ?? ""),
     toDate: String(result?.stopDate ?? ""),
-    turn: { baseActions, baseChats, baseColors, baseEvents, baseGame, baseWorld, result, reveal: reveal ?? "staged" },
+    turn: {
+      baseActions, baseChats, baseColors, baseEvents, baseGame, baseWorld, result, reveal: reveal ?? "staged",
+      ...(institutionAgendaCandidate ? { institutionAgendaCandidate } : {}),
+      ...(institutionAgendaDecision ? { institutionAgendaDecision } : {}),
+    },
     board: Boolean(projects),
     review: projects?.review ?? null,
     requests: savedRequests(projects?.requests),
@@ -90,7 +95,18 @@ export const restoreParkedTurn = (record, { campaignId } = {}) => {
   const baseActions = Array.isArray(turn.baseActions) ? turn.baseActions : [];
   const baseChats = Array.isArray(turn.baseChats) ? turn.baseChats : [];
   const baseEvents = Array.isArray(turn.baseEvents) ? turn.baseEvents : [];
+  // Old records have no Council work. A damaged optional offer must not
+  // destroy the otherwise applicable world turn or manufacture a decision.
+  const bound = (entry) => isObject(entry) && isObject(entry.candidate)
+    && entry.sourceCheckedDate === turn.baseGame.gameDate
+    && Number.isInteger(entry.sourceGameRound) && entry.sourceGameRound === Number(turn.baseGame.round);
+  const offer = bound(turn.institutionAgendaCandidate) ? turn.institutionAgendaCandidate : null;
+  const decision = bound(turn.institutionAgendaDecision) && isObject(turn.institutionAgendaDecision.decision)
+    && offer && JSON.stringify(turn.institutionAgendaDecision.candidate) === JSON.stringify(offer.candidate)
+    ? turn.institutionAgendaDecision : null;
   const applyArgs = {
+    institutionAgendaCandidate: offer,
+    institutionAgendaDecision: decision,
     baseActions,
     baseChats,
     baseColors: isObject(turn.baseColors) ? turn.baseColors : {},

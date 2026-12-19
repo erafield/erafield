@@ -1,3 +1,4 @@
+import SampleBallot from "./DesignerSampleBallot.jsx";
 import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Starting charter authoring. No runtime governance mutations or persistence here. */
 import React,{useState} from "react";
@@ -44,7 +45,7 @@ function Rule({value,onChange,editing,polities}){
     const defaults=value.type==="unspecified"&&type!=="unspecified"?normalizeInstitutionVotingRule({type}):null;
     onChange({...value,...(defaults?{threshold:defaults.threshold,quorum:defaults.quorum}:{}),type});
   };
-  return <div className="oh-pwp-stack"><DossierField label="Decision rule" kind="select" value={value.type} options={options(INSTITUTION_VOTING_RULE_TYPES)} editing={editing} allowEmpty={false} onChange={typeChange} display={human(value.type)}/>
+  return <div className="oh-pwp-stack ef-ia-rule"><DossierField label="Decision rule" kind="select" value={value.type} options={options(INSTITUTION_VOTING_RULE_TYPES)} editing={editing} allowEmpty={false} onChange={typeChange} display={human(value.type)}/>
     {value.type==="unspecified"&&<p className="oh-institution-warning">No decision rule has been authored. Formal voting requires a usable rule.</p>}
     {value.type!=="unspecified"&&<>
       {["simple-majority","qualified-majority","weighted"].includes(value.type)&&<Fraction label="Voting threshold" description="Minimum support threshold. Simple majority and weighted voting require strictly more than this share." value={value.threshold} onChange={v=>set("threshold",v)} editing={editing}/>}
@@ -53,8 +54,8 @@ function Rule({value,onChange,editing,polities}){
       {value.type==="consensus"&&<small>At least one yes vote and no objections, subject to quorum.</small>}
       <Fraction label="Quorum" description="Minimum share of eligible polities that must participate." value={value.quorum} onChange={v=>set("quorum",v)} editing={editing}/>
     </>}
-    <Choices label="Eligible voters" description="Membership statuses entitled to vote. Suspended members cannot vote." values={value.eligibleStatuses} choices={statuses} onChange={v=>set("eligibleStatuses",v)} editing={editing}/>
-    <DossierField label="Abstention policy" kind="select" options={options(INSTITUTION_ABSTENTION_POLICIES)} value={value.abstentionPolicy} onChange={v=>set("abstentionPolicy",v)} editing={editing} allowEmpty={false} display={human(value.abstentionPolicy)}/>
+    <details className="ef-ia-eligibility"><summary>Eligibility and abstentions</summary><Choices label="Eligible voters" description="Membership statuses entitled to vote. Suspended members cannot vote." values={value.eligibleStatuses} choices={statuses} onChange={v=>set("eligibleStatuses",v)} editing={editing}/>
+    <DossierField label="Abstention policy" kind="select" options={options(INSTITUTION_ABSTENTION_POLICIES)} value={value.abstentionPolicy} onChange={v=>set("abstentionPolicy",v)} editing={editing} allowEmpty={false} display={human(value.abstentionPolicy)}/></details>
     <details className="oh-institution-law-details"><summary>Vetoes and voting weights</summary><div className="oh-pwp-stack"><PolityList label="Veto holders" values={value.vetoPolities} polities={polities} onChange={v=>set("vetoPolities",v)} editing={editing}/><Choices label="Veto roles" values={value.vetoRoles} choices={INSTITUTION_MEMBER_ROLES} onChange={v=>set("vetoRoles",v)} editing={editing}/><label className="oh-institution-law-check"><input type="checkbox" checked={value.negativeVoteIsVeto} disabled={!editing} onChange={e=>set("negativeVoteIsVeto",e.target.checked)}/> A veto holder's no vote counts as a veto</label><Weights values={value.weightsByPolity} polities={polities} onChange={v=>set("weightsByPolity",v)} editing={editing}/></div></details>
   </div>;
 }
@@ -67,7 +68,8 @@ function Charter({draft,edit}){
   <Editable title="Political identity" initial={!draft.id}>{editing=><><DossierField label="Political character" kind="prose" value={life.identity.politicalCharacter} onChange={v=>setIdentity({politicalCharacter:v})} editing={editing}/><div className="oh-pwp-pair"><Entries label="Geographic scope" value={life.identity.geographicScope} onChange={v=>setIdentity({geographicScope:v})} editing={editing} limit={24}/><Entries label="Primary threat model" value={life.identity.primaryThreatModel} onChange={v=>setIdentity({primaryThreatModel:v})} editing={editing} limit={24}/></div></>}</Editable>
   <Editable title="Founding principles" description="Public charter context. Notes do not override the structured rules." initial={!draft.id}>{editing=><DossierField label="Charter note" kind="prose" value={charter.note} onChange={v=>set({note:v})} editing={editing}/>}</Editable></div>;
 }
-function Voting({draft,edit,memberNames}){
+function Voting(props){
+  const {draft,edit,memberNames}=props;
   const charter=draft.charter;
   const [newType,setNewType]=useState("");
   const [selected,setSelected]=useState("");
@@ -76,7 +78,7 @@ function Voting({draft,edit,memberNames}){
   const key=institutionProposalRuleKey(newType);
   const add=()=>{if(!key||Object.hasOwn(rules,key)||["constructor","prototype","__proto__"].includes(key))return;set({proposalRules:{...rules,[key]:structuredClone(charter.votingRule)}});setSelected(key);setNewType("");};
   const remove=key=>{set({proposalRules:Object.fromEntries(Object.entries(rules).filter(([k])=>k!==key))});setSelected("");};
-  return <div className="oh-pwp-stack"><Editable title="Default voting rule" description="Applies to ordinary proposals unless a proposal-specific rule exists." initial={!draft.id}>{editing=><Rule value={charter.votingRule} onChange={v=>set({votingRule:v})} editing={editing} polities={memberNames}/>}</Editable>
+  return <div className="oh-pwp-stack"><Editable title="Default voting rule" description="Applies to ordinary proposals unless a proposal-specific rule exists." initial={true}>{editing=><><Rule value={charter.votingRule} onChange={v=>set({votingRule:v})} editing={editing} polities={memberNames}/><SampleBallot {...props}/></>}</Editable>
   <Card title="Proposal-specific rules" description="Override the default rule for a particular canonical proposal type."><div className="oh-institution-law-add"><DossierField label="Proposal type" kind="suggest" value={newType} options={options(proposalTypes)} onChange={setNewType}/><button type="button" disabled={!key||Object.hasOwn(rules,key)||["constructor","prototype","__proto__"].includes(key)} onClick={add}>+ Add rule</button></div>{!Object.keys(rules).length&&<p>No proposal-specific rules. Proposals use the default rule.</p>}{Object.entries(rules).map(([k,rule])=><div key={k} className="oh-pwp-stack"><button type="button" className="oh-institution-law-row" aria-expanded={selected===k} onClick={()=>setSelected(v=>v===k?"":k)}><strong data-no-translate>{human(k)}</strong><span>{human(rule.type)} <DisclosureChevron direction={selected===k?"down":"right"}/></span></button>{selected===k&&<div className="oh-institution-law-nested"><Rule value={rule} onChange={v=>set({proposalRules:{...rules,[k]:v}})} editing={true} polities={memberNames}/><button type="button" onClick={()=>remove(k)}>Remove rule</button></div>}</div>)}</Card></div>;
 }
 function Membership({draft,edit,memberNames}){

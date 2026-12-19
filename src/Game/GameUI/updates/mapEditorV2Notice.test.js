@@ -23,16 +23,18 @@ test("Map Editor V2 has exactly one newly dated major Beta notice, with three th
 test("a returning beta player sees Map Editor V2 at login, but a previous dismissal and preview keep the established contracts",()=>{
   const previous=NOTICE_UPDATES.find(entry=>entry.id==="2026-11-shared-game-replies");
   assert.ok(previous,"keep historical notices");
-  const due=pendingUpdates({seen:previous.id,keeps:true});
+  // Exercise the inherited notice chain as it stood when this card shipped.
+  const updates=NOTICE_UPDATES.slice(NOTICE_UPDATES.findIndex(entry=>entry.id==="2026-11-orbital-beams"));
+  const due=pendingUpdates({updates,seen:previous.id,keeps:true});
   const newerId = "2026-11-interactive-event-history";
   const latestId = "2026-11-orbital-beams";
   assert.deepEqual(due.map(entry=>entry.id),[latestId,newerId,UPDATE_ID,"2026-11-project-currency-clarity"]);
   assert.deepEqual(noticePages(due).slice(0,7).map(page=>page.update.id),[...Array(4).fill(newerId),...Array(3).fill(UPDATE_ID)],"both staged major notices appear before the minor upstream notices");
-  assert.deepEqual(pendingUpdates({seen:UPDATE_ID,keeps:true}).map(entry=>entry.id),[latestId,newerId]);
-  assert.deepEqual(pendingUpdates({seen:newerId,keeps:true}).map(entry=>entry.id),[latestId]);
-  assert.deepEqual(pendingUpdates({seen:latestId,keeps:true}),[]);
+  assert.deepEqual(pendingUpdates({updates,seen:UPDATE_ID,keeps:true}).map(entry=>entry.id),[latestId,newerId]);
+  assert.deepEqual(pendingUpdates({updates,seen:newerId,keeps:true}).map(entry=>entry.id),[latestId]);
+  assert.deepEqual(pendingUpdates({updates,seen:latestId,keeps:true}),[]);
   assert.equal(previewedUpdates("?updateNotice="+UPDATE_ID)[0].id,UPDATE_ID);
-  assert.equal(previewedUpdates("?updateNotice=latest")[0].id,latestId);
+  assert.equal(previewedUpdates("?updateNotice=latest",updates)[0].id,latestId);
 });
 
 

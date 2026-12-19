@@ -318,6 +318,7 @@ export const TreatyCard = ({ offer, viewer, onAnswer }) => {
 
 // The agreements in force between the player and the other side of a chat, with their effects and End.
 export const AgreementsInForce = ({ agreements = [], onEnd }) => {
+  const [expanded, setExpanded] = useState(false);
   const [armed, setArmed] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -342,8 +343,17 @@ export const AgreementsInForce = ({ agreements = [], onEnd }) => {
     if (why) setError(why);
   };
   return (
-    <div data-agreements-in-force="true" style={{ ...cardStyle(false), gap: "0.55rem" }}>
-      <span style={kickerStyle}>Deals in force</span>
+    <div data-agreements-in-force="true" style={{ ...cardStyle(false), gap: expanded ? ".55rem" : 0, padding: expanded ? ".7rem .85rem" : ".25rem .55rem" }}>
+      <button type="button" className="oh-tap-row" aria-expanded={expanded}
+        onClick={() => setExpanded((open) => !open)}
+        style={{ width: "100%", display: "flex", gap: ".5rem", alignItems: "center",
+          justifyContent: "space-between", cursor: "pointer", background: "transparent",
+          border: 0, padding: 0, color: "var(--oh-ui-text, #e7e9ea)", textAlign: "left", fontFamily: "inherit" }}>
+        <span style={kickerStyle}>Deals in force</span>
+        <span data-no-translate>{"(" + agreements.length + ")"}</span>
+        <span style={{ fontSize: ".65rem", color: "var(--oh-ui-muted, rgba(255,255,255,.6))" }}>{expanded ? "Hide" : "View"}</span>
+      </button>
+      {expanded && <>
       {agreements.map((agreement) => {
         const ending = armed === agreement.id;
         return (
@@ -367,6 +377,7 @@ export const AgreementsInForce = ({ agreements = [], onEnd }) => {
         );
       })}
       {error ? <div role="alert" style={{ color: "#fca5a5", fontSize: "0.66rem" }}>{error}</div> : null}
+      </>}
     </div>
   );
 };

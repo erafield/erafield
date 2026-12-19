@@ -183,8 +183,11 @@ test("a refused folded skip no longer turns folding off for the session", () => 
   // Weighed against the function the request will really carry: the task's
   // own tool for this segment's variables, as runJsonTask builds it.
   assert.match(body, /const skipTaskKey = mode === "auto" \? "autoJumpForward" : "jumpForward";/);
+  // A Council field is conditionally added to BOTH the measured function
+  // and the function actually sent to the provider, so it cannot overrun the
+  // folded declaration budget by being added only after sizing.
   assert.match(body, /const baseTool = await jumpToolSent\(skipTaskKey, segmentVariables\);/);
-  assert.match(body, /sizeOf: \(carried\) => skipDeclaredChars\(foldJumpTool\(baseTool, carried\), declaredBeside\),/);
+  assert.match(body, /sizeOf: \(carried\) => skipDeclaredChars\(agendaTool\(foldJumpTool\(baseTool, carried\)\), declaredBeside\),/);
   // With the lookup functions the request declares beside it, the same set the
   // skip is asked with, where Gemini is asked for a call of the function (a
   // player's log, 2026-11-10: refused at 28,894 with 25 of them beside it).
@@ -192,7 +195,7 @@ test("a refused folded skip no longer turns folding off for the session", () => 
   assert.match(body, /const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\), frontOrderCall\(context\)\);/);
   assert.match(body, /const declaresLookupsBeside = spending\.declares \?\? geminiDeclaresTaskFunction\(skipTaskKey, \{ watched: Boolean\(showEvents\) \}\);/);
   assert.match(body, /const declaredBeside = declaresLookupsBeside \? normalizeArray\(segmentLookups\?\.tools\) : \[\];/);
-  assert.match(body, /measure: \(tools\) => skipDeclaredChars\(foldJumpTool\(baseTool, baselineFit\.riders\), tools\),/);
+  assert.match(body, /measure: \(tools\) => skipDeclaredChars\(agendaTool\(foldJumpTool\(baseTool, baselineFit\.riders\)\), tools\),/);
   assert.match(body, /lookups: segmentLookups,/);
   assert.match(gameplaySource, /const skipDeclaredChars = \(tool, beside = \[\]\) => geminiDeclaredChars\(\[tool, \.\.\.beside\]\);/);
   assert.match(functionBody("runJsonTask"), /const ratedTool = taskToolFor\(taskKey, statContract, variables\);/);
@@ -386,7 +389,10 @@ test("every skip is folded, with Save AI requests on or off, decided once", () =
   assert.match(body, /if \(state\.folded && !state\.foldedPrep\) state\.foldedPrep = await prepareFoldedSkip\(/);
   // The same contract on every folded skip of a game where it fits (a provider caches the function with the prompt).
   assert.match(body, /wanted: \{ board: true, agentReports: dueAgentJobs\.length > 0, history: true \},/);
-  assert.match(body, /toolTransform: \(tool\) => foldJumpTool\(tool, riders\)/);
+  // Same module contract as before when no Council agenda is due; optional
+  // agenda field accompanies the folded tool ONLY on eligible time skips.
+  assert.match(body, /toolTransform: \(tool\) => agendaTool\(folded \? foldJumpTool\(tool, riders\) : tool\)/);
+  assert.match(body, /const agendaTool = \(tool\) => agendaForSegment \? withInstitutionAgenda\(tool, \{\s*sourceIssueRef: Boolean\(agendaForSegment\?\.sourceIssueRef\),\s*openingIssue: agendaForSegment\?\.kind === "opening-issue",\s*declaratoryOnly: Boolean\(agendaForSegment\?\.declaratoryOnly \|\| agendaForSegment\?\.sourceIssueRef\),\s*\}\) : tool;/);
   assert.match(body, /if \(state\.folded && agentJobs\.length && segmentGeneration\?\.source !== "fallback"\) state\.foldedAgentAnswer = payload\[AGENT_REPORTS_FIELD\];/, "reports are read only where agents were due");
   assert.match(body, /const dueAgentJobs = state\.folded && isFinalSegment \?/, "the agents report once, with the last segment");
   assert.match(body, /const dueHistoryJob = state\.folded && isFinalSegment \? buildSkipHistoryJob\(state\.foldedPrep\?\.history\?\.brief\) : "";/, "and so does the history fold");

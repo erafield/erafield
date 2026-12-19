@@ -24,8 +24,11 @@ test("institution workspace restores browser, logos, governance and documents", 
   assert.match(source, /commitInstitutionalPlayerVoteRequest/);
   assert.match(source, /commitInstitutionGovernanceCommand/);
   assert.match(source, /documentsReadableBy/);
-  assert.match(source, /Your institutions/);
-  assert.match(source, /View all/);
+  const home = read("./InstitutionCommandCenter.jsx");
+  assert.match(source, /<InstitutionCommandCenter/);
+  assert.match(home, /My delegations/);
+  assert.match(home, /World directory/);
+  assert.match(home, /onOpenInstitution\(row\)/);
   assert.match(source, /Agenda/);
   assert.match(source, /Members/);
   assert.match(source, /Charter/);
@@ -61,9 +64,9 @@ test("Diplomacy uses the restored workspace-sized shell", () => {
   assert.doesNotMatch(chat, /width: "26\.25rem"/);
 });
 
-test("Council is always visible and opens the persistent council chat directly for members", () => {
+test("Council is a member tab and opens the persistent Council chat directly", () => {
   const source = read("./InstitutionsWorkspace.jsx");
-  assert.match(source, /\["overview", "Overview"\], \["council", "Council"\]/);
+  assert.ok(source.includes('...(selectedRow.member ? [["council", "Council"]] : [])'));
   assert.match(source, /flexWrap: "wrap"/);
   assert.match(source, /key === "council" && selectedRow\.member \? openCouncil\(\) : setSection\(key\)/);
   assert.match(source, /channelByInstitution\.get\(clean\(selectedView\.institution\.id\)\)/);

@@ -3,7 +3,9 @@
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
 import { normalizeInstitutionLogoUrl } from "./institutionLogos.js";
 import { compareGameDates, formatGameDate, gameDateDayNumber, gameDateDaysInMonth, parseGameDate } from "./gameDates.js";
+import { isPendingInstitutionAgenda, institutionAgendaSourceKey, MAX_PENDING_INSTITUTION_MATTERS } from "./institutionAgendaLedger.js";
 import { stableAsciiId } from "./stableId.js";
+import { normalizeCouncilDialogueIds } from "./institutionDialogueThread.js";
 
 export const INSTITUTIONS_SCHEMA_VERSION = 1;
 export const INSTITUTION_LEDGER_VERSION = 1;
@@ -605,6 +607,19 @@ const normalizeInstitutionLifecycleRule = (value = {}, { defaultMode = "approval
   };
 };
 
+// A treaty-specific Council topic needs an exact, authored canonical remit.
+// Invalid lists fail closed; no truncation can create partial treaty authority.
+export const validInstitutionAgreementRemitIds = (value) => Array.isArray(value)
+  && value.length <= 16
+  && value.every((entry) => typeof entry === "string"
+    && entry.length > 0 && entry.length <= 160 && clean(entry) === entry)
+  && new Set(value).size === value.length;
+
+// Standing canonical issues are not synthetic timeline events. Keep the exact
+// typed source identity, never a truncated or guessed reference.
+export const validInstitutionSourceIssueRef = (value) => typeof value === "string"
+  && clean(value) === value && /^(war|agreement|storyline):.{1,160}$/u.test(value);
+
 export const normalizeInstitutionLifecycleRules = (value = {}, world = {}, identityIndex = null) => {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const identitySource = source.identity && typeof source.identity === "object" && !Array.isArray(source.identity) ? source.identity : {};
@@ -612,6 +627,14 @@ export const normalizeInstitutionLifecycleRules = (value = {}, world = {}, ident
   return {
     minimumFoundingMembers: Number.isFinite(minimum) ? Math.max(1, Math.min(64, Math.trunc(minimum))) : 1,
     purpose: unique(source.purpose || source.purposes, 16).slice(0, 16),
+    // Only authored agenda topics can open new Council issue classifications.
+    // Descriptive membership notes are not institutional jurisdiction.
+    // An optional interest can open a discussion, never a mandate.
+    ...(["union", "security", "peace-and-relief", "none"].includes(source.discussionInterest)
+      ? { discussionInterest: source.discussionInterest } : {}),
+    agendaTopics: unique(source.agendaTopics, 24).map(lower).filter((entry) => entry.length >= 4),
+    agreementRemitIds: validInstitutionAgreementRemitIds(source.agreementRemitIds)
+      ? [...source.agreementRemitIds] : [],
     identity: {
       geographicScope: unique(identitySource.geographicScope || source.geographicScope, 24),
       politicalCharacter: clean(identitySource.politicalCharacter || source.politicalCharacter).slice(0, 500),
@@ -746,6 +769,10 @@ const normalizeProposalAmendment = (value = {}, index = 0, world = {}, identityI
     status: ["proposed", "accepted", "rejected", "withdrawn"].includes(lower(value.status)) ? lower(value.status) : "proposed",
     resolvedBy: canonicalPolity(value.resolvedBy, world, identityIndex),
     resolvedDate: clean(value.resolvedDate),
+    // An unanswered NPC sponsor review is not acceptance. Bound its retries.
+    ...(Number.isInteger(Number(value.autonomousReviewAttempts))
+      && Number(value.autonomousReviewAttempts) > 0
+      ? { autonomousReviewAttempts: Math.min(3, Number(value.autonomousReviewAttempts)) } : {}),
     ...(Object.keys(revision).length ? { revision } : {}),
     revisionApplied: value.revisionApplied === true,
   };
@@ -808,6 +835,10 @@ export const normalizeInstitutionProposal = (value = {}, fallbackId = "", world 
     type: slug(value.type || value.proposalType || "general") || "general",
     title,
     summary: clean(value.summary || value.description).slice(0, 6000),
+    // The motion's decision type is not inferred from its title or prose.
+    // Keep explicit author / sponsor classification when canon supports it.
+    ...(["declaratory", "operational"].includes(lower(value.implementationMode))
+      ? { implementationMode: lower(value.implementationMode) } : {}),
     status: PROPOSAL_STATUS_SET.has(statusRaw) ? statusRaw : "draft",
     createdDate: clean(value.createdDate || value.date),
     createdBy: canonicalPolity(value.createdBy || value.proposedBy || value.sponsor, world, identityIndex),
@@ -826,6 +857,24 @@ export const normalizeInstitutionProposal = (value = {}, fallbackId = "", world 
       : null,
     lastUpdatedDate: clean(value.lastUpdatedDate || value.updatedDate || value.createdDate || value.date),
     sourceEventIds: unique(value.sourceEventIds, 24),
+    ...(validInstitutionSourceIssueRef(value.sourceIssueRef) ? { sourceIssueRef: value.sourceIssueRef } : {}),
+    // Source-bound procedural opportunity only. Missing/malformed imported
+    // receipts cannot silently trigger an institutional vote.
+    ...(Object.hasOwn(value, "autonomousAmendmentOpportunity") ? {
+      autonomousAmendmentOpportunity: (() => {
+        const receipt = value.autonomousAmendmentOpportunity;
+        const status = lower(receipt?.status);
+        return {
+          status: ["offered", "declined", "refused", "amended", "expired"].includes(status) ? status : "invalid",
+          offeredDate: parseGameDate(receipt?.offeredDate) ? clean(receipt.offeredDate) : "",
+          ...(parseGameDate(receipt?.resolvedDate) ? { resolvedDate: clean(receipt.resolvedDate) } : {}),
+          ...(clean(receipt?.actorName) ? { actorName: canonicalPolity(receipt.actorName, world, identityIndex) } : {}),
+          ...(slug(receipt?.amendmentId) ? { amendmentId: slug(receipt.amendmentId) } : {}),
+        };
+      })(),
+    } : {}),
+    ...(parseGameDate(value.autonomousSubmissionDeclinedDate)
+      ? { autonomousSubmissionDeclinedDate: clean(value.autonomousSubmissionDeclinedDate) } : {}),
     note: clean(value.note).slice(0, 1200),
   };
 };
@@ -834,6 +883,20 @@ export const normalizeInstitutionProposal = (value = {}, fallbackId = "", world 
 // voting is asked no more: its seat no longer holds the ballot open, and no
 // further request is spent on it.
 export const INSTITUTION_BALLOT_MAX_ASKS = 2;
+
+// Whether a standing institution's member roster or an open membership case
+// includes any currently human-controlled government. NPC-only institutional
+// ballots may run autonomously, but must never substitute for a human vote
+// or erase an applicant's own institution-side protections.
+export const institutionHasHumanStake = (institution = {}, people = []) => {
+  const humans = new Set((Array.isArray(people) ? people : [people]).map(lower).filter(Boolean));
+  if (!humans.size) return false;
+  if (array(institution.members).some((member) => humans.has(lower(member?.polity)))) return true;
+  return Object.values(institution.lifecycleCases || {}).some((entry) => (
+    ["pending", "negotiating", "pending-approval"].includes(lower(entry?.status))
+    && [entry?.polity, entry?.initiatedBy].some((name) => humans.has(lower(name)))
+  ));
+};
 
 export const institutionBallotAskCount = (proposal = {}, polity = "") => {
   const wanted = lower(polity);
@@ -868,6 +931,18 @@ const normalizeMember = (value, world, identityIndex = null) => {
     sourceProposalIds: unique(value.sourceProposalIds, 24),
     note: clean(value.note).slice(0, 600),
   };
+};
+
+const normalizeAgendaMatterRows = rows => {
+  const decided = new Set(rows.filter(entry => !isPendingInstitutionAgenda(entry)).map(institutionAgendaSourceKey));
+  const pending = new Set();
+  return rows.filter(entry => {
+    if (!isPendingInstitutionAgenda(entry)) return true;
+    const key = institutionAgendaSourceKey(entry);
+    if (!key || decided.has(key) || pending.has(key) || pending.size >= MAX_PENDING_INSTITUTION_MATTERS) return false;
+    pending.add(key);
+    return true;
+  });
 };
 
 export const normalizeInstitutionRecord = (value, fallbackId = "", world = {}, identityIndex = null) => {
@@ -926,6 +1001,50 @@ export const normalizeInstitutionRecord = (value, fallbackId = "", world = {}, i
     proposals: normalizeInstitutionProposals(value.proposals || value.resolutions || {}, world, identityIndex),
     lifecycleCases: normalizeInstitutionLifecycleCases(value.lifecycleCases || value.membershipCases || {}, world, identityIndex),
     membershipHistory: normalizeInstitutionMembershipHistory(value.membershipHistory || value.lifecycleHistory || [], world, identityIndex),
+    // One source-linked matter ledger. Queued rows are not political
+    // decisions; older decided receipts keep their original representation.
+    agendaConsiderations: normalizeAgendaMatterRows(array(value.agendaConsiderations).slice(-64)
+      .filter((entry) => (clean(entry?.sourceEventId) && !clean(entry?.sourceIssueRef))
+        || (!clean(entry?.sourceEventId) && validInstitutionSourceIssueRef(entry?.sourceIssueRef)))
+      .filter((entry) => entry?.status !== "queued" || (isPendingInstitutionAgenda(entry)
+        && parseGameDate(entry.createdDate) && clean(entry.focus) && clean(entry.sourceEventId).length <= 160))
+      .map((entry) => isPendingInstitutionAgenda(entry) ? {
+        status: "queued", sourceEventId: clean(entry.sourceEventId),
+        ...(validInstitutionSourceIssueRef(entry.sourceIssueRef) ? { sourceIssueRef: entry.sourceIssueRef } : {}),
+        createdDate: clean(entry.createdDate), focus: clean(entry.focus).slice(0, 240),
+        ...(parseGameDate(entry.lastOfferedDate) ? { lastOfferedDate: clean(entry.lastOfferedDate) } : {}),
+      } : ({
+      sourceEventId: clean(entry?.sourceEventId).slice(0, 160),
+      // Opening-war/storyline consideration is a different canonical source
+      // type from a public event. Do not synthesize an event ID for it.
+      ...(validInstitutionSourceIssueRef(entry?.sourceIssueRef) ? { sourceIssueRef: entry.sourceIssueRef } : {}),
+      date: clean(entry?.date).slice(0, 40),
+      ...(parseGameDate(entry?.createdDate) ? { createdDate: clean(entry.createdDate) } : {}),
+      ...(parseGameDate(entry?.lastOfferedDate) ? { lastOfferedDate: clean(entry.lastOfferedDate) } : {}),
+      actorPolity: canonicalPolity(entry?.actorPolity, world, identityIndex),
+      decision: ["proposed", "discussed", "declined", "refused"].includes(lower(entry?.decision))
+        ? lower(entry.decision) : "refused",
+      proposalId: slug(entry?.proposalId),
+      ...(clean(entry?.dialogueProposalSponsor)
+        ? { dialogueProposalSponsor: canonicalPolity(entry.dialogueProposalSponsor, world, identityIndex) } : {}),
+      // An actual NPC Council discussion may move through at most three
+      // subsequent time-skip answers. New receipts bind exact message IDs;
+      // legacy positional receipts require their original unbroken floor.
+      ...(["open", "closed"].includes(lower(entry?.dialogueStatus))
+        ? { dialogueStatus: lower(entry.dialogueStatus) } : {}),
+      ...(Number.isInteger(Number(entry?.dialogueTurns)) && entry?.dialogueTurns !== null
+        && entry?.dialogueTurns !== undefined && Number(entry.dialogueTurns) >= 0
+        && Number(entry.dialogueTurns) <= 3
+        ? { dialogueTurns: Number(entry.dialogueTurns) } : {}),
+      ...(Number.isInteger(Number(entry?.dialogueMessageCount)) && entry?.dialogueMessageCount !== null
+        && entry?.dialogueMessageCount !== undefined && Number(entry.dialogueMessageCount) >= 2
+        && Number(entry.dialogueMessageCount) <= 100000
+        ? { dialogueMessageCount: Number(entry.dialogueMessageCount) } : {}),
+      ...(Object.hasOwn(entry, "dialogueMessageIds")
+        ? { dialogueMessageIds: normalizeCouncilDialogueIds(entry.dialogueMessageIds) } : {}),
+      ...(clean(entry?.dialogueLastDate)
+        ? { dialogueLastDate: clean(entry.dialogueLastDate).slice(0, 40) } : {}),
+    })).filter((entry) => entry.sourceEventId || entry.sourceIssueRef)),
     lastUpdatedDate: clean(value.lastUpdatedDate),
     note: clean(value.note).slice(0, 1000),
     sourceEventIds: unique(value.sourceEventIds, 24),

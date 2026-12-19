@@ -1,3 +1,13 @@
+import { FoundingLogo, ReviewButton, InvitationReview } from "./InstitutionFounding.jsx";
+import InstitutionAtlas, { AtlasIcon } from "./InstitutionAtlas.jsx";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { resolveCanonicalInstitutionIssue } from "../../runtime/institutionIssueRouting.js";
+import InstitutionQueue from "./InstitutionQueue.jsx";
+import CouncilOpening from "./CouncilOpening.jsx";
+import { useUnseenEventIds } from "./useUnseenEvents.js";
+import InstitutionOffice from "./InstitutionOffice.jsx";
+import { hasInstitutionOffice } from "../../runtime/institutionCorrespondence.js";
+import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import DisclosureChevron from "./DisclosureChevron.jsx";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { institutionLogoUrl } from "../../runtime/institutionLogos.js";
@@ -30,6 +40,11 @@ import { compareGameDatesNewestFirst, formatGameDateReadable } from "../../runti
 import { confirmDialog } from "../../runtime/uiDialog.js";
 import { JSON_URLS } from "../../runtime/assets.js";
 import { confirmInstitutionCommand } from "./institutionConsent.js";
+import { collectInstitutionVotingAttention } from "../../runtime/institutionVotingAttention.js";
+import InstitutionCommandCenter from "./InstitutionCommandCenter.jsx";
+import { buildInstitutionCommandBriefing, topicsForInstitution } from "./institutionCommandBriefing.js";
+import "./institutionsWorkspace.css";
+import "./institutionDetailRedesign.css";
 import { sharedRequestsHeld, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -66,7 +81,7 @@ export const Emblem = ({ institution, size = 42 }) => {
   const failed = Boolean(url) && failedUrl === url;
   const raw = clean(institution?.shortName || institution?.name || institution?.id || "IN");
   const mark = raw.length <= 6 ? raw.toUpperCase() : raw.split(/\s+/).filter(Boolean).map((word) => word[0]).join("").slice(0, 5).toUpperCase();
-  return <div style={{ width: size, height: size, flex: "0 0 auto", borderRadius: 11, display: "grid", placeItems: "center", overflow: "hidden", padding: url && !failed ? 4 : 0, background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)" }} title={institution?.name || institution?.id || "Institution"}>
+  return <div className="ef-ia-emblem" style={{ width: size, height: size, flex: "0 0 auto", borderRadius: 11, display: "grid", placeItems: "center", overflow: "hidden", padding: url && !failed ? 4 : 0, background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)" }} title={institution?.name || institution?.id || "Institution"}>
     {url && !failed ? <img key={url} src={url} alt="" aria-hidden="true" onError={() => setFailedUrl(url)} style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: 7 }} /> : <span style={{ fontSize: ".64rem", fontWeight: 850, color: "var(--oh-grey-text)" }}>{mark || "IN"}</span>}
   </div>;
 };
@@ -109,19 +124,44 @@ const InstitutionRow = ({ row, selected, unread = false, onClick }) => {
 
 // On a phone the three are one slim row, so the institution's own business
 // starts above the fold.
-export const Facts = ({ view, compact = false }) => {
+export const Facts = ({ view, compact=false, atlas=false }) => {
   const rule = view?.charterView?.defaultRule?.label || "unspecified";
   const items = [
     ["Members", `${view?.memberSummary?.active || 0}/${view?.memberSummary?.total || 0}`],
     ["Your role", view?.member ? institutionMembershipDisplayLabel(view.member) : "not a member"],
     ["Decision rule", rule],
   ];
-  return <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: compact ? ".3rem" : ".45rem" }}>
-    {items.map(([label, value]) => <div key={label} style={{ ...panel, padding: compact ? ".34rem .45rem" : ".62rem .72rem", background: "rgba(20,20,24,.72)", minWidth: 0 }}><div style={{ fontSize: compact ? ".52rem" : ".62rem", textTransform: "uppercase", letterSpacing: compact ? ".04em" : ".065em", color: "rgba(255,255,255,.4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div><div style={{ marginTop: compact ? ".1rem" : ".18rem", fontSize: compact ? ".68rem" : ".76rem", fontWeight: 740, color: "rgba(255,255,255,.88)", textTransform: label === "Your role" ? "capitalize" : "none", overflowWrap: "anywhere" }}>{value}</div></div>)}
+  if (!atlas) return <div className="oh-ic-dossier-facts" style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: compact ? ".3rem" : ".45rem" }}>
+    {items.map(([label, value]) => <div className="oh-ic-dossier-fact" key={label} style={{ ...panel, padding: compact ? ".34rem .45rem" : ".62rem .72rem", background: "rgba(20,20,24,.72)", minWidth: 0 }}><div style={{ fontSize: compact ? ".52rem" : ".62rem", textTransform: "uppercase", letterSpacing: compact ? ".04em" : ".065em", color: "rgba(255,255,255,.4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div><div style={{ marginTop: compact ? ".1rem" : ".18rem", fontSize: compact ? ".68rem" : ".76rem", fontWeight: 740, color: "rgba(255,255,255,.88)", textTransform: label === "Your role" ? "capitalize" : "none", overflowWrap: "anywhere" }}>{value}</div></div>)}
+  </div>;
+  return <div className="oh-ic-dossier-facts">
+    {items.map(([label,value],index)=><span key={label} title={label+" · "+value}>
+      {index===0 && <span>{label} </span>}{value}
+    </span>)}
   </div>;
 };
 
 
+// Shared, read-only visual language for all seven canonical dossier sections.
+const InstitutionSectionIntro = ({ overline, title, description, count, action }) =>
+  <header className="oh-ic-section-intro">
+    <div className="oh-ic-section-heading">
+      <span className="oh-ic-section-overline">{overline}</span>
+      <h2>{title}</h2>
+      {description && <p>{description}</p>}
+    </div>
+    <div className="oh-ic-section-tools">
+      {count !== undefined && <span className="oh-ic-section-count">{count}</span>}
+      {action}
+    </div>
+  </header>;
+const InstitutionEmpty = ({ title, description, action, symbol = "\u25c7" }) =>
+  <div className="oh-ic-section-empty" role="status">
+    <span className="oh-ic-empty-symbol" aria-hidden="true">{symbol}</span>
+    <div className="oh-ic-section-empty-title">{title}</div>
+    <p>{description}</p>
+    {action && <div className="oh-ic-section-empty-action">{action}</div>}
+  </div>;
 const ballotTone = (choice) => {
   const key = lower(choice);
   if (key === "yes") return "good";
@@ -142,7 +182,7 @@ const DecisionCard = ({ proposal }) => {
   const statusGood = ["passed", "implementation"].includes(proposal.status);
   const meta = [proposal.lastUpdatedDate, proposal.ruleLabel, proposal.ballotsRecorded ? `${proposal.ballotsRecorded} ballots recorded` : ""].filter(Boolean);
 
-  return <div data-institution-decision-card="formal" style={{ ...panel, padding: ".8rem", background: "rgba(255,255,255,.026)" }}>
+  return <div className="oh-ic-ledger-entry" data-institution-decision-card="formal" style={{ ...panel, padding: ".8rem", background: "rgba(255,255,255,.026)" }}>
     <div style={{ display: "flex", alignItems: "flex-start", gap: ".6rem" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: ".59rem", fontWeight: 850, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--oh-grey-muted)" }}>Formal decision</div>
@@ -188,7 +228,7 @@ const ProposalCard = ({ proposal, view, busy, onVote, onSubmit, onAmend, onResol
   const [voteComment, setVoteComment] = useState("");
   const needsVote = proposal.status === "voting" && proposal.playerEligible && !proposal.playerBallot;
   const statusTone = needsVote ? "live" : ["passed", "implementation"].includes(proposal.status) ? "good" : ["failed", "vetoed"].includes(proposal.status) ? "bad" : "neutral";
-  return <div style={{ ...panel, padding: ".72rem", borderColor: needsVote ? "rgba(245,158,11,.32)" : "var(--oh-grey-border)", background: needsVote ? "rgba(250,207,133,0.048)" : "rgba(255,255,255,.026)" }}>
+  return <div className="oh-ic-proposal-card" data-institution-proposal-card={proposal.id} style={{ ...panel, padding: ".72rem", borderColor: needsVote ? "rgba(245,158,11,.32)" : "var(--oh-grey-border)", background: needsVote ? "rgba(250,207,133,0.048)" : "rgba(255,255,255,.026)" }}>
     <div style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
       <strong style={{ flex: 1, minWidth: 0, fontSize: ".74rem" }}>{proposal.title}</strong>
       {needsVote && <SmallPill tone="live">Your vote</SmallPill>}
@@ -234,7 +274,7 @@ const LifecycleCaseCard = ({ entry, institutionName = "", canRespond = false, ca
   const tone = ["accepted", "resolved"].includes(lower(entry?.status)) ? "good"
     : ["rejected", "expired"].includes(lower(entry?.status)) ? "bad"
       : ["pending", "pending-approval", "negotiating"].includes(lower(entry?.status)) ? "live" : "neutral";
-  return <div data-institution-lifecycle-case={clean(entry?.id)} style={{ ...panel, padding: ".6rem .65rem", background: "rgba(255,255,255,.025)" }}>
+  return <div className="oh-ic-lifecycle-case" data-institution-lifecycle-case={clean(entry?.id)} style={{ ...panel, padding: ".6rem .65rem", background: "rgba(255,255,255,.025)" }}>
     <div style={{ display: "flex", gap: ".45rem", alignItems: "center" }}>
       <strong style={{ flex: 1, minWidth: 0, fontSize: ".63rem", textTransform: "capitalize" }}>{kind}</strong>
       <SmallPill tone={tone}>{status}</SmallPill>
@@ -277,7 +317,7 @@ const LifecycleRuleRow = ({ label, rule }) => <div style={{ ...panel, padding: "
 // the names that carry one come first while nothing is typed. The invitation
 // picker marks an observer that way: the list shows eight names of some two
 // hundred, and the governments already at the table are the likeliest guests.
-export const PolityMultiPicker = ({ value = "", onChange, polities = [], label = "Select governments", multiple = true, allowUnlisted = false, notes = null }) => {
+export const PolityMultiPicker = ({ value = "", onChange, polities = [], label = "Select governments", multiple = true, allowUnlisted = false, notes = null, maxSelected = Infinity }) => {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const selected = useMemo(() => multiple ? splitList(value) : [clean(value)].filter(Boolean), [value, multiple]);
@@ -298,7 +338,7 @@ export const PolityMultiPicker = ({ value = "", onChange, polities = [], label =
   const commitSelected = (next) => onChange?.(multiple ? next.join("; ") : clean(next[0] || ""));
   const choose = (polity) => {
     const exact = clean(polity);
-    if (!exact || selectedKeys.has(lower(exact))) return;
+    if (!exact || (multiple && selected.length >= maxSelected) || selectedKeys.has(lower(exact))) return;
     commitSelected(multiple ? [...selected, exact] : [exact]);
     setQuery("");
     setOpen(multiple);
@@ -345,43 +385,48 @@ export const PolityMultiPicker = ({ value = "", onChange, polities = [], label =
   </div>;
 };
 
-const FoundInstitutionForm = ({ value, onChange, onCancel, onSubmit, busy, polities = [] }) => {
+const FoundInstitutionForm = ({ playerCountry, playerFlag, value, onChange, onCancel, onSubmit, busy, polities = [] }) => {
   const [advanced, setAdvanced] = useState(false);
+  const [review, setReview] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const set = (key, next) => onChange({ ...value, [key]: next });
   // One column on a phone, where two left each field a few letters wide.
   const isMobile = useIsMobile();
   const labelStyle = { fontSize: ".66rem", color: "rgba(255,255,255,.58)", fontWeight: 650 };
   const sectionLabelStyle = { fontSize: ".62rem", fontWeight: 850, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--oh-grey-muted)" };
+  if (review) return <InvitationReview value={value} invitees={splitList(value.invitees)} busy={busy} onSubmit={onSubmit} onEdit={()=>setReview(false)}/>;
 
   return <div data-institution-founding-wizard="true" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "1rem 1.15rem 1.2rem" }}>
     <div style={{ maxWidth: "50rem", margin: "0 auto", display: "flex", flexDirection: "column", gap: ".85rem" }}>      <div>
-        <div style={{ fontSize: ".64rem", fontWeight: 850, letterSpacing: ".09em", textTransform: "uppercase", color: "var(--oh-grey-muted)" }}>Found an institution</div>
-        <div style={{ marginTop: ".2rem", fontSize: "1rem", fontWeight: 820 }}>Create the institution first. Let diplomacy decide who joins it.</div>
+        <h2>Found an institution</h2>
         <div style={{ marginTop: ".3rem", maxWidth: "44rem", fontSize: ".7rem", lineHeight: 1.55, color: "rgba(255,255,255,.5)" }}>Foreign governments are invited, never auto-enrolled. Their decisions use the current Political World, relations, strategic fit and the institution's actual purpose. The simple form uses sensible charter defaults; advanced settings remain fully editable.</div>
       </div>
 
-      <div style={{ ...panel, padding: ".9rem", display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "repeat(2,minmax(0,1fr))", gap: ".75rem" }}>
-        <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>Name<input autoFocus={!isTouchPrimary()} value={value.name} onChange={(e) => set("name", e.target.value)} placeholder="Baltic Union" maxLength={160} style={{ ...fieldStyle, marginTop: ".28rem", fontSize: ".72rem", padding: ".52rem .62rem" }} /></label>
+      <div className="ef-ia-constitution" data-mobile={isMobile || undefined}>
+        <label style={labelStyle}>Name<input autoFocus={!isTouchPrimary()} value={value.name} onChange={(e) => set("name", e.target.value)} placeholder="Baltic Union" maxLength={160} style={{ ...fieldStyle, marginTop: ".28rem", fontSize: ".72rem", padding: ".52rem .62rem" }} /></label>
         <label style={labelStyle}>Type<select value={value.kind} onChange={(e) => set("kind", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem", fontSize: ".7rem", padding: ".5rem .58rem" }}>{INSTITUTION_KINDS.map((kind) => <option key={kind} value={kind}>{humanize(kind)}</option>)}</select></label>
+          <label style={labelStyle}>Short name<input value={value.shortName} onChange={(e) => set("shortName", e.target.value)} placeholder="BU" maxLength={24} style={{ ...fieldStyle, marginTop: ".28rem" }} /></label>
+        <FoundingLogo value={value.logoUrl} onChange={onChange} pending={uploading} setPending={setUploading}/>
+        <label style={labelStyle}>Purpose<textarea value={value.purpose} onChange={(e) => set("purpose", e.target.value)} placeholder="What is this institution for?" rows={3} maxLength={1600} style={{ ...fieldStyle, marginTop: ".28rem", resize: "vertical", fontSize: ".7rem", lineHeight: 1.5 }} /></label>
+          <label style={labelStyle}>Decision rule<select value={value.votingRule} onChange={(e) => set("votingRule", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem" }}><option value="simple-majority">Simple majority</option><option value="qualified-majority">Qualified majority</option><option value="unanimity">Unanimity</option><option value="consensus">Consensus</option></select></label>
+          <label style={labelStyle}>Accession<select value={value.accessionMode} onChange={(e) => set("accessionMode", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem" }}><option value="approval">Member vote required</option><option value="direct">Direct after acceptance</option></select></label>
+          <label style={labelStyle}>Minimum founding members<input type="number" min="1" max="64" value={value.minimumFoundingMembers} onChange={(e) => set("minimumFoundingMembers", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem" }} /></label>
         <div style={{ display: "flex", alignItems: "end", justifyContent: "flex-end" }}><button className="oh-tap-row" type="button" onClick={() => setAdvanced((open) => !open)} style={{ border: advanced ? "1px solid var(--oh-grey-border-strong)" : "1px solid var(--oh-grey-border)", borderRadius: 8, background: advanced ? "var(--oh-grey-selected)" : "rgba(255,255,255,.035)", color: advanced ? "var(--oh-grey-text)" : "rgba(255,255,255,.68)", padding: ".48rem .7rem", fontSize: ".64rem", fontWeight: 760, cursor: "pointer" }}>{advanced ? "Hide advanced settings" : "Advanced settings"}</button></div>
-        <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>Purpose<textarea value={value.purpose} onChange={(e) => set("purpose", e.target.value)} placeholder="What is this institution for?" rows={3} maxLength={1600} style={{ ...fieldStyle, marginTop: ".28rem", resize: "vertical", fontSize: ".7rem", lineHeight: 1.5 }} /></label>
-        <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>Invite founding governments<div style={{ marginTop: ".28rem" }}><PolityMultiPicker value={value.invitees} onChange={(next) => set("invitees", next)} polities={polities} label="Search governments…" /></div></label>
+        <label className="ef-ia-invites" style={labelStyle}><strong>{playerFlag} {playerCountry}</strong>Invite founding governments<div style={{ marginTop: ".28rem" }}><PolityMultiPicker maxSelected={24} value={value.invitees} onChange={(next) => set("invitees", next)} polities={polities} label="Search governments…" /></div></label>
 
         {advanced && <>
           <div style={{ gridColumn: "1 / -1", marginTop: ".05rem", paddingTop: ".7rem", borderTop: "1px solid rgba(255,255,255,.07)" }}><div style={sectionLabelStyle}>Advanced identity & governance</div></div>
-          <label style={labelStyle}>Short name<input value={value.shortName} onChange={(e) => set("shortName", e.target.value)} placeholder="BU" maxLength={24} style={{ ...fieldStyle, marginTop: ".28rem" }} /></label>
-          <label style={labelStyle}>Decision rule<select value={value.votingRule} onChange={(e) => set("votingRule", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem" }}><option value="simple-majority">Simple majority</option><option value="qualified-majority">Qualified majority</option><option value="unanimity">Unanimity</option></select></label>
+
           <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>Political character<input value={value.politicalCharacter} onChange={(e) => set("politicalCharacter", e.target.value)} placeholder="Regional political and security integration" maxLength={500} style={{ ...fieldStyle, marginTop: ".28rem" }} /></label>
           <label style={labelStyle}>Geographic scope<input value={value.geographicScope} onChange={(e) => set("geographicScope", e.target.value)} placeholder="Baltic States" maxLength={800} style={{ ...fieldStyle, marginTop: ".28rem" }} /></label>
           <label style={labelStyle}>Primary threat / adversary model<input value={value.primaryThreatModel} onChange={(e) => set("primaryThreatModel", e.target.value)} placeholder="Optional" maxLength={800} style={{ ...fieldStyle, marginTop: ".28rem" }} /></label>
-          <label style={labelStyle}>Minimum founding members<input type="number" min="1" max="64" value={value.minimumFoundingMembers} onChange={(e) => set("minimumFoundingMembers", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem" }} /></label>
-          <div />
+
 
           <div style={{ gridColumn: "1 / -1", marginTop: ".05rem", paddingTop: ".7rem", borderTop: "1px solid rgba(255,255,255,.07)" }}>
             <div style={sectionLabelStyle}>Membership constitution</div>
             <div style={{ marginTop: ".2rem", fontSize: ".62rem", lineHeight: 1.45, color: "rgba(255,255,255,.36)" }}>These rules become canonical charter law. Diplomacy may negotiate within them, but neither chat nor the AI can bypass them.</div>
           </div>
-          <label style={labelStyle}>Accession<select value={value.accessionMode} onChange={(e) => set("accessionMode", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem" }}><option value="approval">Member vote required</option><option value="direct">Direct after acceptance</option></select></label>
+
           <label style={labelStyle}>Observer status<select value={value.allowObserver ? "yes" : "no"} onChange={(e) => set("allowObserver", e.target.value === "yes")} style={{ ...fieldStyle, marginTop: ".28rem" }}><option value="yes">Allowed</option><option value="no">Not allowed</option></select></label>
           <label style={labelStyle}>Withdrawal<select value={value.withdrawalMode} onChange={(e) => set("withdrawalMode", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem" }}><option value="unilateral">Unilateral</option><option value="notice">Notice required</option><option value="approval">Institution approval required</option><option value="not-permitted">Not permitted</option></select></label>
           <label style={labelStyle}>Withdrawal notice<input type="number" min="0" max="3650" disabled={value.withdrawalMode !== "notice"} value={value.withdrawalNoticeDays} onChange={(e) => set("withdrawalNoticeDays", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem", opacity: value.withdrawalMode === "notice" ? 1 : .45 }} /></label>
@@ -394,15 +439,21 @@ const FoundInstitutionForm = ({ value, onChange, onCancel, onSubmit, busy, polit
         <span style={{ fontSize: ".62rem", color: "rgba(255,255,255,.34)" }}>{advanced ? "Advanced charter settings are visible." : "Simple mode uses the charter defaults shown under Advanced settings."}</span>
         <div style={{ display: "flex", gap: ".45rem" }}>
           <button className="oh-tap-row" type="button" disabled={busy} onClick={onCancel} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "rgba(255,255,255,.035)", color: "rgba(255,255,255,.65)", padding: ".46rem .75rem", fontSize: ".66rem", cursor: busy ? "wait" : "pointer" }}>Cancel</button>
-          <button className="oh-tap-row" type="button" disabled={busy || !clean(value.name)} onClick={onSubmit} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".46rem .8rem", fontSize: ".66rem", fontWeight: 780, cursor: busy || !clean(value.name) ? "not-allowed" : "pointer" }}>{busy ? "Founding…" : "Found institution"}</button>
+          <ReviewButton invitees={splitList(value.invitees).length} disabled={busy || uploading || !clean(value.name) || !Number.isInteger(+value.minimumFoundingMembers) || +value.minimumFoundingMembers<1 || +value.minimumFoundingMembers>64} review={()=>setReview(true)}/>
         </div>      </div>
     </div>
   </div>;
 };
 
-export default function InstitutionsWorkspace({ panelOpen = true, world = {}, playerCountry = "", gameDate = "", chats = [], unreadIds = new Set(), onAdoptResult, onOpenCouncil, onOpenLifecycleChat, onRequestCouncilTurn, councilAutomation = [], onCouncilVisibleChange, renderCouncil, focusRequest = null }) {  const [showAll, setShowAll] = useState(false);
+export default function InstitutionsWorkspace({ onClose, playerFlag, panelOpen = true, world = {}, playerCountry = "", gameDate = "", chats = [], unreadIds = new Set(), onAdoptResult, onOpenCouncil, onOpenLifecycleChat, onRequestCouncilTurn, councilAutomation = [], onCouncilVisibleChange, renderCouncil, focusRequest = null }) {
+  const [expanded,setExpanded] = useState(false);
+  const eventHistory = useRuntimeState("events");
+  const [homeView, setHomeView] = useState("briefing");
+  const [institutionQuery, setInstitutionQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [section, setSection] = useState("overview");
+  const [selectedIssue, setSelectedIssue] = useState(null);
+  const unseen = useUnseenEventIds();
   const compact = useIsMobile();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -412,6 +463,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
   const heldRequests = useSyncExternalStore(subscribeSharedGameRole, sharedRequestsHeld, sharedRequestsHeld);
   const waitsForRound = Boolean(busy) && heldRequests.includes("institution");
   const roundNote = waitsForRound ? <div data-institution-waits-for-round="true" style={{ margin: ".5rem 1rem 0", padding: ".45rem .6rem", borderRadius: 8, background: "rgba(255,255,255,.04)", border: "1px solid var(--oh-grey-border)", color: "rgba(255,255,255,.7)", fontSize: ".62rem", flexShrink: 0 }}>{"The host does this as soon as the round being resolved has landed."}</div> : null;
+  const [tabling, setTabling] = useState(false);
   const [proposalTitle, setProposalTitle] = useState("");
   const [proposalSummary, setProposalSummary] = useState("");
   const [foundingOpen, setFoundingOpen] = useState(false);
@@ -432,10 +484,14 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
   const [inviteReason, setInviteReason] = useState("");
   const [applicationReason, setApplicationReason] = useState("");
   const [lifecycleReason, setLifecycleReason] = useState("");
-
+  useLayoutEffect(() => {
+    setTabling(false); setProposalTitle(""); setProposalSummary(""); setInviteTarget(""); setInviteStatus("member");
+    setInviteReason(""); setApplicationReason(""); setLifecycleReason("");
+  }, [selectedId]);
   useEffect(() => {
     const institutionId = clean(focusRequest?.institutionId);
     if (!institutionId) return;
+    setFoundingOpen(false);
     setSelectedId(institutionId);
     const requestedSection = clean(focusRequest?.section);
     if (requestedSection) setSection(requestedSection);
@@ -444,13 +500,25 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
 
   const memberRows = useMemo(() => sortRows(listInstitutionDiplomacyViews(world, playerCountry)), [world, playerCountry]);
   const allRows = useMemo(() => listAllInstitutionDiplomacyViews(world, playerCountry), [world, playerCountry]);
+  const votingAttention = useMemo(() => collectInstitutionVotingAttention({
+    world, playerCountry, memberRows,
+  }), [world, playerCountry, memberRows]);
   const playerLifecycleCases = useMemo(() => institutionLifecycleCasesForPolity(world, playerCountry, { pendingOnly: true }), [world, playerCountry]);
   const pendingInstitutionIds = useMemo(() => new Set(playerLifecycleCases.map((entry) => clean(entry?.institution?.id)).filter(Boolean)), [playerLifecycleCases]);
   const personalRows = useMemo(() => sortRows([
     ...memberRows,
     ...allRows.filter((row) => !row.member && pendingInstitutionIds.has(clean(row?.institution?.id))),
   ].filter((row, index, rows) => rows.findIndex((candidate) => clean(candidate?.institution?.id) === clean(row?.institution?.id)) === index)), [memberRows, allRows, pendingInstitutionIds]);
-  const rows = showAll ? allRows : personalRows;
+  // Public pulse comes only from sanitized public institution views.
+  // Council messages and source-specific private reasons never enter this model.
+  const commandBriefing = useMemo(() => buildInstitutionCommandBriefing({
+    allRows, memberRows, votingAttention, pendingLifecycleCases: playerLifecycleCases, playerCountry, gameDate, unseen,
+  }), [allRows, memberRows, votingAttention, playerLifecycleCases, playerCountry, gameDate, unseen]);
+  const sourceFor = item => {
+    const ref = item?.sourceRef;
+    if (!ref || (ref.startsWith("event:") && unseen?.has(ref.slice(6)))) return null;
+    return resolveCanonicalInstitutionIssue({world, events:eventHistory, date:gameDate, issueRef:ref, recentDays:90});
+  };
   const allPolities = useMemo(() => collectActiveScenarioPolityKeys(world).filter((name) => lower(name) !== lower(playerCountry)), [world, playerCountry]);
   const channelByInstitution = useMemo(() => new Map(list(chats)
     .filter((chat) => chat?.institutionId && !(chat?.lifecycleInstitutionId && list(chat?.lifecycleCaseIds).length))
@@ -471,6 +539,12 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
   const selectedPendingBallots = Number(selectedView?.playerPendingBallotCount || 0);
   const selectedPendingAmendments = Number(selectedView?.playerPendingAmendmentReviewCount || 0);
   const selectedPendingActions = selectedPendingBallots + selectedPendingAmendments;
+  const openVotingAttention = (entry) => {
+    if (!entry?.institutionId || !["agenda", "decisions"].includes(entry.destination)) return;
+    setSelectedId(entry.institutionId);
+    setSection(entry.destination);
+    setError("");
+  };
   const selectedLifecycleCases = useMemo(() => {
     const cases = Object.values(selectedView?.institution?.lifecycleCases || {});
     if (selectedRow?.member) return cases;
@@ -556,7 +630,16 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
     finally { setBusy(""); }
   };
 
-  const openCouncil = async () => {
+  const openCouncil = async (item = undefined) => {
+    // Only a deliberate opening of the Council or a queued matter starts a request.
+    // Restoring a panel, reading an existing debate and browsing the roster are passive.
+    const single = !activeDiscussion && !selectedView?.activeProposals?.length && topics.length === 1;
+    const requested = item === undefined ? topic || (single ? topics[0] : null) : item;
+    if (requested && selectedRow?.member) {
+      setSelectedIssue({institutionId:institution.id, issueRef:requested.issueRef,
+        openingGameId:isSharedMultiplayerSession() ? null : getLibraryState()?.activeGameId,
+        player:playerCountry, date:gameDate});
+    }
     setSection("council");
     if (!selectedView?.institution?.id || !selectedRow?.member) return;
     const existing = channelByInstitution.get(clean(selectedView.institution.id));
@@ -584,7 +667,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
         adopt(result);
       }
       setProposalTitle("");
-      setProposalSummary("");
+      setProposalSummary(""); setTabling(false);
       if (mode === "debate") setSection("council");
       try {
         await onRequestCouncilTurn?.({ institutionId, proposalId, kind: mode === "vote" ? "vote" : "debate", source: `table-proposal:${mode}` });
@@ -649,6 +732,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
       playerCountry, date: gameDate, expectedGameId: expectedGameId(),
       command: {
         type: "found", name: clean(founding.name), shortName: clean(founding.shortName), kind: founding.kind,
+        logoUrl: founding.logoUrl || "",
         purpose: splitList(founding.purpose), politicalCharacter: clean(founding.politicalCharacter),
         geographicScope: splitList(founding.geographicScope), primaryThreatModel: splitList(founding.primaryThreatModel),
         votingRule: founding.votingRule, minimumFoundingMembers: Math.max(1, Number(founding.minimumFoundingMembers) || 1),
@@ -735,43 +819,89 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
   const withdraw = () => confirmedLifecycle("withdraw",{type:"withdraw",polity:playerCountry,reason:clean(lifecycleReason),authority:"player"},"withdraw");
   const proposeLifecycle = (type,polity="") => confirmedLifecycle(type+":"+polity,{type,polity,initiatedBy:playerCountry,reason:clean(lifecycleReason)},type,polity);
 
+  const isCouncil = Boolean(selectedRow?.member && section === "council");
+  const focused = isCouncil && expanded;
+  useEffect(() => { if (!isCouncil || !panelOpen) setExpanded(false); }, [isCouncil, panelOpen]);
+  useBackToClose(panelOpen && focused, () => setExpanded(false));
+  const home = view => {
+    setHomeView(view); setFoundingOpen(false); setSelectedId(""); setSection("overview");
+    setSelectedIssue(null); setInstitutionQuery(""); setError("");
+  };
+  const frame = children => <InstitutionAtlas current={selectedRow} view={homeView}
+    playerCountry={playerCountry} gameDate={gameDate} onClose={onClose} flag={playerFlag}
+    home={home} founding={foundingOpen} found={() => { home("briefing"); setFoundingOpen(true); }}
+    rows={personalRows} allRows={allRows} channels={channelByInstitution} unread={unreadIds}
+    council={isCouncil} focused={focused} onFocus={() => setExpanded(v=>!v)}
+    Emblem={Emblem} busy={Boolean(busy)} open={row=>{
+      setFoundingOpen(false); setSelectedIssue(null); setSelectedId(row.institution.id);
+      setSection(row.member && channelByInstitution.has(row.institution.id) ? "council" : "overview");
+      setError("");
+    }}>{children}</InstitutionAtlas>;
+
   if (!selectedView) {
-    return <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-      <div style={{ padding: ".55rem 1rem", borderBottom: "1px solid rgba(255,255,255,.06)", display: "flex", alignItems: "center", gap: ".45rem", flexShrink: 0 }}>
-        <button className="oh-tap-row" onClick={() => setShowAll(false)} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 999, background: !showAll ? "var(--oh-grey-selected)" : "rgba(255,255,255,.03)", color: !showAll ? "var(--oh-grey-text)" : "rgba(255,255,255,.55)", padding: ".28rem .55rem", fontSize: ".62rem", cursor: "pointer" }}>Your institutions ({personalRows.length})</button>
-        <button className="oh-tap-row" onClick={() => setShowAll(true)} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 999, background: showAll ? "var(--oh-grey-selected)" : "rgba(255,255,255,.03)", color: showAll ? "var(--oh-grey-text)" : "rgba(255,255,255,.55)", padding: ".28rem .55rem", fontSize: ".62rem", cursor: "pointer" }}>View all ({allRows.length})</button>
-        {pending > 0 && <SmallPill tone="live">{pending} awaiting you</SmallPill>}
-        <button className="oh-tap-row" type="button" onClick={() => { setFoundingOpen(true); setError(""); }} style={{ marginLeft: "auto", border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".32rem .58rem", fontSize: ".64rem", fontWeight: 780, cursor: "pointer" }}>＋ Found institution</button>      </div>
-      {error && <div style={{ margin: ".5rem 1rem 0", padding: ".45rem .6rem", borderRadius: 8, background: "rgba(239,68,68,.08)", border: "1px solid rgba(239,68,68,.2)", color: "#fca5a5", fontSize: ".62rem", flexShrink: 0 }}>{error}</div>}
+    return frame(<div className="oh-institution-home" data-institution-home="true">
+      {error && <div role="alert" style={{ padding: ".65rem .85rem", margin: ".65rem", borderRadius: 8, border: "1px solid rgba(239,68,68,.22)", background: "rgba(239,68,68,.08)", color: "var(--oh-ui-text, #ffb4b4)", fontSize: ".73rem" }}>{error}</div>}
       {roundNote}
-      {foundingOpen ? <FoundInstitutionForm value={founding} onChange={setFounding} onCancel={() => setFoundingOpen(false)} onSubmit={foundInstitution} busy={busy === "found"} polities={allPolities} /> : <div style={{ flex: 1, overflowY: "auto", padding: ".75rem 1rem", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(15rem,100%),1fr))", alignContent: "start", gap: ".55rem" }}>
-        {rows.length ? rows.map((row) => { const channel = channelByInstitution.get(clean(row.institution.id)); return <InstitutionRow key={row.institution.id} row={row} unread={channel ? unreadIds.has(String(channel.id)) : false} onClick={() => { setSelectedId(row.institution.id); setSection("overview"); setError(""); }} />; }) : <div style={{ gridColumn: "1 / -1", margin: "auto", color: "rgba(255,255,255,.3)", fontSize: ".78rem", textAlign: "center", padding: "2rem" }}>{showAll ? "No institutions exist in this world yet." : "Your government is not part of any institution and has no pending invitation or application."}</div>}
-      </div>}
-    </div>;
+      {foundingOpen ? <div className="oh-institution-home-inner">
+        <button type="button" className="oh-ic-text-link oh-tap-row"
+          onClick={() => { setFoundingOpen(false); setError(""); }}>← Back to institutions</button>
+        <FoundInstitutionForm playerCountry={playerCountry} playerFlag={playerFlag} value={founding} onChange={setFounding}
+          onCancel={() => setFoundingOpen(false)} onSubmit={foundInstitution}
+          busy={busy === "found"} polities={allPolities} />
+      </div> : <InstitutionCommandCenter
+        view={homeView} onViewChange={setHomeView} model={commandBriefing}
+        playerCountry={playerCountry} gameDate={gameDate} personalRows={personalRows}
+        allRows={allRows} institutionQuery={institutionQuery} onQueryChange={setInstitutionQuery}
+        sourceFor={sourceFor}
+        onOpenInstitution={(row) => { setSelectedId(row.institution.id); setSection("overview"); setError(""); }}
+        onOpenIssue={(institutionId, destination, issueRef) => {
+          setSelectedIssue({ institutionId, issueRef });
+          setSelectedId(institutionId);
+          setSection(destination);
+          setError("");
+        }}
+        onOpenVote={openVotingAttention} channelByInstitution={channelByInstitution}
+        unreadIds={unreadIds} Emblem={Emblem} />}
+    </div>);
   }
 
   const institution = selectedView.institution;
+  const topics = selectedRow.member ? topicsForInstitution(commandBriefing, institution.id,
+    selectedIssue?.institutionId === institution.id ? selectedIssue.issueRef : "") : [];
+
   const activeCouncilAutomation = list(councilAutomation).find((entry) => lower(entry?.institutionId) === lower(institution.id));
-  const tabs = [["overview", "Overview"], ["council", "Council"], ["agenda", `Agenda${selectedView.activeProposals?.length ? ` (${selectedView.activeProposals.length})` : ""}`], ["decisions", "Decisions"], ["charter", "Charter"], ["members", "Members"], ["documents", `Documents${readableDocs.length ? ` (${readableDocs.length})` : ""}`]];
-  return <div data-institution-shell="persistent" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-    <div data-institution-header="persistent" style={{ display: "flex", alignItems: "center", gap: compact ? ".5rem" : ".85rem", padding: compact ? ".5rem .7rem .45rem .35rem" : ".9rem 1rem .78rem", borderBottom: "1px solid rgba(255,255,255,.055)", flexShrink: 0 }}>
-      <button className="oh-tap" onClick={() => { setSelectedId(""); setError(""); }} style={{ border: 0, background: "transparent", color: "rgba(255,255,255,.55)", cursor: "pointer", fontSize: "1.08rem", flex: "0 0 auto", padding: compact ? ".2rem .3rem" : undefined }} aria-label="Back to institutions">‹</button>
-      <Emblem institution={institution} size={compact ? 42 : 56} />
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ display: "flex", gap: ".5rem", alignItems: "center", flexWrap: "wrap" }}><strong style={{ fontSize: compact ? ".9rem" : "1.04rem", lineHeight: 1.2, ...(compact ? { overflowWrap: "anywhere" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{institution.name || institution.id}</strong><SmallPill tone={lower(institution.status || "active") === "active" ? "good" : "neutral"}>{institution.status || "active"}</SmallPill></div>
-        <div style={{ marginTop: ".2rem", fontSize: ".65rem", color: "rgba(255,255,255,.45)" }}>{clean(institution.kind || "institution").replace(/[-_]/g, " ")}{institution.foundedDate ? ` · founded ${(formatGameDateReadable(institution.foundedDate) || institution.foundedDate)}` : ""}</div>
-        {overviewPurpose && !compact && <div style={{ marginTop: ".3rem", maxWidth: "44rem", fontSize: ".7rem", lineHeight: 1.4, color: "rgba(255,255,255,.62)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{overviewPurpose}</div>}
-      </div>    </div>
-    <div data-institution-facts="persistent" style={{ padding: compact ? ".4rem .7rem .45rem" : ".65rem 1rem .7rem", flexShrink: 0 }}><Facts view={selectedView} compact={compact} /></div>
+  const officeOpen = hasInstitutionOffice(institution) && !isSharedMultiplayerSession();
+  const activeDiscussion = selectedRow.member && commandBriefing.ownAgenda.find(item =>
+    item.institutionId===institution.id && item.status==="raised");
+  const agendaCount = topics.length + Number(!!activeDiscussion) + (selectedView.activeProposals?.length || 0);
+  const liveSource = sourceFor(activeDiscussion);
+  const topic = topics.find(item => selectedIssue?.institutionId === institution.id && selectedIssue.issueRef === item.issueRef);
+  const councilTitle = topic?.focus || liveSource?.title || selectedView.activeProposals?.[0]?.title || "Council session";
+  const tabs = [["overview", "Overview"], ...(selectedRow.member ? [["council", "Council"]] : []), ["agenda", "Agenda"], ...(officeOpen ? [["contact", "Diplomatic contact"]] : []), ["decisions", "Decisions"], ["members", "Members"], ["charter", "Charter"], ["documents", `Documents${readableDocs.length ? ` (${readableDocs.length})` : ""}`]];
+  return frame(<div data-institution-shell="persistent" className="oh-institution-detail" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+    <div data-institution-header="persistent" className="oh-institution-detail-heading oh-ic-detail-heading" style={{ display: "flex", alignItems: "center", gap: compact ? ".5rem" : ".85rem", padding: compact ? ".5rem .7rem .45rem .35rem" : ".9rem 1rem .78rem", borderBottom: "1px solid rgba(255,255,255,.055)", flexShrink: 0 }}>
+      <button className="oh-tap oh-ic-dossier-back" onClick={() => { setSelectedId(""); setError(""); }} style={{ border: 0, background: "transparent", color: "rgba(255,255,255,.55)", cursor: "pointer", fontSize: "1.08rem", flex: "0 0 auto", padding: compact ? ".2rem .3rem" : undefined }} aria-label="Back to institutions">‹</button>
+      <Emblem institution={institution} size={compact ? 36 : 62} />
+      <div className="ef-ia-identity">
+        <h2 data-no-translate>{institution.name || institution.id}</h2>
+        <div data-institution-facts="persistent"><Facts view={selectedView} atlas /></div>
+      </div>
+      {institution.status !== "active" && <SmallPill>{humanize(institution.status)}</SmallPill>}
+    </div>
     {/* On a phone the sections are one row that scrolls sideways, not three rows of wrapped tabs. */}
-    <div data-institution-tabs="persistent" style={{ display: "flex", flexWrap: compact ? "nowrap" : "wrap", overflowX: compact ? "auto" : undefined, gap: ".08rem", padding: compact ? "0 .45rem" : "0 .78rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0, ...(compact ? { scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>{tabs.map(([key, label]) => <button className="oh-tap-row" key={key} onClick={() => key === "council" && selectedRow.member ? openCouncil() : setSection(key)} disabled={key === "council" && Boolean(busy)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", border: 0, borderBottom: `2px solid ${section === key ? "rgba(231,231,234,.72)" : "transparent"}`, background: "transparent", color: section === key ? "var(--oh-grey-text)" : "rgba(255,255,255,.52)", padding: ".58rem .68rem .62rem", fontSize: ".68rem", fontWeight: 730, cursor: key === "council" && busy ? "wait" : "pointer" }}>{key === "council" && busy === "council" ? "Opening…" : label}</button>)}</div>    {error && <div style={{ margin: ".5rem 1rem 0", padding: ".45rem .6rem", borderRadius: 8, background: "rgba(239,68,68,.08)", border: "1px solid rgba(239,68,68,.2)", color: "#fca5a5", fontSize: ".62rem", flexShrink: 0 }}>{error}</div>}
+    <div data-institution-tabs="persistent" role="tablist" aria-label="Institution sections" className="oh-ic-detail-tabs" style={{ display: "flex", flexWrap: compact ? "nowrap" : "wrap", overflowX: compact ? "auto" : undefined, gap: ".08rem", padding: compact ? "0 .45rem" : "0 .78rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0, ...(compact ? { scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>{tabs.map(([key, label]) => <button role="tab" aria-selected={section === key} className="oh-tap-row oh-ic-dossier-tab" data-selected={section === key} key={key} onClick={() => key === "council" && selectedRow.member ? openCouncil() : setSection(key)} disabled={key === "council" && Boolean(busy)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", border: 0, borderBottom: `2px solid ${section === key ? "rgba(231,231,234,.72)" : "transparent"}`, background: "transparent", color: section === key ? "var(--oh-grey-text)" : "rgba(255,255,255,.52)", padding: ".58rem .68rem .62rem", fontSize: ".68rem", fontWeight: 730, cursor: key === "council" && busy ? "wait" : "pointer" }}><span>{key === "council" && busy === "council" ? "Opening…" : label}</span>{key === "agenda" && agendaCount > 0 && <span> ({agendaCount})</span>}</button>)}</div>    {error && <div style={{ margin: ".5rem 1rem 0", padding: ".45rem .6rem", borderRadius: 8, background: "rgba(239,68,68,.08)", border: "1px solid rgba(239,68,68,.2)", color: "#fca5a5", fontSize: ".62rem", flexShrink: 0 }}>{error}</div>}
     {roundNote}
     {section === "council" && selectedPendingActions > 0 && <button className="oh-tap-row" type="button" onClick={() => setSection("agenda")} style={{ margin: ".55rem 1rem 0", padding: ".58rem .7rem", display: "flex", alignItems: "center", gap: ".7rem", border: "1px solid rgba(245,158,11,.28)", borderRadius: 10, background: "rgba(245,158,11,.08)", color: "#fde68a", cursor: "pointer", textAlign: "left", flexShrink: 0 }}>
       <span style={{ flex: 1 }}><span style={{ display: "block", fontSize: ".59rem", fontWeight: 850, letterSpacing: ".07em", textTransform: "uppercase", color: "rgba(253,230,138,.7)" }}>Action required</span><span style={{ display: "block", marginTop: ".12rem", fontSize: ".62rem", fontWeight: 700 }}>{selectedPendingBallots ? `${selectedPendingBallots} ballot${selectedPendingBallots === 1 ? "" : "s"} awaiting you` : ""}{selectedPendingBallots && selectedPendingAmendments ? " · " : ""}{selectedPendingAmendments ? `${selectedPendingAmendments} amendment review${selectedPendingAmendments === 1 ? "" : "s"}` : ""}</span></span>
       <strong style={{ fontSize: ".64rem" }}>Review agenda →</strong>    </button>}
-    <div data-institution-content={section} style={{ flex: 1, minHeight: 0, overflowY: section === "council" ? "hidden" : "auto", padding: section === "council" ? ".55rem 1rem .8rem" : ".8rem 1rem 1rem", display: section === "council" ? "flex" : "block", flexDirection: section === "council" ? "column" : undefined }}>
-      {section === "overview" && <div data-institution-overview="focused" style={{ display: "flex", flexDirection: "column", gap: ".75rem", maxWidth: "56rem", margin: "0 auto" }}>
-        <div data-institution-current-business="true" style={{ ...panel, padding: "1rem", borderColor: selectedView.activeProposals?.length || selectedPendingLifecycle.length ? "var(--oh-grey-border-strong)" : "rgba(255,255,255,.075)", background: "rgba(255,255,255,.025)" }}>
+    <div data-institution-content={section} className="oh-ic-detail-content" style={{ flex: 1, minHeight: 0, overflowY: section === "council" ? "hidden" : "auto", padding: section === "council" ? ".55rem 1rem .8rem" : ".8rem 1rem 1rem", display: section === "council" ? "flex" : "block", flexDirection: section === "council" ? "column" : undefined }}>
+      {section === "contact" && officeOpen && <InstitutionOffice playerFlag={playerFlag} Emblem={Emblem}
+        key={JSON.stringify([getLibraryState()?.activeGameId, playerCountry, institution.id])}
+        world={world} institution={institution} player={playerCountry} onSaved={() => onAdoptResult?.({})} />}
+      {section === "overview" && <div data-institution-overview="focused" className="oh-ic-overview" style={{ display: "flex", flexDirection: "column", gap: ".75rem", maxWidth: "56rem", margin: "0 auto" }}>
+        <InstitutionSectionIntro overline="Institutional headquarters" title="Institutional overview"
+          description="Current Council business, standing obligations and the institution's recorded history." />
+        <div data-institution-current-business="true" className="oh-ic-current-business" style={{ ...panel, padding: "1rem", borderColor: agendaCount || selectedPendingLifecycle.length ? "var(--oh-grey-border-strong)" : "rgba(255,255,255,.075)", background: "rgba(255,255,255,.025)" }}>
           <div style={{ display: "flex", alignItems: "flex-start", gap: ".75rem" }}>
             <div style={{ width: "2.25rem", height: "2.25rem", borderRadius: 10, display: "grid", placeItems: "center", background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)", color: "rgba(231,231,234,.72)", fontSize: "1rem" }} aria-hidden="true">▤</div>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -783,6 +913,10 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
               </> : selectedPendingLifecycle.length ? <>
                 <div style={{ marginTop: ".28rem", fontSize: ".88rem", fontWeight: 780 }}>Membership business awaiting resolution</div>
                 <div style={{ marginTop: ".28rem", fontSize: ".67rem", lineHeight: 1.5, color: "rgba(255,255,255,.5)" }}>{selectedPendingLifecycle.length} active lifecycle case{selectedPendingLifecycle.length === 1 ? "" : "s"} remain before the institution.</div>
+              </> : activeDiscussion ? <>
+                <button type="button" className="oh-ic-text-action" onClick={()=>openCouncil()}>{councilTitle}</button>
+              </> : topics.length ? <>
+                <button type="button" className="oh-ic-text-action" onClick={() => setSection("agenda")}>{topics[0].focus}</button>
               </> : <>
                 <div style={{ marginTop: ".28rem", fontSize: ".88rem", fontWeight: 780 }}>No active formal business</div>
                 <div style={{ marginTop: ".28rem", fontSize: ".67rem", lineHeight: 1.5, color: "rgba(255,255,255,.45)" }}>There are no debates, ballots or membership cases currently requiring attention.</div>
@@ -791,12 +925,12 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
           </div>
           <div style={{ display: "flex", gap: ".45rem", flexWrap: "wrap", marginTop: ".8rem", paddingTop: ".72rem", borderTop: "1px solid rgba(255,255,255,.06)" }}>
             {selectedView.canTableProposal && <button type="button" onClick={() => setSection("agenda")} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 9, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".46rem .7rem", fontSize: ".67rem", fontWeight: 780, cursor: "pointer" }}>＋ Table a matter</button>}
-            {selectedRow.member && <button type="button" onClick={openCouncil} disabled={Boolean(busy)} style={{ border: "1px solid rgba(255,255,255,.11)", borderRadius: 9, background: "rgba(255,255,255,.045)", color: "rgba(255,255,255,.78)", padding: ".46rem .7rem", fontSize: ".67rem", fontWeight: 720, cursor: busy ? "wait" : "pointer" }}>Open Council</button>}
+            {selectedRow.member && <button type="button" onClick={()=>openCouncil()} disabled={Boolean(busy)} style={{ border: "1px solid rgba(255,255,255,.11)", borderRadius: 9, background: "rgba(255,255,255,.045)", color: "rgba(255,255,255,.78)", padding: ".46rem .7rem", fontSize: ".67rem", fontWeight: 720, cursor: busy ? "wait" : "pointer" }}>Open Council</button>}
             {selectedPendingLifecycle.length > 0 && <button type="button" onClick={() => setSection("members")} style={{ marginLeft: "auto", border: 0, background: "transparent", color: "rgba(231,231,234,.72)", padding: ".46rem .2rem", fontSize: ".65rem", fontWeight: 730, cursor: "pointer" }}>Review membership →</button>}
           </div>
         </div>
 
-        <div data-institution-recent-activity="true" style={{ ...panel, padding: ".9rem 1rem" }}>
+        <div data-institution-recent-activity="true" className="oh-ic-recent-activity" style={{ ...panel, padding: ".9rem 1rem" }}>
           <div style={{ display: "flex", alignItems: "center", gap: ".55rem" }}><strong style={{ flex: 1, fontSize: ".78rem" }}>Recent activity</strong>{(selectedView.decisionHistory?.length || selectedHistory.length) > recentActivity.length && <button type="button" onClick={() => setSection("decisions")} style={{ border: 0, background: "transparent", color: "rgba(231,231,234,.72)", fontSize: ".62rem", cursor: "pointer" }}>View formal record →</button>}</div>
           {recentActivity.length ? <div style={{ marginTop: ".65rem", display: "flex", flexDirection: "column" }}>{recentActivity.map((entry, index) => <div key={entry.id} style={{ display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", gap: ".6rem", alignItems: "start", padding: ".48rem 0", borderTop: index ? "1px solid rgba(255,255,255,.055)" : 0 }}>
             <span style={{ width: ".5rem", height: ".5rem", marginTop: ".28rem", borderRadius: 999, background: entry.tone === "good" ? "#4ade80" : entry.tone === "bad" ? "#f87171" : "rgba(255,255,255,.35)" }} />
@@ -804,9 +938,21 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
             {entry.date && <span style={{ fontSize: ".61rem", color: "rgba(255,255,255,.28)", whiteSpace: "nowrap" }}>{(formatGameDateReadable(entry.date) || entry.date)}</span>}
           </div>)}</div> : <div style={{ padding: "1rem .1rem .4rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No formal activity has been recorded yet.</div>}
         </div>
+        <section className="oh-ic-mandate-card" aria-label="Institutional purpose">
+          <span className="oh-ic-section-overline">Institutional mandate</span>
+          <h3>{overviewPurpose ? "Purpose and standing" : "Standing institution"}</h3>
+          <p>{overviewPurpose || "This institution's standing membership and charter remain accessible even when no formal business is open."}</p>
+          <button type="button" className="oh-ic-text-action" onClick={() => setSection("charter")}>Read constitutional framework →</button>
+        </section>
       </div>}
-      {section === "agenda" && <div style={{ display: "flex", flexDirection: "column", gap: ".55rem" }}>
-        {selectedView.canTableProposal && <div data-institution-table-proposal="true" style={{ ...panel, padding: ".85rem" }}>
+      {section === "agenda" && <div className="oh-ic-agenda" data-institution-agenda-workspace="true">
+        <InstitutionSectionIntro overline="Council procedure" title="Agenda & proposals"
+          description={selectedRow.member
+            ? "Table a new matter, debate proposed measures and exercise your government's formal voting rights."
+            : "Public proposals and the institution's recorded decision-making process."}
+          count={agendaCount} action={selectedView.canTableProposal && <button className="ef-ia-btn" type="button" aria-expanded={tabling}
+            onClick={()=>setTabling(value=>!value)}><AtlasIcon name="plus"/>Table a matter</button>} />
+        {selectedView.canTableProposal && tabling && <div data-institution-table-proposal="true" className="oh-ic-proposal-composer" style={{ ...panel, padding: ".85rem" }}>
           <div style={{ fontSize: ".76rem", fontWeight: 780 }}>Table a matter</div>
           <div style={{ marginTop: ".2rem", fontSize: ".62rem", lineHeight: 1.45, color: "rgba(255,255,255,.42)" }}>Open a Council debate first, or move a ready matter directly to a formal ballot.</div>
           <input value={proposalTitle} onChange={(e) => setProposalTitle(e.target.value)} placeholder="Proposal title" maxLength={160} style={{ ...fieldStyle, marginTop: ".58rem" }} />
@@ -816,11 +962,25 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
             <button disabled={Boolean(busy) || !proposalTitle.trim()} onClick={() => createProposal("vote")} style={{ border: "1px solid rgba(245,158,11,.24)", borderRadius: 8, background: "rgba(245,158,11,.075)", color: "#fde68a", cursor: busy || !proposalTitle.trim() ? "not-allowed" : "pointer", padding: ".42rem .64rem", fontSize: ".64rem", fontWeight: 760 }}>Put to vote now</button>
           </div>
         </div>}
-        {selectedView.activeProposals?.length ? selectedView.activeProposals.map((proposal) => <ProposalCard key={proposal.id} proposal={proposal} view={selectedView} busy={Boolean(busy)} onVote={vote} onSubmit={submit} onAmend={amend} onResolveAmendment={resolveAmendment} onRequestAmendmentDecision={requestAmendmentDecision} />) : <div style={{ color: "rgba(255,255,255,.3)", fontSize: ".67rem", textAlign: "center", padding: "2rem .5rem" }}>No active proposals, amendments or ballots.</div>}
-        {selectedView.openBallots?.some((proposal) => proposal.unresolvedNpcVoters > 0) && <div style={{ ...panel, padding: ".68rem .75rem", fontSize: ".62rem", color: "rgba(255,255,255,.44)", lineHeight: 1.5 }}>When a formal vote opens, one bounded Council round immediately prompts unresolved eligible AI ballots. Any ballots still unresolved remain eligible for the normal post-turn follow-up.</div>}
+        {activeDiscussion && <section className="ef-ia-live">
+          <small>{activeDiscussion.actorPolity} · {formatGameDateReadable(activeDiscussion.date) || activeDiscussion.date}</small>
+          <h3>{liveSource?.title || "Council session"}</h3>
+          {liveSource?.summary && <p>{liveSource.summary}</p>}
+          <button type="button" className="ef-ia-btn ef-ia-primary" disabled={Boolean(busy)} onClick={()=>{setSelectedIssue(null);openCouncil(null);}}>Open Council</button>
+        </section>}
+        {topics.length > 0 && <InstitutionQueue topics={topics} world={world} gameDate={gameDate} onCouncil={openCouncil} busy={Boolean(busy)} />}
+        <div className="oh-ic-agenda-grid">
+        <div className="oh-ic-agenda-docket">
+        {selectedView.activeProposals?.length ? selectedView.activeProposals.map((proposal) => <ProposalCard key={proposal.id} proposal={proposal} view={selectedView} busy={Boolean(busy)} onVote={vote} onSubmit={submit} onAmend={amend} onResolveAmendment={resolveAmendment} onRequestAmendmentDecision={requestAmendmentDecision} />) : topics.length || activeDiscussion ? null : <InstitutionEmpty title="No active formal matters" description="There are no proposals or open ballots before this Council. Its next formal matter will be recorded here." />}
+        </div>
+        {selectedView.openBallots?.some((proposal) => proposal.unresolvedNpcVoters > 0) && <div className="oh-ic-procedure-note" style={{ ...panel, padding: ".68rem .75rem", fontSize: ".62rem", color: "rgba(255,255,255,.44)", lineHeight: 1.5 }}>When a formal vote opens, one bounded Council round immediately prompts unresolved eligible AI ballots. Any ballots still unresolved remain eligible for the normal post-turn follow-up.</div>}
+        </div>
       </div>}
-      {section === "members" && <div data-institution-members-workspace="true" style={{ display: "flex", flexDirection: "column", gap: ".75rem", maxWidth: "56rem", margin: "0 auto" }}>
-        {(!selectedRow.member || playerMayRise) && lower(institution.status) !== "dissolved" && <div data-institution-accession-controls="true" style={{ ...panel, padding: ".9rem", borderColor: "var(--oh-grey-border)" }}>
+      {section === "members" && <div data-institution-members-workspace="true" className="oh-ic-members" style={{ display: "flex", flexDirection: "column", gap: ".75rem", maxWidth: "56rem", margin: "0 auto" }}>
+        <InstitutionSectionIntro overline="Representation & accession" title="Member governments" description={selectedRow.member
+            ? "Review membership, manage lawful invitations and follow accession or disciplinary procedures."
+            : "Public membership roster and the institution's recorded accession rules."} count={selectedView.members?.length || 0} />
+        {(!selectedRow.member || playerMayRise) && lower(institution.status) !== "dissolved" && <div data-institution-accession-controls="true" className="oh-ic-members-control" style={{ ...panel, padding: ".9rem", borderColor: "var(--oh-grey-border)" }}>
           <div style={{ fontSize: ".78rem", fontWeight: 780 }}>Request accession</div>
           <div style={{ marginTop: ".24rem", fontSize: ".64rem", lineHeight: 1.5, color: "rgba(255,255,255,.46)" }}>Your request opens formal membership business under this institution's charter. Membership is never granted merely by sending the request.</div>
           <textarea value={applicationReason} onChange={(e) => setApplicationReason(e.target.value)} placeholder="Why is your government seeking membership?" rows={2} maxLength={1200} style={{ ...fieldStyle, marginTop: ".6rem", resize: "vertical" }} />
@@ -829,7 +989,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
             {!selectedRow.member && list(institution?.charter?.lifecycle?.accession?.allowedStatuses).includes("observer") && <button disabled={Boolean(busy) || selectedPendingLifecycle.some((entry) => lower(entry.polity) === lower(playerCountry))} onClick={() => applyForMembership("observer")} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "rgba(255,255,255,.04)", color: "rgba(255,255,255,.72)", padding: ".42rem .65rem", fontSize: ".65rem", cursor: busy ? "wait" : "pointer" }}>Request observer status</button>}          </div>
         </div>}
 
-        {selectedRow.member && selectedView.canParticipate && lower(institution.status) !== "dissolved" && <div data-institution-lifecycle-controls="true" style={{ ...panel, padding: ".9rem" }}>
+        {selectedRow.member && selectedView.canParticipate && lower(institution.status) !== "dissolved" && <div data-institution-lifecycle-controls="true" className="oh-ic-members-control" style={{ ...panel, padding: ".9rem" }}>
           <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}><div style={{ flex: 1 }}><strong style={{ display: "block", fontSize: ".78rem" }}>Membership actions</strong><span style={{ display: "block", marginTop: ".18rem", fontSize: ".62rem", color: "rgba(255,255,255,.4)" }}>Invite governments or begin a formal membership procedure.</span></div><SmallPill tone={lower(institution.status) === "provisional" ? "live" : "neutral"}>{humanize(institution.status || "active")}</SmallPill></div>
           <div style={{ marginTop: ".6rem", display: "grid", gridTemplateColumns: "minmax(12rem,1fr) auto", gap: ".45rem" }}>
             <PolityMultiPicker value={inviteTarget} onChange={setInviteTarget} polities={invitePolities} notes={inviteNotes} label="Search a government…" multiple={false} />
@@ -846,14 +1006,14 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
           </details>
         </div>}
 
-        {selectedPendingLifecycle.length > 0 && <section>
+        {selectedPendingLifecycle.length > 0 && <section className="oh-ic-members-pending">
           <div style={{ fontSize: ".64rem", fontWeight: 850, letterSpacing: ".075em", textTransform: "uppercase", color: "rgba(253,230,138,.68)", marginBottom: ".45rem" }}>Pending membership business</div>
           <div style={{ display: "flex", flexDirection: "column", gap: ".45rem" }}>{selectedPendingLifecycle.map((entry) => <LifecycleCaseCard key={entry.id} entry={entry} institutionName={institution.name} busy={Boolean(busy)} opening={busy === `open-lifecycle:${entry.id}`} canRespond={lower(entry?.polity) === lower(playerCountry) && ["invitation", "founding-invitation"].includes(lower(entry?.kind)) && ["pending", "negotiating"].includes(lower(entry?.status))} canOpenNegotiation={lower(entry?.initiatedBy) === lower(playerCountry) && ["invitation", "founding-invitation"].includes(lower(entry?.kind)) && ["pending", "negotiating"].includes(lower(entry?.status))} canRetract={lower(entry?.initiatedBy) === lower(playerCountry) && ["pending", "negotiating", "pending-approval"].includes(lower(entry?.status))} canCancelApplication={lower(entry?.polity) === lower(playerCountry) && lower(entry?.kind) === "application" && ["pending", "negotiating", "pending-approval"].includes(lower(entry?.status))} onRespond={(decision) => respondToLifecycleCase(entry, decision)} onOpenNegotiation={() => openLifecycleNegotiation(entry)} onRetract={() => retractLifecycleCase(entry)} onCancelApplication={() => cancelApplication(entry)} />)}</div>
         </section>}
 
-        <section>
+        <section className="oh-ic-members-directory">
           <div style={{ display: "flex", alignItems: "baseline", gap: ".5rem", marginBottom: ".45rem" }}><strong style={{ fontSize: ".78rem" }}>Current members</strong><span style={{ fontSize: ".64rem", color: "rgba(255,255,255,.32)" }}>{selectedView.members?.length || 0} listed</span></div>
-          <div style={{ display: "flex", flexDirection: "column", gap: ".35rem" }}>{selectedView.members?.map((member) => <div key={member.polity} style={{ ...panel, padding: ".62rem .72rem", display: "flex", alignItems: "center", gap: ".55rem" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: ".35rem" }}>{selectedView.members?.map((member) => <div className="oh-ic-member-row" key={member.polity} style={{ ...panel, padding: ".62rem .72rem", display: "flex", alignItems: "center", gap: ".55rem" }}>
             <strong style={{ flex: 1, fontSize: ".69rem" }}>{member.polity}</strong><SmallPill tone={member.status === "suspended" ? "bad" : "neutral"}>{institutionMembershipDisplayLabel(member)}</SmallPill>{member.since && <span style={{ fontSize: ".61rem", color: "rgba(255,255,255,.3)" }}>since {member.since}</span>}
             {selectedView.canParticipate && lower(member.polity) !== lower(playerCountry) && lower(institution.status) !== "dissolved" && <details style={{ position: "relative" }}><summary style={{ listStyle: "none", cursor: "pointer", color: "rgba(255,255,255,.46)", fontSize: ".75rem", padding: ".1rem .2rem" }}>•••</summary><div style={{ position: "absolute", right: 0, top: "1.5rem", zIndex: 20, minWidth: "10rem", display: "flex", flexDirection: "column", gap: ".25rem", padding: ".35rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 9, background: "rgba(18,18,23,.98)", boxShadow: "0 10px 28px rgba(0,0,0,.35)" }}>
               {lower(member.status) === "suspended" ? <button disabled={Boolean(busy)} onClick={() => proposeLifecycle("reinstate", member.polity)} style={{ border: 0, borderRadius: 7, background: "rgba(34,197,94,.06)", color: "#86efac", padding: ".38rem .45rem", fontSize: ".64rem", textAlign: "left", cursor: busy ? "wait" : "pointer" }}>Propose reinstatement</button> : <button disabled={Boolean(busy)} onClick={() => proposeLifecycle("suspend", member.polity)} style={{ border: 0, borderRadius: 7, background: "rgba(245,158,11,.06)", color: "#fde68a", padding: ".38rem .45rem", fontSize: ".64rem", textAlign: "left", cursor: busy ? "wait" : "pointer" }}>Propose suspension</button>}
@@ -864,14 +1024,15 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
 
         {selectedHistory.length > 0 && <details style={{ ...panel, padding: ".72rem .8rem" }}><summary style={{ cursor: "pointer", fontSize: ".69rem", fontWeight: 730, color: "rgba(255,255,255,.68)" }}>Membership history ({selectedHistory.length})</summary><div style={{ marginTop: ".5rem", display: "flex", flexDirection: "column" }}>{[...selectedHistory].reverse().slice(0, 24).map((entry, index) => <div key={entry.id} style={{ padding: ".42rem .05rem", display: "flex", alignItems: "center", gap: ".5rem", borderTop: index ? "1px solid rgba(255,255,255,.055)" : 0 }}><span style={{ flex: 1, minWidth: 0, fontSize: ".62rem", color: "rgba(255,255,255,.58)" }}>{entry.polity ? `${entry.polity} · ` : ""}{humanize(entry.action)}{entry.reason ? ` · ${entry.reason}` : ""}</span>{entry.date && <span style={{ fontSize: ".6rem", color: "rgba(255,255,255,.27)" }}>{(formatGameDateReadable(entry.date) || entry.date)}</span>}</div>)}</div></details>}
       </div>}
-      {section === "charter" && <div data-institution-charter-workspace="true" style={{ display: "flex", flexDirection: "column", gap: ".75rem", maxWidth: "56rem", margin: "0 auto" }}>
-        <div style={{ ...panel, padding: ".9rem 1rem" }}>
+      {section === "charter" && <div data-institution-charter-workspace="true" className="oh-ic-charter" style={{ display: "flex", flexDirection: "column", gap: ".75rem", maxWidth: "56rem", margin: "0 auto" }}>
+        <InstitutionSectionIntro overline="Foundational law" title="Charter & constitution" description="The institution's recorded decision rules, membership provisions and standing commitments." />
+        <div className="oh-ic-charter-decision" style={{ ...panel, padding: ".9rem 1rem" }}>
           <div style={{ display: "flex", gap: ".7rem", alignItems: "flex-start" }}><div style={{ flex: 1 }}><div style={{ fontSize: ".64rem", textTransform: "uppercase", letterSpacing: ".07em", color: "var(--oh-grey-muted)" }}>Decision framework</div><div style={{ marginTop: ".25rem", fontSize: ".86rem", fontWeight: 780 }}>{selectedView.charterView?.defaultRule?.label || "Unspecified voting rule"}</div></div><SmallPill tone="neutral">Default rule</SmallPill></div>
           {selectedView.charterView?.note && <p style={{ margin: ".55rem 0 0", fontSize: ".67rem", lineHeight: 1.5, color: "rgba(255,255,255,.55)" }}>{selectedView.charterView.note}</p>}
           {selectedView.charterView?.proposalRules?.length > 0 && <div style={{ marginTop: ".75rem", paddingTop: ".65rem", borderTop: "1px solid rgba(255,255,255,.06)", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(12rem,1fr))", gap: ".45rem .8rem" }}>{selectedView.charterView.proposalRules.map((entry) => <div key={entry.type} style={{ display: "flex", alignItems: "center", gap: ".45rem", minWidth: 0 }}><span style={{ flex: 1, minWidth: 0, fontSize: ".64rem", color: "rgba(255,255,255,.62)", textTransform: "capitalize" }}>{entry.label}</span><SmallPill tone="neutral">{entry.rule.label}</SmallPill></div>)}</div>}
         </div>
 
-        {institution?.charter?.lifecycle && <div style={{ ...panel, padding: ".9rem 1rem" }}>
+        {institution?.charter?.lifecycle && <div className="oh-ic-charter-membership" style={{ ...panel, padding: ".9rem 1rem" }}>
           <div style={{ fontSize: ".78rem", fontWeight: 780 }}>Membership constitution</div>
           <div style={{ marginTop: ".6rem", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(14rem,1fr))", gap: ".6rem 1rem" }}>
             {list(institution.charter.lifecycle.purpose).length > 0 && <div><div style={{ fontSize: ".61rem", textTransform: "uppercase", letterSpacing: ".06em", color: "rgba(255,255,255,.34)" }}>Purpose</div><div style={{ marginTop: ".2rem", fontSize: ".66rem", lineHeight: 1.45, color: "rgba(255,255,255,.62)" }}>{institution.charter.lifecycle.purpose.join("; ")}</div></div>}
@@ -886,17 +1047,38 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
           </div>
         </div>}
       </div>}
-      {section === "decisions" && <div style={{ display: "flex", flexDirection: "column", gap: ".55rem" }}>
-        <div style={{ padding: ".05rem .1rem .2rem" }}>
+      {section === "decisions" && <div className="oh-ic-decisions">
+        <div className="oh-ic-decisions-intro" style={{ padding: ".05rem .1rem .2rem" }}>
           <div style={{ fontSize: ".59rem", fontWeight: 850, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--oh-grey-muted)" }}>Institutional record</div>
           <div style={{ marginTop: ".18rem", fontSize: ".78rem", fontWeight: 780 }}>Decisions</div>
           <div style={{ marginTop: ".2rem", fontSize: ".61rem", color: "rgba(255,255,255,.38)" }}>Passed, failed and implemented matters are preserved as formal history rather than buried in chat.</div>
         </div>
-        {selectedView.decisionHistory?.length ? selectedView.decisionHistory.map((proposal) => <DecisionCard key={proposal.id} proposal={proposal} />) : <div style={{ color: "rgba(255,255,255,.3)", fontSize: ".67rem", textAlign: "center", padding: "2rem .5rem" }}>No recorded formal decisions yet.</div>}
+        {selectedView.decisionHistory?.length ? selectedView.decisionHistory.map((proposal) => <DecisionCard key={proposal.id} proposal={proposal} />) : <InstitutionEmpty title="No recorded formal decisions" description="Passed and rejected measures will be preserved in this permanent record, with their votes and outcomes." symbol={"\u2261"} action={selectedView.canTableProposal && <button className="oh-ic-text-action" onClick={() => setSection("agenda")}>Open the agenda →</button>} />}
       </div>}
       {section === "documents" && <MarkdownStyleInjector />}
-      {section === "documents" && <div style={{ display: "flex", flexDirection: "column", gap: ".45rem" }}>{readableDocs.length ? readableDocs.map((report) => <div key={report.id} style={{ ...panel, padding: ".65rem" }}><div style={{ display: "flex", gap: ".4rem", alignItems: "center" }}><span aria-hidden="true">📄</span><strong style={{ flex: 1, fontSize: ".65rem" }}>{report.title}</strong>{report.dateline && <span style={{ fontSize: ".59rem", color: "rgba(255,255,255,.3)" }}>{report.dateline}</span>}</div><div style={{ marginTop: ".3rem", fontSize: ".62rem", color: "rgba(255,255,255,.45)" }}>{report.from ? `From ${report.from} · ` : ""}{report.visibleTo === null ? "published" : report.visibleTo?.some((name) => lower(name) === lower(playerCountry)) ? "held by your government" : "intercepted copy"}</div><Markdown bare className="timeline-markdown" style={{ marginTop: ".35rem", fontSize: ".65rem", lineHeight: 1.45, color: "rgba(255,255,255,.6)" }}>{report.body}</Markdown></div>) : <div style={{ color: "rgba(255,255,255,.3)", fontSize: ".67rem", textAlign: "center", padding: "2rem .5rem" }}>No institution-related documents currently readable by your government.</div>}</div>}
+      {section === "documents" && <div className="oh-ic-documents">
+        <InstitutionSectionIntro overline="Institutional records" title="Documents & correspondence" description="Government documents available to your delegation under their recorded visibility and delivery rules." count={readableDocs.length} />
+        <div className="oh-ic-document-register">{readableDocs.length ? readableDocs.map((report) => <div className="oh-ic-document-card" key={report.id} style={{ ...panel, padding: ".65rem" }}><div style={{ display: "flex", gap: ".4rem", alignItems: "center" }}><span aria-hidden="true">📄</span><strong style={{ flex: 1, fontSize: ".65rem" }}>{report.title}</strong>{report.dateline && <span style={{ fontSize: ".59rem", color: "rgba(255,255,255,.3)" }}>{report.dateline}</span>}</div><div style={{ marginTop: ".3rem", fontSize: ".62rem", color: "rgba(255,255,255,.45)" }}>{report.from ? `From ${report.from} · ` : ""}{report.visibleTo === null ? "published" : report.visibleTo?.some((name) => lower(name) === lower(playerCountry)) ? "held by your government" : "intercepted copy"}</div><Markdown bare className="timeline-markdown" style={{ marginTop: ".35rem", fontSize: ".65rem", lineHeight: 1.45, color: "rgba(255,255,255,.6)" }}>{report.body}</Markdown></div>) : <InstitutionEmpty title="No accessible documents" description="No institution-related documents are currently readable by your government. Delivered and accessible records will appear here." symbol={"\u25a4"} />}
+        </div>
+      </div>}
+      {section === "council" && <div className="ef-ia-subject">
+        <h2 title={councilTitle} data-no-translate={liveSource ? "" : undefined}>{councilTitle}</h2>
+        <span><AtlasIcon name="lock"/>Council deliberations are private to participating governments.</span>
+        {selectedRow.member && <button type="button" className="ef-ia-btn" onClick={()=>setSection("agenda")}>Review agenda →</button>}
+      </div>}
+      {panelOpen && section === "council" && selectedRow.member && !topic && !activeDiscussion &&
+        !selectedView.activeProposals?.length && topics.length > 0 &&
+        <div className="ef-ia-opening ef-ia-pending">
+          {topics.map(item=><button type="button" className="ef-ia-btn" key={item.issueRef}
+            disabled={Boolean(busy)} onClick={()=>openCouncil(item)} data-no-translate>{item.focus}</button>)}
+        </div>}
+      {panelOpen && section === "council" && topic && selectedChannel && selectedIssue?.openingGameId &&
+        selectedIssue.player === playerCountry && selectedIssue.date === gameDate && !isSharedMultiplayerSession() &&
+        <CouncilOpening key={JSON.stringify([selectedIssue.openingGameId,institution.id,topic.issueRef,selectedChannel.id])}
+          target={{gameId:selectedIssue.openingGameId,institutionId:institution.id,channelId:selectedChannel.id,
+            issueRef:topic.issueRef,player:playerCountry,date:gameDate}}
+          source={sourceFor({sourceRef:topic.issueRef})} onSaved={onAdoptResult}/>}
       {section === "council" && activeCouncilAutomation && <div data-institution-council-automation="true" style={{ marginBottom: ".5rem", padding: ".55rem .7rem", border: "1px solid var(--oh-grey-border)", borderRadius: 10, background: "rgba(255,255,255,.035)", color: "rgba(255,255,255,.72)", fontSize: ".66rem", lineHeight: 1.45, flexShrink: 0 }}>{activeCouncilAutomation.kind === "vote" ? "Member governments are casting formal ballots…" : "Council members are considering the tabled matter…"}</div>}
-      {section === "council" && (selectedRow.member ? (selectedChannel && renderCouncil ? <div data-institution-council-pane="embedded" style={{ ...panel, flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", background: "rgba(7,7,10,.22)", borderColor: "var(--oh-grey-border)" }}>{renderCouncil(selectedChannel)}</div> : <div style={{ ...panel, padding: ".8rem" }}><strong style={{ fontSize: ".68rem" }}>Council channel</strong><p style={{ margin: ".4rem 0 .65rem", fontSize: ".62rem", lineHeight: 1.5, color: "rgba(255,255,255,.5)" }}>{busy === "council" ? "Preparing the persistent council channel…" : "This institution has a persistent Council channel for member discussion. Formal proposals, amendments and ballots remain governed by the institution\'s charter."}</p><button className="oh-tap-row" disabled={Boolean(busy)} onClick={openCouncil} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 9, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", cursor: busy ? "wait" : "pointer", padding: ".45rem .65rem", fontSize: ".64rem", fontWeight: 760 }}>{busy === "council" ? "Opening…" : "Open council channel"}</button></div>) : <div style={{ ...panel, padding: ".8rem" }}><strong style={{ fontSize: ".68rem" }}>Council channel</strong><p style={{ margin: ".4rem 0 0", fontSize: ".62rem", lineHeight: 1.5, color: "rgba(255,255,255,.5)" }}>Only participating governments receive a persistent institutional council channel. This public view does not create one.</p></div>)}    </div>
-  </div>;
+      {section === "council" && (selectedRow.member ? (selectedChannel && renderCouncil ? <div className="oh-ic-council-thread" data-institution-council-pane="embedded" style={{ ...panel, flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", background: "rgba(7,7,10,.22)", borderColor: "var(--oh-grey-border)" }}>{renderCouncil(selectedChannel)}</div> : <div className="oh-ic-council-unopened" style={{ ...panel, padding: ".8rem" }}><strong style={{ fontSize: ".68rem" }}>Council channel</strong><p style={{ margin: ".4rem 0 .65rem", fontSize: ".62rem", lineHeight: 1.5, color: "rgba(255,255,255,.5)" }}>{busy === "council" ? "Preparing the persistent council channel…" : "This institution has a persistent Council channel for member discussion. Formal proposals, amendments and ballots remain governed by the institution's charter."}</p><button className="oh-tap-row" disabled={Boolean(busy)} onClick={()=>openCouncil()} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 9, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", cursor: busy ? "wait" : "pointer", padding: ".45rem .65rem", fontSize: ".64rem", fontWeight: 760 }}>{busy === "council" ? "Opening…" : "Open council channel"}</button></div>) : <div className="oh-ic-council-unopened" style={{ ...panel, padding: ".8rem" }}><strong style={{ fontSize: ".68rem" }}>Council channel</strong><p style={{ margin: ".4rem 0 0", fontSize: ".62rem", lineHeight: 1.5, color: "rgba(255,255,255,.5)" }}>Only participating governments receive a persistent institutional council channel. This public view does not create one.</p></div>)}    </div>
+  </div>);
 }

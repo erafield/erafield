@@ -1511,6 +1511,31 @@ export const JUMP_FORWARD_SCHEMA = {
       description: "Independent outreach to the player; empty when none.",
       items: outreachChatSchema,
     },
+    // A native charter/source selector may offer the time-skip AI one Council
+    // initiative through the existing diplomatic decision. Only then does the
+    // sent tool contain this optional field (withInstitutionAgenda); a model's
+    // answer alone is never authority to open a Council or bind members.
+    institutionAgenda: {
+      type: "object",
+      description: "One optional source-bound NPC Council initiative, only when this turn explicitly provides an institutional agenda opportunity.",
+      properties: {
+        institutionId: nonEmptyTextSchema("Exact eligible institution ID supplied by the engine."),
+        sourceEventId: nonEmptyTextSchema("Exact canonical source-event ID supplied by the engine."),
+        decision: { type: "string", enum: [
+          "decline", "discuss", "propose", "amend", "submit", "accept-amendment", "reject-amendment",
+        ] },
+        actorName: textSchema("Exact eligible AI member or sponsor; no human-controlled government."),
+        message: textSchema("Council opening statement, at most 1400 characters, for discuss."),
+        proposalType: { type: "string", enum: ["declaration", "operational-mandate"] },
+        title: textSchema("Proposed measure title, at most 160 characters."),
+        summary: textSchema("Proposed measure summary, at most 2400 characters."),
+        proposalId: textSchema("Exact existing native institutional proposal ID supplied by the engine."),
+        amendmentId: textSchema("Exact existing pending amendment ID for sponsor review."),
+        amendmentText: textSchema("One substantive independent member amendment, at most 4000 characters."),
+      },
+      required: ["institutionId", "sourceEventId", "decision"],
+      additionalProperties: false,
+    },
     // The peaces two countries nobody plays made (peacePrompt.js
     // PEACE_TREATIES_FIELD), a line each, read by peaceTerms.js readTreatyLines.
     peaceTreaties: {
@@ -1626,6 +1651,46 @@ export const JUMP_FORWARD_SCHEMA = {
 
 export const AUTO_JUMP_FORWARD_SCHEMA = JUMP_FORWARD_SCHEMA;
 
+// One optional Council subdecision, two mutually exclusive source forms.
+// The sent schema is exact for the selected native opportunity; the checked
+// answer contract admits both forms without admitting a mixed-source answer.
+const institutionIssueAgendaSchema = (openingIssue = false) => {
+  const base = JUMP_FORWARD_SCHEMA.properties.institutionAgenda;
+  const { sourceEventId: _sourceEventId, ...properties } = base.properties;
+  const sourceIssueRef = nonEmptyTextSchema("Exact canonical war, storyline or explicitly remitted agreement reference.");
+  return {
+    ...base,
+    properties: openingIssue ? {
+      institutionId: properties.institutionId, sourceIssueRef,
+      decision: { type: "string", enum: ["decline", "discuss"] },
+      actorName: properties.actorName, message: properties.message,
+    } : { ...properties, sourceIssueRef },
+    required: ["institutionId", "sourceIssueRef", "decision"],
+  };
+};
+
+export const withInstitutionAgenda = (tool, { sourceIssueRef = false, openingIssue = false, declaratoryOnly = false } = {}) => {
+  const properties = tool?.schema?.properties;
+  if (!properties?.events || !properties?.stopDate || properties.institutionAgenda) return tool;
+  const base = {
+    ...(sourceIssueRef ? institutionIssueAgendaSchema(openingIssue) : JUMP_FORWARD_SCHEMA.properties.institutionAgenda),
+    description: "One source-bound NPC Council consideration; explicitly decline if no initiative is justified.",
+  };
+  const agenda = declaratoryOnly && base.properties.proposalType ? {
+    ...base, properties: { ...base.properties, proposalType: { type: "string", enum: ["declaration"] } },
+  } : base;
+  // The provider should explicitly consider an offered slot (decline is a
+  // legitimate choice). The generic checked world-turn schema stays optional:
+  // an unanswered slot never becomes consent or costs an extra request alone.
+  return {
+    ...tool,
+    schema: {
+      ...tool.schema, required: [...new Set([...(tool.schema.required || []), "institutionAgenda"])],
+      properties: { institutionAgenda: agenda, ...properties },
+    },
+  };
+};
+
 // What a skip's answer is CHECKED against (validateGameplayPayload), never sent: the
 // same, but a ledger may also be a list of records, as a record written on an
 // event is put back into it (jumpAnswerShelves.js) and its readers take either.
@@ -1633,6 +1698,9 @@ const JUMP_ANSWER_CHECKED_SCHEMA = {
   ...JUMP_FORWARD_SCHEMA,
   properties: {
     ...JUMP_FORWARD_SCHEMA.properties,
+    institutionAgenda: { anyOf: [
+      JUMP_FORWARD_SCHEMA.properties.institutionAgenda, institutionIssueAgendaSchema(),
+    ] },
     ...Object.fromEntries(ANSWER_LEDGER_KEYS.map((key) => [key, {
       anyOf: [
         JUMP_FORWARD_SCHEMA.properties[key],
@@ -1657,6 +1725,7 @@ const JUMP_FORWARD_LEAN_SCHEMA = (() => {
     [POLL_RESULTS_FIELD]: _pollResults,
     puppetUpdates: _puppetUpdates,
     politicalClaims: _politicalClaims,
+    institutionAgenda: _institutionAgenda,
     ...properties
   } = JUMP_FORWARD_SCHEMA.properties;
   return {

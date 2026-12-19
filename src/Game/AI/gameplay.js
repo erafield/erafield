@@ -305,6 +305,7 @@ import {
   withoutEspionage,
   withUnitTypeNames,
   withWarParts,
+  withInstitutionAgenda,
 } from "./gameplaySchemas.js";
 import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js";
 import { placeRostraLines, readSkipPollResults, readSkipPosts, rostraRefreshRules, socialFeedPromptBlock, withSkipPosts } from "../../runtime/socialFeed.js";
@@ -616,6 +617,13 @@ import { applyChatActionBatch, describeChatActionFeedback, normalizeChatAction }
 import { partitionInstitutionChatActions } from "./institutionChatActions.js";
 import { parseInstitutionLifecycleResponsesJson, partitionInstitutionLifecycleChatActions } from "./institutionLifecycleChatActions.js";
 import { commitInstitutionalChatGovernanceBatch, commitInstitutionalDiplomaticReply, commitInstitutionBallotSettlement, commitInstitutionGovernanceCommand } from "../../runtime/institutionalGovernance.js";
+import { prepareInstitutionAgenda } from "../../runtime/institutionAgendaWork.js";
+import { captureCouncilInteractiveFloor } from "../../runtime/institutionDialogueThread.js";
+import { selectInstitutionCouncilWork } from "../../runtime/institutionCouncilScheduling.js";
+import { applyPostTurnInstitutionAgenda, mergeCommittedTurnResult } from "./institutionAgendaAfterTurn.js";
+import { collectInstitutionDialogueOpportunities } from "../../runtime/institutionalDialogue.js";
+import { collectAutonomousInstitutionProcedure } from "../../runtime/institutionAutonomousProcedure.js";
+import { institutionalAgendaJumpDirective, institutionAgendaTraceContext, captureInstitutionAgendaAnswer } from "./institutionAgendaJump.js";
 import { commitWithVotingRuleBackfill, isVotingRuleUnspecified } from "./institutionGovernanceRetry.js";
 import {
   autonomousInstitutionBallotDirective,
@@ -4320,6 +4328,12 @@ const runJsonTask = async (taskKey, {
   // Reshaped for this call when asked (toolTransform above).
   const defaultTool = typeof toolTransform === "function" ? toolTransform(ratedTool) : ratedTool;
   const tool = toolOverride !== undefined ? toolOverride : defaultTool;
+  if (JUMP_TASK_KEYS.has(taskKey) && tool?.schema?.properties?.institutionAgenda) {
+    logDebugEvent("ai", "[Council agenda] Provider contract offered.", {
+      task: taskKey, required: normalizeArray(tool.schema.required).includes("institutionAgenda"),
+      sourceFields: tool.schema.properties.institutionAgenda.required,
+    });
+  }
   const history = [{ role: "user", parts: [{ text: userMessage }] }];
   // Detailed mode follows every AI task, not only the ones that fail. Sizes and
   // shapes, never the prompt itself: a jump's system prompt is tens of thousands
@@ -4703,6 +4717,12 @@ const runJsonTask = async (taskKey, {
         if (prepared.customFlattened) logDebugEvent("ai", "Recovered explicitly authorized custom Stats fields written without their section envelope.");
         if (prepared.intelligenceOmitted) logDebugEvent("ai", "A malformed separate intelligence rating was left unassessed; the Stats transaction is still checked in full.", undefined, { problem: true });
       } else parsed = normalizeGameplayPayload(taskKey, parsed);
+      if (JUMP_TASK_KEYS.has(taskKey) && tool?.schema?.properties?.institutionAgenda) {
+        const present = Boolean(parsed && typeof parsed === "object" && Object.hasOwn(parsed, "institutionAgenda"));
+        logDebugEvent("ai", "[Council agenda] Provider answer decoded.", {
+          attempt: outputAttempt, parsed: Boolean(parsed), fieldPresent: present,
+        }, { problem: !present });
+      }
       if (taskKey === "pregameHistory" && outputAttempt > 1 && pregamePreservedTransportSections) {
         parsed = mergePregameHistoryTransportSections(parsed, pregamePreservedTransportSections);
         logDebugEvent("ai", 'Task "pregameHistory" corrective attempt preserved stable Round-Zero sections.', {
@@ -5412,15 +5432,21 @@ const afterJumpWritten = async (applied, { applyArgs, signal, phases = null, dat
   // Council interaction. Let unresolved NPC members vote once the new turn is
   // canonical, even when the player never reopened the institution workspace.
   try {
-    await runPostTurnInstitutionBallots({
+    const ballotResult = await runPostTurnInstitutionBallots({
       playerCountry: applied?.game?.country || applyArgs.baseGame?.country || "",
       date: applied?.game?.gameDate || date || normalizeString(applyArgs.result?.stopDate),
       signal,
       expectedGameId: applyArgs.campaignId,
       requests,
     });
+    if (stillCampaign(applyArgs.campaignId)) applied = mergeCommittedTurnResult(applied, ballotResult?.canonical);
   } catch (error) {
     console.warn("[institution autonomy] post-turn ballot pass failed; the completed turn remains committed.", error);
+  }
+  if (stillCampaign(applyArgs.campaignId)) {
+    applied = await applyPostTurnInstitutionAgenda(applied, {
+      applyArgs, signal, date, canPublish: () => stillCampaign(applyArgs.campaignId),
+    });
   }
   reportJumpRequests(requests);
   // The stat sheets kept up to date, at the interval the player picks in
@@ -9200,6 +9226,7 @@ const applySimulationResult = async ({
   replay = null,
   baseWorld,
   result,
+  institutionAgendaCandidate = null,
 }) => {
   replay?.rewind();
   const activeBaseActions = playerActionsFor(normalizeActions(baseActions),baseGame,baseWorld);
@@ -10880,7 +10907,8 @@ const applySimulationResult = async ({
     }
   }
 
-  verifyNativeScriptedOutcomes(authoredNativeOutcomes, nextWorld, dedupeEventLog(normalizeEvents(nextEvents)), {
+  const canonicalNextEvents = dedupeEventLog(normalizeEvents(nextEvents));
+  verifyNativeScriptedOutcomes(authoredNativeOutcomes, nextWorld, canonicalNextEvents, {
     appliedPoliticalOutcomes: impactMerge.appliedScriptedPoliticalOutcomes,
   });
   fiscal?.verifyEvents(dedupeEventLog(normalizeEvents(nextEvents)));
@@ -10891,6 +10919,15 @@ const applySimulationResult = async ({
     if (nextWorld.simulationHistory?.length) nextWorld = { ...nextWorld, simulationHistory: [
       { ...nextWorld.simulationHistory[0], receipt }, ...nextWorld.simulationHistory.slice(1),
     ] };
+  }
+  // Refresh pending Council business in the EXISTING atomic turn write.
+  // This does not accept any AI speech, vote, proposal or legal authority.
+  if (result.mode === "jump" || result.mode === "auto") {
+    const offered = institutionAgendaCandidate?.sourceCheckedDate === baseGame.gameDate
+      && institutionAgendaCandidate?.sourceGameRound === Number(baseGame.round) ? institutionAgendaCandidate : null;
+    nextWorld = prepareInstitutionAgenda({ world: nextWorld, events: canonicalNextEvents,
+      date: nextGame.gameDate, playerCountry: nextGame.country,
+      humanCountries: humanCountriesOf(nextGame), offered }).world;
   }
 
   // A time skip is shown one event at a time (time.jsx), its first on screen as
@@ -13624,12 +13661,14 @@ export const maybeOpenScenarioFronts = async () => {
       if (!sameGame() || !scenarioFrontsPending(current)) return null;
       written = true;
       const open = new Set(built.battlefields.map((record) => record.name.toLowerCase()));
-      return withFrontUnits({
+      const opened = withFrontUnits({
         ...current,
         wars: built.wars,
         battlefields: [...(Array.isArray(current.battlefields) ? current.battlefields : []).filter((record) => !open.has(String(record?.name ?? "").toLowerCase())), ...built.battlefields],
         scenarioFronts: [],
       }, built);
+      return prepareInstitutionAgenda({ world: opened, events: bundle.events, date: bundle.game.gameDate,
+        playerCountry: bundle.game.country, humanCountries: humanCountriesOf(bundle.game) }).world;
     });
     if (written) {
       logDebugEvent("turn", `Fronts: ${built.battlefields.length} battlefield${built.battlefields.length === 1 ? "" : "s"} built from the scenario's fronts.`, {
@@ -16745,6 +16784,11 @@ export const runChatActionBatch = async ({
     return heard.length ? aiParticipants.filter((name) => !heard.includes(regionKey(name))) : [];
   };
   const shownMessages = withoutUnseenMessages(projected.messages, unseen);
+  const dialogueFloor = stored.institutionId && !lifecycleGovernanceThread && !formalBusinessRequested
+    && !institutionDebateRequested && !institutionProposalId && !wordsOnly
+    ? captureCouncilInteractiveFloor({ institution: resolveInstitutionRecord(bundle.world,stored.institutionId),
+      channel: {...stored,messages:shownMessages}, humans: new Set(people.map(name=>normalizeString(name).toLocaleLowerCase())),
+      date: bundle.game?.gameDate, player, playerMessage }) : null;
   const recent = shownMessages.slice(-24);
   const lines = recent.map((message) => {
     const absent = absentFrom(message);
@@ -16990,6 +17034,8 @@ export const runChatActionBatch = async ({
       date: turnTime,
       chatEvents: outcome.events,
       formalActions: partitioned.formal,
+      dialogueFloor,
+      dialogueGeneration: dialogueFloor ? { round: Number(savedGame?.round), date: normalizeString(savedGame?.gameDate) } : null,
       cursors: nextCursors,
       expectedGameId: campaign,
       fence,
@@ -17127,17 +17173,23 @@ export const runPostTurnInstitutionBallots = async ({
   // came from. The commits below carry it, so the store refuses them if the
   // player switched saves while the model was answering.
   const gameId = normalizeString(expectedGameId) || activeCampaignId();
+  if (!stillCampaign(gameId)) return { attempted: 0, applied: 0, results: [] };
   const bundle = await readGameStateBundle({ force: true });
+  if (!stillCampaign(gameId)) return { attempted: 0, applied: 0, results: [] };
   const player = normalizeString(playerCountry) || normalizeString(bundle.game?.country);
   if (!player) return { attempted: 0, applied: 0, results: [] };
   const time = normalizeString(date) || normalizeString(bundle.game?.gameDate);
   // Every person's institutions, in this one request: after a skip the AI
   // members voted only in the host's, and a guest's ballots stood open.
   const people = humanCountriesWith(bundle.game, player);
-  const work = collectAutonomousInstitutionBallotWork(bundle.world, people, { maxInstitutions: 4, maxVotersPerInstitution: 32, maxBallots: 48 });
+  const work = collectAutonomousInstitutionBallotWork(bundle.world, people, {
+    maxInstitutions: 4, maxVotersPerInstitution: 32, maxBallots: 48,
+    includeNpcOnly: true,
+  });
   const results = [];
   let applied = 0;
   let answered = false;
+  let canonical = null;
   if (work.length && !signal?.aborted) {
     try {
       const actors = [...new Set(work.flatMap((item) => item.actors))];
@@ -17198,7 +17250,9 @@ export const runPostTurnInstitutionBallots = async ({
             chatEvents: [],
             formalActions,
             expectedGameId: gameId,
+            includeCanonical: true,
           });
+          if (committed.canonical) canonical = committed.canonical;
           const refused = normalizeArray(committed?.rejected).length;
           applied += Math.max(0, formalActions.length - refused);
           results.push({ institutionId, votes: formalActions.length, rejected: refused });
@@ -17223,6 +17277,7 @@ export const runPostTurnInstitutionBallots = async ({
       date: time,
       asked: answered ? work : [],
       expectedGameId: gameId,
+      includeNpcOnly: true,
     });
   } catch (error) {
     console.warn("[institution autonomy] ballot settlement failed; the completed turn remains committed.", error);
@@ -17230,7 +17285,7 @@ export const runPostTurnInstitutionBallots = async ({
   if (work.length || settlement.closed.length) {
     logDebugEvent("turn", `Institution autonomy: ${work.length} open ballot(s) asked in ${work.length ? 1 : 0} request(s); ${applied} NPC ballot action(s) accepted; ${settlement.closed.length} ballot(s) closed.`, { work, results, closed: settlement.closed, failed: settlement.failed }, { verbose: true });
   }
-  return { attempted: work.length, applied, results, closed: settlement.closed };
+  return { attempted: work.length, applied, results, closed: settlement.closed, canonical: settlement.canonical || canonical };
 };
 
 // What an AI's reply does about a demand, in the one-on-one thread between the
@@ -18355,6 +18410,53 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
   // because each segment is a separate request that never saw the one before it.
   // Empty on a campaign's first jump and after a turn that predates receipts, and
   // then the message is byte-for-byte what it always was.
+  // Institutional initiatives are diplomacy, so the ordinary time-skip AI
+  // considers one naturally. Only the native engine can select its source,
+  // charter and AI-eligible sponsor. Formal ballots remain a distinct pass.
+  const agendaScheduleRound = Number(bundle.game?.round);
+  const agendaSourceArgs = {
+    world: bundle.world, events: bundle.events, date: originDate,
+    playerCountry: normalizeString(bundle.game?.country), humanCountries: humanCountriesOf(bundle.game),
+  };
+  const ballotWorkBlocksAgenda = !context.amend
+    && collectAutonomousInstitutionBallotWork(bundle.world, humanCountriesOf(bundle.game), { maxInstitutions: 1 }).length > 0;
+  const institutionAgendaOpportunity = !context.amend
+    && !ballotWorkBlocksAgenda
+    ? (collectAutonomousInstitutionProcedure({
+      world: bundle.world, date: originDate,
+      playerCountry: normalizeString(bundle.game?.country),
+      humanCountries: humanCountriesOf(bundle.game),
+    }) || selectInstitutionCouncilWork({
+      freshCandidates: prepareInstitutionAgenda(agendaSourceArgs).candidates,
+      followUps: collectInstitutionDialogueOpportunities({
+        ...agendaSourceArgs, chats: bundle.chats, maxInstitutions: 128,
+      }),
+      date: originDate, world: bundle.world,
+    }))
+    : null;
+  if (!context.amend) logDebugEvent("turn", "[Council agenda] Native selection.", {
+    round: agendaScheduleRound, date: originDate,
+    ...institutionAgendaTraceContext(institutionAgendaOpportunity),
+    ballotWorkBlocksAgenda,
+  });
+  // This is the same bounded political-actor context the retired standalone
+  // agenda request offered. A normal world-director shortlist need not include
+  // all the NPC Council speakers, particularly in an NPC-only institution.
+  const councilDecisionPolitics = institutionAgendaOpportunity
+    ? buildBoundedPoliticalDecisionContextSet(bundle.world, {
+      actorPolities: institutionAgendaOpportunity.eligibleActors,
+      counterpartByActor: Object.fromEntries(institutionAgendaOpportunity.eligibleActors.map((name) => [
+        name, institutionAgendaOpportunity.sourceLastSpeaker
+          || institutionAgendaOpportunity.eligibleActors.find((other) => other !== name)
+          || normalizeString(bundle.game?.country),
+      ])),
+      maxActors: 6, perActorMaxChars: 900, maxTotalChars: 6000,
+      limits: {
+        traits: 5, goals: 4, fears: 3, ambitions: 3, domesticPressures: 3,
+        pressureIssues: 3, governingEntities: 3, oppositionEntities: 1,
+        perceptions: 3, relations: 2, agreements: 2, wars: 2, institutions: 6,
+      },
+    }) : null;
   const lastTurnReceipt = renderLastTurnReceipt(normalizeWorldState(bundle.world).simulationHistory);
   // The player's focus for this Game (playerFocus.js): what counts as a Player
   // event, gathered once, and per segment what the player has going on.
@@ -18388,6 +18490,18 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
   try {
     for (; segmentIndex < segmentCount; segmentIndex += 1) {
       const isFinalSegment = segmentIndex === segmentCount - 1;
+      // A held final segment may be regenerated after a failed attempt.
+      // Never replay a decision from a previous accepted answer.
+      if (isFinalSegment && !context.amend) {
+        state.institutionAgendaDecision = null;
+        state.institutionAgendaCandidate = null;
+      }
+      const agendaForSegment = isFinalSegment ? institutionAgendaOpportunity : null;
+      const agendaTool = (tool) => agendaForSegment ? withInstitutionAgenda(tool, {
+        sourceIssueRef: Boolean(agendaForSegment?.sourceIssueRef),
+        openingIssue: agendaForSegment?.kind === "opening-issue",
+        declaratoryOnly: Boolean(agendaForSegment?.declaratoryOnly || agendaForSegment?.sourceIssueRef),
+      }) : tool;
       const spanDays = segmentDays[segmentIndex];
       // The final segment always lands exactly on the requested date, so rounding
       // across segments can never leave the round short of where it was asked to go.
@@ -18685,16 +18799,16 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         const baselineBeside = declaresLookupsBeside ? normalizeArray(baseSegmentLookups?.tools) : [];
         const baselineFit = fitSkipRiders({
           ...fitOptions,
-          sizeOf: (carried) => skipDeclaredChars(foldJumpTool(baseTool, carried), baselineBeside),
+          sizeOf: (carried) => skipDeclaredChars(agendaTool(foldJumpTool(baseTool, carried)), baselineBeside),
         });
         if (declaresLookupsBeside) segmentLookups = selectPoliticalLookupSet(baseSegmentLookups, richSegmentLookups, {
           ceiling: foldedSkipCeiling,
-          measure: (tools) => skipDeclaredChars(foldJumpTool(baseTool, baselineFit.riders), tools),
+          measure: (tools) => skipDeclaredChars(agendaTool(foldJumpTool(baseTool, baselineFit.riders)), tools),
         });
         const declaredBeside = declaresLookupsBeside ? normalizeArray(segmentLookups?.tools) : [];
         const fit = fitSkipRiders({
           ...fitOptions,
-          sizeOf: (carried) => skipDeclaredChars(foldJumpTool(baseTool, carried), declaredBeside),
+          sizeOf: (carried) => skipDeclaredChars(agendaTool(foldJumpTool(baseTool, carried)), declaredBeside),
         });
         riders = fit.riders;
         state.foldedChars = fit.chars;
@@ -18753,7 +18867,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // the cached prompt away with it. A rider with no job in the prompt is
         // left empty, and its answer is read only where there is one (the
         // history's below; foldedTurnReview for the board).
-        ...(folded ? { toolTransform: (tool) => foldJumpTool(tool, riders) } : {}),
+        ...(folded || agendaForSegment ? {
+          toolTransform: (tool) => agendaTool(folded ? foldJumpTool(tool, riders) : tool),
+        } : {}),
         // Only a single-call jump falls back on its own. A failing SEGMENT throws
         // instead, so the catch below can hold the turn and hand the player the
         // choice rather than quietly deciding for them.
@@ -18788,7 +18904,14 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           targetDate,
           segmentTargetDate: segmentTarget,
           priorEvents: state.generatedSoFar,
-        }), buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats), scriptedPoliticalInstruction, WRITING_REMINDER].filter(Boolean).join("\n\n"),
+        }), buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats), scriptedPoliticalInstruction,
+          institutionalAgendaJumpDirective(agendaForSegment),
+          agendaForSegment && councilDecisionPolitics?.text
+            ? "[PRIVATE COUNCIL DECISION CONTEXT - NATIVE POLITICAL ACTORS]\n"
+              + councilDecisionPolitics.text
+              + "\nEach capsule is private to its OWN government. Do not reveal confidential political data to other Council members or narrate it publicly."
+            : "",
+          WRITING_REMINDER].filter(Boolean).join("\n\n"),
         validatePayload: withReceiptDraft(async (candidate, { attempt = 1, finalAttempt } = {}, draft) => {
           // Shape-of-story problems (event count, stray dates) are STRICT while a
           // retry remains — the model gets the exact error and usually fixes its
@@ -19263,6 +19386,21 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           payload[key] = keepRetryBoundRecords(payload[key], retryEventIds);
         }
       }
+      // This provider-owned subdecision is not a timeline event and must not
+      // enter the merged world-result payload. Keep its source binding beside
+      // the accepted segment for held turns, replay and post-commit validation.
+      if (agendaForSegment) {
+        const captured = captureInstitutionAgendaAnswer({ candidate: agendaForSegment,
+          generation: segmentGeneration, payload, removed: removedFromSegment, game: bundle.game });
+        state.institutionAgendaCandidate = captured.offer;
+        state.institutionAgendaDecision = captured.draft;
+        logDebugEvent("ai", "[Council agenda] Accepted segment result.", {
+          ...institutionAgendaTraceContext(agendaForSegment),
+          generation: segmentGeneration?.source || "unknown", status: captured.status,
+          fieldPresent: Boolean(payload && Object.hasOwn(payload, "institutionAgenda")),
+        }, { problem: captured.status !== "answered" });
+      }
+      if (payload && typeof payload === "object") delete payload.institutionAgenda;
       const nextLedgerWorld = advanceLedgerWorld(ledgerWorld, payload, {
         stopDate: normalizeString(payload?.stopDate) || segmentTarget,
         round: (bundle.game.round || 1) + 1,
@@ -19395,6 +19533,16 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
 // There is no upkeep after a skip to keep a request for any more: the
 // automatic Stats refresh and the event consolidator were the last of it, and
 // went on 2026-11-07.
+const institutionPostTurnWorkDue = (bundle) => {
+  // The optional Council agenda now rides the primary jumpForward request.
+  // Only formal unresolved constitutional ballots reserve a post-turn call.
+  const player = normalizeString(bundle?.game?.country);
+  return Boolean(player) && collectAutonomousInstitutionBallotWork(
+    bundle?.world, humanCountriesOf(bundle?.game),
+    { maxInstitutions: 1, includeNpcOnly: true },
+  ).length > 0;
+};
+
 const createJumpRequests = ({ segments = 1, reserveInstitutionBallot = false } = {}) => {
   // By the settings of whoever's key pays for the skip (skipRules).
   const { unlimited } = skipRules();
@@ -20119,6 +20267,10 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     baseWorld: bundle.world,
     campaignId: context.campaignId,
     result,
+    // Pure AI choice, source-bound to the original engine-selected candidate.
+    // Held-turn and parked-turn apply paths retain this with their applyArgs.
+    institutionAgendaDecision: state.institutionAgendaDecision || null,
+    institutionAgendaCandidate: state.institutionAgendaCandidate || null,
   };
 
   // The board runs inside applySimulationResult so that it sees the espionage
@@ -20362,7 +20514,7 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     // being saved.
     requests: createJumpRequests({
       segments: segmentCount,
-      reserveInstitutionBallot: collectAutonomousInstitutionBallotWork(bundle.world, humanCountriesOf(bundle.game), { maxInstitutions: 1 }).length > 0,
+      reserveInstitutionBallot: institutionPostTurnWorkDue(bundle),
     }),
     phases,
   };
@@ -20397,7 +20549,7 @@ export const retryPendingJumpSegment = async ({ onEvents, onProgress, signal } =
     state.requests = {
       ...createJumpRequests({
         segments: Math.max(1, context.segmentDays.length - state.nextSegment),
-        reserveInstitutionBallot: collectAutonomousInstitutionBallotWork(context.bundle?.world, humanCountriesOf(context.bundle?.game), { maxInstitutions: 1 }).length > 0,
+        reserveInstitutionBallot: institutionPostTurnWorkDue(context.bundle),
       }),
       used: spentSoFar.used,
       refused: spentSoFar.refused,
@@ -20442,7 +20594,7 @@ export const retryPendingChecksJump = async ({ onProgress, signal, withoutFailed
     state.requests = {
       ...createJumpRequests({
         segments: 1,
-        reserveInstitutionBallot: collectAutonomousInstitutionBallotWork(context.bundle?.world, humanCountriesOf(context.bundle?.game), { maxInstitutions: 1 }).length > 0,
+        reserveInstitutionBallot: institutionPostTurnWorkDue(context.bundle),
       }),
       used: spentSoFar.used,
       refused: spentSoFar.refused,
@@ -20548,7 +20700,7 @@ export const retryHeldPlayerEvents = async ({ keep = false, onEvents, onProgress
     state.requests = {
       ...createJumpRequests({
         segments: 1,
-        reserveInstitutionBallot: collectAutonomousInstitutionBallotWork(context.bundle?.world, humanCountriesOf(context.bundle?.game), { maxInstitutions: 1 }).length > 0,
+        reserveInstitutionBallot: institutionPostTurnWorkDue(context.bundle),
       }),
       used: spentSoFar.used,
       refused: spentSoFar.refused,
@@ -22663,7 +22815,8 @@ const applyScenarioPrehistory = async (payload, { startDate, campaignId }) => {
     // second copy of them.
     delete bootstrapWorld.prehistory;
     committedEvents = timelineEvents;
-    return { events: timelineEvents, world: bootstrapWorld };
+    return { events: timelineEvents, world: prepareInstitutionAgenda({ world: bootstrapWorld, events: timelineEvents,
+      date: startDate, playerCountry: latest.game.country, humanCountries: humanCountriesOf(latest.game) }).world };
   }, { expectedGameId: campaignId });
   return committed?.skipped ? null : committedEvents;
 };
@@ -23226,7 +23379,8 @@ export const maybeGeneratePregameHistory = async ({ waitForIdle = false, signal 
         },
       ];
       committedBootstrapEvents = bootstrapEvents;
-      return { events: bootstrapEvents, world: bootstrapWorld };
+      return { events: bootstrapEvents, world: prepareInstitutionAgenda({ world: bootstrapWorld, events: bootstrapEvents,
+        date: startDate, playerCountry: current.game.country, humanCountries: humanCountriesOf(current.game) }).world };
     }, {
       expectedGameId: campaignId,
       guardRuntimeGeneration: true,

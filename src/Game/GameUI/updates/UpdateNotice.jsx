@@ -98,7 +98,7 @@ export const DefaultBanner = ({ banner, update }) => {
 };
 
 // One page: the banner as its kind and theme draw it.
-export const BannerView = ({ page }) => {
+export const BannerView = ({ page, onClose, onPresented }) => {
   const { banner, update } = page;
   if (page.changelog) return <ChangelogBanner banner={banner} updates={page.changelog} />;
   if (update.kind !== "major") return <MinorBanner banner={banner} update={update} />;
@@ -107,7 +107,7 @@ export const BannerView = ({ page }) => {
   // (A theme is loaded when its banner is shown; until it is, nothing: the door is still opening.)
   return (
     <Suspense fallback={null}>
-      <Theme banner={banner} update={update} />
+      <Theme banner={banner} update={update} onClose={onClose} onPresented={onPresented} />
     </Suspense>
   );
 };
@@ -237,9 +237,16 @@ const NoticePages = ({ updates = [], onClose }) => {
   );
 };
 
-// A release is shown as its own scrolling page; anything else as the notice's pages.
-export const UpdateNotice = ({ updates = [], onClose }) => (updates[0]?.kind === "release"
-  ? <Suspense fallback={null}><ReleaseNotice onClose={onClose} update={updates[0]} /></Suspense>
-  : <NoticePages onClose={onClose} updates={updates} />);
+// Keep releases on their own scrolling page and give a single edition its native dialog.
+export const UpdateNotice = ({ updates = [], onClose, onPresented }) => {
+  const update = updates[0];
+  if (update?.kind === "release") {
+    return <Suspense fallback={null}><ReleaseNotice onClose={onClose} update={update} /></Suspense>;
+  }
+  if (updates.length === 1 && update?.kind === "major" && update.edition && update.banners?.length === 1) {
+    return <BannerView page={{ update, banner: update.banners[0] }} onClose={onClose} onPresented={onPresented} />;
+  }
+  return <NoticePages onClose={onClose} updates={updates} />;
+};
 
 export default UpdateNotice;

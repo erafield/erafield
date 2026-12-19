@@ -56,7 +56,7 @@ import { holdMusicBehindDoor } from "./runtime/ambientMusic.js";
 import { vaultDoorAlways } from "./runtime/mapSettings.js";
 import { decideVaultDoor, rememberVaultDoorBuild } from "./runtime/vaultDoorDue.js";
 import { isWebsiteBuild } from "./runtime/websiteBuild.js";
-import { buildShowsUpdateNotices, pendingUpdates, previewedUpdates, rememberUpdate } from "./Game/GameUI/updates/updateNotices.js";
+import { buildShowsUpdateNotices, desktopEdition, pendingUpdates, previewedUpdates, rememberUpdate } from "./Game/GameUI/updates/updateNotices.js";
 import { firstSetupDue } from "./runtime/firstSetupDue.js";
 import { appBuildId } from "./runtime/buildId.js";
 import { announceMapRerender } from "./runtime/mapReadiness.js";
@@ -163,6 +163,7 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
   // the door opens onto it; shown as the leaves part (or at once, with the door off). ?updateNotice=<id> shows
   // one whatever was seen, and keeps nothing. The website shows none (buildShowsUpdateNotices).
   const [notice, setNotice] = useState(() => {
+    if (PRIVATE_DESKTOP_BUILD) return desktopEdition(typeof window === "undefined" ? "" : window.location.search);
     if (PRIVATE_BUILD) return { updates: [], preview: false };
     const asked = typeof window === "undefined" ? null : previewedUpdates(window.location.search);
     if (asked) return { updates: asked, preview: true };
@@ -286,6 +287,7 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
   // moment it is shown, not when it is closed, so a page closed on it does not show it again.
   const noticeShown = menuReady && notice.updates.length > 0 && (door === "open" || parting);
   useEffect(() => {
+    if (PRIVATE_BUILD) return;
     if (noticeShown && !notice.preview) rememberUpdate(notice.updates[0].id);
   }, [noticeShown, notice]);
 
@@ -324,9 +326,9 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
       qaCommunityController={qaCommunityController} accountController={accountController}
       />
     )}
-    {noticeShown && (
+    {noticeShown && !setupShown && (
       <Suspense fallback={null}>
-      <UpdateNotice updates={notice.updates} onClose={closeNotice} />
+      <UpdateNotice updates={notice.updates} onPresented={notice.onPresented} onClose={closeNotice} />
       </Suspense>
     )}
     {setupShown && (

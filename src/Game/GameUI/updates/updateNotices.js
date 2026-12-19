@@ -25,7 +25,7 @@
 //
 // Pure but for the storage, which is handed in; no React.
 
-import { NOTICE_UPDATES, UPDATES } from "./notes.js";
+import { ERAFIELD_NOTICE_IDS, NOTICE_UPDATES, UPDATES } from "./notes.js";
 import { isPrivateBuild } from "../../../runtime/privateBuild.js";
 
 export const UPDATE_NOTE_KEY = "oh-update-note-seen";
@@ -151,4 +151,25 @@ export const noticePages = (updates = []) => {
     ? [{ key: `changelog#${minors[0].id}`, update: minors[0], banner: CHANGELOG_BANNER, changelog: minors }]
     : minors.flatMap(bannerPages);
   return [...majors.flatMap(bannerPages), ...merged];
+};
+
+// The desktop has its own editions. Past releases, unmarked notices and the
+// Open Historia archive remain available through history only in private builds.
+const EDITION_KEY = "erafield:desktop-edition:v1";
+export const desktopEdition = (search = "", storage = browserStorage()) => {
+  const editions = NOTICE_UPDATES.filter(update => ERAFIELD_NOTICE_IDS.has(update.id)
+    && update.kind === "major" && update.edition && update.banners?.length === 1);
+  const preview = previewedUpdates(search, editions);
+  if (preview) return {updates:preview,preview:true};
+  const latest = editions[0];
+  const none = {updates:[],preview:false};
+  if (new URLSearchParams(search).get(UPDATE_NOTICE_PARAM)) return none;
+  if (!latest || !canRememberUpdates(storage)) return none;
+  try {
+    if (storage.getItem(EDITION_KEY) === latest.id) return none;
+  } catch { return none; }
+  // The dialog can suspend while its artwork loads. Only mark an actual showing.
+  return {updates:[latest],preview:false,onPresented() {
+    try { storage.setItem(EDITION_KEY,latest.id); } catch { /* Show again if storage recovers. */ }
+  }};
 };

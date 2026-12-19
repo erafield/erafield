@@ -147,6 +147,12 @@ internal sealed partial class AtlasSetup {
         Copy(details,111,18);
         ActionButton(pane,ok?"Finish":"Close","Close setup",16,324,true,Close).Focus();
     }
+    // Only the hosted smoke harness requests diagnostics. No paths or installer inputs.
+    static void TracePhase(int phase){
+        string[] names={"preflight","prepare","extract","verify and swap","register"};
+        try{Console.Error.WriteLine("Windows setup phase: "+names[phase]);}
+        catch(System.IO.IOException){ /* Losing the log sink must not stop installation. */ }
+    }
     [STAThread]
     static int Main(string[] args){
         bool silent=args.Length==1&&args[0]=="/S";
@@ -156,7 +162,10 @@ internal sealed partial class AtlasSetup {
             bool mine;
             using(var guard=new Mutex(true,@"Local\erafield.beta.setup",out mine)){
                 if(!mine){if(!silent)MessageBox.Show("Setup is already running.","erafield Beta");return 10;}
-                if(silent)return VerifyInstall.Install(VerifyInstall.Suggested(),null,null,i=>{});
+                if(silent){
+                    bool trace=Environment.GetEnvironmentVariable("ERAFIELD_SETUP_TRACE")=="1";
+                    return VerifyInstall.Install(VerifyInstall.Suggested(),null,null,i=>{if(trace)TracePhase(i);});
+                }
                 var win=new AtlasSetup(0,PickCity(),true,VerifyInstall.CurrentVersion);
                 if(restart){
                     win.destination=VerifyInstall.UpdateLocation();

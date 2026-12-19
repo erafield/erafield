@@ -93,7 +93,10 @@ internal static partial class VerifyInstall {
         Chain(Path.GetDirectoryName(f));
         FileAttributes a=File.GetAttributes(f);
         Require((a&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Nonregular file");
-        using(var s=new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.Read)){
+        // Full-image checks read multi-gigabyte maps repeatedly during an upgrade.
+        // Batch sequential reads while preserving the same handle, byte count and SHA-256.
+        int buffer=e.Bytes>=65536?65536:4096;
+        using(var s=new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.Read,buffer,FileOptions.SequentialScan)){
             Require(s.Length==e.Bytes,"Size mismatch: "+e.Rel);
             using(var h=SHA256.Create())Require(BitConverter.ToString(h.ComputeHash(s)).Replace("-","").ToLowerInvariant()==e.Hash,"Digest mismatch: "+e.Rel);
         }

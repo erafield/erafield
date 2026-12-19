@@ -28,7 +28,14 @@ if(windows){
  const root=join(env.LOCALAPPDATA,"Programs","erafield-beta");
  assert(!fs.existsSync(root));
  // The installed game can pass its working directory to Setup on relaunch.
- const install=f=>execFileSync(f,["/S"],{cwd:f===setup&&start!=="fresh"?root:undefined,timeout:600000,stdio:"ignore"});
+ const install=f=>{
+  const label=f===setup?(start==="fresh"?"fresh":"upgrade"):"predecessor";
+  const began=Date.now();
+  console.log("Windows setup started",label);
+  execFileSync(f,["/S"],{cwd:f===setup&&start!=="fresh"?root:undefined,timeout:600000,
+   env:{...env,ERAFIELD_SETUP_TRACE:"1"},stdio:["ignore","ignore","inherit"]});
+  console.log("Windows setup completed",label,Date.now()-began,"ms");
+ };
  const checkRows=rows=>{
   for(const r of rows){
    const f=join(root,r.path);assert(path.relative(root,f).split(path.sep)[0]!=="..");

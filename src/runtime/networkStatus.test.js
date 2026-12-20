@@ -20,7 +20,7 @@ test("streaming is opt-in on built-in desktop Earth and never authorizes inherit
   const read = name => fs.readFileSync(new URL("../Game/Map/" + name, import.meta.url), "utf8");
   const world = read("World.jsx");
   assert.match(world, /nativeEarth = PRIVATE_BUILD && !effectiveCustomBg && !effectiveBgDeclared;/);
-  assert.match(world, /useCartography\(nativeEarth && shownMap.kind === "builtin", browserOnline\)/);
+  assert.match(world, /useCartography\(nativeEarth && shownMap.kind === "builtin", browserOnline, onlineStyle\)/);
   assert.match(world, /if \(stream.style\) return stream.style;/);
   const stream = read("useCartography.js");
   assert.match(stream, /enabled = PRIVATE_DESKTOP_BUILD && earth && Boolean\(choice\)/);

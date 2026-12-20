@@ -135,6 +135,7 @@
       "electron/erafieldAccountSignIn.html",
       "electron/erafieldNativeContentBridge.mjs",
       "src/runtime/erafieldAccountController.js",
+      "src/runtime/erafieldAccountSecurityProjection.js",
       "electron/erafield-desktop-geography.json",
       "electron/zoomKeys.cjs",
       "scripts/erafield-desktop-assets.mjs",

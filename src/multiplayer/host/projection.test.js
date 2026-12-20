@@ -184,6 +184,17 @@ test("every world key is public, filtered for the viewer, or the host's alone, a
   assert.deepEqual(missing, [], "classify these world keys in projection.js");
 });
 
+test("private institutional correspondence is never sent with the public institution or to another member", () => {
+  assert.ok(HOST_ONLY_WORLD_KEYS.includes("institutionCorrespondence"));
+  const docs = state();
+  docs.world.institutionCorrespondence = { note: "CANARY-OFFICE-REPLY" };
+  for (const seat of [LATVIA, RUSSIA]) {
+    const view = projectForViewer(docs, seat);
+    assert.equal(Object.hasOwn(view.world, "institutionCorrespondence"), false);
+    assert.equal(text(view).includes("CANARY-OFFICE-REPLY"), false);
+  }
+});
+
 test("optional national treasury cash stays host-only in multiplayer projections", () => {
   assert.ok(HOST_ONLY_WORLD_KEYS.includes("nationalTreasury"), "new cash records must be classified as host-only");
   const docs = state();

@@ -54,9 +54,9 @@ test("event flags use structured identity, not display text or non-polity links"
  assert.equal(createEventFlagLookup(world,null)({kind:"polity",polityRef:"stable-latvia"}),null);
 });
 
-test("interactive event offer visually quotes the untranslated title without changing the translated suffix",()=>{
+test("interactive event offer separates its translated caption from the untranslated title",()=>{
  const src=readFileSync(new URL("./cheats.jsx",import.meta.url),"utf8");
- assert.match(src,/<span data-no-translate>&quot;\{offeredTitle \|\| cleanEventText\(offer\.eventId\)\}&quot;<\/span> is offered now\./);
+ assert.match(src,/<small>Current offer<\/small><div data-no-translate>\{offeredTitle\|\|offer\.eventId\}<\/div>/);
 });
 test("history switch can use available width before wrapping and retains short-height scrolling",()=>{
  const css=readFileSync(new URL("./eventsWorkspace.css",import.meta.url),"utf8");

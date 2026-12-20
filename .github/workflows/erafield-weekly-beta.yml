@@ -35,6 +35,56 @@ jobs:
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+      - name: Fetch the private beta test inputs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download beta-build-inputs-v1 --repo erafield/erafield --pattern base.tar.gz --dir "$env:RUNNER_TEMP"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch the private beta inputs' }
+          # These private installer parts are content-addressed by scripts/map-assets.json.
+          $maps = Join-Path $env:RUNNER_TEMP 'maps'
+          New-Item -ItemType Directory -Path $maps | Out-Null
+          gh release download beta-v0.1.8 --repo erafield/erafield --pattern 'erafield-geo-*.part' --dir $maps
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch the private installer maps' }
+      - name: Verify the release input pin and prepare regression maps
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'base.tar.gz'
+          $pin = node --input-type=module -e "import {foundation} from './scripts/desktop/policy.mjs'; console.log(foundation)"
+          if ($LASTEXITCODE -ne 0 -or $pin -cnotmatch '^[a-f0-9]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $pin) { throw 'Unreviewed beta inputs' }
+          tar -xzf $archive -C $env:RUNNER_TEMP base/payload/server/seed
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot extract the approved scenario seeds' }
+          node --input-type=module -e "import {prepareSeeds} from './scripts/erafield-release-custody.mjs'; prepareSeeds(process.argv[1])" (Join-Path $env:RUNNER_TEMP 'base/payload/server/seed')
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare the approved seeds' }
+          $manifest = 'scripts/map-assets.json'
+          if ((Get-FileHash $manifest -Algorithm SHA256).Hash -ne 'c3f4905a49eba2ae6cf17683e7e3c56064d55233477df2d22541bfaace8876c4') {
+            throw 'Unreviewed desktop map manifest'
+          }
+          $maps = Join-Path $env:RUNNER_TEMP 'maps'
+          foreach ($asset in (Get-Content $manifest -Raw | ConvertFrom-Json).assets) {
+            if ($asset.source -ne 'local') { continue }
+            $file = $asset.path
+            if (!(Test-Path -LiteralPath $file)) {
+              New-Item -ItemType Directory -Path (Split-Path $file) -Force | Out-Null
+              if ($file -eq 'server/data/stock/regions.geojson') {
+                Copy-Item -LiteralPath public/assets/regions-seed.geojson -Destination $file
+              } else {
+                $output = [IO.File]::Open((Join-Path $PWD $file), 'CreateNew', 'Write')
+                try {
+                  # Installer parts use the same 1 GiB layout as erafieldReleaseVerification.
+                  for ($i = 0; $i * 1GB -lt $asset.bytes; $i++) {
+                    $name = 'erafield-geo-{0}-{1:D4}.part' -f $asset.sha256, $i
+                    $part = [IO.File]::OpenRead((Join-Path $maps $name))
+                    try { $part.CopyTo($output) } finally { $part.Dispose() }
+                  }
+                } finally { $output.Dispose() }
+              }
+            }
+            if ((Get-Item -LiteralPath $file).Length -ne $asset.bytes -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $asset.sha256) {
+              throw "Invalid desktop map: $file"
+            }
+          }
       - name: Run the full server and client regression suite
         run: npm test
         env:

@@ -44,8 +44,7 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - run: npm ci --no-audit --no-fund --ignore-scripts
-      - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+      - run: node scripts/desktop/install-dependencies.mjs
       - run: npm run test:beta
         env:
           TEMP: ${{ runner.temp }}
@@ -156,8 +155,7 @@ jobs:
       - run: node scripts/desktop/release.mjs base
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: npm ci --no-audit --no-fund --ignore-scripts
-      - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+      - run: node scripts/desktop/install-dependencies.mjs
       - run: node scripts/desktop/build.mjs build
         env:
           ERAFIELD_UPDATE_CLIENT_ID: ${{ vars.ERAFIELD_UPDATE_CLIENT_ID }}

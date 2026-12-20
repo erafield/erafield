@@ -221,3 +221,27 @@ test("plan review rejects stale Workshop runtime, launch and admission bytes",()
  assert.throws(()=>accept({...p,archiveInventory:base.archiveInventory,
   evidence:{...p.evidence,packagingReviewSha256:hash(encode(base.archiveInventory))}}));
 });
+
+test("hosted builds retry the interrupted locked install only, with bounded network retries", async () => {
+ const {installDependencies}=await import("../scripts/desktop/install-dependencies.mjs");
+ const yaml=createRequire(import.meta.url)("js-yaml");
+ const {jobs}=yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-beta-release.yml",import.meta.url),"utf8"));
+ for(const job of [jobs.test,jobs.build]){
+  assert.equal(job.steps.filter(s=>s.run==="node scripts/desktop/install-dependencies.mjs").length,1);
+ }
+ const ok={status:0},reset={status:202,stderr:"npm error code ECONNRESET\nnpm error syscall read\n"};
+ const calls=[],waits=[],results=[ok,reset,ok];
+ await installDependencies(args=>{calls.push(args);return results.shift();},ms=>waits.push(ms));
+ const flags=["--no-audit","--no-fund","--ignore-scripts"];
+ const service=["ci","--prefix","community-services",...flags];
+ assert.deepEqual(calls,[["ci",...flags],service,service]);
+ assert.deepEqual(waits,[5000]);
+ for(const code of ["EINTEGRITY","EUSAGE","E401","ERESOLVE"]){
+  let tries=0;
+  await assert.rejects(installDependencies(()=>{tries++;return {status:1,stderr:"npm error code "+code};},assert.fail),/failed for root/);
+  assert.equal(tries,1);
+ }
+ let tries=0;
+ await assert.rejects(installDependencies(()=>{tries++;return reset;},()=>{}),/failed for root/);
+ assert.equal(tries,3);
+});

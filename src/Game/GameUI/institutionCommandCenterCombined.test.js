@@ -22,8 +22,10 @@ test("Living Institutions command center is truly mounted in current Beta worksp
   assert.match(command,/World directory/);
   assert.match(command,/My delegations/);
   assert.match(command, /onOpenIssue\(item\.institutionId, item\.destination \|\| "agenda", item\.issueRef\)/);
-  assert.match(workspace, /onOpenIssue=\{\(institutionId, destination, issueRef\) => \{\s*setSelectedIssue\(\{ institutionId, issueRef \}\);\s*setSelectedId\(institutionId\);\s*setSection\(destination\);\s*setError\(""\);/);
-  assert.match(workspace, /count=\{agendaCount\}/);
+  assert.match(workspace, /onOpenIssue=\{\(institutionId, destination, issueRef\) => \{\s*setSelectedIssue\(\{ institutionId, issueRef \}\);\s*setSelectedId\(institutionId\);\s*setSection\(destination==="agenda"&&issueRef\?\.startsWith\("proposal:"\)\?"council":destination\);\s*setError\(""\);/);
+  assert.match(workspace, /key==="council"&&agendaCount>0/);
+  assert.match(workspace, /issueRef:"proposal:"\+entry.proposalId/);
+  assert.match(workspace, /setSection\(entry.destination==="agenda"\?"council":entry.destination\)/);
   assert.match(workspace, /<InstitutionQueue topics=\{topics\}/);
   assert.match(workspace,/onOpenVote=\{openVotingAttention\}/);
 });

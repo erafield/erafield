@@ -6,6 +6,7 @@
  * membership mutation is validated here against an explicit lifecycle case.
  */
 
+import { membershipGuidanceLine } from "./institutionMembershipContext.js";
 import {
   INSTITUTION_KINDS,
   INSTITUTION_LIFECYCLE_DECISIONS,
@@ -527,18 +528,7 @@ export const buildInstitutionLifecycleDecisionContext = (world = {}, {
   const text = [
     "[INSTITUTION ACCESSION / MEMBERSHIP DECISION - CANONICAL CONTEXT]",
     `Institution: ${institution.name} [${institution.id}] | ${institution.kind} | ${institution.status}.`,
-    lifecycle.purpose?.length ? `Purpose: ${lifecycle.purpose.join("; ")}` : "Purpose: no structured purpose is recorded; do not invent one beyond the charter/context.",
-    scope.politicalCharacter ? `Political character: ${scope.politicalCharacter}` : "",
-    scope.geographicScope?.length ? `Geographic scope: ${scope.geographicScope.join(", ")}` : "",
-    threatModels.length ? `Primary threat/adversary model: ${threatModels.join(", ")}` : "",
-    clean(institution.charter?.note) ? `Charter / obligations: ${clean(institution.charter.note).slice(0, 1200)}` : "",
-    `Current members/participants: ${members.length ? members.map((member) => `${member.polity} (${member.status}${member.role && member.role !== "member" ? `, ${member.role}` : ""})`).join(", ") : "none"}.`,
-    `Accession rule: ${lifecycle.accession?.mode || "approval"}; allowed statuses: ${list(lifecycle.accession?.allowedStatuses).join(", ") || "member"}.`,
-    ...actorThreatNotes.map((note) => `Compatibility warning: ${note}`),
-    "Open lifecycle cases:",
-    ...caseLines,
-    relationLines.length ? "Canonical bilateral climate with current members:" : "",
-    ...relationLines,
+    // Preserve the decision contract and case IDs before optional prose and large rosters.
     "Decision discipline:",
     "- Evaluate the institution itself, not merely bilateral friendship with the player. Positive relations alone never imply that full membership makes political or strategic sense.",
     "- Consider the actor's PWv2 government, ideology, goals, fears, domestic pressure, leader disposition and current perceptions supplied elsewhere in this same request.",
@@ -546,6 +536,19 @@ export const buildInstitutionLifecycleDecisionContext = (world = {}, {
     "- If the actor itself is explicitly the institution's stated adversary/threat, full accession is ordinarily incompatible unless current canonical context clearly describes a transformation or negotiated change; do not accept just because an invitation exists.",
     `- Put membership decisions in the top-level lifecycleResponsesJson field as JSON array text. Each object must use the exact acting government and exact case id: {actorName, caseId, decision, reason?, terms?}. Valid decisions: ${INSTITUTION_LIFECYCLE_DECISIONS.join(", ")}. Use [] if nobody decides now. Never act for the human player.`,
     humans.length > 1 ? `Human-controlled polities: ${humans.join(", ")}.` : humans.length ? `Human-controlled polity: ${humans[0]}.` : "",
+    `Accession rule: ${lifecycle.accession?.mode || "approval"}; allowed statuses: ${list(lifecycle.accession?.allowedStatuses).join(", ") || "member"}.`,
+    "Open lifecycle cases:",
+    ...caseLines,
+    ...actorThreatNotes.map((note) => `Compatibility warning: ${note}`),
+    lifecycle.purpose?.length ? `Purpose: ${lifecycle.purpose.join("; ")}` : "Purpose: no structured purpose is recorded; do not invent one beyond the charter/context.",
+    scope.politicalCharacter ? `Political character: ${scope.politicalCharacter}` : "",
+    scope.geographicScope?.length ? `Geographic scope: ${scope.geographicScope.join(", ")}` : "",
+    threatModels.length ? `Primary threat/adversary model: ${threatModels.join(", ")}` : "",
+    clean(institution.charter?.note) ? `Charter / obligations: ${clean(institution.charter.note).slice(0, 1200)}` : "",
+    membershipGuidanceLine(institution, { cases, actors }),
+    relationLines.length ? "Canonical bilateral climate with current members:" : "",
+    ...relationLines,
+    `Current members/participants: ${members.length ? members.map((member) => `${member.polity} (${member.status}${member.role && member.role !== "member" ? `, ${member.role}` : ""})`).join(", ") : "none"}.`,
   ].filter(Boolean).join("\n");
   return { text: text.slice(0, 7000), institution, cases };
 };

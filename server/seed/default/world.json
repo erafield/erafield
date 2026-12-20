@@ -113530,8 +113530,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A forum for states to negotiate peace, protect human rights and coordinate development and humanitarian relief.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -113937,9 +113939,14 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Europe"
+              ],
+              "politicalCharacter": "A political and economic union built on democracy, the rule of law, common institutions and a single market.",
+              "primaryThreatModel": [
+                "Russian aggression against Ukraine",
+                "Hybrid attacks on member states"
+              ]
             },
             "accession": {
               "mode": "approval",
@@ -114361,9 +114368,15 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Europe",
+                "North America"
+              ],
+              "politicalCharacter": "A transatlantic alliance for collective defence, crisis management and security cooperation.",
+              "primaryThreatModel": [
+                "Russian Federation",
+                "Terrorism"
+              ]
             },
             "accession": {
               "mode": "approval",
@@ -114574,8 +114587,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Southeast Asia"
+              ],
+              "politicalCharacter": "Governments seek regional stability and economic integration through consensus and respect for national sovereignty.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -115228,8 +115243,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Africa"
+              ],
+              "politicalCharacter": "A continental union pursuing African integration, peace, development and common positions on global issues.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -115461,9 +115478,15 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Eurasia"
+              ],
+              "politicalCharacter": "A Eurasian partnership for regional security, economic cooperation and coordination among sovereign governments.",
+              "primaryThreatModel": [
+                "Terrorism",
+                "Separatism",
+                "Extremism"
+              ]
             },
             "accession": {
               "mode": "approval",
@@ -115654,8 +115677,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A forum of emerging and developing economies seeking closer cooperation and a greater voice in global governance.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -115977,8 +116002,13 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "North Africa",
+                "Horn of Africa",
+                "Middle East",
+                "Indian Ocean"
+              ],
+              "politicalCharacter": "Arab states coordinate policy and pursue common interests while retaining national sovereignty.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -116260,8 +116290,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "Oil exporters coordinate petroleum policies to stabilise markets and sustain reliable supplies.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -116423,9 +116455,13 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Central Sahel"
+              ],
+              "politicalCharacter": "A confederation built around mutual defence, regional sovereignty and coordination on security and development.",
+              "primaryThreatModel": [
+                "Armed extremist groups in the Sahel"
+              ]
             },
             "accession": {
               "mode": "approval",
@@ -116634,8 +116670,12 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Eastern Europe",
+                "Caucasus",
+                "Central Asia"
+              ],
+              "politicalCharacter": "A framework for cooperation between former Soviet republics on economic, humanitarian and security matters.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -116805,8 +116845,12 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Eastern Europe",
+                "Caucasus",
+                "Central Asia"
+              ],
+              "politicalCharacter": "A collective defence alliance coordinating military assistance and regional security among its members.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -117116,8 +117160,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A forum bringing major economies together to coordinate international economic and financial policy.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -117617,8 +117663,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A forum for comparing evidence, developing common policy standards and improving economic and social well-being.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -119659,8 +119707,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A rules-based trading system where governments negotiate trade agreements and settle disputes.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -121670,8 +121720,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A monetary institution that monitors economic stability and lends to members facing balance of payments problems.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -123661,8 +123713,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A development institution financing poverty reduction, public investment and sustainable growth.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -123822,8 +123876,11 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Arabian Peninsula",
+                "Persian Gulf"
+              ],
+              "politicalCharacter": "Arab Gulf states coordinate policy and seek closer economic, political and security integration.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -123983,8 +124040,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "South America"
+              ],
+              "politicalCharacter": "A regional integration project pursuing a common market and coordinated external trade policy.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -125894,9 +125953,13 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "An agency promoting peaceful nuclear technology, nuclear safety and verification of nuclear safeguards.",
+              "primaryThreatModel": [
+                "Diversion of nuclear material"
+              ]
             },
             "accession": {
               "mode": "approval",
@@ -126025,8 +126088,13 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Indo-Pacific",
+                "Australia",
+                "United Kingdom",
+                "United States"
+              ],
+              "politicalCharacter": "A security partnership developing conventionally armed nuclear-powered submarines and advanced defence technologies.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -128066,9 +128134,13 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A network enabling national police forces to share information and coordinate investigations across borders.",
+              "primaryThreatModel": [
+                "Transnational organised crime"
+              ]
             },
             "accession": {
               "mode": "approval",
@@ -129427,8 +129499,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "An independent court prosecuting individuals for grave international crimes when national justice systems cannot or will not act.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -129608,8 +129682,12 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "North America",
+                "Europe",
+                "Japan"
+              ],
+              "politicalCharacter": "An informal forum of major industrial democracies coordinating economic, foreign and security policy.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -129919,8 +129997,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Asia-Pacific"
+              ],
+              "politicalCharacter": "Member economies pursue regional integration, trade and investment through voluntary cooperation and consensus.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -130160,8 +130240,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "West Africa"
+              ],
+              "politicalCharacter": "A regional community seeking economic integration, free movement and cooperation on peace and governance.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -130811,8 +130893,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "Developing countries coordinate negotiating positions on economic and development issues at the United Nations.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -131343,8 +131427,13 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Europe",
+                "North America",
+                "Caucasus",
+                "Central Asia"
+              ],
+              "politicalCharacter": "A forum for dialogue, conflict prevention, human rights and confidence building across political divides.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -131774,8 +131863,13 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "North America",
+                "Central America",
+                "Caribbean",
+                "South America"
+              ],
+              "politicalCharacter": "Governments cooperate on democracy, human rights, security and development across the Americas.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -132345,8 +132439,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "A forum promoting solidarity and cooperation among member states on issues affecting the Muslim world.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -132607,8 +132703,11 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Southern Africa",
+                "Southwest Indian Ocean"
+              ],
+              "politicalCharacter": "A regional community pursuing economic integration, development, peace and security.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -132859,8 +132958,13 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Caribbean",
+                "Belize",
+                "Guyana",
+                "Suriname"
+              ],
+              "politicalCharacter": "A Caribbean community coordinating foreign policy, economic integration and human and social development.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -133390,8 +133494,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Europe"
+              ],
+              "politicalCharacter": "A European organisation upholding human rights, democracy and the rule of law through shared legal standards.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -133581,8 +133687,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Central Africa"
+              ],
+              "politicalCharacter": "Central African states pursue economic integration, regional connectivity, peace and security.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -134062,9 +134170,15 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Global"
+              ],
+              "politicalCharacter": "An intergovernmental body setting standards to protect the financial system from illicit finance.",
+              "primaryThreatModel": [
+                "Money laundering",
+                "Terrorist financing",
+                "Proliferation financing"
+              ]
             },
             "accession": {
               "mode": "approval",
@@ -134254,9 +134368,14 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Horn of Africa",
+                "East Africa"
+              ],
+              "politicalCharacter": "Governments cooperate on drought resilience, food security, regional development and conflict mediation.",
+              "primaryThreatModel": [
+                "Drought and food insecurity"
+              ]
             },
             "accession": {
               "mode": "approval",
@@ -134405,8 +134524,10 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
+              "geographicScope": [
+                "Pacific coast of Latin America"
+              ],
+              "politicalCharacter": "A trade bloc pursuing freer movement of goods, services, capital and people and closer economic ties with Asia-Pacific markets.",
               "primaryThreatModel": []
             },
             "accession": {
@@ -134656,9 +134777,15 @@
             "minimumFoundingMembers": 1,
             "purpose": [],
             "identity": {
-              "geographicScope": [],
-              "politicalCharacter": "",
-              "primaryThreatModel": []
+              "geographicScope": [
+                "Pacific Islands",
+                "Australia",
+                "New Zealand"
+              ],
+              "politicalCharacter": "Pacific governments coordinate diplomacy on regional security, ocean stewardship, development and climate resilience.",
+              "primaryThreatModel": [
+                "Climate change and rising sea levels"
+              ]
             },
             "accession": {
               "mode": "approval",

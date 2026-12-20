@@ -1,4 +1,5 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { membershipGuidanceLine } from "../../runtime/institutionMembershipContext.js";
 import { isPolityLandless } from "../../runtime/gameState.js";
 import { acceptedFiscalActionReview,acceptedOrdinaryFiscalReview } from "../../runtime/fiscalActionTurn.js";
 import { ordinaryFiscalDirective } from "../../runtime/ordinaryFiscalEffect.js";
@@ -16558,6 +16559,7 @@ const institutionGovernancePrompt = (world, institutionId, people = "") => {
     normalizeString(identity.politicalCharacter) ? `Political character: ${normalizeString(identity.politicalCharacter)}.` : "",
     normalizeArray(identity.geographicScope).length ? `Geographic scope: ${normalizeArray(identity.geographicScope).slice(0, 5).join(", ")}.` : "",
     normalizeArray(identity.primaryThreatModel).length ? `Primary threat/adversary model: ${normalizeArray(identity.primaryThreatModel).slice(0, 5).join(", ")}.` : "",
+    membershipGuidanceLine(institution, { proposals, actors: humans }),
     normalizeString(institution?.charter?.note) ? `Charter / obligations: ${normalizeString(institution.charter.note).slice(0, 1000)}` : "",
   ].filter(Boolean).join("\n");
   return `[FORMAL INSTITUTIONAL GOVERNANCE - NATIVE LAW]\n`

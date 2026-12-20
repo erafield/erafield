@@ -82,3 +82,17 @@ test('Overture physical layers are decorative, below political layers and indepe
   assert.equal(buildPhysicalAtlasStyle(atlas.id,dem).sources['visual-physical'],undefined);
  }
 });
+
+test("Modern Day institutions have authored identities and a canonical NATO adversary",()=>{
+ const byId=read(path.join(seed,"world.json")).institutions.byId;
+ assert.equal(Object.keys(byId).length,38);
+ for(const [id,inst] of Object.entries(byId)){
+  const identity=inst.charter.lifecycle.identity;
+  assert.ok(identity.politicalCharacter.trim(),id);
+  assert.ok(identity.geographicScope.length && identity.geographicScope.every(x=>x.trim()),id);
+ }
+ const threats=byId.nato.charter.lifecycle.identity.primaryThreatModel;
+ assert.ok(threats.includes("Russian Federation"));
+ assert.ok(byId.un.members.some(member=>member.polity===threats[0]));
+ assert.deepEqual(byId.un.charter.lifecycle.identity.primaryThreatModel,[]);
+});

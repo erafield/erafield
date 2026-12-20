@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-membership-conditions",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "beta",
+    banners: [{
+      title: "Institutions and notifications",
+      items: [
+        "Find a country by its flag in the member list and follow each proposal from debate to decision in the Council.",
+        "Open a notification to read a Council reply, review an invitation or vote on a proposal. Dismiss it to keep it in your inbox for later.",
+        "Try a sample vote in World Designer to see who can vote and how a veto changes the result.",
+        "Give a country its own membership conditions in World Designer. Players can read them in the member list.",
+        "Add guidance to the charter for joining, leaving, expulsion and dissolution. AI delegates consider it alongside the voting rules.",
+        "All 38 institutions in new Modern Day 2026 worlds start with a political identity and geographic scope.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-living-institutions",
     kind: "major",
     date: "2026-12-19",

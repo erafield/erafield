@@ -6,7 +6,7 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
 
 test("Institutions uses a first-class independent workspace in the game dock", () => {
   const chat = read("./chat.jsx");
-  assert.match(chat, /import InstitutionsWorkspace, \{ Emblem as InstitutionEmblem, Facts as InstitutionFacts, SmallPill as InstitutionPill \} from "\.\/InstitutionsWorkspace\.jsx"/);
+  assert.match(chat, /import InstitutionsWorkspace, \{ SmallPill as InstitutionPill \} from "\.\/InstitutionsWorkspace\.jsx"/);
   assert.match(chat, /institutionsIsOpen=\{activePanel==="institutions"\}/);
   assert.match(chat, /institutionsMode=\{institutionsIsOpen\}/);
   assert.match(chat, /currentView === "institutions"/);
@@ -50,10 +50,10 @@ test("institution council remains on Beta one-request diplomacy with native form
 test("formal institution council channels cannot be deleted like disposable diplomacy", () => {
   const chat = read("./chat.jsx");
   assert.match(chat, /const isInstitutional = Boolean\(chat\?\.institutionId\)/);
-  assert.match(chat, /Institutional councils are canonical records and intentionally expose no delete control/);
+  assert.match(chat, /isInstitutionCouncil \? null : \(\s*<div data-diplomacy-header="modern"/);
   assert.match(chat, /Institution record/);
   assert.match(chat, /Council message/);
-  assert.match(chat, /Formal business →/);
+  assert.match(chat, /Council business →/);
 });
 
 
@@ -73,17 +73,19 @@ test("Council is a member tab and opens the persistent Council chat directly", (
 });
 
 
-test("institution council keeps the governance-sized Continuum presentation over Beta chat mechanics", () => {
+test("institution council has a single workspace header and an embedded conversation", () => {
   const chat = read("./chat.jsx");
-  assert.match(chat, /buildInstitutionDiplomacyView/);
-  assert.match(chat, /<InstitutionEmblem institution=\{institution\} size=\{48\} \/>/);
-  assert.match(chat, /<InstitutionFacts view=\{institutionView\} \/>/);
-  assert.match(chat, /Action required/);
-  assert.match(chat, /Review agenda →/);
+  const source=read("./InstitutionsWorkspace.jsx");
+  assert.doesNotMatch(chat,/InstitutionFacts|InstitutionEmblem|Review agenda →/);
+  assert.match(source, /buildInstitutionDiplomacyView/);
+  assert.match(source, /<Emblem institution=\{institution\}/);
+  assert.match(source, /<Facts view=\{selectedView\}/);
+  assert.match(source, /Action required/);
+  assert.match(source, /onClick=\{showAgenda\}>‹ All Council business/);
   assert.match(chat, /Institution record/);
   assert.match(chat, /Council message/);
   assert.doesNotMatch(chat, /Speak instead/);
   assert.match(chat, /runChatActionBatch/);
-  assert.match(chat, /Formal business →/);
+  assert.match(chat, /Council business →/);
   assert.match(chat, /onInstitutionNavigate/);
 });

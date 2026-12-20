@@ -929,6 +929,8 @@ const normalizeMember = (value, world, identityIndex = null) => {
     lastUpdatedDate: clean(value.lastUpdatedDate || value.sinceDate || value.joinedDate),
     sourceEventIds: unique(value.sourceEventIds, 24),
     sourceProposalIds: unique(value.sourceProposalIds, 24),
+    // Public, authored conditions are distinct from the last diplomatic reason.
+    ...(typeof value.conditions === "string" && clean(value.conditions) ? { conditions: clean(value.conditions).slice(0, 600) } : {}),
     note: clean(value.note).slice(0, 600),
   };
 };
@@ -1284,6 +1286,7 @@ export const applyInstitutionMembershipResolution = ({
       lastUpdatedDate: clean(date),
       sourceEventIds: unique(existingMember?.sourceEventIds, 24),
       sourceProposalIds: proposalIds,
+      ...(existingMember?.conditions ? { conditions: existingMember.conditions } : {}),
       note: clean(note) || existingMember?.note || "",
     });
     appendInstitutionMembershipHistory(institution, {
@@ -1442,6 +1445,7 @@ export const applyInstitutionUpdates = ({
         sinceDate: existingMember?.sinceDate || clean(update.sinceDate) || (allowUnboundBaseline ? "" : updateDate),
         lastUpdatedDate: updateDate,
         sourceEventIds: unique([...(existingMember?.sourceEventIds || []), ...sourceEventIds], 24),
+        ...(existingMember?.conditions ? { conditions: existingMember.conditions } : {}),
         note: clean(update.note) || existingMember?.note || "",
       });
     } else if (op === "suspend") {

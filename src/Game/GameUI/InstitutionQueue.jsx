@@ -10,8 +10,8 @@ export default function InstitutionQueue({ topics, world, gameDate, onCouncil, b
   const events = useRuntimeState("events");
   return <section className="ef-institution-queue">
     <header>
-      <strong>Awaiting discussion</strong>
-      <p>{isSharedMultiplayerSession() ? "These topics are waiting for a delegation to speak. No vote is required." : "Opening a topic in Council requests an AI delegation’s opening statement. No vote is required."}</p>
+      <strong className="ia-label">Awaiting discussion</strong>
+      <p>{isSharedMultiplayerSession()?"No vote is required.":"Opening a discussion asks an AI delegation to speak first. No vote is required."}</p>
     </header>
     {topics.map((item, index) => {
       const source = resolveCanonicalInstitutionIssue({world, events, date:gameDate, issueRef:item.issueRef});
@@ -21,7 +21,7 @@ export default function InstitutionQueue({ topics, world, gameDate, onCouncil, b
         </summary>
         {source?.summary && <p>{source.summary}</p>}
         {source?.participants.length > 0 && <p>{source.participants.join(" · ")}</p>}
-        <button type="button" className="oh-ic-text-action" disabled={busy} onClick={()=>onCouncil(item)}>Open Council</button>
+        <button type="button" className="oh-ic-text-action" disabled={busy} onClick={()=>onCouncil(item)}>Open discussion</button>
       </details>;
     })}
   </section>;

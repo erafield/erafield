@@ -23,7 +23,9 @@ test("institution identity, facts and navigation remain outside the council scro
   assert.match(workspace, /data-institution-facts="persistent"/);
   assert.match(workspace, /data-institution-tabs="persistent"/);
   assert.ok(workspace.includes('[["overview", "Overview"], ...(selectedRow.member ? [["council", "Council"]] : [])'));
-  assert.match(workspace, /overflowY: section === "council" \? "hidden" : "auto"/);
+  const css = read("./institutionDetailRedesign.css");
+  assert.match(css, /\.oh-ic-detail-content[^{}]*\{[^}]*overflow-y:auto/);
+  assert.ok(workspace.indexOf('data-institution-tabs="persistent"') < workspace.indexOf("data-institution-content={section}"));
 });
 
 test("only the council message pane auto-scrolls when the conversation grows", () => {
@@ -50,5 +52,6 @@ test("formal action prompts stay pinned above the embedded council pane", () => 
 
   assert.match(workspace, /section === "council" && selectedPendingActions > 0/);
   assert.match(workspace, /Action required/);
-  assert.match(workspace, /Review agenda →/);
+  assert.match(workspace, /onClick=\{showAgenda\}>‹ All Council business/);
+  assert.match(read("./institutionDetailRedesign.css"), /\.ia-floor\s*\{[^}]*position:sticky/);
 });

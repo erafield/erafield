@@ -5,7 +5,7 @@ import { correspondenceFor, MAX_LETTER } from "../../runtime/institutionCorrespo
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import "./institutionOffice.css";
 
-export default function InstitutionOffice({ world, player, institution, onSaved, playerFlag, Emblem }) {
+export default function InstitutionOffice({ world, player, institution, onSaved, playerFlag, onCouncil, Emblem }) {
   const [draft,setDraft] = useState("");
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -14,7 +14,7 @@ export default function InstitutionOffice({ world, player, institution, onSaved,
   const end = useRef(null);
   const rows = correspondenceFor(world,institution.id,player);
   useEffect(() => () => pending.current?.abort(), []);
-  useEffect(() => { end.current?.scrollIntoView({block:"nearest"}); }, [rows?.length, receipt]);
+  useEffect(() => { if(rows?.length||receipt)end.current?.scrollIntoView({block:"nearest"}); }, [rows?.length, receipt]);
   useEffect(() => {
     if (receipt && rows?.length !== receipt.index) setReceipt(null);
   }, [rows?.length, receipt]);
@@ -42,8 +42,11 @@ export default function InstitutionOffice({ world, player, institution, onSaved,
   };
   return <section className="ef-institution-office" aria-label="External correspondence">
     <header>
-      <h3>{institution.shortName || institution.name} diplomatic office</h3>
-      <p>Write to the institution's diplomatic office. Replies are non-binding. Council deliberations stay private.</p>
+      <h2>{institution.shortName || institution.name} diplomatic office</h2>
+      <div className="ia-card ia-stack"><strong>Your message goes to the office, outside the Council.</strong>
+        <p>Replies do not bind the members.</p>
+        {onCouncil&&<button type="button" onClick={onCouncil}>Address member governments instead →</button>}
+      </div>
     </header>
     <div role="log" aria-live="polite">
       {!messages.length && <p>No correspondence yet.</p>}
@@ -55,6 +58,7 @@ export default function InstitutionOffice({ world, player, institution, onSaved,
       <div ref={end} />
     </div>
     <form onSubmit={submit}>
+      <strong>From {player}</strong>
       <textarea aria-label="Diplomatic message" placeholder="Write a diplomatic message…" rows={4}
         maxLength={MAX_LETTER} value={draft} disabled={busy} onChange={e=>setDraft(e.target.value)}/>
       {error && <p role="alert">{error}</p>}

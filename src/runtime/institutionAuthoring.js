@@ -131,6 +131,7 @@ export const validateInstitutionAuthoringDraft = (draft = {}, world = {}) => {
       || (edit.status !== undefined && !INSTITUTION_MEMBER_STATUSES.includes(edit.status))
       || (edit.role !== undefined && !INSTITUTION_MEMBER_ROLES.includes(edit.role))
       || (edit.sinceDate !== undefined && typeof edit.sinceDate !== "string")
+      || (edit.conditions !== undefined && (typeof edit.conditions !== "string" || edit.conditions.length > 600))
       || (edit.note !== undefined && (typeof edit.note !== "string" || edit.note.length > 600))) return "Invalid institution member edit.";
   }
   return "";
@@ -172,7 +173,7 @@ export const upsertScenarioInstitution = (world = {}, draft = {}) => {
     const edit = memberEdits.get(lower(key));
     if (!edit) return member;
     // Only explicit authoring fields may change; preserve provenance and timestamps.
-    for (const field of ["status", "role", "sinceDate", "note"]) {
+    for (const field of ["status", "role", "sinceDate", "note", "conditions"]) {
       if (edit[field] !== undefined) member[field] = edit[field];
     }
     return member;

@@ -1,29 +1,13 @@
-.ef-institution-office {
-  width: min(100%, 47rem);
-  margin: auto;
-  display: grid;
-  gap: .9rem;
-  color: var(--oh-ui-text, #fff);
-  font-size: .9rem;
-  line-height: 1.5;
-}
-.ef-institution-office h3 { margin: 0; font-size: 1.15rem; }
-.ef-institution-office p { margin: .25rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.ef-institution-office header p, .ef-institution-office time, .ef-institution-office small { color: var(--oh-ui-muted, #c0c6c8); }
-.ef-institution-office [role=log] { overflow: auto; max-height: 38vh; }
-.ef-institution-office article {
-  border-top: 1px solid var(--oh-ui-line, #56585d);
-  padding: .8rem 0;
-}
-.ef-institution-office article p { margin-bottom: .85rem; }
-.ef-institution-office strong { color: var(--oh-ui-accent, #efc675); }
-.ef-institution-office time { display: block; font-size: .78rem; margin-bottom: .35rem; }
-.ef-institution-office textarea {
-  width: 100%; padding: .75rem; box-sizing: border-box; resize: vertical;
-  font: inherit; background: var(--oh-ui-bg, #212327); color: inherit;
-  border: 1px solid var(--oh-ui-line, #56585d); border-radius: .35rem;
-}
-.ef-institution-office footer { display: flex; align-items: center; gap: .75rem; justify-content: space-between; }
-.ef-institution-office button { background: var(--oh-ui-accent,#efc675); color: var(--oh-ui-bg,#212327); cursor: pointer; border: 0; border-radius: .35rem; padding: .6rem 1rem; font-weight: 700; }
-.ef-institution-office button:disabled { opacity: .55; cursor: default; }
-.ef-institution-office [role=alert] { color: var(--oh-ui-danger, #ffab9c); }
+.ef-ia .ef-institution-office { display:flex;flex-flow:column;gap:1.25rem;height:100% }
+.ef-institution-office header,.ef-institution-office form { display:grid;gap:1rem }
+.ef-institution-office .ia-card { border-inline-start:3px solid var(--ia-positive) }
+.ef-institution-office .ia-card button { padding:0;background:none;color:var(--ia-gold);border:none }
+.ef-institution-office [role=log] { flex:1;min-height:6rem;overflow:auto;scrollbar-width:thin }
+.ef-institution-office article { padding:1rem 0;border-bottom:1px solid var(--ia-rule) }
+.ef-institution-office time { float:right }
+.ef-ia-correspondent { display:flex;align-items:flex-start;gap:.9rem;margin-block:.6rem }
+.ef-ia-correspondent>div:last-child { min-width:0;flex:1 }
+.ef-ia-correspondent p { margin-block:.45rem }
+.ef-institution-office form footer { display:flex;flex-wrap:wrap;align-items:center;gap:1rem }
+.ef-institution-office footer small { flex:1 1 15rem }
+.ef-institution-office [type=submit] { color:var(--ia-bg);background:var(--ia-gold) }

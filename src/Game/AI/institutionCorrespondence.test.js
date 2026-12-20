@@ -61,6 +61,10 @@ function office(options={}) {
   const game={country:"Russian Federation",round:3,gameDate:day};
   let saved=structuredClone(world), calls=0;
   saved.institutions.byId[eu].note="PRIVATE-CHARTER-NOTE";
+  const life=saved.institutions.byId[eu].charter.lifecycle;
+  life.identity.internal="PRIVATE-UNREVIEWED";
+  life.accession.note="Applicants should consult neighbours.";
+  saved.institutions.byId[eu].members[0].note="PRIVATE-MEMBER-REASON";
   saved.institutions.byId[eu].agendaConsiderations=[{focus:"PRIVATE-FLOOR"}];
   const send=makeOfficeSender({
     library:()=>({activeGameId:"fixture"}), endpoints:{game:"fixture"}, shared:()=>false, guard:()=>{},
@@ -73,7 +77,11 @@ function office(options={}) {
       assert.equal(opts.taskKey,"chatActions");
       const input=history[0].parts[0].text;
       assert.doesNotMatch(input,/PRIVATE-/);
-      assert.equal(JSON.parse(input).record.senderStatus,"non-member");
+      const {record}=JSON.parse(input);
+      assert.equal(record.senderStatus,"non-member");
+      assert.deepEqual(record.office.geographicScope,["Europe"]);
+      assert.ok(record.office.politicalCharacter);
+      assert.equal(record.office.publicMembershipTerms.accession,"Applicants should consult neighbours.");
       return {toolInput:{reply:"We are prepared to discuss transit."}};
     }, ...options,
   });

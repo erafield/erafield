@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import {otherBusiness} from "./institutionPresentation.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { institutionMembershipDisplayLabel } from "./institutionMembershipPresentation.js";
 import { activeInstitutionAgendaCount } from "./institutionCommandBriefing.js";
@@ -34,15 +35,16 @@ const PulseRow = ({ item, Emblem, onOpen }) => <button type="button"
   <span className={"oh-ic-pulse-dot" + (item.status !== "queued" ? " is-live" : "")} aria-hidden="true" />
   <Emblem institution={item} size={38} />
   <span className="oh-ic-pulse-copy"><strong>{item.name}</strong>
-    <span>{item.status === "raised" ? "Council discussion recorded" : item.status === "formal" ? "Formal business recorded" : "Agenda awaiting discussion"} · {item.member ? "Your delegation" : "Public overview only"}</span>
+      <span>{item.status==="raised"?"In discussion":item.status==="formal"?"Proposal under review":"Awaiting discussion"}</span>
   </span>
   <span className="oh-ic-link-arrow" aria-hidden="true">↗</span>
 </button>;
 
-const DeskRow = ({ title, mark, action, subtitle, kind, onClick }) => <button type="button"
-  className={["oh-ic-desk-row", "oh-tap-row", kind === "vote" ? "is-vote" : null].filter(Boolean).join(" ")} onClick={onClick}>
-  {mark || <span aria-hidden="true">◇</span>}
-  <span><strong>{title}</strong><small>{subtitle}</small></span>
+const DeskRow = ({ title, mark, action, subtitle, kind, onClick, summary }) => <button type="button"
+  className={"oh-ic-desk-row"+(kind==="vote"?" is-vote":"")} onClick={onClick}>
+  <span className="ia-row">{mark}<span>{subtitle}</span></span>
+  <strong data-no-translate>{title}</strong>
+  {summary&&<span data-no-translate>{summary}</span>}
   <span className="ef-ia-btn">{action} →</span>
 </button>;
 
@@ -78,17 +80,13 @@ export default function InstitutionCommandCenter({
     return Boolean(row.member && channel && unreadIds.has(String(channel.id)));
   };
   const featured = useMemo(() => {
-    const prioritize = ["european-union", "eu", "nato", "un", "united-nations"];
-    const score = (row) => {
-      const id = clean(row.institution?.id).toLowerCase();
-      const index = prioritize.indexOf(id);
-      return pendingCount(row) * 100 + activeInstitutionAgendaCount(row.institution, gameDate) * 10
-        + (index < 0 ? 0 : prioritize.length - index);
-    };
+    const score = row => pendingCount(row) * 100 + activeInstitutionAgendaCount(row.institution, gameDate) * 10;
     return [...personalRows].sort((a, b) => score(b) - score(a)
       || clean(a.institution?.name).localeCompare(clean(b.institution?.name))).slice(0, 4);
   }, [personalRows, gameDate]);
-  const hasAttention = model.pendingActions > 0;
+  const agenda=otherBusiness(model);
+  const external=model.worldPulse.filter(item=>!item.member);
+  const needs=model.votingAttention.length+model.lifecycleResponses.length;
   const mark = item => {
     const institution = allRows.find(row=>row.institution.id===item.institutionId)?.institution;
     return institution && <Emblem institution={institution} size={44}/>;
@@ -97,7 +95,7 @@ export default function InstitutionCommandCenter({
   return <div className="oh-ic-command" data-institution-command-center="true">
 
     <nav className="oh-ic-nav" aria-label="Institution workspace sections">
-      {[["briefing", "The briefing", null], ["my", "My delegations", model.memberships], ["world", "World directory", allRows.length]]
+      {[["briefing", "Briefing", null], ["my", "My delegations", model.memberships], ["world", "World directory", allRows.length]]
         .map(([key, label, count]) => <button key={key} type="button" className="oh-ic-nav-button oh-tap-row"
           aria-current={view === key ? "page" : undefined} onClick={() => navigate(key)}>
           {label}{count !== null && <span className="oh-ic-nav-count">{count}</span>}
@@ -109,42 +107,35 @@ export default function InstitutionCommandCenter({
       <header className="ef-ia-band" aria-label="Institutional briefing">
         <Label>{playerCountry || "Your government"}</Label>
         <h2>Your briefing</h2>
+        <p>{needs?<>Waiting for you · {needs}</>:"No votes or invitations waiting for you."}</p>
       </header>
       <div className="oh-ic-editorial-grid">
-        <section className="oh-ic-sheet oh-ic-sheet--desk" data-institution-own-activity="true">
-          <div className="oh-ic-sheet-heading"><h3>On your desk</h3>
-            <span className={"oh-ic-status" + (hasAttention ? " is-urgent" : "")}>{hasAttention ? "Action required" : "No urgent actions"}</span></div>
-
+        <section className="oh-ic-sheet oh-ic-sheet--desk" data-institution-own-activity="true" aria-label="On your desk">
           <div className="oh-ic-desk-list" data-institution-vote-attention="true">
-            {model.votingAttention.map((item) => <DeskRow key={item.id} kind="vote" mark={mark(item)} action={item.closedDate?"View result":"Review vote"}
-              title={item.proposalTitle || "Formal vote"} subtitle={(item.institutionName || "Institution")
-                + " · " + (item.deadlineDate ? "Due " + (formatGameDateReadable(item.deadlineDate) || item.deadlineDate)
-                  : item.closedDate ? "Closed " + (formatGameDateReadable(item.closedDate) || item.closedDate) : "Vote recorded")}
-              onClick={() => onOpenVote(item)} />)}
+            {!!model.votingAttention.length&&<h3 className="ia-label">Your vote is needed</h3>}
+            {model.votingAttention.map(item=><DeskRow key={item.id} kind="vote" mark={mark(item)} action="Review vote"
+              title={item.proposalTitle || "Formal vote"} subtitle={item.institutionName}
+              summary={item.summary || (item.deadlineDate?"Due "+formatGameDateReadable(item.deadlineDate):"Your government has not voted yet.")}
+              onClick={()=>onOpenVote(item)}/>)}
+            {!!model.lifecycleResponses.length&&<h3 className="ia-label">Invitations</h3>}
             {model.lifecycleResponses.map((item) => <DeskRow mark={mark(item)} action="Review invitation" key={JSON.stringify([item.institutionId, item.caseId])}
               title={item.kind === "founding-invitation" ? "Founding invitation" : "Membership invitation"}
               subtitle={item.institutionName + " · Your response requested"}
-              onClick={() => onOpenIssue(item.institutionId, "members")} />)}
-            {model.ownAgenda.map((item, index) => <DeskRow mark={mark(item)} action={item.status==="raised"?"Open Council":"View agenda"} key={item.institutionId + ":" + item.issueRef + ":" + index}
-              title={item.status==="raised" ? sourceFor?.(item)?.title || item.focus : item.focus} subtitle={item.institutionName + " · " + (item.status === "raised" ? "Council discussion" : item.status === "formal" ? "Formal matter · " + nameKind(item.proposalStatus) : "Awaiting discussion")}
-              onClick={() => onOpenIssue(item.institutionId, item.destination || "agenda", item.issueRef)} />)}
-            {!model.votingAttention.length && !model.ownAgenda.length && !model.lifecycleResponses.length && <div className="oh-ic-clear-desk">
-              <span className="oh-ic-clear-check" aria-hidden="true">✓</span>
-              <div><strong>No institutional agenda needs your attention right now.</strong>
-                <p>Your government can still open its Councils, introduce proposals and review constitutional records.</p>
-                <button className="oh-ic-text-link oh-tap-row" type="button" onClick={() => navigate("my")}>Go to my Councils →</button>
-              </div>
-            </div>}
+              onClick={() => onOpenIssue(item.institutionId, "members", item.caseId)} />)}
+            {!!agenda.length&&<h3 className="ia-label">In your Councils</h3>}
+            {agenda.map(item=><DeskRow mark={mark(item)} key={JSON.stringify([item.institutionId,item.issueRef,item.status])}
+              action={item.status==="raised"?"Open discussion":item.status==="formal"?"Review proposal":"Review topic"}
+              title={item.status==="raised"?sourceFor?.(item)?.title||item.focus:item.focus}
+              subtitle={item.institutionName+" · "+(item.status==="raised"?"Discussion":item.status==="formal"?nameKind(item.proposalStatus):"Awaiting discussion")}
+              onClick={()=>onOpenIssue(item.institutionId, item.destination || "agenda", item.issueRef)}/>)}
+            {!needs&&!agenda.length&&<button type="button" onClick={()=>navigate("my")}>Go to my Councils →</button>}
           </div>
 
         </section>
         <section className="oh-ic-sheet oh-ic-sheet--pulse" data-institution-world-activity="true">
-          <div className="oh-ic-sheet-heading"><h3>World activity</h3>
-            <span className="oh-ic-status">{model.activeForums} active</span></div>
-          <p className="oh-ic-intro">Public-level activity indicators. Non-member Council messages remain private.</p>
-          <div className="oh-ic-pulse-list">{model.worldPulse.length
-            ? model.worldPulse.map((item) => <PulseRow key={item.id} item={item} Emblem={Emblem} onOpen={onOpenIssue} />)
-            : <div className="oh-ic-pulse-empty">No active institutional agendas recorded.</div>}</div>
+          <h3>World activity</h3>
+          <p>Non-member Council messages remain private.</p>
+          <div className="oh-ic-pulse-list">{external.map(item=><PulseRow key={item.id} item={item} Emblem={Emblem} onOpen={onOpenIssue}/>)}</div>
           <button className="oh-ic-bottom-link oh-tap-row" type="button" onClick={() => navigate("world")}>
             Explore the world directory <span aria-hidden="true">↗</span>
           </button>
@@ -152,8 +143,7 @@ export default function InstitutionCommandCenter({
       </div>
 
       <section className="oh-ic-network" aria-label="Your delegation network">
-        <div className="oh-ic-network-heading"><div><Label>PRESENCE & PARTICIPATION</Label><h3>Your delegation network</h3>
-          <p>Open your institutions for Council conversations, constitutional rules and formal decisions.</p></div>
+        <div className="oh-ic-network-heading"><h3>My delegations</h3>
           <button type="button" className="oh-ic-text-link oh-tap-row" onClick={() => navigate("my")}>All {personalRows.length} delegations →</button></div>
         <div className="oh-ic-tile-grid">{featured.length
           ? featured.map((row) => <DelegationTile key={row.institution.id} row={row} Emblem={Emblem}
@@ -164,11 +154,8 @@ export default function InstitutionCommandCenter({
 
     {view !== "briefing" && <section className="oh-ic-directory" data-institution-directory={view}
       aria-label={view === "my" ? "My delegations" : "World directory"}>
-      <div className="oh-ic-directory-heading"><div><Label>{view === "my" ? "YOUR SEAT AT THE TABLE" : "GLOBAL INSTITUTIONAL REGISTER"}</Label>
-        <h3>{view === "my" ? "Your delegations" : "World directory"}</h3>
-        <p>{view === "my"
-          ? "Membership status, current business and Council access for your government."
-          : "Explore the world's institutions and their public standing. Private Council deliberations remain restricted to members."}</p>
+      <div className="oh-ic-directory-heading"><div>
+        <h2>{view==="my"?"My delegations":"World directory"}</h2>
       </div><span className="oh-ic-results-count"><strong>{displayed.length}</strong><small>showing</small></span></div>
       <div className="oh-ic-directory-controls">
         <label className="oh-ic-search-box"><span aria-hidden="true">⌕</span>

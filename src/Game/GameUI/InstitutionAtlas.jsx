@@ -21,7 +21,7 @@ export function AtlasIcon({name}) {
 }
 
 export default function InstitutionAtlas({children, current, view, playerCountry, gameDate, onClose, flag,
-  home, found, founding, open, rows, allRows, channels, unread, Emblem, busy, council, focused, onFocus}) {
+  attention, home, found, founding, open, rows, allRows, channels, unread, Emblem, busy, council, focused, onFocus}) {
   const [query,setQuery] = useState("");
   const world = view === "world" || (current && !current.member);
   const items = (world ? allRows : rows).filter(({institution:i}) =>
@@ -48,7 +48,7 @@ export default function InstitutionAtlas({children, current, view, playerCountry
     </header>
     <div className="ef-ia-body">
       <aside className="ef-ia-rail" aria-label="Institution directory">
-        <button type="button" aria-current={!selected&&!founding&&view==="briefing"?"page":undefined} disabled={busy} onClick={()=>home("briefing")}><AtlasIcon name="brief"/>Briefing</button>
+        <button type="button" aria-current={!selected&&!founding&&view==="briefing"?"page":undefined} disabled={busy} onClick={()=>home("briefing")}><AtlasIcon name="brief"/>Briefing{attention>0&&<small className="ia-tag">{attention}</small>}</button>
         <button type="button" aria-current={!selected&&!founding&&view==="world"?"page":undefined} disabled={busy} onClick={()=>home("world")}><AtlasIcon name="globe"/>World directory<small>{allRows.length}</small></button>
         <button type="button" className="ef-ia-list-title" disabled={busy} onClick={()=>home(world?"world":"my")}>{world?"World directory":"My delegations"}<small>{world?allRows.length:rows.length}</small></button>
         <label><AtlasIcon name="search"/><input type="search" aria-label="Find an institution" placeholder="Find an institution" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -59,7 +59,7 @@ export default function InstitutionAtlas({children, current, view, playerCountry
             <Emblem institution={row.institution} size={36}/>
             <span><b data-no-translate>{row.institution.name.length>26 && row.institution.shortName || row.institution.name}</b>
             <small>{row.institution.kind?.replaceAll("_"," ")}</small></span>
-            {hasMail(row)&&<i aria-label="Unread"/>}
+          {hasMail(row)?<i aria-label="Unread"/>:row.playerPendingBallotCount>0?<i aria-label="Your vote is needed"/>:null}
           </button>)}
           {!items.length && <p>No institutions match those filters.</p>}
         </div>

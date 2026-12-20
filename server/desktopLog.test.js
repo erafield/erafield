@@ -184,7 +184,7 @@ describe("the Desktop log routes", () => {
   // missing optional asset is an answer; a scenario that is not there is still
   // an error, and still logged.
   test("an asset a scenario does not have is a quiet 404; a scenario that is not there is logged", async () => {
-    const create = await fetch(local("/api/scenarios"), { method: "POST", headers: { "Content-Type": "application/json", ...sameOrigin("127.0.0.1") }, body: JSON.stringify({ id: "missing-asset-qa", name: "Missing asset QA" }) });
+    const create = await fetch(local("/api/scenarios"), { method: "POST", headers: { "Content-Type": "application/json", ...sameOrigin("127.0.0.1") }, body: JSON.stringify({ id: "missing-asset-qa", name: "Missing asset QA", freshGeneratedWorld: true, setActive: false }) });
     assert.equal(create.status, 201);
     const remove = await fetch(local("/api/scenarios/missing-asset-qa/assets/stats"), { method: "DELETE", headers: sameOrigin("127.0.0.1") });
     assert.equal(remove.status, 200);

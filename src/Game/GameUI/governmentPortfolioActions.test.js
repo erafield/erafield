@@ -21,7 +21,9 @@ test("submitted action disclosure renders the exact original text and keeps edit
   assert.match(card, /disabled=\{Boolean\(editBlock\) \|\| editingElsewhere\}/);
   assert.match(card, /onClick=\{onDelete\} disabled=\{locked\}/);
   assert.match(card, /\{normalized.overdue &&/);
-  assert.match(card, /refusal\?\.note/);
+  assert.match(card, /normalized\.overdue && <OverdueNotice refusal=\{refusal\} politicalEvent=\{politicalEvent\}/);
+  const notice = actions.slice(actions.indexOf("export const OverdueNotice ="), actions.indexOf("const ActionItem ="));
+  assert.match(notice, /refusal\?\.note && <div>.*filedFateLabel\(refusal.fate\).*refusal.note/);
   assert.doesNotMatch(card, /pointerEvents:|opacity: showControls/);
 });
 test("goal assessment remains exact and explicitly expandable; progress follows the theme", () => {

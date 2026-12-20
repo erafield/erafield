@@ -133,11 +133,21 @@ Copyright (C) 2026 Open Historia
 Portions of the original project and documentation are also copyright (C) 2026 Nicholas Krol, as identified in the relevant source notices.
 
 
-**Scenarios and assets:** The inherited scenario-sharing format uses [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This does not grant rights to third-party maps, music, images or other material included in or referenced by a scenario. Those materials retain their own licences. Geographic data and redistribution rights require separate review.
+## Scenarios Are Released Under CC BY 4.0
 
-**Music:** The inherited soundtrack is by [Scott Buckley](https://www.scottbuckley.com.au/), released under CC BY 4.0. Track credits, source links and encoding changes are documented in [`public/audio/CREDITS.txt`](public/audio/CREDITS.txt).
+Scenarios posted or shared in any way are released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This does not grant rights to third-party maps, music, images or other material included in or referenced by a scenario. Those materials retain their own licences. Geographic data and redistribution rights require separate review.
 
-**Privacy:** An erafield-specific privacy policy must reflect the actual services and data handling before public game availability. The inherited Open Historia policy is not a description of erafield's current service behaviour.
+## Music
+
+The soundtrack by [Scott Buckley](https://www.scottbuckley.com.au/) includes "Passage Of Time", "Clear Skies", "Frankincense and Myrrh", "Discovery", "Honour Among Thieves", "A Kind Of Hope", "Legionnaire (2022 Remaster)" and "Vanguard", all released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Seven tracks were re-encoded at a lower bitrate to make the game smaller and otherwise unchanged. "A Kind Of Hope" retains the original recording and encoding, with the licence added to its tags. Track credits, source links and encoding changes are documented in [`public/audio/CREDITS.txt`](public/audio/CREDITS.txt).
+
+## Code signing policy
+
+The private erafield beta signs release metadata. The Windows installer is unsigned. The inherited [Open Historia signing guide](docs/code-signing.md) describes that project’s SignPath setup.
+
+## Privacy
+
+An erafield-specific privacy policy must reflect the actual services and data handling before public game availability. The inherited Open Historia policy is not a description of erafield's current service behaviour.
 
 ---
 

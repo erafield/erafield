@@ -22,7 +22,8 @@ import { placeChatPolls } from "./chatPollPlacement.js";
 import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
 import { openDemandOf, placeDemandCards, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { describeChatCutIn, planChatReveal, randomChatRevealPauseMs } from "../AI/chatActions.js";
-import { logForNextStep, startChatReveal } from "./chatReveal.js";
+import "./institutionAtlas.css";
+import { ballotGroups, councilPresentation, councilSteps, logForNextStep, startChatReveal } from "./chatReveal.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { assertNoTurnRunning, isChatGenerationLikely, subscribeChatGeneration } from "../AI/simulationStatus.js";
 import {
@@ -86,6 +87,7 @@ import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import { correspondenceSendKey, localCorrespondenceStorage, readCorrespondenceLayout, remainingUnreadAfterContacts, writeCorrespondenceLayout, readLetterMode, writeLetterMode, composerHeightLimit } from "./correspondencePresentation.js";
 import "./notificationInbox.css";
+import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import CampaignNotice, {noticeCategory} from "./CampaignNotice.jsx";
 import {institutionNotices, messageIdentity, reconcileNotices, markNoticesRead, stackNotice} from "./campaignNotices.js";
 import IntelligenceArchive from "./IntelligenceArchive.jsx";
@@ -935,6 +937,7 @@ const MessageBubble = ({ msg, councilPlayer, onRetry, compact = false, showTime 
             <div data-no-translate="" dir={isPlayer ? "auto" : chatTextDirection()}>
                 {isPlayer ? msg.text : <Markdown className="chat-markdown">{msg.text}</Markdown>}
             </div>
+            <ReactionStrip reactions={msg.reactions} align="left" />
         </div>
     </article>;
     return (
@@ -1016,44 +1019,38 @@ const MessageBubble = ({ msg, councilPlayer, onRetry, compact = false, showTime 
 // `label`: what kind of record it is; none for a line of a thread between two
 // people that nobody speaks (a call to arms from a defender a person plays, a
 // paper another player's government passed: AI/sharedLetters.js sharedNoteOf).
-const InstitutionRecord = ({ msg, label = "Institution record" }) => {
+const InstitutionRecord = ({ msg, group, label = "Institution record" }) => {
     const text = String(msg?.text ?? "").trim();
-    if (!text) return null;
-    return (
-        <div style={{ display: "flex", justifyContent: "center", padding: ".12rem .75rem" }}>
-            <div style={{ maxWidth: "76%", display: "inline-flex", alignItems: "center", gap: ".45rem", border: "1px solid var(--oh-grey-border)", background: "rgba(255,255,255,.035)", borderRadius: 8, padding: ".34rem .58rem", color: "rgba(255,255,255,.58)", fontSize: ".6rem", lineHeight: 1.35 }}>
-                <span aria-hidden="true" style={{ color: "rgba(231,231,234,.72)", fontSize: ".72rem" }}>◇</span>
-                {label && <span style={{ color: "rgba(231,231,234,.72)", fontSize: ".52rem", fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", whiteSpace: "nowrap" }}>{label}</span>}
-                {/* A line between two people may be a whole paper: its paragraphs kept. */}
-                <span data-no-translate={label ? undefined : ""} style={label ? undefined : { fontSize: ".72rem", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{text}</span>
-            </div>
-        </div>
+    if (!text || group?.lines.length === 0) return null;
+    if (group?.lines.length > 1) return (
+        <details className="ef-chamber-record">
+            <summary><strong>{group.lines.length} ballots recorded</strong> <span data-no-translate="">{group.subject}</span></summary>
+            {group.lines.map((line, i) => <div key={line.id ?? i}>{line.text}</div>)}
+        </details>
     );
+    return <div className="ef-chamber-record">
+        {label && <strong>{label}</strong>}
+        <div data-no-translate={label ? undefined : ""}>{text}</div>
+    </div>;
 };
 
 // `label`: "Thinking" while the request is out, "Typing" while a line of the
 // table's turn waits to be said.
 const TypingBubble = ({ speaker, code, hint = "", label = "Thinking" }) => {
     const flagUrl = useCountryFlagUrl({ code, name: speaker });
-    return (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.7rem", color: "rgba(255,255,255,0.4)", marginBottom: "0.25rem" }}><FlagImg url={flagUrl} alt={speaker} size="0.95em" /> {speaker}</span>
-        <div style={{ padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.08)", fontSize: "0.85rem" }}>
-        <ThinkingDots label={label} />
+    return <div className="ef-ia-statement ef-chamber-pending" role="status">
+        <FlagImg fallback url={flagUrl} alt={speaker} width="2.25rem" height="1.45rem" />
+        <div>
+            <header><strong data-no-translate="">{speaker}</strong><ThinkingDots label={label} /></header>
+            {hint && <small>{hint}</small>}
         </div>
-        {hint && <span style={{ fontSize: "0.66rem", color: "rgba(255,255,255,0.32)", marginTop: "0.3rem" }}>{hint}</span>}
-        </div>
-    );
+    </div>;
 };
 
 const GroupThinkingBubble = ({ count = 0 }) => (
-    <div data-diplomacy-group-thinking="true" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-    <span style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.42)", marginBottom: "0.25rem" }}>
-        {count > 1 ? `${count} governments` : "Government"}
-    </span>
-    <div style={{ display: "inline-flex", alignItems: "center", gap: ".55rem", padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.08)", fontSize: "0.78rem", color: "rgba(255,255,255,.58)" }}>
-        <span>Considering the reply</span><ThinkingDots />
-    </div>
+    <div data-diplomacy-group-thinking="true" className="ef-chamber-record" role="status">
+        <strong>{count > 1 ? `${count} governments` : "Government"}</strong>
+        <span>Considering the reply</span> <ThinkingDots />
     </div>
 );
 
@@ -1071,13 +1068,9 @@ const ownReplyProblem = (job) => {
 };
 
 const LifecycleThinkingBubble = ({ count = 0 }) => (
-    <div data-lifecycle-group-thinking="true" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-    <span style={{ fontSize: "0.7rem", color: "rgba(255,255,255,0.42)", marginBottom: "0.25rem" }}>
-        {count > 1 ? `${count} invited governments` : "Invited government"}
-    </span>
-    <div style={{ display: "inline-flex", alignItems: "center", gap: ".55rem", padding: "0.6rem 0.85rem", borderRadius: "12px 12px 12px 4px", backgroundColor: "rgba(255,255,255,0.035)", border: "1px solid var(--oh-grey-border)", fontSize: "0.78rem", color: "rgba(255,255,255,.58)" }}>
-        <span>Considering membership</span><ThinkingDots />
-    </div>
+    <div data-lifecycle-group-thinking="true" className="ef-chamber-record" role="status">
+        <strong>{count > 1 ? `${count} invited governments` : "Invited government"}</strong>
+        <span>Considering membership</span> <ThinkingDots />
     </div>
 );
 
@@ -1458,6 +1451,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // shown — so a line the player cuts in on was never said, and nothing has
     // to be taken back out of the saved thread. `typingNext` is who is typing.
     const revealRef = useRef(null);
+    const mountedThread = useRef(null);
     const [typingNext, setTypingNext] = useState(null);
     // The thread as last rendered, for a line shown seconds after its turn: a
     // vote the player cast in between is kept under it.
@@ -1475,17 +1469,18 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // state. `messagesRef` still follows the shown canonical transcript so a
     // player message sent immediately afterwards continues from exactly what is
     // on screen and never from the pre-debate copy.
+    const stagingCouncil = embeddedInstitution && Boolean(typingNext);
     const canonicalEmbeddedMessages = embeddedInstitution
-        ? withoutUnseenMessages(chat.messages ?? [], unseen)
+        ? councilPresentation(withoutUnseenMessages(chat.messages ?? [], unseen), messages, isLoading || stagingCouncil)
         : null;
     const presentedMessages = embeddedInstitution ? canonicalEmbeddedMessages : messages;
     const presentedMessageCount = presentedMessages.length;
     useEffect(() => {
-        if (isLoading || lifecycleRevealInProgress || revealRef.current) return;
+        if (isLoading || lifecycleRevealInProgress || stagingCouncil || revealRef.current) return;
         const saved = withoutUnseenMessages(chat.messages ?? [], unseen);
         messagesRef.current = saved;
         if (!embeddedInstitution) setMessages(saved);
-    }, [chat.messages, embeddedInstitution, isLoading, lifecycleRevealInProgress, unseen]);
+    }, [chat.messages, embeddedInstitution, isLoading, lifecycleRevealInProgress, stagingCouncil, unseen]);
 
     // DEMANDS, in the one-on-one thread between the player and their own
     // Overlord or Puppet (runtime/demandCheck.js). What the other side is to the
@@ -1882,10 +1877,14 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
         // Leaving the thread is not cutting in: what the table was still to say
         // is said, all at once, into the thread it belongs to.
-        useEffect(() => () => {
-            const reveal = revealRef.current;
-            const rest = reveal?.controller?.stop() ?? [];
-            if (rest.length) addTurnEvents(reveal, rest.flatMap((step) => step.events), { onScreen: false });
+        useEffect(() => {
+            mountedThread.current = chat.id;
+            return () => {
+                mountedThread.current = null;
+                const reveal = revealRef.current;
+                const rest = reveal?.controller?.stop() ?? [];
+                if (rest.length) addTurnEvents(reveal, rest.flatMap((step) => step.events), { onScreen: false });
+            };
             // eslint-disable-next-line react-hooks/exhaustive-deps
         }, [chat.id]);
 
@@ -2077,7 +2076,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 return true;
             }
             setIsLoading(true);
-            if (isInstitutionCouncil) { setCouncilSendError(""); setCouncilRetry(null); }
+            if (isInstitutionCouncil) { setMessages(nextMessages); setCouncilSendError(""); setCouncilRetry(null); }
             // The player's line, with the catch-up it carries and its moment.
             const asked = nextMessages.at(-1);
             // The campaign this turn belongs to: nothing is written after a switch.
@@ -2185,15 +2184,18 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         });
                         messagesRef.current = viewMessagesOf(projected);
                     }
-                    const [first, ...later] = planChatReveal(newEvents);
+                    const plan = planChatReveal(newEvents);
+                    const [first, ...later] = committed && isInstitutionCouncil ? councilSteps(plan) : plan;
                     if (!first) {
                         if (committed) { setMessages(messagesRef.current); return true; }
                         throw new Error("The conversation returned no displayable events.");
                     }
+                    const added = new Set(newEvents.map(event => event.id));
                     const reveal = {
                         chatId: chat.id,
                         campaignId,
-                        events: outcome.events.slice(0, outcome.events.length - newEvents.length),
+                        events: committed ? outcome.events.filter(event => !added.has(event.id))
+                            : outcome.events.slice(0, outcome.events.length - newEvents.length),
                         written: false,
                         committed,
                         controller: null,
@@ -2202,7 +2204,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         logDebugEvent("diplomacy", `Chat #${chat.id}: the campaign changed while the table was answering; nothing was written.`, undefined, { problem: true });
                         return true;
                     }
-                    if (later.length) sayLater(reveal, later);
+                    if (later.length) {
+                        if (mountedThread.current === reveal.chatId) sayLater(reveal, later);
+                        else if (!committed) addTurnEvents(reveal, later.flatMap(step => step.events), { onScreen: false });
+                    }
                 }
                 return true;
             } catch (error) {
@@ -2646,6 +2651,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             ? shownEntries.slice(shownEntries.length - visibleMessageLimit)
             : shownEntries;
         const hiddenMessageCount = shownEntries.length - visibleEntries.length;
+        const ballots = isInstitutional ? ballotGroups(visibleEntries) : null;
         const pollPlacement = placeChatPolls({
             events: chat.events,
             polls: chat.polls,
@@ -2801,7 +2807,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 </div>
             </details>}
             <div ref={messagesScrollRef} className={PRIVATE_BUILD && !embeddedInstitution ? "ef-correspondence-history" : undefined} data-institution-council-scroll={isInstitutionCouncil ? "messages" : undefined} style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "visible", scrollbarWidth: "none", padding: isInstitutionCouncil ? ".75rem" : "1rem 1.15rem", display: "flex", flexDirection: "column", gap: isInstitutionCouncil ? "1rem" : ".86rem" }}>
-            {messages.length === 0 && !isLoading && (
+            {presentedMessageCount === 0 && !isLoading && (
                 <p style={{ fontSize: "0.85rem", color: "rgba(255,255,255,0.35)", fontStyle: "italic", textAlign: "center", marginTop: "2rem" }}>
                 {isInstitutionCouncil ? "The council floor is quiet. Address the institution when you are ready." : isLifecycleConversation ? "The accession table is open." : "Begin the diplomatic conversation."}
                 </p>
@@ -2849,12 +2855,12 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 const groupedWithNext = msg?.role !== "system" && speakerKey === nextKey && dateKey === chatDateKey(next?.time);
                 return (
                     <React.Fragment key={index}>
-                    {showDateSeparator && (!embeddedInstitution || msg.role === "system") && <ChatDateSeparator value={msg.time} />}
+                    {showDateSeparator && ((!PRIVATE_BUILD && !embeddedInstitution) || msg.role === "system") && <ChatDateSeparator value={msg.time} />}
                     {isInstitutional && msg.role !== "error" && (msg.role === "system" || String(msg.speaker || "").toLowerCase() === "system")
-                        ? <InstitutionRecord msg={msg} />
+                        ? <InstitutionRecord msg={msg} group={ballots?.get(index)} />
                         : msg.role === "system" && !String(msg.speaker || "").trim()
                         ? <InstitutionRecord msg={msg} label="" />
-                        : <MessageBubble msg={msg} councilPlayer={embeddedInstitution ? playerCountry : undefined} compact={compact} showTime={!groupedWithNext}
+                        : <MessageBubble msg={msg} councilPlayer={embeddedInstitution || PRIVATE_BUILD ? playerCountry : undefined} compact={compact} showTime={!groupedWithNext}
                             onRetry={msg.retry && !isLoading && index === messages.length - 1 ? () => handleRetry(index) : undefined} />}
                     {(pollPlacement.byMessage.get(String(msg.id ?? "")) ?? []).map(renderPoll)}
                     {(demandsByMessage.get(msg.id) ?? []).map(renderDemandCard)}
@@ -2869,7 +2875,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     ? <GroupThinkingBubble count={countries.length} />
                     : isLoading && typingSpeaker && <TypingBubble speaker={typingSpeaker.name} code={typingSpeaker.code} />}
             {!isLoading && typingNext && (
-                <TypingBubble speaker={typingNext.speaker} code={typingNext.code} label="Typing" hint="Send a message now to cut in: what is still to come will not be said." />
+                <TypingBubble speaker={typingNext.speaker} code={typingNext.code} label="Typing" hint={revealRef.current?.committed ? "Send now to show all remaining replies." : "Send a message now to cut in: what is still to come will not be said."} />
             )}
             {/* A shared game where this device answers for the AI's governments:
                 the reply being written here, or why it stopped, with Retry (the
@@ -5933,7 +5939,7 @@ const Chat = ({ hovered, setHovered, isOpen, institutionsIsOpen, onToggle, onTog
     const notificationPortal = typeof document !== "undefined" && !mainMenuOpen && !anyOpen
         ? ReactDOM.createPortal(
             <div className="ef-dispatch-stack" role="region" aria-label="Notifications" aria-live="polite"
-                style={{"--notice-top":SAFE_TOP,"--notice-right":SAFE_RIGHT,"--notice-left":SAFE_LEFT,
+                style={{"--notice-slide":ADVISOR_SLIDE,"--notice-top":SAFE_TOP,"--notice-right":SAFE_RIGHT,"--notice-left":SAFE_LEFT,
                     "--drawer":isMobile?"0px":"var(--oh-right-drawer-safe-offset, 0px)"}}>
                 {toastItems.slice(isMobile||isTouch?-1:-3).reverse().map(item=>noticeCard(item,true))}
             </div>,document.body)

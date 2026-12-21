@@ -1165,7 +1165,7 @@ export default function InstitutionsWorkspace({ onClose, playerFlag, panelOpen =
           <InstitutionEmpty title="No recorded formal decisions" description={selectedRow.member?"Results appear here when voting closes.":"Only members can read the Council record."}/>}
       </div>}
       {section === "documents" && <div className="oh-ic-documents ia-stack">
-        <MarkdownStyleInjector/>
+        <MarkdownStyleInjector />
         <button type="button" onClick={()=>setSection("charter")}>‹ Charter</button>
         <h2>Documents</h2>
         <div className="oh-ic-document-register">{readableDocs.length ? readableDocs.map((report) => <div className="oh-ic-document-card ia-card ia-stack" key={report.id}><div><strong>{report.title}</strong>{report.dateline && <span>{report.dateline}</span>}</div><div>{report.from ? `From ${report.from} · ` : ""}{report.visibleTo === null ? "published" : report.visibleTo?.some((name) => lower(name) === lower(playerCountry)) ? "held by your government" : "intercepted copy"}</div><Markdown bare className="timeline-markdown">{report.body}</Markdown></div>) : <InstitutionEmpty title="No accessible documents" description="No institution-related documents are currently readable by your government. Delivered and accessible records will appear here." symbol={"\u25a4"} />}

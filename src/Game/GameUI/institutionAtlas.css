@@ -174,3 +174,21 @@
 @media (prefers-reduced-motion: reduce) {
   .ef-ia * { scroll-behavior:auto;transition:none }
 }
+
+/* The chamber and correspondence share the same reading layout. */
+.ef-correspondence-history {
+  --ia-rule:var(--oh-ui-line,#385356);
+  --ia-muted:var(--ef-text-secondary,#b6c7c2);
+}
+.ef-correspondence-history .ef-ia-statement header button { background:none;border:0;cursor:pointer }
+.ef-ia-statement button:not(header button) { opacity:1 }
+.ef-chamber-pending header { align-items:center }
+.ef-chamber-record {
+  flex:none;padding:.6rem 0 .65rem .85rem;border-left:2px solid var(--ia-rule,#385356);
+  color:var(--ia-muted,#b6c7c2);font-size:.82rem;line-height:1.45;overflow-wrap:anywhere;
+}
+.ef-chamber-record strong { color:var(--ia-gold,var(--ef-accent,#d4b46a));margin-right:.5rem;font-size:.79rem }
+.ef-chamber-record summary { cursor:pointer }
+.ef-chamber-record>div { white-space:pre-wrap }
+details.ef-chamber-record>div { margin-top:.4rem;padding-top:.4rem;border-top:1px solid var(--ia-rule,#385356) }
+@media (hover:none) { .ef-ia-statement header button { opacity:1 } }

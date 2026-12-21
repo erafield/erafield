@@ -238,16 +238,17 @@ test("a Gemini skip is asked for as JSON text with this block, and no schema is 
   const source = readFileSync(new URL("./geminiAnswer.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const body = source.slice(source.indexOf("export async function askGeminiAnswer("));
   assert.ok(body.length > 1000, "askGeminiAnswer is in geminiAnswer.js");
-  assert.match(source, /export const geminiAnswersAsText = \(model, \{ watched = false \} = \{\}\) => geminiFunctionCallRefusals\.has\(model\)\s*\n\s*\|\| \(watched && !geminiJsonAnswerRefusals\.has\(model\)\);/);
-  assert.match(body, /let asText = Boolean\(tool\) && geminiAnswersAsText\(model, \{ watched: typeof onToolStream === "function" \}\);/);
-  assert.match(body, /answerFormat \|\|= buildAnswerFormatBlock\(tool\.schema, \{ first: Object\.keys\(tool\.schema\?\.properties \?\? \{\}\)\[0\] \|\| "" \}\);/);
+  assert.ok(source.includes("const key = preferenceKey(model, taskKey);"));
+  assert.ok(source.includes("geminiFunctionCallRefusals.has(key) || (watched && !geminiJsonAnswerRefusals.has(key))"));
+  assert.match(body, /let asText = Boolean\(tool\) && geminiAnswersAsText\(model, \{ taskKey, watched: typeof onToolStream === "function" \}\);/);
+  assert.match(body, /answerFormat \|\|= buildAnswerFormatBlock\(tool\.schema, \{ first: Object\.keys\(tool\.schema\?\.properties \?\? \{\}\)\[0\] \|\| "", statSheet: liveStatSheet\(\) \}\);/);
   assert.match(body, /\.\.\.\(form === "json" \? \{ responseMimeType: "application\/json" \} : \{\}\),/);
   assert.equal(/responseSchema/.test(body), false, "the skip's contract does not fit in one (measured), so none is sent");
   assert.match(body, /\.\.\.\(form === "json" \|\| form === "lookups" \? textAnswerParts\(\) : \[\]\),/, "its own part, after the prompt");
   assert.match(body, /\{ text: answerFormatBlock\(\) \},/);
   assert.match(body, /const declared = form === "call" \? \[tool, \.\.\.lookupDeclarations\] : form === "lookups" \? lookupDeclarations : \[\];/, "and the skip's function is never declared with it");
-  const refusal = body.slice(body.indexOf("if (asText && !functionCallRefused && [400, 422].includes(response.status)"), body.indexOf("// The function call refused as a request"));
-  assert.ok(refusal.length > 100, "the JSON-text form refused: the function call");
+  const refusal = body.slice(body.indexOf("if (asText && !textRequired && !functionCallRefused && [400, 422].includes(response.status)"), body.indexOf("// The function call refused as a request"));
+  assert.ok(refusal.length > 100, "when a declaration fits, the JSON-text form refused: the function call");
   assert.match(refusal, /asText = false;\s*\n\s*textRefused = true;/);
   assert.match(refusal, /attempt -= 1;\s*\n\s*continue;/, "a refusal of the form is asked again at once, and is not one of the attempts");
   // callGemini hands every task to it.
@@ -269,6 +270,6 @@ test("a Gemini function call refused as a request is asked again as JSON text, o
     "only a refusal of the request itself: a key, a model, a spent allowance or a request too big fails the same either way");
   assert.match(refusal, /asText = true;\s*\n\s*functionCallRefused = true;/);
   assert.match(refusal, /attempt -= 1;\s*\n\s*continue;/, "asked again at once, not one of the attempts");
-  assert.match(body, /if \(functionCallRefused\) geminiFunctionCallRefusals\.add\(model\);/, "and so for the rest of the session");
+  assert.ok(body.includes("geminiFunctionCallRefusals.add(key);"), "remember the working form for this model and task");
   assert.match(source, /export const geminiFunctionCallRefusals = new Set\(\);/);
 });

@@ -1516,7 +1516,26 @@ export const removePolityFromInstitutions = (institutionsInput, polityInput, wor
   return institutions;
 };
 
-export const institutionsForPolity = (world, polityInput, { includeSuspended = true, includeDissolved = false, identityIndex: givenIdentityIndex = null } = {}) => {
+// Power refresh asks for every polity in the same fixed membership ledger.
+// Match the single-polity search below: first direct spelling wins, then
+// first alias. Decide status only after choosing the winning entry.
+const indexInstitutionMembers = (members, world, identityIndex) => {
+  const direct = new Map();
+  const aliases = new Map();
+  for (const entry of array(members)) {
+    const token = clean(entry?.polity || entry?.country || entry?.member);
+    if (!token) continue;
+    const key = lower(token);
+    if (!direct.has(key)) direct.set(key, entry);
+    if (typeof entry !== "object") continue;
+    const resolved = lower(canonicalPolity(token, world, identityIndex));
+    if (!aliases.has(resolved)) aliases.set(resolved, entry);
+  }
+  for (const [key, entry] of aliases) if (!direct.has(key)) direct.set(key, entry);
+  return direct;
+};
+
+export const institutionsForPolity = (world, polityInput, { includeSuspended = true, includeDissolved = false, identityIndex: givenIdentityIndex = null, memberIndexes = null } = {}) => {
   const polity = canonicalPolity(polityInput, world, givenIdentityIndex);
   if (!polity) return [];
   const wanted = lower(polity);
@@ -1535,7 +1554,16 @@ export const institutionsForPolity = (world, polityInput, { includeSuspended = t
     if (rawId === "schemaVersion" || rawId === "ledgerVersion") continue;
     if (!rawInstitution || typeof rawInstitution !== "object" || Array.isArray(rawInstitution)) continue;
     if (!includeDissolved && lower(rawInstitution.status || "active") === "dissolved") continue;
-    let member = array(rawInstitution.members).find((entry) => lower(entry?.polity || entry?.country || entry?.member) === wanted);
+    let member;
+    if (memberIndexes && givenIdentityIndex) {
+      if (!memberIndexes.has(rawInstitution)) {
+        memberIndexes.set(rawInstitution, indexInstitutionMembers(rawInstitution.members, world, givenIdentityIndex));
+      }
+      member = memberIndexes.get(rawInstitution).get(wanted);
+      if (!member) continue;
+    } else {
+      member = array(rawInstitution.members).find((entry) => lower(entry?.polity || entry?.country || entry?.member) === wanted);
+    }
     if (!member) {
       const candidates = array(rawInstitution.members).filter((entry) => entry && typeof entry === "object");
       for (const candidate of candidates) {

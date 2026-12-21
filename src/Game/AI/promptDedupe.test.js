@@ -245,3 +245,11 @@ test("a job repeats nothing when what it has is not given earlier, and a prompt 
   assert.equal(collapseRepeatsInsideJob("No job here.", fences), "No job here.");
   assert.equal(collapseRepeatsInsideJob(`${fences.begin} unterminated ${paragraph("x")}`, fences), `${fences.begin} unterminated ${paragraph("x")}`);
 });
+
+test("the history job renders a closed transcript once, including a long exchange", () => {
+  const template = defaultPrompts.tasks.eventConsolidator;
+  const transcript = Array.from({ length: 100 }, (_, i) => "Party " + (i % 2) + ": letter " + i + " " + "x".repeat(500)).join("\n");
+  const rendered = template.replaceAll("${CHATS_TO_CONSOLIDATE}", () => transcript);
+  assert.equal(rendered.split(transcript).length, 2);
+  assert.equal(rendered.split("${EVENTS_TO_CONSOLIDATE}").length, 2);
+});

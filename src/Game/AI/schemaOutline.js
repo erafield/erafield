@@ -109,11 +109,33 @@ const inlineType = (node) => {
   return `any${nullable}`;
 };
 
+// Custom stats have human-readable definitions on the live sheet. Omit
+// only a second copy of the same key's prose. Keep composition constraints,
+// labels, field types, ranges and all validation in their original places.
+const statNote = (sheet, name, note) => {
+  if (!sheet || !note) return note;
+  const key = name + " = ";
+  const at = sheet.indexOf(key);
+  if (at < 0 || ![": ", "; "].includes(sheet.slice(at - 2, at)) || sheet.indexOf(key, at + key.length) !== -1) return note;
+  const row = sheet.slice(at + key.length).split("\n", 1)[0];
+  const end = row.search(/\] [\u2014-] /);
+  if (end < 0 || row.slice(0, end).includes("]; ")) return note;
+  const prose = row.slice(end + 4);
+  const matches = text => prose === text || prose.startsWith(text + "; ");
+  if (matches(note)) return "";
+  const label = row.split(" [", 1)[0];
+  const cut = note.indexOf(" " + label + " - ");
+  if (cut < 0) return note;
+  const prefix = note.slice(0, cut);
+  const tail = note.slice(cut + label.length + 4);
+  return row.startsWith(label + " [" + prefix + "] - ") && matches(tail) ? prefix + " " + label : note;
+};
+
 /**
  * @param schema  a task's output schema (JSON Schema, as gameplaySchemas.js writes them)
  * @returns       the same contract as TypeScript notation, one field per line
  */
-export const renderSchemaOutline = (schema, { indent = "  " } = {}) => {
+export const renderSchemaOutline = (schema, { indent = "  ", statSheet = "" } = {}) => {
   const lines = [];
   const pad = (depth) => indent.repeat(depth);
   const comment = (text) => (text ? `  // ${text}` : "");
@@ -121,7 +143,7 @@ export const renderSchemaOutline = (schema, { indent = "  " } = {}) => {
   // The lines of a value that does not fit on one: an object's fields, a
   // union's shapes, an array's item. `said` holds the field descriptions a
   // union has already given, so its later shapes do not repeat them.
-  const block = (node, depth, { head = "", tail = "", note = "", said = null } = {}) => {
+  const block = (node, depth, { head = "", tail = "", note = "", said = null, customStats = false } = {}) => {
     const branches = nonNullBranches(node);
     const nullable = allowsNull(node) ? " | null" : "";
     if (branches.length === 1) {
@@ -156,13 +178,13 @@ export const renderSchemaOutline = (schema, { indent = "  " } = {}) => {
       const described = oneLine(entry?.description);
       const repeat = said?.has(`${name}\u0000${described}`);
       if (said && described) said.add(`${name}\u0000${described}`);
-      const fieldNote = repeat ? "" : described;
+      const fieldNote = repeat ? "" : customStats ? statNote(statSheet, name, described) : described;
       const inline = inlineType(entry);
       if (inline) {
         const count = typeOf(entry) === "array" ? countWords(entry) : "";
         lines.push(`${pad(depth + 1)}${label}${inline},${comment([fieldNote, count && `(${count})`].filter(Boolean).join(" "))}`.trimEnd());
       } else {
-        block(entry, depth + 1, { head: label, tail: ",", note: fieldNote, said });
+        block(entry, depth + 1, { head: label, tail: ",", note: fieldNote, said, customStats: name === "customStats" });
       }
     }
     lines.push(`${pad(depth)}}${nullable}${tail}`);
@@ -177,7 +199,7 @@ export const renderSchemaOutline = (schema, { indent = "  " } = {}) => {
 // What a model is told about an answer written this way. `first` names the field
 // the answer must open with (a skip's events, so they can be shown as they are
 // written) when the caller needs that said.
-export const buildAnswerFormatBlock = (schema, { first = "" } = {}) => [
+export const buildAnswerFormatBlock = (schema, { first = "", statSheet = "" } = {}) => [
   "[Answer Format]",
   "Answer with ONE JSON object and nothing else: no prose before or after it, no markdown fence. "
     + "It must be strict JSON all the way down: every key in double quotes at every depth, every string in double quotes, no comments, no trailing commas. "
@@ -185,5 +207,5 @@ export const buildAnswerFormatBlock = (schema, { first = "" } = {}) => [
     + "`a | b` lists the only values a field takes. The text after // describes a field and is not part of the answer. "
     + "Use only the fields shown, spelled exactly as shown. "
     + `Write the fields in the order shown${first ? `, "${first}" first, finishing each entry before starting the next` : ""}.`,
-  renderSchemaOutline(schema),
+  renderSchemaOutline(schema, { statSheet }),
 ].join("\n");

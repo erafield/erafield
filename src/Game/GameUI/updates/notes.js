@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-gemini-replies",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "beta",
+    banners: [{
+      title: "Gemini replies and time skips",
+      items: [
+        "If Gemini needs a different answer format for a time skip, your other tasks keep their usual format.",
+        "Changing a sampling setting no longer clears unrelated settings such as the length limit for adviser replies.",
+        "Gemini's thinking summaries stay out of diplomatic replies and event text.",
+        "Time skips spend less time checking elections and diplomatic relations on large maps.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-workshop-downloads",
     kind: "minor",
     date: "2026-12-20",

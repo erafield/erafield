@@ -8,7 +8,8 @@ const LIMIT = Math.PI * 6378137;
 const SCALE = 10 ** EDITOR_REGION_DECIMALS;
 const identical = (a, b) => a[0] === b[0] && a[1] === b[1];
 const transform = (mp, fn) => mp.map(poly => poly.map(ring => ring.map(fn)));
-const saved = mp => transform(mp, p => toLonLat(p).map(v => Math.round(v * SCALE) / SCALE));
+const diskPoint = p => toLonLat(p).map(v => Math.round(v * SCALE) / SCALE);
+const saved = mp => transform(mp, diskPoint);
 const reload = mp => transform(mp, p => fromLonLat(p));
 const fail = message => { throw new Error(message); };
 const invalid = () => fail("Invalid or collapsed outline. Check the nearby regions or try a smaller stroke.");
@@ -129,6 +130,23 @@ function insetCuts(output, footprint, blockers) {
   }));
 }
 
+// Adjacent equal points have no edge. Imported rings may repeat a point and
+// separate drag samples can round to the same coordinate on disk. Compact
+// copies only, keeping every ring and checking all resulting topologies.
+function compactRings(mp, key = p => p) {
+  return mp.map(poly => poly.map(ring => {
+    const points = [];
+    let last;
+    for (const point of ring) {
+      const current = key(point);
+      if (!last || !identical(last, current)) points.push(point);
+      last = current;
+    }
+    if (points.length && identical(key(points[0]), last)) points[points.length-1] = points[0];
+    return points;
+  }));
+}
+
 function safeAfterSaving(output, masks) {
   const disk = saved(output), restored = reload(disk);
   for (const mp of [output, disk, restored]) validate(mp);
@@ -144,6 +162,7 @@ function safeAfterSaving(output, masks) {
 // region can grow, but every existing region is a mask, even ownerless land.
 export function planWater({ points, radius, masks, target = null }) {
   const footprint = waterFootprint(points, radius);
+  masks = masks.map(mp => compactRings(mp));
   const blockers = target ? [...masks, target] : masks;
   let vertices = points.length * 35;
   for (const mp of blockers) {
@@ -153,8 +172,12 @@ export function planWater({ points, radius, masks, target = null }) {
   }
   const added = blockers.length ? clipping.difference(footprint, ...blockers) : footprint;
   if (!added.length) fail("No uncovered space here. Existing regions are protected.");
-  const output = target ? clipping.union(target, added) : added;
-  if (safeAfterSaving(output, masks)) return { added, output };
+  const raw = target ? clipping.union(target, added) : added;
+  // Validate before snapping. A genuine self-intersection is never repaired.
+  validate(raw);
+  const output = compactRings(raw, diskPoint);
+  if (target && clipping.difference(target, output).length) invalid();
+  if (safeAfterSaving(output, masks)) return { added: target ? clipping.difference(output, target) : output, output };
   const retry = insetCuts(output, footprint, blockers);
   if (!safeAfterSaving(retry, masks) || (target && clipping.difference(target, retry).length)) {
     fail("This edge would overlap after saving. Move the stroke slightly or reduce its size.");

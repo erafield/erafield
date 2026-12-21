@@ -106,6 +106,30 @@ const FeatureManager = ({ features, setFeatures, api, selection = [], setSelecti
   const liveFeaturesRef = useRef({ features, selectedSet });
   liveFeaturesRef.current = { features, selectedSet };
 
+  const cityCount = useMemo(() => features.filter(isCityFeature).length, [features]);
+  const clearLayer = async (cities) => {
+    if (confirmingRef.current || importing) return;
+    const count = cities ? cityCount : features.length - cityCount;
+    if (!count) return;
+    const question = cities
+      ? 'Clear all cities and capitals? Other features will stay on the map.'
+      : 'Clear all other map features? Cities and capitals will stay on the map.';
+    confirmingRef.current = true;
+    try {
+      if (!(await confirmDialog(question, { danger: true, confirmLabel: 'Clear layer' }))) return;
+      const latest = liveFeaturesRef.current;
+      if (latest.features !== features || new Set(features.map(f => f.id)).size !== features.length) {
+        setImportNote("The map changed or has duplicate feature IDs. Review the layer before clearing it.", "error");
+        return;
+      }
+      const keep = features.filter(f => isCityFeature(f) !== cities);
+      pushUndoStep(removeRowsStep(features, setFeatures, f => isCityFeature(f) === cities));
+      setSelection?.(keep.filter(f => latest.selectedSet.has(String(f.id))).map(f => f.id));
+      setExpanded(null);
+    } finally {
+      confirmingRef.current = false;
+    }
+  };
   const deleteSelected = async () => {
     if (!selectedCount || confirmingRef.current) return;
     const confirmedIds = new Set(selectedSet);
@@ -223,6 +247,14 @@ const FeatureManager = ({ features, setFeatures, api, selection = [], setSelecti
         { label: "Matching", value: filtered.length.toLocaleString() },
         { label: "Selected", value: selection.length.toLocaleString() },
       ]} />
+      <details style={{ margin: "8px 0", fontSize: 13 }}>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Manage layers</summary>
+        <p>These actions affect the whole layer, even with filters on.</p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <button type="button" disabled={!cityCount || importing} style={pillButton(false)} onClick={() => clearLayer(true)}>Clear cities ({cityCount})</button>
+          <button type="button" disabled={cityCount === features.length || importing} style={pillButton(false)} onClick={() => clearLayer(false)}>Clear other features ({features.length - cityCount})</button>
+        </div>
+      </details>
       <WorkspaceSearch value={query} onChange={(value) => { setQuery(value); setShown(WORKSPACE_PAGE_SIZE); }} placeholder="Find name, type, ID, tags or owner..." />
       <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
         <WorkspaceSelect label="Category" value={category} onChange={(value) => { setCategory(value); setShown(WORKSPACE_PAGE_SIZE); }}

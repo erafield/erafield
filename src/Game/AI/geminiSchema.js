@@ -109,6 +109,19 @@ export function toGeminiSchema(value) {
         converted.type = types[0] ?? "string";
     }
 
+    // Gemini only accepts strings in enum. A fixed integer such as a
+    // project's benefitVersion has an equivalent numeric representation.
+    // Keep incompatible bounds intact so invalid contracts still fail closed.
+    if (converted.type === "integer" && Array.isArray(converted.enum) && converted.enum.length === 1) {
+        const fixed = converted.enum[0];
+        if (Number.isSafeInteger(fixed) && (converted.minimum === undefined || converted.minimum <= fixed)
+            && (converted.maximum === undefined || converted.maximum >= fixed)) {
+            delete converted.enum;
+            converted.minimum = fixed;
+            converted.maximum = fixed;
+        }
+    }
+
     // An array of objects carries its length bounds in words (see above), at
     // every depth: this runs on the way back up, so a nested array has already
     // been converted by the time its parent is looked at.

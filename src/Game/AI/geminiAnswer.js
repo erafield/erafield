@@ -62,11 +62,12 @@ import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politica
 // function calling at all.
 //
 // A model that refuses the text form itself is asked again at once as the
-// function call it always was, and that way for the rest of the session rather
+// function call it always was. Remember the working form for this task rather
 // than paying a refused request per skip.
 //
 // streamAssembly.js still assembles partialArgs if they ever arrive, so the day
 // the field reaches this API, asking for it is the only change.
+import { FOLDED_SKIP_SCHEMA_BUDGET } from "./foldedSkip.js";
 import { toGeminiSchema } from "./geminiSchema.js";
 import { buildAnswerFormatBlock } from "./schemaOutline.js";
 import { readGeminiStreamedResponse } from "./streamAssembly.js";
@@ -80,16 +81,26 @@ export const geminiJsonAnswerRefusals = new Set();
 // 400 "Request contains an invalid argument" before a word is written (a
 // player's log, 2026-11-06: thirty time skips, every one to the canned events),
 // is asked again at once with the contract written into the prompt as JSON text,
-// which has no grammar to outgrow, and that way for the rest of the session. A
+// which has no grammar to outgrow. Other tasks keep their own preferences. A
 // task that also has lookup functions is asked the split way above.
 export const geminiFunctionCallRefusals = new Set();
 
-// Whether a task's answer is asked for as JSON text rather than as a call of its
-// output function: a watched one (its events shown as they are written), unless
-// the model refused that form this session, and every task of a model that
-// refused the call.
-export const geminiAnswersAsText = (model, { watched = false } = {}) => geminiFunctionCallRefusals.has(model)
-    || (watched && !geminiJsonAnswerRefusals.has(model));
+// A large skip can exceed Gemini's grammar limit while a small stats tool
+// on the same model works fine. The planner and sender use the same key.
+const preferenceKey = (model, taskKey) => taskKey ? JSON.stringify([model, taskKey]) : model;
+
+export const geminiAnswersAsText = (model, { watched = false, taskKey = "" } = {}) => {
+    const key = preferenceKey(model, taskKey);
+    return geminiFunctionCallRefusals.has(key) || (watched && !geminiJsonAnswerRefusals.has(key));
+};
+
+// Custom sampling settings must not replace the rest of generationConfig.
+// Explicit per-field values win, including a complete custom thinkingConfig.
+export function geminiRequestSettings(defaults, customParams = {}) {
+    const { generationConfig: overrides, ...rest } = customParams;
+    const generationConfig = { ...defaults, ...overrides };
+    return Object.keys(generationConfig).length ? { ...rest, generationConfig } : rest;
+}
 
 // The form one request takes:
 //   "plain"    no output function: a reply in words;
@@ -107,7 +118,7 @@ export const geminiRequestForm = ({ tool = null, lookupCount = 0, asText = false
 
 export function joinGeminiParts(parts) {
     return (parts ?? [])
-    .map((part) => part?.text ?? "")
+    .map((part) => part?.thought === true ? "" : part?.text ?? "")
     .join("")
     .trim();
 }
@@ -139,6 +150,30 @@ export function parseGeminiJsonAnswer(text) {
     }
 }
 
+// Flash Lite can omit the opening quote of the same description key on
+// every event. Tag only those lines and require a complete JSON document.
+// Count the tags at event level so nested, extra or duplicate keys fail.
+function recoverEventDescriptions(text) {
+    const marker = "__unquotedEventDescription";
+    if (text.includes(marker)) return null;
+    let count = 0;
+    const tagged = text.replace(/(^[ \t]*)description"(?=[ \t]*:[ \t]*")/gm, (_, indent) => {
+        count++;
+        return indent + '"' + marker + '"';
+    });
+    if (!count) return null;
+    const answer = parseGeminiJsonAnswer(tagged);
+    if (!Array.isArray(answer?.events)) return null;
+    for (const event of answer.events) {
+        if (!event || !Object.hasOwn(event, marker)) continue;
+        if (Object.hasOwn(event, "description") || typeof event[marker] !== "string") return null;
+        event.description = event[marker];
+        delete event[marker];
+        count--;
+    }
+    return count === 0 ? answer : null;
+}
+
 // The lookup rules a task's prompt carries (lookupTools.js LOOKUP_DIRECTIVE) say
 // the lookup functions sit beside an output function and the answer is a call
 // of it, in up to three rounds. Asked the split way there is no such function
@@ -164,6 +199,20 @@ export const geminiDeclaredChars = (tools) => (Array.isArray(tools) ? tools : []
     .filter((entry) => entry?.schema)
     .reduce((sum, entry) => sum + JSON.stringify(toGeminiSchema(entry.schema)).length, 0);
 
+// A custom stats sheet can exceed the declaration limit even before
+// project operations are added. Use the existing split transport in that
+// case, including on an unwatched skip. The full schema still validates it.
+export const geminiSkipNeedsText = tool => tool?.name === "submit_jump_result"
+    && geminiDeclaredChars([tool]) > FOLDED_SKIP_SCHEMA_BUDGET;
+
+// In split mode the only functions declared are the lookups. Keep the
+// answer outline under the same planning budget independently, including
+// when a past refusal has lowered it for this payer.
+export const geminiSplitChars = (tool, lookups) => Math.max(
+    geminiDeclaredChars(lookups),
+    buildAnswerFormatBlock(tool.schema, { first: Object.keys(tool.schema?.properties ?? {})[0] || "" }).length,
+);
+
 // One Gemini call's requests: a busy model's retries, a refused form's second
 // asking, and the answer read off the last. `io` is the provider's side:
 //   fetch(url, init), url(stream), retryOrFail(response, attempt), sleep(ms),
@@ -176,6 +225,7 @@ export const geminiDeclaredChars = (tools) => (Array.isArray(tools) ? tools : []
 // attempt or one before it (main.jsx runWithLookups).
 export async function askGeminiAnswer(io, {
     model,
+    taskKey = "",
     systemPrompt,
     history,
     tool = null,
@@ -201,14 +251,42 @@ export async function askGeminiAnswer(io, {
     // The answer as JSON text rather than a function call, so a watched skip's
     // events arrive one at a time (see the top of this file for when, and for
     // what happens when it is refused).
-    let asText = Boolean(tool) && geminiAnswersAsText(model, { watched: typeof onToolStream === "function" });
+    let asText = Boolean(tool) && geminiAnswersAsText(model, { taskKey, watched: typeof onToolStream === "function" });
+    const textRequired = geminiSkipNeedsText(tool);
+    if (textRequired) asText = true;
     let textRefused = false;
     let functionCallRefused = false;
     // Events first: they are what the panel shows as they are written. Built the
     // first time the text form is asked for, which may be after a refused call.
+    // An HTTP 200 can still be an error frame or an incomplete stream.
+    // Remember a switch only after receiving an actual answer or lookup.
+    const accepted = (data, result) => {
+        if ((!functionCallRefused && !textRefused) || data?.error || data?.closedEarly || data?.partialToolJson) return result;
+        const reason = data?.candidates?.[0]?.finishReason;
+        if (reason && reason !== "STOP") return result;
+        const key = preferenceKey(model, taskKey);
+        if (functionCallRefused) {
+            geminiJsonAnswerRefusals.delete(key);
+            geminiFunctionCallRefusals.add(key);
+        } else {
+            geminiFunctionCallRefusals.delete(key);
+            geminiJsonAnswerRefusals.add(key);
+        }
+        return result;
+    };
+    // The planner uses the full outline as an upper bound. Only the sender
+    // knows which sheet actually survived prompt assembly.
+    const liveStatSheet = () => {
+        if (tool.name !== "submit_jump_result" || typeof systemPrompt !== "string") return "";
+        const heading = "[Scenario National Stats Sheet — LIVE]";
+        const start = systemPrompt.indexOf(heading);
+        if (start < 0 || start !== systemPrompt.lastIndexOf(heading)) return "";
+        const end = systemPrompt.indexOf("\n\nFormatting prefixes/suffixes are display metadata only", start);
+        return end < 0 ? "" : systemPrompt.slice(start, end);
+    };
     let answerFormat = "";
     const answerFormatBlock = () => {
-        answerFormat ||= buildAnswerFormatBlock(tool.schema, { first: Object.keys(tool.schema?.properties ?? {})[0] || "" });
+        answerFormat ||= buildAnswerFormatBlock(tool.schema, { first: Object.keys(tool.schema?.properties ?? {})[0] || "", statSheet: liveStatSheet() });
         return answerFormat;
     };
     // What a text-form request adds after the prompt: the note above where the
@@ -257,8 +335,7 @@ export async function askGeminiAnswer(io, {
                     ...(form === "json" || form === "lookups" ? textAnswerParts() : []),
                 ] },
                 contents: geminiContentsFromHistory(history),
-                ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
-                ...customParams,
+                ...geminiRequestSettings(generationConfig, customParams),
                 ...(declared.length ? {
                     tools: [{ functionDeclarations: declared.map(declarationOf) }],
                     toolConfig: { functionCallingConfig: form === "call" ? {
@@ -292,7 +369,7 @@ export async function askGeminiAnswer(io, {
             // call it always was. Not one of the attempts, which are for a busy
             // model; a key, a missing model or a request too large fails the same
             // either way and is not asked twice.
-            if (asText && !functionCallRefused && [400, 422].includes(response.status) && !io.waitingCannotFix(failure) && failure.kind !== "tooBig") {
+            if (asText && !textRequired && !functionCallRefused && [400, 422].includes(response.status) && !io.waitingCannotFix(failure) && failure.kind !== "tooBig") {
                 asText = false;
                 textRefused = true;
                 console.warn("[ai] Gemini refused the skip's JSON-text form; asking again as a function call (its events will arrive together).");
@@ -327,12 +404,6 @@ export async function askGeminiAnswer(io, {
                 failure,
             );
         }
-        // Accepted as a function call straight after being refused as JSON text:
-        // it was the form that was refused, so this model is asked the function
-        // way for the rest of the session.
-        if (textRefused) geminiJsonAnswerRefusals.add(model);
-        if (functionCallRefused) geminiFunctionCallRefusals.add(model);
-
         // Branch on what actually came back, not on what was asked for: an edge
         // or proxy that ignored alt=sse still answers plain JSON, and that must
         // keep working exactly as it did.
@@ -347,18 +418,24 @@ export async function askGeminiAnswer(io, {
             // as raw text, where the task's salvage and the busy-retry both read
             // it. A lookup round that asked questions has them read first.
             const roundCalls = form === "lookups" ? lookupCallsFromGemini(data, tool.name) : [];
-            const jsonInput = form !== "call" && !roundCalls.length && replyText ? parseGeminiJsonAnswer(replyText) : null;
+            const asJson = form !== "call" && !roundCalls.length && replyText;
+            let jsonInput = asJson ? parseGeminiJsonAnswer(replyText) : null;
+            const isJump = taskKey === "jumpForward" || taskKey === "autoJumpForward";
+            if (asJson && !jsonInput && isJump
+                && !data.error && !data.closedEarly && data.candidates?.[0]?.finishReason === "STOP") {
+                jsonInput = recoverEventDescriptions(replyText);
+            }
             // answeredAsText: no function was declared, so a correction asks for
             // the JSON again and not for a call (gameplay.js runJsonTask).
-            if (jsonInput) return { rawText: replyText, toolInput: jsonInput, answeredAsText: true };
+            if (jsonInput) return accepted(data, { rawText: replyText, toolInput: jsonInput, answeredAsText: true });
             const toolInput = form === "call" ? extractGeminiToolInput(data, tool) : null;
-            if (toolInput) return { rawText: replyText, toolInput };
+            if (toolInput) return accepted(data, { rawText: replyText, toolInput });
             // Not the answer but a question: the model called lookup functions.
             // Handed back to callAI, which answers them and asks again.
-            if (roundCalls.length) return { rawText: replyText, toolInput: null, lookupCalls: roundCalls };
+            if (roundCalls.length) return accepted(data, { rawText: replyText, toolInput: null, lookupCalls: roundCalls });
             if (form === "call" && lookupDeclarations.length) {
                 const lookupCalls = lookupCallsFromGemini(data, tool.name);
-                if (lookupCalls.length) return { rawText: replyText, toolInput: null, lookupCalls };
+                if (lookupCalls.length) return accepted(data, { rawText: replyText, toolInput: null, lookupCalls });
             }
             io.failIfClosedEarly(data, replyText);
 
@@ -385,6 +462,14 @@ export async function askGeminiAnswer(io, {
                 logDebugEvent("warn", `[ai] Gemini tool call was cut off mid-argument.`, {
                     partialChars: data.partialToolJson.length,
                 }, { verbose: true });
+            }
+            // A 503 may arrive in the stream after Gemini starts the first event.
+            // No closed object means there is no event for gameplay to salvage.
+            // Use the task's existing busy pause and budget, not a quick retry
+            // here. Leave complete events and broken trailing fields to salvage.
+            if (asJson && isJump && isBusyErrorPayload(streamedError)
+                && replyText.trimStart().startsWith("{") && !replyText.includes("}")) {
+                throw toolStreamRefusalError("Gemini", streamedError, retriedAfterOverload);
             }
             // Still refusing: say so, rather than hand back an empty "answer".
             if (!replyText && streamedError) throw toolStreamRefusalError("Gemini", streamedError, retriedAfterOverload);

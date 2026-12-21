@@ -208,7 +208,8 @@ test("the live records go into the template, and the request ends on the writing
   // writing reminder. It must not move live records out of the cached template
   // or append text after the last reminder in any ordinary/auto time skip.
   assert.match(gameplaySource, /buildScriptedEventsInstruction\(scriptedBeats, \{ language: scriptedLanguage \}\),\s*buildScriptedImpactsInstruction\(scriptedBeats\),\s*scriptedPoliticalInstruction,\s*institutionalAgendaJumpDirective\(agendaForSegment\),\s*agendaForSegment && councilDecisionPolitics\?\.text/);
-  assert.match(gameplaySource, /councilDecisionPolitics\.text[\s\S]*?\s*: "",\s*WRITING_REMINDER\]/);
+  assert.match(gameplaySource, /councilDecisionPolitics\.text[\s\S]*?\s*: "",\s*eventWritingReminder\(WRITING_REMINDER, eventRange\)\]/);
+  assert.match(gameplaySource, /const eventRange = readEventRange\(ledgerWorld\?\.simulationRules\)/);
   assert.match(gameplaySource, /maxActors: 6, perActorMaxChars: 900, maxTotalChars: 6000,/);
   assert.match(gameplaySource, /Each capsule is private to its OWN government\. Do not reveal confidential political data/);
   for (const gone of ["[Native World Director — authoritative", "[Diplomatic Consequence Bridge]", "[Actions You Can Take]", "[Counterfactual Knowledge Boundary"]) {

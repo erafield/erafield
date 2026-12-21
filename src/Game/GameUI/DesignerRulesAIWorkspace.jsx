@@ -10,6 +10,7 @@ import {saveTextToDisk} from "../../runtime/saveFile.js";
 import {acceptFor} from "../../runtime/fileAccept.js";
 import {uiString} from "../../runtime/translator.js";
 import {documentOutline} from "../../runtime/documentOutline.js";
+import {readEventRange,setEventRange,validEventRange} from "../AI/eventLength.js";
 import "./designerRulesAI.css";
 
 const RULES={key:"simulationRules",label:"Simulation Rules",description:"Scenario-wide instructions for how this world should develop."};
@@ -19,6 +20,29 @@ const bucket=(tree,section)=>section.type==="root"?tree?.[section.key]??{}:tree?
 const segmentsFor=section=>section===RULES?[RULE_SEGMENT]:guidanceSegmentsFor(section.key);
 const buttonClass="oh-ad-back";
 const EMPTY_PACK=Object.freeze({});
+function EventLengthControl({rules,disabled,update}) {
+ const range=readEventRange(rules);
+ const [low,setLow]=useState(String(range?.min??""));
+ const [high,setHigh]=useState(String(range?.max??""));
+ const min=Number(low),max=Number(high);
+ const valid=validEventRange(min,max);
+ const changed=low!==String(range?.min??"")||high!==String(range?.max??"");
+ return <section className="oh-world-tools oh-event-length">
+  <strong>Event length</strong>
+  {range?.conflict ? <p role="alert">Check Simulation Rules for duplicate or reversed event word ranges.</p> : <>
+   <p>Set a word target for each time skip article. A shorter or longer article will still appear.</p>
+   <div className="oh-event-length-fields">
+    <label className="oh-ad-field"><span>Minimum words</span><input type="number" min="1" step="1" value={low} disabled={disabled} onChange={event=>setLow(event.target.value)}/></label>
+    <label className="oh-ad-field"><span>Maximum words</span><input type="number" min="1" step="1" value={high} disabled={disabled} onChange={event=>setHigh(event.target.value)}/></label>
+   </div>
+   {changed&&!valid&&<p role="alert">Use positive whole numbers. The maximum must be at least the minimum.</p>}
+   <div className="oh-rules-actions">
+    <button type="button" className={buttonClass} disabled={disabled||!valid||!changed} onClick={()=>update(setEventRange(rules,{min,max}))}>Set range</button>
+    <button type="button" className={buttonClass} disabled={disabled||(!range&&!changed)} onClick={()=>{setLow("");setHigh("");if(range)update(setEventRange(rules,null));}}>Clear range</button>
+   </div>
+  </>}
+ </section>;
+}
 function WritingAssistant({form,scenarioId,section,segment,value,englishDefault,busy,onApply}){
  const [mode,setMode]=useState("improve"),[intent,setIntent]=useState(""),[running,setRunning]=useState(false),[proposal,setProposal]=useState(null),[error,setError]=useState("");
  const controller=useRef(null);
@@ -137,6 +161,7 @@ export default function DesignerRulesAIWorkspace({form,details,onChange,busy,foc
   }catch(e){setTransfer({error:true,text:e.message});}
  };
  const disabled=busy||transferring;
+ const range=section===RULES?readEventRange(current):null;
  return <div className="oh-rules-layout oh-rules">
    <aside className="oh-start-roster oh-rules-directory">
     <header><strong>Guidance</strong></header>
@@ -153,6 +178,7 @@ export default function DesignerRulesAIWorkspace({form,details,onChange,busy,foc
      {section!==RULES&&<div className="oh-rules-actions oh-rules-reset"><button type="button" className={buttonClass} disabled={disabled||typeof edits[segment.id]!=="string"} onClick={()=>update(null)}>Reset to default</button><button type="button" className={buttonClass} disabled={disabled||!segments.some(s=>typeof edits[s.id]==="string")} onClick={()=>onChange("prompts",patchPromptGuidance(pack,section,null,null))}>Reset every passage in this section</button></div>}
     </>}/>
    <aside className="oh-context-inspector oh-rules-inspector">
+    {section===RULES&&<EventLengthControl key={scenarioId+":"+range?.min+":"+range?.max+":"+range?.conflict} rules={current} disabled={disabled} update={update}/>}
     <WritingAssistant key={scenarioId+":"+section.key+":"+segment.id} form={form} scenarioId={scenarioId} section={section} segment={segment} value={current} englishDefault={english[segment.id]??""} busy={disabled} onApply={value=>update(value,{discrete:true})}/>
     <section className="oh-world-tools oh-rules-contract"><strong>Application-owned contracts</strong><p>Only author guidance is editable. Technical prompts, output schemas and map rules stay current with the app. Each editable passage has its existing native character limit.</p><label><input type="checkbox" checked={bypass} disabled={disabled} onChange={e=>onChange("prompts",{...pack,bypassLengthLimit:e.target.checked})}/><span><strong>Bypass prompt length limit</strong><small>Passages can be any length. Players are warned when they start a game that it will use a lot more tokens.</small></span></label></section>
     <section className="oh-world-tools"><strong>Prompt pack</strong><p>Import or export editable guidance only. The scenario-wide Simulation Rules are saved with the world, not in this pack.</p><button type="button" className={buttonClass} disabled={disabled||over.length>0} onClick={exportPack}>Export all prompts</button><button type="button" className={buttonClass} disabled={disabled} onClick={()=>file.current?.click()}>Import all prompts</button><input ref={file} type="file" hidden accept={acceptFor(".json,application/json")} onChange={importPack}/>

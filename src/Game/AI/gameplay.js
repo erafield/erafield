@@ -17,7 +17,7 @@ import { captureTreasuryOpeningReview,captureTreasuryBudgetReview } from "../../
 import { projectFinancePrompt } from "../../runtime/projectFinanceWorld.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { PUBLICATION_SOURCE, publicStatementContext, nextPublicStatementCursor } from "../../runtime/publicCommunications.js";
-import { callAI, geminiDeclaresTaskFunction, providerSupportsBatch, restoreAIBatch, retrieveAIBatch, sendDiplomaticMessageOnceOff, submitAIBatch } from "./main.jsx";
+import { callAI, geminiDeclaresTaskFunction, preferredGeminiTaskModel, providerSupportsBatch, restoreAIBatch, retrieveAIBatch, sendDiplomaticMessageOnceOff, submitAIBatch } from "./main.jsx";
 import { forgetBatch, readStoredBatches, rememberBatch } from "./batchRegistry.js";
 import { jumpDayStep, jumpTargetDate } from "../../runtime/jumpDates.js";
 import { clampTimelineDates, validatePregameEvents, validateTimelineDates } from "./timelineDates.js";
@@ -36,7 +36,7 @@ import {
 } from "../../runtime/scenarioPrehistory.js";
 import { collectFoundedPolities, foundingPolityChange } from "../../runtime/polityFounding.js";
 import { describeBasisAction, describeUnknownBasis, sameRegionChange, screenTerritoryBasis } from "../../runtime/territoryBasis.js";
-import { GROUP_OP_KINDS, PLAYER_GROUP_JUMP_RULE, describeGroupsForPrompt, describePlayerGroupForPrompt, findGroupKey, groupOpKind, normalizeGroupOp, withoutGroupOpsLines } from "../../runtime/groups.js";
+import { GROUP_OP_KINDS, PLAYER_GROUP_JUMP_RULE, describeGroupsForPrompt, describePlayerGroupForPrompt, findGroupKey, groupOpKind, normalizeGroupOp, playerGroupKey, withoutGroupOpsLines } from "../../runtime/groups.js";
 import { effectiveCityPopulation } from "../../runtime/cityPopulation.js";
 import { hostingSharedGame, humanCountriesOf, humanCountriesWith, orderOwner } from "../../runtime/humanPolities.js";
 import { hostReadsFigures, writeInHostOrder } from "../../runtime/sharedReadings.js";
@@ -200,6 +200,7 @@ import {
   planJumpSegments,
   segmentEventRange,
 } from "./jumpSegments.js";
+import { readEventRange, eventWritingReminder, checkEventLengths } from "./eventLength.js";
 import { collapseRepeatedWorldContext, collapseRepeatsInsideJob, templateAlreadySays } from "./promptDedupe.js";
 import {
   PROJECT_EFFECTS_RULE,
@@ -415,7 +416,7 @@ import {
   ridersThatWaited,
   withoutBoardOps,
 } from "./foldedSkip.js";
-import { geminiDeclaredChars } from "./geminiAnswer.js";
+import { geminiDeclaredChars, geminiSkipNeedsText, geminiSplitChars } from "./geminiAnswer.js";
 import { buildIdleConversationBrief, idleThreadChangedSince } from "../../runtime/idleConversationContext.js";
 import { chooseIdleDiplomacyActor, buildIdleActorBundle, idleActorMatches } from "./idleDiplomaticKnowledge.js";
 import { groupReplyLengthDirective } from "./diplomaticReplyLength.js";
@@ -431,6 +432,7 @@ import {
   formatDateReadable,
   joinPolityNames,
   promptRegionNamer,
+  regionNamerForNormalizedWorld,
   refreshPromptReference,
   resolveHelperValues,
 } from "./promptContext.js";
@@ -500,6 +502,8 @@ import {
   dissolutionHeir,
   normalizeGameData,
   normalizeWorldState,
+  normalizeSimulationHistory,
+  activeSceneOf,
   readActionsState,
   readAdvisorMessages,
   readChatsState,
@@ -1595,7 +1599,7 @@ const buildGroupsContext = async (worldLike, { regionCatalog = null, inView = nu
   if (!count) return "";
   const catalog = regionCatalog ?? await loadRegionCatalog().catch(() => []);
   return describeGroupsForPrompt(world, {
-    regionName: await promptRegionNamer(world, catalog),
+    regionName: await regionNamerForNormalizedWorld(world, catalog),
     // Each group's relations and deals in force (groupDealTalk.js).
     standingOf: (name) => describeGroupStanding(world, name),
     maxRegions: Math.max(12, Math.floor(GROUP_REGIONS_IN_PROMPT / count)),
@@ -1606,10 +1610,10 @@ const buildGroupsContext = async (worldLike, { regionCatalog = null, inView = nu
 // When the player leads a group rather than a country (runtime/groups.js
 // playerGroupKey): what it is, where it holds. Empty for a country.
 const buildPlayerGroupContext = async (worldLike, playerName, { regionCatalog = null } = {}) => {
-  if (!worldLike?.groups || !normalizeString(playerName)) return "";
+  if (!playerGroupKey(worldLike, playerName)) return "";
   const world = normalizeWorldState(worldLike);
   const catalog = regionCatalog ?? await loadRegionCatalog().catch(() => []);
-  return describePlayerGroupForPrompt(world, playerName, { regionName: await promptRegionNamer(world, catalog) });
+  return describePlayerGroupForPrompt(world, playerName, { regionName: await regionNamerForNormalizedWorld(world, catalog) });
 };
 
 const buildGameMasterStorylineContext = (worldLike) => {
@@ -1716,7 +1720,10 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   const leanLookups = lookups && (spending ? spending.unlimited === true : unlimitedRequests());
   // Background work hands in nextTask: nobody is waiting on it, and the map may be moving.
   const pause = options?.pause;
-  const variables = await buildPromptContext(bundle, { ...options, lookups, leanLookups, requiredKeys, taskKey });
+  const variables = await buildPromptContext(bundle, {
+    ...options, lookups, leanLookups, requiredKeys, taskKey,
+    transcriptInTemplate: demand?.templateVariableKeys.includes("chatHistoryLong") ?? false,
+  });
   if (bundle.world?.customStatGrowthRules?.length) variables.customStatGrowthRules = bundle.world.customStatGrowthRules;
   await nextTask();
   // The diplomatic slice is bounded to the player plus, for a chat task, the
@@ -5675,7 +5682,7 @@ const historyConsolidationVariables = async (bundle, events, chats, actions = []
       limit: actions.length || 1,
     }),
     chatsToConsolidate: buildDetailedChatHistoryText(chats, { limit: chats.length || 1, messageLimit: 100 }),
-    eventsToConsolidate: buildEventHistoryText(events, { limit: events.length || 1, regionName: await promptRegionNamer(bundle.world) }),
+    eventsToConsolidate: buildEventHistoryText(events, { limit: events.length || 1, regionName: events.length ? await promptRegionNamer(bundle.world) : null }),
   })),
   historyDocumentContext: buildHistoryDocumentDirective(bundle.world, { span: yearSpanOf(events) }),
 });
@@ -7492,6 +7499,9 @@ const resolveRegionControlOps = async (containers, world, { exactRegionIdsOnly =
     renderedRegions,
   });
 
+  // Many events share a transfer pass. Only a group release needs the
+  // normalized holdings, and this loop writes to the events alone.
+  let worldGroups;
   for (let index = 0; index < containers.length; index += 1) {
     const targetImpacts = containers[index]?.impacts;
     if (!targetImpacts || typeof targetImpacts !== "object") continue;
@@ -7504,8 +7514,8 @@ const resolveRegionControlOps = async (containers, world, { exactRegionIdsOnly =
 
     // A town a government took back from a side the map does not show
     // (resolveRegionTransfers): the group holding it there, if one is, lets it go.
-    const worldGroups = normalizeWorldState(world);
     for (const { regionId, group } of normalizeArray(proxyContainers[index]?.impacts?.__groupReleases)) {
+      worldGroups ??= normalizeWorldState(world);
       const holding = normalizeString(worldGroups.groupAreas?.[regionId])
         || Object.keys(worldGroups.groups ?? {}).find((name) => name.toLowerCase() === normalizeString(group).toLowerCase())
         || "";
@@ -7679,10 +7689,11 @@ const validateChatOpener = (chatLike, path) => {
 // nearest land formations march in, and with too few near it is not taken
 // (storyMarch.js, where the rule is told in full). The map is read here.
 const marchCapturersIn = async (containers, world, { receipt = null, renderedRegions = null, lookupContext = null } = {}) => {
-  const worldState = normalizeWorldState(world);
   const asks = normalizeArray(containers).some(({ impacts }) => normalizeArray(impacts?.regionControlOps)
     .some((op) => normalizeString(op?.op).toLowerCase() === "control" && op?.wholeCountry !== true && normalizeString(op?.regionId) && normalizeString(op?.toCode)));
-  if (!asks || !normalizeArray(worldState.units).length) return 0;
+  if (!asks) return 0;
+  const worldState = normalizeWorldState(world);
+  if (!normalizeArray(worldState.units).length) return 0;
   let context;
   try {
     context = await (lookupContext ?? lazyLookupContext({ world }, { renderedRegions }))();
@@ -9807,7 +9818,7 @@ const applySimulationResult = async ({
           storylineIds: [...new Set(normalizeArray(storylineUpdates).map((entry) => normalizeString(entry?.id)).filter(Boolean))],
           toDate: nextGame.gameDate,
         },
-        ...normalizeWorldState(baseWorld).simulationHistory,
+        ...normalizeSimulationHistory(baseWorld?.simulationHistory),
       ].slice(0, 12),
     },
   });
@@ -14183,7 +14194,7 @@ export const gatherIntelligence = async (target, { signal, requestKind, campaign
 // spycraft.js interceptTableOf), opened with that service's own seal
 // (spySeal.js sealOf). A player's view holds its own as the game country's.
 export const readOpenedIntercepts = async ({ owner = "", gameCountry = "" } = {}) => {
-  const world = normalizeWorldState(await readWorldState({ force: false }));
+  const world = await readWorldState({ force: false });
   const intercepts = normalizeIntercepts(interceptTableOf(await readInterceptsState({ force: false }), owner, { gameCountry }));
   const seal = sealOf(world, owner, { gameCountry });
   if (!isSeal(seal)) return intercepts;
@@ -17682,7 +17693,7 @@ const makeTableTreaties = async (raw, { governments = [], date = "", round = 0, 
 
 // A scene the player is in the middle of. A scene a time skip proposed before
 // skips stopped proposing them is not one: the player never saw it.
-const hasSceneInProgress = (world) => isSceneInProgress(normalizeWorldState(world ?? {}).activeInteractive);
+const hasSceneInProgress = (world) => isSceneInProgress(activeSceneOf(world));
 
 // Set the scene aside: it ends with nothing written. No request.
 export const setAsideActiveInteractive = async () => {
@@ -17852,7 +17863,7 @@ const sceneMapConsequences = async ({ bundle, outcome, generation, mapChanged = 
   // Approximate placements are told to the model like a jump's. The last jump's
   // notes are carried over, because only the newest entry in the history keeps
   // its notes; the receipt is written only when this Scene added one.
-  const previous = normalizeArray(normalizeWorldState(bundle.world).simulationHistory)[0]?.receipt;
+  const previous = normalizeSimulationHistory(bundle.world?.simulationHistory)[0]?.receipt;
   const receipt = createApplicationReceipt();
   for (const note of normalizeArray(previous?.notes)) noteReceipt(receipt, note?.kind, note?.text);
   const carried = receipt.notes.length;
@@ -17899,7 +17910,7 @@ export const endActiveInteractive = async () => {
   try {
     const bundle = await readGameStateBundle({ force: true });
     assertCampaignUnchanged(campaignId, activeCampaignId());
-    const interactive = normalizeWorldState(bundle.world).activeInteractive;
+    const interactive = activeSceneOf(bundle.world);
     if (!interactive) throw new Error("No scene is in progress.");
     if (!normalizeArray(interactive.history).length) {
       await mutateWorldState((world) => ({ ...world, activeInteractive: null }));
@@ -18459,7 +18470,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         perceptions: 3, relations: 2, agreements: 2, wars: 2, institutions: 6,
       },
     }) : null;
-  const lastTurnReceipt = renderLastTurnReceipt(normalizeWorldState(bundle.world).simulationHistory);
+  const lastTurnReceipt = renderLastTurnReceipt(normalizeSimulationHistory(bundle.world?.simulationHistory));
   // The player's focus for this Game (playerFocus.js): what counts as a Player
   // event, gathered once, and per segment what the player has going on.
   const focusContext = await readPlayerFocusContext(bundle);
@@ -18664,6 +18675,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // it (ledgers and storylines) plus the events generated so far, and
       // returns the attention/exploration analysis this segment is validated
       // against and the live context the model is shown. CPU only, in a worker.
+      const eventRange = readEventRange(ledgerWorld?.simulationRules);
       const segmentBundle = {
         actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
         chats: bundle.chats,
@@ -18808,10 +18820,23 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           measure: (tools) => skipDeclaredChars(agendaTool(foldJumpTool(baseTool, baselineFit.riders)), tools),
         });
         const declaredBeside = declaresLookupsBeside ? normalizeArray(segmentLookups?.tools) : [];
-        const fit = fitSkipRiders({
+        let fit = fitSkipRiders({
           ...fitOptions,
           sizeOf: (carried) => skipDeclaredChars(agendaTool(foldJumpTool(baseTool, carried)), declaredBeside),
         });
+        // If even the bare output cannot be declared, this device's
+        // Gemini transport must use JSON. Weigh the outline and lookup
+        // declarations separately. Never infer a remote payer's route.
+        if (!fit.fits && spending.declares == null && preferredGeminiTaskModel(skipTaskKey)
+            && geminiSkipNeedsText(agendaTool(baseTool))) {
+          segmentLookups = selectPoliticalLookupSet(baseSegmentLookups, richSegmentLookups, {
+            ceiling: foldedSkipCeiling, measure: geminiDeclaredChars,
+          });
+          fit = fitSkipRiders({
+            ...fitOptions,
+            sizeOf: carried => geminiSplitChars(agendaTool(foldJumpTool(baseTool, carried)), segmentLookups?.tools),
+          });
+        }
         riders = fit.riders;
         state.foldedChars = fit.chars;
         if (isFinalSegment) {
@@ -18913,7 +18938,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               + councilDecisionPolitics.text
               + "\nEach capsule is private to its OWN government. Do not reveal confidential political data to other Council members or narrate it publicly."
             : "",
-          WRITING_REMINDER].filter(Boolean).join("\n\n"),
+          eventWritingReminder(WRITING_REMINDER, eventRange)].filter(Boolean).join("\n\n"),
         validatePayload: withReceiptDraft(async (candidate, { attempt = 1, finalAttempt } = {}, draft) => {
           // Shape-of-story problems (event count, stray dates) are STRICT while a
           // retry remains — the model gets the exact error and usually fixes its
@@ -19418,6 +19443,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         worldInitiative.analysis?.attentionStorylines,
       );
       state.ledgerWorld = nextLedgerWorld;
+      const lengths = checkEventLengths(normalizeArray(payload?.events), eventRange);
+      if (lengths) logDebugEvent("turn", "Time skip event descriptions measured against the scenario word range.",
+        { segmentIndex, ...lengths }, { verbose: !lengths.outside, problem: Boolean(lengths.outside) });
       state.generatedSoFar.push(...normalizeArray(payload?.events));
       // The segment is in: its raw preview gives way to the events actually taken.
       showEvents?.([]);

@@ -163,16 +163,23 @@ export const parseDiplomaticEnvelope = (raw, identity = {}) => {
   return { reply: text, reaction, memorySummary, peace, treaty };
 };
 
-// The newest durable memory a saved transcript carries, with the game date of
-// the message that carried it.
-export const latestSavedDiplomaticMemory = (savedMessages) => {
+// Replies may repeat the last summary verbatim. Keep the date and source
+// of the current version, stopping at the first different summary.
+export const diplomaticMemorySource = (savedMessages) => {
   const source = Array.isArray(savedMessages) ? savedMessages : [];
+  let memory = null;
   for (let index = source.length - 1; index >= 0; index -= 1) {
     const summary = clean(source[index]?.memorySummary);
     if (!summary) continue;
-    return { summary, time: clean(source[index]?.time) };
+    if (memory && summary !== memory.summary) break;
+    memory = { summary, time: clean(source[index]?.time), index };
   }
-  return null;
+  return memory;
+};
+
+export const latestSavedDiplomaticMemory = (savedMessages) => {
+  const memory = diplomaticMemorySource(savedMessages);
+  return memory && { summary: memory.summary, time: memory.time };
 };
 
 // One transcript line for the model: WHEN and WHO, so a promise made a year

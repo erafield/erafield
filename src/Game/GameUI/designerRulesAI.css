@@ -53,3 +53,7 @@
 @media(max-width:1250px){.oh-ad-shell[data-context-focus] .oh-rules-layout{grid-template-rows:minmax(420px,1fr)}}
 @media(max-width:850px){.oh-rules-directory{height:auto;max-height:none;min-height:0}.oh-rules-outline-host{flex:0 1 auto}.oh-rules-outline-host .oh-document-outline nav{max-height:9rem}}
 @media(max-width:650px){.oh-rules .oh-context-writer{padding:.8rem}.oh-rules-reset button{font-size:.7rem}}
+
+.oh-event-length-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.6rem;margin:.75rem 0}
+.oh-event-length-fields label,.oh-event-length-fields input{min-width:0;width:100%;box-sizing:border-box}
+.oh-event-length .oh-rules-actions button{white-space:normal;overflow-wrap:anywhere}

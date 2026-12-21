@@ -4030,6 +4030,14 @@ const normalizeConsolidatedHistory = (value) => normalizeArray(value)
   })
   .filter(Boolean);
 
+// Prompt builders that only read history need the same canonical fields
+// as a full load, without rebuilding every government and region owner.
+export const normalizeHistoryState = (world) => ({
+  consolidatedHistory: normalizeConsolidatedHistory(world?.consolidatedHistory),
+  historyDocument: normalizeHistoryDocument(world?.historyDocument),
+  canonFacts: normalizeCanonFacts(world?.canonFacts),
+});
+
 // ---- Canonical war and diplomacy ledgers ------------------------------------
 // The shapes the war ledger (AI/nativeWarLedger.js) and the diplomatic director
 // (AI/nativeDiplomaticDirector.js) persist. Normalised here, on every read and
@@ -4119,7 +4127,7 @@ const normalizeWorldStorylines = (value) => {
 // cut whoever still named them) and an id made of the record's position in the
 // list, which moved every time the list was sorted. An ended war that a peace
 // treaty, reparations, an offer or a battlefield still names is kept.
-const normalizeWorldWars = (value, world = null) => normalizeWarRecords(value, { keep: referencedWarIds(world) });
+export const normalizeWorldWars = (world) => normalizeWarRecords(world?.wars, { keep: referencedWarIds(world) });
 
 // One identity index per identity world. normalizeWorldState makes that world
 // afresh for each pass and only reads it, so the index built for its first
@@ -4403,6 +4411,58 @@ const withFormerSceneKeyMoved = (world) => {
   return { ...rest, activeInteractive: rest.activeInteractive ?? formerScene };
 };
 
+// These read-only queries use the same conversions as a full load. They do
+// not need to rebuild every government or scan region ownership.
+export const activeSceneOf = (world) => normalizeInteractive(world?.activeInteractive ?? world?.activeCatalyst);
+
+export const normalizeSimulationHistory = (value) => {
+  const entries = normalizeArray(value);
+  const newestReceiptIndex = entries.findIndex((candidate) => candidate && typeof candidate === "object" && candidate.receipt);
+  return entries.map((entry, index) => {
+    if (!entry || typeof entry !== "object") {
+      return null;
+    }
+
+    // What the engine did with that turn's answer (runtime/applicationReceipt.js).
+    // Only the newest receipt keeps its notes — they are read once, by the next
+    // jump — so this polled file never carries more than one receipt's text.
+    // "Newest receipt", not "newest entry": a Game Master intervention or a
+    // resolved interactive event is recorded here too and carries none, and it must not
+    // cost the simulator what it was about to be told.
+    const receipt = normalizeApplicationReceipt(entry.receipt, { keepNotes: index === newestReceiptIndex });
+    // Taken out of the spread so a malformed receipt is dropped, not kept raw;
+    // and the scene a time skip used to propose (under either name), which
+    // nothing reads since skips stopped proposing them.
+    const { receipt: _storedReceipt, filedEvents: _storedFiled, interactive: _scene, catalyst: _formerScene, ...rest } = cloneValue(entry);
+    // Written but kept off the timeline, shown greyed under the turn
+    // (runtime/filedEvents.js). Bounded here like the receipt.
+    const filedEvents = normalizeFiledEvents(entry.filedEvents);
+
+    return {
+      ...rest,
+      ...(receipt ? { receipt } : {}),
+      ...(filedEvents.length ? { filedEvents } : {}),
+      date: normalizeOptionalString(entry.date),
+      eventIds: normalizeActionParticipants(entry.eventIds),
+      fallbackReason: normalizeOptionalString(entry.fallbackReason),
+      fromDate: normalizeOptionalString(entry.fromDate || entry.startDate),
+      mode: normalizeRenamedKind(entry.mode),
+      plannedActions: normalizeActions(entry.plannedActions || entry.actions),
+      // The raw model response a fallback turn failed to parse — empty on a
+      // normal AI turn. See gameplay.js's runJsonTask/applySimulationResult.
+      rawResponse: normalizeOptionalString(entry.rawResponse),
+      round:
+        Number.isFinite(Number(entry.round)) && Number(entry.round) > 0
+          ? Math.trunc(Number(entry.round))
+          : 0,
+      summary: normalizeTextLike(entry.summary),
+      source: normalizeOptionalString(entry.source) || "ai",
+      toDate: normalizeOptionalString(entry.toDate || entry.endDate || entry.date),
+    };
+  })
+  .filter(Boolean);
+};
+
 export const normalizeWorldState = (world) => {
   // A battlefield saved under a war's id is renamed, and what names it follows
   // (fronts/record.js withWarIdFrontsRenamed), before anything below reads them.
@@ -4549,14 +4609,12 @@ export const normalizeWorldState = (world) => {
     institutions: normalizeInstitutions(nextWorld.institutions, normalizationContext.identityWorld, normalizationContext.identityIndex),
     powerStatus: normalizePowerStatus(nextWorld.powerStatus, normalizationContext.identityWorld, normalizationContext.identityIndex),
     actionSuggestions: normalizeActionSuggestions(nextWorld.actionSuggestions),
-    activeInteractive: normalizeInteractive(nextWorld.activeInteractive),
+    activeInteractive: activeSceneOf(nextWorld),
     interactiveOffer: normalizeInteractiveOffer(nextWorld.interactiveOffer),
     lastInteractiveOfferRound: Number.isFinite(Number(nextWorld.lastInteractiveOfferRound))
       ? Math.max(0, Math.trunc(Number(nextWorld.lastInteractiveOfferRound)))
       : 0,
-    consolidatedHistory: normalizeConsolidatedHistory(nextWorld.consolidatedHistory),
-    historyDocument: normalizeHistoryDocument(nextWorld.historyDocument),
-    canonFacts: normalizeCanonFacts(nextWorld.canonFacts),
+    ...normalizeHistoryState(nextWorld),
     promptSnapshot: normalizePromptSnapshot(nextWorld.promptSnapshot),
     promptReference: normalizePromptReference(nextWorld.promptReference),
     internationalReputation,
@@ -4586,53 +4644,7 @@ export const normalizeWorldState = (world) => {
     groupAreas,
     regionOwnershipOverrides,
     regionSovereigntyOverrides,
-    simulationHistory: (() => {
-      const entries = normalizeArray(nextWorld.simulationHistory);
-      const newestReceiptIndex = entries.findIndex((candidate) => candidate && typeof candidate === "object" && candidate.receipt);
-      return entries.map((entry, index) => {
-        if (!entry || typeof entry !== "object") {
-          return null;
-        }
-
-        // What the engine did with that turn's answer (runtime/applicationReceipt.js).
-        // Only the newest receipt keeps its notes — they are read once, by the next
-        // jump — so this polled file never carries more than one receipt's text.
-        // "Newest receipt", not "newest entry": a Game Master intervention or a
-        // resolved interactive event is recorded here too and carries none, and it must not
-        // cost the simulator what it was about to be told.
-        const receipt = normalizeApplicationReceipt(entry.receipt, { keepNotes: index === newestReceiptIndex });
-        // Taken out of the spread so a malformed receipt is dropped, not kept raw;
-        // and the scene a time skip used to propose (under either name), which
-        // nothing reads since skips stopped proposing them.
-        const { receipt: _storedReceipt, filedEvents: _storedFiled, interactive: _scene, catalyst: _formerScene, ...rest } = cloneValue(entry);
-        // Written but kept off the timeline, shown greyed under the turn
-        // (runtime/filedEvents.js). Bounded here like the receipt.
-        const filedEvents = normalizeFiledEvents(entry.filedEvents);
-
-        return {
-          ...rest,
-          ...(receipt ? { receipt } : {}),
-          ...(filedEvents.length ? { filedEvents } : {}),
-          date: normalizeOptionalString(entry.date),
-          eventIds: normalizeActionParticipants(entry.eventIds),
-          fallbackReason: normalizeOptionalString(entry.fallbackReason),
-          fromDate: normalizeOptionalString(entry.fromDate || entry.startDate),
-          mode: normalizeRenamedKind(entry.mode),
-          plannedActions: normalizeActions(entry.plannedActions || entry.actions),
-          // The raw model response a fallback turn failed to parse — empty on a
-          // normal AI turn. See gameplay.js's runJsonTask/applySimulationResult.
-          rawResponse: normalizeOptionalString(entry.rawResponse),
-          round:
-            Number.isFinite(Number(entry.round)) && Number(entry.round) > 0
-              ? Math.trunc(Number(entry.round))
-              : 0,
-          summary: normalizeTextLike(entry.summary),
-          source: normalizeOptionalString(entry.source) || "ai",
-          toDate: normalizeOptionalString(entry.toDate || entry.endDate || entry.date),
-        };
-      })
-      .filter(Boolean);
-    })(),
+    simulationHistory: normalizeSimulationHistory(nextWorld.simulationHistory),
     markers: normalizeMarkers(nextWorld.markers),
     reports: normalizeReports(nextWorld.reports),
     chatKnowledgeCursors: (() => {
@@ -4753,7 +4765,7 @@ export const normalizeWorldState = (world) => {
     diplomaticLedgerVersion: Number.isFinite(Number(nextWorld.diplomaticLedgerVersion))
       ? Math.max(0, Math.trunc(Number(nextWorld.diplomaticLedgerVersion)))
       : 0,
-    wars: normalizeWorldWars(nextWorld.wars, nextWorld),
+    wars: normalizeWorldWars(nextWorld),
     // Shape and length only: the engine wrote every record, and this runs on
     // every read of the world.
     battlefields: normalizeBattlefields(nextWorld.battlefields),

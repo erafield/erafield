@@ -118,7 +118,7 @@ import { nativeHttpAvailable, nativeHttpFetch } from "../../runtime/native/http.
 import { createRelayOnlyOrigins } from "./relayOrigins.js";
 import { createFirstByteTimer, createStreamUsage, normalizeUsage, sumUsage } from "./usageStats.js";
 import { toGeminiSchema } from "./geminiSchema.js";
-import { askGeminiAnswer, geminiAnswersAsText } from "./geminiAnswer.js";
+import { askGeminiAnswer, geminiAnswersAsText, geminiRequestSettings } from "./geminiAnswer.js";
 import { geminiPoliticalPacer, geminiPoliticalPacingSettings, isGeminiPoliticalPacedTask } from "./geminiPoliticalPacing.js";
 import {
     applyAnthropicFrame,
@@ -505,16 +505,20 @@ function getGeminiUrl(model, apiKey, stream) {
 // request whose declarations Gemini can refuse for their size. A time skip
 // weighs its riders against that (gameplay.js fitSkipRiders). `watched`: the
 // skip's events are shown as they are written.
-export const geminiDeclaresTaskFunction = (taskKey, { watched = false } = {}) => {
+export const preferredGeminiTaskModel = (taskKey) => {
     try {
         const { entries, preferredEntryId } = resolveTaskFallbackEntries(taskKey);
         const entry = entries.find((candidate) => candidate.id === preferredEntryId) ?? entries[0];
-        if (entry?.provider !== "gemini") return false;
-        const model = normalizeGeminiModel(entry.model) || GEMINI_DEFAULT_MODEL;
-        return !geminiAnswersAsText(model, { watched });
+        if (entry?.provider !== "gemini") return "";
+        return normalizeGeminiModel(entry.model) || GEMINI_DEFAULT_MODEL;
     } catch {
-        return false;
+        return "";
     }
+};
+
+export const geminiDeclaresTaskFunction = (taskKey, { watched = false } = {}) => {
+    const model = preferredGeminiTaskModel(taskKey);
+    return Boolean(model) && !geminiAnswersAsText(model, { watched, taskKey });
 };
 
 // AI calls go straight from the browser to the provider so the player's API key
@@ -1269,12 +1273,11 @@ async function callGemini(systemPrompt, history, {
                 body: JSON.stringify({
                     system_instruction: { parts: [{ text: systemPrompt }] },
                     contents: geminiContentsFromHistory(chatToolsRefused ? flattenLookupRounds(history) : history),
-                    generationConfig: {
+                    ...geminiRequestSettings({
                         maxOutputTokens: Math.max(1, Number(maxTokens) || 8192),
                         ...samplingConfig,
                         ...(wantsReasoning ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
-                    },
-                    ...customParams,
+                    }, customParams),
                     ...(chatTools.length ? {
                         tools: [{ functionDeclarations: chatTools.map((entry) => ({
                             name: entry.name,
@@ -1367,6 +1370,7 @@ async function callGemini(systemPrompt, history, {
             overloadedRetryDelay: OVERLOADED_RETRY_DELAY,
         }, {
             model,
+            taskKey,
             systemPrompt,
             history,
             tool,
@@ -4504,7 +4508,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         const stillOpen = diplomaticConversation.isCurrent(conversation);
         if (memorySummary && stillOpen) {
             diplomaticMemorySummary = memorySummary;
-            if (generatedMemorySummary) diplomaticMemoryThroughTime = opts?.messageTime || diplomaticMemoryThroughTime;
+            if (generatedMemorySummary && generatedMemorySummary !== priorMemory) diplomaticMemoryThroughTime = opts?.messageTime || diplomaticMemoryThroughTime;
         }
         // Both the parsed reply and the reaction the REACTION: line carried. A
         // trailing "REACTION:🙂" that ends up in the bubble instead of on the

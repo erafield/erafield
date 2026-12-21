@@ -43,6 +43,37 @@ test("whole-turn commit publishes all six canonical assets as one generation", (
   assert.equal(fs.existsSync(journal), false, "successful publication must remove the journal");
 });
 
+test("the journal and the published files use one serialization of each turn document", () => {
+  const intended = generation(7);
+  const text = 'Rīga 🌊 \n "quoted", }], "assets":{} \\ \ud800';
+  let reads = 0;
+  Object.defineProperty(intended.world, "document", {
+    enumerable: true, get: () => ({ get text() { reads++; return text; }, empty: null }),
+  });
+  const dir = path.join(DATA_DIR, "games", gameId);
+  assert.throws(() => store.writeRuntimeTurnState(intended, { failAfterAssetIndex: 5 }), /Injected turn-commit failure/);
+  const raw = fs.readFileSync(path.join(dir, "storage", "turn-commit-journal.json"), "utf8");
+  const journal = JSON.parse(raw);
+  assert.equal(raw, JSON.stringify(journal));
+  assert.equal(journal.assets.world.document.text, text);
+  for (const [key, value] of Object.entries(journal.assets)) {
+    const folder = ["actions", "chat", "events"].includes(key) ? "storage" : "";
+    assert.equal(fs.readFileSync(path.join(dir, folder, key + ".json"), "utf8"), JSON.stringify(value));
+  }
+  assert.deepEqual(readData("world"), journal.assets.world);
+  assert.equal(reads, 1, "writing both the journal and world must only traverse the document once");
+});
+
+test("a serialization failure leaves the prior generation intact without a pending journal", () => {
+  const prior = generation(8);
+  store.writeRuntimeTurnState(prior);
+  const invalid = generation(9);
+  invalid.world.unserializable = 1n;
+  assert.throws(() => store.writeRuntimeTurnState(invalid), /BigInt/);
+  assert.equal(fs.existsSync(path.join(DATA_DIR, "games", gameId, "storage", "turn-commit-journal.json")), false);
+  for (const key of Object.keys(prior)) assert.deepEqual(readData(key), prior[key]);
+});
+
 test("an interruption after every file stage recovers to the complete accepted generation before reads", () => {
   const journal = path.join(DATA_DIR, "games", gameId, "storage", "turn-commit-journal.json");
 

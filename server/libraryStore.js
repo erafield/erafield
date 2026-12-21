@@ -696,10 +696,13 @@ const writeJsonFile = (targetPath, value) => {
 // the same directory followed by rename means each resource is either wholly old
 // or wholly new; the transaction journal below makes the six-file generation
 // recoverable as one unit if the process dies between renames.
-const writeJsonFileAtomic = (targetPath, value) => {
-  writeFileAtomic(targetPath, serializeJsonFile(targetPath, value), { encoding: "utf-8", fsync: true });
+const writeSerializedJsonAtomic = (targetPath, text) => {
+  writeFileAtomic(targetPath, text, { encoding: "utf-8", fsync: true });
   invalidateCatalogs(targetPath);
 };
+
+const writeJsonFileAtomic = (targetPath, value) =>
+  writeSerializedJsonAtomic(targetPath, serializeJsonFile(targetPath, value));
 
 // ---- Catalog cache ---------------------------------------------------------
 // getGameCatalog/getScenarioCatalog walk EVERY game and scenario directory and
@@ -3975,6 +3978,23 @@ const recoverPendingTurnCommit = (gameId) => {
   return true;
 };
 
+// Turn documents and the v1 journal are compact JSON. Encode each validated
+// document once, before the first write. The journal and individual files
+// then contain the very same bytes. Only JSON.stringify supplies keys and
+// values, never request text. Keep the writer's file order separate.
+const serializeTurnCommit = (header, assets) => {
+  const documents = new Map();
+  const fields = Object.entries(assets).map(([key, value]) => {
+    const text = JSON.stringify(value);
+    if (typeof text !== "string") throw new Error(`Cannot serialize turn asset ${key}.`);
+    documents.set(key, text);
+    return JSON.stringify(key) + ":" + text;
+  });
+  const metadata = Object.entries(header).map(([key, value]) => JSON.stringify(key) + ":" + JSON.stringify(value));
+  const journal = `{${metadata.join(",")},"assets":{${fields.join(",")}}}`;
+  return { documents, journal };
+};
+
 // Whole-turn publication seam for the desktop store. A durable journal is
 // written before any canonical domain is replaced. Each file is then replaced
 // atomically. A crash/error mid-commit leaves the journal for the next read or
@@ -4014,12 +4034,15 @@ const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1, controlSessi
     : canonicalizeTurnCommit(payload);
   const transactionId = `turn-${Date.now()}-${process.pid}-${Math.random().toString(16).slice(2)}`;
   const journalPath = turnCommitJournalPath(activeGameId);
-  writeJsonFileAtomic(journalPath, { version: 1, ...(paired?{kind:"unit-order"}:{}), transactionId, createdAt: new Date().toISOString(), assets });
+  const { documents, journal } = serializeTurnCommit({
+    version: 1, ...(paired ? { kind: "unit-order" } : {}), transactionId, createdAt: new Date().toISOString(),
+  }, assets);
+  writeSerializedJsonAtomic(journalPath, journal);
 
   const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
   for (let index = 0; index < keys.length; index += 1) {
     const key = keys[index];
-    writeJsonFileAtomic(getGameJsonPath(activeGameId, key), assets[key]);
+    writeSerializedJsonAtomic(getGameJsonPath(activeGameId, key), documents.get(key));
     if (index === failAfterAssetIndex) throw new Error(`Injected turn-commit failure after ${key}.`);
   }
 

@@ -60,7 +60,7 @@ test("local browser seed pins match the current desktop scenario and historical 
   const desktop=json("scripts/map-assets.json"), web=json(MANIFEST);
   assert.equal(record.manifestSha256,createHash("sha256").update(fs.readFileSync(new URL("../"+MANIFEST,import.meta.url))).digest("hex"));
   for(const name of ["cities.geojson","regions.geojson"])
-    assert.equal(record.seedSha256["server/seed/default/"+name],release.sourceFiles.find(x=>x.path==="assets/"+name).sha256);
+    assert.equal(record.seedSha256["server/seed/default/modern-day-2016/"+name],release.sourceFiles.find(x=>x.path==="assets/"+name).sha256);
   assert.equal(record.seedSha256["server/seed/earlier/modern-day-world-2026-10-v1.geojson"],desktop.sourceSha256);
   for(const asset of [...web.assets,...Object.values(web.physicalArchives)])
     assert.ok(desktop.assets.some(d=>d.sha256===asset.sha256&&d.bytes===asset.bytes));

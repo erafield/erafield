@@ -15,7 +15,7 @@ import {
   parseJsonValue, serializeJsonValue,
 } from "./util.js";
 import FALLBACK_COLORS from "./generated/fallbackColors.js";
-import { builtInMap as BUILT_IN_MAP, builtInRevision as BUILT_IN_REVISION, earlierMaps as EARLIER_BUILT_IN_MAPS, regionsUrl as BUILT_IN_REGIONS_URL, regionsTransport as BUILT_IN_REGIONS_TRANSPORT } from "./generated/defaultScenarioMeta.js";
+import { builtInMap as BUILT_IN_MAP, builtInRevision as BUILT_IN_REVISION, earlierMaps as EARLIER_BUILT_IN_MAPS, earlierTransport, regionsUrl as BUILT_IN_REGIONS_URL, regionsTransport as BUILT_IN_REGIONS_TRANSPORT } from "./generated/defaultScenarioMeta.js";
 import { loadNativeGeography } from "../nativeGeography.js";
 import { readPinnedGzipSeed } from "./pinnedSeedTransport.js";
 import {
@@ -676,10 +676,12 @@ const bundledMapUrlOf = (record) => {
 const usesBuiltInMap = (record) => Boolean(bundledMapUrlOf(record));
 export const earlierBuiltInMapUrl = (stamp) => (Object.prototype.hasOwnProperty.call(EARLIER_BUILT_IN_MAPS || {}, stamp) ? EARLIER_BUILT_IN_MAPS[stamp] : null);
 const builtInRegionsPromises = new Map();
-const fetchBuiltInRegionsBytes = (url) => {
+const mapTransports = new Map(Object.entries(earlierTransport).map(([stamp, pin]) => [earlierBuiltInMapUrl(stamp), pin]));
+mapTransports.set(BUILT_IN_REGIONS_URL, BUILT_IN_REGIONS_TRANSPORT);
+export const fetchBuiltInRegionsBytes = (url) => {
   if (!builtInRegionsPromises.has(url)) {
     builtInRegionsPromises.set(url, fetch(url, { cache: "force-cache" })
-      .then((response) => (response.ok ? (url === BUILT_IN_REGIONS_URL && BUILT_IN_REGIONS_TRANSPORT ? readPinnedGzipSeed(response, BUILT_IN_REGIONS_TRANSPORT) : response.arrayBuffer()) : null))
+      .then((response) => (response.ok ? (mapTransports.get(url) ? readPinnedGzipSeed(response, mapTransports.get(url)) : response.arrayBuffer()) : null))
       .catch(() => null)
       .then((bytes) => {
         if (!bytes || bytes.byteLength === 0) { builtInRegionsPromises.delete(url); return null; }

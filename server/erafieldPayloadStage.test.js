@@ -99,6 +99,10 @@ test("actual lock resolves only the native runtime and its locked transitive clo
   assert.ok(source.has("server/server.js"));
   assert.ok(source.has("server/erafieldNetworkPolicy.js"));
   assert.ok(source.has("server/seed/default/world.json"));
+  assert.ok(source.has("server/modernDaySeed.js"));
+  for (const layer of ["regions", "cities"]) {
+    assert.ok(source.has("server/seed/default/modern-day-2016/" + layer + ".geojson"));
+  }
   assert.ok(!source.has("server/seed/default/storage/world.json"));
   for (const p of source) if (!REQUIRED_SEEDS.includes(p)) assert.ok(fs.statSync(path.join(ROOT,p)).isFile(),p);
   assert.ok(!source.has("server/testPmtiles.js"));

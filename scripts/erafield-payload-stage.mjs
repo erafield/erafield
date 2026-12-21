@@ -88,6 +88,8 @@ const fixedSource = [
   "server/seed/default/colors.json", "server/seed/default/game.json",
   "server/seed/default/prompts.json", "server/seed/default/scenario.json",
   "server/seed/default/world.json",
+  "server/seed/default/modern-day-2016/regions.geojson",
+  "server/seed/default/modern-day-2016/cities.geojson",
   "server/seed/default/cover-image.bin", "server/seed/default/flags.json",
   "server/seed/default/tags.json", "server/seed/default/stats.json", "server/seed/default/institution-logos.json",
   "server/seed/default/LICENSE.txt", "server/seed/default/MODERN_DAY_SOURCE.json",

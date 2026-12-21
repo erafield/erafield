@@ -103,7 +103,7 @@ const GENERATED = {
     colors: { Testland: [1, 2, 3] },
   })};`,
   // An empty regionsUrl keeps usesBuiltInMap false, so nothing is fetched.
-  "defaultScenarioMeta.js": `export const builtInMap = "test-map"; export const builtInRevision = 2; export const regionsUrl = ""; export const regionsTransport = null; export const earlierMaps = {};`,
+  "defaultScenarioMeta.js": `export const builtInMap = "test-map"; export const builtInRevision = 2; export const regionsUrl = ""; export const regionsTransport = null; export const earlierMaps = { classic: "/previous.gz" }; export const earlierTransport = { classic: {"encoding": "gzip", "bytes": 42, "sha256": "ed778c73ea51338d6576fb5992b189f2b94d9f3d5e199f46c1af520d6b0b3e6c"} };`,
   "fallbackColors.js": `export default { Palette: [9, 9, 9] };`,
   // The seed's [formal, common] names (scripts/seed-web-defaults.mjs).
   "commonNames.js": `export default [["Kingdom of Spain", "Spain"], ["French Republic", "France"]];`,
@@ -2329,4 +2329,23 @@ test("web idle actor commit rejects ABA, wrong clock and wrong campaign before w
  await seedActorGame(id,game);const baseline=structuredClone(db.get("games").get(id));const stamp={country:game.country,revision:2,round:2,gameDate:date},intended={expectedGameId:id,expectedIdleActor:stamp,game};
  for(const p of [{...intended,expectedIdleActor:{...stamp,revision:0}},{...intended,expectedIdleActor:{...stamp,round:1}},{...intended,expectedGameId:"missing"},{...intended,expectedIdleActor:null},{...intended,game:{...game,round:3}},{...intended,expectedTurnActor:stamp}]){assert.ok((await turnCommit(date,p)).status>=400);assert.deepEqual(db.get("games").get(id),baseline);}
  ok(await turnCommit(date,intended));assert.deepEqual(ok(await runtime("GET","game")),game);
+});
+
+test("earlier default uses its own pinned geometry and retries after a corrupt response", async t => {
+  const { gzipSync } = await import("node:zlib");
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const expected = '{"type":"FeatureCollection","features":[]}';
+  const url = store.earlierBuiltInMapUrl("classic");
+  assert.equal(url, "/previous.gz");
+  let requests = 0;
+  globalThis.fetch = async address => {
+    assert.equal(address, url);
+    return new Response(gzipSync(++requests === 1 ? expected.toLowerCase() : expected));
+  };
+  assert.equal(await store.fetchBuiltInRegionsBytes(url), null);
+  const bytes = await store.fetchBuiltInRegionsBytes(url);
+  assert.equal(new TextDecoder().decode(bytes), expected);
+  assert.equal(await store.fetchBuiltInRegionsBytes(url), bytes);
+  assert.equal(requests, 2);
 });

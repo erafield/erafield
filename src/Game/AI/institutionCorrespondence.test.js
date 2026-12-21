@@ -14,7 +14,7 @@ import { validateGameplayPayload } from "./gameplaySchemas.js";
 import { applyInstitutionDialogueDecision, collectInstitutionDialogueOpportunities } from "../../runtime/institutionalDialogue.js";
 import { projectWorld } from "../../multiplayer/host/projection.js";
 
-const day = "2026-01-08", player = "Republic of Latvia", eu = "european-union";
+const day = "2016-01-08", player = "Republic of Latvia", eu = "eu";
 const world = normalizeWorldState(JSON.parse(readFileSync(new URL("../../../server/seed/default/world.json", import.meta.url))));
 const events = normalizeEvents([
   { id:"trade", date:day, title:"Cross-border freight suspended", importance:"major",
@@ -41,18 +41,19 @@ test("unnamed cross-border issues can reach eligible Councils without granting o
     assert.equal(discussed.decision,"discussed");
     const restored=JSON.parse(JSON.stringify(discussed));
     assert.equal(applyInstitutionAgendaDecision({...input,...restored,actions:[]}).changed,false);
-    const followUps=collectInstitutionDialogueOpportunities({...input,...restored,date:"2026-01-15"});
+    const followUps=collectInstitutionDialogueOpportunities({...input,...restored,date:"2016-01-15"});
     assert.ok(followUps.some(c=>c.institutionId===id && c.declaratoryOnly),id);
   }
   assert.ok(!planned.candidates.some(c=>c.institutionId==="imf" || c.institutionId==="nato" && c.sourceEventId==="trade"));
 });
 
 test("no automatic business for quiet, private, unrelated, minor, future or single-country economic events",()=>{
-  for (const feed of [[], ...[{audience:["State"]},{private:true},{importance:"minor"},{date:"2026-02-01"},
+  for (const feed of [[], ...[{audience:["State"]},{private:true},{importance:"minor"},{date:"2016-02-01"},
       {concerns:[player]},{tags:["Culture"]},{concerns:["A","B"]}].map(change=>[{...events[0],...change}])]) {
     assert.equal(agenda(world,feed).candidates.length,0);
   }
   const edited=structuredClone(world);
+  delete edited.institutions.byId[eu].charter.lifecycle.discussionInterest;
   edited.institutions.byId[eu].charter.lifecycle.purpose=["Fisheries monitoring"];
   assert.equal(agenda(edited,[events[0]]).candidates.length,0);
 });
@@ -123,9 +124,9 @@ test("consultation interests are scenario data and an authored opt-out survives 
 });
 
 test("a month of ordinary selection serves multiple Councils and their follow-ups across reloads",()=>{
-  const feed=events.map(e=>({...e,date:"2026-01-02"}));
+  const feed=events.map(e=>({...e,date:"2016-01-02"}));
   let current=structuredClone(world), chats=[];
-  const days=["02","06","10","14","18","22","26","30"].map(d=>"2026-01-"+d);
+  const days=["02","06","10","14","18","22","26","30"].map(d=>"2016-01-"+d);
   const served=[];
   for(let n=0;n<days.length-1;n++){
     const date=days[n],stopDate=days[n+1];
@@ -178,7 +179,7 @@ test("an unanswered jump leaves an offer pending and gives another Council a tur
   });
   assert.equal(draft,null);
   assert.equal(status,"omitted");
-  const date="2026-01-11";
+  const date="2016-01-11";
   const next=prepareInstitutionAgenda({world:planned.world,events,date,playerCountry:player,humanCountries:[player],offered:offer});
   assert.ok(next.candidates.some(c=>c.institutionId===first.institutionId && c.previouslyOffered));
   const other=selectInstitutionCouncilWork({world:next.world,date,freshCandidates:next.candidates});

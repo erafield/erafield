@@ -1,4 +1,5 @@
 /*! Open Historia — portions (regions.geojson scenario asset + custom-map seeding) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { verifiedSeedGeometry } from "./modernDaySeed.js";
 import fs from "fs";
 import { tmpdir } from "node:os";
 import { writeFileAtomic } from "./fsAtomic.js";
@@ -1474,8 +1475,9 @@ const resolveStockRegionsPath = () => {
   return STOCK_REGIONS_PATH;
 };
 
+let builtInGeometryDir = BUILT_IN_SEED_DIR;
 const copySeedFile = (relative, targetDir) => {
-  const source = path.join(BUILT_IN_SEED_DIR, relative);
+  const source = path.join(relative.endsWith(".geojson") ? builtInGeometryDir : BUILT_IN_SEED_DIR, relative);
   if (!fs.existsSync(source)) return false;
   const target = path.join(targetDir, relative);
   ensureDirectory(path.dirname(target));
@@ -1616,6 +1618,8 @@ const syncBuiltInScenarioFromSeed = () => {
     builtInScenarioSynced = true; // a tree without the seed: nothing to sync
     return;
   }
+  // Verify both layers before forking an older campaign or changing any seed files.
+  builtInGeometryDir = verifiedSeedGeometry(BUILT_IN_SEED_DIR, stamp);
   const scenarioDir = getScenarioDirectory(DEFAULT_SCENARIO_ID);
   if (readInstalledBuiltInStamp() === stamp) {
     if (readInstalledBuiltInRevision() < readBuiltInSeedRevision()) refreshBuiltInContent(stamp);
@@ -1625,7 +1629,7 @@ const syncBuiltInScenarioFromSeed = () => {
       // baseline substitution on an untouched scenario with no campaigns.
       // Unknown uploads, player edits and active saves are never reset here.
       const installedPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
-      const seedPath = path.join(BUILT_IN_SEED_DIR, "regions.geojson");
+      const seedPath = path.join(builtInGeometryDir, "regions.geojson");
       const entry = readJsonFile(MAP_ASSETS_MANIFEST, null)?.assets?.find(a => a.path === "server/data/stock/regions.geojson");
       if (entry?.source === "local" && fs.existsSync(installedPath) && fs.existsSync(seedPath)
           && fs.statSync(installedPath).size === entry.bytes) {
@@ -1651,7 +1655,7 @@ const syncBuiltInScenarioFromSeed = () => {
   // campaigns started on it keep in a fork before the built-in is reseeded.
   const regionsPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
   const regionsBytes = fs.existsSync(regionsPath) ? fs.statSync(regionsPath).size : null;
-  const seedPath = path.join(BUILT_IN_SEED_DIR, "regions.geojson");
+  const seedPath = path.join(builtInGeometryDir, "regions.geojson");
   const holdsSeedMap = regionsBytes !== null && fs.existsSync(seedPath)
     && fs.readFileSync(regionsPath).equals(fs.readFileSync(seedPath));
   const hasRecord = fs.existsSync(worldPath) || fs.existsSync(getScenarioMetaPath(DEFAULT_SCENARIO_ID));

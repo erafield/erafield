@@ -7,7 +7,9 @@
     "server/seed/default/regions.geojson": "65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b",
     "server/seed/default/cities.geojson": "fd641b3c5964cc13cb5850d26223ef992cebcef11a8efce858cec0ac7dbc668b",
     "server/seed/earlier/fault-lines-2014-v1.geojson": "42169491044907c2a23240324ee48961bf0c75dca52a25ad31c214fe063efa32",
-    "server/seed/earlier/modern-day-world-2026-10-v1.geojson": "34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a"
+    "server/seed/earlier/modern-day-world-2026-10-v1.geojson": "34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a",
+    "server/seed/default/modern-day-2016/regions.geojson": "e3a7861bc854185c27626e4e406c31a1d9854ce2c9f668f2570d39adf5d883c0",
+    "server/seed/default/modern-day-2016/cities.geojson": "e579f2e4d1c817b3e52389632331b4a0a5bcf3cc9826cc3587d0bcc5e90fcaaf"
   },
   "note": "Local, offline verification only. No acquisition, publication or distribution permission."
 }

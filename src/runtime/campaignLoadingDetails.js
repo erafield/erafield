@@ -23,6 +23,10 @@ const STOCK_LOADING_SEATS=Object.freeze({
   // hints affect artwork only, never gameplay capitals or city metadata.
   "erafield-modern-day-2026-v2":modernDaySeats,
   "erafield-modern-day-2026-v3":modernDaySeats,
+  "erafield-modern-day-2016-v1":Object.freeze({
+    "United Kingdom":capitalCityId("London",[-0.12071144016593346,51.523244712710124]),
+    "Republic of Latvia":capitalCityId("R?ga",[24.088303962612596,56.95901464964007]),
+  }),
 });
 export function capitalCandidates(world,owner,collection,{scenarioId}={}){
   if(!world||!owner||world.polityOverrides?.[owner]?.status==="dissolved")return [];

@@ -1,6 +1,6 @@
 # erafield — exact loading artwork coverage cache
 
-Optional loading-only derivative of the authored Modern Day 2026 geography. No gameplay geometry, canonical region identity, ownership data, or city data is altered. See server/seed/default/MODERN_DAY_SOURCE.json and LICENSE.txt for underlying source and license. No new geographic acquisition or distribution clearance is implied.
+Optional loading-only derivative of the authored modern day 2016 geography. No gameplay geometry, canonical region identity, ownership data, or city data is altered. See server/seed/default/MODERN_DAY_SOURCE.json and LICENSE.txt for underlying source and license. No new geographic acquisition or distribution clearance is implied.
 
 The offline compiler uses the original scanline coverage path and native worker metadata. It records per-polygon spans before owner colouring, allowing current context ownership to be resolved with the original player-last, owner/id/shift order. The shared finishing routine derives visible adjacency, palette and engraving from live ownership.
 

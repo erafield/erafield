@@ -21,7 +21,8 @@ const SRC = path.join(ROOT, "server", "seed", "default");
 // Only geographic files come from the held input tree. Game data always
 // comes from the current source, even when reusing an older installer cache.
 const held = process.env.ERAFIELD_WEB_SEED_ROOT;
-const GEO = held ? path.join(held, "server", "seed", "default") : SRC;
+import { verifiedSeedGeometry } from "../server/modernDaySeed.js";
+const GEO = verifiedSeedGeometry(SRC, JSON.parse(readFileSync(path.join(SRC, "world.json"), "utf8")).builtInMap);
 const OUT_DIR = path.join(ROOT, "src", "runtime", "web", "generated");
 const OUT_FILE = path.join(OUT_DIR, "defaultScenario.js");
 const FALLBACK_COLORS_OUT = path.join(OUT_DIR, "fallbackColors.js");
@@ -84,13 +85,30 @@ writeFileSync(
 );
 const regionsFile = path.join(GEO, "regions.geojson");
 const regionsBundled = existsSync(regionsFile);
-const regionsTransport = (() => {
-  if (!regionsBundled) return null;
-  const bytes = readFileSync(regionsFile), encoded = gzipSync(bytes,{level:9,mtime:0});
-  if(encoded.length>=20*1024*1024) throw Error("Compressed authored map exceeds 20 MiB transport budget");
-  writeFileSync(REGIONS_OUT,encoded);
-  return {encoding:"gzip",bytes:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")};
-})();
+function packRegions(file, target, expected) {
+  const bytes = readFileSync(file);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  if (expected && (expected.bytes !== bytes.length || expected.sha256 !== sha256)) {
+    throw Error("Historical map differs from its receipt");
+  }
+  const encoded = gzipSync(bytes, { level: 9, mtime: 0 });
+  if (encoded.length >= 20 * 1024 * 1024) throw Error("Compressed authored map exceeds 20 MiB transport budget");
+  writeFileSync(target, encoded);
+  return { encoding: "gzip", bytes: bytes.length, sha256 };
+}
+const regionsTransport = regionsBundled ? packRegions(regionsFile, REGIONS_OUT) : null;
+// A fork in IndexedDB can reference the preceding default by stamp alone.
+// Preserve its original geometry lazily, using the same verified transport.
+const previousStamp = "erafield-modern-day-2026-v3";
+const previousFile = path.join(held || ROOT, "server/seed/default/regions.geojson");
+const previousOutput = "earlierRegions-" + previousStamp + ".geojson.gz";
+let previousTransport = null;
+if (held || existsSync(previousFile)) {
+  const receipt = JSON.parse(readFileSync(path.join(SRC, "../earlier", previousStamp + ".json"), "utf8"));
+  const expected = receipt.sourceFiles.find(row => row.path === "assets/regions.geojson");
+  if (!expected) throw Error("Missing historical map receipt");
+  previousTransport = packRegions(previousFile, path.join(OUT_DIR, previousOutput), expected);
+}
 const EARLIER_DIR = path.join(held || ROOT, "server", "seed", "earlier");
 const earlier = existsSync(EARLIER_DIR)
   ? (held ? ["fault-lines-2014-v1.geojson","modern-day-world-2026-10-v1.geojson"] : readdirSync(EARLIER_DIR)).filter((name) => name.endsWith(".geojson")).map((name) => name.slice(0, -".geojson".length)).filter((stamp) => stamp && stamp !== builtInMap)
@@ -107,7 +125,8 @@ export const builtInRevision = ${JSON.stringify(builtInRevision)};
 // the stock world from the content origin.
 export const regionsUrl = ${regionsBundled ? 'new URL("./defaultRegions.geojson.gz", import.meta.url).href' : "null"};
 export const regionsTransport = ${JSON.stringify(regionsTransport)};
-export const earlierMaps = {${earlier.map((stamp) => `\n  ${JSON.stringify(stamp)}: new URL(${JSON.stringify(`./earlierRegions-${stamp}.geojson`)}, import.meta.url).href,`).join("")}${earlier.length ? "\n" : ""}};
+export const earlierTransport = ${JSON.stringify(previousTransport ? { [previousStamp]: previousTransport } : {})};
+export const earlierMaps = {${previousTransport ? `"${previousStamp}": new URL("./${previousOutput}", import.meta.url).href,` : ""}${earlier.map((stamp) => `\n  ${JSON.stringify(stamp)}: new URL(${JSON.stringify(`./earlierRegions-${stamp}.geojson`)}, import.meta.url).href,`).join("")}${earlier.length ? "\n" : ""}};
 `,
   "utf8",
 );

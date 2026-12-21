@@ -61,10 +61,10 @@ const NEW_UPDATES = [
     banners: [{
       title: "Events, maps and diplomacy",
       items: [
+        "Start modern day on January 1, 2016 with 4,567 regions and 5,000 cities. Existing campaigns keep their original maps.",
         "Find events written in Game Master or the Event Editor in the Events tab, including events from earlier saves.",
         "On desktop, open Games and choose Cloud saves to back up a campaign and its map, restore a copy or turn on automatic backups for this session.",
-        "In the Map Editor, clear cities or other features separately, undo a layer change and paint water with continuous strokes.",
-        "Desktop adds Streets, Dark Streets, Satellite and Dark Satellite. Open Layers to trace boundaries through level 6, save multiple areas or use a local street archive.",
+        "Paint water continuously and clear cities or features separately in the Map Editor. Desktop adds Streets, Dark Streets, Satellite and Dark Satellite, with boundaries through level 6 and local archives.",
         "Notifications slide with the time controls. Letters show flags and dates, Council replies appear in order and grouped ballots expand.",
         "Set a limit on idle messages between time skips in World Designer or the Game Editor. Diplomacy can retry missing replies and the Council flags incomplete proposals and failed openings.",
       ],

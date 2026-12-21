@@ -15,7 +15,7 @@ const core=[
 ];
 // Source-only runners do not have licensed, untracked geography. Run these
 // integration contracts separately on the provisioned packaging checkout.
-const provisioned=["erafieldModernDay2026Seed.test.js","erafieldPayloadStage.test.js"];
+const provisioned=["erafieldModernDay2016Seed.test.js","erafieldPayloadStage.test.js"];
 const files=new Set([...core,
  "electron/erafieldConnectedAdmission.test.mjs","electron/erafieldCommunityShutdown.test.mjs",
  "electron/erafieldAccountOnlyNetworkAdmission.test.mjs","electron/erafieldAuthLaneCustody.test.mjs",

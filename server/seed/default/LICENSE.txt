@@ -12,3 +12,9 @@ This covers the scenario and everything its author made for it. Anything in
 this file that was not its author's to license stays under its own terms.
 A detailed map or a music track the scenario only names is not part of this
 file and keeps the licence on its own post.
+
+CITY LAYER DATA SOURCES (R3)
+
+GeoNames geographical database (https://www.geonames.org/), Creative Commons Attribution licence (https://www.geonames.org/export/). Historical June 2015 and February 2018 snapshots and current cities500 export; names, coordinates and population values matched, selected, corrected, and in some cases estimated for the scenario.
+
+United Nations Statistics Division, Demographic Yearbook 2015, Table 8; United Nations Population Division, World Urbanization Prospects: The 2018 Revision, File 12, 2015 values. Population values selected and in some cases converted to scenario estimates. Additional census and estimate provenance is recorded in the accompanying city audit.

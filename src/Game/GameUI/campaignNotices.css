@@ -5,6 +5,7 @@
   width:min(24.5rem,max(0px,calc(100vw - 1.5rem - var(--notice-left) - var(--notice-right) - var(--drawer))));
   max-height:calc(var(--oh-app-height,100vh) - 5.2rem - var(--notice-top) - env(safe-area-inset-bottom,0px));
   overflow:clip; container:dispatch / inline-size;
+  transition:right var(--notice-slide), width var(--notice-slide);
 }
 .ef-dispatch {
   --signal:var(--ef-accent,#e2bf79);
@@ -70,4 +71,4 @@
 @media (max-height:490px) { .ef-dispatch-stack .ef-dispatch:nth-child(n+2) { display:none } }
 @media (max-height:450px) { .ef-dispatch-stack { top:calc(2.8rem + var(--notice-top)) } }
 @keyframes ef-dispatch-enter { from { opacity:0;transform:translateY(-5px) } }
-@media (prefers-reduced-motion:reduce) { .ef-dispatch[data-popup] { animation:none } }
+@media (prefers-reduced-motion:reduce) { .ef-dispatch-stack { transition:none } .ef-dispatch[data-popup] { animation:none } }

@@ -1,3 +1,5 @@
+import { satelliteStyle } from "./atlasLayers.js";
+import { request } from "../../runtime/atlasRequest.js";
 import { createContext, useCallback, useEffect, useState } from "react";
 import { addProtocol, removeProtocol } from "maplibre-gl";
 import { streamPalette, streamedStyle, STREAM_SOURCE } from "./streamedStyle.js";
@@ -11,22 +13,13 @@ const STREET_FILL = [[1.5, 0.46], [3.75, 0.56], [5, 0.62], [7, 0.53], [10, 0.36]
 export const STREAM_CARTOGRAPHY = Object.freeze({ streetFill: STREET_FILL });
 let sequence = 0;
 
-async function request(path, signal) {
-  const response = await fetch("/api/erafield/atlas/" + path, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-    headers: { "X-erafield-map": "stream" }, mode: "same-origin", redirect: "error", credentials: "omit",
-  });
-  if (!response.ok) throw Error("Map unavailable");
-  return response;
-}
-
 // Every mount owns its protocol and abort scope. A late response from a
 // previous camera or style cannot tear down the new one.
 export function useCartography(earth, online, styleId) {
   const palette = streamPalette(styleId);
   const choice = palette?.id;
   const base = palette?.base ?? choice;
-  const buildings = useMapSettingValue(MAP_SETTING_KEYS.buildings3D) === "1";
+  const buildings = useMapSettingValue(MAP_SETTING_KEYS.buildings3D) === "1" && !palette?.satellite;
   const enabled = PRIVATE_DESKTOP_BUILD && earth && Boolean(choice);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState(null);
@@ -45,9 +38,17 @@ export function useCartography(earth, online, styleId) {
       group.abort();
       setResult({ key, failed: true });
     };
+    const fallback = () => {
+      if (group.signal.aborted || !palette.satellite) return;
+      const flat = satelliteStyle(palette, protocol, false);
+      setResult(old => old?.protocol === protocol && !old.degraded
+        ? { ...old, flat, raised: flat, degraded: true } : old);
+    };
     addProtocol(protocol, async ({ url }, controller) => {
       const path = url.slice(protocol.length + 3);
-      if (!/^tile\/[0-9]{8}_[0-9]{6}_pt\/\d{1,2}\/\d{1,5}\/\d{1,5}\.pbf$/.test(path))
+      if (palette.satellite
+        ? !/^satellite\/(earth|detail)\/\d{1,2}\/\d{1,5}\/\d{1,5}\.(jpg|png)$/.test(path)
+        : !/^tile\/[0-9]{8}_[0-9]{6}_pt\/\d{1,2}\/\d{1,5}\/\d{1,5}\.pbf$/.test(path))
         throw Error("Invalid tile");
       const signal = AbortSignal.any([controller.signal, group.signal]);
       try {
@@ -55,11 +56,14 @@ export function useCartography(earth, online, styleId) {
         const data = await response.arrayBuffer();
         return { data };
       } catch (error) {
-        if (!signal.aborted) fail();
+        if (!signal.aborted) path.startsWith("satellite/detail/") ? fallback() : fail();
         throw error;
       }
     });
-    request("style/" + base, group.signal)
+    if (palette.satellite) {
+      const flat = satelliteStyle(palette, protocol);
+      setResult({ key, flat, raised: flat, protocol, fail, fallback });
+    } else request("style/" + base, group.signal)
       .then(response => response.json())
       .then(data => {
         if (group.signal.aborted) return;
@@ -74,17 +78,20 @@ export function useCartography(earth, online, styleId) {
       group.abort();
       removeProtocol(protocol);
     };
-  }, [key, choice, base]);
+  }, [key, choice, base, palette]);
 
   const current = key && result?.key === key ? result : null;
   const onError = useCallback(event => {
-    if (event.sourceId === STREAM_SOURCE || event.error?.sourceId === STREAM_SOURCE) current?.fail?.();
+    const id = event.sourceId || event.error?.sourceId;
+    if (id === "ef-detail") current?.fallback?.();
+    else if (id === STREAM_SOURCE || id === "ef-earth") current?.fail?.();
     else console.error(event.error);
   }, [current]);
   return {
     style: buildings ? current?.raised : current?.flat,
-    key: current?.protocol ? current.protocol + (buildings ? "-3d" : "-2d") : "",
+    key: current?.protocol ? current.protocol + (current.degraded ? "-overview" : "") + (buildings ? "-3d" : "-2d") : "",
     dark: Boolean(palette?.dark), retry, onError,
+    degraded: current?.degraded === true,
     failed: current?.failed === true,
     pending: Boolean(key && !current),
   };

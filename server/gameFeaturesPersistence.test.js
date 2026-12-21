@@ -76,8 +76,8 @@ after(() => {
 test("a scenario stores a complete configuration and a game only its overrides", () => {
   const root = buildDataDir();
   const result = runStore(root, `
-    store.updateScenario("hand-drawn", { features: { espionage: { enabled: false }, idleDiplomacy: { averageMinutes: 30 }, pregameHistory: { enabled: false } } });
-    store.updateGame("campaign", { features: { idleDiplomacy: { enabled: false }, nonsense: { enabled: false } } });
+    store.updateScenario("hand-drawn", { features: { espionage: { enabled: false }, idleDiplomacy: { averageMinutes: 30, maxMessagesPerSkip: 3 }, pregameHistory: { enabled: false } } });
+    store.updateGame("campaign", { features: { idleDiplomacy: { enabled: false, maxMessagesPerSkip: 0 }, nonsense: { enabled: false } } });
     const scenario = store.getScenarioDetails("hand-drawn").scenario;
     const game = store.getGameDetails("campaign");
     const catalog = store.getGameCatalog();
@@ -89,8 +89,8 @@ test("a scenario stores a complete configuration and a game only its overrides",
       untouchedName: scenario.name,
     }`)}
   `);
-  assert.deepEqual(result.scenario, { espionage: { enabled: false }, idleDiplomacy: { enabled: true, averageMinutes: 30 }, groups: GROUPS_DEFAULTS, fronts: FRONTS_DEFAULTS, socialMedia: SOCIAL_MEDIA_DEFAULTS, pregameHistory: { enabled: false }, worldDirection: WORLD_DIRECTION_DEFAULTS, playerFocus: PLAYER_FOCUS_DEFAULTS });
-  assert.deepEqual(result.game, { idleDiplomacy: { enabled: false } });
+  assert.deepEqual(result.scenario, { espionage: { enabled: false }, idleDiplomacy: { enabled: true, averageMinutes: 30, maxMessagesPerSkip: 3 }, groups: GROUPS_DEFAULTS, fronts: FRONTS_DEFAULTS, socialMedia: SOCIAL_MEDIA_DEFAULTS, pregameHistory: { enabled: false }, worldDirection: WORLD_DIRECTION_DEFAULTS, playerFocus: PLAYER_FOCUS_DEFAULTS });
+  assert.deepEqual(result.game, { idleDiplomacy: { enabled: false, maxMessagesPerSkip: 0 } });
   assert.deepEqual(result.gameScenario, result.scenario);
   assert.deepEqual(result.catalog, result.game);
   assert.equal(result.untouchedName, "Hand Drawn World");
@@ -110,7 +110,7 @@ test("a save that does not mention features keeps them, and a fresh install read
       game: store.getGameDetails("campaign").game.features,
     }`)}
   `);
-  assert.deepEqual(result.before, { espionage: { enabled: true }, idleDiplomacy: { enabled: true, averageMinutes: 8 }, groups: GROUPS_DEFAULTS, fronts: FRONTS_DEFAULTS, socialMedia: SOCIAL_MEDIA_DEFAULTS, pregameHistory: PREGAME_HISTORY_DEFAULTS, worldDirection: WORLD_DIRECTION_DEFAULTS, playerFocus: PLAYER_FOCUS_DEFAULTS });
+  assert.deepEqual(result.before, { espionage: { enabled: true }, idleDiplomacy: { enabled: true, averageMinutes: 8, maxMessagesPerSkip: 0 }, groups: GROUPS_DEFAULTS, fronts: FRONTS_DEFAULTS, socialMedia: SOCIAL_MEDIA_DEFAULTS, pregameHistory: PREGAME_HISTORY_DEFAULTS, worldDirection: WORLD_DIRECTION_DEFAULTS, playerFocus: PLAYER_FOCUS_DEFAULTS });
   assert.equal(result.scenario.espionage.enabled, false);
   assert.deepEqual(result.game, { espionage: { enabled: true } });
 });

@@ -124,6 +124,11 @@ test('production ordinary deployment config requires no admission or issuer prof
  // portable absolute paths for Linux test runners
  if(process.platform!=='win32'){v.storage.publicRoot='/tmp/qa-public';v.storage.privateRoot='/tmp/qa-private';}
  const cfg=parseProductionDeployment(v);assert.equal(cfg.ordinaryWorkshop,true);assert.equal(cfg.admission,null);assert.ok(cfg.roles.includes('writer'));assert.ok(!cfg.roles.includes('dependency'));assert.ok(!cfg.distribution);
+ assert.equal(cfg.portableSaves,undefined);
+ const next={...v,schema:'erafield-production-deployment/11',portableSaves:true};
+ assert.equal(parseProductionDeployment(next).portableSaves,true);
+ assert.throws(()=>parseProductionDeployment({...v,portableSaves:true}));
+ assert.throws(()=>parseProductionDeployment({...next,ordinaryWorkshop:false}));
  assert.throws(()=>parseProductionDeployment({...v,admission:{}}));assert.throws(()=>parseProductionDeployment({...v,ordinaryWorkshop:false}));
 });
 test('actual migrated restricted writer, catalogue, delivery, ownership, updates and withdrawal with no reviewer credentials',async()=>{
@@ -369,3 +374,71 @@ test('custom artwork durable intent reopens without altering package or legacy i
 import {createContentWriterClient} from '../client/contentWriterClient.mjs';
 import {createDurableContentClient} from '../client/durableContentClient.mjs';
 import {createOrdinaryWorkshopHost,serveOrdinaryWorkshop} from '../../electron/erafieldOrdinaryWorkshopLane.mjs';
+
+import {createPortableSaves} from '../api/portableSaves.mjs';
+import {createProductionCloudRepository} from '../api/productionRepositories.mjs';
+
+test('private portable saves on the ordinary Workshop database',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'erafield-ordinary-')),stores=[];let tail=Promise.resolve(),broken;
+ const idle=async()=>{await tail;if(broken)throw broken;};
+ const pool=login=>({async connect(){const before=tail;let unlock;tail=new Promise(r=>unlock=r);await before;try{if(broken)throw broken;await db.exec('SET SESSION AUTHORIZATION '+login);}catch(e){unlock();throw e;}let released=false;return {async query(sql,args=[]){if(sql.startsWith('SET LOCAL statement_timeout')){await db.exec(sql);return {rows:[]};}const r=await db.query(sql,args);return sql==='COMMIT'?{...r,command:'COMMIT'}:r;},release(){if(!released){released=true;db.exec('SET SESSION AUTHORIZATION postgres').catch(e=>{broken=e;}).finally(unlock);}}};}});
+ try{
+  await db.exec(await sqlFile('portable_cloud_candidate.sql'));
+  await db.exec('ALTER ROLE erafield_cloud_read_login LOGIN');
+  const priv=await createFilesystemObjectStore({root,kind:'private',portableSaves:true});stores.push(priv);
+  const ownerCtx=Object.fromEntries(['issuer','subject','sessionId','accountId','governanceRevision','aal2','expiresEpoch'].map((k,i)=>[k,ctx()[i]])),otherCtx={...ownerCtx,subject:otherSubject,sessionId:otherSession,accountId:other};
+  const snapshots={'qa.owner.token':{accountId:actor,governanceRevision:'0'},'qa.other.token':{accountId:other,governanceRevision:'0'}},authority={resolve:async t=>snapshots[t]??null,isCurrent:async(t,s)=>snapshots[t]===s,currentWriteContext:async(t,s)=>snapshots[t]===s?(t==='qa.owner.token'?ownerCtx:otherCtx):null};
+  for(const s of Object.values(snapshots))Object.assign(s,{emailVerified:true,profileComplete:true,mfaSatisfied:false});
+  await assert.rejects(createPostgresContentWriterRepository(pool('erafield_content_login'),{ordinaryWorkshop:true}).probe(),/UNSAFE_RUNTIME_DATABASE_ROLE/);
+  const writer=createPostgresContentWriterRepository(pool('erafield_content_login'),{ordinaryWorkshop:true,portableSaves:true});
+  await writer.probe();
+  const reader=createProductionCloudRepository(createProductionBridge(pool('erafield_cloud_read_login'),'cloud'));
+  const handle=createPortableSaves({writer,reader,sessionAuthority:authority,store:priv});
+  const campaignId=randomUUID();
+  function payload(round,baseRevisionId=null,extra={}){
+    const game={schema:'open-historia-game-bundle/1',exportedAt:'2026-12-12T00:00:00Z',game:{accentColor:'',createdAt:'',features:{},description:'',eyebrow:'',heroSubtitle:'',heroTitle:'',name:'Synthetic fixture',subtitle:'',updatedAt:''},data:{actions:[],advisor:[],chat:[],events:[],game:{round},prompts:{},world:extra},scenarioRef:{scenarioId:'moon',scenarioName:'Moon Republics'}};
+    const m={schema:'erafield-portable-save/1',campaignId,baseRevisionId,gameVersion:'0.2.1'};
+    return zip(Object.entries({'cloud.json':m,'game.json':game,'scenario.json':bundle(2),'snapshots.json':[]}).map(([k,v])=>[k,JSON.stringify(v)]));
+  }
+
+  const ingress=createAlphaNodeReadIngress({origin,handle,contentWriter:handle,contentRead:true,production:true,ordinaryWorkshop:true});
+  let guestAddress='203.0.113.3',ownerAddress='203.0.113.1';
+  async function req(path,method='GET',b=null,media='application/json',token='qa.owner.token'){
+   const headers=['Host','api.erafield.net',...(token?['Authorization','Bearer '+token]:[]),...(b===null?[]:['Content-Type',media,'Content-Length',String(b.length)])];
+   const r=Object.assign(Readable.from(b===null?[]:[b],{objectMode:false}),{url:path,method,rawHeaders:headers,socket:{encrypted:true,remoteAddress:token?ownerAddress:guestAddress},httpVersion:'1.1',complete:true});
+   const res=Object.assign(new EventEmitter(),{destroyed:false,writableEnded:false,headersSent:false,writableFinished:false,writeHead(status,headers){this.status=status;this.headers=headers;this.headersSent=true;},end(body){this.body=Buffer.from(body);this.writableEnded=true;this.writableFinished=true;this.emit('finish');}});
+   await ingress(r,res);await idle();return res;
+  }
+  const request=async(id,body,token='qa.owner.token')=>{
+   const r=await req('/v1/me/cloud/portable'+(id?'/'+id:''),body?'PUT':'GET',body??null,'application/zip',token);
+   return new Response(r.body,{status:r.status,headers:r.headers});
+  };
+  const json=async(...args)=>{const r=await request(...args),data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;};
+  assert.equal((await request(null,null,'invalid')).status,401);
+  assert.equal((await request(randomUUID(),payload(1,null,{apiKey:'private'}))).status,400);
+  const bytes=payload(1),key=randomUUID();
+  const first=await json(key,bytes);
+  assert.equal(first.outcome,'advanced');
+  assert.deepEqual(await json(key,bytes),first);
+  assert.equal((await json()).used,bytes.length);
+  assert.equal((await request(first.revisionId,null,'qa.other.token')).status,404);
+  assert.deepEqual((await json(null,null,'qa.other.token')).revisions,[]);
+  const a=await json(randomUUID(),payload(2,first.revisionId));
+  const b=await json(randomUUID(),payload(3,first.revisionId));
+  assert.equal(a.outcome,'advanced');assert.equal(b.outcome,'conflict');
+  const {revisions}=await json();
+  assert.equal(revisions.length,3);
+  assert.deepEqual(revisions.filter(x=>x.current).map(x=>x.revisionId),[a.revisionId]);
+  assert.deepEqual(Buffer.from(await (await request(first.revisionId)).arrayBuffer()),bytes);
+  assert.deepEqual(Buffer.from(await (await request(b.revisionId)).arrayBuffer()),payload(3,first.revisionId));
+  assert.equal(priv.stats().objects,3);
+  await idle();
+  await db.exec(await sqlFile('portable_cloud_rollback.sql'));
+  await createPostgresContentWriterRepository(pool('erafield_content_login'),{ordinaryWorkshop:true}).probe();
+  await idle();
+  await db.exec(await sqlFile('portable_cloud_candidate.sql'));
+  await writer.probe();
+  assert.deepEqual((await json()).revisions,revisions);
+  assert.deepEqual(Buffer.from(await (await request(first.revisionId)).arrayBuffer()),bytes);
+ }finally{await idle();for(const s of stores.reverse())await s.close();await rm(root,{recursive:true,force:true});}
+});

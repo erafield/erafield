@@ -15,6 +15,7 @@ import {createProductionProfileService} from './productionProfileService.mjs';
 import {createProductionBridge} from './productionBridge.mjs';
 import {createProductionDeliveryRepository,createProductionCloudRepository,createProductionDependencyRepository} from './productionRepositories.mjs';
 import {createPublicContentDelivery} from './publicContentDelivery.mjs';
+import {createPortableSaves} from './portableSaves.mjs';
 import {createCloudReadService} from './cloudReadService.mjs';
 import {createAlphaContentReadHandler} from './contentReadRoutes.mjs';
 import {createFilesystemObjectStore} from '../contracts/filesystemObjectStore.mjs';
@@ -53,9 +54,12 @@ export async function createProductionCommunityRuntime({config,Pool,createClient
  if(typeof sessionRecovery!=='boolean'||sessionRecovery&&!sessionControlEnabled)throw fail();
  if(typeof savedEnabled!=='boolean'||savedEnabled&&(!management||config.mode==='accounts'))throw fail();
  const ordinaryWorkshop=config.ordinaryWorkshop===true;
+ const portableSaves=config.portableSaves===true;
+ if(portableSaves&&!ordinaryWorkshop)throw fail();
+ let portable=null;
  if(ordinaryWorkshop&&(!socialOnboarding||config.mode!=='community-full'||admission!==null||workshopDistribution!==null))throw fail();
  const selected=productionRoles(config.mode,management,staffEnabled,sessionControlEnabled,accountPrivacy,ordinaryWorkshop),content=config.mode!=='accounts',write=config.mode==='community-full';
- if(!exact(config,['mode','passwords','ca','publishableKey','storage','authProviders',...(ordinaryWorkshop?['ordinaryWorkshop']:[]),...(Object.hasOwn(config,'socialOnboarding')?['socialOnboarding']:[]),...(Object.hasOwn(config,'accountManagement')?['accountManagement']:[]),...(Object.hasOwn(config,'staffModeration')?['staffModeration']:[]),...(Object.hasOwn(config,'savedScenarios')?['savedScenarios']:[]),...(Object.hasOwn(config,'sessionControl')?['sessionControl']:[]),...(Object.hasOwn(config,'sessionRecovery')?['sessionRecovery']:[]),...(Object.hasOwn(config,'accountPrivacy')?['accountPrivacy']:[])])||!exact(config.passwords,selected)||!selected.every(k=>password(config.passwords[k]))||new Set(Object.values(config.passwords)).size!==selected.length||typeof config.ca!=='string'||config.ca.length>32768||createHash('sha256').update(config.ca).digest('hex')!==caSha||typeof config.publishableKey!=='string'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishableKey)||config.publishableKey.length>256)throw fail();
+ if(!exact(config,['mode','passwords','ca','publishableKey','storage','authProviders',...(ordinaryWorkshop?['ordinaryWorkshop']:[]),...(portableSaves?['portableSaves']:[]),...(Object.hasOwn(config,'socialOnboarding')?['socialOnboarding']:[]),...(Object.hasOwn(config,'accountManagement')?['accountManagement']:[]),...(Object.hasOwn(config,'staffModeration')?['staffModeration']:[]),...(Object.hasOwn(config,'savedScenarios')?['savedScenarios']:[]),...(Object.hasOwn(config,'sessionControl')?['sessionControl']:[]),...(Object.hasOwn(config,'sessionRecovery')?['sessionRecovery']:[]),...(Object.hasOwn(config,'accountPrivacy')?['accountPrivacy']:[])])||!exact(config.passwords,selected)||!selected.every(k=>password(config.passwords[k]))||new Set(Object.values(config.passwords)).size!==selected.length||typeof config.ca!=='string'||config.ca.length>32768||createHash('sha256').update(config.ca).digest('hex')!==caSha||typeof config.publishableKey!=='string'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.publishableKey)||config.publishableKey.length>256)throw fail();
  if(!validAuthProviders(config.authProviders)||config.authProviders.length>1&&(!management||!['email,google','email,google,discord'].includes(config.authProviders.join(','))))throw fail();
  if(!ordinaryWorkshop&&(write!==Boolean(admission)||write&&!isProductionVerifiedAdmission(admission)))throw fail();
  const dynamic=write&&!ordinaryWorkshop&&admission.policyProfile.schema==='erafield-publication-policy-profile/2';
@@ -98,7 +102,7 @@ export async function createProductionCommunityRuntime({config,Pool,createClient
    const delivery=createProductionBridge(pools.get('delivery'),ordinaryWorkshop?'deliveryOrdinary':'delivery'),cloud=createProductionBridge(pools.get('cloud'),'cloud');
    await delivery.probe();await cloud.probe();
    const pub=await createFilesystemObjectStore({root:config.storage.publicRoot,kind:'public',ordinaryWorkshop,requirePrivateRoot:process.platform==='linux',maxBytes:config.storage.publicMaxBytes,maxObjects:config.storage.maxObjects});stores.push(pub);
-   const priv=await createFilesystemObjectStore({root:config.storage.privateRoot,kind:'private',requirePrivateRoot:process.platform==='linux',maxBytes:config.storage.privateMaxBytes,maxObjects:config.storage.maxObjects});stores.push(priv);
+   const priv=await createFilesystemObjectStore({root:config.storage.privateRoot,kind:'private',portableSaves,requirePrivateRoot:process.platform==='linux',maxBytes:config.storage.privateMaxBytes,maxObjects:config.storage.maxObjects});stores.push(priv);
    const deliveryRepository=createProductionDeliveryRepository(delivery);
    if(ordinaryWorkshop)completedTransfer=async target=>{
     check(!closed&&!unhealthy,'COMMUNITY_UNAVAILABLE');
@@ -112,8 +116,10 @@ export async function createProductionCommunityRuntime({config,Pool,createClient
    reader=social.handle;
    reader=createAlphaContentReadHandler({origin,fallback:reader,publicDelivery:createPublicContentDelivery({fallback:reader,repository:deliveryRepository,store:pub,distribution:workshopDistribution}),cloudRead:createCloudReadService({origin,repository:createProductionCloudRepository(cloud),store:priv,sessionAuthority:surfaces.sessionAuthority})});
    if(write){
-    const repository=createPostgresContentWriterRepository(pools.get('writer'),{ordinaryWorkshop});
+    const repository=createPostgresContentWriterRepository(pools.get('writer'),{ordinaryWorkshop,portableSaves});
     await repository.probe();
+    if(portableSaves)portable=createPortableSaves({sessionAuthority:surfaces.sessionAuthority,
+     reader:createProductionCloudRepository(cloud),writer:repository,store:priv});
     if(ordinaryWorkshop){writer=createContentWriterRequestHandler({origin,ordinaryWorkshop:true,writer:createContentWriterCoordinator({repository,sessionAuthority:surfaces.sessionAuthority,publicStore:pub,privateStore:priv,ordinaryWorkshop:true,assessCloud:async()=>{throw Error('CLOUD_DISABLED');}})});}
     else{const dependency=createProductionBridge(pools.get('dependency'),'dependency');await dependency.probe();
     const inspectWorkshop=createWorkshopAdmissionInspector({db:createProductionDependencyRepository(dependency),runtimeProfile:admission.runtimeProfile,paths:admission.paths,policyProfile:admission.policyProfile,expectedPolicyProfileSha256:admission.expectedPolicyProfileSha256,permanentHoldProfile:admission.permanentHoldProfile,assess:admission.assess});
@@ -125,11 +131,12 @@ export async function createProductionCommunityRuntime({config,Pool,createClient
    if(!(r instanceof Request))return err('INVALID_REQUEST',400);
    const u=new URL(r.url);
    if(u.origin!==origin||u.hash||u.username||u.password||r.headers.has('cookie')||r.headers.has('origin')&&r.headers.get('origin')!==origin||r.headers.has('sec-fetch-site')&&!['same-origin','none'].includes(r.headers.get('sec-fetch-site')))return err('ORIGIN_NOT_ALLOWED',403);
-   // Controlled Beta admission is Workshop-only, matching native /9.
-   if(socialOnboarding&&(u.pathname==='/v1/me/cloud'||u.pathname.startsWith('/v1/me/cloud/')))return err('NOT_FOUND',404);
+   const backup=portable&&(u.pathname==='/v1/me/cloud/portable'||u.pathname.startsWith('/v1/me/cloud/portable/'));
+   // Legacy cloud endpoints remain closed to ordinary Workshop clients.
+   if(!backup&&socialOnboarding&&(u.pathname==='/v1/me/cloud'||u.pathname.startsWith('/v1/me/cloud/')))return err('NOT_FOUND',404);
    try{await guard.check();}catch{return err('COMMUNITY_UNAVAILABLE',503);}
    if(closed||unhealthy||r.signal.aborted)return err('COMMUNITY_UNAVAILABLE',503);
-   return fn(r);
+   return backup?portable(r):fn(r);
   };
   return Object.freeze({handle:gate(reader),completedTransfer,accountManagement:management,sessionControl:sessionControlEnabled,sessionRecovery,accountPrivacy,staffModeration:staffEnabled,savedScenarios:savedEnabled,contentRead:content,contentWriter:writer===null?null:gate(writer),workshopEvidence,workshopPublicStats,close});
  }catch(e){await close().catch(()=>{});throw e;}

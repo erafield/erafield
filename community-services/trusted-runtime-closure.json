@@ -1,7 +1,7 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "f215fcd5f2c8763751729d7c9c5e09bbf85419adf92392dd5287197886b0946e",
+  "sourceClosureInventory": "df08220f6a4163ef117a326552169453bcb6cf46e457cafff76ff1892a1c0627",
   "rows": [
     {
       "path": "api/accountManagementContract.mjs",
@@ -12,8 +12,8 @@
     },
     {
       "path": "api/contentReadRoutes.mjs",
-      "bytes": 3235,
-      "sha256": "0b98372e3ae4de5c88148f90db28fa5b20a808ac5dd2f1519da50e2b689fbe94",
+      "bytes": 3571,
+      "sha256": "a5663b9bba249b518385d6284f8d7a85491fb5b1785ef61da13d3c6bdbc3a5b7",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -26,8 +26,8 @@
     },
     {
       "path": "api/contentWriteRoutes.mjs",
-      "bytes": 1333,
-      "sha256": "1b1a00d839ba22c3024dab9bcfc7ad8ddcc24261761c324aaeeb1de697c4ebd6",
+      "bytes": 1589,
+      "sha256": "7c525c346d38578aa79e4c1424bb323fbc453397314dfe5c87e6fd46d4447bc3",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -89,8 +89,8 @@
     },
     {
       "path": "client/alphaPlayerSessionRuntime.mjs",
-      "bytes": 70855,
-      "sha256": "95f09f15aa3a5a4b59139775f11b67e0c026edb347d92e45a96ad0c4ec330b51",
+      "bytes": 73367,
+      "sha256": "26158b94da4d087f30fb4379ea8d40f5eb8555b48da25bcbadb0937a53a71d51",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -117,15 +117,15 @@
     },
     {
       "path": "client/connectedContentRuntime.mjs",
-      "bytes": 20780,
-      "sha256": "b2b3267e4c55c6fa40e6be2282e4593e1c6eeae1d933a074dd0f14fdac9af3e4",
+      "bytes": 21057,
+      "sha256": "d0d7889921745937fe53ddf361d5ef17f9fb99faa0a48ab480c66bdc7ea996da",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
     {
       "path": "client/connectedContentTransport.mjs",
-      "bytes": 12768,
-      "sha256": "bc19464a9df5726e09762ec1d2b672f2c914b54d709fbd75e75774e59fe649a0",
+      "bytes": 12968,
+      "sha256": "1e55a389d95375fd93cff9a554b55288bfb47e7f034c2f854c283515211bcc2e",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -4541,8 +4541,8 @@
     },
     {
       "path": "validation/cloudSaveManifest.mjs",
-      "bytes": 6248,
-      "sha256": "7e4619d9017dfc482494916347fd5e5f31d9b30c7f4f8a7594f565069e44459c",
+      "bytes": 8438,
+      "sha256": "5053caff0a0910168bc85ee4fee8603c2f7e754c71bf0ff500074b397f603527",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },
@@ -4695,8 +4695,8 @@
     },
     {
       "path": "validation/zipEnvelope.mjs",
-      "bytes": 19053,
-      "sha256": "e308dea128753edeefd8286fb1e0f56a7bb86def2585bb4c1a01867bddbd4558",
+      "bytes": 21057,
+      "sha256": "d4b8b9f43640e9cd0c212eaff3adb8c0ed14493c26c97a7bcd9e8a9afa56f2df",
       "source": "service",
       "stagedTo": "trusted-runtime"
     }

@@ -169,11 +169,15 @@ export async function desktopWebInputs({root=ROOT,assetRoot,seedRoot}) {
   const record=readJson(path.join(root,RECORD)), web=readJson(path.join(root,MANIFEST));
   const desktop=readJson(path.join(root,"scripts/map-assets.json"));
   const receipt=readJson(path.join(root,"server/seed/default/MODERN_DAY_SOURCE.json"));
+  const previous=readJson(path.join(root,"server/seed/earlier/erafield-modern-day-2026-v3.json"));
   const pins={"server/seed/earlier/modern-day-world-2026-10-v1.geojson":desktop.sourceSha256,
     "server/seed/earlier/fault-lines-2014-v1.geojson":"42169491044907c2a23240324ee48961bf0c75dca52a25ad31c214fe063efa32"};
   for(const name of ["cities.geojson","regions.geojson"]){
     const row=receipt.sourceFiles.find(x=>x.path==="assets/"+name);
-    pins["server/seed/default/"+name]=row.sha256;
+    const authored="server/seed/default/modern-day-2016/"+name;
+    if(record.seedSha256[authored]!==row.sha256 || !matches(path.join(root,authored),row.sha256))
+      throw Error("Authored scenario layer differs: "+authored);
+    pins["server/seed/default/"+name]=previous.sourceFiles.find(x=>x.path==="assets/"+name).sha256;
   }
   for(const [relative,digest] of Object.entries(pins)){
     const file=path.join(seedRoot,relative);

@@ -7,7 +7,7 @@ const sha=b=>createHash("sha256").update(b).digest("hex");
 export function verifyLoadingCoverageCache(root=path.resolve(fileURLToPath(new URL("../",import.meta.url)))){
  const dir=path.join(root,"src/Game/Map/vnext"),read=p=>fs.readFileSync(p),m=JSON.parse(read(path.join(dir,"coverage-cache-manifest.json")));
  const fail=reason=>{throw Error("Loading coverage cache: "+reason+"; regenerate with scripts/compile-loading-coverage-cache.mjs");};
- if(m.source?.version!==1||m.source?.sha256!=="65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b"||m.source?.bytes!==70146036||m.source?.regions!==6623)fail("unknown source");
+ if(m.source?.version!==1||m.source?.sha256!=="e3a7861bc854185c27626e4e406c31a1d9854ce2c9f668f2570d39adf5d883c0"||m.source?.bytes!==8145263||m.source?.regions!==4567)fail("unknown source");
  const required=["src/Game/Map/vnext/campaignCoveragePreview.js","src/Game/Map/vnext/campaignAtlasProjection.js","src/Game/Map/vnext/polityBoundariesWorker.js","src/runtime/ownerNames.js","src/runtime/generated/countryNames.js"];
  if(Object.keys(m.pins??{}).length!==required.length)fail("incomplete algorithm pins");
  for(const p of required)if(sha(read(path.join(root,p)))!==m.pins[p])fail("stale algorithm "+p);

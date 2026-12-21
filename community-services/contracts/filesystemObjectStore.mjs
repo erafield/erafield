@@ -5,7 +5,7 @@ import {open,lstat,realpath,opendir,link,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {inspectFlagPng} from '../validation/flagPng.mjs';
-import {inspectScenarioPackageJsonContent,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
+import {inspectPortableSave,inspectScenarioPackageJsonContent,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
 import {inspectOrdinaryWorkshopFile} from '../validation/ordinaryWorkshopFile.mjs';
 import {assertCloudReservationMatches} from '../validation/cloudSaveManifest.mjs';
 import {openDurableObjectDirectory} from './durableObjectDirectory.mjs';
@@ -19,7 +19,7 @@ const idPattern='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const publicName=new RegExp('^(?:scenario-'+idPattern+'-'+idPattern+'\\.zip|flag-[a-f0-9]{64}\\.png)$');
 const privateName=new RegExp('^save-'+idPattern+'-'+idPattern+'-'+idPattern+'\\.zip$');
 const activeRoots=new Set();
-export async function createFilesystemObjectStore({root,kind,maxBytes=500_000_000,maxObjects=1000,now=Date.now,requirePrivateRoot=false,ordinaryWorkshop=false}={}){
+export async function createFilesystemObjectStore({root,kind,maxBytes=500_000_000,maxObjects=1000,portableSaves=false,now=Date.now,requirePrivateRoot=false,ordinaryWorkshop=false}={}){
  check(typeof root==='string'&&path.isAbsolute(root)&&path.normalize(root)===root&&['public','private'].includes(kind)&&size(maxBytes,10_000_000_000)&&size(maxObjects,10000)&&typeof now==='function'&&typeof ordinaryWorkshop==='boolean'&&(!ordinaryWorkshop||kind==='public')&&typeof requirePrivateRoot==='boolean'&&(!requirePrivateRoot||process.platform==='linux'),'INVALID_OBJECT_STORE_CONFIG');
  // Do not create or adopt a root automatically. Reject junctions/symlinked ancestors.
  const canonical=await realpath(root),rootStat=await lstat(root);
@@ -125,6 +125,17 @@ export async function createFilesystemObjectStore({root,kind,maxBytes=500_000_00
    return exclusive(async()=>{const technical=inspectFlagPng(b);check(technical.widthPx===widthPx&&technical.heightPx===heightPx,'OBJECT_BINDING_MISMATCH');return {receipt:await commit(e,b),technical};});
   },
   readFlag(m){const e=flag(m),{widthPx,heightPx}=m;return exclusive(async()=>{const r=await read(e),t=inspectFlagPng(r.bytes);check(t.widthPx===widthPx&&t.heightPx===heightPx,'OBJECT_BINDING_MISMATCH');return r;});},
+  stagePortable(m,input){
+   const reservation={...m},e=revision(reservation),b=snapshot(input,e);
+   return exclusive(async()=>{
+    currentExpiry(reservation);
+    const verified=await inspectPortableSave(b);
+    check(verified.sha256===e.sha256&&verified.bytes===e.bytes&&verified.manifest.campaignId===reservation.campaignId&&
+      verified.manifest.baseRevisionId===reservation.baseRevisionId,'CLOUD_RESERVATION_MISMATCH');
+    currentExpiry(reservation);
+    return commit(e,b);
+   });
+  },
   stageRevision(m,input){
    // Snapshot the trusted reservation before awaiting validation.
    const reservation={...m},e=revision(reservation),b=snapshot(input,e);
@@ -133,5 +144,5 @@ export async function createFilesystemObjectStore({root,kind,maxBytes=500_000_00
   readRevision(m){const e=revision(m);return exclusive(()=>read(e));}
  };
  // No cross-namespace methods exposed to the caller.
- return Object.freeze(kind==='public'?{close:api.close,stats:api.stats,stageScenario:api.stageScenario,readScenario:api.readScenario,stageFlag:api.stageFlag,readFlag:api.readFlag}:{close:api.close,stats:api.stats,stageRevision:api.stageRevision,readRevision:api.readRevision});
+ return Object.freeze(kind==='public'?{close:api.close,stats:api.stats,stageScenario:api.stageScenario,readScenario:api.readScenario,stageFlag:api.stageFlag,readFlag:api.readFlag}:{close:api.close,stats:api.stats,stageRevision:api.stageRevision,...(portableSaves?{stagePortable:api.stagePortable}:{}),readRevision:api.readRevision});
 }

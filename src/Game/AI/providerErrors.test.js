@@ -647,3 +647,15 @@ test("a refused temperature, stream or reasoning parameter is decided by the par
   // Anthropic names no parameter: its words are still read.
   assert.equal(isTemperatureRefusal("`temperature` is deprecated for this model."), true);
 });
+
+test("only complete reasoning-only diplomacy envelopes qualify for another attempt", async () => {
+    const { retryDiplomaticReasoning: retry } = await import("./providerErrors.js");
+    const envelope = (message = {}, finish_reason = "stop") => ({ choices: [{ message, finish_reason }] });
+    assert.equal(retry(envelope(), "diplomacy", 60), true);
+    assert.equal(retry(envelope(), "advisor", 60), false);
+    assert.equal(retry(envelope(), "diplomacy", 0), false);
+    for (const bad of [envelope({content:"answer"}), envelope({tool_calls:[{}]}), envelope({refusal:"no"}),
+        envelope({}, "content_filter"), {...envelope(), error:{}}, {...envelope(), closedEarly:true}]) {
+        assert.equal(retry(bad, "diplomacy", 60), false);
+    }
+});

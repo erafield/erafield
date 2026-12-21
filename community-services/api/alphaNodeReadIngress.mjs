@@ -136,7 +136,7 @@ export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null
    if(raw!==accountChallengePath||headers.has('authorization')||headers.has('proxy-authorization')||headers.has('range')||headers.has('content-length')&&headers.get('content-length')!=='0')return reject(res,400);
    return respond(res,200,accountChallengeBody(),accountChallengeHeaders);
   }
-  const readRoute=contentReadRoute(target.pathname),candidate=contentWriter===null?null:contentWriteRoute(target.pathname,ordinaryWorkshop);
+  const readRoute=contentReadRoute(target.pathname,ordinaryWorkshop),candidate=contentWriter===null?null:contentWriteRoute(target.pathname,ordinaryWorkshop);
   if(target.pathname==='/v1/staff/moderation'&&!staffModeration)return reject(res,404);
   if(target.pathname==='/v1/me/privacy'&&!accountPrivacy)return reject(res,404);
   if(target.pathname==='/v1/me/sessions'&&!sessionControl)return reject(res,404);

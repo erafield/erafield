@@ -12,7 +12,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { logForNextStep, startChatReveal } from "./chatReveal.js";
+import { ballotGroups, councilPresentation, councilSteps, logForNextStep, startChatReveal } from "./chatReveal.js";
 
 // A clock the test moves by hand.
 const handClock = () => {
@@ -116,4 +116,37 @@ test("a step is written onto the thread as it stands, never over a vote cast in 
     assert.equal(logForNextStep({ turnLog, wroteAny: true, chatId: 7, liveChatId: 7, liveLog: [{ id: "m1" }] }), turnLog, "a live copy that has not caught up is not written over");
     assert.equal(logForNextStep({ turnLog, wroteAny: true, chatId: 7, liveChatId: 8, liveLog: withVote }), turnLog, "another thread's log is never used");
     assert.equal(logForNextStep({ turnLog, wroteAny: true, chatId: 7, liveChatId: 7, liveLog: null }), turnLog);
+});
+
+test("a committed Council turn stays saved but later speakers wait for their own timer", () => {
+    const all = ["player", "Ukraine", "Hungary", "System", "Latvia"].map((speaker, id) => ({ id, speaker }));
+    const [first, ...steps] = councilSteps(all.slice(1).map(event => ({ speaker: event.speaker, events: [event] })));
+    const shown = [all[0], ...first.events];
+    const clock = handClock();
+    let typing;
+    startChatReveal({ steps, pauseMs: 1000, schedule: clock.schedule, cancel: clock.cancel,
+        onTyping: step => { typing = step?.speaker; },
+        onSay: step => { shown.push(...step.events); } });
+    const presented = () => councilPresentation(all, shown, Boolean(typing));
+    assert.equal(typing, "Hungary");
+    assert.deepEqual(presented(), all.slice(0, 2));
+    clock.advance(1000);
+    assert.equal(typing, "Latvia");
+    assert.deepEqual(presented(), all.slice(0, 4));
+    clock.advance(1000);
+    assert.equal(typing, undefined);
+    assert.equal(presented(), all);
+    assert.equal(councilPresentation(all, [], false), all);
+    assert.deepEqual(councilPresentation([all[1]], shown, true), [all[1]]);
+});
+test("only adjacent same-day ballot receipts on one subject collapse", () => {
+    const entries = ["A","A","A","B","B","B"].map((subject,index) => ({ index, msg: {
+        role:index === 4 ? "assistant" : "system", time:index < 2 ? "Jan" : "Feb",
+        text:"Latvia cast a recorded ballot on " + subject + ".",
+    }}));
+    const groups = ballotGroups(entries);
+    assert.deepEqual(groups.get(0).lines, entries.slice(0,2).map(row => row.msg));
+    assert.equal(groups.get(1).lines.length, 0);
+    assert.equal(groups.has(4), false);
+    for (const i of [2,3,5]) assert.equal(groups.get(i).lines.length, 1);
 });

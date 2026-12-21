@@ -11,8 +11,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { migrateDocumentOwners, OWNER_SCHEMA } from "./documentMigration.js";
-import { PRIVATE_DESKTOP_BUILD } from "../runtime/privateBuild.js";
-import { atlasBasemapId } from "../runtime/scenarioAtlases.js";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../runtime/privateBuild.js";
+import { atlasBasemapId, currentAtlasMetadata } from "../runtime/scenarioAtlases.js";
 import { DEFAULT_PHYSICAL_ATLAS } from "../Game/Map/physicalAtlas.js";
 import { normalizeTagList } from "../runtime/countryTags.js";
 import { findPolityKey, renamePolityInDocument } from "../../server/polityRename.js";
@@ -156,13 +156,14 @@ export const openStoredDocument = (stored) => {
   // ownerSchema marker, past the store's migration. No-op once migrated.
   const doc = migrateDocumentOwners(stored);
   const base = createDocument();
+  const metadata = { ...base.metadata, ...(doc.metadata || {}), name: doc.name || doc.metadata?.name || "Map" };
   return {
     regions: doc.regions,
     doc: {
       id: doc.id,
       version: doc.version || 1,
       ownerSchema: doc.ownerSchema ?? OWNER_SCHEMA,
-      metadata: { ...base.metadata, ...(doc.metadata || {}), name: doc.name || doc.metadata?.name || "Map" },
+      metadata: PRIVATE_BUILD ? currentAtlasMetadata(metadata) : metadata,
       types: doc.types?.length ? doc.types : base.types,
       features: doc.features || [],
       // Default to {} rather than leaving them undefined: a map saved before these

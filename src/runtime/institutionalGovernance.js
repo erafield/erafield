@@ -1447,13 +1447,15 @@ export const applyInstitutionalDiplomaticReply = ({
 
 export const commitInstitutionalDiplomaticReply = async ({
   institutionId = "", playerCountry = "", speakingAs = "", code = "", reply = "",
-  memorySummary = "", reaction = "", date = "", expectedGameId = "", expectedIdleActor = null, shouldCommit = null,
+  memorySummary = "", reaction = "", date = "", expectedGameId = "", expectedIdleActor = null, shouldCommit = null, prepareIdleWorld = null,
 } = {}) => {
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, events, game }) => {
-    if(shouldCommit&&!shouldCommit())return null;
+    if (shouldCommit && !shouldCommit()) return null;
+    const nextWorld = prepareIdleWorld ? prepareIdleWorld(world) : world;
+    if (!nextWorld) return null;
     result = applyInstitutionalDiplomaticReply({
-      world, chats, events, institutionId,
+      world: nextWorld, chats, events, institutionId,
       playerCountry: playerCountry || game?.country || "",
       speakingAs, code, reply, memorySummary, reaction,
       date: date || game?.gameDate || "",
@@ -1682,6 +1684,8 @@ export const applyInstitutionalChatGovernanceBatch = ({
     const parts = [...groups.entries()].slice(0, 4).map(([reason, names]) => {
       const shown = names.slice(0, 4);
       const actorText = `${shown.join(", ")}${names.length > shown.length ? ` +${names.length - shown.length} more` : ""}`;
+      if (reason === "institution_lodge_proposal requires summary.") return actorText + " submitted a proposal without a summary.";
+      if (reason === "institution_lodge_proposal requires title.") return actorText + " submitted a proposal without a title.";
       return `${actorText}: ${reason}`;
     });
     if (parts.length) {

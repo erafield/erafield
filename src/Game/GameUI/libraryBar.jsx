@@ -116,6 +116,7 @@ import {
 } from "./ScenarioSuggestions.jsx";
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
+import PortableSaves from "./PortableSaves.jsx";
 import ErafieldCommunityPanel, {AccountStatus, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
 import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
 import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
@@ -2096,6 +2097,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // Explicit disposable preview composition only. No ambient service, token or fetch.
   const [cabinetCloud,setCabinetCloud] = useState(null);
   const cloudController=PRIVATE_BUILD&&!accountController?qaCommunityController:null;
+  const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!globalThis.erafieldBackups&&isErafieldAccountController(accountController);
   const openCabinetCloud=(gameId=null)=>{setGameInspectId(null);setScenarioInspectId(null);setCabinetCloud({gameId});};
   const backToLocalCampaigns=()=>setCabinetCloud(null);
   const selectLibraryTab=tab=>{setGameInspectId(null);setScenarioInspectId(null);if(tab==="games")setCabinetCloud(null);setActiveTab(tab);};
@@ -4342,7 +4344,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       setScenarioInspectId(id=>id===record.id?null:id);
     }
   };
-  const tabActions = activeTab === "games" && cloudController && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
+  const tabActions = activeTab === "games" && (cloudController || portableCloud) && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     ...(PRIVATE_BUILD && ["games","scenarios"].includes(activeTab) ? [{
@@ -4354,7 +4356,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       ? { icon: "import", label: PRIVATE_BUILD ? "Import World" : "Import Scenario", phoneLabel: PRIVATE_BUILD ? "Import World" : "Import Scenario", run: () => importScenarioInputRef.current?.click() }
       : { icon: "import", label: "Import Game", phoneLabel: "Import Game", run: () => importGameInputRef.current?.click() },
     ...(activeTab === "scenarios" ? [{ icon: "create", label: PRIVATE_BUILD ? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
-    ...(activeTab === "games" && cloudController ? [{ icon: "import", label: "Cloud saves", run: ()=>openCabinetCloud(), disabled: isBusy }] : []),
+    ...(activeTab === "games" && (cloudController || portableCloud) ? [{ icon: "import", label: "Cloud saves", run: ()=>openCabinetCloud(), disabled: isBusy }] : []),
     ...(PRIVATE_BUILD && activeTab === "games" ? [{ icon: "create", label: "New game", run: ()=>selectLibraryTab("scenarios"), primary: true }] : []),
   ];
 
@@ -5146,7 +5148,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
+            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController||portableCloud?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
@@ -5160,6 +5162,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 <CommunityPanel fullPage onPlay={handleScenarioPlay} />
               </Suspense>
             )) : activeTab === "games" ? (
+              portableCloud && cabinetCloud ?
+                <PortableSaves controller={accountController} games={games} initialGameId={cabinetCloud.gameId}
+                  onBack={backToLocalCampaigns} /> :
               cloudController && cabinetCloud ? <ErafieldCommunityWorkbench key="cabinet-cloud" controller={cloudController} cabinetOnly initialUploadGameId={cabinetCloud.gameId} onOpenGames={backToLocalCampaigns} /> : <>
               {loaded && visibleGames.length === 0 && archivedGames.length === 0 ? (
                 <div className="oh-menu-empty" style={{ alignItems: "flex-start", display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "15rem", textAlign: "left" }}>

@@ -1,3 +1,4 @@
+import {verifiedSeedGeometry,MODERN_DAY_STAMP} from "../server/modernDaySeed.js";
 import fs from "node:fs";
 import path from "node:path";
 import {execFileSync} from "node:child_process";
@@ -31,7 +32,8 @@ export function attest(kind,file){
  if(kind!=="windows")check(verify(null,small(file,1024*1024),authority,small(file+".sig",64)),"Signer returned invalid signature");
 }
 export function prepareSeeds(source){
- execFileSync(process.execPath,["scripts/stage-modern-day-map.mjs",path.join(source,"default")],{stdio:"inherit"});
+ verifiedSeedGeometry(path.resolve("server/seed/default"),MODERN_DAY_STAMP);
+ execFileSync(process.execPath,["scripts/stage-modern-day-map.mjs",path.join(source,"default"),"--foundation"],{stdio:"inherit"});
  for(const [name,digest] of Object.entries({
   "fault-lines-2014-v1.geojson":"42169491044907c2a23240324ee48961bf0c75dca52a25ad31c214fe063efa32",
   "modern-day-world-2026-10-v1.geojson":"34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a"

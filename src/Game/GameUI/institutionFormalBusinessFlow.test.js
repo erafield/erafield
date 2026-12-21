@@ -104,6 +104,6 @@ test("unresolved amendments explain why voting is blocked and let a member ask t
 test("typed lifecycle decisions use the committed-channel presentation, not an empty speech plan",()=>{
  const chat=read("./chat.jsx");
  assert.match(chat,/if \(shouldPresentCommittedLifecycleTurn\(\{ outcome, isLifecycleConversation, lifecycleResponseRequested \}\)\) \{[\s\S]*?onThreadUpdate\?\.\(chat.id,[\s\S]*?await presentCommittedLifecycleReplies\(projectedMessages, newMessageIds\)/);
- assert.match(chat,/const \[first, \.\.\.later\] = planChatReveal\(newEvents\);\s*if \(!first\)/);
+ assert.match(chat,/const plan = planChatReveal\(newEvents\);\s*const \[first, \.\.\.later\] = committed && isInstitutionCouncil \? councilSteps\(plan\) : plan;\s*if \(!first\)/);
  assert.match(chat,/isInstitutional && msg.role !== "error" &&/);
 });

@@ -127,6 +127,9 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
 export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // Correspondence with an institutional office is private to the solo campaign.
   "institutionCorrespondence",
+  // Obsolete scene data is migrated to activeInteractive before play.
+  // Never send a raw pre-migration scene or solo idle counts to guests.
+  "activeCatalyst", "idleDiplomacyUsage",
   "actionSuggestions", "chargedRefusals", "chatKnowledgeCursors", "consolidatedHistory",
   "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "notes",
   "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",

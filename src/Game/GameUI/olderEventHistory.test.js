@@ -130,3 +130,43 @@ test("N030: grouping a same-day scene onto a preceding jump preserves the jump m
   assert.deepEqual(grouped[0].receipt, jump.receipt);
   assert.deepEqual(grouped[0].eventIds, ["e1", "scene1"]);
 });
+
+test("Events shows GM and editor cards on the matching page, including pre-skip saves", () => {
+  const date = "2026-01-01";
+  const gm = { id: "event-manual-gm-1", source: "game-master", date };
+  const editor = { id: "event-manual-editor", source: "manual", date };
+  const events = [{ id: "intro", date }, gm, editor];
+  const raw = [{ mode: "jump", date, eventIds: ["intro"] },
+    { mode: "game-master", date, transactionId: "gm", eventIds: [gm.id] }];
+  const saved = JSON.stringify({ raw, events });
+  for (const history of [raw, JSON.parse(saved).raw]) {
+    const pages = projectTimelineHistory(history, events);
+    assert.deepEqual(pages.map(r => r.eventIds), [["intro", gm.id, editor.id]]);
+    assert.deepEqual(olderLedgerEvents(events, pages), []);
+  }
+  assert.equal(JSON.stringify({ raw, events }), saved);
+  assert.deepEqual(projectTimelineHistory([], [gm, editor]).map(r => r.eventIds), [[gm.id, editor.id]]);
+});
+
+test("An edited date moves only authored cards. Missing, ambiguous and unrelated IDs are never invented", () => {
+  const date = "2026-01-01", toDate = "2026-01-07";
+  const raw = [{ mode: "jump", fromDate: date, toDate, eventIds: ["one","end","manual"] },
+    { mode: "manual-event", date, eventIds: ["deleted"] }];
+  const events = [{id:"one",date},{id:"end",date:toDate},
+    {id:"manual",source:"manual",date:"2026-01-04"},{id:"other",date},
+    {id:"dup",source:"manual",date},{id:"dup",date}];
+  const projected = projectTimelineHistory(raw,events);
+  assert.deepEqual(projected.map(r=>r.eventIds), [["one","manual","end"]]);
+  const next = {mode:"jump",fromDate:toDate,toDate:"2026-01-08",eventIds:["next"]};
+  assert.deepEqual(projectTimelineHistory([next,...raw],events).map(r=>r.eventIds), [["next"],["one","manual","end"]]);
+});
+
+test("authoring during a reveal preserves the first ID and the hidden suffix, even at a skip boundary", () => {
+  const date = "2026-01-05", start = "2026-01-01";
+  const history = [{ fromDate:start, toDate:date, eventIds:["first","hidden"] }, { date:start, eventIds:["previous"] }];
+  const events = [{id:"first",date:"2026-01-03"},{id:"hidden",date},
+    {id:"gm",source:"game-master",date},{id:"earlier",source:"manual",date:"2026-01-02"},
+    {id:"previous-day",source:"manual",date:start}];
+  const pages = projectTimelineHistory(history,events,new Set(["hidden"]));
+  assert.deepEqual(pages.map(page=>page.eventIds),[["first","earlier","gm","hidden"],["previous","previous-day"]]);
+});

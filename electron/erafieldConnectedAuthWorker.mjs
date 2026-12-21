@@ -24,7 +24,7 @@ demand(!isMainThread&&parentPort&&(exact(workerData,baseWorkerKeys)||exact(worke
 const workshopInstall=workerData.workshopInstall??null,ordinaryWorkshopPort=workerData.ordinaryWorkshopPort??null;
 demand((!Object.hasOwn(workerData,"workshopInstall")||workshopInstall!==null)&&(!Object.hasOwn(workerData,"ordinaryWorkshopPort")||ordinaryWorkshopPort!==null));
 const {epoch,state,proofPort,cryptoPort,ownerEpoch,appData,paths,profileId,profileBinding,cancelState,helperFile,stage,flags,publishableKey}=workerData;
-demand(/^[a-f0-9]{32}$/.test(ownerEpoch)&&exact(flags,["recoveryEnabled","socialProviders"])&&typeof flags.recoveryEnabled==="boolean"&&flags.socialProviders.join(",")==="google,discord"&&paths.root===path.join(appData,"erafield-private-desktop")&&paths.data===path.join(paths.root,"server","data"));
+demand(/^[a-f0-9]{32}$/.test(ownerEpoch)&&exact(flags,["recoveryEnabled","socialProviders",...(flags.portableSaves===true?["portableSaves"]:[])])&&(!flags.portableSaves||ordinaryWorkshopPort!==null)&&typeof flags.recoveryEnabled==="boolean"&&flags.socialProviders.join(",")==="google,discord"&&paths.root===path.join(appData,"erafield-private-desktop")&&paths.data===path.join(paths.root,"server","data"));
 demand(typeof profileBinding==="string"&&/^[a-f0-9]{64}$/.test(profileBinding)&&cancelState instanceof SharedArrayBuffer&&cancelState.byteLength===4);
  const cancelled=new Int32Array(cancelState);
  const lane=bindAuthLaneCustody({epoch,state,proofPort,cryptoPort}),acl=aclModule.createWindowsProfileAclVerifier({appData,systemRoot:process.env.SystemRoot,rememberedSession:true,helperFile});
@@ -171,7 +171,7 @@ async function boot(){
  demand(owns());
  const {communityLifecycleRoute}=await imp("api/nativeLifecycleRoutePolicy.mjs");
  const routes=workshopInstall===null&&ordinaryWorkshopPort===null?{}:{...(await imp("api/contentReadRoutes.mjs")),...(await imp("api/contentWriteRoutes.mjs"))};
- classification=createConnectedRequestClassifier({mode:ordinaryWorkshopPort!==null?"workshop-ordinary":workshopInstall===null?"community-read":"workshop-distribution",publishableKey,productionAccounts:true,recoveryEnabled:flags.recoveryEnabled,socialEnabled:true,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false,...(workshopInstall===null&&ordinaryWorkshopPort===null?{}:{contentReadRoute:routes.contentReadRoute,contentWriteRoute:routes.contentWriteRoute})});
+ classification=createConnectedRequestClassifier({portableSaves:flags.portableSaves===true,mode:ordinaryWorkshopPort!==null?"workshop-ordinary":workshopInstall===null?"community-read":"workshop-distribution",publishableKey,productionAccounts:true,recoveryEnabled:flags.recoveryEnabled,socialEnabled:true,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false,...(workshopInstall===null&&ordinaryWorkshopPort===null?{}:{contentReadRoute:routes.contentReadRoute,contentWriteRoute:routes.contentWriteRoute})});
  workshopContract=await imp("api/workshopLifecycleContract.mjs");
  const {createConnectedAccountRuntime,createConnectedContentRuntime}=await imp("client/connectedContentRuntime.mjs"),{createClient}=await imp("node_modules/@supabase/supabase-js/dist/index.mjs");
  const directory=path.dirname(custody.journalRoot),vault=createRememberedSessionVault({directory,profileId,safeStorage:lane.safeStorage,assertCustody:owns,assertPrivateFile:acl.assertPrivateFile,asyncCrypto:true});
@@ -179,7 +179,7 @@ async function boot(){
  catalogue=createNativePublicCatalogueTransport();
  const options={publishableKey,createClient,assertCustody:owns,productionAccounts:true,accountManagement:true,workshopLifecycle:true,savedScenarios:true,staffModeration:false,sessionVault:vault,socialProviders:flags.socialProviders,openBrowser,recoveryEnabled:flags.recoveryEnabled,diagnosticSink:diag.emit};
  if(ordinaryWorkshopPort!==null){
-  runtime=await createConnectedContentRuntime({...options,restrictedAuth:true,journalRoot:custody.journalRoot,workshopOnly:true,ordinaryWorkshop:true});
+  runtime=await createConnectedContentRuntime({...options,restrictedAuth:true,journalRoot:custody.journalRoot,workshopOnly:true,ordinaryWorkshop:true,portableSaves:flags.portableSaves===true});
   ordinaryControl=serveOrdinaryWorkshop({port:ordinaryWorkshopPort,ownerEpoch,content:runtime.content,getAccountState:runtime.accountRuntime.sessionClient.getState,assertCustody:()=>!closing&&owns(),canList:()=>started&&!starting&&(!exclusiveOperation||["workshopAction","workshopReviews"].includes(exclusiveOperation.method)),canWrite:()=>started&&!starting&&!exclusiveOperation,waitForWrite:waitForWorkshopWrite});
  }else if(workshopInstall===null)runtime=createConnectedAccountRuntime(options);
  else{

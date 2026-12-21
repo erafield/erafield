@@ -1,0 +1,8 @@
+.ef-backups { display:grid; gap:.75rem; min-width:0; padding:1rem; margin-block:1rem; }
+.ef-backups :is(p,h2) { margin:0; }
+.ef-backup-line { display:flex; flex-wrap:wrap; gap:.65rem; align-items:center; justify-content:space-between; }
+.ef-backup-line > div { min-width:0; flex:1 1 15rem; overflow-wrap:anywhere; }
+.ef-backup-line :is(meter,select) { flex:1; min-width:min(100%,12rem); max-width:100%; accent-color:#d4b46a; }
+.ef-backup-line select { padding:.55rem; border:1px solid #395156; border-radius:.35rem; background:#162b30; color:#ece6dc; }
+.ef-backup-history { overflow:auto; max-height:18rem; }
+.ef-backup-history .ef-backup-line { border-top:1px solid #395156; padding-block:.7rem; }

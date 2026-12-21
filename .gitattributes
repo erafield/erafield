@@ -106,3 +106,7 @@ src/runtime/generated/countryNames.js -text
 src/Game/Map/vnext/coverageCacheManifest.js -text
 src/Game/Map/vnext/coverage-cache-manifest.json -text
 scripts/map-assets.web.json -text
+
+# Preserve the exact bytes recorded in the supplied scenario receipt.
+server/seed/default/modern-day-2016/*.geojson -text
+server/seed/default/LICENSE.txt -text

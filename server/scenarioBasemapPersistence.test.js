@@ -17,10 +17,10 @@ import { colorEditorRelief } from "../src/Editor/editorRelief.js";
 const startOn = (metadata, id) => makeStartingMap(metadata, builtinMapEntry(id).key).patch;
 const seedOf = metadata => buildGameSeed({ metadata, features: [], ownerSchema: 4 }, { type: "FeatureCollection", features: [] }).world;
 
-test("all six offline and seven opt-in styles survive editor, export and game selection", () => {
+test("all six offline and eleven opt-in styles survive editor, export and game selection", () => {
   const offline = SCENARIO_ATLASES.filter(style => !style.online);
   assert.equal(offline.length, 6);
-  assert.equal(SCENARIO_ATLASES.length, 13);
+  assert.equal(SCENARIO_ATLASES.length, 17);
   const patches = new Set();
   for (const { id, label, style, online } of SCENARIO_ATLASES) {
     const doc = startOn({ basemap: "streets", allowedBasemaps: [] }, id);
@@ -35,7 +35,8 @@ test("all six offline and seven opt-in styles survive editor, export and game se
     const disabled = scenarioAppearance(id, "imperial-atlas", "");
     assert.equal(disabled.stream, "");
     if (online) {
-      assert.equal(enabled.stream, style.id);
+      assert.equal(enabled.stream, style.satellite ? "" : style.id);
+      assert.equal(scenarioAppearance(id, "", "satellite").stream, style.satellite ? style.id : "");
       assert.equal(disabled.atlas, "imperial-atlas");
       continue;
     }

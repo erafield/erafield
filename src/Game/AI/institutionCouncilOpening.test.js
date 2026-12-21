@@ -98,3 +98,26 @@ test("stale completions cannot write across a campaign, turn, source, speaker or
     await assert.rejects(f.request(f.target));assert.equal(f.tracker.calls.length,1);assert.equal(f.tracker.writes,0);
   }
 });
+
+test("opening accepts encoded arguments and uses the agenda's whitespace before measuring",async()=>{
+  const {request,tracker,target}=fixture();
+  tracker.answer=JSON.stringify({statement:"Can" + " ".repeat(1400) + words.slice(3)});
+  const result=await request(target);
+  assert.equal(result.channel.messages.at(-1).text,words);
+  assert.equal(tracker.writes,1);
+});
+test("opening failure explains length, extra actions or a provider failure without leaking text",async()=>{
+  for (const [answer,pattern] of [[{statement:"x".repeat(1401)},/1,400/],[{statement:words,vote:"yes"},/single opening/],[null,/provider settings/]]) {
+    const {request,tracker,target}=fixture();
+    tracker.answer=answer;
+    if (!answer) tracker.during=()=>{throw Error("private provider response");};
+    await assert.rejects(request(target),pattern);
+    await assert.rejects(request(target),pattern);
+    assert.equal(tracker.writes,0);
+    assert.equal(tracker.calls.length,1);
+    tracker.during=null;
+    tracker.answer={statement:words};
+    await request(target,true);
+    assert.equal(tracker.writes,1);
+  }
+});

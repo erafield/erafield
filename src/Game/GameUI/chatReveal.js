@@ -72,3 +72,45 @@ export const logForNextStep = ({ turnLog = [], wroteAny = false, chatId, liveCha
     if (!lastWritten || String(liveChatId) !== String(chatId) || !Array.isArray(liveLog)) return turnLog;
     return liveLog.some((event) => event?.id === lastWritten) ? liveLog : turnLog;
 };
+
+// Only gate a locally staged turn. Keep the parent authoritative for edits,
+// removals and background debates. Older messages may predate stable ids.
+export function councilPresentation(canonical, staged, pending) {
+    if (!pending) return canonical;
+    const ids = new Set(staged.map(line => line.id).filter(id => id != null).map(String));
+    return canonical.filter((line, i) => line.id == null
+        ? line.text === staged[i]?.text && line.speaker === staged[i]?.speaker
+        : ids.has(String(line.id)));
+}
+
+// A clerk's records arrive alongside the preceding speaker, never "typing".
+export function councilSteps(steps) {
+    const result = [];
+    for (const step of steps) {
+        if (step.speaker && step.speaker.toLowerCase() !== "system") result.push({ ...step, events: [...step.events] });
+        else {
+            if (!result.length) result.push({ speaker: "", events: [] });
+            result.at(-1).events.push(...step.events);
+        }
+    }
+    return result;
+}
+
+// Compact consecutive ballot receipts for the same subject, on screen only.
+// Keep the original text verbatim, including older records without metadata.
+export function ballotGroups(entries) {
+    const groups = new Map();
+    let run;
+    for (const { msg, index } of entries) {
+        const subject = msg.role === "system" && /^.+? cast a recorded ballot on (.+)\.$/.exec(msg.text)?.[1];
+        if (!subject) { run = null; continue; }
+        if (subject !== run?.subject || msg.time !== run.time) {
+            run = { subject, time: msg.time, lines: [msg] };
+            groups.set(index, run);
+        } else {
+            run.lines.push(msg);
+            groups.set(index, { lines: [] });
+        }
+    }
+    return groups;
+}

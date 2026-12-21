@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto';
 import { inspectArchiveInventory, inspectOrdinaryArchiveInventory, inspectCloudArchiveInventory, PROTOTYPE_LIMITS } from './archiveInventory.mjs';
 import { HOSTED_COMPRESSED_LIMIT_BYTES } from './uploadReceipt.mjs';
 import { inspectScenarioManifest, MANIFEST_LIMITS, strictJson,strictLiftedRegionJson } from './scenarioManifest.mjs';
-import { inspectCloudSaveManifest, CLOUD_SAVE_LIMITS } from './cloudSaveManifest.mjs';
-import { JSON_CONTENT_LIMITS,isLiftedRegionPath } from './scenarioJsonContent.mjs';
+import { inspectPortableManifest, inspectCloudSaveManifest, CLOUD_SAVE_LIMITS } from './cloudSaveManifest.mjs';
+import { JSON_CONTENT_LIMITS,isLiftedRegionPath,inspectJsonAssetContent } from './scenarioJsonContent.mjs';
 import {collectScenarioDependencyRequirements} from './scenarioDependencies.mjs';
 import {inspectScenarioBinaryContent,MEDIA_LIMITS} from './scenarioBinaryContent.mjs';
 import {inspectNativeReferences} from './scenarioNativeReferences.mjs';
@@ -109,9 +109,10 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
     assert(cursor===end.centralEnd,'INVALID_CENTRAL_RANGE');
     assert(await next(zip)===null,'ENTRY_COUNT_MISMATCH');
     if(zipError) throw zipError;
+    const portable=checkManifest==='portable-save';
     const cloud=checkManifest==='cloud-save'||checkManifest==='cloud-save-presentation';
     const ordinary=checkManifest==='ordinary-workshop';
-    const inventory=cloud?inspectCloudArchiveInventory(records):ordinary?inspectOrdinaryArchiveInventory(records):inspectArchiveInventory(records);
+    const inventory=portable?inspectOrdinaryArchiveInventory(records):cloud?inspectCloudArchiveInventory(records):ordinary?inspectOrdinaryArchiveInventory(records):inspectArchiveInventory(records);
     let at=0;
     for(const r of [...records].sort((a,b)=>a.start-b.start)) {
       assert(r.start===at,'OVERLAP_OR_GAP');
@@ -119,7 +120,19 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
     }
     assert(at===end.centralStart,'OVERLAP_OR_GAP');
     const captured=new Map();
-    if(cloud){
+    if(portable){
+      const limits=new Map([['cloud.json',65536],['game.json',CLOUD_SAVE_LIMITS.game],
+        ['scenario.json',96_000_000],['snapshots.json',CLOUD_SAVE_LIMITS.snapshots]]);
+      if(records.some(r=>r.name==='assets/regions.geojson'))limits.set('assets/regions.geojson',JSON_CONTENT_LIMITS.regionBytes);
+      const regionBytes=records.find(r=>r.name==='assets/regions.geojson')?.decodedBytes??0;
+      const scenarioBytes=records.find(r=>r.name==='scenario.json')?.decodedBytes;
+      assert(records.length===limits.size&&inventory.declaredDecodedBytes<=160_000_000&&
+        regionBytes+scenarioBytes<=JSON_CONTENT_LIMITS.regionCaptureBytes,'CLOUD_CAPTURE_LIMIT');
+      for(const r of records){
+        assert(r.kind==='file'&&r.decodedBytes>0&&r.decodedBytes<=limits.get(r.name),'CLOUD_ENTRY_LIMIT');
+        captured.set(r.name,Buffer.alloc(r.decodedBytes));
+      }
+    }else if(cloud){
       let total=0;
       for(const r of records){
         const max=r.name==='cloud.json'?CLOUD_SAVE_LIMITS.manifest:r.name==='game.json'?CLOUD_SAVE_LIMITS.game:CLOUD_SAVE_LIMITS.snapshots;
@@ -187,6 +200,22 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
       assert((checksum>>>0)===(r.entry.crc32>>>0),'CRC_MISMATCH');
       if(zipError) throw zipError;
     }
+    if(portable){
+      const scenario=raw=>{
+        const file='assets/regions.geojson',b=strictJson(raw,96_000_000);
+        if(captured.has(file)){
+          const d=b?.assets?.regionsGeojson;
+          assert(d?.mode==='file'&&d.file===file&&d.format==='json'&&!Object.hasOwn(d,'data')&&!Object.hasOwn(d,'encoding'),'INVALID_CLOUD_REGION');
+          const data=strictLiftedRegionJson(captured.get(file));
+          inspectJsonAssetContent({assets:{regionsGeojson:d},data:{world:{}}},captured,strictJson,null,()=>data);
+          const {format,file:source,...metadata}=d;
+          b.assets.regionsGeojson={...metadata,mode:'embedded',data};
+        }
+        return assertOrdinaryScenarioBundle(b);
+      };
+      return {...inspectPortableManifest(captured,strictJson,scenario),bytes:bytes.length,
+        sha256:createHash('sha256').update(bytes).digest('hex')};
+    }
     if(ordinary){
       const b=parseOrdinaryScenarioJson(captured.get('scenario.json'));
       assertOrdinaryScenarioBundle(b,inventory.entries);
@@ -213,6 +242,7 @@ async function inspectEnvelope(input, checkManifest, includeRegionProjection=fal
   } finally { zip.close(); }
 }
 
+export const inspectPortableSave=input=>inspectEnvelope(input,'portable-save');
 export const inspectZipEnvelope=input=>inspectEnvelope(input,false);
 export const inspectOrdinaryWorkshopZip=input=>inspectEnvelope(input,'ordinary-workshop');
 // Server-only call site consumes the extracted raster bytes; default inspection remains unchanged.

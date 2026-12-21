@@ -36,5 +36,5 @@
 .oh-sim-related{flex-wrap:wrap}
 .oh-sim-related>div{flex:1 1 16rem;overflow-wrap:anywhere}
 .oh-sim-related>.oh-ad-link{width:auto;max-width:100%;flex:0 1 auto;text-align:left;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:1050px){.oh-sim-layout{grid-template-columns:minmax(0,1fr);overflow:auto;align-content:start}.oh-sim-centre{overflow:visible}.oh-sim-inspector{overflow:visible}}
+@media(max-width:1050px){.oh-sim-layout{grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;overflow:auto;align-content:start}.oh-sim-centre{overflow:visible}.oh-sim-inspector{overflow:visible}}
 @media(max-width:650px){.oh-sim-centre{padding:.8rem}.oh-sim-options{grid-template-columns:minmax(0,1fr)}.oh-sim-related{align-items:stretch;flex-direction:column}.oh-sim-related>div,.oh-sim-related>.oh-ad-link{flex:0 1 auto;width:100%}}

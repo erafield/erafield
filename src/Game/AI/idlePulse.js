@@ -143,3 +143,24 @@ export const createIdlePulseBackoff = ({ maxHalvings = IDLE_PULSE_MAX_BACKOFF } 
     },
   };
 };
+
+// A skip advances the saved round only on success. A restored snapshot thus
+// restores its own allowance, even if a thread was closed or the cap edited.
+export const idleMessagesThisRound = (world, round) => {
+  const usage = world?.idleDiplomacyUsage;
+  return usage?.round === round && Number.isSafeInteger(usage?.count) && usage.count > 0
+    ? usage.count : 0;
+};
+
+export const idleMessageAllowed = (world, round, limit) =>
+  limit === 0 || idleMessagesThisRound(world, round) < limit;
+
+// Stage this in the SAME canonical write as the message. Count even while
+// unlimited so switching to a finite limit midway through a round works.
+export const withIdleMessage = (world, round, limit) => {
+  if (!idleMessageAllowed(world, round, limit)) return null;
+  return {
+    ...world,
+    idleDiplomacyUsage: { round, count: idleMessagesThisRound(world, round) + 1 },
+  };
+};

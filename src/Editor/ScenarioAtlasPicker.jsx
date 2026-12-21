@@ -53,7 +53,7 @@ export default function ScenarioAtlasPicker({ maps, onAdd, onStart, onRemove, ch
       </div>
     </div>
     <p>{online
-      ? "These samples show the online colours. The editor stays offline. Players must enable streaming in Settings or their offline atlas is used."
+      ? "Use Layers for a temporary reference. Players must enable the matching service in Settings or their offline atlas is used."
       : "Choose the starting map or add alternatives that players can switch to in Settings."}</p>
     <div className="ef-atlas-grid">
       {options.map(atlas => {

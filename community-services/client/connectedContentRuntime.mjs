@@ -13,7 +13,7 @@ import {isWorkshopDistributionPolicy} from '../api/workshopDistributionAdmission
 const origin='https://api.erafield.net';
 const check=v=>{if(!v)throw Error('INVALID_CONNECTED_CONTENT_RUNTIME');};
 const phase=(p,extra={})=>Object.freeze({phase:p,...extra});
-export async function createConnectedContentRuntime({publishableKey,createClient,authRequest=null,restrictedAuth=false,productionAccounts=false,journalRoot,transport=null,assertCustody=null,accountManagement=false,workshopLifecycle=false,savedScenarios=false,staffModeration=false,sessionVault=null,socialProviders=null,openBrowser=null,recoveryEnabled=false,diagnosticSink=null,workshopOnly=false,distributionPolicy=null,ordinaryWorkshop=false}={}){
+export async function createConnectedContentRuntime({publishableKey,createClient,authRequest=null,restrictedAuth=false,productionAccounts=false,journalRoot,transport=null,assertCustody=null,accountManagement=false,workshopLifecycle=false,savedScenarios=false,staffModeration=false,sessionVault=null,socialProviders=null,openBrowser=null,recoveryEnabled=false,diagnosticSink=null,workshopOnly=false,distributionPolicy=null,ordinaryWorkshop=false,portableSaves=false}={}){
  check(typeof createClient==='function'&&typeof restrictedAuth==='boolean'&&typeof productionAccounts==='boolean'&&(!productionAccounts||restrictedAuth&&transport===null)&&(restrictedAuth?authRequest===null:typeof authRequest==='function'));
  check([accountManagement,workshopLifecycle,savedScenarios,staffModeration,recoveryEnabled].every(v=>typeof v==='boolean')&&(!savedScenarios||workshopLifecycle)&&(!staffModeration||workshopLifecycle));
  const full=productionAccounts;
@@ -23,8 +23,9 @@ export async function createConnectedContentRuntime({publishableKey,createClient
  const providers=socialProviders===null?null:Object.freeze([...socialProviders]);
  // Production caller must verify private profile/root and obtain reviewed
  // connected admission separately. Transport is constructed after guards.
+ check(typeof portableSaves==='boolean'&&(!portableSaves||ordinaryWorkshop&&productionAccounts&&sessionVault));
  let attemptTrace=null;
- const ownTransport=transport===null?createConnectedContentTransport({productionAccounts,accountManagement,workshopLifecycle,staffModeration,fullContent:full,workshopOnly,ordinaryWorkshop,...(ordinaryWorkshop?{attemptDiagnostic:event=>{if(attemptTrace&&attemptTrace.length<12)attemptTrace.push(event);}}:{})}):transport;
+ const ownTransport=transport===null?createConnectedContentTransport({productionAccounts,accountManagement,workshopLifecycle,staffModeration,fullContent:full,workshopOnly,ordinaryWorkshop,portableSaves,...(ordinaryWorkshop?{attemptDiagnostic:event=>{if(attemptTrace&&attemptTrace.length<12)attemptTrace.push(event);}}:{})}):transport;
  check(typeof ownTransport?.request==='function'&&typeof ownTransport?.dispose==='function');
  let journal,runtime,durable,authTransport=null,closed=false,busy=false,custodyLost=false,vaultDrain,staged=null,unsubscribe=null,disposePromise=null;
  function current(){if(closed||custodyLost)return false;if(!full)return true;try{if(assertCustody()===true)return true;}catch{}custodyLost=true;if(durable)void dispose().catch(()=>{});return false;}
@@ -34,7 +35,7 @@ export async function createConnectedContentRuntime({publishableKey,createClient
   journal=await createContentOperationJournal({root:journalRoot,ordinaryWorkshop});
   if(restrictedAuth)authTransport=createConnectedAuthTransport({publishableKey,productionAccounts,diagnosticSink});
   const sendAuth=authTransport?.request??authRequest;
-  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,accountManagement,sessionVault,diagnosticSink,socialFactory:providers===null?null:({beforeRefresh})=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink,beforeRefresh}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):owned(sendAuth,r),contentRequest:sends,contentReadRequest:sends,distributionPolicy,ordinaryWorkshop,savedScenarios,workshopRequest:workshopLifecycle?sends:null,staffRequest:staffModeration?sends:null});
+  runtime=createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,productionAccounts,accountManagement,sessionVault,diagnosticSink,socialFactory:providers===null?null:({beforeRefresh})=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink,beforeRefresh}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):owned(sendAuth,r),contentRequest:sends,contentReadRequest:sends,distributionPolicy,ordinaryWorkshop,portableSaves,savedScenarios,workshopRequest:workshopLifecycle?sends:null,staffRequest:staffModeration?sends:null});
   check(current());
   durable=createDurableContentClient({journal,client:runtime.contentWriter,workshopOnly,ordinaryWorkshop,getAccountState:()=>current()?runtime.sessionClient.getState():Object.freeze({phase:'unavailable',account:null})});
  }catch(e){try{await runtime?.dispose();}finally{try{authTransport?.dispose();}finally{try{ownTransport.dispose();}finally{await journal?.close();}}}throw e;}
@@ -92,7 +93,8 @@ export async function createConnectedContentRuntime({publishableKey,createClient
  }
  // The trusted process controls lifecycle and can drain before closing its
  // journal. No implicit logout or automatic replay on shutdown.
- const content=Object.freeze({stageWorkshop,...(workshopOnly?{}:{cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud}),takeArchive,
+ const content=Object.freeze({stageWorkshop,
+  ...(portableSaves?{portable:(input,bytes)=>run(()=>runtime.portable(input,bytes),input.operation==='upload')}:{}),...(workshopOnly?{}:{cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud}),takeArchive,
   stageUpload:(kind,m,b,localSource=null)=>run(()=>durable.stage(kind,m,b,localSource)),listOperations:()=>run(()=>durable.list()),
   listPrepared:()=>run(()=>durable.listPrepared()),dispatchReviewed:(id,op,fingerprint,authorize,current)=>run(()=>durable.dispatchReviewed(id,op,fingerprint,authorize,current),true),
   reserve:id=>run(()=>durable.reserve(id),true),upload:id=>run(()=>durable.upload(id),true),reconcile:id=>run(()=>durable.reconcile(id)),...(ordinaryWorkshop?{checkAttempt}:{})});

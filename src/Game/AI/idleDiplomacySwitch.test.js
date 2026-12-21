@@ -102,3 +102,17 @@ test("the Logging file names the switch in its AI requests block", () => {
     const settingsLog = source("../../runtime/settingsLog.js");
     assert.match(settingsLog, /\["Countries write to me between time skips", onOff\(getMapSettingDefaultOn\(MAP_SETTING_KEYS\.idleDiplomacy\)\)\]/);
 });
+
+test("the cap gates the paid attempt and both delivery routes recheck it in the write queue", () => {
+    const pulse = idlePulseSource();
+    const gate = pulse.indexOf("!idleMessageAllowed(bundle.world, round, messageLimit())");
+    assert.ok(gate >= 0 && gate < pulse.indexOf("buildTemplateVariables("));
+    assert.ok(gate < pulse.indexOf('runJsonTask("idleDiplomacy"'));
+    const council = pulse.slice(pulse.indexOf("commitInstitutionalDiplomaticReply("), pulse.indexOf('let outcome = ""'));
+    assert.ok(council.includes("prepareIdleWorld: world => withIdleMessage(world, round, messageLimit())"));
+    const direct = pulse.slice(pulse.lastIndexOf("mutateCanonicalTurnState("));
+    assert.ok(direct.includes("const nextWorld = withIdleMessage(world, round, messageLimit())"));
+    assert.ok(direct.includes("if (!nextWorld) return null;"));
+    assert.ok(direct.includes("world: nextWorld"));
+    assert.ok(direct.includes("expectedIdleActor"));
+});

@@ -119,7 +119,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
   Object.freeze({
     key: "idleDiplomacy",
     label: "Idle diplomacy",
-    description: "While the game sits open between turns, a polity with a live reason to speak may send the player an unprompted note. Every attempt is an AI request nobody pressed a button for, so it stops at the day's cap of such requests, and while less than a tenth of the player's daily request limit is left.",
+    description: "While you play between time skips, a country may send you an unsolicited message. Each attempt uses an AI request, even if nobody writes.",
     settings: Object.freeze([
       Object.freeze({
         key: "averageMinutes",
@@ -129,7 +129,17 @@ export const FEATURE_DEFINITIONS = Object.freeze([
         max: 720,
         step: 1,
         defaultValue: 8,
-        description: "How often, on average, the model is asked whether some polity would write. Most attempts send nothing; the roll only runs while the game is on screen.",
+        description: "Attempts run only while the game is on screen. Most attempts send nothing.",
+      }),
+      Object.freeze({
+        key: "maxMessagesPerSkip",
+        label: "Maximum messages per time skip",
+        unit: "messages (0 = unlimited)",
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 0,
+        description: "Only delivered idle messages count, including Council messages. At the limit, attempts pause until you advance time. Replies and event messages are unaffected.",
       }),
     ]),
   }),

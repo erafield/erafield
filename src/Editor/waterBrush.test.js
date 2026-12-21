@@ -174,3 +174,21 @@ test("high latitude partial shore cuts are protected in both Mercator and saved 
   assert.equal(clipping.intersection(...fc.features.map(f=>f.geometry.coordinates)).length,0);
   assert.equal(clipping.intersection(...format.readFeatures(fc,projection).map(f=>f.getGeometry().getCoordinates())).length,0);
 });
+
+test("dense curved drag survives coalescing adjacent samples at save precision", () => {
+  for (const radius of [10,100,1000]) {
+    const points = Array.from({length:20}, (_,i) =>
+      [2500430+i*radius/4,6800020+radius*Math.sin((i+1)*.15)]);
+    const {output} = planWater({points,radius,masks:[]});
+    assert.equal(output.length,1);
+    const ring = output[0][0];
+    assert.deepEqual(ring[0],ring.at(-1));
+  }
+});
+test("a click near harmless repeated coastline vertices protects land without editing it", () => {
+  const masks = [[[[[0,0],[10,0],[10,0],[10,10],[0,10],[0,0]]]]];
+  const snapshot = structuredClone(masks);
+  const {output} = planWater({points:[[12,4]],radius:4,masks});
+  assert.equal(clipping.intersection(output,masks[0]).length,0);
+  assert.deepEqual(masks,snapshot);
+});

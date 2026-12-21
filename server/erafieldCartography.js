@@ -6,6 +6,29 @@ import { createGunzip } from "node:zlib";
 import { isCommunityPublicIPv4 } from "./erafieldNativePublicCatalogueTransport.js";
 
 const origin = "https://tiles.openfreemap.org";
+const nasa = "https://gibs.earthdata.nasa.gov";
+const esa = "https://wmts.terrascope.be";
+const rgb = "?assets=S2RGBNIR%7Cbidx%3D1%2C2%2C3&rescale=0%2C2600&rescale=0%2C2600&rescale=0%2C2600";
+const providers = [origin, nasa, esa];
+
+function satelliteResource(path) {
+  const match = /^\/satellite\/(earth|detail)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.(jpg|png)$/.exec(path);
+  if (!match) return null;
+  const [, layer, z, x, y, ext] = match;
+  if (+x >= 2 ** z || +y >= 2 ** z || [z, x, y].some(n => String(+n) !== n)) return null;
+  if (layer === "earth" && ext === "jpg" && +z <= 8) return {
+    url: nasa + "/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/" +
+      [z, y, x].join("/") + ".jpeg",
+    mime: "image/jpeg", magic: "ffd8ff",
+  };
+  if (layer === "detail" && ext === "png" && +z >= 8 && +z <= 14) return {
+    url: esa + "/esa-worldcover-s2rgbnir-10m-2021-v2/default/2021-01-01/EPSG:3857/" +
+      [z, x, y].join("/") + ".png" + rgb,
+    mime: "image/png", magic: "89504e470d0a1a0a",
+  };
+  return null;
+}
+
 const revision = "[0-9]{8}_[0-9]{6}_pt";
 const template = new RegExp("^https://tiles\\.openfreemap\\.org/planet/(" + revision + ")/\\{z\\}/\\{x\\}/\\{y\\}\\.pbf$");
 const tile = new RegExp("^/tile/(" + revision + ")/(\\d{1,2})/(\\d{1,5})/(\\d{1,5})\\.pbf$");
@@ -23,7 +46,7 @@ function upstreamPath(path) {
 // Use the connected desktop's guarded HTTPS transport. Resolve only the fixed
 // map host and return a vetted public address from that same DNS answer.
 function publicMapLookup(host, options, done) {
-  if (host !== "tiles.openfreemap.org") return done(Error("Unexpected map host"));
+  if (!providers.includes("https://" + host)) return done(Error("Unexpected map host"));
   dns.lookup(host, { family: 4, all: true }, (error, rows) => {
     if (error || !rows?.length || !rows.every(row => row.family === 4 && isCommunityPublicIPv4(row.address)))
       return done(Error("Map host unavailable"));
@@ -35,7 +58,8 @@ function publicMapLookup(host, options, done) {
 function nativeMapRequest(input, { headers, signal }) {
   return new Promise((resolve, reject) => {
     const url = new URL(input);
-    if (url.origin !== origin || url.username || url.password || url.search || url.hash)
+    if (!providers.includes(url.origin) || url.username || url.password || url.hash ||
+        url.search !== (url.origin === esa ? rgb : ""))
       throw Error("Unexpected map origin");
     const request = https.request(url, {
       method: "GET", signal, family: 4, agent: false, rejectUnauthorized: true,
@@ -64,10 +88,10 @@ function nativeMapRequest(input, { headers, signal }) {
   });
 }
 
-async function read(fetchImpl, path, signal, json = false) {
-  const response = await fetchImpl(origin + path, {
+async function read(fetchImpl, path, signal, json = false, image = null) {
+  const response = await fetchImpl(image?.url || origin + path, {
     method: "GET", signal, redirect: "error", credentials: "omit",
-    headers: { "User-Agent": "erafield-desktop/1 (https://erafield.net)", Accept: json ? "application/json" : "application/x-protobuf, application/vnd.mapbox-vector-tile, application/octet-stream" },
+    headers: { "User-Agent": "erafield-desktop/1 (https://erafield.net)", Accept: image ? image.mime : json ? "application/json" : "application/x-protobuf, application/vnd.mapbox-vector-tile, application/octet-stream" },
   });
   const limit = json ? 512 * 1024 : 4 * 1024 * 1024;
   if (!json && response.status === 204 && path.startsWith("/planet/")) return Buffer.alloc(0);
@@ -82,6 +106,12 @@ async function read(fetchImpl, path, signal, json = false) {
   }
   const bytes = Buffer.concat(chunks, size);
   if (json) return JSON.parse(bytes.toString("utf8"));
+  if (image) {
+    if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== image.mime ||
+        bytes.subarray(0, image.magic.length / 2).toString("hex") !== image.magic)
+      throw Error("Unexpected satellite response");
+    return bytes;
+  }
   // Vector tiles are repeated layer messages. Empty water tiles are valid.
   if (size && bytes[0] !== 0x1a)
     throw Error("Unexpected map response");
@@ -98,7 +128,8 @@ export function createCartographyGateway(fetchImpl = nativeMapRequest) {
         path.length > 100 || /[^a-z0-9./_-]/.test(path)) return res.status(403).end();
     const style = /^\/style\/(liberty|bright|dark|positron|fiord)$/.exec(path);
     const resource = upstreamPath(path);
-    if (!style && !resource) return res.status(404).end();
+    const image = satelliteResource(path);
+    if (!style && !resource && !image) return res.status(404).end();
     const controller = new AbortController();
     const cancel = () => controller.abort();
     res.once("close", cancel);
@@ -116,8 +147,8 @@ export function createCartographyGateway(fetchImpl = nativeMapRequest) {
           throw Error("Unsupported map schema");
         return res.json({ version, layers: map.layers });
       }
-      const bytes = await read(fetchImpl, resource, controller.signal);
-      return res.type("application/x-protobuf").send(bytes);
+      const bytes = await read(fetchImpl, resource, controller.signal, false, image);
+      return res.type(image?.mime || "application/x-protobuf").send(bytes);
     } catch {
       if (!res.destroyed && !res.headersSent) res.status(502).end();
     } finally {

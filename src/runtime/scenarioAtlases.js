@@ -1,5 +1,5 @@
 import { PHYSICAL_ATLAS_STYLES, normalizePhysicalAtlas } from "../Game/Map/physicalAtlas.js";
-import { STREAM_STYLES, streamChoice } from "../Game/Map/streamPalettes.js";
+import { STREAM_STYLES, streamChoice, streamPalette, sameMapProvider } from "../Game/Map/streamPalettes.js";
 
 // Stored separately from the legacy Esri ids. In particular ocean-dark and
 // midnight-terrain already exist in historical worlds with different meaning.
@@ -20,19 +20,21 @@ export function scenarioAppearance(id, localAtlas, localStream) {
   const stream = streamChoice(localStream);
   return {
     atlas: selected && !selected.online ? selected.style.id : normalizePhysicalAtlas(localAtlas),
-    stream: !selected ? stream : selected.online && stream ? selected.style.id : "",
+    // An earlier OpenFreeMap opt-in cannot authorize a different service.
+    stream: !selected ? stream : selected.online && sameMapProvider(selected.style, streamPalette(stream))
+      ? selected.style.id : "",
   };
 }
 
 const legacyStyles = new Map([
   ["ocean", "obsidian-atlas"], ["ocean-dark", "ocean-dark"],
   ["atlas-relief", "imperial-atlas"], ["atlas-relief-dark", "slate-atlas"],
-  ["midnight-terrain", "midnight-terrain"], ["streets", "liberty"],
+  ["midnight-terrain", "midnight-terrain"], ["streets", "streets"],
   ["topo", "imperial-atlas"], ["terrain", "midnight-terrain"],
   ["shaded", "slate-atlas"], ["physical", "obsidian-atlas"],
   ["natgeo", "bright"], ["natgeo-dark", "dark"],
   ["light-gray", "positron"], ["dark-gray", "dark"],
-  ["imagery", "obsidian-atlas"], ["osm", "liberty"], ["light", "positron"],
+  ["imagery", "satellite"], ["osm", "streets"], ["light", "positron"],
 ]);
 
 // Only convert known built-ins in the editor copy. Custom maps, persisted

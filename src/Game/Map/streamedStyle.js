@@ -1,7 +1,8 @@
 // OpenFreeMap vector paint with optional local palettes. Keep remote URLs,
-// modern administrative lines and settlement labels out of the scenario.
+// sprites and arbitrary labels out. Only explicit street styles show modern borders.
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 
+import { administrativeLines } from "./atlasLayers.js";
 import { streamPalette } from "./streamPalettes.js";
 export { STREAM_STYLES, streamPalette, streamChoice } from "./streamPalettes.js";
 export const STREAM_SOURCE = "ef-cartography";
@@ -80,7 +81,7 @@ function streetNames(palette) {
 
 export function streamedStyle(data, choice, threeD, protocol) {
   const palette = streamPalette(choice);
-  if (!palette || !/^[0-9]{8}_[0-9]{6}_pt$/.test(data.version) ||
+  if (!palette || palette.satellite || !/^[0-9]{8}_[0-9]{6}_pt$/.test(data.version) ||
       !/^efatlas[0-9]+$/.test(protocol) || !Array.isArray(data.layers) || data.layers.length > 256)
     throw Error("Unsupported cartography");
   const layers = data.layers.map((entry, index) => {
@@ -90,6 +91,7 @@ export function streamedStyle(data, choice, threeD, protocol) {
   for (const required of ["water", "transportation", "building"]) {
     if (!layers.some(layer => layer["source-layer"] === required)) throw Error("Incomplete cartography");
   }
+  if (palette.administrative) layers.push(...administrativeLines(palette, STREAM_SOURCE));
   if (threeD) layers.push(buildings(palette));
   layers.push(streetNames(palette));
   const style = {

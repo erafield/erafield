@@ -64,7 +64,7 @@ const NEW_UPDATES = [
         "Find events written in Game Master or the Event Editor in the Events tab, including events from earlier saves.",
         "Notifications slide with the time controls when you open a side panel.",
         "In the Map Editor, clear cities or other features separately, undo a layer change and paint water with continuous strokes.",
-        "On desktop, open Layers to trace streets and boundaries or save the current area for offline use. Imported maps use the current atlas styles.",
+        "Desktop adds Streets, Dark Streets, Satellite and Dark Satellite. Open Layers to trace boundaries through level 6, save multiple areas or use a local street archive.",
         "Diplomatic letters now show flags and dates. Council replies appear in order, and you can expand grouped ballots to see each record.",
         "Diplomacy can retry a missing reply. The Council checks incomplete proposals and explains why an opening statement failed.",
       ],

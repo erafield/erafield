@@ -238,6 +238,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   // This modern street reference exists only for the current editing session;
   // scenario/document basemap choice and authored historical regions stay intact.
   const [streetReference, setStreetReference] = useState(false);
+  const [referenceStyle, setReferenceStyle] = useState("streets");
+  const [streetArchive, setStreetArchive] = useState(null);
   const [streetStatus, setStreetStatus] = useState("");
   const [basemapPickerOpen, setBasemapPickerOpen] = useState(false);
   // Which country's flag we're picking, or null. Owned HERE, not in the inspector:
@@ -2005,7 +2007,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       <div style={{ position: "absolute", top: 0, right: dockRight, bottom: 0, left: dockLeft }}>
       <OlMap
         basemap={d.basemap}
-        streetReference={streetReference}
+        streetReference={streetReference} referenceStyle={referenceStyle}
+        streetArchive={streetReference === "archive" ? streetArchive : null}
         onStreetStatus={setStreetStatus}
         types={d.types}
         colors={d.colors}
@@ -2249,6 +2252,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         />
       )}
       {openPanel === "layers" && <LayersPanel streetReference={streetReference}
+          referenceStyle={referenceStyle} onReferenceStyle={setReferenceStyle} onStreetArchive={setStreetArchive}
           streetStatus={streetStatus} onStreetReferenceChange={setStreetReference}
           hasCustomBackground={["image", "vector", "raster", "plain"].includes(customBg?.kind)} api={api} onClose={() => setOpenPanel(null)} />}
       {openPanel === "projection" && (

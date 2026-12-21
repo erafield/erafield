@@ -608,7 +608,7 @@ const OlMap = ({
   basemap: authoredBasemap = "dark",
   // Modern OSM streets are an opt-in, session-only trace reference, never a
   // replacement for the scenario's saved historical basemap or its geometry.
-  streetReference = false,
+  streetReference = false, referenceStyle = "streets", streetArchive = null,
   onStreetStatus,
   types,
   colors,
@@ -4162,11 +4162,11 @@ const OlMap = ({
     if (!PRIVATE_DESKTOP_BUILD || !streetReference || !mapRef.current) return;
     const offline = streetReference === "saved" || !connected;
     if (!streetReferenceActive({ enabled: true, online: true, background: customBackground })) {
-      onStreetStatus("Hide the custom background to show streets.");
+      onStreetStatus("Hide the custom background to show the reference.");
       return;
     }
-    return mountStreetLayer(mapRef.current, offline, onStreetStatus);
-  }, [connected, streetReference, customBackground, onStreetStatus]);
+    return mountStreetLayer(mapRef.current, offline, onStreetStatus, referenceStyle, streetArchive);
+  }, [connected, streetReference, customBackground, onStreetStatus, referenceStyle, streetArchive]);
   // Tracing never authorizes a stream. Show the same local fallback that
   // gameplay uses for an online starting map without connectivity.
   const localAtlas = useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas);

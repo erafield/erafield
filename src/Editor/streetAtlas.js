@@ -5,7 +5,10 @@ import { request } from "../runtime/atlasRequest.js";
 const versionPattern = /^[0-9]{8}_[0-9]{6}_pt$/;
 const maxBytes = 64 * 1024 * 1024;
 export const streetGrid = createXYZ({ tileSize: 512, maxZoom: 14 });
-export const credit = '<a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>';
+const providerCredit = '<a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · ';
+export const dataCredit = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>';
+
+export const credit = providerCredit + dataCredit;
 
 export async function streetVersion(signal) {
   const { version } = await (await request("style/liberty", signal)).json();
@@ -55,27 +58,55 @@ export async function collectStreets(keys, version, signal, load = streetTile) {
   return { tiles, version };
 }
 
-// Replace the previous complete area in one transaction, after all reads.
-export function streetPack(value, signal, viewOnly = false) {
+// Keep each XYZ once across the whole atlas. A new view refreshes overlapping
+// tiles, and never evicts other towns. Bookmarks cost no tile reads.
+function putArea(tx, { tiles, view }) {
+  const store = tx.objectStore("tiles");
+  for (const [key, bytes] of tiles) store.put(bytes, key);
+  if (view) tx.objectStore("views").put(view, [...view.center, view.resolution].join("/"));
+}
+
+function storage(signal, write, operation) {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open("erafield-editor-streets", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("areas");
+    signal.throwIfAborted();
+    const open = indexedDB.open("erafield-editor-streets", 2);
+    open.onupgradeneeded = event => {
+      const db = open.result;
+      db.createObjectStore("tiles");
+      db.createObjectStore("views");
+      if (event.oldVersion === 1) {
+        const old = open.transaction.objectStore("areas").get("last");
+        old.onsuccess = () => {
+          if (old.result) putArea(open.transaction, old.result);
+          db.deleteObjectStore("areas");
+        };
+      }
+    };
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
+      let tx;
+      const cancel = () => { try { tx.abort(); } catch { /* already committed */ } };
+      const done = () => signal.removeEventListener("abort", cancel);
       try {
         signal.throwIfAborted();
-        const tx = db.transaction("areas", value ? "readwrite" : "readonly");
-        const store = tx.objectStore("areas");
-        // The small bookmark avoids loading up to 64 MiB twice to recenter.
-        if (value) store.put(value.view || null, "view");
-        const op = value ? store.put(value, "last") : store.get(viewOnly ? "view" : "last");
-        const cancel = () => { if (op.readyState !== "done") tx.abort(); };
+        tx = db.transaction(["tiles", "views"], write ? "readwrite" : "readonly");
+        const op = operation(tx);
         signal.addEventListener("abort", cancel, { once: true });
-        tx.oncomplete = () => { signal.removeEventListener("abort", cancel); resolve(op.result); };
-        tx.onabort = () => { signal.removeEventListener("abort", cancel); reject(tx.error || Error("Cancelled")); };
-      } catch (error) { reject(error); }
-      finally { db.close(); }
+        tx.oncomplete = () => { done(); resolve(op?.result); };
+        tx.onabort = () => { done(); reject(tx.error || Error("Cancelled")); };
+      } catch (error) {
+        if (tx) cancel();
+        reject(error);
+      } finally { db.close(); }
     };
   });
 }
+
+export const streetPack = (area, signal) => storage(signal, true, tx => putArea(tx, area));
+export const streetViews = signal => storage(signal, false, tx => tx.objectStore("views").getAll());
+export const savedStreetTile = (key, signal) => storage(signal, false, tx => tx.objectStore("tiles").get(key));
+export const clearStreets = signal => storage(signal, true, tx => {
+  tx.objectStore("tiles").clear();
+  tx.objectStore("views").clear();
+});

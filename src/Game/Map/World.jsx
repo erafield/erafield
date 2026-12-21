@@ -1360,9 +1360,10 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
           </div>
         </div>
       )}
-      {stream.failed && (
+      {(stream.failed || stream.degraded) && (
         <div className="ef-map-fallback" role="status">
-          Online map unavailable. Showing your offline atlas.
+          {stream.degraded ? "Detailed satellite imagery unavailable. Showing the global overview."
+            : "Online map unavailable. Showing your offline atlas."}
           <button type="button" onClick={stream.retry}>Retry</button>
         </div>
       )}

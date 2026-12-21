@@ -95,8 +95,39 @@ test("default desktop transport uses guarded TLS, rejects private DNS and decode
   await assert.rejects(resolve("tiles.openfreemap.org"));
   rows = [{ family: 4, address: "1.1.1.1" }];
   assert.equal(await resolve("tiles.openfreemap.org"), "1.1.1.1");
+  for (const [path, host] of [["earth/4/8/5.jpg", "gibs.earthdata.nasa.gov"], ["detail/10/580/314.png", "wmts.terrascope.be"]]) {
+    assert.equal(await resolve(host), "1.1.1.1");
+    assert.equal((await reply("/satellite/" + path)).code, 502); // vector body
+    assert.equal(observed.url.hostname, host);
+    assert.equal(observed.classification, "ordinary-provider");
+    assert.equal(observed.options.lookup, lookup);
+  }
   body = gzipSync(Buffer.alloc(4 * 1024 * 1024 + 1, 26));
   assert.equal((await reply(route)).code, 502);
   statusCode = 302;
   assert.equal((await reply(route)).code, 502);
+});
+
+test("satellite routes pin provider, matrix order, bounds, format and image signatures", async () => {
+  let calls = 0;
+  for (const bad of ["earth/9/0/0.jpg", "earth/2/4/0.jpg", "earth/2/0/00.jpg", "earth/2/0/0.png",
+    "detail/7/0/0.png", "detail/15/0/0.png", "detail/14/1/16384.png", "detail/10/580/314.png?foo"]) {
+    assert.ok((await reply("/satellite/" + bad, () => { calls++; })).code >= 400);
+  }
+  assert.equal(calls, 0);
+  for (const [path, url, type, magic] of [
+    ["earth/4/8/5.jpg", "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/4/5/8.jpeg", "image/jpeg", "ffd8ff"],
+    ["detail/10/580/314.png", "https://wmts.terrascope.be/esa-worldcover-s2rgbnir-10m-2021-v2/default/2021-01-01/EPSG:3857/10/580/314.png?assets=S2RGBNIR%7Cbidx%3D1%2C2%2C3&rescale=0%2C2600&rescale=0%2C2600&rescale=0%2C2600", "image/png", "89504e470d0a1a0a"],
+  ]) {
+    const target = "/satellite/" + path;
+    const mock = (mime, hex) => async (input, options) => {
+      assert.equal(input, url);
+      assert.equal(options.redirect, "error");
+      assert.equal(options.credentials, "omit");
+      return new Response(Buffer.from(hex, "hex"), { headers: { "content-type": mime } });
+    };
+    assert.deepEqual((await reply(target, mock(type, magic))).data, Buffer.from(magic, "hex"));
+    assert.equal((await reply(target, mock("text/html", magic))).code, 502);
+    assert.equal((await reply(target, mock(type, "abcd"))).code, 502);
+  }
 });

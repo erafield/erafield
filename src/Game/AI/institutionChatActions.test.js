@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeInstitutionChatAction, partitionInstitutionChatActions } from "./institutionChatActions.js";
+import { checkCouncilProposals, normalizeInstitutionChatAction, partitionInstitutionChatActions } from "./institutionChatActions.js";
 
 test("normalizes formal institutional actions without treating chat prose as law", () => {
   assert.deepEqual(normalizeInstitutionChatAction({
@@ -64,4 +64,19 @@ test("malformed resolve-amendment preserves enough identity for unambiguous nati
     amendmentStatus: "accepted",
   });
   assert.match(result.formal[0].validationError, /requires amendmentId/i);
+});
+
+test("Cyprus needs its own proposal summary even if its speech supplied the topic", () => {
+  const lodge = { type: "institution_lodge_proposal", actorName: "Republic of Cyprus", title: "Greenland", summary: "" };
+  const speech = { type: "send_message", actorName: lodge.actorName, content: "We should discuss Greenland." };
+  const payload = { actions: [speech, lodge] };
+  assert.match(checkCouncilProposals(payload, { finalAttempt: false }), /requires summary/);
+  assert.equal(checkCouncilProposals(payload, { finalAttempt: true }), "");
+  const result = partitionInstitutionChatActions(payload.actions);
+  assert.equal(result.formal[0].type, "institution_invalid");
+  assert.deepEqual(result.conversational, [speech]);
+  assert.equal(normalizeInstitutionChatAction({ ...lodge, summary: {} }), null);
+  lodge.content = "Coordinate a common statement.";
+  assert.equal(checkCouncilProposals(payload, { finalAttempt: false }), "");
+  assert.equal(normalizeInstitutionChatAction(lodge).summary, lodge.content);
 });

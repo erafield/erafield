@@ -102,6 +102,7 @@ import {
     isUnreachableError,
     providerErrorReplyMessage,
     REASONING_ONLY_MESSAGE,
+    retryDiplomaticReasoning,
     shouldRetryProviderFailure,
     stoppedAtOutputLimit,
     TOOL_CALL_INSISTENCE,
@@ -1510,6 +1511,7 @@ async function callOpenAIStyleChatCompletions({
     // model its own maximum, which is what the no-cap branch below already does.
     // It can only flip once, so the retry it drives can only ever add one pass.
     let liftedCapForReasoning = false;
+    let retriedBufferedReasoning = false;
     // Same one-shot discipline as liftedCapForReasoning: it drives a retry that
     // does not consume an attempt, so it must only ever be able to flip once.
     let retriedAfterOverload = false;
@@ -1808,7 +1810,7 @@ async function callOpenAIStyleChatCompletions({
             // (worse) passing its chain of thought off as advice. Anthropic has
             // always raised max_tokens to fit its thinking budget; this is the
             // same idea for a provider that gives no budget knob to raise.
-            if (streamedReasoning && !liftedCapForReasoning) {
+            if (streamedReasoning && !liftedCapForReasoning && !retriedBufferedReasoning && !signal?.aborted && canRetryBeforeDeadline(deadline, 0)) {
                 liftedCapForReasoning = true;
                 console.warn(`[ai] ${providerLabel} returned only reasoning; retrying with the token cap lifted`);
                 continue;
@@ -1824,8 +1826,6 @@ async function callOpenAIStyleChatCompletions({
                 streamFrames: streamResult.frames,
                 answerChars: streamed.length,
                 reasoningChars: streamedReasoning.length,
-                reasoningTail: streamedReasoning.slice(-600),
-                sampleFrames: streamResult.sample,
             });
         }
 
@@ -1989,6 +1989,14 @@ async function callOpenAIStyleChatCompletions({
             // answer must reach the normal Retry path without exposing the
             // provider's reasoning in the reply or the copyable diagnostics.
             const thoughtChars = bufferedError ? 0 : extractOpenAIReasoning(data).length;
+            if (!retriedBufferedReasoning && !liftedCapForReasoning && attempt < retries
+                && !signal?.aborted && canRetryBeforeDeadline(deadline, 0)
+                && retryDiplomaticReasoning(data, taskKey, thoughtChars)) {
+                retriedBufferedReasoning = true;
+                attempt += 1;
+                logDebugEvent("ai-call", "Retrying a diplomatic reply with no final answer.", { reasoningChars: thoughtChars });
+                continue;
+            }
             const bufferedMessage = bufferedError
                 ? (bufferedBusy ? busyProviderMessage(providerLabel, bufferedDetail, retriedAfterOverload)
                     : providerErrorReplyMessage(providerLabel, bufferedDetail))
@@ -2005,6 +2013,7 @@ async function callOpenAIStyleChatCompletions({
                 responseShape: Object.keys(data ?? {}),
                 messageKeys: Object.keys(data?.choices?.[0]?.message ?? {}),
                 reasoningChars: thoughtChars,
+                retriedBufferedReasoning,
             });
             if (bufferedError) err.providerFailure = classifyProviderFailure({ payload: bufferedError });
             throw err;

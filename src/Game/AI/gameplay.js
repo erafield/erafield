@@ -619,7 +619,7 @@ import { getLibraryState, readGameParkedTurn, removeGameParkedTurn, writeGamePar
 import { getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { describeIntervention, journalTurn, truncateTurn } from "./intervene.js";
 import { applyChatActionBatch, describeChatActionFeedback, normalizeChatAction } from "./chatActions.js";
-import { partitionInstitutionChatActions } from "./institutionChatActions.js";
+import { checkCouncilProposals, partitionInstitutionChatActions } from "./institutionChatActions.js";
 import { parseInstitutionLifecycleResponsesJson, partitionInstitutionLifecycleChatActions } from "./institutionLifecycleChatActions.js";
 import { commitInstitutionalChatGovernanceBatch, commitInstitutionalDiplomaticReply, commitInstitutionBallotSettlement, commitInstitutionGovernanceCommand } from "../../runtime/institutionalGovernance.js";
 import { prepareInstitutionAgenda } from "../../runtime/institutionAgendaWork.js";
@@ -16971,6 +16971,7 @@ export const runChatActionBatch = async ({
     // native conversation / governance / lifecycle validators below. Transport
     // changes; authority does not.
     ...((institutionLifecyclePrompt || formalInstitutionPrompt) ? { toolOverride: null } : {}),
+    ...(formalInstitutionPrompt && !wordsOnly ? { validatePayload: checkCouncilProposals } : {}),
     ...(requestKind ? { requestKind } : {}),
     ...(budget ? { budget, spender: spender || "institutionBallots" } : {}),
     ...(typeof onRequest === "function" ? { onRequest } : {}),

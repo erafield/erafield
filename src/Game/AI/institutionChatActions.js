@@ -15,14 +15,32 @@ const clip = (value, max) => text(value).slice(0, max);
 
 const institutionActionType = (entry) => lower(entry?.type ?? entry?.action ?? entry?.op);
 
+// Only use a proposal's own fields. An empty optional summary sometimes
+// accompanies a complete content field. Never borrow another speech or title.
+const proposalText = (...values) => values.find(value => typeof value === "string" && value.trim()) || "";
+const proposalTitle = entry => clip(proposalText(entry.title, entry.proposalTitle), 240);
+const proposalSummary = entry => clip(proposalText(entry.summary, entry.content, entry.text), 2400);
+
+// Use the normal task correction budget. On the final pass keep independent
+// actions and let governance reject any remaining incomplete proposals.
+export function checkCouncilProposals(payload, { finalAttempt }) {
+  if (finalAttempt || !Array.isArray(payload?.actions)) return "";
+  for (const action of payload.actions) {
+    if (institutionActionType(action) !== "institution_lodge_proposal") continue;
+    const reason = institutionChatActionValidationError(action);
+    if (reason) return reason + " Keep the other actions unchanged. Each proposal needs its own title and a non-empty summary of what members would decide.";
+  }
+  return "";
+}
+
 export const institutionChatActionValidationError = (entry) => {
   const type = institutionActionType(entry);
   if (!INSTITUTION_CHAT_ACTION_KINDS.includes(type)) return "";
   const actorName = text(entry?.actorName ?? entry?.actor ?? entry?.speaker);
   if (!actorName) return `${type} requires actorName.`;
   if (type === "institution_lodge_proposal") {
-    if (!clip(entry?.title ?? entry?.proposalTitle, 240)) return "institution_lodge_proposal requires title.";
-    if (!clip(entry?.summary ?? entry?.content ?? entry?.text, 2400)) return "institution_lodge_proposal requires summary.";
+    if (!proposalTitle(entry)) return "institution_lodge_proposal requires title.";
+    if (!proposalSummary(entry)) return "institution_lodge_proposal requires summary.";
     return "";
   }
   const proposalId = clip(entry?.proposalId ?? entry?.proposal ?? entry?.targetProposalId, 160);
@@ -49,8 +67,8 @@ export const normalizeInstitutionChatAction = (entry) => {
   const base = { type, actorName };
 
   if (type === "institution_lodge_proposal") {
-    const title = clip(entry.title ?? entry.proposalTitle, 240);
-    const summary = clip(entry.summary ?? entry.content ?? entry.text, 2400);
+    const title = proposalTitle(entry);
+    const summary = proposalSummary(entry);
     if (!title || !summary) return null;
     return {
       ...base,

@@ -1682,6 +1682,8 @@ export const applyInstitutionalChatGovernanceBatch = ({
     const parts = [...groups.entries()].slice(0, 4).map(([reason, names]) => {
       const shown = names.slice(0, 4);
       const actorText = `${shown.join(", ")}${names.length > shown.length ? ` +${names.length - shown.length} more` : ""}`;
+      if (reason === "institution_lodge_proposal requires summary.") return actorText + " submitted a proposal without a summary.";
+      if (reason === "institution_lodge_proposal requires title.") return actorText + " submitted a proposal without a title.";
       return `${actorText}: ${reason}`;
     });
     if (parts.length) {

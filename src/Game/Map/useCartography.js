@@ -1,3 +1,4 @@
+import { request } from "../../runtime/atlasRequest.js";
 import { createContext, useCallback, useEffect, useState } from "react";
 import { addProtocol, removeProtocol } from "maplibre-gl";
 import { streamPalette, streamedStyle, STREAM_SOURCE } from "./streamedStyle.js";
@@ -10,15 +11,6 @@ export const CartographyContext = createContext(null);
 const STREET_FILL = [[1.5, 0.46], [3.75, 0.56], [5, 0.62], [7, 0.53], [10, 0.36], [13, 0.23], [16, 0.12]];
 export const STREAM_CARTOGRAPHY = Object.freeze({ streetFill: STREET_FILL });
 let sequence = 0;
-
-async function request(path, signal) {
-  const response = await fetch("/api/erafield/atlas/" + path, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-    headers: { "X-erafield-map": "stream" }, mode: "same-origin", redirect: "error", credentials: "omit",
-  });
-  if (!response.ok) throw Error("Map unavailable");
-  return response;
-}
 
 // Every mount owns its protocol and abort scope. A late response from a
 // previous camera or style cannot tear down the new one.

@@ -2,7 +2,10 @@
  * Open Historia Map Editor - native map layer visibility workspace.
  * The OpenLayers layers own visibility; the UI never writes scenario layer data.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PRIVATE_DESKTOP_BUILD, PRIVATE_BUILD } from "../runtime/privateBuild.js";
+import { collectStreets, streetKeys, streetPack, streetVersion } from "./streetAtlas.js";
+import { useBrowserOnline } from "../runtime/networkStatus.js";
 import Panel from "./Panel.jsx";
 import { pillButton } from "./editorStyles.js";
 import {
@@ -12,7 +15,68 @@ import { EDITOR_LAYER_DEFS, overlayVisibilityPatch } from "./editorLayerVisibili
 
 const MAP_EDITOR_LAYER_OPTIONS = EDITOR_LAYER_DEFS;
 
-export default function LayersPanel({ api, onClose, streetReference = false, onStreetReferenceChange, hasCustomBackground = false }) {
+function StreetDownload({ map, online, onChange, saved }) {
+  const running = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    setBusy(false);
+    setNote("");
+    return () => { running.current?.abort(); running.current = null; };
+  }, [map, saved]);
+  async function locate() {
+    if (!map || running.current) return;
+    const job = new AbortController();
+    running.current = job;
+    setBusy(true);
+    try {
+      const area = await streetPack(null, job.signal, true);
+      if (running.current !== job) return;
+      if (!Array.isArray(area?.center) || area.center.length !== 2 || !area.center.every(Number.isFinite)
+          || !Number.isFinite(area.resolution) || area.resolution <= 0) throw Error("No saved area");
+      map.getView().setCenter(area.center);
+      map.getView().setResolution(area.resolution);
+      setNote("");
+    } catch {
+      if (running.current === job) setNote("No saved area found. Download an area while online first.");
+    } finally {
+      if (running.current === job) { running.current = null; setBusy(false); }
+    }
+  }
+  async function save() {
+    if (running.current) { running.current.abort(); return; }
+    const job = new AbortController();
+    running.current = job;
+    setBusy(true);
+    setNote("");
+    try {
+      const view = map.getView();
+      const bookmark = { center: view.getCenter(), resolution: view.getResolution() };
+      const keys = streetKeys(view.calculateExtent(map.getSize()), bookmark.resolution);
+      const version = await streetVersion(job.signal);
+      const area = await collectStreets(keys, version, job.signal);
+      await streetPack({ ...area, view: bookmark }, job.signal);
+      if (running.current === job) setNote("Area saved. Switch to saved streets to use it offline.");
+    } catch {
+      if (running.current === job) setNote(job.signal.aborted ? "Download cancelled." : "Could not save this view. Try a smaller area or check the connection.");
+    } finally {
+      if (running.current === job) { running.current = null; setBusy(false); }
+    }
+  }
+  return <div style={{ display: "grid", gap: 6 }}>
+    <div style={workspaceMuted}>Download the visible area and nearby zoom levels for offline editing. This replaces the last saved area on this device.</div>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {saved
+        ? <button type="button" style={pillButton(false)} disabled={busy || !map} onClick={locate}>Go to saved area</button>
+        : <button type="button" style={pillButton(false)} disabled={!busy && (!online || !map)} onClick={save}>{busy ? "Cancel download" : "Download current area"}</button>}
+      <button type="button" style={pillButton(saved)} disabled={busy || (!online && saved)} onClick={() => { setNote(""); onChange(saved ? true : "saved"); }}>{saved ? "Use live streets" : "Use saved streets"}</button>
+    </div>
+    {note && <span role="status" style={workspaceMuted}>{note}</span>}
+  </div>;
+}
+
+export default function LayersPanel({ api, onClose, streetStatus, streetReference = false, onStreetReferenceChange, hasCustomBackground = false }) {
+  const online = useBrowserOnline();
   const [vis, setVis] = useState(() =>
     Object.fromEntries(MAP_EDITOR_LAYER_OPTIONS.map(({ key }) => [key, api?.getLayerVisibility?.(key) ?? true])),
   );
@@ -46,14 +110,19 @@ export default function LayersPanel({ api, onClose, streetReference = false, onS
         <span style={workspaceMuted}>Online map detail and current geographical context; available boundaries depend on OSM zoom and styling.</span>
       </span>
       <input type="checkbox" aria-label="Show OpenStreetMap street reference" checked={Boolean(streetReference)}
-        disabled={hasCustomBackground}
+        disabled={!streetReference && (hasCustomBackground || (PRIVATE_BUILD && !PRIVATE_DESKTOP_BUILD))}
         onChange={(event) => onStreetReferenceChange?.(event.target.checked)}/>
     </label>
+    {PRIVATE_BUILD && !PRIVATE_DESKTOP_BUILD && <p style={workspaceMuted}>Street reference is available in the desktop editor.</p>}
     <div style={workspaceMuted}>
-      Online only. The temporary view is never stored in a map document or exported to a campaign.
+      The temporary view is never stored in a map document or exported to a campaign.
       An imported custom background takes precedence. OpenStreetMap's modern boundaries are
       reference geography, not the historical borders being authored.
     </div>
+    {PRIVATE_DESKTOP_BUILD && streetReference && !hasCustomBackground && <>
+      <span role="status" style={workspaceMuted}>{streetStatus}</span>
+      <StreetDownload map={api?.map} online={online} saved={streetReference === "saved" || !online} onChange={onStreetReferenceChange}/>
+    </>}
     {["Geography", "Scenario objects", "War geography"].map((group) =>
       <section key={group} style={{ display: "grid", gap: 6 }} aria-label={group}>
         <WorkspaceHeading title={group}/>

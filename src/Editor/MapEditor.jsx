@@ -54,6 +54,8 @@ import WarMapPanel from "./WarMapPanel.jsx";
 import { WAR_LISTS, isWarTool, newClimateZone, newFortification, newTerrainArea, warGeographyOf } from "./warGeographyDoc.js";
 import SearchBar from "./SearchBar.jsx";
 import BasemapPicker from "./BasemapPicker.jsx";
+import { PRIVATE_BUILD } from "../runtime/privateBuild.js";
+import { currentAtlasMetadata } from "../runtime/scenarioAtlases.js";
 import { useWaterBrush, WaterBrushControls } from "./WaterBrushControls.jsx";
 import FlagPicker from "./FlagPicker.jsx";
 import { useMapDocument, createDocument, newId, openStoredDocument } from "./useMapDocument.js";
@@ -236,6 +238,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   // This modern street reference exists only for the current editing session;
   // scenario/document basemap choice and authored historical regions stay intact.
   const [streetReference, setStreetReference] = useState(false);
+  const [streetStatus, setStreetStatus] = useState("");
   const [basemapPickerOpen, setBasemapPickerOpen] = useState(false);
   // Which country's flag we're picking, or null. Owned HERE, not in the inspector:
   // panelSurface used to carry backdrop-filter, which makes a containing block
@@ -1679,6 +1682,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         composition: String(u.composition || ""),
         note: String(u.note || ""),
       }));
+    if (PRIVATE_BUILD) base.metadata = currentAtlasMetadata(base.metadata);
     d.setDoc(base);
     if (initialMap.colors) d.mergeColors(normalizePolityKeyedMap(initialMap.colors, initialMap.polities));
     // Some historical scenarios keep their authored colour only in the polity
@@ -2002,6 +2006,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       <OlMap
         basemap={d.basemap}
         streetReference={streetReference}
+        onStreetStatus={setStreetStatus}
         types={d.types}
         colors={d.colors}
         selectionIds={d.selection}
@@ -2244,7 +2249,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         />
       )}
       {openPanel === "layers" && <LayersPanel streetReference={streetReference}
-          onStreetReferenceChange={setStreetReference}
+          streetStatus={streetStatus} onStreetReferenceChange={setStreetReference}
           hasCustomBackground={["image", "vector", "raster", "plain"].includes(customBg?.kind)} api={api} onClose={() => setOpenPanel(null)} />}
       {openPanel === "projection" && (
         <ProjectionPanel

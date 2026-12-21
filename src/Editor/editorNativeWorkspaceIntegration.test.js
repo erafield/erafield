@@ -193,6 +193,8 @@ test("temporary OSM street reference is controlled by the editor session, never 
   assert.match(native, /source: new OSM\(\)/);
   assert.match(native, /\[basemap, customBackground, online, streetReference\]/);
   assert.match(layers, /aria-label="Show OpenStreetMap street reference"/);
-  assert.match(layers, /disabled=\{hasCustomBackground\}/);
+  assert.match(layers, /disabled=\{!streetReference && \(hasCustomBackground \|\| \(PRIVATE_BUILD && !PRIVATE_DESKTOP_BUILD\)\)\}/);
+  assert.match(native, /streetReferenceActive\(\{ enabled: true, online: true, background: customBackground \}\)/);
+  assert.match(native, /return mountStreetLayer\(mapRef.current, offline, onStreetStatus\)/);
   assert.doesNotMatch(map, /patchMetadata\(\{ streetReference/);
 });

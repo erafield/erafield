@@ -14,6 +14,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import Map from "ol/Map";
 import View from "ol/View";
 import TileLayer from "ol/layer/Tile";
+import { mountStreetLayer } from "./streetLayer.js";
 import OSM from "ol/source/OSM";
 import XYZ from "ol/source/XYZ";
 import DataTileSource from "ol/source/DataTile";
@@ -608,6 +609,7 @@ const OlMap = ({
   // Modern OSM streets are an opt-in, session-only trace reference, never a
   // replacement for the scenario's saved historical basemap or its geometry.
   streetReference = false,
+  onStreetStatus,
   types,
   colors,
   selectionIds,
@@ -4154,7 +4156,17 @@ const OlMap = ({
 
   // Private builds never use inherited providers. Desktop can read the local
   // physical archive even when the device has no network connection.
-  const online = remoteMapsAvailable(useBrowserOnline());
+  const connected = useBrowserOnline();
+  const online = remoteMapsAvailable(connected);
+  useEffect(() => {
+    if (!PRIVATE_DESKTOP_BUILD || !streetReference || !mapRef.current) return;
+    const offline = streetReference === "saved" || !connected;
+    if (!streetReferenceActive({ enabled: true, online: true, background: customBackground })) {
+      onStreetStatus("Hide the custom background to show streets.");
+      return;
+    }
+    return mountStreetLayer(mapRef.current, offline, onStreetStatus);
+  }, [connected, streetReference, customBackground, onStreetStatus]);
   // Tracing never authorizes a stream. Show the same local fallback that
   // gameplay uses for an online starting map without connectivity.
   const localAtlas = useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas);

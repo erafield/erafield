@@ -23,3 +23,26 @@ export function scenarioAppearance(id, localAtlas, localStream) {
     stream: !selected ? stream : selected.online && stream ? selected.style.id : "",
   };
 }
+
+const legacyStyles = new Map([
+  ["ocean", "obsidian-atlas"], ["ocean-dark", "ocean-dark"],
+  ["atlas-relief", "imperial-atlas"], ["atlas-relief-dark", "slate-atlas"],
+  ["midnight-terrain", "midnight-terrain"], ["streets", "liberty"],
+  ["topo", "imperial-atlas"], ["terrain", "midnight-terrain"],
+  ["shaded", "slate-atlas"], ["physical", "obsidian-atlas"],
+  ["natgeo", "bright"], ["natgeo-dark", "dark"],
+  ["light-gray", "positron"], ["dark-gray", "dark"],
+  ["imagery", "obsidian-atlas"], ["osm", "liberty"], ["light", "positron"],
+]);
+
+// Only convert known built-ins in the editor copy. Custom maps, persisted
+// player choices and stream consent remain independent of imported metadata.
+export function currentAtlasMetadata(metadata) {
+  const convert = id => legacyStyles.has(id) ? atlasBasemapId(legacyStyles.get(id)) : id;
+  const basemap = convert(metadata.basemap);
+  const own = Boolean(metadata.customBackground);
+  const choices = Array.isArray(metadata.allowedBasemaps) ? metadata.allowedBasemaps
+    : own ? [] : SCENARIO_ATLASES.map(atlas => atlas.id);
+  const allowedBasemaps = [...new Set(choices.map(convert))].filter(id => own || id !== basemap);
+  return { ...metadata, basemap, allowedBasemaps };
+}

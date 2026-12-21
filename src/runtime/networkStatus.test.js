@@ -11,7 +11,8 @@ test("private map capability is separate from network connectivity", () => {
   assert.equal(remoteMapsAvailable(false, false), false);
   for (const [file, pattern] of [
     ["../Game/Map/World.jsx", /const browserOnline = useBrowserOnline\(\);[\s\S]+const online = remoteMapsAvailable\(browserOnline\);/],
-    ["../Editor/OlMap.jsx", /remoteMapsAvailable\(useBrowserOnline\(\)\)/],
+    ["../Editor/OlMap.jsx", /const connected = useBrowserOnline\(\);\s*const online = remoteMapsAvailable\(connected\);/],
+    ["../Editor/OlMap.jsx", /if \(!PRIVATE_DESKTOP_BUILD \|\| !streetReference \|\| !mapRef.current\) return;[\s\S]+return mountStreetLayer/],
     ["../Game/GameUI/CountryPickerMap.jsx", /!remoteMapsAvailable\(isBrowserOnline\(\)\)/],
   ]) assert.match(fs.readFileSync(new URL(file,import.meta.url),"utf8"),pattern);
 });

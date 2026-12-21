@@ -38,7 +38,7 @@ async function boundedAuthResponse(response,request){
  const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.byteLength;}
  return new Response(bytes,{status:response.status,headers});
 }
-export function createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,fetchImpl,contentRequest=null,contentReadRequest=null,workshopRequest=null,staffRequest=null,savedScenarios=false,productionAccounts=false,accountManagement=false,sessionControl=false,mfaTransportFactory=null,sessionVault=null,socialFactory=null,recoveryFactory=null,diagnosticSink=null,distributionPolicy=null,ordinaryWorkshop=false}={}){
+export function createAlphaPlayerSessionRuntime({origin,publishableKey,createClient,fetchImpl,contentRequest=null,contentReadRequest=null,workshopRequest=null,staffRequest=null,savedScenarios=false,productionAccounts=false,accountManagement=false,sessionControl=false,mfaTransportFactory=null,sessionVault=null,socialFactory=null,recoveryFactory=null,diagnosticSink=null,distributionPolicy=null,ordinaryWorkshop=false,portableSaves=false}={}){
  let endpoint;try{endpoint=new URL(origin);}catch{throw Error('INVALID_PLAYER_SESSION_CONFIGURATION');}
  if(typeof ordinaryWorkshop!=='boolean'||ordinaryWorkshop&&(!productionAccounts||distributionPolicy!==null))throw Error('INVALID_LIFECYCLE_CAPABILITY');
  if(mfaTransportFactory!==null&&(!productionAccounts||!accountManagement||typeof mfaTransportFactory!=='function'))throw Error('INVALID_LIFECYCLE_CAPABILITY');
@@ -118,6 +118,42 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   // Only the existing verifier receives the access token; no refresh token,
   // SDK user, claims or raw provider result leave the trusted runtime.
   return {data:{session:{access_token:session.access_token}}};
+ }
+ // No token, arbitrary URL, file path or archive crosses renderer IPC.
+ async function portable({operation,ownerId,id},bytes) {
+  const state=sessionClient.getState(),mine=generation;
+  const current=()=>!disposed&&mode==='ready'&&mine===generation&&!chosenOperation&&
+   sessionClient.getState()===state&&state.phase==='verified'&&state.account.accountId===ownerId;
+  const put=operation==='upload',get=operation==='download',list=operation==='list';
+  if(!ordinaryWorkshop||!productionAccounts||!sessionVault||!current()||!(list||put||get)||
+     (list?id!==null:typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)))
+    return {phase:'invalid_input'};
+  const token=(await getVerifiedSession(state))?.data?.session?.access_token;
+  if(!current()||!tokenShape(token))return {phase:'session_changed'};
+  const verify=createAccountSessionClient({origin,getSession:async()=>({data:{session:{access_token:token}}}),request});
+  const verified=await verify.verify();
+  if(!current()||verified.phase!=='verified'||verified.account.accountId!==ownerId||
+     !verified.account.profileComplete||!verified.account.emailVerified)return {phase:'session_changed'};
+  const headers={Authorization:'Bearer '+token,Accept:get?'application/zip':'application/json'};
+  if(put){
+   if(!(bytes instanceof ArrayBuffer)||bytes.byteLength<1||bytes.byteLength>50000000)return {phase:'invalid_input'};
+   headers['Content-Length']=String(bytes.byteLength);
+   headers['Content-Type']='application/zip';
+  }
+  const response=await (put?contentRequest:contentReadRequest)(new Request(origin+'/v1/me/cloud/portable'+(list?'':'/'+id),{
+   method:put?'PUT':'GET',headers,body:put?bytes:undefined,signal:lifetime.signal,redirect:'error',cache:'no-store',credentials:'omit',
+  }));
+  const data=await response.arrayBuffer();
+  if(!current())return {phase:'session_changed'};
+  if(response.status!==200) {
+   if(response.status===404)return {phase:list?'disabled':'not_found'};
+   if(response.status===401||response.status===403)return {phase:'sign_in_required'};
+   if(response.status===409&&strictJson(Buffer.from(data),4096)?.error?.code==='CLOUD_QUOTA_EXCEEDED')return {phase:'quota'};
+   return {phase:put?'outcome_unknown':'unavailable'};
+  }
+  if(get)return {phase:'downloaded',bytes:data,sha256:response.headers.get('x-content-sha256')};
+  const value=strictJson(Buffer.from(data),list?4000000:4096);
+  return {phase:list?'history':'uploaded',value};
  }
  const sessionClient=createAccountSessionClient({origin,getSession,request});
  async function getVerifiedSession(state){
@@ -806,7 +842,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
  async function explicitRename(value){
   detailCache=null;const mine=life,r=await manageAccount('rename',[value]);if(!disposed&&mine===life&&r.phase==='complete')publish({username:r.username});return r;
  }
- return Object.freeze({sessionClient:sessionVault||accountManagement?Object.freeze({getState:()=>hiddenVerification()||chosenOperation?publicUnavailable():sessionClient.getState(),verify:()=>chosenOperation?Promise.resolve(publicUnavailable()):verifyAccount(),invalidate:sessionClient.invalidate}):sessionClient,signIn:(...args)=>interactiveSignIn(signIn,args),signOut:explicitSignOut,dispose,...(sessionVault?{rememberSession:explicitRemember,restoreRememberedSession:explicitRestore,forgetRememberedSession:explicitForget}:{}),...(accountManagement?{accountStatus:()=>manageAccount('status',[]),renameAccount:explicitRename}:{}),...(mfaTransport?{discoverMfa:()=>mfaAction('discover',[]),startMfaChallenge:handle=>mfaAction('start',[handle]),verifyMfaChallenge:code=>mfaAction('verify',[code])}:{}),...(sessionControls?{listSessions:(...args)=>manageSessions('list',args),revokeSession:id=>manageSessions('revokeSession',[id]),revokeOtherSessions:()=>manageSessions('revokeOthers',[]),sessionControlAttempt:id=>manageSessions('attempt',[id])}:{}),...(socialFactory?{signInSocial:(...args)=>interactiveSignIn(signInSocial,args),cancelSocial}:{}),...(recoveryFactory?{requestRecovery:(...args)=>recoveryAction('requestReset',args),verifyRecoveryCode:(...args)=>recoveryAction('verifyCode',args),setRecoveredPassword:(...args)=>recoveryAction('setPassword',args),cancelRecovery,recoveryStatus:()=>disposed?phase('unavailable'):syncRecovery()}:{}),...(productionAccounts?{signUp,verifySignupEmail,profileStatus:()=>profile(null),completeProfile:explicitProfile}:{}),...(contentWriter===null?{}:{contentWriter}),...(contentReader===null?{}:{contentReader}),...(workshop?{workshopAction:v=>disposed?Promise.resolve(phase('unavailable')):workshop.action(v),workshopReviews:v=>disposed?Promise.resolve(phase('unavailable')):workshop.reviews(v),invalidateCommunityLifecycle(){workshop.invalidate();staff?.invalidate();}}:{}),...(staff?{staffModeration:v=>disposed?Promise.resolve(phase('unavailable')):staff.run(v)}:{}),
+ return Object.freeze({sessionClient:sessionVault||accountManagement?Object.freeze({getState:()=>hiddenVerification()||chosenOperation?publicUnavailable():sessionClient.getState(),verify:()=>chosenOperation?Promise.resolve(publicUnavailable()):verifyAccount(),invalidate:sessionClient.invalidate}):sessionClient,signIn:(...args)=>interactiveSignIn(signIn,args),signOut:explicitSignOut,dispose,...(sessionVault?{rememberSession:explicitRemember,restoreRememberedSession:explicitRestore,forgetRememberedSession:explicitForget}:{}),...(accountManagement?{accountStatus:()=>manageAccount('status',[]),renameAccount:explicitRename}:{}),...(mfaTransport?{discoverMfa:()=>mfaAction('discover',[]),startMfaChallenge:handle=>mfaAction('start',[handle]),verifyMfaChallenge:code=>mfaAction('verify',[code])}:{}),...(sessionControls?{listSessions:(...args)=>manageSessions('list',args),revokeSession:id=>manageSessions('revokeSession',[id]),revokeOtherSessions:()=>manageSessions('revokeOthers',[]),sessionControlAttempt:id=>manageSessions('attempt',[id])}:{}),...(socialFactory?{signInSocial:(...args)=>interactiveSignIn(signInSocial,args),cancelSocial}:{}),...(recoveryFactory?{requestRecovery:(...args)=>recoveryAction('requestReset',args),verifyRecoveryCode:(...args)=>recoveryAction('verifyCode',args),setRecoveredPassword:(...args)=>recoveryAction('setPassword',args),cancelRecovery,recoveryStatus:()=>disposed?phase('unavailable'):syncRecovery()}:{}),...(productionAccounts?{signUp,verifySignupEmail,profileStatus:()=>profile(null),completeProfile:explicitProfile}:{}),...(portableSaves?{portable}:{}),...(contentWriter===null?{}:{contentWriter}),...(contentReader===null?{}:{contentReader}),...(workshop?{workshopAction:v=>disposed?Promise.resolve(phase('unavailable')):workshop.action(v),workshopReviews:v=>disposed?Promise.resolve(phase('unavailable')):workshop.reviews(v),invalidateCommunityLifecycle(){workshop.invalidate();staff?.invalidate();}}:{}),...(staff?{staffModeration:v=>disposed?Promise.resolve(phase('unavailable')):staff.run(v)}:{}),
   ...(lifecycleCapable?{signInChosen:(email,password,captcha,remember)=>typeof remember==='boolean'?interactiveSignIn(signIn,[email,password,captcha],remember):Promise.resolve(phase('invalid_input')),...(socialFactory?{signInSocialChosen:(provider,remember,cancelRequested=null)=>typeof remember==='boolean'?interactiveSignIn(signInSocial,[provider],remember,cancelRequested):Promise.resolve(phase('invalid_input'))}:{}),finishChosenSignIn,initializePersistence,reconcilePresentation,getLifecycleSnapshot:()=>snapshot,readPresentationDetails,subscribeLifecycleChange(listener){if(disposed||typeof listener!=="function")return ()=>{};lifecycleListeners.add(listener);return ()=>lifecycleListeners.delete(listener);}}:{}),
   subscribeSessionChange(listener){
    if(disposed||typeof listener!=='function')return ()=>{};

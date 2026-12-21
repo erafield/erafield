@@ -46,7 +46,7 @@ const historic=json(join(base,"plan.json")),adm=join(temp,"workshop-admission");
 const {launch}=prepareWorkshopRuntime({base,plan:historic,service:"community-services",output:adm});
 const reviewed=workshopPlan(historic);
 const admission=readConnectedAdmission({file:join(adm,"admission.json"),expectedSha256:reviewed.admissionSha256});
-assert.equal(admission.schema,"erafield-connected-desktop-admission/11");
+assert.equal(admission.schema,"erafield-connected-desktop-admission/12");
 verifyWorkshopEvidence(adm,admission);
 verifyTrustedRuntime({root:join(adm,"trusted-runtime-stage"),receiptPath:join(adm,"trusted-stage-receipt.json"),
  receiptSha256:admission.runtimeReceiptSha256,inventorySha256:admission.runtimeInventorySha256});

@@ -125,7 +125,14 @@ test('connected composition: guest archive, verified Cabinet, durable upload rec
 });
 
 
-test('full production composition shares one canonical account, remembered session, Workshop and archive custody',async t=>{
+import {createOrdinaryWorkshopHost,serveOrdinaryWorkshop} from '../../electron/erafieldOrdinaryWorkshopLane.mjs';
+test('full production composition shares one canonical account, remembered session, Workshop and archive custody',t=>composition(t,false));
+test('ordinary portable backups use the verified worker session for list, upload and download',t=>composition(t,true));
+
+async function composition(t,portable){
+ const revisionId=id(),route='/v1/me/cloud/portable';
+ const row={revisionId,campaignId:id(),baseRevisionId:null,sha256:hash(save),bytes:save.length,current:true,createdAt:new Date().toISOString(),name:'Local',scenario:'Map',date:null,round:null};
+ const history={revisions:[row],used:save.length};
  const https=(await import('node:https')).default,root=await mkdtemp(join(tmpdir(),'erafield-full-composition-qa-'));
  let custody=true,session=null,change,record=null,calls=[],rt,receipt=null;
  const vault={take(){const r=record;record=null;return r;},replace(v){record=v;return true;},clear(){record=null;return true;}};
@@ -144,6 +151,11 @@ test('full production composition shares one canonical account, remembered sessi
      if(u.pathname==='/v1/me/session')result=json({schemaVersion:1,...account(owner)});
      else if(u.pathname==='/v1/me/account')result=json({schemaVersion:1,username:'Kernel_Player',nextRenameEpoch:null,linkedProviders:['discord','email','google'],mfaSatisfied:false});
      else if(u.pathname==='/v1/workshop/actions'){assert.equal(JSON.parse(b).operation,'rate');result=json({schemaVersion:1,operation:'rate',result:{scenarioId,versionId,ownRating:4,bookmarked:false,canRate:true,metrics:{ratingCount:1,averageRating:4,verifiedDownloadAccounts:0}}});}
+     else if(portable&&u.pathname===route)result=json(history);
+     else if(portable&&u.pathname===route+'/'+revisionId&&o.method==='GET')result=binary(save);
+     else if(portable&&u.pathname.startsWith(route+'/')&&o.method==='PUT'){
+       assert.deepEqual(Buffer.from(b),save);result=json({revisionId,outcome:'advanced'});
+     }
      else if(u.pathname==='/v1/me/cloud/saves')result=json(list);
      else if(u.pathname===cloudPath)result=binary(save);
      else result=await handler(new Request(u,{method:o.method,headers,body:b?.length?b:undefined}));
@@ -157,9 +169,27 @@ test('full production composition shares one canonical account, remembered sessi
   await assert.rejects(createConnectedContentRuntime({...config,workshopLifecycle:false}));
   await assert.rejects(createConnectedContentRuntime({...config,transport:{request(){assert.fail();},dispose(){}}}));
   await assert.rejects(createConnectedContentRuntime({...config,assertCustody:()=>false}));
+  if(portable)Object.assign(config,{portableSaves:true,ordinaryWorkshop:true,workshopOnly:true});
   rt=await createConnectedContentRuntime(config);
   const a=rt.accountRuntime,c=rt.content;
   assert.equal(typeof a.signInSocial,'function');assert.equal(typeof a.restoreRememberedSession,'function');
+  if(portable){
+   assert.equal(c.cloudList,undefined);
+   const ownerEpoch='a'.repeat(32),ok=()=>true;
+   const lane=createOrdinaryWorkshopHost({ownerEpoch,assertCurrent:ok});
+   const service=serveOrdinaryWorkshop({port:lane.transfer().port,ownerEpoch,content:c,getAccountState:a.sessionClient.getState,assertCustody:ok,canWrite:ok});
+   const send=(operation,id=null,b=null)=>lane.portable({operation,id,ownerId:owner},b,ok);
+   try{
+    assert.equal((await send('list')).phase,'sign_in_required');
+    await a.signIn('fixture@example.invalid','fixture-only','fixture-only');
+    assert.equal((await a.sessionClient.verify()).account.accountId,owner);
+    assert.deepEqual(await send('list'),{phase:'history',value:history});
+    assert.deepEqual(await send('upload',id(),save),{phase:'uploaded',value:{revisionId,outcome:'advanced'}});
+    assert.deepEqual(await send('download',revisionId),{phase:'downloaded',bytes:save});
+    assert.equal(calls.filter(p=>p.startsWith(route)).length,3);
+   }finally{lane.dispose();service.dispose();}
+   return;
+  }
   assert.equal((await c.cloudList()).phase,'sign_in_required');
   let staged=await c.stageWorkshop(target);assert.equal(staged.phase,'verified_archive');assert.deepEqual(c.takeArchive(staged.handle).bytes,zip);
   assert.equal((await a.signIn('fixture@example.invalid','fixture-only','fixture-only')).phase,'signed_in_unverified');
@@ -174,7 +204,7 @@ test('full production composition shares one canonical account, remembered sessi
   assert.equal(c.takeArchive(staged.handle),null);assert.equal(a.sessionClient.getState().phase,'unavailable');assert.equal((await c.cloudList()).phase,'unavailable');
   custody=true;assert.equal((await a.sessionClient.verify()).phase,'unavailable');assert.equal(calls.length,before);
  }finally{await rt?.dispose();await rm(root,{recursive:true,force:true});}
-});
+}
 test('read-only managed Workshop transport still rejects archive and publication routes',async()=>{
  const x=createConnectedContentTransport({productionAccounts:true,accountManagement:true,workshopLifecycle:true,request(){assert.fail('read-only route must not reach network');}});
  try{

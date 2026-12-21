@@ -127,7 +127,7 @@ async function local(mode,args,expected,map){
   const {readConnectedAdmission}=await import("../electron/erafieldConnectedDesktopEntry.mjs");
   const {verifyWorkshopEvidence}=await import("./erafield-build-windows-release.mjs");
   const ad=readConnectedAdmission({file:path.join(admission,"admission.json"),expectedSha256:plan.admissionSha256});
-  check(ad.schema==="erafield-connected-desktop-admission/11","Updater requires ordinary desktop admission");
+  check(ad.schema==="erafield-connected-desktop-admission/12","Updater requires ordinary desktop admission");
   verifyWorkshopEvidence(admission,ad);
   const read=verifyUpdater(archive);
   check(same(read("dist/assets/erafield-build.json"),plan.identity),"Different packaged renderer identity");

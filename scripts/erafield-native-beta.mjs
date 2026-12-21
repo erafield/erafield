@@ -101,7 +101,7 @@ async function posix({input,temp,target,version,expected,file}){
  check(launch.status==="approved"&&launch.admissionSha256===review.admissionSha256);
  const root=path.join(res,"erafield-connected-admission");
  const ad=readConnectedAdmission({file:path.join(root,"admission.json"),expectedSha256:review.admissionSha256});
- check(ad.schema==="erafield-connected-desktop-admission/11");
+ check(ad.schema==="erafield-connected-desktop-admission/12");
  verifyWorkshopEvidence(root,ad);
  verifyTrustedRuntime({root:path.join(root,"trusted-runtime-stage"),receiptPath:path.join(root,"trusted-stage-receipt.json"),receiptSha256:ad.runtimeReceiptSha256,inventorySha256:ad.runtimeInventorySha256});
  const header=renderPosix({target,version,review,map:fs.readFileSync("scripts/map-assets.json")});
@@ -120,7 +120,7 @@ async function windows({input,temp,commit,file,version,archive}){
   nsisRoot:path.join(input,"nsis"),output});
  verifyUpdater(archive);
  const ad=readConnectedAdmission({file:path.join(input,"admission","admission.json"),expectedSha256:build.admissionSha256});
- check(ad.schema==="erafield-connected-desktop-admission/11","Updater requires ordinary desktop admission");
+ check(ad.schema==="erafield-connected-desktop-admission/12","Updater requires ordinary desktop admission");
  const from=[build.predecessor,...build.additionalPredecessors].filter(Boolean).map(v=>v.gameVersion);
  check(from.length>0,"A reviewed Windows upgrade path is required");
  if(version==="0.1.4")check(["0.1.0-beta.2","0.1.3"].every(v=>from.includes(v)),"Both reviewed Windows predecessors required");

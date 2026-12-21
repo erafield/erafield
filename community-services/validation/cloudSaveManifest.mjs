@@ -11,12 +11,13 @@ const text=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\u
 function check(ok,code){if(!ok){const e=new Error(code);e.code=code;throw e;}}
 function exact(v,keys,code){check(object(v)&&keys.every(k=>own(v,k))&&Object.keys(v).every(k=>keys.includes(k)),code);}
 const sensitive=new Set(['apikey','accesstoken','refreshtoken','password','passwordhash','clientsecret','authorization','providercredentials','credentials','sessiontoken','privatekey','secretkey']);
-function checkCredentialFields(value){
+export function checkCredentialFields(value){
   const stack=[value];
   while(stack.length){
     const v=stack.pop();
     if(v===null||typeof v!=='object')continue;
     for(const [key,child] of Object.entries(v)){
+      check(!['__proto__','prototype','constructor'].includes(key),'INVALID_CLOUD_KEY');
       check(!sensitive.has(key.toLowerCase().replace(/[-_ ]/g,'')),'CLOUD_CREDENTIAL_FIELD');
       if(child!==null&&typeof child==='object')stack.push(child);
     }
@@ -33,29 +34,14 @@ export function inspectCloudSaveManifest(payloads,parseJson,{includePresentation
   exact(m.dependency,['kind','scenarioId','scenarioVersionId'],'INVALID_CLOUD_DEPENDENCY');
   check(m.dependency.kind==='workshop'&&uuid(m.dependency.scenarioId)&&uuid(m.dependency.scenarioVersionId),'INVALID_CLOUD_DEPENDENCY');
   const g=parseJson(payloads.get('game.json'),CLOUD_SAVE_LIMITS.game,'CLOUD_GAME_LIMIT');
-  exact(g,['schema','game','data','scenarioRef','exportedAt'],'INVALID_CLOUD_GAME_FIELDS');
-  check(g.schema==='open-historia-game-bundle/1','UNSUPPORTED_NATIVE_GAME_SCHEMA');
-  check(text(g.exportedAt,128),'INVALID_CLOUD_GAME_FIELDS');
-  exact(g.game,metaKeys,'INVALID_CLOUD_GAME_META');
-  check(text(g.game.name,512)&&object(g.game.features),'INVALID_CLOUD_GAME_META');
-  for(const k of metaKeys)if(k!=='features'&&k!=='name')check(typeof g.game[k]==='string'&&g.game[k].length<=16_384,'INVALID_CLOUD_GAME_META');
-  check(object(g.data)&&required.every(k=>own(g.data,k))&&Object.keys(g.data).every(k=>required.includes(k)||optional.includes(k)),'INVALID_CLOUD_GAME_DATA');
-  for(const k of Object.keys(g.data))check(g.data[k]!==null&&typeof g.data[k]==='object','INVALID_CLOUD_GAME_DATA');
-  // A new cloud-specific projection, not the native legacy scenarioRef. The
-  // client must rebuild local runtime reference after resolving the exact pin.
-  exact(g.scenarioRef,['scenarioId','scenarioName'],'INVALID_CLOUD_SCENARIO_REF');
-  check(g.scenarioRef.scenarioId===m.dependency.scenarioId&&text(g.scenarioRef.scenarioName,512),'INVALID_CLOUD_SCENARIO_REF');
-  checkCredentialFields(g);
+  check(g?.scenarioRef?.scenarioId===m.dependency.scenarioId,'INVALID_CLOUD_SCENARIO_REF');
+  const presentation=inspectGamePayload(g,null,includePresentation);
   let snapshotCount=0;
   if(payloads.has('snapshots.json')){
     const snapshots=parseJson(payloads.get('snapshots.json'),CLOUD_SAVE_LIMITS.snapshots,'CLOUD_SNAPSHOT_LIMIT');
     check(Array.isArray(snapshots)&&snapshots.every(object),'INVALID_CLOUD_SNAPSHOTS');
     checkCredentialFields(snapshots);snapshotCount=snapshots.length;
   }
-  // Display only; never additional authority, never include description/chat/events.
-  // Omit unsafe or malformed optional values instead of changing package eligibility.
-  const label=(v,max)=>typeof v==='string'&&v.trim()&&[...v].length<=max&&![...v].some(c=>{const n=c.codePointAt(0);return n<32||n>=127&&n<=159||n>=0xd800&&n<=0xdfff||n===0xfffd||n>=0x202a&&n<=0x202e||n>=0x2066&&n<=0x2069;})?v:null;
-  const presentation=includePresentation?Object.freeze({name:label(g.game.name,512),scenarioName:label(g.scenarioRef.scenarioName,512),gameDate:label(g.data.game.gameDate,64),round:Number.isSafeInteger(g.data.game.round)&&g.data.game.round>=1?g.data.game.round:null}):null;
   return Object.freeze({status:'partial',saveSchemaVersion:1,campaignId:m.campaignId,baseRevisionId:m.baseRevisionId,...(includePresentation?{presentation}:{}),
     gameVersion:m.gameVersion,dependency:Object.freeze({...m.dependency}),snapshotCount,
     diagnosticEntriesExcluded:true,knownCredentialFieldCheck:true,credentialExclusionVerified:false,
@@ -73,4 +59,54 @@ export function assertCloudReservationMatches(receipt,reservation){
     d.scenarioId===reservation.scenarioId&&d.scenarioVersionId===reservation.scenarioVersionId&&
     receipt.bytes===reservation.saveBytes&&receipt.sha256===reservation.saveSha256,'CLOUD_RESERVATION_MISMATCH');
   return true;
+}
+
+// Portable saves carry a private snapshot of the exact native scenario.
+// This does not grant Workshop publication or installation provenance.
+export function inspectPortableManifest(payloads,parseJson,parseScenario) {
+  const m=parseJson(payloads.get('cloud.json'),65536);
+  exact(m,['schema','campaignId','baseRevisionId','gameVersion'],'INVALID_CLOUD_MANIFEST');
+  check(m.schema==='erafield-portable-save/1'&&uuid(m.campaignId)&&
+    (m.baseRevisionId===null||uuid(m.baseRevisionId))&&text(m.gameVersion,128),'INVALID_CLOUD_IDENTITY');
+  const scenario=parseScenario(payloads.get('scenario.json'));
+  check(scenario.schema==='open-historia-scenario-bundle/2'&&scenario.mode==='full'&&
+    object(scenario.scenario)&&text(scenario.scenario.id,256)&&text(scenario.scenario.name,512)&&
+    object(scenario.data)&&required.every(k=>object(scenario.data[k])||Array.isArray(scenario.data[k]))&&
+    object(scenario.assets)&&Object.values(scenario.assets).every(x=>!x||!['file','reference'].includes(x.mode)),
+    'INVALID_CLOUD_SCENARIO');
+  check(scenario.cloudNotice===undefined||typeof scenario.cloudNotice==='string'&&
+    Buffer.byteLength(scenario.cloudNotice)<=65536,'INVALID_CLOUD_NOTICE');
+  checkCredentialFields(scenario);
+  const bundle=parseJson(payloads.get('game.json'),CLOUD_SAVE_LIMITS.game);
+  check(bundle.scenarioRef?.scenarioId===scenario.scenario.id&&bundle.scenarioRef.scenarioName===scenario.scenario.name,
+    'INVALID_CLOUD_SCENARIO_REF');
+  const snapshots=parseJson(payloads.get('snapshots.json'),CLOUD_SAVE_LIMITS.snapshots);
+  check(Array.isArray(snapshots)&&snapshots.length<=64,'INVALID_CLOUD_SNAPSHOTS');
+  const presentation=inspectGamePayload(bundle,snapshots);
+  return {manifest:m,bundle,scenario,snapshots,presentation};
+}
+
+function inspectGamePayload(g,snapshots,includePresentation=true) {
+  exact(g,['schema','game','data','scenarioRef','exportedAt'],'INVALID_CLOUD_GAME_FIELDS');
+  check(g.schema==='open-historia-game-bundle/1','UNSUPPORTED_NATIVE_GAME_SCHEMA');
+  check(text(g.exportedAt,128),'INVALID_CLOUD_GAME_FIELDS');
+  exact(g.game,metaKeys,'INVALID_CLOUD_GAME_META');
+  check(text(g.game.name,512)&&object(g.game.features),'INVALID_CLOUD_GAME_META');
+  for(const k of metaKeys)if(k!=='features'&&k!=='name')check(typeof g.game[k]==='string'&&g.game[k].length<=16_384,'INVALID_CLOUD_GAME_META');
+  check(object(g.data)&&required.every(k=>own(g.data,k))&&Object.keys(g.data).every(k=>required.includes(k)||optional.includes(k)),'INVALID_CLOUD_GAME_DATA');
+  for(const k of Object.keys(g.data))check(g.data[k]!==null&&typeof g.data[k]==='object','INVALID_CLOUD_GAME_DATA');
+  // A new cloud-specific projection, not the native legacy scenarioRef. The
+  // client must rebuild local runtime reference after resolving the exact pin.
+  exact(g.scenarioRef,['scenarioId','scenarioName'],'INVALID_CLOUD_SCENARIO_REF');
+  check(text(g.scenarioRef.scenarioName,512),'INVALID_CLOUD_SCENARIO_REF');
+  checkCredentialFields(g);
+  if(snapshots!==null) {
+    check(snapshots.every(object),'INVALID_CLOUD_SNAPSHOTS');
+    checkCredentialFields(snapshots);
+  }
+  // Display only; never additional authority, never include description/chat/events.
+  // Omit unsafe or malformed optional values instead of changing package eligibility.
+  const label=(v,max)=>typeof v==='string'&&v.trim()&&[...v].length<=max&&![...v].some(c=>{const n=c.codePointAt(0);return n<32||n>=127&&n<=159||n>=0xd800&&n<=0xdfff||n===0xfffd||n>=0x202a&&n<=0x202e||n>=0x2066&&n<=0x2069;})?v:null;
+  const presentation=includePresentation?Object.freeze({name:label(g.game.name,512),scenarioName:label(g.scenarioRef.scenarioName,512),gameDate:label(g.data.game.gameDate,64),round:Number.isSafeInteger(g.data.game.round)&&g.data.game.round>=1?g.data.game.round:null}):null;
+  return presentation;
 }

@@ -16,13 +16,14 @@ const neutral=()=>Object.freeze({phase:"restoring",assurance:null,presentationEp
 const unavailableView=()=>Object.freeze({...neutral(),phase:"unavailable",persistence:"unavailable"});
 const socialMethods=new Set(["signInSocial","signInSocialChosen"]);
 const manager=createAuthLaneOwnerFence(); // process-local exclusive owner
-export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profileBinding,stage,helperFile,publishableKey,socialProviders,recoveryEnabled,safeStorage,openExternal,validSocialURL,validateNewPassword,workshopContract,isOnline,onResume,removeResume,workshopInstall=null,ordinaryWorkshop=null}={}){
+export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profileBinding,stage,helperFile,publishableKey,socialProviders,recoveryEnabled,safeStorage,openExternal,validSocialURL,validateNewPassword,workshopContract,isOnline,onResume,removeResume,workshopInstall=null,ordinaryWorkshop=null,inspectBackup=null}={}){
  if(!app.hasSingleInstanceLock()||app.getPath("userData")!==paths.root||socialProviders?.join(",")!=="google,discord"||typeof recoveryEnabled!=="boolean"||![openExternal,validSocialURL,validateNewPassword,isOnline,onResume,removeResume].every(f=>typeof f==="function")||!workshopContract)throw Error("Invalid connected worker host.");
  if(typeof profileBinding!=="string"||!/^[a-f0-9]{64}$/.test(profileBinding))throw Error("Invalid profile binding.");
  if(workshopInstall!==null&&(!exact(workshopInstall,["policy","storage","assertCustody","installRequestId"])||!validWorkshopWorkerPolicy(workshopInstall.policy)||![workshopInstall.assertCustody,workshopInstall.installRequestId,workshopInstall.storage?.installArchive,workshopInstall.storage?.captureCreator,workshopInstall.storage?.dispose].every(f=>typeof f==="function")))throw Error("Invalid native Workshop install composition.");
  if(ordinaryWorkshop!==null&&(!exact(ordinaryWorkshop,["createStorage","readFile","decodeFile","normalizeMetadata"])||!Object.values(ordinaryWorkshop).every(f=>typeof f==="function")||workshopInstall!==null))throw Error("Invalid ordinary Workshop composition.");
  const cancelled=new Int32Array(new SharedArrayBuffer(4));
- const flags=Object.freeze({recoveryEnabled,socialProviders:Object.freeze([...socialProviders])}),owner=manager.reserve();
+ if(inspectBackup!==null&&(!ordinaryWorkshop||typeof inspectBackup!=="function"))throw Error("Invalid portable save composition");
+ const flags=Object.freeze({...(inspectBackup?{portableSaves:true}:{}),recoveryEnabled,socialProviders:Object.freeze([...socialProviders])}),owner=manager.reserve();
  let worker=null,gate=null,ready=false,started=false,starting=null,startupTimer=null,startupRetry=0,localReady=false,closing=false,closed=false,closePromise=null,next=0,bootTimer=null,view=neutral(),state=stateUnavailable(),stateGeneration=null,activeBrowser=null;
  let installControl=null,ordinaryLane=null,ordinaryStorage=null,installClosed=false,installCloseOk=true;
  const storageCurrent=()=>{try{return !closed&&!closing&&app.hasSingleInstanceLock()&&app.getPath("userData")===paths.root&&connectedProfileBinding(paths)===profileBinding;}catch{return false;}};
@@ -191,6 +192,12 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  const ordinary=ordinaryWorkshop===null?null:Object.freeze({
   prepare(){if(ordinaryStorage||!storageCurrent())throw Error("Workshop storage unavailable");ordinaryStorage=ordinaryWorkshop.createStorage(query=>storageCurrent()&&query.root===paths.data&&query.profileId===profileId);},
   readFile:ordinaryWorkshop.readFile,decodeFile:ordinaryWorkshop.decodeFile,normalizeMetadata:ordinaryWorkshop.normalizeMetadata,
+  ...(inspectBackup?{async backup(ownerId,operation,id,fence,confirm){
+    if(!ordinaryStorage||!ready||!current()||!fence()||!await verifyCustody())return laneUnavailable();
+    const {createPortableClient}=await import("./erafieldPortableSaves.mjs");
+    const perform=createPortableClient({storage:ordinaryStorage,lane:ordinaryLane,inspect:inspectBackup,version:app.getVersion()});
+    return perform(ownerId,operation,id,()=>current()&&storageCurrent()&&fence(),confirm);
+  }}:{}),
   async capture(localId,fence){if(!ordinaryStorage||!ready||!current()||!fence()||!await verifyCustody()||!fence())return null;return ordinaryStorage.captureWorkshopFile(localId,()=>current()&&storageCurrent()&&fence());},
   async inspect(target,fence){
    const r=await fetchWorkshopFile(target,fence);

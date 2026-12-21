@@ -31,3 +31,22 @@ test('native transfer fences owner, hash, and concurrent operation',async t=>{
  const pending=host.fetch(target,()=>true);assert.equal((await host.fetch(target,()=>true)).phase,'busy');release();const result=await pending;assert.equal(result.phase,'verified_bytes');assert.deepEqual(result.bytes,bytes);
  assert.equal((await host.fetch({...target,sha256:h},()=>true)).phase,'selection_changed');
 });
+
+import {contentReadRoute} from '../community-services/api/contentReadRoutes.mjs';
+import {contentWriteRoute} from '../community-services/api/contentWriteRoutes.mjs';
+test('only the portable desktop may reach the exact account backup routes',()=>{
+ const opt=(method,headers)=>({method,agent:false,family:4,autoSelectFamily:false,servername:'api.erafield.net',rejectUnauthorized:true,minVersion:'TLSv1.2',maxHeaderSize:16384,lookup(){},signal:new AbortController().signal,headers:{'accept-encoding':'identity','cache-control':'no-store',...headers}});
+ const classify=portableSaves=>createConnectedRequestClassifier({mode:'workshop-ordinary',publishableKey:'sb_publishable_fixture',
+  productionAccounts:true,accountManagement:true,lifecycleRoute:()=>null,portableSaves,contentReadRoute,contentWriteRoute});
+ const list='/v1/me/cloud/portable',item=list+'/'+id;
+ const auth={authorization:'Bearer a.b.c',accept:'application/json'},upload={...auth,'content-length':'100','content-type':'application/zip'};
+ const call=(path,method,headers,enabled=true)=>classify(enabled)(new URL('https://api.erafield.net'+path),opt(method,headers),true);
+ assert.equal(call(list,'GET',auth),'community-content-read');
+ assert.equal(call(item,'GET',{...auth,accept:'application/zip'}),'community-content-read');
+ assert.equal(call(item,'PUT',upload),'community-content-write');
+ assert.equal(call(list,'GET',auth,false),'deny');
+ assert.equal(call(item,'PUT',upload,false),'deny');
+ assert.equal(call(list,'GET',{accept:'application/json'}),'deny');
+ assert.equal(call('/v1/me/cloud/saves','GET',auth),'deny');
+ assert.equal(call(item,'PUT',{...upload,'content-length':'50000001'}),'deny');
+});

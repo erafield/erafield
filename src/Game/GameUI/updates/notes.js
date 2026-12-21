@@ -62,10 +62,10 @@ const NEW_UPDATES = [
       title: "Events, maps and diplomacy",
       items: [
         "Find events written in Game Master or the Event Editor in the Events tab, including events from earlier saves.",
-        "Notifications slide with the time controls when you open a side panel.",
+        "On desktop, open Games and choose Cloud saves to back up a campaign and its map, restore a copy or turn on automatic backups for this session.",
         "In the Map Editor, clear cities or other features separately, undo a layer change and paint water with continuous strokes.",
         "Desktop adds Streets, Dark Streets, Satellite and Dark Satellite. Open Layers to trace boundaries through level 6, save multiple areas or use a local street archive.",
-        "Diplomatic letters now show flags and dates. Council replies appear in order, and you can expand grouped ballots to see each record.",
+        "Notifications slide with the time controls. Letters show flags and dates, Council replies appear in order and grouped ballots expand.",
         "Diplomacy can retry a missing reply. The Council checks incomplete proposals and explains why an opening statement failed.",
       ],
     }],

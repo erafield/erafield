@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 
 import {
   askGeminiAnswer,
+  extractGeminiToolInput,
   geminiAnswersAsText,
   geminiRequestSettings,
   geminiDeclaredChars,
@@ -25,7 +26,8 @@ import {
 } from "./geminiAnswer.js";
 import { appendLookupRound } from "./toolTurns.js";
 import { createStreamedEventReader } from "./streamedEvents.js";
-import { getGameplayTool } from "./gameplaySchemas.js";
+import { getGameplayTool, getGameplayToolForCustomStatSheet } from "./gameplaySchemas.js";
+import { readCompositionValue } from "../../runtime/statIndexDefinitions.js";
 import { LOOKUP_TOOLS } from "./lookupTools.js";
 import { toGeminiSchema } from "./geminiSchema.js";
 
@@ -597,4 +599,92 @@ test("a Gemini skip omits only repeated custom stat notes covered by the live sh
   assert.ok((await send(prompt.replace("innovation =", "another ="))).includes(note));
   assert.ok((await send(prompt.replace(note, "Different guidance."))).includes(note));
   assert.equal(await send(prompt.split("\n").slice(1).join("\n")), full);
+});
+
+const compositionRows = [
+  ...["religion", "ethnicComposition"].map(key => ({
+    key, label: key, kind: "composition", composition: { mode: "dynamic", maxCategories: 6, totalMetric: "totalPopulation" },
+  })),
+  { key: "economy", label: "Economy", kind: "composition", composition: {
+    categories: ["a", "b"].map(key => ({ key, label: key, color: "#123456" })),
+  } },
+];
+const sheetTool = getGameplayToolForCustomStatSheet("countryStatSheet", compositionRows, { custom: true });
+const dynamic = shares => ({ kind: "composition", mode: "dynamic", shares });
+const fixed = { kind: "composition", shares: { a: 4800, b: 5200 } };
+const groups = [{ name: "Group A", basisPoints: 6000 }, { name: "Group B", basisPoints: 3180 }];
+const wire = { customStats: {
+  religion: dynamic({ groups, Other: 820 }),
+  ethnicComposition: dynamic({ groups: [{ name: "Group C", basisPoints: 10000 }], Other: 0 }),
+  economy: fixed,
+} };
+const native = { customStats: {
+  religion: dynamic({ "Group A": 6000, "Group B": 3180, Other: 820 }),
+  ethnicComposition: dynamic({ "Group C": 10000, Other: 0 }),
+  economy: fixed,
+} };
+
+test("Gemini can return named National Stats groups with mandatory Other in one streamed call", async () => {
+  reset();
+  const original = structuredClone(sheetTool);
+  const { io, requests } = fakeGemini([callsReply([[sheetTool.name, wire]])]);
+  const result = await askGeminiAnswer(io, { model: MODEL, taskKey: "countryStatSheet", tool: sheetTool, history: [], lookupTools: LOOKUPS });
+  assert.equal(requests.length, 1);
+  const fields = requests[0].body.tools[0].functionDeclarations[0].parameters.properties.customStats.properties;
+  for (const key of ["religion", "ethnicComposition"]) {
+    const shares = fields[key].properties.shares;
+    assert.deepEqual(shares.required, ["groups", "Other"]);
+    assert.equal(shares.properties.Other.minimum, 0);
+    assert.deepEqual(shares.properties.groups.items.required, ["name", "basisPoints"]);
+    assert.equal(shares.properties.groups.items.properties.basisPoints.minimum, 1);
+    assert.match(shares.properties.groups.description, /Between 1 and 5/);
+    assert.doesNotMatch(JSON.stringify(shares), /additionalProperties|minProperties|maxProperties|maxItems|minItems/);
+    assert.ok(readCompositionValue(result.toolInput.customStats[key], compositionRows[0].composition));
+  }
+  assert.deepEqual(fields.economy, toGeminiSchema(original.schema.properties.customStats.properties.economy));
+  assert.deepEqual(result.toolInput, native);
+  assert.deepEqual(sheetTool, original);
+  assert.equal(geminiDeclaredChars([sheetTool]), JSON.stringify(requests[0].body.tools[0].functionDeclarations[0].parameters).length);
+});
+
+test("Gemini Stats JSON fallback shows the named keys and accepts native readings unchanged", async () => {
+  reset();
+  const { io, requests } = fakeGemini([refused(), textReply(JSON.stringify(native))]);
+  try {
+    const result = await askGeminiAnswer(io, { model: MODEL, taskKey: "countryStatSheet", tool: sheetTool, history: [] });
+    assert.equal(requests.length, 2);
+    assert.match(contractPart(requests[1].body), /1 to 5 named category keys/);
+    assert.deepEqual(result.toolInput, native);
+    assert.equal(result.answeredAsText, true);
+  } finally { reset(); }
+});
+
+test("no lost duplicate, invented share, or coercion can make an invalid distribution valid", () => {
+  const decode = value => extractGeminiToolInput({ candidates: [{ content: { parts: [
+    { functionCall: { name: sheetTool.name, args: { customStats: { religion: value } } } },
+  ] } }] }, sheetTool).customStats.religion;
+  for (const shares of [
+    { Other: 820 }, { Other: 10000, groups: [] }, { groups }, { Other: 821, groups },
+    { Other: 820, groups: [groups[0], ...groups] },
+    { Other: 820, groups: [groups[0], { ...groups[1], name: "group A" }] },
+    { Other: 820, groups, extra: 0 }, { Other: 820, groups: [groups[0], { ...groups[1], extra: 1 }] },
+    { Other: 820, groups: [groups[0], { ...groups[1], basisPoints: "3180" }] },
+    { Other: 820, groups: [groups[0], { ...groups[1], name: "Other" }] },
+    { Other: 820, groups: [groups[0], { ...groups[1], name: "__proto__" }] },
+    { Other: 4000, groups: Array.from({ length: 6 }, (_, i) => ({ name: "A" + i, basisPoints: 1000 })) },
+  ]) assert.equal(readCompositionValue(decode(dynamic(shares)), compositionRows[0].composition), null);
+  assert.deepEqual(decode(native.customStats.religion), native.customStats.religion);
+});
+
+test("event stats decode only at declared composition paths and leave the input unchanged", () => {
+  const jump = getGameplayToolForCustomStatSheet("jumpForward", compositionRows, { custom: true });
+  const stats = { ...wire, label: wire.customStats.religion };
+  const args = { events: [{ impacts: { polityChanges: [{ stats }] } }] };
+  const result = extractGeminiToolInput({ candidates: [{ content: { parts: [
+    { functionCall: { name: jump.name, args } },
+  ] } }] }, jump);
+  const decoded = result.events[0].impacts.polityChanges[0].stats;
+  assert.deepEqual(decoded.customStats, native.customStats);
+  assert.equal(decoded.label, stats.label);
+  assert.equal(stats.customStats.religion.shares.groups, groups);
 });

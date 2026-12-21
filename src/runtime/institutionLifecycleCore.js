@@ -13,6 +13,10 @@ import {
   applyInstitutionMembershipResolution,
   applyInstitutionStatusResolution,
   canonicalInstitutionIdentity,
+  findInstitutionIdentityMatch,
+  institutionProfile,
+  institutionReformError,
+  normalizeInstitutionReform,
   institutionFoundingThresholdReached,
   institutionPendingLifecycleCases,
   normalizeInstitutionLifecycleCase,
@@ -22,7 +26,7 @@ import {
   normalizeInstitutions,
   resolveInstitutionRecord,
 } from "./institutions.js";
-import { resolvePolityIdentity } from "./polityIdentity.js";
+import { resolvePolityIdentity, resolveScriptedPolityIdentity } from "./polityIdentity.js";
 import { addGameDays, compareGameDates, compareGameDatesNewestFirst, diffGameDays, isGameDate } from "./gameDates.js";
 import { stableAsciiId } from "./stableId.js";
 import { lookedUp } from "./worldLookups.js";
@@ -662,7 +666,8 @@ export const applyInstitutionLifecycleCommandCore = ({
     if (!authority.allowed) throw new Error(authority.reason);
     if (!name || !id) throw new Error("Institution name is required.");
     const institutions = lookedUp(world, "normalizedInstitutions", () => normalizeInstitutions(world.institutions, world));
-    if (institutions.byId[id]) throw new Error(`Institution ${name} already exists.`);
+    if (institutions.byId[id] || (authority.authority === "npc"
+      && findInstitutionIdentityMatch({ id, name, shortName: command.shortName }, Object.values(institutions.byId)))) throw new Error(`Institution ${name} already exists.`);
     const invitees = unique(list(command.invitees).map((entry) => canonicalPolity(entry, world)).filter((entry) => entry && !samePolity(entry, founder)), 24);
     const minimumFoundingMembers = Math.max(1, Math.min(64, Number(command.minimumFoundingMembers) || (invitees.length ? 2 : 1)));
     const votingType = clean(command.votingRule || command.decisionRule || "simple-majority").toLowerCase().replace(/[\s_]+/g, "-");
@@ -742,6 +747,47 @@ export const applyInstitutionLifecycleCommandCore = ({
   if (!baseInstitution) throw new Error(`Unknown institution ${institutionId}.`);
   if (lower(baseInstitution.status) === "dissolved") {
     throw new Error("Institution is not active.");
+  }
+
+  if (type === "reform") {
+    const actor = canonicalPolity(command.actorPolity, world);
+    const authority = lifecycleAuthority({ actor, player, people: persons, authority: command.authority });
+    if (!authority.allowed) throw new Error(authority.reason);
+    const result = mutateInstitution(world, baseInstitution.id, (institution, localWorld, institutions) => {
+      const changes = normalizeInstitutionReform(command);
+      const error = institutionReformError(institution, institutions, changes);
+      if (error) return { error };
+      const rule = institutionVotingRuleForProposal(institution, { type: "charter-amendment" });
+      const eligibleVoters = institutionEligibleVoters(institution, rule);
+      if (rule.type === "unspecified" || eligibleVoters.length > 256 || !eligibleVoters.some(voter => samePolity(voter, actor))) {
+        return { error: "This reform requires a charter voting rule and an eligible sponsor." };
+      }
+      const id = slug("reform-" + date + "-" + actor).slice(0, 72).replace(/-+$/, "");
+      if (institution.proposals[id] || Object.values(institution.proposals).some(proposal =>
+        proposal.type === "charter-amendment" && proposal.implementation?.status !== "complete"
+        && ["draft", "debate", "formalized", "amendment", "voting", "passed", "implementation"].includes(proposal.status))) {
+        return { error: "This institution already has a charter amendment in progress or a matching motion." };
+      }
+      const expected = JSON.stringify(institutionProfile(institution));
+      if (expected.length > 4096) return { error: "The current institution profile is too large for a reform motion." };
+      const summary = [
+        changes.name && "Name: " + changes.name,
+        changes.shortName && "Short name: " + changes.shortName,
+        changes.purpose && "Purpose: " + changes.purpose.join(", "),
+      ].filter(Boolean).join(". ");
+      const proposal = normalizeInstitutionProposal({
+        id, type: "charter-amendment", status: "voting", implementationMode: "operational",
+        title: "Reform of " + institution.name, summary,
+        createdBy: actor, sponsorPolities: [actor], createdDate: date, lastUpdatedDate: date,
+        voting: { openedDate: date, rule, eligibleVoters, ballots: {}, outcome: null },
+        consequences: [{ id: "profile", kind: "institution-profile", institutionId: institution.id, expected, changes }],
+      }, id, localWorld);
+      institution.proposals[proposal.id] = proposal;
+      institution.lastUpdatedDate = date;
+      return { proposal };
+    });
+    if (result.error) throw new Error(result.error);
+    return { ...result, chats, events, action: "reform-proposed" };
   }
 
   if (type === "apply") {
@@ -1095,6 +1141,7 @@ export const INSTITUTION_LIFECYCLE_IMPACT_OPS = Object.freeze([
   "expel",
   "suspend",
   "reinstate",
+  "reform",
   "dissolve",
 ]);
 
@@ -1118,6 +1165,11 @@ export const normalizeInstitutionLifecycleImpactOp = (entry) => {
     ...(clean(entry.reason) ? { reason: clean(entry.reason) } : {}),
     ...(clean(entry.terms) ? { terms: clean(entry.terms) } : {}),
   };
+  if (op === "reform") {
+    const changes = normalizeInstitutionReform(entry);
+    if (!actorPolity || !institutionId || !changes) return null;
+    return { op, actorPolity, institutionId, ...changes };
+  }
   if (op === "found") {
     const name = clean(entry.name);
     if (!name || !actorPolity) return null;
@@ -1130,7 +1182,7 @@ export const normalizeInstitutionLifecycleImpactOp = (entry) => {
       primaryThreatModel: unique(entry.primaryThreatModel, 24),
       politicalCharacter: clean(entry.politicalCharacter),
       votingRule: clean(entry.votingRule || entry.decisionRule || "simple-majority"),
-      minimumFoundingMembers: Math.max(1, Math.min(64, Number(entry.minimumFoundingMembers) || 1)),
+      minimumFoundingMembers: Math.max(1, Math.min(64, Number(entry.minimumFoundingMembers) || (list(entry.invitees).length ? 2 : 1))),
       accessionMode: ["approval", "direct"].includes(lower(entry.accessionMode)) ? lower(entry.accessionMode) : "approval",
       allowObserver: entry.allowObserver !== false,
       withdrawalMode: ["unilateral", "notice", "approval", "not-permitted"].includes(lower(entry.withdrawalMode)) ? lower(entry.withdrawalMode) : "unilateral",
@@ -1173,6 +1225,32 @@ export const applyInstitutionLifecycleImpactBatchCore = ({
       continue;
     }
     try {
+      // Resolve before any authority check. New institutions cannot invent
+      // countries or enroll an alias of a human-controlled government.
+      if (impactAuthority === "npc") {
+        const government = value => {
+          const resolved = resolveScriptedPolityIdentity(nextWorld, value);
+          if (resolved) return resolved;
+          // Legacy owner lists can predate explicit lifecycle statuses and
+          // region assignments. Only an unambiguous exact owner key qualifies.
+          if (list(nextWorld.ownerCodes).includes(value) && !nextWorld.polityOverrides?.[value]?.status
+            && resolvePolityIdentity(value, nextWorld, { allowUnknown: false, allowStockBase: false }).resolved === value) return value;
+          throw new Error("Unknown or inactive institution actor or target: " + value);
+        };
+        op.actorPolity = government(op.actorPolity);
+        if (op.targetPolity) op.targetPolity = government(op.targetPolity);
+        if (op.invitees) op.invitees = unique(op.invitees.map(government), 24);
+        if (op.op !== "found") {
+          const institution = resolveInstitutionRecord(nextWorld, op.institutionId);
+          if (!institution || institution.id !== op.institutionId) throw new Error("Use an existing exact institutionId.");
+          if (op.op === "respond") {
+            const pending = institution.lifecycleCases[op.caseId];
+            if (!caseNeedsDiplomaticResponse(pending) || !["invitation", "founding-invitation"].includes(pending.kind)) {
+              throw new Error("A response requires an unanswered invitation.");
+            }
+          }
+        }
+      }
       const command = op.op === "found"
         ? {
           type: "found", founder: op.actorPolity, authority: impactAuthority, name: op.name, shortName: op.shortName,
@@ -1184,6 +1262,7 @@ export const applyInstitutionLifecycleImpactBatchCore = ({
           expulsionMode: op.expulsionMode, dissolutionMode: op.dissolutionMode,
           invitees: op.invitees, charterNote: op.charterNote,
         }
+        : op.op === "reform" ? { ...op, type: "reform", authority: impactAuthority }
         : op.op === "invite"
           ? { type: "invite", institutionId: op.institutionId, initiatedBy: op.actorPolity, polity: op.targetPolity, requestedStatus: op.requestedStatus, reason: op.reason, terms: op.terms, authority: impactAuthority }
           : op.op === "apply"

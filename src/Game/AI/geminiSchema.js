@@ -88,10 +88,80 @@ const mergeDescriptions = (survivor, nullBranch) => {
     return { description: kept ? `${kept} Answer null instead when: ${note}` : note };
 };
 
+// The native dynamic map needs additionalProperties. Dropping it would
+// leave Other as the only possible key. Keep the names as data instead.
+const dynamicShares = node => {
+    const fields = node?.properties;
+    const shares = fields?.shares;
+    return fields?.kind?.enum?.[0] === "composition" && fields?.mode?.enum?.[0] === "dynamic"
+        && shares?.additionalProperties?.type === "integer" && shares.properties?.Other?.type === "integer"
+        && Number.isInteger(shares.maxProperties) ? shares : null;
+};
+
+function withNamedGroups(node, shares) {
+    const groups = {
+        type: "array", minItems: 1, maxItems: shares.maxProperties - 1,
+        description: "Distinct named categories excluding Other. Their basis points plus Other must total 10000.",
+        items: {
+            type: "object",
+            properties: { name: { type: "string" }, basisPoints: shares.additionalProperties },
+            required: ["name", "basisPoints"],
+        },
+    };
+    return {
+        ...node,
+        description: describe(node).replace("shares: {category name: integer basis points}",
+            "shares: {groups: [{name, basisPoints}], Other: integer basis points}"),
+        properties: { ...node.properties, shares: {
+            type: "object", properties: { groups, Other: shares.properties.Other }, required: ["groups", "Other"],
+        } },
+    };
+}
+
+// Follow only declared fields, including stats nested in event patches.
+// Leave malformed lists intact for rejection by the native reader. Never
+// collapse duplicate labels, discard extra fields or fill an absent share.
+export function decodeGeminiCompositions(value, schema) {
+    if (!schema || !value || typeof value !== "object") return value;
+    if (Array.isArray(schema.anyOf)) {
+        for (const branch of schema.anyOf) {
+            const decoded = decodeGeminiCompositions(value, branch);
+            if (decoded !== value) return decoded;
+        }
+    }
+    const shares = dynamicShares(schema);
+    if (shares && value.kind === "composition" && value.mode === "dynamic") {
+        const input = value.shares;
+        if (!isObject(input) || !Array.isArray(input.groups) || !Object.hasOwn(input, "Other")
+            || Object.keys(input).length !== 2 || !input.groups.length || input.groups.length >= shares.maxProperties) return value;
+        const pairs = [["Other", input.Other]];
+        for (const row of input.groups) {
+            if (!isObject(row) || Object.keys(row).length !== 2 || typeof row.name !== "string"
+                || !Object.hasOwn(row, "basisPoints")) return value;
+            pairs.push([row.name, row.basisPoints]);
+        }
+        const mapped = Object.fromEntries(pairs);
+        return Object.keys(mapped).length === pairs.length ? { ...value, shares: mapped } : value;
+    }
+    const array = Array.isArray(value);
+    if (array ? !schema.items : !schema.properties) return value;
+    let result = value;
+    for (const key of Object.keys(value)) {
+        const child = array ? schema.items : Object.hasOwn(schema.properties, key) && schema.properties[key];
+        const decoded = decodeGeminiCompositions(value[key], child);
+        if (decoded === value[key]) continue;
+        if (result === value) result = array ? [...value] : { ...value };
+        result[key] = decoded;
+    }
+    return result;
+}
+
 export function toGeminiSchema(value) {
     if (Array.isArray(value)) return value.map(toGeminiSchema);
     if (!isObject(value)) return value;
 
+    const shares = dynamicShares(value);
+    if (shares) return toGeminiSchema(withNamedGroups(value, shares));
     const converted = {};
     for (const [key, entry] of Object.entries(value)) {
         if (DROPPED_KEYS.has(key)) continue;

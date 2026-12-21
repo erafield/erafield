@@ -7,7 +7,7 @@ import {pipeline} from "node:stream/promises";
 import {rebuild} from "./erafield-rebuild-beta.mjs";
 import {context,attest,reviewed,prepareSeeds,fingerprint} from "./erafield-release-custody.mjs";
 import {authority,formats,installerName,requireUpdate as check,sha,blockSize} from "../electron/erafieldDesktopIndex.mjs";
-import {identity} from "../electron/erafieldReleaseVerification.mjs";
+import {identity,releaseTag} from "../electron/erafieldReleaseVerification.mjs";
 import {createHash} from "node:crypto";
 import {DESKTOP_ASSET_PATHS} from "./erafield-desktop-assets.mjs";
 import {readConnectedAdmission} from "../electron/erafieldConnectedDesktopEntry.mjs";
@@ -41,17 +41,26 @@ export function renderPosix({target,version,review,map}){
  const digest=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
  const previous=Object.values(review.predecessors);
  check(previous.every(digest)&&digest(review.payload)&&digest(review.archive));
- const entries=JSON.parse(map).assets,required=new Set(DESKTOP_ASSET_PATHS),parts=[],verify=[];
+ const entries=JSON.parse(map).assets,required=new Set(DESKTOP_ASSET_PATHS),parts=[],verify=[],preflight=new Map();
  for(const {path:file,bytes,sha256} of entries){
   check(required.delete(file)&&digest(sha256)&&Number.isSafeInteger(bytes)&&bytes>0&&bytes<=8*1024**3);
-  const names=Array.from({length:Math.ceil(bytes/1024**3)},(_,i)=>'"$parts/erafield-geo-'+sha256+"-"+String(i).padStart(4,"0")+'.part"');
+  const files=Array.from({length:Math.ceil(bytes/1024**3)},(_,i)=>"erafield-geo-"+sha256+"-"+String(i).padStart(4,"0")+".part");
+  const names=files.map(name=>'"$(part_path '+name+')"');
   const validate='[[ "$(hash_file "$geo/'+file+'")" == "'+sha256+'" ]] || fail "Invalid map data."';
+  files.forEach((name,i)=>{
+   const size=Math.min(1024**3,bytes-i*1024**3);
+   check(!preflight.has(name)||preflight.get(name)===size,"Conflicting map part sizes");
+   preflight.set(name,size);
+  });
   parts.push('mkdir -p "$geo/'+path.posix.dirname(file)+'"','cat '+names.join(" ")+' > "$geo/'+file+'"',validate);
   verify.push(validate);
  }
  check(!required.size);
  const vars={MACHINE:mac?"Darwin-arm64":"Linux-x86_64",VERSION:version,ASAR:(mac?"Contents/Resources":"resources")+"/app.asar",
-  PREVIOUS:previous.join("|")||"no-prior-installation",PAYLOAD:review.payload,ARCHIVE:review.archive,GEO:sha(map),PARTS:parts.join("\n  "),VERIFY:verify.join("\n")};
+  PREVIOUS:previous.join("|")||"no-prior-installation",PAYLOAD:review.payload,ARCHIVE:review.archive,GEO:sha(map),TAG:releaseTag("beta",version),COUNT:preflight.size,
+  MB:Math.ceil([...preflight.values()].reduce((a,b)=>a+b,0)/1e6),
+  CLEANUP:[...preflight.keys()].map(name=>'rm -f "$downloads/'+name+'" "$downloads/'+name+'.partial" || true').join("\n    "),
+  PREFLIGHT:[...preflight].map(([name,size])=>"check_part "+name+" "+size).join("\n  "),PARTS:parts.join("\n  "),VERIFY:verify.join("\n")};
  const text=fs.readFileSync(new URL("../build-erafield/install-beta.sh",import.meta.url),"utf8").replaceAll("\r","")
   .replace(/__([A-Z]+)__/g,(s,key)=>vars[key]??s).trimEnd()+"\n";
  return text.replace("__START__",String(text.split("\n").length));
@@ -64,7 +73,7 @@ export function verifyUpdater(archive){
   pkg.erafieldChannel==="beta"&&pkg.version===JSON.parse(member("dist/assets/erafield-build.json")).gameVersion,"Invalid updater client or entrypoint");
  check(JSON.parse(member("electron/erafield-connected-launch.json")).status==="approved");
 
- for(const name of ["DesktopUpdates","UpdateWorker","GithubUpdates","UpdateCache","DesktopIndex","ReleaseVerification","ConnectedMain","ConnectedDesktopEntry"]){
+ for(const name of ["DesktopUpdates","UpdateWorker","GithubUpdates","SetupMaps","UpdateCache","DesktopIndex","ReleaseVerification","ConnectedMain","ConnectedDesktopEntry"]){
   const n="electron/erafield"+name+".mjs";
   check(member(n).equals(fs.readFileSync(n)),"Stale updater assembly");
  }

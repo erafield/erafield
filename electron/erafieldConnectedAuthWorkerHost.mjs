@@ -42,7 +42,9 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   if(signal?.aborted)return Promise.resolve(null);
   const id=++next;
   return new Promise(resolve=>{
-   const timeout=socialMethods.has(method)?180000:method==="shutdown"?12000:method==="startPersistence"?60000:30000;
+   // Desktop OAuth allows five minutes. Leave time for profile checks and
+   // cleanup before treating a silent worker as lost.
+   const timeout=socialMethods.has(method)?360000:method==="shutdown"?12000:method==="startPersistence"?60000:30000;
    const p={method,args,resolve,timer:null,removeAbort:null,cancelled:false};
    p.timer=setTimeout(()=>{if(pending.has(id))fence();},timeout);
    if(signal){const abort=()=>{if(!pending.has(id))return;p.cancelled=true;try{worker.postMessage({ownerEpoch:owner.epoch,type:"cancelCatalogue",id});}catch{fence();}};signal.addEventListener("abort",abort,{once:true});p.removeAbort=()=>signal.removeEventListener("abort",abort);}

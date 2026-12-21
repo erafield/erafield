@@ -628,6 +628,7 @@ import { selectInstitutionCouncilWork } from "../../runtime/institutionCouncilSc
 import { applyPostTurnInstitutionAgenda, mergeCommittedTurnResult } from "./institutionAgendaAfterTurn.js";
 import { collectInstitutionDialogueOpportunities } from "../../runtime/institutionalDialogue.js";
 import { collectAutonomousInstitutionProcedure } from "../../runtime/institutionAutonomousProcedure.js";
+import { institutionEventContext, linkInstitutionInvitation, previewInstitutionEvents } from "./institutionEventContext.js";
 import { institutionalAgendaJumpDirective, institutionAgendaTraceContext, captureInstitutionAgendaAnswer } from "./institutionAgendaJump.js";
 import { commitWithVotingRuleBackfill, isVotingRuleUnspecified } from "./institutionGovernanceRetry.js";
 import {
@@ -1324,7 +1325,7 @@ const regionCatalogForPuppets = async (puppetUpdates, world) => (normalizeArray(
 // The world a later segment is validated against and shown: the base world plus
 // the war, diplomacy, storyline and political records of accepted segments.
 // This is detached continuity; the round is applied once to the real world.
-const advanceLedgerWorld = (world, payload, { stopDate = "", round = 0 } = {}) => {
+const advanceLedgerWorld = (world, payload, { stopDate = "", round = 0, playerCountry, people } = {}) => {
   const events = normalizeArray(payload?.events);
   const warMerge = applyWarUpdates({
     world,
@@ -1351,7 +1352,8 @@ const advanceLedgerWorld = (world, payload, { stopDate = "", round = 0 } = {}) =
     stopDate,
     round,
   }).world;
-  try { return advancePoliticalActorPreview(storylineWorld, events); }
+  const institutionWorld = previewInstitutionEvents(storylineWorld, events, playerCountry, people);
+  try { return advancePoliticalActorPreview(institutionWorld, events); }
   catch (error) { throw politicalClaimRepairHoldError(error?.message || "Accepted segment political preview failed."); }
 };
 
@@ -1828,7 +1830,7 @@ const JUMP_LEVERS = [
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
   `Political pressure evidence: on a new public event that establishes a material public or political constituency reaction, use impacts.politicalPressureSignals: each line polity~issue~direction~intensity~contentious, one per polity/issue, polity also in concerns. Direction negative/neutral/positive follows these axes: ${eventPressurePrompt()}. Neutral means mixed or unknown direction; intensity minor/moderate/major; contentious true/false, true only for evidenced conflict/strain. Do not duplicate structural economic, security, war or territory pressures, infer reactions from policy alone, or write percentages. Omit when unsupported.`,
   `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
-  "• institutionLifecycleOps: found, invite, apply, respond, withdraw, expel, suspend, reinstate or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. An invitation or application is not membership: the institution's own rules decide it. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
+  "• institutionLifecycleOps: [] for no formal act. When orders, scenario rules, scripted or spontaneous events lead to a formal institution action, put it on that same event. Use found (new body only, name, purpose, invitees), invite (formal offer of membership, targetPolity), apply, respond, withdraw, expel, suspend, reinstate, reform (eligible sponsor proposes name, shortName or replacement purpose for a charter vote) or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. A summit visit is not an accession offer. Never report acceptance for a player, or membership or renaming ahead of consent and required votes. An unspecified rule grants no approval. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
   "• markerOps: build (a specific name, a short kind such as city, military base, port, embassy or airfield, the owner's full name, `at`, a note), remove, rename (to newName) and population (the new total), each naming its place exactly. rename and population work on every city on the map.",
   "• strikes: a missile launch or a bombing run the event tells of, one line each: side~weapon~from~target~count~shot down. weapon: silo missile | submarine missile | nuclear bomber (these three are nuclear) | missile strike | bombing run | orbital beam (an ion cannon, a laser or any other beam from orbit). from: where it is launched (city: X, structure: X, unit: X) or blank for the game to pick; target: the place hit; count: how many missiles, aircraft or beams; shot down: how many were intercepted on the way, a number or all | most | half | some | none, which an event telling of interceptions owes. It is drawn on the map and changes nothing itself: what it destroyed or took is the event's other operations. Example: A~missile strike~~city: X~12~some",
   "• groupOps: create founds a group (with its first regions if it holds any), update changes its name, description or colour, take adds regions to its area, release gives them back (all of them when regionIds is empty), dissolve erases it; regions as \"region: <name>\".",
@@ -9921,7 +9923,7 @@ const applySimulationResult = async ({
       );
     }
     for (const created of batch.createdChats) {
-      const chat = normalizeChatEntry({ ...created, revealWith: event.id });
+      const chat = normalizeChatEntry(linkInstitutionInvitation(created, event.id));
       if (!chat) continue;
       nextChats = [chat, ...nextChats.filter((entry) => normalizeString(entry?.id) !== normalizeString(chat.id))];
       generatedChats.push(chat);
@@ -12308,7 +12310,7 @@ const runWorldBreadthRepair = async ({
     const worldChangeError = await validateGeneratedWorldChanges(
       parsed,
       bundle?.world,
-      { strictTransfers: false, playerCountry: bundle?.game?.country || "", loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims, allowEventPressure: true },
+      { strictTransfers: false, playerCountry: bundle?.game?.country || "", players: humanCountriesOf(bundle?.game), loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims, allowEventPressure: true },
     );
     if (worldChangeError) throw new Error(worldChangeError);
     clearPoliticalClaimBindings(parsed);
@@ -18932,6 +18934,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           segmentTargetDate: segmentTarget,
           priorEvents: state.generatedSoFar,
         }), buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats), scriptedPoliticalInstruction,
+          institutionEventContext({ ...segmentBundle, scriptedBeats, people: humanCountriesOf(bundle.game) }),
           institutionalAgendaJumpDirective(agendaForSegment),
           agendaForSegment && councilDecisionPolitics?.text
             ? "[PRIVATE COUNCIL DECISION CONTEXT - NATIVE POLITICAL ACTORS]\n"
@@ -19155,7 +19158,11 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             }
           }
           // The war ledger must see the sanitized impacts, so world changes go first.
-          const worldChangeError = await validateGeneratedWorldChanges(candidate, bundle.world, {
+          // Share the original unit/map seed. Earlier segments may have
+          // opened an invitation or founded a body in the meantime.
+          const validationWorld = ledgerWorld.institutions === bundle.world.institutions
+            ? bundle.world : { ...bundle.world, institutions: ledgerWorld.institutions };
+          const worldChangeError = await validateGeneratedWorldChanges(candidate, validationWorld, {
             strictTransfers: strict,
             receipt: draft,
             actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
@@ -19429,6 +19436,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       }
       if (payload && typeof payload === "object") delete payload.institutionAgenda;
       const nextLedgerWorld = advanceLedgerWorld(ledgerWorld, payload, {
+        playerCountry: bundle.game.country, people: humanCountriesOf(bundle.game),
         stopDate: normalizeString(payload?.stopDate) || segmentTarget,
         round: (bundle.game.round || 1) + 1,
       });
@@ -21983,7 +21991,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       const createdIds = new Set(batch.createdChats.map((chat) => normalizeString(chat?.id)).filter(Boolean));
       lifecycleChats = normalizeChats(batch.chats).map((chat) => (
         createdIds.has(normalizeString(chat?.id))
-          ? (normalizeChatEntry({ ...chat, revealWith: event.id }) || chat)
+          ? (normalizeChatEntry(linkInstitutionInvitation(chat, event.id)) || chat)
           : chat
       ));
       for (const id of createdIds) if (!lifecycleChatIds.includes(id)) lifecycleChatIds.push(id);

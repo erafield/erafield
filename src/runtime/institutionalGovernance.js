@@ -4,6 +4,7 @@
 
 import {
   applyInstitutionCharterResolution,
+  applyInstitutionReformResolution,
   applyInstitutionMembershipResolution,
   applyInstitutionStatusResolution,
   canonicalInstitutionIdentity,
@@ -734,6 +735,19 @@ export const implementInstitutionProposal = ({
         sourceProposalId: proposal.id,
         note: consequence.note || proposal.title,
       });
+    } else if (kind === "institution-profile") {
+      // A passed status alone cannot authorize a different electorate or
+      // weaker rule. Refuse stale or malformed imported voting snapshots.
+      const rule = proposalRuleFor(baseInstitution, proposal);
+      const voters = institutionEligibleVoters(baseInstitution, rule);
+      const authorized = rule.type !== "unspecified" && voters.length > 0
+        && proposal.type === "charter-amendment" && institutionCanTableProposal(baseInstitution, proposal.createdBy, proposal)
+        && JSON.stringify(rule) === JSON.stringify(proposal.voting?.rule)
+        && JSON.stringify(voters) === JSON.stringify(proposal.voting?.eligibleVoters)
+        && tallyInstitutionBallot({ institution: baseInstitution, proposal }).status === "passed";
+      result = authorized
+        ? applyInstitutionReformResolution({ world, institutionId: baseInstitution.id, proposal, consequence, date })
+        : { world, error: "Institution reform requires a passed ballot under the current charter." };
     } else if (["institution-charter", "charter"].includes(kind)) {
       result = applyInstitutionCharterResolution({
         world,

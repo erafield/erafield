@@ -837,11 +837,11 @@ export const PROJECT_PLAN_SCHEMA = {
 const institutionLifecycleImpactOpSchema = {
   type: "object",
   description:
-    "A canonical institution lifecycle act by an AI-controlled government. Use only when this event itself politically justifies founding, inviting, applying, responding, withdrawing, or opening formal discipline/dissolution business. The actor is sovereign: never use the human player's polity as actor for accept/apply/found/withdraw/respond. An invitation/application is NOT membership; native institution law resolves it.",
+    "A canonical institution lifecycle act by an AI-controlled government. Use only when this event itself politically justifies founding, inviting, applying, responding, withdrawing, or opening formal reform/discipline/dissolution business. The actor is sovereign: never use the human player's polity as actor for accept/apply/found/withdraw/respond. An invitation/application is NOT membership; native institution law resolves it.",
   properties: {
     op: {
       type: "string",
-      enum: ["found", "invite", "apply", "respond", "withdraw", "expel", "suspend", "reinstate", "dissolve"],
+      enum: ["found", "invite", "apply", "respond", "withdraw", "expel", "suspend", "reinstate", "reform", "dissolve"],
     },
     actorPolity: textSchema("AI-controlled polity making this institutional act, using its exact canonical name."),
     institutionId: textSchema("Existing institution id copied exactly from canonical institution context. Omit only for found."),
@@ -851,10 +851,10 @@ const institutionLifecycleImpactOpSchema = {
     decision: { type: "string", enum: [...INSTITUTION_LIFECYCLE_DECISIONS] },
     reason: textSchema("Concise political/strategic reason grounded in current relations, PWv2 context and institution fit."),
     terms: textSchema("Counterconditions or accession terms when relevant."),
-    name: textSchema("found: institution name."),
-    shortName: textSchema("found: optional short name/acronym."),
+    name: textSchema("found or reform: proposed institution name."),
+    shortName: textSchema("found or reform: proposed short name/acronym."),
     kind: textSchema("found: institution kind, e.g. military_alliance, regional_bloc, economic_union, international_organization, other."),
-    purpose: stringArraySchema("found: concrete purposes/mandates."),
+    purpose: stringArraySchema("found or reform: proposed list of purposes."),
     geographicScope: stringArraySchema("found: political/geographic scope; this informs whether membership makes sense."),
     primaryThreatModel: stringArraySchema("found: named threats/adversaries the institution explicitly organizes around, if any."),
     politicalCharacter: textSchema("found: concise political identity/character."),
@@ -968,7 +968,7 @@ const impactsSchema = {
     institutionLifecycleOps: {
       type: "array",
       description:
-        "Institution acts of AI-controlled governments in this event (found/invite/apply/respond/withdraw, discipline, dissolution), each judged by PWv2, relations and the institution's purpose/scope/obligations. Never make a sovereign membership decision for the human player; an invitation to the player is allowed, and the player answers it.",
+        "Formal acts here, else []. Weigh PWv2, relations and purpose/scope/obligations. Never make a sovereign membership decision for the human player. You may invite them.",
       items: institutionLifecycleImpactOpSchema,
     },
     reports: {
@@ -4311,8 +4311,8 @@ export const withWarEndings = (tool, entries = []) => {
 //
 // And its one-line digest, for the same reason: optional, a small model leaves
 // it off, and a later skip then shows that event's history as a cut of its
-// story instead (promptContext.js). Political claims and the two small native
-// consequence arrays must also be explicitly considered, including empty
+// story instead (promptContext.js). Political claims and the political and
+// institutional arrays must be explicitly considered, including empty
 // values. This affects the SENT contract only, not the saved answer schema.
 export const withEventImpacts = (tool) => {
   const event = tool?.schema?.properties?.events?.items;
@@ -4321,7 +4321,7 @@ export const withEventImpacts = (tool) => {
   const asked = ["impacts", "digest", "politicalClaims", "concerns"].filter(name => event.properties[name] && !required.includes(name));
   const impacts = event.properties.impacts;
   const impactRequired = Array.isArray(impacts.required) ? impacts.required : [];
-  const impactAsked = ["actionIds", "politicalActorOps", "politicalPressureSignals"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));
+  const impactAsked = ["actionIds", "politicalActorOps", "politicalPressureSignals", "institutionLifecycleOps"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));
   if (!asked.length && !impactAsked.length) return tool;
   const events = tool.schema.properties.events;
   return {

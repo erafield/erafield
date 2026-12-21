@@ -77,8 +77,24 @@ if(windows){
 }else{
  assert.equal(start,"fresh");
  execFileSync("/bin/bash",[setup],{timeout:600000,stdio:"ignore"});
- const asar=process.platform==="darwin"?"Applications/erafield Beta.app/Contents/Resources/app.asar":".local/opt/erafield-beta/resources/app.asar";
- assert.equal(hash(read(join(env.HOME,asar),2**31-1)),archive);
+ const mac=process.platform==="darwin";
+ const roots=mac?["/Applications",join(env.HOME,"Applications")]:[join(env.HOME,".local/opt")];
+ const installs=roots.map(root=>join(root,mac?"erafield Beta.app":"erafield-beta")).filter(p=>fs.existsSync(p));
+ assert.equal(installs.length,1,"Expected exactly one installed app");
+ const asar=join(installs[0],mac?"Contents/Resources/app.asar":"resources/app.asar");
+ assert.equal(hash(read(asar,2**31-1)),archive);
+ // The runner supplies all parts offline. Also exercise the exact bundled
+ // runtime and ASAR loader needed when a tester downloads just Setup.
+ const binary=join(installs[0],mac?"Contents/MacOS/erafield":"erafield");
+ const checked=execFileSync(binary,["--input-type=module","-",asar,version,hash(read("scripts/map-assets.json"))],{
+  env:{HOME:env.HOME,PATH:"/usr/bin:/bin:/usr/sbin:/sbin",ELECTRON_RUN_AS_NODE:"1"},
+  timeout:30000,encoding:"utf8",input:`
+   import {pathToFileURL} from "node:url";
+   const [archive,version,manifestHash]=process.argv.slice(2);
+   const helper=await import(pathToFileURL(archive+"/electron/erafieldSetupMaps.mjs"));
+   console.log(helper.setupDescriptor(version,manifestHash).platform);
+  `});
+ assert.equal(checked.trim(),target);
 }
 await waitForDesktop({version,exited,diagnose});
 checkProfile?.();

@@ -10,7 +10,7 @@ function workerFixture({phase="signed_in_unverified",writeOk=true,readOk=true}={
  const calls=[];const chosen=async(...args)=>{calls.push(args);signins++;await g.pause();return {phase:cancelled?"cancelled":phase};};
  const runtime={accountRuntime:{getLifecycleSnapshot:()=>({phase:"signed_out"}),forgetRememberedSession:async()=>{clearCalls++;return {phase:"forgotten"};},signInChosen:chosen,signInSocialChosen:chosen,finishChosenSignIn:async()=>({phase:"signed_in_unverified"}),cancelSocial:async()=>{cancelled=true;return {phase:"revocation_unconfirmed"};}}};
  const a=worker.indexOf("const chosenAccepted="),b=worker.indexOf("let workshopContract;",a);assert.ok(a>0&&b>a);
- const run=new Function("runtime","pref", 'let started=true,starting=null,activeSocial=null,closing=false;const owns=()=>true,laneUnavailable=()=>({phase:"unavailable"}),socialCancelled=s=>s.cancelled,denyBrowser=()=>{};'+worker.slice(a,b)+';return run;')(runtime,pref);
+ const run=new Function("runtime","pref", 'let started=true,starting=null,activeSocial=null,closing=false;const ordinaryWorkshopPort=null,ordinaryControl=null;const owns=()=>true,laneUnavailable=()=>({phase:"unavailable"}),socialCancelled=s=>s.cancelled,denyBrowser=()=>{};'+worker.slice(a,b)+';return run;')(runtime,pref);
  return {run,g,calls,get remember(){return remember;},get writes(){return writes;},get signins(){return signins;},get clears(){return clearCalls;}};
 }
 test("native chosen preference reserved before competing operations, exact bool to trusted owner, no legacy clear",async()=>{

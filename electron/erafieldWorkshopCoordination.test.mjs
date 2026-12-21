@@ -84,3 +84,66 @@ for(const kind of ['activity','username','credential','reconnect','frame'])test(
  else{assert.equal(dispatch,0);assert.equal(r.phase,'session_changed');assert(cancels>=1);}
  if(kind==='username'){assert.notEqual(host.view().securityEpoch,oldView.securityEpoch);assert.notEqual(host.state(),oldState);assert.equal(notifications,1);assert.equal(cancels,1);}
 });
+
+// The normal detail page starts a state POST immediately. Hold it in the
+// actual restricted transport while the user presses Install.
+test('a first install during the initial rating read fetches one package after the read',async t=>{
+ const {createConnectedContentTransport}=await import('../community-services/client/connectedContentTransport.mjs');
+ const {createPackageReadClient}=await import('../community-services/client/packageReadClient.mjs');
+ const {EventEmitter}=await import('node:events');
+ const {createHash}=await import('node:crypto');
+ const body=Buffer.from('fixture'),sha256=createHash('sha256').update(body).digest('hex');
+ const owner='https://api.erafield.net',started=deferred(),release=deferred();
+ const calls=[];
+ const transport=createConnectedContentTransport({productionAccounts:true,accountManagement:true,workshopLifecycle:true,fullContent:true,workshopOnly:true,ordinaryWorkshop:true,
+  request(url,opts,reply){
+   const binary=opts.method==='GET';calls.push(opts.method);
+   const request=new EventEmitter();
+   request.end=async()=>{
+    if(!binary){started.resolve();await release.promise;}
+    const bytes=binary?body:Buffer.from('{}');
+    const res=Object.assign(new EventEmitter(),{complete:true,statusCode:200,rawHeaders:['Cache-Control','no-store','Content-Type',binary?'application/zip':'application/json','Content-Length',String(bytes.length),...(binary?['X-Content-SHA256',sha256]:[])]});
+    reply(res);res.emit('data',bytes);res.emit('end');
+   };
+   return request;
+  }});
+ t.after(()=>transport.dispose());
+ const s=await setup(t,async input=>{
+  const text=JSON.stringify(input);
+  await transport.request(new Request(owner+'/v1/workshop/actions',{method:'POST',headers:{Authorization:'Bearer qa.fixture.token',Accept:'application/json','Content-Type':'application/json','Content-Length':String(text.length)},body:text,credentials:'omit',cache:'no-store',redirect:'error'}));
+  return accepted([]);
+ });
+ const client=createPackageReadClient({origin:owner,publicRequest:transport.request,privateRequest:()=>assert.fail('private fetch'),ordinaryWorkshop:true});
+ const action={operation:'state',scenarioId:accountId,versionId:cursor};
+ const read=s.api.action(action);await started.promise;
+ const download=()=>client.workshop({scenarioId:accountId,versionId:cursor,mediaType:'application/zip',sha256,packageBytes:body.length});
+ const install=s.api.withTransfer(download);
+ await tick();release.resolve();assert.equal((await read).phase,'accepted');
+ const result=await install;
+ assert.equal(result.phase,'verified_bytes');assert.deepEqual(calls,['POST','GET']);
+});
+
+test('transfer reservation yields to mutations, stops later reads and cancels if the selection changes',async t=>{
+ const wait=deferred(),s=await setup(t,()=>wait.promise);
+ const action={operation:'state',scenarioId:accountId,versionId:cursor};
+ const read=s.api.action(action);let active=true;
+ const transfer=s.api.withTransfer(()=>assert.fail("stale transfer"),()=>active);
+ assert.equal((await s.api.withTransfer(()=>assert.fail())).phase,'busy');
+ active=false;wait.resolve(accepted([]));await read;
+ assert.equal((await transfer).phase,'selection_changed');
+ const inFlight=deferred(),download=s.api.withTransfer(()=>inFlight.promise);
+ assert.equal(s.api.getSnapshot().busy,true);
+ assert.equal((await s.api.action(action)).phase,'busy');
+ inFlight.resolve({phase:'installed'});await download;
+ assert.equal(s.api.getSnapshot().busy,false);
+ const write=s.api.action({...action,operation:'rate',stars:3});
+ assert.equal((await s.api.withTransfer(()=>assert.fail())).phase,'busy');await write;
+});
+test('a sign-out while waiting for activity prevents the queued install',async t=>{
+ const wait=deferred(),s=await setup(t,()=>wait.promise);
+ const read=s.api.action({operation:'ownReview',scenarioId:accountId});
+ const transfer=s.api.withTransfer(()=>assert.fail("wrong account"));
+ await s.deliver(snapshot({revision:2,phase:'signed_out',account:null,username:null}));
+ wait.resolve(accepted([]));await read;
+ assert.equal((await transfer).phase,'selection_changed');
+});

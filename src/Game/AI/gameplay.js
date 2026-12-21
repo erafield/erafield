@@ -616,7 +616,8 @@ import { assertCampaignUnchanged, campaignChanged } from "../../runtime/campaign
 import { HELD_TURN_STALE_NOTE, heldTurnOutdated, mergeActionsAtCommit, restorePointProblem, restorePointsFor, storedActionsForMerge } from "../../runtime/turnCommit.js";
 import { restoredAlone } from "../../runtime/seatsLeftBehind.js";
 import { getLibraryState, readGameParkedTurn, removeGameParkedTurn, writeGameParkedTurn } from "../../runtime/library.js";
-import { getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
+import { replaceActorRecords } from "../../runtime/playerControlTransition.js";
+import { getActiveFeatures, getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { describeIntervention, journalTurn, truncateTurn } from "./intervene.js";
 import { applyChatActionBatch, describeChatActionFeedback, normalizeChatAction } from "./chatActions.js";
 import { checkCouncilProposals, partitionInstitutionChatActions } from "./institutionChatActions.js";
@@ -645,7 +646,7 @@ import {
   idleDiplomacyPoliticalContextText,
   idleDiplomacySpeakerHasContext,
 } from "./idlePoliticalDiplomacyContext.js";
-import { createIdlePulseBackoff, idlePulseChance, idlePulseEvent, idlePulseFingerprint, idlePulseUnitOps, keepDetectedEvents, sightingEvent } from "./idlePulse.js";
+import { createIdlePulseBackoff, idleMessageAllowed, withIdleMessage, idlePulseChance, idlePulseEvent, idlePulseFingerprint, idlePulseUnitOps, keepDetectedEvents, sightingEvent } from "./idlePulse.js";
 import {
   advanceInstitutionLifecycleCore,
   applyInstitutionLifecycleImpactBatchCore,
@@ -23591,7 +23592,11 @@ export const maybeSendIdleDiplomacy = async () => {
   try {
     const bundle = await readGameStateBundle({ force: true });
     if (!normalizeString(bundle.game?.country)||!campaign||!pulseCurrent()) return null; // no active game
-    const expectedIdleActor=actorStamp(bundle.game);
+    const expectedIdleActor = actorStamp(bundle.game);
+    const { round } = expectedIdleActor;
+    // The editor can change the cap while a request is in flight.
+    const messageLimit = () => getActiveFeatures().idleDiplomacy.maxMessagesPerSkip;
+    if (!idleMessageAllowed(bundle.world, round, messageLimit())) return null;
     const openChats = playerChatsFor(normalizeChats(bundle.chats),bundle.game,bundle.world).filter((chat) => !isLifecycleNegotiationChat(chat));
     // The same world the last pulses answered empty on: a second roll, before
     // anything is built or asked.
@@ -23654,7 +23659,7 @@ export const maybeSendIdleDiplomacy = async () => {
       + " were new. If nothing there warrants a reply and no polity has a fresh reason to"
       + " write, return {\"chat\": null}.",
     ].join("\n");
-    if(!pulseCurrent())return null;
+    if (!pulseCurrent() || !idleMessageAllowed(bundle.world, round, messageLimit())) return null;
     const { payload } = await runJsonTask("idleDiplomacy", {
       lookups: pulseLookups,
       requestKind: BACKGROUND_REQUEST,
@@ -23771,7 +23776,8 @@ export const maybeSendIdleDiplomacy = async () => {
         date: normalizeString(bundle.game?.gameDate),
         expectedGameId: campaign,
         expectedIdleActor,
-        shouldCommit:pulseCurrent,
+        shouldCommit: pulseCurrent,
+        prepareIdleWorld: world => withIdleMessage(world, round, messageLimit()),
       });
       logDebugEvent("diplomacy", `Idle diplomacy routed ${opening.speaker} into ${institutionRoute.name || institutionRoute.id} Council instead of Contacts.`, { institutionId: institutionRoute.id }, { verbose: true });
       return { ...built, institutionId: institutionRoute.id, id: committed?.channel?.id || built.id };
@@ -23779,7 +23785,11 @@ export const maybeSendIdleDiplomacy = async () => {
     // Folded into the chats as they stand when the write's turn comes: the
     // player may have sent a message while the model was thinking.
     let outcome = "";
-    await mutatePlayerChatsState((chats) => {
+    const committed = await mutateCanonicalTurnState(({ chats: allChats, game, world, canonicalReadBasis }) => {
+      if (!pulseCurrent() || allChats.length !== canonicalReadBasis.chat.length) return null;
+      const nextWorld = withIdleMessage(world, round, messageLimit());
+      if (!nextWorld) return null;
+      const chats = playerChatsFor(allChats, game, world);
       const collidesWithLifecycleNegotiation = chats.some((chat) => (
         chat?.status !== "closed"
         && isLifecycleNegotiationChat(chat)
@@ -23807,14 +23817,22 @@ export const maybeSendIdleDiplomacy = async () => {
       const nextChats = foldGeneratedChatsIntoStorage(chats, [built], {
         stampTime: normalizeString(bundle.game?.gameDate),
       });
-      if (!pulseCurrent()) return null;
+      // The fold suppresses adjacent duplicate lines. A suppressed opener
+      // must neither consume a slot nor announce a delivery.
+      const messageCount = rows => rows.reduce((sum, row) => sum + (row.messages?.length || 0), 0);
+      if (messageCount(nextChats) <= messageCount(chats)) return null;
       outcome = "sent";
-      return nextChats;
-    },playerWriteOptions(bundle.game,campaign));
+      return {
+        world: nextWorld,
+        chats: hasActorControl(game)
+          ? replaceActorRecords(allChats, nextChats, game, world, "player")
+          : nextChats,
+      };
+    }, { expectedGameId: campaign, expectedIdleActor, strictRead: true, preserveApprovedEvents: true });
     if (outcome === "lifecycle") {
       logGeneratedChat(built, "dropped — lifecycle negotiations only accept native lifecycle decisions");
     }
-    return outcome === "sent" ? built : null;
+    return outcome === "sent" && !committed?.skipped ? built : null;
   } catch {
     return null; // silence is always the safe outcome
   } finally {

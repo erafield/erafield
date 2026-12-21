@@ -66,7 +66,7 @@ const NEW_UPDATES = [
         "In the Map Editor, clear cities or other features separately, undo a layer change and paint water with continuous strokes.",
         "Desktop adds Streets, Dark Streets, Satellite and Dark Satellite. Open Layers to trace boundaries through level 6, save multiple areas or use a local street archive.",
         "Notifications slide with the time controls. Letters show flags and dates, Council replies appear in order and grouped ballots expand.",
-        "Diplomacy can retry a missing reply. The Council checks incomplete proposals and explains why an opening statement failed.",
+        "Set a limit on idle messages between time skips in World Designer or the Game Editor. Diplomacy can retry missing replies and the Council flags incomplete proposals and failed openings.",
       ],
     }],
   },

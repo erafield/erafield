@@ -1447,13 +1447,15 @@ export const applyInstitutionalDiplomaticReply = ({
 
 export const commitInstitutionalDiplomaticReply = async ({
   institutionId = "", playerCountry = "", speakingAs = "", code = "", reply = "",
-  memorySummary = "", reaction = "", date = "", expectedGameId = "", expectedIdleActor = null, shouldCommit = null,
+  memorySummary = "", reaction = "", date = "", expectedGameId = "", expectedIdleActor = null, shouldCommit = null, prepareIdleWorld = null,
 } = {}) => {
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, events, game }) => {
-    if(shouldCommit&&!shouldCommit())return null;
+    if (shouldCommit && !shouldCommit()) return null;
+    const nextWorld = prepareIdleWorld ? prepareIdleWorld(world) : world;
+    if (!nextWorld) return null;
     result = applyInstitutionalDiplomaticReply({
-      world, chats, events, institutionId,
+      world: nextWorld, chats, events, institutionId,
       playerCountry: playerCountry || game?.country || "",
       speakingAs, code, reply, memorySummary, reaction,
       date: date || game?.gameDate || "",

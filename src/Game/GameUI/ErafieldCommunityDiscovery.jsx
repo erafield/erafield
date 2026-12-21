@@ -77,18 +77,18 @@ function ScenarioSocial({row,state,controller,shellHosted=false}){
   {state.socialError&&<p role="alert" className="ef-caption">{communityMessage(state.socialError)}</p>}
  </section>;
 }
-function Detail({row,locked,controller,onBack,onCreator,backLabel,state,shellHosted=false,onOpenScenarios,catalogueOnly=false,accountController=null}){
- const heading=useRef(null);
+function Detail({row,locked,controller,onBack,onRefresh,onCreator,backLabel,state,shellHosted=false,onOpenScenarios,catalogueOnly=false,accountController=null}){
+ const heading=useRef(null),delivered=useRef(false);
  const library=communityLibraryStatus(state,row);
  useEffect(()=>heading.current?.focus({preventScroll:true}),[]);
  return <section className="ef-discovery-detail" aria-label="Scenario details">
-  <button type="button" className="ef-button ef-detail-back" onClick={onBack}>← {backLabel}</button>
+  <button type="button" className="ef-button ef-detail-back" onClick={()=>onBack(delivered.current)}>← {backLabel}</button>
   <header><h2 className="ef-heading" tabIndex={-1} ref={heading}>{row.title}</h2><p className="ef-caption">by <bdi data-no-translate>{row.creatorUsername}</bdi> · {row.categories.map(categoryName).join(" / ")||"Scenario"}</p></header>
   <div className="ef-discovery-detail-grid">
    <div className="ef-panel ef-discovery-detail-cover"><Cover row={row}/></div>
    <aside className="ef-panel ef-discovery-overview">
     <WorkshopFileFacts row={row} detail/>
-    {catalogueOnly?<><span className="ef-caption ef-discovery-kicker">Scenario details</span><div className="ef-hub-scenario-facts"><p><span>Published version</span><strong>{row.ordinal}</strong></p><p><span>Rating</span><Rating row={row}/></p><p><span>Package size</span><strong>{formatCommunityBytes(row.packageBytes)}</strong></p></div><WorkshopArchiveDownload key={key(row)+"/"+row.sha256} row={row} onOpenScenarios={onOpenScenarios}/>{!hasNativeLibraryContent()&&<p className="ef-caption">Scenario installation isn't available.</p>}</>:shellHosted?<><span className="ef-caption ef-discovery-kicker">Your library</span><strong className="ef-hub-library-state">{library?libraryCopy[library]:state.privateBlocked?"Account access unavailable":state.cloudError?"Library status unavailable":"Checking library..."}</strong>{library==="linked"&&<><p className="ef-caption">Your linked local copy may contain edits.</p>{onOpenScenarios&&<button type="button" className="ef-button" data-variant="primary" onClick={onOpenScenarios}>Open Worlds</button>}</>}<button type="button" className="ef-button" data-variant={library==="linked"?undefined:"primary"} disabled={locked} onClick={()=>controller.proposeInstall(row.scenarioId,row.versionId)}>{library==="linked"?"Install another copy":"Install scenario"}</button><p className="ef-caption">{formatCommunityBytes(row.packageBytes)} · Existing scenarios and campaigns remain unchanged.</p>{state.cloudError&&<><p role="status" className="ef-caption">{communityMessage(state.cloudError)}</p><button type="button" className="ef-button" disabled={!!state.busy||!!state.intent} onClick={()=>void controller.refreshCloud()}>Retry library check</button></>}{state.socialEnabled&&<ScenarioSocial key={key(row)} row={row} state={state} controller={controller} shellHosted/>}<div className="ef-hub-scenario-facts"><h3 className="ef-section-title">Scenario details</h3>{row.presentation?.startDate&&<p><span>Starting date</span><strong>{formatGameDateReadable(row.presentation.startDate)}</strong></p>}<p><span>Published version</span><strong>{row.ordinal}</strong></p><p><span>Rating</span><Rating row={row}/></p></div></>:<><span className="ef-caption ef-discovery-kicker">Scenario overview</span>{row.presentation?.startDate&&<div className="ef-discovery-start"><strong>{formatGameDateReadable(row.presentation.startDate)}</strong><span className="ef-caption">Starting date</span></div>}
+    {catalogueOnly?<><span className="ef-caption ef-discovery-kicker">Scenario details</span><div className="ef-hub-scenario-facts"><p><span>Published version</span><strong>{row.ordinal}</strong></p><p><span>Rating</span><Rating row={row}/></p><p><span>Package size</span><strong>{formatCommunityBytes(row.packageBytes)}</strong></p></div><WorkshopArchiveDownload key={key(row)+"/"+row.sha256} row={row} accountController={accountController} onRefresh={onRefresh} onDelivered={()=>{delivered.current=true;}} onOpenScenarios={onOpenScenarios}/>{!hasNativeLibraryContent()&&<p className="ef-caption">Scenario installation isn't available.</p>}</>:shellHosted?<><span className="ef-caption ef-discovery-kicker">Your library</span><strong className="ef-hub-library-state">{library?libraryCopy[library]:state.privateBlocked?"Account access unavailable":state.cloudError?"Library status unavailable":"Checking library..."}</strong>{library==="linked"&&<><p className="ef-caption">Your linked local copy may contain edits.</p>{onOpenScenarios&&<button type="button" className="ef-button" data-variant="primary" onClick={onOpenScenarios}>Open Worlds</button>}</>}<button type="button" className="ef-button" data-variant={library==="linked"?undefined:"primary"} disabled={locked} onClick={()=>controller.proposeInstall(row.scenarioId,row.versionId)}>{library==="linked"?"Install another copy":"Install scenario"}</button><p className="ef-caption">{formatCommunityBytes(row.packageBytes)} · Existing scenarios and campaigns remain unchanged.</p>{state.cloudError&&<><p role="status" className="ef-caption">{communityMessage(state.cloudError)}</p><button type="button" className="ef-button" disabled={!!state.busy||!!state.intent} onClick={()=>void controller.refreshCloud()}>Retry library check</button></>}{state.socialEnabled&&<ScenarioSocial key={key(row)} row={row} state={state} controller={controller} shellHosted/>}<div className="ef-hub-scenario-facts"><h3 className="ef-section-title">Scenario details</h3>{row.presentation?.startDate&&<p><span>Starting date</span><strong>{formatGameDateReadable(row.presentation.startDate)}</strong></p>}<p><span>Published version</span><strong>{row.ordinal}</strong></p><p><span>Rating</span><Rating row={row}/></p></div></>:<><span className="ef-caption ef-discovery-kicker">Scenario overview</span>{row.presentation?.startDate&&<div className="ef-discovery-start"><strong>{formatGameDateReadable(row.presentation.startDate)}</strong><span className="ef-caption">Starting date</span></div>}
     <div className="ef-discovery-stats"><div><Rating row={row}/></div><div><strong>Version {row.ordinal}</strong><span className="ef-caption">Published version</span></div></div>
     <h3 className="ef-section-title">Your library</h3>
     {communityLibraryStatus(state,row)&&<p>{libraryCopy[communityLibraryStatus(state,row)]}</p>}
@@ -115,7 +115,16 @@ export default function ErafieldCommunityDiscovery({state,controller,shellHosted
  const back=()=>{setSelected(null);setMode("browse");if(initialMode==="bookmarks")onDiscover?.();};
  const openCreator=x=>{setSelected(null);setMode("creator");void controller.loadCreator(x.scenarioId,x.versionId);};
  const openBookmarks=()=>{setSelected(null);setMode("bookmarks");void controller.loadBookmarks();};
- if(row)return <Detail row={row} state={state} locked={locked} controller={controller} shellHosted={shellHosted} catalogueOnly={catalogueOnly} accountController={accountController} onOpenScenarios={onOpenScenarios} onBack={()=>setSelected(null)} onCreator={openCreator} backLabel={mode==="bookmarks"?"Back to saved scenarios":mode==="creator"?"Back to creator profile":"Back to Community"}/>;
+ const refreshWorkshop=()=>{
+  setSelected(null);setMode("browse");
+  void controller.search({q,sort,category});
+ };
+ const leaveDetail=delivered=>{
+  if(!catalogueOnly||!delivered){setSelected(null);return;}
+  if(mode==="creator")openCreator(row);
+  else refreshWorkshop();
+ };
+ if(row)return <Detail row={row} state={state} locked={locked} controller={controller} shellHosted={shellHosted} catalogueOnly={catalogueOnly} accountController={accountController} onOpenScenarios={onOpenScenarios} onBack={leaveDetail} onRefresh={refreshWorkshop} onCreator={openCreator} backLabel={mode==="bookmarks"?"Back to saved scenarios":mode==="creator"?"Back to creator profile":"Back to Community"}/>;
  if(mode==="creator"&&(catalogueOnly||state.socialEnabled)){
   const profile=state.creatorProfile;
   return <section className="ef-social-profile" aria-label="Creator profile">
@@ -142,10 +151,14 @@ export default function ErafieldCommunityDiscovery({state,controller,shellHosted
   <form className="ef-community-filters" onSubmit={e=>{e.preventDefault();if(!controller.getSnapshot().busy){setSelected(null);void controller.search({q,sort,category});}}}>
    <label>Search scenarios<input className="ef-community-input" placeholder="Search scenarios..." value={q} maxLength={128} onChange={e=>setQ(e.target.value)} disabled={!!state.busy}/></label>
    <label>Category<select className="ef-community-input" value={category} onChange={e=>setCategory(e.target.value)} disabled={!!state.busy}>{categories.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
-   <label>Sort<select className="ef-community-input" value={sort} onChange={e=>setSort(e.target.value)} disabled={!!state.busy}>{sorts.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
+   <label>Sort<select className="ef-community-input" value={sort} onChange={e=>{
+    const value=e.target.value;setSort(value);
+    if(catalogueOnly&&!controller.getSnapshot().busy)void controller.search({q,sort:value,category});
+   }} disabled={!!state.busy}>{sorts.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
    <button type="submit" className="ef-button" data-variant="primary" disabled={!!state.busy}>Search</button>
   </form>
   </div>
+  {catalogueOnly&&state.workshopQuery?.sort==="most_downloaded"&&<p className="ef-caption">Only scenarios with downloads are shown.</p>}
   {state.workshopError&&<p role="alert">{communityMessage(state.workshopError)}</p>}
   {state.cloudError&&!state.privateBlocked&&<p role="status">{communityMessage(state.cloudError)}</p>}
   {state.busy==="workshop"?<p role="status">Finding scenarios...</p>:state.workshop===null?<div className="ef-panel ef-community-section"><p>Find your next campaign.</p>{(!shellHosted||state.workshopError)&&<button type="button" className="ef-button" onClick={()=>void controller.search({q:"",sort:"new",category:""})}>{shellHosted?"Retry discovery":"Browse scenarios"}</button>}</div>:rows.length===0?(catalogueOnly?<div className="ef-atlas-empty"><span className="ef-landing-kicker">Workshop discovery</span><h3 className="ef-heading">{state.workshopQuery?.q||state.workshopQuery?.category?"No matching scenarios":"No published scenarios yet"}</h3><p>{state.workshopQuery?.q||state.workshopQuery?.category?"Try another search or category.":"Check back later for new scenarios."}</p><p className="ef-caption">Your local scenarios remain available.</p></div>:<p className="ef-caption">No scenarios match these filters.</p>):<div className="ef-discovery-gallery">{rows.map(x=><Card shellHosted={shellHosted} editorial={catalogueOnly} key={key(x)} state={state} row={x} onSelect={select}/>)}</div>}

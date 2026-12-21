@@ -22,13 +22,28 @@ export function registerNativeWorkshopPresentation({controller,desktop=false,cur
  if(!desktop||currentOrigin!=='http://127.0.0.1:4180'||!isErafieldAccountController(controller)||!(exact(workshop,['action','reviews'])||exact(workshop,['action','reviews','savedScenarios']))||staff!==null&&!exact(staff,['run'])||controllers.has(controller))return null;
  const savedScenariosEnabled=exact(workshop,['action','reviews','savedScenarios']);
  let disposed=false,busy=false,pending=null,notice=null,prior=getWorkshopAccountScope(controller),view=Object.freeze({busy:false,pending:null,notice:null,revision:0}),generation=0,revision=0;
+ // The detail page automatically requests reviews, rating and own review.
+ // Their POSTs and binary downloads share one large-transfer slot. Reserve
+ // the next turn for this click, without queuing behind an account write.
+ let readDone=null,transfer=false;
+ async function withTransfer(start,current=()=>true){
+  if(disposed||typeof start!=='function')return result('unavailable');
+  if(transfer||busy&&!readDone)return result('busy');
+  const mine=generation,scope=getWorkshopAccountScope(controller),priorRead=readDone;
+  transfer=true;emit();
+  try{
+   if(priorRead)await priorRead;
+   if(disposed||generation!==mine||getWorkshopAccountScope(controller)!==scope||!current())return result('selection_changed');
+   return await start();
+  }finally{transfer=false;if(!disposed)emit();}
+ }
  const listeners=new Set(),publicationListeners=new Set();
  const emptyPublications=Object.freeze({revision:0,pages:Object.freeze([]),error:null});
  let publications=emptyPublications,publicationRevision=0;
  const pages=new Map(),flights=new Map();
  function emitPublications(error=publications.error){
   publications=Object.freeze({revision:publicationRevision,pages:Object.freeze([...pages.entries()].map(([afterId,page])=>Object.freeze({afterId,page}))),error});
-  for(const f of [...publicationListeners])try{f();}catch{}
+  for(const f of [...publicationListeners])try{f();}catch{/* Notify remaining publication subscribers. */}
  }
  function invalidatePublications(){publicationRevision++;pages.clear();flights.clear();emitPublications(null);}
  // The cache belongs to this controller and authority scope, not either view.
@@ -53,8 +68,8 @@ export function registerNativeWorkshopPresentation({controller,desktop=false,cur
   flights.set(afterId,p);return p;
  }
  const emit=()=>{
-  view=Object.freeze({busy,pending:pending?Object.freeze({operation:pending.input?.operation??'previous session',requestId:pending.input?.requestId??null,canReplay:!!pending.input?.requestId&&pending.checked,canCheck:!!pending.input}):null,notice,revision});
-  for(const f of [...listeners])try{f();}catch{}
+  view=Object.freeze({busy:busy||transfer,pending:pending?Object.freeze({operation:pending.input?.operation??'previous session',requestId:pending.input?.requestId??null,canReplay:!!pending.input?.requestId&&pending.checked,canCheck:!!pending.input}):null,notice,revision});
+  for(const f of [...listeners])try{f();}catch{/* Notify remaining activity subscribers. */}
  };
  const unsubscribe=controller.subscribe(()=>{
   const next=getWorkshopAccountScope(controller);if(next===prior)return;prior=next;generation++;invalidatePublications();
@@ -70,18 +85,20 @@ export function registerNativeWorkshopPresentation({controller,desktop=false,cur
   try{return Object.freeze(structuredClone(input));}catch{return null;}
  }
  async function call(kind,raw,{replay=false,recheck=false}={}){
-  const input=checkedInput(kind,raw);if(disposed||!input)return result('invalid_input');if(busy)return result('busy');
+  const input=checkedInput(kind,raw);if(disposed||!input)return result('invalid_input');if(busy||transfer)return result('busy');
   const mut=isMutation(kind,input),guest=kind==='reviews',snapshot=getWorkshopAccountScope(controller),mine=generation;
   if(!guest&&!valid(snapshot))return result('sign_in_required');
   if(kind==='staff'&&snapshot.assurance.mfaSatisfied!==true)return result('mfa_required');
   if(mut&&pending&&!replay)return result('outcome_unknown');
+  let release;
+  if(!mut&&kind!=='staff')readDone=new Promise(resolve=>{release=resolve;});
   busy=true;emit();let r;
   try{
    r=await route(kind,input);
    if(disposed||generation!==mine||getWorkshopAccountScope(controller)!==snapshot)r=result(mut?'outcome_unknown':'session_changed');
    else if(!r||typeof r.phase!=='string')r=result(mut?'outcome_unknown':'unavailable');
   }catch{r=result(mut?'outcome_unknown':'unavailable');}
-  finally{busy=false;}
+  finally{busy=false;readDone=null;release?.();}
   if(!disposed){
    if(mut&&['withdraw','editListing'].includes(input.operation)&&['accepted','outcome_unknown'].includes(r.phase)){
     // Metadata edits and withdrawal can change public artwork without changing the version.
@@ -119,7 +136,7 @@ export function registerNativeWorkshopPresentation({controller,desktop=false,cur
   return r;
  }
  const api=Object.freeze({
-  savedScenariosEnabled,staffEnabled:!!staff,getSnapshot:()=>view,subscribe(f){if(disposed||typeof f!=='function')return ()=>{};listeners.add(f);return()=>listeners.delete(f);},
+  withTransfer,savedScenariosEnabled,staffEnabled:!!staff,getSnapshot:()=>view,subscribe(f){if(disposed||typeof f!=='function')return ()=>{};listeners.add(f);return()=>listeners.delete(f);},
   getPublicationSnapshot:()=>getWorkshopAccountScope(controller)===prior?publications:emptyPublications,subscribePublications(f){if(disposed||typeof f!=='function')return ()=>{};publicationListeners.add(f);return()=>publicationListeners.delete(f);},readOwnPublications,invalidatePublications,
   action:v=>call('action',v),reviews:v=>call('reviews',v),staff:v=>call('staff',v),recheck,
   replay(){const p=pending;return p?.input?.requestId&&p.checked&&p.snapshot===getWorkshopAccountScope(controller)?call(p.kind,p.input,{replay:true}):Promise.resolve(result('unavailable'));},

@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-workshop-downloads",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "beta",
+    banners: [{
+      title: "Workshop downloads",
+      items: [
+        "Install a scenario while its reviews and ratings are loading. Your download waits its turn.",
+        "If a version is unavailable, refresh Workshop to find the current listing.",
+        "Choose Most downloaded to sort immediately. Scenarios with zero downloads stay hidden.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-membership-conditions",
     kind: "minor",
     date: "2026-12-20",

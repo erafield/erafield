@@ -7,6 +7,7 @@ import {saveBlobToDisk} from "../../runtime/saveFile.js";
 import {refreshLibraryCatalog} from "../../runtime/library.js";
 import {refreshNativeCommunityImport} from "../../runtime/erafieldCommunityLibrary.js";
 
+import {getNativeWorkshopPresentation} from "../../runtime/erafieldNativeWorkshopPresentation.js";
 import {ordinaryWorkshopBridge} from "../../runtime/erafieldOrdinaryWorkshop.js";
 import {installWorkshopFile} from "../../runtime/erafieldWorkshopCompatibility.js";
 const dateFormat=new Intl.DateTimeFormat(typeof navigator==="undefined"?"en-GB":navigator.language,{day:"numeric",month:"short",year:"numeric"});
@@ -70,13 +71,21 @@ function useOperation(){
  }
  return {busy,notice,run,lastPhase};
 }
-export function WorkshopArchiveDownload({row,onOpenScenarios}){
+export function WorkshopArchiveDownload({row,onOpenScenarios,accountController,onRefresh,onDelivered}){
+ const transfer=getNativeWorkshopPresentation(accountController);
+ const selected=useRef(false);
+ useEffect(()=>{selected.current=true;return()=>{selected.current=false;};},[]);
+ const stale=<div role="status" className="ef-caption">
+  <p>This version is unavailable. The creator may have updated or removed it.</p>
+  <button type="button" className="ef-button" onClick={onRefresh}>Refresh Workshop</button>
+ </div>;
+ const showStale=last=>last==="not_available"&&typeof onRefresh==="function";
  const api=bridge(),library=nativeLibraryBridge(),ordinary=ordinaryWorkshopBridge(),web=typeof window!=="undefined"&&[true,"1"].includes(import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB)&&["https://erafield.net","https://staging.erafield.net"].includes(window.location.origin),{busy,notice,run,lastPhase}=useOperation();
  const activeClient=useRef(null);
  useEffect(()=>()=>{activeClient.current?.dispose();activeClient.current=null;},[]);
  async function download(){
   const target={scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes};
-  if(api)return api.downloadWorkshop(target);
+  if(api){const result=await api.downloadWorkshop(target);if(result?.phase==="downloaded")onDelivered?.();return result;}
   if(!web)return {phase:"unavailable"};
   activeClient.current=createWebWorkshopArchiveClient({origin:window.location.origin,request:r=>fetch(r)});
   const client=activeClient.current;
@@ -84,20 +93,27 @@ export function WorkshopArchiveDownload({row,onOpenScenarios}){
    const r=await client.download(target);
    if(activeClient.current!==client||r.phase!=="verified_bytes")return r.phase==="verified_bytes"?{phase:"selection_changed"}:r;
    await saveBlobToDisk(r.blob,r.filename);
-   return {phase:"download_requested"};
+   onDelivered?.();return {phase:"download_requested"};
   }finally{if(activeClient.current===client)activeClient.current=null;client.dispose();}
  }
  if(ordinary){
   const {scenarioId,versionId,packageBytes,sha256,mediaType}=row;
   const target={scenarioId,versionId,packageBytes,sha256,mediaType};
+  async function install(){
+   const start=()=>installWorkshopFile(ordinary,target);
+   const result=await (transfer?transfer.withTransfer(start,()=>selected.current):start());
+   if(result?.phase==="installed")onDelivered?.();
+   return result;
+  }
   const available=typeof sha256==="string"&&["application/json","application/zip"].includes(mediaType);
   return <>
-   {available?<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>installWorkshopFile(ordinary,target),null,"install")}>{busy?"Working...":"Install scenario"}</button>:<p className="ef-caption">Refresh Workshop to obtain the current scenario file.</p>}
+   {showStale(lastPhase)?stale:available?<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(install,null,"install")}>{busy?"Working...":"Install scenario"}</button>:<p className="ef-caption">Refresh Workshop to obtain the current scenario file.</p>}
    <p className="ef-caption">Existing scenarios and campaigns remain unchanged.</p>
-   {notice&&<p role="status" className="ef-caption">{notice}</p>}
+   {!showStale(lastPhase)&&notice&&<p role="status" className="ef-caption">{lastPhase==="unavailable"?"Workshop couldn't retrieve the archive. Try again in a moment.":notice}</p>}
    {lastPhase==="installed"&&typeof onOpenScenarios==="function"&&<button type="button" className="ef-button" onClick={onOpenScenarios}>Open Worlds</button>}
   </>;
  }
+ if(showStale(lastPhase))return stale;
  if(!api&&!web)return <p className="ef-caption">Online downloads aren't available yet.</p>;
  return <>
   {library&&<button type="button" className="ef-button" data-variant="primary" disabled={busy} onClick={()=>void run(()=>library.installWorkshop({scenarioId:row.scenarioId,versionId:row.versionId,packageBytes:row.packageBytes}),null,"install")}>Install scenario</button>}

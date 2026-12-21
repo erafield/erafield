@@ -89,9 +89,10 @@ function uploadStream(req,length,signal){
  },{highWaterMark:0});
  return {stream,release(){if(!ended){ended=true;cleanup();stop();}}};
 }
-export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false}={}){
+export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null,deadlineMs=8000,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false}={}){
  let u;try{u=new URL(origin);}catch{throw Error('INVALID_ALPHA_INGRESS');}
  if(u.protocol!=='https:'||u.origin!==origin||typeof handle!=='function'||typeof production!=='boolean'||typeof ordinaryWorkshop!=='boolean'||ordinaryWorkshop&&(!production||!contentRead)||typeof accountPrivacy!=='boolean'||accountPrivacy&&(!production||!sessionControl||!accountManagement)||typeof sessionControl!=='boolean'||sessionControl&&(!production||!accountManagement)||typeof accountManagement!=='boolean'||accountManagement&&!production||typeof staffModeration!=='boolean'||staffModeration&&(!production||!contentRead||!accountManagement)||typeof contentRead!=='boolean'||contentWriter!==null&&typeof contentWriter!=='function'||!Number.isInteger(writeDeadlineMs)||writeDeadlineMs<1||writeDeadlineMs>55000||!Number.isInteger(deadlineMs)||deadlineMs<1||deadlineMs>8000)throw Error('INVALID_ALPHA_INGRESS');
+ if(completedTransfer!==null&&(!ordinaryWorkshop||typeof completedTransfer!=='function'))throw Error('INVALID_TRANSFER_COUNTER');
  let active=0,binaryActive=false,writerActive=false;
  const budgets=new Map();let total=0,minute=-1;
  function admit(address){
@@ -173,7 +174,7 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
   const disconnect=()=>{if(!res.writableEnded)controller.abort();};
   const timer=setTimeout(()=>{controller.abort();if(route?.binary&&res.headersSent&&!res.writableFinished)res.destroy();else reject(res,503);},write?writeDeadlineMs:deadlineMs);
   req.once('aborted',disconnect);res.once('close',disconnect);
-  let upload=null;
+  let upload=null,delivered=null;
   try{
    const inputHeaders={};
    if(nonce!==undefined)inputHeaders[workshopNonceHeader]=nonce;
@@ -190,16 +191,22 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
     if(!controller.signal.aborted){
      // Hold the single binary budget until the socket has flushed or closed,
      // not just until res.end queues a potentially large buffer.
-     let finish;
+     let cleanup;
      const flushed=new Promise(resolve=>{
-      finish=()=>{res.removeListener('finish',finish);res.removeListener('close',finish);resolve();};
-      res.once('finish',finish);res.once('close',finish);
+      const finish=()=>resolve(true),close=()=>resolve(false);
+      cleanup=()=>{res.removeListener('finish',finish);res.removeListener('close',close);};
+      res.once('finish',finish);res.once('close',close);
      });
      try{
       respond(res,200,bytes,{'Content-Type':media,'Content-Disposition':route.workshop&&media==='application/json'?'attachment; filename="scenario.json"':route.disposition,'X-Content-SHA256':sha256,...(proof===null?{}:{[workshopProofHeader]:proof})});
-      if(res.destroyed||res.writableFinished)finish();
-      await flushed;
-     }finally{finish();}
+      const finished=await flushed;
+      // 'close' releases the slot too, but only 'finish' confirms that all
+      // bytes were handed to the socket. Never count catalogue or flag reads.
+      if(finished&&res.writableFinished&&!controller.signal.aborted&&route.workshop&&completedTransfer){
+       const parts=target.pathname.split('/');
+       delivered={scenarioId:parts[3],versionId:parts[5]};
+      }
+     }finally{cleanup();}
     }
    }else{
     const body=await payload(response,write?target.pathname==="/v1/me/bookmarks"?2_000_000:target.pathname==='/v1/me/privacy'?524288:target.pathname==='/v1/me/sessions'?16384:target.pathname==='/v1/staff/moderation'?512_000:target.pathname==='/v1/workshop/actions'?256_000:4096:route?(response?.status===200?route.limit:4096):account?4096:2_000_000,write?writerStatuses:statuses);
@@ -211,10 +218,16 @@ export function createAlphaNodeReadIngress({origin,handle,deadlineMs=8000,conten
    // SQL scope. Never release its capacity until the handler has settled.
    upload?.release();clearTimeout(timer);req.removeListener('aborted',disconnect);res.removeListener('close',disconnect);active--;if(route?.binary)binaryActive=false;if(write)writerActive=false;
   }
+  // Release transfer capacity first. A metrics outage cannot retract a file
+  // or trigger a second send, and an ambiguous commit must not be retried.
+  if(delivered){
+   try{await completedTransfer(delivered);}
+   catch{console.warn('Workshop transfer count could not be recorded.');}
+  }
  };
 }
-export function createAlphaNodeReadServer({origin,handle,deadlineMs,tls,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false}={}){
- const ingress=createAlphaNodeReadIngress({origin,handle,deadlineMs,contentRead,contentWriter,writeDeadlineMs,production,accountManagement,staffModeration,sessionControl,accountPrivacy,ordinaryWorkshop});
+export function createAlphaNodeReadServer({origin,handle,completedTransfer=null,deadlineMs,tls,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false}={}){
+ const ingress=createAlphaNodeReadIngress({origin,handle,completedTransfer,deadlineMs,contentRead,contentWriter,writeDeadlineMs,production,accountManagement,staffModeration,sessionControl,accountPrivacy,ordinaryWorkshop});
  if(!tls||typeof tls!=='object'||!tls.key||!tls.cert||Object.keys(tls).some(k=>!['key','cert'].includes(k)))throw Error('INVALID_ALPHA_TLS_CONFIGURATION');
  const server=createServer({key:tls.key,cert:tls.cert,minVersion:'TLSv1.2',maxHeaderSize:16384,headersTimeout:5000,requestTimeout:contentWriter===null?10000:60000,keepAliveTimeout:1000,connectionsCheckingInterval:1000},(req,res)=>{void ingress(req,res).catch(()=>res.destroy());});
  server.maxConnections=16;

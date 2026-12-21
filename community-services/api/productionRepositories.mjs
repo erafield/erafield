@@ -7,6 +7,10 @@ async function scalar(tx,sql,args){
 }
 export function createProductionDeliveryRepository(bridge){
  return Object.freeze({
+  completedTransfer({scenarioId,versionId}){
+   check(uuid(scenarioId)&&uuid(versionId),'INVALID_CONTENT_TARGET');
+   return bridge.transaction(async tx=>check(await scalar(tx,'SELECT erafield_production_delivery.completed_workshop_transfer($1::uuid,$2::uuid) AS result',[scenarioId,versionId])===true,'INVALID_TRANSFER_RECEIPT'));
+  },
   withScenario(s,v,run){check(uuid(s)&&uuid(v),'INVALID_CONTENT_TARGET');return bridge.transaction(async tx=>run(await scalar(tx,'SELECT erafield_production_delivery.scenario($1::uuid,$2::uuid) AS result',[s,v])));},
   withFlag(k,run){check(uuid(k),'INVALID_CONTENT_TARGET');return bridge.transaction(async tx=>run(await scalar(tx,'SELECT erafield_production_delivery.flag($1::uuid) AS result',[k])));}
  });

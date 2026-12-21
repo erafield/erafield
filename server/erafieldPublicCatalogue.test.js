@@ -123,7 +123,7 @@ test("normal native and web application entry use the same public view without e
  assert.match(panel,/<ErafieldPublicCatalogue accountController=\{accountController\} onOpenScenarios=\{onOpenScenarios\}\/>/);assert.match(view,/function ErafieldPublicCatalogue\(\{accountController=null,onOpenScenarios\}\)/);assert.match(view,/shellHosted catalogueOnly accountController=\{accountController\}/);
  assert.match(view,/VITE_ERAFIELD_PRIVATE_DESKTOP/);assert.match(view,/VITE_ERAFIELD_PRIVATE_WEB/);
  assert.match(discovery,/catalogueOnly\?<><span[^>]*>Scenario details/);assert.match(discovery,/!hasNativeLibraryContent\(\)&&<p className="ef-caption">Scenario installation isn't available\.<\/p>/);
- assert.match(discovery,/catalogueOnly\?<><span[\s\S]*?<WorkshopArchiveDownload key=\{key\(row\)\+"\/"\+row\.sha256\} row=\{row\} onOpenScenarios=\{onOpenScenarios\}\/>\{!hasNativeLibraryContent\(\)&&<p[^>]*>Scenario installation isn't available/);
+ assert.match(discovery,/catalogueOnly\?<><span[\s\S]*?<WorkshopArchiveDownload key=\{key\(row\)\+"\/"\+row\.sha256\} row=\{row\} accountController=\{accountController\} onRefresh=\{onRefresh\} onDelivered=\{\(\)=>\{delivered\.current=true;\}\} onOpenScenarios=\{onOpenScenarios\}\/>\{!hasNativeLibraryContent\(\)&&<p[^>]*>Scenario installation isn't available/);
  const connected=source("src/Game/GameUI/ErafieldConnectedContent.jsx");
  assert.match(connected,/await saveBlobToDisk\(r\.blob,r\.filename\)/);
  assert.doesNotMatch(connected,/createObjectURL|\.download\s*=|proposeInstall|refreshCloud/);

@@ -99,6 +99,12 @@ const inlineType = (node) => {
   }
   if (Array.isArray(node.enum)) return `${node.enum.map((entry) => JSON.stringify(entry)).join(" | ")}${nullable}`;
   const type = typeOf(node);
+  // JSON answers use the native map. Listing only Other here would forbid
+  // every named category under the outline's "only the fields shown" rule.
+  if (type === "object" && node.additionalProperties?.type === "integer"
+      && node.properties?.Other?.type === "integer" && Number.isInteger(node.maxProperties)) {
+    return `object with 1 to ${node.maxProperties - 1} named category keys (integer${range(node.additionalProperties)} each) plus required "Other" (integer${range(node.properties.Other)})${nullable}`;
+  }
   if (type === "object") return isObject(node.properties) && Object.keys(node.properties).length ? "" : `object${nullable}`;
   if (type === "array") {
     const item = inlineType(node.items);

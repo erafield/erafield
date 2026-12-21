@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-mac-install",
+    kind: "minor",
+    date: "2026-12-21",
+    channel: "beta",
+    banners: [{
+      title: "Institutions, National Stats and Mac setup",
+      items: [
+        "World events can open membership talks, found institutions and put name or purpose changes to a vote. You decide whether to accept invitations.",
+        "On a Mac, look for erafield Beta in Applications. If you can't install there, check the Applications folder in your home folder.",
+        "Mac and Linux setup downloads missing maps and resumes interrupted transfers. Updates keep your app in place.",
+        "You now have the full five minutes to finish signing in with Discord or Google in your browser.",
+        "Gemini can now include named groups alongside Other when regenerating religion and ethnicity figures.",
+        "Debug exports now use erafield in their filenames. Your earlier recordings are still available.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-gemini-replies",
     kind: "minor",
     date: "2026-12-20",

@@ -106,6 +106,7 @@ export const CONNECTED_PAYLOAD_SOURCE_PATHS = Object.freeze([
   "electron/erafieldUpdateCache.mjs",
   "electron/erafieldUpdateWorker.mjs",
   "electron/erafieldGithubUpdates.mjs",
+  "electron/erafieldSetupMaps.mjs",
   "electron/erafieldReleaseVerification.mjs",
   "electron/erafield-connected-launch.json",
   "electron/erafieldConnectedDesktopEntry.mjs",

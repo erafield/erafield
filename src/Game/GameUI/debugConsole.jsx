@@ -646,14 +646,14 @@ export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
         refresh();
     };
     const handleExportJson = async () => {
-        downloadFile(`oh-debug-telemetry-${Date.now()}.json`, JSON.stringify(await getAiRecords(), null, 2));
+        downloadFile(`erafield-debug-telemetry-${Date.now()}.json`, JSON.stringify(await getAiRecords(), null, 2));
     };
     const handleExportCsv = async () => {
-        downloadFile(`oh-debug-telemetry-${Date.now()}.csv`, exportTelemetryCsv(await getAiRecords()), "text/csv");
+        downloadFile(`erafield-debug-telemetry-${Date.now()}.csv`, exportTelemetryCsv(await getAiRecords()), "text/csv");
     };
     const handleExportWorld = async () => {
         const state = await readWorldState({ force: true });
-        downloadFile(`oh-world-state-${Date.now()}.json`, JSON.stringify(state, null, 2));
+        downloadFile(`erafield-world-state-${Date.now()}.json`, JSON.stringify(state, null, 2));
     };
     const handleClear = async () => {
         if (!window.confirm("Delete ALL recorded AI generations? This cannot be undone.")) return;

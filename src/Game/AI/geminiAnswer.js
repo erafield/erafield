@@ -68,7 +68,7 @@ import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politica
 // streamAssembly.js still assembles partialArgs if they ever arrive, so the day
 // the field reaches this API, asking for it is the only change.
 import { FOLDED_SKIP_SCHEMA_BUDGET } from "./foldedSkip.js";
-import { toGeminiSchema } from "./geminiSchema.js";
+import { decodeGeminiCompositions, toGeminiSchema } from "./geminiSchema.js";
 import { buildAnswerFormatBlock } from "./schemaOutline.js";
 import { readGeminiStreamedResponse } from "./streamAssembly.js";
 import { geminiContentsFromHistory, lookupCallsFromGemini } from "./toolTurns.js";
@@ -135,7 +135,7 @@ export function extractGeminiToolInput(data, tool) {
             : collectPoliticalActorToolCalls(adapted, tool);
     }
     const call = calls[0];
-    return call?.args && typeof call.args === "object" ? call.args : null;
+    return call?.args && typeof call.args === "object" ? decodeGeminiCompositions(call.args, tool.schema) : null;
 }
 
 // The whole answer of a JSON-mode request, or null when it is not one object

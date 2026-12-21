@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-events-maps-diplomacy",
+    kind: "minor",
+    date: "2026-12-21",
+    channel: "beta",
+    banners: [{
+      title: "Events, maps and diplomacy",
+      items: [
+        "Find events written in Game Master or the Event Editor in the Events tab, including events from earlier saves.",
+        "Notifications slide with the time controls when you open a side panel.",
+        "In the Map Editor, clear cities or other features separately, undo a layer change and paint water with continuous strokes.",
+        "On desktop, open Layers to trace streets and boundaries or save the current area for offline use. Imported maps use the current atlas styles.",
+        "Diplomatic letters now show flags and dates. Council replies appear in order, and you can expand grouped ballots to see each record.",
+        "Diplomacy can retry a missing reply. The Council checks incomplete proposals and explains why an opening statement failed.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-mac-install",
     kind: "minor",
     date: "2026-12-21",

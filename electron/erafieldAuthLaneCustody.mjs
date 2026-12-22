@@ -15,7 +15,7 @@ const error=()=>Error("AUTH_LANE_UNAVAILABLE");
 // The caller must pass the one native app, exact selected profile root and
 // independently claimed profile identity. This is not an ACL proof; worker
 // still runs the original ACL and file identity checks at guarded boundaries.
-export function createAuthLaneCustody({app,root,profileId,safeStorage}={}){
+export function createAuthLaneCustody({app,root,profileId,safeStorage,onStorageTimeout}={}){
  if(!isMainThread||typeof root!=="string"||!path.isAbsolute(root)||path.normalize(root)!==root||!uuid(profileId)||typeof app?.hasSingleInstanceLock!=="function"||typeof app?.getPath!=="function"||!["isAsyncEncryptionAvailable","encryptStringAsync","decryptStringAsync"].every(k=>typeof safeStorage?.[k]==="function"))throw error();
  const epoch=randomBytes(16).toString("hex"),state=new Int32Array(new SharedArrayBuffer(16)),proof=new MessageChannel(),crypto=new MessageChannel();
  let issued=false,closed=false,lastProof=0,lastCrypto=0,cryptoBusy=false,vaultOp=null;
@@ -39,20 +39,47 @@ export function createAuthLaneCustody({app,root,profileId,safeStorage}={}){
   if(m.op==="decrypt")return vaultOp.kind==="take"&&vaultOp.step==="available"&&exact(m,["epoch","id","op","operationId","value"])&&encrypted(m.value);
   return false;
  }
+ // Return a failed storage operation before the worker's 5s transport watchdog.
+ // A slow OS prompt may outlive that operation. Never overlap it, accept its
+ // late result, or let a late key-rotation hint start another decryption.
+ let storagePending=false;
+ async function useStorage(run){
+  if(storagePending||!live())throw error();
+  storagePending=true;
+  let timer,expired=false;
+  try{
+   const task=(async()=>{
+    try{return await run(()=>!expired&&live());}
+    finally{storagePending=false;}
+   })();
+   const timeout=new Promise((_,reject)=>{
+    timer=setTimeout(()=>{
+     expired=true;
+     reject(error());
+     try{onStorageTimeout?.();}catch{}
+    },4000);
+   });
+   return await Promise.race([task,timeout]);
+  }finally{clearTimeout(timer);}
+ }
  async function serve(m){
   if(!admitted(m)){revoke();return;}
   lastCrypto=m.id;cryptoBusy=true;let result,ok=false,input=null;
   try{
    if(m.op==="begin"){vaultOp={id:m.id,kind:m.kind,step:"begin"};result=true;ok=true;}
    else if(m.op==="end"){vaultOp=null;result=true;ok=true;}
-   else if(m.op==="available"){vaultOp.step="failed";result=await safeStorage.isAsyncEncryptionAvailable();ok=result===true;if(ok&&live())vaultOp.step="available";}
+   else if(m.op==="available"){vaultOp.step="failed";result=await useStorage(()=>safeStorage.isAsyncEncryptionAvailable());ok=result===true;if(ok&&live())vaultOp.step="available";}
    else if(m.op==="encrypt"){
-    vaultOp.step="used";const b=await safeStorage.encryptStringAsync(m.value);
+    vaultOp.step="used";const b=await useStorage(()=>safeStorage.encryptStringAsync(m.value));
     if(!Buffer.isBuffer(b)||!encrypted(b))throw error();
     result=Uint8Array.from(b);ok=true;
    }else{
-    vaultOp.step="used";input=Buffer.from(m.value);let d=await safeStorage.decryptStringAsync(input);
-    if(d?.shouldReEncrypt===true&&live())d=await safeStorage.decryptStringAsync(input);
+    vaultOp.step="used";input=Buffer.from(m.value);
+    const d=await useStorage(async current=>{
+     const first=await safeStorage.decryptStringAsync(input);
+     if(first?.shouldReEncrypt===true&&current())return safeStorage.decryptStringAsync(input);
+     return first;
+    });
     if(d?.shouldReEncrypt!==false||!envelope(d.result,profileId))throw error();
     result=d.result;ok=true;
    }

@@ -28,13 +28,35 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  let installControl=null,ordinaryLane=null,ordinaryStorage=null,installClosed=false,installCloseOk=true;
  const storageCurrent=()=>{try{return !closed&&!closing&&app.hasSingleInstanceLock()&&app.getPath("userData")===paths.root&&connectedProfileBinding(paths)===profileBinding;}catch{return false;}};
  function closeInstall(){if(installClosed)return installCloseOk;installClosed=true;try{ordinaryLane?.dispose();if(ordinaryStorage?.dispose()===false)installCloseOk=false;}catch{installCloseOk=false;}try{installCloseOk=installCloseOk&&(installControl?installControl.dispose():workshopInstall?.storage.dispose())!==false;}catch{installCloseOk=false;}return installCloseOk;}
+ // Only dialog initialization and validated public GETs wait for the worker.
+ // The existing boot timer fences it on timeout. Never defer mutations.
+ // Reserve one of the 16 worker slots for startPersistence on readiness.
+ const startupReads=new Set();
+ function finishStartup(ok){
+  for(const done of startupReads)done(ok);
+ }
+ function waitForStartup(signal){
+  if(!localReady||!current()||signal?.aborted||startupReads.size>=15)return Promise.resolve(false);
+  return new Promise(resolve=>{
+   const abort=()=>done(false);
+   const done=ok=>{
+    startupReads.delete(done);
+    signal?.removeEventListener("abort",abort);
+    resolve(ok);
+   };
+   startupReads.add(done);
+   signal?.addEventListener("abort",abort,{once:true});
+  });
+ }
  const pending=new Map(),sessionListeners=new Set(),viewListeners=new Set();
  const current=()=>!closed&&!closing&&owner.isCurrent()&&gate?.isLive()===true;
  const notify=set=>{for(const fn of [...set])try{fn();}catch{}};
  const unavailable=()=>{view=unavailableView();state=stateUnavailable();stateGeneration=null;notify(sessionListeners);notify(viewListeners);};
  function failPending(){for(const [id,p] of pending){clearTimeout(p.timer);p.removeAbort?.();p.resolve(p.method==="catalogue"?null:p.method==="assertCustody"||p.method==="startPersistence"||p.method==="shutdown"?false:laneUnavailable());pending.delete(id);}}
- function fence(){
-  if(closed)return;closed=true;ready=false;clearTimeout(bootTimer);clearStartupRetry();activeBrowser=null;closeInstall();gate?.revoke();failPending();unavailable();removeResume(resume);
+ let diagnostic=()=>{};
+ function fence(reason="protocol"){
+  if(!closed&&!closing)diagnostic(reason);
+  if(closed)return;closed=true;ready=false;clearTimeout(bootTimer);clearStartupRetry();activeBrowser=null;closeInstall();gate?.revoke();finishStartup(false);failPending();unavailable();removeResume(resume);
   if(worker)void owner.close();else owner.abandonBeforeLaunch();
  }
  function send(method,args=[],{signal=null,allowClosing=false}={}){
@@ -47,7 +69,7 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
    // cleanup before treating a silent worker as lost.
    const timeout=socialMethods.has(method)?360000:method==="shutdown"?12000:method==="startPersistence"?60000:30000;
    const p={method,args,resolve,timer:null,removeAbort:null,cancelled:false};
-   p.timer=setTimeout(()=>{if(pending.has(id))fence();},timeout);
+   p.timer=setTimeout(()=>{if(pending.has(id))fence(method==="startPersistence"?"persistenceTimeout":"requestTimeout");},timeout);
    if(signal){const abort=()=>{if(!pending.has(id))return;p.cancelled=true;try{worker.postMessage({ownerEpoch:owner.epoch,type:"cancelCatalogue",id});}catch{fence();}};signal.addEventListener("abort",abort,{once:true});p.removeAbort=()=>signal.removeEventListener("abort",abort);}
    pending.set(id,p);
    try{worker.postMessage({ownerEpoch:owner.epoch,type:"call",id,method,args});}catch{fence();}
@@ -80,9 +102,9 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  }
  function receive(w,m){
   if(w!==worker||closed)return;
-  if(!owner.isCurrent()||gate?.isLive()!==true||m?.ownerEpoch!==owner.epoch){fence();return;}
-  if(m.type==="ready"&&exact(m,["ownerEpoch","type"])&&!ready){ready=true;clearTimeout(bootTimer);notify(viewListeners);resume();return;}
-  if(m.type==="bootFailed"||m.type==="custodyLost"&&exact(m,["ownerEpoch","type"])){fence();return;}
+  if(!owner.isCurrent()||gate?.isLive()!==true||m?.ownerEpoch!==owner.epoch){fence("ownershipLost");return;}
+  if(m.type==="ready"&&exact(m,["ownerEpoch","type"])&&!ready){ready=true;clearTimeout(bootTimer);finishStartup(true);diagnostic("ready");notify(viewListeners);resume();return;}
+  if((m.type==="bootFailed"||m.type==="custodyLost")&&exact(m,["ownerEpoch","type"])){fence(m.type==="bootFailed"?"bootFailed":"ownershipLost");return;}
   if(!ready){fence();return;}
   if(m.type==="snapshot"&&exact(m,["ownerEpoch","type","sequence","snapshot"])){acceptSnapshot(w,m);return;}
   if(m.type==="browser"&&exact(m,["ownerEpoch","type","id","url"])){void browser(w,m);return;}
@@ -90,6 +112,7 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   if(!p||!(m.type==="result"&&exact(m,["ownerEpoch","type","id","value"])||m.type==="failure"&&exact(m,["ownerEpoch","type","id"]))){fence();return;}
   if(m.type==="result"&&!validLaneReply(p.method,m.value)){fence();return;}
   pending.delete(m.id);clearTimeout(p.timer);p.removeAbort?.();
+  if(p.method==="getRememberPreference"&&(m.type==="failure"||m.value?.phase==="unavailable"))diagnostic("preferenceUnavailable");
   const fallback=p.method==="catalogue"?null:p.method==="assertCustody"||p.method==="startPersistence"||p.method==="shutdown"?false:laneUnavailable();
   if(p.cancelled&&socialMethods.has(p.method)){
    const settled=m.type==="result"&&["cancelled","denied","expired","revocation_unconfirmed"].includes(m.value?.phase);
@@ -126,7 +149,10 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  async function withPersistence(method,args){
   // Only dialog initialization may await startup. A mutation must not be queued
   // behind it, where closing its initiating dialog could not cancel dispatch.
-  if(method==="profileStatus"){if(!await ensurePersistence()||!current())return laneUnavailable();}
+  if(method==="profileStatus"){
+   if(!ready&&!await waitForStartup())return laneUnavailable();
+   if(!await ensurePersistence()||!current())return laneUnavailable();
+  }
   else if(!started||!current())return laneUnavailable();
   return send(method,args);
  }
@@ -135,24 +161,26 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
   if(!started){void ensurePersistence();return;}
   if(isOnline())void send("reconcilePresentation",["material_resume"]); // trusted scheduler decides due
  }
- function startLocalReady(){
+ function startLocalReady(report){
   if(localReady||closing||closed)return;localReady=true;
+  diagnostic=code=>{try{report?.(code);}catch{}};
   try{
-   gate=createAuthLaneCustody({app,root:paths.root,profileId,safeStorage});
+   gate=createAuthLaneCustody({app,root:paths.root,profileId,safeStorage,
+    onStorageTimeout:()=>diagnostic("storageTimeout")});
    const transfer=gate.transfer(),systemRoot=process.env.SystemRoot??process.env.SYSTEMROOT;
    if(workshopInstall!==null)installControl=createWorkshopInstallControlHost({...workshopInstall,ownerEpoch:owner.epoch,profileId,assertCurrent:current});
    const installTransfer=installControl?.transfer();
    if(ordinaryWorkshop!==null){if(!ordinaryStorage)throw Error("Workshop storage not prepared");ordinaryLane=createOrdinaryWorkshopHost({ownerEpoch:owner.epoch,assertCurrent:current});}
    const ordinaryTransfer=ordinaryLane?.transfer();
    worker=new Worker(new URL("./erafieldConnectedAuthWorker.mjs",import.meta.url),{transferList:[...transfer.transferList,...(installTransfer?.transferList??[]),...(ordinaryTransfer?.transferList??[])],workerData:{...transfer.workerData,ownerEpoch:owner.epoch,appData,paths:{root:paths.root,data:paths.data},profileId,profileBinding,cancelState:cancelled.buffer,helperFile,stage,flags,publishableKey,...(installTransfer?{workshopInstall:installTransfer.workerData}:{}),...(ordinaryTransfer?{ordinaryWorkshopPort:ordinaryTransfer.port}:{})},execArgv:[],env:process.platform==="win32"?{SystemRoot:systemRoot,WINDIR:systemRoot,PATH:path.join(systemRoot,"System32")}:{}});
-   owner.bind(worker,gate);const w=worker;w.on("message",m=>receive(w,m));w.on("messageerror",fence);w.once("error",fence);w.once("exit",()=>{if(!closed)fence();});
-   bootTimer=setTimeout(fence,30000);onResume(resume);
-  }catch{fence();}
+   owner.bind(worker,gate);const w=worker;w.on("message",m=>receive(w,m));w.on("messageerror",()=>fence("workerMessage"));w.once("error",()=>fence("workerError"));w.once("exit",()=>{if(!closed)fence("workerExit");});
+   bootTimer=setTimeout(()=>fence("startupTimeout"),30000);onResume(resume);
+  }catch{fence("launchFailed");}
  }
  const cancelPendingSocial=()=>{for(const [id,p] of pending)if(socialMethods.has(p.method)){p.cancelled=true;Atomics.store(cancelled,0,id);}activeBrowser=null;};
  const cancelSocial=()=>{cancelPendingSocial();return send("cancelSocial");};
  async function dispose(){
-  if(closePromise)return closePromise;closing=true;const installDrained=closeInstall()!==false;clearStartupRetry();cancelPendingSocial();removeResume(resume);
+  if(closePromise)return closePromise;closing=true;finishStartup(false);const installDrained=closeInstall()!==false;clearStartupRetry();cancelPendingSocial();removeResume(resume);
   closePromise=(async()=>{let drained=!worker;
    try{if(worker&&ready&&!closed){const r=await send("shutdown",[],{allowClosing:true});drained=r===true;}}catch{}
    if(worker){gate?.revoke();failPending();unavailable();closed=true;clearTimeout(bootTimer);await owner.close();}
@@ -178,7 +206,9 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  const communityCatalogueTransport=Object.freeze({async request(input){
   if(!current()||!(input instanceof Request)||input.method!=="GET"||input.credentials!=="omit"||input.redirect!=="error"||input.cache!=="no-store"||input.body||input.signal.aborted||input.headers.get("accept")!=="application/json"||[...input.headers.keys()].some(k=>k!=="accept"))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
   const u=new URL(input.url);if(u.origin!=="https://api.erafield.net"||u.username||u.password||u.hash)throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
-  const target=u.pathname+u.search;parsePublicCatalogueTarget(target);const r=await send("catalogue",[target],{signal:input.signal});if(!current()||input.signal.aborted||!validLaneReply("catalogue",r))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
+  const target=u.pathname+u.search;parsePublicCatalogueTarget(target);
+  if(!ready&&!await waitForStartup(input.signal))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
+  const r=await send("catalogue",[target],{signal:input.signal});if(!current()||input.signal.aborted||!validLaneReply("catalogue",r))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
   return new Response(r.body,{status:r.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
  },dispose(){}});
  // The transfer lane validates target, byte count and SHA-256 before decoding.

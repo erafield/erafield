@@ -185,7 +185,6 @@ import { viewAsSeen } from "../../runtime/gameState.js";
 import { hasActorControl, playerActionsFor, playerChatsFor } from "../../runtime/playerControlActions.js";
 import { advisorOfSeat } from "../../runtime/seatAdvisors.js";
 import { getRuntimeSlice } from "../../runtime/runtimeStore.js";
-import { governmentFinanceAdvisorContext } from "../../runtime/governmentFinanceView.js";
 import { advisorRostraContext } from "../../runtime/advisorRostra.js";
 import { publicAudienceOptions, publicIssuerOptions, publicStatementContext, permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { withCatchUp } from "./conversationCatchUp.js";
@@ -3666,11 +3665,11 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     // While a skip is being revealed, the advisor knows what the player has been
     // shown and no more (runtime/unseenEvents.js): an event still to come — or
     // one Intervene may yet discard — is not something its staff can speak of.
-    const { game: gameData, chats: seenChats, world: worldData, events: eventData, unseen: hiddenFinanceEvents } = await viewAsSeen({
+    const { game: gameData, chats: seenChats, world: worldData, events: eventData, unseen: unseenEventsForAdvice } = await viewAsSeen({
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
-    if (typed && (hiddenFinanceEvents?.size || worldData.activeInteractive || isSimulationBusy())) {
+    if (typed && (unseenEventsForAdvice?.size || worldData.activeInteractive || isSimulationBusy())) {
         throw new Error("Finish the current turn or event reveal before preparing a typed Advisor draft.");
     }
     const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
@@ -3753,7 +3752,6 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // contradicted the panel the player was looking at. A country with no
         // sheet yet is told to estimate, and to say so.
         describeOurFigures(worldData, gameData?.country || "", { statistics: officialStats }),
-        governmentFinanceAdvisorContext(worldData,gameData,{shared:isSharedMultiplayerSession(),unseen:Boolean(hiddenFinanceEvents?.size)}),
         ADVISOR_MILITARY_STRENGTH_DIRECTIVE,
         // The country's wars and their fronts, as its general staff knows them
         // (advisorWars.js): "the advisor should know everything thats going on

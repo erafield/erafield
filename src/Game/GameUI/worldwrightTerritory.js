@@ -11,8 +11,6 @@ import { applyGmPuppetChange, gmPuppetRows } from "./puppetStatesTool.js";
 import { planCountryDraft } from "../../Editor/countryCreationDraft.js";
 import { applyRelationUpdates, relationPairKey } from "../AI/nativeDiplomaticDirector.js";
 
-import { appendReviewedTreasuryAdjustment } from "../../runtime/nationalTreasurySettlement.js";
-import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 
 const clean=value=>String(value??"").trim();
 const check=(condition,message)=>{if(!condition)throw new Error(message);};
@@ -187,24 +185,4 @@ export function planTerritory({world,catalog,game,polities,draft,eventId,expecte
         [to,from,rel?.overlord,rel?.puppet].map(x=>x&&world.polityOverrides?.[x])]);
     check(expected===undefined||expected===key,"The affected records changed. Review the change again.");
     return {world:recordGmChange(next,{kind,summary,round:game.round,date:game.gameDate}),key,summary,affected,name,reputation};
-}
-
-export function reviewedCashDelta(text){
-    const match=/^([+-]?)(\d{1,28}|\d{1,3}(?:,\d{3}){1,9})(?:\.(\d{1,2}))?$/.exec(clean(text));
-    if(!match)throw Error("Enter a signed 2026 USD amount with up to two decimals.");
-    const cents=BigInt(match[2].replaceAll(",","")+String(match[3]||"").padEnd(2,"0"));
-    if(!cents||cents>=10n**30n)throw Error("Enter a non-zero adjustment within the treasury limit.");
-    return {direction:match[1]==="-"?"debit":"credit",amountMinor:cents.toString()};
-}
-
-export function countryCashPlan({world,game,target,input,loaded,shared}){
-    if(shared!==false)throw Error("Treasury edits require a private campaign.");
-    const view=nationalTreasuryView(world,game,{target,shared});
-    if(view.status!=="settled"||view.asOfDate!==game.gameDate||view.owner!==target||!loaded||
-        JSON.stringify(world.nationalTreasury)!==JSON.stringify(loaded))throw Error("This treasury is unavailable or changed. Reload the country.");
-    const treasury=appendReviewedTreasuryAdjustment(world.nationalTreasury,{
-        ...reviewedCashDelta(input),owner:target,gameDate:game.gameDate,projectFinance:world.projectFinance,
-        authorize:entry=>entry.beforeMinor===view.liquidCashMinor&&entry.date===game.gameDate,
-    });
-    return {treasury,entry:treasury.settlement.gmAdjustments.at(-1)};
 }

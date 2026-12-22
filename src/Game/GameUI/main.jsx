@@ -864,15 +864,6 @@ const Main = ({
     return () => window.removeEventListener(MAP_CARD_OPENED, onCardOpened);
   }, [isMobile, activeBottomPanel]);
 
-  useEffect(()=>{
-    const openFinance=()=>{
-      if(!gameEntered||mainMenuOpen||sharedRole||!activeGame?.id||!playedCountry)return;
-      setActionsTab({tab:"projects",finance:true,campaignId:activeGame.id,country:playedCountry,actorEpoch:playerActorEpoch});
-      setActiveBottomPanel("actions");
-    };
-    window.addEventListener("oh:open-government-finances",openFinance);
-    return ()=>window.removeEventListener("oh:open-government-finances",openFinance);
-  },[gameEntered,mainMenuOpen,sharedRole,activeGame?.id,playedCountry,playerActorEpoch]);
 
   useEffect(() => {
     const openCountryStats = (event) => {

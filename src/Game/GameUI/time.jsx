@@ -807,7 +807,6 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
         {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">Political outcome incomplete</MetricPill>}
-        {event.fiscalEffectIncomplete === true && <MetricPill tone="default">Fiscal outcome incomplete</MetricPill>}
         </div>
         </div>
         <h3 className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>

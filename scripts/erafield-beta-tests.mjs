@@ -8,7 +8,7 @@ const core=[
  "src/noGradients.test.js","src/runtime/i18nCatalog.test.js",
  "src/runtime/native/fileSave.test.js","src/Editor/playerCountryAfterSave.test.js",
  "src/runtime/turnCommit.test.js","src/runtime/gameState.turnCommitSwitch.test.js",
- "src/runtime/nationalTreasuryTurn.test.js","src/Game/AI/turnOrdering.test.js",
+ "src/runtime/legacyEconomyMigration.test.js","src/Game/AI/turnOrdering.test.js",
  "src/Game/AI/orderOutcomes.test.js","src/Game/GameUI/overdueOrders.test.js",
  "src/Game/AI/playerTurnFailures.test.js","src/Game/AI/heldTurnReplay.test.js",
  "src/Game/Map/unitsController.turnLock.test.js","src/Game/GameUI/libraryLandingUx.test.js"

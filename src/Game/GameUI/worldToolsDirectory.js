@@ -1,7 +1,7 @@
 /*! erafield | World Tools navigation. AGPL-3.0-or-later. */
 const synonyms={
     "master-ai":"freeform gm ask preview intervention correction",
-    "edit-country":"change flag money treasury cash colour color finance government population rename",
+    "edit-country":"change flag economy colour color government population rename",
     forces:"army armies navy fleet troops soldiers units reinforce deployment disband transfer",
     "roll-back-turn":"undo rewind restore rollback",
     reminders:"memory remember instructions",

@@ -56,12 +56,8 @@ test("G5A: the real Stats worker writes only the assessed patch, retains native 
     assert.deepEqual(await commit(previous,{economy:{gdp:4}}),{staleAssessment:true});
     assert.equal(writes.length,1);
     assert.deepEqual(world,beforeStale);
-    world.projectFinanceDebt=[{owner:"Germany",otherMinor:1}];
-    assert.deepEqual(await commit(normalizeCountryStatSheet(world.countryStats.Germany),{economy:{gdp:6e12}}),{delegatedToCanonical:true});
-    assert.equal(writes.length,1);
 
     // Reproduce the first-reading race through the real worker's exact CAS.
-    delete world.projectFinanceDebt;
     delete world.countryStats.Germany;
     const firstPrevious=normalizeCountryStatSheet(world.countryStats.Germany);
     world.countryStats.Germany=mergeCountryStatPatch(null,{military:{technology:75,readiness:0}});

@@ -9,7 +9,7 @@
 // picked (3, a palisade, to 9, a great wall: a line nobody passes is the
 // scenario designer's alone, drawn in the Workshop), and the plate says how
 // long it is, what it holds against, and how long the player's country takes
-// to build it at that level, with its treasury and its men (runtime/
+// to build it at that level, with its funding and its men (runtime/
 // fortifyCost.js), before the player confirms it. In the drawer, the player's
 // own lines: standing, or being built and when they will stand.
 //
@@ -96,7 +96,7 @@ export const FortifyPlate = ({ isMobile, draft, level, world, country, gameDate,
   const cost = fortifyCostFor(world, country, draft, level);
   const ready = formatGameDateReadable(addGameDays(gameDate, cost.days));
   const men = cost.men.toLocaleString();
-  const treasury = Math.round(cost.funding * 100);
+  const funding = Math.round(cost.funding * 100);
   // What it costs of the country's war resources while it is built (runtime/warResources.js).
   const supplied = warSettingsOf(world).mechanics.supply === true;
   const spend = fortifyResourceCost(cost.days);
@@ -137,7 +137,7 @@ export const FortifyPlate = ({ isMobile, draft, level, world, country, gameDate,
       )}
       <div style={softText}>
         {cost.men > 0
-          ? <>Built with your treasury at {treasury}% and {men} men fit to serve: the longer and stronger the line, the longer it takes.</>
+          ? <>Built with your funding at {funding}% and {men} men fit to serve: the longer and stronger the line, the longer it takes.</>
           : <>How many people your country has is not known, so it is reckoned a country of middling size.</>}
       </div>
       <input

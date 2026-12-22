@@ -30,6 +30,7 @@ export const normalizeStatSourceReconciliations = (value) => {
   const ids = new Set();
   const result = [];
   for (const entry of value) {
+    if (entry?.nativeMetric === "treasuryCash") continue;
     if (!record(entry) || entry.version !== STAT_SOURCE_RECONCILIATION_VERSION
         || entry.decision !== KEEP_NATIVE_DECISION
         || typeof entry.id !== "string" || !/^[A-Za-z0-9:._-]{1,180}$/.test(entry.id)
@@ -38,11 +39,11 @@ export const normalizeStatSourceReconciliations = (value) => {
         || typeof entry.legacyKey !== "string" || !STAT_INDEX_KEY_PATTERN.test(entry.legacyKey)
         || typeof entry.cardKey !== "string" || !STAT_INDEX_KEY_PATTERN.test(entry.cardKey)
         || typeof entry.nativeMetric !== "string" || !Object.hasOwn(NATIONAL_NATIVE_METRICS, entry.nativeMetric)
-        || (NATIONAL_NATIVE_METRICS[entry.nativeMetric].presentationOnly && !["intelligenceService", "militaryPower", "militaryReadiness", "treasuryCash"].includes(entry.nativeMetric))
+        || (NATIONAL_NATIVE_METRICS[entry.nativeMetric].presentationOnly && !["intelligenceService", "militaryPower", "militaryReadiness"].includes(entry.nativeMetric))
         || (["intelligenceService", "militaryReadiness"].includes(entry.nativeMetric) && (!Number.isInteger(entry.nativeValueAtReview) || entry.nativeValueAtReview < 0 || entry.nativeValueAtReview > 100))
         || (entry.nativeMetric === "militaryPower" && entry.nativeValueAtReview < 0)
         || !finite(entry.legacyValue)
-        || (entry.nativeMetric === "treasuryCash" ? Object.hasOwn(entry, "nativeValueAtReview") : !finite(entry.nativeValueAtReview))
+      || !finite(entry.nativeValueAtReview)
         || Object.hasOwn(entry, "nativeCashMinorAtReview") || Object.hasOwn(entry, "nativeCashSourceAtReview")
         || (entry.nativeMetric === "gdpGrowthMonthly"
           ? !matchesMonthlyProjection(entry)
@@ -61,7 +62,7 @@ export const normalizeStatSourceReconciliations = (value) => {
       legacyKey: entry.legacyKey,
       nativeMetric: entry.nativeMetric,
       legacyValue: entry.legacyValue,
-      ...(entry.nativeMetric === "treasuryCash" ? {} : { nativeValueAtReview: entry.nativeValueAtReview }),
+      nativeValueAtReview: entry.nativeValueAtReview,
       ...(entry.nativeMetric === "gdpGrowthMonthly" ? { nativeAnnualGrowthAtReview: entry.nativeAnnualGrowthAtReview } : {}),
       date: entry.date,
       round: entry.round,

@@ -195,7 +195,7 @@ export const withReputation = (world, name, value) => {
 // AI/agreementEngine.js); an agreement with none written costs nothing more. A member of an institution
 // that will not fight keeps its seat, and its standing falls by TREATY_BROKEN_REPUTATION: an institution's
 // charter is no agreement with effects of its own.
-export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, regions = [], onPayment } = {}) => {
+export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, regions = [] } = {}) => {
   // (An agreement the story itself ended while its partner was attacked, "ended", is broken by the one bound
   // to defend: its breach is carried out here, and not again as its end, endApplied.)
   const agreement = agreementForCallReference(world?.agreements,via);
@@ -209,7 +209,7 @@ export const withTreatyBroken = (world, { ally, via }, { date = "", round = 0, r
     if(agreement.endApplied===true||!list(agreement.parties).some(party=>fold(party)===fold(ally)))return world;
     let next = { ...world, agreements: agreementsWithout(world?.agreements, { ...via, kind: "agreement" }, ally, { date, round }) };
     const effects = normalizeAgreementEffects(agreement.effects);
-    next = applyAgreementEffectList(next, agreement, "onBreak", { date, round, regions, breaker: clean(ally), onPayment });
+    next = applyAgreementEffectList(next, agreement, "onBreak", { date, round, regions, breaker: clean(ally) });
     if (effects) {
       next = {
         ...next,
@@ -493,15 +493,9 @@ const twinWarsOf = (world, war) => {
 
 // A world with a period's reparations paid: on the backend of each sheet, the
 // payer owes more by what it paid and the receiver less.
-const withReparationsPaid = (world, days, deferredReparationIds = []) => {
+const withReparationsPaid = (world, days) => {
   const gdpOf = (name) => figure(record(world?.countryStats)[sheetKeyOf(world, name)]?.economy?.gdp);
-  const deferred=new Set(deferredReparationIds);
-  const entries=normalizeReparations(world?.reparations);
-  const due = reparationsDue(deferred.size?entries.filter(entry=>!deferred.has(entry.id)):world?.reparations, { days, gdpOf });
-  if(deferred.size){
-    const remaining=new Map(due.reparations.map(entry=>[entry.id,entry]));
-    due.reparations=entries.flatMap(entry=>deferred.has(entry.id)?[entry]:remaining.has(entry.id)?[remaining.get(entry.id)]:[]);
-  }
+  const due = reparationsDue(world?.reparations, { days, gdpOf });
   if (due.payments.length === 0) return list(world?.reparations).length === due.reparations.length && due.reparations.every((entry, at) => entry.paidDays === world.reparations[at]?.paidDays) ? world : { ...world, reparations: due.reparations };
   const next = { ...world, reparations: due.reparations, countryStats: { ...record(world.countryStats) } };
   const owes = (name, points) => {
@@ -530,10 +524,10 @@ const withReparationsPaid = (world, days, deferredReparationIds = []) => {
 //               [{ from, to, terms }] (peaceTerms.js readTreatyLines), each
 //               checked before it is made
 //   onRefused   (treaty with its `reason`) => anything, for each one refused
-export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [], deferredReparationIds = [], onPayment } = {}) => {
+export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [] } = {}) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const turn = Math.max(0, Math.round(figure(round)));
-  let next = withReparationsPaid(world, days, deferredReparationIds);
+  let next = withReparationsPaid(world, days);
 
   // ---- alliances come due ----
   const fought = new Set(list(baseWorld?.wars).filter(active).map((war) => clean(war.id)));
@@ -578,7 +572,7 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
       limit: Infinity,
     }).world;
   }
-  for (const entry of broken) next = withTreatyBroken(next, entry, { date, round: turn, regions, onPayment });
+  for (const entry of broken) next = withTreatyBroken(next, entry, { date, round: turn, regions });
   next = { ...next, callsToArms: due.calls };
 
   // ---- weariness ----
@@ -855,13 +849,13 @@ export const answerPeaceProposal = (world, { from = "", to = "", verdict = null,
 // A world with a call to arms answered.
 //   honour   true joins the war on the defender's side; false breaks the treaty
 // The same world when the call is not open.
-export const answerCallToArms = (world, callId, honour, { date = "", round = 0, regions = [], onPayment } = {}) => {
+export const answerCallToArms = (world, callId, honour, { date = "", round = 0, regions = [] } = {}) => {
   const calls = normalizeCallsToArms(world?.callsToArms);
   const call = calls.find((entry) => entry.id === clean(callId, 120));
   if (!call || call.status !== "open") return world;
   const turn = Math.max(1, Math.round(figure(round)));
   const answered = (status) => calls.map((entry) => (entry.id === call.id ? { ...entry, status, answeredRound: turn } : entry));
-  if (!honour) return { ...withTreatyBroken(world, call, { date, round: turn, regions, onPayment }), callsToArms: answered("refused") };
+  if (!honour) return { ...withTreatyBroken(world, call, { date, round: turn, regions }), callsToArms: answered("refused") };
   const war = list(world?.wars).find((entry) => clean(entry?.id) === call.warId);
   if (!war || !active(war)) return { ...world, callsToArms: answered("lapsed") };
   const side = sidesOf(war)[0].some((member) => fold(member) === fold(call.defender)) ? "join-a" : "join-b";
@@ -887,7 +881,7 @@ export const answerCallToArms = (world, callId, honour, { date = "", round = 0, 
 // nothing was done ("" when something was), `accepted` whether an offer or a
 // call was taken, `offerId` the terms a "propose" put.
 //   chatId, messageId   for "propose": the thread and the message that put the terms
-export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "", country = "", players = [], date = "", round = 0, chatId = "", messageId = "", regions = [], onPayment } = {}) => {
+export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "", country = "", players = [], date = "", round = 0, chatId = "", messageId = "", regions = [] } = {}) => {
   const who = fold(country);
   const nothing = (error) => ({ world, error, accepted: false, to: "" });
   if (!who) return nothing("nobody");
@@ -905,7 +899,7 @@ export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "
     const call = normalizeCallsToArms(world?.callsToArms).find((entry) => entry.id === clean(ref, 120));
     if (!call || call.status !== "open") return nothing("not-open");
     if (fold(call.ally) !== who) return nothing("not-yours");
-    return { world: answerCallToArms(world, call.id, op === "honour", { date, round, regions, onPayment }), error: "", accepted: op === "honour", to: call.defender };
+    return { world: answerCallToArms(world, call.id, op === "honour", { date, round, regions }), error: "", accepted: op === "honour", to: call.defender };
   }
   if (op === "propose") {
     const put = proposePeace(world, { warId: ref, from: country, to, terms, players, date, round, chatId, messageId });

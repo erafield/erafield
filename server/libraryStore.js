@@ -7,10 +7,9 @@ import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
 import { initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "./scenarioDiplomacyReview.js";
-import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
+import { discardLegacyLedgers, withoutLegacyLedgers } from "./legacyEconomy.js";
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
-import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS } from "./runtimeActorTransition.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -569,8 +568,6 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   // Explicit scenario Projects funding basis. Non-monetary scenarios need no
   // modern GDP metric and do not invent a cash ledger.
   "projectFundingMode",
-  // Explicit cash opening is inherited only with the fresh-game guard below.
-  "nationalTreasury",
   "customCities",
   "customGeometry",
   "customRegions",
@@ -1243,9 +1240,8 @@ const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
   const nextWorld = {
     ...cloneJson(baseWorld ?? {}),
   };
-  // The default scenario is only a map/structure fallback. Its cash cannot
-  // become another scenario's authored opening when that source has no ledger.
-  if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
+  // Retire legacy accounts at the scenario boundary, keeping macro statistics.
+  discardLegacyLedgers(nextWorld);
   if (!Object.hasOwn(scenarioWorld ?? {}, "startingStatBaselines")) delete nextWorld.startingStatBaselines;
 
   for (const key of TEMPLATE_WORLD_OVERRIDE_KEYS) {
@@ -2391,19 +2387,6 @@ const createScenario = ({
   ? getScenarioSummary(seedScenarioId)
   : null;
 
-  if (sourceScenario) {
-    const sourceWorld = readJsonFile(getScenarioJsonPath(seedScenarioId, "world"), {});
-    const sourceGame = readJsonFile(getScenarioJsonPath(seedScenarioId, "game"), {});
-    const sourceSnapshot = {
-      actions: readJsonFile(getScenarioJsonPath(seedScenarioId, "actions"), []),
-      chat: readJsonFile(getScenarioJsonPath(seedScenarioId, "chat"), []),
-      world: sourceWorld,
-    };
-    const seededGame = scenarioLooksLikeRuntimeSnapshot(sourceSnapshot)
-      ? buildFreshGameSeedFromScenario({ baseGame: readDefaultScenarioJsonAsset("game"), scenarioGame: sourceGame })
-      : sourceGame;
-    assertFreshScenarioTreasurySeed(sourceWorld, seededGame?.gameDate);
-  }
 
   ensureDirectory(scenarioDir);
   ensureDirectory(path.join(scenarioDir, "storage"));
@@ -2519,7 +2502,6 @@ const createGame = ({
   seedGameId,
   setActive,
   subtitle,
-  treasuryReview,
 } = {}) => {
   ensureGameStore();
 
@@ -2576,26 +2558,16 @@ const createGame = ({
     );
   }
 
-  // Seed copies (not deliberate game-to-game clones) cannot import a prior
-  // fiscal settlement or start an activated ledger on a different date.
   if (!cloning) {
     const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
     const freshGamePath = getGameJsonPath(resolvedGameId, "game");
     const freshGame = readJsonFile(freshGamePath, JSON_ASSET_DEFAULTS.game);
     // Materialize the opening round on new scenario copies, not save clones.
     writeJsonFile(freshGamePath, initializeScriptedDates({ round: 1, ...freshGame }, sourceScenario.features, features));
-    const freshDate = freshGame?.gameDate;
-    assertFreshScenarioTreasurySeed(freshWorld, freshDate);
     const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
-    const openingWorld = seedScenarioStatBaselines(freshWorld, readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
+    const openingWorld = seedScenarioStatBaselines(withoutLegacyLedgers(freshWorld), readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
     const growthSeed = seedCustomStatGrowth(openingWorld, statsDefinition);
     if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
-    // The scenario's claim alone is not consent to run a cash-settling game.
-    // Check the new-game request against its CURRENT authored source.
-    assertTreasuryIntakeReview(
-      readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world),
-      nextScenarioId, freshDate, treasuryReview,
-    );
   }
 
   const createdAt = new Date().toISOString();

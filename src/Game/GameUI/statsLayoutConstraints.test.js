@@ -39,7 +39,7 @@ test("section cap preserves dimensions, survives serialization and constrains ad
  for(const w of base.widgets)assert.deepEqual([find(limited,w.id).w,find(limited,w.id).h],[w.w,w.h]);
  const added=addStatsWidget(limited,sections,"a","e");
  assert.equal(find(added.layout,added.id).w,6);assertRows(added.layout.widgets.filter(w=>w.sectionKey==="e"),2);
- const system=addStatsSystemWidget(added.layout,sections,"e","finances").layout;
+ const system=addStatsSystemWidget(added.layout,sections,"e","assessmentHistory").layout;
  assertRows(system.widgets.filter(w=>w.sectionKey==="e"),2);
  const moved=moveCanvasLayer(system,sections,"widget7","e","widget1");
  assertRows(moved.widgets.filter(w=>w.sectionKey==="e"),2);assert.equal(statsSectionLimit(moved,"e"),2);

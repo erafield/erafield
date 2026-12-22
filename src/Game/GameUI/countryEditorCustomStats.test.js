@@ -5,7 +5,6 @@ import {
   countryCustomStatEditFromForm,
   countryCustomStatFormFromSheet,
   countryNativeStatEditBlocker,
-  countryEditorTreasuryText,
 } from "./countryEditorStats.js";
 import { mergeCountryStatPatch } from "../../runtime/countryStats.js";
 
@@ -118,15 +117,14 @@ const boundDefinition = {custom:true,version:2,sections:[{key:"native",label:"Na
  {key:"gdp",label:"GDP",kind:"currency",nativeMetric:"gdp",decimals:1},
  {key:"gdpGrowth",label:"GDP growth",kind:"percentage",nativeMetric:"gdpGrowth",decimals:1},
  {key:"gdpPerCapita",label:"GDP per capita",kind:"currency",nativeMetric:"gdpPerCapita"},
- {key:"nationalTreasury",label:"Treasury",kind:"currency",nativeMetric:"treasuryCash"},
  {key:"populationChange",label:"Population change",kind:"percentage",nativeMetric:"annualPopulationGrowth",decimals:1},
  {key:"railwayNetwork",label:"Railway network",kind:"number",decimals:0},
 ]} ]};
 const nativeSheet = {stability:70,economy:{gdp:94074767042,gdpGrowth:2,gdpPerCapita:1515.2},population:{total:62087477,annualGrowthRate:0.2},territorialScope:"mapped",territorialComponents:[{geography:"Paris",group:"core",population:62087477,gdpPerCapita:1515.2}],customStats:{railwayNetwork:41000}};
-const boundForm=(sheet=nativeSheet)=>countryCustomStatFormFromSheet({sheet,definition:boundDefinition,treasuryCash:"197161666.67"});
-test("P0: bound editor reads native values, independent values and exact ledger cash without duplicate writes",()=>{
+const boundForm=(sheet=nativeSheet)=>countryCustomStatFormFromSheet({sheet,definition:boundDefinition});
+test("P0: bound editor reads native and independent values without duplicate writes",()=>{
  const loaded=boundForm();
- assert.deepEqual(loaded,{nationalStability:"70",gdp:"94074767042",gdpGrowth:"2",gdpPerCapita:"1515.2",nationalTreasury:"197161666.67",populationChange:"0.2",railwayNetwork:"41000"});
+ assert.deepEqual(loaded,{nationalStability:"70",gdp:"94074767042",gdpGrowth:"2",gdpPerCapita:"1515.2",populationChange:"0.2",railwayNetwork:"41000"});
  const edit=countryCustomStatEditFromForm({sheet:nativeSheet,form:{...loaded,nationalStability:"74",gdpGrowth:"3.5",populationChange:"0",railwayNetwork:"42000"},loaded,definition:boundDefinition});
  assert.deepEqual(edit.patch,{stability:74,economy:{gdpGrowth:3.5},population:{annualGrowthRate:0},customStats:{railwayNetwork:42000}});
  const next=mergeCountryStatPatch(nativeSheet,edit.patch);
@@ -134,18 +132,13 @@ test("P0: bound editor reads native values, independent values and exact ledger 
  assert.deepEqual(next.customStats,{railwayNetwork:42000});
  assert.deepEqual(countryCustomStatEditFromForm({sheet:nativeSheet,form:loaded,loaded,definition:boundDefinition}),{patch:null,intelligenceRating:null});
 });
-test("P0: changing native Treasury or derived GDP per capita cannot create a custom copy",()=>{
+test("P0: changing derived GDP per capita cannot create a custom copy",()=>{
  const loaded=boundForm();
- for(const key of ["nationalTreasury","gdpPerCapita"])assert.throws(()=>countryCustomStatEditFromForm({sheet:nativeSheet,loaded,form:{...loaded,[key]:"169034350"},definition:boundDefinition}),/owned|ledger|Calculated/);
- const bad={...nativeSheet,customStats:{...nativeSheet.customStats,nationalTreasury:169034350,nationalStability:80}};
+ for(const key of ["gdpPerCapita"])assert.throws(()=>countryCustomStatEditFromForm({sheet:nativeSheet,loaded,form:{...loaded,[key]:"169034350"},definition:boundDefinition}),/owned|ledger|Calculated/);
+ const bad={...nativeSheet,customStats:{...nativeSheet.customStats,nationalStability:80}};
  const badForm=boundForm(bad);
- assert.equal(badForm.nationalTreasury,"197161666.67");assert.equal(badForm.nationalStability,"");
+ assert.equal(badForm.nationalStability,"");
  assert.throws(()=>countryCustomStatEditFromForm({sheet:bad,loaded:badForm,form:{...badForm,nationalStability:"75"},definition:boundDefinition}),/conflicting statistic source/);
- assert.throws(()=>countryCustomStatEditFromForm({sheet:bad,loaded:badForm,form:{...badForm,nationalTreasury:"2"},definition:boundDefinition}),/conflicting statistic source/);
- assert.equal(bad.customStats.nationalTreasury,169034350);
- assert.equal(countryEditorTreasuryText({status:"settled",asOfDate:"1912-01-08",liquidCashMinor:"999999999999999999999999999999"},"1912-01-08"),"9999999999999999999999999999.99");
- assert.equal(countryEditorTreasuryText({status:"unavailable",liquidCashMinor:19716166667},"1912-01-08"),"");
- assert.equal(countryEditorTreasuryText({status:"settled",asOfDate:"1912-01-07",liquidCashMinor:19716166667},"1912-01-08"),"");
 });
 test("P0: native edits respect fresh canonical values, baseline ownership and bounds",()=>{
  const loaded=boundForm();

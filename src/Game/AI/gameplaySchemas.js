@@ -1422,21 +1422,7 @@ const withScriptedBeatProperty = (event) => ({
   ...event,
   properties: { ...event.properties, [SCRIPTED_BEAT_FIELD]: SCRIPTED_BEAT_SCHEMA },
 });
-const fiscalOutcomeSchema={
-  type:"object",description:"Realized result of one approved fiscal Action cited in actionIds.",
-  properties:{actionId:{type:"string"},deltaMinor:{type:"string"},effectiveDate:{type:"string"}},
-  required:["actionId","deltaMinor","effectiveDate"],additionalProperties:false,
-};
-export const ordinaryFiscalEffectSchema={
-  type:"object",description:"Realized domestic fiscal effect from an ordinary Action or non-sovereign consequence, not reviewed fiscalOutcome.",
-  properties:{actionId:{type:"string",description:"Exact ordinary Action ID or empty for a non-sovereign consequence."},policyEventId:{type:"string",description:"Prior accepted policy event ID for delegated-routine follow-through only."},policyBasis:{type:"string",description:"Exact excerpt of that prior policy mandate; required together with policyEventId."},effectiveDate:{type:"string"},revenueDeltaMinor:{type:"string"},ordinaryExpenditureDeltaMinor:{type:"string"},cashDeltaMinor:{type:"string"},basis:{type:"string"}},
-  required:["actionId","effectiveDate","revenueDeltaMinor","ordinaryExpenditureDeltaMinor","cashDeltaMinor","basis"],additionalProperties:false,
-};
-const fiscalClaimSchema={type:"object",description:"A realized quantified fiscal assertion requiring a structured effect; not a forecast or authorization.",
- properties:{lane:{type:"string",enum:["rates","cash"]},basis:{type:"string"}},required:["lane","basis"],additionalProperties:false};
-const jumpAnswerEventSchema = withScriptedBeatProperty({
-  ...eventSchema,properties:{...eventSchema.properties,fiscalOutcome:fiscalOutcomeSchema,fiscalEffect:ordinaryFiscalEffectSchema,fiscalClaim:fiscalClaimSchema,fiscalEffectIncomplete:{type:"boolean"}},
-});
+const jumpAnswerEventSchema = withScriptedBeatProperty(eventSchema);
 
 const interactiveSchema = {
   type: "object",
@@ -2153,7 +2139,6 @@ export const DESCRIPTION_TO_ACTION_SCHEMA = {
     kind: textSchema('Command kind: "action" unless the player explicitly asked to open a diplomatic chat.'),
     invitees: stringArraySchema("Exact polity names invited to a chat; empty for a normal action."),
     chatStarter: textSchema("Opening message for a chat; empty for a normal action."),
-    fiscalIntent:{type:"object",description:"Optional explicitly fiscal draft for player review, only where authorized.",properties:{metric:{type:"string",enum:["revenueMinor","ordinaryExpenditureMinor","cashDeltaMinor"]},maxDeltaMinor:{type:"string",description:"Signed exact modeled USD-2026 cents, recurring per 30 days or one-off cash."}},required:["metric","maxDeltaMinor"],additionalProperties:false},
   },
   required: ["title", "text", "kind"],
   additionalProperties: false,
@@ -4066,20 +4051,6 @@ export const withEventActors = (tool, sent = true) => {
   };
 };
 
-// Fiscal results are needed only by skips carrying a reviewed fiscal Action.
-export const withFiscalActionOutcomes = (tool, enabled = false) => {
-  const events=tool?.schema?.properties?.events,event=events?.items;
-  if(!enabled||!tool?.schema?.properties?.stopDate||!event?.properties?.impacts||event.properties.fiscalOutcome)return tool;
-  return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
-    events:{...events,items:{...event,properties:{...event.properties,fiscalOutcome:fiscalOutcomeSchema}}}}}};
-};
-
-export const withOrdinaryFiscalEffects=(tool,enabled=false)=>{
-  const events=tool?.schema?.properties?.events,event=events?.items;
-  if(!enabled||!tool?.schema?.properties?.stopDate||!event?.properties?.impacts||event.properties.fiscalEffect)return tool;
-  return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
-    events:{...events,items:{...event,properties:{...event.properties,fiscalEffect:ordinaryFiscalEffectSchema,fiscalClaim:fiscalClaimSchema}}}}}};
-};
 
 export const INTELLIGENCE_RATING_FIELD = "intelligenceService";
 export const withIntelligenceRating = (tool) => {
@@ -4847,7 +4818,7 @@ const looksLikeStatsUpdateSchema = (schema) => Boolean(
 
 // The native-bound layout exposes only its selected canonical scalar owners.
 // The four backend stocks/ratios retain the existing backend transport; derived
-// readings (GDP per capita, military power, treasury) never become writable.
+// readings (GDP per capita, military power) never become writable.
 const customTurnTask = taskKey => taskKey === "jumpForward" || taskKey === "autoJumpForward";
 const customTurnNativeProperties = rows => {
   const keys = new Set(rows.map(row => nativeStatOwnerMetric(row.nativeMetric)));
@@ -5906,26 +5877,7 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   delete candidate.clear_actions;
   delete candidate.actionsResolved;
 
-  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(entry=>{
-    const event=normalizeEventShape(entry);
-    if(!isPlainRecord(event))return event;
-    // Keep an unambiguous misplaced fiscal assertion visible to native review.
-    // Contradictory or structurally unreadable submissions authorize nothing.
-    for(const [key,schema] of [["fiscalEffect",ordinaryFiscalEffectSchema],["fiscalClaim",fiscalClaimSchema]]){
-      if(isPlainRecord(event.impacts)&&Object.hasOwn(event.impacts,key)){
-        const {[key]:nested,...rest}=event.impacts;
-        event.impacts=rest;
-        if(!Object.hasOwn(event,key))event[key]=nested;
-        else if(JSON.stringify(event[key])!==JSON.stringify(nested)){
-          delete event[key];event.fiscalEffectIncomplete=true;
-        }
-      }
-      if(Object.hasOwn(event,key)&&validateAgainstSchema(schema,event[key],key)){
-        delete event[key];event.fiscalEffectIncomplete=true;
-      }
-    }
-    return event;
-  });
+  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(entry => normalizeEventShape(entry));
   // A custom reading belongs to the same polity change, not a second owner.
   // Move an unambiguous misplaced object only; conflicting or malformed
   // envelopes remain visible to the existing schema and native validators.

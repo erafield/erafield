@@ -252,13 +252,12 @@ test("a receipt's actual native stock percentage is derived from accepted readin
 });
 
 
-test("paid partial yields bank subprecision fractions without a second Treasury debit",()=>{
+test("paid partial yields bank subprecision fractions without double counting",()=>{
  const p=plan([],{ongoing:true,monthlyCost:30,yields:[stat("fine",.0001)]});
  const accepted=intake(p);
  const w=restore({...accepted,projects:[{...accepted.projects[0],established:true,progress:100}],
-   nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",
-     accounts:[{owner,cashAsOfDate:start,liquidCashMinor:0,source:{kind:"scenario",id:"synthetic:custom-precision"},
-       monthlyCashFlows:{revenueMinor:1500,ordinaryExpenditureMinor:0}}],settlement:{version:1,receipts:[]}}});
+ });
+ w.projects[0].plan.monthlyCeilingMinor=1500;
  const first=step(w,start,"2026-01-31");
  assert.equal(first.world.countryStats[owner].customStats.fine,1);
  assert.equal(first.world.projects[0].yieldSettlement.carry[0].amount,.00005);
@@ -267,7 +266,6 @@ test("paid partial yields bank subprecision fractions without a second Treasury 
  assert.equal(next.world.countryStats[owner].customStats.fine,1.0001);
  assert.deepEqual(next.world.projects[0].yieldSettlement.carry,[]);
  assert.equal(next.world.projects[0].spent,30);
- assert.equal(next.world.nationalTreasury.settlement.receipts.reduce((n,x)=>n+Number(x.ordinaryProjectMinor),0),3000);
  assert.equal(next.world.projects[0].benefitReceipts.yields[1].rows[0].pending,false);
 });
 

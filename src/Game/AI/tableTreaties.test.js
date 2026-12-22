@@ -6,7 +6,6 @@ import { applyChatActionBatch } from "./chatActions.js";
 import { normalizeGameplayPayload } from "./gameplaySchemas.js";
 import { tableTreatiesWorld as writer } from "./tableTreaties.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
-import { fiscalCashBalances } from "../../runtime/nationalTreasurySettlement.js";
 const date="1912-02-04",round=6,governments=["Greece","Bulgaria","Serbia","Montenegro","France","Germany"];
 const treaty={type:"mutual_defense",title:"Balkan Convention",parties:governments.slice(0,4),terms:"Mutual defence",effects:{onSign:[{type:"reputation",party:"Greece",change:5}]}};
 const base=()=>normalizeWorldState({customRegions:true,regionOwnershipOverrides:Object.fromEntries([...governments,"Italy"].map((p,i)=>["r"+i,p])),agreements:[],internationalReputation:{Greece:50,France:50}});
@@ -84,22 +83,16 @@ test("N039: actual group-chat caller passes the native outcome and exposes treat
  assert.match(src,/combinedRejected = \[\.\.\.outcome\.rejected, \.\.\.formalRejected, \.\.\.lifecycleRejected, \.\.\.treatyRejected\]/);
 });
 
-test("N039: signing a funded agreement once cannot repeat cash settlement through a table retry",()=>{
+test("signed aid adjusts public debt only once across a table retry",()=>{
  const world=normalizeWorldState({customRegions:true,regionOwnershipOverrides:{a:"France",b:"Germany"},
   agreements:[],countryStats:{France:{economy:{gdp:3650000,publicDebt:40}},Germany:{economy:{gdp:10000,publicDebt:50}}},
-  nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",accounts:[
-  {owner:"France",cashAsOfDate:date,liquidCashMinor:15000,source:{kind:"scenario",id:"France"},monthlyCashFlows:{revenueMinor:0,ordinaryExpenditureMinor:0}},
-  {owner:"Germany",cashAsOfDate:date,liquidCashMinor:0,source:{kind:"scenario",id:"Germany"},monthlyCashFlows:{revenueMinor:0,ordinaryExpenditureMinor:0}}
-  ],settlement:{version:1,receipts:[]}}});
+ });
  const aid={type:"trade_economic",title:"Aid pact",parties:["France","Germany"],terms:"Aid",effects:{onSign:[{type:"payment",from:"France",to:"Germany",amount:100}]}};
  const first=run(world,[aid]).next;
- const receipts=first.nationalTreasury.settlement.agreementBoundaries;
- assert.equal(receipts.length,1);
- assert.equal(fiscalCashBalances(first.nationalTreasury).find(a=>a.owner==="France").liquidCashMinor,5000);
- assert.equal(fiscalCashBalances(first.nationalTreasury).find(a=>a.owner==="Germany").liquidCashMinor,10000);
+ assert.equal(first.countryStats.Germany.economy.publicDebt,49);
  const saved=normalizeWorldState(JSON.parse(JSON.stringify(first)));
  assert.equal(run(saved,[{...aid,title:"Aid renamed",parties:["Germany","France"]}]).next,null);
- assert.equal(saved.nationalTreasury.settlement.agreementBoundaries.length,1);
+ assert.equal(saved.countryStats.Germany.economy.publicDebt,49);
  const ended={...saved,agreements:saved.agreements.map(a=>({...a,status:"ended",endApplied:true}))};
  assert.equal(run(ended,[aid]).next,null);
 });

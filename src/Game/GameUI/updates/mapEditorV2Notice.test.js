@@ -29,7 +29,7 @@ test("a returning beta player sees Map Editor V2 at login, but a previous dismis
   const newerId = "2026-11-interactive-event-history";
   const latestId = "2026-11-orbital-beams";
   assert.deepEqual(due.map(entry=>entry.id),[latestId,newerId,UPDATE_ID,"2026-11-project-currency-clarity"]);
-  assert.deepEqual(noticePages(due).slice(0,7).map(page=>page.update.id),[...Array(4).fill(newerId),...Array(3).fill(UPDATE_ID)],"both staged major notices appear before the minor upstream notices");
+  assert.deepEqual(noticePages(due).slice(0,7).map(page=>page.update.id),[...Array(3).fill(newerId),...Array(3).fill(UPDATE_ID),latestId],"both staged major notices appear before the minor upstream notices");
   assert.deepEqual(pendingUpdates({updates,seen:UPDATE_ID,keeps:true}).map(entry=>entry.id),[latestId,newerId]);
   assert.deepEqual(pendingUpdates({updates,seen:newerId,keeps:true}).map(entry=>entry.id),[latestId]);
   assert.deepEqual(pendingUpdates({updates,seen:latestId,keeps:true}),[]);
@@ -51,9 +51,10 @@ test("integrated Beta notice covers every campaign and authoring workstream",()=
   assert.equal(UPDATES.filter(item=>item.id===id).length,1);
   assert.equal(entry.kind,"major");
   assert.equal(entry.channel,"beta");
-  assert.deepEqual(entry.banners.map(b=>b.scene),["history","speech","finance","scenario"]);
+  assert.deepEqual(entry.banners.map(b=>b.scene),["history","speech","scenario"]);
   assert.ok(entry.banners.every(b=>b.theme==="campaignRecords"&&b.lead&&b.sections.length>=2));
   const lines=[...entry.banners,...UPDATES.find(item=>item.id===UPDATE_ID).banners].flatMap(b=>b.sections.flatMap(s=>s.items)).join("\n");
-  for(const phrase of ["Campaign Lore","Markdown or JSON","interactive scene transcripts","domestic minister","Rostra","disbursements","arrears","human-controlled","capital relocations","256 Day-one facts","diplomatic scores and descriptions","selected interface theme","simulation rules","polity names","non-interactable territory","Discord Rich Presence","Scissors","Z1 to Z24","OpenStreetMap","Hand to pan","undo or redo the whole paste"])assert.ok(lines.includes(phrase),phrase);
+  for(const phrase of ["Campaign Lore","Markdown or JSON","interactive scene transcripts","domestic minister","Rostra","human-controlled","capital relocations","256 Day-one facts","diplomatic scores and descriptions","selected interface theme","simulation rules","polity names","non-interactable territory","Discord Rich Presence","Scissors","Z1 to Z24","OpenStreetMap","Hand to pan","undo or redo the whole paste"])assert.ok(lines.includes(phrase),phrase);
+  assert.doesNotMatch(lines,/disbursements|earmark finite cash/i);
   assert.equal(previewedUpdates("?updateNotice="+id)[0].id,id);
 });

@@ -155,34 +155,6 @@ test("identical geography labels with disjoint region identities remain separate
  assert.equal(next.countryStats[B].continuity.territorialFingerprint,now.fingerprint);
  assert.equal(next.countryStats[B].continuity.progressionBlocked,false);
 });
-test("native financial principal and residual debt stay with their borrower across cessions",async()=>{
- const {bookProjectFinance,financeReviewStamp,financeSourceText}=await import("./projectFinanceWorld.js");
- const {normalizeProjectPlan}=await import("./projectEngine.js");
- const w=await fixture();
- w.projects=[{id:"rail",name:"Railway",ownerCode:A,status:"stalled",stallReason:"funds",funding:"low",progress:0,spent:0,
-  plan:normalizeProjectPlan({durationDays:365,monthlyCost:4500000})}];
- const g={country:A,gameDate:date,round:1},e={id:"loan",title:"Loan agreed",date,description:"A loan is authorized.",playerRelated:true,agency:{principal:A}};
- const source={sourceId:e.id,expectedSource:financeSourceText(e),confirmed:true};
- const book=(world,command)=>bookProjectFinance({world,game:g,events:[e],command,expected:financeReviewStamp(world,g)});
- const signed=book(w,{type:"authorize",...source,projectIds:["rail"],lenderId:B,currency:"test",minorDigits:2,
-  originalLimitMinor:200000000,limitMinor:200000000,equivalenceBasis:"Synthetic approved source",annualRateBps:400,maturity:end});
- const funded=book(signed,{type:"draw",...source,facilityId:signed.projectFinance.receipts[0].facilityId,projectId:"rail",
-  supplierId:"Supplier A",originalMinor:100000000,amountMinor:100000000,debtTreatment:"alreadyIncluded"});
- const next=advance(funded,[event([transfer("a2",B)])]);
- assert.deepEqual(next.projectFinance,funded.projectFinance);
- assert.deepEqual(next.projectFinanceDebt,funded.projectFinanceDebt);
- assert.deepEqual(next.projects,normalizeWorldState(funded).projects);
- assert.equal(next.countryStats[A].economy.publicDebt,(Number(funded.projectFinanceDebt[0].otherMinor)+100000000)/next.countryStats[A].economy.gdp);
- await checkScope(next,A);await checkScope(next,B);
- const split=advance(funded,[event([transfer("a3",B)])]);
- assert.deepEqual(split.projectFinance,funded.projectFinance);
- assert.deepEqual(split.projectFinanceDebt,funded.projectFinanceDebt);
- assert.deepEqual(split.projects,normalizeWorldState(funded).projects);
- assert.equal(split.countryStats[A].economy.publicDebt,(Number(funded.projectFinanceDebt[0].otherMinor)+100000000)/split.countryStats[A].economy.gdp);
- assert.deepEqual(split.nativeStatsUnallocatedComponents[0].component,row(funded,A,"a3"));
- assert.equal(split.countryStats[A].continuity.progressionBlocked,false);
-});
-
 test("unvalued legal gains preserve and grow the assessed economy, recording missing coverage rather than zero values",async()=>{
  const w=await fixture();delete w.countryStats[A];w.countryStats[B].economy.gdpGrowth=5;
  const baseline=structuredClone(w.countryStats[B]),t=advance(w,[event([transfer("a2",B)])]);

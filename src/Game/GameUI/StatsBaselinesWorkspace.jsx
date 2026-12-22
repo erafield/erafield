@@ -3,7 +3,7 @@ import DisclosureChevron from "./DisclosureChevron.jsx";
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {collectActiveScenarioPolityKeys} from "../../runtime/scenarioPolities.js";
 import {validateStartingStatBaselines,assertScenarioBaselineDefinition,seedScenarioStatBaselines} from "../../runtime/scenarioStatBaselines.js";
-import {normalizeStatSheetDefinition,readCompositionValue,compositionCategories,defaultStatsLayout,statsSectionLimit,STATS_FINANCE_WIDGET} from "../../runtime/statIndexDefinitions.js";
+import {normalizeStatSheetDefinition,readCompositionValue,compositionCategories,defaultStatsLayout,statsSectionLimit} from "../../runtime/statIndexDefinitions.js";
 import {buildPolityIdentityIndex} from "../../runtime/polityIdentity.js";
 import {resolvePolityFlag} from "../../runtime/polityFlags.js";
 import {bundledFlagUrl} from "../../runtime/countryFlags.js";
@@ -60,7 +60,6 @@ function BaselinePreview({world,value,definition,polity}){
   const rows=d.sections.flatMap(s=>s.stats),metrics=new Map(rows.map(r=>[r.key,r]));
   return <div className="oh-bl-dashboard"><div className="oh-asc-artboard" style={{width:"100%"}}><div className="oh-asc-artboard-header"><span>{uiString("Preview dashboard")}</span><span>{uiString("Starting statistics")}</span></div><div className="oh-asc-artboard-content">
    {d.sections.filter(s=>layout.widgets.some(w=>w.sectionKey===s.key)).map(s=><section className="oh-asc-group" key={s.key}><div className="oh-asc-group-label">{s.icon} {s.label}</div><StatsWidgetGrid section={s} widgets={layout.widgets} maxPerRow={statsSectionLimit(layout,s.key)} renderWidget={w=>{
-    if(w.system===STATS_FINANCE_WIDGET)return <div className="oh-swg-reading"><div className="oh-swg-label">{uiString("National Treasury")}</div><div className="oh-swg-note">{uiString("Not assessed")}</div></div>;
     if(w.system)return <StatsSystemWidgetPreview system={w.system}/>;
     const stat=metrics.get(w.metricKey);if(!stat)return null;
     const v=!stat.nativeMetric&&stat.key==="intelligenceService"&&stat.kind==="index"&&intelligence!==undefined

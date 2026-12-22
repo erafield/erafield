@@ -122,29 +122,20 @@ test("existing financial state and private project knowledge are not rewritten d
 test("an explicitly pinned project remains financed by its own government after switching",()=>{
   const date="2026-01-01";
   const input=fixture();
-  const accounts=[A,B].map((owner,index)=>({
-    owner,cashAsOfDate:date,liquidCashMinor:(index+1)*1000000000,
-    source:{kind:"scenario",id:"fixture:"+owner},
-    monthlyCashFlows:{revenueMinor:10000000,ordinaryExpenditureMinor:1000000},
-  }));
   const world=normalizeWorldState({
     ...input.world,
     countryStats:{
       [A]:{population:{total:1800000},economy:{gdp:50000000000,publicDebt:40,budgetBalance:0},stability:50},
       [B]:{population:{total:650000},economy:{gdp:90000000000,publicDebt:20,budgetBalance:0},stability:50},
     },
-    nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",accounts,settlement:{version:1,receipts:[]}},
   });
   const pinned=pinLegacyActorOwnership({...input,world}).world;
   const advance=host=>advanceProjectsInWorld({baseWorld:pinned,world:pinned,host,fromDate:date,toDate:"2026-01-15",round:2}).world;
   const a=advance(A), b=advance(B);
   assert.deepEqual(a.projects,b.projects);
-  assert.deepEqual(a.nationalTreasury,b.nationalTreasury);
   assert.ok(b.projects[0].progress>0);
-  assert.ok(b.nationalTreasury.settlement.receipts.find(row=>row.owner===A).ordinaryProjectMinor>0);
-  const own=a.nationalTreasury.settlement.receipts.find(row=>row.owner===A);
-  const foreign=b.nationalTreasury.settlement.receipts.find(row=>row.owner===B);
-  assert.ok(own.ordinaryProjectMinor>foreign.ordinaryProjectMinor);
+  assert.equal(b.projects[0].ownerCode,A);
+  assert.ok(b.projects[0].spent>0);
   const refused=applyProjectOpsToWorld({world:pinned,playerCountry:B,actor:"player",date,ops:[{op:"update",id:"defence",funding:"high"}]});
   assert.equal(refused.world.projects[0].funding,pinned.projects[0].funding);
   assert.ok(refused.refusedProjectIds.includes("defence"));

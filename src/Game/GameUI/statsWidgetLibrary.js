@@ -1,11 +1,10 @@
 /*! Open Historia - presentation catalog and atomic additions to the shared draft. */
-import { STATS_SYSTEM_WIDGET,STATS_FINANCE_WIDGET,statsSystemWidgetSpec,addStatsSystemWidget,addStatsWidget,MAX_CUSTOM_STATS,MAX_STATS_PER_SECTION,MAX_STATS_WIDGETS,illustrativeComposition,compositionDenominatorStat } from "../../runtime/statIndexDefinitions.js";
+import { STATS_SYSTEM_WIDGET,statsSystemWidgetSpec,addStatsSystemWidget,addStatsWidget,MAX_CUSTOM_STATS,MAX_STATS_PER_SECTION,MAX_STATS_WIDGETS,illustrativeComposition,compositionDenominatorStat } from "../../runtime/statIndexDefinitions.js";
 import { builtInStatsReadings,nativeReadingName } from "./builtInStatsReadings.js";
 import { addBuiltInStatsMetric } from "./advancedStatsDraft.js";
 
 const systemInfo=Object.freeze({
   [STATS_SYSTEM_WIDGET]:Object.freeze({label:"What changed?",description:"Shows recent accepted assessments and event effects for your own country."}),
-  [STATS_FINANCE_WIDGET]:Object.freeze({label:"Finances",description:"Private Treasury balance, recurring fiscal rates and the latest modeled fiscal result."}),
 });
 export const systemWidgetInfo=id=>typeof id==="string"&&Object.hasOwn(systemInfo,id)?systemInfo[id]:null;
 export function widgetLibraryEntries(sections,layout){

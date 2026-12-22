@@ -9,15 +9,13 @@ export const widgetsOverlap = (a,b) => a.sectionKey === b.sectionKey && a.x < b.
 
 export const STATS_HISTORY_APPEARANCES=Object.freeze(["delta","sparkline","bars","line"]);
 export const STATS_SYSTEM_WIDGET="assessmentHistory";
-export const STATS_FINANCE_WIDGET="finances";
 export const STATS_SYSTEM_WIDGETS=Object.freeze({
   [STATS_SYSTEM_WIDGET]:Object.freeze({appearance:"history",minW:6,minH:1,w:12,h:2}),
-  [STATS_FINANCE_WIDGET]:Object.freeze({appearance:"finances",minW:6,minH:3,w:12,h:3}),
 });
 export const statsSystemWidgetSpec=system=>typeof system==="string"&&Object.hasOwn(STATS_SYSTEM_WIDGETS,system)?STATS_SYSTEM_WIDGETS[system]:null;
 export function statsWidgetAppearances(metric) {
   if(metric?.kind==="composition")return ["donut","pie","stacked","table"];
-  if(!metric||metric.nativeMetric==="treasuryCash")return ["number"];
+  if(!metric)return ["number"];
   const bounded=metric.kind==="index"||(Number.isFinite(metric.minimum)&&Number.isFinite(metric.maximum)&&metric.minimum<metric.maximum);
   return ["number",...(["intelligenceService","militaryPower","militaryReadiness"].includes(metric.nativeMetric)?[]:STATS_HISTORY_APPEARANCES),...(bounded?["meter","gauge"]:[])];
 }
@@ -109,12 +107,10 @@ export function defaultStatsLayout(sections) {
   const widgets=[];
   let n=0;
   for(const section of sections) for(const metric of section.stats) {
-    // Visual preset only: prominent output and cash readings never infer ownership.
     const output=section.stats.length>2 && (metric.nativeMetric==="gdp" || metric.key==="gdp") && metric.kind==="currency";
-    const cash=metric.nativeMetric==="treasuryCash";
     const composition=metric.kind==="composition";
-      const w=section.stats.length===1?12:output?8:section.stats.length===2||cash||composition?6:4;
-    widgets.push({id:"widget"+(++n),metricKey:metric.key,sectionKey:section.key,...firstStatsWidgetSlot(widgets,section.key,w,composition?3:output||cash?2:1),appearance:metric.kind==="composition"?"donut":metric.kind==="index"?"meter":"number"});
+      const w=section.stats.length===1?12:output?8:section.stats.length===2||composition?6:4;
+    widgets.push({id:"widget"+(++n),metricKey:metric.key,sectionKey:section.key,...firstStatsWidgetSlot(widgets,section.key,w,composition?3:output?2:1),appearance:metric.kind==="composition"?"donut":metric.kind==="index"?"meter":"number"});
   }
   return validateStatsLayout({version:1,widgets},sections);
 }

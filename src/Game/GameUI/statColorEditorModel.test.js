@@ -80,7 +80,7 @@ test("colour style snapshots copy only display metadata and preserve exact thres
  assert.deepEqual(statColorStylePatch(target,style).colorBands,{mode:"value",thresholds:[10,20.123456789],colors:["#34d399","#eab308","#ef4444"]});
  assert.deepEqual({...target,...statColorStylePatch(target,style)},{...target,color:"#34d399",colorBands:style.colorBands});
  assert.equal(statColorStylePatch({...target,kind:"number"},style),null);
- assert.equal(statColorStylePatch({...target,kind:"currency",nativeMetric:"treasuryCash"},style),null);
+ assert.equal(statColorStylePatch({...target,kind:"composition"},style),null);
 });
 test("fixed style clears conditional bands; unsupported or malformed styles cannot paste",()=>{
  const fixed=copyStatColorStyle({kind:"index",label:"Fixed",color:"#112233"});
@@ -90,5 +90,5 @@ test("fixed style clears conditional bands; unsupported or malformed styles cann
  assert.equal(statColorStylePatch(target,change),null);
  assert.equal(statColorStylePatch(target,{...fixed,color:"invalid"}),null);
  assert.equal(copyStatColorStyle({kind:"composition"}),null);
- assert.equal(copyStatColorStyle({kind:"currency",nativeMetric:"treasuryCash"}),null);
+ assert.equal(copyStatColorStyle({kind:"composition"}),null);
 });

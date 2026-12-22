@@ -1,7 +1,7 @@
 // Transport only: retain addressed terminal submissions from one provider
 // response. Never combine competing event mutations or choose a winner.
 export const TIMELINE_CONSEQUENCE_TOOL_NAME = "submit_timeline_consequences";
-export const TIMELINE_CONSEQUENCE_LIMITS = Object.freeze({eventRepairs:8,electionRepairs:12,bindings:8,strategyRepairs:3,fiscalRepairs:3});
+export const TIMELINE_CONSEQUENCE_LIMITS = Object.freeze({eventRepairs:8,electionRepairs:12,bindings:8,strategyRepairs:3});
 const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const keys = Object.keys(TIMELINE_CONSEQUENCE_LIMITS);
 const failure = transportError => ({transportError});
@@ -28,7 +28,7 @@ export const collectTimelineConsequenceToolCalls = (calls,tool) => {
       // The optional review must not poison an otherwise well-formed native
       // correction. Refuse its entire family (including later fragments);
       // null is a refusal marker, not a valid strategy submission.
-      if(["strategyRepairs","fiscalRepairs"].includes(key)&&(invalid||merged[key]===null||!tool.schema?.properties?.[key])){
+      if(key==="strategyRepairs"&&(invalid||merged[key]===null||!tool.schema?.properties?.[key])){
         merged[key]=null;continue;
       }
       if(invalid)return failure("Consequence submission exceeds the "+key+" limit.");

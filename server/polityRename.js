@@ -260,7 +260,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("transports", renameInTransports(world?.transports, fromKey, to, samePolityName));
   put("relations", mapRows(world?.relations, (relation) => ({ ...relation, a: one(relation.a), b: one(relation.b) })));
   // Current payment clauses follow their actual polity. Do not rewrite
-  // historical Treasury occurrence labels, group tokens or the breach
+  // historical occurrence labels, group tokens or the breach
   // placeholder. Preserve the list ordinal used by native clause identity.
   const renamePaymentEffects=effects=>{
     if(!isRecord(effects))return effects;
@@ -281,24 +281,6 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("storylines", mapRows(world?.storylines, (storyline) => ({ ...storyline, participants: mapList(storyline.participants, fromKey, to) })));
   put("puppets", mapRows(world?.puppets, (row) => renamePuppetRow(row, fromKey, to)));
   put("projects", mapRows(world?.projects, (project) => ({ ...project, ownerCode: one(project.ownerCode) })));
-  // Preserve every receipt identity and amount. Only the canonical current
-  // party tokens follow a polity rename; historical source events stay intact.
-  if (world?.projectFinance && typeof world.projectFinance === "object") {
-    const receipts = mapRows(world.projectFinance.receipts, (receipt) => (
-      receipt?.type === "authorize"
-        ? {
-          ...receipt,
-          borrower: one(receipt.borrower),
-          lenderId: receipt.lenderKind === "polity" ? one(receipt.lenderId) : receipt.lenderId,
-        }
-        : receipt
-    ));
-    put("projectFinance", {
-      ...world.projectFinance,
-      ...(receipts !== undefined ? { receipts } : {}),
-    });
-  }
-  put("projectFinanceDebt", mapRows(world?.projectFinanceDebt, (row) => ({ ...row, owner: one(row.owner) })));
   // The fortified lines it holds (runtime/warGeography.js): a wall keeps its owner.
   put("fortifications", mapRows(world?.fortifications, (line) => ({ ...line, owner: one(line.owner) })));
   // The scenario's own unit types it may field (runtime/unitTypes.js).
@@ -387,9 +369,6 @@ export const renamePolityInActions = (actions, from, to) =>
   mapRows(actions, (action) => ({
     ...action,
     ...(action.ownerCode !== undefined ? { ownerCode: mapName(action.ownerCode, from, to) } : {}),
-    ...(isRecord(action.fiscalApproval) && samePolityName(action.fiscalApproval.owner, from)
-      ? { fiscalApproval: { ...action.fiscalApproval, owner: to } }
-      : {}),
     participants: mapList(action.participants, from, to),
     invitees: mapList(action.invitees, from, to),
   }));

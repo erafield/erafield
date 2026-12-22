@@ -114,14 +114,12 @@ export const countryStatPatchFromForm = ({ form = {}, changed = new Set(), polit
 // The scenario definition is a presentation contract: independently authored
 // rows own customStats; native-bound rows display and edit the existing owner.
 // Context-owned capabilities have a separate, validated editor above this form.
-// Calculated readings and fiscal ledger cash are never independent stat writes.
 export const countryNativeStatEditBlocker = (stat, sheet) => {
     if (!stat?.nativeMetric) return "";
     const native = NATIONAL_NATIVE_METRICS[stat.nativeMetric];
     if (!native) return "Invalid native statistic binding.";
     if (resolveNationalStatReading(stat, sheet).status === "review-required")
         return "Review the conflicting statistic source in Statistics before editing this reading.";
-    if (stat.nativeMetric === "treasuryCash") return "Treasury cash is owned by the financial ledger. A native cash adjustment is required.";
     if (native.presentationOnly || native.ownerMetric || stat.nativeMetric === "gdpPerCapita")
         return "Calculated or separately owned native reading; not independently editable here.";
     if (["gdp", "totalPopulation"].includes(stat.nativeMetric) && sheet?.territorialScope !== "nonterritorial" &&
@@ -130,26 +128,15 @@ export const countryNativeStatEditBlocker = (stat, sheet) => {
     return "";
 };
 
-// Use exact minor-unit text for the private Treasury display; never coerce a
-// potentially large ledger amount through a floating-point Number.
-export const countryEditorTreasuryText = (view, date) => {
-    if (!["opening", "settled"].includes(view?.status) || view.asOfDate !== date) return "";
-    const minor = view.liquidCashMinor;
-    if (!(typeof minor === "number" && Number.isSafeInteger(minor) && minor >= 0) &&
-        !(typeof minor === "string" && /^(?:0|[1-9][0-9]{0,29})$/.test(minor))) return "";
-    const exact = BigInt(minor);
-    return String(exact / 100n) + "." + String(exact % 100n).padStart(2, "0");
-};
 
 export const compositionEditorKey=(metric,category)=>"composition:"+metric+":"+category;
 export const countryCustomStatFormFromSheet = ({
-    sheet = null, definition = null, liveIntelligence = null, treasuryCash = "",
+    sheet = null, definition = null, liveIntelligence = null,
 } = {}) => {
     if (!definition?.custom) return {};
     return Object.fromEntries(flattenStatSheetRows(definition).flatMap(stat => {
         const { key, kind, composition, nativeMetric } = stat;
         if(["intelligenceService","militaryPower","militaryReadiness"].includes(nativeMetric))return [];
-        if (nativeMetric === "treasuryCash") return [[key, treasuryCash]];
         if (nativeMetric) {
             const reading = resolveNationalStatReading(stat, sheet);
             return [[key, reading.status === "ready" ? String(reading.value) : ""]];

@@ -178,7 +178,7 @@ const numericPaths = sheet => [
   ...["indices", "customStats"].flatMap(root => Object.keys(sheet?.[root] ?? {}).sort().filter(key => STAT_INDEX_KEY_PATTERN.test(key)).map(key => root + "." + key)),
 ];
 
-// Both persistence seams call this AFTER the native/finance-aware merge.
+// Both persistence seams call this AFTER the native merge.
 // Actual values, not proposed numbers, are recorded. GDP/capita is derived
 // and has no independent receipt; this is not a universal mutation journal.
 // An empty numeric patch or equal reading creates no synthetic causal entry.

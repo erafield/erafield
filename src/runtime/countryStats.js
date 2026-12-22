@@ -4,7 +4,7 @@ import { normalizeCapitalMap, mergeCapitalMap } from "./capitalSeats.js";
 import { astronomicalYear, compareGameDates, isGameDate, parseGameDate } from "./gameDates.js";
 import { STATS_BACKEND_FIELD, statsBackendPatch } from "./statsBackend.js";
 import { normalizeMilitaryStats } from "./militaryStats.js";
-import { NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
+import { migrateRetiredStats, NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, CUSTOM_NATIVE_OPTIONAL_METRIC_KEYS, DEFAULT_STAT_INDEX_KEYS, DEFAULT_STAT_INDEX_ROWS, MAX_STAT_INDICES, STAT_INDEX_KEY_PATTERN } from "./statIndexDefinitions.js";
 import { normalizeStatSourceReconciliations } from "./statsSourceReconciliationRecord.js";
 import { normalizeStatAssessmentReceipts } from "./statAssessmentReceipts.js";
 import { normalizeCustomGrowthAnchors, resetChangedCustomGrowthAnchors } from "./customStatGrowth.js";
@@ -1753,6 +1753,7 @@ const describeStatsTrend = (samples, { limit = 6 } = {}) => {
 export const describeCountryStatsForAdvisor = (value, { name = "", definition = null, intelligence = null, militaryPower = undefined, militaryReadiness = null, history = null, displayCurrency = "USD" } = {}) => {
   const sheet = finalizeCountryStatSheet(value);
   if (!sheet || typeof sheet !== "object") return "";
+  if (definition?.custom) definition = migrateRetiredStats(definition);
   const lines = [];
   const identity = [
     sheet.government ? `government ${sheet.government}` : "",
@@ -1772,7 +1773,6 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
       const rows = (section.stats || [])
         .map((stat) => {
           const resolved=resolveNationalStatReading(stat,sheet,{intelligence,militaryPower,militaryReadiness});
-          if(resolved.status==="context-required")return stat.label+" (see own-government financial context, if available)";
           if(resolved.status!=="ready")return stat.label+" ("+(resolved.status==="review-required"?"source review required; do not quote a conflicting reading":"not assessed")+")";
           if(stat.kind==="composition"){
             const reading=resolved.value,denominator=resolveCompositionDenominator(stat,allRows,sheet);

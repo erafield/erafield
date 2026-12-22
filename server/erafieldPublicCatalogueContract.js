@@ -1,6 +1,6 @@
 // Public metadata contract shared by the independent native gateway and renderer.
 // No simulated receipts, private account data, delivery URL or capability grant.
-export const PUBLIC_CATALOGUE_PATHS=Object.freeze(["/v1/workshop","/v1/workshop/featured","/v1/workshop/creator","/v1/workshop/cover","/v1/workshop/covers"]);
+export const PUBLIC_CATALOGUE_PATHS=Object.freeze(["/v1/flags","/v1/workshop","/v1/workshop/featured","/v1/workshop/creator","/v1/workshop/cover","/v1/workshop/covers"]);
 export const CATALOGUE_SERVICE_ORIGIN="https://api.erafield.net";
 export const CATALOGUE_WEB_ORIGINS=Object.freeze(["https://erafield.net","https://staging.erafield.net"]);
 export const CATALOGUE_DESKTOP_ORIGIN="http://127.0.0.1:4180";
@@ -39,11 +39,21 @@ function list(items,max,featured=false){
 export function parsePublicCatalogueTarget(raw){
  if(typeof raw!=="string"||raw.length>3900||!raw.startsWith("/")||raw.startsWith("//")||/[^\x21-\x7e]|[\\#]/.test(raw))throw invalid();
  const u=new URL(CATALOGUE_SERVICE_ORIGIN+raw);
- if(u.origin!==CATALOGUE_SERVICE_ORIGIN||u.pathname!==raw.split("?")[0]||!PUBLIC_CATALOGUE_PATHS.includes(u.pathname))throw invalid();
+ if(u.origin!==CATALOGUE_SERVICE_ORIGIN||u.pathname!==raw.split("?")[0]||(!PUBLIC_CATALOGUE_PATHS.includes(u.pathname)&&!isFlagImagePath(u.pathname)))throw invalid();
  const entries=[...u.searchParams],p=Object.fromEntries(entries);
  if(entries.length!==Object.keys(p).length)throw invalid();
  for(const part of u.search.slice(1).split("&"))if(part)decodeURIComponent(part.replace(/\+/g," "));
- if(u.pathname==="/v1/workshop"){
+ if(isFlagImagePath(u.pathname)){
+  if(raw.includes("?"))throw invalid();
+ }else if(u.pathname==="/v1/flags"){
+  if(p.v==="2"){
+   if(p.limit!=="12"||!/^(0|[1-9]\d{0,3})$/.test(p.page)||
+     entries.some(([k,v])=>!["v","page","q","country","ideology","type","classification","government","year","tag","sort","limit"].includes(k)||!text(v,100))||
+     ["ideology","type","government","tag"].some(k=>p[k]&&!tag(p[k]))||
+     (p.year&&!/^[1-9]\d{0,3}$/.test(p.year))||
+     (p.sort&&!["new","popular","downloads","rating"].includes(p.sort)))throw invalid();
+  }else if(p.limit!=="12"||entries.some(([k,v])=>!["q","limit"].includes(k)||!text(v,100)))throw invalid();
+ }else if(u.pathname==="/v1/workshop"){
   if(entries.some(([k,v])=>!["q","sort","category","tag","limit"].includes(k)||!text(v,128,true))||
    (p.sort!==undefined&&!sorts.includes(p.sort))||(p.category!==undefined&&!categories.includes(p.category))||
    (p.tag!==undefined&&!tag(p.tag))||(p.limit!==undefined&&(!/^[1-9][0-9]?$/.test(p.limit)||Number(p.limit)>50)))throw invalid();
@@ -67,6 +77,35 @@ export async function verifyPublicCover(c){
 }
 export function projectPublicCatalogue(value,target){
  if(!value||value.schemaVersion!==1)throw invalid();
+ if(target.path==="/v1/flags"){
+  if(!exact(value,["schemaVersion","items"])||!Array.isArray(value.items)||value.items.length>12)throw invalid();
+  const keys=["flagId","creatorId","creatorUsername","subjectId","subjectKey","subjectName","subjectKind","title","classification","flagType","governmentKey","validFromYear","validToYear","tags","attribution","sourceReference","licenseReference","assetSha256","imageBytes","mediaType","widthPx","heightPx","publishedAt"];
+  const discovery=target.query?.v==="2";
+  if(discovery)keys.push("context","downloads","votes","score");
+  const ids=new Set();
+  for(const item of value.items){
+   if(discovery){
+    if(!item||!int(item.downloads,0)||!int(item.votes,0)||!(item.score===null||typeof item.score==="number"&&item.score>=1&&item.score<=5))throw invalid();
+    const c=item.context;
+    if(c!==null&&(!exact(c,["countries","aliases","ideologies","description","usage"])||
+       !Array.isArray(c.countries)||c.countries.length>6||!c.countries.every(x=>exact(x,["key","name"])&&text(x.key,100)&&text(x.name,80))||
+       !Array.isArray(c.aliases)||c.aliases.length>12||!c.aliases.every(x=>text(x,80))||
+       !Array.isArray(c.ideologies)||c.ideologies.length>8||!c.ideologies.every(tag)||
+       !(c.description===""||text(c.description,600))||!text(c.usage,32)))throw invalid();
+   }
+   if(!exact(item,keys)||!uuid(item.flagId)||ids.has(item.flagId)||!uuid(item.creatorId)||!uuid(item.subjectId)
+    ||!username(item.creatorUsername)||!text(item.title,160)||!text(item.subjectName,256)
+    ||!text(item.attribution,1000)||!text(item.sourceReference,1000)||!text(item.licenseReference,200)
+    ||item.mediaType!=="image/png"||!int(item.widthPx,1,4096)||!int(item.heightPx,1,4096)||!int(item.imageBytes,33,2_000_000)
+    ||typeof item.assetSha256!=="string"||!/^[a-f0-9]{64}$/.test(item.assetSha256)
+    ||!["subjectKey","subjectKind","classification","flagType","publishedAt"].every(k=>text(item[k],256))
+    ||!(item.governmentKey===null||text(item.governmentKey,64))
+    ||![item.validFromYear,item.validToYear].every(y=>y===null||Number.isSafeInteger(y))
+    ||!Array.isArray(item.tags)||item.tags.length>12||!item.tags.every(t=>text(t,32)))throw invalid();
+   ids.add(item.flagId);
+  }
+  return value;
+ }
  if(target.path==="/v1/workshop/covers"){
   if(!exact(value,["schemaVersion","items"])||!Array.isArray(value.items))throw invalid();
   const keys=new Set(target.query.targets.split(",")),seen=new Set();const items=value.items.map(x=>{if(!exact(x,["scenarioId","versionId","cover"])||!validPublicCover(x.cover))throw invalid();const key=x.scenarioId+"."+x.versionId;if(!keys.has(key)||seen.has(key))throw invalid();seen.add(key);return Object.freeze({...x,cover:x.cover===null?null:Object.freeze({...x.cover})});});return Object.freeze({schemaVersion:1,items:Object.freeze(items)});
@@ -102,4 +141,35 @@ export async function readPublicCatalogueResponse(response,url,target){
  if(response.status===503&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="COMMUNITY_UNAVAILABLE")throw Object.assign(Error("COMMUNITY_UNAVAILABLE"),{code:"COMMUNITY_UNAVAILABLE"});
  if(response.status===404&&["/v1/workshop/creator","/v1/workshop/cover"].includes(target.path)&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="SCENARIO_VERSION_NOT_PUBLIC")throw Object.assign(Error("SCENARIO_VERSION_NOT_PUBLIC"),{code:"SCENARIO_VERSION_NOT_PUBLIC"});
  throw invalid();
+}
+
+export function isFlagImagePath(path) {
+ const parts=path.split("/");
+ return parts.length===5&&parts[0]===""&&parts[1]==="v1"&&parts[2]==="flags"&&uuid(parts[3])&&parts[4]==="image";
+}
+export async function readFlagImage(r,url,row=null){
+ if(!r?.body||r.status!==200||r.redirected||(r.url&&r.url!==url)||r.headers.get("content-type")!=="image/png"||
+    r.headers.has("content-encoding")||r.headers.has("set-cookie")||r.headers.get("cache-control")!=="no-store")throw invalid();
+ const reader=r.body.getReader(),chunks=[];
+ let length=0;
+ try{
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   length+=value.byteLength;
+   if(!(value instanceof Uint8Array)||length>2_000_000){void reader.cancel();throw invalid();}
+   chunks.push(value);
+  }
+ }finally{reader.releaseLock();}
+ const bytes=new Uint8Array(length);
+ let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+ if(length<33||![137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82].every((v,i)=>bytes[i]===v))throw invalid();
+ const view=new DataView(bytes.buffer),width=view.getUint32(16),height=view.getUint32(20);
+ if(!int(width,1,4096)||!int(height,1,4096)||width*height>8_000_000)throw invalid();
+ if(row){
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
+  if(row.widthPx!==width||row.heightPx!==height||row.assetSha256!==digest||row.imageBytes!==length)throw invalid();
+ }
+ return bytes;
 }

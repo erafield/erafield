@@ -31,7 +31,7 @@ import {
   GAME_BUNDLE_SCHEMA, ACCEPTED_GAME_BUNDLE_SCHEMAS, GAME_BUNDLE_DATA_KEYS,
   OPTIONAL_GAME_BUNDLE_KEYS, BUILT_IN_SCENARIO_IDS, missingBasemapField, scenarioMusicField, scenarioLanguagesField,
 } from "./models.js";
-import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+import { initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
@@ -1606,7 +1606,7 @@ const createGame = async (body = {}) => {
   // from scenarios must never inherit a former run's fiscal journal.
   if (sourceScenarioSummary) {
     // Match desktop scenario-copy initialization without changing save clones.
-    if (!Object.hasOwn(record.json.game, "round")) record.json.game = {...record.json.game, round: 1};
+    record.json.game = initializeScriptedDates({ round: 1, ...record.json.game }, sourceScenarioSummary.features, body.features);
     assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
     const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
     record.json.world=seedScenarioStatBaselines(record.json.world,sourceTreasuryWorld,statsDefinition??null);

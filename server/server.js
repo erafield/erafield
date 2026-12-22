@@ -101,7 +101,7 @@ import {
   isOfficialReleaseUrl,
   latestOfficialVersion,
 } from "./officialBasemaps.js";
-import { listFlags, createFlag, deleteFlag } from "./flagStore.js";
+import { listFlags, createFlag, renameFlag, deleteFlag } from "./flagStore.js";
 import { HUB_COUNT_KEY, HUB_IMPORTED_KEY, keepHubCountKey, mergeHubImported } from "./hubImported.js";
 import { HUB_CACHE_NAMES_MARKER, renameHubCacheBundles, renameScenarioBundleBytes, writeFileAtomic } from "./scenarioBundleNames.js";
 import {
@@ -2288,6 +2288,16 @@ app.get("/api/flags", (_req, res) => {
 app.post("/api/flags", jsonParser, (req, res) => {
   try {
     res.status(201).json(createFlag(req.body ?? {}));
+  } catch (error) {
+    sendError(res, 400, error);
+  }
+});
+
+app.put("/api/flags/:id/name", jsonParser, (req, res) => {
+  try {
+    const flag = renameFlag(req.params.id, req.body?.name);
+    if (!flag) return res.status(404).json({ error: "Flag not found." });
+    res.json(flag);
   } catch (error) {
     sendError(res, 400, error);
   }

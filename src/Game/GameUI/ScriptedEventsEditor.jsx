@@ -1,6 +1,8 @@
 /*! Open Historia — structured scenario scripted-event authoring © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { invalidScriptedRange } from "../../../server/gameFeatures.js";
+import { gameDateDayNumber } from "../../runtime/gameDates.js";
 import { compileImpactRows } from "../../../server/scriptedImpacts.js";
 import ScriptedImpactsEditor from "./ScriptedImpactsEditor.jsx";
 import { INSTITUTION_MEMBER_STATUSES } from "../../runtime/institutions.js";
@@ -178,9 +180,9 @@ const priorScriptedEvents = (eventsInput, currentIndex) => {
     .map((event, index) => ({ event, index }))
     .filter(({ event, index }) => {
       if (index === currentIndex) return false;
-      const date = clean(event?.date);
+      const date = clean(event?.endDate ?? event?.date);
       if (!currentDate || !date) return index < currentIndex;
-      if (date < currentDate) return true;
+      if (gameDateDayNumber(date) < gameDateDayNumber(currentDate)) return true;
       return date === currentDate && index < currentIndex;
     });
 };
@@ -374,12 +376,7 @@ const ScriptedEventsEditor = ({
   );
 
   const datedEvents = events.map((event, index) => ({ event, index, key: eventKey(event, index) }));
-  const sortedEvents = inline?sortTimelineRows(datedEvents,row=>row.event?.date,sortDirection==="desc"):[...datedEvents].sort((a, b) => {
-    const aDate = clean(a.event?.date);
-    const bDate = clean(b.event?.date);
-    const comparison = aDate.localeCompare(bDate) || a.index - b.index;
-    return sortDirection === "desc" ? -comparison : comparison;
-  });
+  const sortedEvents = sortTimelineRows(datedEvents,row=>row.event?.date,sortDirection==="desc");
   const normalizedQuery = clean(query).toLocaleLowerCase();
   const visibleEvents = sortedEvents.filter(({ event }) => {
     const rules = rulesFromTrigger(event?.trigger);
@@ -388,13 +385,13 @@ const ScriptedEventsEditor = ({
     if (filterMode === "conditional" && !conditions.length) return false;
     if (filterMode === "chance" && Number(rules.percent) >= 100) return false;
     if (!normalizedQuery) return true;
-    return `${event?.date || ""} ${event?.text || ""} ${eventRuleSummary(event)}`.toLocaleLowerCase().includes(normalizedQuery);
+    return `${event?.date || ""} ${event?.endDate || ""} ${event?.text || ""} ${eventRuleSummary(event)}`.toLocaleLowerCase().includes(normalizedQuery);
   });
 
-  const validDates = inline?timelineDateRange(events,event=>clean(event?.date)):events.map((event) => clean(event?.date)).filter(Boolean).sort();
+  const validDates = timelineDateRange(events.flatMap(event=>[event?.date,event?.endDate]),clean);
   const rangeText = validDates.length === 0
     ? "No dates set"
-    : validDates.length === 1
+    : validDates[0] === validDates.at(-1)
       ? validDates[0]
       : `${validDates[0]} → ${validDates[validDates.length - 1]}`;
 
@@ -463,7 +460,7 @@ const ScriptedEventsEditor = ({
       <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", padding: "0.8rem" }}>
         <div style={{ alignItems: "stretch", display: "flex", flexWrap: "wrap", gap: "0.45rem", minWidth: 0 }}>
           <div style={{ flex: "0 1 15rem", minWidth: "10rem" }}>
-            <label style={styles.fieldLabelStyle}>Date</label>
+            <label style={styles.fieldLabelStyle}>{event.endDate == null ? "Date" : "Earliest date"}</label>
             <input
               aria-label="Event date"
               placeholder="YYYY-MM-DD"
@@ -471,6 +468,20 @@ const ScriptedEventsEditor = ({
               value={event?.date || ""}
               onChange={(e) => patchEvent(index, { date: e.target.value })}
             />
+          </div>
+          {event.endDate != null && <div style={{flex:"0 1 15rem"}}>
+            <label style={styles.fieldLabelStyle}>Latest date</label>
+            <input aria-label="Latest date" placeholder="YYYY-MM-DD" value={event.endDate}
+              aria-invalid={invalidScriptedRange(event)} style={{...flexibleInputStyle(styles),width:"100%"}}
+              onChange={e=>patchEvent(index,{endDate:e.target.value})} />
+          </div>}
+          <div style={{flex:"1 1 16rem",alignSelf:"center"}}>
+            <label><input type="checkbox" checked={event.endDate != null}
+              onChange={e=>patchEvent(index,{endDate:e.target.checked ? event.date || "" : undefined})} /> Random date within a range</label>
+            {event.endDate != null && <div style={{fontSize:"0.8rem",marginTop:4}}>
+              {invalidScriptedRange(event) ? <span role="alert">Enter valid dates with the latest on or after the earliest.</span>
+                : "Each new campaign picks one day, including either endpoint. Reloading keeps that date."}
+            </div>}
           </div>
           {!inline&&<div style={{ display: "flex", flex: "1 1 auto", flexWrap: "wrap", gap: "0.4rem", justifyContent: "flex-end", marginLeft: "auto" }}>
             <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => duplicateEvent(index)}>
@@ -752,7 +763,7 @@ const ScriptedEventsEditor = ({
           </select>
         </div>
         <div ref={timelineList} className="oh-ad-event-rows">
-          {groupTimelineRows(visibleEvents,row=>row.event?.date).map((group,i)=><div className="oh-world-month" key={group.label+":"+i}><h3>{group.label}</h3>{group.rows.map(({event,key})=><button type="button" key={key} aria-pressed={selected?.key===key} onClick={()=>choose(key)}><small>{clean(event.date)||"No date"}</small><strong>{eventTitle(event)}</strong><span>{eventRuleSummary(event)}</span></button>)}</div>)}
+          {groupTimelineRows(visibleEvents,row=>row.event?.date).map((group,i)=><div className="oh-world-month" key={group.label+":"+i}><h3>{group.label}</h3>{group.rows.map(({event,key})=><button type="button" key={key} aria-pressed={selected?.key===key} onClick={()=>choose(key)}><small>{clean(event.date)||"No date"}{event?.endDate && " - "+event.endDate}</small><strong>{eventTitle(event)}</strong><span>{eventRuleSummary(event)}</span></button>)}</div>)}
           {!visibleEvents.length&&<p>{events.length?"No scripted events match this view.":"No scripted events yet."}</p>}
         </div>
         <footer><small>{rangeText}</small><small>{visibleEvents.length}/{events.length}</small></footer>
@@ -830,7 +841,7 @@ const ScriptedEventsEditor = ({
                       <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.46)", fontSize: "0.75rem", transform: expanded ? "rotate(90deg)" : "none", transition: "transform 120ms ease" }}>▶</span>
                       <span style={{ minWidth: 0 }}>
                         <span style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-                          <span style={{ color: "rgba(255,255,255,0.78)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "0.68rem", fontWeight: 800 }}>{clean(event?.date) || "No date"}</span>
+                          <span style={{ color: "rgba(255,255,255,0.78)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "0.68rem", fontWeight: 800 }}>{clean(event?.date) || "No date"}{event?.endDate && " - "+event.endDate}</span>
                           <span style={{ fontSize: "0.79rem", fontWeight: 750, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{eventTitle(event)}</span>
                         </span>
                         <span style={{ color: "rgba(255,255,255,0.42)", display: "block", fontSize: "0.61rem", fontWeight: 800, letterSpacing: "0.045em", marginTop: "0.22rem" }}>{eventRuleSummary(event)}</span>

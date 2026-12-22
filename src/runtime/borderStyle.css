@@ -1,0 +1,6 @@
+.ef-border-appearance{margin:.85rem 0;padding:1rem;background:#162c30;border:1px solid #3b5557;border-radius:5px;color:#eee9db;font-size:.85rem}
+.ef-border-appearance svg{display:block;width:100%;height:6rem;margin:.75rem 0;background:#112327;border-radius:3px}
+.ef-border-appearance>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.8rem;margin-bottom:.75rem}
+.ef-border-appearance label{display:grid;gap:.4rem;font-weight:600}
+.ef-border-appearance :is(select,input){width:100%;min-width:0;height:2.1rem;border:1px solid #405858;border-radius:4px;padding:.2rem;background:#0e2022;color:inherit;accent-color:#dbb66b;box-sizing:border-box}
+.ef-border-appearance small{color:#c3d0ce;line-height:1.6}

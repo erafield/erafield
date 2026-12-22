@@ -33,6 +33,7 @@ export const MAP_SETTING_KEYS = {
     // Settings as well as in the two editors because a label font you cannot
     // read is a reason to change it, and until now the only way to was through
     // the game editor.
+    countryBorders: "map_country_borders",
     labelFont: "map_label_font",
     // Local presentation preference; never part of world or scenario state.
     polityLabelMaxZoom: "map_polity_label_max_zoom",
@@ -252,6 +253,7 @@ const VALUE_SETTING_LABELS = {
     [MAP_SETTING_KEYS.cartography]: "Online maps",
     [MAP_SETTING_KEYS.buildings3D]: "3D buildings",
     [MAP_SETTING_KEYS.renderQuality]: "Map rendering quality",
+    [MAP_SETTING_KEYS.countryBorders]: "Country borders",
     [MAP_SETTING_KEYS.labelFont]: "Label font",
     [MAP_SETTING_KEYS.polityLabelMaxZoom]: "Polity name visibility",
     [MAP_SETTING_KEYS.musicVolume]: "Music volume",

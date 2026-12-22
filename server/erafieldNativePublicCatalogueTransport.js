@@ -4,7 +4,7 @@
 import https from "node:https";
 import dns from "node:dns";
 import net from "node:net";
-import {CATALOGUE_SERVICE_ORIGIN,parsePublicCatalogueTarget} from "./erafieldPublicCatalogueContract.js";
+import {CATALOGUE_SERVICE_ORIGIN,isFlagImagePath,parsePublicCatalogueTarget} from "./erafieldPublicCatalogueContract.js";
 const host=new URL(CATALOGUE_SERVICE_ORIGIN).hostname;
 const unavailable=()=>Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
 const check=v=>{if(!v)throw unavailable();};
@@ -30,7 +30,7 @@ function checkedLookup(base,signal){
   });
  };
 }
-function projectHeaders(res){
+function projectHeaders(res,type){
  const headers=new Headers(),seen=new Set();
  check(Array.isArray(res.rawHeaders)&&res.rawHeaders.length%2===0);
  for(let i=0;i<res.rawHeaders.length;i+=2){
@@ -39,7 +39,7 @@ function projectHeaders(res){
    check(!seen.has(k));seen.add(k);headers.set(k,v);
   }
  }
- check(headers.get("cache-control")==="no-store"&&headers.get("content-type")?.split(";")[0]==="application/json"&&
+ check(headers.get("cache-control")==="no-store"&&headers.get("content-type")?.split(";")[0]===type&&
  !headers.has("location")&&!headers.has("set-cookie")&&!headers.has("content-encoding")&&
  (!headers.has("transfer-encoding")||headers.get("transfer-encoding")==="chunked")&&
  !(headers.has("content-length")&&headers.has("transfer-encoding")));
@@ -54,7 +54,8 @@ export function createNativePublicCatalogueTransport({request=(...args)=>https.r
   const u=new URL(input.url);
   check(u.origin===CATALOGUE_SERVICE_ORIGIN&&!u.username&&!u.password&&!u.hash);
   parsePublicCatalogueTarget(u.pathname+u.search);
-  check(input.headers.get("accept")==="application/json"&&[...input.headers.keys()].every(k=>k==="accept"));
+  const accept=isFlagImagePath(u.pathname)?"image/png":"application/json";
+  check(input.headers.get("accept")===accept&&[...input.headers.keys()].every(k=>k==="accept"));
   check(active<2);active++;
   const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(deadlineMs)]);
   try{
@@ -68,7 +69,7 @@ export function createNativePublicCatalogueTransport({request=(...args)=>https.r
     signal.addEventListener("abort",abort,{once:true});
     if(signal.aborted){abort();return;}
     try{
-     req=request(u,{method:"GET",agent:false,family:4,autoSelectFamily:false,servername:host,rejectUnauthorized:true,minVersion:"TLSv1.2",maxHeaderSize:16384,lookup:checkedLookup(lookup,signal),signal,headers:{Accept:"application/json","Accept-Encoding":"identity","Cache-Control":"no-store"}},incoming=>{
+     req=request(u,{method:"GET",agent:false,family:4,autoSelectFamily:false,servername:host,rejectUnauthorized:true,minVersion:"TLSv1.2",maxHeaderSize:16384,lookup:checkedLookup(lookup,signal),signal,headers:{Accept:accept,"Accept-Encoding":"identity","Cache-Control":"no-store"}},incoming=>{
       res=incoming;
       // Attach error handling before any validation or destruction.
       res.on("error",()=>finish(unavailable()));
@@ -79,7 +80,7 @@ export function createNativePublicCatalogueTransport({request=(...args)=>https.r
        check(!finished&&!signal.aborted);
        const status=res.statusCode;
        check(status===200||Number.isInteger(status)&&status>=400&&status<=599);
-       const headers=projectHeaders(res),max=status===200?2_000_000:4096;
+       const headers=projectHeaders(res,status===200?accept:"application/json"),max=status===200?2_000_000:4096;
        const length=headers.get("content-length");
        check(length===null||/^(0|[1-9][0-9]{0,6})$/.test(length)&&Number(length)<=max);
        let total=0;const chunks=[];

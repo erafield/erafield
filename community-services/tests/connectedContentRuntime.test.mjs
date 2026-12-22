@@ -129,7 +129,13 @@ import {createOrdinaryWorkshopHost,serveOrdinaryWorkshop} from '../../electron/e
 test('full production composition shares one canonical account, remembered session, Workshop and archive custody',t=>composition(t,false));
 test('ordinary portable backups use the verified worker session for list, upload and download',t=>composition(t,true));
 
+import {fixturePng} from './publicContentFixture.mjs';
 async function composition(t,portable){
+ const png=fixturePng();
+ const flag={requestId:id(),subjectId:'c6bf56b4-30f0-477c-9b29-267db73f2304',title:'Fixture',classification:'fictional',
+  flagType:'other',governmentKey:null,validFromYear:null,validToYear:null,tags:['test','blue','star'],attribution:'QA',
+  sourceReference:'Original work',licenseReference:'CC BY 4.0',imageBase64:png.toString('base64'),rightsAcknowledged:true};
+ let receiptSha=hash(png);
  const revisionId=id(),route='/v1/me/cloud/portable';
  const row={revisionId,campaignId:id(),baseRevisionId:null,sha256:hash(save),bytes:save.length,current:true,createdAt:new Date().toISOString(),name:'Local',scenario:'Map',date:null,round:null};
  const history={revisions:[row],used:save.length};
@@ -151,6 +157,11 @@ async function composition(t,portable){
      if(u.pathname==='/v1/me/session')result=json({schemaVersion:1,...account(owner)});
      else if(u.pathname==='/v1/me/account')result=json({schemaVersion:1,username:'Kernel_Player',nextRenameEpoch:null,linkedProviders:['discord','email','google'],mfaSatisfied:false});
      else if(u.pathname==='/v1/workshop/actions'){assert.equal(JSON.parse(b).operation,'rate');result=json({schemaVersion:1,operation:'rate',result:{scenarioId,versionId,ownRating:4,bookmarked:false,canRate:true,metrics:{ratingCount:1,averageRating:4,verifiedDownloadAccounts:0}}});}
+     else if(portable&&u.pathname==='/v1/flags/publish'){
+       assert.equal(o.method,'POST');assert.equal(headers.get('content-type'),'application/json');
+       assert.deepEqual(JSON.parse(b),flag);
+       result=json({schemaVersion:1,assetSha256:receiptSha,flagId:id()});
+     }
      else if(portable&&u.pathname===route)result=json(history);
      else if(portable&&u.pathname===route+'/'+revisionId&&o.method==='GET')result=binary(save);
      else if(portable&&u.pathname.startsWith(route+'/')&&o.method==='PUT'){
@@ -183,6 +194,11 @@ async function composition(t,portable){
     assert.equal((await send('list')).phase,'sign_in_required');
     await a.signIn('fixture@example.invalid','fixture-only','fixture-only');
     assert.equal((await a.sessionClient.verify()).account.accountId,owner);
+    assert.equal((await lane.flag(id(),flag,ok)).phase,'sign_in_required');
+    assert.equal((await lane.flag(owner,flag,ok)).phase,'committed');
+    receiptSha=hash(save);
+    assert.equal((await lane.flag(owner,flag,ok)).phase,'outcome_unknown');
+    assert.equal(calls.filter(p=>p==='/v1/flags/publish').length,2);
     assert.deepEqual(await send('list'),{phase:'history',value:history});
     assert.deepEqual(await send('upload',id(),save),{phase:'uploaded',value:{revisionId,outcome:'advanced'}});
     assert.deepEqual(await send('download',revisionId),{phase:'downloaded',bytes:save});

@@ -13,14 +13,14 @@ const workshopFields=['scenarioId','versionId','creatorId','creatorUsername','or
 const flagFields=['flagId','creatorId','creatorUsername','subjectId','subjectKey','subjectName','subjectKind','title','classification','flagType','governmentKey','validFromYear','validToYear','tags','attribution','sourceReference','licenseReference','assetSha256','imageBytes','mediaType','widthPx','heightPx','publishedAt'];
 const fields={
  workshop:workshopFields,featured:[...workshopFields,'featuredSlot','featuredStartsAt','featuredEndsAt'],
- flags:flagFields
+ flags:flagFields,discovery:[...flagFields,'context','downloads','votes','score']
 };
 export function projectCommunityReadRows(rows,kind,limit){
  if(!Array.isArray(rows)||rows.length>limit)throw Error('INVALID_REPOSITORY_RESPONSE');
  return rows.map(row=>{
   if(!row||typeof row!=='object'||!fields[kind].every(k=>Object.hasOwn(row,k)))throw Error('INVALID_REPOSITORY_ROW');
   const projected=Object.fromEntries(fields[kind].map(k=>[k,row[k]]));
-  if(kind!=='flags'&&Object.hasOwn(row,'mediaType')){if(!['application/json','application/zip'].includes(row.mediaType)||typeof row.sha256!=='string'||!/^[a-f0-9]{64}$/.test(row.sha256)||typeof row.description!=='string'||row.description.length>8000)throw Error('INVALID_REPOSITORY_ROW');Object.assign(projected,{description:row.description,sha256:row.sha256,mediaType:row.mediaType});}
+  if(kind!=='flags'&&kind!=='discovery'&&Object.hasOwn(row,'mediaType')){if(!['application/json','application/zip'].includes(row.mediaType)||typeof row.sha256!=='string'||!/^[a-f0-9]{64}$/.test(row.sha256)||typeof row.description!=='string'||row.description.length>8000)throw Error('INVALID_REPOSITORY_ROW');Object.assign(projected,{description:row.description,sha256:row.sha256,mediaType:row.mediaType});}
   return projected;
  });
 }
@@ -61,7 +61,7 @@ export function createCommunityReadService(repository){
   const kind=Object.hasOwn(routes,url.pathname)?routes[url.pathname]:null;
   if(!kind)return error(404,'NOT_FOUND');
   if(request.method!=='GET')return error(405,'METHOD_NOT_ALLOWED',{Allow:'GET'});
-  let p,limit,call;
+  let p,limit,call,projection=kind;
   try{
    if(kind==='workshop'){
     p=params(url,['sort','q','category','tag','limit']);limit=boundedLimit(p.limit);
@@ -69,13 +69,22 @@ export function createCommunityReadService(repository){
     call=()=>repository.searchWorkshop(p.sort??'new',p.q??'',p.category??null,p.tag??null,limit);
    }else if(kind==='featured'){
     params(url,[]);limit=5;call=()=>repository.listFeatured();
+   }else if(url.searchParams.get('v')==='2'){
+    p=params(url,['v','page','q','country','ideology','type','classification','government','year','tag','sort','limit']);
+    limit=boundedLimit(p.limit);
+    if(limit!==12||!/^(0|[1-9]\d{0,3})$/.test(p.page)||
+     (p.classification&&!classes.has(p.classification))||(p.year&&!/^[1-9]\d{0,3}$/.test(p.year))||
+     ['tag','type','government','ideology'].some(k=>p[k]&&!slug(p[k]))||
+     (p.sort&&!['new','popular','rating','downloads'].includes(p.sort)))throw Error('INVALID_QUERY');
+    projection='discovery';
+    call=()=>repository.searchFlags(p.q??'',null,p.classification||null,limit,p);
    }else{
     p=params(url,['q','subject','classification','limit']);limit=boundedLimit(p.limit);
     if((p.subject!==undefined&&!uuid(p.subject))||(p.classification!==undefined&&!classes.has(p.classification)))throw Error('INVALID_QUERY');
     call=()=>repository.searchFlags(p.q??'',p.subject??null,p.classification??null,limit);
    }
   }catch{return error(400,'INVALID_QUERY');}
-  try{return json({schemaVersion:1,items:projectCommunityReadRows(await call(),kind,limit)});}
+  try{return json({schemaVersion:1,items:projectCommunityReadRows(await call(),projection,limit)});}
   catch{return error(503,'COMMUNITY_UNAVAILABLE');} // never leak SQL/internal errors
  };
 }

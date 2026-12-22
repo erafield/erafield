@@ -94,7 +94,7 @@ export async function createConnectedContentRuntime({publishableKey,createClient
  // The trusted process controls lifecycle and can drain before closing its
  // journal. No implicit logout or automatic replay on shutdown.
  const content=Object.freeze({stageWorkshop,
-  ...(portableSaves?{portable:(input,bytes)=>run(()=>runtime.portable(input,bytes),input.operation==='upload')}:{}),...(workshopOnly?{}:{cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud}),takeArchive,
+  ...(portableSaves?{publishFlag:input=>run(()=>runtime.publishFlag(input),true),portable:(input,bytes)=>run(()=>runtime.portable(input,bytes),input.operation==='upload')}:{}),...(workshopOnly?{}:{cloudList:()=>run(()=>runtime.contentReader.cloudList()),stageCloud}),takeArchive,
   stageUpload:(kind,m,b,localSource=null)=>run(()=>durable.stage(kind,m,b,localSource)),listOperations:()=>run(()=>durable.list()),
   listPrepared:()=>run(()=>durable.listPrepared()),dispatchReviewed:(id,op,fingerprint,authorize,current)=>run(()=>durable.dispatchReviewed(id,op,fingerprint,authorize,current),true),
   reserve:id=>run(()=>durable.reserve(id),true),upload:id=>run(()=>durable.upload(id),true),reconcile:id=>run(()=>durable.reconcile(id)),...(ordinaryWorkshop?{checkAttempt}:{})});

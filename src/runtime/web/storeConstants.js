@@ -71,6 +71,7 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "background",
   "basemap",
   // The maps players may switch to (runtime/basemapPick.js).
+  "countryBorders",
   "allowedBasemaps",
   "ownBasemaps",
   "canonModelVersion",

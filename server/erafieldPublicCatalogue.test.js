@@ -163,3 +163,34 @@ test("normal native and web application entry use the same public view without e
   }
  }finally{if(priorWindow)Object.defineProperty(globalThis,"window",priorWindow);else delete globalThis.window;}
 });
+
+test("approved catalogue exposes bounded flag reads only and rejects mismatched image data",async()=>{
+ const {readFlagImage}=await import("./erafieldPublicCatalogueContract.js");
+ const {createHash}=await import("node:crypto");
+ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+ const flag={flagId:id,creatorId,creatorUsername:"Fixture_Creator",subjectId:versionId,subjectKey:"test",subjectName:"Test",subjectKind:"country",
+  title:"Test flag",classification:"fictional",flagType:"national",governmentKey:null,validFromYear:null,validToYear:null,tags:["one","two","three"],
+  attribution:"Fixture",sourceReference:"Fixture",licenseReference:"Fixture",assetSha256:createHash("sha256").update(png).digest("hex"),
+  imageBytes:png.length,mediaType:"image/png",widthPx:1,heightPx:1,publishedAt:"2026-12-11T00:00:00.000Z"};
+ const path="/v1/flags/"+id+"/image";
+ const target=parsePublicCatalogueTarget("/v1/flags?limit=12&q=Test");
+ assert.deepEqual(projectPublicCatalogue(list([flag]),target),list([flag]));
+ for(const bad of [{flagId:"unknown"},{widthPx:99999},{assetSha256:""},{mediaType:"text/html"},{unreviewed:true}]){
+  assert.throws(()=>projectPublicCatalogue(list([{...flag,...bad}]),target));
+ }
+ for(const route of [path+"?v=1","/v1/flags/publish","/v1/flags?limit=75","/v1/flags?limit=12&token=x"])assert.throws(()=>parsePublicCatalogueTarget(route));
+ const image=()=>new Response(png,{headers:{"cache-control":"no-store","content-type":"image/png"}});
+ const gateway=createPublicCatalogueGateway({record:review,request:async req=>{
+  assert.equal(req.credentials,"omit");assert.equal(req.headers.get("authorization"),null);
+  return req.url.endsWith(path)?image():json(list([flag]));
+ }});
+ assert.deepEqual((await call(gateway,"/v1/flags?limit=12")).body,list([flag]));
+ assert.equal((await call(gateway,path,"POST")).code,405);
+ const res=response();
+ res.type=t=>{res.contentType=t;return res;};res.send=body=>{res.body=body;res.writableEnded=true;return res;};
+ await gateway({method:"GET",originalUrl:path,headers:{}},res);
+ assert.equal(res.contentType,"image/png");assert.deepEqual(res.body,png);
+ assert.deepEqual(Buffer.from(await readFlagImage(image(),path,flag)),png);
+ await assert.rejects(readFlagImage(image(),path,{...flag,assetSha256:"a".repeat(64)}));
+ await assert.rejects(readFlagImage(image(),path,{...flag,widthPx:2}));
+});

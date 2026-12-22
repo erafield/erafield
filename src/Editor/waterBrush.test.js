@@ -123,11 +123,13 @@ test("custom flags stay in static assets across scenario export and reopen, sepa
   const groups={Fleet:{name:"Fleet",flag,color:"#435465"},Guard:{name:"Guard",flag:stock}};
   const source=new VectorSource();
   create(source,plan(source,[[0,0]],45).output).redo();
-  const doc={version:1,name:"Water",metadata:{kind:"import-world"},types:[sea],groups,regions:serialise(source),
+  const countryBorders={style:"dotted",colour:"#565656",width:1,opacity:80};
+  const doc={version:1,name:"Water",metadata:{kind:"import-world",countryBorders},types:[sea],groups,regions:serialise(source),
     flags:{Fleet:stock,"@group-flag/1":stock},polities:{Fleet:{name:"Fleet"}}};
   const copy=parseCompactMap(JSON.stringify(packMap(doc)));
   assert.equal(JSON.stringify(copy),JSON.stringify(doc));
   const seed=buildGameSeed(copy,copy.regions);
+  assert.deepEqual(seed.world.countryBorders,countryBorders);
   assert.equal(seed.hasCustomGeometry,true);
   assert.ok(isWaterType(seed.world.regionTypes.find(t=>t.id===sea.id)));
   assert.equal(seed.regions.features[0].properties.typeId,"blue");
@@ -191,4 +193,26 @@ test("a click near harmless repeated coastline vertices protects land without ed
   const {output} = planWater({points:[[12,4]],radius:4,masks});
   assert.equal(clipping.intersection(output,masks[0]).length,0);
   assert.deepEqual(masks,snapshot);
+});
+
+test("wide connected drags across coasts preserve earlier water and protected shores",()=>{
+  const island=[[12.87488,55.54894],[12.92013,55.43913],[13.2,55.65],[13,55.76],[12.87488,55.54894]].map(p=>fromLonLat(p));
+  const [x,y]=fromLonLat([13,55]);
+  const masks=[[ [island] ]];
+  const before=structuredClone(masks);
+  let target=null;
+  for(const radius of [56000,90840,139000]){
+    const points=Array.from({length:42},(_,i)=>[x+radius*(i-20)/13,y+radius*Math.sin(i/16)]);
+    const {output}=planWater({points,radius,masks,target});
+    if(target)assert.equal(clipping.difference(target,output).length,0);
+    assert.equal(clipping.intersection(output,masks[0]).length,0);
+    target=output;
+  }
+  assert.deepEqual(masks,before);
+});
+
+test("an invalid imported island only blocks a stroke that can reach it",()=>{
+  const masks=[[[[[9,12],[12,9],[9,9],[12,12],[9,12]]]]];
+  assert.ok(planWater({masks,points:[[0,0]],radius:10}).output.length);
+  assert.throws(()=>planWater({masks,points:[[9,8]],radius:10}),/Invalid/);
 });

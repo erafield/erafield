@@ -1614,6 +1614,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     const base = createDocument({ name: initialMap.name || "Scenario Map", kind: "import-world" });
     base.metadata.author = initialMap.author || "";
     // Restore the chosen built-in basemap so re-opening shows it (not the default).
+    if (initialMap.countryBorders) base.metadata.countryBorders = initialMap.countryBorders;
     if (initialMap.basemap) base.metadata.basemap = initialMap.basemap;
     // And which built-in maps players may switch to, so Apply keeps the choice.
     if (Array.isArray(initialMap.allowedBasemaps)) base.metadata.allowedBasemaps = initialMap.allowedBasemaps;
@@ -2597,6 +2598,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           const normalized = normalizeBackground(customBg);
           return normalized?.kind === "vector" ? normalized.geojson : null;
         })() : null}
+        countryBorders={d.doc?.metadata?.countryBorders}
+        onBorders={countryBorders=>d.patchMetadata({countryBorders})}
         maps={scenarioMapList}
         onAddBuiltin={addBuiltinToMaps}
         onAddLibrary={addLibraryToMaps}

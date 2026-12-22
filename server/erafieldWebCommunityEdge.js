@@ -1,7 +1,7 @@
 // Public same-origin web composition. No deployment, private browser session,
 // arbitrary proxy or credentials. All /v1 paths are reserved before SPA fallback.
 import {createPublicWebCatalogueRelay} from "./erafieldWebCatalogueRelay.js";
-import {PUBLIC_CATALOGUE_PATHS,CATALOGUE_WEB_ORIGINS,CATALOGUE_SERVICE_ORIGIN} from "./erafieldPublicCatalogueContract.js";
+import {isFlagImagePath,PUBLIC_CATALOGUE_PATHS,CATALOGUE_WEB_ORIGINS,CATALOGUE_SERVICE_ORIGIN} from "./erafieldPublicCatalogueContract.js";
 const uuid="[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",zero="00000000-0000-0000-0000-000000000000";
 const packagePath=new RegExp("^/v1/workshop/("+uuid+")/versions/("+uuid+")/package$");
 const responseHeaders={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
@@ -42,7 +42,7 @@ export function createPublicWebCommunityEdge({origin,staticHandler,request=null,
   // Unknown private routes never enter static SPA fallback, even when closed.
   if(u.pathname!=="/v1"&&!u.pathname.startsWith("/v1/"))return staticHandler(input);
   if(input.headers.has("origin")&&input.headers.get("origin")!==origin||input.headers.has("sec-fetch-site")&&!["same-origin","none"].includes(input.headers.get("sec-fetch-site")))return error(403,"ORIGIN_NOT_ALLOWED");
-  if(PUBLIC_CATALOGUE_PATHS.includes(u.pathname))return catalogue?catalogue(input):error(503,"COMMUNITY_UNAVAILABLE");
+  if(PUBLIC_CATALOGUE_PATHS.includes(u.pathname)||isFlagImagePath(u.pathname))return catalogue?catalogue(input):error(503,"COMMUNITY_UNAVAILABLE");
   const m=packagePath.exec(u.pathname);
   if(!m||m[0]!==u.pathname||m.slice(1).includes(zero))return error(404,"NOT_FOUND");
   if(input.method!=="GET")return error(405,"METHOD_NOT_ALLOWED");

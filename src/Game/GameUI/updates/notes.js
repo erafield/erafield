@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-flags-and-frontiers",
+    kind: "minor",
+    date: "2026-12-22",
+    channel: "beta",
+    banners: [{
+      title: "Flags and frontiers",
+      items: [
+        "Design flags in Community, edit a saved copy or upload your own image.",
+        "Publish original flags from My flags with a verified desktop account, or browse flags shared by other players.",
+        "Choose a flag in World > Polities or the Map Editor. Preview a replacement or design one in full screen.",
+        "Give a scenario dotted, dashed or soft borders in the Map Editor. Adjust them under Settings > Map.",
+        "Set a range for scripted events. Each campaign chooses a date once and keeps it when you reload.",
+        "Paint water across coastlines with fewer failed strokes. Land stays protected.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-currency-map-choices",
     kind: "minor",
     date: "2026-12-22",

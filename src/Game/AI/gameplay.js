@@ -18542,6 +18542,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           originDate: state.segmentOrigin,
           targetDate: segmentTarget,
           includeOrigin: includeOriginScripted,
+          schedule: bundle.game?.scriptedEventDates,
         },
       );
       // A retry of the player's failed events (retryHeldPlayerEvents) writes no

@@ -43,6 +43,7 @@ if(process.isMainFrame){
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-ordinary-workshop")){
   const invoke=(k,...args)=>ipcRenderer.invoke("erafield:ordinary-workshop:"+k,...args);
   if(process.argv.includes("--erafield-portable-saves")){
+    contextBridge.exposeInMainWorld("erafieldFlags",Object.freeze({publish:v=>invoke("flag",v),activity:(flagId,action,rating=null)=>invoke("flag",{flagId,action,rating})}));
     contextBridge.exposeInMainWorld("erafieldBackups",Object.freeze({
       list:()=>invoke("backup",{operation:"list",id:null}),
       save:id=>invoke("backup",{operation:"upload",id}),

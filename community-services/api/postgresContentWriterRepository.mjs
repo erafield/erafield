@@ -60,9 +60,9 @@ SELECT coalesce((
 ),false) AS ok
 `;
 const queries=types=>Object.fromEntries(Object.entries(types).map(([name,t])=>[name,'SELECT erafield_content_bridge.'+name+'('+[...contextTypes,...t].map((x,i)=>'$'+(i+1)+'::'+x).join(',')+') AS result']));
-export function createPostgresContentWriterRepository(pool,{ordinaryWorkshop=false,portableSaves=false}={}){
- check(!portableSaves||ordinaryWorkshop,'INVALID_RUNTIME');
- const modeTypes=portableSaves?{...ordinaryTypes,portable_save:['text','jsonb']}:ordinaryWorkshop?ordinaryTypes:types,signatures=signaturesFor(modeTypes),query=queries(modeTypes);
+export function createPostgresContentWriterRepository(pool,{ordinaryWorkshop=false,portableSaves=false,flagPublishing=false}={}){
+ check((!flagPublishing||portableSaves)&&(!portableSaves||ordinaryWorkshop),'INVALID_RUNTIME');
+ const modeTypes=portableSaves?{...ordinaryTypes,...(flagPublishing?{flag_submission:['text','jsonb']}:{}),portable_save:['text','jsonb']}:ordinaryWorkshop?ordinaryTypes:types,signatures=signaturesFor(modeTypes),query=queries(modeTypes);
  const db=createPostgresPoolAdapter(pool);
  return Object.freeze({probe:()=>db.transaction(async tx=>{await tx.query("SET LOCAL search_path = pg_catalog, pg_temp");const {rows}=await tx.query(guard,[role,group,signatures]);check(rows.length===1&&rows[0]?.ok===true,"UNSAFE_RUNTIME_DATABASE_ROLE");return true;}),withSession(context,run){
   const args=contextArgs(context),owner=args[3];
@@ -82,6 +82,10 @@ export function createPostgresContentWriterRepository(pool,{ordinaryWorkshop=fal
    const w=v=>(ordinaryWorkshop?ordinaryAttempt:workshopAttempt)(v,owner),c=v=>cloudAttempt(v,owner);
    const id=(k,byRequest)=>{check(uuid(k)&&typeof byRequest==='boolean','INVALID_CONTENT_TARGET');return [k,byRequest];};
    const ops=Object.freeze({
+    ...(flagPublishing?{flagSubmission(operation,input){
+     check(['reserve','commit','activity'].includes(operation),'INVALID_FLAG_OPERATION');
+     return call('flag_submission',[operation,JSON.stringify(input)],value=>value);
+    }}:{}),
     ...(portableSaves?{portable(operation,input){
      check(['reserve','commit','list'].includes(operation),'INVALID_CLOUD_OPERATION');
      return call('portable_save',[operation,JSON.stringify(input)],value=>value);

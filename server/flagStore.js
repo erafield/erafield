@@ -12,7 +12,8 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { DATA_DIR } from "./dataDir.js";
-import { validateFlagDataUrl } from "./flagValidation.js";
+import { flagDesign } from "./flagDesign.js";
+import { validateFlagDataUrl, flagDisplayName, matchingFlag } from "./flagValidation.js";
 import { writeJsonAtomic } from "./fsAtomic.js";
 import { nameId } from "./nameId.js";
 
@@ -53,10 +54,11 @@ export const createFlag = (body = {}) => {
   // A known image type, real base64, at most 2 MB (flagValidation.js), the same
   // rule as the website's and the app's library.
   validateFlagDataUrl(dataUrl);
+  const design = body.design == null ? null : flagDesign(body.design);
   const flags = readAll();
   const contentHash = hashOf(dataUrl);
-  // Same flag already saved: hand back the existing one rather than a duplicate.
-  const existing = flags.find((f) => f.contentHash === contentHash);
+  const copyName = design && body.saveAsCopy === true ? flagDisplayName(body.name) : null;
+  const existing = matchingFlag(flags, contentHash, design, copyName);
   if (existing) return existing;
 
   const base = slug(body.name || body.code);
@@ -65,13 +67,14 @@ export const createFlag = (body = {}) => {
 
   const flag = {
     id,
-    name: String(body.name || body.code || "Flag").slice(0, 80),
+    name: copyName ?? String(body.name || body.code || "Flag").slice(0, 80),
     code: String(body.code || "").toUpperCase().slice(0, 12),
     // The polity the flag is for, exactly as the map names it: `code` above is
     // only an upper-cased 12-character hint, which sharing must not send on.
     polity: exactPolity(body.polity),
     author: String(body.author || "").slice(0, 80),
     dataUrl,
+    ...(design ? {design} : {}),
     contentHash,
     // Provenance, mirroring basemapStore: { community: true, url } marks a flag
     // that came FROM the hub, so publishing a scenario doesn't offer it back to
@@ -80,6 +83,17 @@ export const createFlag = (body = {}) => {
     createdAt: new Date().toISOString(),
   };
   writeAll([flag, ...flags]);
+  return flag;
+};
+
+// Only the label changes. References and provenance stay attached to the original id.
+export const renameFlag = (id, value) => {
+  const name = flagDisplayName(value);
+  const flags = readAll();
+  const flag = flags.find(f => f.id === id);
+  if (!flag) return null;
+  flag.name = name;
+  writeAll(flags);
   return flag;
 };
 

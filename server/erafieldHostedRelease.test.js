@@ -130,6 +130,18 @@ test("only metadata jobs can request identity. Only deliberate publication jobs 
  assert.match(jobs.publish.if,/inputs.publish/);
  assert.equal(jobs.test.steps.filter(s=>s.run?.includes("build.mjs propose")).length,1);
 });
+test("beta renderer compilation has the same heap budget in PRs and installer builds",()=>{
+ const yaml=createRequire(import.meta.url)("js-yaml");
+ const jobs=kind=>yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-beta-"+kind+".yml",import.meta.url),"utf8")).jobs;
+ const pr=jobs("tests"),release=jobs("release");
+ const compile="node scripts/erafield-compile-desktop.mjs";
+ // The all-platform proposal launches the compiler as a child process.
+ for(const [job,command] of [[pr.test,compile],[release.test,compile],[release.test,"node scripts/desktop/build.mjs propose"]]){
+  const step=job.steps.find(s=>s.run===command);
+  assert.equal(step?.env?.NODE_OPTIONS,"--max-old-space-size=4096",command);
+ }
+});
+
 test("installers cannot be substituted across jobs",()=>{
  const id={commit:sha,build:"321",version:"0.1.4",target:"linux-x64",plan:"p",archive:"a"};
  const receipt={...id,installer:{path:"app.run",bytes:bytes.length,sha256:hash(bytes)}};

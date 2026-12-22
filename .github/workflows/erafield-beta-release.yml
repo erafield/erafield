@@ -51,6 +51,8 @@ jobs:
           TMP: ${{ runner.temp }}
       - if: inputs.route == 'windows-draft'
         run: node scripts/erafield-compile-desktop.mjs
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
       - id: pick
         if: inputs.route == 'all-platforms'
@@ -60,6 +62,7 @@ jobs:
       - if: inputs.route == 'all-platforms'
         run: node scripts/desktop/build.mjs propose
         env:
+          NODE_OPTIONS: --max-old-space-size=4096
           ERAFIELD_UPDATE_CLIENT_ID: ${{ vars.ERAFIELD_UPDATE_CLIENT_ID }}
       - run: npm run test:beta:assets
         env:

@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-currency-map-choices",
+    kind: "minor",
+    date: "2026-12-22",
+    channel: "beta",
+    banners: [{
+      title: "Currency and map choices",
+      items: [
+        "Choose a GDP display currency directly when starting a campaign or in Game settings.",
+        "Preview the built-in maps offered by your scenario before switching.",
+        "Use Streets, Dark Streets, Satellite and Dark Satellite offline. Turn on online detail for closer views.",
+        "Satellite maps keep showing detail where available when individual tiles fail to load.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-events-maps-diplomacy",
     kind: "minor",
     date: "2026-12-21",

@@ -33,3 +33,5 @@ export const streamChoice = value => streamPalette(value)?.id ?? "";
 
 export const REFERENCE_STYLES = STREAM_STYLES.filter(style => style.administrative || style.satellite);
 export const sameMapProvider = (a, b) => Boolean(a && b && !!a.satellite === !!b.satellite);
+export const isReferenceStyle = id => REFERENCE_STYLES.some(style => style.id === id);
+export const ONLINE_STYLES = STREAM_STYLES.filter(style => !isReferenceStyle(style.id));

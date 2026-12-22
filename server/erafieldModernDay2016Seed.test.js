@@ -50,6 +50,8 @@ test('native fresh default campaign reads exact authored geometry, dates and acc
  const sd=path.join(dir,"scenarios/default");const seed=process.env.OH_BUILT_IN_SEED_DIR;
  for(const f of ["regions.geojson","cities.geojson","flags.json","colors.json","tags.json","stats.json","institution-logos.json","cover-image.bin","prompts.json"])assert.equal(sha(fs.readFileSync(path.join(sd,f))),sha(fs.readFileSync(path.join(seed,f.endsWith(".geojson")?"modern-day-2016":"",f))),f);
  const g=store.createGame({id:"qa-new-2016",scenarioId:"default",name:"QA 2016",setActive:true,gamePatch:{country:"Latvia",difficulty:"hard",economicDisplayCurrency:"EUR"}});
+ assert.equal(g.data.game.economicDisplayCurrency,"EUR");
+ assert.equal(store.getGameDetails("qa-new-2016").data.game.economicDisplayCurrency,"EUR");
  assert.equal(g.data.game.country,"Republic of Latvia");assert.equal(g.data.game.gameDate,"2016-01-01");assert.equal(g.data.game.round,1);
  const asset=store.resolveRuntimeGeojsonAsset("regionsGeojson");assert.equal(sha(fs.readFileSync(asset.sourcePath)),"e3a7861bc854185c27626e4e406c31a1d9854ce2c9f668f2570d39adf5d883c0");
  assert.equal(Object.keys(g.data.world.regionOwnershipOverrides).length,4533);

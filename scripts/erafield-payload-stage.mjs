@@ -190,6 +190,7 @@ function dependencyOwner(relative, packages) {
 }
 
 function allowedInput(relative, packages) {
+  if (/^dist\/offline-atlas\/(?:streets\.pmtiles|earth\.pmtiles|SOURCE\.txt)$/.test(relative)) return true;
   // Match exactly the eight owned static Beta artwork leaves emitted by staticCandidatePath.
   if (/^dist\/branding\/beta\/erafield-beta-(?:compact-(?:16|32|48|128|256|512)|label-(?:128|512))\.png$/.test(relative)) return true;
   if (["server/scenarioDiplomacyReview.generated.mjs", "THIRD_PARTY_NOTICES.txt"].includes(relative)) return true;

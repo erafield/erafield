@@ -8,7 +8,13 @@ import { isCommunityPublicIPv4 } from "./erafieldNativePublicCatalogueTransport.
 const origin = "https://tiles.openfreemap.org";
 const nasa = "https://gibs.earthdata.nasa.gov";
 const esa = "https://wmts.terrascope.be";
-const rgb = "?assets=S2RGBNIR%7Cbidx%3D1%2C2%2C3&rescale=0%2C2600&rescale=0%2C2600&rescale=0%2C2600";
+// The advertised REST template rejects requests without WMTS parameters.
+// Use the provider's GetTile endpoint and its named true-colour composite.
+function detailUrl(z, x, y) {
+  return esa + "/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0" +
+    "&LAYER=esa-worldcover-s2rgbnir-10m-2021-v2_tcc&STYLE=default&TIME=2021-01-01" +
+    "&FORMAT=image%2Fpng&TILEMATRIXSET=EPSG%3A3857&TILEMATRIX=" + z + "&TILECOL=" + x + "&TILEROW=" + y;
+}
 const providers = [origin, nasa, esa];
 
 function satelliteResource(path) {
@@ -22,8 +28,7 @@ function satelliteResource(path) {
     mime: "image/jpeg", magic: "ffd8ff",
   };
   if (layer === "detail" && ext === "png" && +z >= 8 && +z <= 14) return {
-    url: esa + "/esa-worldcover-s2rgbnir-10m-2021-v2/default/2021-01-01/EPSG:3857/" +
-      [z, x, y].join("/") + ".png" + rgb,
+    url: detailUrl(z, x, y),
     mime: "image/png", magic: "89504e470d0a1a0a",
   };
   return null;
@@ -55,11 +60,17 @@ function publicMapLookup(host, options, done) {
   });
 }
 
+function isDetailUrl(url) {
+  const values = url.searchParams;
+  const path = "/satellite/detail/" + ["TILEMATRIX", "TILECOL", "TILEROW"].map(key => values.get(key)).join("/") + ".png";
+  return satelliteResource(path)?.url === url.href;
+}
+
 function nativeMapRequest(input, { headers, signal }) {
   return new Promise((resolve, reject) => {
     const url = new URL(input);
     if (!providers.includes(url.origin) || url.username || url.password || url.hash ||
-        url.search !== (url.origin === esa ? rgb : ""))
+        (url.origin === esa ? !isDetailUrl(url) : url.search !== ""))
       throw Error("Unexpected map origin");
     const request = https.request(url, {
       method: "GET", signal, family: 4, agent: false, rejectUnauthorized: true,
@@ -88,13 +99,26 @@ function nativeMapRequest(input, { headers, signal }) {
   });
 }
 
-async function read(fetchImpl, path, signal, json = false, image = null) {
+// Only validated, public tiles with an explicit positive freshness lifetime
+// may enter the browser's private HTTP cache. Never retain error replies.
+function tileLifetime(headers) {
+  const policy = headers.get("cache-control") || "";
+  const ttl = Number(/(?:^|,)\s*max-age=(\d+)\s*(?:$|,)/i.exec(policy)?.[1]);
+  if (!Number.isSafeInteger(ttl) || !/\bpublic\b/i.test(policy) ||
+      /\b(no-store|no-cache|private)\b/i.test(policy) || headers.get("vary") === "*") return 0;
+  const age = Number(headers.get("age") || 0);
+  const date = Date.parse(headers.get("date"));
+  const elapsed = Number.isFinite(date) ? Math.max(0, Math.ceil((Date.now() - date) / 1000)) : 0;
+  return Number.isSafeInteger(age) && age >= 0 ? Math.max(0, Math.min(86400, ttl - Math.max(age, elapsed))) : 0;
+}
+
+async function read(fetchImpl, path, signal, json = false, image = null, cache = null) {
   const response = await fetchImpl(image?.url || origin + path, {
     method: "GET", signal, redirect: "error", credentials: "omit",
     headers: { "User-Agent": "erafield-desktop/1 (https://erafield.net)", Accept: image ? image.mime : json ? "application/json" : "application/x-protobuf, application/vnd.mapbox-vector-tile, application/octet-stream" },
   });
   const limit = json ? 512 * 1024 : 4 * 1024 * 1024;
-  if (!json && response.status === 204 && path.startsWith("/planet/")) return Buffer.alloc(0);
+  if (!json && response.status === 204 && path?.startsWith("/planet/")) return Buffer.alloc(0);
   if (response.status !== 200 || !response.body || Number(response.headers.get("content-length")) > limit)
     throw Error("Map response unavailable");
   const chunks = [];
@@ -106,6 +130,7 @@ async function read(fetchImpl, path, signal, json = false, image = null) {
   }
   const bytes = Buffer.concat(chunks, size);
   if (json) return JSON.parse(bytes.toString("utf8"));
+  if (cache) cache.seconds = tileLifetime(response.headers);
   if (image) {
     if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== image.mime ||
         bytes.subarray(0, image.magic.length / 2).toString("hex") !== image.magic)
@@ -147,7 +172,19 @@ export function createCartographyGateway(fetchImpl = nativeMapRequest) {
           throw Error("Unsupported map schema");
         return res.json({ version, layers: map.layers });
       }
-      const bytes = await read(fetchImpl, resource, controller.signal, false, image);
+      // Retry an interrupted tile transfer once within the same deadline.
+      // HTTP errors, invalid images, policy failures and cancellations stay final.
+      const cache = {};
+      const load = () => read(fetchImpl, resource, controller.signal, false, image, cache);
+      const bytes = await load().catch(error => {
+        if (controller.signal.aborted ||
+            !["ECONNRESET", "EAI_AGAIN", "ETIMEDOUT"].includes(error?.code)) throw error;
+        return load();
+      });
+      if (cache.seconds) {
+        res.setHeader("Vary", "X-erafield-map, Sec-Fetch-Site");
+        res.setHeader("Cache-Control", "private, max-age=" + cache.seconds + ", must-revalidate");
+      }
       return res.type(image?.mime || "application/x-protobuf").send(bytes);
     } catch {
       if (!res.destroyed && !res.headersSent) res.status(502).end();

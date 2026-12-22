@@ -1,3 +1,4 @@
+import { isReferenceStyle } from "../Game/Map/streamPalettes.js";
 /*!
  * Open Historia Map Editor
  * Copyright (c) 2026 Nicholas Krol - AGPL-3.0-or-later (see LICENSE).
@@ -4157,22 +4158,28 @@ const OlMap = ({
   // Private builds never use inherited providers. Desktop can read the local
   // physical archive even when the device has no network connection.
   const connected = useBrowserOnline();
+  // Tracing never authorizes a stream. Show the same local fallback that
+  // gameplay uses for an online starting map without connectivity.
+  const localAtlas = useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas);
+  const authored = scenarioAtlas(authoredBasemap);
+  const fallback = scenarioAppearance(authoredBasemap, localAtlas, "");
+  const basemap = authored?.online ? atlasBasemapId(fallback.atlas) : authoredBasemap;
+  const authoredReference = authored && fallback.reference;
   const online = remoteMapsAvailable(connected);
   useEffect(() => {
-    if (!PRIVATE_DESKTOP_BUILD || !streetReference || !mapRef.current) return;
-    const offline = streetReference === "saved" || !connected;
+    if (!PRIVATE_DESKTOP_BUILD || !mapRef.current) return;
+    if (!streetReference) {
+      if (!isReferenceStyle(authoredReference) || customBackground?.kind) return;
+      return mountStreetLayer(mapRef.current, "overview", () => {}, authoredReference);
+    }
+    const offline = streetReference === "saved" || streetArchive ? true
+      : streetReference === "overview" || !connected ? "overview" : "hybrid";
     if (!streetReferenceActive({ enabled: true, online: true, background: customBackground })) {
       onStreetStatus("Hide the custom background to show the reference.");
       return;
     }
     return mountStreetLayer(mapRef.current, offline, onStreetStatus, referenceStyle, streetArchive);
-  }, [connected, streetReference, customBackground, onStreetStatus, referenceStyle, streetArchive]);
-  // Tracing never authorizes a stream. Show the same local fallback that
-  // gameplay uses for an online starting map without connectivity.
-  const localAtlas = useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas);
-  const basemap = scenarioAtlas(authoredBasemap)?.online
-    ? atlasBasemapId(scenarioAppearance(authoredBasemap, localAtlas, "").atlas)
-    : authoredBasemap;
+  }, [connected, streetReference, customBackground, onStreetStatus, referenceStyle, streetArchive, authoredReference]);
 
   useEffect(() => {
     const map = mapRef.current;

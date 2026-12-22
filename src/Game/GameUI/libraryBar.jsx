@@ -85,7 +85,8 @@ import { zipBundle, looksLikeZip } from "../../runtime/bundleZip.js";
 import { SCENARIO_LICENSE_FILE, SCENARIO_LICENSE_TEXT } from "../../runtime/scenarioLicense.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
-import { ECONOMIC_DISPLAY_CURRENCIES, normalizeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
+import EconomicCurrencyChoices from "./EconomicCurrencyChoices.jsx";
+import { normalizeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { splitBundleFiles } from "../../runtime/bundleFiles.js";
 import { buildGameZipBlob, formatZipSize, readGameZip, saveGameZipToDisk } from "../../runtime/gameZip.js";
 import { findScenarioCopyOfBundle } from "../../runtime/importedScenarioCopy.js";
@@ -2576,6 +2577,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setPickerSelection(null);
     setMandateLevel(DEFAULT_DIFFICULTY);
     setCountryPicker(scenario);
+    pickerCurrencyChosen.current = false;
     setPickerEconomicCurrency("USD");
     // A community basemap the import could not download is tried again (once a
     // session), and shown in the picker when it lands.
@@ -2586,7 +2588,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       .then(([allCountries, details]) => {
         if (!isCurrent()) return;
         if (promptsBypassLimit(details?.data?.prompts)) setBypassWarning(scenario);
-        setPickerEconomicCurrency(normalizeEconomicDisplayCurrency(details?.data?.game?.economicDisplayCurrency));
+        if (!pickerCurrencyChosen.current) {
+          setPickerEconomicCurrency(normalizeEconomicDisplayCurrency(details?.data?.game?.economicDisplayCurrency));
+        }
         setCountryOptions(buildScenarioCountryOptions(
           details?.data?.world,
           [...getBaseCountryOptions(), ...allCountries],
@@ -3694,6 +3698,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const [pickerSelection,setPickerSelection] = useState(null);
   const beginGuard = useRef(false);
   const [pickerEconomicCurrency, setPickerEconomicCurrency] = useState("USD");
+  const pickerCurrencyChosen = useRef(false);
   // Which opening of the picker its loads belong to (handleScenarioPlay).
   const [pickerRequest] = useState(createLatestRequest);
 
@@ -4590,12 +4595,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 )}
                 {!playGameId && (
                   <div style={{ marginBottom: "0.85rem" }}>
-                    <label style={{ color: "rgba(255,255,255,0.72)", display: "block", fontSize: "0.76rem", fontWeight: 700, marginBottom: "0.35rem" }}>GDP display currency</label>
-                    <select aria-label="GDP display currency" value={pickerEconomicCurrency} onChange={(event) => setPickerEconomicCurrency(event.target.value)} style={{ ...inputStyle, width: "100%" }}>
-                      {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => (
-                        <option key={code} value={code}>{name} ({code}, {symbol})</option>
-                      ))}
-                    </select>
+                    <EconomicCurrencyChoices value={pickerEconomicCurrency} onChoose={code => {
+                      pickerCurrencyChosen.current = true;
+                      setPickerEconomicCurrency(code);
+                    }} />
                     <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", marginTop: "0.35rem", lineHeight: 1.4 }}>
                       Display only · fixed 2026 reference rates. The simulation keeps USD accounting; you can change this later.
                     </div>

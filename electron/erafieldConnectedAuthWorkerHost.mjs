@@ -9,7 +9,7 @@ import path from "node:path";
 import {createAuthLaneCustody} from "./erafieldAuthLaneCustody.mjs";
 import {createAuthLaneOwnerFence} from "./erafieldAuthLaneOwnerFence.mjs";
 import {validLaneCall,validLaneReply,laneUnavailable} from "./erafieldAuthLaneProtocol.mjs";
-import {parsePublicCatalogueTarget} from "../server/erafieldPublicCatalogueContract.js";
+import {isFlagImagePath,parsePublicCatalogueTarget} from "../server/erafieldPublicCatalogueContract.js";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const stateUnavailable=()=>Object.freeze({phase:"unavailable",account:null});
 const neutral=()=>Object.freeze({phase:"restoring",assurance:null,presentationEpoch:null,displayName:null,persistence:"restoring",activity:"idle"});
@@ -204,12 +204,14 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  const invalidate=()=>{if(current())void send("invalidateCommunityLifecycle");};
  const nativeWorkshop=Object.freeze({workshop:Object.freeze({action:v=>v?.operation==="download"?Promise.resolve(laneUnavailable()):send("workshopAction",[v]),reviews:v=>send("workshopReviews",[v]),invalidate}),staff:null,staffContract:null,workshopContract,savedScenarios:true,assertAdmitted:s=>!closed&&!closing&&app.hasSingleInstanceLock()&&app.getPath("userData")===paths.root&&(s==="workshop"||s==="savedScenarios")});
  const communityCatalogueTransport=Object.freeze({async request(input){
-  if(!current()||!(input instanceof Request)||input.method!=="GET"||input.credentials!=="omit"||input.redirect!=="error"||input.cache!=="no-store"||input.body||input.signal.aborted||input.headers.get("accept")!=="application/json"||[...input.headers.keys()].some(k=>k!=="accept"))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
+  if(!current()||!(input instanceof Request)||input.method!=="GET"||input.credentials!=="omit"||input.redirect!=="error"||input.cache!=="no-store"||input.body||input.signal.aborted||[...input.headers.keys()].some(k=>k!=="accept"))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
   const u=new URL(input.url);if(u.origin!=="https://api.erafield.net"||u.username||u.password||u.hash)throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
-  const target=u.pathname+u.search;parsePublicCatalogueTarget(target);
+  const target=u.pathname+u.search;
+  const accept=isFlagImagePath(parsePublicCatalogueTarget(target).path)?"image/png":"application/json";
+  if(input.headers.get("accept")!==accept)throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
   if(!ready&&!await waitForStartup(input.signal))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
   const r=await send("catalogue",[target],{signal:input.signal});if(!current()||input.signal.aborted||!validLaneReply("catalogue",r))throw Error("COMMUNITY_TRANSPORT_UNAVAILABLE");
-  return new Response(r.body,{status:r.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+  return new Response(r.body,{status:r.status,headers:{"Content-Type":r.status===200?accept:"application/json","Cache-Control":"no-store"}});
  },dispose(){}});
  // The transfer lane validates target, byte count and SHA-256 before decoding.
  async function fetchWorkshopFile(target,fence){
@@ -222,7 +224,10 @@ export function createConnectedAuthWorkerHost({app,paths,appData,profileId,profi
  const ordinary=ordinaryWorkshop===null?null:Object.freeze({
   prepare(){if(ordinaryStorage||!storageCurrent())throw Error("Workshop storage unavailable");ordinaryStorage=ordinaryWorkshop.createStorage(query=>storageCurrent()&&query.root===paths.data&&query.profileId===profileId);},
   readFile:ordinaryWorkshop.readFile,decodeFile:ordinaryWorkshop.decodeFile,normalizeMetadata:ordinaryWorkshop.normalizeMetadata,
-  ...(inspectBackup?{async backup(ownerId,operation,id,fence,confirm){
+  ...(inspectBackup?{async flag(ownerId,submission,fence){
+    if(!ordinaryStorage||!ready||!current()||!fence()||!await verifyCustody()||!fence())return laneUnavailable();
+    return ordinaryLane.flag(ownerId,submission,()=>current()&&storageCurrent()&&fence());
+  },async backup(ownerId,operation,id,fence,confirm){
     if(!ordinaryStorage||!ready||!current()||!fence()||!await verifyCustody())return laneUnavailable();
     const {createPortableClient}=await import("./erafieldPortableSaves.mjs");
     const perform=createPortableClient({storage:ordinaryStorage,lane:ordinaryLane,inspect:inspectBackup,version:app.getVersion()});

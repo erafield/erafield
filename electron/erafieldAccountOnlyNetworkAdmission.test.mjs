@@ -60,3 +60,14 @@ test("pinned runtime header is exact for Node and Electron; all other constraint
   const badLength=withInfo(electronInfo);badLength.headers["Content-Length"]="16385";assert.equal(check(url("/auth/v1/signup"),badLength,reg),"deny");
  }finally{if(old)Object.defineProperty(process.versions,"electron",old);else delete process.versions.electron;}
 });
+
+test("PNG is specific to the public flag image GET with no credentials or query",()=>{
+ const path="/v1/flags/3952f783-9d4b-4fed-946b-745f3950e563/image";
+ const png={...common,Accept:"image/png"};
+ const request=(p,headers=png,method="GET")=>check(service(p),opts(api,method,headers),cfg);
+ assert.equal(request(path),"community-catalogue");
+ assert.equal(request(path,common),"deny");
+ assert.equal(request(path,png,"POST"),"deny");
+ assert.equal(request(path,{...png,authorization:jwt}),"deny");
+ for(const p of [path+"?q=test",path+"/extra","/v1/flags?limit=12","/v1/me/session","/v1/flags/invalid/image"])assert.equal(request(p),"deny");
+});

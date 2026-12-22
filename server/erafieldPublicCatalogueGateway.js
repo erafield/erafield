@@ -2,7 +2,7 @@
 // remains closed. Exact reviewed HTTPS upstream only; no credential forwarding.
 import fs from "node:fs";
 import path from "node:path";
-import {CATALOGUE_SERVICE_ORIGIN,parsePublicCatalogueTarget,readPublicCatalogueResponse} from "./erafieldPublicCatalogueContract.js";
+import {CATALOGUE_SERVICE_ORIGIN,parsePublicCatalogueTarget,isFlagImagePath,readFlagImage,readPublicCatalogueResponse} from "./erafieldPublicCatalogueContract.js";
 export const PUBLIC_CATALOGUE_RECORD="erafield-public-catalogue.json";
 const headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const invalid=()=>Error("INVALID_PUBLIC_CATALOGUE_REVIEW");
@@ -37,7 +37,12 @@ export function createPublicCatalogueGateway({record=null,request=null}={}){
   res.once("close",disconnect);
   try{
    const url=CATALOGUE_SERVICE_ORIGIN+target.path+target.search;
-   const response=await request(new Request(url,{method:"GET",headers:{Accept:"application/json"},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.any([abort.signal,AbortSignal.timeout(10000)])}));
+   const response=await request(new Request(url,{method:"GET",headers:{Accept:isFlagImagePath(target.path)?"image/png":"application/json"},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.any([abort.signal,AbortSignal.timeout(10000)])}));
+   if(isFlagImagePath(target.path)){
+    const bytes=await readFlagImage(response,url);
+    if(!abort.signal.aborted&&!res.destroyed)return res.status(200).type("image/png").send(Buffer.from(bytes));
+    return;
+   }
    const value=await readPublicCatalogueResponse(response,url,target);
    if(!abort.signal.aborted&&!res.destroyed)return res.status(200).json(value);
   }catch(e){

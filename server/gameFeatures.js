@@ -282,11 +282,12 @@ export const SCRIPTED_EVENT_CONDITION_TYPES = Object.freeze([
   "scripted_outcome_not_selected",
 ]);
 
+import { addGameDays, gameDateDayNumber } from "./gameDates.js";
+
 const scriptedEventDateKey = (iso) => {
   const match = /^(-?)(\d{1,4})-(\d{2})-(\d{2})$/.exec(String(iso ?? "").trim());
   if (!match) return null;
-  const value = Number(match[2]) * 10000 + Number(match[3]) * 100 + Number(match[4]);
-  return match[1] ? -value : value;
+  return (match[1] ? -1 : 1) * Number(match[2]) * 10000 + Number(match[3]) * 100 + Number(match[4]);
 };
 
 const scriptedEventHash = (value) => {
@@ -425,6 +426,36 @@ const normalizeScriptedOutcomes = (value, parentId) => {
   return outcomes;
 };
 
+export function invalidScriptedRange(event) {
+  if (event?.endDate == null) return false;
+  const start = gameDateDayNumber(event.date);
+  const end = gameDateDayNumber(event.endDate);
+  return start == null || end == null || end < start
+    || scriptedEventDateKey(event.date) == null || scriptedEventDateKey(event.endDate) == null;
+}
+
+// Called only on creation from a scenario. Clones copy the saved dates.
+// Keep both bounds so editing a scenario cannot repurpose an old roll.
+export function initializeScriptedDates(game, scenario, overrides, random = Math.random, previous = []) {
+  const { scriptedEventDates: discarded, ...fresh } = game;
+  const dates = [];
+  const saved = new Map((Array.isArray(previous) ? previous : []).map(row=>[row?.id,row]));
+  for (const { id, date, endDate } of resolveFeatures(scenario, overrides).worldDirection.scriptedEvents) {
+    if (!endDate) continue;
+    const existing = saved.get(id);
+    const day = gameDateDayNumber(existing?.scheduledDate);
+    if (existing?.date === date && existing.endDate === endDate && day != null
+        && day >= gameDateDayNumber(date) && day <= gameDateDayNumber(endDate)) {
+      dates.push({ id, date, endDate, scheduledDate: existing.scheduledDate });
+      continue;
+    }
+    const days = gameDateDayNumber(endDate) - gameDateDayNumber(date);
+    const offset = days ? Math.floor(random() * (days + 1)) : 0;
+    dates.push({ id, date, endDate, scheduledDate: addGameDays(date, offset) });
+  }
+  return dates.length ? { ...fresh, scriptedEventDates: dates } : fresh;
+}
+
 export const normalizeScriptedEvents = (value) => {
   let source = value;
   if (typeof source === "string") {
@@ -454,7 +485,7 @@ export const normalizeScriptedEvents = (value) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const date = String(entry.date ?? "").trim();
     const body = String(entry.text ?? entry.description ?? "").replace(/\r\n/g, "\n").trim().slice(0, 4000);
-    if (scriptedEventDateKey(date) === null || !body) continue;
+    if (scriptedEventDateKey(date) === null || !body || invalidScriptedRange(entry)) continue;
     const baseId = scriptedEventId(entry.id, `${date}|${body}|${index}`);
     const seen = ids.get(baseId) || 0;
     ids.set(baseId, seen + 1);
@@ -464,6 +495,7 @@ export const normalizeScriptedEvents = (value) => {
     events.push({
       id,
       date,
+      ...(entry.endDate != null ? { endDate: String(entry.endDate).trim() } : {}),
       title,
       text: body,
       textMode: normalizeScriptedTextMode(entry.textMode ?? entry.wordingMode ?? entry.presentationMode),

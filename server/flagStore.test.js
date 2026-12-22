@@ -30,3 +30,25 @@ test("a flag saved without a polity, or with one too long to be a name, keeps no
   assert.equal(createFlag({ name: "Long", polity: "x".repeat(201), dataUrl: png(3) }).polity, "");
   assert.equal(createFlag({ name: "Odd", polity: { name: "Prussia" }, dataUrl: png(4) }).polity, "");
 });
+
+test("local drafts keep editable layers and strip foreign input", async()=>{
+  const {templates,flagSvg}=await import("../src/Game/GameUI/flagArt.js");
+  for(const {design} of templates)assert.match(flagSvg(design),/^<svg/);
+  const design=structuredClone(templates[0].design);
+  const raster=createFlag({name:"Raster",dataUrl:png(145)});
+  const saved=createFlag({name:"Ship",dataUrl:png(145),design:{...design,markup:"discard"}});
+  assert.notEqual(saved.id,raster.id);
+  assert.equal(createFlag({name:"Same",dataUrl:png(145),design}).id,saved.id);
+  assert.deepEqual(listFlags().find(f=>f.id===saved.id).design,design);
+  assert.throws(()=>createFlag({name:"Bad",dataUrl:png(146),design:{...design,layers:Array(161).fill(design.layers[0])}}));
+  for(const change of [{x:Infinity},{symbol:"<script>"},{fill:"url(bad)"},{w:-10}]){
+    assert.throws(()=>flagSvg({...design,layers:[{...design.layers[0],...change}]}));
+  }
+});
+
+test("an editable flag exchange reopens only known vectors",async()=>{
+  const {templates,designFile,readDesignFile}=await import("../src/Game/GameUI/flagArt.js");
+  for(const entry of templates)assert.deepEqual(readDesignFile(designFile(entry)),entry);
+  assert.throws(()=>readDesignFile('{"format":"malformed"}'));
+  assert.throws(()=>readDesignFile(designFile(templates[0]).replace("rectangle","<svg>")));
+});

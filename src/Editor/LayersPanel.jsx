@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { PRIVATE_DESKTOP_BUILD, PRIVATE_BUILD } from "../runtime/privateBuild.js";
+import { acceptFor } from "../runtime/fileAccept.js";
 import { confirmDialog } from "../runtime/uiDialog.js";
 import { toLonLat } from "ol/proj.js";
 import { REFERENCE_STYLES, sameMapProvider, streamPalette } from "../Game/Map/streamPalettes.js";
@@ -181,7 +182,7 @@ export default function LayersPanel({ api, onClose, streetStatus, streetReferenc
           : <StreetDownload map={api?.map} online={online} saved={streetReference === "saved" || !online} onChange={onStreetReferenceChange}/>}
         <label style={{ ...workspaceMuted, display: "grid", gap: 4 }}>
           Open local OpenMapTiles street archive (.pmtiles)
-          <input type="file" accept=".pmtiles" style={{ maxWidth: "100%", minWidth: 0 }}
+          <input type="file" accept={acceptFor(".pmtiles")} style={{ maxWidth: "100%", minWidth: 0 }}
             onChange={e => { loadArchive(e.target.files[0]); e.target.value = ""; }}/>
         </label>
         {fileError && <span role="alert" style={workspaceMuted}>{fileError}</span>}

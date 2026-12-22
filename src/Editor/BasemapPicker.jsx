@@ -9,6 +9,7 @@
 // basemaps and Your detailed maps (server-side library, thumbnailed), and a
 // Community tab.
 
+import BorderStyleEditor from "../runtime/BorderStyleEditor.jsx";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EDITOR_BASEMAPS, esriPreviewUrl } from "./basemaps.js";
@@ -341,6 +342,7 @@ const BasemapPicker = ({
   // one the starting map, take one out, show a detailed map over another
   // drawn map.
   maps = [],
+  countryBorders, onBorders,
   onAddBuiltin = null,
   onAddLibrary = null,
   onMakeStarting = null,
@@ -634,6 +636,7 @@ const BasemapPicker = ({
         <header style={authoring ? undefined : { ...headerBar, flexWrap: "wrap", gap: isMobile ? "0.4rem" : "0.6rem" }}>
           {authoring ? <h1>Scenario maps</h1> : <div style={{ fontSize: isMobile ? "0.95rem" : "1.05rem", fontWeight: 800, marginRight: "0.4rem" }}>Maps</div>}
           {authoring && <button type="button" {...tabProps("atlas")}>Atlas</button>}
+          {onBorders && <button type="button" {...tabProps("borders")}>Borders</button>}
           <button type="button" {...tabProps("mine")}>My Maps</button>
           <button type="button" {...tabProps("community")}>Community</button>
           {!authoring && !isMobile && <div style={{ flex: 1 }} />}
@@ -661,7 +664,7 @@ const BasemapPicker = ({
           {notice && (
             <div role="status" style={{ ...dim, color: notice.tone === "error" ? "#fecaca" : "#fde68a", paddingTop: 0 }}>{notice.text}</div>
           )}
-          {authoring && tab === "atlas" ? (
+          {onBorders && tab === "borders" ? <BorderStyleEditor value={countryBorders} onChange={onBorders}/> : authoring && tab === "atlas" ? (
             <ScenarioAtlasPicker maps={maps} onStart={onMakeStarting} onAdd={onAddBuiltin} onRemove={onRemoveMap}>
               {imported.length > 0 && <details>
                 <summary>Previous map choices ({imported.length})</summary>

@@ -1,6 +1,6 @@
 // Native dialog + exact main-frame IPC. Raw archives and paths remain native.
 import {randomUUID} from "node:crypto";
-import {validTarget,uuid} from "./erafieldOrdinaryWorkshopLane.mjs";
+import {validTarget,uuid,validFlagSubmission} from "./erafieldOrdinaryWorkshopLane.mjs";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const phase=p=>Object.freeze({phase:p});
 // Only fixed, player-readable categories cross IPC; never a path or exception.
@@ -17,7 +17,7 @@ const coverPreview=v=>{
  return {mediaType:v.mediaType,base64:v.base64,width:v.width,height:v.height};
 };
 const methods=["install","chooseFile","chooseScenario","publish","pending","retry","check"];
-export const ordinaryChannels=Object.freeze(Object.fromEntries([...methods,"inspect","backup"].map(k=>[k,"erafield:ordinary-workshop:"+k])));
+export const ordinaryChannels=Object.freeze(Object.fromEntries([...methods,"inspect","backup","flag"].map(k=>[k,"erafield:ordinary-workshop:"+k])));
 const local=v=>typeof v==="string"&&v.length<=256&&/^[a-z0-9][a-z0-9-]*$/.test(v);
 const text=(v,n)=>typeof v==="string"&&[...v].length<=n;
 const input=v=>exact(v,["sourceId","scenarioId","expectedVersionId","title","description","categories","tags","rightsAcknowledged",...(Object.hasOwn(v??{},"coverBase64")?["coverBase64"]:[])])&&uuid(v.sourceId)&&(v.scenarioId===null&&v.expectedVersionId===null||uuid(v.scenarioId)&&uuid(v.expectedVersionId))&&text(v.title,512)&&v.title.trim()===v.title&&v.title.length>0&&text(v.description,4000)&&Array.isArray(v.categories)&&v.categories.length<=4&&v.categories.every(x=>["historical","alternate-history","fictional","modern-day"].includes(x))&&new Set(v.categories).size===v.categories.length&&Array.isArray(v.tags)&&v.tags.length<=10&&v.tags.every(x=>typeof x==="string"&&x.length>=2&&x.length<=32&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x))&&new Set(v.tags).size===v.tags.length&&v.rightsAcknowledged===true&&(!Object.hasOwn(v,"coverBase64")||typeof v.coverBase64==="string"&&v.coverBase64.length<=85336);
@@ -44,6 +44,22 @@ export function installOrdinaryWorkshopBridge({ipcMain,webContents,parent,dialog
   const mine=generation,frame=e.senderFrame,selected=accountRuntime.sessionClient.getState(),current=()=>mine===generation&&valid(e)&&frame===webContents.mainFrame;
   const privateCurrent=()=>current()&&accountRuntime.sessionClient.getState()===selected&&selected.phase==="verified"&&selected.account.emailVerified&&selected.account.profileComplete;
   try{
+   if(kind==="flag"){
+    if(!privateCurrent())return phase("sign_in_required");
+    const v=args[0];
+    if(!validFlagSubmission(v))return phase("invalid_input");
+    if(v.action){
+     const result=await workshop.flag(selected.account.accountId,v,privateCurrent);
+     return privateCurrent()?result:phase("outcome_unknown");
+    }
+    const result=await dialog.showMessageBox(parent,{type:"question",buttons:["Cancel","Publish flag"],defaultId:0,cancelId:0,
+     title:"Community flags",message:"Publish this flag publicly?",
+     detail:v.title+" by "+v.attribution+" ("+v.licenseReference+")\nAnyone can download and reuse this image. Deleting your local copy will leave the public listing online."});
+    if(!privateCurrent())return phase("session_changed");
+    if(result.response!==1)return phase("cancelled");
+    const r=await workshop.flag(selected.account.accountId,v,privateCurrent);
+    return privateCurrent()?r:phase("outcome_unknown");
+   }
    if(kind==="backup"){
     if(!privateCurrent())return phase("sign_in_required");
     if(!exact(args[0],["operation","id"]))return phase("invalid_input");
@@ -138,5 +154,5 @@ export function installOrdinaryWorkshopBridge({ipcMain,webContents,parent,dialog
   }catch(e){if(kind==="chooseFile"||kind==="chooseScenario"){source=null;return phase(privateCurrent()?fileFailure(e?.code):"session_changed");}return phase("unavailable");}finally{busy=false;}
  }
  function dispose(){if(closed)return;closed=true;changed();unsubscribe();for(const ch of registered)ipcMain.removeHandler(ch);webContents.removeListener("did-start-loading",start);webContents.removeListener("did-stop-loading",stop);webContents.removeListener("destroyed",dispose);webContents.removeListener("render-process-gone",dispose);}
- try{for(const k of Object.keys(ordinaryChannels)){if(k==="backup"&&typeof workshop.backup!=="function")continue;if(k==="inspect"&&typeof workshop.inspect!=="function")continue;const ch=ordinaryChannels[k];ipcMain.handle(ch,(e,...args)=>run(e,args,k));registered.push(ch);}webContents.on("did-start-loading",start);webContents.on("did-stop-loading",stop);webContents.once("destroyed",dispose);webContents.once("render-process-gone",dispose);return Object.freeze({dispose});}catch(e){dispose();throw e;}
+ try{for(const k of Object.keys(ordinaryChannels)){if(k==="flag"&&typeof workshop.flag!=="function")continue;if(k==="backup"&&typeof workshop.backup!=="function")continue;if(k==="inspect"&&typeof workshop.inspect!=="function")continue;const ch=ordinaryChannels[k];ipcMain.handle(ch,(e,...args)=>run(e,args,k));registered.push(ch);}webContents.on("did-start-loading",start);webContents.on("did-stop-loading",stop);webContents.once("destroyed",dispose);webContents.once("render-process-gone",dispose);return Object.freeze({dispose});}catch(e){dispose();throw e;}
 }

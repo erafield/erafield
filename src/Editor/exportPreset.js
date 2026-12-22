@@ -12,6 +12,7 @@
 // regions): the exported regions.geojson carries the shapes and world.customRegions
 // tells the game to render them from a GeoJSON layer (see src/Game/Map/Nations.jsx).
 
+import {borderStyle} from "../runtime/borderStyle.js";
 import COUNTRY_NAMES from "../runtime/generated/countryNames.js";
 import { OWNER_SCHEMA } from "./documentMigration.js";
 import { findGroupKey, normalizeGroupAreas, exportGroupFlags } from "../runtime/groups.js";
@@ -473,6 +474,7 @@ export const buildGameSeed = (doc, regionsFC, palette = {}, { playerCountry } = 
     // Which built-in maps players may switch to in Settings → Map (null = any,
     // or none on a scenario with a map of its own; [] = none). Chosen in the
     // basemap picker.
+    countryBorders: borderStyle(doc.metadata?.countryBorders),
     allowedBasemaps: Array.isArray(doc.metadata?.allowedBasemaps) ? doc.metadata.allowedBasemaps : null,
     // The scenario's other basemaps of its own players may switch to
     // (ownBasemaps.js); their payloads ride in the seed's ownBasemapsData.

@@ -71,6 +71,7 @@ import { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
 import { normalizeScenarioLanguages } from "../../../server/scenarioLanguages.js";
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
+import { invalidScriptedRange, initializeScriptedDates } from "../../../server/gameFeatures.js";
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
 import {validateStartingStatBaselines,assertScenarioBaselineDefinition} from "../../runtime/scenarioStatBaselines.js";
@@ -630,6 +631,7 @@ const buildScenarioEditorState = (details) => {
     name: scenario.name ?? "",
     prompts,
     labelFont: world.labelFont ?? "",
+    countryBorders: world.countryBorders ?? null,
     labelHaloColor: world.labelHaloColor ?? "",
     labelTextColor: world.labelTextColor ?? "",
     simulationRules: world.simulationRules ?? "",
@@ -3226,6 +3228,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       return false;
     }
 
+    const authoredEvents = editorState.features?.worldDirection?.scriptedEvents;
+    if (Array.isArray(authoredEvents) && authoredEvents.some(invalidScriptedRange)) {
+      setEditorError("Check scripted event date ranges before saving.");
+      return false;
+    }
     // Never written over the limit: serializing would drop the passage.
     if (promptsOverLimit(editorState.prompts)) {
       setEditorError(PROMPT_TOO_LONG_TEXT);
@@ -3281,6 +3288,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               ? editorState.allowedUnitTypes
               : [...UNIT_TYPES],
             labelFont: editorState.labelFont,
+            countryBorders: editorState.countryBorders,
             labelHaloColor: editorState.labelHaloColor,
             labelTextColor: editorState.labelTextColor,
             language: editorState.language,
@@ -3310,6 +3318,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // it loaded rolled back the date, round, borders, units and polities.
         const baseline = buildGameEditorState(editorDetails);
         const gamePatch = changedFields(editorState, baseline, ["country", "gameDate", "language", "economicDisplayCurrency"]);
+        if (JSON.stringify(authoredEvents) !== JSON.stringify(baseline.features?.worldDirection?.scriptedEvents)) {
+          // A game-specific override can introduce a range after the start.
+          // Preserve existing rolls even when the author only changes prose.
+          const current = editorDetails.data?.game?.scriptedEventDates;
+          const schedule = initializeScriptedDates({},baseline.scenarioFeatures,editorState.features,Math.random,current);
+          gamePatch.scriptedEventDates = schedule.scriptedEventDates ?? [];
+        }
         const worldPatch = changedFields(editorState, baseline, [
           "labelFont",
           "labelHaloColor",
@@ -3385,8 +3400,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   };
 
   const handleEditorAssetSelect = async (assetKey, event) => {
-    const [file] = Array.from(event.target.files ?? []);
-    event.target.value = "";
+    const file = event instanceof File ? event : event.target.files?.[0];
+    if (!(event instanceof File)) event.target.value = "";
 
     if (!file || !editorKind || !editorDetails) {
       return;
@@ -3403,8 +3418,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       // The details only: the form holds no asset, and rebuilding it from the
       // saved record threw away everything typed since the last Save.
       setEditorDetails(details);
+      return true;
     } catch (nextError) {
       setEditorError(nextError.message);
+      return false;
     } finally {
       setIsBusy(false);
     }
@@ -3625,6 +3642,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // shows, converts and saves back.
         projection: world.projection ?? null,
         basemap: world.basemap || null,
+        countryBorders: world.countryBorders ?? null,
         allowedBasemaps: Array.isArray(world.allowedBasemaps) ? world.allowedBasemaps : null,
         ownBasemaps: ownBasemapsFromGame(world.ownBasemaps, ownBasemapsData),
         // Carried like the flags above: a round-trip must not reset it.
@@ -3906,6 +3924,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // The chosen built-in basemap so the game renders it (not always ocean).
         basemap: seed.world?.basemap ?? null,
         // Which built-in maps players may switch to (null = any).
+        countryBorders: seed.world?.countryBorders ?? null,
         allowedBasemaps: seed.world?.allowedBasemaps ?? null,
         // Its other basemaps of its own; their payloads go to the
         // ownBasemapsData asset just below.

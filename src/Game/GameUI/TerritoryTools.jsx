@@ -1,4 +1,5 @@
 /*! erafield World Tools • Countries & Territory. AGPL-3.0-or-later. */
+import FlagStudio from "./FlagStudio.jsx";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {getNationFlags,loadRegionCatalog,JSON_URLS,readJson,writeJson} from "../../runtime/assets.js";
 import {mutateFlagsState,mutateWorldState,readWorldState} from "../../runtime/gameState.js";
@@ -60,9 +61,9 @@ export function FlagChoice({image,flags,onChange,disabled=false,automatic="Use d
             {image&&<button type="button" disabled={disabled||upload} onClick={()=>choose(null)}>{automatic}</button>}
         </div>
         {tab&&<fieldset className="ef-record-card ef-land-stack" disabled={disabled||upload}>
-            <div className="ef-record-tabs">{["Built-in","Saved","On this map","Upload"].map(t=>
+            <div className="ef-record-tabs">{["Built-in","Saved","On this map","Upload","Design"].map(t=>
                 <button type="button" key={t} aria-pressed={t===tab} onClick={()=>{setTab(t);setQuery("");setLimit(24);setError("");}}>{uiString(t)}</button>)}</div>
-            {tab==="Upload"?<label>Choose a local flag image
+            {tab==="Design"?<FlagStudio initial="design" onPick={choose} disabled={disabled||upload}/>:tab==="Upload"?<label>Choose a local flag image
                 <input type="file" accept={FLAG_ACCEPT} onChange={async event=>{
                     const file=event.target.files?.[0];event.target.value="";if(!file)return;
                     setUpload(true);

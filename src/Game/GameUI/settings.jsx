@@ -1,3 +1,4 @@
+import BorderStyleEditor from "../../runtime/BorderStyleEditor.jsx";
 import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import { useBackdropDismiss } from "../../runtime/useBackdropDismiss.js";
 /*! Open Historia — portions (reasoning toggle + small-screen menu) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
@@ -453,6 +454,12 @@ const detailedMapStatus = (lookups) => Object.fromEntries(lookups.map(({ map, in
 // The game's scenario's maps, its detailed ones looked up, and the one shown
 // (whether detailed maps are on or off here): what the Basemap and Detailed
 // maps fields both read.
+function PlayerBorders() {
+    const {countryBorders} = useWorldBackground();
+    const value = useMapSettingValue(MAP_SETTING_KEYS.countryBorders);
+    return <BorderStyleEditor player scenario={countryBorders} value={value}
+      onChange={next=>setMapSettingValue(MAP_SETTING_KEYS.countryBorders,next?JSON.stringify(next):"")}/>;
+}
 const useGameScenarioMaps = () => {
     const { background, basemap, allowedBasemaps, ownBasemaps } = useWorldBackground();
     const pick = useGameBasemapPick();
@@ -3576,6 +3583,7 @@ const SettingsWorkspace = ({
                         </select>
                         <div style={helperStyle}>Choose Scenario default to use the author's font. Crimson Text and Montserrat work offline.</div>
                     </div>
+                    <PlayerBorders/>
                     <Toggle label="Hide country labels" enabled={mapSettings.hideCountryLabels} onToggle={() => updateMapSetting("hideCountryLabels", MAP_SETTING_KEYS.hideCountryLabels, !mapSettings.hideCountryLabels)} />
                     <PolityLabelVisibilitySetting hidden={mapSettings.hideCountryLabels} />
                     <Toggle label="Seasons and weather" enabled={mapSettings.seasonsWeather} onToggle={() => updateMapSetting("seasonsWeather", MAP_SETTING_KEYS.seasonsWeather, !mapSettings.seasonsWeather)} />

@@ -5,6 +5,8 @@ import {uuid} from './contentWriterContracts.mjs';
 import {WORKSHOP_ARTWORK_RESERVE_LIMIT} from './ordinaryWorkshopContracts.mjs';
 export function contentWriteRoute(path,ordinaryWorkshop=false){
  if(typeof path!=='string')return null;
+ if(ordinaryWorkshop===true&&path==='/v1/flags/activity')return Object.freeze({kind:'flag',op:'activity',method:'POST',limit:512,media:'application/json'});
+ if(ordinaryWorkshop===true&&path==='/v1/flags/publish')return Object.freeze({kind:'flag',op:'publish',method:'POST',limit:2_690_000,media:'application/json'});
  if(ordinaryWorkshop===true&&path.startsWith('/v1/me/cloud/portable/')){
   const id=path.slice('/v1/me/cloud/portable/'.length);
   if(uuid(id))return Object.freeze({kind:'portable',op:'upload',method:'PUT',id,limit:50_000_000,media:'application/zip'});

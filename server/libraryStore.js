@@ -4,7 +4,7 @@ import fs from "fs";
 import { tmpdir } from "node:os";
 import { writeFileAtomic } from "./fsAtomic.js";
 import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
-import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
+import { initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "./scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
@@ -561,6 +561,7 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "background",
   "basemap",
   // The maps players may switch to (runtime/basemapPick.js).
+  "countryBorders",
   "allowedBasemaps",
   "ownBasemaps",
   "canonModelVersion",
@@ -2582,7 +2583,7 @@ const createGame = ({
     const freshGamePath = getGameJsonPath(resolvedGameId, "game");
     const freshGame = readJsonFile(freshGamePath, JSON_ASSET_DEFAULTS.game);
     // Materialize the opening round on new scenario copies, not save clones.
-    if (!Object.hasOwn(freshGame, "round")) writeJsonFile(freshGamePath, {...freshGame, round: 1});
+    writeJsonFile(freshGamePath, initializeScriptedDates({ round: 1, ...freshGame }, sourceScenario.features, features));
     const freshDate = freshGame?.gameDate;
     assertFreshScenarioTreasurySeed(freshWorld, freshDate);
     const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);

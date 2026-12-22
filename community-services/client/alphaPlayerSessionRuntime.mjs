@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 // Trusted desktop-process player session composition. No renderer exposure,
 // ambient network, credential persistence, account enrollment or host activation.
 // The owner supplies the reviewed HTTPS origin and official SDK constructor.
@@ -120,6 +121,38 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   return {data:{session:{access_token:session.access_token}}};
  }
  // No token, arbitrary URL, file path or archive crosses renderer IPC.
+ async function publishFlag({ownerId,submission}){
+  const state=sessionClient.getState(),mine=generation;
+  const current=()=>!disposed&&mode==='ready'&&mine===generation&&!chosenOperation&&
+   sessionClient.getState()===state&&state.phase==='verified'&&state.account.accountId===ownerId;
+  const activity=['rate','save'].includes(submission?.action);
+  if(!portableSaves||!ordinaryWorkshop||!productionAccounts||!sessionVault||!current()||!activity&&submission?.rightsAcknowledged!==true)return phase('invalid_input');
+  const body=Buffer.from(JSON.stringify(submission));
+  if(body.length>2690000)return phase('invalid_input');
+  const token=(await getVerifiedSession(state))?.data?.session?.access_token;
+  if(!current()||!tokenShape(token))return phase('session_changed');
+  const verify=createAccountSessionClient({origin,getSession:async()=>({data:{session:{access_token:token}}}),request});
+  const verified=await verify.verify();
+  if(!current()||verified.phase!=='verified'||verified.account.accountId!==ownerId||
+     !verified.account.profileComplete||!verified.account.emailVerified)return phase('session_changed');
+  try{
+   const response=await contentRequest(new Request(origin+(activity?'/v1/flags/activity':'/v1/flags/publish'),{
+    method:'POST',headers:{Authorization:'Bearer '+token,Accept:'application/json','Content-Type':'application/json','Content-Length':String(body.length)},
+    body,signal:lifetime.signal,redirect:'error',cache:'no-store',credentials:'omit',
+   }));
+   const data=await response.arrayBuffer();
+   if(!current())return phase('outcome_unknown');
+   if(response.status===401)return phase('sign_in_required');
+   if(response.status===429)return phase('quota');
+   if([400,403,409,413,415].includes(response.status))return phase('rejected');
+   if(response.status!==200)return phase('outcome_unknown');
+   const value=strictJson(Buffer.from(data),4096);
+   if(activity)return phase(value?.schemaVersion===1&&value.flagId===submission.flagId?'committed':'outcome_unknown');
+   const sha=createHash('sha256').update(Buffer.from(submission.imageBase64,'base64')).digest('hex');
+   return phase(value?.schemaVersion===1&&value.assetSha256===sha&&typeof value.flagId==='string'&&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value.flagId)?'committed':'outcome_unknown');
+  }catch{return phase('outcome_unknown');}
+ }
  async function portable({operation,ownerId,id},bytes) {
   const state=sessionClient.getState(),mine=generation;
   const current=()=>!disposed&&mode==='ready'&&mine===generation&&!chosenOperation&&
@@ -842,7 +875,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
  async function explicitRename(value){
   detailCache=null;const mine=life,r=await manageAccount('rename',[value]);if(!disposed&&mine===life&&r.phase==='complete')publish({username:r.username});return r;
  }
- return Object.freeze({sessionClient:sessionVault||accountManagement?Object.freeze({getState:()=>hiddenVerification()||chosenOperation?publicUnavailable():sessionClient.getState(),verify:()=>chosenOperation?Promise.resolve(publicUnavailable()):verifyAccount(),invalidate:sessionClient.invalidate}):sessionClient,signIn:(...args)=>interactiveSignIn(signIn,args),signOut:explicitSignOut,dispose,...(sessionVault?{rememberSession:explicitRemember,restoreRememberedSession:explicitRestore,forgetRememberedSession:explicitForget}:{}),...(accountManagement?{accountStatus:()=>manageAccount('status',[]),renameAccount:explicitRename}:{}),...(mfaTransport?{discoverMfa:()=>mfaAction('discover',[]),startMfaChallenge:handle=>mfaAction('start',[handle]),verifyMfaChallenge:code=>mfaAction('verify',[code])}:{}),...(sessionControls?{listSessions:(...args)=>manageSessions('list',args),revokeSession:id=>manageSessions('revokeSession',[id]),revokeOtherSessions:()=>manageSessions('revokeOthers',[]),sessionControlAttempt:id=>manageSessions('attempt',[id])}:{}),...(socialFactory?{signInSocial:(...args)=>interactiveSignIn(signInSocial,args),cancelSocial}:{}),...(recoveryFactory?{requestRecovery:(...args)=>recoveryAction('requestReset',args),verifyRecoveryCode:(...args)=>recoveryAction('verifyCode',args),setRecoveredPassword:(...args)=>recoveryAction('setPassword',args),cancelRecovery,recoveryStatus:()=>disposed?phase('unavailable'):syncRecovery()}:{}),...(productionAccounts?{signUp,verifySignupEmail,profileStatus:()=>profile(null),completeProfile:explicitProfile}:{}),...(portableSaves?{portable}:{}),...(contentWriter===null?{}:{contentWriter}),...(contentReader===null?{}:{contentReader}),...(workshop?{workshopAction:v=>disposed?Promise.resolve(phase('unavailable')):workshop.action(v),workshopReviews:v=>disposed?Promise.resolve(phase('unavailable')):workshop.reviews(v),invalidateCommunityLifecycle(){workshop.invalidate();staff?.invalidate();}}:{}),...(staff?{staffModeration:v=>disposed?Promise.resolve(phase('unavailable')):staff.run(v)}:{}),
+ return Object.freeze({sessionClient:sessionVault||accountManagement?Object.freeze({getState:()=>hiddenVerification()||chosenOperation?publicUnavailable():sessionClient.getState(),verify:()=>chosenOperation?Promise.resolve(publicUnavailable()):verifyAccount(),invalidate:sessionClient.invalidate}):sessionClient,signIn:(...args)=>interactiveSignIn(signIn,args),signOut:explicitSignOut,dispose,...(sessionVault?{rememberSession:explicitRemember,restoreRememberedSession:explicitRestore,forgetRememberedSession:explicitForget}:{}),...(accountManagement?{accountStatus:()=>manageAccount('status',[]),renameAccount:explicitRename}:{}),...(mfaTransport?{discoverMfa:()=>mfaAction('discover',[]),startMfaChallenge:handle=>mfaAction('start',[handle]),verifyMfaChallenge:code=>mfaAction('verify',[code])}:{}),...(sessionControls?{listSessions:(...args)=>manageSessions('list',args),revokeSession:id=>manageSessions('revokeSession',[id]),revokeOtherSessions:()=>manageSessions('revokeOthers',[]),sessionControlAttempt:id=>manageSessions('attempt',[id])}:{}),...(socialFactory?{signInSocial:(...args)=>interactiveSignIn(signInSocial,args),cancelSocial}:{}),...(recoveryFactory?{requestRecovery:(...args)=>recoveryAction('requestReset',args),verifyRecoveryCode:(...args)=>recoveryAction('verifyCode',args),setRecoveredPassword:(...args)=>recoveryAction('setPassword',args),cancelRecovery,recoveryStatus:()=>disposed?phase('unavailable'):syncRecovery()}:{}),...(productionAccounts?{signUp,verifySignupEmail,profileStatus:()=>profile(null),completeProfile:explicitProfile}:{}),...(portableSaves?{portable,publishFlag}:{}),...(contentWriter===null?{}:{contentWriter}),...(contentReader===null?{}:{contentReader}),...(workshop?{workshopAction:v=>disposed?Promise.resolve(phase('unavailable')):workshop.action(v),workshopReviews:v=>disposed?Promise.resolve(phase('unavailable')):workshop.reviews(v),invalidateCommunityLifecycle(){workshop.invalidate();staff?.invalidate();}}:{}),...(staff?{staffModeration:v=>disposed?Promise.resolve(phase('unavailable')):staff.run(v)}:{}),
   ...(lifecycleCapable?{signInChosen:(email,password,captcha,remember)=>typeof remember==='boolean'?interactiveSignIn(signIn,[email,password,captcha],remember):Promise.resolve(phase('invalid_input')),...(socialFactory?{signInSocialChosen:(provider,remember,cancelRequested=null)=>typeof remember==='boolean'?interactiveSignIn(signInSocial,[provider],remember,cancelRequested):Promise.resolve(phase('invalid_input'))}:{}),finishChosenSignIn,initializePersistence,reconcilePresentation,getLifecycleSnapshot:()=>snapshot,readPresentationDetails,subscribeLifecycleChange(listener){if(disposed||typeof listener!=="function")return ()=>{};lifecycleListeners.add(listener);return ()=>lifecycleListeners.delete(listener);}}:{}),
   subscribeSessionChange(listener){
    if(disposed||typeof listener!=='function')return ()=>{};

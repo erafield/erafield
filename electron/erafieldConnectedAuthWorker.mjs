@@ -15,6 +15,7 @@ import {installConnectedMainProcessGuard,createConnectedRequestClassifier} from 
 import {createRememberedSessionVault} from "./erafieldRememberedSessionVault.mjs";
 import {createAuthPreference} from "./erafieldAuthPreference.mjs";
 import {validLaneCall,validLaneReply,laneUnavailable} from "./erafieldAuthLaneProtocol.mjs";
+import {isFlagImagePath} from "../server/erafieldPublicCatalogueContract.js";
 import {createNativePublicCatalogueTransport} from "../server/erafieldNativePublicCatalogueTransport.js";
 import aclModule from "./erafieldWindowsProfileAcl.cjs";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
@@ -141,7 +142,7 @@ async function runOperation(id,method,args){
  if(method==="reconcilePresentation"){await a.reconcilePresentation(args[0]);return null;}
  if(method==="catalogue"){
   const ac=new AbortController();catalogueSignals.set(id,ac);
-  try{const req=new Request("https://api.erafield.net"+args[0],{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",headers:{accept:"application/json"},signal:ac.signal}),r=await catalogue.request(req),body=new Uint8Array(await r.arrayBuffer());return {status:r.status,body};}finally{catalogueSignals.delete(id);}
+  try{const req=new Request("https://api.erafield.net"+args[0],{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",headers:{accept:isFlagImagePath(args[0])?"image/png":"application/json"},signal:ac.signal}),r=await catalogue.request(req),body=new Uint8Array(await r.arrayBuffer());return {status:r.status,body};}finally{catalogueSignals.delete(id);}
  }
  if(method==="cancelSocial"){if(activeSocial)activeSocial.cancelled=true;denyBrowser();return await a.cancelSocial();}
  if(method==="signInSocialChosen"||method==="signInSocial"){

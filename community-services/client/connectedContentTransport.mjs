@@ -28,6 +28,7 @@ function route(input,productionAccounts,accountManagement,workshopLifecycle,staf
  const profile=productionAccounts&&(u.pathname==='/v1/me/profile'||accountManagement&&u.pathname==='/v1/me/account')&&['GET','POST'].includes(input.method);
  const sessions=sessionControl&&u.pathname==='/v1/me/sessions'&&input.method==='POST';
  const privacy=accountPrivacy&&u.pathname==='/v1/me/privacy'&&input.method==='POST';
+ check(w?.kind!=='flag'||ordinaryWorkshop&&portableSaves&&input.method==='POST');
  const write=sessions||privacy?{limit:4096,media:'application/json'}:lifecycle?.requestLimit?{limit:lifecycle.requestLimit,media:'application/json'}:w?.method===input.method?w:profile&&input.method==='POST'?{limit:4096,media:'application/json'}:null;
  const read=lifecycle&&!lifecycle.requestLimit?{private:false,binary:false,limit:lifecycle.responseLimit}:!write&&input.method==='GET'?r:null;
  const account=input.method==='GET'&&u.pathname==='/v1/me/session'||profile;

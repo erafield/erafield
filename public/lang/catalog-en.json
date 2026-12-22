@@ -14443,7 +14443,7 @@
  "On by default. Off: nothing is recorded and the log on this device is deleted. Remembered across save changes and restarts.",
  "On by default. Off: nothing is recorded and the log on this device is deleted. The desktop app still notes its own start-up and server errors, which never include your campaign. Remembered across save changes and restarts.",
  "On desktop, choose Check for updates above the version number to check again or see a download in progress.",
- "On desktop, open Games and choose Cloud saves to back up a campaign and its map, restore a copy or turn on automatic backups for this session.",
+ "On desktop, open Games and choose Cloud saves to back up a campaign and its map, restore a copy or turn on automatic backups for this session. On Mac, you can still sign in and browse the Workshop if Keychain is slow to respond at startup.",
  "On desktop, open Layers to trace streets and boundaries or save the current area for offline use. Imported maps use the current atlas styles.",
  "On desktop, open a scenario and choose Check compatibility to see if this build can read the file.",
  "On exercise",

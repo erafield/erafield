@@ -249,7 +249,10 @@ function runDesktop({ onWindowReady = null, verifyGeography, geographyCacheRoot 
       },
       createWindow,
       onFatal: showFatal,
-    }).then(result => { if (!result.started) disposeCommunity(); else if(!quitting&&!communityDisposed)connectedHost?.startLocalReady?.(); return result; }, error => { disposeCommunity(); throw error; });
+    }).then(result => { if (!result.started) disposeCommunity(); else if(!quitting&&!communityDisposed)connectedHost?.startLocalReady?.(code => {
+      // Only fixed native status codes. Never serialize worker errors or account data.
+      log(code === "ready" ? "info" : "warn", "main.communityWorker", "Community worker status.", { code });
+    }); return result; }, error => { disposeCommunity(); throw error; });
   } catch (error) {
     disposeCommunity();
     showFatal(error);

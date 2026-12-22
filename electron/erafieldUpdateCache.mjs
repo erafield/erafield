@@ -21,20 +21,51 @@ function replace(file,data){
  fs.writeFileSync(temp,data,{flag:"wx",mode:0o600});
  fs.renameSync(temp,file);
 }
-export function vault(dir,safeStorage){
+export function vault(dir,safeStorage,useAsync=process.platform==="darwin"){
  const file=path.join(dir,"github.bin");
- const available=()=>safeStorage.isEncryptionAvailable()&&(process.platform!=="linux"||
-  ["gnome_libsecret","kwallet","kwallet5","kwallet6"].includes(safeStorage.getSelectedStorageBackend()));
+ // Keychain prompts must not block Electron's main thread while it is
+ // answering account ownership checks. Keep the existing Linux keyring gate.
+ const keyring=()=>process.platform!=="linux"||
+  ["gnome_libsecret","kwallet","kwallet5","kwallet6"].includes(safeStorage.getSelectedStorageBackend());
+ const available=()=>safeStorage.isEncryptionAvailable()&&keyring();
+ const unchanged=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&
+  a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
+ async function readAsync(before){
+  check(keyring()&&await safeStorage.isAsyncEncryptionAvailable());
+  check(unchanged(before,privatePath(file)));
+  const bytes=fs.readFileSync(file);
+  let decoded=await safeStorage.decryptStringAsync(bytes);
+  if(decoded?.shouldReEncrypt===true&&unchanged(before,privatePath(file))){
+   decoded=await safeStorage.decryptStringAsync(bytes);
+  }
+  check(unchanged(before,privatePath(file))&&typeof decoded?.result==="string");
+  return JSON.parse(decoded.result);
+ }
+ async function saveAsync(value,current){
+  const folder=privatePath(dir,true);
+  const old=fs.existsSync(file)?privatePath(file):null;
+  if(!keyring()||typeof safeStorage.isAsyncEncryptionAvailable!=="function"||!await safeStorage.isAsyncEncryptionAvailable())return;
+  check(current());
+  const encrypted=await safeStorage.encryptStringAsync(JSON.stringify(value));
+  check(Buffer.isBuffer(encrypted)&&encrypted.length>0&&encrypted.length<=16384&&current());
+  const now=privatePath(dir,true);
+  check(now.dev===folder.dev&&now.ino===folder.ino);
+  check(old?unchanged(old,privatePath(file)):!fs.existsSync(file));
+  replace(file,encrypted);
+ }
  return {
   read(){
    if(!fs.existsSync(file))return null;
-   check(privatePath(file).size<=16384);
+   const before=privatePath(file);
+   check(before.size<=16384);
+   if(useAsync)return readAsync(before);
    if(!available())return null;
    try{return JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));}catch{return null;}
   },
-  save(value){
+  save(value,current=()=>true){
    if(fs.existsSync(file))privatePath(file);
    if(value===null){fs.rmSync(file,{force:true});return;}
+   if(useAsync)return saveAsync(value,current);
    if(available())replace(file,safeStorage.encryptString(JSON.stringify(value)));
   }
  };

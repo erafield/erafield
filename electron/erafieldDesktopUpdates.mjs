@@ -25,7 +25,7 @@ export function bindManualCheck(contents, origin, request) {
 export function attachDesktopUpdates({win,origin,app,BrowserWindow,safeStorage,shell,identity,clientId,owns}){
  const platform=process.platform+"-"+process.arch;
  if(!app.isPackaged||identity.channel!=="beta"||identity.sourceState!=="clean"||!Object.hasOwn(formats,platform))return;
- let active=null,closing=false;
+ let active=null,closing=false,loading=false;
  const live=()=>!closing&&!win.isDestroyed();
  const ui=createUpdateWindow(win,BrowserWindow);
  let reveal=null;
@@ -38,14 +38,18 @@ export function attachDesktopUpdates({win,origin,app,BrowserWindow,safeStorage,s
   if(live()){win.setProgressBar(-1);win.setTitle(win.webContents.getTitle());}
  }
  async function start(manual){
-  if(!live()||active)return;
+  if(!live()||active||loading)return;
   if(!owns()){
    if(manual)await prompt("Check unavailable","Reopen erafield to verify your private profile and try again.");
    return;
   }
   const dir=localDirectory(app.getPath("userData"),"beta-updates"),storage=vault(dir,safeStorage);
+  let saved;
+  loading=true;
+  try{saved=await storage.read();}finally{loading=false;}
+  if(!live()||active||!owns())return;
   const worker=new Worker(new URL("./erafieldUpdateWorker.mjs",import.meta.url),{execArgv:[],env:{},
-   workerData:{task:"beta-updates",client:clientId,saved:storage.read(),current:identity.gameVersion,osAppData:path.dirname(app.getPath("appData")),dir,platform}});
+   workerData:{task:"beta-updates",client:clientId,saved,current:identity.gameVersion,osAppData:path.dirname(app.getPath("appData")),dir,platform}});
   active=worker;
   let offered=null,approved=false,downloading=false;
   const current=()=>live()&&worker===active;
@@ -83,7 +87,7 @@ export function attachDesktopUpdates({win,origin,app,BrowserWindow,safeStorage,s
     }
     check(owns());
     switch(type){
-     case "session":storage.save(value);break;
+     case "session":await storage.save(value,()=>current()&&owns());break;
      case "device":
       check(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(value));
       visible=true;reveal=ui.focus;
@@ -146,6 +150,7 @@ export function attachDesktopUpdates({win,origin,app,BrowserWindow,safeStorage,s
   event.preventDefault();
   clearTimeout(timer);
   if(active){reveal?.();return;}
+  if(loading)return;
   if(key.alt){
    try{
     check(owns());

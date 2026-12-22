@@ -90,7 +90,7 @@ test('actual callback binding: cancel signal during in-flight replacement clears
  const g=gate(),f=fixture({socialFixture:true,holdReplaceAt:g});let p;try{await initialized(f,false);const w=bind(f.x,false,{});p=w.run(1,'signInSocialChosen',['discord',true]);await g.waiting;w.cancelSignal();g.release();assert.equal((await p).phase,'cancelled');assertNoIdentity(f.x);assert.equal(f.stored,null);assert.deepEqual(w.writes,[]);assert.equal(f.counts['social.logout'],1);}finally{g.release();if(p)await p;await f.x.dispose();}
 });
 test('INT-05 exact host startup seam: offline no work, reconnect and explicit check join one initialization',async()=>{
- const host=read(path.join(candidate,'electron/erafieldConnectedAuthWorkerHost.mjs')).toString(),a=host.indexOf(' function clearStartupRetry(){'),b=host.indexOf(' function startLocalReady(){',a);assert(a>0&&b>a);
+ const host=read(path.join(candidate,'electron/erafieldConnectedAuthWorkerHost.mjs')).toString(),a=host.indexOf(' function clearStartupRetry(){'),b=host.indexOf(' function startLocalReady(report){',a);assert(a>0&&b>a);
  const seam=new Function('hold',`
  let started=false,starting=null,startupTimer=null,startupRetry=0,localReady=true,ready=true,online=false;
  let view;const calls=[],viewListeners=new Set(),current=()=>true,isOnline=()=>online,unavailableView=()=>({}),notify=()=>{};

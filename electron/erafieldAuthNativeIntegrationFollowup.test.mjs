@@ -28,7 +28,7 @@ test("rejected busy/invalid and unknown preference never change disk; commit fai
  const failed=workerFixture({writeOk:false});const p=failed.run(1,"signInSocialChosen",["discord",true]);await failed.g.waiting;failed.g.release();assert.deepEqual(await p,{phase:"outcome_unknown"});assert.equal(failed.signins,1);assert.equal(failed.clears,0);
 });
 function hostFixture(){
- const a=host.indexOf(" function clearStartupRetry()"),b=host.indexOf(" function startLocalReady()",a);assert.ok(a>0&&b>a);
+ const a=host.indexOf(" function clearStartupRetry()"),b=host.indexOf(" function startLocalReady(report)",a);assert.ok(a>0&&b>a);
  const calls=[],timers=new Map(),g=barrier();let n=0;
  const api=new Function("calls","timers","g","next", 'let started=false,starting=null,startupTimer=null,startupRetry=0,localReady=true,ready=true,alive=true,online=false,view;const current=()=>alive,isOnline=()=>online,unavailableView=()=>({}),notify=()=>{},viewListeners=new Set(),laneUnavailable=()=>({phase:"unavailable"});const setTimeout=(f,delay)=>{const k=next();timers.set(k,{f,delay});return k;},clearTimeout=k=>timers.delete(k);const send=async(method,args)=>{calls.push(method);if(method==="startPersistence"){await g.pause();return true;}return null;};'+host.slice(a,b)+';return {resume,reconcilePresentation,withPersistence,online:()=>{online=true;},close:()=>{alive=false;clearStartupRetry();},get started(){return started;}};')(calls,timers,g,()=>++n);
  return {...api,calls,timers,g};

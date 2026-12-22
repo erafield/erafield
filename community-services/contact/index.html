@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Email preferences · Erafield</title>
+  <link rel="stylesheet" href="/contact/preferences.css">
+  <script src="/contact/preferences.js" defer></script>
+</head>
+<body>
+  <main>
+    <a class="brand" href="https://erafield.net/">Erafield</a>
+    <h1>Email preferences</h1>
+    <p class="intro">Choose what you’d like to hear from Erafield. This step is optional.</p>
+
+    <form id="preferences" method="post" action="/contact/preferences">
+      <label class="email-label" for="email">Email <span>(optional)</span></label>
+      <input id="email" name="email" type="email" autocomplete="email" maxlength="254">
+
+      <fieldset>
+        <legend>Email me about</legend>
+        <label class="choice">
+          <input type="checkbox" id="qa-outreach">
+          <span><strong>QA outreach</strong><small>Personal follow-up about QA and testing opportunities.</small></span>
+        </label>
+        <label class="choice">
+          <input type="checkbox" id="announcements">
+          <span><strong>Erafield announcements</strong><small>News, releases, and occasional promotional updates.</small></span>
+        </label>
+      </fieldset>
+
+      <p class="hint">Erafield stores your address privately. To change your choices later, return here and confirm them by email. Clear both choices to stop all contact email.</p>
+      <div class="actions">
+        <button type="submit">Send confirmation email</button>
+        <a href="https://erafield.net/">Skip</a>
+      </div>
+    </form>
+
+    <section id="confirm" hidden>
+      <p>Confirm that Erafield should save the email choices you submitted.</p>
+      <button id="confirm-button" type="button">Confirm email choices</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <noscript><p>Enable JavaScript to manage email preferences.</p></noscript>
+  </main>
+</body>
+</html>

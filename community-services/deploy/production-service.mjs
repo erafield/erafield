@@ -8,7 +8,8 @@ import {createClient} from '@supabase/supabase-js';
 import {strictJson} from '../validation/scenarioManifest.mjs';
 import {parseProductionDeployment} from './productionDeploymentConfig.mjs';
 import {inspectProductionCredentialDirectory,verifyProductionCredentialFile} from './productionCredentialCustody.mjs';
-import {createProductionCommunityRuntime,origin} from '../api/productionCommunityRuntime.mjs';
+import {createProductionCommunityRuntime,createProductionContactPool,origin} from '../api/productionCommunityRuntime.mjs';
+import {createContactPreferencesHandler,createContactResendMailer} from '../contact/preferences.mjs';
 import {createAlphaNodeReadServer} from '../api/alphaNodeReadIngress.mjs';
 import {createVerifiedAdmission,isProductionVerifiedAdmission} from '../api/verifiedAdmission.mjs';
 import {parseWorkshopDistributionPolicy} from '../api/workshopDistributionAdmission.mjs';
@@ -35,7 +36,7 @@ async function material(file,max,{custody=null,immutable=false}={}){
   return bytes.subarray(0,at);
  }finally{await h.close();}
 }
-let runtime,server,evidenceStore,evidenceBroker,telemetryTimer,closing=false,stopPromise;
+let runtime,server,evidenceStore,evidenceBroker,contactPool,telemetryTimer,closing=false,stopPromise;
 const pending=new Set(),sockets=new Set();
 function track(fn){
  if(fn===null)return null;
@@ -50,7 +51,7 @@ async function stop(){
   if(server?.listening){
    await new Promise(resolve=>{server.close(()=>resolve());for(const s of sockets)s.destroy();server.closeAllConnections();});
   }
-  await Promise.allSettled([...pending]);try{await evidenceBroker?.close();}finally{try{await runtime?.close();}finally{await evidenceStore?.close();}}
+  await Promise.allSettled([...pending]);try{await contactPool?.end();}finally{try{await evidenceBroker?.close();}finally{try{await runtime?.close();}finally{await evidenceStore?.close();}}}
  })();return stopPromise;
 }
 try{
@@ -76,7 +77,23 @@ try{
  }
  runtime=await createProductionCommunityRuntime({config:{mode:cfg.mode,...(cfg.portableSaves?{portableSaves:true}:{}),...(cfg.ordinaryWorkshop?{ordinaryWorkshop:true}:{}),passwords,ca:ca.toString('utf8'),publishableKey:cfg.publishableKey,authProviders:cfg.authProviders,...(cfg.socialOnboarding?{socialOnboarding:true}:{}),...(cfg.accountManagement?{accountManagement:true}:{}),...(cfg.staffModeration?{staffModeration:true}:{}),...(cfg.savedScenarios?{savedScenarios:true}:{}),...(cfg.sessionControl?{sessionControl:true}:{}),...(cfg.sessionRecovery?{sessionRecovery:true}:{}),...(cfg.accountPrivacy?{accountPrivacy:true}:{}),storage:cfg.storage},Pool:pg.Pool,createClient,admission,workshopDistribution});
  if(cfg.distribution){check(typeof runtime.workshopEvidence==='function');evidenceBroker=await openActivatedWorkshopEvidenceBroker(runtime.workshopEvidence);}
- server=createAlphaNodeReadServer({origin,tls:{key,cert},production:true,ordinaryWorkshop:cfg.ordinaryWorkshop===true,accountManagement:runtime.accountManagement,sessionControl:runtime.sessionControl,accountPrivacy:runtime.accountPrivacy,staffModeration:runtime.staffModeration,handle:track(runtime.handle),completedTransfer:track(runtime.completedTransfer),contentRead:runtime.contentRead,contentWriter:track(runtime.contentWriter)});
+ let contactPreferences=null;
+ if(cfg.contactPreferences){
+  const [dbPassword,mailKey]=await Promise.all([credential('db-contact-preferences'),credential('contact-resend-key')]);
+  const password=dbPassword.toString('utf8').trimEnd();
+  check(!Object.values(passwords).includes(password));
+  contactPool=createProductionContactPool(pg.Pool,{password,ca:ca.toString('utf8')});
+  contactPool.on('error',()=>console.error('ERAFIELD_CONTACT_DATABASE_UNAVAILABLE'));
+  const {rows}=await contactPool.query(`SELECT
+    has_function_privilege(current_user, 'erafield_contact.request_change(text,text,boolean,boolean,text)', 'EXECUTE')
+    AND has_function_privilege(current_user, 'erafield_contact.confirm_change(text)', 'EXECUTE')
+    AND NOT has_any_column_privilege(current_user, 'erafield_contact.preferences', 'SELECT')
+    AND NOT has_table_privilege(current_user, 'erafield_contact.pending', 'SELECT,INSERT,UPDATE,DELETE') AS scoped`);
+  check(rows[0]?.scoped===true);
+  const sendConfirmation=createContactResendMailer({sender:'contact@erafield.net',apiKey:mailKey.toString('utf8').trimEnd()});
+  contactPreferences=track(createContactPreferencesHandler({origin,database:contactPool,sendConfirmation}));
+ }
+ server=createAlphaNodeReadServer({origin,tls:{key,cert},production:true,ordinaryWorkshop:cfg.ordinaryWorkshop===true,accountManagement:runtime.accountManagement,sessionControl:runtime.sessionControl,accountPrivacy:runtime.accountPrivacy,staffModeration:runtime.staffModeration,handle:track(runtime.handle),completedTransfer:track(runtime.completedTransfer),contentRead:runtime.contentRead,contentWriter:track(runtime.contentWriter),contactPreferences});
 
  server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));if(closing)socket.destroy();});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen({host:'0.0.0.0',port:443,exclusive:true},resolve);});

@@ -6,6 +6,8 @@ import {productionRoles} from '../api/productionCommunityRuntime.mjs';
 const abs=v=>typeof v==='string'&&v.length<=1024&&path.isAbsolute(v)&&path.normalize(v)===v&&!v.includes('\0');
 const cap=(v,max)=>Number.isSafeInteger(v)&&v>0&&v<=max;
 export function parseProductionDeployment(v){
+ const contactPreferences=v?.contactPreferences===true;
+ if(contactPreferences){v={...v};delete v.contactPreferences;}
  const keys=['schema','origin','mode','publishableKey','storage','admission'];
  const v1=v?.schema==='erafield-production-deployment/1'&&exact(v,keys),v2=v?.schema==='erafield-production-deployment/2'&&exact(v,[...keys,'authProviders'])&&validAuthProviders(v.authProviders),v3=v?.schema==='erafield-production-deployment/3'&&exact(v,[...keys,'authProviders','accountManagement'])&&v.accountManagement===true&&validAuthProviders(v.authProviders);
  const v4=v?.schema==='erafield-production-deployment/4'&&exact(v,[...keys,'authProviders','accountManagement','staffModeration'])&&v.accountManagement===true&&v.staffModeration===true&&validAuthProviders(v.authProviders);
@@ -35,6 +37,6 @@ export function parseProductionDeployment(v){
  }
  else check(v.admission===null,'INVALID_PRODUCTION_CONFIG');
  if(v9){const d=v.distribution,a=v.admission;const overlap=(x,y)=>{const nested=(a,b)=>{const r=path.relative(a,b);return r===''||(!path.isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+path.sep));};return nested(x,y)||nested(y,x);};check(exact(d,['policyFile','policySha256'])&&abs(d.policyFile)&&d.policyFile.endsWith('.json')&&digest(d.policySha256)&&[v.storage.publicRoot,v.storage.privateRoot,a.evidenceRoot,a.profileFile,a.issuerPolicyFile].every(x=>!overlap(x,d.policyFile)),'INVALID_PRODUCTION_CONFIG');}
- return Object.freeze({mode:v.mode,authProviders,...(ordinary?{ordinaryWorkshop:true}:{}),...(portable?{portableSaves:true}:{}),...(socialOnboarding?{socialOnboarding:true}:{}),...((v3||v4||v5||v6||v7||v8||v9||ordinary)?{accountManagement:true}:{}),...(v4||(v5||v6||v7||v8)&&v.staffModeration?{staffModeration:true}:{}),...(v5||v9||ordinary||(v6||v7||v8)&&v.savedScenarios?{savedScenarios:true}:{}),...(v6||v7||v8?{sessionControl:true}:{}),...(v7||v8?{sessionRecovery:true}:{}),...(v8?{accountPrivacy:true}:{}),publishableKey:v.publishableKey,storage:v.storage===null?null:Object.freeze({...v.storage}),admission:v.admission===null?null:Object.freeze({...v.admission}),roles:Object.freeze(roles),...(v9?{distribution:Object.freeze({...v.distribution})}:{})});
+ return Object.freeze({mode:v.mode,authProviders,...(contactPreferences?{contactPreferences:true}:{}),...(ordinary?{ordinaryWorkshop:true}:{}),...(portable?{portableSaves:true}:{}),...(socialOnboarding?{socialOnboarding:true}:{}),...((v3||v4||v5||v6||v7||v8||v9||ordinary)?{accountManagement:true}:{}),...(v4||(v5||v6||v7||v8)&&v.staffModeration?{staffModeration:true}:{}),...(v5||v9||ordinary||(v6||v7||v8)&&v.savedScenarios?{savedScenarios:true}:{}),...(v6||v7||v8?{sessionControl:true}:{}),...(v7||v8?{sessionRecovery:true}:{}),...(v8?{accountPrivacy:true}:{}),publishableKey:v.publishableKey,storage:v.storage===null?null:Object.freeze({...v.storage}),admission:v.admission===null?null:Object.freeze({...v.admission}),roles:Object.freeze(roles),...(v9?{distribution:Object.freeze({...v.distribution})}:{})});
 }
 

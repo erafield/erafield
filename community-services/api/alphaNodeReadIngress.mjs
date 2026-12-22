@@ -8,6 +8,7 @@ import {contentReadRoute} from './contentReadRoutes.mjs';
 import {workshopNonceHeader,workshopProofHeader,workshopProofLimit} from './workshopDistributionAdmission.mjs';
 import {contentWriteRoute} from './contentWriteRoutes.mjs';
 import {accountChallengePath,accountChallengeOrigin,accountChallengeHeaders,accountChallengeBody} from './nativeAccountChallengeDocument.mjs';
+import {contactBodyLimit,contactRoute} from '../contact/preferences.mjs';
 const errors={400:'INVALID_REQUEST',403:'ORIGIN_NOT_ALLOWED',404:'NOT_FOUND',405:'METHOD_NOT_ALLOWED',414:'REQUEST_TOO_LONG',503:'COMMUNITY_UNAVAILABLE'};
 const statuses=new Set([200,400,401,403,404,405,414,503]);
 const writerStatuses=new Set([...statuses,409,411,413,415,429]);
@@ -17,7 +18,7 @@ const rejectHeaders=new Set(['cookie','transfer-encoding','content-encoding','ex
 const unavailable=()=>Error('INVALID_ALPHA_INGRESS_RESPONSE');
 function respond(res,status,body,extra={}){
  if(res.destroyed||res.writableEnded||res.headersSent)return;
- res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Content-Length':body.byteLength,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Connection':'close',...extra});
+ res.writeHead(status,{'Content-Type':'application/json; charset=utf-8',...(status===204?{}:{'Content-Length':body.byteLength}),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Connection':'close',...extra});
  res.end(body);
 }
 function reject(res,status){
@@ -89,11 +90,12 @@ function uploadStream(req,length,signal){
  },{highWaterMark:0});
  return {stream,release(){if(!ended){ended=true;cleanup();stop();}}};
 }
-export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null,deadlineMs=8000,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false}={}){
+export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null,deadlineMs=8000,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false,contactPreferences=null}={}){
  let u;try{u=new URL(origin);}catch{throw Error('INVALID_ALPHA_INGRESS');}
  if(u.protocol!=='https:'||u.origin!==origin||typeof handle!=='function'||typeof production!=='boolean'||typeof ordinaryWorkshop!=='boolean'||ordinaryWorkshop&&(!production||!contentRead)||typeof accountPrivacy!=='boolean'||accountPrivacy&&(!production||!sessionControl||!accountManagement)||typeof sessionControl!=='boolean'||sessionControl&&(!production||!accountManagement)||typeof accountManagement!=='boolean'||accountManagement&&!production||typeof staffModeration!=='boolean'||staffModeration&&(!production||!contentRead||!accountManagement)||typeof contentRead!=='boolean'||contentWriter!==null&&typeof contentWriter!=='function'||!Number.isInteger(writeDeadlineMs)||writeDeadlineMs<1||writeDeadlineMs>55000||!Number.isInteger(deadlineMs)||deadlineMs<1||deadlineMs>8000)throw Error('INVALID_ALPHA_INGRESS');
  if(completedTransfer!==null&&(!ordinaryWorkshop||typeof completedTransfer!=='function'))throw Error('INVALID_TRANSFER_COUNTER');
- let active=0,binaryActive=false,writerActive=false;
+ if(contactPreferences!==null&&(!production||typeof contactPreferences!=='function'))throw Error('INVALID_CONTACT_INGRESS');
+ let active=0,binaryActive=false,writerActive=false,contactWriteActive=false;
  const budgets=new Map();let total=0,minute=-1;
  function admit(address){
   if(typeof address!=="string"||isIP(address)!==4)return false;
@@ -115,8 +117,10 @@ export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null
    if(size>16384||headers.has(name)||rejectHeaders.has(name)||name.startsWith('x-forwarded-'))return reject(res,400);
    headers.set(name,value);
   }
+  const contactMethod=contactPreferences===null?null:contactRoute(req.url);
+  const contactNavigation=contactMethod==='GET'&&req.method==='GET';
   if(headers.get('host')!==u.host||(headers.has('origin')&&headers.get('origin')!==origin)||
-   (headers.has('sec-fetch-site')&&!['same-origin','none'].includes(headers.get('sec-fetch-site'))))return reject(res,403);
+   (!contactNavigation&&headers.has('sec-fetch-site')&&!['same-origin','none'].includes(headers.get('sec-fetch-site'))))return reject(res,403);
   // Preserve the original read-only rejection order when writes are absent.
   if(contentWriter===null&&!production){
    if(headers.has('content-length')&&headers.get('content-length')!=='0')return reject(res,400);
@@ -128,6 +132,34 @@ export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null
   let target;try{target=new URL(origin+raw);}catch{return reject(res,400);}
   // Reject normalization aliases before the Fetch router can see them.
   if(target.origin!==origin||target.pathname!==raw.split('?')[0]||target.pathname.includes('%'))return reject(res,400);
+  if(contactMethod){
+   if(req.method!==contactMethod)return rejectWrite(res,405,'METHOD_NOT_ALLOWED',{Allow:contactMethod});
+   if(['authorization','proxy-authorization','range'].some(name=>headers.has(name)))return reject(res,400);
+   const declared=headers.get('content-length');
+   const writes=contactMethod==='POST';
+   // Some same-origin browser POSTs omit Origin. A foreign Origin was already
+   // refused above; only the browser-controlled same-origin marker can stand in.
+   if(writes&&headers.get('origin')!==origin&&headers.get('sec-fetch-site')!=='same-origin')return reject(res,403);
+   if(writes&&headers.get('content-type')!=='application/json')return rejectWrite(res,415,'UNSUPPORTED_MEDIA_TYPE');
+   if(writes?(!declared||!/^[1-9][0-9]{0,3}$/.test(declared)||Number(declared)>contactBodyLimit):declared!==undefined&&declared!=='0')return reject(res,400);
+   if(writes&&contactWriteActive)return reject(res,503);
+   if(writes)contactWriteActive=true;
+   const controller=new AbortController();
+   const onClose=()=>controller.abort();
+   const timer=setTimeout(()=>{controller.abort();reject(res,503);},deadlineMs);
+   res.once('close',onClose);
+   const upload=writes?uploadStream(req,Number(declared),controller.signal):null;
+   try{
+    const request=new Request(target,{method:contactMethod,signal:controller.signal,...(upload?{
+     body:upload.stream,duplex:'half',headers:{Origin:origin,'Content-Type':'application/json','Content-Length':declared},
+    }:{})});
+    const response=await contactPreferences(request);
+    const bytes=Buffer.from(await response.arrayBuffer());
+    if(!controller.signal.aborted)respond(res,response.status,bytes,Object.fromEntries(response.headers));
+   }catch{if(!controller.signal.aborted)reject(res,503);}
+   finally{upload?.release();clearTimeout(timer);res.removeListener('close',onClose);if(writes)contactWriteActive=false;}
+   return;
+  }
   // Exact static challenge document only. All TLS, direct-IP budget, host,
   // header and normalization checks above remain mandatory. No backend session.
   if(target.pathname===accountChallengePath){
@@ -226,8 +258,8 @@ export function createAlphaNodeReadIngress({origin,handle,completedTransfer=null
   }
  };
 }
-export function createAlphaNodeReadServer({origin,handle,completedTransfer=null,deadlineMs,tls,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false}={}){
- const ingress=createAlphaNodeReadIngress({origin,handle,completedTransfer,deadlineMs,contentRead,contentWriter,writeDeadlineMs,production,accountManagement,staffModeration,sessionControl,accountPrivacy,ordinaryWorkshop});
+export function createAlphaNodeReadServer({origin,handle,completedTransfer=null,deadlineMs,tls,contentRead=false,contentWriter=null,writeDeadlineMs=45000,production=false,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false,contactPreferences=null}={}){
+ const ingress=createAlphaNodeReadIngress({origin,handle,completedTransfer,deadlineMs,contentRead,contentWriter,writeDeadlineMs,production,accountManagement,staffModeration,sessionControl,accountPrivacy,ordinaryWorkshop,contactPreferences});
  if(!tls||typeof tls!=='object'||!tls.key||!tls.cert||Object.keys(tls).some(k=>!['key','cert'].includes(k)))throw Error('INVALID_ALPHA_TLS_CONFIGURATION');
  const server=createServer({key:tls.key,cert:tls.cert,minVersion:'TLSv1.2',maxHeaderSize:16384,headersTimeout:5000,requestTimeout:contentWriter===null?10000:60000,keepAliveTimeout:1000,connectionsCheckingInterval:1000},(req,res)=>{void ingress(req,res).catch(()=>res.destroy());});
  server.maxConnections=16;

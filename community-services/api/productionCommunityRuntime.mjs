@@ -29,6 +29,13 @@ export const origin='https://api.erafield.net';
 const project='dojiwnpjggufhpimpzmz',provider='https://'+project+'.supabase.co',host='aws-1-eu-west-1.pooler.supabase.com';
 const roles=Object.freeze({catalogue:'erafield_catalogue_login',session:'erafield_session_login',profile:'erafield_onboard_login',account:'erafield_account_login',privacy:'erafield_privacy_login',sessionControl:'erafield_session_control_login',social:'erafield_social_login',delivery:'erafield_delivery_login',cloud:'erafield_cloud_read_login',dependency:'erafield_dependency_login',writer:'erafield_content_login',staff:'erafield_staff_login'});
 const caSha='700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7';
+export function createProductionContactPool(Pool,{password:dbPassword,ca}){
+ if(typeof Pool!=='function'||!password(dbPassword)||typeof ca!=='string'||ca.length>32768||createHash('sha256').update(ca).digest('hex')!==caSha)throw fail();
+ return new Pool({host,port:5432,database:'postgres',user:'erafield_contact_login.'+project,
+  password:dbPassword,ssl:{ca,rejectUnauthorized:true,servername:host},max:1,
+  connectionTimeoutMillis:3000,idleTimeoutMillis:1000,statement_timeout:5000,query_timeout:5500,
+  application_name:'erafield_production_contact'});
+}
 export function productionRoles(mode,accountManagement=false,staffModeration=false,sessionControl=false,accountPrivacy=false,ordinaryWorkshop=false){
  if(typeof accountPrivacy!=='boolean'||accountPrivacy&&(!sessionControl||!accountManagement)||typeof sessionControl!=='boolean'||sessionControl&&!accountManagement||typeof accountManagement!=='boolean'||typeof staffModeration!=='boolean'||staffModeration&&(!accountManagement||mode==='accounts'))throw Error('INVALID_PRODUCTION_MODE');
  const base=['catalogue','session','profile',...(accountManagement?['account']:[]),...(sessionControl?['sessionControl']:[]),...(accountPrivacy?['privacy']:[])];

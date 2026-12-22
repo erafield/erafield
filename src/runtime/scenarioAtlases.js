@@ -1,5 +1,5 @@
 import { PHYSICAL_ATLAS_STYLES, normalizePhysicalAtlas } from "../Game/Map/physicalAtlas.js";
-import { STREAM_STYLES, streamChoice, streamPalette, sameMapProvider } from "../Game/Map/streamPalettes.js";
+import { STREAM_STYLES, isReferenceStyle, streamChoice, streamPalette, sameMapProvider } from "../Game/Map/streamPalettes.js";
 
 // Stored separately from the legacy Esri ids. In particular ocean-dark and
 // midnight-terrain already exist in historical worlds with different meaning.
@@ -9,7 +9,7 @@ function entry(style, online) {
 }
 export const SCENARIO_ATLASES = Object.freeze([
   ...PHYSICAL_ATLAS_STYLES.map(style => entry(style, false)),
-  ...STREAM_STYLES.map(style => entry(style, true)),
+  ...STREAM_STYLES.map(style => entry(style, !isReferenceStyle(style.id))),
 ]);
 export const scenarioAtlas = id => SCENARIO_ATLASES.find(item => item.id === id);
 
@@ -18,11 +18,15 @@ export const scenarioAtlas = id => SCENARIO_ATLASES.find(item => item.id === id)
 export function scenarioAppearance(id, localAtlas, localStream) {
   const selected = scenarioAtlas(id);
   const stream = streamChoice(localStream);
+  const authored = selected && !selected.online ? selected.style.id : "";
+  const reference = authored || (isReferenceStyle(stream) ? stream : localAtlas);
+  const allowDetail = selected && (selected.online || isReferenceStyle(authored))
+    && sameMapProvider(selected.style, streamPalette(stream));
   return {
-    atlas: selected && !selected.online ? selected.style.id : normalizePhysicalAtlas(localAtlas),
+    atlas: normalizePhysicalAtlas(authored && !isReferenceStyle(authored) ? authored : localAtlas),
+    reference: isReferenceStyle(reference) ? reference : "",
     // An earlier OpenFreeMap opt-in cannot authorize a different service.
-    stream: !selected ? stream : selected.online && sameMapProvider(selected.style, streamPalette(stream))
-      ? selected.style.id : "",
+    stream: !selected ? stream : allowDetail ? selected.style.id : "",
   };
 }
 

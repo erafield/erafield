@@ -53,5 +53,7 @@ test("the game map and Settings both read the pick through basemapPick.js", () =
   assert.match(settings, /\{forGame \? <GameBasemapField \/> : !PRIVATE_BUILD && <DefaultBasemapField \/>\}/);
   assert.match(settings, /\{PRIVATE_BUILD && \(forGame\?<GamePhysicalAtlasFields\/>:<PhysicalAtlasFields\/>\)\}/);
   assert.match(settings, /maps\.some\(map=>map\.kind==="builtin"\)\?<PhysicalAtlasFields\/>:null/);
+  assert.match(settings, /<StreetSample palette=\{atlas\.style\} \/> : <AtlasSample palette=\{atlas\.style\} \/>/);
+  assert.match(settings, /if \(deviceAppearance\) setDeviceAppearance\(false\);\s*setGamePick\(map\.pick\)/);
   assert.match(settings, /PHYSICAL_ATLAS_STYLES\.map\(/);
 });

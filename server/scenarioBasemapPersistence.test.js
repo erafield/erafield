@@ -17,9 +17,9 @@ import { colorEditorRelief } from "../src/Editor/editorRelief.js";
 const startOn = (metadata, id) => makeStartingMap(metadata, builtinMapEntry(id).key).patch;
 const seedOf = metadata => buildGameSeed({ metadata, features: [], ownerSchema: 4 }, { type: "FeatureCollection", features: [] }).world;
 
-test("all six offline and eleven opt-in styles survive editor, export and game selection", () => {
+test("all ten offline and seven opt-in styles survive editor, export and game selection", () => {
   const offline = SCENARIO_ATLASES.filter(style => !style.online);
-  assert.equal(offline.length, 6);
+  assert.equal(offline.length, 10);
   assert.equal(SCENARIO_ATLASES.length, 17);
   const patches = new Set();
   for (const { id, label, style, online } of SCENARIO_ATLASES) {
@@ -34,13 +34,15 @@ test("all six offline and eleven opt-in styles survive editor, export and game s
     const enabled = scenarioAppearance(id, "imperial-atlas", "bright");
     const disabled = scenarioAppearance(id, "imperial-atlas", "");
     assert.equal(disabled.stream, "");
-    if (online) {
+    if (online || ["streets", "streets-dark", "satellite", "satellite-dark"].includes(style.id)) {
+      assert.equal(disabled.reference, online ? "" : style.id);
+      assert.equal(enabled.reference, disabled.reference);
       assert.equal(enabled.stream, style.satellite ? "" : style.id);
       assert.equal(scenarioAppearance(id, "", "satellite").stream, style.satellite ? style.id : "");
       assert.equal(disabled.atlas, "imperial-atlas");
       continue;
     }
-    assert.deepEqual(enabled, { atlas: style.id, stream: "" });
+    assert.deepEqual(enabled, { atlas: style.id, reference: "", stream: "" });
     const terrain = buildPhysicalAtlasStyle(enabled.atlas, "local");
     assert.equal(terrain.metadata?.["erafield:cartography"]?.politicalOpacity, style.relief ? 0.42 : undefined);
     const pixels = new Uint8ClampedArray(256 * 256 * 4);
@@ -56,7 +58,7 @@ test("all six offline and eleven opt-in styles survive editor, export and game s
 test("legacy aliases, explicit allow-lists and custom maps retain their meanings", () => {
   for (const id of ["midnight-terrain", "ocean-dark"]) {
     assert.equal(scenarioAtlas(id), undefined);
-    assert.deepEqual(scenarioAppearance(id, "slate-atlas", "bright"), { atlas: "slate-atlas", stream: "bright" });
+    assert.deepEqual(scenarioAppearance(id, "slate-atlas", "bright"), { atlas: "slate-atlas", reference: "", stream: "bright" });
     const before = { basemap: id, allowedBasemaps: null };
     const after = addBuiltinMap(before, "ef-" + id).patch;
     assert.equal(after.basemap, id);

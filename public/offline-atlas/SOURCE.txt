@@ -1,0 +1,19 @@
+erafield desktop | built-in world overviews
+
+Streets and Dark Streets
+© OpenStreetMap contributors. https://www.openstreetmap.org/copyright
+Open Database License 1.0. https://opendatacommons.org/licenses/odbl/1-0/
+OpenMapTiles schema. https://openmaptiles.org/
+Source: OpenFreeMap 20261220_080001_pt, https://btrfs.openfreemap.com/areas/planet/20261220_080001_pt/tiles.pmtiles
+Derived vector database distributed under ODbL 1.0. Retains transportation,
+boundary, water and waterway layers through zoom 7. Original feature geometry
+and attributes are unchanged. Lower zoom levels omit smaller features.
+SHA-256 streets.pmtiles 5d99e67a18b330cb8a16a128eb7567fcfcb4c2ac2c08f41aa552378e9f6f5e7b
+
+Satellite and Dark Satellite
+NASA Earth Observatory, Blue Marble: Next Generation, July 2004.
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/
+Source: world.topo.bathy.200407.3x21600x21600.{A1-D2}.jpg
+Reprojected the eight panels to Web Mercator and downsampled into a WebP
+tile pyramid through zoom 6. This is a global overview, not live photography.
+SHA-256 earth.pmtiles 2508d7dc1f19f045bd21c9a3d59200fc40c82194f45eecb93f55b76a9c144adc

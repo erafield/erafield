@@ -1,4 +1,4 @@
-import { satelliteStyle } from "./atlasLayers.js";
+import { satelliteStyle, createDetailCoverage } from "./atlasLayers.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
@@ -89,4 +89,23 @@ test("satellite palettes use a bounded, attributed local raster protocol with ov
     }
     assert.deepEqual(Object.keys(satelliteStyle(palette, "efatlas42", false).sources), ["ef-earth"]);
   }
+});
+
+test("satellite gaps clear on recovery or leaving the affected view", () => {
+  const reports = [];
+  const coverage = createDetailCoverage(value => reports.push(value));
+  const path = x => "satellite/detail/10/" + x + "/314.png";
+  const view = x => ({ coveringTiles(options) {
+    assert.deepEqual(options, { tileSize: 256, minzoom: 8, maxzoom: 14, roundZoom: true });
+    return [{ canonical: { z: 10, x, y: 314 } }];
+  } });
+  coverage.missing(path(580));
+  coverage.missing(path(581));
+  coverage.loaded(path(580));
+  coverage.check(view(581));
+  assert.deepEqual(reports, [true]);
+  coverage.check(view(600));
+  coverage.missing(path(600));
+  coverage.loaded(path(600));
+  assert.deepEqual(reports, [true, false, true, false]);
 });

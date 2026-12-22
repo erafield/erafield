@@ -45,3 +45,26 @@ export function satelliteStyle(palette, protocol, detail = true) {
   }
   return { version: 8, sources, layers };
 }
+
+// Raster sources round to the nearest zoom. Limit diagnostics to the current
+// view so an old gap cannot follow the player across the world.
+export function createDetailCoverage(report) {
+  const { minzoom, maxzoom } = satelliteSources.find(source => source.id === "ef-detail");
+  const missing = new Set();
+  return {
+    missing(path) {
+      if (!missing.size) report(true);
+      missing.add(path);
+    },
+    loaded(path) {
+      if (missing.delete(path) && !missing.size) report(false);
+    },
+    check(map) {
+      if (!missing.size || !map) return;
+      const visible = new Set(map.coveringTiles({ minzoom, maxzoom, tileSize: 256, roundZoom: true })
+        .map(({ canonical: { z, x, y } }) => "satellite/detail/" + [z, x, y].join("/") + ".png"));
+      for (const path of missing) if (!visible.has(path)) missing.delete(path);
+      if (!missing.size) report(false);
+    },
+  };
+}

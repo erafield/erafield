@@ -85,7 +85,8 @@ const BasemapPicker = lazy(() => import("../../Editor/BasemapPicker.jsx"));
 import { getLibraryState, saveGame, useLibraryState } from "../../runtime/library.js";
 import { mutateGameData, readGameData } from "../../runtime/gameState.js";
 import { refreshRuntimeState } from "../../runtime/runtimeStore.js";
-import { ECONOMIC_DISPLAY_CURRENCIES, getActiveEconomicDisplayCurrency, normalizeEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
+import EconomicCurrencyChoices from "./EconomicCurrencyChoices.jsx";
+import { getActiveEconomicDisplayCurrency, normalizeEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { DISCORD_URL, REDDIT_URL } from "../../runtime/communityLinks.js";
 import { CommunityTile, DISCORD_BLURPLE, DiscordMark, REDDIT_ORANGERED, RedditMark } from "./communityLogos.jsx";
 import { copyToClipboard } from "../../runtime/clipboard.js";
@@ -120,6 +121,8 @@ import { useGameBasemapPick } from "../Map/useBasemapPick.js";
 import UiThemeSettings from "./UiThemeSettings.jsx";
 import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
 import { PLAY_BROWSER, playKeyNotice, playEndpointNotice, playEndpointAllowed, playNeedsKey } from "../../runtime/web/playProviders.js";
+import { streamPalette, REFERENCE_STYLES, isReferenceStyle } from "../Map/streamPalettes.js";
+import StreetSample from "../Map/StreetSample.jsx";
 import CartographyFields from "./CartographyFields.jsx";
 import { scenarioAtlas } from "../../runtime/scenarioAtlases.js";
 import { PHYSICAL_ATLAS_STYLES, MAP_RENDER_QUALITIES, normalizePhysicalAtlas, normalizeMapRenderQuality } from "../Map/physicalAtlas.js";
@@ -464,19 +467,49 @@ const useGameScenarioMaps = () => {
     const shown = basemapShownFor({ maps, gamePick, defaultBasemap, useDefault });
     return { maps, lookups, shown, setGamePick: pick.setGamePick, deviceAppearance: pick.deviceAppearance, setDeviceAppearance: pick.setDeviceAppearance };
 };
+const AtlasSample = ({ palette: t }) => (
+    <svg viewBox="0 0 120 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style={{width:"100%"}}><rect width="120" height="64" fill={t.water[2][1]}/><path d="M0 17 20 9 44 14 53 24 48 36 31 39 22 53 0 60Z M70 0 120 0 120 50 99 45 83 28 62 18Z" fill={t.land[1][1]}/><path d="M8 18 26 15 37 22 31 32 19 39 8 44Z M79 7 110 4 120 25 99 32 86 19Z" fill={t.land[3][1]}/><path d="M18 20 29 18 35 25 22 29Z M91 8 108 7 111 18 96 16Z" fill={t.land[5][1]}/></svg>
+);
+
+// Legacy Earth picks follow this device's configured style. Never fetch
+// network tiles just to draw a settings preview.
+const DeviceAtlasSample = () => {
+    const picked = useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas);
+    const local = normalizePhysicalAtlas(picked);
+    const online = streamPalette(useMapSettingValue(MAP_SETTING_KEYS.cartography)) || streamPalette(picked);
+    return PRIVATE_DESKTOP_BUILD && online ? <StreetSample palette={online} />
+        : <AtlasSample palette={PHYSICAL_ATLAS_STYLES.find(style => style.id === local)} />;
+};
+
 const PhysicalAtlasFields = ({ scenario = null }) => {
-    const atlas = normalizePhysicalAtlas(useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas));
+    const picked = useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas);
+    const atlas = PRIVATE_DESKTOP_BUILD && isReferenceStyle(picked) ? picked : normalizePhysicalAtlas(picked);
+    const chooseOffline = id => {
+        setMapSettingValue(MAP_SETTING_KEYS.physicalAtlas, id);
+        if (!scenario) setMapSettingValue(MAP_SETTING_KEYS.cartography, "");
+    };
     const quality = normalizeMapRenderQuality(useMapSettingValue(MAP_SETTING_KEYS.renderQuality));
     return <>
         {(!scenario || scenario.online) && <div style={fieldGroupStyle}>
             {PRIVATE_DESKTOP_BUILD && <strong style={labelStyle}>{scenario?.online ? "Offline fallback" : "Offline atlas"}</strong>}
             <div role="group" aria-label="Basemap" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,9rem),1fr))",gap:8}}>
-                {PHYSICAL_ATLAS_STYLES.map(t=><button type="button" key={t.id} aria-pressed={atlas===t.id} onClick={()=>setMapSettingValue(MAP_SETTING_KEYS.physicalAtlas,t.id)} style={{...smallButtonStyle,display:"grid",gap:8,padding:8,borderColor:atlas===t.id?"var(--ef-accent)":"var(--ef-border)",background:atlas===t.id?"var(--ef-selection)":"var(--ef-surface)"}}><svg viewBox="0 0 120 64" aria-hidden="true" style={{width:"100%"}}><rect width="120" height="64" fill={t.water[2][1]}/><path d="M0 17 20 9 44 14 53 24 48 36 31 39 22 53 0 60Z M70 0 120 0 120 50 99 45 83 28 62 18Z" fill={t.land[1][1]}/><path d="M8 18 26 15 37 22 31 32 19 39 8 44Z M79 7 110 4 120 25 99 32 86 19Z" fill={t.land[3][1]}/><path d="M18 20 29 18 35 25 22 29Z M91 8 108 7 111 18 96 16Z" fill={t.land[5][1]}/></svg><span>{t.label}</span></button>)}
+                {PHYSICAL_ATLAS_STYLES.map(t=><button type="button" key={t.id} aria-pressed={atlas===t.id} onClick={()=>chooseOffline(t.id)} style={{...smallButtonStyle,display:"grid",gap:8,padding:8,borderColor:atlas===t.id?"var(--ef-accent)":"var(--ef-border)",background:atlas===t.id?"var(--ef-selection)":"var(--ef-surface)"}}><AtlasSample palette={t} /><span>{t.label}</span></button>)}
+                {PRIVATE_DESKTOP_BUILD && REFERENCE_STYLES.map(style => (
+                    <button type="button" key={style.id} aria-pressed={atlas === style.id}
+                        onClick={() => chooseOffline(style.id)}
+                        style={{ ...smallButtonStyle, display: "grid", gap: 8, padding: 8,
+                            borderColor: atlas === style.id ? "var(--ef-accent)" : "var(--ef-border)",
+                            background: atlas === style.id ? "var(--ef-selection)" : "var(--ef-surface)" }}>
+                        <StreetSample palette={style} />
+                        <span>{style.label}</span>
+                    </button>
+                ))}
             </div>
+            {PRIVATE_DESKTOP_BUILD && <div style={helperStyle}>Streets includes major roads and borders to zoom 7. Satellite shows July 2004 imagery to zoom 6. Enable online detail in Settings for closer views.</div>}
             <div style={helperStyle}>Built-in Earth appearance on this device. Colour samples use the actual atlas palette. Physical data: NOAA NCEI ETOPO 2022 (CC0-1.0). Not for navigation.</div>
         </div>}
         <div style={fieldGroupStyle}>
-            {PRIVATE_DESKTOP_BUILD && (!scenario || scenario.online) && <CartographyFields scenario={scenario} />}
+            {PRIVATE_DESKTOP_BUILD && (!scenario || scenario.online || isReferenceStyle(scenario.style.id)) && <CartographyFields scenario={scenario} offlineId={atlas} />}
             <label style={labelStyle} htmlFor="map-render-quality">Rendering quality</label>
             <select id="map-render-quality" value={quality} onChange={event => setMapSettingValue(MAP_SETTING_KEYS.renderQuality, event.target.value)} style={inputStyle}>
                 {MAP_RENDER_QUALITIES.map(t => <option key={t.id} value={t.id} style={{ color: "black" }}>{t.label}</option>)}
@@ -487,7 +520,7 @@ const PhysicalAtlasFields = ({ scenario = null }) => {
     </>;
 };
 const GameBasemapField = () => {
-    const { maps, lookups, shown, setGamePick } = useGameScenarioMaps();
+    const { maps, lookups, shown, setGamePick, deviceAppearance, setDeviceAppearance } = useGameScenarioMaps();
     const status = useMemo(() => detailedMapStatus(lookups), [lookups]);
     const legacy = map => map.kind === "builtin" && !scenarioAtlas(map.builtinId);
     const earth = maps.find(map => legacy(map) && map.pick === shown.pick) || maps.find(legacy);
@@ -504,13 +537,40 @@ const GameBasemapField = () => {
             ? uiString(BASEMAP_OPTION_LABELS.detailedToDownload, { name: map.name, size: formatBytes(here.bytes) })
             : uiString(BASEMAP_OPTION_LABELS.detailedNotHere, { name: map.name });
     };
+    if (PRIVATE_BUILD) {
+        const override = deviceAppearance && scenarioAtlas(shown.builtinId);
+        return (
+            <div style={fieldGroupStyle} className="ef-cartography">
+                <strong id="game-basemap-style">Scenario maps</strong>
+                <div className="ef-cartography-options" role="group" aria-labelledby="game-basemap-style">
+                    {visibleMaps.map(map => {
+                        const atlas = scenarioAtlas(map.builtinId);
+                        return (
+                            <button type="button" key={map.pick} aria-pressed={!override && map.pick === shown.pick}
+                                onClick={() => {
+                                    if (deviceAppearance) setDeviceAppearance(false);
+                                    setGamePick(map.pick);
+                                }}>
+                                {atlas ? (atlas.online || isReferenceStyle(atlas.style.id) ? <StreetSample palette={atlas.style} /> : <AtlasSample palette={atlas.style} />)
+                                    : legacy(map) ? <DeviceAtlasSample /> : <AtlasIcon name="globe" />}
+                                <span data-no-translate>{labelOf(map)}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+                <p>{only ? "This scenario has one map." : "The maps this scenario offers. Your pick is kept for this game only, and applies at once."}</p>
+                {scenarioAtlas(shown.builtinId) && PRIVATE_DESKTOP_BUILD && <p>For more styles, including Satellite and Dark Satellite, use your map settings below.</p>}
+                {visibleMaps.some(map => map.kind !== "builtin") && <p>Authored local maps retain their own appearance.</p>}
+            </div>
+        );
+    }
     const option = (map) => <option key={map.pick || "start"} value={map.pick} style={{ color: "black" }}>{labelOf(map)}</option>;
     const scenarioOwn = visibleMaps.slice(1).filter(map=>map.kind!=="builtin");
     const builtin = visibleMaps.slice(1).filter(map=>map.kind==="builtin");
     const grouped = scenarioOwn.length > 0 && builtin.length > 0;
     return (
         <div style={fieldGroupStyle}>
-            <label style={labelStyle} htmlFor="game-basemap-style">{PRIVATE_BUILD?"Scenario maps":"Basemap"}</label>
+            <label style={labelStyle} htmlFor="game-basemap-style">Basemap</label>
             <select
                 id="game-basemap-style"
                 data-no-translate
@@ -532,7 +592,6 @@ const GameBasemapField = () => {
                     ? "This scenario has one map."
                     : "The maps this scenario offers. Your pick is kept for this game only, and applies at once."}
             </div>
-            {PRIVATE_BUILD && <div style={helperStyle}>Authored local maps retain their own appearance.</div>}
         </div>
     );
 };
@@ -3211,25 +3270,28 @@ const useWorkspaceMorph = (cardRef, fromRect, closing) => {
 const EconomicDisplayCurrencySetting = () => {
     const { activeGameId } = useLibraryState();
     const currency = useSyncExternalStore(subscribeEconomicDisplayCurrency, getActiveEconomicDisplayCurrency);
+    const savedRevision = useRef(0);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
 
     useEffect(() => {
         if (!activeGameId) return undefined;
         let cancelled = false;
+        // An initial read can finish after the player has saved a new choice.
+        const revision = savedRevision.current;
         // The stored campaign game.json is authoritative. No browser-global
         // setting may silently override it when switching campaigns.
         readGameData({ force: true }).then((game) => {
-            if (!cancelled) setActiveEconomicDisplayCurrency(game?.economicDisplayCurrency);
+            if (!cancelled && revision === savedRevision.current) setActiveEconomicDisplayCurrency(game?.economicDisplayCurrency);
         }).catch(() => {
-            if (!cancelled) setError("Could not load the campaign's currency preference.");
+            if (!cancelled && revision === savedRevision.current) setError("Could not load the campaign's currency preference.");
         });
         return () => { cancelled = true; };
     }, [activeGameId]);
 
     if (!activeGameId) return null;
-    const change = async (event) => {
-        const next = normalizeEconomicDisplayCurrency(event.target.value);
+    const change = async (code) => {
+        const next = normalizeEconomicDisplayCurrency(code);
         setSaving(true);
         setError("");
         try {
@@ -3242,6 +3304,7 @@ const EconomicDisplayCurrencySetting = () => {
                 await saveGame(activeGameId, { gamePatch: { economicDisplayCurrency: next } });
                 await refreshRuntimeState("game").catch(() => {});
             }
+            savedRevision.current++;
             setActiveEconomicDisplayCurrency(next);
             logSettingChange("GDP display currency", next);
         } catch (reason) {
@@ -3252,10 +3315,7 @@ const EconomicDisplayCurrencySetting = () => {
     };
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.7rem" }}>
-            <label htmlFor="oh-economic-display-currency" style={{ color: "rgba(255,255,255,0.84)", fontSize: "0.77rem", fontWeight: 700 }}>GDP display currency</label>
-            <select id="oh-economic-display-currency" value={currency} onChange={change} disabled={saving} style={{ background: "var(--oh-hud-bg)", border: "1px solid var(--oh-hud-border)", borderRadius: "var(--ef-native-control, 8px)", color: "white", minHeight: "2.4rem", padding: "0.4rem" }}>
-                {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => <option value={code} key={code}>{name} ({code}, {symbol})</option>)}
-            </select>
+            <EconomicCurrencyChoices value={currency} onChoose={change} disabled={saving} />
             <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.7rem", lineHeight: 1.5 }}>
                 This campaign only. Fixed January 2026 reference rates; changes affect display, not economic simulation or the country's domestic currency.
             </div>

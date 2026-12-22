@@ -156,22 +156,27 @@ export default function LayersPanel({ api, onClose, streetStatus, streetReferenc
       <span style={{ flex: 1, display: "grid", gap: 3 }}>
         <strong style={{ fontSize: 12.5 }}>{palette.satellite ? "Show satellite reference" : "Show OpenStreetMap street reference"}</strong>
         <span style={workspaceMuted}>{palette.satellite
-          ? "Online only. NASA and Terrascope receive your IP and viewed area. Zoom in for ESA WorldCover imagery from 2021 where available."
-          : PRIVATE_DESKTOP_BUILD ? "Live streets share your IP and viewed area with OpenFreeMap. Zoom in for administrative levels 1-6 where mapped."
+          ? "Offline satellite overview to zoom 6. Online detail shares your IP and viewed area with NASA and Terrascope."
+          : PRIVATE_DESKTOP_BUILD ? "Offline major roads and borders to zoom 7. Live streets share your IP and viewed area with OpenFreeMap and show administrative levels 1-6 where mapped."
           : "Available boundaries depend on OpenStreetMap coverage and zoom."}</span>
       </span>
       <input type="checkbox" aria-label={palette.satellite ? "Show satellite reference" : "Show OpenStreetMap street reference"} checked={Boolean(streetReference)}
         disabled={!streetReference && (hasCustomBackground || (PRIVATE_BUILD && !PRIVATE_DESKTOP_BUILD))}
         onChange={event => {
           opening.current++;
-          onStreetReferenceChange?.(event.target.checked && (PRIVATE_DESKTOP_BUILD && !online && !palette.satellite ? "saved" : true));
+          onStreetReferenceChange?.(event.target.checked && (PRIVATE_DESKTOP_BUILD ? "overview" : true));
         }}/>
     </label>
     {PRIVATE_BUILD && !PRIVATE_DESKTOP_BUILD && <p style={workspaceMuted}>Map reference is available in the desktop editor.</p>}
     {PRIVATE_DESKTOP_BUILD && !hasCustomBackground && <>
+      {streetReference && streetReference !== "archive" && streetReference !== "saved" && <label style={workspaceMuted}>
+        <input type="checkbox" checked={streetReference === true} disabled={!online && streetReference !== true}
+          onChange={event => onStreetReferenceChange(event.target.checked ? true : "overview")} />
+        {" "}Enable online detail
+      </label>}
       {streetReference && <span role="status" style={{ ...workspaceMuted, overflowWrap: "anywhere" }}>{streetStatus}</span>}
       {!palette.satellite && <>
-        {!streetReference || streetReference === "archive"
+        {!streetReference || streetReference === "archive" || streetReference === "overview"
           ? <button type="button" style={pillButton(false)} onClick={() => { opening.current++; onStreetReferenceChange("saved"); }}>Use saved streets</button>
           : <StreetDownload map={api?.map} online={online} saved={streetReference === "saved" || !online} onChange={onStreetReferenceChange}/>}
         <label style={{ ...workspaceMuted, display: "grid", gap: 4 }}>

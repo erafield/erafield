@@ -1,3 +1,4 @@
+import { isReferenceStyle } from "../Game/Map/streamPalettes.js";
 import { useEffect, useRef, useState } from "react";
 import { getPmtilesArchive } from "../runtime/assets.js";
 import { SCENARIO_ATLASES, scenarioAtlas } from "../runtime/scenarioAtlases.js";
@@ -39,7 +40,7 @@ export default function ScenarioAtlasPicker({ maps, onAdd, onStart, onRemove, ch
   const start = maps.find(map => map.starting);
   const current = scenarioAtlas(start?.builtinId);
   const [online, setOnline] = useState(Boolean(current?.online));
-  const options = SCENARIO_ATLASES.filter(atlas => atlas.online === online);
+  const options = SCENARIO_ATLASES.filter(atlas => atlas.online === online && (PRIVATE_DESKTOP_BUILD || !isReferenceStyle(atlas.style.id)));
   const legacy = start?.kind === "builtin" && !current;
   return <section className="ef-scenario-atlas">
     <div className="ef-atlas-top">
@@ -55,6 +56,7 @@ export default function ScenarioAtlasPicker({ maps, onAdd, onStart, onRemove, ch
     <p>{online
       ? "Use Layers for a temporary reference. Players must enable the matching service in Settings or their offline atlas is used."
       : "Choose the starting map or add alternatives that players can switch to in Settings."}</p>
+    {!online && PRIVATE_DESKTOP_BUILD && <p>Streets includes major roads and borders to zoom 7. Satellite shows July 2004 imagery to zoom 6. Enable online detail in Settings for closer views.</p>}
     <div className="ef-atlas-grid">
       {options.map(atlas => {
         const member = maps.find(map => map.builtinId === atlas.id);
@@ -62,7 +64,7 @@ export default function ScenarioAtlasPicker({ maps, onAdd, onStart, onRemove, ch
         const makeStarting = () => onStart(member || builtinMapEntry(atlas.id));
         return <article key={atlas.id} data-atlas={atlas.id} data-starting={!!selected}>
           <div className="ef-atlas-preview">
-            {online ? <StreetSample palette={atlas.style} /> : <ReliefPreview atlas={atlas} />}
+            {online || isReferenceStyle(atlas.style.id) ? <StreetSample palette={atlas.style} /> : <ReliefPreview atlas={atlas} />}
           </div>
           <div className="ef-atlas-info">
             <h3 data-no-translate>{atlas.label}</h3>
@@ -79,7 +81,7 @@ export default function ScenarioAtlasPicker({ maps, onAdd, onStart, onRemove, ch
         </article>;
       })}
     </div>
-    {!online && <p className="ef-atlas-credit">NOAA NCEI ETOPO 2022 · CC0-1.0</p>}
+    {!online && <p className="ef-atlas-credit">NOAA NCEI ETOPO 2022 · CC0-1.0 · NASA Earth Observatory · OpenFreeMap · OpenMapTiles · © OpenStreetMap contributors</p>}
     {children}
   </section>;
 }

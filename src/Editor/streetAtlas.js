@@ -3,7 +3,7 @@ import { createXYZ } from "ol/tilegrid.js";
 import { request } from "../runtime/atlasRequest.js";
 
 const versionPattern = /^[0-9]{8}_[0-9]{6}_pt$/;
-const maxBytes = 64 * 1024 * 1024;
+const maxBytes = 50_000_000;
 export const streetGrid = createXYZ({ tileSize: 512, maxZoom: 14 });
 const providerCredit = '<a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> · ';
 export const dataCredit = '<a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>';

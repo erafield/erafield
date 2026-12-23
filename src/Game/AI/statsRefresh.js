@@ -35,7 +35,6 @@
 import { countryStatsTrackingMonthsElapsed, guardCountryStatContinuity, isCompleteCountryStatSheet, mergeCountryStatPatch } from "../../runtime/countryStats.js";
 import { diffGameDays, isGameDate } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
-import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { describeCustomStatsAssessment, describeCustomMetricEvidence } from "./customStatsAssessment.js";
 import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
 import { decodeMetricEvidenceTransport } from "./statAssessmentTransport.js";
@@ -287,7 +286,7 @@ export const describeStatsRefreshEvidence = (events, options = {}) => selectStat
 //              their keys
 // Returns { systemPrompt, userMessage, asked }: `asked` the countries' names as
 // the answer must write them.
-export const statsRefreshRequest = ({ date = "", rules = "", countries = [], sheet = null, indices = "", indexKeys = [], fiscalWorld = null, fiscalGame = null, shared = false, stockAllocationBasis = null, pendingValuationBasis = null } = {}) => {
+export const statsRefreshRequest = ({ date = "", rules = "", countries = [], sheet = null, indices = "", indexKeys = [], shared = false, stockAllocationBasis = null, pendingValuationBasis = null } = {}) => {
   // A custom scenario may display ONLY native-bound readings. Its absence of
   // independently AI-authored keys does not turn it into a standard sheet.
   const custom = isRecord(sheet);
@@ -343,7 +342,6 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       custom ? `HIDDEN BACKEND: ${isRecord(entry.backend) ? JSON.stringify(entry.backend) : "none yet"}` : "",
       entry.assessment ? describeCustomStatsAssessment(entry.assessment) : "",
       !shared && entry.assessment ? describeCustomMetricEvidence(entry.assessment) : "",
-      fiscalGame?.gameDate === date ? treasuryFiscalContext(fiscalWorld, fiscalGame, { target: entry.name, shared }) : "",
       `DEVELOPMENTS SINCE:\n${clean(entry.evidence) ? entry.evidence : "None recorded."}`,
     ].filter(Boolean).join("\n")),
     !shared&&stockAllocationBasis?[

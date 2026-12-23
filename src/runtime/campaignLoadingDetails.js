@@ -123,11 +123,8 @@ export const LOADING_TIPS=Object.freeze([
   tip("archive","Projects","Archive closed Projects to free board space while preserving their records.","single"),
   tip("clone","Campaigns","Use Clone in Games to experiment without changing the original campaign.","single"),
   tip("lore","Campaigns","Use Campaign Lore to read or export your recorded campaign history.","single"),
-  tip("gdp","Economy","GDP measures economic output, not your government's available cash.","monetary"),
-  tip("budget","Economy","Review project spending alongside your ordinary government budget.","monetary"),
-  tip("cash","Treasury","Check Treasury cash before committing to expensive new programmes.","treasury"),
-  tip("rates","Treasury","Use Review future fiscal rates after a recorded tax or spending reform.","treasury"),
-  tip("ledger","Treasury","Review the last settled Treasury receipt to see actual cash movements.","treasury"),
+  tip("gdp","Economy","GDP measures annual economic output. Check your budget balance to see a surplus or deficit.","monetary"),
+  tip("budget","Economy","Projects share a spending allowance based on GDP, the budget balance and public debt.","monetary"),
   tip("politics","Politics","Open Politics to review your government's political situation.","politics"),
   tip("parliament","Politics","Review parliamentary representation before pursuing major legislation.","parliament"),
   tip("election","Politics","Check the next election date before planning a politically difficult reform.","election"),
@@ -140,13 +137,10 @@ export const LOADING_TIPS=Object.freeze([
 ]);
 export function campaignTipCapabilities({world,owner,features,featuresKnown=false,shared=false,hasWarRoom=false,date}={}){
   if(!world||!owner||shared||!featuresKnown)return {};
-  const treasury=world.nationalTreasury,account=Array.isArray(treasury?.accounts)?treasury.accounts.find(a=>a.owner===owner):null;
-  const receipts=treasury?.settlement?.receipts;
-  const last=Array.isArray(receipts)?receipts.findLast(r=>r.owner===owner):null;
   const monetary=world.projectFundingMode!=="nonmonetary";
   const actor=world.politicalActors?.byPolity?.[owner];
   const legislature=actor?assessPoliticalLegislativeCoverage(actor):null;
-  return {single:true,monetary,treasury:Boolean(monetary&&account&&treasury?.settlement&&date&&(last?.toDate??account.cashAsOfDate)===date),
+  return {single:true,monetary,
     politics:Boolean(actor),parliament:Boolean(legislature?.capacity>0&&legislature.status!=="overallocated"),election:Boolean(electionObligationOf(actor?.government)),
     espionage:features?.espionage?.enabled===true,warRoom:hasWarRoom===true};
 }

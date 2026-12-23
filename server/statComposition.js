@@ -28,7 +28,7 @@ export const compositionContractDescription=config=>(config.mode==="dynamic"?
   "Dynamic composition {kind: composition, mode: dynamic, shares: {category name: integer basis points}}. At most "+config.maxCategories+" categories TOTAL, including mandatory Other (may be zero). Assess the largest "+(config.maxCategories-1)+" relevant mutually exclusive named groups for THIS polity; group all smaller groups into Other. Use consistent canonical names from previous readings, no spelling variants or overlapping groups. All shares sum exactly 10000.":
   "Fixed composition {kind: composition, shares: {"+config.categories.map(c=>c.key+": "+c.label).join(", ")+"}}; integer basis points sum exactly 10000; all keys required, including zero.")+compositionDenominatorDescription(config)+(compositionHasDenominator(config)?" Assess shares of that same total, period and scope; do not return category amounts or a second total.":"");
 // Only additive public native totals are eligible, not rates, per-capita
-// readings, indices or private Treasury balances.
+// readings or indices.
 export const COMPOSITION_NATIVE_TOTALS=Object.freeze(["totalPopulation","gdp"]);
 function normalizeCompositionTotal(value){
   const {totalMetric,totalStatKey}=value;

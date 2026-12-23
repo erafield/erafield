@@ -47,8 +47,7 @@ test("tip catalogue is short, uniquely identified and feature gated; unknown and
  const gates=campaignTipCapabilities(base);assert.ok(gates.espionage);assert.ok(!gates.treasury&&!gates.warRoom&&!gates.politics);
  const disabled=campaignTipCapabilities({...base,world:{projectFundingMode:"nonmonetary"},features:{espionage:{enabled:false}}});assert.ok(!disabled.monetary&&!disabled.espionage);
  const enabled=campaignTipCapabilities({...base,world:{politicalActors:{byPolity:{A:{}}},nationalTreasury:{accounts:[{owner:"A",cashAsOfDate:base.date}],settlement:{receipts:[]}}},hasWarRoom:true});
- assert.ok(enabled.politics&&enabled.treasury&&enabled.warRoom);
- assert.equal(campaignTipCapabilities({...base,world:{nationalTreasury:{accounts:[{owner:"B",cashAsOfDate:base.date}],settlement:{receipts:[]}}}}).treasury,false);
+ assert.ok(enabled.politics&&!enabled.treasury&&enabled.warRoom);
 });
 test("each opening holds one tip, avoids consecutive duplicates and rotates through eligible tips",()=>{
  const choose=createLoadingTipSelector(()=>0),seen=[];

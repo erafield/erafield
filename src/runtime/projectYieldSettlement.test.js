@@ -109,12 +109,8 @@ test("malformed settlement metadata is rejected, not normalized to fresh carry",
 });
 
 
-test("cash-limited monthly yield uses actual funded work without replaying the Treasury debit",()=>{
- const world=normalizeWorldState({...setup([stat("economy.gdpGrowth",.2),stat("stability",.5)],{}, {monthlyCost:30}),
-  nationalTreasury:{version:1,accountingUnit:"USD_2026_CENTS",accounts:[{
-    owner,cashAsOfDate:"2026-01-01",liquidCashMinor:1500,
-    source:{kind:"scenario",id:"synthetic:yield"},monthlyCashFlows:{revenueMinor:0,ordinaryExpenditureMinor:0}
-  }],settlement:{version:1,receipts:[]}}
+test("cost-capped monthly yield uses actual funded work without replaying costs",()=>{
+ const world=normalizeWorldState({...setup([stat("economy.gdpGrowth",.2),stat("stability",.5)],{}, {monthlyCost:30,monthlyCeilingMinor:1500}),
  });
  const advanced=advance(world,"2026-01-01","2026-01-31");
  const outcome=advanced.outcomes.find(x=>x.type==="yield");
@@ -124,12 +120,9 @@ test("cash-limited monthly yield uses actual funded work without replaying the T
  assert.equal(landed.world.countryStats.France.stability,50);
  assert.equal(landed.world.projects[0].yieldSettlement.carry[0].amount,.25);
  assert.equal(landed.world.projects[0].spent,15);
- const receipt=landed.world.nationalTreasury.settlement.receipts[0];
- assert.equal(receipt.ordinaryProjectMinor,1500);
- assert.equal(receipt.closingCashMinor,0);
  const replay=release({world:landed.world,outcomes:advanced.outcomes});
  assert.equal(replay.applied.length,0);
- assert.deepEqual(replay.world.nationalTreasury,landed.world.nationalTreasury);
+ assert.equal(replay.world.projects[0].spent,15);
 });
 test("a create cannot inject earned yield state",()=>{
  const world=normalizeWorldState({countryStats:{France:sheet}});

@@ -213,7 +213,7 @@ const NEW_UPDATES = [
         "Browse every map record. Preview placements, edit symbols, change several features together and manage city layers.",
         "Review formations, orders and battle bonuses. Search countries and confirm a switch before saving.",
         "Command Code GLM-5.3 FlashX now works with Model reasoning turned on.",
-        "Review treasury changes and land transfers. Create countries, set group flags and see the cost of annexing a subject.",
+        "Review land transfers. Create countries, set group flags and see the cost of annexing a subject.",
         "Edit Campaign Memory by year, check reminders, search events and review a rollback before you confirm.",
       ],
     }],
@@ -473,33 +473,6 @@ const INHERITED_NOTICES = [
               "Published statements enter campaign history and can shape the next time skip.",
               "Discuss or cancel drafts, and withdraw published statements before time advances.",
               "Advisors can discuss relevant public Rostra posts when social media is enabled."
-            ]
-          }
-        ]
-      },
-      {
-        "theme": "campaignRecords",
-        "scene": "finance",
-        "title": "Finance your projects",
-        "subtitle": "FROM AGREEMENT TO INVESTMENT",
-        "lead": "Turn recorded government loans into real project financing, with separate approval and disbursement.",
-        "sections": [
-          {
-            "heading": "Review the terms",
-            "icon": "book",
-            "items": [
-              "Review signed loan terms and actual disbursements from recorded campaign events.",
-              "Use optional AI-assisted extraction, then confirm the amounts, accounting equivalent and existing debt treatment yourself.",
-              "Available in single-player monetary campaigns; negotiated promises alone do not create funds."
-            ]
-          },
-          {
-            "heading": "Fund and repay",
-            "icon": "gear",
-            "items": [
-              "Earmark finite cash or supplier payments for eligible projects, with interest, repayments and arrears tracked separately.",
-              "Return unused funds and track outstanding loan principal in national debt.",
-              "Project funding and completion estimates account for financing commitments."
             ]
           }
         ]

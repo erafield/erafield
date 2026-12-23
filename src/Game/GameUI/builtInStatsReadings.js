@@ -3,7 +3,6 @@ import { NATIONAL_NATIVE_METRICS } from "../../runtime/statIndexDefinitions.js";
 
 // This is explanatory presentation metadata, not a second ownership registry.
 const descriptions=Object.freeze({
- treasuryCash:["Liquid government cash, not GDP or the annual budget balance.","USD 2026","Private government ledger; assess the opening balance before using it.","economy"],
  gdp:["The total yearly economic output of the country.","USD 2026","National and territorial economy","economy"],
  gdpPerCapita:["Yearly economic output divided by population.","USD 2026 per person","Calculated from GDP and population","economy"],
  totalPopulation:["The number of people in the country.","People","National and territorial population","population"],

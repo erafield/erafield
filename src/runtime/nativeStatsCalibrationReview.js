@@ -107,8 +107,7 @@ const applyEstimate = (world,basis,estimate,intent,accounting) => {
     digest:sha256HexPure(JSON.stringify([basis.sourceDigest,basis.territory.fingerprint,reviewedScope])),
     additionSources:reviewedScope.additions.map(row=>({regionIds:row.regionIds,source:row.source})),
   }:undefined;
-  // Work on a private mutation copy. Finance-aware merge keeps exact booked
-  // principal and residual amounts; no cash, project or custom field is edited.
+  // Apply the reviewed patch to a private copy of the country stats map.
   const next={...world,countryStats:{...world.countryStats}};
   const sheet=applyCountryStatPatchToWorld(next,country,patch,{
     replaceComponents:true,allowPerCapitaRescale:false,nativeTerritorialCompletion:intent==="reconcile",

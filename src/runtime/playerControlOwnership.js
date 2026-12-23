@@ -96,7 +96,7 @@ export const pinLegacyActorOwnership = ({game,world,actions,chats,legacyOwner} =
   }
   // Old turn records have their own historical context, which may not be the
   // current actor. Do not retroactively label them from this migration.
-  // Leave goals, native Treasury, project finance, seat boards, event audiences,
+  // Leave goals, seat boards, event audiences,
   // private knowledge, and all other canonical data untouched.
   return {
     game,

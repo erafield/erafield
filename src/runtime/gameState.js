@@ -3,6 +3,7 @@ import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnaps
 import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from "./historyTiers.js";
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
 import { withMapClaims } from "./mapClaims.js";
+import { discardLegacyLedgers } from "../../server/legacyEconomy.js";
 import { assertActorStamp, assertActorIdentity, actorTransitionSidecars } from "../../server/runtimeActorTransition.js";
 import { actorRecords, replaceActorRecords } from "./playerControlTransition.js";
 import { unitOrderFields } from "../../server/runtimeUnitOrder.js";
@@ -92,18 +93,9 @@ import { normalizePublicStatement, assertPublicStatementsRetained, normalizeCanc
 import { normalizeSpies, normalizeSpyOp, normalizeIntelligenceRating } from "./spycraft.js";
 import { eventsFromLegacyChat, normalizeChatEvents, projectChatThread, withUnloggedMessages } from "./chatThreads.js";
 import { latestTurnEventIds, unseenEvents, withoutUnseenChats, withoutUnseenEvents, withoutUnseenReports } from "./unseenEvents.js";
-import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./countryStats.js";
+import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet, mergeCountryStatPatch } from "./countryStats.js";
 import { appendStatAssessmentReceipt, datedStatEffectContext } from "./statAssessmentReceipts.js";
 import { duplicateEventIds } from "./eventIdentity.js";
-import { financeWorldFields, mergeFinanceAwareCountryStat, refreshFinanceDebtRatios, settleFinanceClockWorld } from "./projectFinanceWorld.js";
-import { normalizeNationalTreasury } from "./nationalTreasury.js";
-import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
-import { settleNationalTreasuryPeriod } from "./nationalTreasurySettlement.js";
-import { assertNativeReparationWorld, prepareNativeReparationClaims, settleNativeReparationWorld } from "./nativeReparationTurn.js";
-import { prepareAcceptedFiscalRates } from "./nationalTreasuryTurn.js";
-import { prepareNativeAgreementFunding,applyNativeAgreementDebt } from "./nativeAgreementTurn.js";
-import { normalizeFiscalIntent, normalizeFiscalOutcome, normalizeManualFiscalApproval } from "./fiscalAction.js";
-import { normalizeOrdinaryFiscalEffect,normalizeFiscalClaim,fiscalClaimMatchesEffect } from "./ordinaryFiscalEffect.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { planAutomaticHeldTerritoryRecovery, planAutomaticTerritorialTransfers } from "./nativeStatsAutomaticTerritory.js";
 import { assertUnallocatedTerritoryDisjoint, nativeUnallocatedWriteOptions, normalizeNativeStatsAllocationHistory, normalizeNativeUnallocatedTerritory } from "./nativeStatsUnallocatedTerritory.js";
@@ -657,8 +649,6 @@ export const normalizeActionEntry = (entry, index = 0) => {
     text: text || rawInput || title,
     title: title || rawInput || text,
     ...(unitRevert ? { unitRevert } : {}),
-    ...(entry.fiscalIntent === undefined ? {} : {fiscalIntent:normalizeFiscalIntent(entry.fiscalIntent)}),
-    ...(entry.fiscalApproval === undefined ? {} : {fiscalApproval:normalizeManualFiscalApproval(entry.fiscalApproval)}),
     // The round a skip carried the order out in (AI/playerFocus.js settleOrders).
     ...(Number.isInteger(entry.resolvedRound) ? { resolvedRound: entry.resolvedRound } : {}),
     // Carried over unanswered from the last time skip (AI/playerFocus.js
@@ -3838,11 +3828,6 @@ export const normalizeEventEntry = (entry, index = 0) => {
   const concerns = normalizeEventConcerns(entry.concerns, { toName: (name) => toCountryName(name) });
   const interactiveTranscript = normalizeRenamedKind(entry.kind) === "interactive"
     ? normalizeInteractiveTranscript(entry.interactiveTranscript) : null;
-  const ordinaryFiscalEffect=normalizeOrdinaryFiscalEffect(entry.fiscalEffect);
-  const fiscalClaim=normalizeFiscalClaim(entry.fiscalClaim,presentation.description);
-  const fiscalIncomplete=entry.fiscalEffectIncomplete===true
-    ||(entry.fiscalEffect!==undefined&&!ordinaryFiscalEffect)
-    ||(entry.fiscalClaim!==undefined&&!fiscalClaimMatchesEffect(fiscalClaim,ordinaryFiscalEffect));
 
   return {
     createdAt: normalizeOptionalString(entry.createdAt) || new Date().toISOString(),
@@ -3859,9 +3844,6 @@ export const normalizeEventEntry = (entry, index = 0) => {
     ...(places.length ? { places } : {}),
     id: normalizeOptionalString(entry.id) || generateId(`event-${index}`),
     impacts: normalizeEventImpacts(entry.impacts, entry),
-    ...(entry.fiscalOutcome === undefined ? {} : {fiscalOutcome:normalizeFiscalOutcome(entry.fiscalOutcome)}),
-    ...(ordinaryFiscalEffect&&!fiscalIncomplete ? {fiscalEffect:ordinaryFiscalEffect} : {}),
-    ...(fiscalIncomplete ? {fiscalEffectIncomplete:true} : {}),
     // Native admission evidence, not an AI-writable political record.
     ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
     ...(entry.politicalOutcomeIncomplete === true && typeof entry.orderClaimEvidence?.polityKey === "string" &&
@@ -4469,6 +4451,8 @@ export const normalizeWorldState = (world) => {
   // (What the Stats pane's Politics tab kept apart, world.politics, is the Political World's now: folded into it
   // once, and gone. runtime/politicalLandscapeFold.js.)
   const { politics: formerPolitics = null, ...nextWorld } = withWarIdFrontsRenamed(withFormerSceneKeyMoved(world && typeof world === "object" ? world : {}));
+  // Legacy ledgers are retired. Preserve the last recorded national statistics and project progress.
+  discardLegacyLedgers(nextWorld);
   const polityOverrides = Object.fromEntries(
     Object.entries(nextWorld.polityOverrides ?? {})
       .map(([key, value]) => [key, normalizePolityOverride(key, value)])
@@ -4564,31 +4548,16 @@ export const normalizeWorldState = (world) => {
   const unitTypes = normalizeUnitTypes(nextWorld.unitTypes, { resolveOwner });
   const units = withUnitTypesApplied(withoutTwinsOfPlayerUnits(normalizeUnits(nextWorld.units)), unitTypes);
 
-  // The ledgers resolve their polity names against the overrides computed above,
-  // not the raw input, so a renamed polity folds onto one identity.
-  // A present-but-undefined treasury key is not an authored cash baseline.
-  if (Object.hasOwn(nextWorld, "nationalTreasury") && nextWorld.nationalTreasury === undefined) {
-    throw new Error("Treasury: explicit undefined baseline");
-  }
   const diplomaticIdentityWorld = { ...nextWorld, polityOverrides, regionOwnershipOverrides };
   const nativeStatsUnallocatedComponents=Object.hasOwn(nextWorld,"nativeStatsUnallocatedComponents")
     ?normalizeNativeUnallocatedTerritory(nextWorld.nativeStatsUnallocatedComponents):undefined;
   assertUnallocatedTerritoryDisjoint({nativeStatsUnallocatedComponents,countryStats});
-  const financeFields = financeWorldFields({ ...nextWorld, countryStats });
   const normalizationContext = {
     resolveOwner,
     identityWorld: diplomaticIdentityWorld,
     identityIndex: diplomaticIdentityIndexOf(diplomaticIdentityWorld),
-    projectFinanceNormalized: Boolean(financeFields.projectFinance),
   };
   const reparations=normalizeReparations(nextWorld.reparations);
-  const nationalTreasury=Object.hasOwn(nextWorld,"nationalTreasury")?normalizeNationalTreasury(nextWorld.nationalTreasury,{
-    resolveOwner: normalizationContext.resolveOwner,
-    nonmonetary: projectFundingMode(nextWorld)==="nonmonetary",
-    projectFinance: financeFields.projectFinance,
-    projectFinanceNormalized: normalizationContext.projectFinanceNormalized,
-  }):undefined;
-  assertNativeReparationWorld({polityOverrides,nationalTreasury,reparations});
 
   return {
     ...WORLD_DEFAULTS,
@@ -4598,10 +4567,6 @@ export const normalizeWorldState = (world) => {
     ...(nativeStatsUnallocatedComponents!==undefined?{nativeStatsUnallocatedComponents}:{}),
     ...(Object.hasOwn(nextWorld,"nativeStatsAllocationHistory")?{nativeStatsAllocationHistory:normalizeNativeStatsAllocationHistory(nextWorld.nativeStatsAllocationHistory)}:{}),
     ...(Object.hasOwn(nextWorld, "customStatGrowthRules") ? { customStatGrowthRules: normalizeFrozenCustomGrowthRules(nextWorld.customStatGrowthRules) } : {}),
-    ...financeFields,
-    // An optional actual cash baseline is separate from GDP-based project
-    // allowance and N010 restricted loan proceeds. No inferred zero on old saves.
-    ...(nationalTreasury!==undefined?{nationalTreasury}:{}),
     politicalActors: formerPolitics && typeof formerPolitics === "object" && Object.keys(formerPolitics).length > 0
       ? foldPoliticsIntoActors(nextWorld.politicalActors, formerPolitics)
       : normalizePoliticalActors(nextWorld.politicalActors),
@@ -5830,7 +5795,7 @@ export const applyCountryStatPatchToWorld = (world, canonicalName, patch, option
   if (!world.countryStats || typeof world.countryStats !== "object") world.countryStats = {};
 
   const prior = options.assessmentContext ? normalizeCountryStatSheet(world.countryStats[canonicalName]) : null;
-  const merged = mergeFinanceAwareCountryStat(world, canonicalName, patch, nativeUnallocatedWriteOptions(world,canonicalName,patch,options));
+  const merged = mergeCountryStatPatch(world.countryStats[canonicalName], patch, nativeUnallocatedWriteOptions(world,canonicalName,patch,options));
   const next = appendStatAssessmentReceipt(prior, merged, options.assessmentContext, { date: options.date, round: options.round });
   if (next && typeof next === "object") world.countryStats[canonicalName] = next;
   return next;
@@ -6532,7 +6497,6 @@ export const applyEventImpactsToWorld = ({
       });
       Object.assign(nextWorld.countryStats, settled.countryStats);
     }
-    if (groups.size) refreshFinanceDebtRatios(nextWorld);
   };
   const progressProjectTargets = (keys, date) => {
     progressSheets(keys, date);
@@ -6549,7 +6513,6 @@ export const applyEventImpactsToWorld = ({
         customGrowthRules: nextWorld.customStatGrowthRules ?? [],
       });
       nextWorld.countryStats = settled.countryStats;
-      refreshFinanceDebtRatios(nextWorld);
     }
     statsCursor = date;
   };
@@ -6700,7 +6663,6 @@ export const applyEventImpactsToWorld = ({
           const staged={...nextWorld,countryStats:{...nextWorld.countryStats,...updates},
             ...(unallocatedComponents!==undefined?{nativeStatsUnallocatedComponents:unallocatedComponents}:{})};
           assertUnallocatedTerritoryDisjoint(staged);
-          refreshFinanceDebtRatios(staged);
           Object.assign(nextWorld,staged);
         }
       }catch(error){
@@ -7107,12 +7069,8 @@ export const applyProjectOpsToWorld = ({
 // advanced and the outcomes, in date order, for applyProjectOutcomesToWorld.
 //   host    the country a blank owner means (the game's own)
 //   round   the turn being applied (adjustments told before it take hold)
-const tickProjectPeriod = (base, { fromDate, toDate, host, round }, exceptionalTransactions = []) => tickProjects({
+const tickProjectPeriod = (base, { fromDate, toDate, host, round }) => tickProjects({
   projects: base.projects, world: base, fromDate, toDate, host, round,
-  finance: base.projectFinance, treasury: base.nationalTreasury,
-  auditPayments: Boolean(base.nationalTreasury?.settlement), exceptionalTransactions,
-  reparationClaims:diffGameDays(fromDate,toDate)>0?prepareNativeReparationClaims(base,fromDate):[],
-  agreementFunding:diffGameDays(fromDate,toDate)>0?prepareNativeAgreementFunding(base):[],
 });
 
 export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate = "", host = "", round = 0 } = {}) => {
@@ -7121,62 +7079,14 @@ export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate
   return settleProjectPeriod(base, world, null, period);
 };
 
-const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host, round }, fiscalRates = null) => {
+const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host, round }) => {
   const after = normalizeWorldState(world);
-  const hasCash = Object.hasOwn(base, "nationalTreasury");
-  if (hasCash !== Object.hasOwn(after, "nationalTreasury")) {
-    throw new Error("Treasury: baseline introduced or removed during accepted time");
-  }
-  if (hasCash) {
-    // As with N010, the event/AI phase cannot rewrite an accepted financial
-    // baseline. A legal polity rename may rekey the owner, but not its cash.
-    const resolveOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
-    const rebased = normalizeNationalTreasury(base.nationalTreasury, {
-      resolveOwner, nonmonetary: projectFundingMode(after) === "nonmonetary",
-      projectFinance: base.projectFinance,
-    });
-    if (JSON.stringify(rebased) !== JSON.stringify(after.nationalTreasury)) {
-      throw new Error("Treasury: baseline changed during accepted time");
-    }
-  }
-  const cashSettlementEnabled = hasCash && Boolean(base.nationalTreasury.settlement);
   const tick = preparedTick ?? tickProjectPeriod(base, { fromDate, toDate, host, round });
   if (!tick.days) return { world: after, outcomes: [], days: 0 };
-  // Reconciliation never itself debits cash. Only the explicit opt-in
-  // accepted national treasury settlement below can write fiscal receipts.
-  const projectSpending = hasCash ? reconcileProjectSpending({
-    projectsBefore: base.projects, projectsAfter: tick.projects,
-    financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
-    fromDate, toDate, host,
-  }) : undefined;
-  // Only a source-authored explicit settlement opt-in enables debits. The
-  // existing P2B2a treasury-only and legacy paths remain non-spending.
-  const reparationClaims=prepareNativeReparationClaims(base,fromDate);
-  const settledCash = cashSettlementEnabled ? settleNationalTreasuryPeriod(fiscalRates?.treasury ?? base.nationalTreasury, {
-    fromDate, toDate, projectSpending, dailyPayments: tick.payments,
-    financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
-    exceptionalTransactions: fiscalRates?.exceptionalTransactions ?? [],reparationClaims,agreementFunding:prepareNativeAgreementFunding(base),
-  }) : undefined;
-  if(reparationClaims.length&&JSON.stringify(settledCash?.settlement.reparationPeriods.at(-1)?.rows)!==JSON.stringify(tick.reparationResult?.rows)){
-    throw new Error("Treasury: reparation forecast and independent accepted receipt disagree");
-  }
-  if(tick.agreementResult&&JSON.stringify(settledCash?.settlement.agreementPeriods?.at(-1)?.rows)!==JSON.stringify(tick.agreementResult.rows)){
-    throw new Error("Treasury: Agreement forecast and independent accepted receipt disagree");
-  }
-  const resolveAfterOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
-  const nextTreasury = settledCash ? normalizeNationalTreasury(settledCash, {
-    resolveOwner: resolveAfterOwner, nonmonetary: projectFundingMode(after) === "nonmonetary",
-    projectFinance: tick.finance?.ledger ?? base.projectFinance,
-  }) : undefined;
   const merged = mergeTickedBoard({ base: base.projects, ticked: tick.projects, current: after.projects });
-  const financeWorld=settleFinanceClockWorld(base, {
-    ...after, projects: normalizeProjects(merged),
-    ...(nextTreasury ? { nationalTreasury: nextTreasury } : {}),
-  }, tick.finance);
   return {
-    world:applyNativeAgreementDebt(settleNativeReparationWorld(base,financeWorld,reparationClaims,tick.reparationResult,applyCountryStatPatchToWorld),tick.agreementResult?.rows,applyCountryStatPatchToWorld),
+    world: { ...after, projects: normalizeProjects(merged) },
     outcomes: tick.outcomes, days: tick.days,
-    ...(projectSpending ? { projectSpending } : {}),
   };
 };
 
@@ -7481,18 +7391,14 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
 // the established late Projects seam. No partial board is ever published.
 const preparedProjectTurns = new WeakMap();
 
-export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", round = 0, fiscalRateReview = null }) => {
+export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", round = 0 }) => {
   const base = normalizeWorldState(baseWorld);
   if (normalizeGameDate(fromDate) !== fromDate || normalizeGameDate(toDate) !== toDate
     || !(diffGameDays(fromDate, toDate) > 0) || !Number.isSafeInteger(round) || round < 0) {
     throw new Error("Project turn requires canonical dates, positive elapsed time and a valid round.");
   }
   const period = { fromDate, toDate, host, round };
-  const fiscalRates = prepareAcceptedFiscalRates(base, period, fiscalRateReview);
-  // Private schedule affects the same native payment forecast and replay.
-  // The event world still has to match the ORIGINAL Treasury baseline.
-  const tickBase = fiscalRates ? { ...base, nationalTreasury: fiscalRates.treasury } : base;
-  const tick = tickProjectPeriod(tickBase, period, fiscalRates?.exceptionalTransactions);
+  const tick = tickProjectPeriod(base, period);
   const dated = tick.outcomes.filter(outcome => ["complete", "established", "yield"].includes(outcome.type));
   const approved = new Map(tick.projects.map(project => [project.id, project]));
   let priorDate = fromDate;
@@ -7511,10 +7417,9 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
   let finished = false;
   const earlyApplied = [];
   const token = Object.freeze({
-    finish(world, {events: finalEvents} = {}) {
+    finish(world) {
       if (!sealed || finished) throw new Error("Project turn was not fully prepared or has already settled.");
-      fiscalRates?.verifyEvents(finalEvents);
-      const advanced = settleProjectPeriod(base, world, tick, period, fiscalRates);
+      const advanced = settleProjectPeriod(base, world, tick, period);
       const nextWorld = advanced.world;
       const resolve = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
       const terms = project => JSON.stringify([
@@ -7571,7 +7476,6 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
       if (begun || start !== fromDate || end !== toDate || acceptedRound !== round) {
         throw new Error("Project turn window or round does not match Stats chronology.");
       }
-      fiscalRates?.verifyEvents(events.filter(event=>!boardOnly.has(event.id)));
       begun = true;
     },
     applyThrough(world, date, inclusive, progressTargets) {

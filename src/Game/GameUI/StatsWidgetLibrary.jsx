@@ -15,7 +15,7 @@ const descriptionFor=entry=>entry.type==="metric"&&!entry.row.nativeMetric?entry
 function EntryPreview({entry,sections}){
   if(entry.type==="system")return <div className="oh-wlib-system-preview"><StatsSystemWidgetPreview system={entry.id}/></div>;
   const row=entry.row??{key:entry.id,nativeMetric:entry.id,label:labelFor(entry),kind:entry.reading.kind,compact:true,decimals:entry.reading.kind==="percentage"?1:0};
-  return <StatsWidgetReading stat={row} value={sampleValue(row)} denominator={sampleCompositionDenominator(row,sections.flatMap(s=>s.stats))} treasuryMinor="120000000000" appearance={row.kind==="composition"?"donut":row.kind==="index"?"meter":"number"} illustrative/>;
+  return <StatsWidgetReading stat={row} value={sampleValue(row)} denominator={sampleCompositionDenominator(row,sections.flatMap(s=>s.stats))} appearance={row.kind==="composition"?"donut":row.kind==="index"?"meter":"number"} illustrative/>;
 }
 
 export default function StatsWidgetLibrary({sections,layout,initialGroup,error,onAdd,onClose}){

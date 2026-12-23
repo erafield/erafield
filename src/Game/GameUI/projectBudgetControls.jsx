@@ -68,7 +68,7 @@ export const ProjectBudgetInput = ({amount,onAmount,currency,onCurrency,disabled
         </select>
       </span>
     </label>
-    <span style={{opacity:.7,fontSize:".66rem"}}>{amendment?uiString("Blank removes the ceiling after approval."):uiString("Optional 30-day ceiling, including overruns and financing.")}</span>
+    <span style={{opacity:.7,fontSize:".66rem"}}>{amendment?uiString("Blank removes the ceiling after approval."):uiString("Optional 30-day ceiling, including overruns.")}</span>
   </div>
 );
 

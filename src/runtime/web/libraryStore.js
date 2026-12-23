@@ -34,10 +34,9 @@ import {
 import { initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
-import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
+import { withoutLegacyLedgers } from "../../../server/legacyEconomy.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
-import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS, transitionBaseHashes } from "../../../server/runtimeActorTransition.js";
 import { applyUnitOrderCommit, isUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
@@ -1386,8 +1385,6 @@ const createScenario = async (body = {}) => {
     record.geojson = { ...(baseRecord.geojson ?? {}) };
   }
 
-  // A scenario fork is a fresh authoring source, not an archived cash run.
-  assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
 
   // Meta cascade + seed inheritance, byte-faithful to server createScenario (:1260).
   const createdAt = nowIso();
@@ -1578,7 +1575,7 @@ const createGame = async (body = {}) => {
   const baseRecord = (await getScenario(DEFAULT_SCENARIO_ID)) ?? await defaultScenarioSeedRecord();
   let sourceScenarioSummary = null;
   let sourceGameSummary = null;
-  let sourceTreasuryWorld = null;
+  let sourceBaselineWorld = null;
 
   if (body.seedGameId && (await getGame(body.seedGameId))) {
     sourceGameSummary = await getGameSummary(body.seedGameId);
@@ -1592,7 +1589,7 @@ const createGame = async (body = {}) => {
     // Server calls getScenarioSummary here, which THROWS on an unknown id → 400.
     sourceScenarioSummary = await getScenarioSummary(nextScenarioId);
     const sourceScenario = await getScenario(nextScenarioId);
-    sourceTreasuryWorld = jsonAsset(sourceScenario, "world");
+    sourceBaselineWorld = jsonAsset(sourceScenario, "world");
     seedGameJsonFromScenario(record, sourceScenario, baseRecord);
     copyOptionalJsonAssets(record, sourceScenario);
   }
@@ -1602,17 +1599,12 @@ const createGame = async (body = {}) => {
     record.json.game = canonicalizeGameCountry({ ...jsonAsset(record, "game"), ...body.gamePatch }, jsonAsset(record, "world"));
   }
 
-  // Deliberate seedGameId duplicates retain their save history; new campaigns
-  // from scenarios must never inherit a former run's fiscal journal.
   if (sourceScenarioSummary) {
     // Match desktop scenario-copy initialization without changing save clones.
     record.json.game = initializeScriptedDates({ round: 1, ...record.json.game }, sourceScenarioSummary.features, body.features);
-    assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
     const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
-    record.json.world=seedScenarioStatBaselines(record.json.world,sourceTreasuryWorld,statsDefinition??null);
+    record.json.world=seedScenarioStatBaselines(withoutLegacyLedgers(record.json.world),sourceBaselineWorld,statsDefinition??null);
     record.json.world = seedCustomStatGrowth(record.json.world, statsDefinition);
-    assertTreasuryIntakeReview(sourceTreasuryWorld, sourceScenarioSummary.id,
-      record.json.game?.gameDate, body.treasuryReview);
   }
 
   // Meta cascade + seed inheritance, byte-faithful to server createGame (:1343).

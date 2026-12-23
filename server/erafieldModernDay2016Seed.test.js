@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {packRegions} from '../scripts/desktop/packed-map.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
@@ -90,6 +91,13 @@ test('native fresh default campaign reads exact authored geometry, dates and acc
 });
 for (const previousStamp of ['modern-day-world-2026-10-v1','erafield-modern-day-2026-v2','erafield-modern-day-2026-v3','erafield-modern-day-2016-v1'])
 test('previous default with explicit map is forked and existing campaign content remains intact: '+previousStamp,t=>{
+ let installerSeed=seed;
+ if(previousStamp==='erafield-modern-day-2016-v1'){
+  installerSeed=path.join(profile(t),'seed');
+  const raw=path.join(seed,'modern-day-2016/regions.geojson');
+  fs.cpSync(seed,installerSeed,{recursive:true,filter:file=>file!==raw});
+  fs.writeFileSync(path.join(installerSeed,'modern-day-2016/regions.geojson.gz'),packRegions(fs.readFileSync(raw)));
+ }
  const dir=profile(t),old=path.join(dir,'scenarios/default'),gameDir=path.join(dir,'games/qa-old');fs.mkdirSync(old,{recursive:true});
  const previousMap=previousStamp==='erafield-modern-day-2016-v1'?path.join(seed,'../earlier',previousStamp+'.geojson'):previousStamp==='erafield-modern-day-2026-v3'?path.join(seed,'regions.geojson'):legacyFile;
  const previousHash=sha(fs.readFileSync(previousMap));
@@ -105,7 +113,7 @@ test('previous default with explicit map is forked and existing campaign content
  writeJson(path.join(gameDir,'world.json'),oldWorld);
  writeJson(path.join(dir,'game-manifest.json'),{activeGameId:'qa-old',order:['qa-old'],version:2});
  const gameBefore=fs.readFileSync(path.join(gameDir,'game.json')),worldBefore=fs.readFileSync(path.join(gameDir,'world.json'));
- run(dir, String.raw`store.ensureScenarioStore();const gameMeta=JSON.parse(fs.readFileSync(path.join(dir,"games/qa-old/game-instance.json")));assert.equal(gameMeta.scenarioId,"modern-day-classic");assert.equal(sha(fs.readFileSync(path.join(dir,"scenarios/modern-day-classic/regions.geojson"))),"${previousHash}");assert.equal(sha(fs.readFileSync(path.join(dir,"scenarios/default/regions.geojson"))),"f66640688913f256deb1d23699b4459a688df38f8843153b6656daddea759acd");`);
+ run(dir, String.raw`store.ensureScenarioStore();const gameMeta=JSON.parse(fs.readFileSync(path.join(dir,"games/qa-old/game-instance.json")));assert.equal(gameMeta.scenarioId,"modern-day-classic");assert.equal(sha(fs.readFileSync(path.join(dir,"scenarios/modern-day-classic/regions.geojson"))),"${previousHash}");assert.equal(sha(fs.readFileSync(path.join(dir,"scenarios/default/regions.geojson"))),"f66640688913f256deb1d23699b4459a688df38f8843153b6656daddea759acd");`,installerSeed);
  assert.deepEqual(fs.readFileSync(path.join(gameDir,'game.json')),gameBefore);assert.deepEqual(fs.readFileSync(path.join(gameDir,'world.json')),worldBefore);
 });
 test('Overture physical layers are decorative, below political layers and independent of scenario identity',()=>{

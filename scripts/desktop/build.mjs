@@ -18,7 +18,9 @@ import {prepareSeeds} from "../erafield-release-custody.mjs";
 import {verifyUpdater,renderPosix} from "../erafield-native-beta.mjs";
 import {readConnectedAdmission} from "../../electron/erafieldConnectedDesktopEntry.mjs";
 import {verifyTrustedRuntime} from "../../electron/erafieldConnectedRuntimeVerification.mjs";
-import {verifyWindowsBuildPlan} from "../erafield-windows-install-plan.mjs";
+import {packedRegions,packRegions} from "./packed-map.mjs";
+import {MODERN_DAY_REGIONS} from "../../server/modernDaySeed.js";
+import {deriveReviewedImageRows,verifyWindowsBuildPlan} from "../erafield-windows-install-plan.mjs";
 import {assembleAndBuildReviewedWindows,verifyWorkshopEvidence} from "../erafield-build-windows-release.mjs";
 const asar=createRequire(path.resolve("package.json"))("@electron/asar");
 const {RUNNER_TEMP:temp,GITHUB_SHA:commit,GITHUB_RUN_ID:build,ERAFIELD_UPDATE_CLIENT_ID:client}=process.env;
@@ -67,7 +69,14 @@ if(mode==="propose"){
  const tracked=new Set(git("ls-files","-z").split("\0"));
  const oldOutputs=new Set(json(join(base,"compiler.json")));
  const payload=join(temp,"payload"),archiveInventory=[];
- const add=(name,b)=>{put(join(payload,name),b);archiveInventory.push(row(name,b));};
+ const add=(name,b)=>{
+  if(name===MODERN_DAY_REGIONS){
+   b=packRegions(b);
+   name=packedRegions;
+  }
+  put(join(payload,name),b);
+  archiveInventory.push(row(name,b));
+ };
  for(const r of historic.archiveInventory){
   const n=r.path;
   if(oldOutputs.has(n))continue;
@@ -81,7 +90,7 @@ if(mode==="propose"){
   add(n,b);
  }
  const have=new Set(archiveInventory.map(r=>r.path));
- for(const n of required)if(!have.has(n)){assert(tracked.has(n),n);add(n,read(n));}
+ for(const n of required)if(!have.has(n===MODERN_DAY_REGIONS?packedRegions:n)){assert(tracked.has(n),n);add(n,read(n));}
  for(const r of receipt.entries){
   const b=read(join(input,r.path));assert.equal(sha(b),r.sha256);add(r.path,b);
  }
@@ -98,6 +107,8 @@ if(mode==="propose"){
  const plan={...reviewed,cscSha256:hostedCscHash,schema:"erafield-windows-build/2",identity,sourceTree:tree,image,archiveInventory,
   predecessor:state.windows[0],additionalPredecessors:state.windows.slice(1),evidence};
  assert.equal(git("status","--porcelain"),"");
+ // Reject oversized or malformed install images before requesting a signature.
+ deriveReviewedImageRows(plan);
  put(join(proposal,"plan.json"),enc(plan));
  console.log("Proposed",identity.gameVersion,archiveInventory.length,sha(enc(plan)));
 }else if(mode==="build"){

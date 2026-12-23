@@ -1,5 +1,5 @@
 /*! Open Historia — portions (regions.geojson scenario asset + custom-map seeding) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { verifiedSeedGeometry } from "./modernDaySeed.js";
+import { readVerifiedSeedLayers } from "./modernDaySeed.js";
 import fs from "fs";
 import { tmpdir } from "node:os";
 import { writeFileAtomic } from "./fsAtomic.js";
@@ -1472,28 +1472,28 @@ const resolveStockRegionsPath = () => {
   return STOCK_REGIONS_PATH;
 };
 
-let builtInGeometryDir = BUILT_IN_SEED_DIR;
-const copySeedFile = (relative, targetDir) => {
-  const source = path.join(relative.endsWith(".geojson") ? builtInGeometryDir : BUILT_IN_SEED_DIR, relative);
-  if (!fs.existsSync(source)) return false;
+const copySeedFile = (relative, targetDir, layers) => {
+  const source = path.join(BUILT_IN_SEED_DIR, relative);
+  const verified = layers.get(relative);
+  if (!verified && !fs.existsSync(source)) return false;
   const target = path.join(targetDir, relative);
   ensureDirectory(path.dirname(target));
   // read + write rather than copyFile: the seed may sit inside the app archive.
-  fs.writeFileSync(target, fs.readFileSync(source));
+  fs.writeFileSync(target, verified ?? fs.readFileSync(source));
   return true;
 };
 
-const seedBuiltInScenarioFiles = (stamp) => {
+const seedBuiltInScenarioFiles = (stamp, layers) => {
   const dir = getScenarioDirectory(DEFAULT_SCENARIO_ID);
   ensureDirectory(dir);
   ensureDirectory(path.join(dir, "storage"));
-  for (const relative of BUILT_IN_SEED_FILES) copySeedFile(relative, dir);
+  for (const relative of BUILT_IN_SEED_FILES) copySeedFile(relative, dir, layers);
   for (const relative of BUILT_IN_AUTHORED_ASSET_FILES) {
-    if (!copySeedFile(relative, dir)) removeFileIfPresent(path.join(dir, relative));
+    if (!copySeedFile(relative, dir, layers)) removeFileIfPresent(path.join(dir, relative));
   }
   // Authored guidance is scenario content, not a generic prompt snapshot.
   const prompts = readJsonFile(path.join(BUILT_IN_SEED_DIR, "prompts.json"), null);
-  if (prompts?.guidance && Object.keys(prompts.guidance).length) copySeedFile("prompts.json", dir);
+  if (prompts?.guidance && Object.keys(prompts.guidance).length) copySeedFile("prompts.json", dir, layers);
   else removeFileIfPresent(path.join(dir, "prompts.json"));
   for (const relative of BUILT_IN_RESET_STALE_FILES) removeFileIfPresent(path.join(dir, relative));
   const worldPath = getScenarioJsonPath(DEFAULT_SCENARIO_ID, "world");
@@ -1576,7 +1576,7 @@ const keepScenarioJsonForGame = (gameId, scenarioId) => {
 // and its campaigns stay on it; the regions' outlines may be tidied (revision 3
 // closed the cracks between them), never redrawn. A copy the player edited is
 // kept, with the campaigns started on it, before the built-in is reseeded.
-const refreshBuiltInContent = (stamp) => {
+const refreshBuiltInContent = (stamp, layers) => {
   const gamesOnBuiltIn = listGameIdsOnDisk().filter(
     (gameId) => readGameMeta(gameId).scenarioId === DEFAULT_SCENARIO_ID,
   );
@@ -1588,7 +1588,7 @@ const refreshBuiltInContent = (stamp) => {
   } else {
     for (const gameId of gamesOnBuiltIn) keepScenarioJsonForGame(gameId, DEFAULT_SCENARIO_ID);
   }
-  seedBuiltInScenarioFiles(stamp);
+  seedBuiltInScenarioFiles(stamp, layers);
   console.warn(`[built-in scenario] Modern Day content updated to revision ${readInstalledBuiltInRevision()} (${stamp})`);
 };
 
@@ -1616,27 +1616,29 @@ const syncBuiltInScenarioFromSeed = () => {
     return;
   }
   // Verify both layers before forking an older campaign or changing any seed files.
-  builtInGeometryDir = verifiedSeedGeometry(BUILT_IN_SEED_DIR, stamp);
+  const layers = readVerifiedSeedLayers(BUILT_IN_SEED_DIR, stamp);
+  const original = layers.get("regions.geojson");
+  const seedPath = path.join(BUILT_IN_SEED_DIR, "regions.geojson");
+  const hasRegions = original !== undefined || fs.existsSync(seedPath);
   const scenarioDir = getScenarioDirectory(DEFAULT_SCENARIO_ID);
   if (readInstalledBuiltInStamp() === stamp) {
-    if (readInstalledBuiltInRevision() < readBuiltInSeedRevision()) refreshBuiltInContent(stamp);
+    if (readInstalledBuiltInRevision() < readBuiltInSeedRevision()) refreshBuiltInContent(stamp, layers);
     else {
       // A stale installer once substituted the shared baseline for the authored
       // map while retaining the current stamp. Repair only a byte-verified
       // baseline substitution on an untouched scenario with no campaigns.
       // Unknown uploads, player edits and active saves are never reset here.
       const installedPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
-      const seedPath = path.join(builtInGeometryDir, "regions.geojson");
       const entry = readJsonFile(MAP_ASSETS_MANIFEST, null)?.assets?.find(a => a.path === "server/data/stock/regions.geojson");
-      if (entry?.source === "local" && fs.existsSync(installedPath) && fs.existsSync(seedPath)
+      if (entry?.source === "local" && fs.existsSync(installedPath) && hasRegions
           && fs.statSync(installedPath).size === entry.bytes) {
         const installed = fs.readFileSync(installedPath);
         const meta = readScenarioMeta(DEFAULT_SCENARIO_ID);
         if (createHash("sha256").update(installed).digest("hex") === entry.sha256
-            && !installed.equals(fs.readFileSync(seedPath))
+            && !installed.equals(original ?? fs.readFileSync(seedPath))
             && meta.createdAt === meta.updatedAt
             && !listGameIdsOnDisk().some(id => readGameMeta(id).scenarioId === DEFAULT_SCENARIO_ID)) {
-          copySeedFile("regions.geojson", scenarioDir);
+          copySeedFile("regions.geojson", scenarioDir, layers);
           for (const relative of ["regions.coarse.geojson", "regions.coarse.geojson.stamp"]) removeFileIfPresent(path.join(scenarioDir, relative));
           console.warn("[built-in scenario] repaired verified shared-baseline substitution");
         }
@@ -1652,14 +1654,13 @@ const syncBuiltInScenarioFromSeed = () => {
   // campaigns started on it keep in a fork before the built-in is reseeded.
   const regionsPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
   const regionsBytes = fs.existsSync(regionsPath) ? fs.statSync(regionsPath).size : null;
-  const seedPath = path.join(builtInGeometryDir, "regions.geojson");
-  const holdsSeedMap = regionsBytes !== null && fs.existsSync(seedPath)
-    && fs.readFileSync(regionsPath).equals(fs.readFileSync(seedPath));
+  const holdsSeedMap = regionsBytes !== null && hasRegions
+    && fs.readFileSync(regionsPath).equals(original ?? fs.readFileSync(seedPath));
   const hasRecord = fs.existsSync(worldPath) || fs.existsSync(getScenarioMetaPath(DEFAULT_SCENARIO_ID));
   const firstRun = !hasRecord && regionsBytes === null;
   const completing = holdsSeedMap && !fs.existsSync(worldPath);
   if (firstRun || completing) {
-    seedBuiltInScenarioFiles(stamp);
+    seedBuiltInScenarioFiles(stamp, layers);
     builtInScenarioSynced = true;
     console.warn(
       completing
@@ -1685,7 +1686,7 @@ const syncBuiltInScenarioFromSeed = () => {
   } else if (ownRegions) {
     removeFileIfPresent(ownRegions);
   }
-  seedBuiltInScenarioFiles(stamp);
+  seedBuiltInScenarioFiles(stamp, layers);
   builtInScenarioSynced = true;
   console.warn(`[built-in scenario] Modern Day updated to ${stamp}`);
 };

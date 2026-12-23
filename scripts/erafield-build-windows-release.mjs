@@ -3,6 +3,8 @@
 // payload or a local test fixture into an accepted production installer.
 import {cityTable,parseCities} from "../electron/erafieldCities.mjs";
 import fs from "node:fs";
+import {MODERN_DAY_REGIONS} from "../server/modernDaySeed.js";
+import {packedRegions,verifyPackedRegions} from "./desktop/packed-map.mjs";
 import {createGzip} from "node:zlib";
 import {pipeline} from "node:stream/promises";
 import {validateGeography} from "../electron/erafieldReleaseVerification.mjs";
@@ -246,7 +248,17 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
   if(tracked)need(member(p).equals(sourceBytes(p,reviewedCommit)),"Tracked geographic input differs: "+p);
   else need(member(p).length>0,"Reviewed held geographic input missing: "+p);
  }
- for(const p of requiredPayloadSourcePaths(ROOT,"connected-quarantined"))if(!approvedOverrides.has(p))need(member(p).equals(sourceBytes(p,reviewedCommit)),"Packaged source mismatch: "+p);
+ for(const p of requiredPayloadSourcePaths(ROOT,"connected-quarantined")){
+  if(approvedOverrides.has(p))continue;
+  if(p===MODERN_DAY_REGIONS){
+   need(!plan.archiveInventory.some(row=>row.path===p),"Duplicate raw Modern Day map");
+   // The uncompressed checkout is bounded by the exact reviewed Git blob.
+   // The shipped member still has to meet the 16 MiB source limit.
+   const original=git("show",reviewedCommit+":"+p);
+   need(small(path.join(ROOT,p),original.length).equals(original),"Release source blob differs: "+p);
+   verifyPackedRegions(member(packedRegions),original);
+  }else need(member(p).equals(sourceBytes(p,reviewedCommit)),"Packaged source mismatch: "+p);
+ }
  // Preserve every non-icon PE resource; compiler outputs are unsigned until
  // a separate accepted Authenticode signing step. No existing image is edited.
  const iconSet=readOwnedIcons(ROOT,channel),icon=readOwnedInstallerIcon(ROOT,channel);

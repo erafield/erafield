@@ -589,10 +589,12 @@ test("every key of the world the game's code reads is public, filtered for the v
   assert.ok(read.has("projection") && read.has("seas"), "the code was read");
 });
 
-test("the map as the scenario draws it reaches every view: its projection, region types and seas", () => {
+test("the scenario map reaches every view with only validated country border settings", () => {
   const docs = state();
+  const borders = { style: "dotted", colour: "#565656", width: 1, opacity: 80 };
   docs.world = {
     ...docs.world,
+    countryBorders: { ...borders, extra: "CANARY-BORDER" },
     projection: { kind: "flat", noGlobe: true },
     regionTypes: [{ id: "sea", name: "Sea", water: true }],
     seas: [{ name: "Inner Sea", point: [10, 10] }],
@@ -603,12 +605,15 @@ test("the map as the scenario draws it reaches every view: its projection, regio
   for (const viewer of [LATVIA, RUSSIA]) {
     const world = projectForViewer(docs, viewer).world;
     assert.deepEqual(world.projection, { kind: "flat", noGlobe: true });
+    assert.deepEqual(world.countryBorders, borders);
     assert.equal(world.regionTypes[0].id, "sea");
     assert.equal(world.seas[0].name, "Inner Sea");
     assert.equal(world.customGeometry, true);
     assert.equal(JSON.stringify(world).includes("CANARY-PREHISTORY"), false, "the Workshop's own record stays the host's");
     assert.equal(JSON.stringify(world).includes("CANARY-CANON"), false);
   }
+  docs.world.countryBorders = { ...borders, width: -1 };
+  assert.equal(projectForViewer(docs, RUSSIA).world.countryBorders, undefined);
 });
 
 // ---- What is only ordered stays private until the skip (decision 6, "A only") ----

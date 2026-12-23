@@ -29,7 +29,7 @@ The [Windows draft procedure](private-beta-release.md) is a legacy option for re
 ## Test scope
 
 - `npm run test:beta` runs the core regressions, including game state, saves, turn handling, release policy, installer security, account boundaries and updater behavior. The runner executes the entire selection and fails if Node reports more than 1,000 tests. It has no separate elapsed-time or file-count cutoff. The Actions job timeout still applies to the whole job.
-- Pull requests to beta also include changed test files and directly named companion tests in server, src and electron. Renamed or indirectly affected logic may require an explicit additional case. Hosted PR jobs have read-only checkout and no signing environment.
+- Pull requests to beta also run changed test files and directly named companion tests in server, src and electron. Files already covered by the core suite run only once. The additional tests run as a separate suite with its own 1,000-test limit. Both suites must pass within the same job timeout. Renamed or indirectly affected logic may require an explicit additional case. Hosted PR jobs have read-only checkout and no signing environment.
 - `npm run test:beta:assets` runs the seed and payload integration tests once on the hosted packaging checkout. Source-only machines do not contain the four held map inputs.
 - `npm test` runs the historical server and src suite without the beta test cap. The **Weekly beta regression tests** workflow on main checks out beta every Sunday at 05:17 Europe/Riga. You can also start it manually from main. Its result is independent of installer builds.
 

@@ -13,13 +13,19 @@ const workshopFields=['scenarioId','versionId','creatorId','creatorUsername','or
 const flagFields=['flagId','creatorId','creatorUsername','subjectId','subjectKey','subjectName','subjectKind','title','classification','flagType','governmentKey','validFromYear','validToYear','tags','attribution','sourceReference','licenseReference','assetSha256','imageBytes','mediaType','widthPx','heightPx','publishedAt'];
 const fields={
  workshop:workshopFields,featured:[...workshopFields,'featuredSlot','featuredStartsAt','featuredEndsAt'],
- flags:flagFields,discovery:[...flagFields,'context','downloads','votes','score']
+ packs:['packId','title','creatorUsername','creatorId','size','cover'],flags:flagFields,discovery:[...flagFields,'context','downloads','votes','score']
 };
 export function projectCommunityReadRows(rows,kind,limit){
  if(!Array.isArray(rows)||rows.length>limit)throw Error('INVALID_REPOSITORY_RESPONSE');
  return rows.map(row=>{
   if(!row||typeof row!=='object'||!fields[kind].every(k=>Object.hasOwn(row,k)))throw Error('INVALID_REPOSITORY_ROW');
   const projected=Object.fromEntries(fields[kind].map(k=>[k,row[k]]));
+  if(kind==='packs'){
+   const keys=['flagId','widthPx','heightPx','assetSha256','imageBytes'];
+   if(!row.cover||!keys.every(k=>Object.hasOwn(row.cover,k)&&['string','number'].includes(typeof row.cover[k])))throw Error('INVALID_REPOSITORY_ROW');
+   projected.cover=Object.fromEntries(keys.map(k=>[k,row.cover[k]]));
+   return projected;
+  }
   if(kind!=='flags'&&kind!=='discovery'&&Object.hasOwn(row,'mediaType')){if(!['application/json','application/zip'].includes(row.mediaType)||typeof row.sha256!=='string'||!/^[a-f0-9]{64}$/.test(row.sha256)||typeof row.description!=='string'||row.description.length>8000)throw Error('INVALID_REPOSITORY_ROW');Object.assign(projected,{description:row.description,sha256:row.sha256,mediaType:row.mediaType});}
   return projected;
  });
@@ -70,13 +76,15 @@ export function createCommunityReadService(repository){
    }else if(kind==='featured'){
     params(url,[]);limit=5;call=()=>repository.listFeatured();
    }else if(url.searchParams.get('v')==='2'){
-    p=params(url,['v','page','q','country','ideology','type','classification','government','year','tag','sort','limit']);
+    p=params(url,['v','page','q','country','ideology','type','classification','government','year','tag','sort','limit','packs','pack','creator']);
     limit=boundedLimit(p.limit);
     if(limit!==12||!/^(0|[1-9]\d{0,3})$/.test(p.page)||
      (p.classification&&!classes.has(p.classification))||(p.year&&!/^[1-9]\d{0,3}$/.test(p.year))||
      ['tag','type','government','ideology'].some(k=>p[k]&&!slug(p[k]))||
      (p.sort&&!['new','popular','rating','downloads'].includes(p.sort)))throw Error('INVALID_QUERY');
-    projection='discovery';
+    if(p.creator!==undefined&&!/^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9]$/.test(p.creator)||p.pack!==undefined&&!uuid(p.pack)||
+       p.packs!==undefined&&(p.packs!=='1'||Object.keys(p).some(k=>!['v','limit','page','packs','q'].includes(k))))throw Error('INVALID_QUERY');
+    projection=p.packs?'packs':'discovery';
     call=()=>repository.searchFlags(p.q??'',null,p.classification||null,limit,p);
    }else{
     p=params(url,['q','subject','classification','limit']);limit=boundedLimit(p.limit);

@@ -111,6 +111,7 @@ import {
 } from "./providerErrors.js";
 import { ANSWER_SENTINEL_DIRECTIVE } from "./jsonSalvage.js";
 import { unmarkedEndVerdict } from "./toolResponsePayload.js";
+import { feedFormatRejected, isVoxFeed } from "./voxFeed.js";
 import { createModeObserver, nextStructuredMode, startingStructuredMode } from "./structuredMode.js";
 import { createTemperatureMemory, temperatureBody, temperatureRefusalKey } from "./sampling.js";
 import { isForcedToolChoiceRefusal, refusesForcedToolChoice, structuredToolChoice, toolCallReminder, withToolCallReminder } from "./anthropicToolChoice.js";
@@ -1457,6 +1458,7 @@ async function callOpenAIStyleChatCompletions({
     allowJsonSchemaFallback = false,
     configuredStructuredMode = "auto",
     politicalFactPreferJsonSchema = false,
+    feedRetryMode,
     onTransport,
     observerKey = "",
     maxTokens,
@@ -1493,7 +1495,8 @@ async function callOpenAIStyleChatCompletions({
     // method; a configured mode starts lower, skipping rungs this endpoint has
     // already been shown not to honour. Either way the ladder can still walk
     // down from here — a setting is a starting point, never a lock.
-    const startedStructuredMode = startingStructuredMode(politicalFactRetryMode({
+    const compatibleFeed = allowJsonSchemaFallback && isVoxFeed(taskKey);
+    const startedStructuredMode = startingStructuredMode(compatibleFeed && feedRetryMode ? feedRetryMode : politicalFactRetryMode({
         configured: configuredStructuredMode, compatible: allowJsonSchemaFallback,
         toolName: tool?.name, preferJsonSchema: politicalFactPreferJsonSchema,
     }));
@@ -1858,6 +1861,7 @@ async function callOpenAIStyleChatCompletions({
         }
 
         if (tool) {
+            const feedMode = compatibleFeed ? { feedResponseMode: structuredMode } : {};
             const toolInput = structuredMode === "tool" ? extractOpenAIToolInput(data, tool) : null;
             if (politicalFactTask) {
                 try { onTransport?.(structuredResponseObservation({
@@ -1870,7 +1874,7 @@ async function callOpenAIStyleChatCompletions({
             }
             if (toolInput) {
                 if (isPoliticalActorTool(tool) && data?.closedEarly && toolInput._pwTransportErrors?.length && !toolInput.proposals?.length) throw connectionClosedError();
-                return { rawText: text, toolInput };
+                return { rawText: text, toolInput, ...feedMode };
             }
             // Not the answer but a question: the model called lookup functions.
             if (structuredMode === "tool" && lookupDeclarations.length) {
@@ -1897,7 +1901,17 @@ async function callOpenAIStyleChatCompletions({
             // rather than hand the task an empty "answer" to spend an attempt on.
             // A partial tool call is left to the salvage pass, as before.
             if (!text && streamedError && !extractOpenAIToolRaw(data, tool)) {
-                throw toolStreamRefusalError(providerLabel, streamedError, retriedAfterOverload);
+                const refusal = toolStreamRefusalError(providerLabel, streamedError, retriedAfterOverload);
+                if (compatibleFeed && feedFormatRejected(taskKey, structuredMode, refusal)
+                    && !signal?.aborted && canRetryBeforeDeadline(deadline, 0)) {
+                    const nextMode = nextStructuredMode(structuredMode);
+                    if (nextMode) {
+                        logDebugEvent("ai-call", `Vox provider rejected ${structuredMode}. Retrying with ${nextMode}.`);
+                        structuredMode = nextMode;
+                        continue;
+                    }
+                }
+                throw refusal;
             }
 
             // The model talked itself out of answering: no tool call, and the text
@@ -1943,7 +1957,7 @@ async function callOpenAIStyleChatCompletions({
                     if (nextMode === "tool") insistedOnToolCall = true;
                     continue;
                 }
-                if (!insistedOnToolCall) {
+                if (!insistedOnToolCall && !compatibleFeed) {
                     insistedOnToolCall = true;
                     liftedCapForReasoning = true;
                     console.warn(`[ai] ${providerLabel} answered in words instead of calling ${tool.name}; retrying once, insisting on the tool call`);
@@ -1953,7 +1967,7 @@ async function callOpenAIStyleChatCompletions({
 
             if (structuredMode === "tool") {
                 const toolRaw = extractOpenAIToolRaw(data, tool);
-                return { rawText: toolRaw || text, toolInput: null, ...(toolRaw ? {} : thoughtOnly) };
+                return { rawText: toolRaw || text, toolInput: null, ...feedMode, ...(toolRaw ? {} : thoughtOnly) };
             }
             // Landed below where this call began, with something to show for it.
             // The ladder only steps down after a failure above, so arriving here
@@ -1961,8 +1975,8 @@ async function callOpenAIStyleChatCompletions({
             // recorded so the player can be offered it after a second sighting
             // rather than the game re-learning it on every call.
             if (text) noteStructuredModeLanding(observerKey, startedStructuredMode, structuredMode, configuredStructuredMode);
-            if (structuredMode === "json_schema" && text) return { rawText: text, toolInput: null };
-            return { rawText: text, toolInput: null, ...thoughtOnly };
+            if (structuredMode === "json_schema" && text) return { rawText: text, toolInput: null, ...feedMode };
+            return { rawText: text, toolInput: null, ...thoughtOnly, ...feedMode };
         }
         keepProseClosedEarly(data?.closedEarly, text, onUnmarkedEnd);
 

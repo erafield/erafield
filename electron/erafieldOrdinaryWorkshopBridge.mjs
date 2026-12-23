@@ -48,13 +48,16 @@ export function installOrdinaryWorkshopBridge({ipcMain,webContents,parent,dialog
     if(!privateCurrent())return phase("sign_in_required");
     const v=args[0];
     if(!validFlagSubmission(v))return phase("invalid_input");
-    if(v.action){
+    if(v.action==="rate"||v.action==="save"){
      const result=await workshop.flag(selected.account.accountId,v,privateCurrent);
      return privateCurrent()?result:phase("outcome_unknown");
     }
-    const result=await dialog.showMessageBox(parent,{type:"question",buttons:["Cancel","Publish flag"],defaultId:0,cancelId:0,
-     title:"Community flags",message:"Publish this flag publicly?",
-     detail:v.title+" by "+v.attribution+" ("+v.licenseReference+")\nAnyone can download and reuse this image. Deleting your local copy will leave the public listing online."});
+    const remove=v.action==="withdraw"||v.action==="withdraw-pack";
+    const pack=v.action==="publish-pack";
+    const verb=remove?"Unpublish":pack?"Publish pack":v.replaces?"Update flag":"Publish flag";
+    const result=await dialog.showMessageBox(parent,{type:"question",buttons:["Cancel",verb],defaultId:0,cancelId:0,
+     title:"Community flags",message:remove?(v.packId?"Unpublish this pack?":"Unpublish this flag?"):pack?"Publish this collection publicly?":v.replaces?"Replace this public flag?":"Publish this flag publicly?",
+     detail:remove?"Existing downloads and campaigns will keep their copies.":pack?v.title+" ("+v.flagIds.length+" published flags)":v.title+" by "+v.attribution+" ("+v.licenseReference+")\nAnyone can download and reuse this image. Deleting your local copy will leave the public listing online."});
     if(!privateCurrent())return phase("session_changed");
     if(result.response!==1)return phase("cancelled");
     const r=await workshop.flag(selected.account.accountId,v,privateCurrent);

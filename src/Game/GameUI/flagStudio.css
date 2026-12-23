@@ -55,3 +55,45 @@
 .ef-flag-studio .fs-review{display:grid;gap:.45rem}
 .ef-flag-studio .fs-review [role=status]{color:var(--flag-gold);font-size:.8rem}
 .ef-flag-studio .fs-image-state{display:grid;place-items:center;height:8rem;background:#102124;color:#c5d3d4;font:500 .8rem Montserrat,sans-serif}
+.ef-flag-studio .fs-pack>.fs-actions>input{flex:1 1 14rem;min-width:0}
+.ef-flag-studio .fs-pack>.fs-actions{margin-bottom:.8rem}
+.ef-flag-studio .fs-pack .fs-tools{margin-bottom:1rem}
+.ef-flag-studio .fs-pack .fs-tools label{flex:1 1 14rem}
+.ef-flag-studio .fs-pack article small{display:block;overflow-wrap:anywhere;margin:.45rem 0;color:#c5d3d4}
+.ef-flag-studio .fs-pack-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(8rem,100%),1fr));gap:.5rem;max-height:22rem;overflow:auto}
+.ef-flag-studio .fs-pack-grid button{display:grid;align-content:start;gap:.45rem;overflow-wrap:anywhere}
+.ef-flag-studio .fs-pack-grid img{width:100%;height:4rem;object-fit:contain}
+.ef-flag-studio .fs-pack-cover{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;background:#0d191b;padding:.6rem;align-content:center;min-height:8.5rem}
+.ef-flag-studio .fs-pack-cover img{height:3.5rem}
+.ef-flag-studio .fs-pack-cover img:only-child{grid-column:1/-1;height:7rem}
+
+/* Keep the actions along the bottom of each row, even for long names. */
+.ef-flag-studio :is(.fs-community,.fs-local) > article{display:flex;flex-direction:column;overflow-wrap:anywhere;gap:.55rem}
+.ef-flag-studio .fs-community > article:not(.fs-detail) > p{margin:0}
+.ef-flag-studio .fs-community .fs-card-actions,.ef-flag-studio .fs-local article > .fs-actions{margin-top:auto;padding-top:.45rem}
+.ef-flag-studio .fs-community .fs-card-actions{gap:.35rem}
+.ef-flag-studio .fs-card-actions button{flex:1;padding-inline:.35rem;white-space:nowrap}
+.ef-flag-studio .fs-local article:has(.fs-publish[open]){width:100%;max-width:65rem;margin-inline:auto;padding:clamp(.85rem,2cqw,1.6rem)}
+.ef-flag-studio .fs-local article:has(.fs-publish[open]) > h3{text-align:center;margin:0}
+.ef-flag-studio .fs-local article:has(.fs-publish[open]) > .fs-actions{justify-content:center}
+.ef-flag-studio .fs-publish{container-type:inline-size}
+.ef-flag-studio .fs-publish fieldset{display:flex;flex-direction:column;align-items:stretch;gap:1rem;max-width:60rem;margin:1rem auto}
+.ef-flag-studio .fs-publish section{display:grid;gap:.85rem;min-width:0;padding:1rem;background:#102124;border:1px solid var(--flag-rule);border-radius:5px}
+.ef-flag-studio .fs-publish h4{font:600 1.18rem 'Crimson Text',serif;color:var(--flag-gold);margin:0}
+.ef-flag-studio .fs-field-pair{display:grid;gap:.8rem;align-items:start;grid-template-columns:repeat(2,minmax(0,1fr))}
+.ef-flag-studio .fs-publish textarea{min-width:0;resize:vertical;font:inherit;color:inherit;background:#112226;border:1px solid var(--flag-rule);border-radius:4px;padding:.65rem}
+.ef-flag-studio .fs-publish textarea::placeholder{color:#92a3a5}
+.ef-flag-studio .fs-publish .fs-country{display:flex;flex-wrap:wrap;align-items:center}
+.ef-flag-studio .fs-publish .fs-country>div{flex-basis:100%}
+.ef-flag-studio .fs-publish .fs-country>input{flex:1 1 11rem}
+.ef-flag-studio .fs-publish .fs-chip-field .fs-actions{max-height:8.5rem;overflow:auto;align-content:start}
+.ef-flag-studio .fs-publish .fs-chip{max-width:100%;white-space:normal}
+.ef-flag-studio .fs-publish .fs-review{display:flex;flex-wrap:wrap;align-items:center;gap:1rem}
+.ef-flag-studio .fs-publish .fs-review button{min-height:2.7rem;padding-inline:1.5rem}
+.ef-flag-studio .fs-pack-tabs{margin-top:.75rem}
+.ef-flag-studio .fs-pack .fs-actions button{overflow-wrap:anywhere;max-width:100%}
+@container (max-width:36rem){
+ .ef-flag-studio .fs-field-pair{grid-template-columns:minmax(0,1fr)}
+ .ef-flag-studio .fs-publish section{padding:.75rem}
+ .ef-flag-studio .fs-publish .fs-review button{width:100%}
+}

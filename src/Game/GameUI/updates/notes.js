@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-diplomacy-and-flag-packs",
+    kind: "minor",
+    date: "2026-12-23",
+    channel: "beta",
+    banners: [{
+      title: "Group diplomacy and flag packs",
+      items: [
+        "Modern Day starts on 1 January 2016 with revised borders, expanded country stats and a capital for each of the 202 countries. Existing campaigns keep their maps.",
+        "Group chats now pause after the first reply. Let the next country speak, write your own response or switch to Automatic in the chat header.",
+        "Organise flags into packs and share them as files. Community packs use flags you have already published.",
+        "Flag previews load as you browse. Open your own public flag to update the listing or take it down.",
+        "Refresh Vox between turns and keep reading while you wait. Refresh and place search now send less text to your model.",
+        "Choices in interactive events stay readable as the scene grows.",
+        "Projects use your spending allowance directly. You no longer need to calculate cash or arrange financing.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-flags-and-frontiers",
     kind: "minor",
     date: "2026-12-22",

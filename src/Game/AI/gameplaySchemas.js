@@ -3907,7 +3907,7 @@ const PLACE_FEED_SCHEMA = {
 // (readSkipPosts): one that is not a person's is left out, never the request.
 const ROSTRA_FEED_SCHEMA = {
   type: "object",
-  description: "The first posts on Rostra, by the people who make the news.",
+  description: "New posts by the people who make the news.",
   properties: { posts: SOCIAL_POSTS_SENT_SCHEMA },
   required: ["posts"],
   additionalProperties: false,

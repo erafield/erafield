@@ -126,7 +126,8 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   const current=()=>!disposed&&mode==='ready'&&mine===generation&&!chosenOperation&&
    sessionClient.getState()===state&&state.phase==='verified'&&state.account.accountId===ownerId;
   const activity=['rate','save'].includes(submission?.action);
-  if(!portableSaves||!ordinaryWorkshop||!productionAccounts||!sessionVault||!current()||!activity&&submission?.rightsAcknowledged!==true)return phase('invalid_input');
+  const management=['withdraw','publish-pack','withdraw-pack'].includes(submission?.action);
+  if(!portableSaves||!ordinaryWorkshop||!productionAccounts||!sessionVault||!current()||!activity&&!management&&submission?.rightsAcknowledged!==true)return phase('invalid_input');
   const body=Buffer.from(JSON.stringify(submission));
   if(body.length>2690000)return phase('invalid_input');
   const token=(await getVerifiedSession(state))?.data?.session?.access_token;
@@ -147,6 +148,10 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
    if([400,403,409,413,415].includes(response.status))return phase('rejected');
    if(response.status!==200)return phase('outcome_unknown');
    const value=strictJson(Buffer.from(data),4096);
+   if(management){
+    const key=submission.action==='withdraw'?'flagId':'packId';
+    return phase(value?.schemaVersion===1&&value[key]===submission[key]?'committed':'outcome_unknown');
+   }
    if(activity)return phase(value?.schemaVersion===1&&value.flagId===submission.flagId?'committed':'outcome_unknown');
    const sha=createHash('sha256').update(Buffer.from(submission.imageBase64,'base64')).digest('hex');
    return phase(value?.schemaVersion===1&&value.assetSha256===sha&&typeof value.flagId==='string'&&

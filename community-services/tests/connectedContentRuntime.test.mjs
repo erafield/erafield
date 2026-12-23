@@ -133,7 +133,7 @@ import {fixturePng} from './publicContentFixture.mjs';
 async function composition(t,portable){
  const png=fixturePng();
  const flag={requestId:id(),subjectId:'c6bf56b4-30f0-477c-9b29-267db73f2304',title:'Fixture',classification:'fictional',
-  flagType:'other',governmentKey:null,validFromYear:null,validToYear:null,tags:['test','blue','star'],attribution:'QA',
+  flagType:'other',context:{usage:'other',description:'Fixture',countries:[{key:'iso-lv',name:'Latvia'}],aliases:[],ideologies:[]},governmentKey:null,validFromYear:null,validToYear:null,tags:['test','blue','star'],attribution:'QA',
   sourceReference:'Original work',licenseReference:'CC BY 4.0',imageBase64:png.toString('base64'),rightsAcknowledged:true};
  let receiptSha=hash(png);
  const revisionId=id(),route='/v1/me/cloud/portable';

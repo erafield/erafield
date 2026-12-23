@@ -15,7 +15,7 @@ const {compileCampaignCoverageSpans,buildCampaignCoveragePreview,COVERAGE_CACHE_
 const {capitalCandidates}=await load("src/runtime/campaignLoadingDetails.js"),{toCountryName}=await load("src/runtime/ownerNames.js");
 globalThis.self={postMessage(){}};const {buildMetadata}=await load(moduleRoot+"polityBoundariesWorker.js");
 const bytes=fs.readFileSync(path.join(root,"server/seed/default/modern-day-2016/regions.geojson")),geometryHash=sha(bytes),regions=JSON.parse(bytes),world=read("server/seed/default/world.json"),cities=read("server/seed/default/modern-day-2016/cities.geojson");
-assert.equal(geometryHash,"e3a7861bc854185c27626e4e406c31a1d9854ce2c9f668f2570d39adf5d883c0");assert.equal(regions.features.length,4567);
+assert.equal(geometryHash,"f66640688913f256deb1d23699b4459a688df38f8843153b6656daddea759acd");assert.equal(regions.features.length,4719);
 const records=buildMetadata(regions).records,owners=[...new Set(records.map(r=>toCountryName(world.regionOwnershipOverrides?.[r.id]??r.owner??"")).filter(Boolean))].sort();
 const source={version:COVERAGE_CACHE_VERSION,sha256:geometryHash,bytes:bytes.length,regions:records.length};
 const frames=[[925,861,owners],[926,861,["Republic of Latvia","United Kingdom","Russian Federation","Republic of Poland","United States of America"]],[2236,1440,["Republic of Latvia","United Kingdom","Russian Federation","Republic of Poland","United States of America"]]];

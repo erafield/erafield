@@ -29,6 +29,7 @@ import os from "node:os";
 import path from "node:path";
 import url from "node:url";
 import { after, test } from "node:test";
+import { verifiedSeedGeometry } from "./modernDaySeed.js";
 import { OWNER_SCHEMA } from "./ownerMigration.js";
 
 const SERVER_DIR = path.dirname(url.fileURLToPath(import.meta.url));
@@ -38,11 +39,19 @@ const SEED_DIR = path.join(SERVER_DIR, "seed", "default");
 const readJson = (file) => JSON.parse(readFileSync(file, "utf-8"));
 const seedWorld = readJson(path.join(SEED_DIR, "world.json"));
 const STAMP = seedWorld.builtInMap;
+const GEOMETRY = verifiedSeedGeometry(SEED_DIR, STAMP);
 const STOCK_ENTRY = readJson(path.join(ROOT_DIR, "scripts", "map-assets.json")).assets.find(
   asset => asset.path === "server/data/stock/regions.geojson",
 );
+const stockPath = path.join(ROOT_DIR, "public", "assets", "regions-seed.geojson");
+// Git checkouts omit the historical stock map. A provisioned build must
+// still fail on a missing or mismatched fixture, even with an authored map.
+const sourceOnly = !existsSync(stockPath) && !existsSync(path.join(SEED_DIR, "regions.geojson"));
+const stockTest = (name, fn) => test(name, {
+  skip: sourceOnly && "Requires the provisioned historical stock map",
+}, fn);
 const nativeStock = () => {
-  const b = readFileSync(path.join(ROOT_DIR, "public", "assets", "regions-seed.geojson"));
+  const b = readFileSync(stockPath);
   assert.equal(b.length, STOCK_ENTRY.bytes);
   assert.equal(createHash("sha256").update(b).digest("hex"), STOCK_ENTRY.sha256);
   return b;
@@ -52,7 +61,7 @@ const LEGACY_MAP = Buffer.from(JSON.stringify({type:"FeatureCollection",features
   {type:"Feature",properties:{id:"RUS.3_1",owner:"Russia"},geometry:{type:"Polygon",coordinates:[[[30,50],[31,50],[31,51],[30,50]]]}},
   {type:"Feature",properties:{id:"UKR.4_1",owner:"Ukraine"},geometry:{type:"Polygon",coordinates:[[[31,50],[32,50],[32,51],[31,50]]]}}
 ]}));
-const seedRegionsBytes = statSync(path.join(SEED_DIR, "regions.geojson")).size;
+const seedRegionsBytes = statSync(path.join(GEOMETRY, "regions.geojson")).size;
 
 const roots = [];
 const writeJson = (file, value) => {
@@ -122,11 +131,11 @@ after(() => {
 
 test("the seed is a complete scenario whose world matches its map", () => {
   assert.ok(STAMP, "world.json carries a builtInMap stamp");
-  const regions = readJson(path.join(SEED_DIR, "regions.geojson"));
-  const cities = readJson(path.join(SEED_DIR, "cities.geojson"));
+  const regions = readJson(path.join(GEOMETRY, "regions.geojson"));
+  const cities = readJson(path.join(GEOMETRY, "cities.geojson"));
   assert.ok(regions.features.length > 3000, `regions: ${regions.features.length}`);
   assert.ok(cities.features.length > 2000, `cities: ${cities.features.length}`);
-  const authoredBytes=readFileSync(path.join(SEED_DIR,"regions.geojson")), webBytes=gzipSync(authoredBytes,{level:9,mtime:0});
+  const authoredBytes=readFileSync(path.join(GEOMETRY, "regions.geojson")), webBytes=gzipSync(authoredBytes,{level:9,mtime:0});
   assert.ok(webBytes.length<20*1024*1024,"lossless web map transport must fit the existing 20 MiB budget");
   assert.deepEqual(gunzipSync(webBytes),authoredBytes,"web delivery must preserve exact authored geometry bytes");
   const owners = new Set(regions.features.map((feature) => feature.properties.owner).filter(Boolean));
@@ -154,7 +163,7 @@ test("a fresh data directory gets the whole seed", () => {
   const dir = path.join(root, "scenarios", "default");
   assert.equal(readJson(path.join(dir, "world.json")).builtInMap, STAMP);
   assert.equal(statSync(path.join(dir, "regions.geojson")).size, seedRegionsBytes);
-  assert.equal(readJson(path.join(dir, "cities.geojson")).features.length, readJson(path.join(SEED_DIR, "cities.geojson")).features.length);
+  assert.equal(readJson(path.join(dir, "cities.geojson")).features.length, readJson(path.join(GEOMETRY, "cities.geojson")).features.length);
   assert.ok(existsSync(path.join(dir, "colors.json")));
   assert.equal(existsSync(path.join(dir, "cover-image.bin")), existsSync(path.join(SEED_DIR, "cover-image.bin")), "optional cover must not be fabricated");
   if (!existsSync(path.join(SEED_DIR, "cover-image.bin"))) assert.equal(readJson(path.join(dir,"scenario.json")).coverImageContentType,null);
@@ -204,7 +213,7 @@ test("an older install keeps its campaigns on exact scenario-owned geometry with
   assert.deepEqual(readJson(path.join(root, "scenario-manifest.json")).order, ["default", "modern-day-classic"]);
 });
 
-test("a different legacy map is retained exactly while a verified native baseline is left untouched", () => {
+stockTest("a different legacy map is retained exactly while a verified native baseline is left untouched", () => {
   const root = legacyRoot({game:"old-campaign"});
   const legacy = path.join(root,"scenarios","default","regions.geojson");
   const alternate = Buffer.from(LEGACY_MAP.toString()+"\n");
@@ -252,13 +261,13 @@ test("a scenario created from scratch starts on the built-in map", () => {
   `);
   const dir = path.join(root, "scenarios", result.id);
   assert.equal(statSync(path.join(dir, "regions.geojson")).size, seedRegionsBytes, "its own copy of the built-in map");
-  assert.equal(readJson(path.join(dir, "cities.geojson")).features.length, readJson(path.join(SEED_DIR, "cities.geojson")).features.length);
+  assert.equal(readJson(path.join(dir, "cities.geojson")).features.length, readJson(path.join(GEOMETRY, "cities.geojson")).features.length);
   assert.ok(existsSync(path.join(dir, "colors.json")));
   assert.equal(readJson(path.join(dir, "world.json")).builtInMap, STAMP);
   assert.ok(!existsSync(path.join(dir, "cover-image.bin")), "not the built-in's cover");
 });
 
-test("a scenario without a map of its own renders on the stock world, never on the built-in's map", () => {
+stockTest("a scenario without a map of its own renders on the stock world, never on the built-in's map", () => {
   const root = freshRoot();
   writeMap(path.join(root, "stock", "regions.geojson"), nativeStock());
   const preset = path.join(root, "scenarios", "hub-preset");
@@ -281,7 +290,7 @@ test("a built-in that already holds the seed's map but lost its record is comple
   const root = freshRoot();
   const dir = path.join(root, "scenarios", "default");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "regions.geojson"), readFileSync(path.join(SEED_DIR, "regions.geojson")));
+  writeFileSync(path.join(dir, "regions.geojson"), readFileSync(path.join(GEOMETRY, "regions.geojson")));
   // What ensureDefaultScenario writes when it finds no meta: a bare, untouched one.
   const createdAt = "2026-09-07T12:00:00.000Z";
   writeJson(path.join(dir, "scenario.json"), { id: "default", name: "Modern Day", createdAt, updatedAt: createdAt });
@@ -299,7 +308,7 @@ test("a built-in that already holds the seed's map but lost its record is comple
   assert.ok(result.world.ownerCodes.length > 100, "the world came back with its owners");
   assert.equal(readJson(path.join(gameDir, "game-instance.json")).scenarioId, "default", "the campaign stays on the built-in");
   assert.ok(existsSync(path.join(dir, "colors.json")));
-  assert.equal(readJson(path.join(dir, "cities.geojson")).features.length, readJson(path.join(SEED_DIR, "cities.geojson")).features.length);
+  assert.equal(readJson(path.join(dir, "cities.geojson")).features.length, readJson(path.join(GEOMETRY, "cities.geojson")).features.length);
 });
 
 test("a packaged install before the redraw — meta and scenario-owned map, no world.json — preserves its campaign geography", () => {
@@ -369,7 +378,7 @@ const revisionOneRoot = ({ touched = false } = {}) => {
   writeJson(path.join(dir, "game.json"), { country: "Kingdom of Spain", startDate: "2016-01-01", gameDate: "2016-01-01" });
   writeJson(path.join(dir, "colors.json"), { "Kingdom of Spain": [1, 2, 3] });
   writeJson(path.join(dir, "flags.json"), { "Kingdom of Spain": "data:flag" });
-  writeFileSync(path.join(dir, "regions.geojson"), readFileSync(path.join(SEED_DIR, "regions.geojson")));
+  writeFileSync(path.join(dir, "regions.geojson"), readFileSync(path.join(GEOMETRY, "regions.geojson")));
   writeJson(path.join(root, "scenario-manifest.json"), { order: ["default"], selectedScenarioId: "default", version: 2 });
   for (const [game, colors] of [["own-copies", { "Kingdom of Spain": [7, 7, 7] }], ["reads-scenario", null]]) {
     const gameDir = path.join(root, "games", game);
@@ -440,7 +449,7 @@ test("a second start after the refresh does nothing more", () => {
 // build run against the same data directory. The stamp matched, so nothing ever
 // replaced the file: a new campaign's owners named regions the map did not
 // have, the map drew no colours, and nothing could be placed on it.
-test("an untouched stamped built-in holding the exact pinned baseline gets the authored seed map back", () => {
+stockTest("an untouched stamped built-in holding the exact pinned baseline gets the authored seed map back", () => {
   const root = freshRoot();
   runStore(root, `store.ensureScenarioStore(); ${report("true")}`);
   const dir = path.join(root, "scenarios", "default");
@@ -464,7 +473,7 @@ test("a map of the player's own in a stamped built-in is left alone", () => {
   assert.equal(readFileSync(own, "utf-8"), JSON.stringify({ type: "FeatureCollection", features: [] }));
 });
 
-test("same-length tampered shared baseline is refused, not substituted", () => {
+stockTest("same-length tampered shared baseline is refused, not substituted", () => {
   const root=freshRoot(),stock=path.join(root,"stock","regions.geojson"),b=nativeStock();
   b[0]^=1;writeMap(stock,b);
   const preset=path.join(root,"scenarios","hub-preset");
@@ -475,7 +484,7 @@ test("same-length tampered shared baseline is refused, not substituted", () => {
   assert.match(result.message,/Unverified native geography/);
   assert.deepEqual(readFileSync(stock),b);
 });
-test("a stamped scenario with a campaign is not automatically repaired even if it holds pinned baseline", () => {
+stockTest("a stamped scenario with a campaign is not automatically repaired even if it holds pinned baseline", () => {
   const root=freshRoot();
   runStore(root,`store.ensureScenarioStore();store.createGame({name:"Existing",scenarioId:"default",setActive:true}); ${report("true")}`);
   const file=path.join(root,"scenarios","default","regions.geojson"),b=nativeStock();writeMap(file,b);
@@ -484,7 +493,7 @@ test("a stamped scenario with a campaign is not automatically repaired even if i
 });
 
 
-test("shared verified stock serves stock-based campaigns without copying mutable state between profiles", () => {
+stockTest("shared verified stock serves stock-based campaigns without copying mutable state between profiles", () => {
  const beta=freshRoot(),stable=freshRoot(),cache=freshRoot(),stock=path.join(cache,"server","data","stock","regions.geojson"),pinned=nativeStock();
  writeMap(stock,pinned);
  for(const root of [beta,stable]){

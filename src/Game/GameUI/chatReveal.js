@@ -18,6 +18,7 @@
 export const startChatReveal = ({
     steps = [],
     pauseMs = 0,
+    moderated = false,
     onTyping = () => {},
     onSay = () => true,
     onEnd = () => {},
@@ -34,27 +35,50 @@ export const startChatReveal = ({
         onTyping(null);
         onEnd();
     };
+    // A turn has already been generated. Only delivery waits for the player.
+    let generation = 0;
+    const advance = () => {
+        if (!running || !left.length) return;
+        generation++;
+        if (timer !== null) cancel(timer);
+        timer = null;
+        if (onSay(left.shift()) === false) { left.length = 0; end(); return; }
+        typeNext();
+    };
     const typeNext = () => {
         if (!running) return;
         if (!left.length) { end(); return; }
         onTyping(left[0]);
+        if (moderated) return;
+        const id = ++generation;
         const requestedPause = typeof pauseMs === "function" ? pauseMs(left[0]) : pauseMs;
         const delay = Number.isFinite(Number(requestedPause)) ? Math.max(0, Number(requestedPause)) : 0;
         timer = schedule(() => {
-            if (!running) return;
-            const step = left.shift();
-            if (onSay(step) === false) { left.length = 0; end(); return; }
-            typeNext();
+            if (id !== generation) return;
+            timer = null;
+            advance();
         }, delay);
     };
     typeNext();
 
     return {
         get running() { return running; },
+        get moderated() { return moderated; },
+        allow(step) {
+            if (moderated && step === left[0]) advance();
+        },
+        setModerated(value) {
+            if (!running || moderated === value) return;
+            moderated = value;
+            generation++;
+            if (timer !== null) cancel(timer);
+            timer = null;
+            typeNext();
+        },
         // Ends the turn where it stands and hands back the steps not said yet.
         stop() {
             if (!running) return [];
-            cancel(timer);
+            if (timer !== null) cancel(timer);
             const rest = left.splice(0);
             end();
             return rest;

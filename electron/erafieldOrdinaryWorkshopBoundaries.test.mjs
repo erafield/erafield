@@ -50,6 +50,14 @@ test('only the portable desktop may reach the exact account backup routes',()=>{
  assert.equal(call(activity+'/extra','POST',json),'deny');
  const rate={flagId:randomUUID(),action:'rate',rating:5};
  assert.ok(validFlagSubmission(rate));
+ const pack={action:'publish-pack',packId:randomUUID(),title:'Baltic flags',flagIds:[rate.flagId]};
+ for(const op of [pack,{action:'withdraw',flagId:rate.flagId},{action:'withdraw-pack',packId:pack.packId}]){
+  assert.ok(validFlagSubmission(op));
+  assert.equal(validFlagSubmission({...op,ownerId:randomUUID()}),false);
+ }
+ for(const flagIds of [[],[rate.flagId,rate.flagId],['bad'],Array.from({length:129},()=>randomUUID())]){
+  assert.equal(validFlagSubmission({...pack,flagIds}),false);
+ }
  assert.ok(validFlagSubmission({...rate,action:'save',rating:null}));
  for(const patch of [{rating:6},{rating:1.2},{action:'save'},{rating:null},{flagId:'other'},{ownerId:randomUUID()}]){
   assert.equal(validFlagSubmission({...rate,...patch}),false);
@@ -78,7 +86,7 @@ test('only confirmed original flags from the verified main frame reach the match
  const getState=()=>state,unexpected=()=>assert.fail();
  const content={stageWorkshop:unexpected,takeArchive:unexpected,stageUpload:unexpected,listOperations:unexpected,
   reserve:unexpected,upload:unexpected,reconcile:unexpected,checkAttempt:unexpected,async publishFlag({ownerId,submission}){
-   assert.equal(ownerId,owner);assert.deepEqual(submission,payload);calls++;return {phase:'committed'};
+   assert.equal(ownerId,owner);assert.deepEqual(submission,expected);calls++;return {phase:'committed'};
   }};
  const worker=serveOrdinaryWorkshop({port:host.transfer().port,ownerEpoch:epoch,content,getAccountState:getState,assertCustody:()=>true,canWrite:()=>true});
  const handlers=new Map(),wc=Object.assign(new EventEmitter(),{mainFrame:{url:'http://127.0.0.1:4180/'},isDestroyed:()=>false});
@@ -86,9 +94,10 @@ test('only confirmed original flags from the verified main frame reach the match
   dialog:{showMessageBox:async()=>({response:answer})},accountRuntime:{sessionClient:{getState},subscribeSessionChange:()=>()=>{}},
   workshop:{...host,capture:unexpected,install:unexpected},readFile:unexpected,decodeFile:unexpected,normalizeMetadata:unexpected});
  t.after(()=>{bridge.dispose();host.dispose();worker.dispose();});
- const payload={requestId:id,subjectId:version,title:'Test',classification:'fictional',flagType:'other',governmentKey:null,
+ const payload={requestId:id,subjectId:version,title:'Test',classification:'fictional',flagType:'other',context:{usage:'other',description:'Fixture',countries:[{key:'iso-lv',name:'Latvia'}],aliases:[],ideologies:[]},governmentKey:null,
   validFromYear:null,validToYear:null,tags:['test','blue','star'],attribution:'QA',sourceReference:'Original work',
   licenseReference:'CC BY 4.0',imageBase64:fixturePng().toString('base64'),rightsAcknowledged:true};
+ let expected=payload;
  const send=(extra={},frame=wc.mainFrame)=>handlers.get(ordinaryChannels.flag)({sender:wc,senderFrame:frame},{...payload,...extra});
  assert.equal((await send({},{})).phase,'unavailable');
  assert.equal((await send({ownerId:owner})).phase,'invalid_input');
@@ -97,7 +106,12 @@ test('only confirmed original flags from the verified main frame reach the match
  assert.equal(calls,0);
  answer=1;
  assert.equal((await send()).phase,'committed');
+ assert.equal((await send({replaces:'bad'})).phase,'invalid_input');
+ expected={...payload,replaces:randomUUID()};
+ assert.equal((await send({replaces:expected.replaces})).phase,'committed');
+ expected={action:'withdraw',flagId:expected.replaces};
+ assert.equal((await handlers.get(ordinaryChannels.flag)({sender:wc,senderFrame:wc.mainFrame},expected)).phase,'committed');
  state={phase:'signed_out'};
  assert.equal((await send()).phase,'sign_in_required');
- assert.equal(calls,1);
+ assert.equal(calls,3);
 });

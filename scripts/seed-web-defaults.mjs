@@ -99,19 +99,24 @@ function packRegions(file, target, expected) {
 const regionsTransport = regionsBundled ? packRegions(regionsFile, REGIONS_OUT) : null;
 // A fork in IndexedDB can reference the preceding default by stamp alone.
 // Preserve its original geometry lazily, using the same verified transport.
-const previousStamp = "erafield-modern-day-2026-v3";
-const previousFile = path.join(held || ROOT, "server/seed/default/regions.geojson");
-const previousOutput = "earlierRegions-" + previousStamp + ".geojson.gz";
-let previousTransport = null;
-if (held || existsSync(previousFile)) {
-  const receipt = JSON.parse(readFileSync(path.join(SRC, "../earlier", previousStamp + ".json"), "utf8"));
+const previousSeeds = [
+  ["erafield-modern-day-2016-v1", path.join(SRC, "../earlier/erafield-modern-day-2016-v1.geojson")],
+];
+const foundation = path.join(held || ROOT, "server/seed/default/regions.geojson");
+if (held || existsSync(foundation)) previousSeeds.push(["erafield-modern-day-2026-v3", foundation]);
+const packedMaps = {};
+const previousUrls = [];
+for (const [stamp, file] of previousSeeds) {
+  const receipt = JSON.parse(readFileSync(path.join(SRC, "../earlier", stamp + ".json"), "utf8"));
   const expected = receipt.sourceFiles.find(row => row.path === "assets/regions.geojson");
   if (!expected) throw Error("Missing historical map receipt");
-  previousTransport = packRegions(previousFile, path.join(OUT_DIR, previousOutput), expected);
+  const output = "earlierRegions-" + stamp + ".geojson.gz";
+  packedMaps[stamp] = packRegions(file, path.join(OUT_DIR, output), expected);
+  previousUrls.push(JSON.stringify(stamp) + ': new URL("./' + output + '", import.meta.url).href,');
 }
 const EARLIER_DIR = path.join(held || ROOT, "server", "seed", "earlier");
 const earlier = existsSync(EARLIER_DIR)
-  ? (held ? ["fault-lines-2014-v1.geojson","modern-day-world-2026-10-v1.geojson"] : readdirSync(EARLIER_DIR)).filter((name) => name.endsWith(".geojson")).map((name) => name.slice(0, -".geojson".length)).filter((stamp) => stamp && stamp !== builtInMap)
+  ? (held ? ["fault-lines-2014-v1.geojson","modern-day-world-2026-10-v1.geojson"] : readdirSync(EARLIER_DIR)).filter((name) => name.endsWith(".geojson")).map((name) => name.slice(0, -".geojson".length)).filter((stamp) => stamp && stamp !== builtInMap && !Object.hasOwn(packedMaps, stamp))
   : [];
 for (const stamp of earlier) writeFileSync(path.join(OUT_DIR, `earlierRegions-${stamp}.geojson`), readFileSync(path.join(EARLIER_DIR, `${stamp}.geojson`)));
 writeFileSync(
@@ -125,8 +130,8 @@ export const builtInRevision = ${JSON.stringify(builtInRevision)};
 // the stock world from the content origin.
 export const regionsUrl = ${regionsBundled ? 'new URL("./defaultRegions.geojson.gz", import.meta.url).href' : "null"};
 export const regionsTransport = ${JSON.stringify(regionsTransport)};
-export const earlierTransport = ${JSON.stringify(previousTransport ? { [previousStamp]: previousTransport } : {})};
-export const earlierMaps = {${previousTransport ? `"${previousStamp}": new URL("./${previousOutput}", import.meta.url).href,` : ""}${earlier.map((stamp) => `\n  ${JSON.stringify(stamp)}: new URL(${JSON.stringify(`./earlierRegions-${stamp}.geojson`)}, import.meta.url).href,`).join("")}${earlier.length ? "\n" : ""}};
+export const earlierTransport = ${JSON.stringify(packedMaps)};
+export const earlierMaps = {${previousUrls.join("")}${earlier.map((stamp) => `\n  ${JSON.stringify(stamp)}: new URL(${JSON.stringify(`./earlierRegions-${stamp}.geojson`)}, import.meta.url).href,`).join("")}${earlier.length ? "\n" : ""}};
 `,
   "utf8",
 );

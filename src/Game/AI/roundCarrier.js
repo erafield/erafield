@@ -80,6 +80,7 @@ export const CALL_CONTRACT = Object.freeze({
     requestKind: "a skip is a player's request on whichever device pays it",
     spender: "decides only that the call is carried: on the paying device no Agent entry answers it",
     agentKind: "nothing a player started on the host's screen is carried",
+    feedRetryMode: "Vox refreshes have no round spender. The format is local to the provider that answered the feed.",
     onToolStream: "no screen watches a shared round as it is written",
   }),
 });

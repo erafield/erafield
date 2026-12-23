@@ -40,10 +40,20 @@ export function createPostgresCommunityReadRepository(db,{requireDependencyBindi
   },
   searchFlags(q,subject,classification,limit,filter=null){
    if(filter){
+    if(filter.packs)return query(`SELECT pack->>'id' AS "packId",pack->>'title' AS title,
+     f.creator_username AS "creatorUsername",f.owner_id AS "creatorId",count(*)::int AS size,
+     (jsonb_agg(jsonb_build_object('flagId',flag_id,'assetSha256',asset_sha256,'imageBytes',image_bytes,
+       'widthPx',width_px,'heightPx',height_px) ORDER BY (pack->>'position')::int)->0) AS cover
+     FROM erafield_private.flag_catalogue f CROSS JOIN LATERAL jsonb_array_elements(f.pack_memberships) pack
+     WHERE $1::text='' OR strpos(lower(concat_ws(' ',pack->>'title',f.creator_username)),lower($1))>0
+     GROUP BY pack->>'id',pack->>'title',f.creator_username,f.owner_id
+     ORDER BY max(pack->>'created') DESC,pack->>'id' LIMIT $2 OFFSET $3`,[q,limit,Number(filter.page)*limit]);
+    const membership=filter.pack?` CROSS JOIN LATERAL jsonb_array_elements(f.pack_memberships) AS entry
+     WHERE entry->>'id'=$13 AND `:' WHERE ';
     // Filter before paging. Values, including the sort selection, stay bound parameters.
     return query(`SELECT `+flags+`,flag_context AS context, downloads,votes,score
-     FROM erafield_private.flag_catalogue f
-     WHERE ($1::text='' OR strpos(lower(concat_ws(' ',title,creator_username,subject_name,array_to_string(tags,' '),
+     FROM erafield_private.flag_catalogue f `+membership+`($12::text IS NULL OR creator_username=$12)
+     AND ($1::text='' OR strpos(lower(concat_ws(' ',title,creator_username,subject_name,array_to_string(tags,' '),
       flag_context->>'description',flag_context->>'aliases',flag_context->>'countries',flag_context->>'ideologies')),lower($1))>0)
      AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(flag_context->'countries') c WHERE c->>'key'=$2))
      AND ($3::text IS NULL OR flag_context->'ideologies' ? $3)
@@ -52,11 +62,11 @@ export function createPostgresCommunityReadRepository(db,{requireDependencyBindi
      AND ($6::text IS NULL OR government_key=$6)
      AND ($7::int IS NULL OR $7 BETWEEN coalesce(valid_from_year,1) AND coalesce(valid_to_year,9999))
      AND ($8::text IS NULL OR $8=ANY(tags))
-     ORDER BY CASE WHEN $9::text='popular' THEN downloads+votes END DESC,
+     ORDER BY `+(filter.pack?"(entry->>'position')::int,":"")+`CASE WHEN $9::text='popular' THEN downloads+votes END DESC,
       CASE WHEN $9='rating' THEN score END DESC NULLS LAST,
       CASE WHEN $9='downloads' THEN downloads END DESC,published_at DESC,flag_id
      LIMIT $10 OFFSET $11`,[q,filter.country||null,filter.ideology||null,filter.type||null,classification,
-       filter.government||null,filter.year||null,filter.tag||null,filter.sort||'new',limit,Number(filter.page)*limit]);
+       filter.government||null,filter.year||null,filter.tag||null,filter.sort||'new',limit,Number(filter.page)*limit,filter.creator||null,...(filter.pack?[filter.pack]:[])]);
    }
    return query('SELECT '+flags+' FROM erafield_private.search_flags($1,$2,$3,$4)',[q,subject,classification,limit]);
   }

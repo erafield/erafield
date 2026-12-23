@@ -1,9 +1,9 @@
 {
   "source": {
     "version": 1,
-    "sha256": "e3a7861bc854185c27626e4e406c31a1d9854ce2c9f668f2570d39adf5d883c0",
-    "bytes": 8145263,
-    "regions": 4567
+    "sha256": "f66640688913f256deb1d23699b4459a688df38f8843153b6656daddea759acd",
+    "bytes": 17554347,
+    "regions": 4719
   },
   "pins": {
     "src/Game/Map/vnext/campaignCoveragePreview.js": "8cf05384a8b64d3379061580108c12839e0424ad453bfbaebc56b7f32fb882f8",
@@ -17,1909 +17,1909 @@
       "owner": "Algeria",
       "width": 925,
       "height": 861,
-      "file": "37872182db9afe9f26783d76b3cadc7827df423d8b4dd0b2b3d797d9482b0de7.bin",
-      "bytes": 74125,
-      "decodedBytes": 177042,
-      "sha256": "37872182db9afe9f26783d76b3cadc7827df423d8b4dd0b2b3d797d9482b0de7"
+      "file": "42ec9d93b5c2047f482e1ca5106bddf6b7222e81c60388d52d7f12a3a8e2fb0b.bin",
+      "bytes": 68069,
+      "decodedBytes": 161549,
+      "sha256": "42ec9d93b5c2047f482e1ca5106bddf6b7222e81c60388d52d7f12a3a8e2fb0b"
     },
     {
       "owner": "Antigua and Barbuda",
       "width": 925,
       "height": 861,
-      "file": "03e467f7ecdd4b150a1943f95573d1865915b6a2bd06d59009fca3f194ce5982.bin",
-      "bytes": 9965,
-      "decodedBytes": 24698,
-      "sha256": "03e467f7ecdd4b150a1943f95573d1865915b6a2bd06d59009fca3f194ce5982"
+      "file": "fbc871e76deab8a143ea112cf68894d36ab957bebc377cc20a13d2fc224a5ef2.bin",
+      "bytes": 4137,
+      "decodedBytes": 9193,
+      "sha256": "fbc871e76deab8a143ea112cf68894d36ab957bebc377cc20a13d2fc224a5ef2"
     },
     {
       "owner": "Arab Republic of Egypt",
       "width": 925,
       "height": 861,
-      "file": "e4e1debf02bacd7712578ffc1094e11fbae1949a4483f1e306d941c641188d4c.bin",
-      "bytes": 51568,
-      "decodedBytes": 124298,
-      "sha256": "e4e1debf02bacd7712578ffc1094e11fbae1949a4483f1e306d941c641188d4c"
+      "file": "3ecf5d6cd6e3b323012f38dc1997b363ebd49f67656b61d4efcf5b18e43d420e.bin",
+      "bytes": 45698,
+      "decodedBytes": 108803,
+      "sha256": "3ecf5d6cd6e3b323012f38dc1997b363ebd49f67656b61d4efcf5b18e43d420e"
     },
     {
       "owner": "Argentine Republic",
       "width": 925,
       "height": 861,
-      "file": "798128e72e5a38a3431d3fdd3eac693a5230a3522e84d7c846d095858d99252c.bin",
-      "bytes": 31498,
-      "decodedBytes": 75760,
-      "sha256": "798128e72e5a38a3431d3fdd3eac693a5230a3522e84d7c846d095858d99252c"
+      "file": "34e990f01cffbe1d47c336dc15ca6f6321326dbf6cafc004a3b1ae00bdb10782.bin",
+      "bytes": 25742,
+      "decodedBytes": 60273,
+      "sha256": "34e990f01cffbe1d47c336dc15ca6f6321326dbf6cafc004a3b1ae00bdb10782"
     },
     {
       "owner": "Australia",
       "width": 925,
       "height": 861,
-      "file": "96923e8e7153765943197fb86d35b0d2f9cf2252d65d5e9f116236bde9f8d043.bin",
-      "bytes": 23809,
-      "decodedBytes": 57129,
-      "sha256": "96923e8e7153765943197fb86d35b0d2f9cf2252d65d5e9f116236bde9f8d043"
+      "file": "d12c5483ad14c1abf1e53c260c3e62222d595aca9e636630a6996f14255f56c7.bin",
+      "bytes": 19979,
+      "decodedBytes": 47070,
+      "sha256": "d12c5483ad14c1abf1e53c260c3e62222d595aca9e636630a6996f14255f56c7"
     },
     {
       "owner": "Barbados",
       "width": 925,
       "height": 861,
-      "file": "f996d7bc7949a007b142eafb13fcfa08c5559a51bc674bed15d3243bc8ef479e.bin",
-      "bytes": 8619,
-      "decodedBytes": 21563,
-      "sha256": "f996d7bc7949a007b142eafb13fcfa08c5559a51bc674bed15d3243bc8ef479e"
+      "file": "e130c2ca7810fc762f8dacf51dd25df44c8d92ea202e19a3df2edbd427a3e806.bin",
+      "bytes": 2849,
+      "decodedBytes": 6075,
+      "sha256": "e130c2ca7810fc762f8dacf51dd25df44c8d92ea202e19a3df2edbd427a3e806"
     },
     {
       "owner": "Belize",
       "width": 925,
       "height": 861,
-      "file": "2b97958661602d70dbe1090ffc06343fcd3c204aaec5887752f56f3ba1e4888c.bin",
-      "bytes": 31917,
-      "decodedBytes": 75871,
-      "sha256": "2b97958661602d70dbe1090ffc06343fcd3c204aaec5887752f56f3ba1e4888c"
+      "file": "856fcdb65444b4a5fad901d1dd7235bc0cdb24a124a2d9f00fe005d4684f523f.bin",
+      "bytes": 26180,
+      "decodedBytes": 60381,
+      "sha256": "856fcdb65444b4a5fad901d1dd7235bc0cdb24a124a2d9f00fe005d4684f523f"
     },
     {
       "owner": "Bolivarian Republic of Venezuela",
       "width": 925,
       "height": 861,
-      "file": "c97e865f2ca9e260239a904081d839e1b7c2990ae744e94f968a7fd54a7ef6e1.bin",
-      "bytes": 37671,
-      "decodedBytes": 89267,
-      "sha256": "c97e865f2ca9e260239a904081d839e1b7c2990ae744e94f968a7fd54a7ef6e1"
+      "file": "b63a023a71c61de4b277436ef8a8ee7acecd1d302b2017a6c215328a72d0b8e2.bin",
+      "bytes": 31787,
+      "decodedBytes": 73776,
+      "sha256": "b63a023a71c61de4b277436ef8a8ee7acecd1d302b2017a6c215328a72d0b8e2"
     },
     {
       "owner": "Bosnia and Herzegovina",
       "width": 925,
       "height": 861,
-      "file": "1b8a3f8cd46b1e863d14fd6e43116f0fa7196d757d085ddcdf874da0001fb194.bin",
-      "bytes": 96664,
-      "decodedBytes": 231553,
-      "sha256": "1b8a3f8cd46b1e863d14fd6e43116f0fa7196d757d085ddcdf874da0001fb194"
+      "file": "3503dc611704d5c227aadaef4c6c745d0af7a28f27c2e4869368e1f10f63e4bb.bin",
+      "bytes": 90637,
+      "decodedBytes": 216062,
+      "sha256": "3503dc611704d5c227aadaef4c6c745d0af7a28f27c2e4869368e1f10f63e4bb"
     },
     {
       "owner": "Brunei Darussalam",
       "width": 925,
       "height": 861,
-      "file": "23b7c757c30767e65334c3282582bb826f891f88b8640537c185940e5e071874.bin",
-      "bytes": 20810,
-      "decodedBytes": 48904,
-      "sha256": "23b7c757c30767e65334c3282582bb826f891f88b8640537c185940e5e071874"
+      "file": "49fcb1547f5fe60d7735c14f7a543ac6fbccde107cd1a4fa09095291d3cd9a91.bin",
+      "bytes": 14790,
+      "decodedBytes": 33425,
+      "sha256": "49fcb1547f5fe60d7735c14f7a543ac6fbccde107cd1a4fa09095291d3cd9a91"
     },
     {
       "owner": "Burkina Faso",
       "width": 925,
       "height": 861,
-      "file": "d65d5b8e4e90c34fb00db6f669cfe92d3b074187d52feda8f189b4f6688ab747.bin",
-      "bytes": 53279,
-      "decodedBytes": 126426,
-      "sha256": "d65d5b8e4e90c34fb00db6f669cfe92d3b074187d52feda8f189b4f6688ab747"
+      "file": "792bb25dbe6d49ef499a1ff49538b617217c4e63f2ab4b7135048ac62d546045.bin",
+      "bytes": 47579,
+      "decodedBytes": 110938,
+      "sha256": "792bb25dbe6d49ef499a1ff49538b617217c4e63f2ab4b7135048ac62d546045"
     },
     {
       "owner": "Canada",
       "width": 925,
       "height": 861,
-      "file": "31b740a2267a33cff27e8b73a117f2cfb412ea284c4ce418af31d9aeace434d1.bin",
-      "bytes": 43953,
-      "decodedBytes": 105124,
-      "sha256": "31b740a2267a33cff27e8b73a117f2cfb412ea284c4ce418af31d9aeace434d1"
+      "file": "2b0d020930d152d2585262d5c3ec48fb968c96235dd3a849343d24b6ae507dda.bin",
+      "bytes": 37905,
+      "decodedBytes": 89630,
+      "sha256": "2b0d020930d152d2585262d5c3ec48fb968c96235dd3a849343d24b6ae507dda"
     },
     {
       "owner": "Central African Republic",
       "width": 925,
       "height": 861,
-      "file": "16933501eb26b134dab7a1150516a136b167e998ed32209c8cfff7f291c8c6ca.bin",
-      "bytes": 54609,
-      "decodedBytes": 129230,
-      "sha256": "16933501eb26b134dab7a1150516a136b167e998ed32209c8cfff7f291c8c6ca"
+      "file": "58f4751d5c3494304065889b198f0ded0d480123af4d4540af034828529c5bef.bin",
+      "bytes": 48976,
+      "decodedBytes": 113737,
+      "sha256": "58f4751d5c3494304065889b198f0ded0d480123af4d4540af034828529c5bef"
     },
     {
       "owner": "Co-operative Republic of Guyana",
       "width": 925,
       "height": 861,
-      "file": "e81c5a1a7f9d61fff07abd3876f92be0c01ec90b148426ee394d888d1f7a96d9.bin",
-      "bytes": 30287,
-      "decodedBytes": 72420,
-      "sha256": "e81c5a1a7f9d61fff07abd3876f92be0c01ec90b148426ee394d888d1f7a96d9"
+      "file": "94956510ec8aa2ee759984269996b15f6a853b1a589a0ab2712e10fbd71ddf88.bin",
+      "bytes": 24609,
+      "decodedBytes": 56940,
+      "sha256": "94956510ec8aa2ee759984269996b15f6a853b1a589a0ab2712e10fbd71ddf88"
     },
     {
       "owner": "Commonwealth of Dominica",
       "width": 925,
       "height": 861,
-      "file": "148285eb23c47075d1c844ec8ebe12d1c1ac84dcc33be31f21d3277b92cf56ea.bin",
-      "bytes": 8803,
-      "decodedBytes": 22091,
-      "sha256": "148285eb23c47075d1c844ec8ebe12d1c1ac84dcc33be31f21d3277b92cf56ea"
+      "file": "c0180783812ba6719ef1ef7e4adf89e5c1b26220bc769aff23b96c79ac8da45b.bin",
+      "bytes": 3039,
+      "decodedBytes": 6580,
+      "sha256": "c0180783812ba6719ef1ef7e4adf89e5c1b26220bc769aff23b96c79ac8da45b"
     },
     {
       "owner": "Commonwealth of the Bahamas",
       "width": 925,
       "height": 861,
-      "file": "31602da6af01679564a0ebd419b47b2d4dc79ff2089af1ca6e8a8d524f878319.bin",
-      "bytes": 21430,
-      "decodedBytes": 51142,
-      "sha256": "31602da6af01679564a0ebd419b47b2d4dc79ff2089af1ca6e8a8d524f878319"
+      "file": "4369e33cb37cd7bac8c3b12d26cb5fa1c25d992232d26cc50d463e26d0897ada.bin",
+      "bytes": 15427,
+      "decodedBytes": 35650,
+      "sha256": "4369e33cb37cd7bac8c3b12d26cb5fa1c25d992232d26cc50d463e26d0897ada"
     },
     {
       "owner": "Cook Islands",
       "width": 925,
       "height": 861,
-      "file": "994c18d0a8896bd1f46e3b30f56e6571cafb7a27bd08e4f93aead00a31055aba.bin",
-      "bytes": 6913,
-      "decodedBytes": 18200,
-      "sha256": "994c18d0a8896bd1f46e3b30f56e6571cafb7a27bd08e4f93aead00a31055aba"
+      "file": "472b20be446dca72a5e9c7839bb37270019bf417fa70aa04567d8164ff07780c.bin",
+      "bytes": 1291,
+      "decodedBytes": 2689,
+      "sha256": "472b20be446dca72a5e9c7839bb37270019bf417fa70aa04567d8164ff07780c"
     },
     {
       "owner": "Czech Republic",
       "width": 925,
       "height": 861,
-      "file": "d0a71a341b87d9368d2146d059b8b321aeb55261008f92babf79c8863ab3512c.bin",
-      "bytes": 153821,
-      "decodedBytes": 386727,
-      "sha256": "d0a71a341b87d9368d2146d059b8b321aeb55261008f92babf79c8863ab3512c"
+      "file": "f4d566c22abafe2cedbef9db5be4625bb6bee8f378e5293cc64de19280fd4f19.bin",
+      "bytes": 147864,
+      "decodedBytes": 371232,
+      "sha256": "f4d566c22abafe2cedbef9db5be4625bb6bee8f378e5293cc64de19280fd4f19"
     },
     {
       "owner": "Democratic People's Republic of Korea",
       "width": 925,
       "height": 861,
-      "file": "69ab7739e9ed3ff63709039cd731db53eebefa1756d8d9087fa1e7bde76cb888.bin",
-      "bytes": 72107,
-      "decodedBytes": 174476,
-      "sha256": "69ab7739e9ed3ff63709039cd731db53eebefa1756d8d9087fa1e7bde76cb888"
+      "file": "0ace48eaeb1db81413a7823924dd1bf2839a3c418da5e05af9c18d63129210dd.bin",
+      "bytes": 65958,
+      "decodedBytes": 158682,
+      "sha256": "0ace48eaeb1db81413a7823924dd1bf2839a3c418da5e05af9c18d63129210dd"
     },
     {
       "owner": "Democratic Republic of the Congo",
       "width": 925,
       "height": 861,
-      "file": "6dba14c2f09de3efc57d059fc1764ee170bd2b0a351ccfae78e3c3cecb0e5777.bin",
-      "bytes": 44314,
-      "decodedBytes": 104167,
-      "sha256": "6dba14c2f09de3efc57d059fc1764ee170bd2b0a351ccfae78e3c3cecb0e5777"
+      "file": "6bfc42cebbde2ae0759947b181283bd7fc255fb8102f99c2e738dcb1c20698a9.bin",
+      "bytes": 38266,
+      "decodedBytes": 88676,
+      "sha256": "6bfc42cebbde2ae0759947b181283bd7fc255fb8102f99c2e738dcb1c20698a9"
     },
     {
       "owner": "Dominican Republic",
       "width": 925,
       "height": 861,
-      "file": "a3fe297972b31715b6fe44d8dce9880199b59657cbbaa2cccbd25025e3d9c864.bin",
-      "bytes": 12165,
-      "decodedBytes": 29791,
-      "sha256": "a3fe297972b31715b6fe44d8dce9880199b59657cbbaa2cccbd25025e3d9c864"
+      "file": "8d50ab31c92c99c3bbc54231ffbfecc8861277988392ba5c0cda03fd05999ef7.bin",
+      "bytes": 6287,
+      "decodedBytes": 14305,
+      "sha256": "8d50ab31c92c99c3bbc54231ffbfecc8861277988392ba5c0cda03fd05999ef7"
     },
     {
       "owner": "Ethiopia",
       "width": 925,
       "height": 861,
-      "file": "6f6a27098fc1336c964aefcc419ad4e0a91e240fb0321f001411f461b59f51b1.bin",
-      "bytes": 54337,
-      "decodedBytes": 128225,
-      "sha256": "6f6a27098fc1336c964aefcc419ad4e0a91e240fb0321f001411f461b59f51b1"
+      "file": "6d319bc16bfb66125ad461fe0711f427381283ebfdbc421b1aa2bfe9f3dfb4fd.bin",
+      "bytes": 48723,
+      "decodedBytes": 112735,
+      "sha256": "6d319bc16bfb66125ad461fe0711f427381283ebfdbc421b1aa2bfe9f3dfb4fd"
     },
     {
       "owner": "Federal Republic of Germany",
       "width": 925,
       "height": 861,
-      "file": "1201044d8e5a8c766ec1cf5c4cbcd976c63c57b5c616c372ce8546be1b298ca9.bin",
-      "bytes": 153333,
-      "decodedBytes": 389973,
-      "sha256": "1201044d8e5a8c766ec1cf5c4cbcd976c63c57b5c616c372ce8546be1b298ca9"
+      "file": "c16c7b862fa54f460437822c7536d481aad7678dc07f87f191a18e956aeb1c34.bin",
+      "bytes": 147432,
+      "decodedBytes": 374480,
+      "sha256": "c16c7b862fa54f460437822c7536d481aad7678dc07f87f191a18e956aeb1c34"
     },
     {
       "owner": "Federal Republic of Nigeria",
       "width": 925,
       "height": 861,
-      "file": "abc5a9f1b2e15d66e3ecf5bb5680114f6aa147689f7b5134a8869f259db2ef30.bin",
-      "bytes": 49788,
-      "decodedBytes": 117303,
-      "sha256": "abc5a9f1b2e15d66e3ecf5bb5680114f6aa147689f7b5134a8869f259db2ef30"
+      "file": "a165b30a7a1df6f3b930ca2f7e45c49f3cbdbe11c1e30c812156997e413e10a1.bin",
+      "bytes": 43741,
+      "decodedBytes": 101808,
+      "sha256": "a165b30a7a1df6f3b930ca2f7e45c49f3cbdbe11c1e30c812156997e413e10a1"
     },
     {
       "owner": "Federal Republic of Somalia",
       "width": 925,
       "height": 861,
-      "file": "9cbf46e0a22516a68dca76b1a47b247d938a7e986964148eb1913c2b1e658221.bin",
-      "bytes": 29507,
-      "decodedBytes": 69872,
-      "sha256": "9cbf46e0a22516a68dca76b1a47b247d938a7e986964148eb1913c2b1e658221"
+      "file": "29cb95def885b4b2d6bee6669c1dab6e80e205a58f59eb62282c975f76646dcd.bin",
+      "bytes": 23817,
+      "decodedBytes": 54383,
+      "sha256": "29cb95def885b4b2d6bee6669c1dab6e80e205a58f59eb62282c975f76646dcd"
     },
     {
       "owner": "Federated States of Micronesia",
       "width": 925,
       "height": 861,
-      "file": "a456fb06359d50ef4271d22905e0cc4c432b063c34e773b14a8ebcef4469d9ee.bin",
-      "bytes": 7038,
-      "decodedBytes": 18285,
-      "sha256": "a456fb06359d50ef4271d22905e0cc4c432b063c34e773b14a8ebcef4469d9ee"
+      "file": "f666d8f3e4daa79ce0609c160ade921164bd5f4866cde0b3620dd74df7072683.bin",
+      "bytes": 1415,
+      "decodedBytes": 2791,
+      "sha256": "f666d8f3e4daa79ce0609c160ade921164bd5f4866cde0b3620dd74df7072683"
     },
     {
       "owner": "Federative Republic of Brazil",
       "width": 925,
       "height": 861,
-      "file": "db4e2e5455a40fbb3bd07af07d17313c57eb8cf4e4b5d1d91dd6566563b8ad31.bin",
-      "bytes": 27018,
-      "decodedBytes": 64112,
-      "sha256": "db4e2e5455a40fbb3bd07af07d17313c57eb8cf4e4b5d1d91dd6566563b8ad31"
+      "file": "cc24e82765b0e9e05ec5be0e059c82c5487ba0a2970a2164f67c535380a00782.bin",
+      "bytes": 21286,
+      "decodedBytes": 48624,
+      "sha256": "cc24e82765b0e9e05ec5be0e059c82c5487ba0a2970a2164f67c535380a00782"
     },
     {
       "owner": "French Republic",
       "width": 925,
       "height": 861,
-      "file": "95a1631a9e43a779008578387906e18fd8a1038eb89b04b18562c055dac1f113.bin",
-      "bytes": 121361,
-      "decodedBytes": 309219,
-      "sha256": "95a1631a9e43a779008578387906e18fd8a1038eb89b04b18562c055dac1f113"
+      "file": "1da5d8c6e5e151ffa9e594fc3b4c57c3352e64376f8eb15d152ba949a4bc68dd.bin",
+      "bytes": 115349,
+      "decodedBytes": 293725,
+      "sha256": "1da5d8c6e5e151ffa9e594fc3b4c57c3352e64376f8eb15d152ba949a4bc68dd"
     },
     {
       "owner": "Gabonese Republic",
       "width": 925,
       "height": 861,
-      "file": "59d0c93bf9f14ad3f5aacca003b355c9ea49fd5a37f5b3b94d62631f7833b384.bin",
-      "bytes": 37312,
-      "decodedBytes": 88662,
-      "sha256": "59d0c93bf9f14ad3f5aacca003b355c9ea49fd5a37f5b3b94d62631f7833b384"
+      "file": "7a632afc0fb4c157b5c1b53b283e9740f121f6a82e0d7a34a4376a41fcc65e3b.bin",
+      "bytes": 31446,
+      "decodedBytes": 73174,
+      "sha256": "7a632afc0fb4c157b5c1b53b283e9740f121f6a82e0d7a34a4376a41fcc65e3b"
     },
     {
       "owner": "Georgia",
       "width": 925,
       "height": 861,
-      "file": "3293242f36c697bbdfab4e162f6f8e21b8d38acf6686647876bb814574c97b67.bin",
-      "bytes": 71559,
-      "decodedBytes": 170150,
-      "sha256": "3293242f36c697bbdfab4e162f6f8e21b8d38acf6686647876bb814574c97b67"
+      "file": "0284277fe705b100f6d888496379e363b6107adb190d8af950450843ca47946b.bin",
+      "bytes": 65533,
+      "decodedBytes": 154657,
+      "sha256": "0284277fe705b100f6d888496379e363b6107adb190d8af950450843ca47946b"
     },
     {
       "owner": "Grand Duchy of Luxembourg",
       "width": 925,
       "height": 861,
-      "file": "f27c8087f1ca5735acb92e92ce0955418d0525b4678ec0ee3617b34774b3b11c.bin",
-      "bytes": 51312,
-      "decodedBytes": 120674,
-      "sha256": "f27c8087f1ca5735acb92e92ce0955418d0525b4678ec0ee3617b34774b3b11c"
+      "file": "eeca12853f132b13262427c4fc095d1fb2d78c67b140a48c1c3806de3f65bb93.bin",
+      "bytes": 45309,
+      "decodedBytes": 105184,
+      "sha256": "eeca12853f132b13262427c4fc095d1fb2d78c67b140a48c1c3806de3f65bb93"
     },
     {
       "owner": "Grenada",
       "width": 925,
       "height": 861,
-      "file": "2689a4c7f03e124e0a0be2f03287f85a3612de78d7e5f4e05091f48acd25deb2.bin",
-      "bytes": 7755,
-      "decodedBytes": 19868,
-      "sha256": "2689a4c7f03e124e0a0be2f03287f85a3612de78d7e5f4e05091f48acd25deb2"
+      "file": "72052ae8923042b9677348d88d275cfc9e41cc3accdd2fb07e1cf0a021bb44e9.bin",
+      "bytes": 2032,
+      "decodedBytes": 4362,
+      "sha256": "72052ae8923042b9677348d88d275cfc9e41cc3accdd2fb07e1cf0a021bb44e9"
     },
     {
       "owner": "Hashemite Kingdom of Jordan",
       "width": 925,
       "height": 861,
-      "file": "6d5893f66c474a59a66b756a969e27a1e5cc9b95b9667408c98c6c6facbe261a.bin",
-      "bytes": 58451,
-      "decodedBytes": 139301,
-      "sha256": "6d5893f66c474a59a66b756a969e27a1e5cc9b95b9667408c98c6c6facbe261a"
+      "file": "4b82190513de2d70bfd2ef1ba536dadc17c59dd6c462304feb7eced074214e3b.bin",
+      "bytes": 52696,
+      "decodedBytes": 123808,
+      "sha256": "4b82190513de2d70bfd2ef1ba536dadc17c59dd6c462304feb7eced074214e3b"
     },
     {
       "owner": "Hellenic Republic",
       "width": 925,
       "height": 861,
-      "file": "17174670a37018c46818e85086d3d7ab9c334ef72f851cc30b00bb2b826eb19a.bin",
-      "bytes": 75591,
-      "decodedBytes": 184148,
-      "sha256": "17174670a37018c46818e85086d3d7ab9c334ef72f851cc30b00bb2b826eb19a"
+      "file": "9122ea8a4746683292641dd77533d647f363d5e63c00fa66b90dd18feb98e8b2.bin",
+      "bytes": 69536,
+      "decodedBytes": 168655,
+      "sha256": "9122ea8a4746683292641dd77533d647f363d5e63c00fa66b90dd18feb98e8b2"
     },
     {
       "owner": "Hungary",
       "width": 925,
       "height": 861,
-      "file": "03b11ec6165fd8c0ebfe62d47c555a71137699232ab818b030b71a85e76f1a97.bin",
-      "bytes": 161970,
-      "decodedBytes": 405950,
-      "sha256": "03b11ec6165fd8c0ebfe62d47c555a71137699232ab818b030b71a85e76f1a97"
+      "file": "f8e6bb0ff4a73335616c09623efceeca4a77588e627d8ea5e223046032964505.bin",
+      "bytes": 156203,
+      "decodedBytes": 390459,
+      "sha256": "f8e6bb0ff4a73335616c09623efceeca4a77588e627d8ea5e223046032964505"
     },
     {
       "owner": "Independent State of Samoa",
       "width": 925,
       "height": 861,
-      "file": "c7189366d8e24f693877e7ea4558d8cbfb2a02485828d86fa559820038ed22cf.bin",
-      "bytes": 7367,
-      "decodedBytes": 18882,
-      "sha256": "c7189366d8e24f693877e7ea4558d8cbfb2a02485828d86fa559820038ed22cf"
+      "file": "70b1586c66bb4dca71924e62ed6646ecbf2a5bd5367ddce7f8dac7c7226cd9ec.bin",
+      "bytes": 1695,
+      "decodedBytes": 3371,
+      "sha256": "70b1586c66bb4dca71924e62ed6646ecbf2a5bd5367ddce7f8dac7c7226cd9ec"
     },
     {
       "owner": "Ireland",
       "width": 925,
       "height": 861,
-      "file": "7cb0656b36473ab65f733e704aec7a84fc14538d0fcd26b6876244c3749a0bbf.bin",
-      "bytes": 47283,
-      "decodedBytes": 115362,
-      "sha256": "7cb0656b36473ab65f733e704aec7a84fc14538d0fcd26b6876244c3749a0bbf"
+      "file": "609446abef593a898e0dc91207c61bc5a0ad75e5e349e5e2f0c1ee417d18ec96.bin",
+      "bytes": 41252,
+      "decodedBytes": 99874,
+      "sha256": "609446abef593a898e0dc91207c61bc5a0ad75e5e349e5e2f0c1ee417d18ec96"
     },
     {
       "owner": "Islamic Republic of Afghanistan",
       "width": 925,
       "height": 861,
-      "file": "2ca4f71c3314b58dd588cad6c8a9c5bc5a7839f7b3109c02f81e772cab207641.bin",
-      "bytes": 68294,
-      "decodedBytes": 161804,
-      "sha256": "2ca4f71c3314b58dd588cad6c8a9c5bc5a7839f7b3109c02f81e772cab207641"
+      "file": "546849a8dcac59c12e1fc9c67ca73ba5739671888f7f1e4abb1229aa229d1ac1.bin",
+      "bytes": 71877,
+      "decodedBytes": 169627,
+      "sha256": "546849a8dcac59c12e1fc9c67ca73ba5739671888f7f1e4abb1229aa229d1ac1"
     },
     {
       "owner": "Islamic Republic of Iran",
       "width": 925,
       "height": 861,
-      "file": "ece00146bad52d6a49b2f75a577e476c1f72bfde573722cef4f9310eceaa32d2.bin",
-      "bytes": 69047,
-      "decodedBytes": 164109,
-      "sha256": "ece00146bad52d6a49b2f75a577e476c1f72bfde573722cef4f9310eceaa32d2"
+      "file": "25914c72cdd2c5cfe51c3db9d5fec7665f880348c9569a3200a8bb45c9909e72.bin",
+      "bytes": 63031,
+      "decodedBytes": 148615,
+      "sha256": "25914c72cdd2c5cfe51c3db9d5fec7665f880348c9569a3200a8bb45c9909e72"
     },
     {
       "owner": "Islamic Republic of Mauritania",
       "width": 925,
       "height": 861,
-      "file": "ba9a0fb349c6b5922f0cb8336ac1d0b64c03e083b546081bf95a719fa332fd89.bin",
-      "bytes": 31193,
-      "decodedBytes": 73910,
-      "sha256": "ba9a0fb349c6b5922f0cb8336ac1d0b64c03e083b546081bf95a719fa332fd89"
+      "file": "f5be94ced470ebeabbfe3cf10d75a0cf443fbe7588673a5895d5b4f6d8f3b7a0.bin",
+      "bytes": 25452,
+      "decodedBytes": 58423,
+      "sha256": "f5be94ced470ebeabbfe3cf10d75a0cf443fbe7588673a5895d5b4f6d8f3b7a0"
     },
     {
       "owner": "Islamic Republic of Pakistan",
       "width": 925,
       "height": 861,
-      "file": "ab6dba47b95c854351f89eae00f726d54b7579e01bcac9bfc885e38604d7f170.bin",
-      "bytes": 64352,
-      "decodedBytes": 151873,
-      "sha256": "ab6dba47b95c854351f89eae00f726d54b7579e01bcac9bfc885e38604d7f170"
+      "file": "39b92eceee6c53da481f02cf91b8f8559639e1d87ce294ff9f140e8189bdfd55.bin",
+      "bytes": 74816,
+      "decodedBytes": 176986,
+      "sha256": "39b92eceee6c53da481f02cf91b8f8559639e1d87ce294ff9f140e8189bdfd55"
     },
     {
       "owner": "Italian Republic",
       "width": 925,
       "height": 861,
-      "file": "3dc51d80171b692b6a7d529a8a478bde7e0fda1e550080f5037c08cf74aeac2f.bin",
-      "bytes": 116856,
-      "decodedBytes": 289173,
-      "sha256": "3dc51d80171b692b6a7d529a8a478bde7e0fda1e550080f5037c08cf74aeac2f"
+      "file": "773a42e026b5e29f1bbeaa2845014ce80131ccf8a044064dedc240da1d9d3d6d.bin",
+      "bytes": 110942,
+      "decodedBytes": 273678,
+      "sha256": "773a42e026b5e29f1bbeaa2845014ce80131ccf8a044064dedc240da1d9d3d6d"
     },
     {
       "owner": "Jamaica",
       "width": 925,
       "height": 861,
-      "file": "e9e24787d6630512de18686daa4b7dc3a1646196bf89ebe34485f4cbd006a340.bin",
-      "bytes": 23258,
-      "decodedBytes": 55383,
-      "sha256": "e9e24787d6630512de18686daa4b7dc3a1646196bf89ebe34485f4cbd006a340"
+      "file": "c5422735069d08bf460c725d3dc10c9737292a4c5a6780e628cfb055c9573f48.bin",
+      "bytes": 17309,
+      "decodedBytes": 39954,
+      "sha256": "c5422735069d08bf460c725d3dc10c9737292a4c5a6780e628cfb055c9573f48"
     },
     {
       "owner": "Japan",
       "width": 925,
       "height": 861,
-      "file": "e75a115ef2fcdfbaeec99f3b8b3676c1f23f5f2b92f06f69aee49371aacd7979.bin",
-      "bytes": 29567,
-      "decodedBytes": 72666,
-      "sha256": "e75a115ef2fcdfbaeec99f3b8b3676c1f23f5f2b92f06f69aee49371aacd7979"
+      "file": "34f36ea6bc55babbdd66b5b69f7b18b7f0a6f1ba65d0573cbebea2241cf61aad.bin",
+      "bytes": 23721,
+      "decodedBytes": 56908,
+      "sha256": "34f36ea6bc55babbdd66b5b69f7b18b7f0a6f1ba65d0573cbebea2241cf61aad"
     },
     {
       "owner": "Kingdom of Bahrain",
       "width": 925,
       "height": 861,
-      "file": "7a1a36d99a924b990273396fa6e90ad392c1a422887012d63b8303d7ec4ae82e.bin",
-      "bytes": 15254,
-      "decodedBytes": 37350,
-      "sha256": "7a1a36d99a924b990273396fa6e90ad392c1a422887012d63b8303d7ec4ae82e"
+      "file": "996ded029754f7987cf4c29e2256420e0a7d56e8b86e8a4b76b3dd2129825fe6.bin",
+      "bytes": 9201,
+      "decodedBytes": 21837,
+      "sha256": "996ded029754f7987cf4c29e2256420e0a7d56e8b86e8a4b76b3dd2129825fe6"
     },
     {
       "owner": "Kingdom of Belgium",
       "width": 925,
       "height": 861,
-      "file": "8221a05da33566076bc75c89b1c97bc6657dbb879cf76d2611013a0f14a682f5.bin",
-      "bytes": 94761,
-      "decodedBytes": 231288,
-      "sha256": "8221a05da33566076bc75c89b1c97bc6657dbb879cf76d2611013a0f14a682f5"
+      "file": "78c9702db8a7a5368e4bc682743a325bbda68ea16500f28312574d61c50ba922.bin",
+      "bytes": 88779,
+      "decodedBytes": 215796,
+      "sha256": "78c9702db8a7a5368e4bc682743a325bbda68ea16500f28312574d61c50ba922"
     },
     {
       "owner": "Kingdom of Bhutan",
       "width": 925,
       "height": 861,
-      "file": "165b314437406c0e58adbde0a4ddb6b3c548d1b9e7c8a5189136ded26e17943c.bin",
-      "bytes": 37194,
-      "decodedBytes": 87983,
-      "sha256": "165b314437406c0e58adbde0a4ddb6b3c548d1b9e7c8a5189136ded26e17943c"
+      "file": "118b32fa888f1f3063aa0e3139ae8fc580ca99ca6ef0e524989b3b209898c9be.bin",
+      "bytes": 53969,
+      "decodedBytes": 127588,
+      "sha256": "118b32fa888f1f3063aa0e3139ae8fc580ca99ca6ef0e524989b3b209898c9be"
     },
     {
       "owner": "Kingdom of Cambodia",
       "width": 925,
       "height": 861,
-      "file": "dcf75ab20e28fb387657eeaf1858070091b3384a57d90db07ac2a6457e4dc335.bin",
-      "bytes": 53148,
-      "decodedBytes": 126828,
-      "sha256": "dcf75ab20e28fb387657eeaf1858070091b3384a57d90db07ac2a6457e4dc335"
+      "file": "933d99689cfdb0d54a002a2257054bb5bbc2e4c75b9c80bedc17aa70be1272a0.bin",
+      "bytes": 47383,
+      "decodedBytes": 111340,
+      "sha256": "933d99689cfdb0d54a002a2257054bb5bbc2e4c75b9c80bedc17aa70be1272a0"
     },
     {
       "owner": "Kingdom of Denmark",
       "width": 925,
       "height": 861,
-      "file": "e1b9b709ee6067a0efa6f127f4090b237f092ce8539c176dbfb41672522dc622.bin",
-      "bytes": 129303,
-      "decodedBytes": 328387,
-      "sha256": "e1b9b709ee6067a0efa6f127f4090b237f092ce8539c176dbfb41672522dc622"
+      "file": "48716786aafc6fa6c5cdb807a74888957562684f57546de0146441d4b4e9d593.bin",
+      "bytes": 123414,
+      "decodedBytes": 312898,
+      "sha256": "48716786aafc6fa6c5cdb807a74888957562684f57546de0146441d4b4e9d593"
     },
     {
       "owner": "Kingdom of Lesotho",
       "width": 925,
       "height": 861,
-      "file": "a5db9c2d5b3703bd90c0b1740843864421de35e8512b211e246143917e2002a0.bin",
-      "bytes": 21851,
-      "decodedBytes": 51385,
-      "sha256": "a5db9c2d5b3703bd90c0b1740843864421de35e8512b211e246143917e2002a0"
+      "file": "890ce4966edf899db583753622c3fc2ab2e65405dcbb015f2a118239da4d858b.bin",
+      "bytes": 15829,
+      "decodedBytes": 35894,
+      "sha256": "890ce4966edf899db583753622c3fc2ab2e65405dcbb015f2a118239da4d858b"
     },
     {
       "owner": "Kingdom of Morocco",
       "width": 925,
       "height": 861,
-      "file": "f0229e69ecc01f6002f90ddfb2fb2b650ed750940fe36f85a4d34762b3d27437.bin",
-      "bytes": 46775,
-      "decodedBytes": 109859,
-      "sha256": "f0229e69ecc01f6002f90ddfb2fb2b650ed750940fe36f85a4d34762b3d27437"
+      "file": "130997b492c063517bfba7c16f1de7b4414345921cec316a0ad98874590ea49c.bin",
+      "bytes": 40707,
+      "decodedBytes": 94365,
+      "sha256": "130997b492c063517bfba7c16f1de7b4414345921cec316a0ad98874590ea49c"
     },
     {
       "owner": "Kingdom of Norway",
       "width": 925,
       "height": 861,
-      "file": "2a4eb15c7f1bb67c6c5117e25af559dd544ca0c91134a6b29636b02b857c0ea2.bin",
-      "bytes": 81001,
-      "decodedBytes": 203895,
-      "sha256": "2a4eb15c7f1bb67c6c5117e25af559dd544ca0c91134a6b29636b02b857c0ea2"
+      "file": "357795fae8beb0787b37824217825ab57325ad3570ac773f1cc1eb0ecd2d8641.bin",
+      "bytes": 75258,
+      "decodedBytes": 188400,
+      "sha256": "357795fae8beb0787b37824217825ab57325ad3570ac773f1cc1eb0ecd2d8641"
     },
     {
       "owner": "Kingdom of Saudi Arabia",
       "width": 925,
       "height": 861,
-      "file": "f4a174ef5cd4f03dd8d5633ec37e71cb821b04ef5a63c240ce557ab1cc738cdc.bin",
-      "bytes": 45463,
-      "decodedBytes": 106481,
-      "sha256": "f4a174ef5cd4f03dd8d5633ec37e71cb821b04ef5a63c240ce557ab1cc738cdc"
+      "file": "cdc863009685d4a0162f45ea3b092623b0015ec85193adf095b0326a085add0f.bin",
+      "bytes": 39421,
+      "decodedBytes": 90988,
+      "sha256": "cdc863009685d4a0162f45ea3b092623b0015ec85193adf095b0326a085add0f"
     },
     {
       "owner": "Kingdom of Spain",
       "width": 925,
       "height": 861,
-      "file": "dc9b8cd38898f6c570e637de33118338ddd4c5cac735e9a271580f927a5372f7.bin",
-      "bytes": 64890,
-      "decodedBytes": 155913,
-      "sha256": "dc9b8cd38898f6c570e637de33118338ddd4c5cac735e9a271580f927a5372f7"
+      "file": "fe9be45f001099f1c3029c6c06246559c72898644b146d36289daaacc427e42f.bin",
+      "bytes": 59003,
+      "decodedBytes": 140421,
+      "sha256": "fe9be45f001099f1c3029c6c06246559c72898644b146d36289daaacc427e42f"
     },
     {
       "owner": "Kingdom of Swaziland",
       "width": 925,
       "height": 861,
-      "file": "3fa9ee5bef40b9b65df3c0400509485a11bfc95737c91298a4bab5965c6c2536.bin",
-      "bytes": 21192,
-      "decodedBytes": 50748,
-      "sha256": "3fa9ee5bef40b9b65df3c0400509485a11bfc95737c91298a4bab5965c6c2536"
+      "file": "502564f011585e07a2e81046248b91261cba027230d5f3fabe441bfb90087921.bin",
+      "bytes": 15164,
+      "decodedBytes": 35257,
+      "sha256": "502564f011585e07a2e81046248b91261cba027230d5f3fabe441bfb90087921"
     },
     {
       "owner": "Kingdom of Sweden",
       "width": 925,
       "height": 861,
-      "file": "c9e06a4c0b0554aa6fcd5ff5e07ae82f5aa1b5f0c9e12153422e9e7836fb90ae.bin",
-      "bytes": 101310,
-      "decodedBytes": 253436,
-      "sha256": "c9e06a4c0b0554aa6fcd5ff5e07ae82f5aa1b5f0c9e12153422e9e7836fb90ae"
+      "file": "c26afed42d3255096e0d274e10236e60ac7dadecdc5efb304d34f1ec6bd6a4a5.bin",
+      "bytes": 95340,
+      "decodedBytes": 237947,
+      "sha256": "c26afed42d3255096e0d274e10236e60ac7dadecdc5efb304d34f1ec6bd6a4a5"
     },
     {
       "owner": "Kingdom of Thailand",
       "width": 925,
       "height": 861,
-      "file": "fca3a9e97da4816f7dfe86e90291323739dbb66d4cc24f8e4c04188e3a8a381f.bin",
-      "bytes": 62392,
-      "decodedBytes": 149077,
-      "sha256": "fca3a9e97da4816f7dfe86e90291323739dbb66d4cc24f8e4c04188e3a8a381f"
+      "file": "ef4e94c2eba97e07a8d8b6127fe42c5372f4d8630d226593c3f412cc10bd16e1.bin",
+      "bytes": 56574,
+      "decodedBytes": 133689,
+      "sha256": "ef4e94c2eba97e07a8d8b6127fe42c5372f4d8630d226593c3f412cc10bd16e1"
     },
     {
       "owner": "Kingdom of Tonga",
       "width": 925,
       "height": 861,
-      "file": "af2c7924c7839ba60991e11633326288f4d707e948372d942be061bb6ec220b3.bin",
-      "bytes": 6671,
-      "decodedBytes": 17565,
-      "sha256": "af2c7924c7839ba60991e11633326288f4d707e948372d942be061bb6ec220b3"
+      "file": "bdeafde6af7656bfdfc9c7dda65c8a198f97aa4418c8e79ba3a86f0a43cbd9a4.bin",
+      "bytes": 1186,
+      "decodedBytes": 2253,
+      "sha256": "bdeafde6af7656bfdfc9c7dda65c8a198f97aa4418c8e79ba3a86f0a43cbd9a4"
     },
     {
       "owner": "Kingdom of the Netherlands",
       "width": 925,
       "height": 861,
-      "file": "12c96c137346100fd28e397bd2366201d11150996b51343b7eadd7332f13e1cb.bin",
-      "bytes": 124966,
-      "decodedBytes": 318628,
-      "sha256": "12c96c137346100fd28e397bd2366201d11150996b51343b7eadd7332f13e1cb"
+      "file": "184ae1423e641e8ab7bce6d6f6d1548e905e426cc6dd9f396422b3158f4f8adc.bin",
+      "bytes": 118937,
+      "decodedBytes": 303137,
+      "sha256": "184ae1423e641e8ab7bce6d6f6d1548e905e426cc6dd9f396422b3158f4f8adc"
     },
     {
       "owner": "Kyrgyz Republic",
       "width": 925,
       "height": 861,
-      "file": "041001e57c76f23f8011a8ae6b54d9dce9064dd18c0ca34b4fcb0f369e240581.bin",
-      "bytes": 49680,
-      "decodedBytes": 116867,
-      "sha256": "041001e57c76f23f8011a8ae6b54d9dce9064dd18c0ca34b4fcb0f369e240581"
+      "file": "f7261aab7e001c7ff15f45630544805d3eb88c335fd575ffdc62548e5f0e1044.bin",
+      "bytes": 49390,
+      "decodedBytes": 115617,
+      "sha256": "f7261aab7e001c7ff15f45630544805d3eb88c335fd575ffdc62548e5f0e1044"
     },
     {
       "owner": "Lao People's Democratic Republic",
       "width": 925,
       "height": 861,
-      "file": "5dca0366418682c45a8a22ae91e5bf2d92d91cf8ca4eee7220cba98aee40cdf2.bin",
-      "bytes": 77947,
-      "decodedBytes": 185673,
-      "sha256": "5dca0366418682c45a8a22ae91e5bf2d92d91cf8ca4eee7220cba98aee40cdf2"
+      "file": "f74a2f406fdc6b4b3da24e8cbbb36b3c57f14d8a02eeed8cd45cb63087820b25.bin",
+      "bytes": 72642,
+      "decodedBytes": 171621,
+      "sha256": "f74a2f406fdc6b4b3da24e8cbbb36b3c57f14d8a02eeed8cd45cb63087820b25"
     },
     {
       "owner": "Lebanese Republic",
       "width": 925,
       "height": 861,
-      "file": "e187506139a86c1a24719446d48a9bf6f4f921c51a7fb5fdbbecfa0610e5d081.bin",
-      "bytes": 40881,
-      "decodedBytes": 97081,
-      "sha256": "e187506139a86c1a24719446d48a9bf6f4f921c51a7fb5fdbbecfa0610e5d081"
+      "file": "ab10a8b027f808d6235061c726d3869fc6e63220abdc88a4a8cda8d5e39f4199.bin",
+      "bytes": 34902,
+      "decodedBytes": 81587,
+      "sha256": "ab10a8b027f808d6235061c726d3869fc6e63220abdc88a4a8cda8d5e39f4199"
     },
     {
       "owner": "Libya",
       "width": 925,
       "height": 861,
-      "file": "0c89cbd794e4784bc08496e15d633a79ae4129ec80678d1ae3503bfb6f49dab4.bin",
-      "bytes": 50888,
-      "decodedBytes": 121981,
-      "sha256": "0c89cbd794e4784bc08496e15d633a79ae4129ec80678d1ae3503bfb6f49dab4"
+      "file": "48912818a42749d2d36e4f6fde34dc21a768e93aec7a4a57be79f2b3330f41f0.bin",
+      "bytes": 44928,
+      "decodedBytes": 106488,
+      "sha256": "48912818a42749d2d36e4f6fde34dc21a768e93aec7a4a57be79f2b3330f41f0"
     },
     {
       "owner": "Malaysia",
       "width": 925,
       "height": 861,
-      "file": "8f24581ddbd777f8f801f8e98a686e46052365c97d29816de86d98221f2001f3.bin",
-      "bytes": 31532,
-      "decodedBytes": 75416,
-      "sha256": "8f24581ddbd777f8f801f8e98a686e46052365c97d29816de86d98221f2001f3"
+      "file": "6ffbfbbbc1a36f2043ff4b7cd637f2b37975edb088dfba197e82d336255022a3.bin",
+      "bytes": 25798,
+      "decodedBytes": 59933,
+      "sha256": "6ffbfbbbc1a36f2043ff4b7cd637f2b37975edb088dfba197e82d336255022a3"
     },
     {
       "owner": "Mexico",
       "width": 925,
       "height": 861,
-      "file": "c6e1a430c2b550e09b3b5364b0d84910a00fd47706107dd550b8bbe89f4ae799.bin",
-      "bytes": 33058,
-      "decodedBytes": 78155,
-      "sha256": "c6e1a430c2b550e09b3b5364b0d84910a00fd47706107dd550b8bbe89f4ae799"
+      "file": "8e979b74fb45d5b4deb2906025f99d3cb9a13d64b86a92ee4303bd1952172e16.bin",
+      "bytes": 27268,
+      "decodedBytes": 62667,
+      "sha256": "8e979b74fb45d5b4deb2906025f99d3cb9a13d64b86a92ee4303bd1952172e16"
     },
     {
       "owner": "Mongolia",
       "width": 925,
       "height": 861,
-      "file": "7259ab4b270745e09cc1054f8db012ac8cf0af20b95704c44f09e1e15cb46ed0.bin",
-      "bytes": 44733,
-      "decodedBytes": 105014,
-      "sha256": "7259ab4b270745e09cc1054f8db012ac8cf0af20b95704c44f09e1e15cb46ed0"
+      "file": "b18f60c43600480d23f1f2f195b492bd6a1687caf788997f077ecf4458600253.bin",
+      "bytes": 38735,
+      "decodedBytes": 89538,
+      "sha256": "b18f60c43600480d23f1f2f195b492bd6a1687caf788997f077ecf4458600253"
     },
     {
       "owner": "Montenegro",
       "width": 925,
       "height": 861,
-      "file": "ff4cbcde5a06fe29c347f2c791094e403a6928cf1d0c42b3398684a24f8ab79f.bin",
-      "bytes": 65698,
-      "decodedBytes": 154562,
-      "sha256": "ff4cbcde5a06fe29c347f2c791094e403a6928cf1d0c42b3398684a24f8ab79f"
+      "file": "b5b5f212ebf104068188a0daf9de838313c7c2dc67cb7af6eac68489ca1a8737.bin",
+      "bytes": 59776,
+      "decodedBytes": 139071,
+      "sha256": "b5b5f212ebf104068188a0daf9de838313c7c2dc67cb7af6eac68489ca1a8737"
     },
     {
       "owner": "Nagorno-Karabakh Republic",
       "width": 925,
       "height": 861,
-      "file": "259ba40f7f0ec122a9ab3617c85a8433afee60e837c8f5e6bdf2c81749f8f81b.bin",
-      "bytes": 50401,
-      "decodedBytes": 117780,
-      "sha256": "259ba40f7f0ec122a9ab3617c85a8433afee60e837c8f5e6bdf2c81749f8f81b"
+      "file": "4da7d3e56c7f866f2c7be648239e758ce968ed62a6619d71e3ca6ea1fa113847.bin",
+      "bytes": 44345,
+      "decodedBytes": 102289,
+      "sha256": "4da7d3e56c7f866f2c7be648239e758ce968ed62a6619d71e3ca6ea1fa113847"
     },
     {
       "owner": "Nepal",
       "width": 925,
       "height": 861,
-      "file": "f3fc5a918eb03c397ff73bfbd086027e8ef73d829e8dc22b4d862e0cbd58d155.bin",
-      "bytes": 48460,
-      "decodedBytes": 113699,
-      "sha256": "f3fc5a918eb03c397ff73bfbd086027e8ef73d829e8dc22b4d862e0cbd58d155"
+      "file": "b620ba3ad75d08fc371c0c9262422bb65b02eeb326423d91cd796616510d3db6.bin",
+      "bytes": 78930,
+      "decodedBytes": 188591,
+      "sha256": "b620ba3ad75d08fc371c0c9262422bb65b02eeb326423d91cd796616510d3db6"
     },
     {
       "owner": "New Zealand",
       "width": 925,
       "height": 861,
-      "file": "a43834ddd00770f9744656b4f9bcf6277c7715313e4fdb460563299142737b2f.bin",
-      "bytes": 17298,
-      "decodedBytes": 41159,
-      "sha256": "a43834ddd00770f9744656b4f9bcf6277c7715313e4fdb460563299142737b2f"
+      "file": "6efa72a3d998446d137b022e557c85dba9798421c38c06b0bfe7aef66c291c49.bin",
+      "bytes": 11211,
+      "decodedBytes": 25670,
+      "sha256": "6efa72a3d998446d137b022e557c85dba9798421c38c06b0bfe7aef66c291c49"
     },
     {
       "owner": "Oriental Republic of Uruguay",
       "width": 925,
       "height": 861,
-      "file": "50af51f0ded2bb78ea5c7bdc27d5d3451a9888ef3ddec072db5e9c8ecffd4e8b.bin",
-      "bytes": 26846,
-      "decodedBytes": 65287,
-      "sha256": "50af51f0ded2bb78ea5c7bdc27d5d3451a9888ef3ddec072db5e9c8ecffd4e8b"
+      "file": "88d33b466bb8703cd0db09039b38ae2f397876a3c625c9105edf383b7336f964.bin",
+      "bytes": 21077,
+      "decodedBytes": 49799,
+      "sha256": "88d33b466bb8703cd0db09039b38ae2f397876a3c625c9105edf383b7336f964"
     },
     {
       "owner": "Papua New Guinea",
       "width": 925,
       "height": 861,
-      "file": "150a4b16aa651d2fbe970d0e139cebf3f49cff5c7ecd25f206c732fd79b3f74c.bin",
-      "bytes": 21456,
-      "decodedBytes": 50804,
-      "sha256": "150a4b16aa651d2fbe970d0e139cebf3f49cff5c7ecd25f206c732fd79b3f74c"
+      "file": "098d669a0ff0a8badff487139a6a78ddf1d142da7f9724d18af6a9b626f7b900.bin",
+      "bytes": 15479,
+      "decodedBytes": 35351,
+      "sha256": "098d669a0ff0a8badff487139a6a78ddf1d142da7f9724d18af6a9b626f7b900"
     },
     {
       "owner": "People's Republic of Bangladesh",
       "width": 925,
       "height": 861,
-      "file": "b118f44ffcffc0e2b2248075a4b62a3027cc7b4bafca1ae4400349ee5a31f5ab.bin",
-      "bytes": 55287,
-      "decodedBytes": 132585,
-      "sha256": "b118f44ffcffc0e2b2248075a4b62a3027cc7b4bafca1ae4400349ee5a31f5ab"
+      "file": "1d6ea2b4213331a797f8093399e49a0df67aa96e617fd219a68deb6e56cf7a94.bin",
+      "bytes": 71798,
+      "decodedBytes": 170593,
+      "sha256": "1d6ea2b4213331a797f8093399e49a0df67aa96e617fd219a68deb6e56cf7a94"
     },
     {
       "owner": "People's Republic of China",
       "width": 925,
       "height": 861,
-      "file": "374fa44bbe784b1282c0721d4b6fd216fc000197ba40f395099a91cb2e48cbc1.bin",
-      "bytes": 65115,
-      "decodedBytes": 157637,
-      "sha256": "374fa44bbe784b1282c0721d4b6fd216fc000197ba40f395099a91cb2e48cbc1"
+      "file": "5d838aea387e3bf104b7609d65191953917849993f11737b7d61073ac8f9541f.bin",
+      "bytes": 59385,
+      "decodedBytes": 142949,
+      "sha256": "5d838aea387e3bf104b7609d65191953917849993f11737b7d61073ac8f9541f"
     },
     {
       "owner": "Plurinational State of Bolivia",
       "width": 925,
       "height": 861,
-      "file": "650af465e7647dcbc49395c0f4d4f80d6164bbd781ac7205e293587e68fb357c.bin",
-      "bytes": 40187,
-      "decodedBytes": 94833,
-      "sha256": "650af465e7647dcbc49395c0f4d4f80d6164bbd781ac7205e293587e68fb357c"
+      "file": "8e2ca07c5c223424b97c9c0bcadff02bfdf59aba7dc563b60d2de5f31fb19887.bin",
+      "bytes": 34200,
+      "decodedBytes": 79340,
+      "sha256": "8e2ca07c5c223424b97c9c0bcadff02bfdf59aba7dc563b60d2de5f31fb19887"
     },
     {
       "owner": "Portuguese Republic",
       "width": 925,
       "height": 861,
-      "file": "05ff1dce16b08b792d90df35bee0fe05debfdcf2813aa3fd6408b68ce5274c20.bin",
-      "bytes": 45593,
-      "decodedBytes": 108369,
-      "sha256": "05ff1dce16b08b792d90df35bee0fe05debfdcf2813aa3fd6408b68ce5274c20"
+      "file": "440d73b675220768a8789a0a8510b0c657724748ffa5f885923c698159fe3d84.bin",
+      "bytes": 39576,
+      "decodedBytes": 92876,
+      "sha256": "440d73b675220768a8789a0a8510b0c657724748ffa5f885923c698159fe3d84"
     },
     {
       "owner": "Pridnestrovian Moldavian Republic",
       "width": 925,
       "height": 861,
-      "file": "3d6607180460570f96cb0f34c45be80d3aeff00fd23ac7ed849d22ab88f27b38.bin",
-      "bytes": 58557,
-      "decodedBytes": 139027,
-      "sha256": "3d6607180460570f96cb0f34c45be80d3aeff00fd23ac7ed849d22ab88f27b38"
+      "file": "5498b32a93e327bfef00a9e1f26b2b08e3fb57a90f8b9fb8aacfbcd2b4111a6e.bin",
+      "bytes": 52786,
+      "decodedBytes": 123537,
+      "sha256": "5498b32a93e327bfef00a9e1f26b2b08e3fb57a90f8b9fb8aacfbcd2b4111a6e"
     },
     {
       "owner": "Principality of Andorra",
       "width": 925,
       "height": 861,
-      "file": "eb297ed48ba819ee8233ff46b15330020b38731dc54548a1b7199cbf4e1761b1.bin",
-      "bytes": 20168,
-      "decodedBytes": 47991,
-      "sha256": "eb297ed48ba819ee8233ff46b15330020b38731dc54548a1b7199cbf4e1761b1"
+      "file": "5bfbe5e6f9093d0d7e7546ece3ed31f3b86ecaf681606983d719219d39f04d9e.bin",
+      "bytes": 14131,
+      "decodedBytes": 32509,
+      "sha256": "5bfbe5e6f9093d0d7e7546ece3ed31f3b86ecaf681606983d719219d39f04d9e"
     },
     {
       "owner": "Principality of Liechtenstein",
       "width": 925,
       "height": 861,
-      "file": "b7645e4f5e9ce12a113de6df088924f00abdd82eb25219af3f18c5a3192b95cf.bin",
-      "bytes": 22563,
-      "decodedBytes": 53386,
-      "sha256": "b7645e4f5e9ce12a113de6df088924f00abdd82eb25219af3f18c5a3192b95cf"
+      "file": "8509e237ee93ffa58133efabd2a5868ec8db8731dd59de34106165463139d97e.bin",
+      "bytes": 16534,
+      "decodedBytes": 37891,
+      "sha256": "8509e237ee93ffa58133efabd2a5868ec8db8731dd59de34106165463139d97e"
     },
     {
       "owner": "Republic of Abkhazia",
       "width": 925,
       "height": 861,
-      "file": "c1fd407d7968414e530fe85924bb8257583f74e56fce8fc865c5cebad276b8db.bin",
-      "bytes": 41226,
-      "decodedBytes": 96828,
-      "sha256": "c1fd407d7968414e530fe85924bb8257583f74e56fce8fc865c5cebad276b8db"
+      "file": "8c555dee131ea7bad4fef5f7dccc7a4cd25ce81a5ae3e8c1bde0d4fb6ff02880.bin",
+      "bytes": 35239,
+      "decodedBytes": 81335,
+      "sha256": "8c555dee131ea7bad4fef5f7dccc7a4cd25ce81a5ae3e8c1bde0d4fb6ff02880"
     },
     {
       "owner": "Republic of Albania",
       "width": 925,
       "height": 861,
-      "file": "a53a1b05b0fd06e96d2802e0140e48c748f1f7dde51a2955b90cf2a88955b80c.bin",
-      "bytes": 78086,
-      "decodedBytes": 187129,
-      "sha256": "a53a1b05b0fd06e96d2802e0140e48c748f1f7dde51a2955b90cf2a88955b80c"
+      "file": "64724ed54810ac68c30ba5694364c8b8db3c8c0db5083c2161fa02616fa41274.bin",
+      "bytes": 72180,
+      "decodedBytes": 171637,
+      "sha256": "64724ed54810ac68c30ba5694364c8b8db3c8c0db5083c2161fa02616fa41274"
     },
     {
       "owner": "Republic of Angola",
       "width": 925,
       "height": 861,
-      "file": "09927981df0ea4b4952cf95e60f5fb6377e03193ceb55edfa267b95d98e3683c.bin",
-      "bytes": 35018,
-      "decodedBytes": 82710,
-      "sha256": "09927981df0ea4b4952cf95e60f5fb6377e03193ceb55edfa267b95d98e3683c"
+      "file": "4e54341d0331379d3fe72e772ce95be39eec168ace7c2f48bff50de4f9db447b.bin",
+      "bytes": 29221,
+      "decodedBytes": 67218,
+      "sha256": "4e54341d0331379d3fe72e772ce95be39eec168ace7c2f48bff50de4f9db447b"
     },
     {
       "owner": "Republic of Armenia",
       "width": 925,
       "height": 861,
-      "file": "3394199465bbb6399b9a11aba65115868379d58bd856bdb13835673657503add.bin",
-      "bytes": 62688,
-      "decodedBytes": 147624,
-      "sha256": "3394199465bbb6399b9a11aba65115868379d58bd856bdb13835673657503add"
+      "file": "4b4259385e3dba55a1b971b2ca66a6472e1dee8c7f1a83bbda52df259cf852dd.bin",
+      "bytes": 56830,
+      "decodedBytes": 132133,
+      "sha256": "4b4259385e3dba55a1b971b2ca66a6472e1dee8c7f1a83bbda52df259cf852dd"
     },
     {
       "owner": "Republic of Austria",
       "width": 925,
       "height": 861,
-      "file": "5387ee97abd7a62085c29168d11a3973ad8d33837524774fdb5d2327d513408f.bin",
-      "bytes": 165892,
-      "decodedBytes": 420521,
-      "sha256": "5387ee97abd7a62085c29168d11a3973ad8d33837524774fdb5d2327d513408f"
+      "file": "2ceb7d1034b36a4ddbf8867f24128cc5c9af931e4875eb2a8647b268b4f6d17b.bin",
+      "bytes": 159994,
+      "decodedBytes": 405025,
+      "sha256": "2ceb7d1034b36a4ddbf8867f24128cc5c9af931e4875eb2a8647b268b4f6d17b"
     },
     {
       "owner": "Republic of Azerbaijan",
       "width": 925,
       "height": 861,
-      "file": "d0c74d9921c0be6acf9eb72366d45b1ef2cc9757a01aae8d4a4fe2c786ee736f.bin",
-      "bytes": 67281,
-      "decodedBytes": 160219,
-      "sha256": "d0c74d9921c0be6acf9eb72366d45b1ef2cc9757a01aae8d4a4fe2c786ee736f"
+      "file": "e7ac70217b2701c88984deb389f2bd9d3d96686f8b0af6e1068c2d5483df2afb.bin",
+      "bytes": 61348,
+      "decodedBytes": 144724,
+      "sha256": "e7ac70217b2701c88984deb389f2bd9d3d96686f8b0af6e1068c2d5483df2afb"
     },
     {
       "owner": "Republic of Belarus",
       "width": 925,
       "height": 861,
-      "file": "a0ec117e066e8988ce8422991a2dc0a2199a883ea4f1d781d719beabd4da9fb6.bin",
-      "bytes": 137935,
-      "decodedBytes": 340709,
-      "sha256": "a0ec117e066e8988ce8422991a2dc0a2199a883ea4f1d781d719beabd4da9fb6"
+      "file": "98e7bb4261abc4417d452a779f8d1ffb4ac214e9f5862e97ee10f503f316a834.bin",
+      "bytes": 132111,
+      "decodedBytes": 325215,
+      "sha256": "98e7bb4261abc4417d452a779f8d1ffb4ac214e9f5862e97ee10f503f316a834"
     },
     {
       "owner": "Republic of Benin",
       "width": 925,
       "height": 861,
-      "file": "b6a1ee57d42ddb30242101ba006c05cc03dcb1bcd03bd80649d11dfa476e5bd3.bin",
-      "bytes": 45852,
-      "decodedBytes": 107610,
-      "sha256": "b6a1ee57d42ddb30242101ba006c05cc03dcb1bcd03bd80649d11dfa476e5bd3"
+      "file": "7fc8187bdb6198508cf31b9cbeee888da5463aaa22e951e1284b15d94173308c.bin",
+      "bytes": 39777,
+      "decodedBytes": 92121,
+      "sha256": "7fc8187bdb6198508cf31b9cbeee888da5463aaa22e951e1284b15d94173308c"
     },
     {
       "owner": "Republic of Botswana",
       "width": 925,
       "height": 861,
-      "file": "3ba46fbff0ba9f2281f914eacd9efd8a732357b3986a468a4680b91a83856f2e.bin",
-      "bytes": 41817,
-      "decodedBytes": 98118,
-      "sha256": "3ba46fbff0ba9f2281f914eacd9efd8a732357b3986a468a4680b91a83856f2e"
+      "file": "96566d651c1014f44325b5dbbc3e40a5f970810f2e0761bfd7b020d0be1bf3cc.bin",
+      "bytes": 35821,
+      "decodedBytes": 82628,
+      "sha256": "96566d651c1014f44325b5dbbc3e40a5f970810f2e0761bfd7b020d0be1bf3cc"
     },
     {
       "owner": "Republic of Bulgaria",
       "width": 925,
       "height": 861,
-      "file": "0b69877d6ed8738b0e7f8b40af690ef540a9b797d82661df32da5fa0a47f11a2.bin",
-      "bytes": 115716,
-      "decodedBytes": 284424,
-      "sha256": "0b69877d6ed8738b0e7f8b40af690ef540a9b797d82661df32da5fa0a47f11a2"
+      "file": "519622f8d322c4ed2db482c12a51f0deee27c47a2e9509f0fed45948f43685f8.bin",
+      "bytes": 109795,
+      "decodedBytes": 268931,
+      "sha256": "519622f8d322c4ed2db482c12a51f0deee27c47a2e9509f0fed45948f43685f8"
     },
     {
       "owner": "Republic of Burundi",
       "width": 925,
       "height": 861,
-      "file": "62e1d86837828b6e0920e9eefae3c3c068d1b699ed2c62451b0ce78aa40a0bf9.bin",
-      "bytes": 26793,
-      "decodedBytes": 64782,
-      "sha256": "62e1d86837828b6e0920e9eefae3c3c068d1b699ed2c62451b0ce78aa40a0bf9"
+      "file": "86d0e8da67a825a40e0e40b2a9b79227ff2c844827b5a143d4802749e213bce3.bin",
+      "bytes": 20995,
+      "decodedBytes": 49271,
+      "sha256": "86d0e8da67a825a40e0e40b2a9b79227ff2c844827b5a143d4802749e213bce3"
     },
     {
       "owner": "Republic of Cabo Verde",
       "width": 925,
       "height": 861,
-      "file": "d6e46e51d8a9c04581aca05566596e946d9ca02f000ea77107bf3943e5442ae6.bin",
-      "bytes": 7476,
-      "decodedBytes": 19311,
-      "sha256": "d6e46e51d8a9c04581aca05566596e946d9ca02f000ea77107bf3943e5442ae6"
+      "file": "61c683f93a0e66f42e8d5adf7b42574eaefc47640fae1f42f92c6f7e1959b44d.bin",
+      "bytes": 1817,
+      "decodedBytes": 3818,
+      "sha256": "61c683f93a0e66f42e8d5adf7b42574eaefc47640fae1f42f92c6f7e1959b44d"
     },
     {
       "owner": "Republic of Cameroon",
       "width": 925,
       "height": 861,
-      "file": "925dce54f7a2ab8eeaab2366aac85e81a042cd21f32f67259a3b3636bd2187c5.bin",
-      "bytes": 48358,
-      "decodedBytes": 112973,
-      "sha256": "925dce54f7a2ab8eeaab2366aac85e81a042cd21f32f67259a3b3636bd2187c5"
+      "file": "2e14e4ef4be3c2d5be9dea786b89d1cef7da1cbad03f04c93147ac19f3fa7c04.bin",
+      "bytes": 42229,
+      "decodedBytes": 97482,
+      "sha256": "2e14e4ef4be3c2d5be9dea786b89d1cef7da1cbad03f04c93147ac19f3fa7c04"
     },
     {
       "owner": "Republic of Chad",
       "width": 925,
       "height": 861,
-      "file": "f1568d7cf486da696ebe3607354e493ad49c8127049e2e2751cafda13bde534e.bin",
-      "bytes": 51529,
-      "decodedBytes": 122484,
-      "sha256": "f1568d7cf486da696ebe3607354e493ad49c8127049e2e2751cafda13bde534e"
+      "file": "e04bb2eb8d1596f74ef3e1b14e6b380d474fb78a4dc822d5aa90b17694cae3b0.bin",
+      "bytes": 45645,
+      "decodedBytes": 106994,
+      "sha256": "e04bb2eb8d1596f74ef3e1b14e6b380d474fb78a4dc822d5aa90b17694cae3b0"
     },
     {
       "owner": "Republic of Chile",
       "width": 925,
       "height": 861,
-      "file": "2fd94e590d88e0a44179c86b69df946497594880b8405c156266ab5d45ea43ca.bin",
-      "bytes": 31458,
-      "decodedBytes": 76246,
-      "sha256": "2fd94e590d88e0a44179c86b69df946497594880b8405c156266ab5d45ea43ca"
+      "file": "039e0e10ba3bea478ae4b488797d678592615b9ecf0e6f8561fd8eacbafd70ec.bin",
+      "bytes": 25697,
+      "decodedBytes": 60756,
+      "sha256": "039e0e10ba3bea478ae4b488797d678592615b9ecf0e6f8561fd8eacbafd70ec"
     },
     {
       "owner": "Republic of China",
       "width": 925,
       "height": 861,
-      "file": "fe149af130b6b3e9021c1e158d3fadd957fe34cbbf9cd984e29890ef743e61a3.bin",
-      "bytes": 28636,
-      "decodedBytes": 68483,
-      "sha256": "fe149af130b6b3e9021c1e158d3fadd957fe34cbbf9cd984e29890ef743e61a3"
+      "file": "43cd8543d4a350dd9680b750356d069fe4a29f8ee8f4816a2bfb0f6ec38adec6.bin",
+      "bytes": 23001,
+      "decodedBytes": 52991,
+      "sha256": "43cd8543d4a350dd9680b750356d069fe4a29f8ee8f4816a2bfb0f6ec38adec6"
     },
     {
       "owner": "Republic of Colombia",
       "width": 925,
       "height": 861,
-      "file": "d466bd89b95a184b10d2f6a6f18be45f867fd72301b4e6e3a1963e4e0cd85ae3.bin",
-      "bytes": 47985,
-      "decodedBytes": 112634,
-      "sha256": "d466bd89b95a184b10d2f6a6f18be45f867fd72301b4e6e3a1963e4e0cd85ae3"
+      "file": "fd3bbde7a6064fa9f4779d59596e983aeb28f7462b705d2be1628a52bec897a0.bin",
+      "bytes": 41894,
+      "decodedBytes": 97141,
+      "sha256": "fd3bbde7a6064fa9f4779d59596e983aeb28f7462b705d2be1628a52bec897a0"
     },
     {
       "owner": "Republic of Costa Rica",
       "width": 925,
       "height": 861,
-      "file": "04044467a5a10c5c52970b8477d879254f5599fa63e4ccc5663fef07d7c66054.bin",
-      "bytes": 25660,
-      "decodedBytes": 60425,
-      "sha256": "04044467a5a10c5c52970b8477d879254f5599fa63e4ccc5663fef07d7c66054"
+      "file": "b4afa5d76452426bcd5e03212d30e5c5782a21dab385bd2d638b0fdb464ec0cc.bin",
+      "bytes": 19805,
+      "decodedBytes": 44947,
+      "sha256": "b4afa5d76452426bcd5e03212d30e5c5782a21dab385bd2d638b0fdb464ec0cc"
     },
     {
       "owner": "Republic of Croatia",
       "width": 925,
       "height": 861,
-      "file": "4f36c120d3c8d45fa41a73ad71549eaaab897b75c7770bb9b88e91e5a9b82cdd.bin",
-      "bytes": 144148,
-      "decodedBytes": 356295,
-      "sha256": "4f36c120d3c8d45fa41a73ad71549eaaab897b75c7770bb9b88e91e5a9b82cdd"
+      "file": "8f68a335ecbd7bfc5dd3903a32c7a8c56c2041ad795d0391f736ed2057bf6b22.bin",
+      "bytes": 138219,
+      "decodedBytes": 340801,
+      "sha256": "8f68a335ecbd7bfc5dd3903a32c7a8c56c2041ad795d0391f736ed2057bf6b22"
     },
     {
       "owner": "Republic of Cuba",
       "width": 925,
       "height": 861,
-      "file": "484a59a9e2dc7957e86835d1392ee5d5ffa9acebb6fad5e943f9928c7095344a.bin",
-      "bytes": 25337,
-      "decodedBytes": 60752,
-      "sha256": "484a59a9e2dc7957e86835d1392ee5d5ffa9acebb6fad5e943f9928c7095344a"
+      "file": "0b7c3848ab185af154389d1e31cb0ebfa01dd88d6b8a9aae69d87307aecc2093.bin",
+      "bytes": 19478,
+      "decodedBytes": 45260,
+      "sha256": "0b7c3848ab185af154389d1e31cb0ebfa01dd88d6b8a9aae69d87307aecc2093"
     },
     {
       "owner": "Republic of Cyprus",
       "width": 925,
       "height": 861,
-      "file": "2d54f7b5b97ee9c215b6e9d21716c5556c3e33641ecfc27471d174c3e2df51c1.bin",
-      "bytes": 28678,
-      "decodedBytes": 69037,
-      "sha256": "2d54f7b5b97ee9c215b6e9d21716c5556c3e33641ecfc27471d174c3e2df51c1"
+      "file": "aed77e2c0d7ef187c8088a1fccc8026ac88781b778e4483270355f6bab35e0ea.bin",
+      "bytes": 23034,
+      "decodedBytes": 53545,
+      "sha256": "aed77e2c0d7ef187c8088a1fccc8026ac88781b778e4483270355f6bab35e0ea"
     },
     {
       "owner": "Republic of Côte d'Ivoire",
       "width": 925,
       "height": 861,
-      "file": "f68d5cdd6720a76bed22fbe02fdd118764e858492beb64f72f6a989fb9e47136.bin",
-      "bytes": 44329,
-      "decodedBytes": 104273,
-      "sha256": "f68d5cdd6720a76bed22fbe02fdd118764e858492beb64f72f6a989fb9e47136"
+      "file": "7fddff830837119b0b854ec60df98b7c5738d35e2b6ead909711bd4783b173f1.bin",
+      "bytes": 38305,
+      "decodedBytes": 88786,
+      "sha256": "7fddff830837119b0b854ec60df98b7c5738d35e2b6ead909711bd4783b173f1"
     },
     {
       "owner": "Republic of Djibouti",
       "width": 925,
       "height": 861,
-      "file": "1a86ad87465f275df5f0ea7fbabd6bf1377e15c384929b12250fd5f5ce9c9587.bin",
-      "bytes": 27582,
-      "decodedBytes": 65471,
-      "sha256": "1a86ad87465f275df5f0ea7fbabd6bf1377e15c384929b12250fd5f5ce9c9587"
+      "file": "249a9ac33d410094292f30265ddb0e13695a4e8a60bc3387460dda5ccf302024.bin",
+      "bytes": 21868,
+      "decodedBytes": 49980,
+      "sha256": "249a9ac33d410094292f30265ddb0e13695a4e8a60bc3387460dda5ccf302024"
     },
     {
       "owner": "Republic of Ecuador",
       "width": 925,
       "height": 861,
-      "file": "f427795da290581f5d5a0c303113ac6eec5058b9039d6198fda5a748f4483388.bin",
-      "bytes": 36150,
-      "decodedBytes": 84570,
-      "sha256": "f427795da290581f5d5a0c303113ac6eec5058b9039d6198fda5a748f4483388"
+      "file": "e0574a7b93b58461f3d0f7646e37faeb34e5d90a9a17194d5869e3722f689460.bin",
+      "bytes": 30320,
+      "decodedBytes": 69079,
+      "sha256": "e0574a7b93b58461f3d0f7646e37faeb34e5d90a9a17194d5869e3722f689460"
     },
     {
       "owner": "Republic of El Salvador",
       "width": 925,
       "height": 861,
-      "file": "db9a3c342981a57de4c56b2abc41f3df868593bfd3e0ddb99fc48bb07f66d63b.bin",
-      "bytes": 30437,
-      "decodedBytes": 72511,
-      "sha256": "db9a3c342981a57de4c56b2abc41f3df868593bfd3e0ddb99fc48bb07f66d63b"
+      "file": "3466f17dfbcc2e2022936c512dc179265442c5ccc59e78f4c9114d770c236b0a.bin",
+      "bytes": 24777,
+      "decodedBytes": 57025,
+      "sha256": "3466f17dfbcc2e2022936c512dc179265442c5ccc59e78f4c9114d770c236b0a"
     },
     {
       "owner": "Republic of Equatorial Guinea",
       "width": 925,
       "height": 861,
-      "file": "9b2fee0b226f2104278aeb54e8e2344455c7883321408d4648e51c43e5f914c5.bin",
-      "bytes": 25734,
-      "decodedBytes": 61060,
-      "sha256": "9b2fee0b226f2104278aeb54e8e2344455c7883321408d4648e51c43e5f914c5"
+      "file": "34ad8c6ec82056de6184a4f463927cb35631b9537c350be63b9247ea6e28da1c.bin",
+      "bytes": 19866,
+      "decodedBytes": 45565,
+      "sha256": "34ad8c6ec82056de6184a4f463927cb35631b9537c350be63b9247ea6e28da1c"
     },
     {
       "owner": "Republic of Estonia",
       "width": 925,
       "height": 861,
-      "file": "590fb3bdc7cffecd6a84d021433e3f4f5f1c59ea5954b76dd373c0a855d31269.bin",
-      "bytes": 70377,
-      "decodedBytes": 167380,
-      "sha256": "590fb3bdc7cffecd6a84d021433e3f4f5f1c59ea5954b76dd373c0a855d31269"
+      "file": "10a5e69e0979ffc698d35ab283c25890d953c4022ff2e3030c549d40893300dd.bin",
+      "bytes": 64361,
+      "decodedBytes": 151888,
+      "sha256": "10a5e69e0979ffc698d35ab283c25890d953c4022ff2e3030c549d40893300dd"
     },
     {
       "owner": "Republic of Fiji",
       "width": 925,
       "height": 861,
-      "file": "5379de0e81057514fcac1e21328314553a5b2771ce6d1854d26cb110b28e3a26.bin",
-      "bytes": 8049,
-      "decodedBytes": 20534,
-      "sha256": "5379de0e81057514fcac1e21328314553a5b2771ce6d1854d26cb110b28e3a26"
+      "file": "a4224bde7229058f614f6b835c89fbec47c29c481735f3405d1548ddea93c852.bin",
+      "bytes": 2328,
+      "decodedBytes": 5039,
+      "sha256": "a4224bde7229058f614f6b835c89fbec47c29c481735f3405d1548ddea93c852"
     },
     {
       "owner": "Republic of Finland",
       "width": 925,
       "height": 861,
-      "file": "1f737b3fc731de3fa68f4cef64b16903bd8b6884f384d058f52b8cccead97ea1.bin",
-      "bytes": 94643,
-      "decodedBytes": 232672,
-      "sha256": "1f737b3fc731de3fa68f4cef64b16903bd8b6884f384d058f52b8cccead97ea1"
+      "file": "224bdcdd728ac0765f35fef4c8a3d6fb0ef92e853ae4b90847ede4fd85fe7f10.bin",
+      "bytes": 88662,
+      "decodedBytes": 217180,
+      "sha256": "224bdcdd728ac0765f35fef4c8a3d6fb0ef92e853ae4b90847ede4fd85fe7f10"
     },
     {
       "owner": "Republic of Ghana",
       "width": 925,
       "height": 861,
-      "file": "c9370f0ac73871083f4b8cd81f0022fc0615df7882724a40f4ff2d6e5b825137.bin",
-      "bytes": 39647,
-      "decodedBytes": 93521,
-      "sha256": "c9370f0ac73871083f4b8cd81f0022fc0615df7882724a40f4ff2d6e5b825137"
+      "file": "233ea86a4223ad9fb40aead93e08b46e2642fa7e22b6c85edc87b9d264f731e3.bin",
+      "bytes": 33709,
+      "decodedBytes": 78029,
+      "sha256": "233ea86a4223ad9fb40aead93e08b46e2642fa7e22b6c85edc87b9d264f731e3"
     },
     {
       "owner": "Republic of Guatemala",
       "width": 925,
       "height": 861,
-      "file": "c20dbb3fe8f0ae2143104bcba97c97f0129e8588f8952c2aa3a90ef36676d7ea.bin",
-      "bytes": 32300,
-      "decodedBytes": 76530,
-      "sha256": "c20dbb3fe8f0ae2143104bcba97c97f0129e8588f8952c2aa3a90ef36676d7ea"
+      "file": "aa7c9030cfd3dc39aecac786166babe311a338d0b71bf597fde6f5f0652a3b94.bin",
+      "bytes": 26569,
+      "decodedBytes": 61046,
+      "sha256": "aa7c9030cfd3dc39aecac786166babe311a338d0b71bf597fde6f5f0652a3b94"
     },
     {
       "owner": "Republic of Guinea",
       "width": 925,
       "height": 861,
-      "file": "5a97b4e728bd46853528d5947914d9152ef2a8c7efb44187d7f5f9d708a734c6.bin",
-      "bytes": 33579,
-      "decodedBytes": 79167,
-      "sha256": "5a97b4e728bd46853528d5947914d9152ef2a8c7efb44187d7f5f9d708a734c6"
+      "file": "9917c1103d038eca3e3c22ed9f727ca87252202c611cc6439f24bd5405f4f588.bin",
+      "bytes": 27816,
+      "decodedBytes": 63673,
+      "sha256": "9917c1103d038eca3e3c22ed9f727ca87252202c611cc6439f24bd5405f4f588"
     },
     {
       "owner": "Republic of Guinea-Bissau",
       "width": 925,
       "height": 861,
-      "file": "2535b0eefeb4187b6b5fb4dc4f6d2d6b4811a57779d4e69aff62a1b8dd512d48.bin",
-      "bytes": 30102,
-      "decodedBytes": 70660,
-      "sha256": "2535b0eefeb4187b6b5fb4dc4f6d2d6b4811a57779d4e69aff62a1b8dd512d48"
+      "file": "c7af94157e1b1f8bd03523cab5b0eee983935c19c54517c9b8ea1a67c38bfc89.bin",
+      "bytes": 24429,
+      "decodedBytes": 55169,
+      "sha256": "c7af94157e1b1f8bd03523cab5b0eee983935c19c54517c9b8ea1a67c38bfc89"
     },
     {
       "owner": "Republic of Haiti",
       "width": 925,
       "height": 861,
-      "file": "abcb89e6319b156a56ed479f7507137cd40117d176e9db8ec750c761e114eb0e.bin",
-      "bytes": 13888,
-      "decodedBytes": 33280,
-      "sha256": "abcb89e6319b156a56ed479f7507137cd40117d176e9db8ec750c761e114eb0e"
+      "file": "abb2c364e615dfcecaa8d3cb4f2f192cd0f7b79875073584190c3bfde37647f6.bin",
+      "bytes": 7957,
+      "decodedBytes": 17796,
+      "sha256": "abb2c364e615dfcecaa8d3cb4f2f192cd0f7b79875073584190c3bfde37647f6"
     },
     {
       "owner": "Republic of Honduras",
       "width": 925,
       "height": 861,
-      "file": "8a48a68338453db24c2154fb1c6d8f19c7d7db51d220eabecf159f9e2f980b82.bin",
-      "bytes": 29951,
-      "decodedBytes": 71705,
-      "sha256": "8a48a68338453db24c2154fb1c6d8f19c7d7db51d220eabecf159f9e2f980b82"
+      "file": "d62cdf889cdc4c583463972d9833080df39e9fd7deb6154f06d547e9fd638351.bin",
+      "bytes": 24271,
+      "decodedBytes": 56216,
+      "sha256": "d62cdf889cdc4c583463972d9833080df39e9fd7deb6154f06d547e9fd638351"
     },
     {
       "owner": "Republic of Iceland",
       "width": 925,
       "height": 861,
-      "file": "23a650d42147dd87dcab3a7a25ddc39ea62aefa41a7b72952f9a21ea3e8568da.bin",
-      "bytes": 15896,
-      "decodedBytes": 37393,
-      "sha256": "23a650d42147dd87dcab3a7a25ddc39ea62aefa41a7b72952f9a21ea3e8568da"
+      "file": "0751a8c0ba978d411324c8a06db06ae9def78b034810a7031130fd9fd8b9d2e6.bin",
+      "bytes": 9900,
+      "decodedBytes": 21904,
+      "sha256": "0751a8c0ba978d411324c8a06db06ae9def78b034810a7031130fd9fd8b9d2e6"
     },
     {
       "owner": "Republic of India",
       "width": 925,
       "height": 861,
-      "file": "aa0c8bbb504d36be6841ebf7e905e205c5676809ee4f79e68a3438c5b543a402.bin",
-      "bytes": 52777,
-      "decodedBytes": 124489,
-      "sha256": "aa0c8bbb504d36be6841ebf7e905e205c5676809ee4f79e68a3438c5b543a402"
+      "file": "499f45caf1657554d7832163049507d4f146dbca9e91498789ffd44a58a1265f.bin",
+      "bytes": 82662,
+      "decodedBytes": 199171,
+      "sha256": "499f45caf1657554d7832163049507d4f146dbca9e91498789ffd44a58a1265f"
     },
     {
       "owner": "Republic of Indonesia",
       "width": 925,
       "height": 861,
-      "file": "e39152fcb1daad546a2d753099d6dde2343b6a9521b67254c695ee5728dd420d.bin",
-      "bytes": 26639,
-      "decodedBytes": 62897,
-      "sha256": "e39152fcb1daad546a2d753099d6dde2343b6a9521b67254c695ee5728dd420d"
+      "file": "6feca776b8d168b165e43f58f7c11a83d7143e2a35e507628ce66c460794d431.bin",
+      "bytes": 20827,
+      "decodedBytes": 47406,
+      "sha256": "6feca776b8d168b165e43f58f7c11a83d7143e2a35e507628ce66c460794d431"
     },
     {
       "owner": "Republic of Iraq",
       "width": 925,
       "height": 861,
-      "file": "ffe9442d14ee5b321abbeb04a528a5d4530a1017b2a1e85e78951b27802fb234.bin",
-      "bytes": 75578,
-      "decodedBytes": 179475,
-      "sha256": "ffe9442d14ee5b321abbeb04a528a5d4530a1017b2a1e85e78951b27802fb234"
+      "file": "a700f5d7470296bc676ea3bfbbd6985b3b8cd94511200b9857d26ea8d2f84adb.bin",
+      "bytes": 69532,
+      "decodedBytes": 163983,
+      "sha256": "a700f5d7470296bc676ea3bfbbd6985b3b8cd94511200b9857d26ea8d2f84adb"
     },
     {
       "owner": "Republic of Kazakhstan",
       "width": 925,
       "height": 861,
-      "file": "92c82ad6377a295130d6c936f4c02c2128734a75d43cad262039d2f9b19ebc8d.bin",
-      "bytes": 43954,
-      "decodedBytes": 102807,
-      "sha256": "92c82ad6377a295130d6c936f4c02c2128734a75d43cad262039d2f9b19ebc8d"
+      "file": "4a5b77d7785080440b809b9a7131d477dcc4119348897bbdad84ab76a237691d.bin",
+      "bytes": 38536,
+      "decodedBytes": 88753,
+      "sha256": "4a5b77d7785080440b809b9a7131d477dcc4119348897bbdad84ab76a237691d"
     },
     {
       "owner": "Republic of Kenya",
       "width": 925,
       "height": 861,
-      "file": "1fe0f0e7b7f2135b956457b1682648fcf80912b86650d21a37565a9f7bf5d271.bin",
-      "bytes": 45866,
-      "decodedBytes": 107755,
-      "sha256": "1fe0f0e7b7f2135b956457b1682648fcf80912b86650d21a37565a9f7bf5d271"
+      "file": "b64c83f4eb0577eba4bbe0e62dfae794159dd1598490b6962b0ca230bf797a94.bin",
+      "bytes": 39804,
+      "decodedBytes": 92265,
+      "sha256": "b64c83f4eb0577eba4bbe0e62dfae794159dd1598490b6962b0ca230bf797a94"
     },
     {
       "owner": "Republic of Kiribati",
       "width": 925,
       "height": 861,
-      "file": "f3bf06a074de26ab2189d197cf6bcc8204893931ef518e12d788e70bf551c363.bin",
-      "bytes": 6423,
-      "decodedBytes": 16993,
-      "sha256": "f3bf06a074de26ab2189d197cf6bcc8204893931ef518e12d788e70bf551c363"
+      "file": "2dd07a84e435cd10e6cdbf9d4562439589a73251f65e4558099dbff2c1b97f13.bin",
+      "bytes": 1351,
+      "decodedBytes": 2799,
+      "sha256": "2dd07a84e435cd10e6cdbf9d4562439589a73251f65e4558099dbff2c1b97f13"
     },
     {
       "owner": "Republic of Korea",
       "width": 925,
       "height": 861,
-      "file": "bcab1e851eae85e9c4f5dff69f9869d2f827ac764b6db255d163453de05759db.bin",
-      "bytes": 67217,
-      "decodedBytes": 163833,
-      "sha256": "bcab1e851eae85e9c4f5dff69f9869d2f827ac764b6db255d163453de05759db"
+      "file": "291b14e44f4fe54342cfda437d44960d7ebfe6b4a7810dcabad6f8b92fca9282.bin",
+      "bytes": 61123,
+      "decodedBytes": 148054,
+      "sha256": "291b14e44f4fe54342cfda437d44960d7ebfe6b4a7810dcabad6f8b92fca9282"
     },
     {
       "owner": "Republic of Kosovo",
       "width": 925,
       "height": 861,
-      "file": "61acd049eb75696ad36ce52545cbc9999a6fcef45a58997fbe77e6610b2ee542.bin",
-      "bytes": 64641,
-      "decodedBytes": 152029,
-      "sha256": "61acd049eb75696ad36ce52545cbc9999a6fcef45a58997fbe77e6610b2ee542"
+      "file": "1168e1d8feb7372ef9ee4ddcca36719405a5856e62f5dba50c557f9558a73cb3.bin",
+      "bytes": 58734,
+      "decodedBytes": 136537,
+      "sha256": "1168e1d8feb7372ef9ee4ddcca36719405a5856e62f5dba50c557f9558a73cb3"
     },
     {
       "owner": "Republic of Latvia",
       "width": 925,
       "height": 861,
-      "file": "1663cb5eb7ca4221cd549116a3c563ce6e378f9bffd2204d7e36ad00c0a6281b.bin",
-      "bytes": 57788,
-      "decodedBytes": 136243,
-      "sha256": "1663cb5eb7ca4221cd549116a3c563ce6e378f9bffd2204d7e36ad00c0a6281b"
+      "file": "1b987e1bed4db5c2d194a4161fe703a1027b0975fc4212e1e3a1273c28ae621c.bin",
+      "bytes": 95721,
+      "decodedBytes": 230939,
+      "sha256": "1b987e1bed4db5c2d194a4161fe703a1027b0975fc4212e1e3a1273c28ae621c"
     },
     {
       "owner": "Republic of Liberia",
       "width": 925,
       "height": 861,
-      "file": "140c00939a604339859364b5c23ae3bf1e790b02700986c37d5b3b6e78d82024.bin",
-      "bytes": 30178,
-      "decodedBytes": 71483,
-      "sha256": "140c00939a604339859364b5c23ae3bf1e790b02700986c37d5b3b6e78d82024"
+      "file": "44dec3e6019935e8c27667b13bcb7f828477f4f79bcd7250f1866dff6a791c1e.bin",
+      "bytes": 24500,
+      "decodedBytes": 55993,
+      "sha256": "44dec3e6019935e8c27667b13bcb7f828477f4f79bcd7250f1866dff6a791c1e"
     },
     {
       "owner": "Republic of Lithuania",
       "width": 925,
       "height": 861,
-      "file": "c1352737e9a57b134f93ccc601b51c667863c0df34f2e18e44ed76a1526ee51c.bin",
-      "bytes": 100904,
-      "decodedBytes": 241480,
-      "sha256": "c1352737e9a57b134f93ccc601b51c667863c0df34f2e18e44ed76a1526ee51c"
+      "file": "e06f9cb760586cc229b5e22f7a71a0c58c0730df039e90ab2f6b77a18a3851f7.bin",
+      "bytes": 94835,
+      "decodedBytes": 225989,
+      "sha256": "e06f9cb760586cc229b5e22f7a71a0c58c0730df039e90ab2f6b77a18a3851f7"
     },
     {
       "owner": "Republic of Macedonia",
       "width": 925,
       "height": 861,
-      "file": "255ec0678a7f49902706638f9d3fe316afb3099b399bf8f469ee9bec2ba53d6c.bin",
-      "bytes": 68917,
-      "decodedBytes": 162353,
-      "sha256": "255ec0678a7f49902706638f9d3fe316afb3099b399bf8f469ee9bec2ba53d6c"
+      "file": "ef2acc0dcab614a7e6375988ad437749f13c0c36b9233877878ea282dcd59057.bin",
+      "bytes": 62885,
+      "decodedBytes": 146860,
+      "sha256": "ef2acc0dcab614a7e6375988ad437749f13c0c36b9233877878ea282dcd59057"
     },
     {
       "owner": "Republic of Madagascar",
       "width": 925,
       "height": 861,
-      "file": "7ca400c43c7fbf79f858d6a7fd0194901961ec73b02ee30569e39da2dfff82a4.bin",
-      "bytes": 21843,
-      "decodedBytes": 51569,
-      "sha256": "7ca400c43c7fbf79f858d6a7fd0194901961ec73b02ee30569e39da2dfff82a4"
+      "file": "6b7d078500a439770383ea148f46851330f66730948a3007cd2a638034b247ba.bin",
+      "bytes": 15808,
+      "decodedBytes": 36083,
+      "sha256": "6b7d078500a439770383ea148f46851330f66730948a3007cd2a638034b247ba"
     },
     {
       "owner": "Republic of Malawi",
       "width": 925,
       "height": 861,
-      "file": "dd5fc0912a0e2cde74b3747ff184b3acaff541e28976aba17c5462a693ab40c3.bin",
-      "bytes": 45796,
-      "decodedBytes": 106911,
-      "sha256": "dd5fc0912a0e2cde74b3747ff184b3acaff541e28976aba17c5462a693ab40c3"
+      "file": "978df5e0aee76188d13fe29cdd5b81b3b17bfbcd66154049372a585211631b5c.bin",
+      "bytes": 39748,
+      "decodedBytes": 91422,
+      "sha256": "978df5e0aee76188d13fe29cdd5b81b3b17bfbcd66154049372a585211631b5c"
     },
     {
       "owner": "Republic of Maldives",
       "width": 925,
       "height": 861,
-      "file": "7e76f30b551df8601b379ec38d8160a0ec0c6171a041b0366bc677569d7e6324.bin",
-      "bytes": 13653,
-      "decodedBytes": 33367,
-      "sha256": "7e76f30b551df8601b379ec38d8160a0ec0c6171a041b0366bc677569d7e6324"
+      "file": "a71c13b800dfd8e68f127ca777373fe06deb17fb8663bcfa0a6adf556ae1ee8c.bin",
+      "bytes": 9518,
+      "decodedBytes": 23460,
+      "sha256": "a71c13b800dfd8e68f127ca777373fe06deb17fb8663bcfa0a6adf556ae1ee8c"
     },
     {
       "owner": "Republic of Mali",
       "width": 925,
       "height": 861,
-      "file": "dc0d3d2f1259f0aa2022c14902c5b5f302498b2898bb3816c55bf7a07db80572.bin",
-      "bytes": 53538,
-      "decodedBytes": 126822,
-      "sha256": "dc0d3d2f1259f0aa2022c14902c5b5f302498b2898bb3816c55bf7a07db80572"
+      "file": "548e92d9492dbd2f13fe0d8f212cb8fea797a16de444178d2ee37dafcbde24cb.bin",
+      "bytes": 47856,
+      "decodedBytes": 111330,
+      "sha256": "548e92d9492dbd2f13fe0d8f212cb8fea797a16de444178d2ee37dafcbde24cb"
     },
     {
       "owner": "Republic of Malta",
       "width": 925,
       "height": 861,
-      "file": "b7b644aa89935a11245502359da21086a2b37491d6c6335216eb90dd811e0e0a.bin",
-      "bytes": 7325,
-      "decodedBytes": 18858,
-      "sha256": "b7b644aa89935a11245502359da21086a2b37491d6c6335216eb90dd811e0e0a"
+      "file": "9bf82b3e58135d6e157a8886dc999b4c1f599988170efca6f8fe1ff21a29d887.bin",
+      "bytes": 1659,
+      "decodedBytes": 3367,
+      "sha256": "9bf82b3e58135d6e157a8886dc999b4c1f599988170efca6f8fe1ff21a29d887"
     },
     {
       "owner": "Republic of Mauritius",
       "width": 925,
       "height": 861,
-      "file": "40d17cdb00240ca254f73b2ad5a529aa8a5503c1a7dfe41aaa33f2aba9fd6a80.bin",
-      "bytes": 11329,
-      "decodedBytes": 27948,
-      "sha256": "40d17cdb00240ca254f73b2ad5a529aa8a5503c1a7dfe41aaa33f2aba9fd6a80"
+      "file": "5b03c010d3a26c82b32a132704f371dc20dbc5dfc9e194bc873bedad4464e0a7.bin",
+      "bytes": 5437,
+      "decodedBytes": 12441,
+      "sha256": "5b03c010d3a26c82b32a132704f371dc20dbc5dfc9e194bc873bedad4464e0a7"
     },
     {
       "owner": "Republic of Moldova",
       "width": 925,
       "height": 861,
-      "file": "0edd7b1b4668b22b8f42ecdff205573c57032aa3c33f2bc8e80580cf3959d281.bin",
-      "bytes": 90932,
-      "decodedBytes": 217237,
-      "sha256": "0edd7b1b4668b22b8f42ecdff205573c57032aa3c33f2bc8e80580cf3959d281"
+      "file": "abfbbddd6ce13b2c511611e759e6d16fcedab66116a105f6eb1651dfc02acc72.bin",
+      "bytes": 85018,
+      "decodedBytes": 201748,
+      "sha256": "abfbbddd6ce13b2c511611e759e6d16fcedab66116a105f6eb1651dfc02acc72"
     },
     {
       "owner": "Republic of Mozambique",
       "width": 925,
       "height": 861,
-      "file": "8a2842d4b7000f479cd682e44b194361c95e4fb2f4f0ae91e67157fc6818b32d.bin",
-      "bytes": 29965,
-      "decodedBytes": 70943,
-      "sha256": "8a2842d4b7000f479cd682e44b194361c95e4fb2f4f0ae91e67157fc6818b32d"
+      "file": "19c80d926790d765bd69d5fde028a05f4a0a14423d57d1edd11fb155f5aece61.bin",
+      "bytes": 24261,
+      "decodedBytes": 55450,
+      "sha256": "19c80d926790d765bd69d5fde028a05f4a0a14423d57d1edd11fb155f5aece61"
     },
     {
       "owner": "Republic of Namibia",
       "width": 925,
       "height": 861,
-      "file": "9e95efa23728f3f40946700fe37074273b143a4c1c0bb75972854ac283ade988.bin",
-      "bytes": 31161,
-      "decodedBytes": 74533,
-      "sha256": "9e95efa23728f3f40946700fe37074273b143a4c1c0bb75972854ac283ade988"
+      "file": "93b4533081169543f8c28fad10f6ed1de82a44c28ffeef451a6eb20728eff54e.bin",
+      "bytes": 25429,
+      "decodedBytes": 59044,
+      "sha256": "93b4533081169543f8c28fad10f6ed1de82a44c28ffeef451a6eb20728eff54e"
     },
     {
       "owner": "Republic of Nauru",
       "width": 925,
       "height": 861,
-      "file": "dff3e8877bc5e92e622fb02aef483380707a60fda9834aeee9afa4533faa658c.bin",
-      "bytes": 8025,
-      "decodedBytes": 20372,
-      "sha256": "dff3e8877bc5e92e622fb02aef483380707a60fda9834aeee9afa4533faa658c"
+      "file": "15432e9160a49602739ce96e3e9657220d30b9a75bc4535b3a9ea175e75320cf.bin",
+      "bytes": 2307,
+      "decodedBytes": 4880,
+      "sha256": "15432e9160a49602739ce96e3e9657220d30b9a75bc4535b3a9ea175e75320cf"
     },
     {
       "owner": "Republic of Nicaragua",
       "width": 925,
       "height": 861,
-      "file": "7bc95d7bfe30a744725fc14bec9b16bc8703df5c9b0f437db2df244eb7cee26a.bin",
-      "bytes": 29009,
-      "decodedBytes": 69063,
-      "sha256": "7bc95d7bfe30a744725fc14bec9b16bc8703df5c9b0f437db2df244eb7cee26a"
+      "file": "0850f40ea7f9d7466c688f39c689b3f7c89bc10029181f3232947f9412b55f84.bin",
+      "bytes": 23367,
+      "decodedBytes": 53572,
+      "sha256": "0850f40ea7f9d7466c688f39c689b3f7c89bc10029181f3232947f9412b55f84"
     },
     {
       "owner": "Republic of Niger",
       "width": 925,
       "height": 861,
-      "file": "ab25668020a00160831b91bef237f133cbb954a9086e5031df273d0bef104812.bin",
-      "bytes": 52785,
-      "decodedBytes": 124960,
-      "sha256": "ab25668020a00160831b91bef237f133cbb954a9086e5031df273d0bef104812"
+      "file": "804d02e4e1bae74c9e46ea19c09a6549a464fcf93f97dba00b03147d7390768a.bin",
+      "bytes": 47004,
+      "decodedBytes": 109468,
+      "sha256": "804d02e4e1bae74c9e46ea19c09a6549a464fcf93f97dba00b03147d7390768a"
     },
     {
       "owner": "Republic of Palau",
       "width": 925,
       "height": 861,
-      "file": "06608f4577e982108324adafd1aa2f5f89c786bb85d2f4e8123469cc832bfe3f.bin",
-      "bytes": 9800,
-      "decodedBytes": 24782,
-      "sha256": "06608f4577e982108324adafd1aa2f5f89c786bb85d2f4e8123469cc832bfe3f"
+      "file": "bf4269f7ed6ccc84b7b0e39dde73bfd0473413b31836bc3f38f4685f15eb9efb.bin",
+      "bytes": 3983,
+      "decodedBytes": 9292,
+      "sha256": "bf4269f7ed6ccc84b7b0e39dde73bfd0473413b31836bc3f38f4685f15eb9efb"
     },
     {
       "owner": "Republic of Panama",
       "width": 925,
       "height": 861,
-      "file": "2de6b2507d56ca7891683a3b921e0a0d5424b20db6a6e2816d2b568948c76ffc.bin",
-      "bytes": 38307,
-      "decodedBytes": 90555,
-      "sha256": "2de6b2507d56ca7891683a3b921e0a0d5424b20db6a6e2816d2b568948c76ffc"
+      "file": "02cf4e0ee2e57a0fdff792fa26ed83415713feb4e2cd3f2ff96df2f40d441b2c.bin",
+      "bytes": 32410,
+      "decodedBytes": 75067,
+      "sha256": "02cf4e0ee2e57a0fdff792fa26ed83415713feb4e2cd3f2ff96df2f40d441b2c"
     },
     {
       "owner": "Republic of Paraguay",
       "width": 925,
       "height": 861,
-      "file": "b470c4c75443549c08ed01e0a2b970d29dce62079d35872b998dc1406f80c276.bin",
-      "bytes": 43475,
-      "decodedBytes": 102759,
-      "sha256": "b470c4c75443549c08ed01e0a2b970d29dce62079d35872b998dc1406f80c276"
+      "file": "f5a287abb5eaf8a3ba902f0471f3e2a4d2b63cf43f31386ece5fd3aec5134156.bin",
+      "bytes": 37457,
+      "decodedBytes": 87270,
+      "sha256": "f5a287abb5eaf8a3ba902f0471f3e2a4d2b63cf43f31386ece5fd3aec5134156"
     },
     {
       "owner": "Republic of Peru",
       "width": 925,
       "height": 861,
-      "file": "b1c3bb8498eac640ecb7cc85c2c199c253a8bb797fe2776d9db7e91546576f73.bin",
-      "bytes": 28054,
-      "decodedBytes": 65823,
-      "sha256": "b1c3bb8498eac640ecb7cc85c2c199c253a8bb797fe2776d9db7e91546576f73"
+      "file": "addc69c840878d994f7afbd41a8ad836299cd114c274d629df254ea87673bdae.bin",
+      "bytes": 22417,
+      "decodedBytes": 50330,
+      "sha256": "addc69c840878d994f7afbd41a8ad836299cd114c274d629df254ea87673bdae"
     },
     {
       "owner": "Republic of Poland",
       "width": 925,
       "height": 861,
-      "file": "64f79a7327692820a0623447359e7a9b8ca3a2420f8bfbfeff799ef5c6ff0193.bin",
-      "bytes": 159957,
-      "decodedBytes": 404185,
-      "sha256": "64f79a7327692820a0623447359e7a9b8ca3a2420f8bfbfeff799ef5c6ff0193"
+      "file": "3f83d5993d8390d3989a62fffa52505378d93a14797381660cd31977976c28b7.bin",
+      "bytes": 154202,
+      "decodedBytes": 388694,
+      "sha256": "3f83d5993d8390d3989a62fffa52505378d93a14797381660cd31977976c28b7"
     },
     {
       "owner": "Republic of Rwanda",
       "width": 925,
       "height": 861,
-      "file": "96da119d5519772c01cd968165f0acd0e9aff3d46155c4dafae80ba714090fe3.bin",
-      "bytes": 26103,
-      "decodedBytes": 63128,
-      "sha256": "96da119d5519772c01cd968165f0acd0e9aff3d46155c4dafae80ba714090fe3"
+      "file": "71a7628d28e6437b2fcb03cd7834e713854ad7c34eaa1d107ec1a4f6ff6900fd.bin",
+      "bytes": 20259,
+      "decodedBytes": 47636,
+      "sha256": "71a7628d28e6437b2fcb03cd7834e713854ad7c34eaa1d107ec1a4f6ff6900fd"
     },
     {
       "owner": "Republic of San Marino",
       "width": 925,
       "height": 861,
-      "file": "903649b4acd83de67ab8c487957599fa42a239f0c3485536948f2067995da1b5.bin",
-      "bytes": 18395,
-      "decodedBytes": 43907,
-      "sha256": "903649b4acd83de67ab8c487957599fa42a239f0c3485536948f2067995da1b5"
+      "file": "85da6a6d24fee271becd07cec2688b816b3ec5cbc1c2350a31c7c672f669058f.bin",
+      "bytes": 12365,
+      "decodedBytes": 28418,
+      "sha256": "85da6a6d24fee271becd07cec2688b816b3ec5cbc1c2350a31c7c672f669058f"
     },
     {
       "owner": "Republic of Senegal",
       "width": 925,
       "height": 861,
-      "file": "0a4250bea8a84afd314ac5fff2dbd84f5d4862a8adb6ed9e07097319b7430e32.bin",
-      "bytes": 31347,
-      "decodedBytes": 74352,
-      "sha256": "0a4250bea8a84afd314ac5fff2dbd84f5d4862a8adb6ed9e07097319b7430e32"
+      "file": "868d3cab804aef9cae0d1be53a5af29abe2699f0111a1d129bad8588d1d3ff4b.bin",
+      "bytes": 25642,
+      "decodedBytes": 58860,
+      "sha256": "868d3cab804aef9cae0d1be53a5af29abe2699f0111a1d129bad8588d1d3ff4b"
     },
     {
       "owner": "Republic of Serbia",
       "width": 925,
       "height": 861,
-      "file": "0670cb146ba7c85a207d29652fcfc120970eb3daaf95371cf56466a74eac7949.bin",
-      "bytes": 129846,
-      "decodedBytes": 318284,
-      "sha256": "0670cb146ba7c85a207d29652fcfc120970eb3daaf95371cf56466a74eac7949"
+      "file": "f72ee7a2824915842f1926f37f13d794e87d2543cc910f70c10f3306442693a5.bin",
+      "bytes": 124064,
+      "decodedBytes": 302793,
+      "sha256": "f72ee7a2824915842f1926f37f13d794e87d2543cc910f70c10f3306442693a5"
     },
     {
       "owner": "Republic of Seychelles",
       "width": 925,
       "height": 861,
-      "file": "1df2bbdf6cdbe3cdf7d456e9667916680e31e69a67fe6e91e6264577aeb6c26a.bin",
-      "bytes": 7081,
-      "decodedBytes": 18400,
-      "sha256": "1df2bbdf6cdbe3cdf7d456e9667916680e31e69a67fe6e91e6264577aeb6c26a"
+      "file": "1f5db79d019d9d9019791975a4525f995747999e622570c9dbf0154c346f2ea3.bin",
+      "bytes": 1462,
+      "decodedBytes": 3008,
+      "sha256": "1f5db79d019d9d9019791975a4525f995747999e622570c9dbf0154c346f2ea3"
     },
     {
       "owner": "Republic of Sierra Leone",
       "width": 925,
       "height": 861,
-      "file": "0766f158c62af61e2b1ff1b510e1bf9d2e7e0b1fbd0916a6b81bcdf1c2383aa5.bin",
-      "bytes": 30172,
-      "decodedBytes": 71313,
-      "sha256": "0766f158c62af61e2b1ff1b510e1bf9d2e7e0b1fbd0916a6b81bcdf1c2383aa5"
+      "file": "b1f95d04d39fd3f523d30cb3cc13baa93c5ad560372f16de798482523291f4c7.bin",
+      "bytes": 24510,
+      "decodedBytes": 55823,
+      "sha256": "b1f95d04d39fd3f523d30cb3cc13baa93c5ad560372f16de798482523291f4c7"
     },
     {
       "owner": "Republic of Singapore",
       "width": 925,
       "height": 861,
-      "file": "1a1bfb45acdea2d7a2c9c0c22912e3786c085f1652508ba7724d9e44227522eb.bin",
-      "bytes": 17305,
-      "decodedBytes": 40921,
-      "sha256": "1a1bfb45acdea2d7a2c9c0c22912e3786c085f1652508ba7724d9e44227522eb"
+      "file": "75412d451915411012e307d2f17a6b85a33dedbf90b288e9db8c0f66f1d91c95.bin",
+      "bytes": 11297,
+      "decodedBytes": 25432,
+      "sha256": "75412d451915411012e307d2f17a6b85a33dedbf90b288e9db8c0f66f1d91c95"
     },
     {
       "owner": "Republic of Slovenia",
       "width": 925,
       "height": 861,
-      "file": "b0e08113f46bf4bbcb349b8fe6e7c3a707c56dc9b6fe95a36c5770830f42d0cd.bin",
-      "bytes": 98955,
-      "decodedBytes": 236528,
-      "sha256": "b0e08113f46bf4bbcb349b8fe6e7c3a707c56dc9b6fe95a36c5770830f42d0cd"
+      "file": "a3b5bbebb9f22ef210488b1ef9440194365e01c9de2dd240cc2afb740e34e0a5.bin",
+      "bytes": 92917,
+      "decodedBytes": 221038,
+      "sha256": "a3b5bbebb9f22ef210488b1ef9440194365e01c9de2dd240cc2afb740e34e0a5"
     },
     {
       "owner": "Republic of Somaliland",
       "width": 925,
       "height": 861,
-      "file": "8c5029c6798845d52f6143e1cc34e3f316b7459060d1b9ad8dca9c0c2ecc21ff.bin",
-      "bytes": 42152,
-      "decodedBytes": 98667,
-      "sha256": "8c5029c6798845d52f6143e1cc34e3f316b7459060d1b9ad8dca9c0c2ecc21ff"
+      "file": "62494b43d17972cedce5a89b8289ae11505b03a44aede8f8331109bb9b88f83a.bin",
+      "bytes": 36145,
+      "decodedBytes": 83175,
+      "sha256": "62494b43d17972cedce5a89b8289ae11505b03a44aede8f8331109bb9b88f83a"
     },
     {
       "owner": "Republic of South Africa",
       "width": 925,
       "height": 861,
-      "file": "b4a8ff05a49658953690d140f2086fe4984d2895711967bf47c54ecabb9992b1.bin",
-      "bytes": 37024,
-      "decodedBytes": 87207,
-      "sha256": "b4a8ff05a49658953690d140f2086fe4984d2895711967bf47c54ecabb9992b1"
+      "file": "d9b9809d5cb3bed3d7e0fc3082abb12fbce3c9fdd04ca5923b6718f8ea24822c.bin",
+      "bytes": 31131,
+      "decodedBytes": 71698,
+      "sha256": "d9b9809d5cb3bed3d7e0fc3082abb12fbce3c9fdd04ca5923b6718f8ea24822c"
     },
     {
       "owner": "Republic of South Ossetia",
       "width": 925,
       "height": 861,
-      "file": "7508eedaec9e93636bc309862f954647cf66da44ad0230f8f656f428d23fac59.bin",
-      "bytes": 31861,
-      "decodedBytes": 75174,
-      "sha256": "7508eedaec9e93636bc309862f954647cf66da44ad0230f8f656f428d23fac59"
+      "file": "f037700195cf546754565c49958546a7d10a41b42175436e673e3d37b5668261.bin",
+      "bytes": 26161,
+      "decodedBytes": 59685,
+      "sha256": "f037700195cf546754565c49958546a7d10a41b42175436e673e3d37b5668261"
     },
     {
       "owner": "Republic of South Sudan",
       "width": 925,
       "height": 861,
-      "file": "b35c391b64dec977f95b53783d225ea61e7cb2f08c21f4f1c09b4251bfec551e.bin",
-      "bytes": 56599,
-      "decodedBytes": 133921,
-      "sha256": "b35c391b64dec977f95b53783d225ea61e7cb2f08c21f4f1c09b4251bfec551e"
+      "file": "b5aa6cdc5122aa496158fc2541c1587631eb5ff34fcbd8935e92891eda039af4.bin",
+      "bytes": 50887,
+      "decodedBytes": 118426,
+      "sha256": "b5aa6cdc5122aa496158fc2541c1587631eb5ff34fcbd8935e92891eda039af4"
     },
     {
       "owner": "Republic of Suriname",
       "width": 925,
       "height": 861,
-      "file": "3aae8d486dd5df84b4e97eb194f5aea8f9e8cd289ef97d464a362af0967d929e.bin",
-      "bytes": 27108,
-      "decodedBytes": 64834,
-      "sha256": "3aae8d486dd5df84b4e97eb194f5aea8f9e8cd289ef97d464a362af0967d929e"
+      "file": "c26fc11e3e83926fdd8ecffd647a17e7c697318e71bafa11a05e7ebbc4e1695c.bin",
+      "bytes": 21363,
+      "decodedBytes": 49346,
+      "sha256": "c26fc11e3e83926fdd8ecffd647a17e7c697318e71bafa11a05e7ebbc4e1695c"
     },
     {
       "owner": "Republic of Tajikistan",
       "width": 925,
       "height": 861,
-      "file": "38a063e33830c78ce517b49e550ce35231ef76e4627297f55b4782e733a3c571.bin",
-      "bytes": 65439,
-      "decodedBytes": 155304,
-      "sha256": "38a063e33830c78ce517b49e550ce35231ef76e4627297f55b4782e733a3c571"
+      "file": "8485ce33e6f104a26c19e7dc841cd2c3548e90d68773f63128e447f74b537e2f.bin",
+      "bytes": 63225,
+      "decodedBytes": 148891,
+      "sha256": "8485ce33e6f104a26c19e7dc841cd2c3548e90d68773f63128e447f74b537e2f"
     },
     {
       "owner": "Republic of The Gambia",
       "width": 925,
       "height": 861,
-      "file": "9df5b8adb6f5ad12ce81c0d066a418b5c0ee15f30fb9eccc55c5939f207ee494.bin",
-      "bytes": 27380,
-      "decodedBytes": 64357,
-      "sha256": "9df5b8adb6f5ad12ce81c0d066a418b5c0ee15f30fb9eccc55c5939f207ee494"
+      "file": "d1dcd6b2a68ec6062ef6a8ece7afb3e344479e4719ba641c5e80a2774b89f262.bin",
+      "bytes": 21662,
+      "decodedBytes": 48866,
+      "sha256": "d1dcd6b2a68ec6062ef6a8ece7afb3e344479e4719ba641c5e80a2774b89f262"
     },
     {
       "owner": "Republic of Trinidad and Tobago",
       "width": 925,
       "height": 861,
-      "file": "b8812059ee4044926e81255ec0a4c7e75e69dd5e0f248e965d84962ad44c3dc9.bin",
-      "bytes": 14533,
-      "decodedBytes": 34267,
-      "sha256": "b8812059ee4044926e81255ec0a4c7e75e69dd5e0f248e965d84962ad44c3dc9"
+      "file": "739718cb0b0e7477ae7bbb001ea18826dc6765f5eea856a64468ccff8cf3dba2.bin",
+      "bytes": 8556,
+      "decodedBytes": 18763,
+      "sha256": "739718cb0b0e7477ae7bbb001ea18826dc6765f5eea856a64468ccff8cf3dba2"
     },
     {
       "owner": "Republic of Tunisia",
       "width": 925,
       "height": 861,
-      "file": "b23271677cf8fec1e70517f36cd29f37e8e21823643ebcea5727e6ce5d1fcda8.bin",
-      "bytes": 68520,
-      "decodedBytes": 165736,
-      "sha256": "b23271677cf8fec1e70517f36cd29f37e8e21823643ebcea5727e6ce5d1fcda8"
+      "file": "10621e6c3d1f9c8cec8f0844860dd456ae5fc9091bdc8590c5852b20f5e8ec70.bin",
+      "bytes": 62581,
+      "decodedBytes": 150243,
+      "sha256": "10621e6c3d1f9c8cec8f0844860dd456ae5fc9091bdc8590c5852b20f5e8ec70"
     },
     {
       "owner": "Republic of Turkey",
       "width": 925,
       "height": 861,
-      "file": "dca152c4c0e972edb9be015ec670bcbb176ef3d827c12f1cc2221bfedd3cc1f2.bin",
-      "bytes": 92692,
-      "decodedBytes": 225541,
-      "sha256": "dca152c4c0e972edb9be015ec670bcbb176ef3d827c12f1cc2221bfedd3cc1f2"
+      "file": "ac2a63bbe0881a9ac4f42e522c0b94ed9359ef7fb7b057e2ec496ba2f9186463.bin",
+      "bytes": 86720,
+      "decodedBytes": 210048,
+      "sha256": "ac2a63bbe0881a9ac4f42e522c0b94ed9359ef7fb7b057e2ec496ba2f9186463"
     },
     {
       "owner": "Republic of Uganda",
       "width": 925,
       "height": 861,
-      "file": "286668e76e3c0c8a2683144abddf4265fd25c9b1bfa3f0f91341489432fc5a68.bin",
-      "bytes": 52357,
-      "decodedBytes": 124041,
-      "sha256": "286668e76e3c0c8a2683144abddf4265fd25c9b1bfa3f0f91341489432fc5a68"
+      "file": "4cf2c5fd0c8c6529e948303c5f7f95afa6b77aa116564062a3c95103789784a0.bin",
+      "bytes": 46471,
+      "decodedBytes": 108549,
+      "sha256": "4cf2c5fd0c8c6529e948303c5f7f95afa6b77aa116564062a3c95103789784a0"
     },
     {
       "owner": "Republic of Uzbekistan",
       "width": 925,
       "height": 861,
-      "file": "b1b83fe9f6ea378b4b54801aa343852ec0816bc57db85c165f8ca0e5dacbdc85.bin",
-      "bytes": 57439,
-      "decodedBytes": 136711,
-      "sha256": "b1b83fe9f6ea378b4b54801aa343852ec0816bc57db85c165f8ca0e5dacbdc85"
+      "file": "31465612f1ededdef6afa6b33736f9e06b77d1d4a094fcc76063eb9a1ee60378.bin",
+      "bytes": 54131,
+      "decodedBytes": 126948,
+      "sha256": "31465612f1ededdef6afa6b33736f9e06b77d1d4a094fcc76063eb9a1ee60378"
     },
     {
       "owner": "Republic of Vanuatu",
       "width": 925,
       "height": 861,
-      "file": "5d9a802a05a4d9f8e8c1731e436cb35bb633a4c954dae4ad19130635bbb50012.bin",
-      "bytes": 9368,
-      "decodedBytes": 23461,
-      "sha256": "5d9a802a05a4d9f8e8c1731e436cb35bb633a4c954dae4ad19130635bbb50012"
+      "file": "a55b80c055816bb23f98a8c1ddba7c128f6efbf2c7460e2b084b91d5f7438290.bin",
+      "bytes": 3577,
+      "decodedBytes": 7971,
+      "sha256": "a55b80c055816bb23f98a8c1ddba7c128f6efbf2c7460e2b084b91d5f7438290"
     },
     {
       "owner": "Republic of Yemen",
       "width": 925,
       "height": 861,
-      "file": "f77e06e5c32c13e1b77f30b8c6606cee91c1791f1070b118995458160ed564e3.bin",
-      "bytes": 41785,
-      "decodedBytes": 98627,
-      "sha256": "f77e06e5c32c13e1b77f30b8c6606cee91c1791f1070b118995458160ed564e3"
+      "file": "21aa4c1d7833aa72311f72aaeedf55854e117d2d1cc07a7c1e7d2255b80de7d8.bin",
+      "bytes": 35790,
+      "decodedBytes": 83134,
+      "sha256": "21aa4c1d7833aa72311f72aaeedf55854e117d2d1cc07a7c1e7d2255b80de7d8"
     },
     {
       "owner": "Republic of Zambia",
       "width": 925,
       "height": 861,
-      "file": "7a3b2e14b6341b73f35a17ff02d5ab0da280b54c1161126331f2933295cd99fc.bin",
-      "bytes": 49909,
-      "decodedBytes": 117671,
-      "sha256": "7a3b2e14b6341b73f35a17ff02d5ab0da280b54c1161126331f2933295cd99fc"
+      "file": "6becc172eb710d27ede60d28e3daf31a3564b41bb588262a7c84606cb86614f6.bin",
+      "bytes": 43891,
+      "decodedBytes": 102178,
+      "sha256": "6becc172eb710d27ede60d28e3daf31a3564b41bb588262a7c84606cb86614f6"
     },
     {
       "owner": "Republic of Zimbabwe",
       "width": 925,
       "height": 861,
-      "file": "d76529249f4acb89e0466ca87b87a44b7aa538a8b70abeb4b51b7a9fdd2aeaec.bin",
-      "bytes": 46009,
-      "decodedBytes": 107490,
-      "sha256": "d76529249f4acb89e0466ca87b87a44b7aa538a8b70abeb4b51b7a9fdd2aeaec"
+      "file": "189b0f09eef8e1ff5bde9b0785c7dee4a06135f6ee1da8f9aad64fd00da35507.bin",
+      "bytes": 39968,
+      "decodedBytes": 91998,
+      "sha256": "189b0f09eef8e1ff5bde9b0785c7dee4a06135f6ee1da8f9aad64fd00da35507"
     },
     {
       "owner": "Republic of the Congo",
       "width": 925,
       "height": 861,
-      "file": "e887f73155446e3383f9aba46f89e6c9a7695b855a01b12fd3644eecf9d1e230.bin",
-      "bytes": 44264,
-      "decodedBytes": 103835,
-      "sha256": "e887f73155446e3383f9aba46f89e6c9a7695b855a01b12fd3644eecf9d1e230"
+      "file": "f3d9b726ec14ec66c35f2e37a192f8dcec84fbbfefe6c6f5e7375ff57b613cbf.bin",
+      "bytes": 38211,
+      "decodedBytes": 88348,
+      "sha256": "f3d9b726ec14ec66c35f2e37a192f8dcec84fbbfefe6c6f5e7375ff57b613cbf"
     },
     {
       "owner": "Republic of the Marshall Islands",
       "width": 925,
       "height": 861,
-      "file": "7b7a5884478c94971a482a0e82c94f099bb737468dd71f07b02b06e92662bc3c.bin",
-      "bytes": 6690,
-      "decodedBytes": 17524,
-      "sha256": "7b7a5884478c94971a482a0e82c94f099bb737468dd71f07b02b06e92662bc3c"
+      "file": "fcd37b5c16b9ae4bb5fa9f9187d0ded8751eca08ff98d0ab97ea9b1d9a06f29a.bin",
+      "bytes": 1074,
+      "decodedBytes": 2031,
+      "sha256": "fcd37b5c16b9ae4bb5fa9f9187d0ded8751eca08ff98d0ab97ea9b1d9a06f29a"
     },
     {
       "owner": "Republic of the Philippines",
       "width": 925,
       "height": 861,
-      "file": "4aa5a8f158e9675fddca7c2f1328e874385bb55d18248fec4e4800c826f023a6.bin",
-      "bytes": 25635,
-      "decodedBytes": 62727,
-      "sha256": "4aa5a8f158e9675fddca7c2f1328e874385bb55d18248fec4e4800c826f023a6"
+      "file": "17918ed5fe1f08e6e6c2280cdeb0aa801b55be2fbe235e1353557d39dc6eb5ee.bin",
+      "bytes": 19757,
+      "decodedBytes": 47235,
+      "sha256": "17918ed5fe1f08e6e6c2280cdeb0aa801b55be2fbe235e1353557d39dc6eb5ee"
     },
     {
       "owner": "Republic of the Sudan",
       "width": 925,
       "height": 861,
-      "file": "bcb8019b5c637cb91ff0dde43e67aa5f724b576f10ae3f38b1d0ed17d185cd57.bin",
-      "bytes": 45403,
-      "decodedBytes": 108180,
-      "sha256": "bcb8019b5c637cb91ff0dde43e67aa5f724b576f10ae3f38b1d0ed17d185cd57"
+      "file": "bd747ff49ec156e96723ce45ddf26d171656317eb621361eaff6c7307478a58d.bin",
+      "bytes": 39324,
+      "decodedBytes": 92689,
+      "sha256": "bd747ff49ec156e96723ce45ddf26d171656317eb621361eaff6c7307478a58d"
     },
     {
       "owner": "Republic of the Union of Myanmar",
       "width": 925,
       "height": 861,
-      "file": "d6ec1557eac6e712bbf0a1733458c89386f04ef45905d31fd0b815de0c1d7bd0.bin",
-      "bytes": 70694,
-      "decodedBytes": 167939,
-      "sha256": "d6ec1557eac6e712bbf0a1733458c89386f04ef45905d31fd0b815de0c1d7bd0"
+      "file": "431280cf2aeccc33a0e39084508b21d0706a3c00b72dd8f69e010522a1bf6ac7.bin",
+      "bytes": 69100,
+      "decodedBytes": 163294,
+      "sha256": "431280cf2aeccc33a0e39084508b21d0706a3c00b72dd8f69e010522a1bf6ac7"
     },
     {
       "owner": "Romania",
       "width": 925,
       "height": 861,
-      "file": "f380e6151c2d35e118286cc31b84cac35796cdddfade800c492446993aa43bc1.bin",
-      "bytes": 132198,
-      "decodedBytes": 326539,
-      "sha256": "f380e6151c2d35e118286cc31b84cac35796cdddfade800c492446993aa43bc1"
+      "file": "ca163ee01ca00da4b68b965bdddb80ffa03ea4d0e107a9cf3fa1d8df199e7669.bin",
+      "bytes": 126538,
+      "decodedBytes": 311050,
+      "sha256": "ca163ee01ca00da4b68b965bdddb80ffa03ea4d0e107a9cf3fa1d8df199e7669"
     },
     {
       "owner": "Russian Federation",
       "width": 925,
       "height": 861,
-      "file": "1b81ff706469d96736d6e0429b58586d55cdd962a11d8028df0b4ee5883fdd03.bin",
-      "bytes": 105226,
-      "decodedBytes": 257655,
-      "sha256": "1b81ff706469d96736d6e0429b58586d55cdd962a11d8028df0b4ee5883fdd03"
+      "file": "c2fd10e4aabf44ecd521e464ae072b177827df4f76ed2cbeb4e3169ae6c993b0.bin",
+      "bytes": 99500,
+      "decodedBytes": 242161,
+      "sha256": "c2fd10e4aabf44ecd521e464ae072b177827df4f76ed2cbeb4e3169ae6c993b0"
     },
     {
       "owner": "Sahrawi Arab Democratic Republic",
       "width": 925,
       "height": 861,
-      "file": "625aefcefe345289301e55bb3bde87354ec2e880e930b7fa9441f1779cd4f064.bin",
-      "bytes": 31033,
-      "decodedBytes": 73208,
-      "sha256": "625aefcefe345289301e55bb3bde87354ec2e880e930b7fa9441f1779cd4f064"
+      "file": "c0413a2da4a8399fddad3360cfdc78c1c1d4f89a967a70f8f4dd1000c486c7c7.bin",
+      "bytes": 25342,
+      "decodedBytes": 57719,
+      "sha256": "c0413a2da4a8399fddad3360cfdc78c1c1d4f89a967a70f8f4dd1000c486c7c7"
     },
     {
       "owner": "Saint Kitts and Nevis",
       "width": 925,
       "height": 861,
-      "file": "56b36e4c3fa8c6bf253fc257dcad6b3793d4cbd1fc23b91f54f4ea8472e74268.bin",
-      "bytes": 8336,
-      "decodedBytes": 21047,
-      "sha256": "56b36e4c3fa8c6bf253fc257dcad6b3793d4cbd1fc23b91f54f4ea8472e74268"
+      "file": "3ec095f966acfe70bb3db97653534ee83eb1efac490b7b14e866a8d19badb3cc.bin",
+      "bytes": 2605,
+      "decodedBytes": 5539,
+      "sha256": "3ec095f966acfe70bb3db97653534ee83eb1efac490b7b14e866a8d19badb3cc"
     },
     {
       "owner": "Saint Lucia",
       "width": 925,
       "height": 861,
-      "file": "436ae039250e17c62ffddc3d579b7a4f5797e12fcabdcd7d4dd06559e34f6f57.bin",
-      "bytes": 8843,
-      "decodedBytes": 22092,
-      "sha256": "436ae039250e17c62ffddc3d579b7a4f5797e12fcabdcd7d4dd06559e34f6f57"
+      "file": "ffbe73a8f5b2e6b7a9e36b1b0f5281a3a0a8a8940cecec1b9894c747d3d0e6c9.bin",
+      "bytes": 3063,
+      "decodedBytes": 6582,
+      "sha256": "ffbe73a8f5b2e6b7a9e36b1b0f5281a3a0a8a8940cecec1b9894c747d3d0e6c9"
     },
     {
       "owner": "Saint Vincent and the Grenadines",
       "width": 925,
       "height": 861,
-      "file": "6555807b7d75e5619314b4c58a59c88c90cbecaf5151a9e5e46183e43d5c36e5.bin",
-      "bytes": 8626,
-      "decodedBytes": 21635,
-      "sha256": "6555807b7d75e5619314b4c58a59c88c90cbecaf5151a9e5e46183e43d5c36e5"
+      "file": "010b3f1c12c02c26f471d671f906451fcc1f200ea66585fc7cc0c54c1215c350.bin",
+      "bytes": 2874,
+      "decodedBytes": 6127,
+      "sha256": "010b3f1c12c02c26f471d671f906451fcc1f200ea66585fc7cc0c54c1215c350"
     },
     {
       "owner": "Slovak Republic",
       "width": 925,
       "height": 861,
-      "file": "e6d11eda7909963ba7af13dc6f1907a93e1c5d3d1f2ffed9b5fe47ae1628b2a8.bin",
-      "bytes": 150430,
-      "decodedBytes": 371247,
-      "sha256": "e6d11eda7909963ba7af13dc6f1907a93e1c5d3d1f2ffed9b5fe47ae1628b2a8"
+      "file": "e395f81b828bd993851ae0b24bca7f6f441656d2abdb4a763f198d2ce690bf4f.bin",
+      "bytes": 144393,
+      "decodedBytes": 355759,
+      "sha256": "e395f81b828bd993851ae0b24bca7f6f441656d2abdb4a763f198d2ce690bf4f"
     },
     {
       "owner": "Socialist Republic of Viet Nam",
       "width": 925,
       "height": 861,
-      "file": "11f9e7816d2ae4d8871e4350366395993ec57c9d47f3debcf415c01711c737b1.bin",
-      "bytes": 75354,
-      "decodedBytes": 179477,
-      "sha256": "11f9e7816d2ae4d8871e4350366395993ec57c9d47f3debcf415c01711c737b1"
+      "file": "d0f9677ac6ce4073255e8474d7fa32ca66029cec68483fbbcb9e60c5a6ceb1f5.bin",
+      "bytes": 70466,
+      "decodedBytes": 166686,
+      "sha256": "d0f9677ac6ce4073255e8474d7fa32ca66029cec68483fbbcb9e60c5a6ceb1f5"
     },
     {
       "owner": "Solomon Islands",
       "width": 925,
       "height": 861,
-      "file": "3498e9f83e41cf002994bbee05a57df962f2ef2f5c6128465d4ac09c1ff8dcf6.bin",
-      "bytes": 11099,
-      "decodedBytes": 27469,
-      "sha256": "3498e9f83e41cf002994bbee05a57df962f2ef2f5c6128465d4ac09c1ff8dcf6"
+      "file": "f6db2454998171d87d417d1cde70e85985348fcb4e041e2cfa765334bd0e6c98.bin",
+      "bytes": 5196,
+      "decodedBytes": 11977,
+      "sha256": "f6db2454998171d87d417d1cde70e85985348fcb4e041e2cfa765334bd0e6c98"
     },
     {
       "owner": "Sri Lanka",
       "width": 925,
       "height": 861,
-      "file": "b69142508977ce2d90e725508424e8f3a9a6786bc2c523329b08262c8c99debe.bin",
-      "bytes": 16776,
-      "decodedBytes": 40207,
-      "sha256": "b69142508977ce2d90e725508424e8f3a9a6786bc2c523329b08262c8c99debe"
+      "file": "1400f842173ae099a5660f3f15ae1a7d1515607a0b04e2eec1c6aad73744c919.bin",
+      "bytes": 15074,
+      "decodedBytes": 35351,
+      "sha256": "1400f842173ae099a5660f3f15ae1a7d1515607a0b04e2eec1c6aad73744c919"
     },
     {
       "owner": "State of Eritrea",
       "width": 925,
       "height": 861,
-      "file": "39f2d5f843d959466c86bd58bd81768f441c1f1ea54446a4ecccb5c5dc1bcd76.bin",
-      "bytes": 49833,
-      "decodedBytes": 117522,
-      "sha256": "39f2d5f843d959466c86bd58bd81768f441c1f1ea54446a4ecccb5c5dc1bcd76"
+      "file": "ad1cf0aeab35f2137d17919c38d06025673a0f0e2bda9953a01f690cf6c82bd0.bin",
+      "bytes": 43793,
+      "decodedBytes": 102029,
+      "sha256": "ad1cf0aeab35f2137d17919c38d06025673a0f0e2bda9953a01f690cf6c82bd0"
     },
     {
       "owner": "State of Israel",
       "width": 925,
       "height": 861,
-      "file": "3ab681fb5b3ada7a80c81bc66a19f3e352e00ec3df8196410a210dc7471fefcf.bin",
-      "bytes": 53359,
-      "decodedBytes": 126916,
-      "sha256": "3ab681fb5b3ada7a80c81bc66a19f3e352e00ec3df8196410a210dc7471fefcf"
+      "file": "30e584606a96cdbde0a11c150f4dff5de6419131c388c7e279738bb9cf4fdd92.bin",
+      "bytes": 47566,
+      "decodedBytes": 111424,
+      "sha256": "30e584606a96cdbde0a11c150f4dff5de6419131c388c7e279738bb9cf4fdd92"
     },
     {
       "owner": "State of Kuwait",
       "width": 925,
       "height": 861,
-      "file": "38630b9894506acabc12c746c353a979985e5d085dcc992a7389e0921b6632ab.bin",
-      "bytes": 24829,
-      "decodedBytes": 59429,
-      "sha256": "38630b9894506acabc12c746c353a979985e5d085dcc992a7389e0921b6632ab"
+      "file": "b3f683dfab7b31032a0ba2b5790d2729cad939439c89480d8fb12ca06434a0a8.bin",
+      "bytes": 18892,
+      "decodedBytes": 43936,
+      "sha256": "b3f683dfab7b31032a0ba2b5790d2729cad939439c89480d8fb12ca06434a0a8"
     },
     {
       "owner": "State of Palestine",
       "width": 925,
       "height": 861,
-      "file": "cff74955212d8b8d3af6d3667439589838779e8efbdbef81e7c6ba6182b4d616.bin",
-      "bytes": 41862,
-      "decodedBytes": 100342,
-      "sha256": "cff74955212d8b8d3af6d3667439589838779e8efbdbef81e7c6ba6182b4d616"
+      "file": "052833a206dd2fd2efdc69b0d99a2759e642bad591da0b840f26c4e7dd5cca4a.bin",
+      "bytes": 35829,
+      "decodedBytes": 84847,
+      "sha256": "052833a206dd2fd2efdc69b0d99a2759e642bad591da0b840f26c4e7dd5cca4a"
     },
     {
       "owner": "State of Qatar",
       "width": 925,
       "height": 861,
-      "file": "c690f1df708c7c499e8191d8df3583399939254343475400b5a6c3aabc544016.bin",
-      "bytes": 18611,
-      "decodedBytes": 44083,
-      "sha256": "c690f1df708c7c499e8191d8df3583399939254343475400b5a6c3aabc544016"
+      "file": "ea3fef7a6ac7b69de2fdcee8c938547caf16aea8bd73ed8ef29a8a1412b09d8b.bin",
+      "bytes": 12603,
+      "decodedBytes": 28588,
+      "sha256": "ea3fef7a6ac7b69de2fdcee8c938547caf16aea8bd73ed8ef29a8a1412b09d8b"
     },
     {
       "owner": "Sultanate of Oman",
       "width": 925,
       "height": 861,
-      "file": "beebfc7bcafead0ac1f971998854dca3f1301b47e97536a5dec3fdb7a4ebf2f0.bin",
-      "bytes": 37270,
-      "decodedBytes": 88099,
-      "sha256": "beebfc7bcafead0ac1f971998854dca3f1301b47e97536a5dec3fdb7a4ebf2f0"
+      "file": "83782be6184ab054953f67c3728584072e04bb5de08ec21555a69b0440c19140.bin",
+      "bytes": 31408,
+      "decodedBytes": 72606,
+      "sha256": "83782be6184ab054953f67c3728584072e04bb5de08ec21555a69b0440c19140"
     },
     {
       "owner": "Swiss Confederation",
       "width": 925,
       "height": 861,
-      "file": "d63bde90e930013b6bb07d89dbaba2c5f8073e6cd10c734895e0dc22ca182995.bin",
-      "bytes": 117298,
-      "decodedBytes": 285421,
-      "sha256": "d63bde90e930013b6bb07d89dbaba2c5f8073e6cd10c734895e0dc22ca182995"
+      "file": "f2750f3bd161e956dd54cc92f2c7a2fd3f306773a71b56a4463994faae25bf93.bin",
+      "bytes": 111375,
+      "decodedBytes": 269925,
+      "sha256": "f2750f3bd161e956dd54cc92f2c7a2fd3f306773a71b56a4463994faae25bf93"
     },
     {
       "owner": "Syrian Arab Republic",
       "width": 925,
       "height": 861,
-      "file": "6d1bdd4976cda0b3c3c218da0a653615ecd0e5b776df2bbea42727b364b2e2fe.bin",
-      "bytes": 74995,
-      "decodedBytes": 178968,
-      "sha256": "6d1bdd4976cda0b3c3c218da0a653615ecd0e5b776df2bbea42727b364b2e2fe"
+      "file": "950e89389cbdaaf908b3316776b41de388d04adf838b9eae360deab6c6de35f6.bin",
+      "bytes": 68922,
+      "decodedBytes": 163476,
+      "sha256": "950e89389cbdaaf908b3316776b41de388d04adf838b9eae360deab6c6de35f6"
     },
     {
       "owner": "São Tomé and Príncipe",
       "width": 925,
       "height": 861,
-      "file": "9ae057f4cf1b1a0023e6ad3e87f5dcb92fd92d8852f1aaf1e0fc299ef7767c1b.bin",
-      "bytes": 17789,
-      "decodedBytes": 42485,
-      "sha256": "9ae057f4cf1b1a0023e6ad3e87f5dcb92fd92d8852f1aaf1e0fc299ef7767c1b"
+      "file": "b2c0b7d363414b999969b67ca85fe8f7316e3c507d30b4d85def242ebfe916fa.bin",
+      "bytes": 11750,
+      "decodedBytes": 26975,
+      "sha256": "b2c0b7d363414b999969b67ca85fe8f7316e3c507d30b4d85def242ebfe916fa"
     },
     {
       "owner": "Timor-Leste",
       "width": 925,
       "height": 861,
-      "file": "b98bb91d311376e423e023d93f5248e8390e2546b9f04bc0a1ecf4e9cf61044b.bin",
-      "bytes": 14508,
-      "decodedBytes": 34920,
-      "sha256": "b98bb91d311376e423e023d93f5248e8390e2546b9f04bc0a1ecf4e9cf61044b"
+      "file": "564a12fe7d77d88cc71f4de60b0fc4acd36ea9e38d109921a72a525f00ed346e.bin",
+      "bytes": 8351,
+      "decodedBytes": 19030,
+      "sha256": "564a12fe7d77d88cc71f4de60b0fc4acd36ea9e38d109921a72a525f00ed346e"
     },
     {
       "owner": "Togolese Republic",
       "width": 925,
       "height": 861,
-      "file": "4b3b53c66663cdd2384b71a934920e0ed27fd45e14f9bc23d165adb1957a5ec2.bin",
-      "bytes": 42236,
-      "decodedBytes": 99564,
-      "sha256": "4b3b53c66663cdd2384b71a934920e0ed27fd45e14f9bc23d165adb1957a5ec2"
+      "file": "81749f091ee828a29fad880bf7cad023e7440b3655dd42ac35bcef7ba2abd547.bin",
+      "bytes": 36205,
+      "decodedBytes": 84067,
+      "sha256": "81749f091ee828a29fad880bf7cad023e7440b3655dd42ac35bcef7ba2abd547"
     },
     {
       "owner": "Turkish Republic of Northern Cyprus",
       "width": 925,
       "height": 861,
-      "file": "7df25893a5af8e2fdbcf43933f6fc9ed1c03cf1abe24d8eb7332439521569f49.bin",
-      "bytes": 31395,
-      "decodedBytes": 74931,
-      "sha256": "7df25893a5af8e2fdbcf43933f6fc9ed1c03cf1abe24d8eb7332439521569f49"
+      "file": "3b2993ae04bfed9f34fe38a1ce843a02acce06c6b5d05355992303dc756929f7.bin",
+      "bytes": 25677,
+      "decodedBytes": 59438,
+      "sha256": "3b2993ae04bfed9f34fe38a1ce843a02acce06c6b5d05355992303dc756929f7"
     },
     {
       "owner": "Turkmenistan",
       "width": 925,
       "height": 861,
-      "file": "b6c99810155dcc3823b6cb54e8e01a344df7dad9012e3cd96745238658ea482a.bin",
-      "bytes": 58855,
-      "decodedBytes": 140260,
-      "sha256": "b6c99810155dcc3823b6cb54e8e01a344df7dad9012e3cd96745238658ea482a"
+      "file": "6fefd39680391cffc099a5da91f5c50f9b44b7e9d417e97e35ed251971e07a6c.bin",
+      "bytes": 53078,
+      "decodedBytes": 124770,
+      "sha256": "6fefd39680391cffc099a5da91f5c50f9b44b7e9d417e97e35ed251971e07a6c"
     },
     {
       "owner": "Ukraine",
       "width": 925,
       "height": 861,
-      "file": "549d218dad96c65fc371566c4e8790911c204ec037152ffd1525cac72b4fb713.bin",
-      "bytes": 134841,
-      "decodedBytes": 331144,
-      "sha256": "549d218dad96c65fc371566c4e8790911c204ec037152ffd1525cac72b4fb713"
+      "file": "505878a9eb1bf45129add38ec21e0cc42a64d727ad6388e6b4ca194c07ba825c.bin",
+      "bytes": 129047,
+      "decodedBytes": 315648,
+      "sha256": "505878a9eb1bf45129add38ec21e0cc42a64d727ad6388e6b4ca194c07ba825c"
     },
     {
       "owner": "Union of the Comoros",
       "width": 925,
       "height": 861,
-      "file": "3f833ab26eed8a124473da1a7e5f5b19df67863a85a4459ef7c1f0da5519f726.bin",
-      "bytes": 8003,
-      "decodedBytes": 20348,
-      "sha256": "3f833ab26eed8a124473da1a7e5f5b19df67863a85a4459ef7c1f0da5519f726"
+      "file": "f67d2c8ce0a99fc362763771b261c9652a6feb1f46ccfae980b14ecd0bb56c5d.bin",
+      "bytes": 2302,
+      "decodedBytes": 4855,
+      "sha256": "f67d2c8ce0a99fc362763771b261c9652a6feb1f46ccfae980b14ecd0bb56c5d"
     },
     {
       "owner": "United Arab Emirates",
       "width": 925,
       "height": 861,
-      "file": "37ae914b620a4a20e3b4973e4ac9c76e8ca94687a21004f0821a4078a8c8304d.bin",
-      "bytes": 37722,
-      "decodedBytes": 89232,
-      "sha256": "37ae914b620a4a20e3b4973e4ac9c76e8ca94687a21004f0821a4078a8c8304d"
+      "file": "3c0170d328727286603cc305b21ad98e2a121b6ffbd1b57d79f3aef69a73870f.bin",
+      "bytes": 31847,
+      "decodedBytes": 73743,
+      "sha256": "3c0170d328727286603cc305b21ad98e2a121b6ffbd1b57d79f3aef69a73870f"
     },
     {
       "owner": "United Kingdom",
       "width": 925,
       "height": 861,
-      "file": "53dc5a4a27f1effe2feb422ce8fe1720ce4789b15a35e38d9984f44e68300cf4.bin",
-      "bytes": 96052,
-      "decodedBytes": 245589,
-      "sha256": "53dc5a4a27f1effe2feb422ce8fe1720ce4789b15a35e38d9984f44e68300cf4"
+      "file": "e9645454f16e5efd70699142dab9d457e07eb23428c017fb8097f4763b63585a.bin",
+      "bytes": 96068,
+      "decodedBytes": 245648,
+      "sha256": "e9645454f16e5efd70699142dab9d457e07eb23428c017fb8097f4763b63585a"
     },
     {
       "owner": "United Republic of Tanzania",
       "width": 925,
       "height": 861,
-      "file": "0611b3fec42cd454d12974cd3c7b4f691e89224f2e08f189930027d6f288d49b.bin",
-      "bytes": 44875,
-      "decodedBytes": 104896,
-      "sha256": "0611b3fec42cd454d12974cd3c7b4f691e89224f2e08f189930027d6f288d49b"
+      "file": "c9463cfbba5b61fbcb2a553b5f2af62e78381f5d18c5bb6450c9276f6c42e8c1.bin",
+      "bytes": 38846,
+      "decodedBytes": 89404,
+      "sha256": "c9463cfbba5b61fbcb2a553b5f2af62e78381f5d18c5bb6450c9276f6c42e8c1"
     },
     {
       "owner": "United States of America",
       "width": 925,
       "height": 861,
-      "file": "c513087a509c5669c9b36d2481a1f1efeb562bdc4670df07741eea80484c89fb.bin",
-      "bytes": 47086,
-      "decodedBytes": 113702,
-      "sha256": "c513087a509c5669c9b36d2481a1f1efeb562bdc4670df07741eea80484c89fb"
+      "file": "b08912cfc2b0596c9b897d03780dc411b70883c7273172282daa06fec6e1b728.bin",
+      "bytes": 41016,
+      "decodedBytes": 98218,
+      "sha256": "b08912cfc2b0596c9b897d03780dc411b70883c7273172282daa06fec6e1b728"
     },
     {
       "owner": "Republic of Latvia",
       "width": 926,
       "height": 861,
-      "file": "f563601afd46f13564d8b6e3fa3221212f6ae0f513d433ff4f91812a8b1d7d73.bin",
-      "bytes": 57882,
-      "decodedBytes": 136020,
-      "sha256": "f563601afd46f13564d8b6e3fa3221212f6ae0f513d433ff4f91812a8b1d7d73"
+      "file": "8fdc68d934638c5948738890ed5da6f3088a7c13a0c2731c0d2099ab2f25c050.bin",
+      "bytes": 96049,
+      "decodedBytes": 231224,
+      "sha256": "8fdc68d934638c5948738890ed5da6f3088a7c13a0c2731c0d2099ab2f25c050"
     },
     {
       "owner": "United Kingdom",
       "width": 926,
       "height": 861,
-      "file": "fb8d8c7ef72dd670ba8f3a7af6f521799387eebabe86d86f80c8d60f741b4e59.bin",
-      "bytes": 96466,
-      "decodedBytes": 245968,
-      "sha256": "fb8d8c7ef72dd670ba8f3a7af6f521799387eebabe86d86f80c8d60f741b4e59"
+      "file": "61bf55dc7e53ead92234940eb3909ab123a0a62b45fa50a5ac3d2c3d20d50288.bin",
+      "bytes": 96482,
+      "decodedBytes": 246027,
+      "sha256": "61bf55dc7e53ead92234940eb3909ab123a0a62b45fa50a5ac3d2c3d20d50288"
     },
     {
       "owner": "Russian Federation",
       "width": 926,
       "height": 861,
-      "file": "e2f4765afa26d67c6fe9f02cac1e8a0be41320106d80c7376d14a46df8e7665d.bin",
-      "bytes": 105904,
-      "decodedBytes": 258173,
-      "sha256": "e2f4765afa26d67c6fe9f02cac1e8a0be41320106d80c7376d14a46df8e7665d"
+      "file": "1d85219acf4a0b00a314decc586da5379ccb2efe14cb733b50ae27a0d1e1cca9.bin",
+      "bytes": 100213,
+      "decodedBytes": 242679,
+      "sha256": "1d85219acf4a0b00a314decc586da5379ccb2efe14cb733b50ae27a0d1e1cca9"
     },
     {
       "owner": "Republic of Poland",
       "width": 926,
       "height": 861,
-      "file": "65ee29137d1252217d1bb360bada5b0d7a5d8cb1310a18f63b4c4050e364f3a0.bin",
-      "bytes": 160142,
-      "decodedBytes": 403730,
-      "sha256": "65ee29137d1252217d1bb360bada5b0d7a5d8cb1310a18f63b4c4050e364f3a0"
+      "file": "aaa3bca5c22c018ff8e0d316f0433f74138db067a852735ae90637decb9e5383.bin",
+      "bytes": 154391,
+      "decodedBytes": 388239,
+      "sha256": "aaa3bca5c22c018ff8e0d316f0433f74138db067a852735ae90637decb9e5383"
     },
     {
       "owner": "United States of America",
       "width": 926,
       "height": 861,
-      "file": "5da8edc289acb4645007a2d3a0ec5d2bafa5cdb0873efad971a3bab95fb5f424.bin",
-      "bytes": 47463,
-      "decodedBytes": 113894,
-      "sha256": "5da8edc289acb4645007a2d3a0ec5d2bafa5cdb0873efad971a3bab95fb5f424"
+      "file": "a978490d10b72604c68c16bae482492aca6c2c43b778d56902857c8ba367dc53.bin",
+      "bytes": 41383,
+      "decodedBytes": 98410,
+      "sha256": "a978490d10b72604c68c16bae482492aca6c2c43b778d56902857c8ba367dc53"
     },
     {
       "owner": "Republic of Latvia",
       "width": 2236,
       "height": 1440,
-      "file": "eae25016d1723df0d81a0cc0b216d8aa9123bda2b70c9a0cd209e838c9129aed.bin",
-      "bytes": 100206,
-      "decodedBytes": 241110,
-      "sha256": "eae25016d1723df0d81a0cc0b216d8aa9123bda2b70c9a0cd209e838c9129aed"
+      "file": "3ef334ba705a6d6f6d98693bec7026a9b6c91a501c21c5308c5b8bcaebffbddc.bin",
+      "bytes": 238198,
+      "decodedBytes": 587068,
+      "sha256": "3ef334ba705a6d6f6d98693bec7026a9b6c91a501c21c5308c5b8bcaebffbddc"
     },
     {
       "owner": "United Kingdom",
       "width": 2236,
       "height": 1440,
-      "file": "507c8a928812fbb877963441d185615202b962829fb2cf71efad87d5f5d4760f.bin",
-      "bytes": 229800,
-      "decodedBytes": 578783,
-      "sha256": "507c8a928812fbb877963441d185615202b962829fb2cf71efad87d5f5d4760f"
+      "file": "97ba465ba6739e4633f2cf497c384f810698b3ea7993f37fb2aece4c2a6133de.bin",
+      "bytes": 229817,
+      "decodedBytes": 578842,
+      "sha256": "97ba465ba6739e4633f2cf497c384f810698b3ea7993f37fb2aece4c2a6133de"
     },
     {
       "owner": "Russian Federation",
       "width": 2236,
       "height": 1440,
-      "file": "7d3583a8061ad115465aa8b91604974250e6ee1f9592e028afa72f824c14b1fb.bin",
-      "bytes": 243855,
-      "decodedBytes": 597698,
-      "sha256": "7d3583a8061ad115465aa8b91604974250e6ee1f9592e028afa72f824c14b1fb"
+      "file": "d1a274e60c5796d8f419e0aecf1e7de344167d63e3183debb04dc3a3f43fdb59.bin",
+      "bytes": 237948,
+      "decodedBytes": 582204,
+      "sha256": "d1a274e60c5796d8f419e0aecf1e7de344167d63e3183debb04dc3a3f43fdb59"
     },
     {
       "owner": "Republic of Poland",
       "width": 2236,
       "height": 1440,
-      "file": "f7efb4d9b5df9607c53039e809ba8328640ca2fce256dc7ce3f4669b1d2038c2.bin",
-      "bytes": 364272,
-      "decodedBytes": 911443,
-      "sha256": "f7efb4d9b5df9607c53039e809ba8328640ca2fce256dc7ce3f4669b1d2038c2"
+      "file": "ececf745336f3c7d106b693a9399415f6e4900e2d409344388f54727cfbea8dd.bin",
+      "bytes": 358584,
+      "decodedBytes": 895952,
+      "sha256": "ececf745336f3c7d106b693a9399415f6e4900e2d409344388f54727cfbea8dd"
     },
     {
       "owner": "United States of America",
       "width": 2236,
       "height": 1440,
-      "file": "5702dc8a61451a1d6a65486551fc7afa9849faafab426d24a67c993d0625ca07.bin",
-      "bytes": 99546,
-      "decodedBytes": 243224,
-      "sha256": "5702dc8a61451a1d6a65486551fc7afa9849faafab426d24a67c993d0625ca07"
+      "file": "78cae27799bb2e88eb7db6cf379f6eb10199fb8c426edf18883b430ec1d1d6a9.bin",
+      "bytes": 93579,
+      "decodedBytes": 227740,
+      "sha256": "78cae27799bb2e88eb7db6cf379f6eb10199fb8c426edf18883b430ec1d1d6a9"
     }
   ]
 }

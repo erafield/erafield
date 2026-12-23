@@ -1,3 +1,4 @@
+import FlagPacks from "./FlagPacks.jsx";
 import PublishFlag from "./PublishFlag.jsx";
 import FlagBrowser from "./FlagBrowser.jsx";
 import React,{useEffect,useRef,useState} from "react";
@@ -32,9 +33,14 @@ export default function FlagStudio({onPick,verified=false,username=null,disabled
   const {name,design}=draft;
   useEffect(()=>{
     mounted.current=true;
-    listFlags().then(flags=>{if(mounted.current&&!working.current)setMine(flags);});
     return()=>{mounted.current=false;};
   },[]);
+  useEffect(()=>{
+    if(page!=="mine")return;
+    let live=true;
+    listFlags().then(flags=>{if(live&&!working.current)setMine(flags);});
+    return()=>{live=false;};
+  },[page]);
   const switchPage=key=>{setRenaming(null);setPage(key);setQuery("");warn("");say("");};
   const action=async fn=>{
     if(working.current)return;
@@ -48,7 +54,8 @@ export default function FlagStudio({onPick,verified=false,username=null,disabled
   };
   const save=async body=>{
     const saved=await saveFlag(body);
-    setMine(await listFlags());switchPage("mine");say("Saved on this device. "+saved.name);
+    if(page==="mine")setMine(await listFlags());
+    switchPage("mine");say("Saved on this device. "+saved.name);
   };
   const rename=(event,row)=>{
     event.preventDefault();
@@ -83,23 +90,23 @@ export default function FlagStudio({onPick,verified=false,username=null,disabled
   const results=list.filter(row=>row.name.toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="ef-flag-studio" aria-label="Flag studio">
     <div className="fs-nav">
-      {[["browse","Browse"],["mine","My flags"],["templates","Templates"],["design","Design a flag"]].map(([key,title])=>
+      {[["browse","Browse"],["mine","My flags"],["packs","Packs"],["templates","Templates"],["design","Design a flag"]].map(([key,title])=>
         <button type="button" key={key} aria-pressed={page===key} onClick={()=>switchPage(key)}>{title}</button>)}
       <button type="button" disabled={busy} onClick={()=>file.current.click()}>Upload a flag</button>
       <input type="file" ref={file} hidden accept={acceptFor(FLAG_ACCEPT+",.json")} onChange={upload}/>
     </div>
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
-    {page==="design"?<FlagWorkspace key={session} draft={draft} setDraft={setDraft} busy={busy||disabled}
+    {page==="packs"?<FlagPacks username={verified?username:null} manage={!onPick} onPick={onPick} disabled={disabled||busy}/>:page==="design"?<FlagWorkspace key={session} draft={draft} setDraft={setDraft} busy={busy||disabled}
       onSave={()=>action(async()=>save({name:name.trim(),design,saveAsCopy:true,dataUrl:await renderFlag(design)}))}
       onUse={onPick?()=>action(()=>pick(draft)):null}
-      exports={<FlagExports {...{busy,action,draft}}/>}/>:page==="browse"?<FlagBrowser verified={verified} onSave={save} onPick={onPick} disabled={disabled||busy}/>:<>
+      exports={<FlagExports {...{busy,action,draft}}/>}/>:page==="browse"?<FlagBrowser username={username} verified={verified} onSave={save} onPick={onPick} disabled={disabled||busy}/>:<>
       {page==="mine"&&<p>Saved flags stay on this device until you publish a copy. Export an editable design to share its layers separately.</p>}
       {page==="mine"&&!onPick&&(!verified?<p>Sign in with a verified account to publish your flags.</p>:
         !window.erafieldFlags?.publish?<p>Publish flags from the connected desktop app.</p>:null)}
       <input type="search" aria-label="Search flags" value={query} placeholder="Search flags" onChange={e=>setQuery(e.target.value)}/>
       {!results.length&&<p>{query?"No matching flags.":"Upload an image or save a design to start your collection."}</p>}
-      <div className="fs-gallery">{results.map(row=><article key={row.id||row.name}>
-        <img alt="" src={row.dataUrl||previewFlag(row.design)}/><h3 data-no-translate="">{row.name}</h3>
+      <div className="fs-gallery fs-local">{results.map(row=><article key={row.id||row.name}>
+        <img loading="lazy" alt="" src={row.dataUrl||previewFlag(row.design)}/><h3 data-no-translate="">{row.name}</h3>
         {row.id&&renaming?.id===row.id?<form onSubmit={event=>rename(event,row)}
           onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setRenaming(null);}}}>
           <label>New flag name<input autoFocus required maxLength={80} value={renaming.name}

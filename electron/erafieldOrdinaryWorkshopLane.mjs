@@ -45,14 +45,19 @@ const opShape=v=>exact(v,["requestId","phase","terminal"])&&uuid(v.requestId)&&p
 export function validFlagSubmission(v){
  const line=(x,n)=>typeof x==="string"&&x.length>0&&x.length<=n&&x.trim()===x&&!/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(x);
  if(exact(v,["action","rating","flagId"]))return uuid(v.flagId)&&(v.action==="save"&&v.rating===null||v.action==="rate"&&Number.isInteger(v.rating)&&v.rating>=1&&v.rating<=5);
+ if(v?.action==="withdraw")return exact(v,["action","flagId"])&&uuid(v.flagId);
+ if(v?.action==="withdraw-pack")return exact(v,["action","packId"])&&uuid(v.packId);
+ if(v?.action==="publish-pack")return exact(v,["action","packId","title","flagIds"])&&uuid(v.packId)&&line(v.title,80)
+  &&Array.isArray(v.flagIds)&&v.flagIds.length>=1&&v.flagIds.length<=128&&v.flagIds.every(uuid)&&new Set(v.flagIds).size===v.flagIds.length;
+ if(v?.replaces!==undefined&&!uuid(v.replaces))return false;
  const c=v?.context;
- if(c!==undefined&&(!exact(c,["countries","aliases","ideologies","usage","description"])||
-   !Array.isArray(c.countries)||c.countries.length>6||!c.countries.every(x=>exact(x,["key","name"])&&line(x.key,100)&&line(x.name,80))||
+ if(!c||!exact(c,["countries","aliases","ideologies","usage","description"])||
+   !Array.isArray(c.countries)||!c.countries.length||c.countries.length>6||!c.countries.every(x=>exact(x,["key","name"])&&line(x.key,100)&&line(x.name,80))||
    !Array.isArray(c.aliases)||c.aliases.length>12||!c.aliases.every(x=>line(x,80))||
    !Array.isArray(c.ideologies)||c.ideologies.length>8||!c.ideologies.every(x=>line(x,32))||!line(c.usage,32)||
-   !(c.description===""||line(c.description,600))))return false;
+   !line(c.description,600))return false;
  const year=n=>n===null||Number.isInteger(n)&&n>=1&&n<=9999;
- return exact(v,[...(c?["context"]:[]),"requestId","subjectId","title","classification","flagType","governmentKey","validFromYear","validToYear","tags","attribution","sourceReference","licenseReference","imageBase64","rightsAcknowledged"])&&
+ return exact(v,["context",...(v.replaces?["replaces"]:[]),"requestId","subjectId","title","classification","flagType","governmentKey","validFromYear","validToYear","tags","attribution","sourceReference","licenseReference","imageBase64","rightsAcknowledged"])&&
   uuid(v.requestId)&&uuid(v.subjectId)&&line(v.title,160)&&line(v.attribution,120)&&
   ["historical","contemporary","alternate-history","fictional"].includes(v.classification)&&
   ["national","state","military","naval","governmental","regional","dynastic","institutional","other"].includes(v.flagType)&&

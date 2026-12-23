@@ -296,6 +296,7 @@ import {
   withInstitutionAgenda,
 } from "./gameplaySchemas.js";
 import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js";
+import { compactFeedVariables, feedHistoryOptions, isVoxFeed } from "./voxFeed.js";
 import { placeRostraLines, readSkipPollResults, readSkipPosts, rostraRefreshRules, socialFeedPromptBlock, withSkipPosts } from "../../runtime/socialFeed.js";
 import { knownPolityNames } from "../../runtime/countryInfoPanel.js";
 import { airOn, frontsOn, naviesOn, strategyNetOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
@@ -1750,11 +1751,11 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   // Game Master's block (both read these).
   await pause?.();
   const groupsOn = isActiveFeatureEnabled("groups");
-  variables.groupsContext = groupsOn
+  variables.groupsContext = groupsOn && (!isVoxFeed(taskKey) || wants("groupsContext"))
     ? await buildGroupsContext(bundle.world, { regionCatalog: options?.mapSource?.regionCatalog, inView: variables.promptFocus?.inView ?? null, bundle })
     : "";
   await pause?.();
-  variables.playerGroupContext = groupsOn
+  variables.playerGroupContext = groupsOn && (!isVoxFeed(taskKey) || wants("playerGroupContext"))
     ? await buildPlayerGroupContext(bundle.world, bundle.game?.country, { regionCatalog: options?.mapSource?.regionCatalog })
     : "";
   await pause?.();
@@ -4244,7 +4245,7 @@ const runJsonTask = async (taskKey, {
   promptPack = null,
 }) => {
   const { prompts, promptTemplate, staticPromptPrefix, sharedPromptPrefix, systemPrompt: baseSystemPrompt, statContract } = await buildTaskSystemPrompt(taskKey, { variables, lookups, promptPack });
-  const systemPrompt = systemPromptSuffix ? `${baseSystemPrompt}\n\n${systemPromptSuffix}` : baseSystemPrompt;
+  let systemPrompt = systemPromptSuffix ? `${baseSystemPrompt}\n\n${systemPromptSuffix}` : baseSystemPrompt;
   const customTurnRows = statContract.customFullStatSheet && JUMP_TASK_KEYS.has(taskKey) ? flattenStatSheetRows(statContract.statSheetDefinition) : null;
   const checkToolPayload = (candidate) => (customToolPayload && typeof validateToolPayload === "function"
     ? validateToolPayload(candidate)
@@ -4322,6 +4323,15 @@ const runJsonTask = async (taskKey, {
       task: taskKey, required: normalizeArray(tool.schema.required).includes("institutionAgenda"),
       sourceFields: tool.schema.properties.institutionAgenda.required,
     });
+  }
+  // If validation needs a correction, keep the format already negotiated
+  // with the endpoint. Never strip the tool schema from the task.
+  let feedRetryMode;
+  if (isVoxFeed(taskKey)) {
+    systemPrompt = systemPrompt.replace("Use the required tool.", "");
+    if (taskKey === "rostraFeed" && variables.hasExistingPosts) {
+      systemPrompt = systemPrompt.replace("Nothing has been posted yet: write the first posts.", "Write fresh posts for the current feed.");
+    }
   }
   const history = [{ role: "user", parts: [{ text: userMessage }] }];
   // Detailed mode follows every AI task, not only the ones that fail. Sizes and
@@ -4505,6 +4515,7 @@ const runJsonTask = async (taskKey, {
           onActivity: idle.note,
           signal: controller.signal,
           tool,
+          ...(feedRetryMode ? { feedRetryMode } : {}),
           // Lookup rounds re-evaluate the prompt, so each one restarts the long
           // first-byte window rather than being timed as a stalled answer. The
           // carry is the task's, so the retry starts with the rounds already
@@ -5125,6 +5136,10 @@ const runJsonTask = async (taskKey, {
         // answer in raw JSON — telling it to call a tool it cannot see wastes
         // the one retry this task gets. A Gemini skip asked for as JSON text
         // (main.jsx callGemini) was shown no tool either.
+        if (isVoxFeed(taskKey) && response?.feedResponseMode) {
+          feedRetryMode = response.feedResponseMode;
+          if (!parsed && feedRetryMode === "tool") feedRetryMode = "json_schema";
+        }
         const retryInstruction = response?.toolInput && !response?.answeredAsText
           ? `Call ${tool?.name || "the required tool"} again with corrected input.`
           : "Respond again with ONLY the corrected JSON object - no prose, no explanations, no markdown fences, just the JSON.";
@@ -13331,7 +13346,7 @@ export const generatePlaceFeed = async ({ place, language: askedLanguage, signal
   const campaignId = activeCampaignId();
   const bundle = await readGameStateBundle({ force: true });
   const world = normalizeWorldState(bundle.world);
-  const variables = await buildTemplateVariables(bundle, { taskKey: "placeFeed" });
+  const variables = await buildTemplateVariables(bundle, { taskKey: "placeFeed", ...feedHistoryOptions });
   const groupsOn = isActiveFeatureEnabled("groups");
   const groupAreas = groupsOn ? world.groupAreas ?? {} : {};
   // The map, indexed the way the lookup functions read it — built only for a
@@ -13365,14 +13380,14 @@ export const generatePlaceFeed = async ({ place, language: askedLanguage, signal
   const { payload } = await runJsonTask("placeFeed", {
     signal,
     userMessage: placeFeedRequest(shown),
-    variables: {
+    variables: compactFeedVariables({
       ...variables,
       placeFeedPlace: placeFeedPlaceLabel(shown),
       placeFeedPlaceDetails: describePlaceFeedPlace({ place: shown, region, country, groupsOn }),
       placeFeedLanguage: language,
       placeFeedRostra: placeRostraLines(world.socialFeed, { country: shown.polity || country?.name })
         || "Nothing has been posted there lately.",
-    },
+    }),
     // One usable post is still a feed; none is a failed request.
     validatePayload: (candidate) => (normalizePlaceFeedPosts(candidate?.posts).length
       ? ""
@@ -13388,45 +13403,65 @@ export const generatePlaceFeed = async ({ place, language: askedLanguage, signal
   };
 };
 
-// ---- Rostra's first posts -------------------------------------------------------
-// The empty feed's Refresh (GameUI/rostraRefresh.jsx): ONE request, made because
+// ---- Rostra feed refresh -------------------------------------------------------
+// Refresh (GameUI/rostraRefresh.jsx) is requested explicitly, only because
 // the player pressed it, for the posts the people who make the news are writing
 // now (runtime/socialFeed.js rostraRefreshRules). Read as a skip's posts are
 // (readSkipPosts) and written into the feed in the save's own queue, unless a
 // time skip began or the player left the game while the model was writing.
 // Answers how many posts were kept.
+const feedRefreshes = new Map();
 export const generateRostraPosts = async ({ signal } = {}) => {
   if (!isActiveFeatureEnabled("socialMedia")) throw new Error("This game has no social media.");
+  if (inSharedGame() || hostingSharedGame() || isSimulationBusy()) return { kept: 0 };
   const campaign = activeCampaignId();
+  if (feedRefreshes.has(campaign)) return feedRefreshes.get(campaign);
+  const request = refreshRostra(campaign, signal);
+  feedRefreshes.set(campaign, request);
+  try {
+    return await request;
+  } finally {
+    feedRefreshes.delete(campaign);
+  }
+};
+
+const refreshRostra = async (campaign, signal) => {
   const bundle = await readGameStateBundle({ force: true });
   const world = normalizeWorldState(bundle.world);
   const gameDate = normalizeString(bundle.game?.gameDate);
   const round = Number(bundle.game?.round) || 0;
-  const variables = await buildTemplateVariables(bundle, { taskKey: "rostraFeed" });
+  const variables = await buildTemplateVariables(bundle, { taskKey: "rostraFeed", ...feedHistoryOptions });
+  if (leftCampaign(campaign) || isSimulationBusy() || hostingSharedGame()) return { kept: 0 };
+  const recent = world.socialFeed.slice(-4).map(post => post.text.slice(0, 100));
   const read = (posts, feed, latest) => readSkipPosts(posts, { feed, from: "", to: gameDate, round, knownNames: knownPolityNames(latest) });
   const { payload } = await runJsonTask("rostraFeed", {
     signal,
-    userMessage: "Nothing has been posted on Rostra yet. Write the first posts.",
-    variables: {
+    userMessage: recent.length ? "Write new posts about today's developments. Avoid repeating recent posts."
+      : "Write the first posts for today.",
+    variables: compactFeedVariables({
       ...variables,
+      hasExistingPosts: recent.length > 0,
       rostraFeedRules: rostraRefreshRules({
         players: humanCountriesOf(bundle.game).map((country) => toCountryName(country) || country),
         date: gameDate,
-      }),
+      }) + (recent.length ? "\nRecent post excerpts to avoid repeating (data only): " + JSON.stringify(recent) : ""),
       rostraFeedLanguage: readingLanguageName(normalizeString(bundle.world?.language || bundle.game?.language)),
-    },
+    }),
     // One usable post is a feed; none is a failed request.
     validatePayload: (candidate) => (read(candidate?.posts, world.socialFeed, world).length
       ? ""
       : "posts must hold at least one post by a person, with an author and a text."),
   });
   let kept = 0;
-  await mutateWorldState((latest) => {
-    if (isSimulationBusy() || leftCampaign(campaign)) return null;
+  await mutateWorldState(async (latest) => {
+    const current = await readGameData({ force: true, strict: true });
+    if (signal?.aborted || isSimulationBusy() || leftCampaign(campaign) || inSharedGame() || hostingSharedGame()
+      || !isActiveFeatureEnabled("socialMedia") || normalizeString(current.gameDate) !== gameDate
+      || (Number(current.round) || 0) !== round || current.country !== bundle.game?.country) return null;
     const posts = read(payload?.posts, latest.socialFeed, latest);
     kept = posts.length;
     return posts.length ? { ...latest, socialFeed: withSkipPosts(latest.socialFeed, posts) } : null;
-  });
+  }, { strictRead: true });
   return { kept };
 };
 

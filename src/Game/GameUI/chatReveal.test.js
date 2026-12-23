@@ -150,3 +150,33 @@ test("only adjacent same-day ballot receipts on one subject collapse", () => {
     assert.equal(groups.has(4), false);
     for (const i of [2,3,5]) assert.equal(groups.get(i).lines.length, 1);
 });
+
+test("moderation needs explicit permission for each pending step, even after switching modes", () => {
+    const clock = handClock();
+    const steps = ["Berlin","Paris","Riga"].map(speaker=>({speaker}));
+    const said = [];
+    let current, ends = 0;
+    const reveal = startChatReveal({ ...clock, steps, moderated: true, pauseMs: 100,
+        onTyping: step => { current = step; }, onSay: step => said.push(step.speaker), onEnd: () => ends++ });
+    clock.advance(10000);
+    assert.deepEqual(said, []);
+    assert.equal(current, steps[0]);
+    reveal.allow(current);
+    reveal.allow(steps[0]);
+    assert.deepEqual(said, ["Berlin"]);
+    reveal.setModerated(false);
+    clock.advance(50);
+    reveal.setModerated(true);
+    clock.advance(300);
+    assert.equal(current, steps[1]);
+    reveal.setModerated(false);
+    clock.advance(100);
+    assert.deepEqual(said, ["Berlin","Paris"]);
+    reveal.setModerated(true);
+    assert.deepEqual(reveal.stop(), [steps[2]]);
+    reveal.allow(steps[2]);
+    clock.advance(500);
+    assert.equal(current,null);
+    assert.equal(ends,1);
+    assert.deepEqual(said, ["Berlin","Paris"]);
+});

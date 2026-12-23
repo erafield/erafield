@@ -12,7 +12,7 @@ import {createFlagPublishing} from '../api/flagIntakeService.mjs';
 import {contentWriteRoute} from '../api/contentWriteRoutes.mjs';
 import {fixturePng} from './publicContentFixture.mjs';
 
-test('flag publication through durable storage and disposable PostgreSQL',async t=>{
+for(const memory of [false,true])test(memory?'flag collections and owner changes through disposable PostgreSQL with an in-memory object store':'flag publication through durable storage and disposable PostgreSQL',async t=>{
  const path='/v1/flags/publish';
  assert.equal(contentWriteRoute(path),null);
  assert.equal(contentWriteRoute(path,true).method,'POST');
@@ -21,7 +21,15 @@ test('flag publication through durable storage and disposable PostgreSQL',async 
  t.after(()=>db.close());
  const root=await mkdtemp(join(tmpdir(),'erafield-flags-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
- const store=await createFilesystemObjectStore({root,kind:'public',ordinaryWorkshop:true});
+ const objects=new Map();
+ const store=memory?{
+  stageFlag(technical,bytes){
+   const receipt={sha256:technical.sha256,bytes:technical.bytes,storageVerified:true};
+   objects.set(technical.sha256,{technical,bytes,receipt});
+   return {technical,receipt};
+  },
+  readFlag:t=>objects.get(t.sha256),close:()=>objects.clear(),
+ }:await createFilesystemObjectStore({root,kind:'public',ordinaryWorkshop:true});
  const sql=await readFile(new URL('../deploy/flagPublishing.sql',import.meta.url),'utf8');
  await db.exec(sql.slice(sql.indexOf('INSERT INTO'),sql.indexOf('REVOKE ALL')));
  // A reinstated flag must reappear. Preserve the baseline moderation predicate.
@@ -34,6 +42,8 @@ test('flag publication through durable storage and disposable PostgreSQL',async 
  const upgrade=await readFile(new URL('../deploy/flagDiscovery.sql',import.meta.url),'utf8');
  await db.exec(upgrade.slice(upgrade.indexOf('CREATE TABLE'),upgrade.indexOf('REVOKE ALL ON FUNCTION')).replace(/REVOKE ALL ON erafield_private.flag_contexts[^;]+;/,''));
  assert.equal(await visibility(),originalVisibility);
+ const upgradePacks=await readFile(new URL('../deploy/flagCollections.sql',import.meta.url),'utf8');
+ await db.exec(upgradePacks.slice(upgradePacks.indexOf('CREATE TABLE'),upgradePacks.indexOf('REVOKE ALL ON FUNCTION')).replace(/REVOKE ALL ON erafield_private.flag_withdrawals[^;]+;/,''));
  const one=async(q,p=[])=>(await db.query(q,p)).rows[0];
  const a=await one("SELECT account_id, governance_revision::text AS rev FROM erafield_private.accounts WHERE username='Demo_Player'");
  const s={accountId:a.account_id,governanceRevision:a.rev,emailVerified:true,profileComplete:true,mfaSatisfied:false};
@@ -44,7 +54,7 @@ test('flag publication through durable storage and disposable PostgreSQL',async 
  const writer={withSession:async(ctx,run)=>run({flagSubmission:async(op,input)=>
   (await one('SELECT erafield_private.flag_submission($1,$2,$3,$4) AS id',[ctx.accountId,ctx.governanceRevision,op,JSON.stringify(input)])).id})};
  const handler=createFlagPublishing({sessionAuthority,reader,writer,store});
- const body={requestId:randomUUID(),subjectId:'c6bf56b4-30f0-477c-9b29-267db73f2304',title:'Private fixture',
+ const body={context:{countries:[{key:'iso-it',name:'Italy'}],aliases:[],ideologies:[],usage:'national',description:'First fixture'},requestId:randomUUID(),subjectId:'c6bf56b4-30f0-477c-9b29-267db73f2304',title:'Private fixture',
   classification:'fictional',flagType:'national',governmentKey:null,validFromYear:null,validToYear:null,
   tags:['qa','fiction','fixture'],attribution:'QA',sourceReference:'Original work',licenseReference:'CC BY 4.0',
   imageBase64:fixturePng().toString('base64'),rightsAcknowledged:true};
@@ -55,6 +65,9 @@ test('flag publication through durable storage and disposable PostgreSQL',async 
  assert.equal((await send({licenseReference:'unknown'})).status,403);
  assert.equal((await send({imageBase64:'YQ=='})).status,400);
  assert.equal((await send({tags:['qa']})).status,400);
+ for(const context of [undefined,{...body.context,description:'   '},{...body.context,countries:[]}]){
+  assert.equal((await send({context})).status,400);
+ }
  assert.equal((await send({ownerId:randomUUID()})).status,400);
  assert.equal((await send({subjectId:randomUUID()})).status,400);
  account.publishingRestricted=true;
@@ -100,5 +113,48 @@ test('flag publication through durable storage and disposable PostgreSQL',async 
  const best=(await browse('sort=rating'))[0];
  assert.equal(best.flagId,added.flagId);
  assert.deepEqual([best.downloads,best.votes,best.score],[1,1,5]);
+ const manage=data=>handler(new Request('https://localhost'+path,{method:'POST',
+  headers:{authorization:'Bearer stub.stub.stub','content-type':'application/json'},body:JSON.stringify(data)}));
+ const pack={action:'publish-pack',title:'European flags',packId:randomUUID(),flagIds:[added.flagId,first.flagId]};
+ const remove={action:'withdraw',flagId:added.flagId};
+ const revision={requestId:randomUUID(),replaces:added.flagId,context,title:'New title'};
+ assert.equal((await manage(remove)).status,403);
+ assert.equal((await manage(pack)).status,403);
+ assert.equal((await send(revision)).status,403);
+ Object.assign(s,{accountId:a.account_id,governanceRevision:a.rev});Object.assign(account,s);
+ assert.equal((await manage({...pack,flagIds:[first.flagId,first.flagId]})).status,400);
+ assert.equal((await manage({...pack,ownerId:other.account_id})).status,400);
+ assert.equal((await manage(pack)).status,200);
+ assert.equal((await manage(pack)).status,200);
+ assert.equal((await manage({...pack,title:'Conflict'})).status,409);
+ assert.equal((await browse('packs=1'))[0].size,2);
+ assert.equal((await browse('creator=Demo_Player')).length,3);
+ assert.deepEqual((await browse('pack='+pack.packId)).map(r=>r.flagId),pack.flagIds);
+ assert.equal((await send({...next,replaces:first.flagId})).status,409);
+ const revised=await (await send(revision)).json();
+ assert.equal((await send({...revision,replaces:first.flagId})).status,409);
+ assert.ok(revised.flagId,JSON.stringify(revised));
+ assert.deepEqual(await (await send(revision)).json(),revised);
+ assert.equal((await send({...revision,requestId:randomUUID()})).status,403);
+ const live=await browse('pack='+pack.packId);
+ assert.deepEqual(live.map(r=>r.flagId),[revised.flagId,first.flagId]);
+ assert.equal(live[0].title,'New title');
+ assert.equal((await browse('creator=Demo_Player')).some(r=>r.flagId===added.flagId),false);
+ assert.equal((await manage({...remove,flagId:first.flagId})).status,200);
+ assert.equal((await browse('packs=1'))[0].size,1);
+ const drop={action:'withdraw-pack',packId:pack.packId};
+ Object.assign(s,{accountId:other.account_id,governanceRevision:other.rev});Object.assign(account,s);
+ assert.equal((await manage(drop)).status,403);
+ Object.assign(s,{accountId:a.account_id,governanceRevision:a.rev});Object.assign(account,s);
+ assert.equal((await manage(drop)).status,200);
+ assert.deepEqual(await browse('packs=1'),[]);
+ assert.deepEqual(await browse('pack='+pack.packId),[]);
+ assert.equal((await browse('creator=Demo_Player')).length,2);
+ const single={...pack,packId:randomUUID(),flagIds:[revised.flagId]};
+ assert.equal((await manage(single)).status,200);
+ assert.equal((await browse('packs=1'))[0].cover.flagId,revised.flagId);
+ assert.equal((await manage({...remove,flagId:revised.flagId})).status,200);
+ assert.deepEqual(await browse('packs=1'),[]);
+ assert.equal((await manage(single)).status,403);
  await store.close();
 });

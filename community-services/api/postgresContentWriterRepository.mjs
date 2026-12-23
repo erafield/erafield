@@ -83,7 +83,7 @@ export function createPostgresContentWriterRepository(pool,{ordinaryWorkshop=fal
    const id=(k,byRequest)=>{check(uuid(k)&&typeof byRequest==='boolean','INVALID_CONTENT_TARGET');return [k,byRequest];};
    const ops=Object.freeze({
     ...(flagPublishing?{flagSubmission(operation,input){
-     check(['reserve','commit','activity'].includes(operation),'INVALID_FLAG_OPERATION');
+     check(['reserve','reserve-edit','commit','activity','withdraw','publish-pack','withdraw-pack'].includes(operation),'INVALID_FLAG_OPERATION');
      return call('flag_submission',[operation,JSON.stringify(input)],value=>value);
     }}:{}),
     ...(portableSaves?{portable(operation,input){

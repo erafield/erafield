@@ -90,6 +90,7 @@ server/scenarioDiplomacyReview.generated.mjs
 /server/seed/default/regions.geojson
 /server/seed/default/cities.geojson
 /server/seed/earlier/*.geojson
+!/server/seed/earlier/erafield-modern-day-2016-v1.geojson
 /community-services/qa-fixtures/*
 !/community-services/qa-fixtures/alpha-postgres-ca.pem
 /community-services/.env*

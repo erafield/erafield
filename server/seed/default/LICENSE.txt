@@ -18,3 +18,12 @@ CITY LAYER DATA SOURCES (R3)
 GeoNames geographical database (https://www.geonames.org/), Creative Commons Attribution licence (https://www.geonames.org/export/). Historical June 2015 and February 2018 snapshots and current cities500 export; names, coordinates and population values matched, selected, corrected, and in some cases estimated for the scenario.
 
 United Nations Statistics Division, Demographic Yearbook 2015, Table 8; United Nations Population Division, World Urbanization Prospects: The 2018 Revision, File 12, 2015 values. Population values selected and in some cases converted to scenario estimates. Additional census and estimate provenance is recorded in the accompanying city audit.
+
+SOUTH TARAWA
+
+The South Tarawa region (reg_kir_south_tarawa) is a simplified extract of the 2017 Kiribati coastline. © OpenStreetMap contributors via Wambacher and geoBoundaries gbOpen, KIR-ADM0-77750713. The region geometry is available under the Open Database License 1.0, https://opendatacommons.org/licenses/odbl/1-0/
+https://www.openstreetmap.org/copyright
+https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/KIR/ADM0/geoBoundaries-KIR-ADM0.geojson
+
+The capital marker uses Bairiki Village (GeoNames 7601762). The population of 56,388 is the 2015 census total for South Tarawa, including Betio. Source - Kiribati Census Atlas, Table 3.
+https://prdrse4all.spc.int/sites/default/files/kiribati-census-atlas-2022.pdf

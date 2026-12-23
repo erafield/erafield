@@ -41,8 +41,11 @@ else
 fi
 private_dir "$data"
 target="$base/$leaf"
+# On macOS keep rollback data inside this run's private staging directory.
+# A second bundle in Applications is indexed as another launchable copy.
 backup="$target.before-__VERSION__"
-[[ ! -L "$target" && ! -e "$backup" && ! -L "$backup" ]] || fail 'Preserve and inspect the previous installation.'
+if [[ "$(uname -s)" == Darwin ]]; then backup=""; fi
+[[ ! -L "$target" && ( -z "$backup" || ( ! -e "$backup" && ! -L "$backup" ) ) ]] || fail 'Preserve and inspect the previous installation.'
 if [[ -e "$target" ]]; then
   private_dir "$target"
   [[ -x "$target/$app" && -f "$target/__ASAR__" && ! -L "$target/__ASAR__" ]] || fail 'Unrecognized installation.'
@@ -144,6 +147,10 @@ ERAFIELD_MAPS
 fi
 private_dir "$geo"
 __VERIFY__
+if [[ "$(uname -s)" == Darwin ]]; then
+  backup="$stage/previous-erafield-__VERSION__.backup"
+  [[ ! -e "$backup" && ! -L "$backup" ]] || fail 'Unexpected rollback path.'
+fi
 if [[ -d "$target" ]]; then mv "$target" "$backup"; fi
 rollback() {
   if [[ -d "$target" && ! -d "$stage/image" ]]; then mv "$target" "$stage/image"; fi
@@ -154,6 +161,23 @@ mv "$stage/image" "$target" || rollback
 [[ "$(hash_file "$target/__ASAR__")" == '__ARCHIVE__' ]] || rollback
 if [[ "$(uname -s)" == Darwin ]]; then
   open "$target" || rollback
+  # Only retire the verified installation moved by this invocation. Never
+  # glob historical backups or delete files if Trash is unavailable.
+  if [[ -d "$backup" && ! -L "$backup" ]]; then
+    if ! /usr/bin/osascript -l JavaScript - "$backup" <<'ERAFIELD_TRASH'
+ObjC.import('Foundation')
+function run(argv) {
+  const url = $.NSURL.fileURLWithPath(argv[0])
+  if (!$.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, null, null)) {
+    throw Error('Could not move previous installation to Trash')
+  }
+}
+ERAFIELD_TRASH
+    then
+      printf 'Installed at %s. Previous version kept for recovery at %s\n' "$target" "$backup" >&2
+      exit 0
+    fi
+  fi
   printf 'Installed at %s\n' "$target"
 else
   "$target/$app" >/dev/null 2>&1 &

@@ -48,7 +48,9 @@ export function parsePublicCatalogueTarget(raw){
  }else if(u.pathname==="/v1/flags"){
   if(p.v==="2"){
    if(p.limit!=="12"||!/^(0|[1-9]\d{0,3})$/.test(p.page)||
-     entries.some(([k,v])=>!["v","page","q","country","ideology","type","classification","government","year","tag","sort","limit"].includes(k)||!text(v,100))||
+     entries.some(([k,v])=>!["v","page","q","country","ideology","type","classification","government","year","tag","sort","limit","packs","pack","creator"].includes(k)||!text(v,100))||
+     (p.creator!==undefined&&!username(p.creator))||(p.pack!==undefined&&!uuid(p.pack))||
+     (p.packs!==undefined&&(p.packs!=="1"||entries.some(([k])=>!["v","limit","page","packs","q"].includes(k))))||
      ["ideology","type","government","tag"].some(k=>p[k]&&!tag(p[k]))||
      (p.year&&!/^[1-9]\d{0,3}$/.test(p.year))||
      (p.sort&&!["new","popular","downloads","rating"].includes(p.sort)))throw invalid();
@@ -79,6 +81,18 @@ export function projectPublicCatalogue(value,target){
  if(!value||value.schemaVersion!==1)throw invalid();
  if(target.path==="/v1/flags"){
   if(!exact(value,["schemaVersion","items"])||!Array.isArray(value.items)||value.items.length>12)throw invalid();
+  if(target.query?.packs==="1"){
+   const seen=new Set();
+   for(const item of value.items){
+    if(!exact(item,["packId","title","creatorUsername","creatorId","size","cover"])||!uuid(item.packId)||seen.has(item.packId)
+      ||!uuid(item.creatorId)||!username(item.creatorUsername)||!text(item.title,80)||!int(item.size,1,128))throw invalid();
+    const c=item.cover;
+    if(!exact(c,["flagId","assetSha256","imageBytes","widthPx","heightPx"])||!uuid(c.flagId)||typeof c.assetSha256!=="string"
+      ||!/^[a-f0-9]{64}$/.test(c.assetSha256)||!int(c.widthPx,1,4096)||!int(c.heightPx,1,4096)||!int(c.imageBytes,33,2_000_000))throw invalid();
+    seen.add(item.packId);
+   }
+   return value;
+  }
   const keys=["flagId","creatorId","creatorUsername","subjectId","subjectKey","subjectName","subjectKind","title","classification","flagType","governmentKey","validFromYear","validToYear","tags","attribution","sourceReference","licenseReference","assetSha256","imageBytes","mediaType","widthPx","heightPx","publishedAt"];
   const discovery=target.query?.v==="2";
   if(discovery)keys.push("context","downloads","votes","score");
@@ -102,6 +116,7 @@ export function projectPublicCatalogue(value,target){
     ||!(item.governmentKey===null||text(item.governmentKey,64))
     ||![item.validFromYear,item.validToYear].every(y=>y===null||Number.isSafeInteger(y))
     ||!Array.isArray(item.tags)||item.tags.length>12||!item.tags.every(t=>text(t,32)))throw invalid();
+   if(target.query?.creator&&item.creatorUsername!==target.query.creator)throw invalid();
    ids.add(item.flagId);
   }
   return value;
@@ -164,8 +179,14 @@ export async function readFlagImage(r,url,row=null){
  const bytes=new Uint8Array(length);
  let offset=0;
  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+ return verifyFlagBytes(bytes,row);
+}
+
+export async function verifyFlagBytes(bytes,row){
+ if(!(bytes instanceof Uint8Array)||bytes.length>2_000_000)throw invalid();
+ const length=bytes.length;
  if(length<33||![137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82].every((v,i)=>bytes[i]===v))throw invalid();
- const view=new DataView(bytes.buffer),width=view.getUint32(16),height=view.getUint32(20);
+ const view=new DataView(bytes.buffer,bytes.byteOffset,length),width=view.getUint32(16),height=view.getUint32(20);
  if(!int(width,1,4096)||!int(height,1,4096)||width*height>8_000_000)throw invalid();
  if(row){
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");

@@ -1,5 +1,6 @@
 import { diplomaticMemorySource } from "../../runtime/diplomaticEnvelope.js";
 import dayjs from "dayjs";
+import { feedEventLine, isVoxFeed } from "./voxFeed.js";
 import { JSON_URLS, getNationTags, loadRegionCatalog, loadScenarioRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
 import { resolveAllCountryTags, resolveCountryTags } from "../../runtime/countryTags.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
@@ -303,6 +304,7 @@ export const buildEventHistoryText = (
     limit = 10,
     maxChars = 0,
     world = null,
+    feedDigest = false,
     digests = false,
     alsoListed = 0,
     regionName = null,
@@ -321,6 +323,7 @@ export const buildEventHistoryText = (
   const rendered = selected
     .map((event) => {
       const date = normalizeString(event.date) || "undated";
+      if (feedDigest) return feedEventLine(date, event.title, eventDigestOf(event));
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
       if (event.politicalOutcomeIncomplete === true) impactNotes.push("Political outcome incomplete: the narrative is not proof of unapplied political changes; current canonical Political World prevails.");
@@ -2741,7 +2744,8 @@ export const buildPromptContext = async (bundle, {
   await pause?.();
   if (wants("recentEvents")) {
     result.recentEvents = buildEventHistoryText(bundle.events, { currentDate: bundle.game?.gameDate,
-      regionName: await eventRegionName(),
+      regionName: isVoxFeed(taskKey) ? null : await eventRegionName(),
+      feedDigest: isVoxFeed(taskKey),
       limit: eventLimit,
       maxChars: eventHistoryMaxChars,
       world: bundle.world,
@@ -2821,7 +2825,8 @@ export const buildPromptContext = async (bundle, {
       const recentEventLimit = lookups ? Math.min(longEventLimit, leanLookups ? LEAN_RECENT_EVENTS : 8) : longEventLimit;
       const recentAlsoListed = SKIP_TASKS.has(taskKey) && !lookups ? 40 : 0;
       const campaignRecentEvents = buildEventHistoryText(bundle.events, { currentDate: bundle.game?.gameDate,
-        regionName: await eventRegionName(),
+        regionName: isVoxFeed(taskKey) ? null : await eventRegionName(),
+        feedDigest: isVoxFeed(taskKey),
         limit: recentEventLimit,
         maxChars: lookups && !longEventHistoryMaxChars ? 3000 : longEventHistoryMaxChars,
         world: bundle.world,

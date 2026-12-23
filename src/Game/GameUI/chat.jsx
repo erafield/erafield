@@ -1453,6 +1453,20 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const revealRef = useRef(null);
     const mountedThread = useRef(null);
     const [typingNext, setTypingNext] = useState(null);
+    const canModerate = isGroup && !isInstitutional && !isLifecycleConversation && !inSharedGame();
+    const [moderated, setModerated] = useState(() => {
+        try { return localStorage.getItem("erafield.groupReplyMode") !== "automatic"; }
+        catch { return true; }
+    });
+    const [held, setHeld] = useState(false);
+    const changeReplyMode = () => {
+        const next = !moderated;
+        setModerated(next);
+        setHeld(false);
+        try { localStorage.setItem("erafield.groupReplyMode", next ? "moderated" : "automatic"); } catch { /* session only */ }
+        const reveal = revealRef.current;
+        if (reveal && !reveal.committed) reveal.controller.setModerated(next);
+    };
     // The thread as last rendered, for a line shown seconds after its turn: a
     // vote the player cast in between is kept under it.
     const chatRef = useRef(chat);
@@ -1841,10 +1855,14 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             revealRef.current = reveal;
             reveal.controller = startChatReveal({
                 steps,
+                moderated: canModerate && moderated && !reveal.committed,
                 pauseMs: () => randomChatRevealPauseMs(),
-                onTyping: (step) => setTypingNext(step
-                    ? { speaker: step.speaker, code: countries.find((country) => (country.name || "").toLowerCase() === step.speaker.toLowerCase())?.code || "" }
-                    : null),
+                onTyping: (step) => {
+                    setHeld(false);
+                    setTypingNext(step
+                    ? { step, speaker: step.speaker, code: countries.find((country) => (country.name || "").toLowerCase() === step.speaker.toLowerCase())?.code || "" }
+                    : null);
+                },
                 onSay: (step) => {
                     if (addTurnEvents(reveal, step.events)) return true;
                     logDebugEvent("diplomacy", `Chat #${reveal.chatId}: the campaign changed while the table was still talking; the rest of the turn was not written.`, undefined, { problem: true });
@@ -1875,15 +1893,15 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 { unsaid: unsaid.map((step) => step.speaker) }, { verbose: true });
         };
 
-        // Leaving the thread is not cutting in: what the table was still to say
-        // is said, all at once, into the thread it belongs to.
+        // Automatic turns finish on exit. Unapproved lines in a moderated
+        // turn never enter the transcript or its saved log.
         useEffect(() => {
             mountedThread.current = chat.id;
             return () => {
                 mountedThread.current = null;
                 const reveal = revealRef.current;
                 const rest = reveal?.controller?.stop() ?? [];
-                if (rest.length) addTurnEvents(reveal, rest.flatMap((step) => step.events), { onScreen: false });
+                if (rest.length && !reveal.controller.moderated) addTurnEvents(reveal, rest.flatMap((step) => step.events), { onScreen: false });
             };
             // eslint-disable-next-line react-hooks/exhaustive-deps
         }, [chat.id]);
@@ -2206,7 +2224,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     }
                     if (later.length) {
                         if (mountedThread.current === reveal.chatId) sayLater(reveal, later);
-                        else if (!committed) addTurnEvents(reveal, later.flatMap(step => step.events), { onScreen: false });
+                        else if (!committed && !(canModerate && moderated)) addTurnEvents(reveal, later.flatMap(step => step.events), { onScreen: false });
                     }
                 }
                 return true;
@@ -2752,6 +2770,13 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     </div>
                     {PRIVATE_BUILD && !isInstitutional && <div className="ef-correspondence-participants" data-no-translate="">{counterparts.map(country=>country.name||country.code).filter(Boolean).join(" · ")}</div>}
                 </div>
+                {canModerate && <button type="button" className="oh-tap" disabled={isLoading}
+                    aria-pressed={moderated} onClick={changeReplyMode}
+                    title={moderated ? "Switch to automatic replies" : "Choose when each country speaks"}
+                    style={{ fontSize: ".68rem", borderRadius: 6, padding: ".35rem .5rem", cursor: "pointer", flexShrink: 0,
+                        border: "1px solid var(--oh-ui-line, #46585b)", background: "transparent", color: moderated ? "var(--oh-ui-accent, #dfbf78)" : "inherit" }}>
+                    {moderated ? "Moderated" : "Automatic"}
+                </button>}
                 {!isInstitutional && !isLifecycleConversation && availableCountries.length > 0 && (
                     <button
                         className="oh-tap"
@@ -2874,7 +2899,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 : isLoading && ordinaryGroupThinking
                     ? <GroupThinkingBubble count={countries.length} />
                     : isLoading && typingSpeaker && <TypingBubble speaker={typingSpeaker.name} code={typingSpeaker.code} />}
-            {!isLoading && typingNext && (
+            {!isLoading && typingNext && !(canModerate && moderated && !revealRef.current?.committed) && (
                 <TypingBubble speaker={typingNext.speaker} code={typingNext.code} label="Typing" hint={revealRef.current?.committed ? "Send now to show all remaining replies." : "Send a message now to cut in: what is still to come will not be said."} />
             )}
             {/* A shared game where this device answers for the AI's governments:
@@ -2896,6 +2921,19 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             ) : null}
             <div ref={messagesEndRef} />
             </div>
+            {canModerate && moderated && !isLoading && typingNext && !revealRef.current?.committed && (
+                <div className="ef-chamber-record" style={{ flexShrink: 0, margin: ".35rem .75rem", display: "flex",
+                    flexWrap: "wrap", alignItems: "center", gap: ".5rem", fontSize: ".78rem", padding: ".55rem .7rem" }}>
+                    <span role="status" style={{ flex: "1 1 11rem", overflowWrap: "anywhere" }}>
+                        <strong data-no-translate="">{typingNext.speaker}</strong>{" "}
+                        {held ? "is waiting. Send your message to take the floor." : "would like to speak."}
+                    </span>
+                    <button className="oh-tap" type="button" style={{padding:".4rem .65rem", color:"#132227", background:"#dfbf78", borderRadius:5, border:0, fontWeight:700}}
+                        onClick={() => revealRef.current?.controller.allow(typingNext.step)}>Let them speak</button>
+                    {!held && <button type="button" className="oh-tap" style={{padding:".4rem .65rem", border:"1px solid var(--oh-ui-line, #46585b)", borderRadius:5, background:"transparent", color:"inherit"}}
+                        onClick={() => { setHeld(true); composerRef.current?.focus(); }}>Hold</button>}
+                </div>
+            )}
 
             {lifecycleTerminal ? (                <div data-lifecycle-terminal-history="true" style={{ padding: ".62rem 1rem .76rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: "rgba(13,13,16,.46)", flexShrink: 0 }}>
                     <LifecycleOutcomePanel cases={lifecycleState.cases} institution={lifecycleState.institution} concluded onViewInstitution={onInstitutionNavigate ? () => onInstitutionNavigate("members") : null} />

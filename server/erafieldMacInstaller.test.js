@@ -36,16 +36,18 @@ test("Mac setup uses a visible app, preserves existing installs and rejects ambi
  // Redirect both destinations and emulate only the Mac utilities. Keep the
  // self-extracting header's line count, real tar, hashes and rollback intact.
  const header=renderPosix({target:"darwin-arm64",version:"0.2.0",review,map})
+  .replace("/usr/bin/osascript -l JavaScript", "fake_trash -l JavaScript")
   .replace("shared=/Applications",'shared="$PWD/Shared"')
   .replace("umask 077",[
    'umask 077','HOME="$PWD/Home"','uname(){ if [[ $1 == -s ]]; then echo Darwin; else echo arm64; fi; }',
    'stat(){ echo "$PERMISSIONS"; }','codesign(){ [[ $1 == --verify ]]; }',
+   'fake_trash(){ cat >/dev/null; [[ -f opened && "$4" == */previous-erafield-0.2.0.backup && $FAIL_TRASH != yes ]] && mv "$4" "$PWD/Trash"; }',
    'open(){ [[ $1 == "$PWD/"* && $FAIL_OPEN != yes ]] && printf "%s" "$1" > opened; }',
    ...(process.platform==="win32"?['shasum(){ sha256sum "$3"; }']:[])
   ].join("; "));
  assert.ok(header.includes('shared="$PWD/Shared"')&&!header.includes("shared=/Applications"));
  assert.ok(header.includes('HOME="$PWD/Home"')&&header.includes("open(){"));
- function run(id,{existing=[],permissions="0:80:775",missing=false,part="x",interactive=false,offline=false,fail=false,cache=null}={}){
+ function run(id,{existing=[],permissions="0:80:775",missing=false,part="x",interactive=false,offline=false,fail=false,trashFails=false,cache=null}={}){
   const cwd=path.join(tmp,id),shared=path.join(cwd,"Shared",leaf),user=path.join(cwd,"Home/Applications",leaf);
   fs.mkdirSync(path.dirname(shared),{recursive:true});
   fs.mkdirSync(path.join(cwd,"Home/Library"),{recursive:true});
@@ -62,10 +64,10 @@ test("Mac setup uses a visible app, preserves existing installs and rejects ambi
   }
   if(!missing)fs.writeFileSync(path.join(cwd,"erafield-geo-"+sha("x")+"-0000.part"),part);
   fs.writeFileSync(path.join(cwd,"setup.command"),Buffer.concat([Buffer.from(interactive?header.replace("! -t 0","0 == 1"):header),payload]),{mode:0o600});
-  const result=spawnSync(bash,["setup.command",...(offline?["--offline"]:[])],{cwd,encoding:"utf8",env:{...process.env,PERMISSIONS:permissions,FAIL_OPEN:fail?"yes":"no"}});
+  const result=spawnSync(bash,["setup.command",...(offline?["--offline"]:[])],{cwd,encoding:"utf8",env:{...process.env,PERMISSIONS:permissions,FAIL_TRASH:trashFails?"yes":"no",FAIL_OPEN:fail?"yes":"no"}});
   if(result.error)throw result.error;
   const read=dir=>fs.existsSync(dir)?fs.readFileSync(path.join(dir,asar),"utf8"):null;
-  return {result,shared,user,read,opened:fs.existsSync(path.join(cwd,"opened"))};
+  return {result,shared,user,read,trash:path.join(cwd,"Trash"),opened:fs.existsSync(path.join(cwd,"opened"))};
  }
  for(const [id,options,where] of [
   ["fresh",{},"shared"],["restricted",{permissions:"0:80:777"},"user"],
@@ -76,9 +78,16 @@ test("Mac setup uses a visible app, preserves existing installs and rejects ambi
   assert.equal(r.opened,true);
   assert.equal(r.read(r[where]),"new");
   assert.equal(r.read(where==="shared"?r.user:r.shared),null);
-  if(options.existing)assert.equal(r.read(r[where]+".before-0.2.0"),"old");
+  assert.equal(r.read(r[where]+".before-0.2.0"),null);
+  assert.equal(r.read(r.trash),options.existing?"old":null);
   assert.doesNotMatch(fs.readdirSync(path.dirname(r[where])).join("\n"),/erafield Setup|\.erafield\./);
  }
+ const retained=run("failed trash",{existing:["shared"],trashFails:true});
+ assert.equal(retained.result.status,0);
+ assert.equal(retained.read(retained.shared),"new");
+ const recovery=retained.result.stderr.match(/kept for recovery at (.+\.backup)/);
+ assert.ok(recovery);
+ assert.equal(retained.read(path.join(path.dirname(retained.shared),path.basename(path.dirname(recovery[1])),path.basename(recovery[1]))),"old");
  const conflict=run("both",{existing:["user","shared"]});
  assert.match(conflict.result.stderr,/Two copies/);
  assert.equal(conflict.read(conflict.shared),"old");
@@ -134,6 +143,14 @@ test("Mac and Linux instructions agree with the launcher for duplicate and multi
  for(const {path:name} of installers)assert.ok(notes.includes('/bin/bash "$HOME/Downloads/'+name+'"'));
  for(const target of ["darwin-arm64","linux-x64"]){
   const text=renderPosix({target,version:"0.2.0",review,map:JSON.stringify({assets:files})});
+  if(target==="darwin-arm64"){
+   const previous=text.indexOf('backup="$stage/previous-erafield-0.2.0.backup"');
+   const launch=text.indexOf('open "$target" || rollback');
+   const trash=text.indexOf('/usr/bin/osascript -l JavaScript - "$backup"');
+   assert.ok(previous>0&&previous<launch&&launch<trash);
+   assert.match(text,/trashItemAtURLResultingItemURLError/);
+   assert.ok(text.includes('mv "$backup" "$target"'));
+  }
   assert.equal((text.match(/^  check_part erafield-/gm)||[]).length,parts.length);
   for(const part of parts){
    assert.ok(text.includes("check_part "+part.path+" "+part.bytes+"\n"));

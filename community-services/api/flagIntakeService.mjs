@@ -15,7 +15,7 @@ const year=v=>v===null||(Number.isInteger(v)&&v>=1&&v<=9999);
 const json=(data,status=200,extra={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra}});
 const err=(status,code,extra)=>json({error:{code}},status,extra);
 const keys=['requestId','subjectId','title','classification','flagType','governmentKey','validFromYear','validToYear','tags','attribution','sourceReference','licenseReference','imageBase64'];
-const domain={ACCOUNT_INACTIVE:403,PUBLISHING_RESTRICTED:403,FLAG_METADATA_LIMIT:429,FLAG_UPLOAD_CAPACITY:429,FLAG_UPLOAD_EXPIRED:409,FLAG_UPLOAD_LEGACY_REQUEST:409,FLAG_UPLOAD_STALE_ACCOUNT:409,FLAG_UPLOAD_NOT_FOUND:404,INVALID_FLAG_UPLOAD_METADATA:400,IDEMPOTENCY_CONFLICT:409,ASSET_RECEIPT_CONFLICT:409,INVALID_FLAG_TAGS:400,DUPLICATE_FLAG_TAGS:400};
+const domain={FLAG_NOT_OWNED:403,ACCOUNT_INACTIVE:403,PUBLISHING_RESTRICTED:403,FLAG_METADATA_LIMIT:429,FLAG_UPLOAD_CAPACITY:429,FLAG_UPLOAD_EXPIRED:409,FLAG_UPLOAD_LEGACY_REQUEST:409,FLAG_UPLOAD_STALE_ACCOUNT:409,FLAG_UPLOAD_NOT_FOUND:404,INVALID_FLAG_UPLOAD_METADATA:400,IDEMPOTENCY_CONFLICT:409,ASSET_RECEIPT_CONFLICT:409,INVALID_FLAG_TAGS:400,DUPLICATE_FLAG_TAGS:400};
 function require(ok,code){if(!ok)throw Error(code);}
 const unique=(v,max,test)=>Array.isArray(v)&&v.length<=max&&new Set(v).size===v.length&&v.every(test);
 function validateContext(c){
@@ -43,13 +43,31 @@ async function parse(request,requireRights=false,activity=false){
    (v.action==='save'&&v.rating===null||v.action==='rate'&&Number.isInteger(v.rating)&&v.rating>=1&&v.rating<=5),'INVALID_BODY');
   return v;
  }
+ if(requireRights && v?.action){
+  const valid = v.action==='withdraw' ? exact(v,['action','flagId'])&&uuid(v.flagId)
+   : v.action==='withdraw-pack' ? exact(v,['action','packId'])&&uuid(v.packId)
+   : v.action==='publish-pack' && exact(v,['action','packId','title','flagIds'])&&uuid(v.packId)
+     &&text(v.title,80)&&v.title===v.title.trim()&&unique(v.flagIds,128,uuid)&&v.flagIds.length>0;
+  require(valid,'INVALID_BODY');
+  return {management:v};
+ }
+ let replaces;
+ if(requireRights && Object.hasOwn(v??{},'replaces')){
+  require(uuid(v.replaces),'INVALID_BODY');
+  replaces=v.replaces;
+  delete v.replaces;
+ }
  let context;
  if(requireRights&&Object.hasOwn(v??{},'context')){
   context=validateContext(v.context);
   require(v.flagType===(context.usage==='civil'?'other':context.usage),'INVALID_BODY');
   delete v.context;
  }
- if(requireRights){require(v?.rightsAcknowledged===true,'RIGHTS_REQUIRED');delete v.rightsAcknowledged;}
+ if(requireRights){
+  require(v?.rightsAcknowledged===true,'RIGHTS_REQUIRED');
+  require(context?.countries.length>0&&text(context.description,600),'INVALID_BODY');
+  delete v.rightsAcknowledged;
+ }
  require(exact(v,keys)&&uuid(v.requestId)&&uuid(v.subjectId)&&text(v.title,160)&&['historical','contemporary','alternate-history','fictional'].includes(v.classification)&&['national','state','military','naval','governmental','regional','dynastic','institutional','other'].includes(v.flagType)&&(v.governmentKey===null||slug(v.governmentKey,64))&&year(v.validFromYear)&&year(v.validToYear)&&(v.validFromYear===null||v.validToYear===null||v.validFromYear<=v.validToYear)&&Array.isArray(v.tags)&&v.tags.length>=3&&v.tags.length<=12&&v.tags.every(t=>slug(t,32))&&new Set(v.tags).size===v.tags.length&&text(v.attribution,1000)&&text(v.sourceReference,1000)&&text(v.licenseReference,200),'INVALID_BODY');
  const s=v.imageBase64;
  require(typeof s==='string'&&s.length>0&&s.length<=2_666_668&&s.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(s)&&!(/[^A-Za-z0-9+/=]/.test(s)),'INVALID_IMAGE_ENCODING');
@@ -57,7 +75,7 @@ async function parse(request,requireRights=false,activity=false){
  require(bytes.length>0&&bytes.length<=2_000_000&&bytes.toString('base64')===s,'INVALID_IMAGE_ENCODING');
  // Fixed field order, canonical tag set. Never include client image in metadata.
  const metadata=Object.freeze({...Object.fromEntries(keys.slice(0,-1).map(k=>[k,v[k]])),tags:Object.freeze([...v.tags].sort())});
- return {metadata,bytes,context};
+ return {metadata,bytes,context,replaces};
 }
 export function createFlagIntakeService({fallback,repository,sessions,store,policy=()=>null}){
  if(typeof fallback!=='function'||typeof repository?.withAccount!=='function'||typeof sessions?.resolve!=='function'||typeof store?.stageFlag!=='function'||typeof store?.readFlag!=='function'||typeof policy!=='function')throw Error('INVALID_FLAG_INTAKE_ADAPTER');
@@ -152,13 +170,19 @@ export function createFlagPublishing({sessionAuthority,reader,writer,store}){
     const flagId=await run('activity',v);
     return json({schemaVersion:1,flagId});
    }
+   if(v.management){
+    const command=v.management;
+    const id=await run(command.action,command);
+    return json({schemaVersion:1,...(command.packId?{packId:id}:{flagId:id})});
+   }
    const {metadata,bytes}=v;
-   const extra=v.context?{context:v.context}:{};
+   const extra={context:v.context,...(v.replaces?{replaces:v.replaces}:{})};
    if(metadata.sourceReference!=='Original work'||!['CC BY 4.0','CC0 1.0'].includes(metadata.licenseReference))return err(403,'FLAG_POLICY_NOT_ADMITTED');
    let t;
    try{t=inspectFlagPng(bytes);}catch{return err(400,'INVALID_FLAG_IMAGE');}
    const policySha256=hash({policy:'original-public-flag/1',rightsAcknowledged:true,accountId:s.accountId,metadata,...extra,technical:t});
-   const reservationId=await run('reserve',{metadata,...extra,sha256:t.sha256,bytes:t.bytes,widthPx:t.widthPx,heightPx:t.heightPx,validationSha256:hash(t),policySha256});
+   // Older databases must reject edits instead of treating them as new uploads.
+   const reservationId=await run(v.replaces?'reserve-edit':'reserve',{metadata,...extra,sha256:t.sha256,bytes:t.bytes,widthPx:t.widthPx,heightPx:t.heightPx,validationSha256:hash(t),policySha256});
    await current();
    const staged=await store.stageFlag(t,bytes),actual=await store.readFlag(t);
    require(staged.receipt?.sha256===t.sha256&&staged.receipt.bytes===t.bytes&&staged.receipt.storageVerified===true&&hash(staged.technical)===hash(t)&&actual.bytes.equals(bytes)&&hash(actual.receipt)===hash(staged.receipt),'STORAGE_BINDING_FAILED');

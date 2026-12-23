@@ -94,6 +94,9 @@ const fixedSource = [
   "server/seed/default/tags.json", "server/seed/default/stats.json", "server/seed/default/institution-logos.json",
   "server/seed/default/LICENSE.txt", "server/seed/default/MODERN_DAY_SOURCE.json",
   "server/seed/earlier/modern-day-world-2026-10-v1.geojson",
+  "server/seed/earlier/erafield-modern-day-2016-v1.geojson",
+  "server/seed/earlier/erafield-modern-day-2016-v1.json",
+  "server/seed/earlier/erafield-modern-day-2016-v1.LICENSE.txt",
   ...["actions", "advisor", "chat", "events"].map(n => "server/seed/default/storage/" + n + ".json"),
   ...REQUIRED_SEEDS,
 ];

@@ -1,11 +1,12 @@
+import PublishFlag from "./PublishFlag.jsx";
 import React,{useEffect,useRef,useState} from "react";
-import {parsePublicCatalogueTarget,readPublicCatalogueResponse,readFlagImage} from "../../../server/erafieldPublicCatalogueContract.js";
-import {fileToFlagDataUrl} from "../../Editor/flagImage.js";
+import {parsePublicCatalogueTarget,readPublicCatalogueResponse} from "../../../server/erafieldPublicCatalogueContract.js";
+import {communityFlagImages} from "../../runtime/communityFlagImages.js";
 
 import {flagQuery,uses,ideologies,governments,classifications,label} from "./flagCountries.js";
 import FlagCountryPicker,{Options} from "./FlagCountryPicker.jsx";
 
-// Only idempotent public reads can retry. Each image gets its own deadline.
+// Retry only idempotent catalogue reads.
 async function read(url,accept,signal){
   const get=()=>fetch(url,{method:"GET",credentials:"omit",cache:"no-store",redirect:"error",headers:{Accept:accept},
     signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
@@ -17,27 +18,15 @@ async function read(url,accept,signal){
   return get();
 }
 
-export default function FlagBrowser({onSave,onPick,verified,disabled}) {
+export default function FlagBrowser({onSave,onPick,verified,disabled,username}) {
   const [filters,set]=useState({}),[rows,setRows]=useState([]),[status,message]=useState("");
   const [basic,legacy]=useState(false),[selected,show]=useState(null),[page,turn]=useState(0);
+  const [failedSearch,setFailedSearch]=useState(false);
   const [applied,apply]=useState({}),[rating,rate]=useState(false);
   const controller=useRef(null);
   const input=k=>({value:filters[k]||"",onChange:e=>set({...filters,[k]:e.target.value})});
-  async function loadImage(row,signal){
-    const patch=values=>{
-      if(!signal.aborted)setRows(prev=>prev.map(r=>r.flagId===row.flagId?{...r,...values}:r));
-    };
-    if(row.unavailable)patch({unavailable:false});
-    const path="/v1/flags/"+row.flagId+"/image";
-    try{
-      const response=await read(path,"image/png",signal);
-      const bytes=await readFlagImage(response,location.origin+path,row);
-      const dataUrl=await fileToFlagDataUrl(new Blob([bytes],{type:"image/png"}));
-      patch({dataUrl});
-    }catch{patch({unavailable:true});}
-  }
   async function search(criteria,n=0){
-    show(null);turn(n);set(criteria);apply(criteria);
+    setFailedSearch(false);show(null);turn(n);set(criteria);apply(criteria);
     const {polity,...rest}=criteria;
     const params={...rest,country:polity?.key,q:rest.q?.trim(),tag:rest.tag?.trim().toLowerCase()};
     controller.current?.abort();
@@ -60,12 +49,8 @@ export default function FlagBrowser({onSave,onPick,verified,disabled}) {
       if(current.signal.aborted)return;
       message(items.length?"":"No matching community flags.");
       setRows(items);
-      // One request at a time leaves room for other catalogue reads.
-      for(const row of items){
-        if(current.signal.aborted)return;
-        await loadImage(row,current.signal);
-      }
-    }catch{if(!current.signal.aborted)message("Community flags are unavailable. My flags and the designer work offline.");}
+
+    }catch{if(!current.signal.aborted){setFailedSearch(true);message("Community flags are unavailable. My flags and the designer work offline.");}}
   }
   useEffect(()=>{search({});return()=>controller.current?.abort();},[]);
   const activity=verified&&!basic&&window.erafieldFlags?.activity;
@@ -88,6 +73,7 @@ export default function FlagBrowser({onSave,onPick,verified,disabled}) {
     }catch{message("Could not save this flag.");return;}
     if(activity){try{await activity(row.flagId,"save");}catch{/* The local copy is independent of the count. */}}
   }
+  const refresh=()=>search(applied,page);
   const refine=(key,value)=>search({...applied,[key]:value});
   return <>
     <form className="fs-tools fs-search" onSubmit={e=>{e.preventDefault();search(filters);}}>
@@ -100,6 +86,8 @@ export default function FlagBrowser({onSave,onPick,verified,disabled}) {
         </select>
         <button type="submit" className="fs-primary">Search</button>
         <button type="button" onClick={()=>search({})}>Reset</button>
+        {verified&&username&&!onPick&&<button type="button" aria-pressed={!!filters.creator}
+          onClick={()=>search(filters.creator?{}:{creator:username})}>My publications</button>}
       </div>
       <FlagCountryPicker selected={filters.polity?[filters.polity]:[]} onChange={([polity])=>set({...filters,polity})}/>
       <label>Ideology<select {...input("ideology")}><Options values={ideologies} empty="Any ideology"/></select></label>
@@ -111,16 +99,59 @@ export default function FlagBrowser({onSave,onPick,verified,disabled}) {
     </form>
     {basic&&<small>Basic catalogue connected. Advanced filters and ratings require an updated server.</small>}
     <p role="status">{status}</p>
-    <div className="fs-gallery">{rows.filter(row=>!selected||selected===row.flagId).map(row=>{
-      const c=row.context;
-      return <article key={row.flagId} className={selected?"fs-wide fs-detail":""}>
+    {failedSearch&&<button type="button" onClick={()=>search(applied,page)}>Retry search</button>}
+    <div className="fs-gallery fs-community">{rows.filter(row=>!selected||selected===row.flagId).map(row=>{
+      return <FlagCard key={row.flagId+"."+row.assetSha256} item={row}
+        owner={!!(verified&&username===row.creatorUsername&&!onPick&&window.erafieldFlags?.publish)} refresh={refresh}
+        {...{selected,show,message,basic,refine,activity,rating,disabled,vote,save,onPick}}/>;
+    })}</div>
+    {!selected&&!basic&&(page>0||rows.length===12)&&<div className="fs-actions">
+      <button type="button" disabled={!page} onClick={()=>search(applied,page-1)}>Previous</button>
+      Page {page+1}
+      <button type="button" disabled={rows.length<12||page>=9999} onClick={()=>search(applied,page+1)}>Next</button>
+    </div>}
+  </>;
+}
+
+function FlagCard({item,owner,refresh,selected,show,message,basic,refine,activity,rating,disabled,vote,save,onPick}){
+  const [removing,remove]=useState(false),[editing,edit]=useState(false);
+  async function withdraw(){
+    if(removing||editing||disabled)return;
+    remove(true);
+    try{
+      const result=await window.erafieldFlags.publish({action:"withdraw",flagId:item.flagId});
+      if(result?.phase==="committed")refresh();
+      else if(result?.phase!=="cancelled")message("Could not unpublish. Check the listing and try again.");
+    }catch{message("Could not confirm removal. Refresh the listing.");}
+    finally{remove(false);}
+  }
+  const store=communityFlagImages(),ref=useRef(null);
+  const [dataUrl,ready]=useState(()=>store.peek(item)),[failed,fail]=useState(false),[attempt,retry]=useState(0);
+  useEffect(()=>{
+    if(dataUrl)return;
+    const controller=new AbortController();
+    const load=()=>store.read(item,controller.signal).then(value=>{
+      if(!controller.signal.aborted){if(value)ready(value);else fail(true);}
+    });
+    let observer;
+    if(selected||attempt||typeof IntersectionObserver!=="function")load();
+    else{
+      observer=new IntersectionObserver(entries=>{
+        if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();load();}
+      },{rootMargin:"200px"});
+      observer.observe(ref.current);
+    }
+    return ()=>{observer?.disconnect();controller.abort();};
+  },[store,item,attempt,dataUrl,selected]);
+  const row={...item,dataUrl},c=row.context;
+      return <article ref={ref} className={selected?"fs-wide fs-detail":""}>
         {selected&&<button type="button" onClick={()=>{show(null);message("");}}>Back to results</button>}
         <button type="button" className="fs-flag-card" onClick={()=>show(row.flagId)}>
-          {row.dataUrl?<img src={row.dataUrl} alt=""/>:
-            <small className="fs-image-state">{row.unavailable?"Image unavailable":"Loading flag..."}</small>}
+          {row.dataUrl?<img src={row.dataUrl} alt={row.title}/>:
+            <small className="fs-image-state">{failed?"Image unavailable":"Loading flag..."}</small>}
           <span data-no-translate="">{row.title}</span>
         </button>
-        {row.unavailable&&<button type="button" onClick={()=>loadImage(row,controller.current.signal)}>Retry image</button>}
+        {failed&&<button type="button" onClick={()=>{fail(false);retry(n=>n+1);}}>Retry image</button>}
         <p data-no-translate="">{c?.countries.map(x=>x.name).join(", ")||row.subjectName} · {row.creatorUsername}</p>
         <p>{label(row.classification)} · {label(c?.usage||row.flagType)}</p>
         {!basic&&<p>{row.downloads} saves · {row.votes?row.score.toFixed(1)+" / 5 ("+row.votes+")":"Unrated"}</p>}
@@ -135,18 +166,19 @@ export default function FlagBrowser({onSave,onPick,verified,disabled}) {
           {!!c?.aliases.length&&<p>Also known as {c.aliases.join(", ")}</p>}
           {(row.validFromYear||row.validToYear)&&<p>{row.validFromYear||"..."} - {row.validToYear||"..."}</p>}
           <p>{row.attribution} · {row.sourceReference} · {row.licenseReference}</p>
-          {activity&&<div className="fs-options">Rate this flag
+          {activity&&!owner&&<div className="fs-options">Rate this flag
             {[1,2,3,4,5].map(n=><button type="button" disabled={rating||disabled} key={n} onClick={()=>vote(row,n)}>{n} ★</button>)}
           </div>}
-        </div>:<button type="button" onClick={()=>show(row.flagId)}>Details</button>}
+          {owner&&<>
+            <PublishFlag key={row.flagId} row={row} post={row} username={row.creatorUsername}
+              onBusy={edit} disabled={disabled||removing} image={()=>store.originalBase64(row)} onPublished={refresh}/>
+            <button type="button" onClick={withdraw} disabled={disabled||removing||editing}>Unpublish flag</button>
+          </>}
+        </div>:null}
+        <div className="fs-actions fs-card-actions">
+        {!selected&&<button type="button" onClick={()=>show(row.flagId)}>Details</button>}
         <button type="button" disabled={disabled||!row.dataUrl} onClick={()=>save(row)}>Save a copy</button>
         {onPick&&<button type="button" disabled={disabled||!row.dataUrl} onClick={()=>onPick(row.dataUrl,row.title)}>Preview flag</button>}
+        </div>
       </article>;
-    })}</div>
-    {!selected&&!basic&&(page>0||rows.length===12)&&<div className="fs-actions">
-      <button type="button" disabled={!page} onClick={()=>search(applied,page-1)}>Previous</button>
-      Page {page+1}
-      <button type="button" disabled={rows.length<12||page>=9999} onClick={()=>search(applied,page+1)}>Next</button>
-    </div>}
-  </>;
 }

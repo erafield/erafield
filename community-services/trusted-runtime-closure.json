@@ -1,7 +1,7 @@
 {
   "schema": "erafield-trusted-runtime-closure/1",
   "status": "source-pins-only-not-admission",
-  "sourceClosureInventory": "ff8c3e58c7d568602dccdda3685a67300b714b9017803522cf9880c32f96f14c",
+  "sourceClosureInventory": "6c4a1a03e9cd7c0b2ab11d7a30fda51e5d8cfc10f975b7f9336719ddf9701fef",
   "rows": [
     {
       "path": "api/accountManagementContract.mjs",
@@ -89,8 +89,8 @@
     },
     {
       "path": "client/alphaPlayerSessionRuntime.mjs",
-      "bytes": 74974,
-      "sha256": "a6a822a175a6b0f4f615a06c28e7e3cebd6953ea7c9167c22a49b69ebe1ba036",
+      "bytes": 75272,
+      "sha256": "02c4afec3f1fdd5d4e010ae3253110a348afd1392800227160f74662ef0e205a",
       "source": "service",
       "stagedTo": "trusted-runtime"
     },

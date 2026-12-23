@@ -110,3 +110,5 @@ scripts/map-assets.web.json -text
 # Preserve the exact bytes recorded in the supplied scenario receipt.
 server/seed/default/modern-day-2016/*.geojson -text
 server/seed/default/LICENSE.txt -text
+server/seed/earlier/erafield-modern-day-2016-v1.geojson -text
+server/seed/earlier/erafield-modern-day-2016-v1.LICENSE.txt -text

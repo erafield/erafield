@@ -306,7 +306,7 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                             {!beats.length && scene.opening && <SceneText>{scene.opening}</SceneText>}
 
                             <section className={PRIVATE_BUILD?"ef-moment-actions":undefined} style={PRIVATE_BUILD?undefined:{display:"contents"}}>
-                            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                            <div key={beats.length} className={PRIVATE_BUILD?"ef-moment-choices":undefined} style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                                 {choices.map((choice) => (
                                     <button type="button" className="oh-tap-row" key={choice} onClick={() => play(choice)} disabled={!idle} style={choiceButton(!idle)}>
                                         <span data-no-translate>{choice}</span>

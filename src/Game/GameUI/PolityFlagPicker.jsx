@@ -1,3 +1,4 @@
+import FlagPacks from "./FlagPacks.jsx";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {builtInFlagChoices,filterBuiltInFlags,suggestedBuiltInFlag} from "../../Editor/builtInFlags.js";
@@ -13,7 +14,7 @@ import {FlagExports} from "./FlagStudio.jsx";
 import {templates,previewFlag,renderFlag,editable,readDesignFile} from "./flagArt.js";
 import "./polityFlagPicker.css";
 
-const sources=[["built","Built-in"],["map","In this world"],["mine","My flags"],["browse","Community"],["templates","Templates"]];
+const sources=[["built","Built-in"],["map","In this world"],["mine","My flags"],["packs","Packs"],["browse","Community"],["templates","Templates"]];
 function Preview({label,url}){
   return <div className="fp-preview"><small>{label}</small>
     {url?<img alt={label} src={bundledFlagUrl(url)}/>:<p>No flag</p>}</div>;
@@ -105,7 +106,7 @@ export default function PolityFlagPicker({ownerCode,currentFlag,groupMode=false,
         <button key={key} type="button" aria-pressed={tab===key} disabled={busy} onClick={()=>{setTab(key);search("");warn("");}}>{label}</button>)}</nav>
       <div className="fp-body">
         <section key={tab} className="fp-results">
-          {tab==="browse"?<FlagBrowser onSave={async row=>{await saveFlag(row);setTab("mine");}} onPick={choose} disabled={busy}/>:<>
+          {tab==="packs"?<FlagPacks onPick={choose} disabled={busy}/>:tab==="browse"?<FlagBrowser onSave={async row=>{await saveFlag(row);setTab("mine");}} onPick={choose} disabled={busy}/>:<>
             <input type="search" aria-label="Search flags" placeholder="Search flags" value={query} onChange={e=>search(e.target.value)}/>
             {!results.length&&<p>{query?"No matching flags.":"No flags in this collection yet."}</p>}
             <div className="fs-gallery">{results.map((row,i)=>{

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 
-export const MODERN_DAY_STAMP = "erafield-modern-day-2016-v1";
+export const MODERN_DAY_STAMP = "erafield-modern-day-2016-v2";
 export const MODERN_DAY_DIRECTORY = "modern-day-2016";
 
 export function verifiedSeedGeometry(seed, stamp) {

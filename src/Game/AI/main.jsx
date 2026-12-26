@@ -1,5 +1,6 @@
 /*! Open Historia — portions (server relay for OpenAI-style APIs + reasoning toggle) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { PLAY_BROWSER, isCommandBase, playProviderFetch } from "../../runtime/web/playProviders.js";
+import { PLAY_BROWSER, playProviderFetch } from "../../runtime/web/playProviders.js";
+import { fastFlashXTurnsEnabled, isCommandFlashX, refusedFlashXEffort, shouldUseLowFlashXEffort } from "./flashX.js";
 
 const fetchAI = (url, init, geminiKey) => PLAY_BROWSER
     ? playProviderFetch(url, init, geminiKey)
@@ -1459,6 +1460,7 @@ async function callOpenAIStyleChatCompletions({
     configuredStructuredMode = "auto",
     politicalFactPreferJsonSchema = false,
     feedRetryMode,
+    allowFastTurn = false,
     onTransport,
     observerKey = "",
     maxTokens,
@@ -1534,9 +1536,9 @@ async function callOpenAIStyleChatCompletions({
     const ownTemperature = temperatureBody(taskKey);
     let disableTemperature = temperatureRefusals.refuses(samplingKey);
     const wantsReasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
-    // Command Code FlashX rejects the automatic effort field for both chat and
-    // tools. Leave reasoning to the provider and preserve explicit custom parameters.
-    const providerManagesEffort = (customParams?.model ?? model) === "z-ai/glm-5.3-flashx" && isCommandBase(endpoint);
+    const providerManagesEffort = isCommandFlashX(endpoint, customParams?.model ?? model);
+    let flashXTurnEffort = providerManagesEffort && allowFastTurn && fastFlashXTurnsEnabled()
+        && shouldUseLowFlashXEffort({ taskKey, tool, wantsReasoning, customParams });
     const sendDefaultEffort = wantsReasoning && !providerManagesEffort;
     const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
     const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
@@ -1604,6 +1606,7 @@ async function callOpenAIStyleChatCompletions({
                 // reject the tools+reasoning combination surface the documented
                 // error below and the call retries without it.
                 ...(sendDefaultEffort && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
+                ...(flashXTurnEffort ? { reasoning_effort: "low" } : {}),
                 // Thinking-class local models (Qwen3, Seed-OSS) key on
                 // enable_thinking, not reasoning_effort — textgen/oobabooga
                 // honors it per-request, llama.cpp/LM Studio ignore unknown
@@ -1691,6 +1694,13 @@ async function callOpenAIStyleChatCompletions({
             // Too big for the window: no concession below shrinks the request, and
             // walking the ladder would spend a request per rung finding that out.
             if (failure.kind === "tooBig") throw providerFailureError(contextWindowMessage(providerLabel, errorMessage, requestChars), failure);
+
+            // Keep the tool contract intact if this gateway stops accepting low.
+            if (flashXTurnEffort && refusedFlashXEffort(payload, errorMessage)) {
+                if (signal?.aborted || !canRetryBeforeDeadline(deadline, 0)) throw providerFailureError(errorMessage, failure);
+                flashXTurnEffort = false;
+                continue;
+            }
 
             const sentOwnTemperature = Object.keys(ownTemperature).length > 0
                 && requestCustomParams.temperature === undefined;

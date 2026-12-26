@@ -20,6 +20,13 @@ const valid=s=>s?.phase==='verified'&&s.assurance?.emailVerified===true&&s.assur
 export const getNativeWorkshopPresentation=c=>isErafieldAccountController(c)?controllers.get(c)??null:null;
 export function registerNativeWorkshopPresentation({controller,desktop=false,currentOrigin,workshop=null,staff=null}={}){
  if(!desktop||currentOrigin!=='http://127.0.0.1:4180'||!isErafieldAccountController(controller)||!(exact(workshop,['action','reviews'])||exact(workshop,['action','reviews','savedScenarios']))||staff!==null&&!exact(staff,['run'])||controllers.has(controller))return null;
+ return bindWorkshop(controller,workshop,staff,currentOrigin);
+}
+export function registerBrowserWorkshopPresentation(controller,services) {
+ if (!isErafieldAccountController(controller) || !services?.workshop || controllers.has(controller)) return null;
+ return bindWorkshop(controller,services.workshop,null);
+}
+function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.location?.origin) {
  const savedScenariosEnabled=exact(workshop,['action','reviews','savedScenarios']);
  let disposed=false,busy=false,pending=null,notice=null,prior=getWorkshopAccountScope(controller),view=Object.freeze({busy:false,pending:null,notice:null,revision:0}),generation=0,revision=0;
  // The detail page automatically requests reviews, rating and own review.

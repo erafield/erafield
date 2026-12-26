@@ -1,6 +1,7 @@
 import FlagPacks from "./FlagPacks.jsx";
 import PublishFlag from "./PublishFlag.jsx";
 import FlagBrowser from "./FlagBrowser.jsx";
+import { flagActions } from "../../runtime/web/browserServices.js";
 import React,{useEffect,useRef,useState} from "react";
 import {projectLimit} from "../../../server/flagDesign.js";
 import FlagWorkspace,{resumeDesign} from "./FlagWorkspace.jsx";
@@ -102,7 +103,7 @@ export default function FlagStudio({onPick,verified=false,username=null,disabled
       exports={<FlagExports {...{busy,action,draft}}/>}/>:page==="browse"?<FlagBrowser username={username} verified={verified} onSave={save} onPick={onPick} disabled={disabled||busy}/>:<>
       {page==="mine"&&<p>Saved flags stay on this device until you publish a copy. Export an editable design to share its layers separately.</p>}
       {page==="mine"&&!onPick&&(!verified?<p>Sign in with a verified account to publish your flags.</p>:
-        !window.erafieldFlags?.publish?<p>Publish flags from the connected desktop app.</p>:null)}
+        !flagActions()?.publish?<p>Publish flags from the connected desktop app.</p>:null)}
       <input type="search" aria-label="Search flags" value={query} placeholder="Search flags" onChange={e=>setQuery(e.target.value)}/>
       {!results.length&&<p>{query?"No matching flags.":"Upload an image or save a design to start your collection."}</p>}
       <div className="fs-gallery fs-local">{results.map(row=><article key={row.id||row.name}>
@@ -132,7 +133,7 @@ export default function FlagStudio({onPick,verified=false,username=null,disabled
             })}>Delete</button>
           </>}
         </div>}
-        {verified&&!onPick&&row.id&&!row.source?.community&&window.erafieldFlags?.publish&&
+        {verified&&!onPick&&row.id&&!row.source?.community&&flagActions()?.publish&&
           <PublishFlag key={username} username={username} row={row} disabled={disabled||busy} image={()=>exportPng(row)}/>}
       </article>)}</div>
     </>}

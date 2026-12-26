@@ -4173,6 +4173,7 @@ const runJsonTask = async (taskKey, {
   reviewValidPayload = null,
   repairInvalidPayload = null,
   fixedJumpWindow = null,
+  allowFastTurn = false,
   variables,
   // Batch routing (ported from the abdulrahman-2005 fork): sync:false marks a
   // task nobody is waiting on. When the player opted in (Settings → Batch
@@ -4515,6 +4516,7 @@ const runJsonTask = async (taskKey, {
           onActivity: idle.note,
           signal: controller.signal,
           tool,
+          allowFastTurn,
           ...(feedRetryMode ? { feedRetryMode } : {}),
           // Lookup rounds re-evaluate the prompt, so each one restarts the long
           // first-byte window rather than being timed as a stalled answer. The
@@ -18799,6 +18801,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // by the skip's budget (runJsonTask).
         // And the function that gives a player's troops the orders their
         // actions give them, where there is a fought period to fight again.
+        // Keep the full reasoning budget for queued orders, shared games and
+        // multi-part skips. A faster narrative can leave an order unlinked.
+        allowFastTurn: plannedActionCount === 0 && segmentCount === 1 && !hostingSharedGame(),
         lookups: segmentLookups,
         // The skip itself always runs; asking again is what the budget weighs.
         ...spend,

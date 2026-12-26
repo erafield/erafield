@@ -130,7 +130,11 @@ test("normal native and web application entry use the same public view without e
  assert.doesNotMatch(view,/proposeInstall|refreshCloud|createQaCommunityPortal|Authorization|localStorage/);
  const router=source("src/runtime/web/router.js");assert.match(router,/!url\.pathname\.startsWith\("\/api\/"\)/);
  const require=createRequire(import.meta.url),{buildSync}=require("esbuild"),React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
- const output=buildSync({entryPoints:[new URL("../src/Game/GameUI/ErafieldCommunityDiscovery.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1")],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",external:["react","react-dom","react/jsx-runtime"]}).outputFiles[0].text;
+ // The release test renders the real components without running the lazy map
+ // installer. Leave only the build-generated geography imports unresolved here.
+ const external=["react","react-dom","react/jsx-runtime","./generated/fallbackColors.js",
+   "./generated/defaultScenarioMeta.js","./generated/defaultScenario.js"];
+ const output=buildSync({entryPoints:[new URL("../src/Game/GameUI/ErafieldCommunityDiscovery.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1")],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",external}).outputFiles[0].text;
  const module={exports:{}};new Function("require","module","exports",output)(require,module,module.exports);
  const c=createPublicCatalogueController({origin,desktop:true,request:async r=>mock(r)});await c.search();
  const markup=renderToStaticMarkup(React.createElement(module.exports.default,{state:c.getSnapshot(),controller:c,shellHosted:true,catalogueOnly:true}));
@@ -140,7 +144,7 @@ test("normal native and web application entry use the same public view without e
  const priorWindow=Object.getOwnPropertyDescriptor(globalThis,"window");
  try {
   for(const [desktop,webEnabled,location,capability,enabled] of [[true,false,origin,null,false],[true,false,origin,{downloadWorkshop(){},cloudList(){},downloadCloud(){}},true],[true,false,"https://other.invalid",{downloadWorkshop(){},cloudList(){},downloadCloud(){}},false],[false,true,web,null,true],[false,true,"https://other.invalid",null,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:webEnabled,VITE_OH_NATIVE:false})},external:["react","react-dom","react/jsx-runtime"]}).outputFiles[0].text;
+   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:webEnabled,VITE_OH_NATIVE:false})},external}).outputFiles[0].text;
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},...(capability?{erafieldConnectedContent:capability}:{})}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row}));
@@ -148,12 +152,23 @@ test("normal native and web application entry use the same public view without e
    assert.equal(html.includes("Online downloads aren&#x27;t available yet."),!enabled);
    assert.doesNotMatch(html,/Install scenario|Restore campaign/);
   }
+  // A connected private preview may offer installation only on its own origin.
+  for(const [site,connected,allowed] of [[web,true,true],[web,false,false],["https://erafield.net",true,false],["https://other.invalid",true,false]]){
+   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",
+    define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_WEB:true,VITE_ERAFIELD_CONNECTED_PREVIEW:connected}),
+      "globalThis.location":JSON.stringify({origin:site})},external}).outputFiles[0].text;
+   const mod={exports:{}};
+   new Function("require","module","exports",built)(require,mod,mod.exports);
+   Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:site}}});
+   const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row:{...row,sha256:"a".repeat(64)}}));
+   assert.equal(html.includes("Install scenario"),allowed,site);
+  }
   // Ordinary native installation is a separate exact capability, not a
   // legacy archive downloader. Test both its positive and denied surfaces.
   const ordinary=Object.fromEntries(["install","chooseFile","chooseScenario","publish","pending","retry","check"].map(k=>[k,()=>{}]));
   const ordinaryRow={...row,sha256:"a".repeat(64),mediaType:"application/zip"};
   for(const [desktop,location,capability,exactRow,expected] of [[true,origin,{...ordinary,inspect(){}},true,true],[true,origin,{...ordinary,inspect:1},true,false],[true,origin,{...ordinary,inspect(){},extra(){}},true,false],[true,origin,ordinary,true,true],[true,origin,ordinary,false,false],[true,origin,{...ordinary,extra(){}},true,false],[true,"https://other.invalid",ordinary,true,false],[false,origin,ordinary,true,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:false,VITE_OH_NATIVE:false})},external:["react","react-dom","react/jsx-runtime"]}).outputFiles[0].text;
+   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:false,VITE_OH_NATIVE:false})},external}).outputFiles[0].text;
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},erafieldOrdinaryWorkshop:capability}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row:exactRow?ordinaryRow:row}));

@@ -1,3 +1,4 @@
+import { flagActions } from "../../runtime/web/browserServices.js";
 import React,{useEffect,useRef,useState} from "react";
 import {communityFlagImages} from "../../runtime/communityFlagImages.js";
 import {makePack,packMember,packLimit,writePack} from "../../runtime/flagPacks.js";
@@ -41,7 +42,7 @@ export default function PublicFlagPacks({username,onPick,disabled,onStored}){
  const [query,search]=useState(""),[term,find]=useState(""),[attempt,reload]=useState(0);
  const [notice,say]=useState(""),[preview,inspect]=useState(null);
  const task=useRef(null),submission=useRef(null);
- const manage=username&&window.erafieldFlags?.publish;
+ const manage=username&&flagActions()?.publish;
  useEffect(()=>()=>task.current?.abort(),[]);
  useEffect(()=>{
   const request=new AbortController();
@@ -73,7 +74,7 @@ export default function PublicFlagPacks({username,onPick,disabled,onStored}){
    if(submission.current?.key!==key)submission.current={key,id:crypto.randomUUID()};
    data.packId=submission.current.id;
   }
-  const result=await window.erafieldFlags.publish(data);
+  const result=await flagActions().publish(data);
   if(result?.phase==="cancelled")return;
   if(result?.phase!=="committed")throw Error(result?.phase==="quota"?"Public pack limit reached.":"Could not confirm the change. Check your published flags and try again.");
   submission.current=null;navigate();say(pack?"Pack unpublished. The individual flags remain available.":"Pack published.");

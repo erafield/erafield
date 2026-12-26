@@ -171,13 +171,25 @@ export function verifySignedReleaseManifest({manifestBytes,signature,publicKey,e
  need(Buffer.isBuffer(signature)&&signature.length===64&&verify(null,manifestBytes,key,signature),"Invalid release signature");
  const m=JSON.parse(manifestBytes.toString("utf8")),v=parseGameVersion(expected?.gameVersion,expected?.channel);
  need(v&&v.stage!=="development"&&v.channel===expected.channel&&hex(expected.sourceCommit,40),"Invalid release expectation");
- need(keys(m,["schema","channel","gameVersion","sourceCommit","desktop","web","evidence"])&&(m.schema==="erafield-release-delivery/1"||m.schema==="erafield-release-delivery/2"&&m.channel==="beta")&&m.channel===expected.channel&&m.gameVersion===expected.gameVersion&&m.sourceCommit===expected.sourceCommit,"Release manifest identity mismatch");
+ const allDesktop=m?.schema==="erafield-release-delivery/3"&&m.channel==="stable";
+ need(keys(m,["schema","channel","gameVersion","sourceCommit","desktop","web","evidence"])&&(m.schema==="erafield-release-delivery/1"||m.schema==="erafield-release-delivery/2"&&m.channel==="beta"||allDesktop)&&m.channel===expected.channel&&m.gameVersion===expected.gameVersion&&m.sourceCommit===expected.sourceCommit,"Release manifest identity mismatch");
  const stable=m.channel==="stable";
  need(keys(m.evidence,["runtimeSha256","packagingSha256","geographyRightsSha256","installerSignatureSha256","webAcceptanceSha256"]),"Incomplete signed acceptance references");
  for(const k of ["runtimeSha256","packagingSha256","geographyRightsSha256","installerSignatureSha256"])need(hex(m.evidence[k],64),"Missing acceptance reference: "+k);
  need(stable?hex(m.evidence.webAcceptanceSha256,64):m.evidence.webAcceptanceSha256===null,"Web acceptance scope mismatch");
  const withMaps=m.schema==="erafield-release-delivery/2";
- need(keys(m.desktop,withMaps?["identity","installer","geography"]:["identity","installer"]),"Invalid desktop delivery");
+ need(keys(m.desktop,["identity","installer",...(withMaps?["geography"]:allDesktop?["platforms"]:[])]),"Invalid desktop delivery");
+ if(allDesktop){
+  const targets={"darwin-arm64":"command","linux-x64":"run"};
+  need(keys(m.desktop.platforms,Object.keys(targets)),"Incomplete stable desktop targets");
+  for(const [target,ext] of Object.entries(targets)){
+   const entry=m.desktop.platforms[target];
+   need(keys(entry,["installer","receiptSha256"])&&hex(entry.receiptSha256,64),"Missing platform receipt");
+   const row=entry.installer;
+   validateRows([row]);
+   need(row.path==="erafield-stable-"+m.gameVersion+"-setup."+ext&&row.bytes>=64&&row.bytes<2**31,"Wrong stable platform installer");
+  }
+ }
  if(withMaps)validateGeography(m.desktop.geography);
  identity(m.desktop.identity,expected,"desktop");
  const i=m.desktop.installer,name="erafield-"+m.channel+"-"+m.gameVersion+"-setup.exe";

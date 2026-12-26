@@ -16,9 +16,15 @@ export function checkCredentialFields(value){
   while(stack.length){
     const v=stack.pop();
     if(v===null||typeof v!=='object')continue;
-    for(const [key,child] of Object.entries(v)){
-      check(!['__proto__','prototype','constructor'].includes(key),'INVALID_CLOUD_KEY');
-      check(!sensitive.has(key.toLowerCase().replace(/[-_ ]/g,'')),'CLOUD_CREDENTIAL_FIELD');
+    // Coordinate arrays contain millions of numeric keys. Their indices cannot
+    // be credential names, but their values and any named properties still count.
+    const array=Array.isArray(v);
+    for(const key of Object.keys(v)){
+      if(!array||!/^[0-9]+$/.test(key)){
+        check(!['__proto__','prototype','constructor'].includes(key),'INVALID_CLOUD_KEY');
+        check(!sensitive.has(key.toLowerCase().replace(/[-_ ]/g,'')),'CLOUD_CREDENTIAL_FIELD');
+      }
+      const child=v[key];
       if(child!==null&&typeof child==='object')stack.push(child);
     }
   }

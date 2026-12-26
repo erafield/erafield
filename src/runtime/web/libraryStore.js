@@ -2031,6 +2031,8 @@ const exportScenarioBundle = async (id) => {
       : { fileName, mode: "default" };
   }
   return {
+    ...(record.cloudLicense ? {license:record.cloudLicense} : {}),
+    ...(record.cloudNotice ? {cloudNotice:record.cloudNotice} : {}),
     schema: SCENARIO_BUNDLE_SCHEMA, version: SCENARIO_BUNDLE_VERSION, mode: "full", exportedAt: nowIso(),
     // Its music (which hub tracks, by id and version) is left out of the file
     // altogether when it names none (server twin).
@@ -2074,7 +2076,7 @@ const applyScenarioBundleAsset = async (scenarioId, key, descriptor) => {
   }
 };
 
-const importScenarioBundle = async (bundle) => {
+const importScenarioBundle = async (bundle, select = true, notice = null) => {
   // Accept every schema we can read, not just the one we write — a v1 bundle
   // imports fine, arriving unmarked and named by the migration on first read.
   if (!bundle || typeof bundle !== "object" || !isScenarioBundleSchema(bundle.schema)) throw new Error("Unsupported scenario bundle.");
@@ -2108,8 +2110,10 @@ const importScenarioBundle = async (bundle) => {
     // A community basemap the game could not download is kept as its reference,
     // so opening the scenario later can try again (server twin).
     const missingBasemap = missingBasemapOfBundle(bundle);
-    if (hubOrigin || missingBasemap) {
+    if (hubOrigin || missingBasemap || notice || bundle.license) {
       const record = await getScenario(newId);
+      if (notice) record.cloudNotice = notice;
+      if (bundle.license) record.cloudLicense = bundle.license;
       writeScenarioMeta(record, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
       await putScenario(record);
     }
@@ -2124,7 +2128,7 @@ const importScenarioBundle = async (bundle) => {
     } catch { /* best-effort rollback */ }
     throw error;
   }
-  await setSelectedScenario(newId);
+  if (select) await setSelectedScenario(newId);
   return getScenarioDetails(newId);
 };
 
@@ -2661,7 +2665,7 @@ const uniqueGameName = async (requested) => {
 // Not createGame: that seeds from a scenario and throws on an unknown id, and an
 // imported game brings its own data and may name a scenario this browser has
 // never held. Never activates, for the same reason the server twin does not.
-const importGameBundle = async (bundle) => {
+const importGameBundle = async (bundle, backup = null) => {
   if (!bundle || typeof bundle !== "object") throw new Error("Game bundle must be a JSON object.");
   if (!ACCEPTED_GAME_BUNDLE_SCHEMAS.has(bundle.schema)) throw new Error("Unsupported game bundle schema.");
 
@@ -2705,6 +2709,10 @@ const importGameBundle = async (bundle) => {
     updatedAt: trimmed(metaIn.updatedAt) || arrivedAt,
   };
 
+  if (backup) {
+    backup.fence();
+    setGameSnapshots(record, backup.snapshots);
+  }
   await putGame(record);
   const manifest = await getGameManifest();
   const order = resolveOrderedIds(manifest.order, await listGameIds(), DEFAULT_GAME_ID).filter((e) => e !== id);
@@ -2918,3 +2926,47 @@ export const handleRuntimeSnapshot = async ({ method, segments }) => {
     return errorResponse(error.message, 404);
   }
 };
+
+// Captures only native portable fields. Settings, providers and the browser's
+// local scenario references must never travel with a backup.
+export const installBrowserScenario = (bundle,notice) => importScenarioBundle(bundle,false,notice);
+
+export const captureBrowserBackup = id => serializeWrite(async () => {
+  const bundle = await exportGameBundle(id);
+  const scenarioId = bundle.scenarioRef.scenarioId;
+  const record = await getScenario(scenarioId);
+  if (!record || bundle.scenarioRef.missing || (await getGameSummary(id))?.standIn) throw Error("invalid_save");
+  const scenario = await exportScenarioBundle(scenarioId);
+  if (scenario.assets.regionsGeojson.mode === "default") {
+    scenario.assets.regionsGeojson = { mode:"embedded", fileName:"regions.geojson", contentType:"application/json",
+      data:await servedScenarioGeojson(record, "regionsGeojson") };
+  }
+  if (record.cloudNotice) scenario.cloudNotice = record.cloudNotice;
+  if (record.cloudLicense) scenario.license = record.cloudLicense;
+  bundle.scenarioRef = {scenarioId,scenarioName:scenario.scenario.name};
+  scenario.exportedAt = bundle.exportedAt = bundle.game.updatedAt || bundle.game.createdAt;
+  return {bundle, scenario, snapshots:await readGameSnapshots(id)};
+});
+
+export async function restoreBrowserBackup({bundle,scenario,snapshots}, fence) {
+  fence();
+  const copy = await importScenarioBundle({...scenario, hubOrigin:null}, false);
+  const scenarioId = copy.scenario.id;
+  try {
+    fence();
+    if (scenario.cloudNotice || scenario.license) {
+      const record = await getScenario(scenarioId);
+      record.cloudNotice = scenario.cloudNotice;
+      record.cloudLicense = scenario.license;
+      await putScenario(record);
+    }
+    const result = await importGameBundle({...bundle, scenarioRef:{scenarioId, scenarioName:copy.scenario.name}}, {snapshots,fence});
+    return result.game.id;
+  } catch (error) {
+    // A manifest write may have failed after the new game was stored.
+    // Never discard its map if a campaign already refers to it.
+    if (!(await getGameCatalog()).games.some(g => g.scenarioId === scenarioId))
+      await moveToTrash("scenario", scenarioId, Date.now(), {keep:false});
+    throw error;
+  }
+}

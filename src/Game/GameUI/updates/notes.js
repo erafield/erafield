@@ -47,12 +47,43 @@
 //              button? }                                (on the last banner: closes)
 // `icon` is one of updateKit.jsx ICONS.
 
+import { CONNECTED_WEB } from "../../../runtime/privateBuild.js";
 import { PAST_UPDATES } from "./notesPast.js";
 import { RELEASES } from "./notesReleases.js";
+
+export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  ...(CONNECTED_WEB ? [{
+    id: BROWSER_NOTICE_ID,
+    kind: "major",
+    date: "2026-12-26",
+    edition: { label: "Browser play" },
+    banners: [{
+      theme: "browser",
+      title: "erafield in your browser",
+      lead: "Open the game library in your browser and choose a world to play.",
+      sections: [
+        {
+          heading: "Your browser library", icon: "star", symbol: "charter",
+          summary: "Start a campaign or return to a save in this browser.",
+          items: ["Campaigns are stored in this browser. Export a copy to keep it outside this browser."],
+        },
+        {
+          heading: "Cloud saves and community", icon: "people", symbol: "people",
+          summary: "Sign in to back up campaigns, restore a separate copy or share flags.",
+          items: ["Use Cloud saves in Games to back up a campaign or restore a separate copy to this browser."],
+        },
+        {
+          heading: "Source code", icon: "star", symbol: "letter",
+          summary: "Open the AGPL-licensed source from the game library.",
+          items: ["Use Source code to visit the erafield repository. Source for this build opens the matching revision when available."],
+        },
+      ],
+    }],
+  }] : []),
   {
     id: "2026-12-diplomacy-and-flag-packs",
     kind: "minor",

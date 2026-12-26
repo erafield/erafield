@@ -11,6 +11,7 @@ import { layMapAssets } from "./stage-map-assets.mjs";
 import { stageWebPhysicalArchives, assertStaticWebBudget } from "./erafield-web-physical-assets.mjs";
 import { REQUIRED_SEEDS } from "./erafield-release-preflight.mjs";
 import { verifyPrivateRenderer } from "../electron/erafieldRendererIdentity.mjs";
+import { sourceOffer, checkSourceOffer } from "./erafield-web-release.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const OUTPUT = "dist-erafield-private";
@@ -48,34 +49,46 @@ export function previewBlockers(root = ROOT, seedRoot = root) {
 
 // Loopback preview implements the same fixed Command Code route as Pages.
 // The browser's own origin and Host must both match this listener.
+export function commandCodeHandler(connectedOrigin,send) {
+  return async (req,res,next)=>{
+    if (!req.url.startsWith("/play/_ai/")) return next();
+    const host = connectedOrigin ? new URL(connectedOrigin).host : "127.0.0.1:" + req.socket.localPort;
+    if (req.headers.host !== host || req.socket.remoteAddress !== "127.0.0.1") {
+      res.writeHead(403).end(); return;
+    }
+    const controller = new AbortController();
+    res.on("close",()=>{ if(!res.writableFinished)controller.abort(); });
+    try {
+      const request = new Request((connectedOrigin ?? ("http://" + host)) + req.url, {
+        method:req.method, headers:req.headers, signal:controller.signal,
+        ...(req.method === "POST" ? {body:req,duplex:"half"} : {})
+      });
+      const reply = await playCommandCode(request,send);
+      res.writeHead(reply.status,Object.fromEntries(reply.headers));
+      if (!reply.body) return res.end();
+      await pipeline(Readable.fromWeb(reply.body),res);
+    } catch {
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    }
+  };
+}
+
 export function commandCodePreview() {
   return {
     name: "erafield-command-code-preview",
     configurePreviewServer(server) {
-      server.middlewares.use(async (req,res,next)=>{
-        if (!req.url.startsWith("/play/_ai/")) return next();
-        const host = "127.0.0.1:" + req.socket.localPort;
-        if (req.headers.host !== host || req.socket.remoteAddress !== "127.0.0.1") {
-          res.writeHead(403).end(); return;
-        }
-        const controller = new AbortController();
-        res.on("close",()=>{ if(!res.writableFinished)controller.abort(); });
-        try {
-          const request = new Request("http://" + host + req.url, {
-            method:req.method, headers:req.headers, signal:controller.signal,
-            ...(req.method === "POST" ? {body:req,duplex:"half"} : {})
-          });
-          const reply = await playCommandCode(request);
-          res.writeHead(reply.status,Object.fromEntries(reply.headers));
-          if (!reply.body) return res.end();
-          await pipeline(Readable.fromWeb(reply.body),res);
-        } catch {
-          if (!res.headersSent) res.writeHead(502);
-          res.end();
-        }
-      });
+      server.middlewares.use(commandCodeHandler());
     }
   };
+}
+
+// A connected build has account access. Never inherit the unrestricted
+// compatible-server policy from a standalone local preview.
+export function connectedPlayPolicy(mode) {
+  if (!mode || mode==="offline") return PREVIEW_CSP;
+  if (mode!=="restricted") throw Error("Connected providers require restricted mode.");
+  return playPolicy(mode);
 }
 
 export const localPreviewOptions = (root, mode) => ({
@@ -104,6 +117,9 @@ export const localPreviewOptions = (root, mode) => ({
 // renderer bundles or an entire public directory. Validate all inputs and
 // destinations before any writes; an incomplete stage is never marked ready.
 export function stageRootStaticAssets(out) {
+  // dirname() normalizes separators. Compare against the same absolute form
+  // so a mixed Windows path or trailing separator cannot loop at the drive root.
+  out = path.resolve(out);
   const aliases = ["logo.png", "assets/colors.json", "offline-relief/SOURCE.txt"];
   for (let z=0;z<=3;z++) for (let y=0;y<2**z;y++) for (let x=0;x<2**z;x++)
     aliases.push("offline-relief/"+z+"/"+y+"/"+x+".jpg");
@@ -212,6 +228,7 @@ async function main() {
   if (args[0] === "--serve") {
     const out = path.join(ROOT, OUTPUT);
     if (!fs.existsSync(path.join(out, ".local-preview-ready"))) throw new Error("No completed local preview.");
+    if (fs.existsSync(path.join(out, ".connected-preview"))) throw Error("Use the protected connected preview server.");
     verifyPrivateRenderer(path.join(out, "play", "index.html"), "web");
     const { preview } = await import("vite");
     const server = await preview(localPreviewOptions(ROOT,process.env.ERAFIELD_PLAY_PROVIDERS));
@@ -235,8 +252,18 @@ export async function buildLocalPreview({out,assetRoot,seedRoot}){
 
 function assemble({out,assetRoot,seedRoot,staged,version,commit}){
   const stable=Boolean(version);
+  if(stable && process.env.ERAFIELD_CONNECTED_PREVIEW==="1")throw Error("Connected build is for private staging only.");
   if (fs.existsSync(out)) throw new Error("Preview output already exists; preserve it or move it explicitly first.");
+  if (process.env.ERAFIELD_BROWSER_RELEASE_COMMIT !== undefined)
+    throw Error("The release revision is supplied only by --stable.");
+  const connected = stable || process.env.ERAFIELD_CONNECTED_PREVIEW==="1";
+  const providerMode = stable ? "restricted" : process.env.ERAFIELD_PLAY_PROVIDERS;
+  const gamePolicy = connected ? connectedPlayPolicy(providerMode) : playPolicy(providerMode);
   const env = { ...process.env, ERAFIELD_WEB_SEED_ROOT:seedRoot, VITE_ERAFIELD_PRIVATE_WEB: "1", VITE_OH_HUB_URL: "" };
+  if (stable) {
+    env.ERAFIELD_BROWSER_RELEASE_COMMIT = commit;
+    env.ERAFIELD_PLAY_PROVIDERS = providerMode;
+  }
   run(["scripts/seed-web-defaults.mjs"], env);
   run(["node_modules/vite/bin/vite.js", "build", "--mode", "web", "--base", "/play/", "--outDir", path.join(out, "play")], env);
   verifyPrivateRenderer(path.join(out, "play", "index.html"), "web");
@@ -251,6 +278,14 @@ function assemble({out,assetRoot,seedRoot,staged,version,commit}){
     stableWebTarget(ROOT,commit);
     if(identity.channel!=="stable" || identity.platform!=="web" || identity.sourceState!=="clean" ||
        identity.sourceCommit!==commit || identity.gameVersion!==version.gameVersion)throw Error("Wrong compiled web identity.");
+    // Keep the connected renderer restricted even behind an incorrect hosting policy.
+    const page = path.join(out,"play/index.html");
+    const html = fs.readFileSync(page,"utf8");
+    if (!/<head\b[^>]*>/i.test(html)) throw Error("Missing browser game head.");
+    const meta = '<meta http-equiv="Content-Security-Policy" content="' + gamePolicy + '">' + sourceOffer(commit);
+    fs.writeFileSync(page,html.replace(/<head\b[^>]*>/i,head=>head+meta));
+    checkSourceOffer(landing,fs.readFileSync(page,"utf8"),commit);
+    verifyPrivateRenderer(page,"web");
     fs.writeFileSync(path.join(out,"index.html"),landing,{flag:"wx"});
     stageRootStaticAssets(out);
     console.log("Stable site compiled locally",assertStaticWebBudget(out));
@@ -262,13 +297,15 @@ function assemble({out,assetRoot,seedRoot,staged,version,commit}){
   stageRootStaticAssets(out);
   // Protect preview documents even when loaded without the intended HTTP headers.
   for (const file of [path.join(out, "index.html"), path.join(out, "play", "index.html")]) {
-    const policy = file === path.join(out, "index.html") ? PREVIEW_CSP : playPolicy(process.env.ERAFIELD_PLAY_PROVIDERS);
+    const policy = file === path.join(out, "index.html") ? PREVIEW_CSP : gamePolicy;
     const meta = '<meta http-equiv="Content-Security-Policy" content="' + policy + '"><meta name="robots" content="noindex,nofollow">';
     const html = fs.readFileSync(file, "utf8");
     if (!/<head\b[^>]*>/i.test(html)) throw new Error("Missing HTML head: " + file);
     fs.writeFileSync(file, html.replace(/<head\b[^>]*>/i, head => head + meta));
   }
   console.log("Static delivery budget: "+JSON.stringify(assertStaticWebBudget(out)));
+  if (process.env.ERAFIELD_CONNECTED_PREVIEW === "1")
+    fs.writeFileSync(path.join(out, ".connected-preview"), "Private staging only.\n", {flag:"wx"});
   fs.writeFileSync(path.join(out, ".local-preview-ready"), "Local preview only; not release acceptance.\n");
   console.log("Local preview assembled. No server started or deployment performed.");
 }

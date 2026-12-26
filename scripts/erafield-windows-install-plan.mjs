@@ -98,10 +98,10 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
  const c=installerPlan(p),Q=nsisLiteral,win=p=>p.replaceAll("/","\\"),prefix="$LOCALAPPDATA\\Programs\\",target=prefix+c.directory,stage=prefix+c.stageName;
  normalizedRows(rows,{image:true});
  const sourceNames=new Set(rows.map(r=>r.path));need(sourceNames.has("erafield.exe"),"Missing executable");
- const beta=c.channel==="beta",mapFolder=beta?' "$EXEDIR"':"";
+ const beta=c.channel==="beta";
  const verify=(mode,error)=>[
   '  SetDetailsPrint none','  ClearErrors',
-  '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" '+mode+' "$INSTDIR"'+(['begin','preflight'].includes(mode)?mapFolder:'')+'\' $0',
+  '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" '+mode+' "$INSTDIR"'+(['begin','preflight'].includes(mode)?' "$EXEDIR"':'')+'\' $0',
   '  SetDetailsPrint textonly','  IfErrors '+error,
   '  StrCmp $0 0 +2','  Goto '+(error==='refused'?'checkRefusal':error)
  ];

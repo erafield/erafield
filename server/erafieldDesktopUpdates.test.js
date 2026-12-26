@@ -169,6 +169,46 @@ test("private device grant observes poll backoff, rotates and keeps auth off the
  const anon=githubUpdates({client,request:async(_,o)=>{assert.ok(!o.headers.Authorization);return Response.json([]);},save:v=>{saved=v;}});
  await anon.list(saved);assert.equal(saved,null);
 });
+test("a public beta downloads and verifies its signed installer without credentials",async t=>{
+ const {index,bytes,signature,release}=fixture();
+ const [metadata,seal,installer]=release.assets;
+ const api="https://api.github.com/repos/erafield/erafield/releases";
+ const storage="https://release-assets.githubusercontent.com/installer";
+ const range="bytes=0-"+(payload.length-1);
+ const client="Iv1.testclient";
+ const saved={client,access:"ghu_example012345",refresh:"ghr_example123456",expires:3600000};
+ const sessions=[];
+ const routes=new Map([
+  [api+"?per_page=100&page=1",()=>Response.json([release])],
+  [api+"/assets/"+metadata.id,()=>new Response(bytes)],
+  [api+"/assets/"+seal.id,()=>new Response(signature)],
+  [api+"/assets/"+installer.id,()=>new Response(null,{status:302,headers:{location:storage}})],
+  [storage,()=>new Response(payload,{status:206,headers:{"content-range":"bytes 0-"+(payload.length-1)+"/"+payload.length}})],
+ ]);
+ const fetched=[];
+ const github=githubUpdates({client,now:()=>1,save:value=>{sessions.push(value);},
+  ask:()=>assert.fail("Public update requested device authorization"),
+  request:async(url,options)=>{
+   const headers=new Headers(options.headers);
+   assert.equal(options.redirect,"manual");
+   assert.equal(headers.has("authorization"),false);
+   assert.equal(headers.get("range"),url===storage||url===api+"/assets/"+installer.id?range:null);
+   assert.ok(routes.has(url),"Unexpected update request: "+url);
+   fetched.push(url);
+   return routes.get(url)();
+  },
+ });
+
+ const next=await nextRelease(github,saved,"0.1.3",platform,publicKey);
+ assert.equal(next.version,version);
+ assert.deepEqual(next.item,index.installers[platform]);
+ const file=await downloadInstaller({dir:folder(t),item:next.item,
+  fetchRange:range=>github.asset(next.id,range),progress:()=>{}});
+ verifyFile(file,next.item);
+ assert.deepEqual(fs.readFileSync(file),payload);
+ assert.deepEqual(fetched,[...routes.keys()]);
+ assert.deepEqual(sessions,[null]);
+});
 test("a redirected login or untrusted asset host fails closed",async()=>{
  const g=githubUpdates({client:"Iv1.testclient",request:async url=>url.includes("assets/")?
   new Response(null,{status:302,headers:{location:"https://release-assets.githubusercontent.com.evil.example/"}}):

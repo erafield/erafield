@@ -16,7 +16,8 @@ export async function checkPagesPolicy({CLOUDFLARE_ACCOUNT_ID:id,CLOUDFLARE_API_
   const config=result.deployment_configs?.production;
   if(config?.fail_open!==false)throw Error("Set production Pages Functions to fail closed before uploading private game files.");
   if(config.env_vars?.ERAFIELD_PLAY_PASSWORD?.type!=="secret_text")throw Error("Missing encrypted production play password");
-  if(config.env_vars?.ERAFIELD_PLAY_PROVIDERS?.value!=="direct")throw Error("Enable direct play providers for production");
+  if(config.env_vars?.ERAFIELD_PLAY_PROVIDERS?.value!=="restricted")throw Error("Connected play requires restricted providers");
+  if(config.env_vars?.ERAFIELD_BROWSER_BRIDGE_SECRET?.type!=="secret_text")throw Error("Missing encrypted browser bridge secret");
 }
 export async function probe(password,send=fetch){
   if(!/^[A-Za-z0-9_-]{32}$/.test(password??""))throw Error("Missing private play secret");
@@ -52,7 +53,7 @@ export async function checkGameDelivery(site,password,send=fetch){
   const read=(route,headers={})=>send(origin+route,{headers:{"Cache-Control":"no-cache",...headers},redirect:"error",signal:AbortSignal.timeout(30000)});
   const auth={Authorization:"Basic "+btoa("admin:"+password)};
   const map="/play/assets/regions.pmtiles";
-  for(const name of ["/play",map,"/logo.png","/play/_ai/command-code/models"]){
+  for(const name of ["/play",map,"/logo.png","/play/_ai/command-code/models","/play-services/callback","/v1/workshop"]){
     const res=await read(name);
     await res.body?.cancel();
     if(res.status!==401||!/^Basic /i.test(res.headers.get("www-authenticate")??""))throw Error("Expected private game challenge");
@@ -73,7 +74,7 @@ export async function checkGameDelivery(site,password,send=fetch){
   const html=fs.readFileSync(path.join(site,"play/index.html"));
   await compare("/play/",{},html,200,h=>/^text\/html\b/i.test(h.get("content-type")??"")&&
     (h.get("content-security-policy")??"").includes("frame-ancestors 'none'")&&
-    (h.get("content-security-policy")??"").includes("connect-src 'self' https: http:"));
+    (h.get("content-security-policy")??"").includes("connect-src 'self' https://generativelanguage.googleapis.com/v1beta/models/ blob: data:;"));
   const file=fs.openSync(path.join(site,map.slice(1)),"r");
   try{
     const size=fs.fstatSync(file).size;
@@ -82,6 +83,15 @@ export async function checkGameDelivery(site,password,send=fetch){
     await compare(map,{Range:"bytes=0-16383","Accept-Encoding":"identity"},block,206,
       h=>h.get("content-range")==="bytes 0-16383/"+size);
   }finally{fs.closeSync(file);}
+  // An unrecognized route, a second Basic challenge and a missing service
+  // must never look like a healthy signed-out account to deployment checks.
+  const session=await send(origin+"/play-services/session",{method:"POST",
+    headers:{...auth,Origin:origin,"X-Erafield-Web":"1","Content-Type":"application/json"},
+    body:"{}",redirect:"error",signal:AbortSignal.timeout(15000)});
+  if(session.status!==401 || session.headers.has("www-authenticate") || session.headers.has("set-cookie") ||
+    !/\bno-store\b/i.test(session.headers.get("cache-control")??"") ||
+    !/^application\/json\b/i.test(session.headers.get("content-type")??"") ||
+    (await session.json()).phase!=="signed_out") throw Error("Unexpected browser session response");
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   if(process.argv[2]==="--policy")await checkPagesPolicy(process.env);

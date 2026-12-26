@@ -7,6 +7,13 @@ export const PRIVATE_DESKTOP_BUILD = [true, "1"].includes(import.meta.env?.VITE_
 // Browser connectivity is not permission to contact inherited map providers.
 export const remoteMapsAvailable = (online, privateBuild = PRIVATE_BUILD) => Boolean(online) && !privateBuild;
 export const MULTIPLAYER_UNAVAILABLE = "Multiplayer is unavailable in private erafield.";
+// Separate binary capabilities. Neither an alias nor a client setting can turn
+// a staging renderer into a connected release (or vice versa).
+const preview = import.meta.env?.VITE_ERAFIELD_CONNECTED_PREVIEW === true &&
+  PRIVATE_BUILD && !PRIVATE_DESKTOP_BUILD && ["https://staging.erafield.net", "http://127.0.0.1:4179"].includes(globalThis.location?.origin);
+const release = import.meta.env?.VITE_ERAFIELD_CONNECTED_RELEASE === true &&
+  PRIVATE_BUILD && !PRIVATE_DESKTOP_BUILD && globalThis.location?.origin === "https://erafield.net";
+export const CONNECTED_WEB = preview || release;
 export function assertMultiplayerAvailable() {
   if (PRIVATE_BUILD) throw new Error(MULTIPLAYER_UNAVAILABLE);
 }

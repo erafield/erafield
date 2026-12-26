@@ -43,6 +43,7 @@ import {
     updateConnection,
     updateEntry,
 } from "../AI/providerConfig.js";
+import { fastFlashXTurnsEnabled, setFastFlashXTurns } from "../AI/flashX.js";
 import { formatResetTime } from "../AI/fallbackRunner.js";
 import { readAdvisorGroupSettings, setAdvisorGroupSettings } from "../AI/advisorGroupSettings.js";
 import { useWorldBackground } from "../Map/useWorldState.js";
@@ -1759,6 +1760,11 @@ const TaskPicks = () => {
 // The global reasoning switch: one toggle, applied in every provider mode.
 const ReasoningSection = () => {
     const [reasoningOn, setReasoningOn] = useState(() => getReasoningEnabled());
+    const [fastTurns, setFastTurns] = useState(fastFlashXTurnsEnabled);
+    const toggleFastTurns = () => {
+        setFastFlashXTurns(!fastTurns);
+        setFastTurns(!fastTurns);
+    };
     const toggleReasoning = () => {
         const next = !reasoningOn;
         setReasoningOn(next);
@@ -1771,6 +1777,10 @@ const ReasoningSection = () => {
         Lets thinking-capable models reason before answering (Gemini thinking, OpenAI
         reasoning effort, Claude extended thinking). Slower and costs more tokens;
         needs a model that supports it.
+        </div>
+        <Toggle label="Faster FlashX turns" enabled={fastTurns && reasoningOn} disabled={!reasoningOn} onToggle={toggleFastTurns} />
+        <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: 0 }}>
+        Command Code GLM-5.3 FlashX can reason less on single-stage solo turns with no queued orders. It may miss details. Custom reasoning settings take priority.
         </div>
         </SettingsSection>
     );

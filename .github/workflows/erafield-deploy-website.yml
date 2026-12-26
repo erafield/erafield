@@ -24,6 +24,10 @@ on:
         description: Stable game version (stable-release only)
         required: false
         type: string
+      manifest_sha256:
+        description: Approved manifest SHA-256 (stable-release only)
+        required: false
+        type: string
   workflow_call:
     inputs:
       reviewed_commit:
@@ -38,13 +42,9 @@ on:
       release_version:
         required: false
         type: string
-    secrets:
-      ERAFIELD_PLAY_PASSWORD:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
-      CLOUDFLARE_API_TOKEN:
-        required: false
+      manifest_sha256:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -55,7 +55,7 @@ concurrency:
 
 jobs:
   test:
-    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.reviewed_commit == github.sha
+    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && inputs.reviewed_commit == github.sha
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -69,17 +69,22 @@ jobs:
           package-manager-cache: false
       - name: Install locked test dependencies without deployment credentials
         run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Install locked browser service dependencies
+        run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+      - name: Exercise browser accounts with offline upstreams
+        run: node --test server/erafieldBrowserRelease.test.js community-services/browser/release.test.mjs
       - name: Validate release safeguards and site composition
         run: node --test server/erafieldRelease.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js
 
   deploy:
     needs: test
-    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439'
     runs-on: ubuntu-latest
     environment: erafield-website-production
     timeout-minutes: 45
     env:
       REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+      MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
       MODE: ${{ inputs.mode }}
       RELEASE_COMMIT: ${{ inputs.release_commit }}
       RELEASE_VERSION: ${{ inputs.release_version }}
@@ -92,6 +97,11 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/main ]]
           [[ "$REVIEWED_COMMIT" =~ ^[0-9a-f]{40}$ && "$REVIEWED_COMMIT" == "$GITHUB_SHA" ]]
           [[ "$MODE" == website-update || "$MODE" == stable-release ]]
+          if [[ "$MODE" == stable-release ]]; then
+            [[ "$MANIFEST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          else
+            [[ -z "$MANIFEST_SHA256" ]]
+          fi
           [[ "$ERAFIELD_RELEASE_KEY_SHA256" =~ ^[0-9a-f]{64}$ ]]
           printf 'WEB_WORK=%s/erafield-website\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
 

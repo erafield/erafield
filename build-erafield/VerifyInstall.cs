@@ -192,6 +192,7 @@ internal static partial class VerifyInstall {
     }
     const long PartSize=1073741824L;
     const string CacheMarker="{\"schema\":\"erafield-geography-cache/1\",\"purpose\":\"verified-geography-only\"}\n";
+    static bool AcceptsMapParts(){return InstallName=="erafield"||InstallName=="erafield-beta";}
     static void CheckCacheRoot(){
         Chain(GeoCache);
         string marker=Path.Combine(GeoCache,".erafield-geography-cache.json");
@@ -213,7 +214,7 @@ internal static partial class VerifyInstall {
     }
     static void PrepareMaps(string folder,bool install){
         check=Refusal.Parts;
-        Require(InstallName=="erafield-beta"&&folder!=null&&Path.IsPathRooted(folder)&&Same(Path.GetFullPath(folder),folder),"Missing verified geography");
+        Require(AcceptsMapParts()&&folder!=null&&Path.IsPathRooted(folder)&&Same(Path.GetFullPath(folder),folder),"Missing verified geography");
         Chain(folder);
         foreach(var e in Geography){
 #if ATLAS_BOOTSTRAP
@@ -416,7 +417,7 @@ internal static partial class VerifyInstall {
             if(args.Length==3&&args[0]=="rollback"&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target)){
                 RollbackRegistration(args[2]);return 0;
             }
-            bool parts=args.Length==3&&InstallName=="erafield-beta"&&(args[0]=="preflight"||args[0]=="begin");
+            bool parts=args.Length==3&&AcceptsMapParts()&&(args[0]=="preflight"||args[0]=="begin");
             string folder=parts?args[2]:null;
             Require((args.Length==2||parts)&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target),"Incorrect fixed target");
             switch(args[0]){

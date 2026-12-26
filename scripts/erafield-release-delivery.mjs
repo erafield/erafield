@@ -36,7 +36,7 @@ export async function verifyStableSite({site,m,expected,landingBytes}){
 export async function verifyReleaseDelivery({bundleRoot,landingBytes,...options}){
  const m=verifySignedReleaseManifest(options),stable=m.channel==="stable",i=m.desktop.installer;
  directory(bundleRoot);need(JSON.stringify(fs.readdirSync(bundleRoot).sort())===JSON.stringify(stable?["desktop","site"]:["desktop"]),"Unexpected release input roots");
- await checkTree(path.join(bundleRoot,"desktop"),[i,...(m.desktop.geography?.parts??[])]);
+ await checkTree(path.join(bundleRoot,"desktop"),[i,...Object.values(m.desktop.platforms??{}).map(p=>p.installer),...(m.desktop.geography?.parts??[])].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0));
  const fd=fs.openSync(path.join(bundleRoot,"desktop",i.path),"r");
  try{const b=Buffer.alloc(2);need(fs.readSync(fd,b,0,2,0)===2&&b.toString()==="MZ","Installer is not a Windows executable");}finally{fs.closeSync(fd);}
  if(stable)await verifyStableSite({site:path.join(bundleRoot,"site"),m,expected:options.expected,landingBytes});
@@ -48,7 +48,7 @@ export async function prepareReleaseDelivery(options,output){
  directory(path.dirname(output));fs.mkdirSync(output);
  const assets=path.join(output,"release-assets");fs.mkdirSync(assets);
  const i=m.desktop.installer;
- const parts=m.desktop.geography?.parts??[];
+ const parts=m.desktop.geography?.parts??Object.values(m.desktop.platforms??{}).map(p=>p.installer);
  for(const r of [i,...parts]){
   fs.copyFileSync(path.join(options.bundleRoot,"desktop",r.path),path.join(assets,r.path),fs.constants.COPYFILE_EXCL);
   await checkFile(path.join(assets,r.path),r);

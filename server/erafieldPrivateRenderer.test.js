@@ -77,8 +77,9 @@ for (const [mode, kind] of [["erafield-desktop", "desktop"], ["web", "web"]]) {
       if (previous === undefined) delete process.env.VITE_ERAFIELD_PRIVATE_WEB;
       else process.env.VITE_ERAFIELD_PRIVATE_WEB = previous;
     });
-    // Keep ../../src rooted in this worktree when node_modules is a junction.
-    const dir = fs.mkdtempSync(path.join(ROOT, "server", ".erafield-renderer-"));
+    // Keep ../../src rooted in this checkout and the concurrent payload audit
+    // free of temporary directories under server/.
+    const dir = fs.mkdtempSync(path.join(ROOT, "tools", ".erafield-renderer-"));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const config = await configOf(mode, "1");
     const plugin = config.plugins.find(p => p.name === "erafield-private-renderer-identity");

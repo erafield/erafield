@@ -12,7 +12,7 @@ const workflowPath = ".github/workflows/erafield-private-release.yml";
 const read = relative => fs.readFileSync(new URL(relative, root), "utf8").replace(/\r\n/g, "\n");
 
 test("only the reviewed erafield workflow files are active", () => {
-  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-beta-release.yml", "erafield-beta-tests.yml", "erafield-deploy-website.yml", "erafield-private-release.yml", "erafield-stable-release.yml"]);
+  assert.deepEqual(fs.readdirSync(new URL(".github/workflows/", root)).sort(), ["erafield-beta-release.yml", "erafield-beta-tests.yml", "erafield-deploy-website.yml", "erafield-private-release.yml", "erafield-stable-release.yml", "erafield-weekly-beta.yml"]);
   const text = read(workflowPath);
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
   assert.match(triggers, /^\non:\n {2}workflow_dispatch:/);
@@ -21,6 +21,24 @@ test("only the reviewed erafield workflow files are active", () => {
   assert.match(text, /^permissions:\n {2}contents: read$/m);
   assert.match(text, /persist-credentials: false/);
   assert.doesNotMatch(text, /secrets\.|gh release|wrangler|signpath|contents: write|continue-on-error:|--publish (always|onTag|onTagOrDraft)/i);
+  assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
+});
+
+test("main schedules the full beta suite with only the two reviewed read-only downloads", () => {
+  const text = read(".github/workflows/erafield-weekly-beta.yml");
+  assert.match(text, /^on:\n {2}schedule:\n {4}- cron: "17 5 \* \* 0"\n {6}timezone: Europe\/Riga\n {2}workflow_dispatch:\n\npermissions:\n {2}contents: read$/m);
+  assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
+  assert.match(text, /runs-on: windows-latest/);
+  assert.match(text, /ref: refs\/heads\/beta\n +persist-credentials: false/);
+  assert.match(text, /run: npm test\n +env:\n +TEMP: \$\{\{ runner\.temp \}\}\n +TMP: \$\{\{ runner\.temp \}\}/);
+  assert.deepEqual(text.split("\n").filter(line => /\bgh\s/i.test(line)).map(line => line.trim()), [
+    'gh release download beta-build-inputs-v1 --repo erafield/erafield --pattern base.tar.gz --dir "$env:RUNNER_TEMP"',
+    "gh release download beta-v0.1.8 --repo erafield/erafield --pattern 'erafield-geo-*.part' --dir $maps"
+  ]);
+  assert.match(text, /Get-FileHash -LiteralPath \$archive -Algorithm SHA256\)\.Hash -ne \$pin/);
+  assert.match(text, /Get-FileHash \$manifest -Algorithm SHA256\)\.Hash -ne '[a-f0-9]{64}'/);
+  assert.match(text, /Get-FileHash -LiteralPath \$file -Algorithm SHA256\)\.Hash -ne \$asset\.sha256/);
+  assert.doesNotMatch(text, /secrets\.|self-hosted|environment:|:\s*write\b|continue-on-error|test:beta|--publish/i);
   assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
 });
 
@@ -143,9 +161,10 @@ test("stable validation is manual, exact-ref-bound and isolated from protected p
     assert.doesNotMatch(triggers, /^ {2}(push|pull_request|schedule|release|workflow_run|workflow_call):/m);
     assert.match(text, /^permissions:\n {2}contents: read$/m);
     assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.event_name == 'workflow_dispatch'/);
-    assert.ok(text.includes("$env:GITHUB_REF -cne 'refs/heads/" + branch + "'"));
-    assert.ok(text.includes("$env:REVIEWED_COMMIT -cne $env:GITHUB_SHA"));
-    assert.ok(text.indexOf("Require exact reviewed") < text.indexOf("actions/checkout@"));
+    assert.ok(text.includes("github.ref == 'refs/heads/" + branch + "'"));
+    assert.ok(text.includes("github.repository_id == '1481630439'"));
+    assert.ok(text.includes("(git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA"));
+    assert.ok(text.indexOf("github.ref ==") < text.indexOf("actions/checkout@"));
     assert.match(text, /persist-credentials: false/);
     assert.match(text, /npm ci --no-audit --no-fund --ignore-scripts/);
     const [checks,afterChecks] = text.split("\n  site_preflight:\n");
@@ -153,20 +172,21 @@ test("stable validation is manual, exact-ref-bound and isolated from protected p
     assert.ok(text.indexOf("Require independent release tooling") < text.indexOf("npm ci"));
     assert.doesNotMatch(checks,/secrets\.|contents: write|environment:|gh release|wrangler|--publish/);
     assert.doesNotMatch(text,/continue-on-error:|fetch-fmg|fetch-map-assets|package-desktop\.mjs|electron-builder|secrets: inherit/);
-    assert.match(checks,/default: validate/);
-    assert.match(checks,/deploy_play:[\s\S]*?default: false/);
-    assert.match(preflight,/needs: validate\n    if: inputs\.target == 'publish' && inputs\.deploy_play/);
+    assert.match(checks,/publish:[\s\S]*?default: false/);
+    assert.doesNotMatch(text,/deploy_play|inputs\.target/);
+    assert.match(preflight,/needs: validate\n    if: inputs\.publish && needs\.validate\.outputs\.mode == 'publish'/);
     assert.match(preflight,/environment: erafield-website-production/);
     assert.match(preflight,/node scripts\/erafield-play-probe\.mjs --policy/);
     assert.doesNotMatch(preflight,/contents: write|wrangler|npm /);
     assert.match(privileged,/needs: \[validate, site_preflight\]/);
-    assert.match(privileged,/needs\.validate\.result == 'success' && \(!inputs\.deploy_play \|\| needs\.site_preflight\.result == 'success'\)/);
+    assert.match(privileged,/needs\.validate\.result == 'success' .*inputs\.publish && needs\.validate\.outputs\.mode == 'publish' && needs\.site_preflight\.result == 'success'/);
     assert.match(privileged,/environment: erafield-stable-release/);
-    assert.match(privileged,/release-readiness\) node scripts\/erafield-stable-release\.mjs check-draft/);
-    assert.match(privileged,/publish\) node scripts\/erafield-stable-release\.mjs publish/);
+    assert.match(privileged,/check-draft\) node scripts\/erafield-stable-release\.mjs check-draft/);
+    assert.match(privileged,/publish\)[\s\S]*?node scripts\/erafield-stable-release\.mjs publish/);
     assert.equal(text.match(/contents: write/g)?.length,1);
     assert.doesNotMatch(privileged,/npm |download-artifact|git push|--clobber/);
-    assert.match(privileged,/website:\n    needs: release\n    if: inputs\.target == 'publish' && inputs\.deploy_play && needs\.release\.outputs\.version != ''/);
+    assert.match(privileged,/website:\n    needs: release\n    if: inputs\.publish && needs\.release\.result == 'success'/);
+    assert.match(privileged,/manifest_sha256: \$\{\{ needs\.release\.outputs\.manifest_sha256 \}\}/);
     assert.match(privileged,/uses: \.\/\.github\/workflows\/erafield-deploy-website.yml/);
     assert.match(privileged,/release_version: \$\{\{ needs\.release\.outputs\.version \}\}/);
     assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);

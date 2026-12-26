@@ -72,14 +72,15 @@ test("release probe requires a private challenge followed by the authenticated s
 });
 
 test("Pages uploads require a private, fail-closed production policy before static files are sent",async()=>{
-  const config={fail_open:false,env_vars:{ERAFIELD_PLAY_PASSWORD:{type:"secret_text"},ERAFIELD_PLAY_PROVIDERS:{type:"plain_text",value:"direct"}}};
+  const config={fail_open:false,env_vars:{ERAFIELD_PLAY_PASSWORD:{type:"secret_text"},ERAFIELD_PLAY_PROVIDERS:{type:"plain_text",value:"restricted"},ERAFIELD_BROWSER_BRIDGE_SECRET:{type:"secret_text"}}};
   const check=(production,branch="main")=>checkPagesPolicy({CLOUDFLARE_ACCOUNT_ID:"c".repeat(32),CLOUDFLARE_API_TOKEN:"fixture"},async(url,options)=>{
     assert.equal(url,"https://api.cloudflare.com/client/v4/accounts/"+"c".repeat(32)+"/pages/projects/erafield");
     assert.equal(options.redirect,"error");
     return Response.json({success:true,result:{name:"erafield",domains:["erafield.net"],production_branch:branch,deployment_configs:{production}}});
   });
   await check(config);
-  for(const value of [undefined,"offline"])await assert.rejects(check({...config,env_vars:{...config.env_vars,ERAFIELD_PLAY_PROVIDERS:{value}}}),/direct play providers/);
+  for(const value of [undefined,"offline","direct"])await assert.rejects(check({...config,env_vars:{...config.env_vars,ERAFIELD_PLAY_PROVIDERS:{value}}}),/restricted providers/);
+  for(const type of [undefined,"plain_text"])await assert.rejects(check({...config,env_vars:{...config.env_vars,ERAFIELD_BROWSER_BRIDGE_SECRET:{type}}}),/bridge secret/);
   for(const fail_open of [true,undefined,null])await assert.rejects(check({...config,fail_open}),/fail closed/);
   await assert.rejects(check({fail_open:false}),/encrypted/);
   await assert.rejects(check({...config,env_vars:{ERAFIELD_PLAY_PASSWORD:{type:"plain_text"}}}),/encrypted/);
@@ -94,7 +95,7 @@ test("deployment also checks the protected game shell, aliases and exact first m
   fs.writeFileSync(path.join(site,"play/index.html"),html);
   fs.writeFileSync(path.join(site,"play/assets/regions.pmtiles"),map);
   const check=async fault=>{
-    const env={ERAFIELD_PLAY_PROVIDERS:fault==="offline"?"offline":"direct",ERAFIELD_PLAY_PASSWORD:password,ASSETS:{async fetch(req){
+    const env={ERAFIELD_PLAY_PROVIDERS:fault==="offline"?"offline":"restricted",ERAFIELD_PLAY_PASSWORD:password,ASSETS:{async fetch(req){
       assert(!req.headers.has("authorization"));
       if(new URL(req.url).pathname==="/play/")return new Response(fault==="shell"?"landing":html,{headers:{"Content-Type":"text/html"}});
       assert.equal(req.headers.get("Range"),"bytes=0-16383");
@@ -102,10 +103,14 @@ test("deployment also checks the protected game shell, aliases and exact first m
         status:fault==="range"?200:206,headers:{"Content-Range":"bytes 0-16383/"+(fault==="length"?32769:32768)}});
     }}};
     return checkGameDelivery(site,password,async(url,options)=>{
+      if(url.endsWith("/play-services/session")&&options.method==="POST"){
+        assert.equal(options.headers.Authorization,auth().Authorization);
+        return Response.json({phase:fault==="api"?"unavailable":"signed_out"},{status:401,headers:{"Cache-Control":"no-store"}});
+      }
       if(fault==="public"&&url.endsWith("/logo.png"))return new Response("logo");
       return gate.fetch(new Request(url,options),env);
     });
   };
   await check();
-  for(const fault of ["public","shell","bytes","range","length","offline"])await assert.rejects(check(fault),/challenge|response|bytes/);
+  for(const fault of ["public","shell","bytes","range","length","offline","api"])await assert.rejects(check(fault),/challenge|response|bytes/);
 });

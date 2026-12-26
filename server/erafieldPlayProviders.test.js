@@ -52,7 +52,7 @@ test("direct calls preserve streams, cancellation and session identity without b
                 else assert.equal(init.headers.get("commandcode-session-id"),"opaque");
                 return stream;
             });
-        assert.equal(result,stream);
+        assert.equal(await result.text(),"data: reply\n\n");
     }
 });
 
@@ -212,5 +212,85 @@ test("Command Code relay rejects provider redirects without forwarding credentia
         assert.deepEqual(calls,[["https://api.commandcode.ai/provider/v1/models","manual"]]);
         assert.equal(reply.status,502);
         assert.equal(reply.headers.has("location"),false);
+    }
+});
+
+test("provider replies remove only the sent credential across chunks and preserve HTTP and SSE semantics", async () => {
+    const credential = 'qa-"éabc/fixture';
+    const encoder = new TextEncoder();
+    const text = JSON.stringify({error:{message:"Rejected " + credential, code:"invalid_api_key"}});
+    const response = await playProviderFetch("https://custom.example/v1/messages",
+        {method:"POST", headers:{"x-api-key":credential}}, undefined, () => {
+            const bytes = encoder.encode(text);
+            return new Response(new ReadableStream({
+                start(controller) {
+                    for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+                    controller.close();
+                },
+            }), {status:401, headers:{"content-type":"application/json","retry-after":"9","x-fixture":credential}});
+        });
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("retry-after"), "9");
+    assert.equal(response.headers.get("x-fixture"), "[redacted]");
+    assert.deepEqual(await response.json(), {error:{message:"Rejected [redacted]",code:"invalid_api_key"}});
+
+    let controller;
+    let cancelled;
+    const source = new ReadableStream({
+        start(control) { controller = control; },
+        cancel(reason) { cancelled = reason; },
+    });
+    const stream = await playProviderFetch(google + ":streamGenerateContent?alt=sse",
+        {method:"POST"}, credential, () => new Response(source, {headers:{"content-type":"text/event-stream"}}));
+    assert.equal(stream.headers.get("content-type"), "text/event-stream");
+    const reader = stream.body.getReader();
+    const decoder = new TextDecoder();
+    const first = "data: {\"candidates\":[]}\n\n";
+    controller.enqueue(encoder.encode(first));
+    assert.equal(decoder.decode((await reader.read()).value), first);
+    const reported = encodeURIComponent(credential);
+    const partial = reported.slice(0, 9);
+    controller.enqueue(encoder.encode("data: rejected " + partial));
+    assert.equal(decoder.decode((await reader.read()).value), "data: rejected ");
+    controller.enqueue(encoder.encode(reported.slice(partial.length) + "\n\n"));
+    assert.equal(decoder.decode((await reader.read()).value), "[redacted]\n\n");
+    await reader.cancel("player stopped");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(cancelled, "player stopped");
+});
+
+test("browser fetch errors are safe and retain existing fallback and abort classification", async () => {
+    const {isUnreachableError} = await import("../src/Game/AI/providerErrors.js");
+    const routes = ["https://custom.example/v1/models", command + "/models"];
+    for (const url of routes) {
+        const headers = {Authorization:"Bearer " + key};
+        await assert.rejects(playProviderFetch(url,{headers},undefined,() => { throw new Error(key); }), error => {
+            assert.match(error.message, /browser could not reach/);
+            assert.ok(isUnreachableError(error));
+            assert.ok(!error.stack.includes(key));
+            assert.equal(error.cause, undefined);
+            return true;
+        });
+        const controller = new AbortController();
+        const abort = new DOMException("cancelled", "AbortError");
+        controller.abort(abort);
+        await assert.rejects(playProviderFetch(url,{headers,signal:controller.signal},undefined,(target,init) => {
+            assert.equal(init.signal,controller.signal);
+            throw init.signal.reason;
+        }), error => error === abort);
+    }
+    await assert.rejects(playProviderFetch(routes[0],{headers:{"x-api-key":key + "\ninvalid"}},undefined,() => assert.fail()),
+        error => /valid header characters/.test(error.message) && !error.stack.includes(key));
+});
+
+test("browser provider routes cannot use alternate ports or aliases of reserved hosts", async () => {
+    for (const base of ["https://staging.erafield.net/v1", "https://erafield.net.:123/v1",
+        "https://api.commandcode.ai.:443/provider/v1", "https://api.commandcode.ai:8443/provider/v1",
+        "https://generativelanguage.googleapis.com./v1", "https://generativelanguage.googleapis.com:8443/v1"]) {
+        assert.equal(playEndpointAllowed("openai-compatible",base),false);
+        await assert.rejects(playProviderFetch(base + "/messages", {method:"POST"}, undefined, () => assert.fail()));
+    }
+    for (const url of [google + ":generateContent?", google + ":generateContent#", command + "/models?"]) {
+        await assert.rejects(playProviderFetch(url, {method:url.includes("models?") && url.startsWith(command) ? "GET" : "POST"}, undefined, () => assert.fail()));
     }
 });

@@ -410,7 +410,10 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
 // The main menu's pages, in the order the rail shows them (the owner,
 // 2026-10-14: "restyle this ui so the tabs that are currently on top appear as
 // semi square buttons on a menu on the left side of the screen").
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { browserFor } from "../../runtime/web/browserServices.js";
+import BrowserAccount from "./BrowserAccount.jsx";
+import BrowserSource from "./BrowserSource.jsx";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import { AtlasCollection, AtlasLibraryDossier } from "./AtlasLibrary.jsx";
 import AtlasCover from "./AtlasCover.jsx";
@@ -535,6 +538,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
     )}
     {PRIVATE_BUILD&&<DesktopUpdateCheck/>}
     {PRIVATE_BUILD&&<ErafieldVersionStamp placement="rail"/>}
+    {PRIVATE_BUILD&&!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="rail"/>}
   </nav>
 );
 
@@ -2099,7 +2103,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // Explicit disposable preview composition only. No ambient service, token or fetch.
   const [cabinetCloud,setCabinetCloud] = useState(null);
   const cloudController=PRIVATE_BUILD&&!accountController?qaCommunityController:null;
-  const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!globalThis.erafieldBackups&&isErafieldAccountController(accountController);
+  const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!(globalThis.erafieldBackups || browserFor(accountController)?.backups)&&isErafieldAccountController(accountController);
   const openCabinetCloud=(gameId=null)=>{setGameInspectId(null);setScenarioInspectId(null);setCabinetCloud({gameId});};
   const backToLocalCampaigns=()=>setCabinetCloud(null);
   const selectLibraryTab=tab=>{setGameInspectId(null);setScenarioInspectId(null);if(tab==="games")setCabinetCloud(null);setActiveTab(tab);};
@@ -4292,7 +4296,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const landingAccount = PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
+  const landingAccount = browserFor(accountController) ? <BrowserAccount controller={accountController}/> : PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
   const duplicates = useMemo(()=>{
     const seen=new Set(), repeated=new Set();
     for(const entry of scenarios){
@@ -5091,7 +5095,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             </div>
           )}
 
-          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity"><span className="ef-landing-signature">A living world across time.</span>{landingAccount}</div>}
+          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity">
+            <span className="ef-landing-signature">A living world across time.</span>
+            {!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="mobile"/>}
+            {landingAccount}
+          </div>}
           <div className="oh-main-menu-scroll" style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}

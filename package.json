@@ -2,8 +2,8 @@
   "name": "erafield",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "version": "0.2.3",
-  "erafieldChannel": "beta",
+  "version": "1.0.0",
+  "erafieldChannel": "stable",
   "type": "module",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

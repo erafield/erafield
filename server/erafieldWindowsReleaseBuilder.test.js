@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import {spawnSync} from "node:child_process";
 import {createHash,generateKeyPairSync,sign} from "node:crypto";
 import {parseGameVersion} from "../src/runtime/erafieldVersion.js";
 import {verifyWindowsBuildPlan,installerPlan,renderInstallerScript,renderInstallVerifier,normalizedRows,normalizedNsisRows,versionOrder,nsisLiteral,deriveReviewedImageRows} from "../scripts/erafield-windows-install-plan.mjs";
@@ -110,13 +111,58 @@ test("exact image assembly copies reviewed Electron, replaces only default app, 
  assert.equal(fs.existsSync(path.join(root,"other")),false);
 });
 
-test("beta accepts offline map parts only in preflight and begin, never during apply or uninstall",()=>{
- const {p}=fixture(),root=path.join(os.tmpdir(),"ef-build-input");
- const render=()=>renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),icon:path.join(root,"installer.ico"),output:path.join(root,installerPlan(p).artifactName),rows:p.image});
- const script=render();
- assert.deepEqual(script.split(/\r?\n/).filter(x=>x.includes('$EXEDIR')).map(x=>x.match(/verify-install.exe" (\w+) "\$INSTDIR" "\$EXEDIR"/)?.[1]),['preflight','begin']);
- p.identity={...p.identity,channel:'stable',gameVersion:'0.1.0',stage:'stable'};p.predecessor=null;
- assert(!render().includes('$EXEDIR'));
+for(const channel of ["beta","stable"])test(channel+" accepts offline map parts only in preflight and begin",()=>{
+ const {p}=fixture(channel==="beta"),root=path.join(os.tmpdir(),"ef-build-input");
+ if(channel==="stable")p.identity=id("1.0.0");
+ const script=renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),icon:path.join(root,"installer.ico"),output:path.join(root,installerPlan(p).artifactName),rows:p.image});
+ const partCalls=script.split(/\r?\n/).filter(line=>line.includes("$EXEDIR"));
+ assert.deepEqual(partCalls.map(line=>line.match(/verify-install\.exe" (\w+) "\$INSTDIR" "\$EXEDIR"/)?.[1]),["preflight","begin"]);
+});
+
+test("Windows stable verifies offline map parts before exposing fresh geography",{skip:process.platform!=="win32"},t=>{
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"ef-stable-maps-")));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const {p}=fixture(false);
+ p.identity=id("1.0.0");
+ const bytes=Buffer.from("reviewed map bytes"),map={path:"maps/example",bytes:bytes.length,sha256:h(bytes)};
+ const template=fs.readFileSync(new URL("../build-erafield/VerifyInstall.cs",import.meta.url),"utf8");
+ // Compile the actual verifier with disposable special folders and no registry access.
+ const text=renderInstallVerifier(template,p,p.image,[map],d)
+  .replace(/Environment\.GetFolderPath\(Environment\.SpecialFolder\.\w+\)/g,'Path.GetFullPath("data")')
+  .replace(/Registry\.CurrentUser\.OpenSubKey\(RegistryKey(?:,true)?\)/g,"(Microsoft.Win32.RegistryKey)null");
+ assert.ok(!/Registry\.CurrentUser|Environment\.GetFolderPath/.test(text),"Native fixture must use isolated paths and registration");
+ const cs=path.join(root,"VerifyInstall.cs"),exe=path.join(root,"verify-install.exe");
+ fs.writeFileSync(cs,text);
+ const run=(cmd,args,cwd=root)=>spawnSync(cmd,args,{cwd,encoding:"utf8",windowsHide:true,timeout:30000});
+ const compiler=path.join(process.env.WINDIR,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
+ const compiled=run(compiler,["/nologo","/out:"+exe,cs]);
+ assert.equal(compiled.status,0,compiled.stdout||compiled.stderr||compiled.error?.message);
+ const cwd=path.join(root,"fresh"),data=path.join(cwd,"data"),parts=path.join(root,"parts");
+ fs.mkdirSync(data,{recursive:true});fs.mkdirSync(parts);
+ const target=path.join(data,"Programs","erafield"),cache=path.join(data,"erafield-geography-cache",d);
+ const part=path.join(parts,"erafield-geo-"+map.sha256+"-0000.part");
+ const verify=(code,...args)=>{
+  const result=run(exe,args,cwd);
+  assert.equal(result.status,code,result.stderr||result.error?.message);
+ };
+ verify(16,"preflight",target,parts);
+ fs.writeFileSync(part,Buffer.alloc(bytes.length));
+ verify(18,"begin",target,parts);
+ assert.equal(fs.existsSync(cache),false);
+ assert.equal(fs.existsSync(target),false);
+ fs.writeFileSync(part,bytes);
+ verify(2,"apply",target,parts);
+ verify(0,"preflight",target,parts);
+ assert.equal(fs.existsSync(cache),false);
+ verify(0,"begin",target,parts);
+ const cached=path.join(cache,map.path);
+ assert.deepEqual(fs.readFileSync(cached),bytes);
+ fs.rmdirSync(path.join(path.dirname(target),installerPlan(p).stageName));
+ fs.unlinkSync(part);
+ verify(0,"preflight",target,parts);
+ fs.writeFileSync(part,bytes);
+ fs.writeFileSync(cached,Buffer.alloc(bytes.length));
+ verify(15,"preflight",target,parts);
 });
 
 test("ordinary Workshop images require the exact admission evidence at build time",()=>{
@@ -298,6 +344,7 @@ test("one signed beta plan admits both historical versions with separate exact i
 
 import {makeStableManifest} from "../scripts/erafield-prepare-stable.mjs";
 import {prepareWebCandidate} from "../scripts/erafield-website-delivery.mjs";
+import {sourceOffer} from "../scripts/erafield-web-release.mjs";
 import {verifySignedReleaseManifest} from "../electron/erafieldReleaseVerification.mjs";
 import {stampPrivateRendererHtml} from "../electron/erafieldRendererIdentity.mjs";
 
@@ -313,20 +360,42 @@ test("stable release binds a signed Windows plan, reviewed signed output and exa
  const unsignedInstaller=file("compiled/"+name,bytes),signedInstaller=file("signed/"+name,final);
  const receiptBytes=enc({schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity:desktop,
    planSha256:h(planOptions.bytes),sourceTree:tree,admissionSha256:d,installer:{path:name,bytes:bytes.length,sha256:h(bytes)}});
- const landingBytes=Buffer.from("<html>landing</html>"),site=path.join(root,"site");
+ const landingBytes=Buffer.from('<html><a href="https://github.com/erafield/erafield">Source code</a></html>'),site=path.join(root,"site");
  file("site/index.html",landingBytes);
- file("site/play/index.html",stampPrivateRendererHtml("<html><head></head><body></body></html>","web",version,"stable"));
+ file("site/play/index.html",stampPrivateRendererHtml("<html><head>"+sourceOffer(commit)+"</head><body></body></html>","web",version,"stable"));
  file("site/play/assets/erafield-build.json",enc({...desktop,platform:"web",build:"456"}));
  const {web}=await prepareWebCandidate({site,expected,desktopIdentity:desktop,landingBytes});
  const review={schema:"erafield-stable-review/1",status:"approved",reviewedBy:"fixture",
    signerCertificateSha256:d,receiptSha256:h(receiptBytes),installerSha256:h(final),freshInstall:true,
    geographyProvisioned:true,webAccepted:true,webSha256:h(JSON.stringify(web)+"\n"),predecessor:null};
- const args={planOptions,receiptBytes,unsignedInstaller,signedInstaller,site,landingBytes,certificate:d,reviewBytes:enc(review)};
+ review.platforms={};
+ for(const [target,ext] of [["darwin-arm64","command"],["linux-x64","run"]]){
+   const pathName="erafield-stable-"+version+"-setup."+ext;
+   const payload=Buffer.from("#!/bin/bash\n# "+target+" ".repeat(70));
+   file("signed/"+pathName,payload);
+   const installer={path:pathName,bytes:payload.length,sha256:h(payload)};
+   const platformReceipt=enc({schema:"erafield-stable-unix/1",target,sourceCommit:commit,gameVersion:version,
+    planSha256:h(planOptions.bytes),archiveSha256:f.p.image.find(row=>row.path==="resources/app.asar").sha256,installer});
+   file("signed/"+target+".json",platformReceipt);
+   review.platforms[target]={installerSha256:installer.sha256,receiptSha256:h(platformReceipt),
+    freshInstall:true,geographyProvisioned:true,campaignReopened:true,betaProfilePreserved:true};
+ }
+ const args={planOptions,receiptBytes,unsignedInstaller,signedInstaller,site,landingBytes,certificate:d,reviewBytes:enc(review),platformDir:path.dirname(signedInstaller)};
  const m=await makeStableManifest(args);
  assert.equal(m.web.identity.build,"456");
  assert.deepEqual(m.desktop.installer,{path:name,bytes:final.length,sha256:h(final)});
  const manifestBytes=enc(m);
  assert.deepEqual(verifySignedReleaseManifest({...planOptions,manifestBytes,signature:sign(null,manifestBytes,privateKey)}),m);
+ assert.equal(m.schema,"erafield-release-delivery/3");
+ for(const target of Object.keys(review.platforms)){
+   const broken=structuredClone(review);
+   broken.platforms[target].campaignReopened=false;
+   await assert.rejects(makeStableManifest({...args,reviewBytes:enc(broken)}),/native acceptance/);
+   const swapped=structuredClone(m);
+   swapped.desktop.platforms[target].installer.path=name;
+   const bytes=enc(swapped);
+   assert.throws(()=>verifySignedReleaseManifest({...planOptions,manifestBytes:bytes,signature:sign(null,bytes,privateKey)}),/platform installer/);
+ }
  for(const patch of [{status:"pending"},{freshInstall:false},{webAccepted:false},{geographyProvisioned:false},
   {installerSha256:d},{receiptSha256:d},{signerCertificateSha256:h("other")},{predecessor:"0.1.7"},{webSha256:d}]){
    await assert.rejects(makeStableManifest({...args,reviewBytes:enc({...review,...patch})}));

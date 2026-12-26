@@ -6,3 +6,8 @@
 .ef-backup-line select { padding:.55rem; border:1px solid #395156; border-radius:.35rem; background:#162b30; color:#ece6dc; }
 .ef-backup-history { overflow:auto; max-height:18rem; }
 .ef-backup-history .ef-backup-line { border-top:1px solid #395156; padding-block:.7rem; }
+
+.ef-browser-account { position:relative; z-index:12; }
+.ef-browser-account > .ef-panel { position:absolute; right:0; top:calc(100% + 6px); display:grid; gap:8px; width:min(280px,86vw); padding:14px; background:var(--ef-panel,#162c30); }
+.ef-browser-account summary { cursor:pointer; }
+.ef-browser-account form { display:grid; gap:8px; }

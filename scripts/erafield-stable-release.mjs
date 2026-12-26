@@ -12,6 +12,7 @@ import {parseGameVersion,versionOrder} from "../src/runtime/erafieldVersion.js";
 
 const ROOT=fileURLToPath(new URL("../",import.meta.url));
 const repo="erafield/erafield", manifest="release-manifest.json", signature="release-manifest.sig";
+const repositoryId=1481630439;
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 const need=(ok,msg)=>{if(!ok)throw Error(msg);};
 const ordered=(a,b)=>a.path<b.path?-1:a.path>b.path?1:0;
@@ -38,12 +39,18 @@ function requireGame(site,files){
   need(entry&&files.some(r=>r.path===entry[1]&&r.bytes>0),"Missing game entry module");
 }
 function installerName(e){return "erafield-stable-"+e.gameVersion+"-setup.exe";}
+function installerNames(e){return ["exe","command","run"].map(ext=>installerName(e).replace(/exe$/,ext));}
+function desktopRows(m){
+  need(m.schema==="erafield-release-delivery/3","Combined release requires all three stable installers");
+  return [m.desktop.installer,...Object.values(m.desktop.platforms).map(p=>p.installer)];
+}
 async function verifyInstaller(file,row){
   await checkFile(file,row);
   const fd=fs.openSync(file,"r");
   try{
-    const magic=Buffer.alloc(2);
-    need(fs.readSync(fd,magic,0,2,0)===2&&magic.toString()==="MZ","Invalid Windows installer");
+    const expected=row.path.endsWith(".exe")?"MZ":"#!/bin/bash\n";
+    const magic=Buffer.alloc(expected.length);
+    need(fs.readSync(fd,magic,0,magic.length,0)===magic.length&&magic.toString()===expected,"Invalid desktop installer");
   }finally{fs.closeSync(fd);}
 }
 
@@ -54,25 +61,29 @@ export async function packStableAssets({site,installer,manifestOptions,landingBy
   stable(expected);
   const m=verifySignedReleaseManifest(manifestOptions);
   need(path.basename(installer)===m.desktop.installer.path,"Unexpected installer name");
-  await verifyInstaller(installer,m.desktop.installer);
+  const installers=desktopRows(m);
+  const source=row=>path.join(path.dirname(installer),row.path);
+  for(const row of installers)await verifyInstaller(source(row),row);
   need(path.isAbsolute(output)&&!fs.existsSync(output),"Fresh release output required");
   directory(path.dirname(output));
   requireGame(site,m.web.files);
   const names=await packStableWebsite({site,assets:output,manifestOptions,landingBytes});
   fs.writeFileSync(path.join(output,manifest),manifestBytes,{flag:"wx"});
   fs.writeFileSync(path.join(output,signature),signatureBytes,{flag:"wx"});
-  const dest=path.join(output,m.desktop.installer.path);
-  fs.copyFileSync(installer,dest,fs.constants.COPYFILE_EXCL);
-  await verifyInstaller(dest,m.desktop.installer);
+  for(const row of installers){
+    const dest=path.join(output,row.path);
+    fs.copyFileSync(source(row),dest,fs.constants.COPYFILE_EXCL);
+    await verifyInstaller(dest,row);
+  }
   const rows=[];
-  for(const name of [...names,manifest,signature,m.desktop.installer.path])rows.push(await fileRow(path.join(output,name)));
+  for(const name of [...names,manifest,signature,...installers.map(r=>r.path)])rows.push(await fileRow(path.join(output,name)));
   await checkTree(output,rows.sort(ordered));
   return {tag:tagFor(expected),target:expected.sourceCommit,manifestSha256:hash(manifestBytes),assets:rows,published:false};
 }
 
 export function assertDispatch(env,expected){
   stable(expected);
-  need(env.GITHUB_REPOSITORY===repo&&env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GITHUB_REF==="refs/heads/main"&&
+  need(env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repositoryId)&&env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GITHUB_REF==="refs/heads/main"&&
     env.GITHUB_SHA===expected.sourceCommit&&env.GITHUB_WORKFLOW_REF===repo+"/.github/workflows/erafield-stable-release.yml@refs/heads/main",
     "Expected reviewed main dispatch");
   need(/^[1-9]\d*$/.test(env.DRAFT_ID)&&safeId(Number(env.DRAFT_ID))&&digest(env.MANIFEST_SHA256),"Specify the approved draft ID and manifest SHA-256");
@@ -87,12 +98,12 @@ function inventory(release,id,expected,draft){
   const names=new Set(),ids=new Set();
   for(const a of assets){
     need(safeId(a.id)&&!ids.has(a.id)&&typeof a.name==="string"&&!names.has(a.name)&&
-      (a.name===manifest||a.name===signature||a.name===installerName(expected)||zip.test(a.name))&&
+      (a.name===manifest||a.name===signature||installerNames(expected).includes(a.name)||zip.test(a.name))&&
       a.state==="uploaded"&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<2**31&&
       typeof a.digest==="string"&&/^sha256:[0-9a-f]{64}$/.test(a.digest),"Unexpected or incomplete release asset");
     names.add(a.name);ids.add(a.id);
   }
-  need([manifest,signature,installerName(expected)].every(n=>names.has(n)),"Missing release asset");
+  need([manifest,signature,...installerNames(expected)].every(n=>names.has(n)),"Missing release asset");
   const rows=assets.map(a=>({path:a.name,id:a.id,bytes:a.size,sha256:a.digest.slice(7)})).sort(ordered);
   need(rows.find(r=>r.path===signature).bytes===64&&rows.find(r=>r.path===manifest).bytes<=8*1024*1024,"Invalid metadata sizes");
   return rows;
@@ -101,7 +112,7 @@ function stateKey(release,rows){
   return JSON.stringify([release.name,release.body,release.updated_at,rows]);
 }
 function verifyHead(state,expected){
-  need(state.private===true&&state.main===expected.sourceCommit,"Repository privacy or main changed");
+  need(state.id===repositoryId&&state.private===true&&state.archived===false&&state.main===expected.sourceCommit,"Repository identity, privacy or main changed");
   need(state.tag===null,"Stable tag already exists");
   for(const item of state.releases){
     if(item.draft||item.prerelease)continue;
@@ -134,9 +145,11 @@ export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,l
     manifestBytes:small(await download(row(manifest)),8*1024*1024),
     signature:small(await download(row(signature)),64)};
   const m=verifySignedReleaseManifest(opts);
-  const installer=row(m.desktop.installer.path);
-  need(installer.bytes===m.desktop.installer.bytes&&installer.sha256===m.desktop.installer.sha256,"Installer differs from signed manifest");
-  await verifyInstaller(await download(installer),m.desktop.installer);
+  for(const entry of desktopRows(m)){
+    const installer=row(entry.path);
+    need(installer&&installer.bytes===entry.bytes&&installer.sha256===entry.sha256,"Installer differs from signed manifest");
+    await verifyInstaller(await download(installer),entry);
+  }
   const zips=rows.filter(r=>zip.test(r.path));
   let part=1,size=0;
   for(const asset of m.web.files){
@@ -157,7 +170,9 @@ export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,l
     await api.publish(id,expected);
     const live=await api.release(id);
     need(JSON.stringify(rows)===JSON.stringify(inventory(live,id,expected,false)),"Published asset readback differs");
-    need((await api.state(tag)).tag===expected.sourceCommit,"Published tag target mismatch");
+    const after=await api.state(tag);
+    need(after.id===repositoryId&&after.private===true&&after.archived===false&&
+      after.main===expected.sourceCommit&&after.tag===expected.sourceCommit,"Published tag target mismatch or repository changed");
   }
   return {published:publish,version:expected.gameVersion,commit:expected.sourceCommit,tag,manifestSha256:pin};
 }
@@ -171,7 +186,8 @@ function github(){
     state(tag){
       const refs=get("/git/matching-refs/tags/"+tag);
       const ref=refs.find(r=>r.ref==="refs/tags/"+tag);
-      return {private:get("").private,main:get("/git/ref/heads/main").object.sha,
+      const {id,archived,private:isPrivate}=get("");
+      return {id,archived,private:isPrivate,main:get("/git/ref/heads/main").object.sha,
         tag:ref?ref.object.sha:null,releases:get("/releases?per_page=100","--paginate","--slurp").flat()};
     },
     release:id=>get("/releases/"+id),
@@ -209,6 +225,6 @@ async function main(){
     id:Number(env.DRAFT_ID),pin:env.MANIFEST_SHA256,work:path.join(fs.realpathSync.native(env.RUNNER_TEMP),"stable-review"),
     api:github(),publish:mode==="publish"});
   console.log(JSON.stringify(result));
-  if(result.published)fs.appendFileSync(env.GITHUB_OUTPUT,"version="+result.version+"\n");
+  if(result.published)fs.appendFileSync(env.GITHUB_OUTPUT,"version="+result.version+"\nmanifest_sha256="+result.manifestSha256+"\n");
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -24,8 +24,31 @@ const fresh=output=>{
   need(path.isAbsolute(rel)||rel.startsWith(".."+path.sep),"Use an output outside the checkout");
 };
 
+const nativeTargets={"darwin-arm64":"command","linux-x64":"run"};
+
+async function acceptedPlatforms({dir,review,plan,expected,planSha256}){
+  directory(dir);
+  const platforms={};
+  const archiveSha256=plan.image.find(row=>row.path==="resources/app.asar").sha256;
+  for(const [target,extension] of Object.entries(nativeTargets)){
+    const raw=small(path.join(dir,target+".json"),65536);
+    const receiptSha256=sha(raw);
+    const installer=await fileRow(path.join(dir,"erafield-stable-"+expected.gameVersion+"-setup."+extension));
+    const accepted=review.platforms?.[target];
+    need(isDeepStrictEqual(JSON.parse(raw),{schema:"erafield-stable-unix/1",target,
+      sourceCommit:expected.sourceCommit,gameVersion:expected.gameVersion,planSha256,archiveSha256,installer}),
+      "Platform receipt differs from signed plan or installer: "+target);
+    need(accepted?.receiptSha256===receiptSha256&&accepted.installerSha256===installer.sha256&&
+      accepted.freshInstall===true&&accepted.geographyProvisioned===true&&accepted.campaignReopened===true&&
+      accepted.betaProfilePreserved===true&&(!plan.predecessor||accepted.upgrade===true),
+      "Missing native acceptance: "+target);
+    platforms[target]={installer,receiptSha256};
+  }
+  return platforms;
+}
+
 export async function makeStableManifest({planOptions,receiptBytes,unsignedInstaller,signedInstaller,
-  site,landingBytes,reviewBytes,certificate}){
+  site,landingBytes,reviewBytes,certificate,platformDir}){
   const {expected,expectedTree,bytes}=planOptions;
   need(expected.channel==="stable","Stable plan required");
   const plan=verifyWindowsBuildPlan(planOptions);
@@ -48,8 +71,9 @@ export async function makeStableManifest({planOptions,receiptBytes,unsignedInsta
     "Missing exact installer and web acceptance");
   const {web}=await prepareWebCandidate({site,expected,desktopIdentity:id,landingBytes});
   need(review.webSha256===sha(encode(web)),"Reviewed web inventory changed");
-  return {schema:"erafield-release-delivery/1",channel:"stable",gameVersion:expected.gameVersion,
-    sourceCommit:expected.sourceCommit,desktop:{identity:id,installer},web,
+  const platforms=await acceptedPlatforms({dir:platformDir,review,plan,expected,planSha256:sha(bytes)});
+  return {schema:"erafield-release-delivery/3",channel:"stable",gameVersion:expected.gameVersion,
+    sourceCommit:expected.sourceCommit,desktop:{identity:id,installer,platforms},web,
     evidence:{runtimeSha256:plan.evidence.runtimeSha256,packagingSha256:sha(receiptBytes),
       geographyRightsSha256:plan.evidence.geographyRightsSha256,installerSignatureSha256:sha(reviewBytes),
       webAcceptanceSha256:sha(reviewBytes)}};
@@ -100,7 +124,10 @@ async function main(){
     const review={schema:"erafield-stable-review/1",status:"pending",reviewedBy:null,
       receiptSha256:sha(small(receiptFile,16*1024*1024)),installerSha256:null,signerCertificateSha256:null,
       freshInstall:false,geographyProvisioned:false,predecessor:plan.predecessor?.identity.gameVersion??null,
-      upgrade:false,webAccepted:false,webSha256:sha(encode(web))};
+      upgrade:false,webAccepted:false,webSha256:sha(encode(web)),
+      platforms:Object.fromEntries(Object.keys(nativeTargets).map(target=>[target,{
+        receiptSha256:null,installerSha256:null,freshInstall:false,geographyProvisioned:false,
+        campaignReopened:false,betaProfilePreserved:false,upgrade:false}]))};
     fs.writeFileSync(path.join(build,"review-template.json"),encode(review),{flag:"wx"});
     console.log("Unsigned Windows setup and web build ready for independent review.");
     return;
@@ -112,7 +139,7 @@ async function main(){
   const certificate=verifySigner(signedInstaller);
   const doc=await makeStableManifest({planOptions,receiptBytes,site,landingBytes,signedInstaller,certificate,
     unsignedInstaller:path.join(compiled,"erafield-stable-"+expected.gameVersion+"-setup.exe"),
-    reviewBytes:small(reviewFile,1024*1024)});
+    platformDir:path.dirname(signedInstaller),reviewBytes:small(reviewFile,1024*1024)});
   need(isDeepStrictEqual(signedRow,doc.desktop.installer),"Installer changed during signature checks");
   source();
   const raw=encode(doc);

@@ -1,33 +1,16 @@
-# Stable validation is the default. Publication and Pages require explicit choices.
+# Manual like beta. Stable always delivers desktop and browser together.
 name: erafield Stable Release
 
 on:
   workflow_dispatch:
     inputs:
-      reviewed_commit:
-        description: "Exact reviewed commit SHA (40 lowercase hexadecimal characters)"
-        type: string
-        required: true
-      target:
-        description: "Validate only, verify the prepared draft, or publish it"
-        type: choice
-        required: true
-        default: validate
-        options:
-          - validate
-          - release-readiness
-          - publish
-      draft_id:
-        description: Numeric ID of the reviewed private draft (required for release-readiness and publish)
-        type: string
+      approval:
+        description: "Approved pack receipt (commit:draft:manifest). Leave blank for validation only."
         required: false
-      manifest_sha256:
-        description: Exact SHA-256 from the approved offline release pack
         type: string
-        required: false
-      deploy_play:
-        description: Also deploy this published stable release to the private /play site
+      publish:
         type: boolean
+        description: Publish verified desktop installers and deploy the matching browser game
         default: false
         required: true
 
@@ -40,21 +23,14 @@ concurrency:
 
 jobs:
   validate:
-    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && github.ref == 'refs/heads/main'
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      draft_id: ${{ steps.plan.outputs.draft_id }}
+      manifest_sha256: ${{ steps.plan.outputs.manifest_sha256 }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - name: Require exact reviewed main revision
-        shell: pwsh
-        env:
-          TARGET: ${{ inputs.target }}
-          DEPLOY_PLAY: ${{ inputs.deploy_play }}
-          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
-        run: |
-          if ($env:DEPLOY_PLAY -eq "true" -and $env:TARGET -cne "publish") { throw "Website deployment requires publish." }
-          if ($env:GITHUB_REF -cne 'refs/heads/main') { throw 'Wrong release branch. Select main.' }
-          if ($env:REVIEWED_COMMIT -cnotmatch '^[0-9a-f]{40}$' -or $env:REVIEWED_COMMIT -cne $env:GITHUB_SHA) { throw 'Reviewed commit does not match dispatched revision.' }
-
       - name: Checkout exact dispatched source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -74,14 +50,27 @@ jobs:
         with:
           node-version: 22
 
+      - name: Bind checks or publication to this main revision
+        id: plan
+        env:
+          APPROVAL: ${{ inputs.approval }}
+          PUBLISH: ${{ inputs.publish }}
+        run: node scripts/erafield-stable-dispatch.mjs resolve
+
       - name: Verify the reviewed package channel
         run: node --input-type=module -e "import {readGameVersion} from './scripts/erafield-version.mjs'; if (readGameVersion().channel !== 'stable') throw Error('Wrong release channel')"
 
       - name: Install locked validation dependencies
         run: npm ci --no-audit --no-fund --ignore-scripts
 
+      - name: Install locked browser service dependencies
+        run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+
       - name: Validate release and website safeguards
-        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js server/erafieldWindowsReleaseBuilder.test.js server/erafieldWebPreview.test.js
+        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js server/erafieldWindowsReleaseBuilder.test.js server/erafieldWebPreview.test.js server/erafieldStableDispatch.test.js server/erafieldStableUnix.test.js
+
+      - name: Exercise browser accounts with offline upstreams
+        run: node --test server/erafieldBrowserRelease.test.js community-services/browser/release.test.mjs
 
       - name: Compile independent renderer in memory
         shell: pwsh
@@ -102,7 +91,7 @@ jobs:
           } | ConvertTo-Json | Set-Content -Encoding utf8 erafield-build-receipt.json
 
       - name: Upload compilation receipt (not a runnable game)
-        if: inputs.target == 'validate'
+        if: steps.plan.outputs.mode == 'validate'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: erafield-stable-compilation-receipt
@@ -112,7 +101,9 @@ jobs:
 
   site_preflight:
     needs: validate
-    if: inputs.target == 'publish' && inputs.deploy_play && github.ref == 'refs/heads/main'
+    if: inputs.publish && needs.validate.outputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    outputs:
+      fingerprint: ${{ steps.policy.outputs.fingerprint }}
     environment: erafield-website-production
     permissions:
       contents: read
@@ -127,20 +118,25 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Check private Pages configuration before publishing a combined release
+      - id: policy
+        name: Check private Pages configuration before publishing a combined release
         shell: bash
         env:
+          ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_RELEASE_KEY_SHA256 }}
+          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_RELEASE_PUBLIC_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
         run: |
           set -euo pipefail
           [[ "$ERAFIELD_PLAY_PASSWORD" =~ ^[A-Za-z0-9_-]{32}$ ]]
+          node --input-type=module -e 'import {createPublicKey,createHash} from "node:crypto"; const k=createPublicKey(process.env.ERAFIELD_RELEASE_PUBLIC_KEY); if(k.asymmetricKeyType!=="ed25519" || createHash("sha256").update(k.export({type:"spki",format:"der"})).digest("hex")!==process.env.ERAFIELD_RELEASE_KEY_SHA256) throw Error("Website release key mismatch")'
           node scripts/erafield-play-probe.mjs --policy
+          echo "fingerprint=$ERAFIELD_RELEASE_KEY_SHA256" >> "$GITHUB_OUTPUT"
 
   release:
     needs: [validate, site_preflight]
-    if: ${{ !cancelled() && needs.validate.result == 'success' && (!inputs.deploy_play || needs.site_preflight.result == 'success') && github.ref == 'refs/heads/main' && (inputs.target == 'release-readiness' || inputs.target == 'publish') }}
+    if: ${{ !cancelled() && needs.validate.result == 'success' && github.ref == 'refs/heads/main' && ((!inputs.publish && needs.validate.outputs.mode == 'check-draft') || (inputs.publish && needs.validate.outputs.mode == 'publish' && needs.site_preflight.result == 'success')) }}
     runs-on: ubuntu-latest
     environment: erafield-stable-release
     timeout-minutes: 45
@@ -150,6 +146,7 @@ jobs:
       contents: write
     outputs:
       version: ${{ steps.review.outputs.version }}
+      manifest_sha256: ${{ steps.review.outputs.manifest_sha256 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -166,20 +163,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_RELEASE_KEY_SHA256 }}
           ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_RELEASE_PUBLIC_KEY }}
-          DRAFT_ID: ${{ inputs.draft_id }}
-          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
-          TARGET: ${{ inputs.target }}
+          DRAFT_ID: ${{ needs.validate.outputs.draft_id }}
+          MANIFEST_SHA256: ${{ needs.validate.outputs.manifest_sha256 }}
+          SITE_KEY: ${{ needs.site_preflight.outputs.fingerprint }}
+          TARGET: ${{ needs.validate.outputs.mode }}
         run: |
           set -euo pipefail
           case "$TARGET" in
-            release-readiness) node scripts/erafield-stable-release.mjs check-draft "$GITHUB_SHA" ;;
-            publish) node scripts/erafield-stable-release.mjs publish "$GITHUB_SHA" ;;
+            check-draft) node scripts/erafield-stable-release.mjs check-draft "$GITHUB_SHA" ;;
+            publish)
+              [[ "$SITE_KEY" == "$ERAFIELD_RELEASE_KEY_SHA256" && -n "$SITE_KEY" ]]
+              node scripts/erafield-stable-release.mjs publish "$GITHUB_SHA" ;;
             *) exit 1 ;;
           esac
 
   website:
     needs: release
-    if: inputs.target == 'publish' && inputs.deploy_play && needs.release.outputs.version != '' && github.ref == 'refs/heads/main'
+    if: inputs.publish && needs.release.result == 'success' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
     uses: ./.github/workflows/erafield-deploy-website.yml
@@ -188,7 +188,4 @@ jobs:
       reviewed_commit: ${{ github.sha }}
       release_commit: ${{ github.sha }}
       release_version: ${{ needs.release.outputs.version }}
-    secrets:
-      ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      manifest_sha256: ${{ needs.release.outputs.manifest_sha256 }}

@@ -11,8 +11,10 @@ test("private map capability is separate from network connectivity", () => {
   assert.equal(remoteMapsAvailable(false, false), false);
   for (const [file, pattern] of [
     ["../Game/Map/World.jsx", /const browserOnline = useBrowserOnline\(\);[\s\S]+const online = remoteMapsAvailable\(browserOnline\);/],
-    ["../Editor/OlMap.jsx", /const connected = useBrowserOnline\(\);\s*const online = remoteMapsAvailable\(connected\);/],
-    ["../Editor/OlMap.jsx", /if \(!PRIVATE_DESKTOP_BUILD \|\| !streetReference \|\| !mapRef.current\) return;[\s\S]+return mountStreetLayer/],
+    ["../Editor/OlMap.jsx", /const connected = useBrowserOnline\(\);[\s\S]*?const online = remoteMapsAvailable\(connected\);/],
+    // Without an explicit reference the editor may show only the authored local overview.
+    ["../Editor/OlMap.jsx", /if \(!PRIVATE_DESKTOP_BUILD \|\| !mapRef.current\) return;\s*if \(!streetReference\) \{\s*if \(!isReferenceStyle\(authoredReference\) \|\| customBackground\?\.kind\) return;\s*return mountStreetLayer\(mapRef.current, "overview", \(\) => \{\}, authoredReference\);\s*\}/],
+    ["../Editor/OlMap.jsx", /const offline = streetReference === "saved" \|\| streetArchive \? true\s*: streetReference === "overview" \|\| !connected \? "overview" : "hybrid";[\s\S]*?return mountStreetLayer\(mapRef.current, offline, onStreetStatus, referenceStyle, streetArchive\)/],
     ["../Game/GameUI/CountryPickerMap.jsx", /!remoteMapsAvailable\(isBrowserOnline\(\)\)/],
   ]) assert.match(fs.readFileSync(new URL(file,import.meta.url),"utf8"),pattern);
 });
@@ -21,9 +23,11 @@ test("streaming is opt-in on built-in desktop Earth and never authorizes inherit
   const read = name => fs.readFileSync(new URL("../Game/Map/" + name, import.meta.url), "utf8");
   const world = read("World.jsx");
   assert.match(world, /nativeEarth = PRIVATE_BUILD && !effectiveCustomBg && !effectiveBgDeclared;/);
-  assert.match(world, /useCartography\(nativeEarth && shownMap.kind === "builtin", browserOnline, onlineStyle\)/);
+  assert.match(world, /useCartography\(nativeEarth && shownMap.kind === "builtin", browserOnline, onlineStyle, referenceId\)/);
   assert.match(world, /if \(stream.style\) return stream.style;/);
   const stream = read("useCartography.js");
+  assert.match(stream, /localId = PRIVATE_DESKTOP_BUILD && earth \? referenceId : ""/);
+  assert.match(stream, /localId \? overviewStyle\(localId\) : null/);
   assert.match(stream, /enabled = PRIVATE_DESKTOP_BUILD && earth && Boolean\(choice\)/);
   assert.match(stream, /key = enabled && online \?/);
   assert.doesNotMatch(stream, /https?:\/\/|remoteMapsAvailable/);

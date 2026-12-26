@@ -23,7 +23,11 @@ test("group diplomacy has one canonical action-batch path with no sequential fal
   // An institution's Council takes it too, even with a single AI member.
   assert.match(chat, /if \(isGroup \|\| isInstitutional \|\| isLifecycleConversation\) \{[\s\S]*?await runGroupTurn\(text, nextMessages\);[\s\S]*?return;/);
   assert.match(chat, /no legacy sequential fallback exists/);
-  assert.doesNotMatch(chat, /falling back to the rotation|MAX_GROUP_NPC_RESPONSES_PER_PLAYER_MESSAGE|Let .* speak/);
+  // Moderation releases a step from the existing batch. It cannot pick a new speaker.
+  const reveal = "onClick={() => revealRef.current?.controller.allow(typingNext.step)}>Let them speak</button>";
+  assert.ok(chat.includes(reveal));
+  assert.doesNotMatch(chat.replace(reveal, ""), /falling back to the rotation|MAX_GROUP_NPC_RESPONSES_PER_PLAYER_MESSAGE|Let .* speak/);
+  assert.match(chat, /const runGroupTurn = async [\s\S]*?await runChatActionBatch\(\{/);
 });
 
 test("one-on-one diplomacy selects the sole AI counterpart natively", () => {

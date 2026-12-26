@@ -574,16 +574,16 @@ test("Modern Day skips keep the board and history within Gemini's declaration bu
 
 test("a Gemini skip omits only repeated custom stat notes covered by the live sheet", async () => {
   const { flattenStatSheetRows, describeStatSheetDefinition } = await import("../../runtime/statIndexDefinitions.js");
-  const { getGameplayToolForCustomStatSheet } = await import("./gameplaySchemas.js");
   const sheet = JSON.parse(readFileSync(new URL("../../../server/seed/default/stats.json", import.meta.url), "utf8"));
   const rows = flattenStatSheetRows(sheet);
   const tool = getGameplayToolForCustomStatSheet("jumpForward", rows, { custom: true });
   const original = structuredClone(tool);
-  const prompt = "[Scenario National Stats Sheet — LIVE]\n" + describeStatSheetDefinition(sheet) + "\n\nFormatting prefixes/suffixes are display metadata only.";
-  const send = async systemPrompt => {
+  const livePrompt = definition => "[Scenario National Stats Sheet — LIVE]\n" + describeStatSheetDefinition(definition) + "\n\nFormatting prefixes/suffixes are display metadata only.";
+  const prompt = livePrompt(sheet);
+  const send = async (systemPrompt, requestTool = tool) => {
     reset();
     const { io, requests } = fakeGemini([textReply(JSON.stringify(ANSWER))]);
-    await askGeminiAnswer(io, { model: MODEL, taskKey: "jumpForward", tool, systemPrompt, history: [], onToolStream: () => {} });
+    await askGeminiAnswer(io, { model: MODEL, taskKey: "jumpForward", tool: requestTool, systemPrompt, history: [], onToolStream: () => {} });
     return requests[0].body.system_instruction.parts.at(-1).text;
   };
   const full = await send("Timeline");
@@ -591,7 +591,12 @@ test("a Gemini skip omits only repeated custom stat notes covered by the live sh
   const fields = text => text.split("\n").map(line => line.split("  // ")[0]);
   assert.deepEqual(fields(compact), fields(full));
   assert.deepEqual(tool, original);
-  assert.ok(full.length - compact.length > 1500);
+  // The current seed has 17 native, read-only metrics. Only the seven
+  // writable rows have descriptions in the answer schema to deduplicate.
+  for (const row of rows.filter(row => !row.nativeMetric && row.description)) {
+    assert.ok(full.includes(row.description), row.key);
+    assert.ok(!compact.includes(row.description), row.key);
+  }
   assert.match(compact, /integer basis points sum exactly 10000/);
   const note = rows.find(row=>row.key==="innovation").description;
   assert.ok(full.includes(note));
@@ -599,6 +604,19 @@ test("a Gemini skip omits only repeated custom stat notes covered by the live sh
   assert.ok((await send(prompt.replace("innovation =", "another ="))).includes(note));
   assert.ok((await send(prompt.replace(note, "Different guidance."))).includes(note));
   assert.equal(await send(prompt.split("\n").slice(1).join("\n")), full);
+
+  // Keep the large-sheet budget check independent of the seed's mix of
+  // native and author-defined metrics.
+  const survey = Array.from({ length: 8 }, (_, i) => ({
+    key: "surveyIndex" + i, label: "Survey index " + i, kind: "index",
+    description: "Survey " + i + " measures the quarterly trend in private investment, accounting for price changes, regional concentration, policy interventions, access to finance, political instability and disruption of supply chains.",
+  }));
+  const large = { ...sheet, sections: [...sheet.sections, { key: "survey", label: "Survey", stats: survey }] };
+  const largeTool = getGameplayToolForCustomStatSheet("jumpForward", flattenStatSheetRows(large), { custom: true });
+  const before = await send("Timeline", largeTool);
+  const after = await send(livePrompt(large), largeTool);
+  assert.deepEqual(fields(after), fields(before));
+  assert.ok(before.length - after.length > 1500);
 });
 
 const compositionRows = [

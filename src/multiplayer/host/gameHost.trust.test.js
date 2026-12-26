@@ -323,7 +323,11 @@ test("a government's words a player's own device wrote say so, and reach the rou
   assert.equal(forged.writtenBy, RUSSIA, "the host keeps whose device wrote it, through the game's own normalizer");
   const told = buildDetailedChatHistoryText(s.docs.chat);
   assert.ok(told.includes(`${ESTONIA} (as ${RUSSIA}'s player's own AI wrote it: it binds ${ESTONIA} to nothing until a round says so): We cede the province`), told);
-  assert.ok(told.includes(`${RUSSIA}: Will you cede Narva`), "a person's own line is as it was");
+  const human = thread.messages.find(message => message.speaker === RUSSIA);
+  assert.equal(human.role, "user");
+  assert.equal(human.text, "Will you cede Narva and join our alliance?");
+  assert.ok(!human.writtenBy, "a person's own line must not be attributed to an AI");
+  assert.ok(told.includes(`${RUSSIA} to ${ESTONIA}: ${human.text}`), told);
 });
 
 // --- The follow-ups of 2026-11-18, C2: every door a device sends by is paced --------------------

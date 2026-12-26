@@ -130,7 +130,16 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
  }
  lines.push('  WriteUninstaller "'+stage+'\\uninstall.exe"','  IfErrors failed','  SetOutPath "$PLUGINSDIR"','  SetDetailsPrint textonly',...notifyAtlas('apply'),
   ...(beta&&p.predecessor?['  ReadRegStr $R9 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion"']:[]),
-  ...verify('apply','failed'),...notifyAtlas('register'),'  ClearErrors','  SetOverwrite on','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayName" "'+c.displayName+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion" "'+c.version+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "InstallLocation" "$INSTDIR"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "UninstallString" \'"$INSTDIR\\uninstall.exe"\'','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayIcon" "$INSTDIR\\erafield.exe"','  IfErrors registrationFailed','  IfFileExists "$SMPROGRAMS\\'+c.displayName+'.lnk" +3 0','  CreateShortCut "$SMPROGRAMS\\'+c.displayName+'.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0','  IfErrors registrationFailed','  SetOutPath "$PLUGINSDIR"','  DetailPrint "Checking the installed files..."',...verify('installed','registrationFailed'),'  Goto done',
+  ...verify('apply','failed'),...notifyAtlas('register'),'  ClearErrors','  SetOverwrite on','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayName" "'+c.displayName+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion" "'+c.version+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "InstallLocation" "$INSTDIR"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "UninstallString" \'"$INSTDIR\\uninstall.exe"\'','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayIcon" "$INSTDIR\\erafield.exe"','  IfErrors registrationFailed',
+  ...(beta?['  IfFileExists "$SMPROGRAMS\\'+c.displayName+'.lnk" +3 0','  CreateShortCut "$SMPROGRAMS\\'+c.displayName+'.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0','  IfErrors registrationFailed']:[
+   '  IfFileExists "$SMPROGRAMS\\erafield.lnk" shortcutDone 0',
+   // NSIS stores the current output directory as the shortcut's "Start in" folder.
+   '  SetOutPath "$INSTDIR"','  IfErrors registrationFailed',
+   '  CreateShortCut "$PLUGINSDIR\\erafield.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0',
+   '  IfErrors registrationFailed','  SetOutPath "$PLUGINSDIR"','  IfErrors registrationFailed',
+   ...verify('shortcut-install','registrationFailed'),'shortcutDone:'
+  ]),
+  '  SetOutPath "$PLUGINSDIR"','  DetailPrint "Checking the installed files..."',...verify('installed','registrationFailed'),'  Goto done',
   // Only a completed verifier call can supply a reason. Extraction and
   // ExecWait failures must ignore stale register values.
   'checkRefusal:',
@@ -150,6 +159,8 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
 function uninstallSection(c,helper,rows){
  const Q=nsisLiteral,win=p=>p.replaceAll("/","\\");
  const lines=['Function un.onInit','  SetShellVarContext current','  InitPluginsDir','  SetOutPath "$PLUGINSDIR"','  File '+Q(helper),'  ExecWait \'"$PLUGINSDIR\\verify-install.exe" uninstall "$INSTDIR"\' $0','  IfErrors +2','  StrCmp $0 0 +3','  SetErrorLevel 2','  Abort "Close the game or installed files differ. Preserved."','FunctionEnd','Section "Uninstall"','  SetOutPath "$TEMP"'];
+ // After confirmation only. An absent, changed or inaccessible shortcut is preserved.
+ if(c.channel==="stable")lines.push('  ExecWait \'"$PLUGINSDIR\\verify-install.exe" shortcut-remove "$INSTDIR"\' $0','  ClearErrors');
  for(const r of rows)lines.push('  Delete "$INSTDIR\\'+win(r.path)+'"');
  const dirs=new Set();for(const r of rows){let d=path.win32.dirname(win(r.path));while(d!=="."){dirs.add(d);d=path.win32.dirname(d);}}
  for(const d of [...dirs].sort((a,b)=>b.length-a.length||a.localeCompare(b,"en")))lines.push('  RMDir "$INSTDIR\\'+d+'"');

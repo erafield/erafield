@@ -129,7 +129,21 @@ test("Windows stable verifies offline map parts before exposing fresh geography"
  // Compile the actual verifier with disposable special folders and no registry access.
  const text=renderInstallVerifier(template,p,p.image,[map],d)
   .replace(/Environment\.GetFolderPath\(Environment\.SpecialFolder\.\w+\)/g,'Path.GetFullPath("data")')
-  .replace(/Registry\.CurrentUser\.OpenSubKey\(RegistryKey(?:,true)?\)/g,"(Microsoft.Win32.RegistryKey)null");
+  .replace(/Registry\.CurrentUser\.OpenSubKey\(RegistryKey(?:,true)?\)/g,"FixtureKey.Open()")+String.raw`
+class FixtureKey : IDisposable {
+    public static FixtureKey Open(){return File.Exists("registered")?new FixtureKey():null;}
+    public string GetValue(string name,string fallback){
+        if(name=="DisplayVersion")return "1.0.0";
+        if(name=="InstallLocation")return Path.GetFullPath(@"data\Programs\erafield");
+        if(name=="StartMenuReceipt"&&File.Exists("receipt"))return File.ReadAllText("receipt");
+        return fallback;
+    }
+    public void SetValue(string name,string value,RegistryValueKind kind){
+        if(name!="StartMenuReceipt"||kind!=RegistryValueKind.String)throw new IOException();
+        File.WriteAllText("receipt",value);
+    }
+    public void Dispose(){}
+}`;
  assert.ok(!/Registry\.CurrentUser|Environment\.GetFolderPath/.test(text),"Native fixture must use isolated paths and registration");
  const cs=path.join(root,"VerifyInstall.cs"),exe=path.join(root,"verify-install.exe");
  fs.writeFileSync(cs,text);
@@ -150,6 +164,13 @@ test("Windows stable verifies offline map parts before exposing fresh geography"
  verify(18,"begin",target,parts);
  assert.equal(fs.existsSync(cache),false);
  assert.equal(fs.existsSync(target),false);
+ const cacheRoot=path.dirname(cache),sentinel=path.join(cacheRoot,".staging-foreign","keep");
+ assert.deepEqual(fs.readdirSync(cacheRoot),[".erafield-geography-cache.json"]);
+ fs.mkdirSync(path.dirname(sentinel));
+ fs.writeFileSync(sentinel,"other setup");
+ verify(18,"begin",target,parts);
+ assert.deepEqual(fs.readdirSync(cacheRoot).sort(),[".erafield-geography-cache.json",".staging-foreign"]);
+ assert.equal(fs.readFileSync(sentinel,"utf8"),"other setup");
  fs.writeFileSync(part,bytes);
  verify(2,"apply",target,parts);
  verify(0,"preflight",target,parts);
@@ -163,6 +184,32 @@ test("Windows stable verifies offline map parts before exposing fresh geography"
  fs.writeFileSync(part,bytes);
  fs.writeFileSync(cached,Buffer.alloc(bytes.length));
  verify(15,"preflight",target,parts);
+
+ // Exercise real Windows handle and receipt checks with inert link bytes.
+ const link=path.join(data,"erafield.lnk"),receipt=path.join(cwd,"receipt");
+ fs.writeFileSync(path.join(root,"erafield.lnk"),"setup");
+ verify(2,"shortcut-install",target);
+ fs.writeFileSync(path.join(cwd,"registered"),"");
+ fs.writeFileSync(link,"existing");
+ verify(0,"shortcut-install",target);
+ assert.equal(fs.existsSync(receipt),false);
+ verify(0,"shortcut-remove",target);
+ assert.equal(fs.readFileSync(link,"utf8"),"existing");
+ fs.unlinkSync(link);
+ verify(0,"shortcut-install",target);
+ assert.equal(fs.readFileSync(link,"utf8"),"setup");
+ verify(2,"shortcut-remove",target+"-beta");
+ assert.ok(fs.existsSync(link));
+ verify(0,"shortcut-remove",target);
+ assert.equal(fs.existsSync(link),false);
+ verify(0,"shortcut-install",target);
+ fs.writeFileSync(link,"edits");
+ verify(0,"shortcut-remove",target);
+ assert.equal(fs.readFileSync(link,"utf8"),"edits");
+ fs.renameSync(link,link+".old");
+ fs.writeFileSync(link,"setup");
+ verify(0,"shortcut-remove",target);
+ assert.equal(fs.readFileSync(link,"utf8"),"setup");
 });
 
 test("ordinary Workshop images require the exact admission evidence at build time",()=>{
@@ -210,8 +257,15 @@ for(const channel of ["beta","stable"])test(channel+" setup shows welcome before
  const init=nsi.slice(nsi.indexOf("Function .onInit"),nsi.indexOf("FunctionEnd"));
  assert.doesNotMatch(init,/ExecWait|verify-install\.exe/);
  const section=nsi.split("\r\nSection\r\n")[1].split("SectionEnd")[0];
- const calls=[...section.matchAll(/ExecWait .*verify-install\.exe" (\w+)/g)];
- assert.deepEqual(calls.map(x=>x[1]),["preflight","begin","apply","installed"]);
+ const calls=[...section.matchAll(/ExecWait .*verify-install\.exe" ([\w-]+)/g)];
+ const stable=channel==="stable";
+ assert.deepEqual(calls.map(x=>x[1]),["preflight","begin","apply",...(stable?["shortcut-install"]:[]),"installed"]);
+ if(stable){
+  assert.match(section,/IfFileExists "\$SMPROGRAMS\\erafield\.lnk" shortcutDone 0\s+SetOutPath "\$INSTDIR"\s+IfErrors registrationFailed\s+CreateShortCut "\$PLUGINSDIR\\erafield\.lnk" "\$INSTDIR\\erafield\.exe"[^\n]+\s+IfErrors registrationFailed\s+SetOutPath "\$PLUGINSDIR"/);
+  const remove=nsi.indexOf('verify-install.exe" shortcut-remove');
+  assert.ok(remove>nsi.indexOf('Section "Uninstall"')&&remove<nsi.indexOf('Delete "$INSTDIR'));
+  assert.doesNotMatch(nsi,/Delete "\$SMPROGRAMS|RMDir \/r/i);
+ }else assert.doesNotMatch(nsi,/shortcut-(install|remove)/);
  assert.ok(section.indexOf("Checking your installation and maps")<calls[0].index);
  assert.ok(init.includes("IfSilent atlasSkip"));
  assert.ok(init.indexOf("IfSilent atlasSkip")<init.indexOf("CreateProcessW"));
@@ -223,7 +277,7 @@ for(const channel of ["beta","stable"])test(channel+" setup shows welcome before
  assert.ok(!section.includes("SetEvent(p $Signal_accept"));
  for(const [index,name] of ["maps","copy","register","done"].entries()){
   const pos=section.indexOf("SetEvent(p $Signal_"+name+")");
-  assert.ok(pos>calls[index].index,name);
+  assert.ok(pos>(name==="done"?calls.at(-1):calls[index]).index,name);
   if(index<3)assert.ok(pos<calls[index+1].index,name);
  }
  for(const call of calls){

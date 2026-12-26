@@ -58,6 +58,6 @@ test("same-event polity rename is mirrored before Political Actor dry-run", () =
   assert.match(gameplay, /Runtime polity renames are applied before Political Actor operations/);
   assert.match(gameplay, /politicalValidationWorld = previewPoliticalRenames\(politicalValidationWorld, \{ impacts \}\)/);
   assert.match(gameplay, /politicalWorld: ledgerWorld/);
-  assert.match(gameplay, /advancePoliticalActorPreview\(storylineWorld, events\)/);
+  assert.match(gameplay, /const institutionWorld = previewInstitutionEvents\(storylineWorld, events, playerCountry, people\);\s*try \{ return advancePoliticalActorPreview\(institutionWorld, events\);/);
   assert.match(gameplay, /requirePoliticalActorOps: \["jump", "auto"\]\.includes\(result.mode\)/);
 });

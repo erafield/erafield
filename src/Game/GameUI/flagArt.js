@@ -33,6 +33,34 @@ export function flagSvg(input,editor=false) {
 export const previewFlag = design=>"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(flagSvg(design));
 export const renderFlag = design=>fileToFlagDataUrl(new File([flagSvg(design)],"flag.svg",{type:"image/svg+xml"}));
 
+// Keep real SVG hit targets for layer selection. Only parse our own validated
+// vector output as XML, never imported markup or a string in an HTML context.
+const drawingTags=new Set("svg defs g path circle rect image use text textPath clipPath linearGradient stop".split(" "));
+const drawingAttrs=new Set(("xmlns width height viewBox id x y cx cy r d transform style data-layer "+
+  "fill fill-rule stroke stroke-width stroke-linejoin stroke-linecap color vector-effect opacity "+
+  "x2 y2 offset stop-color clip-path clip-rule href preserveAspectRatio font-family font-size "+
+  "font-weight textLength lengthAdjust").split(" "));
+export function editorDrawing(design,parser=new DOMParser()){
+  const doc=parser.parseFromString(flagSvg(design,true),"image/svg+xml");
+  const root=doc.documentElement;
+  if(root?.tagName!=="svg"||doc.doctype)throw Error("Invalid flag drawing.");
+  for(const node of Array.from(doc.getElementsByTagName("*"))){
+    if(node.namespaceURI!=="http://www.w3.org/2000/svg"||!drawingTags.has(node.tagName))throw Error("Unexpected flag element.");
+    for(const {name,value} of Array.from(node.attributes)){
+      if(!drawingAttrs.has(name))throw Error("Unexpected flag attribute.");
+      if(name==="style"&&!/^transform:rotate\(\d+deg\)$/.test(value))throw Error("Unexpected symbol rotation.");
+      if(name==="href"){
+        const valid=node.tagName==="image"?/^data:image\/(?:png;base64,|svg\+xml;charset=utf-8,)/.test(value)
+          :["use","textPath"].includes(node.tagName)&&/^#[\w-]+$/.test(value);
+        if(!valid)throw Error("Invalid flag image reference.");
+      }
+      if(["fill","stroke","color","stop-color","clip-path"].includes(name)&&
+        !/^(?:#[a-f0-9]{6}|currentColor|none|url\(#[\w-]+\))$/i.test(value))throw Error("Invalid flag paint.");
+    }
+  }
+  return root;
+}
+
 // Exchange editable vector data without accepting executable markup, paths
 // or remote imagery. Recreate the PNG locally from the approved primitives.
 export function designFile({name,design}) {

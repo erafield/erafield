@@ -85,6 +85,20 @@ const NEW_UPDATES = [
     }],
   }] : []),
   {
+    id: "2026-12-languages-and-editing",
+    kind: "minor",
+    date: "2026-12-26",
+    channel: "stable",
+    banners: [{
+      title: "Languages and editing tools",
+      items: [
+        "More menus, buttons and messages now appear in your chosen language.",
+        "Use the same colour picker for flag designs and map borders. Preview a colour before applying it.",
+        "Search for money in World Tools to find the country editor.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-diplomacy-and-flag-packs",
     kind: "minor",
     date: "2026-12-23",

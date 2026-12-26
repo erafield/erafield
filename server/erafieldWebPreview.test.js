@@ -5,8 +5,21 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { stagePlayerResources, desktopWebInputs, stableWebTarget, previewBlockers, RECORD, MANIFEST, PREVIEW_CSP, localPreviewOptions } from "../scripts/erafield-web-preview.mjs";
+import { stableRendererHtml } from "../scripts/erafield-web-preview.mjs";
+import { checkStableHtml } from "../scripts/erafield-release-delivery.mjs";
 import { stageMapAssets, readWebMapManifest } from "../scripts/stage-map-assets.mjs";
 import { REQUIRED_SEEDS } from "../scripts/erafield-release-preflight.mjs";
+
+test("the actual shared HTML template reaches stable intake without admitting preview builds",()=>{
+  const shell=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  const sha="a".repeat(40);
+  assert.throws(()=>checkStableHtml(shell),/Local preview/);
+  const out=stableRendererHtml(shell,PREVIEW_CSP,sha);
+  assert.ok(out.includes("Content-Security-Policy")&&out.includes("/tree/"+sha));
+  assert.doesNotMatch(out,/noindex/i);
+  for(const marker of ['<meta name="robots" content="noindex,nofollow" />',"local-preview-ready","Local browser preview"])
+    assert.throws(()=>stableRendererHtml(shell+marker,PREVIEW_CSP,sha),/Local preview/);
+});
 
 test("local browser gate rejects missing approval, missing seeds and changed content", t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "erafield-web-gate-"));

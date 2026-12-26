@@ -21,6 +21,9 @@ export function readReleaseExpectation({root=ROOT,channel,reviewedCommit}){
  need(v.channel===channel&&v.stage!=="development","Version/channel not releasable");
  return {channel,gameVersion:v.gameVersion,sourceCommit:reviewedCommit};
 }
+export function checkStableHtml(html){
+ need(!/Local browser preview|local-preview-ready|<meta[^>]*name=["']robots["'][^>]*content=["'][^"']*noindex/i.test(html),"Local preview cannot be deployed");
+}
 export async function verifyStableSite({site,m,expected,landingBytes}){
  need(m.channel==="stable"&&m.web&&Buffer.isBuffer(landingBytes),"Missing stable web delivery");
  const rows=new Map(m.web.files.map(r=>[r.path,r]));
@@ -30,7 +33,7 @@ export async function verifyStableSite({site,m,expected,landingBytes}){
  const raw=JSON.parse(small(path.join(site,"play","assets","erafield-build.json"),65536));identity(raw,expected,"web");
  need(raw.build===m.web.identity.build,"Web compiler build differs from signed identity");
  const html=small(path.join(site,"play","index.html"),25*1024*1024).toString("utf8");
- need(!/Local browser preview|local-preview-ready|<meta[^>]*name=["']robots["'][^>]*content=["'][^"']*noindex/i.test(html),"Local preview cannot be deployed");
+ checkStableHtml(html);
  assertStaticWebBudget(site);
 }
 export async function verifyReleaseDelivery({bundleRoot,landingBytes,...options}){

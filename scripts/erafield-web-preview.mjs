@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { verifyDesktopAssetsAsync } from "./erafield-desktop-assets.mjs";
-import { readReleaseExpectation } from "./erafield-release-delivery.mjs";
+import { checkStableHtml, readReleaseExpectation } from "./erafield-release-delivery.mjs";
 import { layMapAssets } from "./stage-map-assets.mjs";
 import { stageWebPhysicalArchives, assertStaticWebBudget } from "./erafield-web-physical-assets.mjs";
 import { REQUIRED_SEEDS } from "./erafield-release-preflight.mjs";
@@ -169,6 +169,17 @@ export function stagePlayerResources(root,play){
 }
 
 const readJson = p => JSON.parse(fs.readFileSync(p,"utf8"));
+// Only the checked stable assembler replaces the shared shell's preview default.
+// Access control and the private X-Robots-Tag remain in the Pages gate.
+export function stableRendererHtml(html,gamePolicy,commit) {
+  const marker='<meta name="robots" content="noindex,nofollow" />';
+  if(!/<head\b[^>]*>/i.test(html))throw Error("Missing browser game head.");
+  const meta='<meta http-equiv="Content-Security-Policy" content="' + gamePolicy + '">' + sourceOffer(commit);
+  const result=html.replace(marker,"").replace(/<head\b[^>]*>/i,head=>head+meta);
+  checkStableHtml(result);
+  return result;
+}
+
 export function stableWebTarget(root, commit) {
   return readReleaseExpectation({root,channel:"stable",reviewedCommit:commit});
 }
@@ -281,9 +292,7 @@ function assemble({out,assetRoot,seedRoot,staged,version,commit}){
     // Keep the connected renderer restricted even behind an incorrect hosting policy.
     const page = path.join(out,"play/index.html");
     const html = fs.readFileSync(page,"utf8");
-    if (!/<head\b[^>]*>/i.test(html)) throw Error("Missing browser game head.");
-    const meta = '<meta http-equiv="Content-Security-Policy" content="' + gamePolicy + '">' + sourceOffer(commit);
-    fs.writeFileSync(page,html.replace(/<head\b[^>]*>/i,head=>head+meta));
+    fs.writeFileSync(page,stableRendererHtml(html,gamePolicy,commit));
     checkSourceOffer(landing,fs.readFileSync(page,"utf8"),commit);
     verifyPrivateRenderer(page,"web");
     fs.writeFileSync(path.join(out,"index.html"),landing,{flag:"wx"});

@@ -6,7 +6,7 @@ import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
 import {isDeepStrictEqual} from "node:util";
-import {checkFile,checkTree,directory,identity,small} from "../electron/erafieldReleaseVerification.mjs";
+import {checkFile,checkAdmissionTree,directory,identity,small} from "../electron/erafieldReleaseVerification.mjs";
 import {parseGameVersion} from "../src/runtime/erafieldVersion.js";
 import {packageUnix} from "./desktop/unix.mjs";
 import {DESKTOP_ASSET_PATHS} from "./erafield-desktop-assets.mjs";
@@ -93,7 +93,7 @@ async function main(){
   const reviewed=deriveReviewedImageRows(plan),archive=path.join(inputs,"app.asar"),adm=path.join(inputs,"admission");
   const verifyResources=async (appPath,admissionPath)=>{
     await checkFile(appPath,reviewed.archive);
-    await checkTree(admissionPath,reviewed.admission);
+    await checkAdmissionTree(admissionPath,reviewed.admission);
   };
   await verifyResources(archive,adm);
   const asar=require("@electron/asar");

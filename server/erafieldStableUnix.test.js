@@ -7,8 +7,28 @@ import {test} from "node:test";
 import {packageUnix} from "../scripts/desktop/unix.mjs";
 import {DESKTOP_ASSET_PATHS} from "../scripts/erafield-desktop-assets.mjs";
 import {renderStablePosix,stableUnixInstallerName} from "../scripts/erafield-stable-unix.mjs";
+import {checkTree,checkAdmissionTree} from "../electron/erafieldReleaseVerification.mjs";
 
 const sha=text=>createHash("sha256").update(text).digest("hex");
+test("private admission alone permits pinned Supabase modules and checks their exact bytes",async t=>{
+ const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),"ef-admission-")));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const scope="trusted-runtime-stage/node_modules/@supabase";
+ const row={path:scope+"/auth-js/dist/index.js",bytes:4,sha256:sha("data")};
+ const file=path.join(root,row.path);
+ fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,"data");
+ await checkAdmissionTree(root,[row]);
+ await assert.rejects(checkTree(root,[row]),/Invalid inventory row/);
+ for(const name of [scope,scope+"/../bad",scope+"/@other/file",scope+"/con",scope+"-fake/file",
+   scope.replace("@supabase","@other")+"/file","other/node_modules/@supabase/file"]){
+   await assert.rejects(checkAdmissionTree(root,[{...row,path:name}]),/Invalid inventory row/);
+ }
+ await assert.rejects(checkAdmissionTree(root,[row,row]),/Duplicate/);
+ fs.writeFileSync(file,"fake");
+ await assert.rejects(checkAdmissionTree(root,[row]),/Hash mismatch/);
+ fs.writeFileSync(file+".extra","data");
+ await assert.rejects(checkAdmissionTree(root,[row]),/Unexpected or missing/);
+});
 const review={archive:sha("synthetic archive"),payload:sha("synthetic payload")};
 const target="linux-x64",version="1.0.0";
 const manifest=()=>DESKTOP_ASSET_PATHS.map((file,i)=>({path:file,bytes:i<2?1024**3+123:100,sha256:sha(i<2?"shared map":file)}));

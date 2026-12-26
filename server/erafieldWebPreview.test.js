@@ -15,7 +15,7 @@ test("the actual shared HTML template reaches stable intake without admitting pr
   const sha="a".repeat(40);
   assert.throws(()=>checkStableHtml(shell),/Local preview/);
   const out=stableRendererHtml(shell,PREVIEW_CSP,sha);
-  assert.ok(out.includes("Content-Security-Policy")&&out.includes("/tree/"+sha));
+  assert.ok(out.includes("Content-Security-Policy")&&out.includes("https://github.com/erafield/erafield-public/tree/source-"+sha));
   assert.doesNotMatch(out,/noindex/i);
   for(const marker of ['<meta name="robots" content="noindex,nofollow" />',"local-preview-ready","Local browser preview"])
     assert.throws(()=>stableRendererHtml(shell+marker,PREVIEW_CSP,sha),/Local preview/);

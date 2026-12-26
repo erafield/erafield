@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -67,6 +68,46 @@ test("deduplicates offline map part checks but verifies every complete geography
   assert.match(script,/find "\$geo" -mindepth 1 .* -eq 13/);
   assert.match(script,/releases\/download\/beta-v0\.2\.3/);
   assert.match(script,/if \[\[ -e "\$geo" \|\| -L "\$geo" \]\]; then\n  verify_geo\nelse/);
+});
+
+const bash=process.platform==="win32"?path.join(process.env.ProgramFiles,"Git/bin/bash.exe"):"/bin/bash";
+test("rendered setup checks whole map streams before writing cache data",{
+  skip:!fs.existsSync(bash)||process.getuid?.()===0?"Needs Bash as a desktop user":false,
+},t=>{
+  const tmp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),"ef-preflight-")));
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  const multi=sha("abcd"),single=sha("z"),last=sha("v");
+  const assets=DESKTOP_ASSET_PATHS.map((file,i)=>({path:file,bytes:i<2?1024**3+2:1,sha256:i<2?multi:i===2?single:last}));
+  // Shrink the first part for this fixture. Stop only at the first directory
+  // creation, keeping the rendered preflight and the host's real SHA-256.
+  const mac=process.platform==="darwin";
+  const script=render(assets,{target:mac?"darwin-arm64":target})
+    .replace("umask 077",'umask 077; HOME="$PWD"; XDG_CONFIG_HOME="$HOME"')
+    .replace('machine=$(uname -s)-$(uname -m)',mac?"machine=Darwin-arm64":"machine=Linux-x86_64")
+    .replaceAll('"/Applications/$leaf"','"$HOME/Shared/$leaf"')
+    .replace(`check_part erafield-geo-${multi}-0000.part ${1024**3}`,`check_part erafield-geo-${multi}-0000.part 2`)
+    .replace('  private_dir "$data"','  exit 42');
+  fs.writeFileSync(path.join(tmp,"setup"),script);
+  const part=(hash,index,body)=>fs.writeFileSync(path.join(tmp,`erafield-geo-${hash}-000${index}.part`),body);
+  const cache=path.join(tmp,mac?"Library/Application Support":"","erafield-geography-cache");
+  function run(status,message=""){
+    const r=spawnSync(bash,["./setup"],{cwd:tmp,encoding:"utf8",timeout:30000});
+    if(r.error)throw r.error;
+    assert.equal(r.status,status,r.stderr);
+    assert.ok(r.stderr.includes(message),r.stderr);
+  }
+  part(multi,0,"ab");part(single,0,"z");part(last,0,"v");
+  run(1,"Missing or invalid:");
+  assert.ok(!fs.existsSync(cache));
+  part(multi,1,"ce");
+  run(1,"Invalid geography parts: erafield-geo-"+multi);
+  assert.ok(!fs.existsSync(cache));
+  part(multi,1,"cd");part(last,0,"x");
+  run(1,"Invalid geography parts: erafield-geo-"+last);
+  assert.ok(!fs.existsSync(cache));
+  part(last,0,"v");
+  run(42);
+  assert.ok(!fs.existsSync(cache));
 });
 
 test("refuses an unsafe or incomplete platform, version, or geography inventory",()=>{

@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const require = createRequire(import.meta.url);
 const read = path => fs.readFileSync(new URL(path, import.meta.url), "utf8");
-const repository = "https://github.com/erafield/erafield";
+const repository = "https://github.com/erafield/erafield-public";
 const commit = "16d04095c379741e248d156ba67d59ba4072ff0f";
 const stableWeb = {
   schemaVersion: 1, gameVersion: "1.0.0", channel: "stable", stage: "stable",
@@ -41,7 +41,7 @@ const hrefs = html => Array.from(html.matchAll(/\bhref="([^"]+)"/g), match => ma
 test("the compiled stable web identity links both the repository and the matching source tree", () => {
   for (const placement of ["rail", "mobile"]) {
     const markup = render({ placement });
-    assert.deepEqual(hrefs(markup), [repository, repository + "/tree/" + commit]);
+    assert.deepEqual(hrefs(markup), [repository, repository + "/tree/source-" + commit]);
     assert.ok(markup.includes('data-placement="' + placement + '"'));
     assert.match(markup, /Source code/);
     assert.match(markup, /AGPL-3\.0/);

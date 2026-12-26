@@ -24,6 +24,10 @@ For each stable setup, use the matching geography cache or put all nine map part
 3. Keep a separate beta profile. Check that the stable application never adopts beta credentials or campaigns. Run each application separately because the current desktop listener uses a fixed local port. Confirm uninstall preserves saves and shared geography.
 4. On Windows, macOS and Linux, check each advertised beta installer against the signed beta index. Check anonymous download, install, upgrade, repair and launch on its target platform. Test each stable setup separately on a fresh native profile. Confirm the campaign reopens and the beta profile is unchanged. The first macOS and Linux installers refuse existing stable installations. The beta updater and the staging-only account panel do not supply a stable updater or production desktop linking.
 
+## Prepare the public mirror
+
+Keep the authenticated build and signing workflows in the private repository. Use https://github.com/erafield/erafield-public for distribution. Prepare a history-free source snapshot from the exact selected tree, preserving license files, source, executable modes and build instructions. Name the source tag source- followed by the full reviewed build commit. Compare the tree IDs. Keep Actions disabled on the distribution repository and keep all signing material and private builder assets out. Mirror only reviewed release files with the original digests. Check the stable and beta release links, all nine parts and the revision-specific source link anonymously before enabling play.
+
 ## Rehearse the public transition
 
 Keep the game closed until the release owner approves opening it. Review these dependencies together.

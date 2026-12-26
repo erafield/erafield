@@ -64,10 +64,14 @@ if [[ -e "$geo" || -L "$geo" ]]; then
   verify_geo
 else
   bad_parts=0
+  part_names=()
   check_part() {
     local file="$parts/$1"
-    if regular_file "$file" && [[ "$(wc -c < "$file")" -eq "$2" ]]; then return 0; fi
-    printf 'Missing or invalid: %s\n  https://github.com/erafield/erafield/releases/download/__TAG__/%s\n' "$1" "$1" >&2
+    if regular_file "$file" && [[ "$(wc -c < "$file")" -eq "$2" ]]; then
+      part_names+=("$1")
+      return 0
+    fi
+    printf 'Missing or invalid: %s\n  https://github.com/erafield/erafield-public/releases/download/__TAG__/%s\n' "$1" "$1" >&2
     bad_parts=$((bad_parts + 1))
   }
   __PREFLIGHT__
@@ -75,6 +79,26 @@ else
     printf 'Keep the original map part filenames beside this installer in %s.\n' "$parts" >&2
     fail 'Get the listed map parts and run setup again.'
   fi
+  # The renderer lists each unique map's parts together, in assembly order.
+  # Verify the full stream before creating any cache. Still verify the written
+  # files below in case the media changes during installation.
+  verify_parts() {
+    local digest
+    digest=$(cat "${files[@]}" | hash_file -) && [[ "$digest" == "$expected" ]] ||
+      fail "Invalid geography parts: erafield-geo-$expected"
+  }
+  expected=''
+  for name in "${part_names[@]}"; do
+    hash=${name#erafield-geo-}
+    hash=${hash%-*.part}
+    if [[ "$hash" != "$expected" ]]; then
+      if [[ -n "$expected" ]]; then verify_parts; fi
+      expected=$hash
+      files=()
+    fi
+    files+=("$parts/$name")
+  done
+  verify_parts
   private_dir "$data"
   if [[ ! -e "$cache" && ! -L "$cache" ]]; then
     mkdir "$cache"

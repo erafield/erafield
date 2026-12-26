@@ -1,17 +1,17 @@
 import {normalizeGameBuildIdentity} from "../src/runtime/erafieldVersion.js";
 
-const repository = "https://github.com/erafield/erafield";
+const repository = "https://github.com/erafield/erafield-public";
 
 export function sourceOffer(revision) {
   if (!/^[a-f0-9]{40}$/.test(revision)) throw Error("Missing browser source revision.");
   return '<link rel="alternate" type="text/html" title="AGPL-3.0 source code" href="' +
-    repository + '/tree/' + revision + '">';
+    repository + '/tree/source-' + revision + '">';
 }
 
 // Check the actual files selected for delivery, including landing-only updates.
 // Public readability of the matching tree is a separate launch check.
 export function checkSourceOffer(landing, html, revision) {
-  if (!/<a\b[^>]*\bhref="https:\/\/github\.com\/erafield\/erafield"[^>]*>/i.test(landing.toString("utf8")))
+  if (!/<a\b[^>]*\bhref="https:\/\/github\.com\/erafield\/erafield-public"[^>]*>/i.test(landing.toString("utf8")))
     throw Error("Landing page is missing the erafield source link.");
   if (!html.includes(sourceOffer(revision)))
     throw Error("Browser source link must match the reviewed release commit.");

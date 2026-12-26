@@ -28,9 +28,9 @@ Confirm the production Community API at https://api.erafield.net supports this r
 
 ## Coordinate the public cutover
 
-1. The current website and stable workflows require a private repository. Complete the approved gated delivery before changing visibility. Review the workflow guards and rollback path for future public-repository runs before switching. Prepare the previous matching site and service pair for rollback.
+1. The current website and stable workflows require a private repository. Complete the approved gated delivery before opening public access. Keep the build repository private. Publish only reviewed snapshots and approved release assets to the separate public repository. Prepare the previous matching site and service pair for rollback.
 2. With the password gate active, run the delivery probe. Check the unauthenticated challenge, authenticated signed-out session, both provider returns, save and restore, and sign-out on the approved destination. The automated probe alone cannot verify real OAuth returns.
-3. Review repository history, assets, notices and build instructions before publication. Verify from a signed-out browser that https://github.com/erafield/erafield and its /tree/&lt;full-release-SHA&gt; link provide the corresponding source for the deployed build. Check the landing page and in-game source links. A correct URL can still lead to an inaccessible repository.
+3. Review repository history, assets, notices and build instructions before publication. Verify from a signed-out browser that https://github.com/erafield/erafield-public and its /tree/source-&lt;full-release-SHA&gt; link provide the corresponding source for the deployed build. Check the landing page and in-game source links. A correct URL can still lead to an inaccessible repository.
 4. Public access needs an approved gate and probe change. Keep host checks, account authorization, provider restrictions and bridge authentication in force. Confirm anonymous access to the game and denial of unauthenticated account operations before announcing availability.
 
 If delivery fails, keep or restore the gated site and its matching service version, then repeat the challenge and signed-out checks. A version mismatch rejects connected requests. Preserve saves and source access for any version already distributed.

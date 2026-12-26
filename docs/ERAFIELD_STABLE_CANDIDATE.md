@@ -11,6 +11,12 @@ The proposed version is 1.0.0. The stable release workflow couples Windows x64, 
 
 ## Verify desktop delivery
 
+For the first stable 1.0.0 installer only, the owner permits a Windows build without Authenticode. Use the explicit `manifest-unsigned-1.0.0` mode with an exact copy of the compiler output. Keep the signed build plan and signed release manifest. Check that Windows reports NotSigned. The independent review must set `windowsPublisher` to `unsigned`, leave `signerCertificateSha256` null and include the exact warning below as `unsignedWarning`. Display it on the download page and in the release notes.
+
+> The Windows 1.0.0 installer is unsigned. Windows may show an unknown publisher or a SmartScreen warning.
+
+Other releases retain the pinned Authenticode check. A failed signature never selects unsigned mode. Do not instruct users to disable security checks.
+
 For each stable setup, use the matching geography cache or put all nine map parts beside the installer before starting it. Keep the original file names. The current website links the exact parts from beta-v0.2.3. Eight map paths share seven distinct file hashes. The largest file spans three parts.
 
 1. Compare the part sizes and digests against the approved map inputs. Keep the part links and release assets available for fresh installs and repairs. When geography changes, recheck all links and the manifest before release.

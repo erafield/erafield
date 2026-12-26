@@ -165,6 +165,7 @@ export async function describeStableWeb(site,expected){
  return web;
 }
 
+export const windows100Warning="The Windows 1.0.0 installer is unsigned. Windows may show an unknown publisher or a SmartScreen warning.";
 export function verifySignedReleaseManifest({manifestBytes,signature,publicKey,expectedKeySha256,expected}){
  need(Buffer.isBuffer(manifestBytes)&&manifestBytes.length>0&&manifestBytes.length<=8*1024*1024,"Invalid manifest size");
  const key=createPublicKey(publicKey);need(key.asymmetricKeyType==="ed25519"&&hex(expectedKeySha256,64)&&keyDigest(key)===expectedKeySha256,"Release authority mismatch");
@@ -174,8 +175,11 @@ export function verifySignedReleaseManifest({manifestBytes,signature,publicKey,e
  const allDesktop=m?.schema==="erafield-release-delivery/3"&&m.channel==="stable";
  need(keys(m,["schema","channel","gameVersion","sourceCommit","desktop","web","evidence"])&&(m.schema==="erafield-release-delivery/1"||m.schema==="erafield-release-delivery/2"&&m.channel==="beta"||allDesktop)&&m.channel===expected.channel&&m.gameVersion===expected.gameVersion&&m.sourceCommit===expected.sourceCommit,"Release manifest identity mismatch");
  const stable=m.channel==="stable";
- need(keys(m.evidence,["runtimeSha256","packagingSha256","geographyRightsSha256","installerSignatureSha256","webAcceptanceSha256"]),"Incomplete signed acceptance references");
- for(const k of ["runtimeSha256","packagingSha256","geographyRightsSha256","installerSignatureSha256"])need(hex(m.evidence[k],64),"Missing acceptance reference: "+k);
+ const unsigned=allDesktop&&m.gameVersion==="1.0.0"&&m.evidence?.windowsPublisher==="unsigned";
+ const installerEvidence=unsigned?"installerReviewSha256":"installerSignatureSha256";
+ need(keys(m.evidence,["runtimeSha256","packagingSha256","geographyRightsSha256",installerEvidence,"webAcceptanceSha256",...(unsigned?["windowsPublisher"]:[])]),"Incomplete signed acceptance references");
+ for(const k of ["runtimeSha256","packagingSha256","geographyRightsSha256",installerEvidence])need(hex(m.evidence[k],64),"Missing acceptance reference: "+k);
+ if(unsigned)need(m.evidence.installerReviewSha256===m.evidence.webAcceptanceSha256,"Unsigned installer review mismatch");
  need(stable?hex(m.evidence.webAcceptanceSha256,64):m.evidence.webAcceptanceSha256===null,"Web acceptance scope mismatch");
  const withMaps=m.schema==="erafield-release-delivery/2";
  need(keys(m.desktop,["identity","installer",...(withMaps?["geography"]:allDesktop?["platforms"]:[])]),"Invalid desktop delivery");

@@ -4,7 +4,7 @@ import {atlasHost,notifyAtlas,setupRefusals} from "./erafield-atlas-host.mjs";
 import path from "node:path";
 import {createHash,createPublicKey,verify} from "node:crypto";
 import {normalizeGameBuildIdentity,parseGameVersion} from "../src/runtime/erafieldVersion.js";
-import {safeRelative,validateInventory} from "./erafield-payload-stage.mjs";
+import {safeRelative,validateInventory,validateInstallImageInventory} from "./erafield-payload-stage.mjs";
 
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const need=(v,m)=>{if(!v)throw Error(m);};
@@ -16,7 +16,11 @@ export function windowsChannel(channel){
  throw Error("Invalid installer channel");
 }
 export function normalizedRows(rows,{image=false}={}){
- validateInventory(rows);
+ return normalizeInventory(rows,image,false);
+}
+function normalizeInventory(rows,image,predecessor){
+ if(image===true||predecessor)validateInstallImageInventory(rows);
+ else validateInventory(rows);
  const sorted=rows.map(r=>{
   need(keys(r,["path","bytes","sha256"]),"Unexpected inventory fields");
   safeRelative(r.path);
@@ -79,7 +83,7 @@ export function verifyWindowsBuildPlan({bytes,signature,publicKey,expectedKeySha
   const backup=old.sourceCommit.slice(0,12);
   need(!versions.has(old.gameVersion)&&!backups.has(backup),"Ambiguous predecessor");
   versions.add(old.gameVersion);backups.add(backup);
-  const o=normalizedRows(predecessor.rows);
+  const o=normalizeInventory(predecessor.rows,false,true);
   for(const name of ["erafield.exe","resources/app.asar","uninstall.exe"])need(o.some(r=>r.path===name&&r.bytes>0),"Incomplete predecessor inventory");
  }
  return p;

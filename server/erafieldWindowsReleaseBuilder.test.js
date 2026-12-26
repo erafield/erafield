@@ -20,6 +20,39 @@ function fixture(predecessor=true){
  const options=()=>{const bytes=enc(p);return {bytes,signature:sign(null,bytes,privateKey),publicKey:publicKey.export({format:"pem",type:"spki"}),expectedKeySha256:h(publicKey.export({format:"der",type:"spki"})),expected,expectedTree:tree};};
  return {p,options};
 }
+test("signed plans allow only the installed archive up to 384 MiB in both image generations",()=>{
+ const f=fixture(),outer="resources/app.asar",cap=384*1024*1024;
+ for(const inventory of [f.p.image,f.p.predecessor.rows]){
+  const archive=inventory.find(r=>r.path===outer);
+  for(const size of [357255082,cap]){
+   archive.bytes=size;
+   verifyWindowsBuildPlan(f.options());
+  }
+  archive.bytes=cap+1;
+  assert.throws(()=>verifyWindowsBuildPlan(f.options()),/Invalid payload entry/);
+  archive.bytes=cap;
+  const ordinary=inventory.find(r=>r.path==="erafield.exe");
+  ordinary.bytes=256*1024*1024+1;
+  assert.throws(()=>verifyWindowsBuildPlan(f.options()),/Invalid payload entry/);
+  ordinary.bytes=64;
+ }
+ f.p.archiveInventory.push({path:outer,bytes:256*1024*1024+1,sha256:d});
+ assert.throws(()=>verifyWindowsBuildPlan(f.options()),/Invalid payload entry/);
+});
+test("archive allowance excludes aliases, tools and generic rows and keeps the 2 GiB image limit",()=>{
+ const mib=1024*1024,outer="resources/app.asar",image={image:true};
+ const large=path=>[{path,bytes:256*mib+1,sha256:d}];
+ for(const name of ["Resources/app.asar","resources/App.asar","nested/resources/app.asar","resources/app.asar.bak"]){
+  assert.throws(()=>normalizedRows(large(name),image),/Invalid payload entry/);
+ }
+ assert.throws(()=>normalizedRows(large(outer)),/Invalid payload entry/);
+ assert.throws(()=>normalizedNsisRows(large(outer)),/Invalid payload entry/);
+ const full=rows(["a","b","c","d","e","f","g",outer]);
+ for(const row of full)row.bytes=(row.path===outer?384:row.path==="g"?128:256)*mib;
+ normalizedRows(full,image);
+ full.find(r=>r.path==="g").bytes++;
+ assert.throws(()=>normalizedRows(full,image),/exceeds size limit/);
+});
 test("signed build plan binds actual canonical desktop identity, image, admission, predecessor and tool pins",()=>{
  const f=fixture(),p=verifyWindowsBuildPlan(f.options()),c=installerPlan(p);
  assert.equal(c.directory,"erafield-beta");assert.equal(c.displayName,"erafield Beta");

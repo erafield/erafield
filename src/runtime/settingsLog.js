@@ -35,6 +35,7 @@ import {
 } from "../Game/AI/providerConfig.js";
 import { isRatingEnabled, isTelemetryEnabled } from "../Game/AI/telemetry.js";
 import { requestDay, requestSettings } from "../Game/AI/requestBudget.js";
+import { fastFlashXTurnsEnabled } from "../Game/AI/flashX.js";
 import { readAdvisorGroupSettings } from "../Game/AI/advisorGroupSettings.js";
 import { deviceProfileForLog } from "./deviceProfile.js";
 import { presenceAllowed, presenceAvailable } from "./discordPresence.js";
@@ -172,6 +173,7 @@ registerSettingsSnapshot("AI", () => {
     else items.push(["Per-task models", "none — every task starts at the top of the list"]);
     items.push(
         ["Model reasoning", onOff(getReasoningEnabled())],
+        ["Faster FlashX turns", onOff(fastFlashXTurnsEnabled())],
         ["Limit AI generation", onOff(getMapSetting(MAP_SETTING_KEYS.limitAiGeneration))],
         ["Generate long time skips in segments", onOff(getMapSetting(MAP_SETTING_KEYS.chunkLongJumps))],
         ["AI lookup functions", lookupFunctionsState()],

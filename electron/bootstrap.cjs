@@ -9,6 +9,9 @@
 // it this small, and raise PROTOCOL (payloadBoot.cjs) when what it does for a
 // set of files changes.
 
+// Must precede Electron imports, profile access and inherited boot services.
+require("./erafieldDesktopGate.cjs").assertDesktopBootAllowed();
+
 const { app } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");

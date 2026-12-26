@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import { useMap } from "react-map-gl/maplibre";
 import { useMainMenuOpen } from "../GameUI/libraryBar";
-import { FROST_CLASS, FROST_LAYER_ID, FROST_PANELS, cornerRadius, createFrostLayer, isOverlay, panelBox, samePanels } from "./frostedPanels.js";
+import { FROST_CLASS, FROST_LAYER_ID, FROST_PANELS, cornerRadius, createFrostLayer, frostPanelMode, panelBox, samePanels } from "./frostedPanels.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
 
 // How often the panels are looked for, and how long the map keeps drawing after one moves, as a drawer slides for a moment.
@@ -31,11 +31,15 @@ const FrostLayer = () => {
 
     const look = () => {
       found = [...document.querySelectorAll(FROST_PANELS)].flatMap((element) => {
-        if (isOverlay(element.getBoundingClientRect())) {
+        const explicit=element.dataset.efPanelGlass;
+        if(explicit==="alpha")return [];
+        const mode=frostPanelMode(explicit,element.getBoundingClientRect());
+        if(mode==="overlay"){
           element.style.setProperty("--oh-hud-blur", "var(--oh-hud-glass)");
           return [];
         }
-        element.style.removeProperty("--oh-hud-blur");
+        if(mode==="legacy")element.style.removeProperty("--oh-hud-blur");
+        if(mode==="map"&&(!document.documentElement.classList.contains(FROST_CLASS)||matchMedia("(prefers-reduced-transparency: reduce)").matches))return [];
         const style = getComputedStyle(element);
         return style.visibility === "hidden" || style.opacity === "0" ? [] : [{ element, corner: style.borderTopLeftRadius }];
       });

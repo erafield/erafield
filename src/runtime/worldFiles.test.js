@@ -52,22 +52,16 @@ test("every file the website carries fits its host's limit for one file", () => 
   }
 });
 
-test("the web build and the desktop pin the same z8 archives, and each its own cut of the world", () => {
-  const web = Object.fromEntries(readWebMapManifest().assets.map((entry) => [entry.path, entry]));
-  const desktop = Object.fromEntries(readJson("../../scripts/map-assets.json").assets.map((entry) => [entry.path.replace(/^public\//, ""), entry]));
-  for (const name of ["assets/regions.pmtiles", "assets/countries.pmtiles", "assets/cities.pmtiles", "assets/cities-seed.json"]) {
-    assert.equal(web[name].sha256, desktop[name].sha256, `${name} is one file on every build`);
+test("desktop and web pin the same native political geography", () => {
+  const web = readWebMapManifest(), desktop = readJson("../../scripts/map-assets.json");
+  assert.equal(web.geographyVersion,desktop.geographyVersion);
+  for(const name of ["regions.pmtiles","countries.pmtiles","regions-seed.geojson"]){
+    const w=web.assets.find(e=>e.path==="assets/"+name),d=desktop.assets.find(e=>e.path==="public/assets/"+name);
+    assert.equal(w.source,"local");assert.equal(d.source,"local");assert.equal(w.sha256,d.sha256);assert.equal(w.bytes,d.bytes);
   }
-  // The editor's default world and the stock world are the deep-cleaned
-  // editions on both, in the size each can hold.
-  assert.match(web["assets/regions-seed.geojson"].asset, /-clean\.geojson$/);
-  assert.match(desktop["assets/regions-seed.geojson"].asset, /-clean\.geojson$/);
-  assert.notEqual(web["assets/regions-seed.geojson"].sha256, desktop["assets/regions-seed.geojson"].sha256);
-  // The stock world's owners are country names on both: the web-sized one is
-  // built from its seed by the script that builds the desktop's.
-  assert.match(web["assets/default-regions.geojson"].asset, /^default-regions-names-/);
-  const desktopStock = readJson("../../scripts/map-assets.json").assets.find((entry) => entry.path === "server/data/stock/regions.geojson");
-  assert.match(desktopStock.asset, /^default-regions-names-/);
+  const stock=desktop.assets.find(e=>e.path==="server/data/stock/regions.geojson");
+  assert.equal(stock.sha256,desktop.sourceSha256);
+  assert.equal(web.assets.find(e=>e.path==="assets/default-regions.geojson").sha256,stock.sha256);
 });
 
 test("the Android app carries the website's files: one list, one stager", () => {
@@ -75,10 +69,14 @@ test("the Android app carries the website's files: one list, one stager", () => 
   const mobile = read("../../mobile/scripts/stage-map-assets.mjs");
   assert.ok(mobile.includes('from "../../scripts/stage-map-assets.mjs"'));
   const scripts = readJson("../../package.json").scripts;
-  for (const name of ["build:web", "build:site"]) {
-    assert.ok(scripts[name].includes("node scripts/stage-map-assets.mjs dist-web"), `${name} lays the map into the site`);
-  }
-  assert.ok(scripts["build:site"].indexOf("stage-map-assets.mjs dist-web") < scripts["build:site"].indexOf("assemble-site.mjs"), "before the site is assembled from it");
+  assert.equal(scripts["build:web"], "node scripts/erafield-web-preview.mjs --build");
+  assert.equal(scripts["build:site"], "node scripts/erafield-legacy-command.mjs");
+  const preview=read("../../scripts/erafield-web-preview.mjs");
+  assert.equal(preview.split("await desktopWebInputs({assetRoot,seedRoot})").length-1,2);
+  assert.ok(preview.includes("await verifyDesktopAssetsAsync({root:assetRoot,manifest:desktop})"));
+  assert.ok(preview.includes("source.sha256!==entry.sha256 || source.bytes!==entry.bytes"));
+  assert.ok(preview.includes('matches(path.join(out,"play",e.path),e.sha256)'));
+  assert.ok(preview.includes('layMapAssets(staged, path.join(out, "play"))'));
 });
 
 test("the stager lays each file at its stable name, and can leave a folder's own copies alone", () => {
@@ -115,8 +113,14 @@ test("nothing in the app names a content origin or a node any more", () => {
     assert.ok(!/VITE_OH_PMTILES_URL|VITE_OH_DIRECTORY_URL|contentTrust|nodeConnect|connectBestNode/.test(text), file);
   }
   assert.ok(read("../Editor/regionImport.js").includes('export const SEED_URL = worldFileUrl("seed");'));
-  assert.ok(read("./web/libraryStore.js").includes('fetch(worldFileUrl("stock"), { cache: "force-cache" })'));
+  assert.ok(read("./web/libraryStore.js").includes("loadNativeGeography()"));
   assert.ok(read("./web/router.js").includes("return fetch(new Request(mapArchiveUrl(key), {"));
-  const env = read("../../.env.web");
+  // A secret-free release compiler may intentionally have no .env.web.
+  // If present, still inspect the file; absence cannot set an inherited origin.
+  const envPath = new URL("../../.env.web", import.meta.url);
+  const env = fs.existsSync(envPath) ? read("../../.env.web") : "";
+  const preview = read("../../scripts/erafield-web-preview.mjs");
+  assert.doesNotMatch(preview, /VITE_OH_PMTILES_URL|VITE_OH_DIRECTORY_URL/);
+  assert.match(preview, /VITE_ERAFIELD_PRIVATE_WEB: "1", VITE_OH_HUB_URL: ""/);
   assert.ok(!/^VITE_OH_PMTILES_URL=|^VITE_OH_DIRECTORY_URL=/m.test(env), "the website's build is given no content origin");
 });

@@ -137,10 +137,18 @@ export const parseDiplomaticEnvelope = (raw, identity = {}) => {
     text = text.slice(0, reactionMatch.index).trimEnd();
   }
 
-  const memoryMatch = text.match(/\n?\s*DIPLOMATIC_MEMORY\s*:\s*([\s\S]+)$/i);
+  const memoryMatch = text.match(/^[ \t]*DIPLOMATIC_MEMORY[ \t]*:\s*([\s\S]+)$/im);
   if (memoryMatch) {
     memorySummary = memoryMatch[1].replace(/\s+/g, " ").trim();
     text = text.slice(0, memoryMatch.index).trimEnd();
+  }
+
+  // A provider can put drafting notes directly in content. The reserved
+  // marker has no visible form. If it survived metadata extraction, reject
+  // the whole turn, including any apparent decisions in the draft. Never
+  // guess which of several quoted proposals the leader meant to send.
+  if (/\bDIPLOMATIC_MEMORY\b/i.test(text)) {
+    throw new Error("The leader returned drafting notes instead of a reply. Retry the message.");
   }
 
   // Metadata alone cannot stand in for a leader speaking. Failing here makes
@@ -155,16 +163,23 @@ export const parseDiplomaticEnvelope = (raw, identity = {}) => {
   return { reply: text, reaction, memorySummary, peace, treaty };
 };
 
-// The newest durable memory a saved transcript carries, with the game date of
-// the message that carried it.
-export const latestSavedDiplomaticMemory = (savedMessages) => {
+// Replies may repeat the last summary verbatim. Keep the date and source
+// of the current version, stopping at the first different summary.
+export const diplomaticMemorySource = (savedMessages) => {
   const source = Array.isArray(savedMessages) ? savedMessages : [];
+  let memory = null;
   for (let index = source.length - 1; index >= 0; index -= 1) {
     const summary = clean(source[index]?.memorySummary);
     if (!summary) continue;
-    return { summary, time: clean(source[index]?.time) };
+    if (memory && summary !== memory.summary) break;
+    memory = { summary, time: clean(source[index]?.time), index };
   }
-  return null;
+  return memory;
+};
+
+export const latestSavedDiplomaticMemory = (savedMessages) => {
+  const memory = diplomaticMemorySource(savedMessages);
+  return memory && { summary: memory.summary, time: memory.time };
 };
 
 // One transcript line for the model: WHEN and WHO, so a promise made a year

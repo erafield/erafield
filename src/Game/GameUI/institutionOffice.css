@@ -1,0 +1,13 @@
+.ef-ia .ef-institution-office { display:flex;flex-flow:column;gap:1.25rem;height:100% }
+.ef-institution-office header,.ef-institution-office form { display:grid;gap:1rem }
+.ef-institution-office .ia-card { border-inline-start:3px solid var(--ia-positive) }
+.ef-institution-office .ia-card button { padding:0;background:none;color:var(--ia-gold);border:none }
+.ef-institution-office [role=log] { flex:1;min-height:6rem;overflow:auto;scrollbar-width:thin }
+.ef-institution-office article { padding:1rem 0;border-bottom:1px solid var(--ia-rule) }
+.ef-institution-office time { float:right }
+.ef-ia-correspondent { display:flex;align-items:flex-start;gap:.9rem;margin-block:.6rem }
+.ef-ia-correspondent>div:last-child { min-width:0;flex:1 }
+.ef-ia-correspondent p { margin-block:.45rem }
+.ef-institution-office form footer { display:flex;flex-wrap:wrap;align-items:center;gap:1rem }
+.ef-institution-office footer small { flex:1 1 15rem }
+.ef-institution-office [type=submit] { color:var(--ia-bg);background:var(--ia-gold) }

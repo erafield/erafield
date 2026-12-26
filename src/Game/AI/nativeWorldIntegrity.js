@@ -1919,7 +1919,8 @@ const involvedOf = (choosers, records, resolver) => uniqueStrings([
 // The first queued order of this human's that the event cites.
 const citedOrderOf = (event, human) => {
   const owned = new Set(normalizeArray(human?.actionRecords).map((entry) => entry.id));
-  return normalizeArray(event?.impacts?.actionIds).map(normalizeString).find((id) => owned.has(id)) || "";
+  const citations=normalizeArray(event?.impacts?.actionIds).map(normalizeString);
+  return citations.find((id) => owned.has(id)) || "";
 };
 
 // A message of this human's to every other party of what the event commits it
@@ -2018,7 +2019,7 @@ const deriveEventAgency = (event, { world = {}, resolver, authorities, records }
   for (const id of normalizeArray(event?.impacts?.actionIds).map(normalizeString)) {
     const human = authorities.humans.find((entry) => entry.actionRecords.some((record) => record.id === id));
     if (human && !ordered.some((row) => row.polity === human.canonical)) {
-      ordered.push({ polity: human.canonical, authority: "player-order", authorityRef: id });
+      ordered.push({ polity: human.canonical, authority: "player-order", authorityRef: citedOrderOf(event,human) });
     }
   }
   if (ordered.length) {

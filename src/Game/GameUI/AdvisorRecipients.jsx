@@ -1,4 +1,7 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 import React, { useState } from "react";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { directoryMatches } from "./councilDirectory.js";
 import { ADVISOR_PERSONALITY_MAX_CHARS, ADVISOR_RECIPIENT_TYPES, ADVISOR_RECIPIENT_TYPE_LABELS, CHIEF_ADVISOR_THREAD, advisorRecipientType, characterMayReadSimulationRules, CHARACTER_SIMULATION_RULES_MAX_CHARS } from "../../runtime/advisorThreads.js";
 
 const field = {
@@ -17,7 +20,9 @@ const blank = () => ({ name: "", title: "", personality: "", recipientType: ADVI
 export default function AdvisorRecipients({
   contacts, groups = [], activeId, chiefProfile, offices, statusOf, busy = false, onSelect, onCreate, onRevise, onArchive, onReorder, onCreateGroup, onReviseGroup, onArchiveGroup, onSaveChief, onResetChief,
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(PRIVATE_BUILD);
+  const [query, setQuery] = useState("");
+  const searching = PRIVATE_BUILD && Boolean(query.trim());
   const [editor, setEditor] = useState(null);
   const [draft, setDraft] = useState(blank);
   const [showArchived, setShowArchived] = useState(false);
@@ -34,14 +39,16 @@ export default function AdvisorRecipients({
   const chiefName = chiefProfile?.name || "Chief advisor";
   const chiefTitle = chiefProfile?.title || "Chief advisor";
   const baseVisible = contacts.filter((item) => !item.archived || showArchived || item.id === activeId);
-  const visible = baseVisible.slice();
+  const visible = baseVisible.filter(item => !searching || item.id === editor || item.id === confirmArchive || directoryMatches(query, item.name, item.title));
+  const chiefMatches = !searching || editor === "chief" || directoryMatches(query, chiefName, chiefTitle);
+  const visibleGroups = groups.filter(group => (!group.archived || showArchived || group.id === activeId) && (!searching || group.id === groupEditor || group.id === confirmArchive || directoryMatches(query, group.name)));
   if (draggedId && hoverId && draggedId !== hoverId) {
     const from = visible.findIndex((item) => item.id === draggedId);
     const to = visible.findIndex((item) => item.id === hoverId);
     if (from >= 0 && to >= 0) visible.splice(to, 0, ...visible.splice(from, 1));
   }
   const reorder = async (sourceId, targetId) => {
-    if (busy || saving || !onReorder || !sourceId || !targetId || sourceId === targetId) return;
+    if (busy || saving || searching || !onReorder || !sourceId || !targetId || sourceId === targetId) return;
     setSaving(true);
     setError("");
     try {
@@ -92,8 +99,8 @@ export default function AdvisorRecipients({
     }
   };
   const openEditor = (contact = null) => {
-    setGroupEditor(null);
     if (busy || saving) return;
+    setGroupEditor(null);
     setEditor(contact?.id || "new");
     setDraft(contact ? { name: contact.name, title: contact.title, personality: contact.personality || "", recipientType: advisorRecipientType(contact) || "", binding: contact.binding || null, officeKey: "", canReadSimulationRules:contact.canReadSimulationRules===true } : blank());
     setConfirmArchive("");
@@ -164,35 +171,40 @@ export default function AdvisorRecipients({
   };
 
   return (
-    <section className="oh-advisor-recipients" aria-label="Advisor conversations">
+    <section className="oh-advisor-recipients" aria-label="Advisor conversations" data-directory-open={PRIVATE_BUILD ? expanded : undefined}>
       <div className="oh-advisor-recipient-top">
         <button type="button" className="oh-advisor-recipient-trigger" aria-expanded={expanded} onClick={() => setExpanded((old) => !old)}>
-          <span className="oh-advisor-recipient-trigger-name">{selectedGroup?.name || (selected ? selected.name : chiefName)}</span>
+          <span className="oh-advisor-recipient-trigger-name">{PRIVATE_BUILD && expanded ? "Recipient directory" : selectedGroup?.name || (selected ? selected.name : chiefName)}</span>
           {(selected?.archived || selectedGroup?.archived) && <span style={subtle}>(retired)</span>}
-          <span className="oh-advisor-recipient-chevron" aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+          <DisclosureChevron className="oh-advisor-recipient-chevron" direction={expanded?"up":"down"}/>
         </button>
         <button type="button" className="oh-advisor-add-contact" disabled={busy || saving} onClick={() => openGroupEditor()} title="Convene multiple advisors with independent voices" aria-label="Create advisor group">+ Group</button>
         <button type="button" className="oh-advisor-add-contact" disabled={busy || saving} onClick={() => openEditor()} title="Add an official or advisor" aria-label="Add advisor recipient">+ Contact</button>
       </div>
-      {(selectedGroup || selected || chiefProfile) && <div className="oh-advisor-recipient-title">{selectedGroup ? `${selectedGroup.memberIds.length} group members · individual personalities` : selected ? selected.title : chiefTitle}{selected?.binding ? " · Political World" : ""}</div>}
+      {(!PRIVATE_BUILD || !expanded) && (selectedGroup || selected || chiefProfile) && <div className="oh-advisor-recipient-title">{selectedGroup ? `${selectedGroup.memberIds.length} group members · individual personalities` : selected ? selected.title : chiefTitle}{selected?.binding ? " · Political World" : ""}</div>}
       {selected && advisorRecipientType(selected) !== ADVISOR_RECIPIENT_TYPES.MINISTER && (
         <div role="status" style={{ ...subtle, marginTop: 5 }}>
           {characterMayReadSimulationRules(selected) ? "This character can also read authored scenario simulation rules and lore. Private government records and diplomacy are not shared." : "This character uses only the public scenario timeline and their own conversation history. Private government records and diplomacy are not shared."}
         </div>
       )}
-      {expanded && (
-        <div className="oh-advisor-contact-list">
-          <div className="oh-advisor-contact-row">
-            <button type="button" className="oh-advisor-contact-select" aria-current={activeId === CHIEF_ADVISOR_THREAD ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(CHIEF_ADVISOR_THREAD); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
+      {PRIVATE_BUILD && <div className="ef-council-search" hidden={!expanded}>
+        <input type="search" aria-label="Search recipients" placeholder="Search recipients" value={query} onChange={event => { setQuery(event.target.value); setDraggedId(""); setHoverId(""); }} />
+        {searching && <span className="ef-caption">Clear search to reorder contacts.</span>}
+      </div>}
+      {(expanded || PRIVATE_BUILD) && (
+        <div className="oh-advisor-contact-list" hidden={PRIVATE_BUILD && !expanded} inert={PRIVATE_BUILD && !expanded ? true : undefined}>
+          {chiefMatches && <div className="oh-advisor-contact-row">
+            <button type="button" className="oh-advisor-contact-select" aria-current={activeId === CHIEF_ADVISOR_THREAD ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(CHIEF_ADVISOR_THREAD); if (PRIVATE_BUILD) setGroupEditor(null); setEditor(null); setConfirmArchive(""); if (!PRIVATE_BUILD) setExpanded(false); }}>
               <span className="oh-advisor-contact-name">{chiefName} <span style={subtle}>· Original conversation</span></span>
               {chiefProfile && <span className="oh-advisor-contact-detail">{chiefTitle}</span>}
             </button>
             <button type="button" className="oh-advisor-contact-action" disabled={busy || saving} title="Edit chief advisor" onClick={openChiefEditor}>Edit</button>
-          </div>
-          {groups.filter((group) => !group.archived || showArchived || group.id === activeId).map((group) => (
+          </div>}
+          {PRIVATE_BUILD && visibleGroups.length > 0 && <div className="ef-council-section">Groups</div>}
+          {visibleGroups.map((group) => (
             <div key={group.id}>
               <div className="oh-advisor-contact-row">
-                <button type="button" className="oh-advisor-contact-select" aria-current={activeId === group.id ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(group.id); setGroupEditor(null); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
+                <button type="button" className="oh-advisor-contact-select" aria-current={activeId === group.id ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(group.id); setGroupEditor(null); setEditor(null); setConfirmArchive(""); if (!PRIVATE_BUILD) setExpanded(false); }}>
                   <span className="oh-advisor-contact-name">◈ {group.name}{group.archived ? " · Retired" : ""}</span>
                   <span className="oh-advisor-contact-detail">Group chat · {group.memberIds.length} independently speaking advisors</span>
                 </button>
@@ -237,15 +249,17 @@ export default function AdvisorRecipients({
               </div>
             </div>
           )}
+          {searching && !chiefMatches && !visibleGroups.length && !visible.length && <p className="ef-caption">No matching recipients.</p>}
+          {PRIVATE_BUILD && visible.length > 0 && <div className="ef-council-section">Contacts</div>}
           {visible.map((contact) => {
             const officeStatus = statusOf(contact);
             return (
               <div key={contact.id}>
-                <div className="oh-advisor-contact-row" draggable={!busy && !saving}
+                <div className="oh-advisor-contact-row" draggable={!busy && !saving && !searching}
                   data-dragging={draggedId === contact.id ? "true" : undefined}
                   data-drop-target={draggedId && hoverId === contact.id && draggedId !== contact.id ? "true" : undefined}
                   onDragStart={(event) => {
-                    if (busy || saving) { event.preventDefault(); return; }
+                    if (busy || saving || searching) { event.preventDefault(); return; }
                     setDraggedId(contact.id);
                     setHoverId("");
                     event.dataTransfer.setData("text/plain", contact.id);
@@ -254,7 +268,7 @@ export default function AdvisorRecipients({
                     event.dataTransfer.setDragImage(event.currentTarget, 20, 20);
                   }}
                   onDragOver={(event) => {
-                    if (draggedId && !busy && !saving) {
+                    if (draggedId && !busy && !saving && !searching) {
                       event.preventDefault();
                       event.dataTransfer.dropEffect = "move";
                       if (draggedId !== contact.id && hoverId !== contact.id) setHoverId(contact.id);
@@ -268,10 +282,11 @@ export default function AdvisorRecipients({
                     else { setDraggedId(""); setHoverId(""); }
                   }}
                   onDragEnd={() => { setDraggedId(""); setHoverId(""); }}>
-                  <span role="button" tabIndex={busy || saving ? -1 : 0}
+                  <span role="button" tabIndex={busy || saving || searching ? -1 : 0}
                     aria-label={`Reorder ${contact.name}: drag the row or use arrow keys`}
                     title="Drag the row to reorder; Arrow Up or Down moves this contact"
                     onKeyDown={(event) => {
+                      if (searching) return;
                       const index = baseVisible.findIndex((item) => item.id === contact.id);
                       const next = event.key === "ArrowUp" ? index - 1 : event.key === "ArrowDown" ? index + 1 : -1;
                       if (next >= 0 && next < baseVisible.length) {
@@ -280,7 +295,7 @@ export default function AdvisorRecipients({
                       }
                     }}
                     style={{ cursor: "grab", color: "var(--oh-advisor-muted)", padding: "0.4rem 0.15rem", alignSelf: "center", userSelect: "none" }}>⠿</span>
-                  <button type="button" className="oh-advisor-contact-select" aria-current={activeId === contact.id ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(contact.id); setEditor(null); setConfirmArchive(""); setExpanded(false); }}>
+                  <button type="button" className="oh-advisor-contact-select" aria-current={activeId === contact.id ? "true" : undefined} disabled={busy || saving} onClick={() => { onSelect(contact.id); if (PRIVATE_BUILD) setGroupEditor(null); setEditor(null); setConfirmArchive(""); if (!PRIVATE_BUILD) setExpanded(false); }}>
                     <span className="oh-advisor-contact-name">{contact.name} {contact.archived ? "· Retired" : ""}</span>
                     <span className="oh-advisor-contact-detail">{contact.title} · {ADVISOR_RECIPIENT_TYPE_LABELS[advisorRecipientType(contact)] || "Unsupported recipient type"}{["changed", "vacant"].includes(officeStatus) ? " · No longer in office" : ""}</span>
                   </button>

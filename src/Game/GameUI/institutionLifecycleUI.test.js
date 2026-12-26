@@ -7,19 +7,23 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
 test("Institutions workspace exposes a live founding wizard instead of scenario-authoring-only creation", () => {
   const source = read("./InstitutionsWorkspace.jsx");
   assert.match(source, /data-institution-founding-wizard="true"/);
-  assert.match(source, /＋ Found institution/);
-  assert.match(source, /Create the institution first\. Let diplomacy decide who joins it\./);
+  const atlas = read("./InstitutionAtlas.jsx");
+  assert.match(atlas,/Found institution/);
+  assert.match(source, /<InstitutionCommandCenter/);
+  assert.match(source, /found=\{\(\) => \{ home\("briefing"\); setFoundingOpen\(true\); \}\}/);
+  assert.match(source, /<InvitationReview[^>]*onSubmit=\{onSubmit\}/);
+  assert.match(source, /logoUrl: founding.logoUrl/);
   assert.match(source, /Advanced settings/);
   assert.match(source, /Hide advanced settings/);
   assert.match(source, /Political character/);
   assert.match(source, /Geographic scope/);
-  assert.match(source, /Primary threat \/ adversary model/);
+  assert.match(source, /Primary threats<input value=\{value.primaryThreatModel\}/);
   assert.match(source, /Invite founding governments/);
   assert.match(source, /data-polity-multi-picker="true"/);
   assert.match(source, /data-polity-picker-results="true"/);
   assert.match(source, /Search governments…/);
   assert.doesNotMatch(source, /current PWv2/);
-  assert.match(source, /current Political World/);
+  assert.match(source, /Each invited government decides whether to join/);
   assert.match(source, /Member vote required/);
   assert.match(source, /Direct after acceptance/);
   assert.match(source, /Notice required/);
@@ -39,7 +43,9 @@ test("membership lifecycle controls remain native formal actions and cover acces
   assert.match(source, /Propose reinstatement/);
   assert.match(source, /Propose expulsion/);
   assert.match(source, /Propose dissolution/);
-  assert.match(source, /Membership constitution/);
+  assert.match(source, /How decisions work/);
+  assert.match(source, /Joining/);
+  assert.match(source, /Leaving/);
   assert.match(source, /Membership history/);
 });
 
@@ -51,7 +57,7 @@ test("institution invitation chats explicitly remain negotiations whose AI respo
   assert.match(source, /Institution accession hearing/);
   assert.match(source, /runGroupTurn\("", messagesRef\.current/);
   assert.match(source, /lifecycleApplied/);
-  assert.match(source, /!chat\.institutionId \|\| \(chat\.lifecycleInstitutionId && chat\.lifecycleCaseIds\?\.length\)/);
+  assert.match(source, /const openChats = allOpenChats\.filter\(chat=>!isPrivateCouncilChat\(chat\)\)/);
 });
 
 test("country political overview projects canonical institution portfolio and lifecycle history", () => {
@@ -134,13 +140,14 @@ test("main-menu settings, gameplay-only idle diplomacy and terminal lifecycle cl
   const main = read("./main.jsx");
   const library = read("./libraryBar.jsx");
   const chat = read("./chat.jsx");
-  assert.match(main, /<LibraryTopBar settingsOpen=\{isSettingsOpen\} onOpenSettings=/);
-  assert.match(library, /const LibraryTopBar = \(\{ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen \}\) =>/);
+  assert.match(main, /<LibraryTopBar qaCommunityController=\{qaCommunityController\} accountController=\{accountController\} settingsOpen=\{isSettingsOpen\} onOpenSettings=\{\(\) => \{\s*setSettingsScope\("app"\);\s*setSettingsInitialSection\("general"\);\s*setIsSettingsOpen\(true\);/);
+  assert.match(library, /const LibraryTopBar = \(\{ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen, qaCommunityController=null, accountController=null \}\) =>/);
   assert.match(library, /onClick=\{onOpenSettings\}/);
   assert.match(library, /<ButtonIcon kind="settings" size=\{MENU_RAIL_ICON\} \/>\s*<span>Settings<\/span>/);
   // Nor for a game the player has not opened since the page started (runtime/gameEntry.js).
   assert.match(main, /if \(hasNoGames \|\| mainMenuOpen \|\| !gameEntered\) return undefined;/);
-  assert.match(main, /\[hasNoGames, mainMenuOpen, gameEntered\]/);
+  assert.match(main, /if \(!idleDiplomacyOn\) return undefined;/);
+  assert.match(main, /\[idleDiplomacyOn, hasNoGames, mainMenuOpen, gameEntered\]/);
   assert.match(chat, /const leaveActiveChat = \(\) =>/);
   assert.match(chat, /institutionLifecycleConversationState\(worldSnapshot/);
   assert.match(chat, /lifecycleState\.resolvedCases\?\.length === lifecycleState\.cases\.length/);
@@ -194,6 +201,6 @@ test("the invitation picker lists governments represented below the status on of
 test("a government represented below full membership is offered Request membership, and not observer status again", () => {
   const source = read("./InstitutionsWorkspace.jsx");
   assert.match(source, /const playerMayRise = institutionMayRequestMembership\(selectedRow\?\.institution, playerCountry\);/);
-  assert.match(source, /\{\(!selectedRow\.member \|\| playerMayRise\) && lower\(institution\.status\) !== "dissolved" && <div data-institution-accession-controls="true"/);
+  assert.match(source, /\{!selectedPendingLifecycle\.some\([^]*?\(!selectedRow\.member \|\| playerMayRise\) && lower\(institution\.status\) !== "dissolved" && <div data-institution-accession-controls="true"/);
   assert.match(source, /\{!selectedRow\.member && list\(institution\?\.charter\?\.lifecycle\?\.accession\?\.allowedStatuses\)\.includes\("observer"\) && <button/);
 });

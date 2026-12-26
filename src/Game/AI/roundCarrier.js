@@ -80,6 +80,8 @@ export const CALL_CONTRACT = Object.freeze({
     requestKind: "a skip is a player's request on whichever device pays it",
     spender: "decides only that the call is carried: on the paying device no Agent entry answers it",
     agentKind: "nothing a player started on the host's screen is carried",
+    feedRetryMode: "Vox refreshes have no round spender. The format is local to the provider that answered the feed.",
+    allowFastTurn: "Shared rounds always use the full turn budget. Only a local, single-segment skip without orders may opt in.",
     onToolStream: "no screen watches a shared round as it is written",
   }),
 });
@@ -165,7 +167,8 @@ export const carriedRequestOf = ({ systemPrompt = "", history = [], opts = {}, l
   const maxRounds = Number.isInteger(lookups?.maxRounds) && lookups.maxRounds >= 0 ? Math.min(MAX_ROUNDS, lookups.maxRounds) : null;
   const maxTokens = Number(opts?.maxTokens) > 0 ? Math.min(1_000_000, Math.trunc(Number(opts.maxTokens))) : null;
   const carried = tools.length ? carriedRoundsText(lookups?.carry) : "";
-  const deadline = Number(opts?.deadline);
+  const rawDeadline = typeof opts?.deadline === "function" ? opts.deadline() : opts?.deadline;
+  const deadline = Number(rawDeadline);
   return {
     systemPrompt: String(systemPrompt ?? ""),
     history: plain(list(history)),
@@ -354,14 +357,20 @@ export const payerCallOf = (call, {
   // each time it begins another (main.jsx runWithLookups calls onRound(n)
   // before the request that follows the n-th round).
   let round = 1;
+  let totalRounds = 0;
   const lookups = tools.length && typeof execute === "function" && ownLookups
     ? {
       tools,
       execute: (name, args) => execute(name, args, round),
       carry,
       onRound: (begun) => {
-        if (Number.isInteger(begun) && begun > 0) round = begun + 1;
-        onRound?.(begun);
+        if (Number.isInteger(begun) && begun > 0) {
+          totalRounds += 1;
+          round = totalRounds + 1;
+          onRound?.(totalRounds);
+        } else {
+          onRound?.(begun);
+        }
       },
       ...(maxRounds !== null ? { maxRounds } : {}),
     }

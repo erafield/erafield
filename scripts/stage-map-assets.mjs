@@ -66,17 +66,27 @@ const download = async (url, filePath) => {
 
 // Every file of the list, present in the cache and verified. Returns the
 // entries with the cached file's path.
-export const stageMapAssets = async ({ log = console.log, cacheDir = MAP_CACHE_DIR } = {}) => {
+export const stageMapAssets = async ({ log = console.log, cacheDir = MAP_CACHE_DIR, offline = false } = {}) => {
   const manifest = readWebMapManifest();
   mkdirSync(cacheDir, { recursive: true });
   const staged = [];
   for (const entry of manifest.assets) {
+    if (entry.source === "local") {
+      const relative=entry.localPath;
+      if (!["public/assets/regions.pmtiles","public/assets/countries.pmtiles","public/assets/regions-seed.geojson"].includes(relative)) throw new Error("Unrecognized native geography path");
+      const local=path.join(repoRoot,relative);
+      if(!isGood(local,entry))throw new Error("Missing or invalid native geography: "+relative+". Local-only; no download or fallback.");
+      staged.push({...entry,file:local});
+      log("  "+entry.asset+": verified native geography");
+      continue;
+    }
     const target = path.join(cacheDir, entry.asset);
     if (isGood(target, entry)) {
       log(`  ${entry.asset}: present (${entry.bytes} bytes, verified)`);
       staged.push({ ...entry, file: target });
       continue;
     }
+    if (offline || existsSync(path.join(repoRoot,"ERAFIELD_IMPORT.md"))) throw new Error(`Missing or invalid local map asset: ${entry.asset}. Offline staging will not download it.`);
     const url = `${RELEASE_BASE}/${manifest.release}/${entry.asset}`;
     log(`  ${entry.asset}: downloading ${entry.bytes} bytes…`);
     rmSync(target, { force: true });
@@ -100,7 +110,13 @@ export const layMapAssets = (staged, outDir, { missingOnly = false } = {}) => {
   let bytes = 0;
   for (const entry of staged) {
     const to = path.join(outDir, entry.path);
-    if (missingOnly && existsSync(to)) continue;
+    if (missingOnly && existsSync(to)) {
+      if (entry.source === "local") {
+        const existing = readFileSync(to);
+        if (existing.length !== entry.bytes || createHash("sha256").update(existing).digest("hex") !== entry.sha256) throw new Error("Refusing stale native geography: " + to);
+      }
+      continue;
+    }
     mkdirSync(path.dirname(to), { recursive: true });
     copyFileSync(entry.file, to);
     laid += 1;
@@ -110,6 +126,7 @@ export const layMapAssets = (staged, outDir, { missingOnly = false } = {}) => {
 };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (existsSync(path.join(repoRoot, "ERAFIELD_IMPORT.md"))) throw new Error("Inherited web map acquisition is disabled in erafield.");
   const args = process.argv.slice(2);
   const missingOnly = args.includes("--missing-only");
   const outArg = args.find((arg) => !arg.startsWith("--"));

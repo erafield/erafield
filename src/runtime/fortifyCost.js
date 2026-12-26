@@ -16,7 +16,7 @@
 //                 taller and deeper, so they go as the square of it. A line
 //                 nobody passes (10) is a scenario designer's alone, drawn in
 //                 the Workshop: no country builds one in a game
-//   the treasury  what the country has for its forces against the countries
+//   the budget  what the country has for its forces against the countries
 //                 it is compared with (militaryFunding.js fundingFactor, 0.6
 //                 to 1.5; 1 where its economy is not known)
 //   manpower      the men fit to serve, counted as the land war counts them
@@ -28,7 +28,7 @@
 //   days = km × level² × DAYS_PER_KM / (funding × √(men / REFERENCE_MEN))
 //
 // held between a day and a hundred years. For a country of some eight million
-// people with its treasury in order, a 10 km palisade is about a week, a 50 km
+// people with its budget in order, a 10 km palisade is about a week, a 50 km
 // line of level 5 a little over three months, and a 1,000 km great wall of
 // level 9 some eighteen years; a great power builds the same in a fraction of the time,
 // and a small state in two or three times as long.
@@ -46,7 +46,7 @@ import { WALL_LEVEL_LEAST } from "./warGeography.js";
 import { warSettingsOf } from "./warSettings.js";
 
 // The days a kilometre of line takes at level 1, for a country of REFERENCE_MEN
-// men fit to serve whose treasury is in order.
+// men fit to serve whose budget is in order.
 export const DAYS_PER_KM = 0.08;
 // The men fit to serve of a country of middling size: some eight million
 // people at the usual share of them.
@@ -131,7 +131,7 @@ export const manpowerShareOf = (world, country) => {
   return Number(settings.manpowerShare) > 0 ? Number(settings.manpowerShare) / 100 : MANPOWER_SHARE;
 };
 
-// What a country's treasury does for its forces (militaryFunding.js), against
+// What a country's budget does for its forces (militaryFunding.js), against
 // the other sheets the world has: 1 where its economy is not known.
 export const fundingOf = (world, country) => {
   const sheets = records(world?.countryStats);

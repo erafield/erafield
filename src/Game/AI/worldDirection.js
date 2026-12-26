@@ -164,14 +164,21 @@ export const firstSkipIncludesScriptedOrigin = ({ game = {}, originDate = "", se
 // The beats a period covers: after its origin (the day itself belongs to the
 // period before) up to and including its target — except on a game's very
 // first skip, whose origin day nobody covered.
-export const scriptedBeatsInSpan = (beats, { originDate, targetDate, includeOrigin = false } = {}) => {
+export const scriptedBeatsInSpan = (beats, { originDate, targetDate, includeOrigin = false, schedule } = {}) => {
     const origin = dateKey(originDate);
     const target = dateKey(targetDate);
     if (origin === null || target === null) return [];
-    return asArray(beats).filter((beat) => {
+    const dates = new Map(asArray(schedule).map(row => [row?.id, row]));
+    return asArray(beats).map(beat => {
+        const row = beat?.endDate && dates.get(beat.id);
+        if (!row || row.date !== beat.date || row.endDate !== beat.endDate) return beat;
+        const day = dateKey(row.scheduledDate);
+        if (day === null || day < dateKey(beat.date) || day > dateKey(beat.endDate)) return beat;
+        return { ...beat, date: row.scheduledDate };
+    }).filter((beat) => {
         const key = dateKey(beat?.date);
         return key !== null && (key > origin || (includeOrigin && key === origin)) && key <= target;
-    });
+    }).sort((a,b) => dateKey(a.date) - dateKey(b.date));
 };
 
 // Did the answer write this beat? Only an event that says so: the period is
@@ -356,8 +363,8 @@ export const buildScriptedEventsInstruction = (beats, { language = "" } = {}) =>
         ].join("\n");
     });
     return "[Scripted events this period — set by this scenario's author, checked by the engine]\n"
-        + "These happen in this period. Write each as its own event, dated as given, with the impacts it implies, and let the rest of the period feel its consequences. "
-        + "Set that event's scriptedBeat to the id in square brackets at the start of the entry's line exactly once. Use an empty string for other events. "
+        + "Each eligible ID is one engine-owned event slot. Write its single telling, dated as given, with implied impacts; let other events show only distinct setup or downstream consequences. "
+        + "Set that event's scriptedBeat to the id in square brackets at the start of the entry's line exactly once. Use an empty string for other events; never repeat an authored outcome or its effects in them. "
         + "Ordinary entries are instructions: write their final event in your own words. For a branched event, the selected outcome refines the parent event rather than replacing its context. "
         + (hasExact
             ? (inLanguage

@@ -13,7 +13,11 @@ test("fallback events cite the exact queued Action they were synthesized from", 
 });
 
 test("normal jump validation receives the live Action queue for exact actionId reference integrity", () => {
-  assert.match(source, /validateGeneratedWorldChanges\(candidate, bundle\.world, \{[\s\S]{0,300}?actions: playerActionsFor\(bundle\.actions,bundle\.game,bundle\.world\),/);
+  // Only institutional state is carried forward from earlier segments. Orders
+  // still belong to the original game and world, including in shared games.
+  const call = source.match(/validateGeneratedWorldChanges\(candidate, validationWorld, \{([^{}]*)\}\);/);
+  assert.ok(call, "missing normal jump validation");
+  assert.match(call[1], /actions:\s*playerActionsFor\(bundle\.actions,\s*bundle\.game,\s*bundle\.world\),/);
 });
 
 test("attribution is never a request of its own: a skip's events cite their own orders", () => {

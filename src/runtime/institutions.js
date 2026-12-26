@@ -2,8 +2,10 @@
 
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
 import { normalizeInstitutionLogoUrl } from "./institutionLogos.js";
-import { formatGameDate, gameDateDayNumber, gameDateDaysInMonth, parseGameDate } from "./gameDates.js";
+import { compareGameDates, formatGameDate, gameDateDayNumber, gameDateDaysInMonth, parseGameDate } from "./gameDates.js";
+import { isPendingInstitutionAgenda, institutionAgendaSourceKey, MAX_PENDING_INSTITUTION_MATTERS } from "./institutionAgendaLedger.js";
 import { stableAsciiId } from "./stableId.js";
+import { normalizeCouncilDialogueIds } from "./institutionDialogueThread.js";
 
 export const INSTITUTIONS_SCHEMA_VERSION = 1;
 export const INSTITUTION_LEDGER_VERSION = 1;
@@ -372,6 +374,7 @@ export const INSTITUTION_CONSEQUENCE_KINDS = Object.freeze([
   "agreement",
   "institution-membership",
   "institution-charter",
+  "institution-profile",
   "institution-status",
   "shared-project",
   "deployment-authorization",
@@ -423,6 +426,37 @@ const boundedPlainObject = (value, { maxKeys = 24, maxString = 1200, maxArray = 
   return out;
 };
 
+// A reform vote covers public identity and stated purpose only. Neither roster,
+// voting rights nor the charter's operative permissions are editable here.
+export const institutionProfile = (record) => ({
+  name: record.name,
+  shortName: record.shortName,
+  purpose: [...record.charter.lifecycle.purpose],
+});
+
+export const normalizeInstitutionReform = (value) => {
+  const name = typeof value?.name === "string" ? clean(value.name) : "";
+  const shortName = typeof value?.shortName === "string" ? clean(value.shortName) : "";
+  const purpose = array(value?.purpose);
+  if (name.length > 160 || shortName.length > 80 || purpose.length > 16
+    || purpose.some(item => typeof item !== "string" || !clean(item) || clean(item).length > 160)
+    || purpose.join(", ").length > 650 || (!name && !shortName && !purpose.length)) return null;
+  return {
+    ...(name ? { name } : {}),
+    ...(shortName ? { shortName } : {}),
+    ...(purpose.length ? { purpose: unique(purpose, 16) } : {}),
+  };
+};
+
+export const institutionReformError = (institution, institutions, changes) => {
+  if (institution.status !== "active" || !changes) return "A reform requires an active institution and a concrete change.";
+  const before = institutionProfile(institution);
+  if (JSON.stringify(before) === JSON.stringify({ ...before, ...changes })) return "This reform changes nothing.";
+  const others = Object.values(institutions.byId).filter(other => other.id !== institution.id);
+  if (findInstitutionIdentityMatch(changes, others)) return "That institution identity is already in use.";
+  return "";
+};
+
 export const normalizeInstitutionProposalConsequence = (value = {}, index = 0, world = {}, identityIndex = null) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const requestedKind = lower(value.kind || value.type).replace(/[\s_]+/g, "-");
@@ -439,6 +473,13 @@ export const normalizeInstitutionProposalConsequence = (value = {}, index = 0, w
       polity: canonicalPolity(value.polity || value.country || value.member, world, identityIndex),
       status: MEMBER_STATUS_SET.has(lower(value.status)) ? lower(value.status) : clean(value.status),
       role: MEMBER_ROLE_SET.has(lower(value.role)) ? lower(value.role) : clean(value.role),
+    };
+  }
+  if (kind === "institution-profile") {
+    return {
+      ...base, institutionId: slug(value.institutionId),
+      expected: typeof value.expected === "string" && value.expected.length <= 4096 ? value.expected : "",
+      changes: normalizeInstitutionReform(value.changes),
     };
   }
   if (kind === "institution-charter") {
@@ -495,16 +536,13 @@ export const normalizeInstitutionProposalConsequence = (value = {}, index = 0, w
 };
 
 const hasExactPolityKey = (world, token) => Boolean(
-  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.politicalActors?.byPolity || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.countryStats || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.powerStatus?.byPolity || {}, token)
+  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token),
 );
 
 const canonicalPolity = (value, world, identityIndex = null) => {
   const token = clean(value);
   if (!token) return "";
-  if (hasExactPolityKey(world || {}, token)) return token;
+  if (!identityIndex && hasExactPolityKey(world || {}, token)) return token;
   const identity = resolvePolityIdentity(token, world || {}, {
     allowUnknown: true,
     requireActive: false,
@@ -608,6 +646,19 @@ const normalizeInstitutionLifecycleRule = (value = {}, { defaultMode = "approval
   };
 };
 
+// A treaty-specific Council topic needs an exact, authored canonical remit.
+// Invalid lists fail closed; no truncation can create partial treaty authority.
+export const validInstitutionAgreementRemitIds = (value) => Array.isArray(value)
+  && value.length <= 16
+  && value.every((entry) => typeof entry === "string"
+    && entry.length > 0 && entry.length <= 160 && clean(entry) === entry)
+  && new Set(value).size === value.length;
+
+// Standing canonical issues are not synthetic timeline events. Keep the exact
+// typed source identity, never a truncated or guessed reference.
+export const validInstitutionSourceIssueRef = (value) => typeof value === "string"
+  && clean(value) === value && /^(war|agreement|storyline):.{1,160}$/u.test(value);
+
 export const normalizeInstitutionLifecycleRules = (value = {}, world = {}, identityIndex = null) => {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const identitySource = source.identity && typeof source.identity === "object" && !Array.isArray(source.identity) ? source.identity : {};
@@ -615,6 +666,14 @@ export const normalizeInstitutionLifecycleRules = (value = {}, world = {}, ident
   return {
     minimumFoundingMembers: Number.isFinite(minimum) ? Math.max(1, Math.min(64, Math.trunc(minimum))) : 1,
     purpose: unique(source.purpose || source.purposes, 16).slice(0, 16),
+    // Only authored agenda topics can open new Council issue classifications.
+    // Descriptive membership notes are not institutional jurisdiction.
+    // An optional interest can open a discussion, never a mandate.
+    ...(["union", "security", "peace-and-relief", "none"].includes(source.discussionInterest)
+      ? { discussionInterest: source.discussionInterest } : {}),
+    agendaTopics: unique(source.agendaTopics, 24).map(lower).filter((entry) => entry.length >= 4),
+    agreementRemitIds: validInstitutionAgreementRemitIds(source.agreementRemitIds)
+      ? [...source.agreementRemitIds] : [],
     identity: {
       geographicScope: unique(identitySource.geographicScope || source.geographicScope, 24),
       politicalCharacter: clean(identitySource.politicalCharacter || source.politicalCharacter).slice(0, 500),
@@ -749,6 +808,10 @@ const normalizeProposalAmendment = (value = {}, index = 0, world = {}, identityI
     status: ["proposed", "accepted", "rejected", "withdrawn"].includes(lower(value.status)) ? lower(value.status) : "proposed",
     resolvedBy: canonicalPolity(value.resolvedBy, world, identityIndex),
     resolvedDate: clean(value.resolvedDate),
+    // An unanswered NPC sponsor review is not acceptance. Bound its retries.
+    ...(Number.isInteger(Number(value.autonomousReviewAttempts))
+      && Number(value.autonomousReviewAttempts) > 0
+      ? { autonomousReviewAttempts: Math.min(3, Number(value.autonomousReviewAttempts)) } : {}),
     ...(Object.keys(revision).length ? { revision } : {}),
     revisionApplied: value.revisionApplied === true,
   };
@@ -811,6 +874,10 @@ export const normalizeInstitutionProposal = (value = {}, fallbackId = "", world 
     type: slug(value.type || value.proposalType || "general") || "general",
     title,
     summary: clean(value.summary || value.description).slice(0, 6000),
+    // The motion's decision type is not inferred from its title or prose.
+    // Keep explicit author / sponsor classification when canon supports it.
+    ...(["declaratory", "operational"].includes(lower(value.implementationMode))
+      ? { implementationMode: lower(value.implementationMode) } : {}),
     status: PROPOSAL_STATUS_SET.has(statusRaw) ? statusRaw : "draft",
     createdDate: clean(value.createdDate || value.date),
     createdBy: canonicalPolity(value.createdBy || value.proposedBy || value.sponsor, world, identityIndex),
@@ -829,6 +896,24 @@ export const normalizeInstitutionProposal = (value = {}, fallbackId = "", world 
       : null,
     lastUpdatedDate: clean(value.lastUpdatedDate || value.updatedDate || value.createdDate || value.date),
     sourceEventIds: unique(value.sourceEventIds, 24),
+    ...(validInstitutionSourceIssueRef(value.sourceIssueRef) ? { sourceIssueRef: value.sourceIssueRef } : {}),
+    // Source-bound procedural opportunity only. Missing/malformed imported
+    // receipts cannot silently trigger an institutional vote.
+    ...(Object.hasOwn(value, "autonomousAmendmentOpportunity") ? {
+      autonomousAmendmentOpportunity: (() => {
+        const receipt = value.autonomousAmendmentOpportunity;
+        const status = lower(receipt?.status);
+        return {
+          status: ["offered", "declined", "refused", "amended", "expired"].includes(status) ? status : "invalid",
+          offeredDate: parseGameDate(receipt?.offeredDate) ? clean(receipt.offeredDate) : "",
+          ...(parseGameDate(receipt?.resolvedDate) ? { resolvedDate: clean(receipt.resolvedDate) } : {}),
+          ...(clean(receipt?.actorName) ? { actorName: canonicalPolity(receipt.actorName, world, identityIndex) } : {}),
+          ...(slug(receipt?.amendmentId) ? { amendmentId: slug(receipt.amendmentId) } : {}),
+        };
+      })(),
+    } : {}),
+    ...(parseGameDate(value.autonomousSubmissionDeclinedDate)
+      ? { autonomousSubmissionDeclinedDate: clean(value.autonomousSubmissionDeclinedDate) } : {}),
     note: clean(value.note).slice(0, 1200),
   };
 };
@@ -837,6 +922,20 @@ export const normalizeInstitutionProposal = (value = {}, fallbackId = "", world 
 // voting is asked no more: its seat no longer holds the ballot open, and no
 // further request is spent on it.
 export const INSTITUTION_BALLOT_MAX_ASKS = 2;
+
+// Whether a standing institution's member roster or an open membership case
+// includes any currently human-controlled government. NPC-only institutional
+// ballots may run autonomously, but must never substitute for a human vote
+// or erase an applicant's own institution-side protections.
+export const institutionHasHumanStake = (institution = {}, people = []) => {
+  const humans = new Set((Array.isArray(people) ? people : [people]).map(lower).filter(Boolean));
+  if (!humans.size) return false;
+  if (array(institution.members).some((member) => humans.has(lower(member?.polity)))) return true;
+  return Object.values(institution.lifecycleCases || {}).some((entry) => (
+    ["pending", "negotiating", "pending-approval"].includes(lower(entry?.status))
+    && [entry?.polity, entry?.initiatedBy].some((name) => humans.has(lower(name)))
+  ));
+};
 
 export const institutionBallotAskCount = (proposal = {}, polity = "") => {
   const wanted = lower(polity);
@@ -869,8 +968,22 @@ const normalizeMember = (value, world, identityIndex = null) => {
     lastUpdatedDate: clean(value.lastUpdatedDate || value.sinceDate || value.joinedDate),
     sourceEventIds: unique(value.sourceEventIds, 24),
     sourceProposalIds: unique(value.sourceProposalIds, 24),
+    // Public, authored conditions are distinct from the last diplomatic reason.
+    ...(typeof value.conditions === "string" && clean(value.conditions) ? { conditions: clean(value.conditions).slice(0, 600) } : {}),
     note: clean(value.note).slice(0, 600),
   };
+};
+
+const normalizeAgendaMatterRows = rows => {
+  const decided = new Set(rows.filter(entry => !isPendingInstitutionAgenda(entry)).map(institutionAgendaSourceKey));
+  const pending = new Set();
+  return rows.filter(entry => {
+    if (!isPendingInstitutionAgenda(entry)) return true;
+    const key = institutionAgendaSourceKey(entry);
+    if (!key || decided.has(key) || pending.has(key) || pending.size >= MAX_PENDING_INSTITUTION_MATTERS) return false;
+    pending.add(key);
+    return true;
+  });
 };
 
 export const normalizeInstitutionRecord = (value, fallbackId = "", world = {}, identityIndex = null) => {
@@ -929,6 +1042,50 @@ export const normalizeInstitutionRecord = (value, fallbackId = "", world = {}, i
     proposals: normalizeInstitutionProposals(value.proposals || value.resolutions || {}, world, identityIndex),
     lifecycleCases: normalizeInstitutionLifecycleCases(value.lifecycleCases || value.membershipCases || {}, world, identityIndex),
     membershipHistory: normalizeInstitutionMembershipHistory(value.membershipHistory || value.lifecycleHistory || [], world, identityIndex),
+    // One source-linked matter ledger. Queued rows are not political
+    // decisions; older decided receipts keep their original representation.
+    agendaConsiderations: normalizeAgendaMatterRows(array(value.agendaConsiderations).slice(-64)
+      .filter((entry) => (clean(entry?.sourceEventId) && !clean(entry?.sourceIssueRef))
+        || (!clean(entry?.sourceEventId) && validInstitutionSourceIssueRef(entry?.sourceIssueRef)))
+      .filter((entry) => entry?.status !== "queued" || (isPendingInstitutionAgenda(entry)
+        && parseGameDate(entry.createdDate) && clean(entry.focus) && clean(entry.sourceEventId).length <= 160))
+      .map((entry) => isPendingInstitutionAgenda(entry) ? {
+        status: "queued", sourceEventId: clean(entry.sourceEventId),
+        ...(validInstitutionSourceIssueRef(entry.sourceIssueRef) ? { sourceIssueRef: entry.sourceIssueRef } : {}),
+        createdDate: clean(entry.createdDate), focus: clean(entry.focus).slice(0, 240),
+        ...(parseGameDate(entry.lastOfferedDate) ? { lastOfferedDate: clean(entry.lastOfferedDate) } : {}),
+      } : ({
+      sourceEventId: clean(entry?.sourceEventId).slice(0, 160),
+      // Opening-war/storyline consideration is a different canonical source
+      // type from a public event. Do not synthesize an event ID for it.
+      ...(validInstitutionSourceIssueRef(entry?.sourceIssueRef) ? { sourceIssueRef: entry.sourceIssueRef } : {}),
+      date: clean(entry?.date).slice(0, 40),
+      ...(parseGameDate(entry?.createdDate) ? { createdDate: clean(entry.createdDate) } : {}),
+      ...(parseGameDate(entry?.lastOfferedDate) ? { lastOfferedDate: clean(entry.lastOfferedDate) } : {}),
+      actorPolity: canonicalPolity(entry?.actorPolity, world, identityIndex),
+      decision: ["proposed", "discussed", "declined", "refused"].includes(lower(entry?.decision))
+        ? lower(entry.decision) : "refused",
+      proposalId: slug(entry?.proposalId),
+      ...(clean(entry?.dialogueProposalSponsor)
+        ? { dialogueProposalSponsor: canonicalPolity(entry.dialogueProposalSponsor, world, identityIndex) } : {}),
+      // An actual NPC Council discussion may move through at most three
+      // subsequent time-skip answers. New receipts bind exact message IDs;
+      // legacy positional receipts require their original unbroken floor.
+      ...(["open", "closed"].includes(lower(entry?.dialogueStatus))
+        ? { dialogueStatus: lower(entry.dialogueStatus) } : {}),
+      ...(Number.isInteger(Number(entry?.dialogueTurns)) && entry?.dialogueTurns !== null
+        && entry?.dialogueTurns !== undefined && Number(entry.dialogueTurns) >= 0
+        && Number(entry.dialogueTurns) <= 3
+        ? { dialogueTurns: Number(entry.dialogueTurns) } : {}),
+      ...(Number.isInteger(Number(entry?.dialogueMessageCount)) && entry?.dialogueMessageCount !== null
+        && entry?.dialogueMessageCount !== undefined && Number(entry.dialogueMessageCount) >= 2
+        && Number(entry.dialogueMessageCount) <= 100000
+        ? { dialogueMessageCount: Number(entry.dialogueMessageCount) } : {}),
+      ...(Object.hasOwn(entry, "dialogueMessageIds")
+        ? { dialogueMessageIds: normalizeCouncilDialogueIds(entry.dialogueMessageIds) } : {}),
+      ...(clean(entry?.dialogueLastDate)
+        ? { dialogueLastDate: clean(entry.dialogueLastDate).slice(0, 40) } : {}),
+    })).filter((entry) => entry.sourceEventId || entry.sourceIssueRef)),
     lastUpdatedDate: clean(value.lastUpdatedDate),
     note: clean(value.note).slice(0, 1000),
     sourceEventIds: unique(value.sourceEventIds, 24),
@@ -1114,12 +1271,13 @@ export const applyInstitutionStatusResolution = ({
   const matchingLifecycleCase = sourceProposalId
     ? Object.values(institution.lifecycleCases || {}).find((entry) => clean(entry?.proposalId) === clean(sourceProposalId)) || null
     : null;
+  const previousStatus = lower(institution.status);
   institution.status = nextStatus;
   institution.lastUpdatedDate = clean(date) || institution.lastUpdatedDate || "";
   institution.sourceProposalIds = unique([...(institution.sourceProposalIds || []), sourceProposalId], 24);
   if (matchingLifecycleCase) institution.lifecycleCases = { ...(institution.lifecycleCases || {}), [matchingLifecycleCase.id]: { ...matchingLifecycleCase, status: "resolved", resolvedDate: clean(date), updatedDate: clean(date) } };
   if (nextStatus === "dissolved") institution.dissolvedDate = clean(date) || institution.dissolvedDate || "";
-  if (nextStatus === "active" && lower(institution.status) !== "dissolved") institution.dissolvedDate = "";
+  if (nextStatus === "active" && previousStatus === "dissolved") institution.dissolvedDate = "";
   appendInstitutionMembershipHistory(institution, {
     action: nextStatus === "dissolved" ? "dissolved" : nextStatus === "active" ? "reactivated" : "role-changed",
     actor: matchingLifecycleCase?.initiatedBy || "", date: clean(date), sourceCaseId: matchingLifecycleCase?.id || "", sourceProposalId, reason: clean(note),
@@ -1167,6 +1325,7 @@ export const applyInstitutionMembershipResolution = ({
       lastUpdatedDate: clean(date),
       sourceEventIds: unique(existingMember?.sourceEventIds, 24),
       sourceProposalIds: proposalIds,
+      ...(existingMember?.conditions ? { conditions: existingMember.conditions } : {}),
       note: clean(note) || existingMember?.note || "",
     });
     appendInstitutionMembershipHistory(institution, {
@@ -1220,6 +1379,30 @@ export const applyInstitutionMembershipResolution = ({
   institution.sourceProposalIds = unique([...(institution.sourceProposalIds || []), sourceProposalId], 24);
   institutions.byId[id] = normalizeInstitutionRecord(institution, id, world);
   return { world: { ...world, institutions }, institution: institutions.byId[id], error: "" };
+};
+
+export const applyInstitutionReformResolution = ({ world, institutionId, proposal, consequence, date }) => {
+  const institutions = normalizeInstitutions(world.institutions, world);
+  const institution = institutions.byId[institutionId];
+  const changes = normalizeInstitutionReform(consequence.changes);
+  if (!institution || consequence.institutionId !== institutionId || proposal.type !== "charter-amendment"
+    || proposal.voting?.outcome?.status !== "passed" || consequence.expected !== JSON.stringify(institutionProfile(institution))) {
+    return { world, error: "The reform no longer matches the institution and vote." };
+  }
+  const error = institutionReformError(institution, institutions, changes);
+  if (error) return { world, error };
+  const former = [];
+  if (changes.name && changes.name !== institution.name) former.push(institution.name);
+  if (changes.shortName && changes.shortName !== institution.shortName) former.push(institution.shortName);
+  institution.aliases = unique([...former, ...institution.aliases], 24);
+  if (changes.name) institution.name = changes.name;
+  if (changes.shortName) institution.shortName = changes.shortName;
+  if (changes.purpose) institution.charter.lifecycle.purpose = changes.purpose;
+  institution.charter.lastUpdatedDate = clean(date) || institution.charter.lastUpdatedDate;
+  institution.lastUpdatedDate = clean(date) || institution.lastUpdatedDate;
+  institution.sourceProposalIds = unique([proposal.id, ...array(institution.sourceProposalIds)], 24);
+  institutions.byId[institutionId] = normalizeInstitutionRecord(institution, institutionId, world);
+  return { world: { ...world, institutions }, institution: institutions.byId[institutionId], error: "" };
 };
 
 export const applyInstitutionCharterResolution = ({
@@ -1278,7 +1461,7 @@ export const applyInstitutionUpdates = ({
     const id = canonicalInstitutionIdentity({ id: update.id, name: update.name, aliases: update.aliases }).id;
     const op = lower(update.op);
     const sourceEventIds = unique(update.eventIds, 24);
-    const sourceDates = sourceEventIds.map((eventId) => clean(eventById.get(eventId)?.date)).filter(Boolean).sort();
+    const sourceDates = sourceEventIds.map((eventId) => clean(eventById.get(eventId)?.date)).filter(Boolean).sort(compareGameDates);
     const updateDate = sourceDates.at(-1) || clean(stopDate);
     let institution = institutions.byId[id] || normalizeInstitutionRecord({ id, name: clean(update.name) || id, kind: update.kind || "other" }, id, world);
 
@@ -1325,6 +1508,7 @@ export const applyInstitutionUpdates = ({
         sinceDate: existingMember?.sinceDate || clean(update.sinceDate) || (allowUnboundBaseline ? "" : updateDate),
         lastUpdatedDate: updateDate,
         sourceEventIds: unique([...(existingMember?.sourceEventIds || []), ...sourceEventIds], 24),
+        ...(existingMember?.conditions ? { conditions: existingMember.conditions } : {}),
         note: clean(update.note) || existingMember?.note || "",
       });
     } else if (op === "suspend") {
@@ -1395,8 +1579,27 @@ export const removePolityFromInstitutions = (institutionsInput, polityInput, wor
   return institutions;
 };
 
-export const institutionsForPolity = (world, polityInput, { includeSuspended = true, includeDissolved = false, identityIndex: givenIdentityIndex = null } = {}) => {
-  const polity = canonicalPolity(polityInput, world);
+// Power refresh asks for every polity in the same fixed membership ledger.
+// Match the single-polity search below: first direct spelling wins, then
+// first alias. Decide status only after choosing the winning entry.
+const indexInstitutionMembers = (members, world, identityIndex) => {
+  const direct = new Map();
+  const aliases = new Map();
+  for (const entry of array(members)) {
+    const token = clean(entry?.polity || entry?.country || entry?.member);
+    if (!token) continue;
+    const key = lower(token);
+    if (!direct.has(key)) direct.set(key, entry);
+    if (typeof entry !== "object") continue;
+    const resolved = lower(canonicalPolity(token, world, identityIndex));
+    if (!aliases.has(resolved)) aliases.set(resolved, entry);
+  }
+  for (const [key, entry] of aliases) if (!direct.has(key)) direct.set(key, entry);
+  return direct;
+};
+
+export const institutionsForPolity = (world, polityInput, { includeSuspended = true, includeDissolved = false, identityIndex: givenIdentityIndex = null, memberIndexes = null } = {}) => {
+  const polity = canonicalPolity(polityInput, world, givenIdentityIndex);
   if (!polity) return [];
   const wanted = lower(polity);
   const source = world?.institutions && typeof world.institutions === "object" ? world.institutions : {};
@@ -1414,7 +1617,16 @@ export const institutionsForPolity = (world, polityInput, { includeSuspended = t
     if (rawId === "schemaVersion" || rawId === "ledgerVersion") continue;
     if (!rawInstitution || typeof rawInstitution !== "object" || Array.isArray(rawInstitution)) continue;
     if (!includeDissolved && lower(rawInstitution.status || "active") === "dissolved") continue;
-    let member = array(rawInstitution.members).find((entry) => lower(entry?.polity || entry?.country || entry?.member) === wanted);
+    let member;
+    if (memberIndexes && givenIdentityIndex) {
+      if (!memberIndexes.has(rawInstitution)) {
+        memberIndexes.set(rawInstitution, indexInstitutionMembers(rawInstitution.members, world, givenIdentityIndex));
+      }
+      member = memberIndexes.get(rawInstitution).get(wanted);
+      if (!member) continue;
+    } else {
+      member = array(rawInstitution.members).find((entry) => lower(entry?.polity || entry?.country || entry?.member) === wanted);
+    }
     if (!member) {
       const candidates = array(rawInstitution.members).filter((entry) => entry && typeof entry === "object");
       for (const candidate of candidates) {

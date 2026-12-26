@@ -1,3 +1,4 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Custom unit library; author native unitTypes in the shared scenario draft. */
 import React,{useState} from "react";
 import {uiString} from "../../runtime/translator.js";
@@ -31,7 +32,7 @@ function UnitName({value,onChange,disabled}){
  }} onBlur={()=>setScratch(null)}/>{invalid&&<small className="oh-war-input-warning">A name is required. Last valid name kept.</small>}</label>;
 }
 function SymbolPicker({type,onChange,busy}){
- return <details className="oh-unit-symbol-picker"><summary><UnitSymbol type={type}/><span>Change symbol</span><span aria-hidden="true">⌄</span></summary>
+ return <details className="oh-unit-symbol-picker"><summary><UnitSymbol type={type}/><span>Change symbol</span><DisclosureChevron/></summary>
  <div className="oh-unit-symbol-options">{symbolChoices.map(icon=><button type="button" disabled={busy} key={icon} data-no-translate aria-label={icon} aria-pressed={type.icon===icon} onClick={()=>onChange(icon)}>{icon}</button>)}</div>
  <label className="oh-unit-label">Custom symbol<input aria-label={uiString("Custom symbol")} maxLength={ICON_MOST*8} value={type.icon??""} disabled={busy} placeholder={BASE_GLYPHS[type.base]} onChange={e=>onChange(unitTypeIcon(e.target.value))}/></label>
  <small>Up to four visible characters or emoji.</small><button type="button" disabled={busy||!type.icon} onClick={()=>onChange("")}>Use default symbol</button>

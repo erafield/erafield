@@ -12,7 +12,7 @@ test("scenario Politics editor exposes premade canonical institution and logo au
   const panel = read("./InstitutionAuthoringPanel.jsx");
   const core = read("../../runtime/institutionAuthoring.js");
 
-  assert.match(designer, /politicsTab==="institutions"&&<InstitutionAuthoringPanel[^>]*details=\{details\}/);
+  assert.match(designer, /page\.key==="institutions"&&<InstitutionAuthoringPanel[^>]*details=\{details\}/);
   assert.match(panel, /Create institutions that already exist when the scenario begins/);
   assert.match(panel, /worldPatch:\s*\{\s*institutions:/);
   assert.match(panel, /Upload small logo/);

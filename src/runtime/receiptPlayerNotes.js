@@ -120,6 +120,9 @@ export const RECEIPT_PLAYER_TEXTS = Object.freeze({
   focusOne: "1 of the {{total}} events involved your country; your focus setting asks for at least {{needed}}.",
   focusMany: "{{count}} of the {{total}} events involved your country; your focus setting asks for at least {{needed}}.",
   politicalNotRecorded: "Kept as written, but the change of government, party or leader it describes was not recorded.",
+  incompleteOrderOne: "1 order is still queued because a political change could not be applied.",
+  incompleteOrderMany: "{{count}} orders are still queued because a political change could not be applied.",
+  governmentClaimOnly: "The government change could not be verified. The recorded strategy update still stands.",
   overdueOrdersOne: "1 of your orders got no outcome in this time skip and stays queued as overdue.",
   overdueOrdersMany: "{{count}} of your orders got no outcome in this time skip and stay queued as overdue.",
 

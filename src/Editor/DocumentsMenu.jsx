@@ -6,8 +6,9 @@
 // Top-left document menu: new (blank / world), open a saved map, save now, and
 // export the current map as JSON. Backed by /api/mapeditor/documents.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Icon from "./Icon.jsx";
+import { acceptFor } from "../runtime/fileAccept.js";
 import { inputStyle, panelSurface, toolButton } from "./editorStyles.js";
 import { listDocuments, deleteDocument } from "./documentIO.js";
 
@@ -26,7 +27,8 @@ const menuItem = {
   borderRadius: 8,
 };
 
-const DocumentsMenu = ({ currentId, author, onAuthorChange, onNew, onSave, onExport, onExportGame, onOpen }) => {
+const DocumentsMenu = ({ currentId, author, onAuthorChange, onNew, onSave, onExport, onExportGame, onOpen, onCompact, onOpenCompact }) => {
+  const file = useRef(null);
   const [open, setOpen] = useState(false);
   const [docs, setDocs] = useState([]);
   const [armed, setArmed] = useState(null);
@@ -78,8 +80,14 @@ const DocumentsMenu = ({ currentId, author, onAuthorChange, onNew, onSave, onExp
         <Icon name="chevronDown" size={12} style={{ opacity: 0.6 }} />
       </button>
 
+      <input ref={file} hidden type="file" accept={acceptFor(".json,application/json")} aria-label="Open compact copy"
+        onChange={event => {
+          const picked = event.target.files?.[0];
+          event.target.value = "";
+          if (picked) onOpenCompact(picked);
+        }} />
       {open && (
-        <div style={{ ...panelSurface, position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 60, width: 244, boxSizing: "border-box", padding: 6, display: "flex", flexDirection: "column", gap: 2 }}>
+        <div style={{ ...panelSurface, position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 60, width: 244, maxHeight: "calc(100dvh - 88px)", overflowY: "auto", boxSizing: "border-box", padding: 6, display: "flex", flexDirection: "column", gap: 2 }}>
           <div style={{ padding: "4px 8px 6px" }}>
             <div style={{ fontSize: 10.5, color: "rgba(255,255,255,0.45)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: 4 }}>
               Made by
@@ -92,11 +100,11 @@ const DocumentsMenu = ({ currentId, author, onAuthorChange, onNew, onSave, onExp
             />
           </div>
           <div style={{ height: 1, background: "rgba(255,255,255,0.1)", margin: "2px 0 4px" }} />
-          <button style={menuItem} onClick={() => { onNew("fault-lines"); close(); }}>
-            <Icon name="layers" size={15} /> New — world map
-          </button>
           <button style={menuItem} onClick={() => { onNew("modern-day"); close(); }}>
-            <Icon name="layers" size={15} /> New — legacy world map
+            <Icon name="layers" size={15} /> New — Modern Day
+          </button>
+          <button style={menuItem} onClick={() => { onNew("fault-lines"); close(); }}>
+            <Icon name="layers" size={15} /> New — Fault Lines (2014)
           </button>
           <button style={menuItem} onClick={() => { onNew("blank"); close(); }}>
             <Icon name="draw" size={15} /> New — blank map
@@ -107,6 +115,12 @@ const DocumentsMenu = ({ currentId, author, onAuthorChange, onNew, onSave, onExp
           </button>
           <button style={menuItem} onClick={() => { onExport(); close(); }}>
             <Icon name="copy" size={15} /> Export JSON
+          </button>
+          <button type="button" style={menuItem} onClick={() => { close(); onCompact(); }}>
+            <Icon name="copy" size={15} /> Export compact copy
+          </button>
+          <button type="button" style={menuItem} onClick={() => { close(); file.current?.click(); }}>
+            <Icon name="file" size={15} /> Open compact copy
           </button>
           <button style={menuItem} onClick={() => { onExportGame(); close(); }}>
             <Icon name="feature" size={15} /> Export for game

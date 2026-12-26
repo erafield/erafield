@@ -15,6 +15,7 @@ import {
 import { warmsWholeMapArchives } from "./deviceProfile.js";
 import { logDebugEvent } from "./debugLog.js";
 import { isBrowserOnline } from "./networkStatus.js";
+import { remoteMapsAvailable } from "./privateBuild.js";
 
 export const STARTUP_TIME_BUDGET_MS = 30_000;
 const INITIAL_VIEWPORT = {
@@ -139,7 +140,7 @@ const STARTUP_TASKS = [
       if (world?.background?.kind) return undefined;
       // No network at all: the map draws its bundled relief (World.jsx), and
       // every one of these requests would only fail.
-      if (!isBrowserOnline()) return undefined;
+      if (!remoteMapsAvailable(isBrowserOnline())) return undefined;
       return warmRemoteResources(
         [
           ...buildGlobalTextureUrls(esriTileTemplate(selectedBasemapId()), 2),

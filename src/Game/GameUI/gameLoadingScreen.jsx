@@ -1,14 +1,21 @@
-import React, { useEffect, useRef, useState } from "react";
+import { GAME_LOADING_LOGO_URL } from "../../runtime/erafieldVersion.js";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWorldState } from "../Map/useWorldState.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT } from "../../runtime/mobileUi.js";
 import {
   GAME_OPENING_EVENT,
+  OPENING_PRESENTATION_EVENT,
+  openingPresentation,
+  openingCanUseReadiness,
+  finishOpeningPresentation,
   MAP_IDLE_EVENT,
   MAP_POLITIES_READY_EVENT,
   openingGameId,
   politiesReady,
   politiesSettled,
 } from "../../runtime/mapReadiness.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasCampaignLoading from "./AtlasCampaignLoading.jsx";
 import { useGameEntered } from "../../runtime/gameEntry.js";
 
 // The screen a game opens under: the logo turning over a dark ground until the
@@ -38,7 +45,14 @@ export const LOADING_CEILING_MS = 60000;
 export const useGameLoading = () => {
   const entered = useGameEntered();
   const { worldKnown } = useWorldState({ wait: !entered });
-  const [phase, setPhase] = useState(() => (worldKnown && politiesSettled() ? "done" : "world"));
+  const [phase, setPhase] = useState(() => (worldKnown && openingCanUseReadiness() && politiesSettled() ? "done" : "world"));
+  const [completedOpening, setCompletedOpening] = useState(() => phase === "done" ? openingPresentation() : null);
+  // Retire only the exact completed opening, AFTER React has removed the
+  // cover. Clearing the global receipt before that commit can paint a
+  // metadata-free frame while the previous phase is still on screen.
+  useLayoutEffect(() => {
+    if (entered && phase === "done" && completedOpening) finishOpeningPresentation(completedOpening);
+  }, [entered, phase, completedOpening]);
   // Which game is being opened: the open game's screen is still up while the
   // library opens another, and the music asks (GameUI/main.jsx reopening).
   const [opening, setOpening] = useState(openingGameId);
@@ -55,24 +69,27 @@ export const useGameLoading = () => {
     const finish = () => {
       if (settled) return;
       settled = true;
+      setCompletedOpening(openingPresentation());
       setPhase("done");
     };
     const check = () => {
-      if (settled || !knownRef.current) return;
+      if (settled || !knownRef.current || !openingCanUseReadiness()) return;
       if (politiesSettled()) finish();
       else if (politiesReady()) setPhase((current) => (current === "done" ? current : "settling"));
+      else if (PRIVATE_BUILD) setPhase((current) => current === "world" ? "polities" : current);
     };
     // The status line moves on its own after a moment; the world read is quick.
     // Armed on every opening, so a redraw (the globe switched) gets its own
     // ceiling rather than whatever was left of the first one's.
     const arm = () => {
-      later(() => setPhase((current) => (current === "world" ? "polities" : current)), 1200);
+      if (!PRIVATE_BUILD) later(() => setPhase((current) => (current === "world" ? "polities" : current)), 1200);
       later(finish, LOADING_CEILING_MS);
     };
     const reopen = (event) => {
       setOpening(String(event?.detail?.gameId ?? openingGameId()));
       settled = false;
       timers.splice(0).forEach(clearTimeout);
+      setCompletedOpening(null);
       setPhase("world");
       arm();
       later(check, 0);
@@ -80,6 +97,7 @@ export const useGameLoading = () => {
     window.addEventListener(MAP_POLITIES_READY_EVENT, check);
     window.addEventListener(MAP_IDLE_EVENT, check);
     window.addEventListener(GAME_OPENING_EVENT, reopen);
+    window.addEventListener(OPENING_PRESENTATION_EVENT, check);
     arm();
     // Deferred so signals that already fired are handled like live ones.
     later(check, 0);
@@ -87,6 +105,7 @@ export const useGameLoading = () => {
       window.removeEventListener(MAP_POLITIES_READY_EVENT, check);
       window.removeEventListener(MAP_IDLE_EVENT, check);
       window.removeEventListener(GAME_OPENING_EVENT, reopen);
+      window.removeEventListener(OPENING_PRESENTATION_EVENT, check);
       timers.forEach(clearTimeout);
     };
   }, [entered]);
@@ -96,8 +115,13 @@ export const useGameLoading = () => {
   useEffect(() => {
     if (!entered || !worldKnown || phase === "done") return undefined;
     const timer = setTimeout(() => {
-      if (politiesSettled()) setPhase("done");
+      if (!openingCanUseReadiness()) return;
+      if (politiesSettled()) {
+        setCompletedOpening(openingPresentation());
+        setPhase("done");
+      }
       else if (politiesReady()) setPhase((current) => (current === "done" ? current : "settling"));
+      else if (PRIVATE_BUILD) setPhase((current) => current === "world" ? "polities" : current);
     }, 0);
     return () => clearTimeout(timer);
   }, [entered, phase, worldKnown]);
@@ -117,7 +141,9 @@ const textShadow = "0 2px 14px rgba(0,0,0,0.7)";
 // The scenario's cover, full bleed, with the logo turning in the bottom corner
 // and the name and status beside it on a flat dark strip: the picture is the
 // screen, and the strip stays legible whatever the picture is.
-export const GameLoadingScreen = ({ gameName = "", scenarioName = "", countryName = "", coverUrl = "", phase = "world" }) => (
+export const GameLoadingScreen = ({ gameName = "", scenarioName = "", countryName = "", coverUrl = "", phase = "world", loadingMetadata = null, loadingScope = null, loadingOpeningKey = null }) => PRIVATE_BUILD ? (
+  <AtlasCampaignLoading metadata={loadingMetadata} scope={loadingScope} openingKey={loadingOpeningKey} phase={phase} status={PHASES[phase] ?? PHASES.world} />
+) : (
   <div
     className="oh-loading-screen"
     role="status"
@@ -161,7 +187,7 @@ export const GameLoadingScreen = ({ gameName = "", scenarioName = "", countryNam
     >
       <div style={{ minWidth: 0 }}>
         <div style={{ fontSize: "1.35rem", fontWeight: 900, letterSpacing: "0.02em", textShadow }}>
-          {gameName || scenarioName || "Open Historia"}
+          {gameName || scenarioName || "erafield"}
         </div>
         {(scenarioName || countryName) && (
           <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.85rem", marginTop: "0.3rem", textShadow }}>
@@ -171,7 +197,7 @@ export const GameLoadingScreen = ({ gameName = "", scenarioName = "", countryNam
         <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.7rem", letterSpacing: "0.1em", marginTop: "0.9rem", textShadow, textTransform: "uppercase" }}>
           {PHASES[phase] ?? PHASES.world}        </div>
       </div>
-      <img className="oh-loading-logo" src="/logo.png" alt="" style={{ flexShrink: 0, height: "4rem", width: "4rem" }} />
+      <img className="oh-loading-logo" src={GAME_LOADING_LOGO_URL} alt="" style={{ flexShrink: 0, height: "4rem", width: "4rem" }} />
     </div>
   </div>
 );

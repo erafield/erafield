@@ -27,15 +27,22 @@
 .oh-notification-controls button:last-child { margin-inline-start:auto; }
 .oh-notification-controls button:disabled { opacity:.45; cursor:default; }
 .oh-notification-list { overflow-y:auto; min-height:0; padding:.35rem .65rem .65rem; display:flex; flex-direction:column; gap:.45rem; overscroll-behavior:contain; }
-.oh-notification-row { flex-shrink:0; width:100%; display:grid; gap:.35rem; text-align:start; padding:.7rem .75rem; border:1px solid transparent; background:var(--oh-ui-overlay-card,rgba(255,255,255,.05)); border-radius:9px; color:var(--oh-ui-text,#fff); cursor:pointer; font:inherit; overflow-wrap:anywhere; }
-.oh-notification-row:not(:disabled):hover { background:var(--oh-ui-hover,rgba(255,255,255,.09)); }
-.oh-notification-row:disabled { cursor:default; }
-.oh-notification-row-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.35rem; font-size:.86rem; }
-.oh-notification-preview { font-size:.82rem; line-height:1.5; color:var(--oh-ui-muted,rgba(255,255,255,.72)); }
+
+
+
+
+
 .oh-notification-empty { padding:1rem; min-height:5rem; display:grid; justify-items:center; align-content:center; gap:.45rem; color:var(--oh-ui-muted,rgba(255,255,255,.65)); font-size:.83rem; }
-.oh-notification-toast { background:var(--oh-ui-overlay-strong,rgba(24,24,27,.95)) !important; border-color:var(--oh-ui-line,rgba(255,255,255,.12)) !important; color:var(--oh-ui-text,#fff) !important; }
-.oh-notification-toast > div:last-child { color:var(--oh-ui-muted,rgba(255,255,255,.72)) !important; }
+
+
 .oh-notification-center button:focus-visible,.oh-notification-dock:focus-visible { outline:2px solid var(--oh-ui-focus,#91c9e7); outline-offset:2px; }
 @media(max-width:700px) { .oh-notification-center { width:calc(100vw - 1rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)); } }
 @media(pointer:coarse) { .oh-notification-center button { min-height:44px; } }
 @media(max-height:420px) { .oh-notification-heading { padding:.4rem .65rem; } .oh-notification-controls { padding:.25rem .5rem; flex-wrap:nowrap; overflow:auto; } }
+
+.oh-notification-center.oh-notification-embedded{position:static;inset:auto;width:auto;max-height:none;min-height:0;flex:1;border:0;border-radius:0!important;box-shadow:none;background:transparent!important;backdrop-filter:none}
+.oh-notification-embedded .oh-notification-list{flex:1}
+[data-diplomacy-workspace-header] button svg{width:13px;height:13px}
+.ef-institution-unread{position:absolute;top:-.55rem;right:-.8rem;border-radius:999px;background:#b95637;color:#fff;min-width:1rem;height:1rem;padding:0 .2rem;display:grid;place-items:center;font-size:.62rem;font-weight:750}
+[data-ef-institutions] :is(button,input,select,textarea){border-radius:var(--ef-radius-control)!important}
+[data-ef-institutions] [data-institution-tabs] button{border-radius:0!important}

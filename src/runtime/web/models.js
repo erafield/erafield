@@ -6,6 +6,7 @@
 // The committed client copy of server/country-names.json (scripts/
 // generate-country-tables.mjs), the same table the map editor reads.
 import COUNTRY_NAME_REGISTRY from "../generated/countryNames.js";
+import { discardLegacyLedgers } from "../../../server/legacyEconomy.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import {
   fetchableHubOrigin,
@@ -20,6 +21,7 @@ import {
 } from "../../../server/hubProvenance.js";
 import { scenarioMusicField } from "../../../server/scenarioMusic.js";
 import { nameId } from "../../../server/nameId.js";
+import { needsMigration as needsOwnerMigration } from "../../../server/ownerMigration.js";
 import { scenarioLanguagesField } from "../../../server/scenarioLanguages.js";
 import {
   BUILT_IN_SCENARIO_DEFAULT_DATE,
@@ -130,6 +132,7 @@ export const resolveOwnerRef = (value, world) => {
 
 export const canonicalizeWorldCountryRefs = (world) => {
   if (!world || typeof world !== "object" || Array.isArray(world)) return world;
+  if (needsOwnerMigration(world)) return world;
   const next = { ...world };
 
   const canonicalizeClaimants = (raw) => {
@@ -349,8 +352,8 @@ export const buildFreshGameSeedFromScenario = ({ baseGame, scenarioGame }) => {
 
 export const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
   const nextWorld = { ...cloneJson(baseWorld ?? {}) };
-  // A fallback map may be reused; another scenario's opening cash may not.
-  if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
+  // Retire legacy accounts at the scenario boundary, keeping macro statistics.
+  discardLegacyLedgers(nextWorld);
   if (!Object.hasOwn(scenarioWorld ?? {}, "startingStatBaselines")) delete nextWorld.startingStatBaselines;
   for (const key of TEMPLATE_WORLD_OVERRIDE_KEYS) {
     if (!(key in (scenarioWorld ?? {}))) continue;

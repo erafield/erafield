@@ -214,6 +214,7 @@ const renameGroupKey = (groups, from, to) => {
   const own = Object.keys(groups).find((key) => samePolityName(key, from));
   const forces = Object.keys(groups).filter((key) => isRecord(groups[key]) && samePolityName(str(groups[key].owner), from));
   if (!own && forces.length === 0) return groups;
+  if (own) refuseClash(groups, own, to);
   const out = {};
   for (const [key, value] of Object.entries(groups)) {
     if (key !== own) {
@@ -242,6 +243,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   const one = (value) => mapName(value, fromKey, to);
   put("regionOwnershipOverrides", mapValues(world?.regionOwnershipOverrides, fromKey, to));
   put("regionSovereigntyOverrides", mapValues(world?.regionSovereigntyOverrides, fromKey, to));
+  put("nativeStatsUnallocatedComponents", mapRows(world?.nativeStatsUnallocatedComponents, row=>({...row,sourceOwner:one(row.sourceOwner)})));
   put("regionClaimants", mapValues(world?.regionClaimants, fromKey, to));
   put("units", mapRows(world?.units, (unit) => ({ ...unit, ownerCode: one(unit.ownerCode) })));
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
@@ -258,7 +260,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("transports", renameInTransports(world?.transports, fromKey, to, samePolityName));
   put("relations", mapRows(world?.relations, (relation) => ({ ...relation, a: one(relation.a), b: one(relation.b) })));
   // Current payment clauses follow their actual polity. Do not rewrite
-  // historical Treasury occurrence labels, group tokens or the breach
+  // historical occurrence labels, group tokens or the breach
   // placeholder. Preserve the list ordinal used by native clause identity.
   const renamePaymentEffects=effects=>{
     if(!isRecord(effects))return effects;
@@ -279,24 +281,6 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("storylines", mapRows(world?.storylines, (storyline) => ({ ...storyline, participants: mapList(storyline.participants, fromKey, to) })));
   put("puppets", mapRows(world?.puppets, (row) => renamePuppetRow(row, fromKey, to)));
   put("projects", mapRows(world?.projects, (project) => ({ ...project, ownerCode: one(project.ownerCode) })));
-  // Preserve every receipt identity and amount. Only the canonical current
-  // party tokens follow a polity rename; historical source events stay intact.
-  if (world?.projectFinance && typeof world.projectFinance === "object") {
-    const receipts = mapRows(world.projectFinance.receipts, (receipt) => (
-      receipt?.type === "authorize"
-        ? {
-          ...receipt,
-          borrower: one(receipt.borrower),
-          lenderId: receipt.lenderKind === "polity" ? one(receipt.lenderId) : receipt.lenderId,
-        }
-        : receipt
-    ));
-    put("projectFinance", {
-      ...world.projectFinance,
-      ...(receipts !== undefined ? { receipts } : {}),
-    });
-  }
-  put("projectFinanceDebt", mapRows(world?.projectFinanceDebt, (row) => ({ ...row, owner: one(row.owner) })));
   // The fortified lines it holds (runtime/warGeography.js): a wall keeps its owner.
   put("fortifications", mapRows(world?.fortifications, (line) => ({ ...line, owner: one(line.owner) })));
   // The scenario's own unit types it may field (runtime/unitTypes.js).
@@ -305,7 +289,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("warWeariness", mapRows(world?.warWeariness, (row) => ({ ...row, country: one(row.country) })));
   put("warResources", mapRows(world?.warResources, (row) => ({ ...row, country: one(row.country) })));
   put("attrition", mapRows(world?.attrition, (row) => ({ ...row, country: one(row.country) })));
-  for (const field of ["countryStats", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
+  for (const field of ["countryStats", "countryStatsHistory", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
     put(field, mapKeys(world?.[field], fromKey, to));
   }
   put("politicalActors", rekeyPoliticalActors(world?.politicalActors, fromKey, to));
@@ -346,8 +330,28 @@ export const renamePolityInColors = (colors, from, to) => mapKeys(colors, from, 
 // before (an undo or Intervene applying the turn again). It stays.
 export const renamePolityInFlags = (flags, from, to) => (
   isRecord(flags) && !Object.keys(flags).some((key) => samePolityName(key, from)) ? flags : mapKeys(flags, from, to));
-export const renamePolityInGame = (game, from, to) =>
-  (isRecord(game) && samePolityName(game.country, from) ? { ...game, country: to } : game);
+export const renamePolityInGame = (game, from, to) => {
+  if (!isRecord(game)) return game;
+  const countryChanged = samePolityName(game.country, from);
+  const nextCountry = countryChanged ? to : game.country;
+  const control = game.playerControl;
+  let nextControl = control;
+  if (isRecord(control) && Array.isArray(control.formerCountries)) {
+    const mapped = control.formerCountries
+      .map((name) => mapName(name, from, to))
+      .filter((name) => name && !samePolityName(name, nextCountry));
+    const deduped = [];
+    for (const name of mapped) {
+      if (!deduped.some((existing) => samePolityName(existing, name))) deduped.push(name);
+    }
+    if (deduped.length !== control.formerCountries.length
+      || deduped.some((name, index) => name !== control.formerCountries[index])) {
+      nextControl = { ...control, formerCountries: deduped };
+    }
+  }
+  if (!countryChanged && nextControl === control) return game;
+  return { ...game, country: nextCountry, ...(nextControl !== control ? { playerControl: nextControl } : {}) };
+};
 export const renamePolityInChats = (chats, from, to) =>
   mapRows(chats, (chat) => ({
     ...chat,
@@ -364,6 +368,7 @@ export const renamePolityInChats = (chats, from, to) =>
 export const renamePolityInActions = (actions, from, to) =>
   mapRows(actions, (action) => ({
     ...action,
+    ...(action.ownerCode !== undefined ? { ownerCode: mapName(action.ownerCode, from, to) } : {}),
     participants: mapList(action.participants, from, to),
     invitees: mapList(action.invitees, from, to),
   }));

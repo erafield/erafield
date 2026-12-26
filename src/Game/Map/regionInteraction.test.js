@@ -26,11 +26,13 @@ const hit = (id, extra = {}) => ({ properties: { GID_1: id, name: id, owner: "Fr
 const marker = { layer: { id: "markers-shapes-rig" }, properties: { id: "rig", name: "Oil platform", ownerCode: "France", kind: "rig" }, geometry: { coordinates: [12, 43] } };
 const fleet = { properties: { id: "fleet" } };
 
-const runClick = async ({ region = null, unit = null, feature = null, mode = { kind: "idle" }, authored = true } = {}) => {
+const runClick = async ({ region = null, unit = null, feature = null, mode = { kind: "idle" }, authored = true, refused = false, changeBeforeReply = false } = {}) => {
   const calls = [];
+  let currentMode=mode;
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const layers = new Set(["custom-regions-fill", "regions-fill", "units-fill", "markers-shapes-rig"]);
   const deps = {
+    consumeFeaturePick,
     useCallback: (fn) => fn,
     map: {
       getLayer: (name) => layers.has(name),
@@ -50,8 +52,10 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
     toCountryName: (name) => name,
     V_NEXT_MARKER_SHAPE_LAYER_IDS: ["markers-shapes-rig"],
     diplomaticViewRef: { current: null },
-    getInteractionMode: () => mode,
-    clearInteractionMode: record("clear-mode"),
+    getInteractionMode: () => currentMode,
+    clearInteractionMode: () => {record("clear-mode")();currentMode={kind:"idle"};},
+    setInteractionMode: next => {record("set-mode")(next);currentMode=next;},
+    UNIT_NOT_SAVED:"Unit not saved",
     dismissRegionPopup: record("dismiss-region"),
     dismissUnitPopup: record("dismiss-unit"),
     dismissFeaturePopup: record("dismiss-feature"),
@@ -60,12 +64,13 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
     onRegionSelected: record("region"),
     onOceanClicked: record("ocean"),
     saveSettledStructure: async (...args) => { record("settle")(...args); },
-    placeUnitAdmin: async (...args) => { record("admin")(...args); return true; },
-    deployUnit: async (...args) => { record("deploy")(...args); return { ok: true }; },
+    placeUnitAdmin: async (...args) => {record("admin")(...args);if(changeBeforeReply)currentMode={kind:"idle"};return refused?null:{id:args[0]};},
+    deployUnit: async (...args) => {record("deploy")(...args);if(changeBeforeReply)currentMode={kind:"idle"};return refused?{ok:false,error:"Deployment refused"}:{ok:true};},
   };
   const keys = Object.keys(deps);
   const handler = new Function(...keys, source.slice(start, end) + "\nreturn handleRegionClick;")(...keys.map((key) => deps[key]));
   await handler({ point: { x: 20, y: 40 }, lngLat: { lng: 12, lat: 43 } });
+  await Promise.resolve();
   return calls;
 };
 const selection = (calls) => calls.filter(([name]) => ["region", "ocean", "unit", "feature", "deploy", "settle", "admin"].includes(name));
@@ -116,4 +121,39 @@ test("N033: explicitly armed deployment and structure placement do not use terri
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], action);
   }
+});
+
+test("admin placement forwards the captured target and failure retries only the same interaction",async()=>{
+  const target={id:"fleet",context:"campaign-a",snapshot:"exact"};
+  const mode={kind:"admin-place",unitId:"fleet",target};
+  const calls=await runClick({mode,refused:true});
+  assert.deepEqual(calls.find(([name])=>name==="admin"),["admin","fleet",12,43,target]);
+  assert.deepEqual(calls.find(([name])=>name==="set-mode"),["set-mode",{...mode,error:"Unit not saved"}]);
+  const switched=await runClick({mode,refused:true,changeBeforeReply:true});
+  assert.equal(switched.some(([name])=>name==="set-mode"),false);
+  const saved=await runClick({mode});
+  assert.deepEqual(saved.find(([name])=>name==="set-mode"),["set-mode",{kind:"idle",adminPlacementReceipt:{unitId:"fleet",target}}]);
+  const oldSaved=await runClick({mode,changeBeforeReply:true});
+  assert.equal(oldSaved.some(([name])=>name==="set-mode"),false);
+});
+test("failed deployment cannot re-arm after the interaction generation changes",async()=>{
+  const mode={kind:"deploy",params:{type:"naval"}};
+  const retry=await runClick({mode,refused:true});
+  assert.deepEqual(retry.find(([name])=>name==="set-mode"),["set-mode",{...mode,error:"Deployment refused"}]);
+  const switched=await runClick({mode,refused:true,changeBeforeReply:true});
+  assert.equal(switched.some(([name])=>name==="set-mode"),false);
+});
+
+import {armFeaturePick,consumeFeaturePick} from "./featurePick.js";
+test("World Tools picks a structure before opening cards or selecting its host",async()=>{
+  let hit;
+  const off=armFeaturePick(value=>{hit=value;});
+  try{
+    const feature={layer:{id:"markers-shapes-rig"},properties:{id:"m1",name:"Port"},geometry:{coordinates:[12,43]}};
+    const calls=await runClick({feature});
+    assert.equal(hit.feature.id,"m1");
+    assert.equal(hit.lngLat.lat,43);
+    assert.deepEqual(selection(calls),[]);
+    assert.equal(selection(await runClick({feature}))[0][0],"feature");
+  }finally{off();}
 });

@@ -29,6 +29,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
+import { CartographyContext } from "./useCartography.js";
 import { useDiplomaticView } from "./useDiplomaticView.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { TROOP_STATES } from "../../runtime/fronts/constants.js";
@@ -194,8 +195,8 @@ const makePicture = (view, onto = null) => {
   }
   const [west, north] = toLngLat(0, frame.rows);
   const [east, south] = toLngLat(frame.cols, 0);
-  let rowOf = null;
-  if (frame.flat === true) {
+  let rowOf = onto?.target?.rowOf ?? null;
+  if (frame.flat === true && !rowOf) {
     rowOf = new Float32Array(canvas.height);
     const top = latToY(north);
     const bottom = latToY(south);
@@ -203,6 +204,7 @@ const makePicture = (view, onto = null) => {
       rowOf[y] = toCell(west, yToLat(top + ((bottom - top) * (y + 0.5)) / canvas.height))[1];
     }
   }
+  const player = createPaintPlayer(view);
   return {
     canvas,
     context,
@@ -221,8 +223,8 @@ const makePicture = (view, onto = null) => {
     // whole turn off, as one that crosses the date line may be, is a picture the
     // map cannot place at all, and it says so by throwing.)
     coordinates: onto?.coordinates ?? pictureCorners(west, north, east, south),
-    player: createPaintPlayer(view),
-    palette: new Uint8Array(32 * 4),
+    player,
+    palette: new Uint8Array(Math.max(32, (player.names?.length ?? 0) + 1) * 4),
     blank: true,
     ...(onto?.maskCanvas ? { maskCanvas: onto.maskCanvas } : {}),
     // The front's field, for the border the ground's own layer draws where the
@@ -259,7 +261,7 @@ const gridOf = (frame) => {
   return { cols: frame.cols, rows: frame.rows, colLngs, rowLats };
 };
 
-const FrontLayers = () => {
+const FrontLayers = ({ midnight = false }) => {
   const { current: map } = useMap();
   const [colorMap, setColorMap] = useState({});
   // The pictures to declare, one a battlefield: [{ key, slot, canvas, coordinates }].
@@ -285,9 +287,11 @@ const FrontLayers = () => {
   // making it not be the same color as your country" (the owner, 2026-10-15). One view for the whole map
   // (useDiplomaticView.js): the fills' and this are the same computation.
   const diplomaticView = useDiplomaticView();
+  const atlasOpacity = React.useContext(CartographyContext)?.politicalOpacity;
   // ...and as strongly as the regions round it: the diplomatic map lays its colours stronger (presentationPolicy.js).
   const groundStrengthRef = useRef(politicalFillOpacityAtZoom);
-  groundStrengthRef.current = diplomaticView ? diplomaticFillOpacityAtZoom : politicalFillOpacityAtZoom;
+  groundStrengthRef.current = diplomaticView ? diplomaticFillOpacityAtZoom
+    : atlasOpacity != null ? () => atlasOpacity : politicalFillOpacityAtZoom;
   const groundStrength = useCallback((zoom) => groundStrengthRef.current(zoom), []);
   // The war room's marks on the troops: the general whose troops are lit, and
   // the troops picked out (warRoomStore.js).
@@ -304,7 +308,7 @@ const FrontLayers = () => {
     const colorOf = (name) => groups?.[name]?.color || ownerDisplayCss(resolveOwnerRgb, name, UNOWNED_COLOR);
     const rgbOf = (name) => parseColorToRgb(colorOf(name)) ?? UNOWNED_RGB;
     // The colour its ground is painted in: its own, or on the diplomatic map the view's.
-    const groundRgbOf = (name) => (diplomaticView ? parseColorToRgb(diplomaticView.colorOf(name)) ?? UNOWNED_RGB : rgbOf(name));
+    const groundRgbOf = (name) => (diplomaticView ? parseColorToRgb(diplomaticView.colorOf(name)) ?? UNOWNED_RGB : midnight && !groups?.[name]?.color ? parseColorToRgb(ownerDisplayCss(resolveOwnerRgb, name, UNOWNED_COLOR, true)) ?? UNOWNED_RGB : rgbOf(name));
     const arrows = new Map();
     const arrowColorsOf = (name) => {
       let made = arrows.get(name);
@@ -319,7 +323,7 @@ const FrontLayers = () => {
       return made;
     };
     return { colorOf, rgbOf, groundRgbOf, arrowColorsOf };
-  }, [colorMap, polityOverrides, groups, diplomaticView]);
+  }, [colorMap, polityOverrides, groups, diplomaticView, midnight]);
 
   // Everything the playing needs, kept out of React state so a frame costs
   // pixels and two setData calls and nothing else.
@@ -530,7 +534,12 @@ const FrontLayers = () => {
 
     // A picture's colours: four bytes for each state it can be painted in.
     const dress = (entry) => {
-      const { palette, player } = entry.picture;
+      const { player } = entry.picture;
+      const needed = (player.names.length + 1) * 4;
+      if (entry.picture.palette.length < needed) {
+        entry.picture.palette = new Uint8Array(needed);
+      }
+      const { palette } = entry.picture;
       player.names.forEach((name, index) => {
         const [red, green, blue] = colorRef.current.groundRgbOf(name);
         palette.set([red, green, blue, 255], (index + 1) * 4);
@@ -538,6 +547,7 @@ const FrontLayers = () => {
       entry.picture.stale = false;
     };
 
+    const pauseHandles = new Set();
     // The map reads a picture again only while it is told the picture is
     // playing. After a redraw it is told so, and told to stop once it has had
     // two frames to take the picture up, unless a playing is still going.
@@ -553,9 +563,15 @@ const FrontLayers = () => {
       if (!picture?.play) return false;
       picture.play();
       if (!playing) {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          if (!rafRef.current) source(frontPaintSourceId(entry.slot))?.pause?.();
-        }));
+        const first = requestAnimationFrame(() => {
+          pauseHandles.delete(first);
+          const second = requestAnimationFrame(() => {
+            pauseHandles.delete(second);
+            if (!rafRef.current) source(frontPaintSourceId(entry.slot))?.pause?.();
+          });
+          pauseHandles.add(second);
+        });
+        pauseHandles.add(first);
       }
       mapInstance?.triggerRepaint?.();
       return true;
@@ -674,6 +690,8 @@ const FrontLayers = () => {
     const stop = () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (retryHandle) cancelAnimationFrame(retryHandle);
+      for (const handle of pauseHandles) cancelAnimationFrame(handle);
+      pauseHandles.clear();
       rafRef.current = 0;
       retryHandle = 0;
     };
@@ -1045,7 +1063,7 @@ const FrontLayers = () => {
             }}
             paint={{
               // (Drawn by the ground's own layer, or by the one that puts the bare map back, where either works.)
-              "raster-opacity": seenThrough || !groundFailed ? 0 : PAINT_OPACITY,
+              "raster-opacity": seenThrough || !groundFailed ? 0 : atlasOpacity ?? PAINT_OPACITY,
               "raster-resampling": "linear",
               "raster-fade-duration": 0,
             }}

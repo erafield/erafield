@@ -227,8 +227,36 @@ export const playerFocusShortfall = (events, { focus, isPlayerEvent: playersEven
 // is carried over as overdue, and the next skip is told to answer it by id.
 export const actionNeedsEvent = (action) => asText(action?.kind) !== "chat" && !action?.unitRevert;
 
+// A government label without a government operation cannot undo a separately
+// admitted player outcome. Recheck the retained event after sorting/curation.
+// Authority identifies the acting polity. Only original, exact order IDs count.
+const independentOrderIds = (event) => {
+  const proof = event?.orderClaimEvidence;
+  const agency = event?.agency;
+  const ids = asArray(event?.impacts?.actionIds);
+  const ops = asArray(event?.impacts?.politicalActorOps);
+  if (!proof?.polityKey || agency?.authority !== "player-order" ||
+      agency.sovereignPolity !== proof.polityKey || agency.principal !== proof.polityKey ||
+      !agency.authorityRef || !ids.includes(agency.authorityRef) || !asArray(proof.actionIds).includes(agency.authorityRef) ||
+      !ops.length || ops.some(op=>op?.op!=="set-strategy" || op.polityKey!==proof.polityKey) ||
+      event.scriptedBeat) return new Set();
+  return new Set(proof.actionIds);
+};
+
 export const settleOrders = (actions, events, { round } = {}) => {
-  const answered = new Set(asArray(events).flatMap((event) => asArray(event?.impacts?.actionIds)).map(asText).filter(Boolean));
+  // A citation still proves which order the event was about; it does not
+  // prove that a refused political consequence happened. Keep such orders
+  // queued.
+  const cited = asArray(events);
+  const answered = new Set(), independent = new Map(), blocked = new Set();
+  for (const event of cited) {
+    const eligible = event?.politicalOutcomeIncomplete === true ? independentOrderIds(event) : null;
+    for (const id of asArray(event?.impacts?.actionIds).map(asText).filter(Boolean)) {
+      if (!eligible) answered.add(id);
+      else if (eligible.has(id)) independent.set(id,event.orderClaimEvidence.polityKey);
+      else blocked.add(id);
+    }
+  }
   // The round an order was carried out in, so the advisor can tell an order it
   // just gave from one it gave months ago (repeatedOrder below).
   const stamp = Number.isInteger(round) ? { resolvedRound: round } : {};
@@ -238,7 +266,10 @@ export const settleOrders = (actions, events, { round } = {}) => {
       const { overdue: _overdue, ...rest } = action;
       return { ...rest, status: "resolved", ...stamp };
     }
-    if (answered.has(asText(action.id))) {
+    const id = asText(action.id);
+    const separate = independent.has(id) && !blocked.has(id) &&
+      (!action.ownerCode || action.ownerCode === independent.get(id));
+    if (answered.has(id) || separate) {
       const { overdue: _overdue, ...rest } = action;
       return { ...rest, status: "resolved", ...stamp };
     }

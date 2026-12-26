@@ -33,11 +33,11 @@
 // same stat-sheet write the Stats pane's Refresh uses (persistStatSheet).
 
 import { countryStatsTrackingMonthsElapsed, guardCountryStatContinuity, isCompleteCountryStatSheet, mergeCountryStatPatch } from "../../runtime/countryStats.js";
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { diffGameDays, isGameDate } from "../../runtime/gameDates.js";
 import { STATS_CORE_DOCTRINE } from "../../runtime/statsDoctrine.js";
-import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { describeCustomStatsAssessment, describeCustomMetricEvidence } from "./customStatsAssessment.js";
 import { readStatMetricEvidence } from "../../runtime/statAssessmentReceipts.js";
+import { decodeMetricEvidenceTransport } from "./statAssessmentTransport.js";
 import { validateGameplayPayload } from "./gameplaySchemas.js";
 
 // How often, in game months. 0 is Off. The old cadence's choices, so its
@@ -55,6 +55,8 @@ export const STATS_REFRESH_KEYS = Object.freeze({
   months: "ai_stats_refresh_months",
   // { [campaign]: the game date of the last run that asked }: the bound.
   lastRun: "ai_stats_refresh_last_date",
+  // Separate device-side retry bookkeeping, never authority over world state.
+  territoryAttempt: "ai_stats_territory_attempt",
 });
 const LAST_RUN_CAMPAIGNS_KEPT = 40;
 
@@ -127,6 +129,52 @@ export const rememberStatsRefreshDate = (storage, campaign, date) => {
   runs[key] = value;
   const kept = Object.entries(runs).slice(-LAST_RUN_CAMPAIGNS_KEPT);
   return write(storage, STATS_REFRESH_KEYS.lastRun, JSON.stringify(Object.fromEntries(kept)));
+};
+
+// Required native territorial accounting is not a periodic general sheet
+// reassessment. Keep its attempts separately, with bounded retries and
+// rotation across unresolved work. A restored/undone turn may try again.
+const TERRITORIAL_RETRY_DAYS=7;
+const territoryAttempts=storage=>{
+  try{
+    const parsed=JSON.parse(read(storage,STATS_REFRESH_KEYS.territoryAttempt)||"{}");
+    return isRecord(parsed)?parsed:{};
+  }catch{return {};}
+};
+export const readTerritorialRefreshAttempt=(storage,campaign)=>{
+  const prior=territoryAttempts(storage)[clean(campaign)];
+  if(!isRecord(prior)||!isGameDate(prior.date)||!Number.isSafeInteger(prior.round)||prior.round<0
+    ||(prior.kind!=="pending"&&prior.kind!=="stock"))return null;
+  return {date:prior.date,round:prior.round,kind:prior.kind,
+    pendingCountry:clean(prior.pendingCountry),stockKey:clean(prior.stockKey)};
+};
+export const territorialRefreshRunDue=({date,round,previous}={})=>{
+  if(!isGameDate(date)||!Number.isSafeInteger(round)||round<0)return false;
+  if(!previous)return true;
+  const elapsed=diffGameDays(previous.date,date);
+  return elapsed!==null&&(elapsed<0||round<previous.round||
+    (round>previous.round&&elapsed>=TERRITORIAL_RETRY_DAYS));
+};
+export const rotateTerritorialCandidates=(values,last)=>{
+  const ordered=[...new Set(list(values))],index=ordered.indexOf(last);
+  return index<0?ordered:[...ordered.slice(index+1),...ordered.slice(0,index+1)];
+};
+export const chooseTerritorialRefresh=({pending=null,stock=null,previous}={})=>{
+  if(pending&&(!stock||previous?.kind!=="pending"))
+    return {pendingValuationBasis:pending,stockAllocationBasis:null};
+  return {pendingValuationBasis:null,stockAllocationBasis:stock};
+};
+export const rememberTerritorialRefreshAttempt=(storage,campaign,{date,round,pendingValuationBasis,stockAllocationBasis}={})=>{
+  const key=clean(campaign),prior=readTerritorialRefreshAttempt(storage,campaign);
+  if(!key||!isGameDate(date)||!Number.isSafeInteger(round)||round<0
+    ||Boolean(pendingValuationBasis)===Boolean(stockAllocationBasis))return false;
+  const attempts=territoryAttempts(storage);
+  delete attempts[key];
+  attempts[key]={date,round,kind:pendingValuationBasis?"pending":"stock",
+    pendingCountry:clean(pendingValuationBasis?.country??prior?.pendingCountry),
+    stockKey:clean(stockAllocationBasis?.stockKey??prior?.stockKey)};
+  return write(storage,STATS_REFRESH_KEYS.territoryAttempt,JSON.stringify(Object.fromEntries(
+    Object.entries(attempts).slice(-LAST_RUN_CAMPAIGNS_KEPT))));
 };
 
 // --- The schedule ----------------------------------------------------------
@@ -238,19 +286,20 @@ export const describeStatsRefreshEvidence = (events, options = {}) => selectStat
 //              their keys
 // Returns { systemPrompt, userMessage, asked }: `asked` the countries' names as
 // the answer must write them.
-export const statsRefreshRequest = ({ date = "", rules = "", countries = [], sheet = null, indices = "", indexKeys = [], fiscalWorld = null, fiscalGame = null, shared = false } = {}) => {
+export const statsRefreshRequest = ({ date = "", rules = "", countries = [], sheet = null, indices = "", indexKeys = [], shared = false, stockAllocationBasis = null, pendingValuationBasis = null } = {}) => {
   // A custom scenario may display ONLY native-bound readings. Its absence of
   // independently AI-authored keys does not turn it into a standard sheet.
   const custom = isRecord(sheet);
   const asked = list(countries).map((entry) => ({ ...entry, name: clean(entry?.name) })).filter((entry) => entry.name);
   const scoped = custom && asked.length > 0 && asked.every(entry => entry.assessment);
-  const example = scoped ? JSON.stringify({ updates: [{ country: "a country's name exactly as given" }] }) : custom
+  const territoryOnly=asked.length===0&&!shared&&Boolean(stockAllocationBasis||pendingValuationBasis);
+  const example = territoryOnly ? JSON.stringify({updates:[]}) : scoped ? JSON.stringify({ updates: [{ country: "a country's name exactly as given" }] }) : custom
     ? list(sheet.keys).length
       ? `{"updates":[{"country":"a country's name exactly as given","customStats":{"${clean(list(sheet.keys)[0])}":0},"backend":{"population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40}}]}`
       : `{"updates":[{"country":"a country's name exactly as given","backend":{"population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40}}]}`
     : `{"updates":[{"country":"a country's name exactly as given","stability":48,"indices":${JSON.stringify(Object.fromEntries(list(indexKeys).map((key) => [clean(key), 62]).filter(([key]) => key)))}}]}`;
   const systemPrompt = [
-    "You keep the stat sheets of several countries in a running alternate-history campaign up to date, all in one answer.",
+    territoryOnly?"Native territorial accounting only. Return updates: [] and only the authorized territorial sidecar if defensible. No other country readings.":"You keep the stat sheets of several countries in a running alternate-history campaign up to date, all in one answer.",
     "Each country's current sheet is campaign canon. Move it only as far as the developments listed since its last assessment warrant, over the time that has passed. With nothing to go on, a figure stays as it is.",
     "Respect the campaign date and the campaign's own events: what happened in real history after the campaign began is not canon.",
     "A development already reflected in a sheet is not applied again.",
@@ -273,6 +322,12 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
     scoped ? "Include each assessed country, including an empty country update if no figure changed. Complete required missing readings. Write each country's name exactly as it is given." : custom ? "Include a country only when one of its figures changed, and only the figures that changed. Write each country's name exactly as it is given." : "Include each assessed country, even if its figures need no change (a country-only update). Write each country's name exactly as it is given.",
     ...(scoped ? ["The illustrative empty update is valid ONLY for a country with no required missing fields and no changed figures. Use customStats, backend and optional nativeReadings objects only for the fields each country actually authorizes."] : []),
     ...(!shared && !scoped ? ["Optional metricEvidence per country: list metric (canonical path, e.g. economy.inflation or customStats.cohesion) and events (array of numbered development lines, e.g. [1]). Cite only changed established numeric readings for that country. Omit unsupported citations, missing baselines and derived readings."] : []),
+    ...(!shared&&stockAllocationBasis?[
+      "OPTIONAL NATIVE STOCK ALLOCATION: if the separate held stock below can be divided defensibly, also return top-level stockAllocation: {stockKey, parts:[{regionId,population,gdpPerCapita,source}]}. These are estimates of that existing held stock, not current national totals or new growth. Use every listed stable region ID exactly once, integer population and positive GDP per capita with at most two decimals. The populations and population times GDP per capita must sum to the original stock exactly. Explain the regional estimate briefly in source; do not invent citations. Use the original per-capita value if equal productivity is justified; omit stockAllocation if evidence or exact arithmetic is insufficient. Never change the ordinary updates to incorporate this allocation."
+    ]:[]),
+    ...(!shared&&pendingValuationBasis?[
+      "OPTIONAL NATIVE NEW TERRITORIAL READINGS: return top-level pendingValuation: {country,parts:[{regionId,group,population,gdpPerCapita,source}]} only for the listed genuinely unvalued regions. Use each listed stable ID exactly once, integer population, positive GDP per capita in constant 2026 USD with at most two decimals, group core or overseas/dependent, and a short estimate rationale. An explicitly uninhabited region uses population 0 and GDP per capita 1 as the native empty-row convention. Omit the sidecar if insufficient evidence. Do not change national totals, existing components or ordinary updates to incorporate these estimates."
+    ]:[]),
     "Return exactly one JSON object and nothing else:",
     example,
   ].join("\n\n");
@@ -283,12 +338,22 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
       `=== ${entry.name} ===`,
       `Last assessed: ${clean(entry.since) || "at the start of the campaign"}.`,
       `CURRENT SHEET: ${JSON.stringify(entry.values ?? {})}`,
+      entry.pendingTerritoryCount>0?"Native GDP/population cover assessed territory only ("+entry.pendingTerritoryCount+" unvalued regions). Do not change absolute GDP/population totals.":"",
       custom ? `HIDDEN BACKEND: ${isRecord(entry.backend) ? JSON.stringify(entry.backend) : "none yet"}` : "",
       entry.assessment ? describeCustomStatsAssessment(entry.assessment) : "",
       !shared && entry.assessment ? describeCustomMetricEvidence(entry.assessment) : "",
-      fiscalGame?.gameDate === date ? treasuryFiscalContext(fiscalWorld, fiscalGame, { target: entry.name, shared }) : "",
       `DEVELOPMENTS SINCE:\n${clean(entry.evidence) ? entry.evidence : "None recorded."}`,
     ].filter(Boolean).join("\n")),
+    !shared&&stockAllocationBasis?[
+      "HELD STOCK (optional allocation only; amounts at the hold date, not national totals):",
+      JSON.stringify({stockKey:stockAllocationBasis.stockKey,sourceOwner:stockAllocationBasis.stock.sourceOwner,
+        heldAt:stockAllocationBasis.stock.heldAt,component:stockAllocationBasis.stock.component,regions:stockAllocationBasis.regions})
+    ].join("\n"):"",
+    !shared&&pendingValuationBasis?[
+      "GENUINELY UNVALUED LEGAL REGIONS (optional new local readings only):",
+      JSON.stringify({country:pendingValuationBasis.country,regions:pendingValuationBasis.regions,
+        establishedExamples:list(pendingValuationBasis.owners?.[0]?.components).slice(0,8)})
+    ].join("\n"):"",
   ].filter(Boolean).join("\n\n");
   return { systemPrompt, userMessage, asked: asked.map((entry) => entry.name) };
 };
@@ -298,6 +363,14 @@ export const statsRefreshRequest = ({ date = "", rules = "", countries = [], she
 // The answer's updates, each on a country that was asked of under the name it
 // was asked by (the same name, whatever its case and spacing: never a guess
 // at a near one), once each. [{ name, update }].
+// An optional stock sidecar is independent of every normal country update.
+// The native accounting contract, not this transport, admits its values.
+export const readStatsRefreshStockAllocation = (payload,basis) => basis&&isRecord(payload)&&isRecord(payload.stockAllocation)
+  ?payload.stockAllocation:null;
+
+export const readStatsRefreshPendingValuation = (payload,basis) => basis&&isRecord(payload)&&isRecord(payload.pendingValuation)
+  ?payload.pendingValuation:null;
+
 export const readStatsRefreshUpdates = (payload, asked = []) => {
   const names = new Map(list(asked).map(clean).filter(Boolean).map((name) => [fold(name), name]));
   const updates = isRecord(payload) ? list(payload.updates) : list(payload);
@@ -376,6 +449,10 @@ export const readStandardStatsRefresh = (update, previous, indexRows, { evidence
   if (Object.hasOwn(update, "metricEvidence") && !allowMetricEvidence) return fail("Metric evidence is not authorized for this assessment.");
   const candidate = statsRefreshPatch(numericUpdate, indexRows, { allowMetadata, nativeCapital: Boolean(previous.capitalMap?.current) });
   if (!candidate) return fail("Invalid or unauthorized standard assessment fields.");
+  if(previous.continuity?.territorialPendingRegionIds?.length&&(
+    (candidate.population?.total!==undefined&&candidate.population.total!==previous.population?.total)
+    ||(candidate.economy?.gdp!==undefined&&candidate.economy.gdp!==previous.economy?.gdp)))
+    return fail("Whole-country GDP or population cannot be reassessed while territorial coverage is incomplete.");
   // Establishing an absent aggregate needs the baseline/calibration route.
   // A nonterritorial sheet may intentionally have neither GDP nor population.
   if ((candidate.population?.total !== undefined && !(previous.population?.total > 0))
@@ -406,7 +483,7 @@ export const readStandardStatsRefresh = (update, previous, indexRows, { evidence
   // accepted through the remaining fields. The original sheet stands.
   if (guarded.restored.length) return fail("Unsupported discontinuity in standard assessment.");
   if (!isCompleteCountryStatSheet(sheet)) return fail("The assessment would invalidate the standard baseline.");
-  const citations = readStatMetricEvidence(metricEvidence, patch, previous, evidence);
+  const citations = readStatMetricEvidence(decodeMetricEvidenceTransport(metricEvidence), patch, previous, evidence);
   if (citations.error) return fail(citations.error);
   return { error: "", patch, sheet, ...(citations.metricEvidence === undefined ? {} : { metricEvidence: citations.metricEvidence }) };
 };

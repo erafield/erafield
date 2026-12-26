@@ -8,6 +8,7 @@
 //   { kind: "image", url, extent }      a picture laid on an extent of EPSG:3857
 //                                       (the map's own picture, the reference image)
 //   { kind: "tiles", template, maxZoom } a basemap of XYZ tiles ({z}, {x}, {y})
+//   { kind: "tiles", loadTile, maxZoom } the editor's colorized local DEM tiles
 // A drawn (vector) basemap has none and is not offered. What goes wrong is
 // thrown as an Error with a `code` the inspector words: "unreadable" (it did not
 // load), "closed" (its server keeps its colours from the page), "outside" (the
@@ -68,7 +69,7 @@ const readImage = async ({ url, extent: imageExtent }, extent) => {
   return { rgba: pixelsOf(canvas), width: canvas.width, height: canvas.height, extent: box };
 };
 
-const readTiles = async ({ template, maxZoom = 19 }, extent) => {
+const readTiles = async ({ template, loadTile, maxZoom = 19 }, extent) => {
   const tileSpan = (z) => (2 * HALF_WORLD) / 2 ** z;
   let z = Math.min(maxZoom, 22);
   const range = (zoom) => {
@@ -96,8 +97,13 @@ const readTiles = async ({ template, maxZoom = 19 }, extent) => {
   const jobs = [];
   for (let x = r.x0; x <= r.x1; x += 1) {
     for (let y = r.y0; y <= r.y1; y += 1) {
-      const url = template.replace("{z}", z).replace("{x}", x).replace("{y}", y);
-      jobs.push(loadImage(url).then((image) => context.drawImage(image, (x - r.x0) * 256, (y - r.y0) * 256, 256, 256), () => null));
+      const image = loadTile
+        ? loadTile(z, x, y)
+        : loadImage(template.replace("{z}", z).replace("{x}", x).replace("{y}", y));
+      jobs.push(image.then(tile => context.drawImage(tile, (x - r.x0) * 256, (y - r.y0) * 256, 256, 256), () => {
+        // Never fit geometry to gaps in a partially decoded relief mosaic.
+        if (loadTile) throw failure("unreadable");
+      }));
     }
   }
   await Promise.all(jobs);

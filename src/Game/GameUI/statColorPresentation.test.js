@@ -15,7 +15,7 @@ test("optional bands persist without changing source identity and reject malform
  for(const colorBands of [null,{...rule,thresholds:[1,1]},{...rule,thresholds:[1,0]},{...rule,thresholds:["0",1]},{...rule,colors:["red",...colors.slice(1)]},{...rule,extra:true}]){
   assert.throws(()=>assertCustomStatsAsset(def({...stat,colorBands})),/colour bands/);
  }
- assert.throws(()=>assertCustomStatsAsset(def({...stat,nativeMetric:"treasuryCash"})),/colour bands/);
+ assert.throws(()=>assertCustomStatsAsset(def({...stat,nativeMetric:"invalid"})),/binding/);
  assert.throws(()=>assertCustomStatsAsset(def({key:"intelligenceService",label:"Intelligence",kind:"index",colorBands:rule})),/colour bands/);
 });
 test("native inflation bands use actual stored rate and exact threshold boundaries",()=>{

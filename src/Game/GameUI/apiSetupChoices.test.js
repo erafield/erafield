@@ -51,7 +51,7 @@ if (!hadWindow) {
 
 // One bundle for the prompt and the engine, so both read and write the same
 // Connections and Fallback list.
-const loaded = (() => {
+const loadSetup = (privateBuild = false) => {
   const { outputFiles } = buildSync({
     stdin: {
       contents: [
@@ -68,14 +68,15 @@ const loaded = (() => {
     write: false,
     loader: { ".js": "jsx", ".jsx": "jsx" },
     jsx: "automatic",
-    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test" }) },
+    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test", VITE_ERAFIELD_PRIVATE_DESKTOP: privateBuild ? "1" : "0" }) },
     external: ["react", "react-dom"],
     logLevel: "error",
   });
   const module = { exports: {} };
   new Function("require", "module", "exports", outputFiles[0].text)(require, module, module.exports);
   return module.exports;
-})();
+};
+const loaded=loadSetup();
 const { ApiSetupPrompt, SETUP_CHOICES, saveSetupChoice } = loaded;
 
 const render = (props = {}) => renderToStaticMarkup(h(ApiSetupPrompt, { onConfigure: () => {}, onDismiss: () => {}, ...props }));
@@ -85,6 +86,27 @@ const cards = (html) => [...html.matchAll(/<button type="button" class="oh-tap-r
 const words = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 test.beforeEach(() => { store.clear(); store.set("ai_gemini_default_chain_v3", "1"); phoneScreen = false; });
+
+test("private setup retains provider configuration without claiming network approval or increasing the request budget", () => {
+  const local=loadSetup(true);
+  const draw=props=>renderToStaticMarkup(h(local.ApiSetupPrompt,{onConfigure:()=>{},onDismiss:()=>{},...props}));
+  const home=draw({});
+  assert.match(home,/data-private-provider-notice/);
+  assert.match(words(home),/saving a connection does not authorize network access/i);
+  assert.doesNotMatch(home,/Best free option|Best quality option/);
+  for (const initialChoice of ["gemini","commandcode","custom"]) {
+    const html=draw({initialChoice});
+    assert.match(html,/data-private-provider-notice/);
+    assert.match(words(html),/Save connection/);
+    assert.doesNotMatch(html,/youtube|aistudio\.google|data-setup-link|GOAT plan|Save and play|data-setup-no-request-limit/i);
+  }
+  store.set("ai_no_request_limit","0");
+  local.saveSetupChoice("commandcode",{apiKey:"fake-private-qa-key"});
+  assert.equal(store.get("ai_no_request_limit"),"0");
+  local.saveSetupChoice("custom",{provider:"openai-compatible",endpoint:"http://localhost:11434/v1",model:"qa"});
+  assert.equal(store.get("ai_no_request_limit"),"0");
+  assert.equal(local.getResolvedFallbackList()[0].model,"qa");
+});
 
 test("the prompt opens on three cards: Gemini, Command Code, Custom", () => {
   assert.deepEqual([...SETUP_CHOICES], ["gemini", "commandcode", "custom"]);
@@ -211,6 +233,35 @@ test("a call after the Command Code setup goes to Command Code, with the key and
   assert.equal(JSON.parse(call.init.body).model, "z-ai/glm-5.3-flash");
 });
 
+test("private Command Code call uses the exact local native relay without a direct provider request", async () => {
+  const previous = window.location, realFetch = globalThis.fetch;
+  const calls = [];
+  try {
+    window.location = { origin: "http://127.0.0.1:4180", href: "http://127.0.0.1:4180/", protocol: "http:", hostname: "127.0.0.1" };
+    const local = loadSetup(true);
+    local.saveSetupChoice("commandcode", { apiKey: "fake-private-fixture-key" });
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push({url:String(url),init});
+      return new Response(JSON.stringify({choices:[{message:{content:"Synthetic relay answer."},finish_reason:"stop"}]}), {status:200,headers:{"content-type":"application/json"}});
+    };
+    const answer = await local.callAI("Synthetic system.", [{role:"user",parts:[{text:"Synthetic user."}]}], {});
+    assert.match(JSON.stringify(answer),/Synthetic relay answer/);
+    const sends=calls.filter(c=>c.url==="/api/ai/relay");
+    assert.equal(sends.length,1);
+    assert.ok(calls.every(c=>!c.url.startsWith("https://api.commandcode.ai/")));
+    const envelope=JSON.parse(sends[0].init.body);
+    assert.equal(envelope.url,"https://api.commandcode.ai/provider/v1/chat/completions");
+    assert.equal(envelope.method,"POST");
+    assert.equal(envelope.headers.Authorization,"Bearer fake-private-fixture-key");
+    assert.equal(envelope.payload.model,"z-ai/glm-5.3-flash");
+    window.location={origin:"http://localhost:3000",href:"http://localhost:3000/",protocol:"http:",hostname:"localhost"};
+    const count=calls.length;
+    await assert.rejects(()=>local.callAI("Synthetic system.", [{role:"user",parts:[{text:"Synthetic user."}]}], {}),/requires the local erafield server/);
+    assert.equal(calls.filter(c=>c.url==="/api/ai/relay").length,1);
+    assert.ok(calls.slice(count).every(c=>!c.url.startsWith("https://api.commandcode.ai/")));
+  } finally { window.location=previous;globalThis.fetch=realFetch; }
+});
+
 test("the Custom card: any provider, a local server to start with, and full settings", () => {
   const html = render({ initialChoice: "custom" });
   assert.match(html, /<select id="[^"]+-provider" data-no-translate="true"/);
@@ -327,4 +378,68 @@ test("a guest is set up by what no Agent answers, and one with an Agent alone is
   assert.match(html, /<div style="[^"]*">In this shared game your own AI answers your advisor\.<\/div><div data-setup-note=""[^>]*>Your own Agent answers only/);
   assert.equal(render({ lead }).includes("data-setup-note"), false, "no note, no line");
   assert.equal(render({ note }).includes("data-setup-note"), false, "and none without a game's lead");
+});
+
+test("Command Code FlashX leaves effort to the provider for both GM tools and plain chat", async () => {
+  const previous = window.location, original = globalThis.fetch;
+  try {
+    window.location = { origin: "http://127.0.0.1:4180", href: "http://127.0.0.1:4180/", protocol: "http:", hostname: "127.0.0.1" };
+    const local = loadSetup(true);
+    const model = "z-ai/glm-5.3-flashx", endpoint = local.COMMANDCODE_BASE_URL;
+    local.saveSetupChoice("custom", {provider:"openai-compatible", endpoint:endpoint+"/", model, apiKey:"fixture"});
+    store.set("ai_reasoning_enabled","1");
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url, "/api/ai/relay");
+      const envelope = JSON.parse(init.body);
+      calls.push(envelope);
+      const message = envelope.payload.tools
+        ? {content:null, tool_calls:[{id:"sample",type:"function",function:{name:"submit_gm_discussion",arguments:'{"answer":"ok","references":[],"draftRequest":""}'}}]}
+        : {content:"ok"};
+      return new Response(JSON.stringify({choices:[{message,finish_reason:message.tool_calls?"tool_calls":"stop"}]}),
+        {status:200,headers:{"content-type":"application/json"}});
+    };
+    const tool = {name:"submit_gm_discussion",description:"Read-only",schema:{type:"object",properties:{answer:{type:"string"}}}};
+    for (const opts of [{taskKey:"gameMaster",tool},{taskKey:"diplomacy"}]) {
+      await local.callAI("Synthetic system.",[{role:"user",parts:[{text:"What opened?"}]}],{...opts,maxTokens:128});
+    }
+    assert.equal(calls.length,2);
+    for(const {url,headers,payload} of calls) {
+      assert.equal(url, endpoint+"/chat/completions");
+      assert.match(headers["CommandCode-Session-Id"],/^[\da-f-]{36}$/);
+      assert.equal(payload.model,model);
+      assert.equal(payload.stream,true);
+      assert.equal(Object.hasOwn(payload,"reasoning_effort"),false);
+    }
+    assert.equal(calls[0].payload.tool_choice,"required");
+    assert.equal(calls[0].payload.tools[0].function.name,tool.name);
+    assert.equal(calls[1].payload.tools,undefined);
+    assert.equal(store.get("ai_reasoning_enabled"),"1");
+  } finally {window.location=previous;globalThis.fetch=original;}
+});
+
+test("automatic effort stays on for other models and hosts and respects the global toggle", async () => {
+  const original=globalThis.fetch;
+  try {
+    for(const [endpoint,model,enabled] of [
+      [loaded.COMMANDCODE_BASE_URL,"z-ai/glm-5.3-flash",true],
+      ["https://provider.example/v1","z-ai/glm-5.3-flashx",true],
+      ["https://api.commandcode.ai.example/provider/v1","z-ai/glm-5.3-flashx",true],
+      [loaded.COMMANDCODE_BASE_URL,"z-ai/glm-5.3-flashx",false],
+    ]) {
+      store.clear();store.set("ai_gemini_default_chain_v3","1");store.set("ai_reasoning_enabled",enabled?"1":"0");
+      saveSetupChoice("custom",{provider:"openai-compatible",endpoint,model,apiKey:"fixture"});
+      const calls=[];
+      globalThis.fetch=async (url,init)=>{
+        calls.push({url,body:JSON.parse(init.body)});
+        return new Response(JSON.stringify({choices:[{message:{content:"ok"},finish_reason:"stop"}]}),
+          {status:200,headers:{"content-type":"application/json"}});
+      };
+      await loaded.callAI("Synthetic system.",[{role:"user",parts:[{text:"Hello"}]}],{});
+      assert.equal(calls.length,1);
+      assert.equal(calls[0].url,endpoint+"/chat/completions");
+      assert.equal(calls[0].body.model,model);
+      assert.equal(calls[0].body.reasoning_effort,enabled?"medium":undefined);
+    }
+  } finally {globalThis.fetch=original;}
 });

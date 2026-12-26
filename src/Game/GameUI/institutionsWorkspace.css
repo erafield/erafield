@@ -1,0 +1,53 @@
+/* Institutions workspace — desktop, compact web, touch and Android.
+ * Pure presentation: governance, membership, and chats remain canonical owners.
+ */
+.oh-institutions-panel {
+  --oh-institution-accent: var(--oh-ui-accent, #8dcced);
+  --oh-institution-muted: var(--oh-ui-muted, #93aabb);
+  --oh-institution-line: var(--oh-ui-line, rgba(157,193,215,.18));
+  --oh-institution-surface: var(--oh-ui-surface, #172837);
+  background: var(--oh-ui-bg, #101c29) !important;
+  border-color: var(--oh-institution-line) !important;
+  box-shadow: 0 28px 90px rgba(0,0,0,.54), 0 0 0 1px rgba(189,219,238,.035) inset !important;
+}
+.oh-institutions-app-header {
+  background: var(--oh-ui-header, #0c1926) !important;
+  border-color: var(--oh-institution-line) !important;
+}
+.oh-institutions-panel button:focus-visible,
+.oh-institutions-panel input:focus-visible,
+.oh-institutions-launcher:focus-visible,
+.oh-diplomacy-notification button:focus-visible {
+  outline: 2px solid var(--oh-ui-accent, #8dcced);
+  outline-offset: 2px;
+}
+.oh-diplomacy-toast {
+  background: var(--oh-ui-surface, #213649) !important;
+  border-color: var(--oh-ui-line, rgba(161,198,222,.25)) !important;
+  border-left: 3px solid var(--oh-ui-accent, #8dcced) !important;
+}
+.oh-diplomacy-notification {
+  color: #ebf4fd;
+}
+.oh-diplomacy-notification-center {
+  background: var(--oh-ui-bg, #101e2d) !important;
+  border-color: var(--oh-ui-line, rgba(154,198,225,.2)) !important;
+}
+.oh-diplomacy-notification-entry {
+  transition: background .14s ease;
+}
+.oh-diplomacy-notification-entry:hover {
+  background: var(--oh-ui-hover, rgba(105,163,202,.1)) !important;
+}
+.oh-diplomacy-notification-bell {
+  border-color: var(--oh-ui-line, rgba(145,194,227,.35)) !important;
+  background: var(--oh-ui-surface, #22384b) !important;
+  box-shadow: 0 8px 24px rgba(0,0,0,.32);
+}
+@media (max-width: 650px) {
+  .oh-institutions-panel { max-width:100vw }
+}
+@media (max-width: 420px) {
+  .oh-command-dock { width: calc(100vw - 1rem - var(--oh-safe-left,0px) - var(--oh-safe-right,0px)) !important; gap: .15rem !important; justify-content: space-around !important; }
+  .oh-command-dock > button { width: min(3.1rem,calc((100vw - 2rem) / 4)) !important; height: min(3.1rem,calc((100vw - 2rem) / 4)) !important; }
+}

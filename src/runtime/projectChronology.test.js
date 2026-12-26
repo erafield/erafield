@@ -4,7 +4,6 @@ import { normalizeWorldState, applyEventImpactsToWorld, prepareProjectTurn, appl
 import { lendBoards, returnBoards } from "./seatBoards.js";
 import { sortTimelineEventsChronologically } from "./timelineOrder.js";
 import { readFileSync } from "node:fs";
-import { appendProjectFinanceCommand } from "./projectFinance.js";
 import { normalizeCountryStatSheet } from "./countryStats.js";
 const owner="Aland";
 const sheet=()=>normalizeCountryStatSheet({territorialComponents:[{geography:"Province A",group:"core",population:1000000,gdpPerCapita:10000}],economy:{gdpGrowth:2,publicDebt:0,budgetBalance:0},population:{annualGrowthRate:0},stability:50});
@@ -112,21 +111,17 @@ test("rename before and after a benefit preserves the same canonical Project tar
   assert.equal(long.applied.length,1);
  }
 });
-test("prepared chronology keeps one Treasury debit and merges fractional stat and relation carry",()=>{
+test("prepared chronology keeps project costs and merges fractional stat and relation carry",()=>{
  const base=setup({established:true,progress:100},{durationDays:30,monthlyCost:30,ongoing:true,effects:[],yields:[effect("economy.gdpGrowth",.2),effect("stability",.5),{type:"relation",country:"Borduria",change:1}]});
- base.nationalTreasury={version:1,accountingUnit:"USD_2026_CENTS",accounts:[{owner,cashAsOfDate:start,liquidCashMinor:1500,source:{kind:"scenario",id:"synthetic:chronology"},monthlyCashFlows:{revenueMinor:0,ordinaryExpenditureMinor:0}}],settlement:{version:1,receipts:[]}};
+ base.projects[0].plan.monthlyCeilingMinor=1500;
  const last="2026-01-31",original=JSON.stringify(base);
  const long=step(base,start,last);
  assert.equal(JSON.stringify(base),original);
  assert.ok(Math.abs(long.world.countryStats.Aland.economy.gdpGrowth-2.1)<1e-10);
  assert.equal(long.world.projects[0].spent,15);
  assert.deepEqual(long.world.projects[0].yieldSettlement.carry.map(x=>[x.stat,x.amount]),[["stability",.25],["relation",.5]]);
- const receipt=long.world.nationalTreasury.settlement.receipts[0];
- assert.equal(long.world.nationalTreasury.settlement.receipts.length,1);
- assert.equal(receipt.ordinaryProjectMinor,1500);
- assert.equal(receipt.closingCashMinor,0);
  const replay=applyProjectOutcomesToWorld({world:long.world,outcomes:long.outcomes,host:owner});
- assert.deepEqual(replay.world.nationalTreasury,long.world.nationalTreasury);
+ assert.equal(replay.world.projects[0].spent,15);
  assert.equal(replay.applied.length,0);
 });
 test("the turn capability is single use, window-bound and refuses missing or replaced approved projects",()=>{
@@ -185,33 +180,16 @@ test("supplemental and front event lists are stably ordered before the accepted 
  const sort=apply.indexOf("sortTimelineEventsChronologically(acceptedTimeline)");
  const ids=apply.indexOf("const canonicalEventIdentity = allocateCanonicalTurnEventIds(");
  const finalSort=apply.indexOf("sortTimelineEventsChronologically(acceptedFrontTimeline)");
- const prepared=apply.indexOf("const projectTurn =");
+ const prepared=apply.indexOf("const projectTurn = ");
+ const executed=apply.indexOf("prepareProjectTurn({",prepared);
  const impact=apply.indexOf("const impactMerge = applyEventImpactsToWorld(");
  const lateApply=apply.indexOf("const projectsRun = await runProjectsEngine(");
- assert.ok(sort>0 && sort<ids && ids<finalSort && finalSort<prepared && prepared<impact && impact<lateApply);
+ assert.ok(sort>0 && sort<ids && ids<finalSort && finalSort<prepared && prepared<executed && executed<impact && impact<lateApply);
  assert.match(apply.slice(prepared,impact),/\["jump", "auto"\]\.includes\(result.mode\)/);
  const impactEnd=apply.indexOf("\n  });",impact);
  assert.ok(impactEnd>impact && impactEnd<lateApply);
- assert.match(apply.slice(impact,impactEnd),/^    projectTurn,$/m);
+ assert.match(apply.slice(impact,impactEnd),/^ {4}projectTurn,$/m);
  assert.match(apply.slice(lateApply,lateApply+600),/projectTurn,/);
  assert.equal((source.match(/projectTurn\?\.finish\(/g)??[]).length,1);
- assert.match(source,/projectTurn\?\.finish\(world,\{events:fiscalEvents\}\)/);
- assert.match(apply.slice(lateApply,lateApply+600),/fiscalEvents:nextEvents,/);
-});
-test("restricted N010 financing and native cash settle once with a dated benefit",()=>{
- const base=setup({established:true,progress:100},{durationDays:30,monthlyCost:30,ongoing:true,effects:[],yields:[effect("economy.gdpGrowth",.2)]});
- const authorize={id:"s",type:"authorize",facilityId:"facility",date:start,mandateId:"signed",sourceEventId:"source-signed",borrower:owner,lenderKind:"polity",lenderId:"Borduria",currency:"Synthetic franc",minorDigits:2,originalLimitMinor:1500,limitMinor:1500,equivalenceBasis:"Synthetic fixture",annualRateBps:0,maturity:"2027-01-01",repaymentSource:"projectAllowance",projectIds:["p"]};
- const signed=appendProjectFinanceCommand(undefined,authorize,{authorize:()=>true});
- base.projectFinance=appendProjectFinanceCommand(signed,{id:"d",type:"draw",facilityId:"facility",date:start,mandateId:"drawn",sourceEventId:"source-drawn",originalMinor:1500,amountMinor:1500,eligibleFrom:"2026-01-02",supplierId:"Supplier",projectId:"p"},{authorize:()=>true});
- base.projectFinanceDebt=[{owner,otherMinor:0}];
- base.nationalTreasury={version:1,accountingUnit:"USD_2026_CENTS",accounts:[{owner,cashAsOfDate:start,liquidCashMinor:1500,source:{kind:"scenario",id:"synthetic:loan"},monthlyCashFlows:{revenueMinor:0,ordinaryExpenditureMinor:0}}],settlement:{version:1,receipts:[]}};
- const final=step(base,start,"2026-01-31");
- assert.ok(Math.abs(final.world.countryStats.Aland.economy.gdpGrowth-2.2)<1e-10);
- assert.equal(final.world.projects[0].spent,30);
- const cash=final.world.nationalTreasury.settlement.receipts[0];
- assert.equal(cash.ordinaryProjectMinor,1500);
- assert.equal(cash.closingCashMinor,0);
- const costs=final.world.projectFinance.receipts.filter(x=>x.type==="cost");
- assert.equal(costs.reduce((n,x)=>n+Number(x.amountMinor),0),1500);
- assert.equal(final.world.countryStats.Aland.economy.publicDebt,1500/final.world.countryStats.Aland.economy.gdp);
+ assert.match(source,/projectTurn\?\.finish\(world\)/);
 });

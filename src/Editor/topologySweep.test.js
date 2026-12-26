@@ -6,6 +6,7 @@
 // a crack sitting on a chunk boundary that no single chunk encloses — and what
 // the loading screen says at each phase.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import test from "node:test";
 
@@ -547,9 +548,14 @@ test("the gap search on the grid finds the crack on the chunk boundary, and neve
 // built it: a union per chunk, then one union of the chunk results. Made once,
 // for the two tests that read it.
 let builtIn = null;
-const builtInMap = () => {
+const legacyBuiltInMap = () => {
   if (!builtIn) {
-    const text = fs.readFileSync(new URL("../../server/seed/default/regions.geojson", import.meta.url), "utf8");
+    // These exact hole/weld counts describe the historical upstream cleaned map,
+    // not the subsequently adopted author-supplied Modern Day map.
+    const bytes = fs.readFileSync(new URL("../../server/seed/earlier/modern-day-world-2026-10-v1.geojson", import.meta.url));
+    const hash=createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex");
+    assert.equal(hash,"d9fc58ca168251c24338c8f2a607fae179126013","exact historical upstream map fixture");
+    const text=bytes.toString("utf8");
     const features = new GeoJSON().readFeatures(JSON.parse(text), { featureProjection: "EPSG:3857" }).filter((f) => f.getGeometry());
     const source = new VectorSource({ features });
     const plan = planTopologyChunks(source.getExtent(), features.length);
@@ -561,8 +567,8 @@ const builtInMap = () => {
   return builtIn;
 };
 
-test("the built-in map: exactly the holes the one-union sweep found, and within a small budget nothing false and no call over it", async () => {
-  const { features, source, plan, whole } = builtInMap();
+test("the historical upstream map: exactly the holes the one-union sweep found, and within a small budget nothing false and no call over it", async () => {
+  const { features, source, plan, whole } = legacyBuiltInMap();
   // The map is shipped deep-cleaned, so at the save's own width there is
   // nothing on it to find (the next test). Read up to 20 km it has four
   // holes, three stretches of water and a triangle between Kamchatka and
@@ -620,8 +626,8 @@ test("the built-in map: exactly the holes the one-union sweep found, and within 
 // left as a hole, the lower Uruguay river, measures 7,031 m. So the limit
 // sits in an empty band. A revision of the map that puts a lake or an enclave
 // inside it, or a new crack, shows here before a save fills it in.
-test("the built-in map is shipped deep-cleaned: a save finds nothing within 1.5 km, and no water or region is within reach", () => {
-  const { features, source, whole } = builtInMap();
+test("the historical upstream map is shipped deep-cleaned: a save finds nothing within 1.5 km, and no water or region is within reach", () => {
+  const { features, source, whole } = legacyBuiltInMap();
   const { maxWidth, minWidth } = BORDER_CLEANUP;
   const holes = enclosedGapsOfUnion(whole, { maxWidth: Infinity, minWidth });
   const within = holes.filter((hole) => hole.width <= maxWidth);
@@ -1025,8 +1031,8 @@ test("welding makes coordinate values within a micron of each other one value, a
   assert.equal(weldFlatCoordinates(flat, [new Map(), new Map()]), null);
 });
 
-test("the built-in map has no value to weld, and welded all the same its search finds the very same holes", async () => {
-  const { features, source, plan } = builtInMap();
+test("the historical upstream map has no value to weld, and welded all the same its search finds the very same holes", async () => {
+  const { features, source, plan } = legacyBuiltInMap();
   const geoms = features.map((feature) => feature.getGeometry());
   const tables = weldTablesFor(geoms);
   assert.deepEqual(tables.map((table) => table.size), [0, 0], "no two values within the sweep's micron");
@@ -1472,7 +1478,7 @@ test("a region's boundary index hands back the segments a walk over all of them 
   // The built-in map's five heaviest regions, asked the way the sweep asks:
   // at points of their own boundary and beside it, at a metre (the rim) and
   // at 120 m (the touch score).
-  const { features } = builtInMap();
+  const { features } = legacyBuiltInMap();
   const heaviest = features.map((feature) => feature.getGeometry()).sort((a, b) => vertexCountOf(b) - vertexCountOf(a)).slice(0, 5);
   for (const geom of heaviest) {
     const flat = geom.getFlatCoordinates();
@@ -1520,4 +1526,27 @@ test("the Workshop's sweep welds to find and never to repair, and counts what is
   assert.ok(!repairs.includes("weld"), "no trim and no fill is handed a welded geometry");
   // The Shared border tool's check has no weld, and goes on as it did.
   assert.ok(olMap.includes("const overlapsFound = findNarrowOverlaps(feats, width, context);"));
+});
+
+test("adopted Modern Day staged search bounds real union calls and discards cancelled partial results",async()=>{
+  const file=new URL("../../server/seed/default/regions.geojson",import.meta.url),bytes=fs.readFileSync(file);
+  const features=new GeoJSON().readFeatures(JSON.parse(bytes.toString("utf8")),{featureProjection:"EPSG:3857"}).filter(f=>f.getGeometry());
+  assert.equal(createHash("sha256").update(bytes).digest("hex"),"65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b");
+  assert.equal(features.length,6623);
+  const source=new VectorSource({features});
+  const before=features.map(f=>createHash("sha256").update(JSON.stringify(f.getGeometry().getFlatCoordinates())).digest("hex"));
+  const calls=[];
+  const result=await findEnclosedGaps(features,{plan:planTopologyChunks(source.getExtent(),features.length),geometryOf:f=>f.getGeometry(),union:geoms=>{const n=geoms.reduce((sum,g)=>sum+vertexCountOf(g),0);calls.push(n);if(n>BORDER_CLEANUP.maxUnionVertices)throw new Error("Over-budget union");return unionAllGeoms(geoms);},gapsOf:enclosedGapsOfUnion,isCovered:point=>source.getFeaturesAtCoordinate(point).length>0,between:noWait,shouldStop:()=>calls.length>=3});
+  assert.equal(calls.length,3,"actually exercise three bounded calls");
+  assert.ok(calls.every(n=>n>0&&n<=BORDER_CLEANUP.maxUnionVertices),JSON.stringify(calls));
+  assert.equal(result.stopped,true);
+  assert.deepEqual(result.holes,[],"partial union is not a trusted set of repair targets");
+  assert.deepEqual(features.map(f=>createHash("sha256").update(JSON.stringify(f.getGeometry().getFlatCoordinates())).digest("hex")),before,"no live geometry changed");
+  assert.deepEqual(fs.readFileSync(file),bytes,"no seed bytes changed");
+});
+test("adopted Modern Day heavy-region boundary indexes agree with direct segment walks",()=>{
+  const features=new GeoJSON().readFeatures(JSON.parse(fs.readFileSync(new URL("../../server/seed/default/regions.geojson",import.meta.url),"utf8")),{featureProjection:"EPSG:3857"}).filter(f=>f.getGeometry());
+  const heaviest=features.map(f=>f.getGeometry()).sort((a,b)=>vertexCountOf(b)-vertexCountOf(a)).slice(0,5);
+  assert.equal(heaviest.length,5);
+  for(const g of heaviest){const flat=g.getFlatCoordinates(),stride=g.getStride(),ends=g.getType()==="Polygon"?g.getEnds():g.getEndss().flat();const index=indexBoundary(flat,ends,stride),walk=boundaryNear(g);assert.ok(index.size>0);const step=Math.max(stride,Math.floor(flat.length/(stride*24))*stride);for(let i=0;i<flat.length;i+=step){for(const [x,y] of [[flat[i],flat[i+1]],[flat[i]+60,flat[i+1]-45]])for(const reach of [1,120])assert.deepEqual(index.near(x,y,reach).map(JSON.stringify).sort(),walk([x,y],reach).map(JSON.stringify).sort());}}
 });

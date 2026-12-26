@@ -11,6 +11,7 @@ import {
   EVENT_DIGEST_FALLBACK_CHARS,
   buildAdvisorHistoryText,
   buildDetailedChatHistoryText,
+  buildDiplomaticContinuityText,
   buildEventHistoryText,
   eventDigestOf,
   buildHistoricalAnchorText,
@@ -369,4 +370,138 @@ test("a skip lists in a line each the recent events its ranking left out, newest
   // Nothing left out, nothing added; and only a skip asks for it.
   assert.equal(buildEventHistoryText(events.slice(0, 5), { limit: 10, alsoListed: 40 }).includes("ALSO RECENT"), false);
   assert.equal(buildEventHistoryText(events, { limit: 10 }).includes("ALSO RECENT"), false);
+});
+
+test("continuity dates an unchanged summary at its source and retains the actual exchange", () => {
+  const chat = thread("mail", 3, { messages: 0 });
+  const reply = (text, day, memorySummary) => ({ role: "leader", speaker: "Partner mail", time: "1930-05-0" + day, text, memorySummary });
+  const memory = "A draft is due for review.";
+  chat.messages = [
+    {role:"user", speaker:"Ruritania", text:"Will you send us the draft?", time:"1930-05-01"},
+    reply("We will send the draft by Friday.", 2, memory),
+    ...[3,4,5,6,7].map(day => reply("Routine exchange " + day, day, memory)),
+  ];
+  for (const body of [buildDiplomaticContinuityText([chat]), buildDetailedChatHistoryText([chat], {messageLimit: 3}), buildDetailedChatHistoryText([chat], {limit:0,memoryThreads:1})]) {
+    assert.match(body, /Ruritania: Will you send us the draft\?/);
+    assert.match(body, /Partner mail: We will send the draft by Friday\./);
+    assert.ok(body.indexOf("Friday") < body.indexOf("Routine exchange 7"));
+    assert.equal(body.split("Friday").length, 2);
+    assert.doesNotMatch(body, /(?:through|updated:) [^\n]*7, 1930/);
+  }
+  chat.messages.push(reply("The offer is withdrawn.",8,"No draft is due."));
+  const revised=buildDiplomaticContinuityText([chat]);
+  assert.match(revised,/No draft is due/);
+  assert.doesNotMatch(revised,/Friday/);
+  assert.doesNotMatch(buildDetailedChatHistoryText([chat],{visibleTo:"Third Party",memoryThreads:1}),/draft/);
+});
+
+test("diplomatic evidence never quotes a tail without the sender or strips a shared player's disclaimer", () => {
+  const chat=thread("port",6,{messages:0});
+  chat.messages=[
+    { role:"user",speaker:"Ruritania",text:"Do not "+ "agree ".repeat(600)+"send troops to Vela.",time:"1930-05-04" },
+    { role:"leader",speaker:"Partner port",text:"Only a discussion.",time:"1930-05-05",memorySummary:"No promise.",writtenBy:"Other" },
+  ];
+  for (const view of [buildDetailedChatHistoryText([chat],{limit:0,memoryThreads:1}),buildDiplomaticContinuityText([chat])]) {
+    assert.doesNotMatch(view,/send troops/);
+    assert.match(view,/binds Partner port to nothing/);
+    assert.match(view,/Only a discussion/);
+  }
+  assert.doesNotMatch(buildDiplomaticContinuityText([chat],{maxEvidenceCharsPerThread:0}),/Only a discussion/);
+  assert.doesNotMatch(buildDiplomaticContinuityText([chat],{evidenceMessageLimit:0}),/Only a discussion/);
+});
+
+test("reopening a diplomatic thread keeps the source date, including after reverting to old wording", async () => {
+  const { latestSavedDiplomaticMemory } = await import("../../runtime/diplomaticEnvelope.js");
+  const history = ["Offer", "Withdrawn", "Offer", "", "Offer"].map((memorySummary, i) => ({memorySummary, time:"1912-01-0"+(i+1)}));
+  assert.deepEqual(latestSavedDiplomaticMemory(history), {summary:"Offer", time:"1912-01-03"});
+});
+
+test("only unambiguous bilateral letters carry a recipient, never a Council or a former group", () => {
+  const chat={id:"rail",countries:[{name:"Selka"}],messages:[
+    {role:"user",speaker:"Neris",text:"Please send a draft.",time:"1912-01-02"},
+    {role:"leader",speaker:"Selka",text:"We will.",memorySummary:"Draft due.",time:"1912-01-03"},
+  ]};
+  for (const render of [buildDetailedChatHistoryText,buildDiplomaticContinuityText]) {
+    const direct=render([chat]);
+    assert.match(direct,/Neris to Selka: Please send a draft/);
+    assert.match(direct,/Selka to Neris: We will/);
+    for(const ambiguous of [
+      {...chat,institutionId:"federation"},
+      {...chat,countries:[...chat.countries,{name:"Other"}]},
+      {...chat,messages:[...chat.messages,{role:"leader",speaker:"Third",text:"Me too."}]},
+      {...chat,player:"Different government"},
+    ]) assert.doesNotMatch(render([ambiguous]),/Neris to Selka|Selka to Neris/);
+  }
+});
+
+test("when the remembered reply is the first visible letter, include the missing request once", () => {
+  const chat = {id:"fees", countries:[{name:"Selka"}], messages:[
+    {role:"user", speaker:"Neris", text:"Will you send us the fee schedule?", time:"1912-01-01"},
+    {role:"leader", speaker:"Selka", text:"Yes, on Friday.", time:"1912-01-02", memorySummary:"Review due."},
+    {role:"user", speaker:"Neris", text:"Thank you.", time:"1912-01-03"},
+    {role:"leader", speaker:"Selka", text:"Acknowledged.", time:"1912-01-04", memorySummary:"Review due."},
+  ]};
+  for (const limit of [2,3,4]) {
+    const view = buildDetailedChatHistoryText([chat], {messageLimit:limit});
+    assert.equal(view.split("fee schedule?").length, 2, "request at limit " + limit);
+    assert.equal(view.split("Yes, on Friday.").length, 2);
+    assert.ok(view.indexOf("fee schedule?") < view.indexOf("Yes, on Friday."));
+  }
+});
+
+test("compact history never promotes an isolated old assent when its request cannot fit", () => {
+  const chat = {id:"rail", countries:[{name:"Selka"}], messages:[
+    {role:"user", speaker:"Neris", text:"Terms " + "x".repeat(2200), time:"1912-01-01"},
+    {role:"leader", speaker:"Selka", text:"We accept the conditions above.", time:"1912-01-02", memorySummary:"Review due."},
+    ...[3,4,5,6].map(day => ({role:"user", speaker:"Neris", text:"Receipt " + day, time:"1912-01-0" + day})),
+  ]};
+  for (const view of [buildDiplomaticContinuityText([chat]),buildDetailedChatHistoryText([chat],{limit:0,memoryThreads:1})]) {
+    assert.match(view, /Receipt 6/);
+    assert.match(view, /Receipt 3/);
+    assert.doesNotMatch(view, /conditions above/);
+  }
+});
+
+test("lookup skips send each fully represented exchange once, but keep the older memory when its transcript is outside the budget", async () => {
+  const chats = [
+    thread("new", 11, { memory: "The delegation withdrew its proposal.", messages: 14 }),
+    thread("old", 9, { memory: "A distinct promise on the prior thread." }),
+  ];
+  const bundle = { game, world: {}, events: [], actions: [], chats, advisor: [] };
+  const opts = { requiredKeys: ["chatHistoryLong", "diplomaticContinuity"], taskKey: "autoJumpForward",
+    lookups: true, transcriptInTemplate: true, chatHistoryLongMaxChars: 50 };
+  const view = await buildPromptContext(bundle, opts);
+  assert.match(view.chatHistoryLong, /withdrew its proposal/);
+  assert.doesNotMatch(view.chatHistoryLong, /distinct promise/);
+  assert.doesNotMatch(view.diplomaticContinuity, /withdrew its proposal|new message/);
+  assert.match(view.diplomaticContinuity, /distinct promise/);
+  const legacy = await buildPromptContext(bundle, { ...opts, transcriptInTemplate: false });
+  assert.match(legacy.diplomaticContinuity, /withdrew its proposal/);
+  const only = await buildPromptContext(bundle, { ...opts, lookups: false, requiredKeys: ["diplomaticContinuity"] });
+  assert.match(only.diplomaticContinuity, /withdrew its proposal/);
+});
+
+test("a changed rolling summary keeps the new exchange and dates it to the first copy, even with a buried withdrawal", async () => {
+  const chat = thread("treaty", 11, { messages: 20 });
+  const letters = chat.messages;
+  Object.assign(letters[1], { text: "We will sign.", memorySummary: "Treaty promised." });
+  Object.assign(letters[4], { text: "Still willing to sign?" });
+  Object.assign(letters[5], { text: "No, we withdraw.", memorySummary: "Treaty withdrawn.", time: "1930-05-10" });
+  letters[19].memorySummary = "Treaty withdrawn.";
+  const bundle = { game, world: {}, events: [], actions: [], chats: [chat], advisor: [] };
+  const ctx = await buildPromptContext(bundle, { requiredKeys: ["chatHistoryLong", "diplomaticContinuity"],
+    taskKey: "jumpForward", lookups: true, transcriptInTemplate: true });
+  const text = ctx.chatHistoryLong + ctx.diplomaticContinuity;
+  assert.match(text, /through 10 May 1930: Treaty withdrawn/);
+  for (const quote of ["Still willing to sign?", "No, we withdraw.", "Treaty withdrawn."]) assert.equal(text.split(quote).length, 2);
+  assert.doesNotMatch(text, /Treaty promised|We will sign/);
+});
+
+test("the compact ledger still carries evidence absent from the ten most recent transcript entries", async () => {
+  const chat = thread("conditions", 11, { messages: 18 });
+  chat.messages[7].memorySummary = "Talks continue.";
+  for (const msg of chat.messages.slice(8)) msg.role = "system";
+  const ctx = await buildPromptContext({ game, world: {}, events: [], actions: [], chats: [chat], advisor: [] },
+    { requiredKeys: ["chatHistoryLong", "diplomaticContinuity"], taskKey: "jumpForward", lookups: true, transcriptInTemplate: true });
+  assert.match(ctx.diplomaticContinuity, /conditions message 4/);
 });

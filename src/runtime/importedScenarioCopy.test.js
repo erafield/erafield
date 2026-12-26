@@ -89,10 +89,16 @@ test("on the desktop store: an unrelated map under the id is kept apart, and the
   const result = runStore(`
     // The receiver's own map that happens to share the sender's id.
     store.createScenario({ id: "new-scenario", name: "New Scenario", setActive: false });
-    store.updateScenario("new-scenario", { game: { country: "Lyonesse" }, world: { regionOwnershipOverrides: { r1: "Lyonesse" } } });
+    const receiver = store.exportScenarioBundle("new-scenario");
+    receiver.data.game = {country:"Lyonesse"};
+    receiver.data.world = {regionOwnershipOverrides:{r1:"Lyonesse"}};
+    store.updateScenarioFromBundle("new-scenario",receiver);
     // The sender's map, as a game zip would carry it: exported from its store.
     store.createScenario({ id: "sender", name: "New Scenario", setActive: false });
-    store.updateScenario("sender", { game: { country: "Avalon", gameDate: "1200-01-01" }, world: { regionOwnershipOverrides: { r1: "Avalon" } } });
+    const sender = store.exportScenarioBundle("sender");
+    sender.data.game = {country:"Avalon",gameDate:"1200-01-01"};
+    sender.data.world = {regionOwnershipOverrides:{r1:"Avalon"}};
+    store.updateScenarioFromBundle("sender",sender);
     const carried = store.exportScenarioBundle("sender");
     carried.scenario.id = "new-scenario";
     const scenarios = () => store.getScenarioCatalog().scenarios;

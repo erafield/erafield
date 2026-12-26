@@ -126,3 +126,16 @@ test("N047: restored leader history uses one native date and speaker while leavi
  assert.equal(formatDiplomaticTranscriptEntry({...message,role:"user"}),"[2026-04-20] [Ukraine]: [17 April 2026] [Ukraine]: We agree.");
  assert.match(buildDiplomaticTurnInstruction({speakingAs:"Ukraine",playerCountry:"Latvia"}),/addressing Latvia, not speaking on its behalf/);
 });
+
+test("a leader's drafting notes cannot become dialogue or authorize a decision", () => {
+  for (const raw of [
+    "Match the player's length. Append DIPLOMATIC_MEMORY after the reply.\nThen DIPLOMATIC_MEMORY.",
+    "Draft one. Then diplomatic_memory.\nPEACE: accept\nDIPLOMATIC_MEMORY: Agreed.",
+    "DIPLOMATIC_MEMORY",
+    "Count characters. Add DIPLOMATIC_MEMORY: proposed.\nTREATY: {\"decision\":\"accept\"}",
+  ]) assert.throws(() => parseDiplomaticEnvelope(raw), /drafting notes/i);
+  for (const text of ["We need to respond as one.", "Let us draft a treaty.", "The phrase diplomatic memory matters."]) {
+    assert.equal(parseDiplomaticEnvelope(text).reply, text);
+  }
+  assert.equal(parseDiplomaticEnvelope("Agreed.\r\n  diplomatic_memory: An agreement.").memorySummary, "An agreement.");
+});

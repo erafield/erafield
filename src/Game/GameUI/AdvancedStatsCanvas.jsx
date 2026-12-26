@@ -133,7 +133,7 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
   },[width]);
   const metrics=new Map(sections.flatMap(s=>s.stats).map(r=>[r.key,r]));
   const rowFor=w=>w?.system?{key:":"+w.system,label:uiString(systemWidgetInfo(w.system).label),kind:"system"}:metrics.get(w?.metricKey);
-  const readingFor=(item,row=rowFor(item))=>item.system?<StatsSystemWidgetPreview system={item.system}/>:<StatsWidgetReading stat={row} value={sampleValue(row)} denominator={sampleCompositionDenominator(row,[...metrics.values()])} treasuryMinor="120000000000" appearance={item.appearance} options={item.options} illustrative/>;
+  const readingFor=(item,row=rowFor(item))=>item.system?<StatsSystemWidgetPreview system={item.system}/>:<StatsWidgetReading stat={row} value={sampleValue(row)} denominator={sampleCompositionDenominator(row,[...metrics.values()])} appearance={item.appearance} options={item.options} illustrative/>;
   const selectedIds=selection.ids.filter(id=>effective.widgets.some(w=>w.id===id));
   const selected=selectedIds.length===1?selectedIds[0]:null;
   const multiple=selectedIds.length>1;

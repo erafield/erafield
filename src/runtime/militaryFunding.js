@@ -11,7 +11,7 @@
 //                     more with a budget in surplus, less with one in deficit
 //                     and under a heavy debt;
 //   fundingFactor     what that does to its weight in a land war (Game/AI/
-//                     frontTurn.js countryWeight): how its treasury stands,
+//                     frontTurn.js countryWeight): how its budget stands,
 //                     and how well funded each of its people is against the
 //                     other countries whose economies are known.
 //
@@ -22,7 +22,7 @@
 //
 // The second part needs other sheets to compare with, and in the same
 // currency, which is true of a scenario's own countries; with fewer than
-// FUNDING_COMPARED_LEAST of them known, only the state of the treasury counts.
+// FUNDING_COMPARED_LEAST of them known, only the state of the budget counts.
 // A country with no sheet has a factor of 1: nothing is known, and nothing is
 // changed.
 //
@@ -37,8 +37,8 @@ export const MILITARY_GDP_SHARE = 0.03;
 export const BALANCE_PER_POINT = 0.02;
 export const DEBT_EASY = 60;
 export const DEBT_PER_POINT = 0.0015;
-export const TREASURY_LEAST = 0.6;
-export const TREASURY_MOST = 1.25;
+export const BUDGET_LEAST = 0.6;
+export const BUDGET_MOST = 1.25;
 // How strongly funding a head counts against the middle of the known
 // countries (a power of the ratio), and the bounds of the whole factor.
 export const FUNDING_POWER = 0.25;
@@ -52,18 +52,18 @@ const number = (value) => {
 };
 const within = (value, least, most) => Math.min(most, Math.max(least, value));
 
-// How a treasury stands: 1 with a balanced budget and an easy debt.
-export const treasuryFactor = (sheet) => {
+// How a budget stands: 1 with a balanced budget and an easy debt.
+export const budgetFactor = (sheet) => {
   const economy = sheet?.economy ?? {};
   const balance = within(number(economy.budgetBalance), -25, 25);
   const debt = within(number(economy.publicDebt), 0, 400);
-  return within(1 + balance * BALANCE_PER_POINT - Math.max(0, debt - DEBT_EASY) * DEBT_PER_POINT, TREASURY_LEAST, TREASURY_MOST);
+  return within(1 + balance * BALANCE_PER_POINT - Math.max(0, debt - DEBT_EASY) * DEBT_PER_POINT, BUDGET_LEAST, BUDGET_MOST);
 };
 
 // What a country has for its forces in a year, in its sheet's currency; 0 where its economy is not known.
 export const militaryFunding = (sheet) => {
   const gdp = number(sheet?.economy?.gdp);
-  return gdp > 0 ? gdp * MILITARY_GDP_SHARE * treasuryFactor(sheet) : 0;
+  return gdp > 0 ? gdp * MILITARY_GDP_SHARE * budgetFactor(sheet) : 0;
 };
 
 // The same for each of its people; 0 where either is not known.
@@ -86,8 +86,8 @@ export const middleFundingPerHead = (countryStats) => {
 export const fundingFactor = (sheet, middle = 0) => {
   if (!(number(sheet?.economy?.gdp) > 0)) return 1;
   const head = fundingPerHead(sheet);
-  // (The treasury is in the funding already; with nothing to compare with, it is all there is.)
-  const against = middle > 0 && head > 0 ? Math.pow(head / middle, FUNDING_POWER) : treasuryFactor(sheet);
+  // (The budget is in the funding already; with nothing to compare with, it is all there is.)
+  const against = middle > 0 && head > 0 ? Math.pow(head / middle, FUNDING_POWER) : budgetFactor(sheet);
   return within(against, FUNDING_FACTOR_LEAST, FUNDING_FACTOR_MOST);
 };
 

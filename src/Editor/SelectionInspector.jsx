@@ -18,6 +18,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Panel from "./Panel.jsx";
+import GeometryControls from "./GeometryControls.jsx";
 import Icon from "./Icon.jsx";
 import { inputStyle, pillButton } from "./editorStyles.js";
 import { TextField, SelectField, ColorField, TagField, Toggle } from "./fields.jsx";
@@ -176,6 +177,7 @@ const SelectionInspector = ({ api, selection, types, colors, colorOverrides, set
   const [form, setForm] = useState({ name: "", typeId: "", owner: "", claimants: [], claimantsMixed: false, group: "" });
   // What the Polity field shows while it is being typed in; null when it is
   // not, so the field follows the owner (and a rename in the Polities panel).
+  const [optimising, setOptimising] = useState(false);
   const [ownerDraft, setOwnerDraft] = useState(null);
   // Recomputed per selection rather than memoised on the region set: the map has
   // no change event to key on, and a scan of 3,662 features to build ~230 strings
@@ -531,8 +533,9 @@ const SelectionInspector = ({ api, selection, types, colors, colorOverrides, set
               <Icon name="merge" size={13} /> Merge
             </button>
           )}
-          <button onClick={() => api?.simplifyRegions(selection)} style={actionButton} title="Lighten these outlines to this map's own detail">
-            <Icon name="modify" size={13} /> Simplify
+          <button type="button" aria-expanded={optimising} onClick={() => setOptimising(open => !open)}
+            style={{ ...actionButton, ...pillButton(optimising) }} title="Optimise geometry">
+            <Icon name="modify" size={13} /> Optimise
           </button>
           <button
             onClick={() => api?.copyRegions(selection)}
@@ -562,6 +565,12 @@ const SelectionInspector = ({ api, selection, types, colors, colorOverrides, set
         </div>
         {api?.fitBackground?.() && <FitToBackground key={selection.join(",")} api={api} selection={selection} regionEpoch={regionEpoch} />}
       </InspectorSection>
+
+      {optimising && (
+        <InspectorSection title="Optimise geometry">
+          <GeometryControls key={JSON.stringify(selection)} api={api} selection={selection} onClose={() => setOptimising(false)} />
+        </InspectorSection>
+      )}
     </Panel>
   );
 };

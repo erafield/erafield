@@ -15,7 +15,8 @@ import {
   resolveInstitutionRecord,
 } from "./institutions.js";
 import { askHostForInstitution, institutionsGoToHost } from "./sharedInstitutions.js";
-import { ownedByPerson } from "./humanPolities.js";
+import { hasActorControl, playerChatsFor } from "./playerControlActions.js";
+import { ownedByPerson, sharedGameHostCountry } from "./humanPolities.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const lower = (value) => clean(value).toLocaleLowerCase();
@@ -108,6 +109,10 @@ export const materializeInstitutionalChannel = ({
   // the post-turn ballots of a guest's institution opened it as the host's.
   const base = existingByInstitution || normalizeChatEntry(ownedByPerson({
     id: resolvedChannelId,
+    // Council identity belongs to the institution. A new single-player
+    // transcript also needs a seat, even when opened by a time skip.
+    // Never restamp a pre-existing archive or change shared host ownership.
+    ...(!sharedGameHostCountry() && clean(playerCountry) ? { player: clean(playerCountry) } : {}),
     institutionId: canonicalId,
     countries: members,
     // Written as the thread shows it: nothing reads these words back.
@@ -156,6 +161,17 @@ export const institutionalChannelUnchanged = ({ world = {}, chats = [] } = {}, r
   return Boolean(stored) && bound === clean(channel.id) && channelShape(stored) === channelShape(channel);
 };
 
+// Interactive callers must never receive the former government's private
+// transcript when control has moved to another member of the same Council.
+export const assertCouncilSeat = ({ game, world, chats, institutionId, playerCountry }) => {
+  if (!hasActorControl(game)) return;
+  const channel = findInstitutionalChannel(chats, world, institutionId);
+  if ((clean(playerCountry) && lower(playerCountry) !== lower(game.country))
+      || (channel && !playerChatsFor([channel], game, world).length)) {
+    throw new Error("This Council conversation belongs to another government.");
+  }
+};
+
 export const ensureInstitutionalChannel = async ({
   institutionId = "",
   playerCountry = "",
@@ -167,6 +183,7 @@ export const ensureInstitutionalChannel = async ({
   if (institutionsGoToHost()) return askHostForInstitution("channel", { institutionId });
   let result = null;
   const committed = await mutateCanonicalTurnState(({ chats, game, world }) => {
+    assertCouncilSeat({ game, world, chats, institutionId, playerCountry });
     result = materializeInstitutionalChannel({
       world,
       chats,

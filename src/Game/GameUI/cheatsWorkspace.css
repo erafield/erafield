@@ -51,7 +51,8 @@
 .oh-cheats-workspace input:not([type=range]):not([type=checkbox]):not([type=radio]),.oh-cheats-workspace select,.oh-cheats-workspace textarea {font-size:.85rem!important;min-height:34px;color:var(--oh-ui-text,#f4f4f5)!important;border-color:var(--oh-ui-line,rgba(255,255,255,.13))!important;background:var(--oh-ui-overlay-strong,#19191d)!important}
 .oh-cheats-workspace input[readonly] {opacity:.72}
 .oh-cheats-workspace select option,.oh-cheats-workspace select optgroup {background:var(--oh-ui-bg,#202023);color:var(--oh-ui-text,#f4f4f5)!important}
-.oh-cheats-workspace summary {padding:6px 0}
+.oh-cheats-workspace summary {padding:6px 0;cursor:pointer}
+.oh-cheats-workspace summary:focus-visible {outline:2px solid var(--ef-focus,var(--oh-ui-accent));outline-offset:2px}
 .oh-cheats-resize {position:absolute;touch-action:none;z-index:2}
 [data-oh-cheats-resize="n"],[data-oh-cheats-resize="s"] {left:12px;right:12px;height:7px;cursor:ns-resize}
 [data-oh-cheats-resize="n"] {top:-3px}[data-oh-cheats-resize="s"] {bottom:-3px}
@@ -89,3 +90,234 @@
 .oh-cheats-forces > div:first-child > div:first-child {font-size:.85rem!important;font-weight:750;margin-bottom:12px!important}
 .oh-cheats-workspace[data-compact=true] .oh-cheats-titlebar {border-radius:0}
 .oh-cheats-workspace[data-compact=true] .oh-cheats-nav {flex-basis:auto}
+
+/* Private Worldwright shell: retain native geometry and tool ownership. */
+[data-ef-worldwright]{font-family:var(--ef-font-ui);background:var(--ef-surface);border-color:var(--ef-border);border-radius:var(--ef-radius)}
+.oh-cheats-content{container:worldwright-content / inline-size}
+[data-ef-worldwright] .oh-cheats-titlebar,[data-ef-worldwright] .oh-cheats-nav{background:var(--ef-surface-inset);border-color:var(--ef-border)}
+[data-ef-worldwright] .oh-cheats-titlebar{border-radius:var(--ef-radius) var(--ef-radius) 0 0}
+[data-ef-worldwright] .oh-cheats-drag strong{font:500 1.65rem/1.1 var(--ef-font-editorial);color:var(--ef-accent)}
+[data-ef-worldwright] .oh-cheats-tool-heading h2{font:500 1.5rem/1.2 var(--ef-font-editorial);color:var(--ef-accent)}
+[data-ef-worldwright] .oh-cheats-card,[data-ef-worldwright] .oh-cheats-info{background:var(--ef-surface-raised);border-color:var(--ef-border);border-radius:var(--ef-radius)}
+[data-ef-worldwright] .oh-cheats-card:hover:not(:disabled){border-color:var(--ef-accent)}
+[data-ef-worldwright] .oh-cheats-card-icon{background:var(--ef-surface-inset);color:var(--ef-accent)}
+[data-ef-worldwright] .oh-cheats-nav-button[aria-current=true],[data-ef-worldwright] .ef-worldwright-tool-link[aria-current=page]{background:var(--ef-selection);border-color:var(--ef-accent);color:var(--ef-accent);opacity:1}
+.ef-worldwright-tool-nav{display:grid;gap:4px;padding-top:12px;border-top:1px solid var(--ef-border)}
+.ef-worldwright-tool-nav small{color:var(--ef-text-secondary);font-size:.72rem;padding:4px 8px;overflow-wrap:anywhere}
+.ef-worldwright-tool-link{font:inherit;text-align:left;background:transparent;color:var(--ef-text);border:1px solid transparent;border-radius:var(--ef-radius);padding:8px;min-height:34px;cursor:pointer;overflow-wrap:anywhere}
+.ef-worldwright-tool-link:hover:not(:disabled){background:var(--ef-selection)}
+.ef-worldwright-deploy-note{font-size:.75rem;line-height:1.45;color:var(--ef-text-secondary);margin:8px 0 0}
+[data-ef-worldwright][data-compact=true] .ef-worldwright-tool-nav{display:none}
+[data-ef-worldwright][data-compact=true], [data-ef-worldwright][data-compact=true] .oh-cheats-titlebar{border-radius:0}
+
+/* Country review is a read-side workspace, not a second editor. */
+.ef-country-review{margin:12px 0;padding:14px;background:var(--ef-surface-raised);border:1px solid var(--ef-border);border-radius:var(--ef-radius);min-width:0}
+.ef-country-review h3{margin:0;color:var(--ef-accent);font:500 1.3rem var(--ef-font-editorial)}
+.ef-country-review p{color:var(--ef-text-secondary);line-height:1.45;font-size:.76rem;overflow-wrap:anywhere}
+.ef-country-review-grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr);gap:1px;background:var(--ef-border);border:1px solid var(--ef-border);border-radius:var(--ef-radius);overflow:hidden;margin:12px 0}
+.ef-country-review-grid>div,.ef-country-review-grid>pre,.ef-country-review-grid>strong{background:var(--ef-surface);margin:0;padding:8px;min-width:0;font:inherit;font-size:.75rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.ef-country-review-grid>strong{font-weight:650;color:var(--ef-accent)}
+.ef-country-review-grid>div small{display:block;color:var(--ef-text-secondary);font-size:.65rem;margin-bottom:3px}
+.ef-country-native-review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto;background:var(--ef-surface-inset);padding:10px;font-size:.7rem}
+@container worldwright-content (max-width:560px){.ef-country-review-grid>div,.ef-country-review-grid>pre,.ef-country-review-grid>strong{font-size:.7rem;padding:5px}.ef-country-review{padding:9px}}
+
+/* Two native map layers share a bounded list and independent selected editor. */
+.ef-feature-registry-root{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:auto;gap:4px}
+.ef-feature-filters{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.ef-feature-filters>select{flex:1;min-width:110px}
+.ef-feature-registry-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);align-items:start;gap:10px;min-width:0}
+.ef-feature-list{display:flex;flex-direction:column;gap:6px;min-width:0;max-height:58vh;overflow:auto;scrollbar-width:thin;padding-right:2px}
+.ef-feature-inspector{min-width:0;min-height:180px;background:var(--ef-surface-raised,var(--oh-ui-overlay-card));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,10px);padding:10px}
+.ef-feature-inspector-heading h3{margin:0 0 6px;font:500 1.18rem var(--ef-font-editorial,inherit);overflow-wrap:anywhere;color:var(--ef-accent,var(--oh-ui-text))}
+.ef-feature-inspector-heading code,.ef-feature-inspector-heading p,.ef-feature-hint{font-size:.72rem;color:var(--ef-text-secondary,var(--oh-ui-muted));line-height:1.45;overflow-wrap:anywhere;margin:4px 0}
+.ef-feature-placement{margin-top:12px;padding:12px;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,10px);background:var(--ef-surface-raised,var(--oh-ui-overlay-card));display:grid;gap:8px}
+@container worldwright-content (max-width:650px){.ef-feature-registry-grid{grid-template-columns:minmax(0,1fr)}.ef-feature-list{max-height:35vh}.ef-feature-inspector{min-height:0}}
+
+/* Force Manager: bounded admitted registry and independent native repair inspector. */
+.ef-force-registry{min-width:0;display:grid;gap:10px}
+.ef-force-filters{display:grid;gap:7px;min-width:0}
+.ef-force-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.ef-force-grid{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:10px;min-width:0}
+.ef-force-grid .oh-cheats-force-list{display:flex;flex-direction:column;gap:5px;max-height:53vh;overflow:auto;scrollbar-width:thin;padding:2px}
+.ef-force-grid .oh-cheats-force-list h4{font-size:.76rem;font-weight:650;color:var(--ef-text-secondary,var(--oh-ui-muted));margin:6px 0 4px}
+.ef-force-row{width:100%;flex:0 0 auto!important;min-height:44px}
+.ef-force-row[aria-pressed=true]{border-color:var(--ef-accent,var(--oh-ui-accent))!important;background:var(--ef-selection,var(--oh-ui-active))!important}
+.ef-force-row:hover{border-color:var(--ef-accent,var(--oh-ui-accent))!important}
+.ef-force-inspector{min-width:0;min-height:180px;padding:12px;background:var(--ef-surface-raised,var(--oh-ui-overlay-card));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,10px)}
+.ef-force-inspector-heading{display:flex;gap:10px;align-items:center;margin-bottom:12px;min-width:0}
+.ef-force-inspector-heading>span{display:grid;place-items:center;flex:0 0 34px;height:34px;background:var(--ef-surface-inset,var(--oh-ui-overlay-strong));border-radius:var(--ef-radius,8px);font-size:1.15rem}
+.ef-force-inspector-heading>div{min-width:0}
+.ef-force-inspector-heading h3{margin:0;color:var(--ef-accent,var(--oh-ui-text));font:500 1.22rem/1.2 var(--ef-font-editorial,inherit);overflow-wrap:anywhere}
+.ef-force-inspector-heading p,.ef-force-hint{margin:4px 0;color:var(--ef-text-secondary,var(--oh-ui-muted));font-size:.72rem;line-height:1.45;overflow-wrap:anywhere}
+.ef-force-strength{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem}
+.ef-force-meter{height:5px;background:var(--ef-surface-inset,var(--oh-ui-overlay-strong));border-radius:8px;overflow:hidden;margin:6px 0 10px}
+.ef-force-meter>div{height:100%;border-radius:8px}
+.ef-force-details{margin:8px 0;display:grid;gap:1px;background:var(--ef-border,var(--oh-ui-line));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,8px);overflow:hidden}
+.ef-force-detail{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1fr);gap:8px;background:var(--ef-surface,var(--oh-ui-overlay));padding:6px;font-size:.72rem}
+.ef-force-detail dt{color:var(--ef-text-secondary,var(--oh-ui-muted));overflow-wrap:anywhere}
+.ef-force-detail dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.ef-force-editor{display:grid;gap:8px;border-top:1px solid var(--ef-border,var(--oh-ui-line));padding-top:10px;margin-top:12px}
+.ef-force-fields{border:0;padding:0;margin:0;min-width:0;display:grid;gap:7px}
+.ef-force-fields label{font-size:.72rem;color:var(--ef-text-secondary,var(--oh-ui-muted));display:grid;gap:4px;min-width:0}
+.ef-force-field-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,.42fr);gap:7px}
+.ef-force-editor-actions{display:flex;flex-wrap:wrap;gap:6px}
+.ef-force-editor-actions>button{min-height:32px}
+.ef-force-error{font-size:.73rem;line-height:1.45;color:var(--ef-danger,#fca5a5);overflow-wrap:anywhere}
+@container worldwright-content (max-width:650px){.ef-force-grid{grid-template-columns:minmax(0,1fr)}.ef-force-grid .oh-cheats-force-list{max-height:34vh}.ef-force-inspector{min-height:0}}
+/* Worldwright approved transaction and history inspectors. */
+.ef-gm-workspace{display:grid!important;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:14px;align-items:start;min-width:0}
+.ef-gm-request,.ef-gm-review,.ef-event-inspector,.ef-event-list{min-width:0}
+.ef-gm-review,.ef-event-inspector{background:var(--ef-surface-raised,var(--oh-ui-overlay-card));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,10px);padding:10px}
+.ef-gm-mode-heading,.ef-gm-record-nav{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
+.ef-gm-mode-heading strong{font-size:.77rem}
+.ef-gm-hint,.ef-gm-exact p,.ef-gm-receipt p{color:var(--ef-text-secondary,var(--oh-ui-muted));font-size:.72rem;line-height:1.45;overflow-wrap:anywhere}
+.ef-gm-exact,.ef-gm-receipt{margin:12px 0;padding:10px;background:var(--ef-surface,var(--oh-ui-overlay));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,8px);min-width:0}
+.ef-gm-exact h3,.ef-gm-receipt h3,.ef-event-inspector h3{margin:0 0 8px;font:500 1.05rem/1.2 var(--ef-font-editorial,inherit);overflow-wrap:anywhere}
+.ef-gm-family-tabs{display:flex;flex-wrap:wrap;gap:5px}
+.ef-gm-family-tabs button,.ef-gm-record-nav button,.ef-gm-revision-diff button{border:1px solid var(--ef-border,var(--oh-ui-line));background:var(--ef-surface-raised,var(--oh-ui-overlay-card));color:inherit;border-radius:6px;padding:6px 8px;font-size:.68rem;cursor:pointer}
+.ef-gm-family-tabs button[aria-pressed=true]{border-color:var(--ef-accent,var(--oh-ui-accent));background:var(--ef-selection,var(--oh-ui-active))}
+.ef-gm-record-nav input{width:3.7rem;color:inherit;background:var(--ef-surface-inset,var(--oh-ui-overlay-strong));border:1px solid var(--ef-border,var(--oh-ui-line));padding:5px;border-radius:5px}
+.ef-gm-exact pre{max-height:34vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--ef-surface-inset,var(--oh-ui-overlay-strong));padding:8px;border-radius:6px;font-size:.68rem;line-height:1.4}
+.ef-gm-diff-row{margin-top:8px;padding:6px;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:6px;overflow-wrap:anywhere}
+.ef-gm-diff-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.ef-gm-diff-values>div{min-width:0;overflow-wrap:anywhere}
+.ef-gm-receipt dl{display:grid;gap:5px}.ef-gm-receipt dl>div{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1fr);gap:5px;font-size:.72rem}.ef-gm-receipt dd{margin:0;overflow-wrap:anywhere}
+.ef-gm-receipt li{font-size:.68rem;overflow-wrap:anywhere}
+.ef-history-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.ef-history-metrics>div{display:grid;gap:4px;padding:8px;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:6px}.ef-history-metrics small{font-size:.65rem;overflow-wrap:anywhere}
+.ef-event-registry{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:10px;align-items:start}.ef-event-list{max-height:55vh;overflow:auto;scrollbar-width:thin}.ef-event-inspector{min-height:120px}
+@container worldwright-content (max-width:650px){.ef-gm-workspace,.ef-event-registry{grid-template-columns:minmax(0,1fr)}.ef-event-list{max-height:36vh}.ef-history-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Explicit, read-only GM discussion above the separate transaction planner. */
+.ef-gm-discussion{grid-column:1/-1;min-width:0;border:1px solid var(--ef-border,var(--oh-ui-line));background:var(--ef-surface-raised,var(--oh-ui-overlay-card));border-radius:var(--ef-radius,8px);padding:10px}
+.ef-gm-discussion-label{display:grid;gap:8px;min-width:0;font-size:.88rem}
+.ef-gm-discussion details>summary{cursor:pointer}
+.ef-gm-discussion-transcript{margin-bottom:10px}
+.ef-gm-discussion-actions [data-variant=primary]{min-width:84px}
+.ef-gm-discussion-input{box-sizing:border-box;width:100%;min-width:0;color:var(--ef-text,var(--oh-ui-text));background:var(--ef-surface-inset,var(--oh-ui-overlay-strong));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,6px);padding:7px;font:inherit;resize:vertical}
+.ef-gm-discussion-context,.ef-gm-discussion-source,.ef-gm-discussion-draft{display:grid;gap:6px;min-width:0;padding:9px;margin:9px 0;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,6px);font-size:.75rem;overflow-wrap:anywhere}
+.ef-gm-discussion-context pre,.ef-gm-discussion-source pre{min-width:0;max-width:100%;max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.72rem}
+.ef-gm-discussion [role=status]{color:var(--ef-warning)}
+.ef-gm-discussion-transcript{display:grid;gap:8px;max-height:42vh;overflow:auto;min-width:0;overscroll-behavior:contain}
+.ef-gm-discussion-transcript article{display:grid;gap:5px;min-width:0}
+.ef-gm-discussion-question,.ef-gm-discussion-answer{padding:9px;background:var(--ef-surface,var(--oh-ui-overlay));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,6px);font-size:.78rem;line-height:1.5;overflow-wrap:anywhere}
+.ef-gm-discussion-question{margin-inline-start:8%}.ef-gm-discussion-answer{margin-inline-end:8%}
+.ef-gm-discussion-transcript p{margin:5px 0;white-space:pre-wrap}
+.ef-gm-discussion-refs,.ef-gm-discussion-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.ef-gm-discussion-actions span{font-size:.7rem;color:var(--ef-text-secondary,var(--oh-ui-muted))}
+.ef-gm-discussion .ef-button{min-height:32px;font-size:.72rem}
+@container worldwright-content (max-width:560px){.ef-gm-discussion-question,.ef-gm-discussion-answer{margin-inline:0}}
+
+/* Explicit administrative spawn review; separate from player deployment. */
+.ef-admin-formation{margin:0 0 12px;padding:10px;min-width:0;background:var(--ef-surface-raised,var(--oh-ui-overlay-card));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-radius,8px)}
+.ef-admin-formation>summary{cursor:pointer;font:500 1.05rem/1.3 var(--ef-font-editorial,inherit);color:var(--ef-text,var(--oh-ui-text))}
+.ef-admin-formation-fields{margin-top:10px}
+.ef-admin-formation-fields :is(input,textarea,select){min-width:0;width:100%;box-sizing:border-box;color:var(--ef-text,var(--oh-ui-text));background:var(--ef-surface-inset,var(--oh-ui-overlay-strong));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:6px;padding:6px;font:inherit}
+.ef-admin-formation-review{margin:10px 0 0;padding:10px;min-width:0;border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:6px;overflow-wrap:anywhere;font-size:.75rem}
+.ef-admin-formation-review h3{margin:0 0 6px;font:500 1.05rem var(--ef-font-editorial,inherit)}
+.ef-admin-formation-review pre{max-height:28vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.68rem}
+.ef-admin-formation .ef-button{min-height:32px;font-size:.73rem}
+
+/* Compact fields and disclosures remain reachable at enlarged text sizes. */
+[data-ef-worldwright] .oh-cheats-country-tabs button{min-width:0;overflow-wrap:anywhere}
+[data-ef-worldwright] .oh-cheats-window-button{flex:none}
+@container worldwright-content (max-width:400px){.ef-force-filter-grid,.ef-force-field-grid,.ef-gm-diff-values,.ef-history-metrics{grid-template-columns:minmax(0,1fr)}}
+@media(pointer:coarse){[data-ef-worldwright] .oh-cheats-window-button{width:44px;height:44px}[data-ef-worldwright] .ef-button,[data-ef-worldwright] summary,[data-ef-worldwright] .ef-worldwright-tool-link{min-height:44px;box-sizing:border-box}}
+
+[data-ef-worldwright] .ef-gm-featured{position:relative;display:flex;align-items:flex-start;gap:1rem;text-align:left;width:100%;padding:1rem;overflow:hidden;isolation:isolate;border:1px solid var(--ef-accent);border-radius:var(--ef-engraved-radius);background:var(--ef-surface-raised);color:var(--ef-text);cursor:pointer;min-width:0;flex:0 0 auto;box-sizing:border-box;min-height:min-content}
+.ef-gm-featured-icon{display:grid;place-items:center;flex:none;width:2.8rem;height:2.8rem;border:1px solid var(--ef-accent);border-radius:var(--ef-engraved-radius);background:var(--ef-surface-inset);color:var(--ef-accent)}
+.ef-gm-featured-icon .ef-icon{width:1.75rem;height:1.75rem}.ef-gm-featured-copy{display:grid;gap:.45rem;min-width:0;z-index:1}.ef-gm-featured-copy strong{font:500 1.8rem/1.1 var(--ef-font-editorial);color:var(--ef-accent)}.ef-gm-featured-copy small{font:.86rem/1.4 var(--ef-font-ui);color:var(--ef-text-secondary)}.ef-gm-featured-cta{display:inline-flex;align-items:center;gap:.3rem;justify-self:start;padding:.4rem .65rem;background:var(--ef-accent);color:var(--ef-accent-ink);border-radius:var(--ef-engraved-radius);font:600 .8rem/1.3 var(--ef-font-ui)}.ef-gm-featured-cta .ef-icon{width:1rem;height:1rem}.ef-gm-featured-globe{position:absolute;right:1rem;top:50%;transform:translateY(-50%);opacity:.09;color:var(--ef-accent);z-index:-1}.ef-gm-featured-globe .ef-icon{width:8rem;height:8rem}.ef-gm-featured:not(:disabled):hover{background:var(--ef-selection);border-color:var(--ef-accent-hover)}.ef-gm-featured:disabled{opacity:.55;cursor:not-allowed}
+
+/* Game Master uses the panel's available space, including during map picks. */
+.ef-gm-workspace{align-content:start;min-height:0;overflow-wrap:anywhere;scroll-padding-block:8px 48px;padding:2px 6px 6px 2px}
+.ef-gm-workspace[data-review=false]{grid-template-columns:minmax(0,1fr)}
+.ef-gm-toolbar,.ef-gm-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.ef-gm-toolbar,.ef-gm-full,.ef-gm-status{grid-column:1/-1;min-width:0}
+.ef-gm-toolbar{border-bottom:1px solid var(--ef-border,var(--oh-ui-line));padding-bottom:10px}
+.ef-gm-workspace .ef-gm-family-tabs button,.ef-gm-workspace .ef-button{min-height:34px;font-size:.8rem;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.ef-gm-workspace .ef-gm-family-tabs button[aria-pressed=true]{box-shadow:inset 0 -2px var(--ef-accent,var(--oh-ui-accent))}
+.ef-gm-workspace .ef-gm-request{display:grid;gap:10px;min-width:0}
+.ef-gm-workspace textarea{resize:vertical;min-height:5rem;font:inherit;line-height:1.45}
+.ef-gm-request>.ef-gm-discussion-input{font-size:.92rem;padding:12px}
+.ef-gm-question{font:500 1.36rem/1.3 var(--ef-font-editorial,serif)}
+.ef-gm-choice{display:grid;gap:9px;padding:12px;margin:6px 0;background:var(--ef-surface,var(--oh-ui-overlay));border:1px solid var(--ef-border,var(--oh-ui-line));border-radius:var(--ef-engraved-radius,6px);min-width:0}
+.ef-gm-choice>*{min-width:0;max-width:100%}
+.ef-gm-workspace .ef-gm-hint{margin:2px 0;font-size:.79rem}
+.ef-gm-workspace .ef-gm-review{padding:0;background:transparent;border:0}
+.ef-gm-workspace .ef-gm-review:focus-visible{outline:1px solid var(--ef-accent,var(--oh-ui-accent));outline-offset:1px}
+.ef-gm-workspace .ef-gm-review summary{cursor:pointer;font-size:.82rem;margin-top:12px}
+.ef-gm-workspace [role=alert]{color:var(--ef-warning,#fbbf24)}
+.ef-gm-workspace button:disabled{opacity:.55;cursor:not-allowed}
+@container worldwright-content (max-width:450px){
+  .ef-gm-actions>button{flex:1 1 100%}
+  .ef-gm-toolbar .ef-gm-family-tabs{width:100%}
+  .ef-gm-toolbar .ef-gm-family-tabs button{flex:1 1 auto}
+}
+
+
+/* GM & History. Size against the resizable tool pane, independently of the viewport. */
+.ef-records {
+  --record-rule:var(--ef-border,var(--oh-ui-line,#525966));
+  --record-ink:var(--ef-accent,var(--oh-ui-accent,#c4d2e0));
+  --record-paper:var(--ef-surface-raised,var(--oh-ui-overlay-card,#393e47));
+  display:flex; flex:1; flex-direction:column; gap:12px; min-height:0; overflow:auto;
+  padding:3px 6px 12px 3px; font-size:.875rem; line-height:1.5; overflow-wrap:anywhere; scrollbar-width:thin;
+}
+.ef-records>* {flex-shrink:0}
+.ef-records :where(div,article,label,section,button,input,textarea,select,details) {min-width:0;max-width:100%;box-sizing:border-box}
+.ef-records h3 {margin:0;color:var(--record-ink);font:500 1.25rem/1.3 var(--ef-font-editorial,serif)}
+.ef-records p {margin:4px 0}
+.ef-records small,.ef-event-excerpt {font-size:.8rem;color:var(--ef-text-secondary,var(--oh-ui-muted,#c2cad5))}
+.ef-records .ef-record-highlight,.ef-records [role=status] {color:var(--ef-success,#8bd5ae)}
+.ef-records [role=alert],.ef-records button.ef-record-danger {color:var(--ef-danger,#fca5a5)}
+.ef-records button,.ef-records select,.ef-records input:not([type=checkbox]),.ef-records textarea {
+  background:var(--oh-ui-overlay-strong,#191c21);color:inherit;border:1px solid var(--record-rule);
+  border-radius:var(--ef-engraved-radius,5px);padding:7px 11px;font:inherit;min-height:36px;
+}
+.ef-records textarea {display:block;width:100%;margin:8px 0;resize:vertical;min-height:6rem}
+.ef-records button {cursor:pointer;background:var(--record-paper);font-size:.8rem;font-weight:600;white-space:normal;overflow-wrap:anywhere}
+.ef-records button:disabled {opacity:.55;cursor:not-allowed}
+.ef-records button:not(:disabled):hover {border-color:var(--record-ink)}
+.ef-records :is(button,input,textarea,summary,select):focus-visible {outline:2px solid var(--record-ink)!important;outline-offset:-2px}
+.ef-records .ef-record-primary {background:var(--record-ink);color:var(--ef-accent-ink,#15181e);border-color:transparent}
+.ef-record-actions,.ef-record-line,.ef-record-tabs {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ef-record-line {justify-content:space-between}
+.ef-record-body {flex:1 1 14rem}
+.ef-record-text {white-space:pre-wrap;line-height:1.6}
+.ef-record-rule,.ef-records details {border-top:1px solid var(--record-rule);padding:10px 0}
+.ef-records summary {cursor:pointer;color:var(--record-ink);padding:4px 0;font-weight:600}
+.ef-record-card,.ef-record-empty {border:1px solid var(--record-rule);border-radius:var(--ef-engraved-radius,5px);background:var(--record-paper);padding:14px}
+.ef-record-card>*+* {margin-top:8px}
+.ef-record-card.ef-record-line>* {margin:0}
+.ef-record-empty {text-align:center;padding:clamp(16px,5cqi,48px) 12px;color:var(--ef-text-secondary,inherit)}
+.ef-record-tabs {gap:4px}
+.ef-record-tabs button {border-color:transparent;padding:6px 9px;background:transparent}
+.ef-record-tabs button[aria-pressed=true] {color:var(--record-ink);background:var(--ef-selection,var(--record-paper));box-shadow:inset 0 -2px var(--record-ink)}
+.ef-records .ef-record-date {margin:8px 0;font-size:1.08rem}
+.ef-record-choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:6px}
+.ef-event-board .ef-event-registry {flex:1 0 16rem;align-items:stretch;min-height:0;gap:14px}
+.ef-event-browser {display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0}
+.ef-event-board .ef-event-list,.ef-event-board .ef-event-inspector {overflow:auto;min-height:0;max-height:none;scrollbar-width:thin;padding:2px 6px 6px 2px}
+.ef-event-board .ef-event-inspector {padding:14px}
+.ef-event-board .ef-event-inspector label>span,.ef-event-board .ef-event-inspector summary {font-size:.78rem!important}
+.ef-event-board .ef-event-list {flex:1 0 8rem}
+.ef-event-board .ef-event-select {display:grid;gap:5px;width:100%;text-align:left;background:transparent;border:1px solid transparent;padding:11px;font-weight:400}
+.ef-event-select strong {font-size:.9rem}
+.ef-event-item+.ef-event-item {border-top:1px solid var(--record-rule)}
+.ef-event-item[data-selected=true] .ef-event-select {background:var(--ef-selection,var(--record-paper));border-color:var(--record-ink)}
+.ef-event-excerpt {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ef-event-board .ef-event-inspector:focus {outline:none}
+@container worldwright-content (max-width:750px) {
+  .ef-event-board .ef-event-registry {grid-template-columns:minmax(0,1fr)}
+  .ef-event-board[data-draft=false] .ef-event-inspector,.ef-event-board[data-draft=true] .ef-event-browser {display:none}
+}
+@container worldwright-content (max-width:420px) {
+  .ef-record-actions button {flex:1 1 auto}
+  .ef-record-line .ef-record-body,.ef-record-line>.ef-record-actions {flex-basis:100%}
+  .ef-record-card,.ef-event-board .ef-event-inspector {padding:10px}
+}
+
+.ef-event-board .ef-event-inspector {scroll-padding-bottom:72px}
+.ef-event-footer {position:sticky;bottom:-14px;background:var(--record-paper);border-top:1px solid var(--record-rule);margin-top:12px;padding:10px 0}
+.ef-event-footer button:first-child.ef-record-danger {margin-right:auto}
+.ef-event-board .ef-event-select .ef-record-actions span {white-space:normal!important;font-size:.65rem!important}
+@container worldwright-content (max-width:380px) {
+  .ef-event-footer {position:static}
+}

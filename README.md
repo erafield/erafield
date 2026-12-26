@@ -12,6 +12,7 @@
   <a href="https://erafield.net">Website</a> &nbsp; / &nbsp;
   <a href="#the-game">The game</a> &nbsp; / &nbsp;
   <a href="#create-a-world">Worldbuilding</a> &nbsp; / &nbsp;
+  <a href="#report-a-bug">Report a bug</a> &nbsp; / &nbsp;
   <a href="#development">Development</a> &nbsp; / &nbsp;
   <a href="#our-foundations">Credits</a>
 </p>
@@ -75,7 +76,24 @@ We want the scenario and map editors to give creators the freedom to build acros
 
 Visit **[erafield.net](https://erafield.net)** for the project website.
 
-The game is in development. Browser and desktop availability will be communicated through erafield's own website and release channels when builds are approved for distribution. This repository is currently used for private development; a branch name or development build does not indicate a public release.
+Check the website for browser and desktop availability. The [erafield source repository](https://github.com/erafield/erafield) contains the game code and build scripts under [AGPL-3.0-or-later](LICENSE). In a stable browser build, **Source for this build** links to the revision running in your browser.
+
+## Report a bug
+
+Tell the erafield team what happened. In **Settings > Help & about**, select **Copy build information** and paste it into your report.
+
+```text
+Build and platform:
+Scenario, country and in-game date:
+Steps to reproduce:
+What I expected:
+What happened instead:
+Does it happen again after reloading?
+```
+
+Even a one-off bug is worth reporting. A cropped screenshot or the exact error message helps. Leave out API keys, personal details and private save data.
+
+If something works but feels confusing, tell us what you were trying to do and where you got stuck.
 
 ## Development
 
@@ -95,6 +113,9 @@ The current package declares Node.js `^20.19.0 || >=22.12.0`. Use Node.js 22.12 
 
 Use the independent erafield development and release procedures. Do not run inherited launch, build, packaging or asset-fetch commands against this baseline. Geographic data must come from reviewed, authorized sources. Do not use another project's application profile or map cache.
 
+- [Game version and build information](docs/ERAFIELD_VERSIONING.md)
+- [Browser builds and release checks](docs/ERAFIELD_BROWSER_RELEASE.md)
+- [Upstream reconciliation](docs/ERAFIELD_UPSTREAM_RECONCILIATION.md)
 - [Desktop and release engineering](docs/ERAFIELD_PRIVATE_RELEASE.md)
 
 With the approved development dependencies installed, the repository exposes the following checks:
@@ -116,7 +137,7 @@ Coordinate changes with the maintainers before starting larger work. The existin
 
 erafield is built upon the foundations of [OpenHistoria](https://openhistoria.com/). We acknowledge the original project, its developers and contributors. erafield is developed independently, and its code is licensed under the [GNU Affero General Public License v3.0 or later](https://www.gnu.org/licenses/agpl-3.0.html) (AGPL-3.0-or-later).
 
-**[Original OpenHistoria repository](https://github.com/Open-Historia/open-historia)** · [Original contributors](https://github.com/Open-Historia/open-historia/graphs/contributors) · [Source import](ERAFIELD_IMPORT.md)
+**[Original OpenHistoria repository](https://github.com/Open-Historia/open-historia)** &middot; [Original contributors](https://github.com/Open-Historia/open-historia/graphs/contributors) &middot; [Source import](ERAFIELD_IMPORT.md)
 
 ## License and credits
 
@@ -127,12 +148,22 @@ Copyright (C) 2026 Open Historia
 Portions of the original project and documentation are also copyright (C) 2026 Nicholas Krol, as identified in the relevant source notices.
 
 
-**Scenarios and assets:** The inherited scenario-sharing format uses [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This does not grant rights to third-party maps, music, images or other material included in or referenced by a scenario. Those materials retain their own licences. Geographic data and redistribution rights require separate review.
+## Scenarios Are Released Under CC BY 4.0
 
-**Music:** The inherited soundtrack is by [Scott Buckley](https://www.scottbuckley.com.au/), released under CC BY 4.0. Track credits, source links and encoding changes are documented in [`public/audio/CREDITS.txt`](public/audio/CREDITS.txt).
+Scenarios posted or shared in any way are released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This does not grant rights to third-party maps, music, images or other material included in or referenced by a scenario. Those materials retain their own licences. Geographic data and redistribution rights require separate review.
 
-**Privacy:** An erafield-specific privacy policy must reflect the actual services and data handling before public game availability. The inherited Open Historia policy is not a description of erafield's current service behaviour.
+## Music
+
+The soundtrack by [Scott Buckley](https://www.scottbuckley.com.au/) includes "Passage Of Time", "Clear Skies", "Frankincense and Myrrh", "Discovery", "Honour Among Thieves", "A Kind Of Hope", "Legionnaire (2022 Remaster)" and "Vanguard", all released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Seven tracks were re-encoded at a lower bitrate to make the game smaller and otherwise unchanged. "A Kind Of Hope" retains the original recording and encoding, with the licence added to its tags. Track credits, source links and encoding changes are documented in [`public/audio/CREDITS.txt`](public/audio/CREDITS.txt).
+
+## Code signing policy
+
+The private erafield beta signs release metadata. Its 0.2.3 Windows installer is unsigned. Stable Windows releases require a signed installer. The inherited [Open Historia signing guide](docs/code-signing.md) describes that project's SignPath setup.
+
+## Privacy
+
+An erafield-specific privacy policy must reflect the actual services and data handling before public game availability. The inherited Open Historia policy is not a description of erafield's current service behaviour.
 
 ---
 
-<p align="center"><sub>erafield &nbsp; / &nbsp; A living world across time.</sub></p>
+<p align="center"><sub><a href="https://erafield.net">erafield</a> &nbsp; / &nbsp; A living world across time.</sub></p>

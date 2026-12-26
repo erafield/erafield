@@ -1,5 +1,17 @@
 # Update notices and the update history
 
+## erafield desktop editions
+
+The private desktop game opens the newest eligible major announcement once after setup. Players can revisit it in Update history. Private web builds use history only. The vault door and the original notice sequence described below belong to the inherited presentation.
+
+For a new edition, add a major entry to `NEW_UPDATES`, include its ID in `ERAFIELD_NOTICE_IDS` and give it an `edition` such as `{ label: "Private beta", number: "0.1.9" }`. Use one banner with a short title, a lead that puts the player in a situation, and three sections. Each section needs a heading, a symbol, a one-sentence summary and detailed items for **Full update notes**. Leave out `edition` for history-only entries.
+
+Register a lazy theme that passes its props and original artwork to `UpdateEdition`. See `themes/Council.jsx` for an example. Keep the mosaic masthead, typography, palette, footer and keyboard controls shared. Compose the art for a wide crop and check it in the stacked layout too.
+
+Use `?updateNotice=latest` or `?updateNotice=<id>` to preview a desktop edition without marking it as seen. Check the inline version in Update history, a short window, reduced motion and keyboard dismissal. Reuse the same ID for fixes to avoid repeating the announcement.
+
+## Original notice sequence
+
 When the game opens after an update, the vault door opens onto a **notice**: one or more banners announcing what the update brings. Each update is shown once per device. The main menu's **Open Historia logo** (top left) opens the **update history**, a timeline of every update with its banners.
 
 Both read one list: `src/Game/GameUI/updates/notes.js`. **Writing that list is part of shipping a change players will notice.** Coding agents do it unprompted, in the same pull request as the change (see [AGENTS.md](../AGENTS.md)).

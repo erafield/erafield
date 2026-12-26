@@ -31,6 +31,9 @@ test("no live gameplay schema converts to anything Gemini rejects", () => {
   for (const [name, schema] of Object.entries(GAMEPLAY_SCHEMAS)) {
     const converted = toGeminiSchema(schema);
     walk(converted, "$", (key, value, path) => {
+      if (key === "enum" && Array.isArray(value)) {
+        assert.ok(value.every(item => typeof item === "string"), name + ": non-string Gemini enum at " + path);
+      }
       assert.notEqual(value, "null", `${name}: Gemini has no null type at ${path}`);
       assert.ok(
         !["additionalProperties", "$schema"].includes(key),
@@ -202,3 +205,13 @@ test("no live gameplay schema sends Gemini a bound on an array of objects", () =
   }
 });
 
+
+test("project benefit versions remain exact integers on the Gemini wire", () => {
+  const native = GAMEPLAY_SCHEMAS.projectPlan.properties.benefitVersion;
+  const version = toGeminiSchema(native);
+  assert.deepEqual(native.enum, [2]);
+  assert.deepEqual(version, { type: "integer", minimum: 2, maximum: 2, description: native.description });
+  assert.deepEqual(toGeminiSchema({ type: "integer", enum: [0] }), { type: "integer", minimum: 0, maximum: 0 });
+  assert.deepEqual(toGeminiSchema({ type: "string", enum: ["2"] }), { type: "string", enum: ["2"] });
+  assert.deepEqual(toGeminiSchema({ type: "integer", minimum: 3, enum: [2] }), { type: "integer", minimum: 3, enum: [2] });
+});

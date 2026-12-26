@@ -1,4 +1,5 @@
 import { isDissolvedPolity } from "../../runtime/ownerNames.js";
+import { nativeUnallocatedWriteOptions } from "../../runtime/nativeStatsUnallocatedTerritory.js";
 import {
   prepareCountryStatsKernel,
   projectCountryStatsScenarioCatalog,
@@ -97,21 +98,17 @@ const persistCountryStats = async (payload = {}) => {
   if (payload.expectedPrevious !== undefined && JSON.stringify(normalizeCountryStatSheet(world.countryStats[country]) ?? null) !== JSON.stringify(payload.expectedPrevious)) {
     return { staleAssessment: true };
   }
-  // The worker's cache echo carries one sheet, not finance debt state.
-  // Delegate finance-owned sheets before any PUT, to the normal canonical
-  // main-thread fallback which can publish the whole reconciled World.
-  if (world.projectFinanceDebt?.some(row=>row.owner===country)) return { delegatedToCanonical:true };
   const prior = world.countryStats[country];
   const mergedSheet = mergeCountryStatPatch(
     prior,
     payload?.sheet || {},
-    {
+    nativeUnallocatedWriteOptions(world,country,payload?.sheet,{
       replaceComponents: payload.replaceComponents !== false,
       continuity:
         payload?.continuity && typeof payload.continuity === "object"
           ? payload.continuity
           : null,
-    },
+    }),
   );
   if (!mergedSheet || typeof mergedSheet !== "object") {
     throw new Error(`Stats worker could not merge the canonical sheet for ${country}.`);

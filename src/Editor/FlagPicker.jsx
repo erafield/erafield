@@ -11,6 +11,8 @@
 // editor chrome's blue ACCENT. Keeping the constants local (rather than importing
 // the editor's) is what makes the two pickers look like siblings.
 
+import {PRIVATE_BUILD} from "../runtime/privateBuild.js";
+import PolityFlagPicker from "../Game/GameUI/PolityFlagPicker.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { builtInFlagChoices, filterBuiltInFlags, suggestedBuiltInFlag } from "./builtInFlags.js";
 import {
@@ -25,6 +27,7 @@ import { FLAG_ACCEPT, fileToFlagDataUrl } from "./flagImage.js";
 import { listFlags, saveFlag, deleteFlag } from "../runtime/flagLibrary.js";
 import { useIsMobile } from "../runtime/useIsMobile.js";
 import { CommunitySourceBadge } from "./BasemapPicker.jsx";
+import { groupFlag } from "../runtime/groups.js";
 import { bundledFlagUrl } from "../runtime/countryFlags.js";
 
 const overlay = {
@@ -177,7 +180,7 @@ const isDataUrl = (value) => typeof value === "string" && value.startsWith("data
 
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(8rem, 1fr))", gap: "0.7rem" };
 
-const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, author = "", onPick }) => {
+const LegacyFlagPicker = ({ open, onClose, ownerCode, currentFlag, groupMode = false, groupFlags, mapFlags = {}, author = "", onPick }) => {
   const isMobile = useIsMobile();
   const [tab, setTab] = useState("mine"); // mine | community
   const [query, setQuery] = useState("");
@@ -194,11 +197,15 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
 
   // By country name, not ISO3 code: owners are names now (builtInFlags.js).
   const builtIn = useMemo(() => builtInFlagChoices(), []);
-  const suggested = useMemo(() => suggestedBuiltInFlag(builtIn, ownerCode), [builtIn, ownerCode]);
+  const suggested = useMemo(() => groupMode ? null : suggestedBuiltInFlag(builtIn, ownerCode), [builtIn, ownerCode, groupMode]);
   // Flags already placed on this map — the fastest way to reuse one across countries.
   const inThisMap = useMemo(
-    () => Object.entries(mapFlags || {}).map(([code, dataUrl]) => ({ code, dataUrl })),
-    [mapFlags],
+    () => [
+      ...Object.entries(mapFlags || {}).map(([code, dataUrl]) => ({ code, dataUrl })),
+      ...Object.entries(groupFlags || {}).filter(([, group]) => groupFlag(group?.flag))
+        .map(([name, group]) => ({ code: name + " (group)", dataUrl: group.flag, group: true })),
+    ],
+    [mapFlags, groupFlags],
   );
 
   const loadCommunity = async (force = false) => {
@@ -267,7 +274,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
         await saveFlag({
           name: file.name?.replace(/\.[^.]+$/, "") || ownerCode || "Flag",
           code: ownerCode || "",
-          polity: ownerCode || "",
+          polity: groupMode ? "" : ownerCode || "",
           author,
           dataUrl,
         });
@@ -376,7 +383,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
             Flags{ownerCode ? ` — ${ownerCode}` : ""}
           </div>
           <button type="button" style={tabBtn(tab === "mine")} onClick={() => setTab("mine")}>In the game</button>
-          <button type="button" style={tabBtn(tab === "community")} onClick={() => setTab("community")}>Community</button>
+          {!PRIVATE_BUILD && <button type="button" style={tabBtn(tab === "community")} onClick={() => setTab("community")}>Community</button>}
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -400,7 +407,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
             />
           </label>
           {currentFlag && (
-            <button type="button" style={closeBtn} title="Use the standard flag again" onClick={() => pick(null)}>
+            <button type="button" style={closeBtn} title={groupMode ? "Use the group tint again" : "Use the standard flag again"} onClick={() => pick(null)}>
               {isMobile ? "↺" : "Remove"}
             </button>
           )}
@@ -433,13 +440,13 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
                   <div style={{ ...grid, marginBottom: "1rem" }}>
                     {inThisMap.map((f) => (
                       <FlagCard
-                        key={`map-${f.code}`}
+                        key={JSON.stringify([!!f.group, f.code])}
                         title={f.code}
                         subtitle="uploaded"
                         imageUrl={f.dataUrl}
                         active={currentFlag === f.dataUrl}
                         onClick={() => pick(f.dataUrl)}
-                        onPublish={isDataUrl(f.dataUrl) ? () => handlePublish({ name: `${f.code} flag`, polity: f.code, dataUrl: f.dataUrl }) : undefined}
+                        onPublish={!PRIVATE_BUILD && isDataUrl(f.dataUrl) ? () => handlePublish({ name: `${f.code} flag`, polity: f.group ? "" : f.code, dataUrl: f.dataUrl }) : undefined}
                         fromCommunity={communityUrlByImage.has(f.dataUrl)}
                         communityUrl={communityUrlByImage.get(f.dataUrl) || null}
                       />
@@ -462,7 +469,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
                           imageUrl={f.dataUrl}
                           active={currentFlag === f.dataUrl}
                           onClick={() => pick(f.dataUrl)}
-                          onPublish={isDataUrl(f.dataUrl) ? () => handlePublish({ name: f.name, polity: f.polity || "", code: f.code || "", dataUrl: f.dataUrl, author: f.author }) : undefined}
+                          onPublish={!PRIVATE_BUILD && isDataUrl(f.dataUrl) ? () => handlePublish({ name: f.name, polity: f.polity || "", code: f.code || "", dataUrl: f.dataUrl, author: f.author }) : undefined}
                           fromCommunity={Boolean(f.source?.community)}
                           communityUrl={f.source?.url || null}
                           onDelete={() => { void handleDelete(f); }}
@@ -496,7 +503,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
                 <button
                   type="button"
                   style={{ ...uploadBtn, background: "rgba(255,255,255,0.1)" }}
-                  onClick={() => openFlagPublishForm({ name: ownerCode ? `${ownerCode} flag` : "", author, polity: ownerCode || "" })}
+                  onClick={() => openFlagPublishForm({ name: ownerCode ? `${ownerCode} flag` : "", author, polity: groupMode ? "" : ownerCode || "" })}
                   title="Opens the hub's flag form — drag your image in and submit"
                 >
                   ⬆ Share a flag
@@ -576,4 +583,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
   );
 };
 
-export default FlagPicker;
+export default function FlagPicker(props) {
+  if (!PRIVATE_BUILD) return <LegacyFlagPicker {...props}/>;
+  return props.open ? <PolityFlagPicker {...props}/> : null;
+}

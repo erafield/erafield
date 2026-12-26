@@ -44,6 +44,7 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { generatePlaceFeed } from "../AI/gameplayLazy.js";
 import { createReportRequests } from "../Selection/reportRequests.js";
 import { RS } from "./rostraLooks.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { RefreshButton, RefreshIcon } from "./rostraRefresh.jsx";
 
 // A place's feed being written, by game, place, day and language, outside the
@@ -494,8 +495,8 @@ const RostraSearch = ({ shown, opened = null, country, feed, renderPost }) => {
           )}
 
           {rostraPosts.length > 0 && (
-            <section aria-label="On Rostra">
-              <div style={sectionLabel}>On Rostra</div>
+            <section aria-label={PRIVATE_BUILD ? "On Vox" : "On Rostra"}>
+              <div style={sectionLabel}>{PRIVATE_BUILD ? "On Vox" : "On Rostra"}</div>
               {rostraPosts.map((post) => renderPost(post))}
             </section>
           )}

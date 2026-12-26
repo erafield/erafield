@@ -1,5 +1,7 @@
 /*! Scenario-owned assets and label presentation, using existing library save doors. */
-import React,{useId,useRef} from "react";
+import BorderStyleEditor from "../../runtime/BorderStyleEditor.jsx";
+import PolitiesWorkspace from "./PolitiesWorkspace.jsx";
+import React,{useId,useRef,useState} from "react";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import {LABEL_FONT_SUGGESTIONS} from "../../runtime/mapSettings.js";
 import {acceptFor} from "../../runtime/fileAccept.js";
@@ -14,7 +16,14 @@ export const SCENARIO_ASSETS=Object.freeze([
  {key:"colors",label:"Colors JSON",accept:".json",description:"Scenario country colour definitions."},
 ].map(Object.freeze));
 
-export function DesignerAssets({details,coverUrl,busy,onSelect,onReset}){
+function ScenarioFlags(props){
+ const [open,setOpen]=useState(false);
+ return <details className="oh-ad-card" onToggle={e=>setOpen(e.currentTarget.open)}>
+  <summary>Scenario flags</summary>
+  {open&&<PolitiesWorkspace {...props} compact/>}
+ </details>;
+}
+export function DesignerAssets({details,coverUrl,busy,onSelect,onReset,countryOptions}){
  return <div className="oh-ad-overview oh-presentation">
   <header className="oh-presentation-heading"><h1>Assets</h1><p>Manage the files stored with this scenario. Uploads and resets are saved immediately; other draft fields are unaffected.</p></header>
   <div className="oh-ad-overview-grid">
@@ -25,6 +34,7 @@ export function DesignerAssets({details,coverUrl,busy,onSelect,onReset}){
     <div className="oh-ad-cover">{coverUrl&&<img src={coverUrl} alt=""/>}</div>
    </section><section className="oh-ad-card"><h2>Map assets</h2><p>Use the Map Editor for geography, ownership and basemaps. These controls replace the underlying scenario files.</p></section></aside>
   </div>
+  <ScenarioFlags key={details?.scenario?.id} {...{details,countryOptions,busy,onSelect}}/>
  </div>;
 }
 function AssetRow({asset,details,busy,onSelect,onReset}){
@@ -38,7 +48,10 @@ export function DesignerMapAppearance({form,onChange,busy}){
  const list=useId();
  const colors=[["labelTextColor","Label Letter Color","#ffffff"],["labelHaloColor","Label Border Color","#000000"]];
  return <div className="oh-ad-overview oh-presentation">
-  <header className="oh-presentation-heading"><h1>Map appearance</h1><p>Scenario defaults for country names on the map.</p></header>
+  <header className="oh-presentation-heading"><h1>Map appearance</h1><p>Scenario defaults for country names and borders.</p></header>
+  <fieldset disabled={busy} style={{padding:0,border:0,minWidth:0}}>
+   <BorderStyleEditor value={form.countryBorders} onChange={next=>onChange("countryBorders",next)}/>
+  </fieldset>
   <div className="oh-ad-overview-grid"><section className="oh-ad-card"><header><div><h2>Country labels on the map</h2><p>Players may override the font in their own map settings.</p></div></header>
    <div className="oh-ad-fields"><label className="oh-ad-field oh-ad-wide"><span>Country Label Font</span><input list={list} placeholder="Georgia (default)" value={form.labelFont??""} disabled={busy} onChange={e=>onChange("labelFont",e.target.value)}/><datalist id={list}>{LABEL_FONT_SUGGESTIONS.map(font=><option key={font} value={font}/>)}</datalist></label>
    {colors.map(([key,label,fallback])=><div key={key} className="oh-ad-field"><span>{label}</span><div className="oh-ad-color"><ColorPicker aria-label={uiString(label)} disabled={busy} value={/^#[0-9a-f]{6}$/i.test(form[key]??"")?form[key]:fallback} onChange={v=>onChange(key,v)}/><code data-no-translate>{form[key]||uiString("Default")}</code></div></div>)}

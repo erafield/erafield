@@ -2,6 +2,8 @@
 import React, { useCallback, useState } from "react";
 import StatsPane from "./stats.jsx";
 import "./countryDossier.css";
+import "./stateRegister.css";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
@@ -33,7 +35,7 @@ const CountryPanel = ({ open, onClose, width, onResize, onResizeEnd, mapRef, req
   }, [onResize, onResizeEnd]);
 
   return (
-    <div className="oh-country-dossier" style={{
+    <div className="oh-country-dossier" data-erafield-register={PRIVATE_BUILD ? "" : undefined} inert={PRIVATE_BUILD && !open ? true : undefined} style={{
       // Pinned to the top and the bottom, as the advisor is (advisor.jsx): a
       // 100vh drawer anchored at the bottom ran off the top of a phone's
       // screen while its address bar showed, and took the ✕ with it.
@@ -85,7 +87,7 @@ const CountryPanel = ({ open, onClose, width, onResize, onResizeEnd, mapRef, req
       <div className="oh-country-dossier-toolbar" style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", gap: "0.55rem", padding: "0.65rem 0.8rem" }}>
         <span aria-hidden="true" style={{ color: "var(--oh-ui-accent, #8ecbe8)", fontSize: "1.1rem", lineHeight: 1 }}>◈</span>
         <div style={{ minWidth: 0 }}>
-          <div style={{ color: "var(--oh-ui-text, #d7e5f0)", fontSize: "0.72rem", fontWeight: 850, letterSpacing: "0.13em", textTransform: "uppercase" }}>Country</div>
+          <div className={PRIVATE_BUILD ? "ef-register-title" : undefined} style={{ color: "var(--oh-ui-text, #d7e5f0)", fontSize: "0.72rem", fontWeight: 850, letterSpacing: "0.13em", textTransform: "uppercase" }}>{"Country"}</div>
         </div>
         <div style={{ flex: 1 }} />
         <button

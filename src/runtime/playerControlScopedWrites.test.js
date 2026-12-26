@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSON_URLS, readJson, primeJson, setRuntimeAssetEndpoints } from "./assets.js";
-import { mutatePlayerActionsState, mutatePlayerChatsState, mutatePlayerAdvisorState, readPlayerAdvisorMessages } from "./gameState.js";
+import { mutateWorldState, mutatePlayerActionsState, mutatePlayerChatsState, mutatePlayerAdvisorState, readPlayerAdvisorMessages } from "./gameState.js";
 import { playerWriteOptions, mergeActorChatSnapshot } from "./playerControlActions.js";
 import { assertRuntimeActorWrite } from "../../server/runtimeActorTransition.js";
 
@@ -105,4 +105,15 @@ test("an older pending runtime GET cannot overwrite a freshly primed generation"
     assert.deepEqual(await pending,newer);
     assert.deepEqual(await readJson(url),newer);
   } finally {globalThis.fetch=original;}
+});
+
+test("strict queued world mutation refuses failed or malformed source instead of writing defaults",async()=>{
+  reset();const stamp=options();let called=0;
+  broken="world";await assert.rejects(mutateWorldState(world=>{called++;return world;},{...stamp,strictRead:true}));
+  assert.equal(puts,0);assert.equal(called,0);
+  broken="";docs.world=null;await assert.rejects(mutateWorldState(world=>{called++;return world;},{...stamp,strictRead:true}),/could not be read/);
+  assert.equal(puts,0);assert.equal(called,0);
+  docs.world={lastJumpSummary:"Preserve this"};
+  const saved=await mutateWorldState(world=>({...world,standingGoal:"new"}),{...stamp,strictRead:true});
+  assert.equal(puts,1);assert.equal(saved.lastJumpSummary,"Preserve this");
 });

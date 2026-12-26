@@ -11,7 +11,7 @@
 // before the document existed is shown until the first document pass. This
 // module is what the turn, the Cheats panel's History Document tool and the
 // tests all agree through.
-import { normalizeActions, normalizeChats, normalizeWorldState } from "../../runtime/gameState.js";
+import { normalizeActions, normalizeChats, normalizeHistoryState, normalizeWorldState } from "../../runtime/gameState.js";
 import { HISTORY_FIELD } from "./gameplaySchemas.js";
 import { getUnconsolidatedEvents } from "./promptContext.js";
 import {
@@ -70,7 +70,7 @@ export const countWords = (text) => {
 // stands in for the game's own: a time skip plans its fold before it runs, for
 // the round it is about to produce (gameplay.js prepareSkipHistoryFold).
 export const planHistoryConsolidation = (bundle, { force = false, round: asRound = null } = {}) => {
-  const world = normalizeWorldState(bundle?.world);
+  const world = normalizeHistoryState(bundle?.world);
   const unconsolidatedEvents = getUnconsolidatedEvents(bundle?.events, world);
   const round = Number.isFinite(Number(asRound)) && asRound !== null ? Number(asRound) : Number(bundle?.game?.round) || 0;
   const { sizeThreshold, intervalRounds, retainEvents, batchSize } = HISTORY_CONSOLIDATION;
@@ -114,7 +114,7 @@ export const planHistoryConsolidation = (bundle, { force = false, round: asRound
 // supersedes it: two summaries of the same weeks would double the campaign's
 // memory of them.
 export const deferredConsolidationStillDue = ({ throughEvent = null, closedChats = [] } = {}, currentBundle) => {
-  const world = normalizeWorldState(currentBundle?.world);
+  const world = normalizeHistoryState(currentBundle?.world);
   if (throughEvent) {
     return getUnconsolidatedEvents(currentBundle?.events, world).some((event) => event.id === throughEvent.id);
   }
@@ -126,7 +126,7 @@ export const deferredConsolidationStillDue = ({ throughEvent = null, closedChats
 // or — for a campaign consolidated before the document existed — its ledger
 // of pass summaries, which the first document pass rewrites into one text.
 export const seedHistoryDocumentText = (worldLike) => {
-  const world = normalizeWorldState(worldLike);
+  const world = normalizeHistoryState(worldLike);
   // In tiers (runtime/historyTiers.js): the eras and years, every one, and any
   // note appended since the last fold that wrote them.
   if (hasHistoryTiers(world.historyDocument)) {
@@ -154,7 +154,7 @@ export const yearSpanOf = (events) => {
 // its summary. `span` is the years its material covers (yearSpanOf).
 export const HISTORY_TIERS_OUTPUT = "{\"summary\": \"<this period's compressed history>\", \"years\": [{\"year\": 1936, \"text\": \"<the whole paragraph for that year>\"}], \"canon\": [{\"date\": \"YYYY-MM-DD\", \"kind\": \"treaty\", \"text\": \"<the fact>\", \"key\": \"<an office, or empty>\"}]}";
 export const buildHistoryDocumentDirective = (worldLike, { span = null } = {}) => {
-  const world = normalizeWorldState(worldLike);
+  const world = normalizeHistoryState(worldLike);
   // Counted in characters, the prompt's measure: words split on spaces made a
   // paragraph in Chinese or Japanese one word long (runtime/historyTiers.js).
   const eraChars = eraCharCount(world.historyDocument);
@@ -338,9 +338,9 @@ export const judgeSkipHistoryAnswer = (answer, { currentText = "", span = null, 
 };
 
 // The plain-words state the Cheats tool shows above the document.
-export const describeHistoryConsolidation = (bundle) => {
-  const plan = planHistoryConsolidation(bundle);
-  const world = normalizeWorldState(bundle?.world);
+export const describeHistoryConsolidation = (bundle, { round = null } = {}) => {
+  const plan = planHistoryConsolidation(bundle, { round });
+  const world = normalizeHistoryState(bundle?.world);
   const passes = world.consolidatedHistory.length;
   const since = plan.unconsolidatedEvents.length;
   const { sizeThreshold, intervalRounds, retainEvents, documentWordBudget } = HISTORY_CONSOLIDATION;
@@ -354,6 +354,8 @@ export const describeHistoryConsolidation = (bundle) => {
     passes,
     eventsSinceLastPass: since,
     dueNow: plan.due,
+    scheduledEvents: plan.eventsToConsolidate.length,
+    scheduledChats: plan.closedChats.length,
     documentWords,
     documentWordBudget,
     text: `${since} event${since === 1 ? "" : "s"} since the last pass. A turn folds them by itself once more than ${sizeThreshold} have piled up, or on every ${intervalRounds}th round once more than ${retainEvents} have; the newest ${retainEvents} always stay in full. ${documentText}`,

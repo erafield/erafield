@@ -13,7 +13,8 @@ test("Politics routes directly to four domain editors, not a legacy launcher",()
     assert.ok(match,panel);
     assert.match(match[0],/designer parentBusy=\{busy\} onDomainState=\{handlePoliticsDomain\}/);
   }
-  assert.match(designer,/\[\["politicalWorld","Political World"\],\["institutions","Institutions"\],\["diplomacy","Diplomacy"\],\["generation","Generation"\]\]/);
+  assert.match(designer,/\[\["politicalWorld","Political World"\],\["diplomacy","Diplomacy"\],\["generation","Generation"\]\]/);
+  assert.match(designer,/page\.key==="institutions"&&<InstitutionAuthoringPanel/);
   assert.match(designer,/politicsDomain\.busy\|\|politicsDomain\.dirty/);
   assert.match(designer,/initialPolity=\{politicsFocus\} onSelectPolity=\{setPoliticsFocus\}/);
 });
@@ -61,7 +62,7 @@ test("Inline profile and institution editing share the native domain drafts and 
 test("Political World and Institutions resolve navigation only after a successful save or explicit discard and published clean state",()=>{
   const panel=source("./PoliticalWorldAuthoringPanel.jsx");
   const institutions=source("./InstitutionAuthoringPanel.jsx"),navigation=source("./useDesignerDraftNavigation.jsx");
-  assert.match(designer,/canReviewPoliticalDraft=\(pageKey==="politics"&&\["politicalWorld","institutions","generation"\]\.includes\(politicsTab\)\|\|pageKey==="military"&&\["forces","fronts","deployment"\]\.includes\(militaryTab\)\)&&politicsDomain.dirty&&!politicsDomain.busy/);
+  assert.match(designer,/canReviewPoliticalDraft=\(pageKey==="institutions"\|\|pageKey==="politics"&&\["politicalWorld","generation"\]\.includes\(politicsTab\)\|\|pageKey==="military"&&\["forces","fronts","deployment"\]\.includes\(militaryTab\)\)&&politicsDomain.dirty&&!politicsDomain.busy/);
   assert.match(designer,/politicalNavigation.current\?\.request\(\(\)=>setApprovedPoliticalNavigation/);
   assert.match(designer,/if\(!approvedPoliticalNavigation\|\|operationBusy\|\|operationRef.current\)return;[\s\S]*?approvedPoliticalNavigation\(\)/);
   assert.match(navigation,/if\(shouldSave\)\{if\(!await save\(\)\)return;\}\s*else discard\(\);/);
@@ -125,4 +126,15 @@ test("Detached review display projection does not become the persisted authoring
  assert.match(profile,/<EditCard title="Governing references" reviewAnchor="references">/);
  assert.match(profile,/editing&&<div className="oh-pwp-reference-edit">/);
  assert.match(profile,/review&&status.length>48/);
+});
+
+test("Institutions uses designer navigation, the Politics inspector and standard profile cards",()=>{
+  const panel=source("./InstitutionAuthoringPanel.jsx");
+  const profile=source("./DesignerInstitutionProfile.jsx");
+  const css=source("./designerInstitutionProfile.css");
+  assert.match(panel,/<DesignerModeBar>[\s\S]*?<\/DesignerModeBar>\s*\{layout\}/);
+  assert.match(panel,/className="oh-politics-inspector"[\s\S]*?className="oh-politics-inspector-scroll"[\s\S]*?className="oh-politics-save"/);
+  assert.match(profile,/<PoliticsSections /);
+  assert.match(profile,/className="oh-pwp-hero"/);
+  assert.doesNotMatch(css,/\.oh-politics-(?:workbench|inspector|save|main|roster)\b|--ef-font-editorial/);
 });

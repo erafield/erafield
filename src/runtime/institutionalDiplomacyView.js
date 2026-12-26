@@ -5,6 +5,8 @@
 import { institutionStrategicPriority, institutionsForPolity, normalizeInstitutions, resolveInstitutionRecord } from "./institutions.js";
 import { institutionCanCallProposalVote, institutionCanProposeAmendment, institutionCanTableProposal } from "./institutionalGovernance.js";
 
+import { isActiveInstitutionProposal } from "./institutionAgendaLedger.js";
+
 const UNTITLED_PROPOSAL_LABEL = "Untitled proposal";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -83,6 +85,8 @@ export const buildInstitutionProposalView = (institution, proposal, playerCountr
     title: clean(proposal?.title || proposal?.id || UNTITLED_PROPOSAL_LABEL),
     summary: clean(proposal?.summary),
     status: lower(proposal?.status || "draft"),
+    // Never derive a historical result from the institution's current charter.
+    decisionRule: voting?.rule ? votingRuleView(voting.rule) : null,
     ruleLabel: voting ? ruleLabel(voting.rule) : "",
     eligibleVoters: voting ? list(voting.eligibleVoters).length : 0,
     ballotsRecorded: voting?.ballots && typeof voting.ballots === "object" ? Object.keys(voting.ballots).length : 0,
@@ -143,7 +147,6 @@ export const buildInstitutionDiplomacyView = ({ world = {}, institutionId = "", 
     && lower(member.status || "member") !== "suspended";
   const canTableProposal = canParticipate
     && institutionCanTableProposal(institution, playerCountry, { type: "resolution" });
-  const activeStatuses = new Set(["draft", "debate", "amendment", "formalized", "voting"]);
   const decisionStatuses = new Set(["passed", "failed", "vetoed", "implementation", "archived"]);
   const proposalRuleEntries = Object.entries(institution?.charter?.proposalRules || {}).map(([type, rule]) => ({
     type,
@@ -155,6 +158,7 @@ export const buildInstitutionDiplomacyView = ({ world = {}, institutionId = "", 
     role: humanize(entry?.role || "member"),
     status: humanize(entry?.status || "member"),
     since: clean(entry?.sinceDate || entry?.joinedDate || entry?.accessionDate),
+    ...(entry?.conditions ? { conditions: clean(entry.conditions) } : {}),
   })).filter((entry) => entry.polity);
   return {
     institution,
@@ -162,7 +166,7 @@ export const buildInstitutionDiplomacyView = ({ world = {}, institutionId = "", 
     canParticipate,
     canTableProposal,
     proposals,
-    activeProposals: proposals.filter((proposal) => activeStatuses.has(proposal.status)),
+    activeProposals: proposals.filter(isActiveInstitutionProposal),
     decisionHistory: proposals.filter((proposal) => decisionStatuses.has(proposal.status)).slice(0, 12),
     openBallots: proposals.filter((proposal) => proposal.status === "voting"),
     members,

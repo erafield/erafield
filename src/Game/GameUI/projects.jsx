@@ -20,6 +20,8 @@
 // that lets a government touch its own programmes only.
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { arrangePortfolio, localStorageOrNull, movePortfolioProject, normalizePortfolioPreferences, portfolioPreferenceKey, readPortfolioPreferences, togglePortfolioPin, writePortfolioPreferences } from "./portfolioPresentation.js";
 
 import { getNationFlags } from "../../runtime/assets.js";
 import { economicDisplayUnitLabel, formatEconomicDisplayValue, getActiveEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
@@ -50,12 +52,13 @@ import {
   isProjectOpen,
   sortProjects,
 } from "../../runtime/projects.js";
-import { ProjectFinancePanel } from "./projectFinance.jsx";
-import { treasuryCashRunway } from "../../runtime/governmentFinanceView.js";
-import { useUnseenEventIds } from "./useUnseenEvents.js";
-import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
-import { projectFinanceSnapshot } from "../../runtime/projectFinance.js";
-import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, hasSettledProjectTreasury, ownerMeans, projectFundingProjection, statMeasure, projectOpsContainPlan, projectCustomContractOf } from "../../runtime/projectEngine.js";
+import { ProjectBudgetEditor, ProjectBudgetInput } from "./projectBudgetControls.jsx";
+import { parseProjectBudgetInput } from "../../runtime/projectBudgetAuthority.js";
+import { unseenEvents } from "../../runtime/unseenEvents.js";
+import { confirmDialog } from "../../runtime/uiDialog.js";
+import { playerWriteOptions } from "../../runtime/playerControlActions.js";
+import { isSimulationBusy, enterSimulation, endSimulation } from "../AI/simulationStatus.js";
+import { DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, ownerMeans, statMeasure, projectOpsContainPlan, projectCustomContractOf } from "../../runtime/projectEngine.js";
 import { actualProjectStatBenefitChange } from "../../runtime/projectBenefitReceipts.js";
 import { ownProjectBenefitRecords, latestOwnProjectBenefitResult } from "./projectBenefitPresentation.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
@@ -477,6 +480,7 @@ const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefini
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.8rem", fontSize: "0.72rem", color: "rgba(255,255,255,0.8)" }}>
         <span>{uiString("{{days}} days of work", { days: plan.durationDays })}</span>
         {!costShown && <span>{uiString("{{amount}} a month", { amount: formatMoney(plan.monthlyCost, displayCurrency) })}</span>}
+        {plan.monthlyCeilingMinor !== undefined && <span>{uiString("Maximum monthly expenditure")}: {formatMoney(Number(plan.monthlyCeilingMinor) / 100, displayCurrency)}</span>}
         {plan.ongoing && <span>{uiString("Runs on once set up")}</span>}
       </div>
       <PlannedEffects plan={plan} owner={owner} statDefinition={statDefinition} settled={settled}/>
@@ -536,7 +540,7 @@ const Milestones = ({ plan }) => {
 
 // ---- one card --------------------------------------------------------------
 
-const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurrency, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
+const ProjectCard = memo(({ project, inspector = false, fundingMode, displayCurrency, sharedSession, statDefinition, eventTitles, expanded, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
   const flags = deriveProjectFlags(project);
   const open = isProjectOpen(project);
   const mine = isPlayerProject(project, playerCountry);
@@ -544,11 +548,12 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
   const tone = STATUS_TONES[toneKey] || STATUS_TONES.active;
   const toneLabel = project.status === "stalled" ? (STALL_REASON_LABELS[project.stallReason] || tone.label) : tone.label;
   const [confirmingAbandon, setConfirmingAbandon] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(Boolean(financeFocus));
-  const cardRef=useRef(null);
-  useEffect(()=>{
-    if(financeFocus)cardRef.current?.scrollIntoView({block:"nearest"});
-  },[financeFocus]);
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(inspector));
+  const [inspectorTab,setInspectorTab]=useState("overview");
+  const showOverview=!inspector || inspectorTab==="overview";
+  const showFunding=!inspector || inspectorTab==="funding";
+  const showActivity=!inspector || inspectorTab==="activity";
+  const chooseInspectorTab=tab=>{setInspectorTab(tab);setConfirmingAbandon(false);if(tab==="activity" && project.eventIds.length && !expanded)onToggleExpand(project.id);};
   const toggleDetails = () => {
     if (detailsOpen && expanded) onToggleExpand(project.id);
     if (detailsOpen) setConfirmingAbandon(false);
@@ -584,14 +589,14 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
   })();
 
   return (
-    <article ref={cardRef} className="oh-project-card" style={cardStyle}>
+    <article className="oh-project-card" style={cardStyle}>
       <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem", minWidth: 0, flex: "1 1 13rem" }}>
-          <button type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
+          {inspector ? <h3 className="ef-directorate-heading" data-no-translate="">{project.name}</h3> : <button type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
             <span aria-hidden="true">{project.kind === "operation" ? "⚔" : "🔬"}</span>
             <span data-no-translate style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{project.name}</span>
             <TagMenuChevron open={detailsOpen} />
-          </button>
+          </button>}
           {secrecy && <span title={project.secrecy}>{secrecy}</span>}
           {VERIFICATION_BADGE[project.verification] && (
             <span
@@ -626,6 +631,8 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         />
       )}
 
+      {inspector && <nav aria-label="Project inspector sections" className="ef-portfolio-controls ef-project-inspector-tabs">{[["overview","Overview"],["funding","Funding"],["activity","Activity"]].map(([key,label])=><button type="button" key={key} aria-pressed={inspectorTab===key} onClick={()=>chooseInspectorTab(key)}>{uiString(label)}</button>)}</nav>}
+      {showOverview && <>
       {detailsOpen && project.summary && (
         <p style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.75rem", lineHeight: 1.45, margin: "0.4rem 0 0" }}>
           {project.summary}
@@ -646,6 +653,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         </div>
       )}
 
+      </>}
       {!flags.planning && (
         <div style={{ marginTop: "0.55rem" }}>
           <div style={{ color: "rgba(255,255,255,0.5)", display: "flex", fontSize: "0.66rem", gap: "0.5rem", justifyContent: "space-between", marginBottom: "0.25rem" }}>
@@ -656,6 +664,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         </div>
       )}
 
+      {showFunding && <>
       {project.plan && fundingMode === "nonmonetary" && (
         <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.7rem", marginTop: "0.45rem" }}>
           {uiString("Time and effort only; no financial payments recorded")}
@@ -666,19 +675,11 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
           {open && <span>{uiString("Planned cost: {{amount}} per month", { amount: formatMoney(dailyCostOf(project) * DAYS_PER_MONTH, displayCurrency) })}</span>}
           {Number(project.spent) > 0 && <span>{uiString("Actually paid to date: {{amount}}", { amount: formatMoney(project.spent, displayCurrency) })}</span>}
           {flags.underfunded && <span style={{color:"#fbbf24"}}>{uiString("Received {{share}}% of planned funding last period", { share: Math.round(Number(project.paidShare) * 100) })}</span>}
-          {mine&&open&&fundingProjection&&BigInt(fundingProjection.allocatedMinor)>0n&&
-            <div style={{flexBasis:"100%",display:"flex",flexWrap:"wrap",columnGap:"0.6rem",rowGap:"0.2rem"}}>
-              {fundingProjection.gross>0&&<>
-                <span>{uiString("Next 30 days")}:</span>
-                <span>{uiString("From Treasury")}: <strong data-no-translate>{formatMoney(fundingProjection.government,displayCurrency)}</strong></span>
-                <span>{uiString("From financing")}: <strong data-no-translate>{formatMoney(fundingProjection.financed,displayCurrency)}</strong></span>
-
-              </>}
-              <span title={formatTreasuryMinor(fundingProjection.allocatedMinor,displayCurrency)}>{uiString("Allocated financing")}: <strong data-no-translate>{formatMoney(Number(fundingProjection.allocatedMinor)/100,displayCurrency)}</strong></span>
-            </div>}
         </div>
       )}
 
+      </>}
+      {showOverview && <>
       {!detailsOpen && mine && open && project.plan && <PlannedEffects plan={project.plan} owner={ownerKey} statDefinition={statDefinition} settled={Boolean(project.effectsAppliedAt)} compact />}
       {detailsOpen && project.plan && <PlanFacts costShown displayCurrency={displayCurrency} statDefinition={statDefinition} owner={ownerKey} plan={project.plan} settled={Boolean(project.effectsAppliedAt)} />}
       {mine && <BenefitResults project={project} owner={ownerKey} statDefinition={statDefinition} compact={!detailsOpen} />}
@@ -709,13 +710,18 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
             📍 Show on map
           </button>
         )}
-        {project.eventIds.length > 0 && (
+        {!inspector && project.eventIds.length > 0 && (
           <button type="button" className="oh-tap-row" style={ghostButtonStyle} onClick={() => onToggleExpand(project.id)}>
             {expanded ? "▾" : "▸"} Activity ({project.eventIds.length})
           </button>
         )}
       </div>}
 
+      </>}
+      {showFunding && <>
+      {detailsOpen && open && mine && project.plan && fundingMode !== "nonmonetary" && !sharedSession &&
+        <ProjectBudgetEditor project={project} displayCurrency={displayCurrency} disabled={busy}
+          chrome={{ ghostButtonStyle, accentButtonStyle, inputStyle, smallLabel }} Chevron={TagMenuChevron}/>}
       {detailsOpen && open && mine && (
         <div style={{
           alignItems: "center",
@@ -775,8 +781,11 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
               reason in a shared game, a failed save alone. */}
         </div>
       )}
+      </>}
       {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem", marginTop: "0.5rem" }}>{error}</div>}
 
+      {showActivity && <>
+      {inspector && project.eventIds.length===0 && <p className="ef-caption">No linked events.</p>}
       {detailsOpen && expanded && (
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.07)", marginTop: "0.6rem", paddingTop: "0.5rem" }}>
           {activity.length === 0 ? (
@@ -791,9 +800,10 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
           ))}
         </div>
       )}
-      <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={detailsOpen} onClick={toggleDetails} style={{ marginTop: "0.45rem" }}>
+      </>}
+      {!inspector && <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={detailsOpen} onClick={toggleDetails} style={{ marginTop: "0.45rem" }}>
         {detailsOpen ? uiString("Collapse") : uiString("Project details")} <TagMenuChevron open={detailsOpen} />
-      </button>
+      </button>}
     </article>
   );
 });
@@ -826,9 +836,11 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, 
   </div>
 );
 
-const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, statDefinition, onStarted, writeOps, existingProject = null, gameDate, round }) => {
+const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency, sharedSession, statDefinition, onStarted, writeOps, existingProject = null, gameDate, round }) => {
   const [name, setName] = useState(existingProject?.name || "");
   const [goal, setGoal] = useState(existingProject?.summary || "");
+  const [budgetAmount,setBudgetAmount]=useState("");
+  const [budgetCurrency,setBudgetCurrency]=useState(displayCurrency);
   const [editing, setEditing] = useState(false);
   const [revision, setRevision] = useState("");
   const [planning, setPlanning] = useState(false);
@@ -855,6 +867,8 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
   const reset = () => {
     setName(existingProject?.name || "");
     setGoal(existingProject?.summary || "");
+    setBudgetAmount("");
+    setBudgetCurrency(displayCurrency);
     setDraft(null);
     setError("");
     setEditing(false);
@@ -870,9 +884,10 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
     setPlanning(true);
     setError("");
     try {
+      const monthlyCeilingMinor = fundingMode === "nonmonetary" || sharedSession ? null : parseProjectBudgetInput(budgetAmount,budgetCurrency) ?? null;
       const planned = draft
-        ? await planProject({ name: name.trim(), goal: goal.trim(), previousDraft: draft, revision: revision.trim(), signal: controller.signal })
-        : await planProject({ name: name.trim(), goal: goal.trim(), signal: controller.signal });
+        ? await planProject({ name: name.trim(), goal: goal.trim(), previousDraft: draft, revision: revision.trim(), monthlyCeilingMinor, signal: controller.signal })
+        : await planProject({ name: name.trim(), goal: goal.trim(), monthlyCeilingMinor, signal: controller.signal });
       if (alive.current && !controller.signal.aborted) {
         setDraft(existingProject ? { ...planned, name: existingProject.name } : planned);
         setEditing(false);
@@ -952,6 +967,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
             disabled={planning}
             style={{ ...inputStyle, resize: "vertical" }}
           />
+          {!sharedSession && fundingMode !== "nonmonetary" && <ProjectBudgetInput amount={budgetAmount} onAmount={setBudgetAmount} currency={budgetCurrency} onCurrency={setBudgetCurrency} disabled={planning||saving}/>}
           <div style={{ alignItems: "center", display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
             <button type="button" className="oh-tap-row" disabled={!name.trim() || planning} style={{ ...accentButtonStyle, opacity: !name.trim() || planning ? 0.5 : 1 }} onClick={plan}>
               {planning ? uiString("Planning…") : uiString("Plan it")}
@@ -983,6 +999,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
         onEdit={() => { setEditing(true); setError(""); }}
         onDiscard={() => { setDraft(null); setRevision(""); setEditing(false); setError(""); }} />}
       {draft && editing && <>
+        {!sharedSession && fundingMode !== "nonmonetary" && <ProjectBudgetInput amount={budgetAmount} onAmount={setBudgetAmount} currency={budgetCurrency} onCurrency={setBudgetCurrency} disabled={planning||saving}/>}
         <textarea value={revision} onChange={event => setRevision(event.target.value)}
           placeholder={uiString("What should change?")} aria-label={uiString("What should change?")}
           rows={3} maxLength={600} disabled={planning} style={{ ...inputStyle, resize: "vertical" }} />
@@ -1390,26 +1407,16 @@ const SectionTitle = ({ children, count }) => (
 );
 
 // `isOpen`: the Actions panel is open on this tab. Closing either is closing the board.
-const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
+const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const projects = useRuntimeState("world", selectProjects);
   // Save-owner archive; never exposed by multiplayer guest-world projections.
   const projectArchive = useRuntimeState("world", selectArchivedProjects);
   const polityOverrides = useRuntimeState("world", selectPolities);
   const countryStats = useRuntimeState("world", selectCountryStats);
   const projectFundingMode = useRuntimeState("world", selectProjectFundingMode);
-  const financing = useRuntimeState("world", world=>world?.projectFinance ?? null);
-  const treasury = useRuntimeState("world", world=>world?.nationalTreasury ?? null);
-  const [financeOpen,setFinanceOpen]=useState(false);
-  const closeFinance = useCallback(() => setFinanceOpen(false), []);
   const { country, gameDate, round,playerRevision } = useRuntimeState("game", selectGameStamp);
   const { activeGameId, token } = useLibraryState();
   const creationKey = JSON.stringify([activeGameId, token, country]);
-  const consumedFinanceRequest=useRef(null);
-  useEffect(()=>{
-    if(!isOpen||!financeRequest||consumedFinanceRequest.current===financeRequest||financeRequest.campaignId!==activeGameId||financeRequest.country!==country||financeRequest.actorEpoch!==playerRevision)return;
-    consumedFinanceRequest.current=financeRequest;
-    setFinanceOpen(true);
-  },[isOpen,financeRequest,activeGameId,country,playerRevision]);
   const [statPresentation, setStatPresentation] = useState(null);
   const statDefinition = statPresentation?.scope === creationKey ? statPresentation.definition : null;
   useEffect(() => {
@@ -1456,12 +1463,20 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   );
 
   const [query, setQuery] = useState("");
-  const [sortKey, setSortKey] = useState("updated");
+  const [legacySortKey, setLegacySortKey] = useState("updated");
+  const prefKey=portfolioPreferenceKey(activeGameId,country,playerRevision);
+  const storedPrefs=useMemo(()=>readPortfolioPreferences(localStorageOrNull(),prefKey),[prefKey]);
+  const [prefState,setPrefState]=useState(null);
+  const prefs=prefState?.key===prefKey ? prefState.value : storedPrefs;
+  const updatePrefs=next=>{if(!prefKey)return;const value=normalizePortfolioPreferences(next);setPrefState({key:prefKey,value});writePortfolioPreferences(localStorageOrNull(),prefKey,value);};
+  const sortKey=PRIVATE_BUILD ? prefs.sort : legacySortKey;
+  const setSortKey=key=>PRIVATE_BUILD ? updatePrefs({...prefs,sort:key,...(key==="manual" ? {order:[...new Set([...prefs.order,...sortProjects(known,sortKey==="manual" ? "updated" : sortKey).map(row=>row.id)])]} : {})}) : setLegacySortKey(key);
+  const [projectSelection,setProjectSelection]=useState(null);
+  const [draggedProject,setDraggedProject]=useState(null);
   const [activeTags, setActiveTags] = useState([]);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
-  const [financeFocus,setFinanceFocus]=useState(null);
   const [pendingId, setPendingId] = useState("");
   const planningId = reviewOpen ? reviewTarget.id : "";
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -1530,11 +1545,9 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   useEffect(() => {
     if (isOpen) return;
     setExpandedId(null);
-    setFinanceFocus(null);
     setShowClosed(false);
     setArchiveOpen(false);
     setTagMenuOpen(false);
-    setFinanceOpen(false);
   }, [isOpen]);
 
   // Only the projects the player knows of: their own, and those abroad their
@@ -1552,10 +1565,17 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   const visible = useMemo(() => {
     const filtered = filterProjects(known, { owner: "all", playerCountry, query, tags: activeTags });
     const scoped = filtered.filter((project) => (showClosed ? isProjectClosed(project) : !isProjectClosed(project)));
-    return sortProjects(scoped, sortKey);
-  }, [known, playerCountry, query, activeTags, showClosed, sortKey]);
+    const sorted=sortKey==="manual" ? scoped : sortProjects(scoped,sortKey);
+    return PRIVATE_BUILD ? arrangePortfolio(sorted,prefs) : sorted;
+  }, [known, playerCountry, query, activeTags, showClosed, sortKey,prefs]);
   const mine = useMemo(() => visible.filter((project) => isPlayerProject(project, playerCountry)), [visible, playerCountry]);
   const abroad = useMemo(() => visible.filter((project) => !isPlayerProject(project, playerCountry)), [visible, playerCountry]);
+  const selectedProject=PRIVATE_BUILD && projectSelection?.key===prefKey ? visible.find(project=>project.id===projectSelection.id) : null;
+  const chooseProject=id=>{setProjectSelection({key:prefKey,id});setExpandedId(current=>current===id?current:null);};
+  const pinned=project=>prefs.pinned.includes(project.id);
+  const pinProject=id=>updatePrefs(togglePortfolioPin(prefs,id,known));
+  const canReorder=PRIVATE_BUILD && Boolean(prefKey) && sortKey==="manual" && !query.trim() && activeTags.length===0;
+  const moveProject=(group,id,target)=>{if(canReorder)updatePrefs(movePortfolioProject(prefs,known,group,id,target));};
 
   const closedCount = useMemo(() => known.filter(isProjectClosed).length, [known]);
   // Only what the player knows of: the button never betrays a foreign power's closed covert work.
@@ -1573,36 +1593,14 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
 
   // The player's budget and when each project should be done at the pace it is
   // going (projectEngine.js), worked out here from the world as it stands.
-  const engineWorld = useMemo(() => ({ countryStats, projects, projectFundingMode, nationalTreasury: treasury }), [countryStats, projects, projectFundingMode, treasury]);
+  const engineWorld = useMemo(() => ({ countryStats, projects, projectFundingMode }), [countryStats, projects, projectFundingMode]);
   const means = useMemo(() => ownerMeans(engineWorld, playerCountry, projects, playerCountry), [engineWorld, playerCountry, projects]);
-  const financedOwners = useMemo(() => {
-    if (!financing?.receipts?.length) return new Set();
-    try {
-      return new Set(
-        projectFinanceSnapshot(financing, financing.receipts.at(-1).date)
-          .filter((f) => f.outstandingMinor || f.interestDueMinor || f.buckets.some((b) => b.projectId && b.remainingMinor))
-          .map((f) => f.terms.borrower),
-      );
-    } catch {
-      return new Set();
-    }
-  }, [financing]);
   const finishes = useMemo(() => new Map(visible.map((project) => [
     project.id,
-    (financedOwners.has(projectOwnerOf(project,playerCountry)) || hasSettledProjectTreasury(engineWorld, projectOwnerOf(project, playerCountry))) ? "" : project.targetDate || estimateProjectFinish(project, { world: engineWorld, projects, host: playerCountry, date: gameDate }),
-  ])), [visible, engineWorld, projects, playerCountry, gameDate, financedOwners]);
+    project.targetDate || estimateProjectFinish(project, { world: engineWorld, projects, host: playerCountry, date: gameDate }),
+  ])), [visible, engineWorld, projects, playerCountry, gameDate]);
 
   const sharedSession = useSyncExternalStore(subscribeSharedGameRole, isSharedMultiplayerSession, () => false);
-  const hiddenFinanceEvents=useUnseenEventIds();
-  const treasuryView = useMemo(() => hiddenFinanceEvents.size?{status:"unavailable"}:nationalTreasuryView({ nationalTreasury: treasury, polityOverrides, projectFundingMode }, { country, gameDate, round }, { shared: sharedSession }), [treasury, polityOverrides, projectFundingMode, country, gameDate, round, sharedSession,hiddenFinanceEvents.size]);
-  const fundingProjection=useMemo(()=>{
-    if(sharedSession||hiddenFinanceEvents.size||!playerCountry||treasuryView.status==="clock-mismatch")return null;
-    try{return projectFundingProjection({...engineWorld,projectFinance:financing},playerCountry,projects,playerCountry,gameDate);}
-    catch{return null;}
-  },[sharedSession,hiddenFinanceEvents.size,playerCountry,treasuryView.status,engineWorld,financing,projects,gameDate]);
-  const ordinaryCommitment=fundingProjection?.government??means.committed;
-  const ordinaryCovered=fundingProjection?.covered??means.covered;
-  const runway=treasuryCashRunway(treasuryView,fundingProjection??means.committed);
   const toggleTag = useCallback((tag) => {
     setActiveTags((current) => (current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag]));
   }, []);
@@ -1621,32 +1619,51 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
       if (!answer?.ok) throw new Error(answer?.error || uiString("The host did not take that."));
       return;
     }
-    // Shared canonical queue: read the latest world *inside* the mutation.
-    // This serializes Projects edits with other page writers and the Stats
-    // worker handoff, and rejects a queued edit after a campaign switch.
-    await mutateWorldState(async (world) => {
-      const statDefinition = projectOpsContainPlan(ops) ? await loadStatSheetDefinition() : null;
-      if (projectOpsContainPlan(ops)) {
-        const current = await readGameData({ force: true });
-        if (String(current?.gameDate ?? "") !== gameDate || (Number(current?.round) || 0) !== round
-          || toCountryName(String(current?.country ?? "")) !== playerCountry) {
-          throw new Error(uiString("Campaign changed. Refresh before reviewing again."));
-        }
+    if (isSimulationBusy()) {
+      throw new Error("Finish the current simulation before updating projects.");
+    }
+    await enterSimulation();
+    try {
+      const current = await readGameData({ force: true });
+      const liveDate = String(current?.gameDate ?? "");
+      const liveRound = Number(current?.round) || 0;
+      const liveCountry = toCountryName(String(current?.country ?? ""));
+      if (liveDate !== gameDate || liveRound !== round || liveCountry !== playerCountry) {
+        throw new Error(uiString("Campaign changed. Refresh before reviewing again."));
       }
-      const { refusedProjectIds, world: nextWorld } = applyProjectOpsToWorld({
-        actor: "player",
-        date: gameDate,
-        ops,
-        playerCountry,
-        round,
-        world,
-        statDefinition,
-        reviewedPlan: true,
-      });
-      if (refusedProjectIds.length > 0) throw new Error(uiString("Project change refused: not authorized or the board is full."));
-      return nextWorld;
-    });
-  }, [gameDate, playerCountry, round]);
+      const writeOptions = activeGameId ? playerWriteOptions(current, activeGameId) : undefined;
+      // Shared canonical queue: read the latest world *inside* the mutation.
+      // This serializes Projects edits with other page writers and the Stats
+      // worker handoff, and rejects a queued edit after a campaign switch.
+      await mutateWorldState(async (world) => {
+        if (world.activeInteractive || unseenEvents.unseenFor(world).size > 0) {
+          throw new Error("Finish the current event reveal before updating projects.");
+        }
+        const statDefinition = projectOpsContainPlan(ops) ? await loadStatSheetDefinition() : null;
+        if (projectOpsContainPlan(ops)) {
+          const latest = await readGameData({ force: true });
+          if (String(latest?.gameDate ?? "") !== gameDate || (Number(latest?.round) || 0) !== round
+            || toCountryName(String(latest?.country ?? "")) !== playerCountry) {
+            throw new Error(uiString("Campaign changed. Refresh before reviewing again."));
+          }
+        }
+        const { refusedProjectIds, world: nextWorld } = applyProjectOpsToWorld({
+          actor: "player",
+          date: gameDate,
+          ops,
+          playerCountry,
+          round,
+          world,
+          statDefinition,
+          reviewedPlan: true,
+        });
+        if (refusedProjectIds.length > 0) throw new Error(uiString("Project change refused: not authorized or the board is full."));
+        return nextWorld;
+      }, writeOptions);
+    } finally {
+      endSimulation();
+    }
+  }, [activeGameId, gameDate, playerCountry, round]);
 
   const setFunding = useCallback(async (project, funding) => {
     if (project.funding === funding) return;
@@ -1697,44 +1714,72 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   // recovery tool instead: this panel has no authority over guest seat boards.
   const archiveClosed = useCallback(async () => {
     if (inSharedGame() || archiveBusy) return;
-    if (!window.confirm(uiString("Archive all closed projects to free board slots? Their history will be preserved, and no running project will be affected."))) return;
+    if (isSimulationBusy()) {
+      setArchiveMessage({ text: "Finish the current simulation before archiving closed projects.", error: true });
+      return;
+    }
+    if (!(await confirmDialog(uiString("Archive all closed projects to free board slots? Their history will be preserved, and no running project will be affected.")))) return;
+    if (isSimulationBusy()) {
+      setArchiveMessage({ text: "Finish the current simulation before archiving closed projects.", error: true });
+      return;
+    }
     setArchiveBusy(true);
     setArchiveMessage({ text: "", error: false });
+    await enterSimulation();
     try {
+      const current = await readGameData({ force: true });
+      const writeOptions = activeGameId ? playerWriteOptions(current, activeGameId) : undefined;
       let moved = 0;
       await mutateWorldState((world) => {
+        if (world.activeInteractive || unseenEvents.unseenFor(world).size > 0) {
+          throw new Error("Finish the current event reveal before archiving closed projects.");
+        }
         const next = archiveClosedProjectsInWorld(world, { date: gameDate });
         // Counted as the player knows the board: a foreign power's covert work is archived too, never told.
         const kept = new Set(next.projects.map((project) => project?.id));
         moved = (world.projects ?? []).filter((project) => !kept.has(project?.id) && isKnownToPlayer(project, playerCountry)).length;
         return next;
-      });
+      }, writeOptions);
       await refreshRuntimeState(["world"]);
       setArchiveMessage({ text: uiString("Archived {{count}} closed project records.", { count: moved }), error: false });
     } catch (failure) {
       setArchiveMessage({ text: String(failure?.message || failure), error: true });
     } finally {
+      endSimulation();
       setArchiveBusy(false);
     }
-  }, [archiveBusy, gameDate, playerCountry]);
+  }, [activeGameId, archiveBusy, gameDate, playerCountry]);
 
   const restoreArchived = useCallback(async () => {
     if (inSharedGame() || archiveBusy || !archiveSelection) return;
+    if (isSimulationBusy()) {
+      setArchiveMessage({ text: "Finish the current simulation before restoring archived projects.", error: true });
+      return;
+    }
     setArchiveBusy(true);
     setArchiveMessage({ text: "", error: false });
+    await enterSimulation();
     try {
-      await mutateWorldState((world) => restoreArchivedProjectInWorld(world, {
-        projectId: archiveSelection, date: gameDate,
-      }));
+      const current = await readGameData({ force: true });
+      const writeOptions = activeGameId ? playerWriteOptions(current, activeGameId) : undefined;
+      await mutateWorldState((world) => {
+        if (world.activeInteractive || unseenEvents.unseenFor(world).size > 0) {
+          throw new Error("Finish the current event reveal before restoring archived projects.");
+        }
+        return restoreArchivedProjectInWorld(world, {
+          projectId: archiveSelection, date: gameDate,
+        });
+      }, writeOptions);
       await refreshRuntimeState(["world"]);
       setArchiveSelection("");
       setArchiveMessage({ text: uiString("Archived project restored to the live board."), error: false });
     } catch (failure) {
       setArchiveMessage({ text: String(failure?.message || failure), error: true });
     } finally {
+      endSimulation();
       setArchiveBusy(false);
     }
-  }, [archiveBusy, archiveSelection, gameDate]);
+  }, [activeGameId, archiveBusy, archiveSelection, gameDate]);
 
   // A waiting entry receives the same explicit draft review as new work.
   // Opening this subview never writes or starts the project.
@@ -1763,13 +1808,13 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   }, [mapRef]);
 
   const nearLimit = projects.length >= PROJECT_BOARD_LIMIT - 10;
-  const card = (project) => (
+  const card = (project, inspector = false) => (
     <ProjectCard
-      key={JSON.stringify([project.id,financeFocus?.id===project.id?financeFocus.serial:0])}
-      financeFocus={financeFocus?.id===project.id?financeFocus.serial:0}
+      key={project.id}
+      inspector={inspector}
       project={project}
       fundingMode={means.mode}
-      fundingProjection={fundingProjection?.byProject.get(project.id)}
+      sharedSession={sharedSession}
       displayCurrency={displayCurrency}
       statDefinition={statDefinition}
       eventTitles={eventTitles}
@@ -1792,30 +1837,48 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
     />
   );
 
-  const showFinance = isOpen && financeOpen && !sharedSession && means.mode !== "nonmonetary" && playerCountry;
+  const compactRow=(project,group)=>{
+    const peers=group.filter(row=>pinned(row)===pinned(project));
+    const index=peers.findIndex(row=>row.id===project.id);
+    const flags=deriveProjectFlags(project);
+    const status=STATUS_TONES[flags.running ? "running" : project.status] || STATUS_TONES.active;
+    return <div key={project.id} className="ef-project-row" data-selected={selectedProject?.id===project.id}
+      onDragOver={event=>{if(canReorder && draggedProject?.key===prefKey && peers.some(row=>row.id===draggedProject.id)){event.preventDefault();event.dataTransfer.dropEffect="move";}}}
+      onDrop={event=>{if(canReorder && draggedProject?.key===prefKey){event.preventDefault();moveProject(group,draggedProject.id,project.id);}setDraggedProject(null);}}>
+      <button type="button" className="ef-project-select" aria-current={selectedProject?.id===project.id ? "true" : undefined} onClick={()=>chooseProject(project.id)}>
+        <strong data-no-translate="">{project.name}</strong>
+        {!isPlayerProject(project,playerCountry) && <small data-no-translate="">{ownerNames[project.ownerCode] || project.ownerCode}</small>}
+        <small>{project.status==="stalled" ? STALL_REASON_LABELS[project.stallReason] || status.label : status.label}{!flags.planning && <span data-no-translate=""> · {Math.floor(Number(project.progress)||0)}%</span>}</small>
+        {!flags.planning && <Bar value={project.progress} color={progressColor(project)} />}
+        {project.plan && means.mode!=="nonmonetary" && isProjectOpen(project) && <small>{uiString("Planned cost: {{amount}} per month",{amount:formatMoney(dailyCostOf(project)*DAYS_PER_MONTH,displayCurrency)})}</small>}
+      </button>
+      <div className="ef-portfolio-controls">
+        <button type="button" disabled={!prefKey} aria-pressed={pinned(project)} onClick={()=>pinProject(project.id)}>{pinned(project) ? "Unpin" : "Pin"}</button>
+        {sortKey==="manual" && <><button type="button" draggable={canReorder} disabled={!canReorder} aria-label="Drag project to reorder" onDragStart={event=>{if(!canReorder){event.preventDefault();return;}setDraggedProject({key:prefKey,id:project.id});event.dataTransfer.setData("text/plain",project.id);event.dataTransfer.effectAllowed="move";}} onDragEnd={()=>setDraggedProject(null)}>↕</button><button type="button" aria-label="Move project up" disabled={!canReorder || index<=0} onClick={()=>moveProject(group,project.id,peers[index-1].id)}>↑</button><button type="button" aria-label="Move project down" disabled={!canReorder || index>=peers.length-1} onClick={()=>moveProject(group,project.id,peers[index+1].id)}>↓</button></>}
+      </div>
+    </div>;
+  };
+  const renderPortfolioGroup=group=>PRIVATE_BUILD ? <>{group.some(pinned) && <SectionTitle>{uiString("Pinned projects")}</SectionTitle>}{group.filter(pinned).map(project=>compactRow(project,group))}{group.some(pinned) && group.some(project=>!pinned(project)) && <SectionTitle>{uiString("Other projects")}</SectionTitle>}{group.filter(project=>!pinned(project)).map(project=>compactRow(project,group))}</> : group.map(project=>card(project));
+  const CostSummary=PRIVATE_BUILD ? "details" : "div";
 
   return (
     <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition} writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => setShowClosed(false)} />
+      <NewProject key={creationKey} open={creationOpen} active={isOpen} onClose={closeCreation} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} sharedSession={sharedSession} statDefinition={statDefinition} writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => setShowClosed(false)} />
       {reviewTarget && <NewProject key={JSON.stringify([creationKey, reviewTarget.id])} open={reviewOpen} active={isOpen} onClose={closeReview}
-        existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} statDefinition={statDefinition}
+        existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} sharedSession={sharedSession} statDefinition={statDefinition}
         writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}
-      {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} onAskAdvisor={askAdvisor}
-        onOpenProject={id=>{const project=known.find(row=>row.id===id);if(!project)return;setQuery("");setActiveTags([]);setShowClosed(isProjectClosed(project));setExpandedId(id);setFinanceFocus(previous=>({id,serial:(previous?.serial??0)+1}));closeFinance();}} />}
-      <div className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen || showFinance ? { display: "none" } : { display: "flex" }}
+      <div className={PRIVATE_BUILD ? "ef-directorate-workspace" : undefined} data-inspecting={PRIVATE_BUILD ? Boolean(selectedProject) : undefined} style={creationOpen || reviewOpen ? {display:"none"} : PRIVATE_BUILD ? undefined : {display:"contents"}}>
+      <div className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen ? { display: "none" } : { display: "flex" }}
       >
       <div style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"0.65rem",flexWrap:"wrap"}}>
-          <div style={{fontSize:"1rem",fontWeight:750}}>{uiString("Your projects")}</div>
+          <div className={PRIVATE_BUILD ? "ef-directorate-heading" : undefined} style={{fontSize:"1rem",fontWeight:750}}>{uiString(PRIVATE_BUILD ? "The Directorate" : "Your projects")}</div>
           <button type="button" className="oh-tap-row" style={{ ...accentButtonStyle, alignSelf: "flex-start" }} onClick={() => setCreationScope(creationKey)}>＋ {uiString("New project")}</button>
         </div>
         {latestBenefit && <BenefitResultStrip project={latestBenefit.project} record={latestBenefit.record}
           owner={playerCountry} statDefinition={statDefinition} compact showName />}
-        {!sharedSession && means.mode !== "nonmonetary" && playerCountry && <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-          <button type="button" onClick={()=>setFinanceOpen(true)} style={{...selectStyle,cursor:"pointer",fontWeight:700}}>{uiString("Government Finances")}</button>
-          <span style={{fontSize:"0.68rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.55))"}}>{uiString("Your government cash, spending and funding")}</span>
-
-        </div>}
+        <CostSummary className={PRIVATE_BUILD ? "ef-project-cost-summary" : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
+        {PRIVATE_BUILD && <summary>Project costs</summary>}
         <section className="oh-project-portfolio-summary" style={{...cardStyle, display:"grid", gap:"0.8rem"}}>
           {means.mode === "nonmonetary" ? (
             <div style={{fontSize:"0.8rem"}}>{uiString("Non-monetary project funding: time and capacity only; no GDP or cash payments required")}</div>
@@ -1823,39 +1886,27 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
             <>
               <div className="oh-portfolio-metrics">
                 <div>
-                  <span style={smallLabel}>{uiString("National Treasury")}</span>
-                  <div className="oh-portfolio-value" data-no-translate>{treasuryView.status === "settled" || treasuryView.status === "opening" || treasuryView.status === "clock-mismatch" ? formatTreasuryMinor(treasuryView.liquidCashMinor, displayCurrency) : "—"}</div>
-                  <div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>
-                    {treasuryView.status === "settled" ? uiString("Settled cash") : treasuryView.status === "opening" ? uiString("Opening balance only") : treasuryView.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed")}
-                    {treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · {economicDisplayUnitLabel(displayCurrency)}</span>}
-                  </div>
-                </div>
-                <div>
                   <span style={smallLabel}>{uiString("Planned monthly commitments")}</span>
                   <div className="oh-portfolio-value" data-no-translate>{formatMoney(means.committed, displayCurrency)}</div>
                   <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{economicDisplayUnitLabel(displayCurrency)}</span>
-                  {fundingProjection?.financed>0&&<div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))",marginTop:".25rem"}}>{uiString("From financing")}: <strong data-no-translate>{formatMoney(fundingProjection.financed,displayCurrency)}</strong></div>}
                 </div>
               </div>
-              {runway?.warning&&<div role="status" style={{border:"1px solid var(--oh-ui-line)",borderRadius:8,padding:".6rem",color:"#fbbf24",fontSize:".77rem"}}>
-                <strong>{runway.exhausted?uiString("Treasury cash exhausted"):runway.arrears?uiString("Outstanding ordinary arrears"):uiString("Estimated cash runway: {{days}} days",{days:runway.days})}</strong>
-              </div>}
               <div style={{borderTop:"1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",paddingTop:"0.7rem",display:"grid",gap:"0.45rem"}}>
                 <div style={{display:"flex",justifyContent:"space-between",gap:"0.5rem",flexWrap:"wrap",fontSize:"0.77rem"}}>
-                  <span>{uiString("Estimated project allowance")}{fundingProjection?.financed>0&&<> · <span data-no-translate>{formatMoney(ordinaryCommitment,displayCurrency)}</span> {uiString("From Treasury")}</>}</span>
+                  <span>{uiString("Estimated project allowance")}</span>
                   <strong data-no-translate>{means.budget === null ? "—" : formatMoney(means.budget, displayCurrency)}</strong>
                 </div>
                 {means.budget === null ? <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{uiString("No native GDP baseline: paid projects cannot receive funding until assessed")}</span> : (
                   <>
-                    <Bar value={means.budget > 0 ? ordinaryCommitment / means.budget * 100 : ordinaryCommitment > 0 ? 100 : 0} color={ordinaryCovered < 1 ? "#fbbf24" : CHROME_ACCENT} />
-                    <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{uiString("Monthly spending capacity, not liquid cash")}</span>
-                    {ordinaryCovered < 1 && <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{uiString("Underfunded: planned costs exceed allowance")}</span>}
+                    <Bar value={means.budget > 0 ? means.committed / means.budget * 100 : means.committed > 0 ? 100 : 0} color={means.covered < 1 ? "#fbbf24" : CHROME_ACCENT} />
+                    {means.covered < 1 && <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{uiString("Underfunded: planned costs exceed allowance")}</span>}
                   </>
                 )}
               </div>
             </>
           )}
         </section>
+        </CostSummary>
         {known.length > 0 && (
           <>
             <div style={{ position: "relative" }}>
@@ -1872,10 +1923,12 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
             </div>
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.35rem", position: "relative" }}>
               <select className="oh-tap-row" value={sortKey} onChange={(event) => setSortKey(event.target.value)} style={selectStyle} data-no-translate>
+                {PRIVATE_BUILD && <option value="manual">Manual order</option>}
                 {PROJECT_SORTS.map((sort) => (
                   <option key={sort.key} value={sort.key} style={{ backgroundColor: "var(--oh-ui-bg, #18181b)" }}>{sort.label}</option>
                 ))}
               </select>
+              {PRIVATE_BUILD && sortKey==="manual" && !canReorder && <span className="ef-caption">Clear filters to reorder projects.</span>}
               {closedCount > 0 && (
                 <Chip active={showClosed} onClick={() => setShowClosed((value) => !value)}>
                   {showClosed ? `← Running (${openCount})` : `Closed (${closedCount})`}
@@ -1961,11 +2014,13 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
           </div>
         )}
         {mine.length > 0 && <SectionTitle count={mine.length}>{uiString("Your projects")}</SectionTitle>}
-        {mine.map(card)}
+        {renderPortfolioGroup(mine)}
         {abroad.length > 0 && <SectionTitle count={abroad.length}>{uiString("Known projects abroad")}</SectionTitle>}
-        {abroad.map(card)}
+        {renderPortfolioGroup(abroad)}
       </div>
       </div>{/* the board scroller */}
+      {selectedProject && <aside className="ef-directorate-inspector" aria-label="Project inspector"><div className="ef-portfolio-controls"><button type="button" onClick={()=>{setProjectSelection(null);setExpandedId(null);}}>Back to projects</button><button type="button" disabled={!prefKey} aria-pressed={pinned(selectedProject)} onClick={()=>pinProject(selectedProject.id)}>{pinned(selectedProject) ? "Unpin" : "Pin"}</button></div>{card(selectedProject,true)}</aside>}
+      </div>
     </div>
   );
 };
@@ -1980,4 +2035,4 @@ const ProjectsTabIcon = ({ size = 13 }) => (
   </svg>
 );
 
-export { ProjectsBoard, ProjectsTabIcon };
+export { ProjectsBoard, ProjectsTabIcon, PlanFacts, Milestones };

@@ -17,7 +17,7 @@ import {
 import StatsColorBandsEditor from "./StatsColorBandsEditor.jsx";
 import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import StatsDeletionReview from "./StatsDeletionReview.jsx";
-import { statsRemovalDependencies, removeStatsItem } from "./advancedStatsDraft.js";
+import { statsRemovalDependencies, removeStatsItem, customizeStats } from "./advancedStatsDraft.js";
 import { uiString } from "../../runtime/translator.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
@@ -245,11 +245,6 @@ const StatEditor = ({ stat, allStats, onPatch,styleClipboard,onCopyStyle }) => (
         {["gdp", "gdpPerCapita"].includes(stat.nativeMetric) && " Native GDP is in the engine's 2026-USD accounting units; the display-currency selector controls conversion."}
         {stat.nativeMetric === "gdpGrowth" && " Native GDP growth is an annual rate, not monthly."}
       </div>
-      {stat.nativeMetric === "treasuryCash" && (
-        <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.25rem" }}>
-          Private government cash in USD 2026. The Treasury ledger is its only source; no independent AI value, ranking or chart.
-        </div>
-      )}
       {stat.nativeMetric === "gdpGrowthMonthly" && (
         <div style={{ color: "rgba(186,217,249,0.74)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.25rem" }}>
           Effective monthly GDP growth is compounded from the same native annual rate. It is not an observed monthly change or a second AI reading.
@@ -385,7 +380,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
     setEditingStatKey("");
     setEditingSectionKey("");
     const restored = lastCustomSectionsRef.current;
-    onChange?.(restored ? { custom: true, version: 2, sections: restored } : defaultCustomStatSheetDefinition());
+    onChange?.(restored ? { custom: true, version: 2, sections: restored } : customizeStats());
   };
 
   // Replaces every section, stat, description and AI guidance at once: asked first.
@@ -482,7 +477,7 @@ const StatsSheetEditor = ({ value, onChange }) => {
               if (!candidate.suffix) candidate.suffix = "%";
             } else {
               // Leaving a bounded index/percentage should not silently leave a
-              // 0–100 clamp on a population, treasury, tonnage, ship count, etc.
+              // 0–100 clamp on a population, tonnage, ship count, etc.
               if (stat.kind === "index" || stat.kind === "percentage") {
                 delete candidate.minimum;
                 delete candidate.maximum;

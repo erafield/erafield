@@ -49,9 +49,28 @@ test("Force Manager is a single embedded panel; saves do not dismiss it and map-
   assert.doesNotMatch(forces,/setOpen\(false\)|if \(saved\) onClose\(\)/);
   assert.match(forces,/setSavedNotice\(true\)/);
   assert.match(cheats,/hidden=\{Boolean\(clickMode\) \|\| forcePicking\}/);
-  assert.match(cheats,/tool === "forces" && \["deploy", "admin-place"\]\.includes\(forceMode\)/);
+  assert.match(cheats,/tool === "forces" && \["deploy", "admin-place", "admin-create"\]\.includes\(forceMode\)/);
   assert.match(shell,/hidden=\{hidden\}/);
   assert.match(main,/embeddedHost=\{forceHost\}/);
   assert.match(cheats,/visitedCountry && <div className="oh-cheats-tool" hidden=\{tool!=="edit-country"\}/);
   assert.match(cheats,/pageScroll\.current\[page\]/);
+});
+
+test("private Worldwright keeps the existing tool admission and native deployment semantics",()=>{
+  const read=f=>readFileSync(new URL(f,import.meta.url),"utf8");
+  const shell=read("./CheatsWorkspace.jsx"), cheats=read("./cheats.jsx"), forces=read("./forces.jsx"), css=read("./cheatsWorkspace.css");
+  assert.match(shell,/data-ef-worldwright=\{PRIVATE_BUILD \? "" : undefined\}/);
+  assert.match(shell,/PRIVATE_BUILD \? "World Tools" : "Cheats"/);
+  const home=read("./WorldToolsHome.jsx");
+  assert.match(cheats,/PRIVATE_BUILD\?<WorldNavigation/);
+  assert.match(cheats,/e\.id!=="groups"\|\|groupsOn/);
+  assert.match(cheats,/e\.id!=="forces"\|\|typeof onForceHost==="function"/);
+  assert.match(home,/tool&&category===g.id&&g.entries\?\.map/);
+  assert.match(home,/disabled=\{busy\|\|tool===e.id\} aria-current=\{tool===e.id\} onClick=\{\(\)=>choose\(e.id\)\}/);
+  assert.match(shell,/onDoubleClick=\{toggleSize\}/);
+  assert.match(css,/container:worldwright-content/);
+  assert.match(forces,/PRIVATE_BUILD \? "Request a deployment" : "Deploy a unit"/);
+  assert.match(forces,/Creates a pending player formation and order/);
+  assert.match(forces,/onClick=\{startDeploy\}\s+disabled=\{turnRunning\|\|readOnly\|\|!availableTypes\.length\|\|saving\}/);
+  assert.match(forces,/kind: "deploy"/);
 });

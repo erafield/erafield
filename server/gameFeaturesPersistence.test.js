@@ -76,8 +76,8 @@ after(() => {
 test("a scenario stores a complete configuration and a game only its overrides", () => {
   const root = buildDataDir();
   const result = runStore(root, `
-    store.updateScenario("hand-drawn", { features: { espionage: { enabled: false }, idleDiplomacy: { averageMinutes: 30 }, pregameHistory: { enabled: false } } });
-    store.updateGame("campaign", { features: { idleDiplomacy: { enabled: false }, nonsense: { enabled: false } } });
+    store.updateScenario("hand-drawn", { features: { espionage: { enabled: false }, idleDiplomacy: { averageMinutes: 30, maxMessagesPerSkip: 3 }, pregameHistory: { enabled: false } } });
+    store.updateGame("campaign", { features: { idleDiplomacy: { enabled: false, maxMessagesPerSkip: 0 }, nonsense: { enabled: false } } });
     const scenario = store.getScenarioDetails("hand-drawn").scenario;
     const game = store.getGameDetails("campaign");
     const catalog = store.getGameCatalog();
@@ -89,8 +89,8 @@ test("a scenario stores a complete configuration and a game only its overrides",
       untouchedName: scenario.name,
     }`)}
   `);
-  assert.deepEqual(result.scenario, { espionage: { enabled: false }, idleDiplomacy: { enabled: true, averageMinutes: 30 }, groups: GROUPS_DEFAULTS, fronts: FRONTS_DEFAULTS, socialMedia: SOCIAL_MEDIA_DEFAULTS, pregameHistory: { enabled: false }, worldDirection: WORLD_DIRECTION_DEFAULTS, playerFocus: PLAYER_FOCUS_DEFAULTS });
-  assert.deepEqual(result.game, { idleDiplomacy: { enabled: false } });
+  assert.deepEqual(result.scenario, { espionage: { enabled: false }, idleDiplomacy: { enabled: true, averageMinutes: 30, maxMessagesPerSkip: 3 }, groups: GROUPS_DEFAULTS, fronts: FRONTS_DEFAULTS, socialMedia: SOCIAL_MEDIA_DEFAULTS, pregameHistory: { enabled: false }, worldDirection: WORLD_DIRECTION_DEFAULTS, playerFocus: PLAYER_FOCUS_DEFAULTS });
+  assert.deepEqual(result.game, { idleDiplomacy: { enabled: false, maxMessagesPerSkip: 0 } });
   assert.deepEqual(result.gameScenario, result.scenario);
   assert.deepEqual(result.catalog, result.game);
   assert.equal(result.untouchedName, "Hand Drawn World");
@@ -110,7 +110,7 @@ test("a save that does not mention features keeps them, and a fresh install read
       game: store.getGameDetails("campaign").game.features,
     }`)}
   `);
-  assert.deepEqual(result.before, { espionage: { enabled: true }, idleDiplomacy: { enabled: true, averageMinutes: 8 }, groups: GROUPS_DEFAULTS, fronts: FRONTS_DEFAULTS, socialMedia: SOCIAL_MEDIA_DEFAULTS, pregameHistory: PREGAME_HISTORY_DEFAULTS, worldDirection: WORLD_DIRECTION_DEFAULTS, playerFocus: PLAYER_FOCUS_DEFAULTS });
+  assert.deepEqual(result.before, { espionage: { enabled: true }, idleDiplomacy: { enabled: true, averageMinutes: 8, maxMessagesPerSkip: 0 }, groups: GROUPS_DEFAULTS, fronts: FRONTS_DEFAULTS, socialMedia: SOCIAL_MEDIA_DEFAULTS, pregameHistory: PREGAME_HISTORY_DEFAULTS, worldDirection: WORLD_DIRECTION_DEFAULTS, playerFocus: PLAYER_FOCUS_DEFAULTS });
   assert.equal(result.scenario.espionage.enabled, false);
   assert.deepEqual(result.game, { espionage: { enabled: true } });
 });
@@ -180,4 +180,28 @@ test("composable scripted-event rules survive scenario persistence with canonica
     ],
     percent: 50,
   });
+});
+
+test("a new campaign resolves a date window once and save clones carry it unchanged",()=>{
+  const result=runStore(buildDataDir(), `
+    const world=store.getScenarioDetails("hand-drawn").data.world;
+    store.updateScenario("hand-drawn", {world:{...world,countryBorders:{style:"hidden",colour:"#334433",width:1,opacity:90}},features:{worldDirection:{scriptedEvents:[
+      {id:"one",text:"A vote",date:"2030-01-03",endDate:"2030-01-12"},
+      {id:"two",text:"A fixed address",date:"2030-02-01"}
+    ]}}});
+    const original=store.createGame({name:"Original",scenarioId:"hand-drawn"});
+    const clone=store.createGame({name:"Copy",seedGameId:original.game.id});
+    ${report(`{
+      border:store.getGameDetails(original.game.id).data.world.countryBorders,
+      original:store.getGameDetails(original.game.id).data.game.scriptedEventDates,
+      copy:store.getGameDetails(clone.game.id).data.game.scriptedEventDates,
+      template:store.getScenarioDetails("hand-drawn").data.game.scriptedEventDates
+    }`)}
+  `);
+  assert.equal(result.border.style,"hidden");
+  assert.equal(result.original.length,1);
+  assert.deepEqual(result.copy,result.original);
+  assert.equal(result.template,undefined);
+  const [event]=result.original;
+  assert.ok(event.date<=event.scheduledDate&&event.scheduledDate<=event.endDate);
 });

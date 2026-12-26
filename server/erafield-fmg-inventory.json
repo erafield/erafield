@@ -1,0 +1,1484 @@
+{
+  "schemaVersion": 1,
+  "upstreamCommit": "50f51bd8380a7fddc27977f96fa9c1db4b7cdd1e",
+  "upstreamTreeSha256": "d161a7488309d6aa271ee5295984bd35c93e44b7602b464f5cc4f195dad07dfc",
+  "historical": [
+    {
+      "path": "LICENSE",
+      "bytes": 1353,
+      "sha256": "c44f4951b37a818ee45fc8cbb0a195a64bf0aec2ac5b27f3849f5626d318dffc"
+    },
+    {
+      "path": "components/fill-box.js",
+      "bytes": 1709,
+      "sha256": "9211072f900b5c07ab6a5fd78c42eec5c9bea526b69214c120d445c98f3001fb"
+    },
+    {
+      "path": "components/slider-input.js",
+      "bytes": 2298,
+      "sha256": "1f96564935c59193f2b1785939af1b48b481af1ba77f1e3c7691b5d8575e7660"
+    },
+    {
+      "path": "config/heightmap-templates.js",
+      "bytes": 5200,
+      "sha256": "d4d9665e11b614501c259c088f2aa0349cd06db1c25e4d18f1027da9d5b9f954"
+    },
+    {
+      "path": "config/precreated-heightmaps.js",
+      "bytes": 1122,
+      "sha256": "8b1c1ee50eae8edaf7a82a5029aa4a1f8b3907ba01ef7d1890fd5b7423a2efee"
+    },
+    {
+      "path": "icons.css",
+      "bytes": 59884,
+      "sha256": "3c10b08bd094b3b6e7fe43e1020d739a45883ce66400e89054c016489fb2ab3d"
+    },
+    {
+      "path": "index.css",
+      "bytes": 39279,
+      "sha256": "add060e5f9b3bca30a4ab914fe9137e82c4f8b5fe396c32902d3e23a053ffc67"
+    },
+    {
+      "path": "index.html",
+      "bytes": 611995,
+      "sha256": "01a9934336cf01d1a19473bcad3919f79824e4b817620270159794e3d03e0467"
+    },
+    {
+      "path": "libs/alea.min.js",
+      "bytes": 1518,
+      "sha256": "4e59c20e94bb798cdc295d8c21e879e9d8879e88acdf1a7918bd899711bfd486"
+    },
+    {
+      "path": "libs/d3.min.js",
+      "bytes": 241983,
+      "sha256": "c6c1a88692697c89ba0887683072cc2114e8adedec0d1e69a05b7b09e5318c62"
+    },
+    {
+      "path": "libs/delaunator.min.js",
+      "bytes": 7787,
+      "sha256": "ddbdb0f66022e73eddfa5a6c283ba07a491a73670913bbfad52ab80572d72546"
+    },
+    {
+      "path": "libs/flatqueue.js",
+      "bytes": 1692,
+      "sha256": "c41f52be6777b03c431f7556a03eef3aeb09f9690c5540a6239d34ac58deef8d"
+    },
+    {
+      "path": "libs/indexedDB.js",
+      "bytes": 1753,
+      "sha256": "84a8bb238d0875cffa21565d4d24c65d16ef810a93185c6516e104f4dd6a6022"
+    },
+    {
+      "path": "libs/jquery-3.1.1.min.js",
+      "bytes": 86709,
+      "sha256": "85556761a8800d14ced8fcd41a6b8b26bf012d44a318866c0d81a62092efd9bf"
+    },
+    {
+      "path": "libs/jquery-ui.css",
+      "bytes": 11228,
+      "sha256": "0aa36b4aeff16b0c819ddba027aa3dc4db2a7d7dab53a3db0a4168d3a8e33c45"
+    },
+    {
+      "path": "libs/jquery-ui.min.js",
+      "bytes": 108235,
+      "sha256": "e3c94d490e28935f03780cf9fef4912beac4621b5c71b254841f10089ce763aa"
+    },
+    {
+      "path": "libs/jquery.ui.touch-punch.min.js",
+      "bytes": 1291,
+      "sha256": "000854d782781aff1b16ea5451c1da3d07efadd35ab911ccb7e4b851571a25bd"
+    },
+    {
+      "path": "libs/jszip.min.js",
+      "bytes": 99112,
+      "sha256": "301f962999873267b605154aa43b886dfb3a56549d508018d55ae852613ea7c8"
+    },
+    {
+      "path": "libs/lineclip.min.js",
+      "bytes": 1037,
+      "sha256": "5bd5ba0014e0e31ed1ed9e8739921bb64f76268b63b237f2daddd64a52af74d0"
+    },
+    {
+      "path": "libs/loopsubdivison.min.js",
+      "bytes": 22387,
+      "sha256": "f4446f9b3b59c1aaad368f6008f43f3af957a8b4fa35239e67bd83dc84624dc8"
+    },
+    {
+      "path": "libs/objexporter.min.js",
+      "bytes": 3701,
+      "sha256": "3b879583512f74c78bf1534a429ad98be3a42fb320f2915f80b3a8d3dfc272de"
+    },
+    {
+      "path": "libs/polylabel.min.js",
+      "bytes": 3085,
+      "sha256": "940d1f19c29275c2a9d0121cef4ae63c924910ecfa992865f1826e072bbb228e"
+    },
+    {
+      "path": "libs/rgbquant.min.js",
+      "bytes": 9834,
+      "sha256": "557e7e62d0e3fa418a751856db4cb62259a82c4111a59ed60b21a09f3b2665a2"
+    },
+    {
+      "path": "libs/simplify.js",
+      "bytes": 2623,
+      "sha256": "2580cc237dfdc2121720839b40d3e665c934dea4974e3f0c7af451e209be1ce4"
+    },
+    {
+      "path": "main.js",
+      "bytes": 44889,
+      "sha256": "addf0a21d68cfb42c87678890fc098c46b7f6b5be7eddb305dd175dc86a28890"
+    },
+    {
+      "path": "modules/biomes.js",
+      "bytes": 4352,
+      "sha256": "91da0bfd14ddf07febd180f72062027a5e7ee33a3b3d8ab83536d7349a883177"
+    },
+    {
+      "path": "modules/burgs-generator.js",
+      "bytes": 19027,
+      "sha256": "0386b68eb4fcadb958d9c310c3a7e6695ece113c2ae5094d12dac1dea40b04f2"
+    },
+    {
+      "path": "modules/coa-generator.js",
+      "bytes": 49155,
+      "sha256": "6c06d2b6b2a465bf7e4a9bf15e053d5419c8c3401c8d73ba05abb941da21a743"
+    },
+    {
+      "path": "modules/coa-renderer.js",
+      "bytes": 88752,
+      "sha256": "bbc2b0b77beef2e71e7517b30c3a476bd83de2845ed2958ef69109fe4957fa32"
+    },
+    {
+      "path": "modules/cultures-generator.js",
+      "bytes": 29334,
+      "sha256": "a452cf8665646c1d0ca3ba37168c50513c110fcdf103d31d8ea1380ea4acd6f7"
+    },
+    {
+      "path": "modules/dynamic/auto-update.js",
+      "bytes": 35282,
+      "sha256": "7fb63c7bffec0e2f3599a619b5b9fd2c1ece7090fe11ab73058778c408f6bc56"
+    },
+    {
+      "path": "modules/dynamic/editors/cultures-editor.js",
+      "bytes": 36803,
+      "sha256": "e8c4ad5e1d6c470860584e1cc41651308942f475bb5474762d775a8f80a42c9f"
+    },
+    {
+      "path": "modules/dynamic/editors/religions-editor.js",
+      "bytes": 33121,
+      "sha256": "8863ea9f48dfeab64502a3db54aed7e83d82101c195dcd5738ad1cbca9de356d"
+    },
+    {
+      "path": "modules/dynamic/editors/states-editor.js",
+      "bytes": 54984,
+      "sha256": "092c6d627179a9208a88f3da46afaeddd41a7a554bc32428e0eef6fe965f1fb0"
+    },
+    {
+      "path": "modules/dynamic/export-json.js",
+      "bytes": 6046,
+      "sha256": "3726bba368239eb43c9e1ef950310e5097786869aaac06279824abc085c51fcd"
+    },
+    {
+      "path": "modules/dynamic/heightmap-selection.js",
+      "bytes": 9851,
+      "sha256": "49936ab40c37a0d50e2e04b99020c662f05ad8078dff34f7b400ee723705984d"
+    },
+    {
+      "path": "modules/dynamic/hierarchy-tree.js",
+      "bytes": 16379,
+      "sha256": "3f0117c13d255ed08ec9f0167910c785eddda24171f65786f11dbc3a5a74ca74"
+    },
+    {
+      "path": "modules/dynamic/installation.js",
+      "bytes": 2122,
+      "sha256": "c3bb4e72da59fe13912e386a2354a1804fa836a192b9c50aaaed92ac4e18012e"
+    },
+    {
+      "path": "modules/dynamic/overview/charts-overview.js",
+      "bytes": 21607,
+      "sha256": "c874b9681bb56282b70789e566265252874cbf6c7595d743cdb4116207375878"
+    },
+    {
+      "path": "modules/dynamic/supporters.js",
+      "bytes": 7697,
+      "sha256": "6e9779ba707550703d73b80906ef81d60bafc47429ea06449041e3fb901f049f"
+    },
+    {
+      "path": "modules/features.js",
+      "bytes": 9968,
+      "sha256": "82106cd7ccf422327495697fc39369e654c2b710a720eab718916aef91d15cff"
+    },
+    {
+      "path": "modules/fonts.js",
+      "bytes": 16319,
+      "sha256": "3af3ee1b1beb38d83be8774b11f9a6d105a192863790998d0e0b6e6899ae902b"
+    },
+    {
+      "path": "modules/heightmap-generator.js",
+      "bytes": 15579,
+      "sha256": "138f24fc6b62870089207f6d92597a2664616d89e963755830e0bdc7c5c1a0cf"
+    },
+    {
+      "path": "modules/io/cloud.js",
+      "bytes": 4409,
+      "sha256": "7a657c0c0b5b34d826dacc18741359e56ef4736f969ca46930fe5e8affd19ca1"
+    },
+    {
+      "path": "modules/io/export.js",
+      "bytes": 19749,
+      "sha256": "a236446850e9f9b516beb0b825018211443160b79f238384efe774c6f64af649"
+    },
+    {
+      "path": "modules/io/load.js",
+      "bytes": 29995,
+      "sha256": "0253e26f36e9fc2f1a7f4ac6faaabe9681df0241ea539fa840078dce610b84ee"
+    },
+    {
+      "path": "modules/io/save.js",
+      "bytes": 8434,
+      "sha256": "94798e1cfaec4a528a2a5764e61ed121120f7bb5444bd63fd93a23d95923a65b"
+    },
+    {
+      "path": "modules/lakes.js",
+      "bytes": 3982,
+      "sha256": "b066a70ba8c26e146fd13c625471e4e3666216f2c41f519c6b516d385a399eb0"
+    },
+    {
+      "path": "modules/markers-generator.js",
+      "bytes": 40771,
+      "sha256": "286eadc8fca0590ad0b77f3c3b131c6054ee4c1d3b8e836f2acb8cd2ec538b88"
+    },
+    {
+      "path": "modules/military-generator.js",
+      "bytes": 13811,
+      "sha256": "729edaf9f4b019ca2f2467291bcd99ad1ee7e67b5addfc895f481d77697bcc53"
+    },
+    {
+      "path": "modules/names-generator.js",
+      "bytes": 93627,
+      "sha256": "14b59f13421fecb5d353d0526d84c050b3052c20bf3501e4e1b0b71d4c97c2ef"
+    },
+    {
+      "path": "modules/ocean-layers.js",
+      "bytes": 3363,
+      "sha256": "de766947482bc9dd0a1ae7c80532c406ad12cdd64cbffa7e804d27e0a89cb4dd"
+    },
+    {
+      "path": "modules/provinces-generator.js",
+      "bytes": 10572,
+      "sha256": "4ba0a581e6e4282c9431e56496f83c8c7ea12ae7309427dd58b6150f632b9cda"
+    },
+    {
+      "path": "modules/religions-generator.js",
+      "bytes": 26359,
+      "sha256": "7594cb9337ec7139ff499c002df6541c147304123d11614ff82cb5309cec8fae"
+    },
+    {
+      "path": "modules/renderers/draw-borders.js",
+      "bytes": 4315,
+      "sha256": "eff23ad9db3a40997b63848459791a3e695df6394927fbbd976e558ea2dfc63d"
+    },
+    {
+      "path": "modules/renderers/draw-burg-icons.js",
+      "bytes": 3399,
+      "sha256": "98df6ba8bc55c255c41283609265ff43bdde60930e492a67079dec83c5f3fec0"
+    },
+    {
+      "path": "modules/renderers/draw-burg-labels.js",
+      "bytes": 2405,
+      "sha256": "e46c10c66236f6b9b6eea771e1b281a37f8f04302b5ab1026b082b50ec18fd7b"
+    },
+    {
+      "path": "modules/renderers/draw-emblems.js",
+      "bytes": 4898,
+      "sha256": "21b257b2eda7988970596e1cd770d1ac4c78863fe3ba1a91804012de2292b744"
+    },
+    {
+      "path": "modules/renderers/draw-features.js",
+      "bytes": 2314,
+      "sha256": "7244b3616fbf906c86823041a2398b5979cd6423f2599b54610d795a4c9bdbeb"
+    },
+    {
+      "path": "modules/renderers/draw-heightmap.js",
+      "bytes": 4957,
+      "sha256": "83a574e90c48b715f7d0b311168440f8db7705b1fc94f976b8575197bf26745e"
+    },
+    {
+      "path": "modules/renderers/draw-markers.js",
+      "bytes": 2980,
+      "sha256": "2ddb996c63b4a6eaa309bc65203909daaa0197987cb62a2c199d6dd34c99b55c"
+    },
+    {
+      "path": "modules/renderers/draw-military.js",
+      "bytes": 4879,
+      "sha256": "ab142b68fd2e8f08b08b91ccb27cc2ef79aa39679ecfe38c4e8880f52f9b4b55"
+    },
+    {
+      "path": "modules/renderers/draw-relief-icons.js",
+      "bytes": 3841,
+      "sha256": "1635d7fa8e85033f0686472cd31f8a5eb67c700cb039e8bc6fabffe69cfa4f0f"
+    },
+    {
+      "path": "modules/renderers/draw-scalebar.js",
+      "bytes": 3361,
+      "sha256": "3325e01cb9d69552450562c78492d2b2739bebd1208b1bb57edc5d62abde042e"
+    },
+    {
+      "path": "modules/renderers/draw-state-labels.js",
+      "bytes": 10744,
+      "sha256": "4114652ae4eac54c28c3670d5e8d0f7cde37384dd81f747633f1e4e225172726"
+    },
+    {
+      "path": "modules/renderers/draw-temperature.js",
+      "bytes": 3432,
+      "sha256": "01fecb3934de38c5c8f6a626f0a74bd29c98a0b225486c68d4912c11002ff29e"
+    },
+    {
+      "path": "modules/resample.js",
+      "bytes": 14333,
+      "sha256": "a2e9121b0f6b1147dd9a8ee016cbca4a19394e37f612e73ab91c85511575f245"
+    },
+    {
+      "path": "modules/river-generator.js",
+      "bytes": 17798,
+      "sha256": "2f2a8826abe3642a7470401315574ed198cf21364c0fb870f4608540aa2617c1"
+    },
+    {
+      "path": "modules/routes-generator.js",
+      "bytes": 19442,
+      "sha256": "171c9ea679e7b95e2f26c6e413364c48686496aaa9b9223ba38c7fa15e0989f4"
+    },
+    {
+      "path": "modules/states-generator.js",
+      "bytes": 24393,
+      "sha256": "e253820da53ce25f8b12f002e26ebb30a366f86cb238258469f11dba2c5f59d4"
+    },
+    {
+      "path": "modules/submap.js",
+      "bytes": 14214,
+      "sha256": "9d42985ae97862ab5b4de95d6e7773dcf2727f4671fc844ce85ff436aaa0ea76"
+    },
+    {
+      "path": "modules/ui/3d.js",
+      "bytes": 56907,
+      "sha256": "6ddd8d6248302255fa36e1d422b4ef8b953856da7e467d30b8b2ec2b4be22155"
+    },
+    {
+      "path": "modules/ui/ai-generator.js",
+      "bytes": 6797,
+      "sha256": "b034ffa51b732d39755ba2421114f4a4cd37d732fcd040702b5c15d010b3ef2f"
+    },
+    {
+      "path": "modules/ui/battle-screen.js",
+      "bytes": 34994,
+      "sha256": "21ba500c2c8d0ccd040f894393f24692154f139e59594dc3c12fad5fdb4a9a42"
+    },
+    {
+      "path": "modules/ui/biomes-editor.js",
+      "bytes": 17983,
+      "sha256": "56d2cd0c5d3e477c2361d0c11781b131436f1ddf04dd925d6ba1558a00f29e7b"
+    },
+    {
+      "path": "modules/ui/burg-editor.js",
+      "bytes": 15487,
+      "sha256": "89c114f227c84d20c2d49f0c880014d270c0deff8cb3968cf668d38f16c6fa16"
+    },
+    {
+      "path": "modules/ui/burg-group-editor.js",
+      "bytes": 13216,
+      "sha256": "9b166d0a27d3193ad1cf594a3d8b837d02876153b18e3dd2d8749ca1d89db5d5"
+    },
+    {
+      "path": "modules/ui/burgs-overview.js",
+      "bytes": 21671,
+      "sha256": "24d5f7a8f04d4021fafb62301a5db1b799fc7295230961869c5ed2e71f3ed898"
+    },
+    {
+      "path": "modules/ui/coastline-editor.js",
+      "bytes": 7307,
+      "sha256": "3b09d27e3c055d94286e318a8eb489105324b4d55d355010494268ab43041583"
+    },
+    {
+      "path": "modules/ui/diplomacy-editor.js",
+      "bytes": 18109,
+      "sha256": "ef57494ae00dd861a84377ad8bf766d2cab73280a388d73b4fe0df0b3d5533ee"
+    },
+    {
+      "path": "modules/ui/editors.js",
+      "bytes": 28599,
+      "sha256": "cc5f1df23777478818be960180320c47930e552ed8b6656a526ca609efa81af0"
+    },
+    {
+      "path": "modules/ui/elevation-profile.js",
+      "bytes": 12789,
+      "sha256": "6c857637a19f0a803e35e079bf6aa881b0d676b1e96220315046e51a90e48247"
+    },
+    {
+      "path": "modules/ui/emblems-editor.js",
+      "bytes": 19710,
+      "sha256": "6398079d4f7712948da88043cf41b16ff062f0b6e07f1edb0ed82bbe21187ec3"
+    },
+    {
+      "path": "modules/ui/general.js",
+      "bytes": 21930,
+      "sha256": "a0df855c9d90d44e7802275414cd7db6018a23fcfa58f1dce4050b6e0d8d03ca"
+    },
+    {
+      "path": "modules/ui/heightmap-editor.js",
+      "bytes": 54809,
+      "sha256": "fe55be405146a49f85d41e78f350938bf4d1b7cec22c20f9adc288bf6869af66"
+    },
+    {
+      "path": "modules/ui/hotkeys.js",
+      "bytes": 7328,
+      "sha256": "c86adff3ba09f2f98990ca7630fa58d6d26954a8f5599e8d8b49e3d1f48d3723"
+    },
+    {
+      "path": "modules/ui/ice-editor.js",
+      "bytes": 4240,
+      "sha256": "4ef54eee7bd0d3535ba0ac080a9a479999fbe83fb4e6d3714b9e13966f186950"
+    },
+    {
+      "path": "modules/ui/labels-editor.js",
+      "bytes": 13889,
+      "sha256": "b0a831cf17b498519a3130059273421e7e89f8e74cb6a5787af7f461ffb96032"
+    },
+    {
+      "path": "modules/ui/lakes-editor.js",
+      "bytes": 8245,
+      "sha256": "0602cc05165214c791e4dbf76012592120bb9a751ee90d92c40e626fb813bbd9"
+    },
+    {
+      "path": "modules/ui/layers.js",
+      "bytes": 33385,
+      "sha256": "e781a7d47bbeacbba02880e21887d70a2065e14e534e77ba8e2c6b00c9ef8766"
+    },
+    {
+      "path": "modules/ui/markers-editor.js",
+      "bytes": 8069,
+      "sha256": "e3d7139a63f064e60832e565d3cd5a907f22cc4f2ee1585acdca9055f075f3f2"
+    },
+    {
+      "path": "modules/ui/markers-overview.js",
+      "bytes": 8040,
+      "sha256": "2a6896355b7b092c4eb18eb29bf7b7a3279cb1edec89b164998939f44df2309f"
+    },
+    {
+      "path": "modules/ui/measurers.js",
+      "bytes": 15175,
+      "sha256": "d58ca01f1827d039df9dc92f221645b9ee04ad8f82a931385cee352a4c57c5d5"
+    },
+    {
+      "path": "modules/ui/military-overview.js",
+      "bytes": 19484,
+      "sha256": "6e400fe0c00f8602ebd5d2cd138164bd2a780603ac0375ea1eb84d27edf10af5"
+    },
+    {
+      "path": "modules/ui/namesbase-editor.js",
+      "bytes": 11136,
+      "sha256": "b7042510865246eb99698f5d129e529739b43f887cf81aa7b249e3e56df35210"
+    },
+    {
+      "path": "modules/ui/notes-editor.js",
+      "bytes": 6756,
+      "sha256": "24d51f3c2a7415cbb558436ad2457854dc0622debb9863eecb6753b40182dd87"
+    },
+    {
+      "path": "modules/ui/options.js",
+      "bytes": 41319,
+      "sha256": "8a5372f5454ae1c8efe14d9c43186240a2b9053a247b2011d41652ae7d3fce5f"
+    },
+    {
+      "path": "modules/ui/provinces-editor.js",
+      "bytes": 42805,
+      "sha256": "0196ffcf1217a72ccc8190e841c2305d7195359752cc5504607161b37fe6b30d"
+    },
+    {
+      "path": "modules/ui/regiment-editor.js",
+      "bytes": 17323,
+      "sha256": "b6999519057dd7d17b268aec8b2c7cdc6c73cb3cfaa323ff678f924e3d40b20f"
+    },
+    {
+      "path": "modules/ui/regiments-overview.js",
+      "bytes": 8793,
+      "sha256": "e23ca899962daf4ab394c625141c704c1477dd8dd3064260392f2fe29d5fd343"
+    },
+    {
+      "path": "modules/ui/relief-editor.js",
+      "bytes": 10235,
+      "sha256": "14219233363b02f84b473dfaf4f5850bf360ec97abd40787d0fbc5e3196d8b98"
+    },
+    {
+      "path": "modules/ui/rivers-creator.js",
+      "bytes": 4406,
+      "sha256": "32a4243f873938794d8319b8f7b731929cfca31bf233f0994d01d42f72f614a7"
+    },
+    {
+      "path": "modules/ui/rivers-editor.js",
+      "bytes": 8408,
+      "sha256": "f958d6036d0811ac8116a379937f917afc93e78502a48bcf1db4d1212f25fb5d"
+    },
+    {
+      "path": "modules/ui/rivers-overview.js",
+      "bytes": 7121,
+      "sha256": "dc3cb6a5773cb285b8eef8639221fe75959e35f7636eb062536ef1fabcd63433"
+    },
+    {
+      "path": "modules/ui/route-group-editor.js",
+      "bytes": 2975,
+      "sha256": "5c633162e9096f979decc12d7f4f84fc4a1cdae34f33079376914220a7de350c"
+    },
+    {
+      "path": "modules/ui/routes-creator.js",
+      "bytes": 4367,
+      "sha256": "78334c854ec3ec893ea895075f9fdf7132d31fcdce8ef637347cc893337a4219"
+    },
+    {
+      "path": "modules/ui/routes-editor.js",
+      "bytes": 12987,
+      "sha256": "f1e40bce325c68d3f23d48e2dcb3e08c0781fb28bf918ff5b9fefb59da630f7b"
+    },
+    {
+      "path": "modules/ui/routes-overview.js",
+      "bytes": 6129,
+      "sha256": "1f93388f59f1a3f92c866b404e59cb4b5e100731c820b43e0fddb2f964fd2bfe"
+    },
+    {
+      "path": "modules/ui/style-presets.js",
+      "bytes": 16206,
+      "sha256": "99f536684c749cccaa6e47628f9effac277c72b2b4a7f3787b50fcf9ad6f0ad3"
+    },
+    {
+      "path": "modules/ui/style.js",
+      "bytes": 39391,
+      "sha256": "dc1ad5f1b09864202e8cbb4cc276d371eb17b9e04d94029ab4c054cb25593370"
+    },
+    {
+      "path": "modules/ui/submap-tool.js",
+      "bytes": 3249,
+      "sha256": "ca1535902b434d9a29e36b251ecaba32cda9fc5eb4d943db8e0c494bdf06260a"
+    },
+    {
+      "path": "modules/ui/temperature-graph.js",
+      "bytes": 8814,
+      "sha256": "dbec7c6d1260ef7a0b4767befbbaeb75d6a0aa66911de0675dc6c46a7d72de7d"
+    },
+    {
+      "path": "modules/ui/tools.js",
+      "bytes": 33477,
+      "sha256": "8f9b6f113da5458f2ec01968e89828cddf9d3c65cdad0872463f14e844389e4c"
+    },
+    {
+      "path": "modules/ui/transform-tool.js",
+      "bytes": 6012,
+      "sha256": "b89adfcb402e09917b5aa7da1a6b169085f82cfae56b4cbe1c0e4123d62475fa"
+    },
+    {
+      "path": "modules/ui/units-editor.js",
+      "bytes": 9125,
+      "sha256": "758f05a620c7bf25a24aaf077996c5ba862b70214a509c47a39030325c1d4d85"
+    },
+    {
+      "path": "modules/ui/world-configurator.js",
+      "bytes": 8422,
+      "sha256": "ff49c4a3adc69ef0fffbae108b4e11816af63dab9939a49a71b7e4486976c901"
+    },
+    {
+      "path": "modules/ui/zones-editor.js",
+      "bytes": 18711,
+      "sha256": "160e4936a5b0b369448c13b3eb53fa6c3cfdf2664444a241044aa2af52721244"
+    },
+    {
+      "path": "modules/voronoi.js",
+      "bytes": 6842,
+      "sha256": "b6485495d1510857ac4bdcb5696248405b59c32e5e3f0b048ab892942e178b99"
+    },
+    {
+      "path": "modules/zones-generator.js",
+      "bytes": 15070,
+      "sha256": "926c5f955e2d8a71f7e32697ad3dc40154254bdbde2c7654ae9c150f67a85069"
+    },
+    {
+      "path": "styles/ancient.json",
+      "bytes": 14210,
+      "sha256": "e9e610f91ef21db709de29f771fed9eb52f08755867a03e0697051b84461a8e4"
+    },
+    {
+      "path": "styles/atlas.json",
+      "bytes": 13496,
+      "sha256": "54e4af6f794283e369f1da80889316a261cea198fc92287b29b8a90c6ae9eb7f"
+    },
+    {
+      "path": "styles/clean.json",
+      "bytes": 13717,
+      "sha256": "7febe7ae064266a04cea733be6e715a7b9c87799ee96e6f01dbe29f4eb39ae82"
+    },
+    {
+      "path": "styles/cyberpunk.json",
+      "bytes": 13786,
+      "sha256": "f6f63eb686985ee61527e78bdfba1fea922818a6f5ac582ead5c350be87dcfbd"
+    },
+    {
+      "path": "styles/darkSeas.json",
+      "bytes": 13044,
+      "sha256": "ac3fbde25b8f7c08b59dd424302b3f0dfc9936a4490e140e5d879078e05c67b0"
+    },
+    {
+      "path": "styles/default.json",
+      "bytes": 13906,
+      "sha256": "2842241897210dc7690674324cfd443d75da161427268c1ec7384024b3731e56"
+    },
+    {
+      "path": "styles/gloom.json",
+      "bytes": 14999,
+      "sha256": "919547e11fe5816b16f5cef04b371c13ec045f14c640beeee25909b9aa2c68de"
+    },
+    {
+      "path": "styles/light.json",
+      "bytes": 14949,
+      "sha256": "493201c96430c35c1a2f096895ea58a30e950ac4125a1462d5ab13d69194d767"
+    },
+    {
+      "path": "styles/monochrome.json",
+      "bytes": 13665,
+      "sha256": "a9f0e2d4cc6ff9566c420fb0a0ce7d1ea69a42adb901dde62408cf7531aac5d4"
+    },
+    {
+      "path": "styles/night.json",
+      "bytes": 13839,
+      "sha256": "8fd27e55eb032c1859b80d6f3ae572ef115889fb08428f4a5223723d2d49c150"
+    },
+    {
+      "path": "styles/pale.json",
+      "bytes": 13937,
+      "sha256": "34af3ead58a4ad1f8c9ab56f73cf643135c1f232a9d24de376b905af01bb765e"
+    },
+    {
+      "path": "styles/watercolor.json",
+      "bytes": 13838,
+      "sha256": "b1c1a9bc751f5dd3cddc842964249d387bedec984f3f432497b15f3bebc7a083"
+    },
+    {
+      "path": "utils/arrayUtils.js",
+      "bytes": 1804,
+      "sha256": "1d6485a333c9429543d15b83f497e902eb49103bf224a992238b8c4c1c69beb6"
+    },
+    {
+      "path": "utils/colorUtils.js",
+      "bytes": 1387,
+      "sha256": "4be3eb3e5e291358590e2f85f7d1c23d7cacbc43c74b68a7d6e24b46441411ba"
+    },
+    {
+      "path": "utils/commonUtils.js",
+      "bytes": 5332,
+      "sha256": "14cc39ee584410549dbb7956bfeca46733e21c21af9d8314d29fb2d9330a9170"
+    },
+    {
+      "path": "utils/debugUtils.js",
+      "bytes": 1882,
+      "sha256": "487678ea6d9f7d989e8ae19b086bd6b87b47cae97840ead8919846decaec8669"
+    },
+    {
+      "path": "utils/functionUtils.js",
+      "bytes": 867,
+      "sha256": "bfb05094626efc5aab1831ed386641adc790101b734b20a80701f42e979e8290"
+    },
+    {
+      "path": "utils/graphUtils.js",
+      "bytes": 10431,
+      "sha256": "9f8b097f668f6e41ac8e8c0eb76f558db149ba56b50b10baee0d96792fabdcb4"
+    },
+    {
+      "path": "utils/languageUtils.js",
+      "bytes": 4521,
+      "sha256": "9e5054944ddaea422a30b2c3ee37b1540e5c74617ca5c3a4f26782cc9003cd68"
+    },
+    {
+      "path": "utils/nodeUtils.js",
+      "bytes": 776,
+      "sha256": "7c188b008b915da9d1ce17cb532ee4d881e02cb4722e686aa555faa9a529e9c4"
+    },
+    {
+      "path": "utils/numberUtils.js",
+      "bytes": 499,
+      "sha256": "8ab5e2045a0d3a2afff4f680d7245577af26d65c016384f347c62ee71c7d2512"
+    },
+    {
+      "path": "utils/pathUtils.js",
+      "bytes": 7788,
+      "sha256": "448b23d54097e47c3517b2e0bde1dcc33cc1c92b5877f8d45812cb6e3eea5e6e"
+    },
+    {
+      "path": "utils/polyfills.js",
+      "bytes": 1204,
+      "sha256": "42f774a5cda6b7439bdba79fee430bc3f559906518bdec2257da3316218b0034"
+    },
+    {
+      "path": "utils/probabilityUtils.js",
+      "bytes": 2477,
+      "sha256": "e18241240123b2507b24fad74929da5e617d25790e2a3fa8e9e40cbfe2694896"
+    },
+    {
+      "path": "utils/shorthands.js",
+      "bytes": 267,
+      "sha256": "6dea7301d9f46a9aef4243b4d0832b51281b86c489e98a9441c5708d5ffc93eb"
+    },
+    {
+      "path": "utils/stringUtils.js",
+      "bytes": 1887,
+      "sha256": "79a69364c16b43a797a331d2225bb78972c81cbf6dad688a869f3c56b5566005"
+    },
+    {
+      "path": "utils/unitUtils.js",
+      "bytes": 1279,
+      "sha256": "fe5cecded5ef2b93aa928bf4f349198da0a8a5907dd51da248aa0dec11f0d63f"
+    },
+    {
+      "path": "versioning.js",
+      "bytes": 5063,
+      "sha256": "4601b08a7683ae45db9f73c0101169fa342a1dd3657e76af49b076089b28403a"
+    }
+  ],
+  "privateEntries": [
+    {
+      "path": "LICENSE",
+      "bytes": 1353,
+      "sha256": "c44f4951b37a818ee45fc8cbb0a195a64bf0aec2ac5b27f3849f5626d318dffc"
+    },
+    {
+      "path": "components/fill-box.js",
+      "bytes": 1709,
+      "sha256": "9211072f900b5c07ab6a5fd78c42eec5c9bea526b69214c120d445c98f3001fb"
+    },
+    {
+      "path": "components/slider-input.js",
+      "bytes": 2298,
+      "sha256": "1f96564935c59193f2b1785939af1b48b481af1ba77f1e3c7691b5d8575e7660"
+    },
+    {
+      "path": "config/heightmap-templates.js",
+      "bytes": 5200,
+      "sha256": "d4d9665e11b614501c259c088f2aa0349cd06db1c25e4d18f1027da9d5b9f954"
+    },
+    {
+      "path": "config/precreated-heightmaps.js",
+      "bytes": 1122,
+      "sha256": "8b1c1ee50eae8edaf7a82a5029aa4a1f8b3907ba01ef7d1890fd5b7423a2efee"
+    },
+    {
+      "path": "erafield-bridge.js",
+      "bytes": 3977,
+      "sha256": "b09ae632091ab5fa4dee913132841ec3676f33bf479437ba83efc94d26853b6d"
+    },
+    {
+      "path": "icons.css",
+      "bytes": 59884,
+      "sha256": "3c10b08bd094b3b6e7fe43e1020d739a45883ce66400e89054c016489fb2ab3d"
+    },
+    {
+      "path": "index.css",
+      "bytes": 39279,
+      "sha256": "add060e5f9b3bca30a4ab914fe9137e82c4f8b5fe396c32902d3e23a053ffc67"
+    },
+    {
+      "path": "index.html",
+      "bytes": 612043,
+      "sha256": "3eded4e422cf5b2d6ed319c280a4a301a3245202f47d0c78672c14273446c28d"
+    },
+    {
+      "path": "libs/alea.min.js",
+      "bytes": 1518,
+      "sha256": "4e59c20e94bb798cdc295d8c21e879e9d8879e88acdf1a7918bd899711bfd486"
+    },
+    {
+      "path": "libs/d3.min.js",
+      "bytes": 241983,
+      "sha256": "c6c1a88692697c89ba0887683072cc2114e8adedec0d1e69a05b7b09e5318c62"
+    },
+    {
+      "path": "libs/delaunator.min.js",
+      "bytes": 7787,
+      "sha256": "ddbdb0f66022e73eddfa5a6c283ba07a491a73670913bbfad52ab80572d72546"
+    },
+    {
+      "path": "libs/flatqueue.js",
+      "bytes": 1692,
+      "sha256": "c41f52be6777b03c431f7556a03eef3aeb09f9690c5540a6239d34ac58deef8d"
+    },
+    {
+      "path": "libs/indexedDB.js",
+      "bytes": 1753,
+      "sha256": "84a8bb238d0875cffa21565d4d24c65d16ef810a93185c6516e104f4dd6a6022"
+    },
+    {
+      "path": "libs/jquery-3.1.1.min.js",
+      "bytes": 86709,
+      "sha256": "85556761a8800d14ced8fcd41a6b8b26bf012d44a318866c0d81a62092efd9bf"
+    },
+    {
+      "path": "libs/jquery-ui.css",
+      "bytes": 11228,
+      "sha256": "0aa36b4aeff16b0c819ddba027aa3dc4db2a7d7dab53a3db0a4168d3a8e33c45"
+    },
+    {
+      "path": "libs/jquery-ui.min.js",
+      "bytes": 108235,
+      "sha256": "e3c94d490e28935f03780cf9fef4912beac4621b5c71b254841f10089ce763aa"
+    },
+    {
+      "path": "libs/jquery.ui.touch-punch.min.js",
+      "bytes": 1291,
+      "sha256": "000854d782781aff1b16ea5451c1da3d07efadd35ab911ccb7e4b851571a25bd"
+    },
+    {
+      "path": "libs/jszip.min.js",
+      "bytes": 99112,
+      "sha256": "301f962999873267b605154aa43b886dfb3a56549d508018d55ae852613ea7c8"
+    },
+    {
+      "path": "libs/lineclip.min.js",
+      "bytes": 1037,
+      "sha256": "5bd5ba0014e0e31ed1ed9e8739921bb64f76268b63b237f2daddd64a52af74d0"
+    },
+    {
+      "path": "libs/loopsubdivison.min.js",
+      "bytes": 22387,
+      "sha256": "f4446f9b3b59c1aaad368f6008f43f3af957a8b4fa35239e67bd83dc84624dc8"
+    },
+    {
+      "path": "libs/objexporter.min.js",
+      "bytes": 3701,
+      "sha256": "3b879583512f74c78bf1534a429ad98be3a42fb320f2915f80b3a8d3dfc272de"
+    },
+    {
+      "path": "libs/polylabel.min.js",
+      "bytes": 3085,
+      "sha256": "940d1f19c29275c2a9d0121cef4ae63c924910ecfa992865f1826e072bbb228e"
+    },
+    {
+      "path": "libs/rgbquant.min.js",
+      "bytes": 9834,
+      "sha256": "557e7e62d0e3fa418a751856db4cb62259a82c4111a59ed60b21a09f3b2665a2"
+    },
+    {
+      "path": "libs/simplify.js",
+      "bytes": 2623,
+      "sha256": "2580cc237dfdc2121720839b40d3e665c934dea4974e3f0c7af451e209be1ce4"
+    },
+    {
+      "path": "main.js",
+      "bytes": 43612,
+      "sha256": "5cd1417732bd36d6b60d12c61ea8fd755e1b8fcb3144955fdb53ad6abaedf525"
+    },
+    {
+      "path": "modules/biomes.js",
+      "bytes": 4352,
+      "sha256": "91da0bfd14ddf07febd180f72062027a5e7ee33a3b3d8ab83536d7349a883177"
+    },
+    {
+      "path": "modules/burgs-generator.js",
+      "bytes": 19027,
+      "sha256": "0386b68eb4fcadb958d9c310c3a7e6695ece113c2ae5094d12dac1dea40b04f2"
+    },
+    {
+      "path": "modules/coa-generator.js",
+      "bytes": 49155,
+      "sha256": "6c06d2b6b2a465bf7e4a9bf15e053d5419c8c3401c8d73ba05abb941da21a743"
+    },
+    {
+      "path": "modules/coa-renderer.js",
+      "bytes": 88752,
+      "sha256": "bbc2b0b77beef2e71e7517b30c3a476bd83de2845ed2958ef69109fe4957fa32"
+    },
+    {
+      "path": "modules/cultures-generator.js",
+      "bytes": 29334,
+      "sha256": "a452cf8665646c1d0ca3ba37168c50513c110fcdf103d31d8ea1380ea4acd6f7"
+    },
+    {
+      "path": "modules/dynamic/auto-update.js",
+      "bytes": 35282,
+      "sha256": "7fb63c7bffec0e2f3599a619b5b9fd2c1ece7090fe11ab73058778c408f6bc56"
+    },
+    {
+      "path": "modules/dynamic/editors/cultures-editor.js",
+      "bytes": 36803,
+      "sha256": "e8c4ad5e1d6c470860584e1cc41651308942f475bb5474762d775a8f80a42c9f"
+    },
+    {
+      "path": "modules/dynamic/editors/religions-editor.js",
+      "bytes": 33121,
+      "sha256": "8863ea9f48dfeab64502a3db54aed7e83d82101c195dcd5738ad1cbca9de356d"
+    },
+    {
+      "path": "modules/dynamic/editors/states-editor.js",
+      "bytes": 54984,
+      "sha256": "092c6d627179a9208a88f3da46afaeddd41a7a554bc32428e0eef6fe965f1fb0"
+    },
+    {
+      "path": "modules/dynamic/export-json.js",
+      "bytes": 6046,
+      "sha256": "3726bba368239eb43c9e1ef950310e5097786869aaac06279824abc085c51fcd"
+    },
+    {
+      "path": "modules/dynamic/heightmap-selection.js",
+      "bytes": 9851,
+      "sha256": "49936ab40c37a0d50e2e04b99020c662f05ad8078dff34f7b400ee723705984d"
+    },
+    {
+      "path": "modules/dynamic/hierarchy-tree.js",
+      "bytes": 16379,
+      "sha256": "3f0117c13d255ed08ec9f0167910c785eddda24171f65786f11dbc3a5a74ca74"
+    },
+    {
+      "path": "modules/dynamic/installation.js",
+      "bytes": 2122,
+      "sha256": "c3bb4e72da59fe13912e386a2354a1804fa836a192b9c50aaaed92ac4e18012e"
+    },
+    {
+      "path": "modules/dynamic/overview/charts-overview.js",
+      "bytes": 21607,
+      "sha256": "c874b9681bb56282b70789e566265252874cbf6c7595d743cdb4116207375878"
+    },
+    {
+      "path": "modules/dynamic/supporters.js",
+      "bytes": 7697,
+      "sha256": "6e9779ba707550703d73b80906ef81d60bafc47429ea06449041e3fb901f049f"
+    },
+    {
+      "path": "modules/features.js",
+      "bytes": 9968,
+      "sha256": "82106cd7ccf422327495697fc39369e654c2b710a720eab718916aef91d15cff"
+    },
+    {
+      "path": "modules/fonts.js",
+      "bytes": 16319,
+      "sha256": "3af3ee1b1beb38d83be8774b11f9a6d105a192863790998d0e0b6e6899ae902b"
+    },
+    {
+      "path": "modules/heightmap-generator.js",
+      "bytes": 15579,
+      "sha256": "138f24fc6b62870089207f6d92597a2664616d89e963755830e0bdc7c5c1a0cf"
+    },
+    {
+      "path": "modules/io/cloud.js",
+      "bytes": 4409,
+      "sha256": "7a657c0c0b5b34d826dacc18741359e56ef4736f969ca46930fe5e8affd19ca1"
+    },
+    {
+      "path": "modules/io/export.js",
+      "bytes": 19749,
+      "sha256": "a236446850e9f9b516beb0b825018211443160b79f238384efe774c6f64af649"
+    },
+    {
+      "path": "modules/io/load.js",
+      "bytes": 29995,
+      "sha256": "0253e26f36e9fc2f1a7f4ac6faaabe9681df0241ea539fa840078dce610b84ee"
+    },
+    {
+      "path": "modules/io/save.js",
+      "bytes": 8434,
+      "sha256": "94798e1cfaec4a528a2a5764e61ed121120f7bb5444bd63fd93a23d95923a65b"
+    },
+    {
+      "path": "modules/lakes.js",
+      "bytes": 3982,
+      "sha256": "b066a70ba8c26e146fd13c625471e4e3666216f2c41f519c6b516d385a399eb0"
+    },
+    {
+      "path": "modules/markers-generator.js",
+      "bytes": 40771,
+      "sha256": "286eadc8fca0590ad0b77f3c3b131c6054ee4c1d3b8e836f2acb8cd2ec538b88"
+    },
+    {
+      "path": "modules/military-generator.js",
+      "bytes": 13811,
+      "sha256": "729edaf9f4b019ca2f2467291bcd99ad1ee7e67b5addfc895f481d77697bcc53"
+    },
+    {
+      "path": "modules/names-generator.js",
+      "bytes": 93627,
+      "sha256": "14b59f13421fecb5d353d0526d84c050b3052c20bf3501e4e1b0b71d4c97c2ef"
+    },
+    {
+      "path": "modules/ocean-layers.js",
+      "bytes": 3363,
+      "sha256": "de766947482bc9dd0a1ae7c80532c406ad12cdd64cbffa7e804d27e0a89cb4dd"
+    },
+    {
+      "path": "modules/provinces-generator.js",
+      "bytes": 10572,
+      "sha256": "4ba0a581e6e4282c9431e56496f83c8c7ea12ae7309427dd58b6150f632b9cda"
+    },
+    {
+      "path": "modules/religions-generator.js",
+      "bytes": 26359,
+      "sha256": "7594cb9337ec7139ff499c002df6541c147304123d11614ff82cb5309cec8fae"
+    },
+    {
+      "path": "modules/renderers/draw-borders.js",
+      "bytes": 4315,
+      "sha256": "eff23ad9db3a40997b63848459791a3e695df6394927fbbd976e558ea2dfc63d"
+    },
+    {
+      "path": "modules/renderers/draw-burg-icons.js",
+      "bytes": 3399,
+      "sha256": "98df6ba8bc55c255c41283609265ff43bdde60930e492a67079dec83c5f3fec0"
+    },
+    {
+      "path": "modules/renderers/draw-burg-labels.js",
+      "bytes": 2405,
+      "sha256": "e46c10c66236f6b9b6eea771e1b281a37f8f04302b5ab1026b082b50ec18fd7b"
+    },
+    {
+      "path": "modules/renderers/draw-emblems.js",
+      "bytes": 4898,
+      "sha256": "21b257b2eda7988970596e1cd770d1ac4c78863fe3ba1a91804012de2292b744"
+    },
+    {
+      "path": "modules/renderers/draw-features.js",
+      "bytes": 2314,
+      "sha256": "7244b3616fbf906c86823041a2398b5979cd6423f2599b54610d795a4c9bdbeb"
+    },
+    {
+      "path": "modules/renderers/draw-heightmap.js",
+      "bytes": 4957,
+      "sha256": "83a574e90c48b715f7d0b311168440f8db7705b1fc94f976b8575197bf26745e"
+    },
+    {
+      "path": "modules/renderers/draw-markers.js",
+      "bytes": 2980,
+      "sha256": "2ddb996c63b4a6eaa309bc65203909daaa0197987cb62a2c199d6dd34c99b55c"
+    },
+    {
+      "path": "modules/renderers/draw-military.js",
+      "bytes": 4879,
+      "sha256": "ab142b68fd2e8f08b08b91ccb27cc2ef79aa39679ecfe38c4e8880f52f9b4b55"
+    },
+    {
+      "path": "modules/renderers/draw-relief-icons.js",
+      "bytes": 3841,
+      "sha256": "1635d7fa8e85033f0686472cd31f8a5eb67c700cb039e8bc6fabffe69cfa4f0f"
+    },
+    {
+      "path": "modules/renderers/draw-scalebar.js",
+      "bytes": 3361,
+      "sha256": "3325e01cb9d69552450562c78492d2b2739bebd1208b1bb57edc5d62abde042e"
+    },
+    {
+      "path": "modules/renderers/draw-state-labels.js",
+      "bytes": 10744,
+      "sha256": "4114652ae4eac54c28c3670d5e8d0f7cde37384dd81f747633f1e4e225172726"
+    },
+    {
+      "path": "modules/renderers/draw-temperature.js",
+      "bytes": 3432,
+      "sha256": "01fecb3934de38c5c8f6a626f0a74bd29c98a0b225486c68d4912c11002ff29e"
+    },
+    {
+      "path": "modules/resample.js",
+      "bytes": 14333,
+      "sha256": "a2e9121b0f6b1147dd9a8ee016cbca4a19394e37f612e73ab91c85511575f245"
+    },
+    {
+      "path": "modules/river-generator.js",
+      "bytes": 17798,
+      "sha256": "2f2a8826abe3642a7470401315574ed198cf21364c0fb870f4608540aa2617c1"
+    },
+    {
+      "path": "modules/routes-generator.js",
+      "bytes": 19442,
+      "sha256": "171c9ea679e7b95e2f26c6e413364c48686496aaa9b9223ba38c7fa15e0989f4"
+    },
+    {
+      "path": "modules/states-generator.js",
+      "bytes": 24393,
+      "sha256": "e253820da53ce25f8b12f002e26ebb30a366f86cb238258469f11dba2c5f59d4"
+    },
+    {
+      "path": "modules/submap.js",
+      "bytes": 14214,
+      "sha256": "9d42985ae97862ab5b4de95d6e7773dcf2727f4671fc844ce85ff436aaa0ea76"
+    },
+    {
+      "path": "modules/ui/3d.js",
+      "bytes": 56907,
+      "sha256": "6ddd8d6248302255fa36e1d422b4ef8b953856da7e467d30b8b2ec2b4be22155"
+    },
+    {
+      "path": "modules/ui/ai-generator.js",
+      "bytes": 6797,
+      "sha256": "b034ffa51b732d39755ba2421114f4a4cd37d732fcd040702b5c15d010b3ef2f"
+    },
+    {
+      "path": "modules/ui/battle-screen.js",
+      "bytes": 34994,
+      "sha256": "21ba500c2c8d0ccd040f894393f24692154f139e59594dc3c12fad5fdb4a9a42"
+    },
+    {
+      "path": "modules/ui/biomes-editor.js",
+      "bytes": 17983,
+      "sha256": "56d2cd0c5d3e477c2361d0c11781b131436f1ddf04dd925d6ba1558a00f29e7b"
+    },
+    {
+      "path": "modules/ui/burg-editor.js",
+      "bytes": 15487,
+      "sha256": "89c114f227c84d20c2d49f0c880014d270c0deff8cb3968cf668d38f16c6fa16"
+    },
+    {
+      "path": "modules/ui/burg-group-editor.js",
+      "bytes": 13216,
+      "sha256": "9b166d0a27d3193ad1cf594a3d8b837d02876153b18e3dd2d8749ca1d89db5d5"
+    },
+    {
+      "path": "modules/ui/burgs-overview.js",
+      "bytes": 21671,
+      "sha256": "24d5f7a8f04d4021fafb62301a5db1b799fc7295230961869c5ed2e71f3ed898"
+    },
+    {
+      "path": "modules/ui/coastline-editor.js",
+      "bytes": 7307,
+      "sha256": "3b09d27e3c055d94286e318a8eb489105324b4d55d355010494268ab43041583"
+    },
+    {
+      "path": "modules/ui/diplomacy-editor.js",
+      "bytes": 18109,
+      "sha256": "ef57494ae00dd861a84377ad8bf766d2cab73280a388d73b4fe0df0b3d5533ee"
+    },
+    {
+      "path": "modules/ui/editors.js",
+      "bytes": 28599,
+      "sha256": "cc5f1df23777478818be960180320c47930e552ed8b6656a526ca609efa81af0"
+    },
+    {
+      "path": "modules/ui/elevation-profile.js",
+      "bytes": 12789,
+      "sha256": "6c857637a19f0a803e35e079bf6aa881b0d676b1e96220315046e51a90e48247"
+    },
+    {
+      "path": "modules/ui/emblems-editor.js",
+      "bytes": 19710,
+      "sha256": "6398079d4f7712948da88043cf41b16ff062f0b6e07f1edb0ed82bbe21187ec3"
+    },
+    {
+      "path": "modules/ui/general.js",
+      "bytes": 21930,
+      "sha256": "a0df855c9d90d44e7802275414cd7db6018a23fcfa58f1dce4050b6e0d8d03ca"
+    },
+    {
+      "path": "modules/ui/heightmap-editor.js",
+      "bytes": 54809,
+      "sha256": "fe55be405146a49f85d41e78f350938bf4d1b7cec22c20f9adc288bf6869af66"
+    },
+    {
+      "path": "modules/ui/hotkeys.js",
+      "bytes": 7328,
+      "sha256": "c86adff3ba09f2f98990ca7630fa58d6d26954a8f5599e8d8b49e3d1f48d3723"
+    },
+    {
+      "path": "modules/ui/ice-editor.js",
+      "bytes": 4240,
+      "sha256": "4ef54eee7bd0d3535ba0ac080a9a479999fbe83fb4e6d3714b9e13966f186950"
+    },
+    {
+      "path": "modules/ui/labels-editor.js",
+      "bytes": 13889,
+      "sha256": "b0a831cf17b498519a3130059273421e7e89f8e74cb6a5787af7f461ffb96032"
+    },
+    {
+      "path": "modules/ui/lakes-editor.js",
+      "bytes": 8245,
+      "sha256": "0602cc05165214c791e4dbf76012592120bb9a751ee90d92c40e626fb813bbd9"
+    },
+    {
+      "path": "modules/ui/layers.js",
+      "bytes": 33385,
+      "sha256": "e781a7d47bbeacbba02880e21887d70a2065e14e534e77ba8e2c6b00c9ef8766"
+    },
+    {
+      "path": "modules/ui/markers-editor.js",
+      "bytes": 8069,
+      "sha256": "e3d7139a63f064e60832e565d3cd5a907f22cc4f2ee1585acdca9055f075f3f2"
+    },
+    {
+      "path": "modules/ui/markers-overview.js",
+      "bytes": 8040,
+      "sha256": "2a6896355b7b092c4eb18eb29bf7b7a3279cb1edec89b164998939f44df2309f"
+    },
+    {
+      "path": "modules/ui/measurers.js",
+      "bytes": 15175,
+      "sha256": "d58ca01f1827d039df9dc92f221645b9ee04ad8f82a931385cee352a4c57c5d5"
+    },
+    {
+      "path": "modules/ui/military-overview.js",
+      "bytes": 19484,
+      "sha256": "6e400fe0c00f8602ebd5d2cd138164bd2a780603ac0375ea1eb84d27edf10af5"
+    },
+    {
+      "path": "modules/ui/namesbase-editor.js",
+      "bytes": 11136,
+      "sha256": "b7042510865246eb99698f5d129e529739b43f887cf81aa7b249e3e56df35210"
+    },
+    {
+      "path": "modules/ui/notes-editor.js",
+      "bytes": 6756,
+      "sha256": "24d51f3c2a7415cbb558436ad2457854dc0622debb9863eecb6753b40182dd87"
+    },
+    {
+      "path": "modules/ui/options.js",
+      "bytes": 41319,
+      "sha256": "8a5372f5454ae1c8efe14d9c43186240a2b9053a247b2011d41652ae7d3fce5f"
+    },
+    {
+      "path": "modules/ui/provinces-editor.js",
+      "bytes": 42805,
+      "sha256": "0196ffcf1217a72ccc8190e841c2305d7195359752cc5504607161b37fe6b30d"
+    },
+    {
+      "path": "modules/ui/regiment-editor.js",
+      "bytes": 17323,
+      "sha256": "b6999519057dd7d17b268aec8b2c7cdc6c73cb3cfaa323ff678f924e3d40b20f"
+    },
+    {
+      "path": "modules/ui/regiments-overview.js",
+      "bytes": 8793,
+      "sha256": "e23ca899962daf4ab394c625141c704c1477dd8dd3064260392f2fe29d5fd343"
+    },
+    {
+      "path": "modules/ui/relief-editor.js",
+      "bytes": 10235,
+      "sha256": "14219233363b02f84b473dfaf4f5850bf360ec97abd40787d0fbc5e3196d8b98"
+    },
+    {
+      "path": "modules/ui/rivers-creator.js",
+      "bytes": 4406,
+      "sha256": "32a4243f873938794d8319b8f7b731929cfca31bf233f0994d01d42f72f614a7"
+    },
+    {
+      "path": "modules/ui/rivers-editor.js",
+      "bytes": 8408,
+      "sha256": "f958d6036d0811ac8116a379937f917afc93e78502a48bcf1db4d1212f25fb5d"
+    },
+    {
+      "path": "modules/ui/rivers-overview.js",
+      "bytes": 7121,
+      "sha256": "dc3cb6a5773cb285b8eef8639221fe75959e35f7636eb062536ef1fabcd63433"
+    },
+    {
+      "path": "modules/ui/route-group-editor.js",
+      "bytes": 2975,
+      "sha256": "5c633162e9096f979decc12d7f4f84fc4a1cdae34f33079376914220a7de350c"
+    },
+    {
+      "path": "modules/ui/routes-creator.js",
+      "bytes": 4367,
+      "sha256": "78334c854ec3ec893ea895075f9fdf7132d31fcdce8ef637347cc893337a4219"
+    },
+    {
+      "path": "modules/ui/routes-editor.js",
+      "bytes": 12987,
+      "sha256": "f1e40bce325c68d3f23d48e2dcb3e08c0781fb28bf918ff5b9fefb59da630f7b"
+    },
+    {
+      "path": "modules/ui/routes-overview.js",
+      "bytes": 6129,
+      "sha256": "1f93388f59f1a3f92c866b404e59cb4b5e100731c820b43e0fddb2f964fd2bfe"
+    },
+    {
+      "path": "modules/ui/style-presets.js",
+      "bytes": 16206,
+      "sha256": "99f536684c749cccaa6e47628f9effac277c72b2b4a7f3787b50fcf9ad6f0ad3"
+    },
+    {
+      "path": "modules/ui/style.js",
+      "bytes": 39391,
+      "sha256": "dc1ad5f1b09864202e8cbb4cc276d371eb17b9e04d94029ab4c054cb25593370"
+    },
+    {
+      "path": "modules/ui/submap-tool.js",
+      "bytes": 3249,
+      "sha256": "ca1535902b434d9a29e36b251ecaba32cda9fc5eb4d943db8e0c494bdf06260a"
+    },
+    {
+      "path": "modules/ui/temperature-graph.js",
+      "bytes": 8814,
+      "sha256": "dbec7c6d1260ef7a0b4767befbbaeb75d6a0aa66911de0675dc6c46a7d72de7d"
+    },
+    {
+      "path": "modules/ui/tools.js",
+      "bytes": 33477,
+      "sha256": "8f9b6f113da5458f2ec01968e89828cddf9d3c65cdad0872463f14e844389e4c"
+    },
+    {
+      "path": "modules/ui/transform-tool.js",
+      "bytes": 6012,
+      "sha256": "b89adfcb402e09917b5aa7da1a6b169085f82cfae56b4cbe1c0e4123d62475fa"
+    },
+    {
+      "path": "modules/ui/units-editor.js",
+      "bytes": 9125,
+      "sha256": "758f05a620c7bf25a24aaf077996c5ba862b70214a509c47a39030325c1d4d85"
+    },
+    {
+      "path": "modules/ui/world-configurator.js",
+      "bytes": 8422,
+      "sha256": "ff49c4a3adc69ef0fffbae108b4e11816af63dab9939a49a71b7e4486976c901"
+    },
+    {
+      "path": "modules/ui/zones-editor.js",
+      "bytes": 18711,
+      "sha256": "160e4936a5b0b369448c13b3eb53fa6c3cfdf2664444a241044aa2af52721244"
+    },
+    {
+      "path": "modules/voronoi.js",
+      "bytes": 6842,
+      "sha256": "b6485495d1510857ac4bdcb5696248405b59c32e5e3f0b048ab892942e178b99"
+    },
+    {
+      "path": "modules/zones-generator.js",
+      "bytes": 15070,
+      "sha256": "926c5f955e2d8a71f7e32697ad3dc40154254bdbde2c7654ae9c150f67a85069"
+    },
+    {
+      "path": "styles/ancient.json",
+      "bytes": 14210,
+      "sha256": "e9e610f91ef21db709de29f771fed9eb52f08755867a03e0697051b84461a8e4"
+    },
+    {
+      "path": "styles/atlas.json",
+      "bytes": 13496,
+      "sha256": "54e4af6f794283e369f1da80889316a261cea198fc92287b29b8a90c6ae9eb7f"
+    },
+    {
+      "path": "styles/clean.json",
+      "bytes": 13717,
+      "sha256": "7febe7ae064266a04cea733be6e715a7b9c87799ee96e6f01dbe29f4eb39ae82"
+    },
+    {
+      "path": "styles/cyberpunk.json",
+      "bytes": 13786,
+      "sha256": "f6f63eb686985ee61527e78bdfba1fea922818a6f5ac582ead5c350be87dcfbd"
+    },
+    {
+      "path": "styles/darkSeas.json",
+      "bytes": 13044,
+      "sha256": "ac3fbde25b8f7c08b59dd424302b3f0dfc9936a4490e140e5d879078e05c67b0"
+    },
+    {
+      "path": "styles/default.json",
+      "bytes": 13887,
+      "sha256": "175d44289c021010e8f9c4241716ca31558d15bf88c81d6dd2e23a828f84b480"
+    },
+    {
+      "path": "styles/gloom.json",
+      "bytes": 14999,
+      "sha256": "919547e11fe5816b16f5cef04b371c13ec045f14c640beeee25909b9aa2c68de"
+    },
+    {
+      "path": "styles/light.json",
+      "bytes": 14949,
+      "sha256": "493201c96430c35c1a2f096895ea58a30e950ac4125a1462d5ab13d69194d767"
+    },
+    {
+      "path": "styles/monochrome.json",
+      "bytes": 13665,
+      "sha256": "a9f0e2d4cc6ff9566c420fb0a0ce7d1ea69a42adb901dde62408cf7531aac5d4"
+    },
+    {
+      "path": "styles/night.json",
+      "bytes": 13839,
+      "sha256": "8fd27e55eb032c1859b80d6f3ae572ef115889fb08428f4a5223723d2d49c150"
+    },
+    {
+      "path": "styles/pale.json",
+      "bytes": 13937,
+      "sha256": "34af3ead58a4ad1f8c9ab56f73cf643135c1f232a9d24de376b905af01bb765e"
+    },
+    {
+      "path": "styles/watercolor.json",
+      "bytes": 13838,
+      "sha256": "b1c1a9bc751f5dd3cddc842964249d387bedec984f3f432497b15f3bebc7a083"
+    },
+    {
+      "path": "utils/arrayUtils.js",
+      "bytes": 1804,
+      "sha256": "1d6485a333c9429543d15b83f497e902eb49103bf224a992238b8c4c1c69beb6"
+    },
+    {
+      "path": "utils/colorUtils.js",
+      "bytes": 1387,
+      "sha256": "4be3eb3e5e291358590e2f85f7d1c23d7cacbc43c74b68a7d6e24b46441411ba"
+    },
+    {
+      "path": "utils/commonUtils.js",
+      "bytes": 5332,
+      "sha256": "14cc39ee584410549dbb7956bfeca46733e21c21af9d8314d29fb2d9330a9170"
+    },
+    {
+      "path": "utils/debugUtils.js",
+      "bytes": 1882,
+      "sha256": "487678ea6d9f7d989e8ae19b086bd6b87b47cae97840ead8919846decaec8669"
+    },
+    {
+      "path": "utils/functionUtils.js",
+      "bytes": 867,
+      "sha256": "bfb05094626efc5aab1831ed386641adc790101b734b20a80701f42e979e8290"
+    },
+    {
+      "path": "utils/graphUtils.js",
+      "bytes": 10431,
+      "sha256": "9f8b097f668f6e41ac8e8c0eb76f558db149ba56b50b10baee0d96792fabdcb4"
+    },
+    {
+      "path": "utils/languageUtils.js",
+      "bytes": 4521,
+      "sha256": "9e5054944ddaea422a30b2c3ee37b1540e5c74617ca5c3a4f26782cc9003cd68"
+    },
+    {
+      "path": "utils/nodeUtils.js",
+      "bytes": 776,
+      "sha256": "7c188b008b915da9d1ce17cb532ee4d881e02cb4722e686aa555faa9a529e9c4"
+    },
+    {
+      "path": "utils/numberUtils.js",
+      "bytes": 499,
+      "sha256": "8ab5e2045a0d3a2afff4f680d7245577af26d65c016384f347c62ee71c7d2512"
+    },
+    {
+      "path": "utils/pathUtils.js",
+      "bytes": 7788,
+      "sha256": "448b23d54097e47c3517b2e0bde1dcc33cc1c92b5877f8d45812cb6e3eea5e6e"
+    },
+    {
+      "path": "utils/polyfills.js",
+      "bytes": 1204,
+      "sha256": "42f774a5cda6b7439bdba79fee430bc3f559906518bdec2257da3316218b0034"
+    },
+    {
+      "path": "utils/probabilityUtils.js",
+      "bytes": 2477,
+      "sha256": "e18241240123b2507b24fad74929da5e617d25790e2a3fa8e9e40cbfe2694896"
+    },
+    {
+      "path": "utils/shorthands.js",
+      "bytes": 267,
+      "sha256": "6dea7301d9f46a9aef4243b4d0832b51281b86c489e98a9441c5708d5ffc93eb"
+    },
+    {
+      "path": "utils/stringUtils.js",
+      "bytes": 1887,
+      "sha256": "79a69364c16b43a797a331d2225bb78972c81cbf6dad688a869f3c56b5566005"
+    },
+    {
+      "path": "utils/unitUtils.js",
+      "bytes": 1279,
+      "sha256": "fe5cecded5ef2b93aa928bf4f349198da0a8a5907dd51da248aa0dec11f0d63f"
+    },
+    {
+      "path": "versioning.js",
+      "bytes": 5063,
+      "sha256": "4601b08a7683ae45db9f73c0101169fa342a1dd3657e76af49b076089b28403a"
+    }
+  ]
+}

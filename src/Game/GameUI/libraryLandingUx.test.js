@@ -16,7 +16,7 @@ test("desktop library chrome stays grouped and uses named icon actions", () => {
   assert.match(source, /<ButtonIcon kind="settings" size=\{MENU_RAIL_ICON\} \/>\s*<span>Settings<\/span>/);
   assert.match(source, /icon: "refresh", label: "Refresh"/);
   assert.match(source, /icon: "import", label: "Import Game"/);
-  assert.match(source, /icon: "import", label: "Import Scenario"/);
+  assert.match(source, /icon: "import", label: PRIVATE_BUILD \? "Import World" : "Import Scenario"/);
   assert.doesNotMatch(source, /Import game/);
 });
 
@@ -25,16 +25,16 @@ test("library landing uses one meaningful browse collection instead of duplicate
   // keeps its divider.
   assert.match(source, /const MenuRow = \(\{ action, children, description, emptyText, icon, title, layout = "grid" \}\) =>/);
   assert.match(source, /<div style=\{\{ background: "var\(--oh-ui-line, rgba\(255,255,255,0\.08\)\)", flex: 1, height: 1 \}\} \/>/);
-  assert.match(source, /const LibraryCollection = \(\{ children, controls, description, emptyText, title, kind = "scenario" \}\) =>/);
+  assert.match(source, /const LibraryCollection = \(\{ children, controls, description, emptyText, title, kind = "scenario", dossier \}\) =>/);
   assert.match(source, /const LIBRARY_GRID_TEMPLATE = "repeat\(auto-fill, minmax\(min\(100%, 16\.5rem\), 1fr\)\)"/);
   assert.match(source, /gridTemplateColumns: LIBRARY_GRID_TEMPLATE/);
   assert.doesNotMatch(source, /LIBRARY_GRID_MAX_WIDTH/);
   assert.ok((source.match(/<section style=\{\{ marginBottom: isMobile \? "1\.75rem"/g) || []).length >= 2);
   assert.match(source, /lastPlayedGames\.slice\(0,1\)/);
   assert.match(source, /title="Continue Playing"/);
-  assert.match(source, /title="Campaign library"/);
+  assert.match(source, /title=\{PRIVATE_BUILD\?"Your games":"Campaign library"\}/);
   assert.match(source, /title="Recently Used"/);
-  assert.match(source, /title="Scenario Library"/);
+  assert.match(source, /title=\{PRIVATE_BUILD\?"World library":"Scenario Library"\}/);
   assert.doesNotMatch(source, /title="Most Played"/);
   assert.doesNotMatch(source, /title="Last Updated"/);
   // Recently deleted stays under both libraries.
@@ -46,17 +46,26 @@ test("games and scenarios expose search, filters and in-place sorting", () => {
   assert.match(source, /aria-label="Search games"/);
   assert.match(source, /\[['"]active['"], ['"]Active['"]\]/);
   assert.match(source, /<option value="turns">Most turns<\/option>/);
-  assert.match(source, /aria-label="Search scenarios"/);
+  assert.match(source, /aria-label=\{PRIVATE_BUILD\?"Search worlds":"Search scenarios"\}/);
   assert.match(source, /\[['"]community['"], ['"]Community['"]\]/);
   assert.match(source, /<option value="updated">Recently updated<\/option>/);
 });
 
 
+test("private atlas artwork preserves the complete authored image and campaign deletion is confirmed",()=>{
+  const cover=fs.readFileSync(new URL("./AtlasCover.jsx",import.meta.url),"utf8");assert.match(cover,/objectFit:"contain"/);assert.doesNotMatch(cover,/objectFit:"cover"/);
+  assert.match(source,/if \(isBusy \|\| !game\?\.canDelete \|\| game\.standIn\) return;\s*if \(PRIVATE_BUILD\) \{ setSelection\(\{kind:"games",single:true,records:\[game\]\}\); return; \}\s*if \(!window\.confirm\(gameDeleteQuestion\(game\.name\)\)\) return;/);
+  const review=fs.readFileSync(new URL("./LibrarySelection.jsx",import.meta.url),"utf8");
+  assert.match(review,/if\(!review \|\| running\.current \|\| !chosen\.length/);
+  assert.match(review,/review && e\.target===confirm\.current/);
+  assert.match(source,/setGameInspectId\(current=>current===game\.id\?null:current\)/);
+});
+
 test("artwork is readable without darkening it for overlaid metadata",()=>{
   assert.match(source,/const COVER_TINT = "inset 0 0 0 100vmax rgba\(4,6,12,0\.08\)"/);
   assert.equal(source.split("boxShadow: COVER_TINT,").length-1,2);
   assert.match(source,/className="oh-menu-scenario-body">[\s\S]*?<h3 title=\{scenario.heroTitle\|\|scenario.name\}/);
-  assert.match(source,/className="oh-menu-campaign-identity">[\s\S]*?<h3>\{game.country \|\| "No player country"\}/);
+  assert.match(source,/className="oh-menu-campaign-identity">[\s\S]*?<h3>\{onInspect&&!resume\?[\s\S]*?onClick=\{\(\)=>onInspect\(game.id\)\}>\{game.country \|\| "No player country"\}/);
   const css=fs.readFileSync(new URL("./mainMenuV2.css",import.meta.url),"utf8");
   assert.match(css,/\.oh-menu-game-card,\.oh-menu-scenario-card \{[^}]*background:var\(--oh-ui-surface/);
   assert.match(css,/\.oh-menu-campaign-identity h3,\.oh-menu-scenario-body h3 \{[^}]*color:var\(--oh-ui-text/);
@@ -221,11 +230,13 @@ test("the UI refresh intentionally leaves the decorative page background for lat
 // buttons on a menu on the left side of the screen. restyle all 4 main menu
 // pages to fit better like this." (the owner, 2026-10-14)
 test("STATS8 desktop menu uses balanced themed page tiles and compact utilities", () => {
-  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\),\s+\]\);/);
+  assert.match(source, /const MENU_TABS = Object\.freeze\(\[\s+Object\.freeze\(\{ id: "games", label: "Games" \}\),\s+Object\.freeze\(\{ id: "scenarios", label: PRIVATE_BUILD \? "Worlds" : "Scenarios" \}\),\s+Object\.freeze\(\{ id: "community", label: "Community" \}\),\s+\.\.\.\(!PRIVATE_BUILD \? \[Object\.freeze\(\{ id: "lobbies", label: "Lobbies" \}\)\] : \[\]\),\s+\]\);/);
   const rail = source.slice(source.indexOf("const railButtonStyle = "), source.indexOf("// On a touch screen .oh-tap"));
   const css = fs.readFileSync(new URL("./mainMenuV2.css", import.meta.url), "utf8");
   // Utilities retain compact labelled rows; page navigation uses themed tiles.
-  assert.match(rail, /borderRadius: "7px",/);
+  assert.match(rail, /borderRadius: "var\(--ef-native-control, 7px\)",/);
+  const foundations = fs.readFileSync(new URL("../../erafieldFoundations.css", import.meta.url), "utf8");
+  assert.match(foundations, /:root\[data-ef-private\]\s*\{[^}]*--ef-native-control:\s*var\(--ef-radius-control\);/);
   assert.match(rail, /flexDirection: "row",/);
   assert.match(rail, /minHeight: "2\.6rem",/);
   assert.match(rail, /width: "100%",/);
@@ -257,7 +268,11 @@ test("STATS8 desktop menu uses balanced themed page tiles and compact utilities"
 test("each page has a header of its own on a wide screen: its name and its actions; a phone keeps the row of pages", () => {
   const menu = source.slice(source.indexOf("{/* The Main Menu: a full page over everything in-game."), source.indexOf("<EditorDrawer"));
   assert.match(menu, /flexDirection: isMobile \? "column" : "row",/);
-  assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onOpenDebugConsole=\{onOpenDebugConsole\} onTab=\{setActiveTab\} \/>/);
+  assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onOpenDebugConsole=\{onOpenDebugConsole\} onTab=\{selectLibraryTab\} \/>/);
+  assert.match(menu, /onClick=\{\(\) => selectLibraryTab\(tab\.id\)\}/);
+  assert.match(source, /const selectLibraryTab=tab=>\{setGameInspectId\(null\);setScenarioInspectId\(null\);if\(tab==="games"\)setCabinetCloud\(null\);setActiveTab\(tab\);\};/);
+  assert.match(source, /observeCommunityLocalImports\(cloudController,\(\)=>refreshLibraryCatalog\(\{force:true\}\)\)/);
+  assert.match(menu, /<ErafieldCommunityPanel qaController=\{cloudController\} localScenarios=\{scenarios\} localGames=\{games\} shellHosted headingProvided=\{!isMobile\} accountController=\{PRIVATE_BUILD&&!qaCommunityController\?accountController:null\}/);
   assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
   assert.match(menu, /\{tabActions\.map\(\(\{ icon, label, run, disabled, primary \}\) => \(/);
   // A phone: the pages across the top, the actions heading the page by name.
@@ -273,7 +288,7 @@ test("each page has a header of its own on a wide screen: its name and its actio
   assert.match(hub, /justifyContent: "flex-end", marginLeft: "auto" \}\}>\s+<button/);
   assert.match(hub, /className="oh-hub-filter-bar"[\s\S]*?aria-label="Search community scenarios"[\s\S]*?aria-label="From"[\s\S]*?aria-label="To"/);
   assert.match(menu, /className="oh-main-menu-scroll"/);
-  assert.match(source,/icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
+  assert.match(source,/icon: "create", label: PRIVATE_BUILD \? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
   assert.doesNotMatch(source,/const CreateScenarioTile = /);
 });
 
@@ -285,4 +300,19 @@ test("scrollbars are thin and dark everywhere, and a hidden one stays hidden", (
   assert.match(styles, /@supports not \(scrollbar-color: auto\) \{\s+::-webkit-scrollbar \{/);
   // No white thumb anywhere in the stylesheet.
   assert.doesNotMatch(styles, /scrollbar-color: (?:#fff|white|rgba\(255, ?255, ?255, ?(?:0\.[5-9]|1)\))/i);
+});
+
+test("private inspection is a dedicated detail route, not a split library",()=>{
+ assert.match(source,/PRIVATE_BUILD && activeTab==="games" && inspectedGame \? \(<AtlasLibraryDossier/);
+ assert.match(source,/PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario \? \(<AtlasLibraryDossier/);
+ assert.doesNotMatch(source,/dossier=\{PRIVATE_BUILD && inspected/);
+ const detail=fs.readFileSync(new URL("./AtlasLibrary.jsx",import.meta.url),"utf8");assert.match(detail,/className="ef-library-detail"/);assert.match(detail,/!game&&record.description/);assert.match(detail,/onClick=\{onAction\}/);
+});
+
+test("cloud entry clears detail inspection and keeps the private desktop separate from QA",()=>{
+ assert.match(source,/const openCabinetCloud=\(gameId=null\)=>\{setGameInspectId\(null\);setScenarioInspectId\(null\);setCabinetCloud\(\{gameId\}\);\};/);
+ assert.match(source,/onCloud=\{cloudController\|\|portableCloud\?openCabinetCloud:undefined\}/);
+ assert.match(source,/const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!\(globalThis\.erafieldBackups \|\| browserFor\(accountController\)\?\.backups\)&&isErafieldAccountController\(accountController\)/);
+ assert.match(source,/portableCloud && cabinetCloud \?\s*<PortableSaves controller=\{accountController\} games=\{games\} initialGameId=\{cabinetCloud.gameId\}/);
+ assert.match(source,/cloudController && cabinetCloud \? <ErafieldCommunityWorkbench/);
 });

@@ -1,14 +1,54 @@
 {
-  "accentColor": "#2bc1f3",
-  "coverImageContentType": "image/jpeg",
+  "accentColor": "#0f423c",
   "countryNameOverrides": {},
-  "createdAt": "2026-05-31T10:06:08.381Z",
-  "description": "The modern world: 3,662 regions, 202 polities, 2,500 cities.",
-  "eyebrow": "Scenario",
-  "heroSubtitle": "Lead any nation from 1 January 2016 on the built-in world map.",
-  "heroTitle": "Modern Day",
+  "features": {
+    "espionage": {
+      "enabled": true
+    },
+    "groups": {
+      "enabled": true
+    },
+    "fronts": {
+      "enabled": true,
+      "battlefields": true,
+      "air": true,
+      "navies": true,
+      "railTransport": true,
+      "seaTransport": true,
+      "airTransport": true
+    },
+    "socialMedia": {
+      "enabled": true,
+      "look": "phone"
+    },
+    "idleDiplomacy": {
+      "enabled": true,
+      "averageMinutes": 8
+    },
+    "pregameHistory": {
+      "enabled": true
+    },
+    "worldDirection": {
+      "enabled": true,
+      "eventPace": 100,
+      "worldShare": 30,
+      "priorityRules": "",
+      "scriptedEvents": [],
+      "territoryTempo": 0
+    },
+    "playerFocus": {
+      "enabled": true,
+      "level": "balanced"
+    }
+  },
+  "description": "1 January 2016. The global economy is slowing, old alliances face new strains, the Middle East is at war, and elections and political movements are reshaping the international order. Guide any playable country through an uncertain year in a curated opening political and institutional world.\n\nErafield Modern Day 2016 R5 base. India adapted from Modern Day – 2026 by Iszlev (CC BY 4.0), merged to 160 regions and fitted to R5’s borders.\nSource: https://github.com/Open-Historia/Open-historia-scenarios/issues/123\nLicense: https://creativecommons.org/licenses/by/4.0/",
+  "eyebrow": "Built-in Map",
+  "heroSubtitle": "1 January 2016",
+  "heroTitle": "modern day",
   "id": "default",
-  "name": "Modern Day",
-  "subtitle": "Base template",
-  "updatedAt": "2026-05-31T10:06:08.381Z"
+  "name": "modern day",
+  "subtitle": "The base built-in map for erafield",
+  "createdAt": "2026-12-21T19:17:58.379Z",
+  "updatedAt": "2026-12-21T19:17:58.379Z",
+  "coverImageContentType": "image/webp"
 }

@@ -191,11 +191,23 @@ test("a status's colour is the kind set with it, never read back out of its word
   const cheats = read("../GameUI/cheats.jsx");
   assert.doesNotMatch(cheats, /startsWith\("Failed"\)/);
   assert.match(cheats, /const setStatus = useCallback\(\(text, kind = "ok"\) => setStatusLine\(\{ text: String\(text \?\? ""\), failed: kind === "error" \}\), \[\]\);/);
-  assert.equal((cheats.match(/color: statusFailed \? "#fca5a5"/g) ?? []).length, 8, "every status line of the panel");
-  // Every failure the panel writes says so with its words.
-  const failures = cheats.match(/setStatus\((?:`Failed[^`]*`|"Failed[^"]*")[^\n]*\);/g) ?? [];
-  assert.ok(failures.length >= 12, `${failures.length} failures`);
-  for (const call of failures) assert.match(call, /, "error"\);$/, call);
+  // Three legacy status surfaces use the error colour. The records tools
+  // report the same explicit flag via roles, including the detached territory tools.
+  assert.equal((cheats.match(/color: statusFailed \? "#fca5a5"/g) ?? []).length, 3);
+  assert.equal((cheats.match(/role=\{statusFailed\?"alert":"status"\}/g) ?? []).length, 3);
+  assert.match(cheats, /statusFailed && !gmEditOpen && !gmUncertain && <div role="alert">/);
+  const territory = read("../GameUI/TerritoryTools.jsx");
+  assert.doesNotMatch(territory, /startsWith\("Failed"\)/);
+  assert.match(territory, /setStatus\(message,"error"\)/);
+  assert.match(territory, /role=\{statusFailed\?"alert":"status"\}/);
+  // Direct failure calls include literal concatenations; conditional copies are checked separately.
+  const failures = cheats.match(/setStatus\((?:`Failed[^`]*`|"Failed[^"]*"(?:\s*\+\s*error\.message)?)[^\n]*\);/g) ?? [];
+  const conditionalFailures = cheats.match(/setStatus\(ok \? "[^"]+" : "Failed[^"]+", ok \? "ok" : "error"\);/g) ?? [];
+  assert.equal(failures.length, 3, "direct failure messages");
+  assert.match(cheats, /setStatus\(e\.message,"error"\)/);
+  assert.match(cheats, /setStatus\(error\.message, "error"\)/);
+  for (const call of failures) assert.match(call, /,\s*"error"\);$/, call);
+  assert.equal(conditionalFailures.length, 3);
   assert.match(cheats, /setStatusLine\(\{ text: `Failed to load game data: \$\{error\.message\}`, failed: true \}\);/);
   assert.equal((cheats.match(/ok \? "ok" : "error"\);/g) ?? []).length, 3, "a copy that failed");
 
@@ -225,6 +237,6 @@ test("the task runner leaves out a structure op that is none of the five, says s
   // The left-out ops reach the answer's removals: the skip's receipt, and the Game Master's notes.
   assert.match(gameplay, /let removedThisAttempt = \[\.\.\.markerOpsLeftOut\];/);
   assert.match(gameplay, /removedThisAttempt = \[\.\.\.markerOpsLeftOut, \.\.\.salvaged\.removed\];/);
-  assert.match(gameplay, /const \{ generation, payload, removed \} = await runJsonTask\("gameMaster"/);
+  assert.match(gameplay, /response = await runJsonTask\("gameMaster",[\s\S]*?const \{ generation, payload, removed \} = response;/);
   assert.match(gameplay, /for \(const removal of normalizeArray\(removed\)\) \{\n\s*const note = schemaRemovalNote\(removal\)\?\.text;/);
 });

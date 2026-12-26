@@ -28,7 +28,7 @@ const mainCjs = read("electron/main.cjs");
 const channelCjs = read("electron/channel.cjs");
 const bootstrapCjs = read("electron/bootstrap.cjs");
 const stampChannel = read("scripts/stamp-channel.mjs");
-const packageJson = JSON.parse(read("package.json"));
+const packageJson = JSON.parse(read("docs/upstream-packaging/package.json"));
 
 // A top-level block of a flat config, up to the next unindented line.
 const block = (source, name) => {

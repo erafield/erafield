@@ -1,16 +1,18 @@
 /*! Open Historia — portions (regions.geojson scenario asset + custom-map seeding) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { readVerifiedSeedLayers } from "./modernDaySeed.js";
 import fs from "fs";
+import { tmpdir } from "node:os";
+import { writeFileAtomic } from "./fsAtomic.js";
 import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
-import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
+import { initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "./scenarioDiplomacyReview.js";
-import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
+import { discardLegacyLedgers, withoutLegacyLedgers } from "./legacyEconomy.js";
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
-import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS } from "./runtimeActorTransition.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { applyUnitOrderCommit, isUnitOrderCommit, validateUnitOrderJournal } from "./runtimeUnitOrder.js";
 import { standInOf } from "./sharedGameStandIn.js";
 import { layOutScenarioBundle } from "./mapProjection.js";
@@ -18,11 +20,12 @@ import path from "path";
 import url from "url";
 import { resolveChildPath as resolveWithinDirectory } from "./security.js";
 import {
+  OWNER_SCHEMA,
   inheritedMapRefsOf,
   migrateOwnerRecord,
   needsMigration as needsOwnerMigration,
 } from "./ownerMigration.js";
-import { commonNameRenames, migrateToCommonNames, needsCommonNames, scenarioPredatesCommonNames } from "./commonNames.js";
+import { LEGACY_COMMON_NAME_RENAMES, migrateToCommonNames, needsCommonNames, scenarioPredatesCommonNames } from "./commonNames.js";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.join(__dirname, "..");
@@ -89,11 +92,12 @@ const DEFAULT_GAME_ID = "default";
 // ---------------------------------------------------------------------------
 const BUILT_IN_SEED_DIR = process.env.OH_BUILT_IN_SEED_DIR ? path.resolve(process.env.OH_BUILT_IN_SEED_DIR) : path.join(PROJECT_ROOT, "server", "seed", "default");
 const STOCK_DIR = path.join(SERVER_DATA_DIR, "stock");
-const STOCK_REGIONS_PATH = path.join(STOCK_DIR, "regions.geojson");
+const admittedStock=process.env.OH_CHANNEL==="erafield"&&process.env.OH_ERAFIELD_STOCK_REGIONS_PATH;
+const STOCK_REGIONS_PATH = admittedStock || path.join(STOCK_DIR, "regions.geojson");
 const MAP_ASSETS_MANIFEST = path.join(PROJECT_ROOT, "scripts", "map-assets.json");
 // Everything the seed contributes to the install's copy of the scenario.
-// prompts.json is deliberately NOT here: a packaged install never had one and
-// runs on the code's current defaults, which is what a new game should get.
+// Authored prompts are copied separately when the seed includes guidance.
+// Otherwise use the current code defaults rather than a stale prompt snapshot.
 const BUILT_IN_SEED_FILES = [
   "scenario.json",
   "world.json",
@@ -109,10 +113,8 @@ const BUILT_IN_SEED_FILES = [
 ];
 // Files an older copy of the scenario can carry that the seed does not. They
 // go when the scenario is reset to the seed, or the old map would bleed through.
+const BUILT_IN_AUTHORED_ASSET_FILES = ["flags.json", "tags.json", "stats.json", "institution-logos.json"];
 const BUILT_IN_RESET_STALE_FILES = [
-  "flags.json",
-  "tags.json",
-  "stats.json",
   "background.json",
   "regions.coarse.geojson",
   "regions.coarse.geojson.stamp",
@@ -351,7 +353,7 @@ const canonicalizeGameCountry = (game, world) => {
   if (!game || typeof game !== "object" || Array.isArray(game) || !game.country) return game;
   return { ...game, country: resolveOwnerRef(game.country, world) };
 };
-const BUILT_IN_SCENARIO_DEFAULT_DATE = "2016-01-01";
+const BUILT_IN_SCENARIO_DEFAULT_DATE = "2026-01-01";
 // Bundles are files strangers swap, so the schema string is a compatibility gate
 // and the ONLY one: `version` below is written and read by nobody, on either side.
 //
@@ -558,6 +560,7 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   "background",
   "basemap",
   // The maps players may switch to (runtime/basemapPick.js).
+  "countryBorders",
   "allowedBasemaps",
   "ownBasemaps",
   "canonModelVersion",
@@ -565,8 +568,6 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   // Explicit scenario Projects funding basis. Non-monetary scenarios need no
   // modern GDP metric and do not invent a cash ledger.
   "projectFundingMode",
-  // Explicit cash opening is inherited only with the fresh-game guard below.
-  "nationalTreasury",
   "customCities",
   "customGeometry",
   "customRegions",
@@ -680,13 +681,13 @@ const INDENTED_JSON_FILES = new Set([
 const serializeJsonFile = (targetPath, value) =>
   (INDENTED_JSON_FILES.has(path.basename(targetPath)) ? JSON.stringify(value, null, 2) : JSON.stringify(value));
 
+// Ordinary writes (meta, manifests, edits) replace the file by rename, so a
+// crash leaves the old or the new file, never half of one. They are not
+// fsynced: some 40 call sites go through here, and a file plus directory sync
+// on each stalls the server on slow or scanned disks. Turn commits, which must
+// survive power loss, use writeJsonFileAtomic below.
 const writeJsonFile = (targetPath, value) => {
-  ensureDirectory(path.dirname(targetPath));
-  fs.writeFileSync(targetPath, serializeJsonFile(targetPath, value), "utf-8");
-  // Any write can change what the catalogs describe, so drop them. This is the
-  // one choke point every meta and manifest write goes through — including
-  // create and delete, which rewrite the manifest — so hooking it here is what
-  // makes the cache safe without touching 43 call sites individually.
+  writeFileAtomic(targetPath, serializeJsonFile(targetPath, value), { encoding: "utf-8", fsync: false });
   invalidateCatalogs(targetPath);
 };
 
@@ -694,30 +695,13 @@ const writeJsonFile = (targetPath, value) => {
 // the same directory followed by rename means each resource is either wholly old
 // or wholly new; the transaction journal below makes the six-file generation
 // recoverable as one unit if the process dies between renames.
-const writeJsonFileAtomic = (targetPath, value) => {
-  const directory = path.dirname(targetPath);
-  ensureDirectory(directory);
-  const tempPath = `${targetPath}.turn-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`;
-  let fd = null;
-  try {
-    fd = fs.openSync(tempPath, "w");
-    fs.writeFileSync(fd, serializeJsonFile(targetPath, value), "utf-8");
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = null;
-    fs.renameSync(tempPath, targetPath);
-    try {
-      const dirFd = fs.openSync(directory, "r");
-      try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
-    } catch {
-      /* directory fsync unsupported on this platform */
-    }
-  } finally {
-    if (fd !== null) fs.closeSync(fd);
-    if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
-  }
+const writeSerializedJsonAtomic = (targetPath, text) => {
+  writeFileAtomic(targetPath, text, { encoding: "utf-8", fsync: true });
   invalidateCatalogs(targetPath);
 };
+
+const writeJsonFileAtomic = (targetPath, value) =>
+  writeSerializedJsonAtomic(targetPath, serializeJsonFile(targetPath, value));
 
 // ---- Catalog cache ---------------------------------------------------------
 // getGameCatalog/getScenarioCatalog walk EVERY game and scenario directory and
@@ -806,8 +790,10 @@ const removeFileIfPresent = (targetPath) => {
   }
 };
 
+// Only the synchronous, gated QA import owner may redirect one new ID.
+let qaScenarioStage = null;
 const getScenarioDirectory = (scenarioId) =>
-  resolveWithinDirectory(SCENARIOS_DIR, scenarioId, "scenario id");
+  qaScenarioStage && qaScenarioStage.id === scenarioId ? qaScenarioStage.directory : resolveWithinDirectory(SCENARIOS_DIR, scenarioId, "scenario id");
 const getScenarioMetaPath = (scenarioId) => path.join(getScenarioDirectory(scenarioId), "scenario.json");
 const getScenarioJsonPath = (scenarioId, assetKey) =>
 path.join(
@@ -943,6 +929,7 @@ const readScenarioMeta = (scenarioId) => {
     // Its own text in other languages (scenarioLanguages.js). Only there while
     // it has a pack; never in a listing (buildScenarioCatalogEntry).
     ...scenarioLanguagesField(raw?.languages),
+    ...(raw?.workshopEdited===true && scenarioId.startsWith("workshop-") ? {workshopEdited:true} : {}),
     name,
     playCount: normalizePlayCount(raw?.playCount),
     subtitle,
@@ -1022,6 +1009,9 @@ const writeScenarioMeta = (scenarioId, updates, { touch = true } = {}) => {
   delete next.languageCodes;
   Object.assign(next, scenarioLanguagesField(updates?.languages !== undefined ? updates.languages : current.languages));
 
+  if (touch && !qaScenarioStage && !current.workshopEdited && workshopDisplayInfo(scenarioId).workshopRevision) {
+    next.workshopEdited=true;
+  }
   writeJsonFile(getScenarioMetaPath(scenarioId), next);
   // A track this scenario named and no longer does may be nobody's now.
   if (musicTracksDropped(current.music, next.music)) sweepKeptMusic();
@@ -1144,11 +1134,13 @@ const copyScenarioOptionalJsonAssetsToGame = (gameId, scenarioId) => {
 
 const copyGameOptionalJsonAssets = (targetGameId, sourceGameId) => {
   for (const [assetKey] of Object.entries(OPTIONAL_JSON_ASSET_FILES)) {
-    copyJsonFile(
-      getGameJsonPath(sourceGameId, assetKey),
-      getGameJsonPath(targetGameId, assetKey),
-      {},
-    );
+    const sourcePath = getGameJsonPath(sourceGameId, assetKey);
+    const targetPath = getGameJsonPath(targetGameId, assetKey);
+    if (fs.existsSync(sourcePath)) {
+      copyFileIfPresent(sourcePath, targetPath);
+    } else {
+      removeFileIfPresent(targetPath);
+    }
   }
 };
 
@@ -1248,9 +1240,8 @@ const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
   const nextWorld = {
     ...cloneJson(baseWorld ?? {}),
   };
-  // The default scenario is only a map/structure fallback. Its cash cannot
-  // become another scenario's authored opening when that source has no ledger.
-  if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
+  // Retire legacy accounts at the scenario boundary, keeping macro statistics.
+  discardLegacyLedgers(nextWorld);
   if (!Object.hasOwn(scenarioWorld ?? {}, "startingStatBaselines")) delete nextWorld.startingStatBaselines;
 
   for (const key of TEMPLATE_WORLD_OVERRIDE_KEYS) {
@@ -1266,7 +1257,8 @@ const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
 
 const syncBuiltInScenarioSeedDate = () => {
   const targetPath = getScenarioJsonPath(DEFAULT_SCENARIO_ID, "game");
-  const baseGame = normalizeRecordValue(readDefaultScenarioJsonAsset("game"));
+  const baseGame = normalizeRecordValue(readJsonFile(path.join(BUILT_IN_SEED_DIR, "game.json"), {}));
+  const seedDate = normalizeSnapshotString(baseGame.startDate || baseGame.gameDate) || BUILT_IN_SCENARIO_DEFAULT_DATE;
   const currentGame = normalizeRecordValue(readJsonFile(targetPath, {}));
   const currentStartDate = normalizeSnapshotString(currentGame?.startDate);
   const currentGameDate = normalizeSnapshotString(currentGame?.gameDate);
@@ -1289,16 +1281,16 @@ const syncBuiltInScenarioSeedDate = () => {
   // caller rewrote an identical game.json, and since ensure* runs on the read
   // path, each 5s poll wrote this file 4 times. Idle, forever, onto the disk.
   if (
-    currentGameDate === BUILT_IN_SCENARIO_DEFAULT_DATE &&
-    currentStartDate === BUILT_IN_SCENARIO_DEFAULT_DATE
+    currentGameDate === seedDate &&
+    currentStartDate === seedDate
   ) {
     return;
   }
 
   writeJsonFile(targetPath, {
     ...cloneJson(currentGame),
-                gameDate: BUILT_IN_SCENARIO_DEFAULT_DATE,
-                startDate: BUILT_IN_SCENARIO_DEFAULT_DATE,
+                gameDate: seedDate,
+                startDate: seedDate,
   });
 };
 
@@ -1467,47 +1459,42 @@ const builtInRevisionOf = (world) => {
 const readBuiltInSeedRevision = () => builtInRevisionOf(readJsonFile(path.join(BUILT_IN_SEED_DIR, "world.json"), null));
 const readInstalledBuiltInRevision = () => builtInRevisionOf(readJsonFile(getScenarioJsonPath(DEFAULT_SCENARIO_ID, "world"), null));
 
-// The manifest's byte sizes for the stock world: how an older install's built-in
-// regions.geojson is recognised as that world (the fetcher wrote it there before
-// the stock map had a home of its own). The current edition's size, and those
-// of the editions before it (`earlierBytes`): such an install holds the stock
-// world as it was when it was installed, which since the world was
-// deep-cleaned is no longer the file the manifest pins.
-const readStockRegionsSizes = () => {
-  const manifest = readJsonFile(MAP_ASSETS_MANIFEST, null);
-  const entry = (manifest?.assets ?? []).find(
-    (asset) => asset?.path === "server/data/stock/regions.geojson",
-  );
-  return [entry?.bytes, ...(Array.isArray(entry?.earlierBytes) ? entry.earlierBytes : [])]
-    .map(Number)
-    .filter((bytes) => bytes > 0);
-};
-
-// Where a scenario without a map of its own gets its geometry. An install that
-// predates the stock map's own home still keeps it as the built-in scenario's
-// regions.geojson, until the seed sync below moves it.
+// Only the pinned native baseline is a shared geometry provider. Existing
+// scenario-owned geometry is never promoted to this location.
 const resolveStockRegionsPath = () => {
-  if (fs.existsSync(STOCK_REGIONS_PATH)) return STOCK_REGIONS_PATH;
-  const legacy = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
-  if (fs.existsSync(legacy) && !readInstalledBuiltInStamp()) return legacy;
-  return null;
+  if (!fs.existsSync(STOCK_REGIONS_PATH)) return null;
+  const manifest = readJsonFile(MAP_ASSETS_MANIFEST, null);
+  const entry = manifest?.assets?.find(asset => asset.path === "server/data/stock/regions.geojson");
+  const bytes = fs.readFileSync(STOCK_REGIONS_PATH);
+  if (entry?.source !== "local" || bytes.length !== entry.bytes || createHash("sha256").update(bytes).digest("hex") !== entry.sha256) {
+    throw new Error("Unverified native geography: preserve the existing profile and install the pinned baseline separately.");
+  }
+  return STOCK_REGIONS_PATH;
 };
 
-const copySeedFile = (relative, targetDir) => {
+const copySeedFile = (relative, targetDir, layers) => {
   const source = path.join(BUILT_IN_SEED_DIR, relative);
-  if (!fs.existsSync(source)) return false;
+  const verified = layers.get(relative);
+  if (!verified && !fs.existsSync(source)) return false;
   const target = path.join(targetDir, relative);
   ensureDirectory(path.dirname(target));
   // read + write rather than copyFile: the seed may sit inside the app archive.
-  fs.writeFileSync(target, fs.readFileSync(source));
+  fs.writeFileSync(target, verified ?? fs.readFileSync(source));
   return true;
 };
 
-const seedBuiltInScenarioFiles = (stamp) => {
+const seedBuiltInScenarioFiles = (stamp, layers) => {
   const dir = getScenarioDirectory(DEFAULT_SCENARIO_ID);
   ensureDirectory(dir);
   ensureDirectory(path.join(dir, "storage"));
-  for (const relative of BUILT_IN_SEED_FILES) copySeedFile(relative, dir);
+  for (const relative of BUILT_IN_SEED_FILES) copySeedFile(relative, dir, layers);
+  for (const relative of BUILT_IN_AUTHORED_ASSET_FILES) {
+    if (!copySeedFile(relative, dir, layers)) removeFileIfPresent(path.join(dir, relative));
+  }
+  // Authored guidance is scenario content, not a generic prompt snapshot.
+  const prompts = readJsonFile(path.join(BUILT_IN_SEED_DIR, "prompts.json"), null);
+  if (prompts?.guidance && Object.keys(prompts.guidance).length) copySeedFile("prompts.json", dir, layers);
+  else removeFileIfPresent(path.join(dir, "prompts.json"));
   for (const relative of BUILT_IN_RESET_STALE_FILES) removeFileIfPresent(path.join(dir, relative));
   const worldPath = getScenarioJsonPath(DEFAULT_SCENARIO_ID, "world");
   const world = readJsonFile(worldPath, {});
@@ -1523,22 +1510,10 @@ const listGameIdsOnDisk = () => {
     .filter((gameId) => fs.existsSync(getGameMetaPath(gameId)));
 };
 
-// An older install's built-in regions.geojson is either the stock world — moved
-// to its new home, which saves the download — or a map the player uploaded into
-// the built-in scenario themselves, which a fork keeps. Returns the path a fork
-// should carry as its own map, or null when it needs none.
+// Older maps belong to their scenario fork, never the shared baseline.
 const retireLegacyBuiltInRegions = () => {
   const legacy = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
-  if (!fs.existsSync(legacy)) return null;
-  const isStock = readStockRegionsSizes().includes(fs.statSync(legacy).size);
-  if (!isStock) return legacy;
-  if (fs.existsSync(STOCK_REGIONS_PATH)) {
-    removeFileIfPresent(legacy);
-  } else {
-    ensureDirectory(STOCK_DIR);
-    fs.renameSync(legacy, STOCK_REGIONS_PATH);
-  }
-  return null;
+  return fs.existsSync(legacy) ? legacy : null;
 };
 
 // Fork the install's current built-in scenario so the campaigns started on it
@@ -1601,7 +1576,7 @@ const keepScenarioJsonForGame = (gameId, scenarioId) => {
 // and its campaigns stay on it; the regions' outlines may be tidied (revision 3
 // closed the cracks between them), never redrawn. A copy the player edited is
 // kept, with the campaigns started on it, before the built-in is reseeded.
-const refreshBuiltInContent = (stamp) => {
+const refreshBuiltInContent = (stamp, layers) => {
   const gamesOnBuiltIn = listGameIdsOnDisk().filter(
     (gameId) => readGameMeta(gameId).scenarioId === DEFAULT_SCENARIO_ID,
   );
@@ -1613,21 +1588,9 @@ const refreshBuiltInContent = (stamp) => {
   } else {
     for (const gameId of gamesOnBuiltIn) keepScenarioJsonForGame(gameId, DEFAULT_SCENARIO_ID);
   }
-  seedBuiltInScenarioFiles(stamp);
+  seedBuiltInScenarioFiles(stamp, layers);
   console.warn(`[built-in scenario] Modern Day content updated to revision ${readInstalledBuiltInRevision()} (${stamp})`);
 };
-
-const seedRegionsBytes = () => {
-  try {
-    return fs.statSync(path.join(BUILT_IN_SEED_DIR, "regions.geojson")).size;
-  } catch {
-    return null;
-  }
-};
-// The size the seed's map had in its earlier editions on this stamp: before
-// revision 3 cleaned its borders. An install's copy of one of these is this
-// map, where a size is all there is to tell it by (its record lost beside it).
-const BUILT_IN_EARLIER_REGIONS_BYTES = [];
 
 const EARLIER_BUILT_IN_MAPS_DIR = path.join(PROJECT_ROOT, "server", "seed", "earlier");
 export const resolveEarlierBuiltInMap = (stamp) => {
@@ -1644,23 +1607,6 @@ export const resolveEarlierBuiltInMap = (stamp) => {
 // tracked under server/data — is completed again rather than served empty.
 let builtInScenarioSynced = false;
 
-// A built-in stamped with the seed's map whose regions.geojson is the stock
-// world, byte for byte: an older build, run against this data directory, wrote
-// it back. The stamp alone said all was well, so a new campaign's owners named
-// regions its map did not have — no colours, and nothing could be placed. The
-// seed's map goes back, and the coarse copy made from the old one goes. A map
-// the player drew is never the stock world's exact size, so it is never touched.
-const restoreSeedMapOverStockWorld = (stamp) => {
-  const regionsPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
-  if (!fs.existsSync(regionsPath)) return;
-  const bytes = fs.statSync(regionsPath).size;
-  // Any edition of the stock world: an older install holds the one it came with.
-  if (!readStockRegionsSizes().includes(bytes) || bytes === seedRegionsBytes()) return;
-  const dir = getScenarioDirectory(DEFAULT_SCENARIO_ID);
-  copySeedFile("regions.geojson", dir);
-  for (const coarse of ["regions.coarse.geojson", "regions.coarse.geojson.stamp"]) removeFileIfPresent(path.join(dir, coarse));
-  console.warn(`[built-in scenario] Modern Day (${stamp}) held the stock world as its map; the seed's map is restored`);
-};
 const syncBuiltInScenarioFromSeed = () => {
   const worldPath = getScenarioJsonPath(DEFAULT_SCENARIO_ID, "world");
   if (builtInScenarioSynced && fs.existsSync(worldPath)) return;
@@ -1669,10 +1615,35 @@ const syncBuiltInScenarioFromSeed = () => {
     builtInScenarioSynced = true; // a tree without the seed: nothing to sync
     return;
   }
+  // Verify both layers before forking an older campaign or changing any seed files.
+  const layers = readVerifiedSeedLayers(BUILT_IN_SEED_DIR, stamp);
+  const original = layers.get("regions.geojson");
+  const seedPath = path.join(BUILT_IN_SEED_DIR, "regions.geojson");
+  const hasRegions = original !== undefined || fs.existsSync(seedPath);
   const scenarioDir = getScenarioDirectory(DEFAULT_SCENARIO_ID);
   if (readInstalledBuiltInStamp() === stamp) {
-    restoreSeedMapOverStockWorld(stamp);
-    if (readInstalledBuiltInRevision() < readBuiltInSeedRevision()) refreshBuiltInContent(stamp);
+    if (readInstalledBuiltInRevision() < readBuiltInSeedRevision()) refreshBuiltInContent(stamp, layers);
+    else {
+      // A stale installer once substituted the shared baseline for the authored
+      // map while retaining the current stamp. Repair only a byte-verified
+      // baseline substitution on an untouched scenario with no campaigns.
+      // Unknown uploads, player edits and active saves are never reset here.
+      const installedPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
+      const entry = readJsonFile(MAP_ASSETS_MANIFEST, null)?.assets?.find(a => a.path === "server/data/stock/regions.geojson");
+      if (entry?.source === "local" && fs.existsSync(installedPath) && hasRegions
+          && fs.statSync(installedPath).size === entry.bytes) {
+        const installed = fs.readFileSync(installedPath);
+        const meta = readScenarioMeta(DEFAULT_SCENARIO_ID);
+        if (createHash("sha256").update(installed).digest("hex") === entry.sha256
+            && !installed.equals(original ?? fs.readFileSync(seedPath))
+            && meta.createdAt === meta.updatedAt
+            && !listGameIdsOnDisk().some(id => readGameMeta(id).scenarioId === DEFAULT_SCENARIO_ID)) {
+          copySeedFile("regions.geojson", scenarioDir, layers);
+          for (const relative of ["regions.coarse.geojson", "regions.coarse.geojson.stamp"]) removeFileIfPresent(path.join(scenarioDir, relative));
+          console.warn("[built-in scenario] repaired verified shared-baseline substitution");
+        }
+      }
+    }
     builtInScenarioSynced = true;
     return;
   }
@@ -1683,13 +1654,13 @@ const syncBuiltInScenarioFromSeed = () => {
   // campaigns started on it keep in a fork before the built-in is reseeded.
   const regionsPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
   const regionsBytes = fs.existsSync(regionsPath) ? fs.statSync(regionsPath).size : null;
-  const holdsSeedMap = regionsBytes !== null
-    && (regionsBytes === seedRegionsBytes() || BUILT_IN_EARLIER_REGIONS_BYTES.includes(regionsBytes));
+  const holdsSeedMap = regionsBytes !== null && hasRegions
+    && fs.readFileSync(regionsPath).equals(original ?? fs.readFileSync(seedPath));
   const hasRecord = fs.existsSync(worldPath) || fs.existsSync(getScenarioMetaPath(DEFAULT_SCENARIO_ID));
   const firstRun = !hasRecord && regionsBytes === null;
   const completing = holdsSeedMap && !fs.existsSync(worldPath);
   if (firstRun || completing) {
-    seedBuiltInScenarioFiles(stamp);
+    seedBuiltInScenarioFiles(stamp, layers);
     builtInScenarioSynced = true;
     console.warn(
       completing
@@ -1715,7 +1686,7 @@ const syncBuiltInScenarioFromSeed = () => {
   } else if (ownRegions) {
     removeFileIfPresent(ownRegions);
   }
-  seedBuiltInScenarioFiles(stamp);
+  seedBuiltInScenarioFiles(stamp, layers);
   builtInScenarioSynced = true;
   console.warn(`[built-in scenario] Modern Day updated to ${stamp}`);
 };
@@ -1770,6 +1741,7 @@ const ensureDefaultScenario = () => {
 };
 
 const ensureScenarioStore = () => {
+  if (qaScenarioStage?.connected === true) return; // initialized profile; no seed maintenance during staged import
   ensureDirectory(SERVER_DATA_DIR);
   ensureDirectory(SCENARIOS_DIR);
   ensureDefaultScenario();
@@ -1781,13 +1753,19 @@ const ensureGameStore = () => {
 };
 
 const getScenarioAssetStatus = (scenarioId) => {
-  const status = {};
-
-  for (const [assetKey] of Object.entries(UPLOADABLE_SCENARIO_ASSET_FILES)) {
-    status[assetKey] = fs.existsSync(getScenarioUploadPath(scenarioId, assetKey));
-  }
-
-  return status;
+  // A library card needs presence only. Read the directory once instead of
+  // probing every optional asset, most of which are normally absent.
+  const directory = getScenarioDirectory(scenarioId);
+  let entries;
+  const key = name => process.platform === "win32" ? name.toLowerCase() : name;
+  try { entries = new Map(fs.readdirSync(directory, {withFileTypes:true}).map(d => [key(d.name),d])); }
+  catch { /* Missing or inaccessible parent, keep the individual path checks. */ }
+  return Object.fromEntries(Object.entries(UPLOADABLE_SCENARIO_ASSET_FILES).map(([asset,file]) => {
+    const entry = entries?.get(key(file));
+    const present = !entries || entry?.isSymbolicLink() || path.basename(file) !== file
+      ? fs.existsSync(path.join(directory,file)) : Boolean(entry);
+    return [asset,present];
+  }));
 };
 
 const getGameAssetStatus = (gameId) => {
@@ -1823,10 +1801,11 @@ const resolveOrderedIds = (manifestOrder, rootDir, defaultId) => {
   : [];
 
   const known = new Set(manifestOrder ?? []);
+  const present = new Set(dirs);
   const ordered = [];
 
   for (const entry of manifestOrder ?? []) {
-    if (dirs.includes(entry)) {
+    if (present.has(entry)) {
       ordered.push(entry);
     }
   }
@@ -1980,7 +1959,11 @@ const buildGameCatalog = () => {
     // A process may have died after publishing only part of a journaled turn.
     // The save picker is also a canonical read surface, so recover before it
     // derives date/action/event counts from potentially mixed files.
-    recoverPendingTurnCommit(gameId);
+    try {
+      recoverPendingTurnCommit(gameId);
+    } catch (error) {
+      console.warn(`[library] failed to recover turn-commit journal for ${gameId}:`, error?.message || error);
+    }
 
     const meta = readGameMeta(gameId);
     const assetStatus = getGameAssetStatus(gameId);
@@ -2083,6 +2066,7 @@ const getLibraryCatalog = () => {
 };
 
 const getScenarioSummary = (scenarioId) => {
+  if (qaScenarioStage && qaScenarioStage.id === scenarioId) return buildScenarioCatalogEntry(scenarioId);
   const catalog = getScenarioCatalog();
   const scenario = catalog.scenarios.find((entry) => entry.id === scenarioId);
 
@@ -2093,6 +2077,22 @@ const getScenarioSummary = (scenarioId) => {
   return scenario;
 };
 
+// Display only. The import marker is never a grant of rights or evidence
+// that the installed revision still matches the remote catalogue.
+function workshopDisplayInfo(id) {
+  if(!id.startsWith("workshop-") || !qaCommunityUuid(id.slice(9)))return {};
+  try {
+    const root=getScenarioDirectory(id),dir=path.join(root,"storage");
+    connectedReadDir(root);
+    connectedReadDir(dir);
+    const file=path.join(dir,"erafield-workshop-file.json");
+    const marker=connectedJson(file,65536);
+    if(marker.schema!=="erafield-native-workshop-file/1" || marker.localScenarioId!==id ||
+       !qaCommunityUuid(marker.versionId) || !qaCommunityUuid(marker.scenarioId) || !qaCommunityDigest(marker.sha256))return {};
+    return {workshopRevision:marker.versionId.slice(0,8)};
+  } catch {return {};}
+}
+
 // A scenario as the library describes it, whether it is in the catalog
 // (buildScenarioCatalog) or only named by a game (getGameScenarioSummary,
 // buildGameCatalog): one shape, built here and nowhere else.
@@ -2102,13 +2102,17 @@ const buildScenarioCatalogEntry = (scenarioId, { gameCount = 0, canDelete = true
   // used (getScenarioDetails, readScenarioLanguagePack).
   const meta = withoutScenarioLanguages(readScenarioMeta(scenarioId));
   const assetStatus = getScenarioAssetStatus(scenarioId);
+  const game = missing ? null : readJsonFile(getScenarioJsonPath(scenarioId, "game"), {});
+  const startDate = String(game?.startDate || game?.gameDate || "").trim();
   // A scenario that is not there has no updatedAt of its own — readScenarioMeta
   // mints one per read — so its token is fixed, or it would differ on every call.
   const cacheToken = missing ? `${scenarioId}-missing` : `${scenarioId}-${meta.updatedAt}`;
   return {
     ...meta,
+    ...workshopDisplayInfo(scenarioId),
     assetStatus,
     cacheToken,
+    startDate,
     canDelete,
     coverImageUrl: assetStatus.cover
       ? buildScenarioAssetUrl(scenarioId, COVER_IMAGE_ASSET_KEY, cacheToken)
@@ -2168,9 +2172,8 @@ const getGameSummary = (gameId) => {
   return game;
 };
 
-const getScenarioDetails = (scenarioId) => {
-  const summary = getScenarioSummary(scenarioId);
-
+const getScenarioDetails = (scenarioId) => getScenarioDetailsFromSummary(scenarioId,getScenarioSummary(scenarioId));
+const getScenarioDetailsFromSummary = (scenarioId,summary) => {
   return {
     assetStatus: summary.assetStatus,
     data: {
@@ -2231,7 +2234,18 @@ const setSelectedScenario = (scenarioId) => {
     (entry) => entry !== scenarioId,
   );
   manifest.order.unshift(scenarioId);
+  // Only selection and order changed. Restore the already validated summaries
+  // after the atomic manifest write if membership is identical. File changes
+  // through the store invalidate the original cache before we reach here.
+  const previous = scenarioCatalogCache;
   saveScenarioManifest(manifest);
+  if (previous && previous.scenarios.length === manifest.order.length) {
+    const byId = new Map(previous.scenarios.map(record => [record.id,record]));
+    const ordered = manifest.order.map(id => byId.get(id));
+    if (ordered.every(Boolean) && new Set(manifest.order).size === ordered.length) {
+      scenarioCatalogCache = {selectedScenarioId:scenarioId, activeScenarioId:scenarioId, scenarios:ordered};
+    }
+  }
   return getLibraryCatalog();
 };
 
@@ -2319,12 +2333,39 @@ const mergeJsonAsset = (targetPath, patch, fallback) => {
   return next;
 };
 
+// Private creation identity. Not a portable bundle field or a rights grant.
+// A local slug may be reused after deletion; this record is born with a
+// scenario directory, and moves with it to/from trash. Legacy files are held.
+const creatorSourcePath = id => path.join(getScenarioDirectory(id),"creator-source.json");
+const creatorHoldPath = id => path.join(getScenarioDirectory(id),"creator-source-hold.json");
+const creatorLstat = file => {try{return fs.lstatSync(file);}catch(error){if(error.code==="ENOENT")return null;throw error;}};
+const importedCreatorSource = Symbol("importedCreatorSource");
+const stampCreatorSource = (id, seedId, imported) => {
+  const file=creatorSourcePath(id);
+  const record={schema:"erafield-native-creator-source/1",sourceId:randomUUID(),localScenarioId:id,
+    origin:imported?"imported-bundle":seedId?"derived-scenario":"native-built-in-seed",
+    seedScenarioId:imported?null:seedId||DEFAULT_SCENARIO_ID};
+  // Exclusive creation: never overwrite an existing creation identity.
+  const fd=fs.openSync(file,"wx");
+  try { fs.writeFileSync(fd,JSON.stringify(record)+"\n","utf8");fs.fsyncSync(fd); }
+  finally { fs.closeSync(fd); }
+};
+const holdCreatorSource = id => {
+  const file=creatorHoldPath(id);
+  if(creatorLstat(file))return;
+  // Record before any bundle replacement writes. Failed replacement remains
+  // conservatively held; ordinary author edits do not create this marker.
+  const fd=fs.openSync(file,"wx");
+  try {fs.writeFileSync(fd,JSON.stringify({schema:"erafield-native-creator-hold/1",reason:"bundle-replacement"})+"\n","utf8");fs.fsyncSync(fd);}
+  finally {fs.closeSync(fd);}
+};
 const createScenario = ({
   accentColor,
   countryNameOverrides,
   description,
   eyebrow,
   features,
+  freshGeneratedWorld,
   heroSubtitle,
   heroTitle,
   id,
@@ -2334,7 +2375,10 @@ const createScenario = ({
   seedScenarioId,
   setActive,
   subtitle,
-} = {}) => {
+} = {}, sourceKind = null) => {
+  if (freshGeneratedWorld !== undefined && (freshGeneratedWorld !== true || seedScenarioId !== undefined || setActive !== false)) {
+    throw new Error("A generated-world destination must be new, unseeded and unselected.");
+  }
   ensureScenarioStore();
 
   const scenarioId = ensureUniqueId(id || name || "scenario", "scenario");
@@ -2344,24 +2388,19 @@ const createScenario = ({
   ? getScenarioSummary(seedScenarioId)
   : null;
 
-  if (sourceScenario) {
-    const sourceWorld = readJsonFile(getScenarioJsonPath(seedScenarioId, "world"), {});
-    const sourceGame = readJsonFile(getScenarioJsonPath(seedScenarioId, "game"), {});
-    const sourceSnapshot = {
-      actions: readJsonFile(getScenarioJsonPath(seedScenarioId, "actions"), []),
-      chat: readJsonFile(getScenarioJsonPath(seedScenarioId, "chat"), []),
-      world: sourceWorld,
-    };
-    const seededGame = scenarioLooksLikeRuntimeSnapshot(sourceSnapshot)
-      ? buildFreshGameSeedFromScenario({ baseGame: readDefaultScenarioJsonAsset("game"), scenarioGame: sourceGame })
-      : sourceGame;
-    assertFreshScenarioTreasurySeed(sourceWorld, seededGame?.gameDate);
-  }
 
   ensureDirectory(scenarioDir);
   ensureDirectory(path.join(scenarioDir, "storage"));
 
-  if (sourceScenario) {
+  if (freshGeneratedWorld === true) {
+    // Explicit generated-world destination: no historical map, state or sidecar is copied.
+    for (const assetKey of Object.keys(JSON_ASSET_FILES)) {
+      writeJsonFile(getScenarioJsonPath(scenarioId, assetKey), assetKey === "world" ? {
+      ownerSchema: OWNER_SCHEMA, customRegions: true, customCities: true,
+      ownerCodes: [], polityOverrides: {}, regionOwnershipOverrides: {},
+    } : JSON_ASSET_DEFAULTS[assetKey]);
+    }
+  } else if (sourceScenario) {
     seedScenarioJsonFilesFromScenario(scenarioId, seedScenarioId);
   } else {
     // Seed from the built-in scenario's files: its world and game state...
@@ -2431,6 +2470,12 @@ const createScenario = ({
                 updatedAt: createdAt,
   });
 
+  stampCreatorSource(scenarioId, sourceScenario ? seedScenarioId : null, sourceKind === importedCreatorSource);
+
+  if (qaScenarioStage && qaScenarioStage.id === scenarioId) {
+    if (setActive) throw new Error("Cannot select a staged scenario.");
+    return getScenarioDetails(scenarioId);
+  }
   const manifest = getScenarioManifest();
   manifest.order = resolveOrderedIds(manifest.order, SCENARIOS_DIR, DEFAULT_SCENARIO_ID).filter(
     (entry) => entry !== scenarioId,
@@ -2458,7 +2503,6 @@ const createGame = ({
   seedGameId,
   setActive,
   subtitle,
-  treasuryReview,
 } = {}) => {
   ensureGameStore();
 
@@ -2476,11 +2520,15 @@ const createGame = ({
   // (getGameScenarioSummary): a save whose map is missing still clones.
   let sourceScenario = null;
   let sourceGame = null;
-  const cloning = Boolean(seedGameId && fs.existsSync(getGameDirectory(seedGameId)));
+  const requestedSeedGameId = String(seedGameId ?? "").trim();
+  const cloning = Boolean(requestedSeedGameId);
+  if (cloning && !fs.existsSync(getGameDirectory(requestedSeedGameId))) {
+    throw new Error(`Game not found: ${requestedSeedGameId}`);
+  }
   const nextScenarioId = String(scenarioId ?? DEFAULT_SCENARIO_ID).trim() || DEFAULT_SCENARIO_ID;
 
   if (cloning) {
-    sourceGame = getGameSummary(seedGameId);
+    sourceGame = getGameSummary(requestedSeedGameId);
   } else {
     sourceScenario = getScenarioSummary(nextScenarioId);
   }
@@ -2492,7 +2540,7 @@ const createGame = ({
   ensureDirectory(path.join(gameDir, "storage"));
 
   if (cloning) {
-    seedGameJsonFilesFromGame(resolvedGameId, seedGameId);
+    seedGameJsonFilesFromGame(resolvedGameId, requestedSeedGameId);
   } else {
     seedGameJsonFilesFromScenario(resolvedGameId, nextScenarioId);
   }
@@ -2511,22 +2559,16 @@ const createGame = ({
     );
   }
 
-  // Seed copies (not deliberate game-to-game clones) cannot import a prior
-  // fiscal settlement or start an activated ledger on a different date.
   if (!cloning) {
     const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
-    const freshDate = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate;
-    assertFreshScenarioTreasurySeed(freshWorld, freshDate);
+    const freshGamePath = getGameJsonPath(resolvedGameId, "game");
+    const freshGame = readJsonFile(freshGamePath, JSON_ASSET_DEFAULTS.game);
+    // Materialize the opening round on new scenario copies, not save clones.
+    writeJsonFile(freshGamePath, initializeScriptedDates({ round: 1, ...freshGame }, sourceScenario.features, features));
     const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
-    const openingWorld = seedScenarioStatBaselines(freshWorld, readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
+    const openingWorld = seedScenarioStatBaselines(withoutLegacyLedgers(freshWorld), readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
     const growthSeed = seedCustomStatGrowth(openingWorld, statsDefinition);
     if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
-    // The scenario's claim alone is not consent to run a cash-settling game.
-    // Check the new-game request against its CURRENT authored source.
-    assertTreasuryIntakeReview(
-      readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world),
-      nextScenarioId, freshDate, treasuryReview,
-    );
   }
 
   const createdAt = new Date().toISOString();
@@ -2662,7 +2704,7 @@ const updateScenario = (scenarioId, body = {}, { bundleReplacement = false } = {
   if (statsDefinition !== undefined && statsDefinition !== null) assertCustomStatsAsset(statsDefinition);
   if (world || worldPatch || statsDefinition !== undefined) {
     const savedWorld=readJsonFile(getScenarioJsonPath(scenarioId,"world"),JSON_ASSET_DEFAULTS.world);
-    const nextWorld=world??{...savedWorld,...worldPatch};
+    const nextWorld=canonicalizeWorldCountryRefs(world??{...savedWorld,...worldPatch});
     if(nextWorld.startingStatBaselines!==undefined)assertScenarioBaselineDefinition(nextWorld,statsDefinition===undefined?readJsonFile(getScenarioJsonPath(scenarioId,"stats"),null):statsDefinition);
   }
   const currentMeta = readScenarioMeta(scenarioId);
@@ -2722,7 +2764,10 @@ const updateScenario = (scenarioId, body = {}, { bundleReplacement = false } = {
     writeJsonFile(getScenarioJsonPath(scenarioId, "world"), canonicalizeWorldCountryRefs(world));
     invalidateOwnerSchemaCache("scenario", scenarioId);
   } else if (worldPatch && typeof worldPatch === "object") {
-    mergeJsonAsset(getScenarioJsonPath(scenarioId, "world"), canonicalizeWorldCountryRefs(worldPatch), JSON_ASSET_DEFAULTS.world);
+    const worldPath = getScenarioJsonPath(scenarioId, "world");
+    const currentWorld = readJsonFile(worldPath, JSON_ASSET_DEFAULTS.world);
+    const mergedWorld = !Array.isArray(worldPatch) ? { ...currentWorld, ...worldPatch } : cloneJson(worldPatch);
+    writeJsonFile(worldPath, canonicalizeWorldCountryRefs(mergedWorld));
     invalidateOwnerSchemaCache("scenario", scenarioId);
   }
 
@@ -2775,6 +2820,7 @@ const updateGame = (
     world,
     worldPatch,
   } = {},
+  { controlSession } = {},
 ) => {
   assertEconomicDisplayCurrencyChoice(game);
   assertEconomicDisplayCurrencyChoice(gamePatch);
@@ -2786,9 +2832,16 @@ const updateGame = (
   // Refused before anything is written: an edit that also opens the game.
   if (setActive) assertActiveGameMayChange(gameId);
   recoverPendingTurnCommit(gameId);
-  if (game || gamePatch) {
-    const current=readJsonFile(getGameJsonPath(gameId,"game"),{});
-    assertUnchangedControl(current,game??{...current,...gamePatch});
+  if (game || gamePatch || world || worldPatch || storage) {
+    const current = readJsonFile(getGameJsonPath(gameId, "game"), {});
+    // The page epoch fences the open campaign. A closed save edited from the
+    // library has no page bound to it; a session, when one is offered, is checked.
+    if (controlSession !== undefined || getActiveGameSummary()?.id === gameId) {
+      assertControlSession(controlSession, gameId, current);
+    }
+    if (game || gamePatch) {
+      assertUnchangedControl(current, game ?? { ...current, ...gamePatch });
+    }
   }
 
   // Re-pointing a game at another scenario: "Import & play" on a game whose map
@@ -2869,7 +2922,10 @@ const updateGame = (
     writeJsonFile(getGameJsonPath(gameId, "world"), canonicalizeWorldCountryRefs(world));
     invalidateOwnerSchemaCache("game", gameId);
   } else if (worldPatch && typeof worldPatch === "object") {
-    mergeJsonAsset(getGameJsonPath(gameId, "world"), canonicalizeWorldCountryRefs(worldPatch), JSON_ASSET_DEFAULTS.world);
+    const worldPath = getGameJsonPath(gameId, "world");
+    const currentWorld = readJsonFile(worldPath, JSON_ASSET_DEFAULTS.world);
+    const mergedWorld = !Array.isArray(worldPatch) ? { ...currentWorld, ...worldPatch } : cloneJson(worldPatch);
+    writeJsonFile(worldPath, canonicalizeWorldCountryRefs(mergedWorld));
     invalidateOwnerSchemaCache("game", gameId);
   }
 
@@ -3215,6 +3271,7 @@ const uploadScenarioAsset = (scenarioId, assetKey, dataBuffer, contentType = "")
     assertCustomStatsAsset(definition);
     assertScenarioBaselineDefinition(readJsonFile(getScenarioJsonPath(scenarioId,"world"),{}),definition);
   }
+  const normalizedCoverType = assetKey === COVER_IMAGE_ASSET_KEY ? normalizeImageContentType(contentType) : null;
   const targetPath = getScenarioUploadPath(scenarioId, assetKey);
   ensureDirectory(path.dirname(targetPath));
   fs.writeFileSync(targetPath, dataBuffer);
@@ -3222,7 +3279,7 @@ const uploadScenarioAsset = (scenarioId, assetKey, dataBuffer, contentType = "")
   writeScenarioMeta(
     scenarioId,
     assetKey === COVER_IMAGE_ASSET_KEY
-    ? { coverImageContentType: normalizeImageContentType(contentType) }
+    ? { coverImageContentType: normalizedCoverType }
     : assetKey === "backgroundData" ? BASEMAP_CHOSEN : {},
   );
   return getScenarioDetails(scenarioId);
@@ -3259,13 +3316,14 @@ const uploadGameAsset = (gameId, assetKey, dataBuffer, contentType = "") => {
     throw new Error(`Game not found: ${gameId}`);
   }
 
+  const normalizedCoverType = assetKey === COVER_IMAGE_ASSET_KEY ? normalizeImageContentType(contentType) : null;
   const targetPath = getGameUploadPath(gameId, assetKey);
   ensureDirectory(path.dirname(targetPath));
   fs.writeFileSync(targetPath, dataBuffer);
   writeGameMeta(
     gameId,
     assetKey === COVER_IMAGE_ASSET_KEY
-    ? { coverImageContentType: normalizeImageContentType(contentType) }
+    ? { coverImageContentType: normalizedCoverType }
     : {},
   );
   return getGameDetails(gameId);
@@ -3321,8 +3379,8 @@ const writeCoarseRegions = (sourcePath, data = null) => {
   const { coarsePath, stampPath } = coarseRegionsPathsFor(sourcePath);
   const stamp = regionsFileStamp(sourcePath);
   const collection = data ?? JSON.parse(fs.readFileSync(sourcePath, "utf-8"));
-  fs.writeFileSync(coarsePath, JSON.stringify(coarsenFeatureCollection(collection)), "utf-8");
-  fs.writeFileSync(stampPath, stamp, "utf-8");
+  writeFileAtomic(coarsePath, JSON.stringify(coarsenFeatureCollection(collection)), "utf-8");
+  writeFileAtomic(stampPath, stamp, "utf-8");
 };
 
 // Best effort at write time: a failure leaves the request-time build to try.
@@ -3513,14 +3571,8 @@ const migrateOwnerRecordAtPaths = (label, paths) => {
 // Common country names (server/commonNames.js): a world that took the built-in's
 // old formal names ("Kingdom of Spain") is re-keyed to the common ones ("Spain")
 // once, on disk, in the same once-per-record pass as the owner migration, after
-// it. The table is the packaged seed's formerNames, read once.
+// it. The historical table is pinned independently of the current seed.
 // ---------------------------------------------------------------------------
-let commonNameRenameTable = null;
-const readCommonNameRenames = () => {
-  if (!commonNameRenameTable) commonNameRenameTable = commonNameRenames(readJsonFile(path.join(BUILT_IN_SEED_DIR, "world.json"), null));
-  return commonNameRenameTable;
-};
-
 const migrateCommonNamesAtPaths = (label, paths, { scenarioId = "", parentPredates = false } = {}) => {
   const world = readJsonFile(paths.world, null);
   if (!needsCommonNames(world, { scenarioId, parentPredates })) return false;
@@ -3533,7 +3585,7 @@ const migrateCommonNamesAtPaths = (label, paths, { scenarioId = "", parentPredat
     tags: own(paths.tags),
     chat: own(paths.chat),
     actions: own(paths.actions),
-  }, readCommonNameRenames());
+  }, LEGACY_COMMON_NAME_RENAMES);
   if (!migrated) return false;
   for (const part of ["game", "colors", "flags", "tags", "chat", "actions"]) {
     if (migrated[part] !== undefined) writeJsonFile(paths[part], migrated[part]);
@@ -3556,7 +3608,7 @@ const ensureScenarioOwnerSchema = (scenarioId) => {
     // regionOwnershipOverrides. Borrow the default geometry as READ-ONLY context;
     // never rewrite another scenario's map during migration.
     const ownRegionsPath = getScenarioUploadPath(scenarioId, "regionsGeojson");
-    const stockRegionsPath = resolveStockRegionsPath();
+    const stockRegionsPath = scenarioId !== DEFAULT_SCENARIO_ID && !fs.existsSync(ownRegionsPath) ? resolveStockRegionsPath() : null;
     const borrowDefaultRegions =
       scenarioId !== DEFAULT_SCENARIO_ID &&
       !fs.existsSync(ownRegionsPath) &&
@@ -3588,6 +3640,7 @@ const ensureScenarioOwnerSchema = (scenarioId) => {
       actions: getScenarioJsonPath(scenarioId, "actions"),
     }, { scenarioId });
   } catch (error) {
+    ownerSchemaChecked.delete(key);
     console.warn(`[common-names] ${key} failed: ${error.message}`);
   }
 };
@@ -3664,6 +3717,7 @@ const ensureGameOwnerSchema = (gameId) => {
       parentPredates: scenarioPredatesCommonNames(parentId, readJsonFile(getScenarioJsonPath(parentId, "world"), null)),
     });
   } catch (error) {
+    ownerSchemaChecked.delete(key);
     console.warn(`[common-names] ${key} failed: ${error.message}`);
   }
 };
@@ -3700,7 +3754,6 @@ const resolveRuntimeGeojsonAsset = (assetKey) => {
         // owners live in default's owner-space, so resolving them against this
         // scenario's polities would name Russia after whatever this world
         // calls that token. The stock map's own home needs no migration.
-        if (stockPath !== STOCK_REGIONS_PATH) ensureScenarioOwnerSchema(DEFAULT_SCENARIO_ID);
         sourcePath = stockPath;
       }
     }
@@ -3727,7 +3780,6 @@ const scenarioMapFingerprint = (scenarioId) => {
     // resolveRuntimeGeojsonAsset serves it: never for the built-in scenario.
     if (assetKey !== "regionsGeojson" || id === DEFAULT_SCENARIO_ID) return null;
     const stockPath = resolveStockRegionsPath();
-    if (stockPath && stockPath !== STOCK_REGIONS_PATH) ensureScenarioOwnerSchema(DEFAULT_SCENARIO_ID);
     return stockPath || null;
   };
   const tilePath = (assetKey) => {
@@ -3904,6 +3956,23 @@ const recoverPendingTurnCommit = (gameId) => {
   return true;
 };
 
+// Turn documents and the v1 journal are compact JSON. Encode each validated
+// document once, before the first write. The journal and individual files
+// then contain the very same bytes. Only JSON.stringify supplies keys and
+// values, never request text. Keep the writer's file order separate.
+const serializeTurnCommit = (header, assets) => {
+  const documents = new Map();
+  const fields = Object.entries(assets).map(([key, value]) => {
+    const text = JSON.stringify(value);
+    if (typeof text !== "string") throw new Error(`Cannot serialize turn asset ${key}.`);
+    documents.set(key, text);
+    return JSON.stringify(key) + ":" + text;
+  });
+  const metadata = Object.entries(header).map(([key, value]) => JSON.stringify(key) + ":" + JSON.stringify(value));
+  const journal = `{${metadata.join(",")},"assets":{${fields.join(",")}}}`;
+  return { documents, journal };
+};
+
 // Whole-turn publication seam for the desktop store. A durable journal is
 // written before any canonical domain is replaced. Each file is then replaced
 // atomically. A crash/error mid-commit leaves the journal for the next read or
@@ -3925,7 +3994,7 @@ const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1, controlSessi
   }
   const paired = isUnitOrderCommit(payload);
   if (paired && !expectedGameId) throw new Error("Unit order requires an active campaign.");
-  const transition = Object.keys(actorTransitionSidecars(payload)).length > 0 || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor");
+  const transition = Object.keys(actorTransitionSidecars(payload)).length > 0 || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor") || Object.hasOwn(payload,"expectedIdleActor");
   if (transition && !expectedGameId) throw new Error("Actor transition requires an expected campaign.");
   const activeGameId = ensureRuntimeWriteGameId();
   recoverPendingTurnCommit(activeGameId);
@@ -3937,18 +4006,21 @@ const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1, controlSessi
     assertTransitionBase(payload.expectedTransitionBase,actual);
   }
   const assets = paired ? applyUnitOrderCommit(payload,activeGameId,
-    readJsonFile(getGameJsonPath(activeGameId,"game"),null),
-    readJsonFile(getGameJsonPath(activeGameId,"actions"),null),
-    readJsonFile(getGameJsonPath(activeGameId,"world"),null),resolveOwnerRef)
+    readJsonFile(getGameJsonPath(activeGameId,"game"),JSON_ASSET_DEFAULTS.game),
+    readJsonFile(getGameJsonPath(activeGameId,"actions"),JSON_ASSET_DEFAULTS.actions),
+    readJsonFile(getGameJsonPath(activeGameId,"world"),JSON_ASSET_DEFAULTS.world),resolveOwnerRef)
     : canonicalizeTurnCommit(payload);
   const transactionId = `turn-${Date.now()}-${process.pid}-${Math.random().toString(16).slice(2)}`;
   const journalPath = turnCommitJournalPath(activeGameId);
-  writeJsonFileAtomic(journalPath, { version: 1, ...(paired?{kind:"unit-order"}:{}), transactionId, createdAt: new Date().toISOString(), assets });
+  const { documents, journal } = serializeTurnCommit({
+    version: 1, ...(paired ? { kind: "unit-order" } : {}), transactionId, createdAt: new Date().toISOString(),
+  }, assets);
+  writeSerializedJsonAtomic(journalPath, journal);
 
   const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
   for (let index = 0; index < keys.length; index += 1) {
     const key = keys[index];
-    writeJsonFileAtomic(getGameJsonPath(activeGameId, key), assets[key]);
+    writeSerializedJsonAtomic(getGameJsonPath(activeGameId, key), documents.get(key));
     if (index === failAfterAssetIndex) throw new Error(`Injected turn-commit failure after ${key}.`);
   }
 
@@ -4206,8 +4278,7 @@ const writeRuntimeJsonAsset = (assetKey, value, { readBack = true, expectedGameI
       throw new Error(`Scenario not found: ${scenario.id} — this game's scenario is no longer in the library, so its map cannot be edited.`);
     }
     const targetPath = getScenarioUploadPath(scenario.id, assetKey);
-    ensureDirectory(path.dirname(targetPath));
-    fs.writeFileSync(targetPath, JSON.stringify(value), "utf-8");
+    writeFileAtomic(targetPath, JSON.stringify(value), "utf-8");
     writeScenarioMeta(scenario.id, {});
     return {
       contentType: "application/json; charset=utf-8",
@@ -4536,8 +4607,9 @@ const withOfficialTiledName = (world) => {
 
 const exportScenarioBundle = (scenarioId) => {
   const summary = getScenarioSummary(scenarioId);
-  const details = getScenarioDetails(scenarioId);
-
+  return exportScenarioBundleFromSummary(scenarioId,summary,getScenarioDetailsFromSummary(scenarioId,summary));
+};
+const exportScenarioBundleFromSummary = (scenarioId,summary,details) => {
   return {
     assets: {
       cover: buildScenarioBundleAsset(scenarioId, "cover"),
@@ -4667,34 +4739,54 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
     name: scenario.name,
     setActive: false,
     subtitle: scenario.subtitle,
-  });
+  }, importedCreatorSource);
 
   const scenarioId = created.scenario.id;
 
-  updateScenario(scenarioId, {
-    game: data.game ?? {},
-    prompts: data.prompts ?? {},
-    storage: {
-      actions: data.actions ?? [],
-      advisor: data.advisor ?? [],
-      chat: data.chat ?? [],
-      events: data.events ?? [],
-    },
-    world: data.world ?? {},
-    ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
-  }, { bundleReplacement: true });
+  try {
+    updateScenario(scenarioId, {
+      game: data.game ?? {},
+      prompts: data.prompts ?? {},
+      storage: {
+        actions: data.actions ?? [],
+        advisor: data.advisor ?? [],
+        chat: data.chat ?? [],
+        events: data.events ?? [],
+      },
+      world: data.world ?? {},
+      ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
+    }, { bundleReplacement: true });
 
-  for (const [assetKey, assetValue] of Object.entries(assets)) {
-    if (!(Object.hasOwn(UPLOADABLE_SCENARIO_ASSET_FILES, assetKey))) {
-      continue;
+    for (const [assetKey, assetValue] of Object.entries(assets)) {
+      if (!(Object.hasOwn(UPLOADABLE_SCENARIO_ASSET_FILES, assetKey))) {
+        continue;
+      }
+      applyScenarioBundleAsset(scenarioId, assetKey, assetValue);
     }
-    applyScenarioBundleAsset(scenarioId, assetKey, assetValue);
-  }
 
-  // A community basemap the game could not download is kept as its reference,
-  // so opening the scenario later can try again (src/runtime/missingBasemap.js).
-  const missingBasemap = missingBasemapOfBundle(bundle);
-  writeScenarioMeta(scenarioId, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
+    // A community basemap the game could not download is kept as its reference,
+    // so opening the scenario later can try again (src/runtime/missingBasemap.js).
+    const missingBasemap = missingBasemapOfBundle(bundle);
+    writeScenarioMeta(scenarioId, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
+  } catch (error) {
+    if (qaScenarioStage?.id === scenarioId) throw error; // outer transaction owns its hidden directory; no manifest rollback
+    try {
+      const scenarioDir = path.resolve(getScenarioDirectory(scenarioId));
+      const resolvedRoot = path.resolve(SCENARIOS_DIR);
+      if (scenarioDir.startsWith(resolvedRoot)) {
+        fs.rmSync(scenarioDir, { recursive: true, force: true });
+      }
+      invalidateOwnerSchemaCache("scenario", scenarioId);
+      const manifest = getScenarioManifest();
+      const nextOrder = resolveOrderedIds(manifest.order, SCENARIOS_DIR, DEFAULT_SCENARIO_ID).filter(
+        (entry) => entry !== scenarioId,
+      );
+      const nextSelectedScenarioId =
+        manifest.selectedScenarioId === scenarioId ? (nextOrder[0] ?? "") : manifest.selectedScenarioId;
+      saveScenarioManifest({ order: nextOrder, selectedScenarioId: nextSelectedScenarioId });
+    } catch { /* best-effort rollback */ }
+    throw error;
+  }
 
   if (setSelected) {
     setSelectedScenario(scenarioId);
@@ -4710,10 +4802,11 @@ const importScenarioBundle = (bundle, { setSelected = true } = {}) => {
 const applyScenarioBundleAsset = (scenarioId, assetKey, assetValue) => {
   if (assetKey === COVER_IMAGE_ASSET_KEY) {
     if (assetValue?.mode === "embedded") {
+      const normalizedCoverType = normalizeImageContentType(assetValue.contentType);
       const decoded = Buffer.from(String(assetValue.data ?? ""), "base64");
       fs.writeFileSync(getScenarioUploadPath(scenarioId, assetKey), decoded);
       writeScenarioMeta(scenarioId, {
-        coverImageContentType: normalizeImageContentType(assetValue.contentType),
+        coverImageContentType: normalizedCoverType,
       });
     } else {
       removeFileIfPresent(getScenarioUploadPath(scenarioId, assetKey));
@@ -4793,6 +4886,7 @@ const updateScenarioFromBundle = (scenarioId, bundle) => {
   metaPatch.music = scenario.music ?? null;
   // Its language packs the same way: the new version's, or none.
   metaPatch.languages = scenario.languages ?? null;
+  holdCreatorSource(scenarioId);
   writeScenarioMeta(scenarioId, metaPatch);
 
   // A community basemap the game could not download arrives as its reference
@@ -4939,6 +5033,9 @@ const exportGameBundle = (gameId) => {
 
   const game = getGameSummary(gameId);
   const scenario = getGameScenarioSummary(game.scenarioId);
+  return exportGameBundleFromSummary(gameId,game,scenario);
+};
+const exportGameBundleFromSummary = (gameId,game,scenario) => {
   const data = {};
 
   // A game with no file of its own for an optional key leaves it out, so the
@@ -5015,9 +5112,9 @@ const exportGameBundle = (gameId) => {
 // The sender chose the name and it is information; mangling every import to
 // guard against a collision that usually is not there costs more than it saves.
 // So: keep it, and disambiguate only on an exact match.
-const uniqueGameName = (requested) => {
+const uniqueGameName = (requested, existingNames = null) => {
   const name = String(requested ?? "").trim() || "Imported Game";
-  const taken = new Set(getGameCatalog().games.map((entry) => entry.name));
+  const taken = new Set(existingNames ?? getGameCatalog().games.map((entry) => entry.name));
 
   if (!taken.has(name)) return name;
 
@@ -5037,6 +5134,44 @@ const uniqueGameName = (requested) => {
 // than treating as an error. Nor does it activate: switching the current game
 // would yank a player out of a campaign mid-turn, and the card has a Play button
 // for when they are ready.
+const writeImportedGameFiles = (meta, data, ref, scenarioId, gameDir, write = writeJsonFile, existingNames = null) => {
+  const arrivedAt = new Date().toISOString();
+  // The sender's dates where it sent them, so the card reads as the campaign it
+  // is rather than one begun on import. importedAt below is the arrival.
+  const createdAt = String(meta.createdAt ?? "").trim() || arrivedAt;
+
+  write(path.join(gameDir, "game-instance.json"), {
+    accentColor: String(meta.accentColor ?? "").trim() || DEFAULT_GAME_META.accentColor,
+    features: normalizeFeatureOverrides(meta.features),
+    createdAt,
+    description: String(meta.description ?? "").trim() || DEFAULT_GAME_META.description,
+    eyebrow: String(meta.eyebrow ?? "").trim() || DEFAULT_GAME_META.eyebrow,
+    heroSubtitle: String(meta.heroSubtitle ?? "").trim() || DEFAULT_GAME_META.heroSubtitle,
+    heroTitle: String(meta.heroTitle ?? "").trim() || DEFAULT_GAME_META.heroTitle,
+    // What the SENDER called the scenario. Kept because a scenario this install
+    // does not have is shown by its id, and an id is not what a player has to go
+    // and ask the sender for.
+    importedScenarioName: String(ref.scenarioName ?? "").trim() || null,
+    // Whether the sender believed the map could still be fetched. Read when the
+    // player presses Play on a game whose scenario is not here.
+    importedScenarioOrigin: normalizeHubOrigin(ref.hubOrigin),
+    importedAt: arrivedAt,
+    name: uniqueGameName(meta.name, existingNames),
+    scenarioId,
+    subtitle: String(meta.subtitle ?? "").trim() || DEFAULT_GAME_META.subtitle,
+    updatedAt: String(meta.updatedAt ?? "").trim() || arrivedAt,
+  });
+
+  for (const assetKey of GAME_BUNDLE_DATA_KEYS) {
+    const value = data[assetKey];
+    if (value === undefined && OPTIONAL_GAME_BUNDLE_KEYS.has(assetKey)) continue;
+    write(
+      path.join(gameDir, JSON_ASSET_FILES[assetKey] ?? OPTIONAL_JSON_ASSET_FILES[assetKey] ?? RUNTIME_ONLY_JSON_ASSET_FILES[assetKey]),
+      cloneJson(value ?? JSON_ASSET_DEFAULTS[assetKey] ?? {}),
+    );
+  }
+};
+
 const importGameBundle = (bundle) => {
   ensureGameStore();
 
@@ -5061,41 +5196,7 @@ const importGameBundle = (bundle) => {
   ensureDirectory(gameDir);
   ensureDirectory(path.join(gameDir, "storage"));
 
-  const arrivedAt = new Date().toISOString();
-  // The sender's dates where it sent them, so the card reads as the campaign it
-  // is rather than one begun on import. importedAt below is the arrival.
-  const createdAt = String(meta.createdAt ?? "").trim() || arrivedAt;
-
-  writeJsonFile(getGameMetaPath(gameId), {
-    accentColor: String(meta.accentColor ?? "").trim() || DEFAULT_GAME_META.accentColor,
-    features: normalizeFeatureOverrides(meta.features),
-    createdAt,
-    description: String(meta.description ?? "").trim() || DEFAULT_GAME_META.description,
-    eyebrow: String(meta.eyebrow ?? "").trim() || DEFAULT_GAME_META.eyebrow,
-    heroSubtitle: String(meta.heroSubtitle ?? "").trim() || DEFAULT_GAME_META.heroSubtitle,
-    heroTitle: String(meta.heroTitle ?? "").trim() || DEFAULT_GAME_META.heroTitle,
-    // What the SENDER called the scenario. Kept because a scenario this install
-    // does not have is shown by its id, and an id is not what a player has to go
-    // and ask the sender for.
-    importedScenarioName: String(ref.scenarioName ?? "").trim() || null,
-    // Whether the sender believed the map could still be fetched. Read when the
-    // player presses Play on a game whose scenario is not here.
-    importedScenarioOrigin: normalizeHubOrigin(ref.hubOrigin),
-    importedAt: arrivedAt,
-    name: uniqueGameName(meta.name),
-    scenarioId,
-    subtitle: String(meta.subtitle ?? "").trim() || DEFAULT_GAME_META.subtitle,
-    updatedAt: String(meta.updatedAt ?? "").trim() || arrivedAt,
-  });
-
-  for (const assetKey of GAME_BUNDLE_DATA_KEYS) {
-    const value = data[assetKey];
-    if (value === undefined && OPTIONAL_GAME_BUNDLE_KEYS.has(assetKey)) continue;
-    writeJsonFile(
-      getGameJsonPath(gameId, assetKey),
-      cloneJson(value ?? JSON_ASSET_DEFAULTS[assetKey] ?? {}),
-    );
-  }
+  writeImportedGameFiles(meta, data, ref, scenarioId, gameDir);
   invalidateOwnerSchemaCache("game", gameId);
 
   const manifest = getGameManifest();
@@ -5118,10 +5219,15 @@ const readGameSnapshots = (gameId) => {
   return readRestorePoints(gameId);
 };
 
-const writeGameSnapshots = (gameId, snapshots) => {
+const writeGameSnapshots = (gameId, snapshots, { controlSession } = {}) => {
+  if (!Array.isArray(snapshots)) throw new Error("Restore point replacement requires an array.");
   ensureGameStore();
   getGameSummary(gameId);
-  storeRestorePoints(gameId, Array.isArray(snapshots) ? snapshots : [], { reuse: false });
+  const current = readJsonFile(getGameJsonPath(gameId, "game"), {});
+  if (controlSession !== undefined || readRestorePointEntries(gameId).length > 0) {
+    assertControlSession(controlSession, gameId, current);
+  }
+  storeRestorePoints(gameId, snapshots, { reuse: false });
   return { ok: true };
 };
 
@@ -5151,9 +5257,10 @@ const readGameParkedTurn = (gameId) => {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 };
 
-const writeGameParkedTurn = (gameId, parkedTurn) => {
+const writeGameParkedTurn = (gameId, parkedTurn, { controlSession } = {}) => {
   ensureGameStore();
   getGameSummary(gameId);
+  assertControlSession(controlSession, gameId, readJsonFile(getGameJsonPath(gameId, "game"), {}));
   if (!parkedTurn || typeof parkedTurn !== "object" || Array.isArray(parkedTurn)) {
     throw new Error("A kept turn must be an object.");
   }
@@ -5164,14 +5271,678 @@ const writeGameParkedTurn = (gameId, parkedTurn) => {
   return { ok: true };
 };
 
-const removeGameParkedTurn = (gameId) => {
+const removeGameParkedTurn = (gameId, { controlSession } = {}) => {
   ensureGameStore();
   getGameSummary(gameId);
+  assertControlSession(controlSession, gameId, readJsonFile(getGameJsonPath(gameId, "game"), {}));
   fs.rmSync(getGameParkedTurnPath(gameId), { force: true });
   return { ok: true };
 };
 
+
+const qaCommunityError = (code) => { throw Object.assign(new Error(code), { code }); };
+const qaCommunityCheck = (v, code) => { if (!v) qaCommunityError(code); };
+const qaCommunityRoot = () => {
+  const root = path.resolve(SERVER_DATA_DIR);
+  qaCommunityCheck(process.env.ERAFIELD_QA_COMMUNITY_STORAGE === "1"
+    && process.env.OH_DATA_DIR && path.basename(root) === "data"
+    && /^erafield-cp5[57]-native-[A-Za-z0-9]+$/.test(path.basename(path.dirname(root)))
+    && fs.realpathSync(path.dirname(path.dirname(root))) === fs.realpathSync(tmpdir())
+    && fs.realpathSync(path.resolve(process.env.OH_DATA_DIR)) === root
+    && !fs.lstatSync(root).isSymbolicLink()
+    && fs.realpathSync(root) === root, "QA_COMMUNITY_STORAGE_DISABLED");
+};
+const qaCommunityUuid = v => typeof v === "string" && v.length === 36 && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v) && v !== "00000000-0000-0000-0000-000000000000";
+const qaCommunityDigest = v => typeof v === "string" && v.length === 64 && /^[a-f0-9]+$/.test(v);
+const qaCommunityLocalId = v => typeof v === "string" && v.length <= 256 && /^[a-z0-9][a-z0-9-]*$/.test(v) && !BUILT_IN_SCENARIO_IDS.has(v);
+const qaCommunityExact = (v, keys) => v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v,k));
+const qaCommunityCanonical = v => JSON.stringify(v, (_k,x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])) : x);
+const qaCommunityHash = v => createHash("sha256").update(qaCommunityCanonical(v)).digest("hex");
+const qaCommunityEqual = (a,b) => qaCommunityCanonical(a) === qaCommunityCanonical(b);
+const qaCommunityLimit = 96_000_000;
+// Private, explicitly disposable integration seam. Not a public upload API.
+const qaCommunityReader = () => {
+  let total=0;
+  return file => {
+    const stat=fs.lstatSync(file);
+    qaCommunityCheck(fs.realpathSync(file)===path.resolve(file)&&stat.isFile()&&!stat.isSymbolicLink()&&stat.size<=32_000_000&&stat.size<=qaCommunityLimit-total,"QA_COMMUNITY_CAPTURE_LIMIT");
+    const bytes=fs.readFileSync(file);
+    qaCommunityCheck(bytes.length===stat.size,"QA_COMMUNITY_CAPTURE_CHANGED");
+    total+=bytes.length;
+    return JSON.parse(bytes.toString("utf8"));
+  };
+};
+// Only the explicitly disposable trusted bridge can read this private record.
+const inspectQaCreatorSource = id => {
+  qaCommunityRoot();
+  return inspectCommunityCreatorSourceCore(id);
+};
+const inspectCommunityCreatorSourceCore = id => {
+  qaCommunityCheck(qaCommunityLocalId(id)&&!id.startsWith("workshop-")&&fs.existsSync(getScenarioMetaPath(id)),"QA_CREATOR_SOURCE_REQUIRED");
+  const dir=getScenarioDirectory(id);
+  qaCommunityCheck(fs.realpathSync(dir)===dir,"QA_CREATOR_SOURCE_REQUIRED");
+  const file=creatorSourcePath(id);
+  const stat=creatorLstat(file);
+  if(!stat)return {status:"legacy-unverified",localScenarioId:id,sourceId:null};
+  qaCommunityCheck(stat.isFile()&&!stat.isSymbolicLink()&&fs.realpathSync(file)===file&&stat.size<=4096,"QA_CREATOR_SOURCE_INVALID");
+  const record=JSON.parse(fs.readFileSync(file,"utf8"));
+  qaCommunityCheck(qaCommunityExact(record,["schema","sourceId","localScenarioId","origin","seedScenarioId"])&&record.schema==="erafield-native-creator-source/1"&&qaCommunityUuid(record.sourceId)&&qaCommunityLocalId(record.localScenarioId)&&["native-built-in-seed","derived-scenario","imported-bundle"].includes(record.origin)&&(record.origin==="imported-bundle"?record.seedScenarioId===null:typeof record.seedScenarioId==="string"),"QA_CREATOR_SOURCE_INVALID");
+  const metaFile=getScenarioMetaPath(id),metaStat=creatorLstat(metaFile);
+  qaCommunityCheck(metaStat?.isFile()&&!metaStat.isSymbolicLink()&&fs.realpathSync(metaFile)===metaFile&&metaStat.size<=32_000_000,"QA_CREATOR_SOURCE_INVALID");
+  JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(fs.readFileSync(metaFile)));
+  const meta=readScenarioMeta(id);
+  const status=record.localScenarioId!==id?"relink-required":creatorLstat(creatorHoldPath(id))?"bundle-replacement-held":meta.hubOrigin||meta.hubPublished||meta.hubUnlinked?.postIds?.length||meta.hubUnlinked?.keys?.length?"legacy-hub-held":record.origin==="imported-bundle"?"imported-held":record.origin==="derived-scenario"?"derived-held":"candidate";
+  return {status,localScenarioId:id,sourceId:record.sourceId,origin:record.origin,seedScenarioId:record.seedScenarioId};
+};
+// Preflight the exact native export inputs, reject malformed JSON and path
+// redirection, then compare the byte snapshot before/after synchronous export.
+// This is a bounded QA owner operation, not a cross-process file lock.
+const captureQaCreatorScenario = id => {
+  qaCommunityRoot();
+  return captureCommunityCreatorScenarioCore(id,false);
+};
+const connectedRegionPath = id => getScenarioUploadPath(id,"regionsGeojson");
+const connectedRegionBytes = 80_000_000;
+const captureCommunityCreatorScenarioCore = (id,connected) => {
+  const source=inspectCommunityCreatorSourceCore(id);
+  qaCommunityCheck(source.status==="candidate","QA_CREATOR_PROVENANCE_HELD");
+  const required=[getScenarioMetaPath(id),creatorSourcePath(id),...Object.keys(JSON_ASSET_FILES).map(k=>getScenarioJsonPath(id,k))];
+  const paths=[...required,...Object.keys(OPTIONAL_JSON_ASSET_FILES).map(k=>getScenarioJsonPath(id,k)),...Object.keys(UPLOADABLE_SCENARIO_ASSET_FILES).map(k=>getScenarioUploadPath(id,k))];
+  const snapshot=()=>{
+    let total=0,ordinary=0;
+    return [...new Set(paths)].sort().map(file=>{
+      const stat=creatorLstat(file);
+      if(!stat){qaCommunityCheck(!required.includes(file),"QA_COMMUNITY_CAPTURE_CHANGED");return [file,null];}
+      const region=connected&&file===connectedRegionPath(id);
+      qaCommunityCheck(stat.isFile()&&!stat.isSymbolicLink()&&(!connected||stat.nlink===1)&&fs.realpathSync(file)===file&&stat.size<=(region?connectedRegionBytes:50_000_000)&&stat.size<=(connected?qaCommunityLimit:64_000_000)-total&&(region||ordinary+stat.size<=64_000_000),"QA_COMMUNITY_CAPTURE_LIMIT");
+      const bytes=fs.readFileSync(file);total+=bytes.length;if(!region)ordinary+=bytes.length;
+      qaCommunityCheck(bytes.length===stat.size,"QA_COMMUNITY_CAPTURE_CHANGED");
+      if(file.endsWith(".json")||file.endsWith(".geojson"))JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+      return [file,createHash("sha256").update(bytes).digest("hex")];
+    });
+  };
+  const before=snapshot();if(!connected)invalidateCatalogs();const bundle=connected?connectedScenarioExport(id):exportScenarioBundle(id);
+  qaCommunityCheck(bundle.scenario.id===id&&qaCommunityEqual(before,snapshot())&&qaCommunityEqual(source,inspectCommunityCreatorSourceCore(id)),"QA_COMMUNITY_CAPTURE_CHANGED");
+  qaCommunityCheck(Buffer.byteLength(JSON.stringify(bundle))<=qaCommunityLimit,"QA_COMMUNITY_CAPTURE_LIMIT");
+  return {...(connected?{}:{simulation:true}),source,bundle,rightsVerified:false};
+};
+const qaCommunitySnapshots = (gameId, read) => {
+  const legacy=getGameJsonPath(gameId,"snapshots"),index=getGameJsonPath(gameId,"snapshotsIndex");
+  qaCommunityCheck(!(fs.existsSync(legacy)&&fs.existsSync(index)),"QA_COMMUNITY_SNAPSHOT_AMBIGUOUS");
+  if(fs.existsSync(legacy)){
+    const list=read(legacy);qaCommunityCheck(Array.isArray(list)&&list.length<=64&&list.every(x=>x&&typeof x==="object"&&!Array.isArray(x)),"QA_COMMUNITY_SNAPSHOT_INVALID");return list;
+  }
+  if(!fs.existsSync(index)){
+    qaCommunityCheck(!fs.existsSync(restorePointDirectory(gameId))||fs.readdirSync(restorePointDirectory(gameId)).length===0,"QA_COMMUNITY_SNAPSHOT_INDEX_MISSING");return [];
+  }
+  const i=read(index);
+  qaCommunityCheck(i?.version===RESTORE_POINT_INDEX_VERSION&&Array.isArray(i.entries)&&i.entries.length<=64,"QA_COMMUNITY_SNAPSHOT_INVALID");
+  const slots=new Set(),out=[];
+  for(const entry of i.entries){
+    qaCommunityCheck(typeof entry?.slot==="string"&&/^[a-z0-9_-]{1,120}\.json$/.test(entry.slot)&&!slots.has(entry.slot),"QA_COMMUNITY_SNAPSHOT_INVALID");slots.add(entry.slot);
+    const snap=read(path.join(restorePointDirectory(gameId),entry.slot));
+    qaCommunityCheck(snap&&typeof snap==="object"&&!Array.isArray(snap)&&qaCommunityEqual(publicRestorePointIndex([entry]),publicRestorePointIndex([snap])),"QA_COMMUNITY_SNAPSHOT_INVALID");out.push(snap);
+  }
+  return out;
+};
+// One synchronous owner operation after the native turn journal recovery.
+// No await; excludes parked/shared runtime state rather than silently dropping it.
+// Not a cross-process file lock, and does not settle a frontend in-flight turn.
+const captureQaCommunityGame = (gameId) => {
+  qaCommunityRoot();
+  qaCommunityCheck(qaCommunityLocalId(gameId)&&fs.existsSync(getGameMetaPath(gameId)),"QA_COMMUNITY_GAME_REQUIRED");
+  qaCommunityCheck(!fs.existsSync(getGameParkedTurnPath(gameId))&&!fs.existsSync(getGameJsonPath(gameId,"shared")),"QA_COMMUNITY_RUNTIME_STATE_PENDING");
+  const read=qaCommunityReader();
+  // Refuse redirected paths before recovery can write to them.
+  qaCommunityCheck(fs.realpathSync(getGameDirectory(gameId))===getGameDirectory(gameId),"QA_COMMUNITY_CAPTURE_CHANGED");
+  qaCommunityCheck(fs.realpathSync(path.join(getGameDirectory(gameId),"storage"))===path.join(getGameDirectory(gameId),"storage"),"QA_COMMUNITY_CAPTURE_CHANGED");
+  recoverPendingTurnCommit(gameId);
+  const rawMeta=read(getGameMetaPath(gameId));
+  qaCommunityCheck(qaCommunityLocalId(rawMeta.scenarioId),"QA_COMMUNITY_SCENARIO_REQUIRED");
+  const expected={};
+  for(const k of GAME_BUNDLE_DATA_KEYS){
+    if(k==="stats")continue;
+    const p=getGameJsonPath(gameId,k);
+    if(OPTIONAL_GAME_BUNDLE_KEYS.has(k)&&!fs.existsSync(p))continue;
+    expected[k]=read(p);
+  }
+  const stats=getScenarioJsonPath(rawMeta.scenarioId,"stats");
+  if(fs.existsSync(stats))expected.stats=read(stats);
+  const snapshots=qaCommunitySnapshots(gameId,read);
+  const bundle=exportGameBundle(gameId);
+  qaCommunityCheck(bundle.scenarioRef?.scenarioId===rawMeta.scenarioId&&!bundle.scenarioRef.builtIn&&!bundle.scenarioRef.missing&&!bundle.scenarioRef.hubOrigin&&qaCommunityEqual(expected,bundle.data),"QA_COMMUNITY_CAPTURE_CHANGED");
+  return {simulation:true,localGameId:gameId,bundle,snapshotsText:JSON.stringify(snapshots)};
+};
+// Trusted in-process QA bridge only. Package identity is supplied by the
+// validated stage; this function does not grant remote admission or auth.
+const importQaCommunityGame = (bundle,snapshots,receipt,{failAt=null}={}) => {
+  qaCommunityRoot();
+  return importCommunityGameCore(bundle,snapshots,receipt,{failAt});
+};
+const importCommunityGameCore = (bundle,snapshots,receipt,{failAt=null,connectedReview=null}={}) => {
+  const connected=connectedReview!==null;
+  const keys=["requestId","accountId","profileId","campaignId","revisionId","baseRevisionId","scenarioId","versionId","localScenarioId","scenarioPackageSha256","scenarioLocalProjectionSha256","sha256","bytes"];
+  qaCommunityCheck(qaCommunityExact(receipt,keys)&&["requestId","accountId","profileId","campaignId","revisionId","scenarioId","versionId"].every(k=>qaCommunityUuid(receipt[k]))&&(receipt.baseRevisionId===null||qaCommunityUuid(receipt.baseRevisionId))&&receipt.baseRevisionId!==receipt.revisionId&&qaCommunityLocalId(receipt.localScenarioId)&&["scenarioPackageSha256","scenarioLocalProjectionSha256","sha256"].every(k=>qaCommunityDigest(receipt[k]))&&Number.isSafeInteger(receipt.bytes)&&receipt.bytes>0&&receipt.bytes<=50_000_000,"QA_COMMUNITY_IMPORT_RECEIPT");
+  qaCommunityCheck(qaCommunityExact(bundle,["schema","exportedAt","game","data","scenarioRef"])&&bundle.schema===GAME_BUNDLE_SCHEMA&&bundle.scenarioRef?.scenarioId===receipt.localScenarioId&&!bundle.scenarioRef.hubOrigin&&bundle.game&&bundle.data&&Object.keys(bundle.data).every(k=>GAME_BUNDLE_DATA_KEYS.includes(k))&&GAME_BUNDLE_DATA_KEYS.filter(k=>!OPTIONAL_GAME_BUNDLE_KEYS.has(k)).every(k=>Object.hasOwn(bundle.data,k))&&Array.isArray(snapshots)&&snapshots.length<=64&&snapshots.every(x=>x&&typeof x==="object"&&!Array.isArray(x)),"QA_COMMUNITY_IMPORT_SHAPE");
+  qaCommunityCheck(Buffer.byteLength(JSON.stringify(bundle))+Buffer.byteLength(JSON.stringify(snapshots))<=qaCommunityLimit,"QA_COMMUNITY_CAPTURE_LIMIT");
+  // Native export comparison uses the CP53 canonical projection.
+  const source=connected?connectedScenarioExport(receipt.localScenarioId):exportScenarioBundle(receipt.localScenarioId);
+  const projection={schema:source.schema,version:source.version,mode:source.mode,scenario:source.scenario,data:source.data,assets:source.assets};
+  qaCommunityCheck(qaCommunityHash(projection)===receipt.scenarioLocalProjectionSha256,"QA_COMMUNITY_SCENARIO_CHANGED");
+  const active=connected?connectedManifest(GAME_MANIFEST_PATH,"activeGameId",GAMES_DIR,"game-instance.json"):getGameCatalog().activeGameId;
+  // Native catalogue implicitly activates its first campaign. Until that
+  // contract is changed, refuse empty-library imports rather than activate.
+  qaCommunityCheck(active,"QA_COMMUNITY_ACTIVE_REQUIRED");
+  const gameId="cloud-"+receipt.requestId, dest=getGameDirectory(gameId);
+  const marker="storage/erafield-community-import.json";
+  const record={schema:connected?"erafield-native-cloud-import/1":"erafield-qa-native-import/1",...(connected?{reviewSha256:connectedReview}:{}),receipt:{...receipt},localGameId:gameId,importInputSha256:qaCommunityHash({bundle,snapshots}),localContentSha256:qaCommunityHash({scenarioId:receipt.localScenarioId,data:bundle.data,snapshots})};
+  if(connected?creatorLstat(dest)!==null:fs.existsSync(dest)){
+    qaCommunityCheck(fs.realpathSync(dest)===dest,"QA_COMMUNITY_IMPORT_CONFLICT");
+    if(connected)connectedTree(dest);
+    const existing=qaCommunityReader()(path.join(dest,marker));
+    qaCommunityCheck(qaCommunityEqual(existing,record),"QA_COMMUNITY_IMPORT_CONFLICT");
+    // Never rewrite an existing game, even if its data has since advanced.
+    return {...(connected?{}:{simulation:true}),localGameId:gameId,importReceipt:existing,replayed:true};
+  }
+  const stageRoot=path.join(SERVER_DATA_DIR,"community-import-staging");
+  ensureDirectory(stageRoot);
+  qaCommunityCheck(!fs.lstatSync(stageRoot).isSymbolicLink()&&fs.realpathSync(stageRoot)===stageRoot&&fs.realpathSync(GAMES_DIR)===GAMES_DIR,"QA_COMMUNITY_STAGE_ROOT");
+  const stage=fs.mkdtempSync(path.join(stageRoot,"import-"));
+  let visible=false;
+  try{
+    writeImportedGameFiles(bundle.game,bundle.data,bundle.scenarioRef,receipt.localScenarioId,stage,writeJsonFileAtomic,connected?connectedGameNames():null);
+    if(failAt==="data")qaCommunityError("QA_COMMUNITY_INJECTED_FAILURE");
+    const plan=planRestorePointSlots([],snapshots,{slotFor:restorePointFileFor,reuse:false});
+    for(const {slot,snapshot} of plan.writes)writeJsonFileAtomic(path.join(stage,RESTORE_POINT_DIR,slot),snapshot);
+    writeJsonFileAtomic(path.join(stage,RUNTIME_ONLY_JSON_ASSET_FILES.snapshotsIndex),{version:RESTORE_POINT_INDEX_VERSION,entries:plan.entries});
+    writeJsonFileAtomic(path.join(stage,marker),record);
+    const read=qaCommunityReader(),written={};
+    for(const k of GAME_BUNDLE_DATA_KEYS){
+      const p=path.join(stage,JSON_ASSET_FILES[k]??OPTIONAL_JSON_ASSET_FILES[k]??RUNTIME_ONLY_JSON_ASSET_FILES[k]);
+      if(fs.existsSync(p))written[k]=read(p);
+    }
+    const restored=plan.entries.map(e=>read(path.join(stage,RESTORE_POINT_DIR,e.slot)));
+    qaCommunityCheck(qaCommunityEqual(written,bundle.data)&&qaCommunityEqual(restored,snapshots)&&qaCommunityEqual(read(path.join(stage,RUNTIME_ONLY_JSON_ASSET_FILES.snapshotsIndex)),{version:RESTORE_POINT_INDEX_VERSION,entries:plan.entries})&&qaCommunityEqual(read(path.join(stage,marker)),record),"QA_COMMUNITY_STAGE_MISMATCH");
+    qaCommunityCheck(connected?creatorLstat(dest)===null:!fs.existsSync(dest),"QA_COMMUNITY_IMPORT_CONFLICT");
+    if(connected)connectedTree(stage);
+    if(failAt==="before-rename")qaCommunityError("QA_COMMUNITY_INJECTED_FAILURE");
+    // No manifest rewrite needed: the native catalogue enumerates directories.
+    // Single owner/same volume only. Full directory or no visible campaign.
+    fs.renameSync(stage,dest);visible=true;
+    invalidateCatalogs();invalidateOwnerSchemaCache("game",gameId);
+    if(failAt==="after-rename")qaCommunityError("QA_COMMUNITY_INJECTED_FAILURE");
+    return {...(connected?{}:{simulation:true}),localGameId:gameId,importReceipt:record,replayed:false};
+  }finally{if(!visible)fs.rmSync(stage,{recursive:true,force:true});}
+};
+
+// Trusted QA stage only. The package bridge checks the ZIP before invoking this
+// seam; no renderer/API caller can supply a raw scenario through this function.
+const importQaCommunityScenario = (bundle,notice,receipt,{failAt=null}={}) => {
+  qaCommunityRoot();
+  return importCommunityScenarioCore(bundle,notice,receipt,{failAt});
+};
+const importCommunityScenarioCore = (bundle,notice,receipt,{failAt=null,connectedReview=null,assertCommit=null}={}) => {
+  const connected=connectedReview!==null;
+  qaCommunityCheck(connected?typeof assertCommit==="function":assertCommit===null,"NATIVE_COMMUNITY_COMMIT_FENCE");
+  qaCommunityCheck(!qaScenarioStage,"QA_COMMUNITY_SCENARIO_BUSY");
+  const keys=["requestId","accountId","profileId","scenarioId","versionId","packageSha256","packageBytes","noticeSha256"];
+  qaCommunityCheck(qaCommunityExact(receipt,keys)&&["requestId","profileId","scenarioId","versionId"].every(k=>qaCommunityUuid(receipt[k]))&&(qaCommunityUuid(receipt.accountId)||connected&&receipt.accountId===null)&&["packageSha256","noticeSha256"].every(k=>qaCommunityDigest(receipt[k]))&&Number.isSafeInteger(receipt.packageBytes)&&receipt.packageBytes>0&&receipt.packageBytes<=50_000_000,"QA_COMMUNITY_SCENARIO_RECEIPT");
+  qaCommunityCheck(qaCommunityExact(bundle,["schema","version","mode","exportedAt","scenario","data","assets","license"])&&bundle.schema===SCENARIO_BUNDLE_SCHEMA&&bundle.version===SCENARIO_BUNDLE_VERSION&&bundle.mode==="full"&&bundle.scenario&&bundle.data&&bundle.assets&&bundle.license&&typeof notice==="string"&&notice.trim()&&!notice.includes("\0")&&Buffer.byteLength(notice)<=65536&&createHash("sha256").update(notice).digest("hex")===receipt.noticeSha256,"QA_COMMUNITY_SCENARIO_SHAPE");
+  qaCommunityCheck(Buffer.byteLength(JSON.stringify(bundle))<=qaCommunityLimit,"QA_COMMUNITY_CAPTURE_LIMIT");
+  // The trusted bridge currently denies registry-tiled/music dependencies.
+  // Repeat the essential native exclusions here: no missing Hub asset or music.
+  const music=bundle.scenario.music,channels=["loading","game","atWar","battle"];
+  const silent=music&&typeof music==="object"&&!Array.isArray(music)&&Object.keys(music).length===5&&channels.every(k=>Array.isArray(music[k])&&music[k].length===0)&&music.volume&&typeof music.volume==="object"&&!Array.isArray(music.volume)&&Object.keys(music.volume).length===4&&channels.every(k=>music.volume[k]===0);
+  qaCommunityCheck((!music||connected&&silent)&&!bundle.data.world?.background?.tiled&&!(bundle.data.world?.ownBasemaps??[]).some(x=>x?.kind==="tiled")&&Object.values(bundle.assets).every(x=>x&&["default","embedded"].includes(x.mode)),"QA_COMMUNITY_SCENARIO_DEPENDENCY");
+  if(connected)connectedManifest(SCENARIO_MANIFEST_PATH,"selectedScenarioId",SCENARIOS_DIR,"scenario.json");
+  else {
+    ensureScenarioStore();
+    const catalog=getScenarioCatalog();
+    qaCommunityCheck(catalog.selectedScenarioId,"QA_COMMUNITY_SCENARIO_SELECTION_REQUIRED");
+  }
+  const id="workshop-"+receipt.requestId,dest=getScenarioDirectory(id);
+  const marker="storage/erafield-workshop-import.json",noticeFile="storage/erafield-workshop-license.txt";
+  const expected=cloneJson(bundle);
+  expected.scenario.id=id;
+  const project=b=>({schema:b.schema,version:b.version,mode:b.mode,scenario:b.scenario,data:b.data,assets:b.assets});
+  const projectionSha256=qaCommunityHash(project(expected));
+  const record={schema:connected?"erafield-native-workshop-import/1":"erafield-qa-native-scenario-import/1",...(connected?{reviewSha256:connectedReview}:{}),receipt:{...receipt},localScenarioId:id,localProjectionSha256:projectionSha256,importInputSha256:qaCommunityHash({bundle,notice}),license:cloneJson(bundle.license)};
+  if(connected?creatorLstat(dest)!==null:fs.existsSync(dest)){
+    qaCommunityCheck(fs.realpathSync(dest)===dest,"QA_COMMUNITY_SCENARIO_CONFLICT");
+    if(connected)connectedTree(dest,{regionFile:connectedRegionPath(id)});
+    const previous=qaCommunityReader()(path.join(dest,marker));
+    const text=path.join(dest,noticeFile);
+    qaCommunityCheck(qaCommunityEqual(previous,record)&&fs.lstatSync(text).isFile()&&fs.realpathSync(text)===text&&fs.statSync(text).size<=65536&&createHash("sha256").update(fs.readFileSync(text)).digest("hex")===receipt.noticeSha256,"QA_COMMUNITY_SCENARIO_CONFLICT");
+    if(connected)assertCommit();
+    return {...(connected?{}:{simulation:true}),localScenarioId:id,importReceipt:previous,replayed:true};
+  }
+  const stageRoot=path.join(SERVER_DATA_DIR,"community-scenario-staging");
+  ensureDirectory(stageRoot);
+  qaCommunityCheck(fs.realpathSync(stageRoot)===stageRoot&&fs.realpathSync(SCENARIOS_DIR)===SCENARIOS_DIR,"QA_COMMUNITY_STAGE_ROOT");
+  const parent=fs.mkdtempSync(path.join(stageRoot,"import-")),stage=path.join(parent,id);
+  try{
+    // One synchronous storage-owner operation. Only this ID resolves to the
+    // hidden directory. Catalogue enumeration stays on the visible root.
+    qaScenarioStage={id,directory:stage,connected};
+    const imported=importScenarioBundle(expected,{setSelected:false});
+    qaCommunityCheck(imported.scenario.id===id,"QA_COMMUNITY_SCENARIO_STAGE_MISMATCH");
+    if(failAt==="data")qaCommunityError("QA_COMMUNITY_INJECTED_FAILURE");
+    const actual=exportScenarioBundle(id);
+    qaCommunityCheck(qaCommunityHash(project(actual))===projectionSha256,"QA_COMMUNITY_SCENARIO_STAGE_MISMATCH");
+    writeJsonFileAtomic(path.join(stage,marker),record);
+    const fd=fs.openSync(path.join(stage,noticeFile),"wx");
+    try{fs.writeFileSync(fd,notice,"utf8");fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+    qaCommunityCheck(qaCommunityEqual(qaCommunityReader()(path.join(stage,marker)),record)&&createHash("sha256").update(fs.readFileSync(path.join(stage,noticeFile))).digest("hex")===receipt.noticeSha256,"QA_COMMUNITY_SCENARIO_STAGE_MISMATCH");
+    if(connected)connectedBinding(id,receipt.profileId);
+    qaScenarioStage=null;
+    if(connected)assertCommit();
+    qaCommunityCheck(connected?creatorLstat(dest)===null:!fs.existsSync(dest),"QA_COMMUNITY_SCENARIO_CONFLICT");
+    if(failAt==="before-rename")qaCommunityError("QA_COMMUNITY_INJECTED_FAILURE");
+    fs.renameSync(stage,dest);
+    invalidateCatalogs();invalidateOwnerSchemaCache("scenario",id);
+    if(failAt==="after-rename")qaCommunityError("QA_COMMUNITY_INJECTED_FAILURE");
+    return {...(connected?{}:{simulation:true}),localScenarioId:id,importReceipt:record,replayed:false};
+  }finally{
+    qaScenarioStage=null;
+    invalidateCatalogs();invalidateOwnerSchemaCache("scenario",id);
+    fs.rmSync(parent,{recursive:true,force:true});
+  }
+};
+
+// Production-shaped storage owner. Not an HTTP or renderer entrypoint.
+// The host must independently own the locked profile and supply exact reviewed
+// authorization. The existing QA entrypoints retain their disposable-root gate.
+let connectedStorageOwner = null;
+const connectedCheck = (v,code="NATIVE_COMMUNITY_STORAGE_DENIED") => { if(!v) throw Object.assign(new Error(code),{code}); };
+const connectedLocalId = v => qaCommunityLocalId(v)&&!/[^a-z0-9-]/.test(v);
+const connectedProjection = b => ({schema:b.schema,version:b.version,mode:b.mode,scenario:b.scenario,data:b.data,assets:b.assets});
+const connectedReadDir = dir => {
+  const stat=fs.lstatSync(dir);
+  connectedCheck(stat.isDirectory()&&!stat.isSymbolicLink()&&fs.realpathSync(dir)===dir,"NATIVE_COMMUNITY_PATH");
+  return stat;
+};
+const connectedReadFile = (file,limit=32_000_000) => {
+  const stat=fs.lstatSync(file);
+  connectedCheck(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=limit&&fs.realpathSync(file)===file,"NATIVE_COMMUNITY_PATH");
+  const b=fs.readFileSync(file);
+  connectedCheck(b.length===stat.size,"NATIVE_COMMUNITY_CHANGED");
+  return b;
+};
+// Refuse unexpected redirection even in optional assets or snapshot slots.
+const connectedTree = (dir,{maxFile=50_000_000,maxTotal=192_000_000,regionFile=null}={}) => {
+  let count=0,total=0;
+  const visit=d=>{
+    connectedReadDir(d);
+    for(const entry of fs.readdirSync(d,{withFileTypes:true})){
+      connectedCheck(++count<=4096,"NATIVE_COMMUNITY_LIMIT");
+      const f=path.join(d,entry.name),st=fs.lstatSync(f);
+      connectedCheck(!st.isSymbolicLink()&&fs.realpathSync(f)===f,"NATIVE_COMMUNITY_PATH");
+      if(st.isDirectory())visit(f);
+      else {
+        connectedCheck(st.isFile()&&st.nlink===1&&st.size<=(f===regionFile?connectedRegionBytes:maxFile)&&total+st.size<=maxTotal,"NATIVE_COMMUNITY_LIMIT");
+        total+=st.size;
+      }
+    }
+  };visit(dir);
+};
+const connectedJson = (file,limit) => JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(connectedReadFile(file,limit)));
+const connectedJsonReader = (regionFile=null) => {
+  let total=0;
+  return file=>{
+    const bytes=connectedReadFile(file,file===regionFile?connectedRegionBytes:32_000_000);
+    connectedCheck(total+bytes.length<=qaCommunityLimit,"NATIVE_COMMUNITY_LIMIT");
+    total+=bytes.length;
+    return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  };
+};
+const connectedScenarioExport = (id, portable = false) => {
+  connectedCheck(connectedLocalId(id) || portable && BUILT_IN_SCENARIO_IDS.has(id),"NATIVE_COMMUNITY_SCENARIO");
+  connectedTree(getScenarioDirectory(id),{regionFile:connectedRegionPath(id)});
+  const read=connectedJsonReader(connectedRegionPath(id));
+  const required=[getScenarioMetaPath(id),...Object.keys(JSON_ASSET_FILES).map(k=>getScenarioJsonPath(id,k))];
+  const optional=[...Object.keys(OPTIONAL_JSON_ASSET_FILES).map(k=>getScenarioJsonPath(id,k)),...Object.keys(UPLOADABLE_SCENARIO_ASSET_FILES).map(k=>getScenarioUploadPath(id,k)).filter(p=>p.endsWith(".json")||p.endsWith(".geojson"))];
+  for(const p of new Set(required))read(p);
+  for(const p of new Set(optional))if(!required.includes(p)&&creatorLstat(p))read(p);
+  const summary=buildScenarioCatalogEntry(id);
+  return exportScenarioBundleFromSummary(id,summary,getScenarioDetailsFromSummary(id,summary));
+};
+const connectedManifest = (file,field,root,meta) =>
+  connectedSelection(connectedJson(file,1_000_000),field,root,meta);
+const connectedSelection = (v,field,root,meta) => {
+  const id=v[field];
+  connectedCheck(Array.isArray(v.order)&&typeof id==="string"&&/^[a-z0-9][a-z0-9-]*$/.test(id)&&id.length<=256&&!/[^a-z0-9-]/.test(id),"NATIVE_COMMUNITY_SELECTION_REQUIRED");
+  connectedReadDir(path.join(root,id));
+  connectedReadFile(path.join(root,id,meta));
+  return id;
+};
+// Only ordinary Workshop imports may be the first world in a deliberately
+// emptied library. Before the next catalogue refresh the same version can
+// already be on disk. Its full marker is verified by the replay path below.
+const checkWorkshopLibrary = id => {
+  const manifest=connectedJson(SCENARIO_MANIFEST_PATH,1_000_000);
+  if (qaCommunityEqual(manifest,{version:2,order:[],activeScenarioId:"",selectedScenarioId:""})) {
+    const entries=fs.readdirSync(SCENARIOS_DIR);
+    connectedCheck(entries.length===0 || (entries.length===1 && entries[0]===id),"NATIVE_COMMUNITY_SELECTION_REQUIRED");
+    return;
+  }
+  connectedSelection(manifest,"selectedScenarioId",SCENARIOS_DIR,"scenario.json");
+};
+const connectedGameNames = () => {
+  const names=[];
+  for(const entry of fs.readdirSync(GAMES_DIR,{withFileTypes:true})){
+    if(!entry.isDirectory())continue;
+    connectedCheck(names.length<10000,"NATIVE_COMMUNITY_LIMIT");
+    connectedReadDir(path.join(GAMES_DIR,entry.name));
+    const file=getGameMetaPath(entry.name);
+    if(fs.existsSync(file)){connectedReadFile(file);names.push(readGameMeta(entry.name).name);}
+  }
+  return names;
+};
+const connectedBinding = (localId,profileId) => {
+  connectedCheck(connectedLocalId(localId)&&localId.startsWith("workshop-"),"NATIVE_COMMUNITY_BINDING_REQUIRED");
+  const dir=getScenarioDirectory(localId);connectedCheck(creatorLstat(dir)!==null,"NATIVE_COMMUNITY_BINDING_REQUIRED");connectedTree(dir,{regionFile:connectedRegionPath(localId)});
+  const marker=path.join(dir,"storage/erafield-workshop-import.json"),notice=path.join(dir,"storage/erafield-workshop-license.txt");
+  const record=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(connectedReadFile(marker,65536)));
+  const r=record?.receipt;
+  connectedCheck(qaCommunityExact(record,["schema","reviewSha256","receipt","localScenarioId","localProjectionSha256","importInputSha256","license"])&&qaCommunityExact(r,["requestId","accountId","profileId","scenarioId","versionId","packageSha256","packageBytes","noticeSha256"])&&record.schema==="erafield-native-workshop-import/1"&&record.localScenarioId===localId&&r.profileId===profileId&&localId==="workshop-"+r.requestId&&
+    [r.requestId,r.profileId,r.scenarioId,r.versionId].every(qaCommunityUuid)&&(r.accountId===null||qaCommunityUuid(r.accountId))&&
+    [r.packageSha256,r.noticeSha256,record.localProjectionSha256,record.reviewSha256,record.importInputSha256].every(qaCommunityDigest)&&Number.isSafeInteger(r.packageBytes)&&r.packageBytes>0&&r.packageBytes<=50_000_000,
+    "NATIVE_COMMUNITY_BINDING_REQUIRED");
+  const b=connectedReadFile(notice,65536),bundle=connectedScenarioExport(localId);
+  connectedCheck(createHash("sha256").update(b).digest("hex")===r.noticeSha256&&qaCommunityHash(connectedProjection(bundle))===record.localProjectionSha256,"NATIVE_COMMUNITY_BINDING_CHANGED");
+  return {binding:Object.freeze({profileId,localScenarioId:localId,scenarioId:r.scenarioId,versionId:r.versionId,packageSha256:r.packageSha256,packageBytes:r.packageBytes,localProjectionSha256:record.localProjectionSha256,reviewSha256:record.reviewSha256}),bundle};
+};
+// Capture never recovers a pending turn or scans unrelated games via catalog.
+// Native state must already be persisted and settled by the actual game owner.
+const captureConnectedGame = (gameId,profileId,portable=false) => {
+  connectedCheck(connectedLocalId(gameId)||portable&&gameId===DEFAULT_GAME_ID,"NATIVE_COMMUNITY_GAME");
+  connectedTree(getGameDirectory(gameId));
+  connectedCheck(!fs.existsSync(turnCommitJournalPath(gameId))&&!fs.existsSync(getGameParkedTurnPath(gameId))&&!fs.existsSync(getGameJsonPath(gameId,"shared")),"NATIVE_COMMUNITY_PENDING_TURN");
+  const read=connectedJsonReader(),raw=read(getGameMetaPath(gameId)),source=portable?{bundle:connectedScenarioExport(raw.scenarioId,true)}:connectedBinding(raw.scenarioId,profileId);
+  const expected={};
+  for(const k of GAME_BUNDLE_DATA_KEYS){
+    if(k==="stats")continue;
+    const file=getGameJsonPath(gameId,k);
+    if(OPTIONAL_GAME_BUNDLE_KEYS.has(k)&&!fs.existsSync(file))continue;
+    expected[k]=read(file);
+  }
+  const stats=getScenarioJsonPath(raw.scenarioId,"stats");
+  if(fs.existsSync(stats))expected.stats=read(stats);
+  const snapshots=qaCommunitySnapshots(gameId,read);
+  const bundle=exportGameBundleFromSummary(gameId,readGameMeta(gameId),buildScenarioCatalogEntry(raw.scenarioId));
+  connectedCheck(bundle.scenarioRef?.scenarioId===raw.scenarioId&&!bundle.scenarioRef.missing&&(portable||!bundle.scenarioRef.builtIn&&!bundle.scenarioRef.hubOrigin)&&qaCommunityEqual(expected,bundle.data),"NATIVE_COMMUNITY_CAPTURE_CHANGED");
+  return {bundle,snapshotsText:JSON.stringify(snapshots),binding:source.binding,localScenarioExport:source.bundle};
+};
+const backupLink=(dir,accountId)=>path.join(dir,"storage","erafield-backup-"+qaCommunityHash(accountId)+".json");
+
+// Never attach an imported campaign to a same-named local map. Both copies
+// are written and checked in hidden staging before either enters the library.
+function restorePortable({manifest,bundle,snapshots,scenario},accountId,revisionId,fence){
+  fence();
+  connectedCheck(qaCommunityUuid(accountId)&&qaCommunityUuid(revisionId)&&qaCommunityUuid(manifest.campaignId)&&!qaScenarioStage);
+  const id="map-"+randomUUID(),gameId="save-"+randomUUID();
+  const root=path.join(SERVER_DATA_DIR,"community-import-staging");
+  ensureDirectory(root);connectedReadDir(root);
+  const parent=fs.mkdtempSync(path.join(root,"backup-")),stage=path.join(parent,gameId),mapStage=path.join(parent,id);
+  const dest=getGameDirectory(gameId),mapDest=getScenarioDirectory(id);
+  const marker=path.relative(stage,backupLink(stage,accountId));
+  const record={gameId,campaignId:manifest.campaignId,revisionId};
+  try{
+    connectedCheck(!creatorLstat(dest)&&!creatorLstat(mapDest));
+    const seed=getScenarioDirectory(DEFAULT_SCENARIO_ID);
+    if(creatorLstat(seed))connectedTree(seed,{maxFile:512000000,maxTotal:1000000000});
+    qaScenarioStage={id,directory:mapStage,connected:true};
+    const copy={...scenario,scenario:{...scenario.scenario,id}};
+    delete copy.hubOrigin;
+    const installed=importScenarioBundle(copy,{setSelected:false});
+    connectedCheck(installed.scenario.id===id);
+    if(scenario.cloudNotice)fs.writeFileSync(path.join(mapStage,"storage/erafield-workshop-file-license.txt"),scenario.cloudNotice,{flag:"wx"});
+    if(scenario.license)writeJsonFileAtomic(path.join(mapStage,"storage/erafield-workshop-file-license.json"),scenario.license);
+    connectedTree(mapStage,{regionFile:connectedRegionPath(id)});
+    qaScenarioStage=null;
+    ensureDirectory(path.join(stage,"storage"));
+    writeImportedGameFiles(bundle.game,bundle.data,bundle.scenarioRef,id,stage,writeJsonFileAtomic,connectedGameNames());
+    const plan=planRestorePointSlots([],snapshots,{slotFor:restorePointFileFor,reuse:false});
+    for(const {slot,snapshot} of plan.writes)writeJsonFileAtomic(path.join(stage,RESTORE_POINT_DIR,slot),snapshot);
+    writeJsonFileAtomic(path.join(stage,RUNTIME_ONLY_JSON_ASSET_FILES.snapshotsIndex),{version:RESTORE_POINT_INDEX_VERSION,entries:plan.entries});
+    writeJsonFileAtomic(path.join(stage,marker),record);
+    const read=connectedJsonReader(),written={};
+    for(const k of GAME_BUNDLE_DATA_KEYS){
+      const p=path.join(stage,JSON_ASSET_FILES[k]??OPTIONAL_JSON_ASSET_FILES[k]??RUNTIME_ONLY_JSON_ASSET_FILES[k]);
+      if(fs.existsSync(p))written[k]=read(p);
+    }
+    const restored=plan.entries.map(e=>read(path.join(stage,RESTORE_POINT_DIR,e.slot)));
+    qaCommunityCheck(qaCommunityEqual(written,bundle.data)&&qaCommunityEqual(restored,snapshots)&&qaCommunityEqual(read(path.join(stage,RUNTIME_ONLY_JSON_ASSET_FILES.snapshotsIndex)),{version:RESTORE_POINT_INDEX_VERSION,entries:plan.entries})&&qaCommunityEqual(read(path.join(stage,marker)),record),"QA_COMMUNITY_STAGE_MISMATCH");
+    connectedTree(stage);
+    fence();
+    connectedCheck(!creatorLstat(dest)&&!creatorLstat(mapDest));
+    fs.renameSync(mapStage,mapDest);
+    try{fs.renameSync(stage,dest);}
+    catch(error){fs.renameSync(mapDest,mapStage);throw error;}
+    return {localGameId:gameId,localScenarioId:id};
+  }finally{
+    qaScenarioStage=null;
+    invalidateCatalogs();invalidateOwnerSchemaCache("scenario",id);invalidateOwnerSchemaCache("game",gameId);
+    fs.rmSync(parent,{recursive:true,force:true});
+  }
+}
+
+const createNativeCommunityStorageOwner = ({root,profileId,assertExclusiveProfile,assertSettledCampaign=null,authorize=null,workshopOnly=false,ordinaryWorkshop=false,portableSaves=false,decodeWorkshopFile=null,encodeWorkshopFile=null,installRequestId=null}={}) => {
+  connectedCheck(connectedStorageOwner===null&&typeof root==="string"&&root===SERVER_DATA_DIR&&path.isAbsolute(root)&&qaCommunityUuid(profileId)&&typeof assertExclusiveProfile==="function"&&typeof workshopOnly==="boolean"&&(workshopOnly?assertSettledCampaign===null:typeof assertSettledCampaign==="function")&&typeof ordinaryWorkshop==="boolean"&&(ordinaryWorkshop?workshopOnly&&authorize===null&&typeof decodeWorkshopFile==="function"&&typeof encodeWorkshopFile==="function"&&typeof installRequestId==="function":typeof authorize==="function"&&decodeWorkshopFile===null&&encodeWorkshopFile===null&&installRequestId===null));
+  connectedCheck(typeof portableSaves==="boolean"&&(!portableSaves||ordinaryWorkshop));
+  const initial=connectedReadDir(root);
+  let busy=false,closed=false;
+  const identity=()=> {
+    const st=connectedReadDir(root);
+    connectedCheck(!closed&&st.dev===initial.dev&&st.ino===initial.ino&&assertExclusiveProfile(Object.freeze({root,profileId}))===true,"NATIVE_COMMUNITY_PROFILE_LOST");
+    connectedReadDir(SCENARIOS_DIR);connectedReadDir(GAMES_DIR);
+  };
+  identity();
+  const owner=Object.freeze({});
+  connectedStorageOwner=owner;
+  function run(fn){
+    connectedCheck(!closed&&!busy&&connectedStorageOwner===owner,"NATIVE_COMMUNITY_STORAGE_BUSY");
+    busy=true;try{identity();return fn();}finally{busy=false;}
+  }
+  function review(operation,exactInput){
+    const inputSha256=qaCommunityHash(exactInput);
+    const query=Object.freeze({operation,profileId,inputSha256});
+    const result=authorize(query,structuredClone(exactInput)); // trusted local policy receives detached exact input, not renderer data
+    connectedCheck(qaCommunityExact(result,["operation","profileId","inputSha256","reviewSha256"])&&result.operation===operation&&result.profileId===profileId&&result.inputSha256===inputSha256&&qaCommunityDigest(result.reviewSha256),"NATIVE_COMMUNITY_REVIEW_REQUIRED");
+    identity();return result.reviewSha256;
+  }
+  const snapshot=v=> {
+    const text=JSON.stringify(v);
+    connectedCheck(typeof text==="string"&&Buffer.byteLength(text)<=qaCommunityLimit,"NATIVE_COMMUNITY_LIMIT");
+    return JSON.parse(text);
+  };
+  const operationFence=isCurrent=>{
+    connectedCheck(workshopOnly?typeof isCurrent==="function":isCurrent===null||typeof isCurrent==="function","NATIVE_COMMUNITY_SELECTION_CHANGED");
+    return ()=>{identity();connectedCheck(isCurrent===null||isCurrent()===true,"NATIVE_COMMUNITY_SELECTION_CHANGED");};
+  };
+  const storage={
+    // Ordinary file sharing has no review digest. Only the trusted native
+    // host can invoke these methods; the existing owner still owns the
+    // exclusive profile and synchronous commit. A downloaded version is a
+    // separate local copy, never an update-in-place of a player's scenario.
+    async captureWorkshopFile(localScenarioId,isCurrent){
+      connectedCheck(ordinaryWorkshop&&!closed&&!busy&&connectedStorageOwner===owner,"NATIVE_COMMUNITY_STORAGE_BUSY");
+      busy=true;
+      try{
+        connectedCheck(connectedLocalId(localScenarioId),"NATIVE_WORKSHOP_INPUT");
+        const fence=operationFence(isCurrent);fence();
+        const bundle=connectedScenarioExport(localScenarioId),dir=getScenarioDirectory(localScenarioId);
+        // Preserve the actual retained notice and metadata when re-sharing an
+        // imported copy. No synthetic license or independent rights approval.
+        const ordinary=path.join(dir,"storage/erafield-workshop-file.json"),legacy=path.join(dir,"storage/erafield-workshop-import.json");
+        let notice=null;
+        if(creatorLstat(ordinary)){
+          const license=path.join(dir,"storage/erafield-workshop-file-license.json"),text=path.join(dir,"storage/erafield-workshop-file-license.txt");
+          if(creatorLstat(license))bundle.license=connectedJson(license,65536);
+          if(creatorLstat(text))notice=connectedReadFile(text,65536);
+        }else if(creatorLstat(legacy)){
+          const record=connectedJson(legacy,65536),text=path.join(dir,"storage/erafield-workshop-license.txt");
+          if(Object.hasOwn(record,"license"))bundle.license=record.license;
+          if(creatorLstat(text))notice=connectedReadFile(text,65536);
+        }
+        const result=await encodeWorkshopFile(bundle,notice);fence();
+        connectedCheck(result&&Buffer.isBuffer(result.bytes)&&result.bytes.length>0&&result.bytes.length<=50_000_000&&["application/json","application/zip"].includes(result.mediaType)&&result.sha256===createHash("sha256").update(result.bytes).digest("hex"),"NATIVE_WORKSHOP_INPUT");
+        return result;
+      }finally{busy=false;if(closed&&connectedStorageOwner===owner)connectedStorageOwner=null;}
+    },
+    async installWorkshopFile(target,input,isCurrent){
+      connectedCheck(ordinaryWorkshop&&!closed&&!busy&&connectedStorageOwner===owner,"NATIVE_COMMUNITY_STORAGE_BUSY");
+      busy=true;
+      try{
+        const fence=operationFence(isCurrent);fence();
+        connectedCheck(qaCommunityExact(target,["scenarioId","versionId","packageBytes","sha256","mediaType"])&&[target.scenarioId,target.versionId].every(qaCommunityUuid)&&qaCommunityDigest(target.sha256)&&["application/json","application/zip"].includes(target.mediaType)&&Number.isSafeInteger(target.packageBytes)&&target.packageBytes>0&&target.packageBytes<=50_000_000&&input instanceof Uint8Array&&input.byteLength===target.packageBytes,"NATIVE_WORKSHOP_INPUT");
+        const selection=Object.freeze({...target}),bytes=Buffer.from(input);
+        connectedCheck(createHash("sha256").update(bytes).digest("hex")===selection.sha256,"NATIVE_WORKSHOP_INTEGRITY");
+        const id="workshop-"+installRequestId(profileId,selection.scenarioId,selection.versionId);
+        connectedCheck(connectedLocalId(id)&&qaCommunityUuid(id.slice(9)),"NATIVE_WORKSHOP_INPUT");
+        const dest=getScenarioDirectory(id),marker="storage/erafield-workshop-file.json",noticeFile="storage/erafield-workshop-file-license.txt";
+        const record={schema:"erafield-native-workshop-file/1",profileId,localScenarioId:id,...selection};
+        checkWorkshopLibrary(id);
+        if(creatorLstat(dest)!==null){
+          connectedTree(dest,{regionFile:connectedRegionPath(id)});
+          const previous=connectedJson(path.join(dest,marker),65536);
+          connectedCheck(qaCommunityEqual(previous,record),"NATIVE_WORKSHOP_VERSION_CONFLICT");
+          fence();return {localScenarioId:id,replayed:true};
+        }
+        const decoded=await decodeWorkshopFile(bytes,selection.mediaType);
+        fence();
+        connectedCheck(decoded&&decoded.bundle&&typeof decoded.bundle==="object"&&(decoded.notice===null||Buffer.isBuffer(decoded.notice)&&decoded.notice.length<=65536),"NATIVE_WORKSHOP_INPUT");
+        // The player can delete the built-in world. Validate any seed tree
+        // before copying. When absent, createScenario uses its JSON defaults.
+        const seed=getScenarioDirectory(DEFAULT_SCENARIO_ID);
+        if(creatorLstat(seed)!==null)connectedTree(seed,{maxFile:512_000_000,maxTotal:1_000_000_000});
+        const bundle=snapshot(decoded.bundle);
+        // File imports must not claim an unrelated Hub publication binding.
+        delete bundle.hubOrigin;bundle.scenario={...bundle.scenario,id};
+        const stageRoot=path.join(SERVER_DATA_DIR,"community-scenario-staging");
+        ensureDirectory(stageRoot);connectedReadDir(stageRoot);connectedReadDir(SCENARIOS_DIR);
+        const parent=fs.mkdtempSync(path.join(stageRoot,"import-")),stage=path.join(parent,id);
+        try{
+          connectedCheck(!qaScenarioStage,"QA_COMMUNITY_SCENARIO_BUSY");
+          qaScenarioStage={id,directory:stage,connected:true};
+          const imported=importScenarioBundle(bundle,{setSelected:false});
+          connectedCheck(imported.scenario.id===id,"NATIVE_WORKSHOP_IMPORT_FAILED");
+          writeJsonFileAtomic(path.join(stage,marker),record);
+          if(decoded.notice!==null)fs.writeFileSync(path.join(stage,noticeFile),decoded.notice,{flag:"wx"});
+          // Preserve supplied license metadata; no synthetic license or review.
+          if(Object.hasOwn(bundle,"license"))writeJsonFileAtomic(path.join(stage,"storage/erafield-workshop-file-license.json"),bundle.license);
+          connectedTree(stage,{regionFile:connectedRegionPath(id)});
+          connectedCheck(qaCommunityEqual(connectedJson(path.join(stage,marker),65536),record),"NATIVE_WORKSHOP_IMPORT_FAILED");
+          qaScenarioStage=null;fence();
+          checkWorkshopLibrary(id);
+          connectedCheck(creatorLstat(dest)===null,"NATIVE_WORKSHOP_VERSION_CONFLICT");
+          fs.renameSync(stage,dest);
+          return {localScenarioId:id,replayed:false};
+        }finally{
+          qaScenarioStage=null;invalidateCatalogs();invalidateOwnerSchemaCache("scenario",id);
+          fs.rmSync(parent,{recursive:true,force:true});
+        }
+      }finally{busy=false;if(closed&&connectedStorageOwner===owner)connectedStorageOwner=null;}
+    },
+
+    installScenario(input,isCurrent=null){return run(()=>{
+      const fence=operationFence(isCurrent);fence();
+      const x=snapshot(input);
+      connectedCheck(qaCommunityExact(x,["bundle","notice","receipt"])&&x.receipt?.profileId===profileId,"NATIVE_COMMUNITY_PROFILE_MISMATCH");
+      connectedManifest(SCENARIO_MANIFEST_PATH,"selectedScenarioId",SCENARIOS_DIR,"scenario.json");
+      // Existing native seeding reads default files; no hidden refresh or
+      // migration on this path. This owner only operates after normal startup.
+      connectedTree(getScenarioDirectory(DEFAULT_SCENARIO_ID),{maxFile:512_000_000,maxTotal:1_000_000_000});
+      const reviewSha256=review("install-scenario",x);
+      const installed=importCommunityScenarioCore(x.bundle,x.notice,x.receipt,{connectedReview:reviewSha256,assertCommit:fence});
+      if(installed.replayed){connectedBinding(installed.localScenarioId,profileId);fence();}
+      return installed;
+    });},
+    binding(localScenarioId){return run(()=>connectedBinding(localScenarioId,profileId).binding);},
+    restoreCampaign(input){return run(()=>{
+      const x=snapshot(input);
+      connectedCheck(qaCommunityExact(x,["bundle","snapshots","receipt"])&&x.receipt?.profileId===profileId,"NATIVE_COMMUNITY_PROFILE_MISMATCH");
+      const b=connectedBinding(x.receipt.localScenarioId,profileId).binding,r=x.receipt;
+      connectedCheck(b.scenarioId===r.scenarioId&&b.versionId===r.versionId&&b.packageSha256===r.scenarioPackageSha256&&b.localProjectionSha256===r.scenarioLocalProjectionSha256,"NATIVE_COMMUNITY_BINDING_MISMATCH");
+      connectedManifest(GAME_MANIFEST_PATH,"activeGameId",GAMES_DIR,"game-instance.json");
+      const reviewSha256=review("restore-campaign",x);
+      return importCommunityGameCore(x.bundle,x.snapshots,x.receipt,{connectedReview:reviewSha256});
+    });},
+    captureCreator(localScenarioId,isCurrent=null){return run(()=>{
+      const fence=operationFence(isCurrent);fence();
+      connectedCheck(connectedLocalId(localScenarioId),"NATIVE_COMMUNITY_SCENARIO");
+      connectedTree(getScenarioDirectory(localScenarioId),{regionFile:connectedRegionPath(localScenarioId)});
+      const captured=captureCommunityCreatorScenarioCore(localScenarioId,true);
+      const reviewSha256=review("capture-creator",captured);fence();
+      return Object.freeze({...captured,reviewSha256});
+    });},
+    captureCampaign(gameId){return run(()=>{
+      connectedCheck(connectedLocalId(gameId),"NATIVE_COMMUNITY_GAME");
+      const settled=()=>connectedCheck(assertSettledCampaign(Object.freeze({root,profileId,gameId}))===true,"NATIVE_COMMUNITY_PENDING_TURN");
+      settled();
+      const captured=captureConnectedGame(gameId,profileId);
+      // Review binds exactly the settled capture, including all snapshots. The
+      // host's review must independently establish consent and turn settlement.
+      const reviewSha256=review("capture-campaign",{gameId,...captured});
+      settled();
+      const fresh=captureConnectedGame(gameId,profileId);
+      const comparable=v=>({bundle:{...v.bundle,exportedAt:null},snapshotsText:v.snapshotsText,binding:v.binding,localScenarioExport:{...v.localScenarioExport,exportedAt:null}});
+      connectedCheck(qaCommunityEqual(comparable(captured),comparable(fresh)),"NATIVE_COMMUNITY_CAPTURE_CHANGED");
+      return Object.freeze({...captured,reviewSha256});
+    });},
+    dispose(){if(connectedStorageOwner===owner&&(!busy||ordinaryWorkshop)){closed=true;if(!busy)connectedStorageOwner=null;}}
+  };
+  const backups={
+    captureBackup(gameId,accountId,isCurrent){
+      return run(()=>{
+        const fence=operationFence(isCurrent);fence();
+        connectedCheck(qaCommunityUuid(accountId));
+        connectedCheck(!activeGameHold(),"NATIVE_COMMUNITY_PENDING_TURN");
+        const {bundle,snapshotsText,localScenarioExport:scenario}=captureConnectedGame(gameId,profileId,true);
+        const dir=getScenarioDirectory(scenario.scenario.id);
+        const license=path.join(dir,"storage/erafield-workshop-file-license.json");
+        if(creatorLstat(license))scenario.license=connectedJson(license,65536);
+        for(const name of ["erafield-workshop-file-license.txt","erafield-workshop-license.txt"]){
+          const notice=path.join(dir,"storage",name);
+          if(creatorLstat(notice))scenario.cloudNotice=new TextDecoder("utf-8",{fatal:true}).decode(connectedReadFile(notice,65536));
+        }
+        const file=backupLink(getGameDirectory(gameId),accountId);
+        const link=creatorLstat(file)?connectedJson(file,4096):null;
+        if(link)connectedCheck(qaCommunityUuid(link.campaignId)&&
+          (link.revisionId===null||qaCommunityUuid(link.revisionId))&&link.gameId===gameId);
+        bundle.scenarioRef={scenarioId:scenario.scenario.id,scenarioName:scenario.scenario.name};
+        // Stable bytes for retry after a lost response. No settings or credentials.
+        scenario.exportedAt=bundle.exportedAt=bundle.game.updatedAt||bundle.game.createdAt||"1970-01-01T00:00:00.000Z";
+        fence();
+        return {bundle,scenario,snapshotsText,link};
+      });
+    },
+    setBackupLink(gameId,accountId,previous,next,isCurrent){
+      run(()=>{
+        const fence=operationFence(isCurrent);fence();
+        connectedCheck(qaCommunityUuid(accountId)&&qaCommunityUuid(next.campaignId)&&next.gameId===gameId);
+        const dir=getGameDirectory(gameId);connectedTree(dir);
+        const file=backupLink(dir,accountId);
+        connectedCheck(qaCommunityEqual(creatorLstat(file)?connectedJson(file,4096):null,previous));
+        fence();writeJsonFileAtomic(file,next);
+      });
+    },
+    restoreBackup(input,accountId,revisionId,isCurrent){
+      return run(()=>restorePortable(input,accountId,revisionId,operationFence(isCurrent)));
+    },
+  };
+  const {installWorkshopFile,captureWorkshopFile,...reviewedStorage}=storage;
+  return Object.freeze(ordinaryWorkshop?{installWorkshopFile,captureWorkshopFile,...(portableSaves?backups:{}),dispose:storage.dispose}:workshopOnly?{installScenario:storage.installScenario,captureCreator:storage.captureCreator,dispose:storage.dispose}:reviewedStorage);
+};
+
 export {
+  createNativeCommunityStorageOwner,
+  qaCommunityRoot as assertQaCommunityStorageAvailable,
+  importQaCommunityScenario,
+  captureQaCommunityGame,
+  inspectQaCreatorSource,
+  captureQaCreatorScenario,
+  importQaCommunityGame,
   scenarioMapFingerprint,
   createGame,
   createScenario,

@@ -119,7 +119,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
   Object.freeze({
     key: "idleDiplomacy",
     label: "Idle diplomacy",
-    description: "While the game sits open between turns, a polity with a live reason to speak may send the player an unprompted note. Every attempt is an AI request nobody pressed a button for, so it stops at the day's cap of such requests, and while less than a tenth of the player's daily request limit is left.",
+    description: "While you play between time skips, a country may send you an unsolicited message. Each attempt uses an AI request, even if nobody writes.",
     settings: Object.freeze([
       Object.freeze({
         key: "averageMinutes",
@@ -129,7 +129,17 @@ export const FEATURE_DEFINITIONS = Object.freeze([
         max: 720,
         step: 1,
         defaultValue: 8,
-        description: "How often, on average, the model is asked whether some polity would write. Most attempts send nothing; the roll only runs while the game is on screen.",
+        description: "Attempts run only while the game is on screen. Most attempts send nothing.",
+      }),
+      Object.freeze({
+        key: "maxMessagesPerSkip",
+        label: "Maximum messages per time skip",
+        unit: "messages (0 = unlimited)",
+        min: 0,
+        max: 100,
+        step: 1,
+        defaultValue: 0,
+        description: "Only delivered idle messages count, including Council messages. At the limit, attempts pause until you advance time. Replies and event messages are unaffected.",
       }),
     ]),
   }),
@@ -272,11 +282,12 @@ export const SCRIPTED_EVENT_CONDITION_TYPES = Object.freeze([
   "scripted_outcome_not_selected",
 ]);
 
+import { addGameDays, gameDateDayNumber } from "./gameDates.js";
+
 const scriptedEventDateKey = (iso) => {
   const match = /^(-?)(\d{1,4})-(\d{2})-(\d{2})$/.exec(String(iso ?? "").trim());
   if (!match) return null;
-  const value = Number(match[2]) * 10000 + Number(match[3]) * 100 + Number(match[4]);
-  return match[1] ? -value : value;
+  return (match[1] ? -1 : 1) * Number(match[2]) * 10000 + Number(match[3]) * 100 + Number(match[4]);
 };
 
 const scriptedEventHash = (value) => {
@@ -415,6 +426,36 @@ const normalizeScriptedOutcomes = (value, parentId) => {
   return outcomes;
 };
 
+export function invalidScriptedRange(event) {
+  if (event?.endDate == null) return false;
+  const start = gameDateDayNumber(event.date);
+  const end = gameDateDayNumber(event.endDate);
+  return start == null || end == null || end < start
+    || scriptedEventDateKey(event.date) == null || scriptedEventDateKey(event.endDate) == null;
+}
+
+// Called only on creation from a scenario. Clones copy the saved dates.
+// Keep both bounds so editing a scenario cannot repurpose an old roll.
+export function initializeScriptedDates(game, scenario, overrides, random = Math.random, previous = []) {
+  const { scriptedEventDates: discarded, ...fresh } = game;
+  const dates = [];
+  const saved = new Map((Array.isArray(previous) ? previous : []).map(row=>[row?.id,row]));
+  for (const { id, date, endDate } of resolveFeatures(scenario, overrides).worldDirection.scriptedEvents) {
+    if (!endDate) continue;
+    const existing = saved.get(id);
+    const day = gameDateDayNumber(existing?.scheduledDate);
+    if (existing?.date === date && existing.endDate === endDate && day != null
+        && day >= gameDateDayNumber(date) && day <= gameDateDayNumber(endDate)) {
+      dates.push({ id, date, endDate, scheduledDate: existing.scheduledDate });
+      continue;
+    }
+    const days = gameDateDayNumber(endDate) - gameDateDayNumber(date);
+    const offset = days ? Math.floor(random() * (days + 1)) : 0;
+    dates.push({ id, date, endDate, scheduledDate: addGameDays(date, offset) });
+  }
+  return dates.length ? { ...fresh, scriptedEventDates: dates } : fresh;
+}
+
 export const normalizeScriptedEvents = (value) => {
   let source = value;
   if (typeof source === "string") {
@@ -444,7 +485,7 @@ export const normalizeScriptedEvents = (value) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const date = String(entry.date ?? "").trim();
     const body = String(entry.text ?? entry.description ?? "").replace(/\r\n/g, "\n").trim().slice(0, 4000);
-    if (scriptedEventDateKey(date) === null || !body) continue;
+    if (scriptedEventDateKey(date) === null || !body || invalidScriptedRange(entry)) continue;
     const baseId = scriptedEventId(entry.id, `${date}|${body}|${index}`);
     const seen = ids.get(baseId) || 0;
     ids.set(baseId, seen + 1);
@@ -454,6 +495,7 @@ export const normalizeScriptedEvents = (value) => {
     events.push({
       id,
       date,
+      ...(entry.endDate != null ? { endDate: String(entry.endDate).trim() } : {}),
       title,
       text: body,
       textMode: normalizeScriptedTextMode(entry.textMode ?? entry.wordingMode ?? entry.presentationMode),

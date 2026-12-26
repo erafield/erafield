@@ -24,11 +24,11 @@ test("copy pastes new stable definition and adjacent widget, preserves explicit 
  assert.deepEqual(serializeStatSheet(advancedStatsValue(next.sections,next.layout)).layout,next.layout);
  assert.equal(sections[0].stats.length,3);
 });
-test("independent copy stays independent; direct Treasury creation has correct currency binding",()=>{
+test("independent copy stays independent; direct GDP per capita creation has correct currency binding",()=>{
  const layout=defaultStatsLayout(sections),copied=pasteStatsDefinition(sections,layout,copyStatsDefinition(sections,layout.widgets[1]));
  assert.equal(copied.sections[0].stats.at(-1).nativeMetric,undefined);
- const added=addBuiltInStatsMetric(sections,"e","treasuryCash","Treasury");
+ const added=addBuiltInStatsMetric(sections,"e","gdpPerCapita","GDP per capita");
  assert.equal(added.sections[0].stats.at(-1).kind,"currency");
- assert.equal(added.sections[0].stats.at(-1).nativeMetric,"treasuryCash");
+ assert.equal(added.sections[0].stats.at(-1).nativeMetric,"gdpPerCapita");
  assert.equal(added.sections[0].stats.at(-1).minimum,0);
 });

@@ -1,5 +1,5 @@
 /*! Open Historia - dependency-free Agreement effect limits. AGPL-3.0-or-later. */
-// Shared by authoring normalization and exact fiscal replay. No runtime imports.
+// Agreement authoring and normalization limits. No runtime imports.
 export const MONTHS_A_YEAR = 12;
 export const EFFECTS_MOST = 8;
 export const PAYMENT_MOST = 1e13;

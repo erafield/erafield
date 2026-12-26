@@ -21,6 +21,10 @@ export const MAP_SETTING_KEYS = {
     // pick is kept apart, per game (runtime/basemapPick.js).
     defaultBasemap: "map_basemap_default",
     defaultBasemapOn: "map_basemap_default_on",
+    physicalAtlas: "map_physical_atlas",
+    cartography: "map_streamed_cartography",
+    buildings3D: "map_streamed_buildings",
+    renderQuality: "map_render_quality",
     displayMode: "display_window_mode",
     mapMode: "map_mode",
     // Empty/unset means "use the scenario author's label font" (world.labelFont,
@@ -29,6 +33,7 @@ export const MAP_SETTING_KEYS = {
     // Settings as well as in the two editors because a label font you cannot
     // read is a reason to change it, and until now the only way to was through
     // the game editor.
+    countryBorders: "map_country_borders",
     labelFont: "map_label_font",
     // Local presentation preference; never part of world or scenario state.
     polityLabelMaxZoom: "map_polity_label_max_zoom",
@@ -150,6 +155,7 @@ try {
 // scenario editors, one list. Suggestions only: labels rasterize from the
 // player's own fonts, so any installed family works.
 export const LABEL_FONT_SUGGESTIONS = Object.freeze([
+    "Crimson Text", "Montserrat",
     "Georgia", "Times New Roman", "Garamond", "Palatino Linotype", "Impact",
     "Arial Black", "Arial", "Trebuchet MS", "Verdana", "Courier New", "Comic Sans MS",
 ]);
@@ -243,6 +249,11 @@ export function getMapSettingValue(key, fallback = "") {
 // them; an empty value is the scenario author's choice.
 const VALUE_SETTING_LABELS = {
     [MAP_SETTING_KEYS.defaultBasemap]: "Default basemap",
+    [MAP_SETTING_KEYS.physicalAtlas]: "Physical atlas",
+    [MAP_SETTING_KEYS.cartography]: "Online maps",
+    [MAP_SETTING_KEYS.buildings3D]: "3D buildings",
+    [MAP_SETTING_KEYS.renderQuality]: "Map rendering quality",
+    [MAP_SETTING_KEYS.countryBorders]: "Country borders",
     [MAP_SETTING_KEYS.labelFont]: "Label font",
     [MAP_SETTING_KEYS.polityLabelMaxZoom]: "Polity name visibility",
     [MAP_SETTING_KEYS.musicVolume]: "Music volume",

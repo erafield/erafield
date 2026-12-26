@@ -1,8 +1,9 @@
+import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Scenario baseline workbench. The scenario draft remains the only accepted value store. */
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {collectActiveScenarioPolityKeys} from "../../runtime/scenarioPolities.js";
 import {validateStartingStatBaselines,assertScenarioBaselineDefinition,seedScenarioStatBaselines} from "../../runtime/scenarioStatBaselines.js";
-import {normalizeStatSheetDefinition,readCompositionValue,compositionCategories,defaultStatsLayout,statsSectionLimit,STATS_FINANCE_WIDGET} from "../../runtime/statIndexDefinitions.js";
+import {normalizeStatSheetDefinition,readCompositionValue,compositionCategories,defaultStatsLayout,statsSectionLimit} from "../../runtime/statIndexDefinitions.js";
 import {buildPolityIdentityIndex} from "../../runtime/polityIdentity.js";
 import {resolvePolityFlag} from "../../runtime/polityFlags.js";
 import {bundledFlagUrl} from "../../runtime/countryFlags.js";
@@ -32,7 +33,7 @@ function Composition({row,value,scratch,edit,clear,busy}){
  const colors=new Map((valid?compositionCategories(valid,row.composition):row.composition.categories??[]).map(c=>[c.key,c.color]));
  const change=next=>{if(editorRef.current?.contains(document.activeElement))setWorkingEntries(next);edit(next,()=>parseBaselineComposition(row,next));};
  return <div ref={editorRef} className="oh-bl-composition" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setWorkingEntries(null);}}>
-  <div className="oh-bl-composition-heading"><button type="button" aria-expanded={expanded||Boolean(scratch)} onClick={()=>setExpanded(v=>!v)}>{row.label} <span aria-hidden="true">{expanded||scratch?"▾":"▸"}</span></button><small data-no-translate data-valid={!scratch&&Boolean(valid)}>{scratch?total.toFixed(2)+"%":valid?"100%":uiString("Not set")}</small><button type="button" className="oh-bl-clear" disabled={busy||(value===undefined&&!scratch)} onClick={()=>{setWorkingEntries(null);clear();}} aria-label={uiString("Clear")+" "+row.label}>&times;</button></div>
+  <div className="oh-bl-composition-heading"><button type="button" aria-expanded={expanded||Boolean(scratch)} onClick={()=>setExpanded(v=>!v)}>{row.label} <DisclosureChevron direction={expanded||scratch?"down":"right"}/></button><small data-no-translate data-valid={!scratch&&Boolean(valid)}>{scratch?total.toFixed(2)+"%":valid?"100%":uiString("Not set")}</small><button type="button" className="oh-bl-clear" disabled={busy||(value===undefined&&!scratch)} onClick={()=>{setWorkingEntries(null);clear();}} aria-label={uiString("Clear")+" "+row.label}>&times;</button></div>
   <div className="oh-bl-distribution" aria-hidden="true">{entries.map((e,i)=><span key={i} style={{width:Math.max(0,Math.min(100,Number(e.percent)||0))+"%",background:colors.get(e.name)||"var(--oh-grey-muted)"}}/>)}</div>
   {(expanded||scratch)&&<div className={"oh-bl-categories"+(dynamic?" is-dynamic":"")}>{entries.map((e,i)=><div key={i} className="oh-bl-category">
    {dynamic&&i!==entries.length-1?<input aria-label={"Category "+(i+1)} placeholder={uiString("Category name")} value={e.name} disabled={busy} onChange={ev=>change(entries.map((x,j)=>i===j?{...x,name:ev.target.value}:x))}/>:<span><i style={{background:colors.get(e.name)||"var(--oh-grey-muted)"}}/>{e.label??e.name}</span>}
@@ -53,14 +54,16 @@ function Scalar({row,value,scratch,edit,clear,busy}){
 function BaselinePreview({world,value,definition,polity}){
  try{
   const d=normalizeStatSheetDefinition(definition),layout=d.layout??defaultStatsLayout(d.sections);
-  const sheet=seedScenarioStatBaselines({}, {...world,startingStatBaselines:value[polity]?{[polity]:value[polity]}:{}},d).countryStats?.[polity]??{};
+  const seeded=seedScenarioStatBaselines({}, {...world,startingStatBaselines:value[polity]?{[polity]:value[polity]}:{}},d);
+  const sheet=seeded.countryStats?.[polity]??{};
+  const intelligence=seeded.intelligence?.[polity];
   const rows=d.sections.flatMap(s=>s.stats),metrics=new Map(rows.map(r=>[r.key,r]));
   return <div className="oh-bl-dashboard"><div className="oh-asc-artboard" style={{width:"100%"}}><div className="oh-asc-artboard-header"><span>{uiString("Preview dashboard")}</span><span>{uiString("Starting statistics")}</span></div><div className="oh-asc-artboard-content">
    {d.sections.filter(s=>layout.widgets.some(w=>w.sectionKey===s.key)).map(s=><section className="oh-asc-group" key={s.key}><div className="oh-asc-group-label">{s.icon} {s.label}</div><StatsWidgetGrid section={s} widgets={layout.widgets} maxPerRow={statsSectionLimit(layout,s.key)} renderWidget={w=>{
-    if(w.system===STATS_FINANCE_WIDGET)return <div className="oh-swg-reading"><div className="oh-swg-label">{uiString("National Treasury")}</div><div className="oh-swg-note">{uiString("Not assessed")}</div></div>;
     if(w.system)return <StatsSystemWidgetPreview system={w.system}/>;
     const stat=metrics.get(w.metricKey);if(!stat)return null;
-    const v=resolveNationalStatReading(stat,sheet).value;
+    const v=!stat.nativeMetric&&stat.key==="intelligenceService"&&stat.kind==="index"&&intelligence!==undefined
+      ?intelligence:resolveNationalStatReading(stat,sheet,{intelligence}).value;
     return <StatsWidgetReading stat={stat} value={v} appearance={w.appearance} options={w.options} denominator={resolveCompositionDenominator(stat,rows,sheet)}/>;
    }}/></section>)}
   </div></div></div>;
@@ -79,7 +82,7 @@ export default function StatsBaselinesWorkspace({value,world,definition,onChange
  const activePolities=useMemo(()=>roster.map(key=>{const record=world.polityOverrides?.[key],name=record?.name??key;return {key,name,url:resolvePolityFlag({polity:{polityKey:key,name,code:record?.code??key},world,flags,identityIndex:identity}).imageUrl};}),[roster,world,flags,identity]);
  const polities=[...activePolities,...keys.filter(key=>!roster.includes(key)).map(key=>({key,name:world.polityOverrides?.[key]?.name??key,url:null}))];
  let groups=[],definitionError="";
- try{groups=baselineWorkbenchGroups(definition);}catch(e){definitionError=e.message;}
+ try{groups=baselineWorkbenchGroups(definition).map(group=>({...group,stats:group.stats.map(row=>row.legacyIntelligence?{...row,label:row.label+" ("+uiString("Custom statistic")+")"}:row)}));}catch(e){definitionError=e.message;}
  const rows=groups.flatMap(g=>g.stats),activeRow=rows.find(r=>r.id===metric)??rows[0],polity=keys.includes(choice)?choice:keys[0]??"";
  const current=value[polity]??{},currentPolity=polities.find(p=>p.key===polity);
  useLayoutEffect(()=>{

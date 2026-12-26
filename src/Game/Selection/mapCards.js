@@ -90,6 +90,9 @@ export const clampAnchoredCardTop = (anchorY, cardHeight, viewportHeight) => {
   return Math.max(inset, Math.min(preferred, viewportHeight - height - inset));
 };
 
+// Keep a wider private inspector inside the viewport without changing selection.
+export const clampAnchoredCardLeft = (anchorX, cardWidth, viewportWidth) => Math.max(8, Math.min(Number(anchorX) - cardWidth / 2, viewportWidth - cardWidth - 8));
+
 export const isSameRegionSelection = (current, next) => {
   if (!current || !next) return false;
   const currentId = cleanId(current.GID_1);

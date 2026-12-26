@@ -14,6 +14,7 @@
 // The host's screen opens the game with a control ("open", with its settings);
 // until then this page waits.
 
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { getLibraryState, refreshLibraryCatalog } from "../../runtime/library.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
@@ -71,7 +72,6 @@ import { credentialFromAddress, installWriteCredential } from "../../runtime/wri
 import { sessionFromRecord } from "./sessionRecord.js";
 import { roundRulesOf } from "./hostRules.js";
 import { STAND_IN_NOT_SHARED, standInOf } from "../../runtime/standInGames.js";
-import { nationalTreasurySettlementEnabled } from "../../runtime/nationalTreasury.js";
 import { getResolvedFallbackList, sharedRoundRefusal } from "../../Game/AI/providerConfig.js";
 import { backgroundAiAllowance, requestSettings } from "../../Game/AI/requestBudget.js";
 import { setHostReadsFigures, setReadingsOrder } from "../../runtime/sharedReadings.js";
@@ -454,8 +454,7 @@ const boot = async () => {
     // A stand-in shows a shared game this device joined: it is no game to share
     // (runtime/standInGames.js), whatever it is called.
     if (standInOf(docs.game)) throw new Error(STAND_IN_NOT_SHARED);
-    if (docs.world?.projectFinance?.receipts?.length) throw new Error("Campaigns with Project Finance records cannot be hosted yet; financing requires single-player authority.");
-    if (nationalTreasurySettlementEnabled(docs.world)) throw new Error("Campaigns with live national treasury settlement cannot be hosted yet; fiscal cash requires single-player authority.");
+    if (docs.game?.playerControl !== undefined) throw new Error("Campaigns with a country-control history cannot be hosted as shared games.");
     // Every round is asked of this computer's AI, which an Agent Connection
     // never answers there (#1042): a list that cannot answer a round is refused
     // now, not after everyone has joined a lobby whose every round fails.
@@ -852,6 +851,6 @@ const boot = async () => {
   report();
 };
 
-boot().catch((error) => {
+if (!PRIVATE_BUILD) boot().catch((error) => {
   console.error("[shared game] the engine window could not start:", error);
 });

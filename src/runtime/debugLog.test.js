@@ -499,7 +499,7 @@ test("P1 the report carries the campaign context a bug report needs", () => {
     });
     logDebugEvent("turn", "Jump finished");
     const report = buildDebugLogReport();
-    assert.match(report, /OPEN HISTORIA — DIAGNOSTICS LOG/);
+    assert.match(report, /erafield — DIAGNOSTICS LOG/);
     assert.match(report, /Build: beta 1\.2\.3/);
     assert.match(report, /Game: My Campaign/);
     assert.match(report, /AI provider: gemini/);
@@ -547,10 +547,10 @@ test("I1 the incident sits between the header and the log", () => {
     reset();
     logDebugEvent("turn", "Jump started");
     const report = buildDebugLogReport({ incident: fallbackIncident() });
-    const header = report.indexOf("OPEN HISTORIA — DIAGNOSTICS LOG");
+    const header = report.indexOf("erafield — DIAGNOSTICS LOG");
     const incident = report.indexOf("-- Reported problem: AI turn fell back --");
     const log = report.indexOf("-- Log (oldest first) --");
-    assert.ok(header < incident && incident < log);
+    assert.ok(header >= 0 && header < incident && incident < log);
     assert.match(report, /Failure reason: JSON did not parse/);
     assert.match(report, /Player's queued actions this round:\n {2}- Mobilise the army/);
     assert.ok(report.indexOf("Jump started") > log);
@@ -593,7 +593,7 @@ test("I6 the copied incident report carries the context and every field", () => 
     reset();
     setDebugLogContext({ round: "4", model: "gemini-3.5-flash-lite", provider: "Gemini", playerCountry: "France" });
     const report = buildIncidentReport(fallbackIncident());
-    assert.match(report, /^OPEN HISTORIA — AI TURN FELL BACK$/m);
+    assert.match(report, /^erafield — AI TURN FELL BACK$/m);
     assert.match(report, /AI provider: Gemini/);
     assert.match(report, /Player polity: France/);
     // No header to deduplicate against, so the round stays.
@@ -1012,9 +1012,9 @@ test("M1 a console line written under a mute is not captured a second time", () 
 });
 
 test("I7 the filename says what the log was saved for", () => {
-    assert.match(debugLogFilename("turn-fallback"), /^open-historia-log-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-turn-fallback\.txt$/);
-    assert.match(debugLogFilename(), /^open-historia-log-[\dT-]+\.txt$/);
-    assert.match(debugLogFilename("Advisor error!"), /-advisor-error\.txt$/);
+    assert.match(debugLogFilename("turn-fallback"), /^erafield-log-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-turn-fallback\.txt$/);
+    assert.match(debugLogFilename(), /^erafield-log-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.txt$/);
+    assert.match(debugLogFilename("Advisor error!"), /^erafield-log-[\dT-]+-advisor-error\.txt$/);
 });
 
 // ---- The file's clock -------------------------------------------------------

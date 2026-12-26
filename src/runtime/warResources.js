@@ -31,7 +31,7 @@
 //   wealth     what its forces have for each of its people against the middle
 //              of the countries whose economies are known (the square root of
 //              the ratio: militaryFunding.js, which counts its budget's balance
-//              and its debt in), or its treasury alone with none to compare
+//              and its debt in), or its budget alone with none to compare
 //   growth     an economy growing refills faster, one shrinking slower:
 //              1 + growth% / 20, between a half and one and a half
 //   blockade   what comes by sea does not come: a blockade cuts the rate by
@@ -52,7 +52,7 @@
 // Pure, and loads in plain Node.
 
 import { addGameDays, diffGameDays } from "./gameDates.js";
-import { fundingPerHead, treasuryFactor } from "./militaryFunding.js";
+import { fundingPerHead, budgetFactor } from "./militaryFunding.js";
 
 export const RESOURCES_FULL = 100;
 export const RESOURCES_ADVANCE_A_MONTH = 0;
@@ -105,7 +105,7 @@ export const economyRate = ({ sheet = null, middle = 0, pressure = 0 } = {}) => 
   let rate = 1;
   if (economy) {
     const head = fundingPerHead(sheet);
-    rate = middle > 0 && head > 0 ? Math.sqrt(head / middle) : treasuryFactor(sheet);
+    rate = middle > 0 && head > 0 ? Math.sqrt(head / middle) : budgetFactor(sheet);
     const growth = signed(economy.gdpGrowth);
     if (growth !== null) rate *= within(1 + growth / 20, 0.5, 1.5);
   }

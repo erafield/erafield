@@ -25,7 +25,7 @@ const FAINT = "rgba(244,244,245,0.5)";
 
 // A minor update's banner: a plain card, a title and a few lines.
 export const MinorBanner = ({ banner, update }) => (
-  <Plate surface={{ background: "#1c1e22", borderRadius: "14px", padding: "1.2rem 1.3rem" }}>
+  <Plate surface={{ background: "#1c1e22", borderRadius: "var(--ef-radius-card, 4px)", padding: "1.2rem 1.3rem" }}>
     <div style={{ color: FAINT, fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
       Update{update.date ? <> · {noticeDate(update.date)}</> : null}
     </div>
@@ -41,7 +41,7 @@ export const MinorBanner = ({ banner, update }) => (
 // Several minor updates shown together (updateNotices.js noticePages): one plain card, a changelog of them, newest
 // first, each its date in the accent, then its banners' titles and lines. A long one scrolls in the notice.
 export const ChangelogBanner = ({ banner, updates = [] }) => (
-  <Plate surface={{ background: "#1c1e22", borderRadius: "14px", padding: "1.2rem 1.3rem" }}>
+  <Plate surface={{ background: "#1c1e22", borderRadius: "var(--ef-radius-card, 4px)", padding: "1.2rem 1.3rem" }}>
     <div style={{ color: FAINT, fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>Updates</div>
     <div style={{ color: INK, fontSize: "1.05rem", fontWeight: 800, marginTop: "0.3rem" }}>{banner.title}</div>
     <ol style={{ listStyle: "none", margin: "0.4rem 0 0", padding: 0 }}>
@@ -98,7 +98,7 @@ export const DefaultBanner = ({ banner, update }) => {
 };
 
 // One page: the banner as its kind and theme draw it.
-const BannerView = ({ page }) => {
+export const BannerView = ({ page, onClose, onPresented }) => {
   const { banner, update } = page;
   if (page.changelog) return <ChangelogBanner banner={banner} updates={page.changelog} />;
   if (update.kind !== "major") return <MinorBanner banner={banner} update={update} />;
@@ -107,7 +107,7 @@ const BannerView = ({ page }) => {
   // (A theme is loaded when its banner is shown; until it is, nothing: the door is still opening.)
   return (
     <Suspense fallback={null}>
-      <Theme banner={banner} update={update} />
+      <Theme banner={banner} update={update} onClose={onClose} onPresented={onPresented} />
     </Suspense>
   );
 };
@@ -237,9 +237,16 @@ const NoticePages = ({ updates = [], onClose }) => {
   );
 };
 
-// A release is shown as its own scrolling page; anything else as the notice's pages.
-export const UpdateNotice = ({ updates = [], onClose }) => (updates[0]?.kind === "release"
-  ? <Suspense fallback={null}><ReleaseNotice onClose={onClose} update={updates[0]} /></Suspense>
-  : <NoticePages onClose={onClose} updates={updates} />);
+// Keep releases on their own scrolling page and give a single edition its native dialog.
+export const UpdateNotice = ({ updates = [], onClose, onPresented }) => {
+  const update = updates[0];
+  if (update?.kind === "release") {
+    return <Suspense fallback={null}><ReleaseNotice onClose={onClose} update={update} /></Suspense>;
+  }
+  if (updates.length === 1 && update?.kind === "major" && update.edition && update.banners?.length === 1) {
+    return <BannerView page={{ update, banner: update.banners[0] }} onClose={onClose} onPresented={onPresented} />;
+  }
+  return <NoticePages onClose={onClose} updates={updates} />;
+};
 
 export default UpdateNotice;

@@ -21,7 +21,7 @@ const run = (body) => {
     ${body}
   `;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
-    encoding: "utf8",
+    encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, OH_DATA_DIR: root },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -51,7 +51,9 @@ test("runtime Stats definition follows the linked scenario, not a stale game sna
     const a = ${JSON.stringify(scenarioA)};
     const b = ${JSON.stringify(scenarioB)};
     const stale = ${JSON.stringify(staleGame)};
-    store.createScenario({ id: "vinland", name: "Vinland", setActive: true });
+    // A new Modern Day copy has authored opening readings tied to its sheet.
+    // Use the unseeded destination here to isolate sheet ownership.
+    store.createScenario({ id: "vinland", name: "Vinland", freshGeneratedWorld: true, setActive: false });
     store.uploadScenarioAsset("vinland", "stats", Buffer.from(JSON.stringify(a)), "application/json");
     store.createGame({ id: "campaign", name: "Campaign", scenarioId: "vinland", setActive: true });
     store.writeRuntimeJsonAsset("stats", stale);
@@ -91,7 +93,7 @@ test("G5L: new desktop campaigns freeze explicit compound rules; edits and clone
  const definition={version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"stock",label:"Stock",kind:"number",minimum:0,compoundGrowth:{rateKey:"rate",period:"month"}},{key:"rate",label:"Rate",kind:"percentage",minimum:-20,maximum:20}]}]};
  const result=run([
  'const d='+JSON.stringify(definition)+';',
- 'store.createScenario({id:"growth",name:"Growth",setActive:true});',
+ 'store.createScenario({id:"growth",name:"Growth",freshGeneratedWorld:true,setActive:false});',
  'store.uploadScenarioAsset("growth","stats",Buffer.from(JSON.stringify(d)),"application/json");',
  'store.createGame({id:"growth-first",scenarioId:"growth",setActive:true});',
  'const first=store.readRuntimeJsonAsset("world").data.customStatGrowthRules;',
@@ -117,7 +119,7 @@ test("G5M desktop authoring accepts explicit monthly projection and refuses inva
  const def={version:2,sections:[{key:"economy",label:"Economy",stats:[{key:"monthly",label:"Monthly GDP",kind:"percentage",nativeMetric:"gdpGrowthMonthly"}]}]};
  const result=run([
   'const d='+JSON.stringify(def)+';',
-  'store.createScenario({id:"monthly",name:"Monthly",setActive:true});',
+  'store.createScenario({id:"monthly",name:"Monthly",freshGeneratedWorld:true,setActive:false});',
   'store.uploadScenarioAsset("monthly","stats",Buffer.from(JSON.stringify(d)),"application/json");',
   'store.createGame({id:"monthly-qa",scenarioId:"monthly",setActive:true});',
   'const before=store.readRuntimeJsonAsset("stats").data;',
@@ -125,7 +127,7 @@ test("G5M desktop authoring accepts explicit monthly projection and refuses inva
   'try{store.uploadScenarioAsset("monthly","stats",Buffer.from(JSON.stringify(d)),"application/json")}catch{refused=true}',
   'const after=store.readRuntimeJsonAsset("stats").data;',
   'const world=store.readRuntimeJsonAsset("world").data;',
-  report("({before,after,refused,world})")
+  report("({before,after,refused,world:{customStatGrowthRules:world.customStatGrowthRules}})")
  ].join("\n"));
  assert.deepEqual(result.before,def);assert.deepEqual(result.after,def);assert.equal(result.refused,true);
  assert.equal(result.world.customStatGrowthRules,undefined);

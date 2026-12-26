@@ -14,14 +14,14 @@
 // STARTING_DRAWN_PICK for the drawn map under a detailed starting map, a
 // built-in map's id, or "own:<id>".
 
-import { DEFAULT_BASEMAP_ID, ESRI_BASEMAPS, LEGACY_BASEMAP_STORAGE_KEY, builtinBasemapChoices, detailedNamingOf, isBuiltinBasemapId, normalizeOwnBasemaps, ownBasemapPick } from "./assets.js";
+import { DEFAULT_BASEMAP_ID, SCENARIO_BASEMAPS, LEGACY_BASEMAP_STORAGE_KEY, builtinBasemapChoices, detailedNamingOf, isBuiltinBasemapId, normalizeOwnBasemaps, ownBasemapPick } from "./assets.js";
 import { MAP_SETTING_KEYS } from "./mapSettings.js";
 
 export const STARTING_DRAWN_PICK = "start:drawn";
 export const STARTING_MAP_FALLBACK_NAME = "Scenario map";
 export const DETAILED_MAP_FALLBACK_NAME = "Detailed map";
 
-const builtinName = (id) => ESRI_BASEMAPS.find((basemap) => basemap.id === id)?.label || id;
+const builtinName = (id) => SCENARIO_BASEMAPS.find((basemap) => basemap.id === id)?.label || id;
 // The detailed map world.background names, read as one in world.ownBasemaps.
 const startingDetailedOf = (background) => (background?.kind === "vector" && background.tiled && typeof background.tiled === "object"
   ? detailedNamingOf(background.tiled)

@@ -1,3 +1,4 @@
+import { isReferenceStyle } from "../Game/Map/streamPalettes.js";
 /*!
  * Open Historia Map Editor
  * Copyright (c) 2026 Nicholas Krol - AGPL-3.0-or-later (see LICENSE).
@@ -10,12 +11,16 @@
 // the editing interactions (draw / modify / move / snap / delete), and exposes an
 // imperative API via onReady for the side panels.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import Map from "ol/Map";
 import View from "ol/View";
 import TileLayer from "ol/layer/Tile";
+import { mountStreetLayer } from "./streetLayer.js";
 import OSM from "ol/source/OSM";
 import XYZ from "ol/source/XYZ";
+import DataTileSource from "ol/source/DataTile";
+import { getPmtilesArchive } from "../runtime/assets.js";
+import { EDITOR_RELIEF_CREDIT, EDITOR_RELIEF_MAX_ZOOM, editorReliefReader, editorReliefUrl } from "./editorRelief.js";
 import { editorBasemapById, esriXyzUrl } from "./basemaps.js";
 import { streetReferenceActive } from "./editorStreetReference.js";
 import {
@@ -29,6 +34,9 @@ import { splitRegionFeature } from "./regionScissors.js";
 import { toolForHotkey } from "./editorToolHotkeys.js";
 import { editorShortcutKey,editorShortcutBlocked,isEditorTextInput } from "../runtime/editorShortcutKey.js";
 import { useBrowserOnline } from "../runtime/networkStatus.js";
+import { MAP_SETTING_KEYS, useMapSettingValue } from "../runtime/mapSettings.js";
+import { atlasBasemapId, scenarioAppearance, scenarioAtlas } from "../runtime/scenarioAtlases.js";
+import { PRIVATE_DESKTOP_BUILD, remoteMapsAvailable } from "../runtime/privateBuild.js";
 import { alertDialog, hasOpenUiDialog } from "../runtime/uiDialog.js";
 import VectorLayer from "ol/layer/Vector";
 import VectorImageLayer from "ol/layer/VectorImage";
@@ -68,6 +76,8 @@ import { vectorLayerToGeoJSON } from "./customBackground.js";
 import { defaults as defaultControls } from "ol/control/defaults";
 import { makeRegionLook, makeRegionOverlayStyle, makeRegionStyle } from "./olStyle.js";
 import { createRegionDisplay, regionFrame } from "./regionDisplay.js";
+import { startWaterBrush } from "./waterBrush.js";
+import { previewOutlines } from "./outlinePreview.js";
 import { detailToleranceMeters, simplifyShared, toleranceAtLatitude } from "./simplifyRegions.js";
 import { buildLandField, fitToImage } from "./fitToImage.js";
 import { readBackgroundPixels } from "./backgroundPixels.js";
@@ -596,10 +606,11 @@ const interiorPoint = (geom) => {
 };
 
 const OlMap = ({
-  basemap = "dark",
+  basemap: authoredBasemap = "dark",
   // Modern OSM streets are an opt-in, session-only trace reference, never a
   // replacement for the scenario's saved historical basemap or its geometry.
-  streetReference = false,
+  streetReference = false, referenceStyle = "streets", streetArchive = null,
+  onStreetStatus,
   types,
   colors,
   selectionIds,
@@ -610,6 +621,7 @@ const OlMap = ({
   // where a merge that fails sends the author for the border repair.
   scenarioMode = false,
   defaultTypeId = "land",
+  waterBrush = null,
   paintOwner = "",
   paintOnlyOwner = "*",
   features = [],
@@ -666,6 +678,7 @@ const OlMap = ({
   scaleSketchLabel = null,
   onScaleLineDraw,
 }) => {
+  const brushRef = useRef(null);
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const regionSourceRef = useRef(null);
@@ -694,7 +707,6 @@ const OlMap = ({
   const borderAssistLayerRef = useRef(null);
   const baseLayerRef = useRef(null);
   const onCustomBackgroundSaveRef = useRef(onCustomBackgroundSave);
-  onCustomBackgroundSaveRef.current = onCustomBackgroundSave;
   // Reference image (tracing aid): extent lives in a ref, not React state —
   // it changes on every drag frame and nothing outside the map needs it.
   const refImageLayerRef = useRef(null);
@@ -705,11 +717,9 @@ const OlMap = ({
   // while it is not on the map.
   const fitBackgroundsRef = useRef({ reference: null, picture: null, tiles: null });
   const referenceImageRef = useRef(referenceImage);
-  referenceImageRef.current = referenceImage;
   const refPlaceNonceSeenRef = useRef(referencePlaceNonce);
   const refImageSourceRef = useRef(null);
   const onReferenceSnappedRef = useRef(onReferenceSnapped);
-  onReferenceSnappedRef.current = onReferenceSnapped;
   // Where the basemap picture lies and its shape, for laying a reference of
   // the same map exactly on it.
   const basemapPictureRef = useRef(null);
@@ -724,17 +734,9 @@ const OlMap = ({
   const activeDrawRef = useRef(null);
   const placedPointsRef = useRef([]);
   const onFeatureCreateRef = useRef(onFeatureCreate);
-  onFeatureCreateRef.current = onFeatureCreate;
   const onFeatureEditRef = useRef(onFeatureEdit);
-  onFeatureEditRef.current = onFeatureEdit;
-  onFeatureSelectionRef.current = onFeatureSelectionChange;
-  onUnitCreateRef.current = onUnitCreate;
-  onUnitEditRef.current = onUnitEdit;
-  onUnitRemoveRef.current = onUnitRemove;
   const onFeatureRemoveRef = useRef(onFeatureRemove);
-  onFeatureRemoveRef.current = onFeatureRemove;
   const onHistoryRef = useRef(onHistory);
-  onHistoryRef.current = onHistory;
 
   const typesByIdRef = useRef(toTypesById(types));
   const colorsRef = useRef(colors || {});
@@ -755,35 +757,48 @@ const OlMap = ({
   // regions that can freeze, and what the hatch over them is redrawn by.
   const warLayersRef = useRef(null);
   const warSelectionRef = useRef(warSelection);
-  warSelectionRef.current = warSelection;
   const warSelectedKey = warSelection ? `${warSelection.kind}:${warSelection.id}` : "";
   const freezingRef = useRef(freezingRegions);
-  freezingRef.current = freezingRegions;
   const rebuildFreezingRef = useRef(null);
   const onWarSelectRef = useRef(onWarSelect);
-  onWarSelectRef.current = onWarSelect;
   const onWarShapeCreateRef = useRef(onWarShapeCreate);
-  onWarShapeCreateRef.current = onWarShapeCreate;
   const onWarShapeChangeRef = useRef(onWarShapeChange);
-  onWarShapeChangeRef.current = onWarShapeChange;
   const onWarShapeRemoveRef = useRef(onWarShapeRemove);
-  onWarShapeRemoveRef.current = onWarShapeRemove;
   const scaleLayerRef = useRef(null);
   const scaleSketchLabelRef = useRef(scaleSketchLabel);
-  scaleSketchLabelRef.current = scaleSketchLabel;
   const onScaleLineDrawRef = useRef(onScaleLineDraw);
-  onScaleLineDrawRef.current = onScaleLineDraw;
 
-  typesByIdRef.current = toTypesById(types);
-  colorsRef.current = colors || {};
-  scenarioModeRef.current = scenarioMode;
-  activeToolRef.current = activeTool;
-  defaultTypeIdRef.current = defaultTypeId;
-  paintOwnerRef.current = paintOwner;
-  paintOnlyOwnerRef.current = paintOnlyOwner;
-  onSelectionRef.current = onSelectionChange;
-  onToolShortcutRef.current = onToolShortcut;
-  onRegionsChangedRef.current = onRegionsChanged;
+  useLayoutEffect(() => {
+    onCustomBackgroundSaveRef.current = onCustomBackgroundSave;
+    referenceImageRef.current = referenceImage;
+    onReferenceSnappedRef.current = onReferenceSnapped;
+    onFeatureCreateRef.current = onFeatureCreate;
+    onFeatureEditRef.current = onFeatureEdit;
+    onFeatureSelectionRef.current = onFeatureSelectionChange;
+    onUnitCreateRef.current = onUnitCreate;
+    onUnitEditRef.current = onUnitEdit;
+    onUnitRemoveRef.current = onUnitRemove;
+    onFeatureRemoveRef.current = onFeatureRemove;
+    onHistoryRef.current = onHistory;
+    warSelectionRef.current = warSelection;
+    freezingRef.current = freezingRegions;
+    onWarSelectRef.current = onWarSelect;
+    onWarShapeCreateRef.current = onWarShapeCreate;
+    onWarShapeChangeRef.current = onWarShapeChange;
+    onWarShapeRemoveRef.current = onWarShapeRemove;
+    scaleSketchLabelRef.current = scaleSketchLabel;
+    onScaleLineDrawRef.current = onScaleLineDraw;
+    typesByIdRef.current = toTypesById(types);
+    colorsRef.current = colors || {};
+    scenarioModeRef.current = scenarioMode;
+    activeToolRef.current = activeTool;
+    defaultTypeIdRef.current = defaultTypeId;
+    paintOwnerRef.current = paintOwner;
+    paintOnlyOwnerRef.current = paintOnlyOwner;
+    onSelectionRef.current = onSelectionChange;
+    onToolShortcutRef.current = onToolShortcut;
+    onRegionsChangedRef.current = onRegionsChanged;
+  });
 
   // Groups' outlines follow every change to the regions, a beat later: they are
   // rebuilt from the member regions alone (rebuildGroupOutlines below).
@@ -1100,6 +1115,18 @@ const OlMap = ({
     });
     topologyLayer.setZIndex(60);
 
+    // Independent preview layer. The real region source remains authoritative
+    // for hit testing, autosaves and exports until the author chooses Apply.
+    const outlineSource = new VectorSource({ wrapX: false });
+    const outlineLayer = new VectorLayer({
+      source: outlineSource,
+      style: [
+        new Style({ stroke: new Stroke({ color: "rgba(0,0,0,0.7)", width: 4, lineDash: [7, 5] }) }),
+        new Style({ stroke: new Stroke({ color: "#fff", width: 2, lineDash: [7, 5] }) }),
+      ],
+    });
+    outlineLayer.setZIndex(59);
+
     const borderAssistSource = new VectorSource({ wrapX: false });
     const borderAssistLayer = new VectorLayer({
       source: borderAssistSource,
@@ -1137,7 +1164,7 @@ const OlMap = ({
       target: containerRef.current,
       controls: defaultControls({ rotate: false, zoom: false }).extend([zoomControl.control]),
       interactions: defaultInteractions({ mouseWheelZoom: false }).extend([wheelZoom]),
-      layers: [regionLayer, regionOverlayLayer, ...war.layers, groupOutlineLayer, labelLayer, pointLayer, unitLayer, importPreviewLayer, paintPreviewLayer, topologyLayer, borderAssistLayer, scale.layer],
+      layers: [regionLayer, regionOverlayLayer, ...war.layers, groupOutlineLayer, labelLayer, pointLayer, unitLayer, importPreviewLayer, paintPreviewLayer, outlineLayer, topologyLayer, borderAssistLayer, scale.layer],
       view: new View({
         center: fromLonLat([0, 20]), zoom: 2.1,
         minZoom: EDITOR_MIN_ZOOM, maxZoom: EDITOR_MAX_ZOOM,
@@ -1390,7 +1417,7 @@ const OlMap = ({
         layerFilter: isRegionLayer,
       });
       const tool = activeToolRef.current;
-      if (tool === "lasso" || tool === "region-box" || tool === "draw" || tool === "scissors" || tool === "modify" || tool === "paint" || tool === "feature-box" || isWarTool(tool)) {
+      if (tool === "lasso" || tool === "region-box" || tool === "draw" || tool === "scissors" || tool === "modify" || tool === "water-brush" || tool === "paint" || tool === "feature-box" || isWarTool(tool)) {
         map.getTargetElement().style.cursor = "crosshair";
       } else if (tool === "feature" || tool === "marker" || tool === "delete" || tool === "unit") {
         // City-aware tools: pointer over an existing city (edit/remove target).
@@ -1430,6 +1457,12 @@ const OlMap = ({
     const onKeyDown = (e) => {
       if (hasOpenUiDialog() || editorShortcutBlocked(e) || e.altKey) return;
       const typing = isEditorTextInput(e.target) || isEditorTextInput(document.activeElement);
+      if (!typing && activeToolRef.current === "water-brush") {
+        if (e.key === "Escape" || ((e.ctrlKey || e.metaKey) && editorShortcutKey(e) === "z")) {
+          if (brushRef.current?.cancel()) { e.preventDefault(); return; }
+        }
+        if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); return; }
+      }
       // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo
       if ((e.ctrlKey || e.metaKey) && !typing) {
         const k = editorShortcutKey(e);
@@ -2444,39 +2477,15 @@ const OlMap = ({
         notifyRegions();
         pushCmd(cmd);
       },
-      simplifyRegions: (ids) => {
-        const isArea = (f) => /Polygon$/.test(f?.getGeometry()?.getType() || "");
-        const chosen = (ids || []).map((id) => regionSource.getFeatureById(id)).filter(isArea);
-        if (!chosen.length) return 0;
-        const picked = new Set(chosen);
-        const box = emptyExtent();
-        for (const f of chosen) extendExtent(box, f.getGeometry().getExtent());
-        const nearby = [];
-        regionSource.forEachFeatureIntersectingExtent(box, (f) => {
-          if (!picked.has(f) && isArea(f)) nearby.push(f);
-        });
-        const meters = detailToleranceMeters(regionSource.getFeatures().filter((f) => !picked.has(f)).map((f) => f.getGeometry()));
-        const all = [...chosen, ...nearby];
-        const lighter = simplifyShared(all.map((f) => f.getGeometry()), { toleranceAt: toleranceAtLatitude(meters), movable: all.map((_, at) => at < chosen.length) });
-        const same = (a, b) => {
-          const x = a.getFlatCoordinates();
-          const y = b.getFlatCoordinates();
-          if (x.length !== y.length) return false;
-          for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) return false;
-          return true;
-        };
-        const changes = [];
-        all.forEach((f, at) => {
-          const before = f.getGeometry();
-          if (!lighter[at] || lighter[at] === before || same(before, lighter[at])) return;
-          changes.push({ feature: f, before, after: lighter[at], edited: f.get("edited") });
-        });
-        if (!changes.length) return 0;
-        const apply = (forward) => {
+      previewOutlines: (ids, options, receive) => previewOutlines(regionSource, ids, options, geometries => {
+        outlineSource.clear(true);
+        if (geometries.length) outlineSource.addFeatures(geometries.map(geometry => new Feature({ geometry })));
+      }, changes => {
+        const apply = forward => {
           for (const change of changes) {
             change.feature.setGeometry(forward ? change.after : change.before);
             if (forward) change.feature.set("edited", true);
-          else restoreCarvedEdited(change.feature, change.edited);
+            else restoreCarvedEdited(change.feature, change.edited);
           }
           restyleRegions();
           labelLayer.changed();
@@ -2484,8 +2493,7 @@ const OlMap = ({
         };
         apply(true);
         pushCmd({ undo: () => apply(false), redo: () => apply(true) });
-        return changes.length;
-      },
+      }, receive),
       fitBackground: pickFitBackground,
       // Reads the background around the selected regions and answers a fit
       // session: preview(reach) shows their coasts pulled up to `reach` pixels
@@ -3290,6 +3298,8 @@ const OlMap = ({
       map.getView().un("change:resolution", updateZoomReadout);
       zoomControl.dispose();
       map.setTarget(null);
+      regionDisplay?.dispose?.();
+      outlineLayer.dispose();
       regionLayer.dispose();
       regionOverlayLayerRef.current = null;
       restyleRegionsRef.current = null;
@@ -3343,6 +3353,27 @@ const OlMap = ({
     const scale = scaleLayerRef.current;
     if (scale) showScaleLine(scale.source, scaleLine, scaleLabel);
   }, [scaleLine, scaleLabel]);
+
+  const { type: waterType, targetId, diameter, report } = waterBrush || {};
+  useLayoutEffect(() => {
+    if (activeTool !== "water-brush" || !mapRef.current || !report) return;
+    const brush = startWaterBrush({
+      map: mapRef.current, source: regionSourceRef.current,
+      targetId, type: waterType, diameter, report, makeId: () => newId("reg"),
+      select: ids => onSelectionRef.current?.(ids),
+      commit(step) {
+        step.redo();
+        pushCmd(step);
+        restyleRegionsRef.current?.();
+        labelLayerRef.current?.changed();
+        notifyRegions();
+      },
+    });
+    brushRef.current = brush;
+    return () => { brushRef.current = null; brush.dispose(); };
+    // All map and history callbacks above read the current refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTool, waterType, targetId, diameter, report, selectionKey]);
 
   // ---- mount/remove editing interactions when the active tool changes ------
   useEffect(() => {
@@ -4124,9 +4155,31 @@ const OlMap = ({
     pointLayerRef.current?.changed();
   }, [featureSelectionIds]);
 
-  // No network at all: the ESRI services cannot answer, so the editor draws the
-  // game's bundled relief instead (public/offline-relief, levels 0-3).
-  const online = useBrowserOnline();
+  // Private builds never use inherited providers. Desktop can read the local
+  // physical archive even when the device has no network connection.
+  const connected = useBrowserOnline();
+  // Tracing never authorizes a stream. Show the same local fallback that
+  // gameplay uses for an online starting map without connectivity.
+  const localAtlas = useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas);
+  const authored = scenarioAtlas(authoredBasemap);
+  const fallback = scenarioAppearance(authoredBasemap, localAtlas, "");
+  const basemap = authored?.online ? atlasBasemapId(fallback.atlas) : authoredBasemap;
+  const authoredReference = authored && fallback.reference;
+  const online = remoteMapsAvailable(connected);
+  useEffect(() => {
+    if (!PRIVATE_DESKTOP_BUILD || !mapRef.current) return;
+    if (!streetReference) {
+      if (!isReferenceStyle(authoredReference) || customBackground?.kind) return;
+      return mountStreetLayer(mapRef.current, "overview", () => {}, authoredReference);
+    }
+    const offline = streetReference === "saved" || streetArchive ? true
+      : streetReference === "overview" || !connected ? "overview" : "hybrid";
+    if (!streetReferenceActive({ enabled: true, online: true, background: customBackground })) {
+      onStreetStatus("Hide the custom background to show the reference.");
+      return;
+    }
+    return mountStreetLayer(mapRef.current, offline, onStreetStatus, referenceStyle, streetArchive);
+  }, [connected, streetReference, customBackground, onStreetStatus, referenceStyle, streetArchive, authoredReference]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -4141,18 +4194,43 @@ const OlMap = ({
     const usingStreetReference = streetReferenceActive({ enabled: streetReference, online, background: customBackground });
     const esri = customActive || usingStreetReference ? null : editorBasemapById(basemap);
     let base = null;
-    fitBackgroundsRef.current.tiles = esri && !online
-      ? { kind: "tiles", template: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3 }
+    const useOfflineRelief = !customActive && !usingStreetReference && (scenarioAtlas(basemap) || (!online && (esri || basemap === "osm" || basemap === "light")));
+    const fallback = { kind: "tiles", template: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3 };
+    fitBackgroundsRef.current.tiles = useOfflineRelief
+      ? fallback
       : esri
         ? { kind: "tiles", template: esriXyzUrl(esri.service), maxZoom: esri.maxZoom }
         : !customActive && (usingStreetReference || basemap === "osm")
           ? { kind: "tiles", template: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxZoom: 19 }
           : null;
-    if (esri && !online) {
-      base = new TileLayer({
-        source: new XYZ({ url: "/offline-relief/{z}/{y}/{x}.jpg", maxZoom: 3 }),
-        opacity: 0.72,
-      });
+    if (useOfflineRelief) {
+      const bundled = () => new XYZ({ url: fallback.template, maxZoom: fallback.maxZoom });
+      if (PRIVATE_DESKTOP_BUILD) {
+        const loadTile = editorReliefReader(getPmtilesArchive(editorReliefUrl()), basemap);
+        const maxZoom = EDITOR_RELIEF_MAX_ZOOM;
+        const detailed = new DataTileSource({
+          tileSize: 256, maxZoom, wrapX: true, interpolate: true,
+          attributions: EDITOR_RELIEF_CREDIT,
+          loader: async (z, x, y, options) => {
+            try {
+              return await loadTile(z, x, y, options);
+            } catch (error) {
+              // Switch the whole layer and tracing source together. A cancelled
+              // or superseded request must never replace a newer background.
+              if (!options.signal.aborted && mapRef.current === map &&
+                  baseLayerRef.current === base && base.getSource() === detailed) {
+                fitBackgroundsRef.current.tiles = fallback;
+                base.setSource(bundled());
+              }
+              throw error;
+            }
+          },
+        });
+        fitBackgroundsRef.current.tiles = { kind: "tiles", maxZoom, loadTile };
+        base = new TileLayer({ source: detailed, opacity: 0.72 });
+      } else {
+        base = new TileLayer({ source: bundled(), opacity: 0.72 });
+      }
     } else if (esri) {
       base = new TileLayer({
         source: new XYZ({ url: esriXyzUrl(esri.service), maxZoom: esri.maxZoom, crossOrigin: "anonymous" }),
@@ -4470,7 +4548,8 @@ const OlMap = ({
 
     return () => {
       if (canAdjust) map.un("pointermove", showCursor);
-      map.getTargetElement().style.cursor = "";
+      const targetEl = map.getTargetElement();
+      if (targetEl) targetEl.style.cursor = "";
       if (canAdjust) map.removeInteraction(interaction);
       map.removeLayer(frameLayer);
       refImageFrameSourceRef.current = null;

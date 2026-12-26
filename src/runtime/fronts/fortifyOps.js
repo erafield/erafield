@@ -24,7 +24,7 @@
 // crossed, another's land is not, not even a little way over a border. It
 // is FORTIFY_KM_LEAST long at least and FORTIFY_KM_MOST at most, and it joins
 // the world's lines (runtime/warGeography.js fortifications) BEING BUILT from
-// the game's date for the days its length, level, treasury and manpower take
+// the game's date for the days its length, level, budget and manpower take
 // (runtime/fortifyCost.js). Until then the engine leaves it out of the
 // fighting (walls.js standsOn). A scenario that has turned fortified lines off
 // (warSettings.js mechanics "walls") has none built either.

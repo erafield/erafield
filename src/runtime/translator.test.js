@@ -52,7 +52,7 @@ test("a queued order and the Game Master's preview are shown with data-no-transl
   const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
   const actions = read("../Game/GameUI/actions.jsx");
   assert.match(actions, /<div data-no-translate[^>]*>\s*\{normalized\.title\}/);
-  assert.match(actions, /<div data-no-translate[^>]*>\s*\{label\}/);
+  assert.match(actions, /<div data-no-translate className="oh-order-body"[^>]*>\s*\{PRIVATE_BUILD \? <OrderFormattedText text=\{label\} \/> : label\}/);
   const console = read("../Game/GameUI/cheats.jsx");
   assert.match(console, /<div data-no-translate[^>]*>\{event\.title\}<\/div>/);
   assert.match(console, /<div data-no-translate[^>]*>\{event\.description\}<\/div>/);

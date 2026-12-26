@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
+  <title>erafield staging · Account &amp; cloud saves</title>
+  <link rel="stylesheet" href="panel.css">
+  <script defer src="panel.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <p class="product"><strong>erafield</strong><span>Private staging</span></p>
+    <p class="connection" id="connection-state">Checking connection…</p>
+  </header>
+
+  <main>
+    <header class="intro">
+      <h1>Account &amp; cloud saves</h1>
+      <p>Use your staging account to move campaign saves between this desktop and your browser.</p>
+    </header>
+
+    <p id="feedback" class="feedback" role="status" aria-atomic="true">Checking the staging desktop…</p>
+
+    <section class="panel pairing" id="pairing" aria-labelledby="pairing-title">
+      <header class="panel-heading">
+        <h2 id="pairing-title">Link this desktop</h2>
+      </header>
+      <div class="pairing-steps">
+        <div class="pairing-step">
+          <h3>In your browser</h3>
+          <p>Open staging in your system browser. Enter the staging key if prompted, sign in with Google or Discord, then choose <strong>Link desktop</strong>.</p>
+          <button type="button" class="secondary" id="open" disabled>Open staging in browser <span aria-hidden="true">↗</span></button>
+        </div>
+        <form class="pairing-step" id="connect-form" autocomplete="off">
+          <h3>On this desktop</h3>
+          <p id="code-help">Copy the link code from your browser. The code works once and expires after 90 seconds.</p>
+          <label for="code">Link code</label>
+          <div class="code-row">
+            <input id="code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" aria-describedby="code-help" required disabled>
+            <button type="submit" class="primary" id="connect" disabled>Connect</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section id="workspace" hidden aria-labelledby="account-title">
+      <header class="account-bar">
+        <div class="account-summary">
+          <h2 id="account-title" tabindex="-1">Staging account</h2>
+          <p id="account-name"></p>
+        </div>
+        <div class="account-actions">
+          <button type="button" class="secondary" id="refresh">Refresh saves</button>
+          <button type="button" class="secondary" id="logout">Sign out</button>
+        </div>
+      </header>
+
+      <div class="save-panels">
+        <section class="panel" aria-labelledby="local-title">
+          <header class="panel-heading save-heading">
+            <h2 id="local-title">Local campaigns</h2>
+            <p>Back up a campaign to your staging account.</p>
+          </header>
+          <p class="empty" id="local-empty">No campaigns on this desktop.</p>
+          <ul class="save-list" id="local-list" hidden></ul>
+          <footer class="panel-footer">
+            <button type="button" class="secondary" id="seed">Create sample campaign</button>
+          </footer>
+        </section>
+        <section class="panel" aria-labelledby="cloud-title">
+          <header class="panel-heading save-heading">
+            <div class="save-title">
+              <h2 id="cloud-title">Cloud backups</h2>
+              <p class="usage" id="cloud-usage" hidden></p>
+            </div>
+            <p>Restore any available revision as a local copy.</p>
+          </header>
+          <p class="empty" id="cloud-empty">No backups in this staging account.</p>
+          <ul class="save-list" id="cloud-list" hidden></ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="panel closed-panel" id="closed" hidden aria-labelledby="closed-title">
+      <h2 id="closed-title" tabindex="-1">Restart the staging desktop</h2>
+      <p>This staging session is closed. Quit and reopen the staging desktop to continue.</p>
+    </section>
+  </main>
+</body>
+</html>

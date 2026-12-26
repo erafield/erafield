@@ -59,7 +59,10 @@ export const presenceFor = ({ activeGame, playerName = "", scenarioName = "", ga
   };
 };
 
+import { PRIVATE_BUILD } from "./privateBuild.js";
+
 const onLocalServer = () => {
+  if (PRIVATE_BUILD) return false;
   try {
     return !import.meta.env.VITE_OH_WEB;
   } catch {

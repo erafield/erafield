@@ -1,4 +1,5 @@
 /*! Open Historia — portions (loading-screen cycling + creator credit) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { GAME_LOADING_LOGO_URL } from "./erafieldVersion.js";
 import React, { useEffect, useState } from "react";
 // Cinzel + EB Garamond from the bundle rather than Google Fonts: no request to
 // Google on every start, and the right faces with no network.
@@ -103,7 +104,7 @@ const StartupScreen = ({
         height: ${APP_HEIGHT};
         overflow: hidden;
         background: #050403;
-        font-family: 'EB Garamond', Georgia, serif;
+        font-family: var(--ef-font-editorial, 'Crimson Text', serif);
       }
 
       /* Cross-fading artwork layers (one per loaded image) */
@@ -196,11 +197,11 @@ const StartupScreen = ({
       .ss-title-block {}
 
       .ss-game-name {
-        font-family: 'Cinzel', serif;
+        font-family: var(--ef-font-ui, 'Segoe UI', sans-serif);
         font-size: clamp(0.55rem, 1vw, 0.65rem);
         font-weight: 500;
-        letter-spacing: 0.32em;
-        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        text-transform: none;
         color: rgba(200,158,50,0.6);
         margin-bottom: 0.2rem;
       }
@@ -387,9 +388,9 @@ const StartupScreen = ({
       {/* Title row */}
       <div className="ss-top-row">
       <div className="ss-identity">
-      <img className="ss-logo" src="/logo.png" alt="Open Historia" />
+      <img className="ss-logo" src={GAME_LOADING_LOGO_URL} alt="erafield" />
       <div className="ss-title-block">
-      <div className="ss-game-name">Open Historia</div>
+      <div className="ss-game-name ef-wordmark">erafield</div>
       <div className="ss-title">
       {title}
       </div>

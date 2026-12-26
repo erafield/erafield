@@ -292,7 +292,7 @@ test("the battlefield layer uses the pair, and clears to grey only where the map
   assert.ok(layers.includes("pictures: () => picturesRef.current,"));
   // As strongly as the fills: the political map's ramp, or the diplomatic map's stronger one.
   assert.ok(layers.includes("strength: groundStrength,"));
-  assert.ok(layers.includes("groundStrengthRef.current = diplomaticView ? diplomaticFillOpacityAtZoom : politicalFillOpacityAtZoom;"));
+  assert.match(layers, /groundStrengthRef\.current = diplomaticView \? diplomaticFillOpacityAtZoom\s+: atlasOpacity != null \? \(\) => atlasOpacity : politicalFillOpacityAtZoom;/);
   // The map's layers are sorted only when one of the two has just been added, never on every change
   // of style: sorting them each time moved every layer and sent whatever had just been added (a
   // border, a troop layer) under the territory. "All the country borders and troops keep
@@ -302,7 +302,7 @@ test("the battlefield layer uses the pair, and clears to grey only where the map
   // So the map's own two picture layers are drawn only where neither the ground's own layer
   // (frontGroundLayer.js) can draw nor the map be copied.
   assert.match(layers, /"raster-opacity": seenThrough \|\| !groundFailed \? 0 : PAINT_CLEAR_OPACITY,/);
-  assert.match(layers, /"raster-opacity": seenThrough \|\| !groundFailed \? 0 : PAINT_OPACITY,/);
+  assert.match(layers, /"raster-opacity": seenThrough \|\| !groundFailed \? 0 : atlasOpacity \?\? PAINT_OPACITY,/);
   // The pair is the fallback: there only once the ground's own layer has said it cannot draw.
   assert.ok(layers.includes("const painted = anyPainted && groundFailed;"));
   // And hidden, so the map does no work for them: a clear layer kept its picture's source busy every

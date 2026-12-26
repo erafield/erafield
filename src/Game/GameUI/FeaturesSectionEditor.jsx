@@ -285,6 +285,7 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
                         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
                           <input
                             type="number"
+                            aria-label={setting.label}
                             min={setting.min}
                             max={setting.max}
                             step={setting.step}

@@ -3,7 +3,7 @@
 // web-mode store that replaces the local Express server's file stores. Only ever
 // bundled into the web build (dynamically imported behind import.meta.env.VITE_OH_WEB).
 
-const DB_NAME = "open-historia-web";
+const DB_NAME = import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB ? "erafield-web" : "open-historia-web";
 const DB_VERSION = 5;
 
 // Object stores mirror the server's on-disk stores (see server/libraryStore.js,
@@ -55,8 +55,17 @@ let dbPromise = null;
 const openDB = () => {
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+  let request;
+  try { request = indexedDB.open(DB_NAME, DB_VERSION); }
+  catch (error) { return Promise.reject(error); }
+  let abandoned = false;
+  const pending = new Promise((resolve, reject) => {
+    const abandon = (error) => {
+      if (abandoned) return;
+      abandoned = true;
+      if (dbPromise === pending) dbPromise = null;
+      reject(error);
+    };
     request.onupgradeneeded = () => {
       const db = request.result;
       for (const name of Object.values(STORES)) {
@@ -67,21 +76,25 @@ const openDB = () => {
     };
     request.onsuccess = () => {
       const db = request.result;
+      // A blocked request cannot be cancelled by rejecting its promise.
+      // Close a late connection instead of keeping an orphaned DB handle.
+      if (abandoned || dbPromise !== pending) { db.close(); return; }
       // Another tab opening a NEWER version fires this on our (older) connection.
       // Close it so that tab's upgrade can proceed — otherwise its open() sits in
       // onblocked below and rejects, and the player sees a dead second tab until
       // they close this one. Drop the memoized promise so our next call reopens.
       db.onversionchange = () => {
         db.close();
-        dbPromise = null;
+        if (dbPromise === pending) dbPromise = null;
       };
       resolve(db);
     };
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("IndexedDB upgrade blocked by another tab"));
+    request.onerror = () => abandon(request.error);
+    request.onblocked = () => abandon(new Error("IndexedDB upgrade blocked by another tab"));
   });
 
-  return dbPromise;
+  dbPromise = pending;
+  return pending;
 };
 
 const promisifyRequest = (request) =>

@@ -111,3 +111,28 @@ test("a file from this machine's own server is neither read from the cache nor w
   // Those two and writeRuntimeJson, whose payloads are computed here and kept.
   assert.equal((source.match(/persistResponse\(/g) ?? []).length, 3, "a new writer to the cache has to decide this too");
 });
+
+test("a same-length change to the live scenario cities invalidates a destructive review",async()=>{
+  const {JSON_URLS,readJson}=await import("./assets.js");
+  const prior=JSON_URLS.citiesGeojson,cache=globalThis.caches,fetcher=globalThis.fetch;
+  const url="https://synthetic.invalid/api/runtime/json/citiesGeojson?token=qa";
+  JSON_URLS.citiesGeojson=url;
+  const body=n=>JSON.stringify({type:"FeatureCollection",features:[{id:n}]});
+  const headers={"Content-Length":String(body(1).length)};
+  let id=1;
+  globalThis.caches={open:async()=>({match:async()=>new Response(body(1),{headers}),put:async()=>{}})};
+  globalThis.fetch=async (u,o)=>{
+    assert.equal(u,url);
+    return new Response(o.method==="HEAD"?null:body(id),{headers});
+  };
+  try{
+    const before=await readJson(url,{force:true});
+    id=2;
+    const fresh=await readJson(url,{force:true});
+    assert.equal(before.features[0].id,1);
+    assert.equal(fresh.features[0].id,2);
+  }finally{
+    JSON_URLS.citiesGeojson=prior;globalThis.fetch=fetcher;
+    if(cache===undefined)delete globalThis.caches;else globalThis.caches=cache;
+  }
+});

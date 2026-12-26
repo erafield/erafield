@@ -1,6 +1,7 @@
 // Run: node --test server/serverImports.test.js
 //
-// The desktop app packages dist/ (the built client) and server/ — never src/
+// The desktop app packages dist/ (the built client) and server/, plus one explicit
+// main-process account-controller leaf from src/
 // (package.json "build.files"). A server-side import of ../src/… loads in
 // development, where the whole tree is on disk, and fails in the installed
 // app: "Cannot find module …/app.asar/src/runtime/coarseGeometry.js imported
@@ -29,12 +30,17 @@ const importsOf = (file) => {
   return out;
 };
 
-test("the desktop package ships server/ but not src/", () => {
+test("the desktop package ships server/ and only the explicitly admitted account-controller modules", () => {
   assert.ok(packaged.includes("server/**"), "server/** is packaged");
-  assert.ok(!packaged.some((entry) => /^src\b/.test(entry)), "src/ is not packaged — the client ships built, in dist/");
+  const accountLeaf = "src/runtime/erafieldAccountController.js";
+  const projection = "src/runtime/erafieldAccountSecurityProjection.js";
+  assert.deepEqual(packaged.filter((entry) => /^src\b/.test(entry)), [accountLeaf, projection], "only the reviewed account modules may ship outside dist/");
+  assert.ok(importsOf(path.join(root,"electron/erafieldAccountStatusBridge.mjs")).includes("../"+accountLeaf), "the explicit leaf is required by the trusted main-process bridge");
+  assert.deepEqual(importsOf(path.join(root,accountLeaf)), ["./erafieldAccountSecurityProjection.js"]);
+  assert.deepEqual(importsOf(path.join(root,projection)), [], "the security projection must remain a leaf");
 });
 
-test("no server module imports from src/, which the installed app does not carry", () => {
+test("no server module imports from src/, even the explicitly packaged main-process leaf", () => {
   const offenders = [];
   for (const file of serverModules) {
     for (const specifier of importsOf(file)) {

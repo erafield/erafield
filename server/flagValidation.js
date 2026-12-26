@@ -26,3 +26,20 @@ export const validateFlagDataUrl = (dataUrl) => {
     throw new Error(`That flag is too large (${Math.round(bytes / 1024)} KB; the limit is ${MAX_FLAG_BYTES / 1024} KB).`);
   }
 };
+
+export const flagDisplayName = (value) => {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 80 ||
+      /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value)) {
+    throw new Error("Choose a flag name of 1 to 80 characters.");
+  }
+  return value.trim();
+};
+
+// A name-only edit in the studio can be an intentional variant. Ordinary
+// imports keep their existing content-based deduplication behaviour.
+export function matchingFlag(flags, contentHash, design, copyName) {
+  const layers = design && JSON.stringify(design);
+  return flags.find(f => f.contentHash === contentHash &&
+    (copyName == null || f.name === copyName) &&
+    (!design || JSON.stringify(f.design) === layers));
+}

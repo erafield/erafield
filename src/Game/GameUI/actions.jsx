@@ -1,8 +1,13 @@
+import { ATLAS_WORKSPACE_LEFT, ATLAS_WORKSPACE_BOTTOM, ATLAS_WORKSPACE_WIDTH, ATLAS_WORKSPACE_MAX_HEIGHT } from "./hudDock.js";
 /*! Open Historia — portions (panel sizing on small screens) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
 import { APP_HEIGHT, APP_HEIGHT_VAR, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import "./governmentPortfolio.css";
+import "./erafieldPortfolio.css";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import AtlasIcon from "./AtlasIcon.jsx";
+import { formatOrderSelection, meaningfulOrder, orderEmphasisRuns, readOrdersMode, writeOrdersMode } from "./portfolioPresentation.js";
 import dayjs from "dayjs";
 import advancedFormat from "dayjs/plugin/advancedFormat";
 import { logDebugEvent } from "../../runtime/debugLog.js";
@@ -24,17 +29,14 @@ import { refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStor
 import { inSharedGame, requestFromHost, sharedRoundPhase, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { orderRequestFor, rewordRequestFor } from "../../multiplayer/client/sharedOrders.js";
 import { ORDER_MAX_CHARS, ORDER_TITLE_MAX } from "../../multiplayer/game/messages.js";
-import { ORDER_GONE_NOTE, hasOwnTitle, orderEditBlock, queueOrderIn, removeOrderFrom, rewordOrderIn } from "../../runtime/actionEdit.js";
+import { ORDER_GONE_NOTE, hasOwnTitle, orderEditBlock, queueOrderIn, removeOrderFrom, rewordOrderIn, titleFromWords } from "../../runtime/actionEdit.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { playerActionsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { uiString } from "../../runtime/translator.js";
-import { APPROVE_FISCAL_DRAFT } from "../../runtime/fiscalAction.js";
-import { queueManualFiscalAction } from "../../runtime/manualFiscalActionApproval.js";
-import { formatEconomicDisplayMinor } from "../../runtime/economicDisplayCurrency.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
-import { refusedOrdersKey } from "./overdueOrders.js";
+import { refusedOrdersKey, latestSkipIdsKey, incompleteOrderEventsKey } from "./overdueOrders.js";
 import { filedFateLabel } from "../../runtime/filedEvents.js";
 import { ProjectsBoard, ProjectsTabIcon } from "./projects.jsx";
 import { isKnownToPlayer, isProjectOpen } from "../../runtime/projects.js";
@@ -188,14 +190,14 @@ const ORDER_NOT_REMOVED = "The order could not be removed, so the next time skip
 const ORDER_NOT_CHANGED = "The order could not be changed, so the next time skip would carry out its old words. Try again.";
 const ORDER_GONE = ORDER_GONE_NOTE;
 
-const createManualAction = (input) =>
+const createManualAction = (input, title = "") =>
 normalizeActionEntry({
     kind: "action",
     rawInput: input,
     source: "manual",
     status: "planned",
     text: input,
-    title: input,
+    title: PRIVATE_BUILD ? title.trim() || titleFromWords(input) : input,
 });
 
 const normalizeSuggestionAction = (action) =>
@@ -224,6 +226,26 @@ const editDraftOf = (action) => ({
     text: action.text || "",
     chatStarter: action.kind === "chat" ? action.chatStarter || "" : "",
 });
+
+// Only safe text spans: no HTML, links, images or automatic external requests.
+const OrderFormattedText = ({ text }) => orderEmphasisRuns(text).map((run,index) =>
+    run.kind==="bold" ? <strong key={index}>{run.text}</strong> : run.kind==="italic" ? <em key={index}>{run.text}</em> : <React.Fragment key={index}>{run.text}</React.Fragment>);
+
+const OrderFormattingTools = ({ value, fieldRef, onChange, disabled, maxLength }) => {
+    const apply = kind => {
+        const field=fieldRef.current;
+        const next=formatOrderSelection(value,field?.selectionStart,field?.selectionEnd,kind);
+        if (maxLength && next.value.length>maxLength) return;
+        onChange(next.value);
+        requestAnimationFrame(()=>{if(fieldRef.current===field && field && !field.disabled){field.focus();field.setSelectionRange(next.start,next.end);}});
+    };
+    return <div className="ef-order-tools">
+        <button type="button" className="ef-activity-insert" disabled={disabled || Boolean(maxLength && formatOrderSelection(value,0,0,"activity").value.length>maxLength)} onClick={()=>apply("activity")}>Add activity</button>
+        <button type="button" className="ef-activity-insert" disabled={disabled || Boolean(maxLength && value.length+4>maxLength)} onClick={()=>apply("bold")} aria-label="Bold selection"><strong>B</strong></button>
+        <button type="button" className="ef-activity-insert" disabled={disabled || Boolean(maxLength && value.length+2>maxLength)} onClick={()=>apply("italic")} aria-label="Italic selection"><em>I</em></button>
+        <span className="ef-caption">Activities are part of this order.</span>
+    </div>;
+};
 
 const EDIT_FIELD_STYLE = {
     background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.2))",
@@ -269,7 +291,7 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
         field.setSelectionRange?.(end, end);
     }, []);
 
-    const filled = draft.text.trim() && (!hasTitle || draft.title.trim()) && (!hasOpening || draft.chatStarter.trim());
+    const filled = draft.text.trim() && (!PRIVATE_BUILD || meaningfulOrder(draft.text)) && (PRIVATE_BUILD || !hasTitle || draft.title.trim()) && (!hasOpening || draft.chatStarter.trim());
     const changed = ["title", "text", "chatStarter"].some((key) => draft[key].trim() !== original[key].trim());
     const canSave = Boolean(filled) && !saving && !blocked;
 
@@ -285,7 +307,7 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
         try {
             refusal = await onSave({
                 text: draft.text.trim(),
-                ...(hasTitle ? { title: draft.title.trim() } : {}),
+                ...(PRIVATE_BUILD ? (draft.title.trim() || hasTitle ? { title: draft.title.trim() || titleFromWords(draft.text) } : {}) : hasTitle ? { title: draft.title.trim() } : {}),
                 ...(hasOpening ? { chatStarter: draft.chatStarter.trim() } : {}),
             });
         } catch (saveError) {
@@ -309,7 +331,7 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
         if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
-            cancel();
+            if (!PRIVATE_BUILD || !saving) cancel();
             return;
         }
         if (isComposerSendKey(event, { touch: multiline && isTouch })) {
@@ -322,7 +344,7 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
         const Tag = multiline ? "textarea" : "input";
         return (
             <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-            {(hasTitle || hasOpening) && <span style={EDIT_LABEL_STYLE}>{label}</span>}
+            {(PRIVATE_BUILD || hasTitle || hasOpening) && <span style={EDIT_LABEL_STYLE}>{label}</span>}
             <Tag
             ref={ref}
             className={multiline ? "actions-composer" : undefined}
@@ -355,11 +377,12 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
             padding: "0.6rem 0.75rem",
         }}
         >
-        {hasTitle && field("title", "Title", { multiline: false, maxLength: sharedGame ? ORDER_TITLE_MAX : undefined })}
+        {(PRIVATE_BUILD || hasTitle) && field("title", PRIVATE_BUILD ? "Optional title" : "Title", { multiline: false, maxLength: sharedGame ? ORDER_TITLE_MAX : undefined })}
+        {PRIVATE_BUILD && <OrderFormattingTools value={draft.text} fieldRef={textRef} disabled={saving || Boolean(blocked)} maxLength={sharedGame ? ORDER_MAX_CHARS : undefined} onChange={value=>setDraft(current=>({...current,text:value}))} />}
         {field("text", "Order", { ref: textRef, maxLength: sharedGame ? ORDER_MAX_CHARS : undefined })}
         {hasOpening && field("chatStarter", "Opening line", { rows: 2, maxLength: sharedGame ? ORDER_MAX_CHARS : undefined })}
         <div style={{ alignItems: "center", display: "flex", gap: "0.4rem", justifyContent: "flex-end" }}>
-        <button type="button" className="oh-tap-row" onClick={cancel} style={goalButtonStyle(true)}>
+        <button type="button" className="oh-tap-row" disabled={PRIVATE_BUILD && saving} onClick={cancel} style={goalButtonStyle(!PRIVATE_BUILD || !saving)}>
         Cancel
         </button>
         <button type="button" className="oh-tap-row" disabled={!canSave} onClick={() => void save()} style={goalButtonStyle(canSave, "primary")}>
@@ -382,15 +405,21 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
 // place (`onEdit(fields)`, which answers "" or why it was not kept).
 // `refusal`: { fate, note } when the last time skip wrote an event for this
 // order and the engine kept it off the timeline (overdueOrders.js).
-const fiscalTermsLabel=(intent,currency)=>{
-    const negative=BigInt(intent.maxDeltaMinor)<0n;
-    const label=intent.metric==="cashDeltaMinor"?uiString(negative?"One-off expenditure":"One-off income"):uiString(intent.metric==="revenueMinor"?"Government revenue":"Ordinary expenditure");
-    const amount=formatEconomicDisplayMinor(intent.maxDeltaMinor.replace(/^-/,""),currency);
-    return `${label} · ${uiString("Maximum")}: ${intent.metric==="cashDeltaMinor"?"":negative?"−":"+"}${amount}${intent.metric==="cashDeltaMinor"?"":" · "+uiString("Monthly")}`;
-};
-const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "", sharedGame = false, locked = false, refusal = null }) => {
+export const OverdueNotice = ({refusal, politicalEvent}) => (
+    <div role="status" style={{borderTop:"1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",paddingTop:"0.5rem",color:"rgba(253,186,116,0.95)",fontSize:"0.73rem",lineHeight:"1.45"}}>
+        {(politicalEvent != null || refusal) && <strong>{uiString("Overdue order")}</strong>}
+        {politicalEvent != null ? <>
+            {politicalEvent && <div data-no-translate="">{politicalEvent}</div>}
+            <div>{uiString("A political change in this event could not be applied. Check the event before repeating the order.")}</div>
+        </> : refusal ? <div>{uiString("The game left this event off the timeline. Your order is still queued.")}</div>
+          : <div>{uiString("Overdue: the last time skip gave this order no outcome. The next one answers it first.")}</div>}
+        {refusal?.note && <div>{`${filedFateLabel(refusal.fate)}: ${refusal.note}`}</div>}
+    </div>
+);
+
+const ActionItem = ({ action, inspector = false, displayCurrency, onDelete, onEdit, onEditState, editingElsewhere = false, editBlock = "", sharedGame = false, locked = false, refusal = null, politicalEvent = null }) => {
     const [editing, setEditing] = React.useState(false);
-    const [expanded, setExpanded] = React.useState(false);
+    const [expanded, setExpanded] = React.useState(inspector);
     const normalized = normalizeActionEntry(action);
     if (!normalized) return null;
 
@@ -401,7 +430,7 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
             blocked={editBlock}
             sharedGame={sharedGame}
             onSave={onEdit}
-            onCancel={() => setEditing(false)}
+            onCancel={() => {setEditing(false);onEditState?.(false);}}
             />
         );
     }
@@ -436,8 +465,8 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
             </span>
             <button
             type="button" className="oh-tap" data-action-edit="true"
-            onClick={() => { if (!editBlock) setEditing(true); }}
-            disabled={Boolean(editBlock)}
+            onClick={() => { if (!editBlock && !editingElsewhere) {setEditing(true);onEditState?.(true);} }}
+            disabled={Boolean(editBlock) || editingElsewhere}
             title={editBlock || "Edit action"} aria-label="Edit action"
             style={{ ...controlStyle, color: editBlock ? "rgba(255,255,255,0.3)" : "var(--oh-ui-accent, #2bc1f3)", cursor: editBlock ? "not-allowed" : "pointer" }}
             >
@@ -451,14 +480,13 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
             {"✕"}
             </button>
         </div>
-        {normalized.fiscalIntent&&<span style={{fontSize:"0.72rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.65))"}}>{fiscalTermsLabel(normalized.fiscalIntent,displayCurrency)}</span>}
         {showTitle && (
             <div data-no-translate style={{ fontSize: "0.92rem", fontWeight: 750, lineHeight: 1.4, overflowWrap: "anywhere" }}>
             {normalized.title}
             </div>
         )}
         <div data-no-translate className="oh-order-body" data-expanded={expanded}>
-            {label}
+            {PRIVATE_BUILD ? <OrderFormattedText text={label} /> : label}
         </div>
         <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}>
@@ -466,12 +494,7 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
         </button>
         {/* Carried over unanswered: keep the refusal and priority visible even
             when the full text is collapsed. */}
-        {normalized.overdue && (
-            <div role="status" style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", paddingTop: "0.5rem", color: "rgba(253,186,116,0.95)", fontSize: "0.73rem", lineHeight: "1.45" }}>
-            <div>Overdue: the last time skip gave this order no outcome. The next one answers it first.</div>
-            {refusal?.note && <div>{`${filedFateLabel(refusal.fate)}: ${refusal.note}`}</div>}
-            </div>
-        )}
+        {normalized.overdue && <OverdueNotice refusal={refusal} politicalEvent={politicalEvent} />}
         </article>
     );
 };
@@ -1031,7 +1054,11 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     }, [tab]);
     const [actions, setActions] = React.useState([]);
     const [inputValue, setInputValue] = React.useState("");
-    const [fiscalDraft,setFiscalDraft]=React.useState(null);
+    const [titleValue, setTitleValue] = React.useState("");
+    const [ordersMode, setOrdersMode] = React.useState(() => readOrdersMode(browserStorage()));
+    const [selectedOrderId,setSelectedOrderId]=React.useState(null);
+    const [editingOrderId,setEditingOrderId]=React.useState(null);
+    const chooseOrdersMode = mode => { if(editingOrder)return;setOrdersMode(mode); writeOrdersMode(browserStorage(), mode); };
     const game = useRuntimeState("game", selectGameHeader);
     const actorAliases = useRuntimeState("world", world=>world?.polityOverrides ?? {});
     const campaignId=getLibraryState()?.activeGameId;
@@ -1171,6 +1198,10 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     // A card's order already in the queue shows as queued, restored cards too.
     const queuedSuggestionIds = React.useMemo(() => queuedActionIds(actions), [actions]);
     // Why the last skip's event for an overdue order was refused, by its id.
+    const skipIds = useRuntimeState("world", latestSkipIdsKey);
+    const latestIds = React.useMemo(() => JSON.parse(skipIds || "[]"), [skipIds]);
+    const incompleteKey = useRuntimeState("events", events => incompleteOrderEventsKey(events, latestIds), skipIds);
+    const incompleteEvents = React.useMemo(() => JSON.parse(incompleteKey || "{}"), [incompleteKey]);
     const refusedKey = useRuntimeState("world", refusedOrdersKey);
     const refusedOrders = React.useMemo(() => JSON.parse(refusedKey || "{}"), [refusedKey]);
 
@@ -1185,28 +1216,22 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                                            [actions],
     );
 
+    const selectedOrder=PRIVATE_BUILD && ordersMode==="workspace" ? submittedActions.find(row=>row.normalized.id===selectedOrderId) : null;
+    const editingOrder=PRIVATE_BUILD && submittedActions.some(row=>row.normalized.id===editingOrderId);
     const handleSubmit = async () => {
         const trimmed = inputValue.trim();
-        if (!trimmed || isSubmitting || isImproving) {
+        if (!trimmed || isSubmitting || isImproving || (PRIVATE_BUILD && !meaningfulOrder(trimmed))) {
             return;
         }
         dispatchLayout({ type: "open", section: "submitted", showSuggested });
 
-        const nextAction = createManualAction(trimmed);
+        const nextAction = createManualAction(trimmed, titleValue);
         if (!nextAction) {
             return;
         }
 
         setIsSubmitting(true);
         try {
-            if(fiscalDraft){
-                try{
-                    const saved=await queueManualFiscalAction({action:nextAction,draft:fiscalDraft,game,campaignId,approval:APPROVE_FISCAL_DRAFT});
-                    if(!saved)throw Error(ORDER_NOT_SAVED);
-                    setActions(saved);setSaveError("");setInputValue("");setFiscalDraft(null);setImproveFailure(null);
-                }catch(error){setSaveError(error?.message||ORDER_NOT_SAVED);}
-                return;
-            }
             // In a shared game an order is the host's to queue; its answer comes
             // back in the next view.
             if (inSharedGame()) {
@@ -1219,6 +1244,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                 setSaveError("");
                 logDebugEvent("action", `Order sent to the host: ${nextAction.title || nextAction.text || "(untitled)"}`);
                 setInputValue("");
+                setTitleValue("");
                 return;
             }
             // Not saved: the order stays in the box to try again.
@@ -1232,6 +1258,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                 queued: actions.length + 1,
             });
             setInputValue("");
+            setTitleValue("");
             setImproveFailure(null);
         } finally {
             setIsSubmitting(false);
@@ -1258,7 +1285,6 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             }
             const improvedText = refined?.action?.text || buildActionDisplayText(refined?.action) || trimmed;
             setInputValue(improvedText);
-            setFiscalDraft(refined.fiscalDraft??null);
             inputRef.current?.focus();
         } catch (error) {
             // Stopping on purpose is not a failure, and it must leave the text the
@@ -1277,6 +1303,10 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         improveAbortRef.current?.abort(new DOMException("Improve cancelled.", "AbortError"));
     };
 
+    React.useEffect(() => () => {
+        improveAbortRef.current?.abort(new DOMException("Improve cancelled.", "AbortError"));
+    }, []);
+
     const handleDelete = async (index) => {
         let removed = actions[index];
         if (inSharedGame()) {
@@ -1284,7 +1314,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             setSaveError(answer.ok ? "" : answer.error || ORDER_NOT_REMOVED);
             return;
         }
-        if ((movesUnit(removed)||removed?.fiscalIntent) && isSimulationBusy()) return;
+        if ((movesUnit(removed)) && isSimulationBusy()) return;
         if (movesUnit(removed)) {
             let saved;
             try { saved=await withdrawUnitOrder(removed.id,writeOptions()); }
@@ -1300,7 +1330,6 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         const done = await persistChange((stored) => {
             const taken = removeOrderFrom(stored, removed?.id);
             if (movesUnit(taken.removed)) return {next:null,outcome:ORDER_NOT_REMOVED};
-            if (taken.removed?.fiscalIntent && isSimulationBusy()) return {next:null,outcome:TURN_RUNNING_NOTE};
             return taken;
         }, ORDER_NOT_REMOVED);
         if (!done) return;
@@ -1394,12 +1423,23 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     };
 
     const handleKeyDown = (event) => {
+        if (PRIVATE_BUILD && ordersMode==="workspace") {
+            if (event.key==="Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent?.isComposing) {event.preventDefault();handleSubmit();}
+            return;
+        }
         if (isComposerSendKey(event, { touch: isTouch })) {
             event.preventDefault();
             handleSubmit();
         }
     };
 
+    const renderOrder=({normalized,originalIndex},inspector=false)=><ActionItem key={normalized.id || originalIndex}
+        action={normalized} inspector={inspector} displayCurrency={game.economicDisplayCurrency} refusal={refusedOrders[normalized.id] ?? null}
+        politicalEvent={Object.hasOwn(incompleteEvents,normalized.id) ? incompleteEvents[normalized.id] : null}
+        locked={turnRunning && (movesUnit(normalized))} editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
+        sharedGame={sharedGame} onEdit={(fields)=>handleEdit(normalized.id,fields)} onDelete={()=>handleDelete(originalIndex)}
+        editingElsewhere={Boolean(editingOrder && editingOrderId!==normalized.id)}
+        onEditState={PRIVATE_BUILD ? active=>setEditingOrderId(active?normalized.id:null) : undefined} />;
     // One name whatever it is doing: the spinner beside it says it is working.
     const suggestionButtonLabel = "AI Suggestions";
 
@@ -1407,6 +1447,9 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         <div
         ref={panelRef}
         className="oh-government-portfolio"
+        data-erafield-portfolio={PRIVATE_BUILD ? "" : undefined}
+        data-ef-left-panel={PRIVATE_BUILD?"portfolio":undefined} data-ef-panel-glass={PRIVATE_BUILD?"alpha":undefined}
+        inert={!isOpen || undefined}
         style={{
             backdropFilter: "blur(8px)",
             backgroundColor: "var(--oh-ui-bg, rgba(24, 24, 27, 0.95))",
@@ -1435,8 +1478,9 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             pointerEvents: isOpen ? "auto" : "none",
             position: "fixed",
             transition: "bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease",
-            width: "min(35rem, calc(100vw - 1rem))",
+            width: PRIVATE_BUILD && (tab === "projects" || ordersMode === "workspace") ? "min(68rem, calc(100vw - 1rem - var(--oh-right-drawer-safe-offset, 0px)))" : "min(35rem, calc(100vw - 1rem))",
             zIndex: 9998,
+            ...(PRIVATE_BUILD ? {left:ATLAS_WORKSPACE_LEFT,bottom:isOpen?ATLAS_WORKSPACE_BOTTOM:"-30rem",maxWidth:ATLAS_WORKSPACE_WIDTH,maxHeight:ATLAS_WORKSPACE_MAX_HEIGHT,minHeight:0,borderRadius:"var(--ef-radius-shell)"} : {}),
         }}
         >
         <PanelResizeHandle panelRef={panelRef} height={panelHeight} onCommit={commitPanelHeight} touch={isTouch} shown={isOpen} />
@@ -1464,7 +1508,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                 style={{ alignItems: "center", background: active ? "var(--oh-ui-active, var(--oh-grey-selected))" : "rgba(255,255,255,.025)", border: "1px solid " + (active ? "var(--oh-ui-accent, var(--oh-grey-border-strong))" : "rgba(255,255,255,.07)"), borderRadius: "8px", color: active ? "white" : "rgba(255,255,255,0.48)", cursor: "pointer", display: "flex", flex: "0 0 auto", fontFamily: "sans-serif", fontSize: ".8rem", fontWeight: 750, gap: ".38rem", padding: isTouch ? ".3rem .62rem" : ".36rem .74rem", whiteSpace: "nowrap" }}
                 >
                 <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}>{key === "projects" ? <ProjectsTabIcon /> : <OrdersTabIcon />}</span>
-                <span>{label}</span>
+                <span>{PRIVATE_BUILD ? key === "projects" ? "Directorate" : "Orders Register" : label}</span>
                 {key === "projects" && projectCount > 0 && (
                     <span data-no-translate style={{ alignItems: "center", background: active ? "rgba(255,255,255,.14)" : "rgba(255,255,255,.08)", borderRadius: 999, color: active ? "#fff" : "rgba(255,255,255,0.6)", display: "inline-flex", fontSize: ".57rem", fontWeight: 800, height: "1.05rem", justifyContent: "center", minWidth: "1.05rem", padding: "0 .25rem" }}>{projectCount}</span>
                 )}
@@ -1504,15 +1548,17 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         {/* The Projects & Operations board, under the same header (projects.jsx). */}
         {boardOpened && (
             <div style={{ display: tab === "projects" ? "flex" : "none", flex: 1, flexDirection: "column", minHeight: 0 }}>
-            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} financeRequest={requestedTab?.finance===true?requestedTab:null} />
+            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} />
             </div>
         )}
 
-        {tab === "actions" && (
-        <>
+        {(tab === "actions" || PRIVATE_BUILD) && (
+        <div className={PRIVATE_BUILD ? "ef-orders-tab" : undefined} hidden={PRIVATE_BUILD && tab!=="actions"} inert={PRIVATE_BUILD && tab!=="actions" ? true : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
+        {PRIVATE_BUILD && <div className="ef-portfolio-toolbar"><strong>The Orders Register</strong><div className="ef-portfolio-controls"><button type="button" aria-pressed={ordersMode==="simple"} disabled={editingOrder} onClick={()=>chooseOrdersMode("simple")}>Simple</button><button type="button" aria-pressed={ordersMode==="workspace"} disabled={editingOrder} onClick={()=>chooseOrdersMode("workspace")}>Workspace</button></div>{editingOrder && <span className="ef-caption">Save or cancel the edit before switching views.</span>}</div>}
+        <div className={PRIVATE_BUILD ? "ef-orders-workspace" : undefined} data-mode={PRIVATE_BUILD ? ordersMode : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
         <div className="oh-government-scroll" style={{ display: "flex", flexDirection: "column", gap: "0.875rem", padding: "0.875rem clamp(0.7rem, 2vw, 1.25rem)", flex: 1, minHeight: 0, overflowY: "auto" }}>
 
-        <StandingGoal country={game.country} round={game.round} gameDate={game.gameDate} isOpen={isOpen} open={layout.goalOpen} onToggle={() => dispatchLayout({ type: "goal" })} />
+        <StandingGoal country={game.country} round={game.round} gameDate={game.gameDate} isOpen={isOpen && tab==="actions"} open={layout.goalOpen} onToggle={() => dispatchLayout({ type: "goal" })} />
 
         {/* Brainstorm and AI Suggestions side by side, to leave the room to the
             submitted actions (the owner, 2026-10-14). */}
@@ -1643,26 +1689,17 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                     Your Submitted Actions
                     </p>
                 )}
-                {submittedOpen && (
-                    <div style={listStyle}>
+                {(submittedOpen || PRIVATE_BUILD) && (
+                    <div hidden={PRIVATE_BUILD && !submittedOpen} inert={PRIVATE_BUILD && !submittedOpen ? true : undefined} style={PRIVATE_BUILD && !submittedOpen ? {display:"none"} : listStyle}>
                     {submittedActions.length === 0 && (
                         <p style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.8rem", fontStyle: "italic", margin: 0 }}>
                         No actions submitted yet.
                         </p>
                     )}
-                    {submittedActions.map(({ normalized, originalIndex }) => (
-                        <ActionItem
-                        key={normalized.id || originalIndex}
-                        action={normalized}
-                        displayCurrency={game.economicDisplayCurrency}
-                        refusal={refusedOrders[normalized.id] ?? null}
-                        locked={turnRunning && movesUnit(normalized)}
-                        editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
-                        sharedGame={sharedGame}
-                        onEdit={(fields) => handleEdit(normalized.id, fields)}
-                        onDelete={() => handleDelete(originalIndex)}
-                        />
-                    ))}
+                    {PRIVATE_BUILD && ordersMode==="workspace" ? submittedActions.map(({normalized,originalIndex})=><button type="button" key={normalized.id || originalIndex} className="ef-order-row" aria-current={selectedOrderId===normalized.id?"true":undefined} disabled={editingOrder && editingOrderId!==normalized.id} onClick={()=>setSelectedOrderId(normalized.id)}>
+                        <strong data-no-translate="">{normalized.title || normalized.text}</strong><small>{normalized.status}{normalized.overdue ? " · Overdue" : ""}</small>
+                        <span className="ef-order-row-excerpt" data-no-translate="">{normalized.text}</span>
+                    </button>) : submittedActions.map(row=>renderOrder(row))}
                     </div>
                 )}
                 </div>
@@ -1671,6 +1708,12 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         })()}
         </div>
 
+        <div className={PRIVATE_BUILD ? "ef-orders-composition" : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
+        {selectedOrder && <aside className="ef-order-inspector" aria-label="Order inspector"><div className="ef-portfolio-controls"><button type="button" disabled={editingOrder} onClick={()=>setSelectedOrderId(null)}>Compose new order</button></div>{renderOrder(selectedOrder,true)}</aside>}
+        <div className={PRIVATE_BUILD ? "ef-order-composer" : undefined} hidden={Boolean(selectedOrder)} inert={selectedOrder ? true : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
+        {PRIVATE_BUILD && <label className="ef-order-title">Optional title<input aria-label="Optional title" value={titleValue} maxLength={sharedGame ? ORDER_TITLE_MAX : undefined} disabled={isSubmitting || isImproving} onChange={event=>{setTitleValue(event.target.value);}} /></label>}
+        {PRIVATE_BUILD && <OrderFormattingTools value={inputValue} fieldRef={inputRef} disabled={isSubmitting || isImproving} maxLength={sharedGame ? ORDER_MAX_CHARS : undefined} onChange={value=>{setInputValue(value);}} />}
+        {PRIVATE_BUILD && ordersMode==="workspace" && <details className="ef-order-preview"><summary>Order preview</summary><strong data-no-translate="">{titleValue.trim() || titleFromWords(inputValue)}</strong><p data-no-translate="">{inputValue.trim()}</p></details>}
         {improveFailure && (
             <div style={{ padding: "0 1.25rem 0.5rem" }}>
             <AiFailureNote incident={aiFailureIncident("improve-failed", "Improve action failed", improveFailure)}>
@@ -1681,7 +1724,6 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             </div>
         )}
 
-        {fiscalDraft&&<div role="status" style={{padding:"0 1.25rem 0.4rem",fontSize:"0.72rem",color:"var(--oh-ui-text)"}}>{fiscalTermsLabel(fiscalDraft.intent,game.economicDisplayCurrency)}</div>}
         {saveError && (
             <div role="alert" style={{ color: "rgba(253,186,116,0.9)", fontSize: "0.72rem", lineHeight: "1.45", padding: "0 1.25rem 0.5rem" }}>
             {saveError}
@@ -1703,14 +1745,16 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         ref={inputRef}
         className="actions-composer"
         // A phone's keyboard has no Shift+Enter to speak of.
-        placeholder={isTouch ? "Enter your action…" : "Enter your action…  (Shift+Enter for a new line)"}
+        placeholder={PRIVATE_BUILD && ordersMode==="workspace" ? "Write the order. Ctrl+Enter to queue." : isTouch ? "Enter your action…" : "Enter your action…  (Shift+Enter for a new line)"}
         // In a shared game an order is held to what the host's request takes
         // (game/messages.js), the box and the request alike; single player's
         // are free text.
         maxLength={sharedGame ? ORDER_MAX_CHARS : undefined}
         value={inputValue}
+        aria-label={PRIVATE_BUILD ? "Order text" : undefined}
+        disabled={PRIVATE_BUILD && (isSubmitting || isImproving)}
         enterKeyHint="enter"
-        onChange={(event) => {setInputValue(event.target.value);setFiscalDraft(null);}}
+        onChange={(event) => {setInputValue(event.target.value);}}
         onKeyDown={handleKeyDown}
         style={{
             background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.2))",
@@ -1775,7 +1819,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         type="button"
         className="oh-tap"
         onClick={handleSubmit}
-        disabled={!inputValue.trim() || isSubmitting || isImproving}
+        disabled={!inputValue.trim() || isSubmitting || isImproving || (PRIVATE_BUILD && !meaningfulOrder(inputValue))}
         aria-label="Submit action"
         style={{
             alignItems: "center",
@@ -1790,7 +1834,8 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             height: "2.2rem",
             justifyContent: "center",
             transition: "background 0.15s",
-            width: "2.2rem",
+            width: PRIVATE_BUILD ? "auto" : "2.2rem",
+            padding: PRIVATE_BUILD ? "0 .7rem" : undefined,
         }}
         onMouseEnter={(event) => {
             if (inputValue.trim() && !isSubmitting && !isImproving) {
@@ -1803,10 +1848,13 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             }
         }}
         >
-        {isSubmitting ? <SpinnerRing size={14} /> : <SendIcon />}
+        {isSubmitting ? <SpinnerRing size={14} /> : PRIVATE_BUILD ? "Queue action" : <SendIcon />}
         </button>
         </div>
-        </>
+        </div>
+        </div>
+        </div>
+        </div>
         )}
         </div>
     );
@@ -1837,6 +1885,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         <button
         type="button"
         title="Actions and Projects"
+        aria-pressed={PRIVATE_BUILD ? isOpen : undefined}
         style={{
             alignItems: "center",
             background: isOpen
@@ -1863,7 +1912,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         onMouseLeave={() => setHovered(false)}
         onClick={onToggle}
         >
-        <SparkleIcon />
+        {PRIVATE_BUILD ? <AtlasIcon name="actions"/> : <SparkleIcon />}
         </button>
         </>
     );

@@ -140,8 +140,8 @@ const WaxSeal = ({ size = 34 }) => (
     <circle cx="20" cy="20" r="12.2" fill="#a3241a" />
     <circle cx="20" cy="20" r="12.2" fill="none" stroke="#6e140d" strokeWidth="1.2" />
     <circle cx="20" cy="20" r="10.4" fill="none" stroke="#c2402f" strokeWidth="0.7" strokeDasharray="1.2 1.4" />
-    <text x="20" y="25.6" textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize="15" fontWeight="700" fill="#6e140d">R</text>
-    <text x="20" y="25" textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize="15" fontWeight="700" fill="#d6604d" opacity="0.55">R</text>
+    <text x="20" y="25.6" textAnchor="middle" fontFamily="Crimson Text, serif" fontSize="15" fontWeight="700" fill="#6e140d">R</text>
+    <text x="20" y="25" textAnchor="middle" fontFamily="Crimson Text, serif" fontSize="15" fontWeight="700" fill="#d6604d" opacity="0.55">R</text>
     <path d="M10 11.5c2-2.4 5-3.8 8.4-4" fill="none" stroke="#d6604d" strokeWidth="1.1" strokeLinecap="round" opacity="0.7" />
   </svg>
 );
@@ -172,7 +172,7 @@ const Laurel = ({ size = 40 }) => (
       ))}
     </g>
     <path d="M16.5 34.5l3.5-1.6 3.5 1.6M20 32.9v3" fill="none" stroke="#3f2b0c" strokeWidth="0.9" strokeLinecap="round" />
-    <text x="20" y="25.2" textAnchor="middle" fontFamily="'Perpetua Titling MT', 'Times New Roman', serif" fontSize="13" fontWeight="700" fill="#3a2a10">R</text>
+    <text x="20" y="25.2" textAnchor="middle" fontFamily="'Perpetua Titling MT', 'Crimson Text', serif" fontSize="13" fontWeight="700" fill="#3a2a10">R</text>
   </svg>
 );
 
@@ -201,10 +201,10 @@ export const LookRule = ({ look, flip = false }) => {
 
 // The name in blackletter across the top, and under it, between rules, the
 // issue's number (the turn), the day, and what the paper is.
-export const NewspaperMasthead = ({ date, round, actions }) => (
+export const NewspaperMasthead = ({ name = "Rostra", date, round, actions }) => (
   <div className="rostra-masthead" style={{ flexShrink: 0, padding: "0.35rem 0.85rem 0", position: "relative" }}>
     <div style={{ alignItems: "center", display: "flex", gap: "0.3rem", position: "absolute", right: "0.6rem", top: "0.45rem" }}>{actions}</div>
-    <div data-no-translate style={{ color: INK, fontFamily: TITLE_FONT, fontSize: "2.45rem", fontWeight: 400, lineHeight: 1.08, padding: "0.15rem 4.4rem 0.2rem", textAlign: "center" }}>Rostra</div>
+    <div data-no-translate style={{ color: INK, fontFamily: TITLE_FONT, fontSize: "2.45rem", fontWeight: 400, lineHeight: 1.08, padding: "0.15rem 4.4rem 0.2rem", textAlign: "center" }}>{name}</div>
     <div style={{ alignItems: "center", borderBottom: `3px double ${INK_SOFT}`, borderTop: `1px solid ${INK_SOFT}`, color: INK_SOFT, display: "grid", fontSize: "0.6rem", gap: "0.4rem", gridTemplateColumns: "1fr auto 1fr", letterSpacing: "0.06em", padding: "0.22rem 0.1rem", textTransform: "uppercase" }}>
       <span data-no-translate>{round > 0 ? `№ ${round}` : ""}</span>
       <span style={{ fontStyle: "italic", letterSpacing: "0.02em", textTransform: "none", whiteSpace: "nowrap" }}>What the world is saying</span>

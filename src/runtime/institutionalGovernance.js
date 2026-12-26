@@ -4,6 +4,7 @@
 
 import {
   applyInstitutionCharterResolution,
+  applyInstitutionReformResolution,
   applyInstitutionMembershipResolution,
   applyInstitutionStatusResolution,
   canonicalInstitutionIdentity,
@@ -11,19 +12,23 @@ import {
   institutionBallotAskCount,
   institutionChannelParticipants,
   institutionsForPolity,
+  institutionHasHumanStake,
   normalizeInstitutionProposal,
   normalizeInstitutions,
   normalizeInstitutionVotingRule,
   resolveInstitutionRecord,
 } from "./institutions.js";
 import { stableAsciiId } from "./stableId.js";
+import { blindId } from "./blindIds.js";
+import { nextChatActivityOrdinal } from "./chatInboxOrder.js";
+import { linkCouncilInteractiveReplies, matchesCouncilInteractiveFloor } from "./institutionDialogueThread.js";
 import {
   mutateCanonicalTurnState,
   normalizeChatEntry,
   normalizeEvents,
   reconcileChatsForPlayer,
 } from "./gameState.js";
-import { findInstitutionalChannel, materializeInstitutionalChannel } from "./institutionalChannels.js";
+import { assertCouncilSeat, findInstitutionalChannel, materializeInstitutionalChannel } from "./institutionalChannels.js";
 import { getPoliticalProfile } from "./politicalActors.js";
 import { askHostForInstitution, institutionsGoToHost } from "./sharedInstitutions.js";
 import { humanCountriesWith, sharedGameHostCountry } from "./humanPolities.js";
@@ -168,6 +173,8 @@ const weightFor = (rule, polity) => {
   const value = Number(direct?.[1]);
   return Number.isFinite(value) && value > 0 ? value : 1;
 };
+
+export { weightFor as institutionVoteWeight, isVetoHolder as institutionVetoHolder };
 
 export const tallyInstitutionBallot = ({ institution = {}, proposal = {} } = {}) => {
   const voting = proposal?.voting;
@@ -362,6 +369,16 @@ export const transitionInstitutionProposal = ({
   proposal.status = nextStatus;
   proposal.lastUpdatedDate = clean(date) || proposal.lastUpdatedDate || "";
   institution.proposals = { ...proposalMap(institution), [proposal.id]: proposal };
+  if (nextStatus === "withdrawn" && institution.lifecycleCases && typeof institution.lifecycleCases === "object") {
+    for (const [caseId, entry] of Object.entries(institution.lifecycleCases)) {
+      if (clean(entry?.proposalId) === clean(proposal.id) && ["pending", "negotiating", "pending-approval"].includes(lower(entry?.status))) {
+        institution.lifecycleCases = {
+          ...institution.lifecycleCases,
+          [caseId]: { ...entry, status: "withdrawn", resolvedDate: proposal.lastUpdatedDate, updatedDate: proposal.lastUpdatedDate },
+        };
+      }
+    }
+  }
   institution.lastUpdatedDate = proposal.lastUpdatedDate || institution.lastUpdatedDate || "";
   commitInstitution(world, institutions, institution);
   return { world, institution, proposal };
@@ -718,6 +735,19 @@ export const implementInstitutionProposal = ({
         sourceProposalId: proposal.id,
         note: consequence.note || proposal.title,
       });
+    } else if (kind === "institution-profile") {
+      // A passed status alone cannot authorize a different electorate or
+      // weaker rule. Refuse stale or malformed imported voting snapshots.
+      const rule = proposalRuleFor(baseInstitution, proposal);
+      const voters = institutionEligibleVoters(baseInstitution, rule);
+      const authorized = rule.type !== "unspecified" && voters.length > 0
+        && proposal.type === "charter-amendment" && institutionCanTableProposal(baseInstitution, proposal.createdBy, proposal)
+        && JSON.stringify(rule) === JSON.stringify(proposal.voting?.rule)
+        && JSON.stringify(voters) === JSON.stringify(proposal.voting?.eligibleVoters)
+        && tallyInstitutionBallot({ institution: baseInstitution, proposal }).status === "passed";
+      result = authorized
+        ? applyInstitutionReformResolution({ world, institutionId: baseInstitution.id, proposal, consequence, date })
+        : { world, error: "Institution reform requires a passed ballot under the current charter." };
     } else if (["institution-charter", "charter"].includes(kind)) {
       result = applyInstitutionCharterResolution({
         world,
@@ -1043,7 +1073,7 @@ export const applyInstitutionGovernanceCommand = ({
 // so a provider outage is never held against a seat.
 export const settleInstitutionBallotsCore = ({
   world: worldInput = {}, chats: chatsInput = [], events: eventsInput = [], playerCountry = "", date = "", asked = [],
-  people = null,
+  people = null, includeNpcOnly = false,
 } = {}) => {
   const persons = peopleOf(people, playerCountry);
   let world = clone(worldInput || {});
@@ -1073,8 +1103,28 @@ export const settleInstitutionBallotsCore = ({
   const closed = [];
   const failed = [];
   const seen = new Set();
-  for (const person of persons) {
-    for (const { institution: row } of institutionsForPolity(world, person, { includeSuspended: false })) {
+  const affiliated = persons.flatMap((person) =>
+    institutionsForPolity(world, person, { includeSuspended: false })
+      .map((entry) => ({ institution: entry.institution, person })));
+  // An accession applicant is a human stakeholder even before they have
+  // membership. This is the same scope used by the existing ballot collector:
+  // close exhausted/complete applicant ballots without inventing the
+  // applicant's membership or applying a ballot on their behalf.
+  for (const institution of Object.values(world.institutions?.byId || {})) {
+    const applicant = persons.find((person) => Object.values(institution?.lifecycleCases || {})
+      .some((entry) => ["pending", "negotiating", "pending-approval"].includes(lower(entry?.status))
+        && [entry?.polity, entry?.initiatedBy].some((name) => lower(name) === lower(person))));
+    if (applicant) affiliated.push({ institution, person: applicant });
+  }
+  const npcOnly = includeNpcOnly
+    ? Object.values(world.institutions?.byId || {})
+      .filter((row) => row?.id && lower(row.status || "active") === "active"
+        && !institutionHasHumanStake(row, persons)
+        && Object.values(row.proposals || {}).some((p) => lower(p?.status) === "voting"))
+      .sort((a, b) => clean(a.id).localeCompare(clean(b.id)))
+      .map((institution) => ({ institution, person: playerCountry }))
+    : [];
+  for (const { institution: row, person } of [...affiliated, ...npcOnly]) {
       const institutionId = clean(row?.id);
       if (!institutionId || seen.has(lower(institutionId))) continue;
       seen.add(lower(institutionId));
@@ -1098,13 +1148,13 @@ export const settleInstitutionBallotsCore = ({
           failed.push({ institutionId, proposalId, reason: clean(error?.message || error) });
         }
       }
-    }
   }
   return { world, chats, events, closed, failed, changed };
 };
 
 export const commitInstitutionBallotSettlement = async ({
   playerCountry = "", date = "", asked = [], expectedGameId = "",
+  includeNpcOnly = false,
 } = {}) => {
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, events, game }) => {
@@ -1114,10 +1164,14 @@ export const commitInstitutionBallotSettlement = async ({
       playerCountry: player,
       people: humanCountriesWith(game, player),
       date: date || game?.gameDate || "",
+      includeNpcOnly,
     });
     return result.changed ? { world: result.world, chats: result.chats, events: result.events } : null;
   }, { playerCountry, expectedGameId });
-  return { closed: result?.closed || [], failed: result?.failed || [], committed: Boolean(result?.changed && !committed?.skipped) };
+  return {
+    closed: result?.closed || [], failed: result?.failed || [], committed: Boolean(result?.changed && !committed?.skipped),
+    canonical: committed?.published === false ? null : committed,
+  };
 };
 
 const activeInstitutionalMemberForPlayer = (world, institutionId, playerCountry) => {
@@ -1136,7 +1190,20 @@ export const commitInstitutionalPlayerProposal = async ({
   institutionId = "", playerCountry = "", date = "", expectedGameId = "", proposal = {}, fence = null,
 } = {}) => {
   // In a shared game the host does this, for this player (sharedInstitutions.js).
-  if (institutionsGoToHost()) return askHostForInstitution("proposal", { institutionId, proposal: { type: proposal?.type, title: proposal?.title, summary: proposal?.summary } });
+  if (institutionsGoToHost()) {
+    return askHostForInstitution("proposal", {
+      institutionId,
+      proposal: {
+        ...(proposal?.id ? { id: proposal.id } : {}),
+        type: proposal?.type,
+        title: proposal?.title,
+        summary: proposal?.summary,
+        ...(proposal?.note ? { note: proposal.note } : {}),
+        ...(Array.isArray(proposal?.sponsorPolities) ? { sponsorPolities: proposal.sponsorPolities } : {}),
+        ...(proposal?.consequences ? { consequences: proposal.consequences } : {}),
+      },
+    });
+  }
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, events, game }) => {
     const player = clean(playerCountry || game?.country);
@@ -1244,7 +1311,7 @@ const institutionGovernmentSnapshot = (world, polity) => {
   return [governingNames.join(" + "), head, clean(government.form)].filter(Boolean).join(" | ").slice(0, 240);
 };
 
-const appendInstitutionLeaderReply = ({ chats, channelId, speakingAs, code = "", reply = "", memorySummary = "", reaction = "", date = "" }) => {
+const appendInstitutionLeaderReply = ({ chats, channelId, messageId, speakingAs, code = "", reply = "", memorySummary = "", reaction = "", date = "" }) => {
   const visibleReply = clean(reply);
   if (!visibleReply) throw new Error("Institutional diplomatic reply is blank.");
   return list(chats).map((chat) => {
@@ -1264,6 +1331,7 @@ const appendInstitutionLeaderReply = ({ chats, channelId, speakingAs, code = "",
       }
     }
     messages.push({
+      id: messageId,
       role: "leader",
       speaker: clean(speakingAs),
       code: clean(code),
@@ -1271,7 +1339,7 @@ const appendInstitutionLeaderReply = ({ chats, channelId, speakingAs, code = "",
       time: clean(date),
       ...(clean(memorySummary) ? { memorySummary: clean(memorySummary) } : {}),
     });
-    return normalizeChatEntry({ ...chat, messages }) || chat;
+    return normalizeChatEntry({ ...chat, messages, activityOrdinal: nextChatActivityOrdinal(chats) }) || chat;
   });
 };
 
@@ -1281,8 +1349,9 @@ const institutionMemberForPolity = (institution, polity) => list(institution?.me
 
 export const applyInstitutionalPlayerMessage = ({
   world: worldInput = {}, chats: chatsInput = [], institutionId = "", playerCountry = "", text = "", date = "",
+  fromDraft = "", catchUp = "", catchUpLabel = "",
 } = {}) => {
-  const messageText = clean(text);
+  const messageText = String(text ?? "").trim();
   if (!messageText) throw new Error("Institutional diplomatic message is blank.");
   const materialized = materializeInstitutionalChannel({
     world: worldInput, chats: chatsInput, institutionId, playerCountry, date,
@@ -1295,6 +1364,7 @@ export const applyInstitutionalPlayerMessage = ({
   if (!membership || lower(membership.status || "member") === "suspended") {
     throw new Error(`${clean(playerCountry) || "The player polity"} is not an active participant in ${institution.name}.`);
   }
+  const messageId = blindId("msg");
   const chats = materialized.chats.map((chat) => {
     if (clean(chat.id) !== clean(materialized.channel.id)) return chat;
     // Its own id, so a comment made twice word for word is kept twice
@@ -1302,32 +1372,34 @@ export const applyInstitutionalPlayerMessage = ({
     // earlier one with the same speaker and words).
     return normalizeChatEntry({
       ...chat,
+      activityOrdinal: nextChatActivityOrdinal(materialized.chats),
       messages: [...list(chat.messages), {
-        id: `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        id: messageId,
         role: "user", speaker: clean(playerCountry), text: messageText, time: clean(date),
+        ...(fromDraft ? { fromDraft } : {}),
+        ...(catchUp ? { catchUp, catchUpLabel } : {}),
       }],
     }) || chat;
   });
   const reconciled = reconcileChatsForPlayer(chats, materialized.world, playerCountry);
-  return {
-    world: materialized.world,
-    chats: reconciled,
-    institution,
-    channel: findInstitutionalChannel(reconciled, institution.id) || materialized.channel,
-  };
+  const channel = findInstitutionalChannel(reconciled, institution.id);
+  if (list(channel?.messages).at(-1)?.id !== messageId) throw new Error("Institutional player message was not appended.");
+  return { world: materialized.world, chats: reconciled, institution, channel, messageId };
 };
 
 export const commitInstitutionalPlayerMessage = async ({
   institutionId = "", playerCountry = "", text = "", date = "", expectedGameId = "", fence = null,
+  fromDraft = "", catchUp = "", catchUpLabel = "",
 } = {}) => {
   // In a shared game the host does this, for this player (sharedInstitutions.js).
   if (institutionsGoToHost()) return askHostForInstitution("message", { institutionId, text });
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, game }) => {
+    assertCouncilSeat({ game, world, chats, institutionId, playerCountry });
     result = applyInstitutionalPlayerMessage({
       world, chats, institutionId,
       playerCountry: playerCountry || game?.country || "",
-      text,
+      text, fromDraft, catchUp, catchUpLabel,
       date: date || game?.gameDate || "",
     });
     return { world: result.world, chats: result.chats };
@@ -1360,33 +1432,36 @@ export const applyInstitutionalDiplomaticReply = ({
 
   const world = materialized.world;
   const events = normalizeEvents(eventsInput);
+  const messageId = blindId("msg");
   let chats = appendInstitutionLeaderReply({
-    chats: materialized.chats, channelId: materialized.channel.id, speakingAs: speaker,
+    chats: materialized.chats, channelId: materialized.channel.id, messageId, speakingAs: speaker,
     code: clean(code || participant?.code), reply, memorySummary, reaction, date,
   });
 
   chats = reconcileChatsForPlayer(chats, world, playerCountry);
   const institution = resolveInstitutionRecord(world, institutionId);
-  return {
-    world, chats, events, institution,
-    channel: findInstitutionalChannel(chats, canonicalInstitutionIdentity(institution || materialized.institution).id) || materialized.channel,
-  };
+  const channel = findInstitutionalChannel(chats, canonicalInstitutionIdentity(institution || materialized.institution).id);
+  if (list(channel?.messages).at(-1)?.id !== messageId) throw new Error("Institutional diplomatic reply was not appended.");
+  return { world, chats, events, institution, channel, messageId };
 };
 
 export const commitInstitutionalDiplomaticReply = async ({
   institutionId = "", playerCountry = "", speakingAs = "", code = "", reply = "",
-  memorySummary = "", reaction = "", date = "", expectedGameId = "",
+  memorySummary = "", reaction = "", date = "", expectedGameId = "", expectedIdleActor = null, shouldCommit = null, prepareIdleWorld = null,
 } = {}) => {
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, events, game }) => {
+    if (shouldCommit && !shouldCommit()) return null;
+    const nextWorld = prepareIdleWorld ? prepareIdleWorld(world) : world;
+    if (!nextWorld) return null;
     result = applyInstitutionalDiplomaticReply({
-      world, chats, events, institutionId,
+      world: nextWorld, chats, events, institutionId,
       playerCountry: playerCountry || game?.country || "",
       speakingAs, code, reply, memorySummary, reaction,
       date: date || game?.gameDate || "",
     });
     return { world: result.world, chats: result.chats, events: result.events };
-  }, { playerCountry, expectedGameId });
+  }, { playerCountry, expectedGameId, expectedIdleActor });
   if (!result || committed?.skipped) throw new Error("Institutional diplomatic reply was not committed.");
   const committedChats = committed.chat || committed.chats || result.chats;
   return {
@@ -1450,7 +1525,7 @@ const repairUnambiguousInstitutionChatAction = (action, institution) => {
 export const applyInstitutionalChatGovernanceBatch = ({
   world: worldInput = {}, chats: chatsInput = [], events: eventsInput = [], institutionId = "",
   playerCountry = "", date = "", chatEvents = [], formalActions = [], cursors = null,
-  externalConsequenceApplier = null, people = null,
+  externalConsequenceApplier = null, people = null, dialogueFloor = null,
 } = {}) => {
   const persons = peopleOf(people, playerCountry);
   let materialized = materializeInstitutionalChannel({
@@ -1459,14 +1534,7 @@ export const applyInstitutionalChatGovernanceBatch = ({
   let world = materialized.world;
   let chats = materialized.chats;
   let events = normalizeEvents(eventsInput);
-
-  if (list(chatEvents).length) {
-    chats = chats.map((chat) => {
-      if (clean(chat.id) !== clean(materialized.channel.id)) return chat;
-      const existing = list(chat.events);
-      return normalizeChatEntry({ ...chat, events: [...existing, ...list(chatEvents)] }) || chat;
-    });
-  }
+  const beforeDialogue = materialized.channel;
 
   const institution = resolveInstitutionRecord(world, institutionId);
   const participantRows = institutionChannelParticipants(world, institutionId);
@@ -1486,6 +1554,25 @@ export const applyInstitutionalChatGovernanceBatch = ({
     if ([row?.polityKey, row?.code, row?.name].some((value) => isPerson(persons, value))) {
       [row?.polityKey, row?.code, row?.name].forEach((value) => { if (clean(value)) playerTokens.add(lower(value)); });
     }
+  }
+
+  if (dialogueFloor) {
+    if (!matchesCouncilInteractiveFloor({ institution, channel: beforeDialogue, humans: playerTokens, date, token: dialogueFloor })) {
+      throw new Error("The Council floor changed while the governments were answering. Request a fresh response.");
+    }
+    if (list(chatEvents).some(event => event?.kind === "message" && (lower(event.role) !== "leader"
+      || !actorByFold.has(lower(event.by)) || playerTokens.has(lower(event.by))))) {
+      throw new Error("The source-linked Council reply contains an unauthorized speaker.");
+    }
+  }
+  if (list(chatEvents).length) {
+    chats = chats.map((chat) => {
+      if (clean(chat.id) !== clean(materialized.channel.id)) return chat;
+      const existing = list(chat.events);
+      const spoke = list(chatEvents).some(event=>event?.kind==="message");
+      return normalizeChatEntry({ ...chat, events: [...existing, ...list(chatEvents)],
+        ...(spoke ? {activityOrdinal:nextChatActivityOrdinal(chats)} : {}) }) || chat;
+    });
   }
 
   const applied = [];
@@ -1597,6 +1684,8 @@ export const applyInstitutionalChatGovernanceBatch = ({
     const parts = [...groups.entries()].slice(0, 4).map(([reason, names]) => {
       const shown = names.slice(0, 4);
       const actorText = `${shown.join(", ")}${names.length > shown.length ? ` +${names.length - shown.length} more` : ""}`;
+      if (reason === "institution_lodge_proposal requires summary.") return actorText + " submitted a proposal without a summary.";
+      if (reason === "institution_lodge_proposal requires title.") return actorText + " submitted a proposal without a title.";
       return `${actorText}: ${reason}`;
     });
     if (parts.length) {
@@ -1613,23 +1702,39 @@ export const applyInstitutionalChatGovernanceBatch = ({
     world = { ...world, chatKnowledgeCursors: { ...(world.chatKnowledgeCursors || {}), ...cursors } };
   }
   chats = reconcileChatsForPlayer(chats, world, playerCountry);
-  const finalInstitution = resolveInstitutionRecord(world, institutionId) || institution;
+  let finalInstitution = resolveInstitutionRecord(world, institutionId) || institution;
   const channel = findInstitutionalChannel(chats, canonicalInstitutionIdentity(finalInstitution).id) || materialized.channel;
+  if (dialogueFloor && !list(formalActions).length && !rejected.length) {
+    const linked = linkCouncilInteractiveReplies({ institution: finalInstitution, before: beforeDialogue,
+      after: channel, humans: playerTokens, date, token: dialogueFloor, chatEvents });
+    if (linked !== finalInstitution) {
+      const institutions = normalizeInstitutions(world.institutions, world);
+      institutions.byId[linked.id] = linked;
+      world = {...world,institutions};
+      finalInstitution = linked;
+    }
+  }
   return { world, chats, events, institution: finalInstitution, channel, applied, rejected };
 };
 
 export const commitInstitutionalChatGovernanceBatch = async ({
   institutionId = "", playerCountry = "", date = "", chatEvents = [], formalActions = [], cursors = null,
-  expectedGameId = "", externalConsequenceApplier = null, fence = null,
+  expectedGameId = "", externalConsequenceApplier = null, fence = null, includeCanonical = false, dialogueFloor = null,
+  dialogueGeneration = null,
 } = {}) => {
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, events, game }) => {
+    if (dialogueFloor) assertCouncilSeat({ game, world, chats, institutionId, playerCountry });
+    if (dialogueFloor && (!dialogueGeneration || Number(game?.round) !== dialogueGeneration.round
+      || clean(game?.gameDate) !== dialogueGeneration.date)) {
+      throw new Error("The campaign advanced while the Council was answering. Request a fresh response.");
+    }
     result = applyInstitutionalChatGovernanceBatch({
       world, chats, events, institutionId,
       playerCountry: playerCountry || game?.country || "",
       people: humanCountriesWith(game, playerCountry || game?.country || ""),
       date: date || game?.gameDate || "",
-      chatEvents, formalActions, cursors, externalConsequenceApplier,
+      chatEvents, formalActions, cursors, externalConsequenceApplier, dialogueFloor,
     });
     return { world: result.world, chats: result.chats, events: result.events };
   }, { expectedGameId, fence });
@@ -1637,6 +1742,7 @@ export const commitInstitutionalChatGovernanceBatch = async ({
   const committedChats = committed.chat || committed.chats || result.chats;
   return {
     ...result,
+    ...(includeCanonical ? { canonical: committed?.published === false ? null : committed } : {}),
     world: committed.world,
     chats: committedChats,
     events: committed.events || result.events,

@@ -143,7 +143,6 @@ test("the tasks that decide nothing for the player are told nothing of the diffi
     "scenarioPromptWriting",
     // A chronicle describes recorded history without deciding outcomes.
     "campaignChronicle",
-    "projectFinanceReview",
   ].sort());
   for (const taskKey of TASKS_WITHOUT_DIFFICULTY) {
     const led = withDifficultyPriority({ systemPrompt: "The template.", taskKey, difficulty: "impossible", staticPrefixEnd: 5 });
@@ -331,8 +330,14 @@ test("what the player reads where a level is chosen says what the level does", (
     ["very-easy", "Very Easy"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"], ["very-hard", "Very Hard"], ["impossible", "Impossible"],
   ]);
   const cheats = source("../Game/GameUI/cheats.jsx");
-  assert.ok(cheats.includes("HOW THINGS GO FOR YOU"));
-  assert.ok(cheats.includes("Difficulty decides how things tend to go for you."));
+  const panel=source("../Game/GameUI/SimulationTools.jsx");
+  assert.ok(cheats.includes("<DifficultyPanel"));
+  assert.ok(panel.includes("DIFFICULTY_LEVELS.map("));
+  assert.ok(panel.includes("Applies from the next simulation decision."));
+  assert.ok(panel.includes("World Tools edits stay the same at every difficulty."));
+  assert.ok(panel.includes("edgeOfDifficulty(active)"));
+  for(const field of ["power","pace","reserves","mend"])assert.ok(panel.includes(JSON.stringify(field)));
+  for(const claim of ["NOT RUBBER-BANDING","without anti-player bias","a world that conspires against you"])assert.ok(!panel.includes(claim));
   assert.equal(cheats.includes("NOT RUBBER-BANDING"), false);
   assert.equal(cheats.includes("without anti-player bias"), false);
   assert.equal(cheats.includes("a world that conspires against you"), false);

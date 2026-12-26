@@ -1,0 +1,35 @@
+/* The Chronicle and The Moment share native records and actions, not a second archive. */
+[data-ef-chronicle],[data-ef-moment]{background:var(--ef-bg)!important;color:var(--ef-text)!important;border-color:var(--ef-border)!important;font-family:var(--ef-font-ui)!important}
+[data-ef-chronicle]{width:76rem!important}
+[data-ef-chronicle] :focus-visible,[data-ef-moment] :focus-visible{outline:2px solid var(--ef-focus);outline-offset:2px}
+.ef-story-title{font:500 1.6rem/1.15 var(--ef-font-editorial)!important;color:var(--ef-accent)!important}
+.ef-chronicle-workspace{grid-template-columns:minmax(15rem,21rem) minmax(0,1fr);align-items:start;overflow:hidden!important;flex:1}
+.ef-chronicle-rail,.ef-chronicle-reader{min-width:0;min-height:0;max-height:100%;overflow:auto;display:grid;align-content:start;gap:.8rem;scrollbar-width:thin}
+.ef-chronicle-rail{padding-right:.4rem}
+.ef-chronicle-reader{padding-right:.2rem}
+.ef-chronicle-tabs{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;margin-bottom:.3rem}
+[data-ef-chronicle] [aria-pressed=true]{border-color:var(--ef-accent)!important;background:var(--ef-selection)!important;color:var(--ef-accent)!important}
+[data-ef-chronicle] [hidden]{display:none!important}
+.ef-chronicle-record details,.ef-chronicle-narrative,.ef-chronicle-source{background:var(--ef-surface);border:1px solid var(--ef-border);border-radius:var(--ef-radius)}
+.ef-chronicle-record details summary{color:var(--ef-text);line-height:1.55}
+.ef-chronicle-narrative section > div[data-no-translate]{font:500 1.25rem var(--ef-font-editorial)}
+.ef-chronicle-source{padding:.75rem}
+.ef-chronicle-source pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto;font-size:.78rem}
+.ef-chronicle-refs{display:inline-flex;gap:.3rem;flex-wrap:wrap;margin-left:.3rem}
+.ef-chronicle-refs button{min-height:0!important;padding:.15rem .4rem!important}
+.ef-chronicle-jump{display:grid;gap:.3rem;font-size:.8rem}
+.ef-chronicle-empty{padding:1rem;border:1px solid var(--ef-border);background:var(--ef-surface);border-radius:var(--ef-radius);color:var(--ef-text-secondary);line-height:1.6}
+[data-ef-moment]{width:52rem!important}
+[data-ef-moment] [data-no-translate]{overflow-wrap:anywhere}
+/* The history and actions share a scrolling flex column. A scrollable flex
+   item can shrink to its padding, so reserve the actions at their natural
+   height and let only long lists of choices scroll above the composer. */
+.ef-moment-actions{flex:none;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,auto) auto auto;gap:.5rem;padding:.65rem;background:var(--ef-surface);border:1px solid var(--ef-border);border-radius:var(--ef-radius);position:sticky;bottom:0;z-index:1;max-height:38vh;overflow:auto}
+.ef-moment-choices{overflow-y:auto;min-height:0}
+.ef-moment-choices button{flex:none}
+[data-ef-moment] .ef-moment-actions button{border-color:var(--ef-border)!important}
+@media(max-width:850px){.ef-chronicle-workspace{grid-template-columns:minmax(0,1fr);overflow:auto!important}.ef-chronicle-rail,.ef-chronicle-reader{max-height:none;overflow:visible}}
+@media(max-width:850px),(max-height:650px){
+ .ef-moment-actions{position:static;max-height:none;overflow:visible}
+ .ef-moment-choices{overflow:visible}
+}

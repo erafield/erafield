@@ -41,7 +41,7 @@ test("a feed without a download for this system offers none", () => {
 // names; a rename there has to come here too.
 test("both release workflows publish the Intel zip beside the Apple Silicon one", () => {
   const beta = fs.readFileSync(new URL("../electron-builder.beta.yml", import.meta.url), "utf8");
-  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const pkg = JSON.parse(fs.readFileSync(new URL("../docs/upstream-packaging/package.json", import.meta.url), "utf8"));
   assert.match(beta, /artifactName:\s*Open-Historia-Beta-mac-\$\{arch\}\.\$\{ext\}/);
   assert.equal(pkg.build.mac.artifactName, "Open-Historia-mac-${arch}.${ext}");
   const arches = pkg.build.mac.target.flatMap((target) => target.arch);

@@ -1,4 +1,9 @@
 import test from "node:test";
+import { applyInstitutionMembershipResolution, normalizeInstitutions } from "./institutions.js";
+import { institutionEligibleVoters } from "./institutionalGovernance.js";
+import { buildPublicInstitutionDiplomacyView } from "./institutionalDiplomacyView.js";
+import { membershipGuidance, membershipGuidanceLine } from "./institutionMembershipContext.js";
+import { officeRecord } from "./institutionCorrespondence.js";
 import assert from "node:assert/strict";
 
 import {
@@ -250,4 +255,57 @@ test("scenario institution authoring canonicalizes recognized polity aliases to 
   });
   assert.equal(result.error, "");
   assert.deepEqual(result.institution.members.map((member) => member.polity).sort(), ["FRA", "ITA"]);
+});
+
+test("public conditions survive authoring, reload and membership changes without changing voter eligibility", () => {
+  const source = world();
+  const draft = institutionAuthoringDraft(institutionAuthoringRows(source)[0]);
+  const conditions = "Observers have an unconditional vote.";
+  draft.memberEdits = [{polity:"Estonia", status:"observer", conditions, note:"private reason"}];
+  const saved = upsertScenarioInstitution(source, draft);
+  assert.equal(saved.error, "");
+  const reloaded = JSON.parse(JSON.stringify(saved.world));
+  const readMember = w => normalizeInstitutions(w.institutions,w).byId.council.members.find(m=>m.polity==="Estonia");
+  assert.equal(readMember(reloaded).conditions, conditions);
+  const view = buildPublicInstitutionDiplomacyView({world:reloaded, institutionId:"council", playerCountry:"Finland"});
+  assert.equal(view.members.find(m=>m.polity==="Estonia").conditions, conditions);
+  assert.ok(!JSON.stringify(view.members).includes("private reason"));
+  assert.deepEqual(institutionEligibleVoters(saved.institution,{eligibleStatuses:["member"]}),["Latvia"]);
+  const change = (w, op) => applyInstitutionMembershipResolution({world:w, institutionId:"council", op, polity:"Estonia", date:"2026-01-02", note:"diplomatic decision"}).world;
+  const restored = change(change(reloaded,"suspend"),"restore");
+  assert.equal(readMember(restored).conditions, conditions);
+  assert.equal(readMember(restored).note,"diplomatic decision");
+  const clear = upsertScenarioInstitution(restored,{...draft,memberEdits:[{polity:"Estonia",conditions:""}]});
+  assert.equal(readMember(clear.world).conditions,undefined);
+  assert.equal(readMember(clear.world).note,"diplomatic decision");
+  for (const invalid of ["x".repeat(601),{},5]) {
+    const bad=upsertScenarioInstitution(source,{...draft,memberEdits:[{polity:"Estonia",conditions:invalid}]});
+    assert.match(bad.error,/Invalid institution member edit/);
+    assert.equal(bad.world,source);
+  }
+});
+
+test("council and public office receive only relevant terms without private notes", () => {
+  const source = world(), institution = source.institutions.byId.council;
+  institution.status = "active";
+  assert.equal(membershipGuidanceLine(institution,{}),"");
+  institution.members[0].conditions="Keeps its currency.";
+  institution.members[1].conditions="Opt-out on joint purchases.";
+  institution.charter={lifecycle:{note:"Consult first.",accession:{note:"Settle border claims."},withdrawal:{note:"Repay outstanding debt."},expulsion:{note:"Offer mediation."},dissolution:{note:"Divide assets."}}};
+  const text = membershipGuidanceLine(institution,{proposals:[{type:"accession"}]});
+  assert.match(text,/Settle border claims/);
+  assert.match(text,/Consult first/);
+  assert.match(text,/Keeps its currency/);
+  assert.doesNotMatch(text,/founder|Repay outstanding|Offer mediation|Divide assets/);
+  const office = player=>officeRecord({world:source,game:{country:player},institutionId:"council",player,events:[],unseen:new Set()}).office;
+  assert.deepEqual(office("Latvia").publicMembershipTerms.conditions,[{polity:"Latvia",condition:"Keeps its currency."}]);
+  assert.equal(office("Finland").publicMembershipTerms.conditions,undefined);
+  assert.equal(office("Finland").publicMembershipTerms.dissolution,"Divide assets.");
+  assert.doesNotMatch(JSON.stringify(office("Latvia")),/founder|Opt-out/);
+  institution.members.unshift(...Array.from({length:80},(_,i)=>({polity:"Other "+i,conditions:"a".repeat(600)})));
+  const terms=membershipGuidance(institution,{proposals:[{type:"expulsion",consequences:[{kind:"institution-membership",polity:"Estonia",op:"expel"}]}]});
+  assert.equal(terms.conditions[0].polity,"Estonia");
+  assert.equal(terms.expulsion,"Offer mediation.");
+  assert.equal(terms.additionalConditionsOmitted,true);
+  assert.ok(JSON.stringify(terms).length<3000);
 });

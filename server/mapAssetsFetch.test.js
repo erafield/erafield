@@ -139,9 +139,9 @@ test("run as a script, it honours OH_ASSETS_DIR and OH_DATA_DIR and still exits 
     env: { ...process.env, OH_ASSETS_DIR: layout.assetsDir, OH_DATA_DIR: layout.dataDir },
     encoding: "utf8",
   });
-  assert.equal(run.status, 0);
-  assert.match(run.stderr, /could not download regions-z8\.pmtiles|could not download regions\.pmtiles/);
-  assert.match(run.stderr, /offline test/);
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /Inherited map acquisition is disabled in erafield/);
+  assert.doesNotMatch(run.stderr, /offline test/);
   assert.equal(fs.existsSync(path.join(layout.userRoot, "public")), false);
 });
 
@@ -285,13 +285,30 @@ test("a stamp for other bytes than the manifest's is not trusted", async (t) => 
   assert.equal(stamps[install.target].sha256, install.asset.sha256);
 });
 
-test("the desktop downloads the same z8 map archives the website and the Android app carry", () => {
+test("desktop and web political archives match; physical DEM is an explicit desktop-only pin", () => {
   const android = JSON.parse(fs.readFileSync(new URL("../scripts/map-assets.web.json", import.meta.url), "utf8"));
   const pmtiles = (list) => Object.fromEntries(list.assets
     .filter((asset) => asset.path.endsWith(".pmtiles"))
     .map((asset) => [path.posix.basename(asset.path), { asset: asset.asset, bytes: asset.bytes, sha256: asset.sha256 }]));
-  assert.deepEqual(pmtiles(MANIFEST), pmtiles(android));
-  assert.equal(pmtiles(MANIFEST)["regions.pmtiles"].asset, "regions-z8.pmtiles");
+  // Desktop-only physical relief is an explicit, independently pinned asset.
+  const desktopArchives = pmtiles(MANIFEST);
+  const physical = MANIFEST.assets.find(a => a.path === "public/assets/physical-relief.pmtiles");
+  assert.equal(physical.source, "local");
+  assert.equal(physical.license, "CC0-1.0");
+  assert.equal(physical.provenance.doi, "10.25921/fd45-gt74");
+  assert.equal(physical.bytes, 407209193);
+  assert.equal(physical.sha256, "28c6ab7bee3fbbef0dcf900b2163d9817532f0be1908da24fec427643349f804");
+  delete desktopArchives["physical-relief.pmtiles"];
+  const visual = MANIFEST.assets.find(a => a.path === "public/assets/overture-physical.pmtiles");
+  assert.equal(visual.source, "local");
+  assert.equal(visual.license, "ODbL-1.0");
+  assert.equal(visual.sha256, "c32b384f6c7e2c29c32070b408c425ddad531d682e227a60007caa5731f2ae68");
+  assert.equal(visual.bytes, 2959601700);
+  assert.equal(visual.provenance.sourceZ8Sha256, "cc2a160ad704790d127a254975dd55ae56f32d851ce28abc0657dea20d7e1ff5");
+  assert.equal(visual.provenance.maxZoom, 8);
+  delete desktopArchives["overture-physical.pmtiles"];
+  assert.deepEqual(desktopArchives, pmtiles(android));
+  assert.equal(pmtiles(MANIFEST)["regions.pmtiles"].asset, "regions.pmtiles");
 });
 
 // --- a beta that downloaded its map under the old rule ---

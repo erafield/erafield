@@ -2,7 +2,7 @@
 // Two pages (notes.js "2026-11-projects-that-build"), told apart by the
 // banner's `scene`:
 //   works   a drafting sheet where a bridge is drawn span by span while coins
-//           drop into the treasury and the work bar fills, past its
+//           drop into the project fund and the work bar fills, past its
 //           checkpoints. The funding keys (Off, Low, Normal, High) set how fast
 //           the coins fall and the bar fills: the update's own rule, to play.
 //   plans   a plan card being written and stamped, beside a map whose other
@@ -33,11 +33,11 @@ const SPANS = [
 ];
 const PIERS = [[250, 110, 150], [400, 110, 150], [550, 110, 150]];
 const CHECKPOINTS = [0.3, 0.6, 0.9];
-// Where the treasury and the work bar stand: a phone's banner shows only the
+// Where the project fund and the work bar stand: a phone's banner shows only the
 // middle of the sheet, so there they are drawn inside it.
 const LAYOUT = {
-  wide: { treasury: [48, 70], bar: [120, 560] },
-  narrow: { treasury: [228, 22], bar: [210, 380] },
+  wide: { fund: [48, 70], bar: [120, 560] },
+  narrow: { fund: [228, 22], bar: [210, 380] },
 };
 
 const Grid = () => (
@@ -51,7 +51,7 @@ const Grid = () => (
 const Works = ({ funding, narrow, still }) => {
   const fill = FILL_MS[funding];
   const coin = COIN_MS[funding];
-  const { treasury: [tx, ty], bar: [barX, barWidth] } = LAYOUT[narrow ? "narrow" : "wide"];
+  const { fund: [tx, ty], bar: [barX, barWidth] } = LAYOUT[narrow ? "narrow" : "wide"];
   return (
     <svg aria-hidden="true" className="oh-upd-svg" preserveAspectRatio="xMidYMid slice" style={{ display: "block", height: "100%", width: "100%" }} viewBox="0 0 800 220">
       <Grid />
@@ -69,7 +69,7 @@ const Works = ({ funding, narrow, still }) => {
         />
       ))}
       {PIERS.map(([x, top, bottom]) => <line key={x} stroke={PLAN_SOFT} strokeWidth="2" x1={x} x2={x} y1={top} y2={bottom} />)}
-      {/* The treasury, and its coins. */}
+      {/* The project fund, and its coins. */}
       <g style={{ transform: `translate(${tx}px, ${ty}px)` }}>
         <rect fill="none" height="54" stroke={PLAN_COIN} strokeWidth="2" width="44" x="-22" y="0" />
         <path d="M-22 14h44" stroke={PLAN_COIN} strokeWidth="1.5" />

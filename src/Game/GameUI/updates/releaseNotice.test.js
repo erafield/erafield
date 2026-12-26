@@ -79,9 +79,9 @@ test("the pictures run through the whole page, driven by the scroll, and stand s
 
 test("a release is shown as its own page, from the door and from the history", () => {
   const notice = read("./UpdateNotice.jsx");
-  assert.match(notice, /export const UpdateNotice = \(\{ updates = \[\], onClose \}\) => \(updates\[0\]\?\.kind === "release"/);
+  assert.match(notice, /const update = updates\[0\];\s*if \(update\?\.kind === "release"\) \{\s*return <Suspense [^>]+><ReleaseNotice onClose=\{onClose\} update=\{update\}/);
   assert.match(notice, /const ReleaseNotice = lazy\(\(\) => import\("\.\/ReleaseNotice\.jsx"\)\);/);
   const history = read("./UpdateHistory.jsx");
   assert.match(history, /const release = update\.kind === "release";/);
-  assert.match(read("./notes.js"), /export const NOTICE_UPDATES = newestFirst\(\[\.\.\.RELEASES, \.\.\.NEW_UPDATES\]\);/);
+  assert.match(read("./notes.js"), /export const NOTICE_UPDATES = newestFirst\(\[\.\.\.RELEASES, \.\.\.NEW_UPDATES, \.\.\.INHERITED_NOTICES\]\);/);
 });

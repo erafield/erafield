@@ -33,7 +33,23 @@ import { SWARMS_CHROME } from "./swarmsChrome.js";
 import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
+const COUNCIL_CHROME = Object.freeze({
+  button: { background: "#e7bb72", color: "#162d32", borderRadius: "4px", fontWeight: 700 },
+  arrow: { background: "#17383b", color: "#ffe7bc", border: "1px solid #638381", borderRadius: "4px" },
+  dot: { on: "#e7bb72", off: "#526e70", radius: "2px" },
+  skip: { color: "#d1dfd9" },
+});
+
+const BROWSER_CHROME = Object.freeze({
+  button: { background: "#d4b46a", color: "#162c32", borderRadius: "4px", fontWeight: 700 },
+  arrow: { background: "#183438", color: "#e9e1d2", border: "1px solid #68867e", borderRadius: "4px" },
+  dot: { on: "#d4b46a", off: "#68867e", radius: "2px" },
+  skip: { color: "#d1dfd9" },
+});
+
 export const THEMES = Object.freeze({
+  browser: { Page: lazy(() => import("./Browser.jsx")), chrome: BROWSER_CHROME },
+  council: { Page: lazy(() => import("./Council.jsx")), chrome: COUNCIL_CHROME },
   mapEditorV2: { Page: lazy(() => import("./MapEditorV2.jsx")), chrome: MAP_EDITOR_V2_CHROME },
   campaignRecords: { Page: lazy(() => import("./CampaignRecords.jsx")), chrome: CAMPAIGN_RECORDS_CHROME },
   backChannels: { Page: lazy(() => import("./BackChannels.jsx")), chrome: BACK_CHANNELS_CHROME },

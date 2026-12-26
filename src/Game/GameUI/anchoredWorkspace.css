@@ -1,0 +1,92 @@
+/* Map-first left-side workspaces. Explicit owners only; Vox and right drawers
+   are not selected. Alpha is background-only. No browser backdrop blur. */
+.oh-diplomacy-shell[data-ef-left-panel] {
+  --ef-panel-fill:var(--ef-bg); --ef-panel-alpha:90%;
+}
+.oh-diplomacy-shell[data-ef-left-panel="institutions"] { --ef-panel-alpha:88%; }
+.oh-events-workspace[data-erafield-dispatch][data-ef-left-panel] {
+  --ef-panel-fill:var(--ef-surface); --ef-panel-alpha:92%;
+}
+.oh-government-portfolio[data-erafield-portfolio][data-ef-left-panel],
+.oh-menu-card[data-ef-quick-menu][data-ef-left-panel],
+ .ef-engraved-search[data-ef-left-panel],
+.ef-left-search-results[data-ef-left-panel] {
+  --ef-panel-fill:var(--ef-bg); --ef-panel-alpha:90%;
+}
+.ef-engraved-search[data-ef-left-panel]{--ef-panel-fill:var(--ef-engraved-surface)}
+:is(.oh-diplomacy-shell,.oh-events-workspace,.oh-government-portfolio,.oh-menu-card,.ef-engraved-search,.ef-left-search-results)[data-ef-left-panel][data-ef-panel-glass] {
+  background:var(--ef-panel-fill)!important;
+  background:color-mix(in srgb,var(--ef-panel-fill) var(--ef-panel-alpha),transparent)!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+}
+.oh-diplomacy-shell[data-ef-left-panel] [data-diplomacy-workspace-header],
+.oh-diplomacy-shell[data-ef-left-panel] [data-diplomacy-header=modern],
+.oh-events-workspace[data-ef-left-panel] .oh-events-heading {
+  background:color-mix(in srgb,var(--ef-surface-inset) 40%,transparent)!important;
+}
+.oh-diplomacy-shell[data-ef-left-panel] .oh-diplomacy-active-sidebar {
+  background:color-mix(in srgb,var(--ef-surface) 28%,transparent)!important;
+}
+/* Do not dim input, cards or text. The OS reduced-transparency preference
+   restores the original fully opaque theme surfaces. */
+@media(prefers-reduced-transparency:reduce){
+  [data-ef-left-panel][data-ef-panel-glass]{--ef-panel-alpha:100%!important}
+  .oh-diplomacy-shell[data-ef-left-panel] [data-diplomacy-workspace-header],
+  .oh-diplomacy-shell[data-ef-left-panel] [data-diplomacy-header=modern],
+  .oh-events-workspace[data-ef-left-panel] .oh-events-heading{background:var(--ef-surface-inset)!important}
+  .oh-diplomacy-shell[data-ef-left-panel] .oh-diplomacy-active-sidebar{background:var(--ef-surface)!important}
+}
+/* Existing bottom-left dock anchor and right-drawer cap stay authoritative.
+   Size both fixed rem caps and the available viewport, so a drawer-constrained
+   1080p window actually shrinks. User dimensions are capped live by CSS. */
+@media(min-width:768px) and (min-height:481px) and (pointer:fine){
+  .oh-diplomacy-shell[data-ef-left-panel="diplomacy"] {
+    --ef-default-width:calc(min(68rem,var(--ef-workspace-max-width)) * .92);
+    --ef-default-height:calc(min(50rem,calc(100vh - 8rem),var(--ef-workspace-max-height)) * .92);
+    --ef-min-width:30rem; --ef-min-height:20rem;
+  }
+  .oh-diplomacy-shell[data-ef-left-panel="institutions"] {
+    --ef-default-width:calc(min(82rem,var(--ef-workspace-max-width)) * .85);
+    --ef-default-height:calc(min(58rem,var(--ef-workspace-max-height)) * .8);
+    --ef-min-width:24rem; --ef-min-height:16rem;
+  }
+  .oh-events-workspace[data-erafield-dispatch][data-ef-left-panel] {
+    --ef-workspace-max-width:var(--events-available);
+    --ef-workspace-max-height:max(0px,calc(var(--oh-app-height,100vh) - 9rem - env(safe-area-inset-bottom,0px) - env(safe-area-inset-top,0px)));
+    --ef-default-width:calc(min(var(--events-width),var(--ef-workspace-max-width)) * .95);
+    --ef-default-height:calc(min(54rem,var(--ef-workspace-max-height)) * .9);
+    --ef-min-width:22rem; --ef-min-height:16rem;
+  }
+  .oh-events-workspace[data-erafield-dispatch][data-reading-mode="expanded"] {
+    --ef-default-width:calc(min(var(--events-width),var(--ef-workspace-max-width)) * .9);
+    --ef-min-width:28rem;
+  }
+  .oh-events-workspace[data-erafield-dispatch][data-reading-mode="compact"] {
+    --ef-default-height:calc(min(54rem,var(--ef-workspace-max-height)) * .85);
+  }
+  :is(.oh-diplomacy-shell,.oh-events-workspace)[data-ef-left-panel][data-ef-resizable] {
+    width:min(var(--ef-workspace-max-width),max(var(--ef-min-width),var(--ef-workspace-user-width,var(--ef-default-width))))!important;
+    height:min(var(--ef-workspace-max-height),max(var(--ef-min-height),var(--ef-workspace-user-height,var(--ef-default-height))))!important;
+    max-width:var(--ef-workspace-max-width)!important; max-height:var(--ef-workspace-max-height)!important;
+    box-sizing:border-box;
+  }
+  /* The thin strips live inside the shell, so overflow clipping and the
+     existing panel border are intact. No document/window drag handler. */
+  [data-ef-resizable] > .ef-workspace-resize {
+    display:block;position:absolute;z-index:11;padding:0!important;margin:0;
+    border:0!important;border-radius:0!important;min-width:0!important;min-height:0!important;
+    background:transparent!important;touch-action:none;user-select:none;outline-offset:-2px!important;
+  }
+  [data-ef-resizable] > .ef-workspace-resize-height {top:0;left:1rem;right:1.75rem;height:6px;cursor:ns-resize}
+  [data-ef-resizable] > .ef-workspace-resize-width {right:0;top:1.75rem;bottom:.6rem;width:6px;cursor:ew-resize}
+  [data-ef-resizable] > .ef-workspace-resize-both {top:0;right:0;width:14px;height:14px;cursor:nesw-resize;
+    background:transparent!important}
+  [data-ef-resizable] > .ef-workspace-resize::after {content:"";position:absolute;inset:auto 2px 3px auto;width:10px;height:3px;border-block:1px solid var(--ef-border-strong);transform:rotate(-45deg);pointer-events:none!important}
+  [data-ef-resizable] > .ef-workspace-resize:hover,[data-ef-resizable] > .ef-workspace-resize:focus-visible {background-color:var(--ef-accent)!important}
+}
+@media(max-width:767px),(max-height:480px),(pointer:coarse){.ef-workspace-resize{display:none!important}}
+/* Keep the event index inside the resized viewport instead of sizing it
+   against the whole screen. The surrounding article scroller still owns
+   reading/reveal controls. */
+.oh-events-workspace[data-ef-left-panel] .oh-events-index-list {max-height: min(18rem, max(6rem, 42vh));}

@@ -17,11 +17,286 @@ on:
         required: true
 permissions:
   contents: read
+concurrency:
+  group: erafield-beta-release
+  cancel-in-progress: false
+
 jobs:
-  select-beta:
-    runs-on: ubuntu-latest
+  test:
+    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    outputs:
+      tree: ${{ steps.pick.outputs.tree }}
+      version: ${{ steps.pick.outputs.version }}
+      matrix: ${{ steps.pick.outputs.matrix }}
     steps:
-      - name: Select beta in the Run workflow dropdown
+      - name: Require beta
+        shell: pwsh
+        run: if ($env:GITHUB_REF -cne 'refs/heads/beta') { throw 'Select beta' }
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: node scripts/desktop/install-dependencies.mjs
+      - run: npm run test:beta
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      - if: inputs.route == 'windows-draft'
+        run: node scripts/erafield-compile-desktop.mjs
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      - id: pick
+        if: inputs.route == 'all-platforms'
+        run: node scripts/desktop/release.mjs resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: inputs.route == 'all-platforms'
+        run: node scripts/desktop/build.mjs propose
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          ERAFIELD_UPDATE_CLIENT_ID: ${{ vars.ERAFIELD_UPDATE_CLIENT_ID }}
+      - run: npm run test:beta:assets
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        if: inputs.route == 'all-platforms'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: inputs.route == 'all-platforms'
+        with:
+          name: plan
+          path: ${{ runner.temp }}/proposal/plan.json
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: inputs.route == 'all-platforms'
+        with:
+          name: archive
+          path: ${{ runner.temp }}/proposal/app.asar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: inputs.route == 'all-platforms'
+        with:
+          name: prior
+          path: ${{ runner.temp }}/prior
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  authorize:
+    needs: test
+    if: github.ref == 'refs/heads/beta' && inputs.route == 'all-platforms'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GAME_TREE: ${{ needs.test.outputs.tree }}
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - *checkout
+      - *node
+      - &prior
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: prior
+          path: ${{ runner.temp }}/prior
+      - &plan
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: plan
+          path: ${{ runner.temp }}/proposal
+      - run: node scripts/desktop/release.mjs approve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ERAFIELD_SIGNER_URL: ${{ vars.ERAFIELD_SIGNER_URL }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: approved
+          path: ${{ runner.temp }}/approved
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  build:
+    needs: [test, authorize]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2022, target: win32-x64}
+          - {os: macos-15, target: darwin-arm64}
+          - {os: ubuntu-22.04, target: linux-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - *checkout
+      - *node
+      - *prior
+      - *plan
+      - &approved
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: approved
+          path: ${{ runner.temp }}/approved
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: archive
+          path: ${{ runner.temp }}/proposal
+      - run: node scripts/desktop/release.mjs base
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: node scripts/desktop/install-dependencies.mjs
+      - run: node scripts/desktop/build.mjs build
+        env:
+          ERAFIELD_UPDATE_CLIENT_ID: ${{ vars.ERAFIELD_UPDATE_CLIENT_ID }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ runner.temp }}/product
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  install:
+    needs: [test, build]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.test.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      GAME_TREE: ${{ needs.test.outputs.tree }}
+      VERSION: ${{ needs.test.outputs.version }}
+      UPGRADE_FROM: ${{ matrix.start }}
+    steps:
+      - *checkout
+      - *node
+      - *prior
+      - *plan
+      - *approved
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ runner.temp }}/${{ matrix.target }}
+      - run: node scripts/desktop/release.mjs maps
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/desktop/smoke.mjs
+      - if: runner.os == 'macOS'
+        run: node scripts/desktop/smoke.mjs
+      - if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          echo "::error::Select the beta branch to build desktop installers."
-          exit 1
+          ./scripts/desktop/windows-owner.ps1
+          node scripts/desktop/smoke.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: verified-${{ matrix.target }}-${{ matrix.start }}
+          path: ${{ runner.temp }}/smoke.json
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  verify:
+    needs: [test, install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GAME_TREE: ${{ needs.test.outputs.tree }}
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - *checkout
+      - *node
+      - *prior
+      - *plan
+      - *approved
+      - &win32-x64
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: win32-x64
+          path: ${{ runner.temp }}/win32-x64
+      - &darwin-arm64
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: darwin-arm64
+          path: ${{ runner.temp }}/darwin-arm64
+      - &linux-x64
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: linux-x64
+          path: ${{ runner.temp }}/linux-x64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: verified-*
+          path: ${{ runner.temp }}
+      - run: node scripts/desktop/release.mjs finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ERAFIELD_SIGNER_URL: ${{ vars.ERAFIELD_SIGNER_URL }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: metadata
+          path: ${{ runner.temp }}/metadata
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [test, verify]
+    if: inputs.publish && github.ref == 'refs/heads/beta' && github.event.repository.private == true && inputs.route == 'all-platforms'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      GAME_TREE: ${{ needs.test.outputs.tree }}
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - *checkout
+      - *node
+      - *prior
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: metadata
+          path: ${{ runner.temp }}/metadata
+      - *win32-x64
+      - *darwin-arm64
+      - *linux-x64
+      - run: node scripts/desktop/release.mjs publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+
+  windows-draft:
+    needs: test
+    if: github.ref == 'refs/heads/beta' && github.event.repository.private == true && inputs.route == 'windows-draft'
+    # Draft listings require push access. Keep the token out of the test job.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - name: Verify the signed Windows draft and apply the publication choice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ERAFIELD_PUBLISH: ${{ inputs.publish }}
+        run: node scripts/erafield-windows-draft.mjs actions

@@ -52,7 +52,7 @@
 // means from, its own chart of the map (runtime/warRoomChart.js chartOf), and a
 // maker of ids.
 
-import { EFFECT_TYPES, assertReviewedProjectPrice, normalizeProjectPlan, pricePlanForOwner, projectFundingMode, projectPlanHasReadiness, projectStatSheetOf, sheetOf } from "../../runtime/projectEngine.js";
+import { EFFECT_TYPES, assertProjectOpsEffectCapacity, assertReviewedProjectPrice, normalizeProjectPlan, pricePlanForOwner, projectFundingMode, projectPlanHasReadiness, projectStatSheetOf, sheetOf } from "../../runtime/projectEngine.js";
 import { isProjectOpen } from "../../runtime/projects.js";
 // The sea off a country's own land, as a structure may be moved to it.
 import { STRUCTURE_SEA_KM } from "../../runtime/structurePlacement.js";
@@ -68,6 +68,7 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value : []);
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const opOf = (raw) => clean(raw?.op || raw?.action).toLowerCase();
+const hasBudgetAuthority = plan => isRecord(plan) && (Object.hasOwn(plan,"monthlyCeilingMinor") || Object.hasOwn(plan,"budgetRevision"));
 // The fields a government gives a new effort of its own.
 const CREATE_FIELDS = Object.freeze(["name", "summary", "kind", "secrecy", "tags", "focus"]);
 // Who may know of a programme (gameState.js normalizeProjectEntry).
@@ -76,6 +77,7 @@ const SECRECY_LEVELS = new Set(["public", "restricted", "covert"]);
 // Why a page's op was not taken, in the host's words (rule 10).
 export const PROJECT_REFUSALS = Object.freeze({
   theirs: "That is not one of your own programmes.",
+  budget: "Reviewed Project budget authority is not available in shared games.",
   story: "In a shared game a project is funded, planned or called off; what becomes of it is the round's to tell.",
   ops: "That is nothing a government does to its own projects.",
   most: `You run ${SEAT_OPEN_PROJECTS_MOST} projects at once already: finish or call one off before you open another.`,
@@ -111,7 +113,9 @@ const placesStructure = (plan, focus) => isRecord(plan)
 // for such a request only (host/gameHost.js "projectOps").
 export const opsPlaceStructures = (ops) => list(ops).some((raw) => {
   if (!isRecord(raw)) return false;
-  const source = isRecord(raw.project) ? raw.project : isRecord(raw.patch) ? raw.patch : raw;
+  const source = clean(raw.op) === "update"
+    ? (isRecord(raw.patch) ? raw.patch : isRecord(raw.project) ? raw.project : raw)
+    : (isRecord(raw.project) ? raw.project : isRecord(raw.patch) ? raw.patch : raw);
   return isRecord(source.plan) && [...list(source.plan.effects), ...list(source.plan.yields)].some((effect) => isRecord(effect) && typeOf(effect) === "structure");
 });
 
@@ -158,6 +162,7 @@ export const seatPlanOf = (plan, { owner = "", world = {}, chart = null, focus =
 // `mint()` makes a project's id; `chart` is the host's map, read when the ops
 // build a structure at a point (opsPlaceStructures).
 export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint = () => "", chart = null, statDefinition = null } = {}) => {
+  assertProjectOpsEffectCapacity(ops);
   const out = [];
   let refusal = "";
   const refuse = (reason) => {
@@ -178,6 +183,7 @@ export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint
       continue;
     }
     if (op === "create") {
+      if (hasBudgetAuthority(source.plan)) { refuse("budget"); continue; }
       const name = named(raw);
       if (!name) continue;
       const restated = onBoard(name);
@@ -207,6 +213,7 @@ export const seatProjectOps = (ops, { board = [], world = {}, country = "", mint
     if (op === "update") {
       // Where the game's own door reads an update's fields (gameState.js normalizeProjectOp).
       const patch = isRecord(raw.patch) ? raw.patch : isRecord(raw.project) ? raw.project : raw;
+      if (hasBudgetAuthority(patch.plan)) { refuse("budget"); continue; }
       // A plan's structure with no point of its own stands at the entry's focus.
       const focus = (list(board).find((row) => (target.projectId && clean(row?.id) === target.projectId) || (target.name && sameName(row?.name, target.name))) ?? null)?.focus ?? null;
       if (isRecord(patch.plan) && placesStructure(patch.plan, focus) && !readable(chart)) {

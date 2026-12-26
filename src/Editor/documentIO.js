@@ -58,8 +58,8 @@ export const deleteDocument = async (id) => {
   return r.json();
 };
 
-export const downloadJson = (doc) => {
-  const name = fileSafeName(doc.name || doc.metadata?.name, { fallback: "map" });
+export const downloadJson = (doc, fileTitle = "") => {
+  const name = fileSafeName(fileTitle || doc.name || doc.metadata?.name, { fallback: "map" });
   const blob = new Blob([JSON.stringify(doc)], { type: "application/json" });
   // runtime/saveFile.js: a download in a browser, Downloads/Open Historia in the app.
   return saveBlobToDisk(blob, `${name}.json`);

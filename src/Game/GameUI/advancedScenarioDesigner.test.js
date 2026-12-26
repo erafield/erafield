@@ -67,7 +67,7 @@ test("Advanced Stats uses live drag previews, a single commit door and editable 
 });
 
 test("authored widget canvas and National view use the same geometry and reading components",()=>{
- const player=read("./stats.jsx"),card=read("./NationalTreasuryCard.jsx"),basic=read("./StatsSheetEditor.jsx");
+ const player=read("./stats.jsx"),basic=read("./StatsSheetEditor.jsx");
  assert.match(canvas,/editStatsWidget\(s.base,sections,base.id,patch\)/);
  assert.match(canvas,/s.layout===layout&&s.sections===sections\)\{if\(s.next\)change\(\(\)=>s.next\)/);
  assert.match(canvas,/onLayoutChange\(next===undefined\?undefined:validateStatsLayout\(next,sections\)\)/);
@@ -77,10 +77,7 @@ test("authored widget canvas and National view use the same geometry and reading
  assert.match(player,/if \(definition.layout\) return/);
  assert.match(player,/<StatsWidgetGrid section=\{section\} widgets=\{widgets\}/);
  assert.match(player,/visibleKeys.has\(widget.metricKey\)/);
- assert.match(player,/activeTreasurySection===section.key&&<NationalTreasuryCard/);
- assert.match(player,/<StatsWidgetGrid section=\{section\}[\s\S]*?\{treasuryDetails\(section\)\}/);
- assert.doesNotMatch(card,/showModal|createPortal|<dialog/);
- assert.match(card,/layoutWidget && widget\) return <StatsWidgetReading/);
+ assert.doesNotMatch(player,/NationalTreasuryCard|STATS_FINANCE_WIDGET/);
  assert.match(grid,/gridStyle|statsWidgetGridStyle/);
  assert.match(basic,/layout: structuredClone\(definition.layout\)/);
  assert.doesNotMatch(drawer,/<StatsSheetEditor/);
@@ -123,8 +120,15 @@ test("Overview reuses existing asset, bundle, community, music and language auth
   assert.match(designer,/<ScenarioLanguagesPanel key=\{details\?\.scenario\?\.id\}/);
   assert.match(designer,/\{communityCard\}/);
   assert.match(drawer,/<ScenarioCommunityCard/);
-  assert.match(designer,/onClick=\{\(\)=>attemptNavigation\(\(\)=>\{if\(discardBaselineScratch\(\)\)latestMapOpen\.current\(\);\}\)\}/);
+  assert.match(designer,/onClick=\{\(\)=>attemptNavigation\((?:async )?\(\)=>\{if\((?:await )?discardBaselineScratch\(\)\)latestMapOpen\.current\(\);\}\)\}/);
   assert.match(drawer,/designerBaselineInputRef.current/);
+});
+test("erafield hides legacy suggestion entry points without hiding exports",()=>{
+ assert.match(drawer,/communityCard=\{!PRIVATE_BUILD && drawerScenario \? \(/);
+ assert.match(drawer,/onSuggestChanges=\{!PRIVATE_BUILD && drawerScenario\?\.hubOrigin/);
+ assert.match(designer,/\{communityCard&&<fieldset[^>]*>\{communityCard\}<\/fieldset>\}/);
+ assert.match(designer,/className=\{communityCard\?"oh-ad-overview-grid":"oh-ad-sharing-grid"\}/);
+ assert.match(designer,/href=\{SCENARIO_LICENSE_URL\}/);
 });
 test("both editors use the same starting-condition controls and keep funding distinct",()=>{
   const shared=read("./ScenarioStartingConditions.jsx");
@@ -147,7 +151,7 @@ test("translation generation owns a bounded operation and cannot mutate an unmou
   assert.match(lang,/if \(stopRef.current !== controller \|\| controller.signal.aborted\) return;/);
   assert.match(lang,/finally \{\s*if \(stopRef.current === controller\)/);
   assert.match(lang,/<fieldset disabled=\{Boolean\(run\)\}/);
-  assert.match(designer,/operationRef.current=running/);
+  assert.match(designer,/updateDomainLock\("languages",running\)/);
   assert.match(designer,/if\(operationBusy\|\|operationRef.current\)return/);
   assert.match(designer,/latestForm.current=\{\.\.\.latestForm.current,\[key\]:next\}/);
   assert.match(drawer,/isBusy \|\| designerOperationRef.current/);
@@ -189,12 +193,15 @@ test("parity controls share the native scenario persistence paths",()=>{
 
 test("application settings shares the library launcher without exiting or resetting the designer",()=>{
  const main=read("./main.jsx"),settings=read("./settings.jsx");
- assert.match(main,/<LibraryTopBar settingsOpen=\{isSettingsOpen\} onOpenSettings=/);
+ assert.match(main,/<LibraryTopBar qaCommunityController=\{qaCommunityController\} accountController=\{accountController\} settingsOpen=\{isSettingsOpen\} onOpenSettings=\{\(\) => \{\s*setSettingsScope\("app"\);\s*setSettingsInitialSection\("general"\);\s*setIsSettingsOpen\(true\);/);
  assert.match(drawer,/onOpenSettings=\{onOpenSettings\} settingsOpen=\{settingsOpen\}/);
  assert.match(designer,/className="oh-ad-back oh-ad-settings"[^>]*onClick=\{onOpenSettings\}/);
  assert.match(designer,/inert=\{settingsOpen\|\|debugOpen\|\|undefined\}/);
  assert.match(designer,/if\(settingsOpen\|\|debugOpen\|\|e.defaultPrevented/);
- assert.match(settings,/useBackToClose\(Boolean\(activeSettingsSection\)&&scope!=="app", backToMenu\)/);
+ // UI-009 adds guarded private app dismissal, retaining the non-private app exclusion.
+ assert.match(settings,/useBackToClose\(Boolean\(activeSettingsSection\)&&\(scope!=="app"\|\|PRIVATE_BUILD\), scope==="app"\?closeSettings:backToMenu\)/);
+ assert.match(settings,/const closeSettings = \(\) => \{if\(!discardConnectionDraft\(\)\)return false;onClose\?\.\(\);return true;\}/);
+ assert.match(settings,/const backToMenu = \(\) => \{[\s\S]*?if \(!discardConnectionDraft\(\)\)return false;/);
 });
 
 test("AI debug console is reachable from menu and designer without creating a second console or resetting the editor",()=>{

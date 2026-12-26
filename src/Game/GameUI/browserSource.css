@@ -1,0 +1,51 @@
+.ef-browser-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem .6rem;
+  min-width: 0;
+}
+
+.ef-browser-source[data-placement="rail"] {
+  align-self: stretch;
+  display: grid;
+}
+
+.ef-browser-source a {
+  align-items: center;
+  background: var(--ef-surface-inset, #101d20);
+  border: 1px solid var(--ef-border, #52645f);
+  border-radius: 4px;
+  color: var(--ef-text, #e9e1d2);
+  display: inline-flex;
+  flex-wrap: wrap;
+  font: 600 .78rem/1.35 var(--ef-font-ui, system-ui, sans-serif);
+  gap: .15rem .35rem;
+  min-height: 2rem;
+  padding: .3rem .45rem;
+  text-decoration: none;
+}
+
+.ef-browser-source a:hover {
+  border-color: var(--ef-accent, #d4b46a);
+}
+
+.ef-browser-source a:focus-visible {
+  outline: 2px solid var(--ef-focus, #d4b46a);
+  outline-offset: 2px;
+}
+
+.ef-browser-source small,
+.ef-browser-source [aria-hidden] {
+  color: var(--ef-accent, #d4b46a);
+}
+
+.ef-browser-source small {
+  font: 650 .62rem/1 var(--ef-font-ui, system-ui, sans-serif);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .ef-browser-source a {
+    min-height: 44px;
+  }
+}

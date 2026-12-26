@@ -25,7 +25,8 @@
 //
 // Pure but for the storage, which is handed in; no React.
 
-import { NOTICE_UPDATES, UPDATES } from "./notes.js";
+import { BROWSER_NOTICE_ID, ERAFIELD_NOTICE_IDS, NOTICE_UPDATES, UPDATES } from "./notes.js";
+import { isPrivateBuild } from "../../../runtime/privateBuild.js";
 
 export const UPDATE_NOTE_KEY = "oh-update-note-seen";
 export const UPDATE_NOTICE_PARAM = "updateNotice";
@@ -88,7 +89,7 @@ export const rememberUpdate = (id, storage = browserStorage()) => {
 // (VITE_OH_NATIVE) and keeps its notices like the desktop app. A preview asked
 // for by the address (?updateNotice=) is shown all the same. Pure: App.jsx hands
 // in import.meta.env.
-export const buildShowsUpdateNotices = (env = {}) => !(env.VITE_OH_WEB && !env.VITE_OH_NATIVE);
+export const buildShowsUpdateNotices = (env = {}) => !isPrivateBuild(env) && !(env.VITE_OH_WEB && !env.VITE_OH_NATIVE);
 
 // The updates to show at this opening, newest first ([] for none; none where nothing can be kept).
 export const pendingUpdates = ({ updates = NOTICE_UPDATES, seen = seenUpdate(), keeps = canRememberUpdates() } = {}) => {
@@ -151,3 +152,30 @@ export const noticePages = (updates = []) => {
     : minors.flatMap(bannerPages);
   return [...majors.flatMap(bannerPages), ...merged];
 };
+
+// Private editions only keep the notice after its dialog has been presented.
+const privateEdition = (editions, key, search, storage) => {
+  const preview = previewedUpdates(search, editions);
+  if (preview) return {updates:preview,preview:true};
+  const latest = editions[0];
+  const none = {updates:[],preview:false};
+  if (new URLSearchParams(search).get(UPDATE_NOTICE_PARAM)) return none;
+  if (!latest || !canRememberUpdates(storage)) return none;
+  try {
+    if (storage.getItem(key) === latest.id) return none;
+  } catch { return none; }
+  // The dialog can suspend while its artwork loads. Only mark an actual showing.
+  return {updates:[latest],preview:false,onPresented() {
+    try { storage.setItem(key,latest.id); } catch { /* Show again if storage recovers. */ }
+  }};
+};
+
+// Past releases, unmarked notices and the Open Historia archive are available in history.
+export const desktopEdition = (search = "", storage = browserStorage()) =>
+  privateEdition(NOTICE_UPDATES.filter(update => update.id !== BROWSER_NOTICE_ID
+    && ERAFIELD_NOTICE_IDS.has(update.id) && update.kind === "major" && update.edition
+    && update.banners?.length === 1), "erafield:desktop-edition:v1", search, storage);
+
+export const browserEdition = (search = "", storage = browserStorage()) =>
+  privateEdition(NOTICE_UPDATES.filter(update => update.id === BROWSER_NOTICE_ID),
+    "erafield:browser-edition:v1", search, storage);

@@ -12,7 +12,7 @@
 .oh-sim-detail-heading p{color:var(--oh-grey-muted);font-size:.8rem;margin:.35rem 0 0;line-height:1.5}
 .oh-sim-inspector dd{text-align:right;min-width:0;overflow-wrap:anywhere}
 .oh-sim-toggle,.oh-sim-related{display:flex;align-items:center;justify-content:space-between;gap:.8rem;min-width:0}
-.oh-sim-toggle{padding:.75rem;border-radius:8px;border:1px solid var(--oh-grey-border);background:var(--oh-grey-bg)}
+.oh-sim-toggle{padding:.75rem;border-radius:var(--ef-native-card, 8px);border:1px solid var(--oh-grey-border);background:var(--oh-grey-bg)}
 .oh-sim-toggle>div,.oh-sim-related>div{min-width:0}
 .oh-sim-toggle p,.oh-sim-related p,.oh-sim-choice p{font-size:.75rem}
 .oh-sim .oh-sim-switch{width:39px;height:23px;border:1px solid var(--oh-grey-border-strong);border-radius:20px;display:flex;align-items:center;justify-content:flex-start;background:var(--oh-grey-raised);padding:3px;flex-shrink:0}
@@ -21,11 +21,11 @@
 .oh-sim-switch[aria-checked=true] i{background:var(--oh-ui-accent,var(--oh-grey-text))}
 .oh-sim-note{font-size:.72rem;color:var(--oh-grey-muted);display:block;margin-top:.35rem}
 .oh-sim-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;margin-top:.5rem}
-.oh-sim-options button{border:1px solid var(--oh-grey-border-strong);border-radius:7px;background:var(--oh-grey-raised);padding:.65rem;min-width:0;text-align:left;overflow-wrap:anywhere}
+.oh-sim-options button{border:1px solid var(--oh-grey-border-strong);border-radius:var(--ef-native-control, 7px);background:var(--oh-grey-raised);padding:.65rem;min-width:0;text-align:left;overflow-wrap:anywhere}
 .oh-sim-options button{display:grid;gap:.35rem}.oh-sim-options button small{color:var(--oh-grey-muted);font-size:.72rem;line-height:1.4}
 .oh-sim-options button[aria-pressed=true]{border-color:var(--oh-ui-accent);background:var(--oh-ui-active)}
-.oh-sim-number{padding:.7rem;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:8px}
-.oh-sim-number input[type=number]{font:inherit;color:var(--oh-grey-text);background:var(--oh-grey-raised);border:1px solid var(--oh-grey-border-strong);border-radius:6px;padding:.5rem;max-width:9rem}
+.oh-sim-number{padding:.7rem;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:var(--ef-native-card, 8px)}
+.oh-sim-number input[type=number]{font:inherit;color:var(--oh-grey-text);background:var(--oh-grey-raised);border:1px solid var(--oh-grey-border-strong);border-radius:var(--ef-native-control, 6px);padding:.5rem;max-width:9rem}
 .oh-sim-number .oh-war-numeric-row{font-size:.85rem;flex-wrap:wrap;gap:.5rem}
 .oh-sim-number .oh-war-number-input{flex:0 1 9rem}
 .oh-sim-number input[type=range]{width:100%;accent-color:var(--oh-ui-accent)}
@@ -36,5 +36,5 @@
 .oh-sim-related{flex-wrap:wrap}
 .oh-sim-related>div{flex:1 1 16rem;overflow-wrap:anywhere}
 .oh-sim-related>.oh-ad-link{width:auto;max-width:100%;flex:0 1 auto;text-align:left;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:1050px){.oh-sim-layout{grid-template-columns:minmax(0,1fr);overflow:auto;align-content:start}.oh-sim-centre{overflow:visible}.oh-sim-inspector{overflow:visible}}
+@media(max-width:1050px){.oh-sim-layout{grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;overflow:auto;align-content:start}.oh-sim-centre{overflow:visible}.oh-sim-inspector{overflow:visible}}
 @media(max-width:650px){.oh-sim-centre{padding:.8rem}.oh-sim-options{grid-template-columns:minmax(0,1fr)}.oh-sim-related{align-items:stretch;flex-direction:column}.oh-sim-related>div,.oh-sim-related>.oh-ad-link{flex:0 1 auto;width:100%}}

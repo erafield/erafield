@@ -18,6 +18,7 @@
 export const startChatReveal = ({
     steps = [],
     pauseMs = 0,
+    moderated = false,
     onTyping = () => {},
     onSay = () => true,
     onEnd = () => {},
@@ -34,27 +35,50 @@ export const startChatReveal = ({
         onTyping(null);
         onEnd();
     };
+    // A turn has already been generated. Only delivery waits for the player.
+    let generation = 0;
+    const advance = () => {
+        if (!running || !left.length) return;
+        generation++;
+        if (timer !== null) cancel(timer);
+        timer = null;
+        if (onSay(left.shift()) === false) { left.length = 0; end(); return; }
+        typeNext();
+    };
     const typeNext = () => {
         if (!running) return;
         if (!left.length) { end(); return; }
         onTyping(left[0]);
+        if (moderated) return;
+        const id = ++generation;
         const requestedPause = typeof pauseMs === "function" ? pauseMs(left[0]) : pauseMs;
         const delay = Number.isFinite(Number(requestedPause)) ? Math.max(0, Number(requestedPause)) : 0;
         timer = schedule(() => {
-            if (!running) return;
-            const step = left.shift();
-            if (onSay(step) === false) { left.length = 0; end(); return; }
-            typeNext();
+            if (id !== generation) return;
+            timer = null;
+            advance();
         }, delay);
     };
     typeNext();
 
     return {
         get running() { return running; },
+        get moderated() { return moderated; },
+        allow(step) {
+            if (moderated && step === left[0]) advance();
+        },
+        setModerated(value) {
+            if (!running || moderated === value) return;
+            moderated = value;
+            generation++;
+            if (timer !== null) cancel(timer);
+            timer = null;
+            typeNext();
+        },
         // Ends the turn where it stands and hands back the steps not said yet.
         stop() {
             if (!running) return [];
-            cancel(timer);
+            if (timer !== null) cancel(timer);
             const rest = left.splice(0);
             end();
             return rest;
@@ -72,3 +96,45 @@ export const logForNextStep = ({ turnLog = [], wroteAny = false, chatId, liveCha
     if (!lastWritten || String(liveChatId) !== String(chatId) || !Array.isArray(liveLog)) return turnLog;
     return liveLog.some((event) => event?.id === lastWritten) ? liveLog : turnLog;
 };
+
+// Only gate a locally staged turn. Keep the parent authoritative for edits,
+// removals and background debates. Older messages may predate stable ids.
+export function councilPresentation(canonical, staged, pending) {
+    if (!pending) return canonical;
+    const ids = new Set(staged.map(line => line.id).filter(id => id != null).map(String));
+    return canonical.filter((line, i) => line.id == null
+        ? line.text === staged[i]?.text && line.speaker === staged[i]?.speaker
+        : ids.has(String(line.id)));
+}
+
+// A clerk's records arrive alongside the preceding speaker, never "typing".
+export function councilSteps(steps) {
+    const result = [];
+    for (const step of steps) {
+        if (step.speaker && step.speaker.toLowerCase() !== "system") result.push({ ...step, events: [...step.events] });
+        else {
+            if (!result.length) result.push({ speaker: "", events: [] });
+            result.at(-1).events.push(...step.events);
+        }
+    }
+    return result;
+}
+
+// Compact consecutive ballot receipts for the same subject, on screen only.
+// Keep the original text verbatim, including older records without metadata.
+export function ballotGroups(entries) {
+    const groups = new Map();
+    let run;
+    for (const { msg, index } of entries) {
+        const subject = msg.role === "system" && /^.+? cast a recorded ballot on (.+)\.$/.exec(msg.text)?.[1];
+        if (!subject) { run = null; continue; }
+        if (subject !== run?.subject || msg.time !== run.time) {
+            run = { subject, time: msg.time, lines: [msg] };
+            groups.set(index, run);
+        } else {
+            run.lines.push(msg);
+            groups.set(index, { lines: [] });
+        }
+    }
+    return groups;
+}

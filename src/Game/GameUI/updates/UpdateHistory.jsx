@@ -9,12 +9,15 @@
 // shown where it stands. Opened from the main menu's mark (libraryBar.jsx
 // MenuRail); nothing in it is remembered as seen.
 
+import { GAME_BRAND } from "../../../runtime/erafieldVersion.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../../runtime/mobileUi.js";
-import { UPDATES } from "./notes.js";
+import { ERAFIELD_NOTICE_IDS, UPDATES } from "./notes.js";
+import { PRIVATE_BUILD } from "../../../runtime/privateBuild.js";
+import "./atlasChronicle.css";
 import { NOTICE_Z, formatUpdateDate, noticeDate, useStill, motion } from "./updateKit.jsx";
-import { UpdateNotice, chromeOf } from "./UpdateNotice.jsx";
+import { BannerView, UpdateNotice, chromeOf } from "./UpdateNotice.jsx";
 
 const INK = "#f4f4f5";
 const SOFT = "rgba(244,244,245,0.66)";
@@ -106,15 +109,38 @@ export const UpdateHistory = ({ onClose, updates = UPDATES }) => {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  const [archive, setArchive] = useState(false);
+  const scope = useMemo(() => PRIVATE_BUILD
+    ? updates.filter(update => ERAFIELD_NOTICE_IDS.has(update.id) !== archive)
+    : updates, [updates,archive]);
   const months = useMemo(() => {
     const groups = [];
-    for (const update of updates) {
+    for (const update of scope) {
       const month = monthOf(update.date);
       if (groups.at(-1)?.month !== month) groups.push({ month, updates: [] });
       groups.at(-1).updates.push(update);
     }
     return groups;
-  }, [updates]);
+  }, [scope]);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("all");
+  const [month, setMonth] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
+  const matches = useMemo(() => scope.filter(update => (kind === "all" || update.kind === kind) && (!month || monthOf(update.date) === month) && JSON.stringify(update).toLowerCase().includes(query.trim().toLowerCase())), [scope, kind, month, query]);
+  const selected = matches.find(update => update.id === selectedId) || matches[0];
+  if (PRIVATE_BUILD) return <>
+    <div role="dialog" aria-modal="true" aria-label="Release Chronicle" className="ef-chronicle" style={{zIndex:NOTICE_Z-10}}>
+      <header><h1 className="ef-heading">{archive ? "Open Historia archive" : "Update history"}</h1>
+        <button className="ef-button" type="button" onClick={()=>{
+          setArchive(value=>!value); setSelectedId(null); setMonth(""); setQuery(""); setKind("all");
+        }}>{archive ? "Back to erafield updates" : "Older Open Historia updates"}</button>
+        <button className="ef-button" type="button" onClick={onClose}>Close</button>
+      </header>
+      <div className="ef-chronicle-filters"><input aria-label="Search updates" placeholder="Search updates" value={query} onChange={event=>setQuery(event.target.value)} /><select aria-label="Update type" value={kind} onChange={event=>setKind(event.target.value)}><option value="all">All updates</option><option value="release">Versions</option><option value="major">Major updates</option><option value="minor">Minor updates</option></select><select aria-label="Update month" value={month} onChange={event=>setMonth(event.target.value)}><option value="">All months</option>{months.map(group=><option key={group.month}>{group.month}</option>)}</select></div>
+      <div className="ef-chronicle-body"><nav aria-label="Update index">{matches.map(update=><button type="button" className="ef-button" key={update.id} aria-pressed={selected?.id===update.id} onClick={()=>setSelectedId(update.id)}><span className="ef-caption">{noticeDate(update.date)}</span><strong>{update.title || update.banners?.[0]?.title || update.id}</strong></button>)}</nav><main key={selected?.id}>{selected?.kind === "major" ? selected.banners.map((banner,index)=><section key={index}><BannerView page={{banner,update:selected}}/></section>) : selected ? <ul style={{padding:0,margin:0}}><UpdateCard key={selected.id} update={selected} onView={setViewing} delay={0}/></ul> : <p>No matching updates.</p>}</main></div>
+    </div>
+    {viewing && <UpdateNotice onClose={()=>setViewing(null)} updates={[viewing]}/>}
+  </>;
   let order = 0;
   return (
     <>
@@ -127,10 +153,10 @@ export const UpdateHistory = ({ onClose, updates = UPDATES }) => {
         style={{ background: "#0b0c0f", color: INK, display: "flex", flexDirection: "column", fontFamily: "sans-serif", inset: 0, position: "fixed", zIndex: NOTICE_Z - 10, ...motion(still, "ohUpdFade", 250) }}
       >
         <div style={{ alignItems: "center", borderBottom: `1px solid ${LINE}`, display: "flex", flexShrink: 0, gap: "0.8rem", padding: `calc(0.8rem + ${SAFE_TOP}) calc(1rem + ${SAFE_RIGHT}) 0.8rem calc(1rem + ${SAFE_LEFT})` }}>
-          <img alt="" src="/logo.png" style={{ height: "2.2rem", width: "2.2rem" }} />
+          <img alt="" src={GAME_BRAND.logoUrl} style={{ height: "2.2rem", width: "2.2rem" }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: "1.05rem", fontWeight: 850 }}>Update history</div>
-            <div style={{ color: FAINT, fontSize: "0.74rem" }}>Every update to Open Historia, newest first.</div>
+            <div style={{ color: FAINT, fontSize: "0.74rem" }}>Inherited Open Historia update archive, newest first.</div>
           </div>
           <button
             aria-label="Close"

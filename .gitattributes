@@ -1,3 +1,5 @@
+# erafield canonical checkout: consistent LF unless an exact-byte rule overrides.
+* text=auto eol=lf
 # Open Historia — repo attributes (script line endings) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE).
 # Shell scripts must stay LF - CRLF breaks bash on Linux/macOS
 *.sh text eol=lf
@@ -29,3 +31,84 @@ public/models/** -text
 # script): one entry per line, the longest of a repeated key counts, so a merge
 # keeps both sides and the next run of the script tidies it.
 src/Game/AI/guidanceLengths.js merge=union
+
+# Byte-pinned private FMG bridge and recovered upstream notice.
+scripts/erafield-fmg-bridge.js text eol=lf
+docs/third-party/PMTiles-4.4.0-LICENSE.txt -text
+
+# Preserve byte-reviewed mixed/CRLF inputs and trusted service source verbatim.
+community-services/** -text
+src/Game/Map/vnext/coverage-cache-data/** -text
+docs/ERAFIELD_PROVIDER_ACCEPTANCE.md -text
+electron/erafieldAccountLifecycle.test.mjs -text
+electron/erafieldAccountSignIn.html -text
+electron/erafieldAccountSignInDialog.mjs -text
+electron/erafieldAccountSignInPreload.cjs -text
+electron/erafieldAccountStatusBridge.mjs -text
+electron/erafieldAccountStatusBridge.test.mjs -text
+electron/erafieldNativeContentBridge.test.mjs -text
+scripts/erafield-desktop-assets.mjs -text
+scripts/erafield-payload-stage.mjs -text
+scripts/map-assets.json -text
+server/desktopPackaging.test.js -text
+server/erafieldNativePublicCatalogueTransport.js -text
+server/erafieldNativePublicCatalogueTransport.test.js -text
+server/erafieldProviderAcceptance.js -text
+server/erafieldProviderAcceptance.test.js -text
+server/erafieldProviderRelay.test.js -text
+server/erafieldPublicCatalogue.test.js -text
+server/erafieldPublicCatalogueContract.js -text
+server/erafieldPublicCatalogueGateway.js -text
+server/erafieldWebCatalogueRelay.js -text
+server/erafieldWebCatalogueRelay.test.js -text
+server/erafieldWebCommunityEdge.js -text
+server/erafieldWebCommunityEdge.test.js -text
+server/erafieldWebRootAssets.test.js -text
+server/mapAssetsFetch.test.js -text
+server/server.js -text
+src/Game/AI/gmDiscussion.js -text
+src/Game/AI/gmDiscussion.test.js -text
+src/Game/AI/gmReview.test.js -text
+src/Game/GameUI/AdminFormationPanel.jsx -text
+src/Game/GameUI/ErafieldPublicCatalogue.jsx -text
+src/Game/GameUI/GmDiscussion.jsx -text
+src/Game/GameUI/atlasCampaignLoading.css -text
+src/Game/GameUI/cheatsWorkspace.css -text
+src/Game/GameUI/integrationPolish.test.js -text
+src/Game/GameUI/worldwrightHistory.test.js -text
+src/Game/GameUI/worldwrightMapAdmin.test.js -text
+src/Game/Map/vnext/campaignAtlasProjection.js -text
+src/Game/Map/vnext/campaignAtlasProjection.test.js -text
+src/Game/Map/vnext/campaignCoveragePreview.js -text
+src/Game/Map/vnext/campaignCoveragePreview.test.js -text
+src/Game/Map/vnext/campaignMapPreview.js -text
+src/Game/Map/vnext/campaignMapPreview.test.js -text
+src/Game/Map/vnext/polityBoundariesWorkerProtocol.test.js -text
+src/main.jsx -text
+src/multiplayer/ui/sharedCampaign.css -text
+src/multiplayer/ui/sharedPresentation.js -text
+src/multiplayer/ui/sharedPresentation.test.js -text
+src/runtime/adminFormation.js -text
+src/runtime/adminFormation.test.js -text
+src/runtime/adminFormationService.js -text
+src/runtime/campaignLoadingPresentation.js -text
+src/runtime/campaignLoadingPresentation.test.js -text
+src/runtime/erafieldAccountController.test.js -text
+src/runtime/erafieldPublicCatalogue.js -text
+src/runtime/erafieldWebWorkshopArchive.js -text
+src/runtime/gameState.gmStrictRead.test.js -text
+src/runtime/institutionChatVisibility.js -text
+src/runtime/institutionChatVisibility.test.js -text
+src/runtime/useBackdropDismiss.js -text
+src/Game/Map/vnext/polityBoundariesWorker.js -text
+src/runtime/ownerNames.js -text
+src/runtime/generated/countryNames.js -text
+src/Game/Map/vnext/coverageCacheManifest.js -text
+src/Game/Map/vnext/coverage-cache-manifest.json -text
+scripts/map-assets.web.json -text
+
+# Preserve the exact bytes recorded in the supplied scenario receipt.
+server/seed/default/modern-day-2016/*.geojson -text
+server/seed/default/LICENSE.txt -text
+server/seed/earlier/erafield-modern-day-2016-v1.geojson -text
+server/seed/earlier/erafield-modern-day-2016-v1.LICENSE.txt -text

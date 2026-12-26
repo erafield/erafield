@@ -1,6 +1,6 @@
 /*! Open Historia — Advisor Action review; proposals are never board writes. AGPL-3.0-or-later. */
 import { planAdvisorActionEdits } from "./advisorBlocks.js";
-import { normalizeFiscalIntent, sameFiscalIntent } from "../../runtime/fiscalAction.js";
+import { repeatedOrder } from "../AI/playerFocus.js";
 
 const nonempty = (value, max = 12000) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const MAX_PROPOSALS_PER_REPLY = 24;
@@ -43,16 +43,6 @@ export const actionProposalsFromReply = (operations, messageId) => {
       return;
     }
     const kind = raw.kind === "chat" ? "chat" : "action";
-    let fiscalIntent;
-    if(raw.fiscalIntent!==undefined){
-      try{
-        if(operation!=="create"||kind!=="action")throw new Error("requires a new government Action");
-        fiscalIntent=normalizeFiscalIntent(raw.fiscalIntent);
-      }catch(error){
-        problems.push("Action entry "+(index+1)+": "+error.message+"; no fiscal proposal was offered.");
-        return;
-      }
-    }
     proposals.push({
       id: `proposal-${index}`,
       actionId: `action-${messageId}-${index}`,
@@ -61,7 +51,6 @@ export const actionProposalsFromReply = (operations, messageId) => {
       ...(title ? { title } : {}),
       ...(text ? { text } : {}),
       ...(operation === "create" ? { kind } : {}),
-      ...(fiscalIntent ? { fiscalIntent } : {}),
     });
   });
   return { proposals, problems };
@@ -72,16 +61,23 @@ export const actionProposalsFromReply = (operations, messageId) => {
 // context, not an authority to edit a resolved or removed order. Proceed still
 // rechecks inside the canonical Action mutation queue, because an order may
 // resolve between generation and the player's click.
-export const reviewAdvisorActionProposals = (operations, messageId, currentActions) => {
+export const reviewAdvisorActionProposals = (operations, messageId, currentActions, { round } = {}) => {
   if (!Array.isArray(currentActions)) {
     throw new Error("Current Actions could not be verified for Advisor proposal review.");
   }
   const { proposals, problems } = actionProposalsFromReply(operations, messageId);
   const valid = [];
-  const rejected = [...problems];
+  const rejected = [...problems], repeatProblems = [];
   for (const item of proposals) {
     if (item.operation === "create") {
-      valid.push(item);
+      // Apply the same existing exact-title policy as Proceed, before a
+      // redundant card is saved. A benign repeat is not a malformed batch.
+      const prior = repeatedOrder(currentActions, item.title, { round });
+      if (prior) {
+        repeatProblems.push(prior.status === "resolved"
+          ? `"${prior.title}" was carried out in a recent skip, so no new proposal was offered.`
+          : `"${prior.title}" is already queued (${prior.id}), so no new proposal was offered.`);
+      } else valid.push(item);
       continue;
     }
     const matches = currentActions.filter((action) => action?.id === item.targetId);
@@ -91,7 +87,7 @@ export const reviewAdvisorActionProposals = (operations, messageId, currentActio
     }
     valid.push(item);
   }
-  return { proposals: valid, problems: rejected };
+  return { proposals: valid, problems: rejected, repeatProblems };
 };
 
 const validateProposal = (proposal) => {
@@ -108,10 +104,6 @@ const validateProposal = (proposal) => {
   }
   if (proposal.operation !== "remove" && !nonempty(proposal.title) && !nonempty(proposal.text)) {
     throw new Error("The proposed Action has no content.");
-  }
-  if(proposal.fiscalIntent!==undefined){
-    if(proposal.operation!=="create"||proposal.kind!=="action")throw new Error("Fiscal intent requires a new government Action.");
-    normalizeFiscalIntent(proposal.fiscalIntent);
   }
   return proposal;
 };
@@ -131,7 +123,7 @@ export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { 
         throw new Error("This Advisor Action has already been resolved and cannot be queued again.");
       }
       if (prior.title !== (item.title || item.text) || prior.text !== (item.text || item.title)
-          || prior.kind !== item.kind || !sameFiscalIntent(prior.fiscalIntent,item.fiscalIntent)) {
+          || prior.kind !== item.kind) {
         throw new Error("An order with this proposal ID already exists with different contents.");
       }
       return { next: current, changed: false, receipt: { status: "queued", actionId: prior.id, title: prior.title } };
@@ -141,7 +133,6 @@ export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { 
     if (!target || target.status !== "planned") {
       throw new Error("The referenced order is missing or no longer awaiting execution. Review the Actions board.");
     }
-    if(item.operation==="edit"&&target.fiscalIntent)throw new Error("Cancel this fiscal Action and propose new terms to change its approved financial limit.");
   }
 
   const raw = item.operation === "create"
@@ -152,7 +143,6 @@ export const planApprovedAdvisorAction = (actions, proposal, normalizeAction, { 
   const plan = planAdvisorActionEdits(current, [raw], (created) => normalizeAction({
     ...created,
     id: item.actionId,
-    ...(item.fiscalIntent ? {fiscalIntent:normalizeFiscalIntent(item.fiscalIntent)} : {}),
   }), { repeatOf });
   if (plan.problems.length || plan.items.length !== 1) {
     throw new Error(plan.problems.join(" ") || "The requested Action could not be queued.");
@@ -216,8 +206,7 @@ const matchesProposedOrder = (proposal, action) =>
   && action.title === (proposal.title || proposal.text)
   && action.text === (proposal.text || proposal.title)
   && action.kind === (proposal.kind || "action")
-  && action.source === "advisor"
-  && sameFiscalIntent(proposal.fiscalIntent,action.fiscalIntent);
+  && action.source === "advisor";
 
 export const advisorActionCardState = (proposal, receipt, action, targetAction) => {
   if (proposal?.operation !== "create") {

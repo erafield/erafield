@@ -10,7 +10,7 @@ export const MAX_STAT_ASSESSMENT_RECEIPTS = 16;
 const MAX_RECEIPT_CHARS = 32768;
 const MAX_EVENT_REFS = 12;
 const MAX_EVENT_ID_LENGTH = 512;
-const KINDS = new Set(["manual-custom", "manual-standard", "manual-native-calibration", "background-custom", "background-standard"]);
+const KINDS = new Set(["manual-custom", "manual-standard", "manual-native-calibration", "manual-native-reconciliation", "manual-native-revaluation", "background-custom", "background-standard"]);
 const DATED_EVENT = "dated-event";
 const NATIVE_PATHS = [
   "stability", "population.total", "population.annualGrowthRate",
@@ -178,7 +178,7 @@ const numericPaths = sheet => [
   ...["indices", "customStats"].flatMap(root => Object.keys(sheet?.[root] ?? {}).sort().filter(key => STAT_INDEX_KEY_PATTERN.test(key)).map(key => root + "." + key)),
 ];
 
-// Both persistence seams call this AFTER the native/finance-aware merge.
+// Both persistence seams call this AFTER the native merge.
 // Actual values, not proposed numbers, are recorded. GDP/capita is derived
 // and has no independent receipt; this is not a universal mutation journal.
 // An empty numeric patch or equal reading creates no synthetic causal entry.

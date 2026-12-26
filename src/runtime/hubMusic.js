@@ -38,6 +38,8 @@ import { hubReleaseUrl, HUB_OWNER, HUB_REPO } from "../../server/hubProvenance.j
 import { musicTrackId } from "../../server/scenarioMusic.js";
 import { hubFileAddress } from "./hubFiles.js";
 
+import { PRIVATE_BUILD, isPrivateBuild } from "./privateBuild.js";
+
 export const HUB_MUSIC_URL = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/music-index/music.json`;
 export const HUB_MUSIC_SCHEMA = "open-historia-music-index/1";
 // What a track may be said to suit: the menu, and a scenario's four situations.
@@ -171,6 +173,7 @@ export const tagCounts = (tracks, kind) => {
 // taken down, or its file is not in the hub's own releases. The route every
 // hub file takes on this platform (hubFiles.js hubFileAddress).
 export const playableAddressOf = (track, env = import.meta.env ?? {}) => {
+  if (PRIVATE_BUILD || isPrivateBuild(env)) return "";
   if (!track || track.removed) return "";
   const file = hubReleaseUrl(track.file);
   return file ? hubFileAddress(file, env) : "";
@@ -217,6 +220,7 @@ let cache = { at: 0, list: null, pending: null };
 // The list as this device knows it without asking: read this session, else
 // the copy kept from an earlier one. null when it knows none.
 export const knownHubMusic = () => {
+  if (PRIVATE_BUILD) return null;
   if (!cache.list) {
     const kept = readStored();
     if (kept) cache = { ...cache, list: kept.list };
@@ -233,6 +237,7 @@ export const knownHubMusic = () => {
 //   - The hub could not be asked (no connection, a timeout, an answer that is
 //     not the file at all): the last list known, or a list of nothing.
 export const fetchHubMusic = async ({ force = false } = {}) => {
+  if (PRIVATE_BUILD) return normalizeHubMusic(null);
   if (!force && cache.list && cache.at && Date.now() - cache.at < CACHE_TTL_MS) return cache.list;
   if (cache.pending) return cache.pending;
   const pending = (async () => {

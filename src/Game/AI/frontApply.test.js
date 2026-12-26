@@ -337,11 +337,14 @@ test("every other place that applies events is one the engine has no part in", (
     // other's is ceded or handed back. No time passes; the war it ends is
     // closed on its battlefields by the engine at its next run.
     "Game/AI/warAndPeace.js:1",
-    // The Game Master's tools: no time passes.
-    "Game/GameUI/cheats.jsx:4",
+
     // The reveal of a turn: the first events of a turn already applied, on its
     // restore point. They carry the engine's operations.
     "Game/GameUI/time.jsx:2",
+    // Detached exact region and marker preparation, without time advance.
+    "Game/GameUI/worldwrightMapAdmin.js:2",
+    // The reviewed GM territory draft applies impacts without advancing time.
+    "Game/GameUI/worldwrightTerritory.js:1",
     // The world as seen while a turn is revealed: the same replay as the reveal's.
     "runtime/gameState.js:1",
   ]);

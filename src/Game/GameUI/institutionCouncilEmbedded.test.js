@@ -8,7 +8,7 @@ test("institution council is an embedded tab pane, not a routed full-chat takeov
   const chat = read("./chat.jsx");
   const workspace = read("./InstitutionsWorkspace.jsx");
 
-  assert.match(chat, /activeChat && !activeChat\.institutionId/);
+  assert.match(chat, /activeChat && !isPrivateCouncilChat\(activeChat\)/);
   assert.match(chat, /embeddedInstitution/);
   assert.match(chat, /renderCouncil=\{\(channel\) =>/);
   assert.match(workspace, /data-institution-council-pane="embedded"/);
@@ -22,8 +22,10 @@ test("institution identity, facts and navigation remain outside the council scro
   assert.match(workspace, /data-institution-header="persistent"/);
   assert.match(workspace, /data-institution-facts="persistent"/);
   assert.match(workspace, /data-institution-tabs="persistent"/);
-  assert.match(workspace, /\[\["overview", "Overview"\], \["council", "Council"\]/);
-  assert.match(workspace, /overflowY: section === "council" \? "hidden" : "auto"/);
+  assert.ok(workspace.includes('[["overview", "Overview"], ...(selectedRow.member ? [["council", "Council"]] : [])'));
+  const css = read("./institutionDetailRedesign.css");
+  assert.match(css, /\.oh-ic-detail-content[^{}]*\{[^}]*overflow-y:auto/);
+  assert.ok(workspace.indexOf('data-institution-tabs="persistent"') < workspace.indexOf("data-institution-content={section}"));
 });
 
 test("only the council message pane auto-scrolls when the conversation grows", () => {
@@ -41,7 +43,7 @@ test("institution council visibility participates in read and toast suppression 
 
   assert.match(chat, /visibleCouncilChatId/);
   assert.match(chat, /onCouncilVisibleChange=\{setVisibleCouncilChatId\}/);
-  assert.match(chat, /: visibleCouncilChatId;/);
+  assert.match(chat, /currentView==="institutions" \? visibleCouncilChatId/);
   assert.match(workspace, /onCouncilVisibleChange\?\.\(visibleCouncilId\)/);
 });
 
@@ -50,5 +52,6 @@ test("formal action prompts stay pinned above the embedded council pane", () => 
 
   assert.match(workspace, /section === "council" && selectedPendingActions > 0/);
   assert.match(workspace, /Action required/);
-  assert.match(workspace, /Review agenda →/);
+  assert.match(workspace, /onClick=\{showAgenda\}>‹ All Council business/);
+  assert.match(read("./institutionDetailRedesign.css"), /\.ia-floor\s*\{[^}]*position:sticky/);
 });

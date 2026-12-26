@@ -14,7 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { applyEventImpactsToWorld, normalizeEventEntry, normalizeWorldState } from "../../runtime/gameState.js";
-import { IDLE_PULSE_EVENT_ID, idlePulseEvent, idlePulseUnitOps, keepDetectedEvents, sightingEvent } from "./idlePulse.js";
+import { idleMessagesThisRound, idleMessageAllowed, withIdleMessage, IDLE_PULSE_EVENT_ID, idlePulseEvent, idlePulseUnitOps, keepDetectedEvents, sightingEvent } from "./idlePulse.js";
 
 const PLAYER = "United States of America";
 const RUSSIA = "Russian Federation";
@@ -122,6 +122,25 @@ test("the pulse is wired to them", () => {
   const source = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
   assert.match(source, /events: \[idlePulseEvent\(gameDate, unitOps\)\]/);
   assert.match(source, /advanceStandingOrders\(keepDetectedEvents\(freshWorld, impacted\)/);
-  assert.match(source, /const unitOps = idlePulseUnitOps\(bundle\.world, normalizeArray\(payload\.unitOps\), humanCountriesOf\(bundle\.game\)\)/);
+  assert.match(source, /const unitOps = idlePulseUnitOps\(scopedBundle\.world, proposedUnitOps, humanCountriesOf\(bundle\.game\), \{ actor: idleActor \}\)/);
+  assert.match(source, /idlePulseUnitOps\(latest, unitOps, humanCountriesOf\(bundle\.game\), \{ actor: idleActor \}\)/);
   assert.doesNotMatch(source, /title: "", description: "", impacts: \{ unitOps \}/);
+});
+
+test("the saved round owns the idle allowance even after reload, changing limits or restoring a turn", () => {
+  const initial = normalizeWorldState({ idlePulseTick: 17 });
+  assert.equal(idleMessagesThisRound(initial, 3), 0);
+  const first = withIdleMessage(initial, 3, 0);
+  assert.equal(idleMessagesThisRound(initial, 3), 0, "discarding the staged patch spends nothing");
+  assert.equal(idleMessageAllowed(first, 3, 1), false, "an unlimited delivery still counts");
+  const second = withIdleMessage(first, 3, 2);
+  const saved = normalizeWorldState(JSON.parse(JSON.stringify(second)));
+  assert.equal(idleMessageAllowed(saved, 3, 2), false);
+  assert.equal(withIdleMessage(saved, 3, 2), null);
+  assert.equal(idleMessageAllowed(saved, 3, 0), true);
+  assert.equal(idleMessageAllowed(saved, 3, 3), true);
+  assert.equal(idleMessagesThisRound(saved, 4), 0);
+  assert.equal(idleMessagesThisRound(withIdleMessage(saved, 4, 1), 4), 1);
+  assert.equal(idleMessagesThisRound(saved, 3), 2);
+  assert.equal(saved.idlePulseTick, 17);
 });

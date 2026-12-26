@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import test from "node:test";
+import {NtExecutable,NtExecutableResource} from "pe-library";
+import {Data,Resource} from "resedit";
+import {readOwnedIcons,embedOwnedIcons} from "../scripts/erafield-windows-icon.mjs";
+import shell from "../electron/erafieldDesktopShell.cjs";
+
+const ROOT=fileURLToPath(new URL("../",import.meta.url));
+test("native window receives the exact approved decoded logo, or fails closed",t=>{
+ const icon={getSize:()=>({width:256,height:256}),isEmpty:()=>false};
+ const source=fs.readFileSync(path.join(ROOT,"build-erafield","icon.png"));
+ assert.equal(shell.loadDesktopIcon(ROOT,{createFromBuffer(bytes){assert.deepEqual(bytes,source);return icon;}}),icon);
+ assert.throws(()=>shell.loadDesktopIcon(ROOT,{createFromBuffer:()=>({...icon,isEmpty:()=>true})}),/could not be decoded/);
+ assert.throws(()=>shell.loadDesktopIcon(ROOT,{createFromBuffer:()=>({...icon,getSize:()=>({width:32,height:32})})}),/could not be decoded/);
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"erafield-icon-test-"));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ assert.throws(()=>shell.loadDesktopIcon(root,{createFromBuffer:()=>icon}),/ENOENT/);
+ fs.mkdirSync(path.join(root,"build-erafield"));
+ fs.writeFileSync(path.join(root,"build-erafield","icon.png"),Buffer.from("not approved"));
+ assert.throws(()=>shell.loadDesktopIcon(root,{createFromBuffer:()=>icon}),/Unreviewed/);
+});
+test("PE icon preparation replaces the existing group and preserves non-icon resource bytes",()=>{
+ const icons=readOwnedIcons(ROOT);
+ const exe=NtExecutable.createEmpty(false,false);
+ const res=NtExecutableResource.from(exe);
+ Resource.IconGroupEntry.replaceIconsForResource(res.entries,1,1033,[Data.RawIconItem.from(icons[0].bytes,16,16,32)]);
+ res.entries.push({type:10,id:12,lang:1033,codepage:0,bin:Uint8Array.from([1,2,3,4]).buffer});
+ res.outputResource(exe);
+ const original=Buffer.from(exe.generate()),result=embedOwnedIcons(original,icons);
+ assert.deepEqual(result.group,{id:1,lang:1033,sizes:[16,32,48,256]});
+ assert.equal(result.preservedNonIconResources,1);
+ const parsed=NtExecutableResource.from(NtExecutable.from(result.output));
+ const group=Resource.IconGroupEntry.fromEntries(parsed.entries)[0];
+ assert.equal(group.getIconItemsFromEntries(parsed.entries).length,4);
+ assert.deepEqual([...new Uint8Array(parsed.entries.find(e=>e.type===10).bin)],[1,2,3,4]);
+ assert.throws(()=>embedOwnedIcons(original,icons.slice(1)),/Incomplete/);
+ const tampered=icons.map(x=>({...x,bytes:Buffer.from(x.bytes)}));
+ tampered[0].bytes[tampered[0].bytes.length-1]^=1;
+ assert.throws(()=>embedOwnedIcons(original,tampered),/mismatch/);
+ assert.throws(()=>embedOwnedIcons(Buffer.from("not PE"),icons),/Invalid Electron PE/);
+});

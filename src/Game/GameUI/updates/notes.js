@@ -47,12 +47,430 @@
 //              button? }                                (on the last banner: closes)
 // `icon` is one of updateKit.jsx ICONS.
 
+import { CONNECTED_WEB } from "../../../runtime/privateBuild.js";
 import { PAST_UPDATES } from "./notesPast.js";
 import { RELEASES } from "./notesReleases.js";
+
+export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  ...(CONNECTED_WEB ? [{
+    id: BROWSER_NOTICE_ID,
+    kind: "major",
+    date: "2026-12-26",
+    edition: { label: "Browser play" },
+    banners: [{
+      theme: "browser",
+      title: "erafield in your browser",
+      lead: "Open the game library in your browser and choose a world to play.",
+      sections: [
+        {
+          heading: "Your browser library", icon: "star", symbol: "charter",
+          summary: "Start a campaign or return to a save in this browser.",
+          items: ["Campaigns are stored in this browser. Export a copy to keep it outside this browser."],
+        },
+        {
+          heading: "Cloud saves and community", icon: "people", symbol: "people",
+          summary: "Sign in to back up campaigns, restore a separate copy or share flags.",
+          items: ["Use Cloud saves in Games to back up a campaign or restore a separate copy to this browser."],
+        },
+        {
+          heading: "Source code", icon: "star", symbol: "letter",
+          summary: "Open the AGPL-licensed source from the game library.",
+          items: ["Use Source code to visit the erafield repository. Source for this build opens the matching revision when available."],
+        },
+      ],
+    }],
+  }] : []),
+  {
+    id: "2026-12-languages-and-editing",
+    kind: "minor",
+    date: "2026-12-26",
+    channel: "stable",
+    banners: [{
+      title: "Languages and editing tools",
+      items: [
+        "More menus, buttons and messages now appear in your chosen language.",
+        "Use the same colour picker for flag designs and map borders. Preview a colour before applying it.",
+        "Search for money in World Tools to find the country editor.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-diplomacy-and-flag-packs",
+    kind: "minor",
+    date: "2026-12-23",
+    channel: "beta",
+    banners: [{
+      title: "Group diplomacy and flag packs",
+      items: [
+        "Modern Day starts on 1 January 2016 with revised borders, expanded country stats and a capital for each of the 202 countries. Existing campaigns keep their maps.",
+        "Group chats now pause after the first reply. Let the next country speak, write your own response or switch to Automatic in the chat header.",
+        "Organise flags into packs and share them as files. Community packs use flags you have already published.",
+        "Flag previews load as you browse. Open your own public flag to update the listing or take it down.",
+        "Refresh Vox between turns and keep reading while you wait. Refresh and place search now send less text to your model.",
+        "Choices in interactive events stay readable as the scene grows.",
+        "Projects use your spending allowance directly. You no longer need to calculate cash or arrange financing.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-flags-and-frontiers",
+    kind: "minor",
+    date: "2026-12-22",
+    channel: "beta",
+    banners: [{
+      title: "Flags and frontiers",
+      items: [
+        "Design flags in Community, edit a saved copy or upload your own image.",
+        "Publish original flags from My flags with a verified desktop account, or browse flags shared by other players.",
+        "Choose a flag in World > Polities or the Map Editor. Preview a replacement or design one in full screen.",
+        "Give a scenario dotted, dashed or soft borders in the Map Editor. Adjust them under Settings > Map.",
+        "Set a range for scripted events. Each campaign chooses a date once and keeps it when you reload.",
+        "Paint water across coastlines with fewer failed strokes. Land stays protected.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-currency-map-choices",
+    kind: "minor",
+    date: "2026-12-22",
+    channel: "beta",
+    banners: [{
+      title: "Currency and map choices",
+      items: [
+        "Choose a GDP display currency directly when starting a campaign or in Game settings.",
+        "Preview the built-in maps offered by your scenario before switching.",
+        "Use Streets, Dark Streets, Satellite and Dark Satellite offline. Turn on online detail for closer views.",
+        "Satellite maps keep showing detail where available when individual tiles fail to load.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-events-maps-diplomacy",
+    kind: "minor",
+    date: "2026-12-21",
+    channel: "beta",
+    banners: [{
+      title: "Events, maps and diplomacy",
+      items: [
+        "Start modern day on January 1, 2016 with 4,567 regions and 5,000 cities. Existing campaigns keep their original maps.",
+        "Find events written in Game Master or the Event Editor in the Events tab, including events from earlier saves.",
+        "On desktop, open Games and choose Cloud saves to back up a campaign and its map, restore a copy or turn on automatic backups for this session. On Mac, you can still sign in and browse the Workshop if Keychain is slow to respond at startup.",
+        "Paint water continuously and clear cities or features separately in the Map Editor. Desktop adds Streets, Dark Streets, Satellite and Dark Satellite, with boundaries through level 6 and local archives.",
+        "Notifications slide with the time controls. Letters show flags and dates, Council replies appear in order and grouped ballots expand.",
+        "Set a limit on idle messages between time skips in World Designer or the Game Editor. Diplomacy can retry missing replies and the Council flags incomplete proposals and failed openings.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-mac-install",
+    kind: "minor",
+    date: "2026-12-21",
+    channel: "beta",
+    banners: [{
+      title: "Institutions, National Stats and Mac setup",
+      items: [
+        "World events can open membership talks, found institutions and put name or purpose changes to a vote. You decide whether to accept invitations.",
+        "On a Mac, look for erafield Beta in Applications. If you can't install there, check the Applications folder in your home folder.",
+        "Mac and Linux setup downloads missing maps and resumes interrupted transfers. Updates keep your app in place.",
+        "You now have the full five minutes to finish signing in with Discord or Google in your browser.",
+        "Gemini can now include named groups alongside Other when regenerating religion and ethnicity figures.",
+        "Debug exports now use erafield in their filenames. Your earlier recordings are still available.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-gemini-replies",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "beta",
+    banners: [{
+      title: "Gemini replies and time skips",
+      items: [
+        "If Gemini needs a different answer format for a time skip, your other tasks keep their usual format.",
+        "Changing a sampling setting no longer clears unrelated settings such as the length limit for adviser replies.",
+        "Gemini's thinking summaries stay out of diplomatic replies and event text.",
+        "Time skips spend less time checking elections and diplomatic relations on large maps.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-workshop-downloads",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "beta",
+    banners: [{
+      title: "Workshop downloads",
+      items: [
+        "Install a scenario while its reviews and ratings are loading. Your download waits its turn.",
+        "If a version is unavailable, refresh Workshop to find the current listing.",
+        "Choose Most downloaded to sort immediately. Scenarios with zero downloads stay hidden.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-membership-conditions",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "beta",
+    banners: [{
+      title: "Institutions and notifications",
+      items: [
+        "Find a country by its flag in the member list and follow each proposal from debate to decision in the Council.",
+        "Open a notification to read a Council reply, review an invitation or vote on a proposal. Dismiss it to keep it in your inbox for later.",
+        "Try a sample vote in World Designer to see who can vote and how a veto changes the result.",
+        "Give a country its own membership conditions in World Designer. Players can read them in the member list.",
+        "Add guidance to the charter for joining, leaving, expulsion and dissolution. AI delegates consider it alongside the voting rules.",
+        "All 38 institutions in new Modern Day 2026 worlds start with a political identity and geographic scope.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-living-institutions",
+    kind: "major",
+    date: "2026-12-19",
+    channel: "beta",
+    edition: { label: "Private beta", number: "0.1.9" },
+    banners: [{
+      theme: "council",
+      title: "Living Institutions",
+      lead: "A crisis in Greenland. Denmark takes the floor. What will your delegation say?",
+      sections: [
+        { heading: "Inside the Council", icon: "people", symbol: "people",
+          summary: "Member governments can raise issues, debate proposals and return to them as events unfold.",
+          items: [
+            "Your briefing brings together pending discussions, votes, amendments and invitations.",
+            "In solo play, opening a queued topic requests an opening statement from an eligible AI delegation.",
+            "Expand the Council to read a debate or switch delegations without losing your draft.",
+            "Follow a proposal through debate, amendments and a vote under the institution's charter.",
+          ] },
+        { heading: "Diplomatic contact", icon: "book", symbol: "letter",
+          summary: "Write directly to an institution, even if your country isn't a member.",
+          items: [
+            "In solo play, open the world directory and choose an institution with a diplomatic office.",
+            "Use Diplomatic contact to write to the office and revisit your correspondence.",
+            "Replies cannot bind member governments. Internal Council discussions stay private.",
+          ] },
+        { heading: "World Designer", icon: "book", symbol: "charter",
+          summary: "Write a charter, choose members and test a vote before starting a campaign.",
+          items: [
+            "Edit an institution's profile, members, charter and voting rules in separate tabs.",
+            "Try a sample ballot to see how weights, vetoes and attendance affect the result.",
+            "When founding an institution in a campaign, choose a logo and review your invitations before sending them.",
+          ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-game-master",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "World Tools",
+      items: [
+        "Pin tools and search by action. Ask the Game Master about a date or recent events in your own words.",
+        "Browse every map record. Preview placements, edit symbols, change several features together and manage city layers.",
+        "Review formations, orders and battle bonuses. Search countries and confirm a switch before saving.",
+        "Command Code GLM-5.3 FlashX now works with Model reasoning turned on.",
+        "Review land transfers. Create countries, set group flags and see the cost of annexing a subject.",
+        "Edit Campaign Memory by year, check reminders, search events and review a rollback before you confirm.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-library-controls",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "A tidier library and easier updates",
+      items: [
+        "On desktop, choose Check for updates above the version number to check again or see a download in progress.",
+        "Select several games or worlds to delete together. Library buttons and search boxes now have matching corners.",
+        "World cards help you tell copies apart. Workshop cards fit your window, show Downloads and reuse saved covers.",
+        "Pick a map font from the list, including Crimson Text and Montserrat.",
+        "Rendering quality and Performance mode now sit together in Map settings.",
+        "Open the update history to read full previews or browse older Open Historia updates.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-workshop-compatibility",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "Check a scenario before installing",
+      items: [
+        "Workshop cards show when the listing was last updated, including edits to its description.",
+        "On desktop, open a scenario and choose Check compatibility to see if this build can read the file.",
+        "The check downloads the file without installing it or testing gameplay.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-water-brush-group-flags",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [{
+      title: "Paint seas and choose group flags",
+      items: [
+        "Press R in the map editor to paint water around islands. Review each stroke before applying it.",
+        "Select a water region to extend it. Undo removes one stroke at a time.",
+        "Give a group a flag when you create it or change it in Appearance. Diplomacy shows the same flag.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-desktop-repair",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [
+      {
+        title: "Desktop updates and Windows repair",
+        items: [
+          "Press Ctrl+Shift+U to check for updates or see download progress. You can keep playing while the update downloads.",
+          "Windows Setup and the desktop updater now pick from 20 illustrated cities each time they open.",
+          "Windows Setup can restore missing or changed game files and keep the old folder as a backup.",
+          "Setup reuses verified maps and downloads only the parts needed to repair damaged maps.",
+          "Set a starting map and offer alternatives in the scenario editor. Choose from six offline atlases and seven optional online styles.",
+          "Command Code requests now include a conversation ID.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-optimise-geometry",
+    kind: "minor",
+    date: "2026-12-18",
+    channel: "beta",
+    banners: [
+      {
+        title: "Lighter map outlines",
+        items: [
+          "Select regions and choose Optimise to preview simpler outlines and see how much space they save.",
+          "Keep borders between polities locked or adjust both sides together. Undo restores the whole edit.",
+          "Export a compact copy from Documents to keep every vertex and store repeated coordinates once.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-windows-setup",
+    kind: "minor",
+    date: "2026-12-17",
+    channel: "beta",
+    banners: [
+      {
+        title: "Orders and Windows setup",
+        items: [
+          "An unsupported government change no longer makes the game repeat orders already answered in a strategy update.",
+          "The Orders Register explains why an order stayed queued.",
+          "Choose a folder for the Windows beta. Your saves and settings stay in your profile.",
+          "Setup downloads missing maps from GitHub and reuses verified maps.",
+          "If the download stops, reopen Setup to resume it.",
+          "If Windows lists a missing installation, Setup can offer to repair it.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-desktop-updates",
+    kind: "minor",
+    date: "2026-12-17",
+    channel: "beta",
+    banners: [
+      {
+        title: "Desktop beta updates",
+        items: [
+          "Connect GitHub to check for private beta updates when you open the game.",
+          "Press Ctrl+Shift+U to check again or pause a download.",
+          "Keep playing while an update downloads. Save your campaign before you restart to install it.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-online-maps",
+    kind: "minor",
+    date: "2026-12-16",
+    channel: "beta",
+    banners: [
+      {
+        title: "A closer look at Earth",
+        items: [
+          "Choose from seven online styles in Map settings, including Parchment and Blueprint.",
+          "See mountains and ocean depths in Midnight Terrain, Slate Atlas and Ocean Dark, even offline.",
+          "Turn on 3D buildings, zoom in and tilt the map with the right mouse button.",
+          "Your chosen offline atlas takes over if the connection drops.",
+          "The map editor shows sharper terrain and ocean depths when you zoom in on Earth.",
+          "You can install Workshop scenarios after deleting the built-in Modern Day world.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-translation-downloads",
+    kind: "minor",
+    date: "2026-12-16",
+    channel: "beta",
+    banners: [
+      {
+        title: "Offline translation on desktop",
+        items: [
+          "Choose a language and download its translation model once.",
+          "If the download stops, retry to keep the files that finished.",
+          "Once the model is saved, you can translate without an internet connection.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-diplomatic-reply",
+    kind: "minor",
+    date: "2026-12-16",
+    channel: "beta",
+    banners: [
+      {
+        title: "A missing reply in diplomacy",
+        items: [
+          "If a leader sends only thinking notes, you can retry the message.",
+          "The notes no longer count as the leader's answer.",
+          "Earlier messages in your campaign stay as they were.",
+          "Beta versions now use three numbers, starting with 0.1.3.",
+        ],
+      },
+    ],
+  },
+];
+
+// Keep provenance explicit. Channels and dates alone cannot distinguish the two projects.
+export const ERAFIELD_NOTICE_IDS = new Set(NEW_UPDATES.map(update => update.id));
+const INHERITED_NOTICES = [
+  {
+    // Orbital beams: runtime/strikes.js "orbital beam" (BEAM_WEAPONS), drawn by Map/strikeScene.js planBeam/beamItemsAt; the story is
+    // told it in Game/AI/gameplay.js, and writes it by its name like every other weapon.
+    id: "2026-11-orbital-beams",
+    kind: "minor",
+    date: "2026-11-26",
+    channel: "beta",
+    banners: [
+      {
+        title: "Beams from orbit on the map",
+        items: [
+          "An ion cannon, an orbital laser or any other beam from the sky is now played on the map when an event tells of one.",
+          "The beam gathers high above, comes down onto its target and burns there, leaving a scorch that glows on after it.",
+          "A beam that is deflected stops on a shield above its target, which ripples where it meets it.",
+        ],
+      },
+    ],
+  },
   {
     "id": "2026-11-interactive-event-history",
     "kind": "major",
@@ -118,33 +536,6 @@ const NEW_UPDATES = [
               "Published statements enter campaign history and can shape the next time skip.",
               "Discuss or cancel drafts, and withdraw published statements before time advances.",
               "Advisors can discuss relevant public Rostra posts when social media is enabled."
-            ]
-          }
-        ]
-      },
-      {
-        "theme": "campaignRecords",
-        "scene": "finance",
-        "title": "Finance your projects",
-        "subtitle": "FROM AGREEMENT TO INVESTMENT",
-        "lead": "Turn recorded government loans into real project financing, with separate approval and disbursement.",
-        "sections": [
-          {
-            "heading": "Review the terms",
-            "icon": "book",
-            "items": [
-              "Review signed loan terms and actual disbursements from recorded campaign events.",
-              "Use optional AI-assisted extraction, then confirm the amounts, accounting equivalent and existing debt treatment yourself.",
-              "Available in single-player monetary campaigns; negotiated promises alone do not create funds."
-            ]
-          },
-          {
-            "heading": "Fund and repay",
-            "icon": "gear",
-            "items": [
-              "Earmark finite cash or supplier payments for eligible projects, with interest, repayments and arrears tracked separately.",
-              "Return unused funds and track outstanding loan principal in national debt.",
-              "Project funding and completion estimates account for financing commitments."
             ]
           }
         ]
@@ -4088,8 +4479,8 @@ const newestFirst = (list) => Object.freeze(list
   .sort((a, b) => (a.update.date < b.update.date ? 1 : a.update.date > b.update.date ? -1 : a.index - b.index))
   .map(({ update }) => update));
 // Every update, for the history.
-export const UPDATES = newestFirst([...RELEASES, ...NEW_UPDATES, ...PAST_UPDATES]);
+export const UPDATES = newestFirst([...RELEASES, ...NEW_UPDATES, ...INHERITED_NOTICES, ...PAST_UPDATES]);
 // The updates a device may be shown behind the door: those written as notices, never the history from before
 // notices existed (notesPast.js). "make sure people ONLY see the update popup things for the updates that are
 // actually being added (plus the music one), not for every update in the history" (the owner, 2026-10-16).
-export const NOTICE_UPDATES = newestFirst([...RELEASES, ...NEW_UPDATES]);
+export const NOTICE_UPDATES = newestFirst([...RELEASES, ...NEW_UPDATES, ...INHERITED_NOTICES]);

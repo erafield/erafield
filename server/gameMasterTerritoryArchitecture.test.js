@@ -89,11 +89,13 @@ test("GM exact approved events bypass ordinary prose-only write de-dup", async (
   // One journaled generation, all of it or none: there is no restore write
   // left that could itself half-fail.
   assert.match(apply, /mutateCanonicalTurnState\(/);
-  assert.match(apply, /\}, \{ preserveApprovedEvents: true, fence \}\)/);
+  assert.match(apply, /\}, \{ preserveApprovedEvents: true, fence, expectedGameId, strictRead:true \}\)/);
   assert.doesNotMatch(apply, /writeEventsState\(/);
   const state = await sourceText(gameStatePath);
   const mutate = state.slice(state.indexOf("export const mutateCanonicalTurnState"), state.indexOf("const RUNTIME_DOCUMENTS"));
-  assert.match(mutate, /buildCanonicalTurnPayload\(next, \{ expectedGameId, preserveApprovedEvents \}\)/);
+  assert.match(mutate, /buildCanonicalTurnPayload\(next, \{ expectedGameId, preserveApprovedEvents, expectedIdleActor \}\)/);
+  assert.match(mutate,/if\(expectedIdleActor\)\s*\{/);
+  assert.match(mutate,/assertActorStamp\(expectedIdleActor,game\)/);
   const payload = state.slice(state.indexOf("const buildCanonicalTurnPayload"), state.indexOf("const commitCanonicalTurnPayload"));
   assert.match(payload, /preserveApprovedEvents\s*\?\s*dedupeEventLog\(eventLog, \{ keyOf: eventCanonicalKey \}\)\s*:\s*dedupeEventLog\(eventLog\)/s);
 });

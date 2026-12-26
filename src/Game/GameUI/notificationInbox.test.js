@@ -33,8 +33,8 @@ test("unrevealed event correspondence never reaches the notification projection"
  assert.equal(rows[0].readCount,1);
  assert.equal(notificationPreview(message("4","**Bold**   "+"long ".repeat(90))).length,180);
 });
-test("notification launcher participates in shared dock width; phone dock and search fit at 320px",()=>{
- const launchers=dockLaunchers({social:true});assert.deepEqual(launchers,["chat","actions","social","notifications"]);
+test("Institutions launcher participates in shared dock width; phone dock and search fit at 320px",()=>{
+ const launchers=dockLaunchers({social:true});assert.deepEqual(launchers,["chat","institutions","actions","social"]);
  for(const social of [true,false]){
   const buttons=dockLaunchers({social}).length;
   const dock=dockGeometry(buttons,DOCK_MOBILE_GAP_REM);
@@ -47,18 +47,24 @@ test("actual dock, panel routing and read-state subscription use the projection"
  const src=readFileSync(new URL("./chat.jsx",import.meta.url),"utf8");
  const main=readFileSync(new URL("./main.jsx",import.meta.url),"utf8");
  const toolbar=src.slice(src.indexOf("const Toolbar ="));
- assert.match(src,/notificationDockTarget && ReactDOM\.createPortal\(<button/);
- assert.match(toolbar,/notificationDockTarget=\{notificationDockTarget\}/);
+
+ assert.doesNotMatch(src,/notificationDockTarget/);
+ assert.match(src,/aria-label="Institutions" aria-pressed=\{institutionsIsOpen\}/);
+ assert.match(src,/notificationContent=\{notificationContent\}/);
+ assert.match(src,/oh-notification-center oh-notification-embedded/);
  assert.ok(toolbar.indexOf("<Chat ")<toolbar.indexOf("<Actions "));
  assert.ok(toolbar.indexOf("<Actions ")<toolbar.indexOf("<Social "));
- assert.ok(toolbar.indexOf("<Social ")<toolbar.indexOf("ref={setNotificationDockTarget}"));
- assert.match(toolbar,/ref=\{setNotificationDockTarget\} style=\{\{ display: "contents" \}\}/);
  assert.match(src,/notificationCenterOpen=\{activePanel === "notifications"\}/);
- assert.match(src,/onToggleNotifications=\{\(\) => onTogglePanel\("notifications"\)\}/);
+ assert.match(src,/onOpenNotifications=\{\(\)=>onSetPanel\("notifications"\)\}/);
  assert.match(src,/unreadNotificationItems\(sortChatsByRecency\(open\), seen, gameKey\)/);
- assert.match(src,/withoutUnseenChats\(playerChatsFor\(stored,game,world\), unseenEventIdsFor/);
+ assert.match(src,/withoutUnseenChats\(filterChatsVisibleToPolity\(playerChatsFor\(stored,game,world\),world,game\?\.country\), unseenEventIdsFor/);
  assert.match(toolbar,/<Chat key=\{actorEpoch\}/);
  assert.match(src,/window\.addEventListener\("oh:diplomacy-read-state", onExternalChatUpdate\)/);
  assert.match(main,/onSetPanel=\{setActiveBottomPanel\}/);
  assert.doesNotMatch(src,/setNotificationCenterOpen/);
+});
+
+test("Council unread rows route to Institutions; lifecycle rows remain Diplomacy",()=>{
+ const chats=[thread("c",[message("1","Council")],{institutionId:"un"}),thread("l",[message("2","Application")],{institutionId:"un",lifecycleInstitutionId:"un",lifecycleCaseIds:["case"]}),thread("d",[message("3","Letter")])];
+ assert.deepEqual(unreadNotificationItems(chats,{},"save-a").map(x=>x.workspace),["institutions","chat","chat"]);
 });

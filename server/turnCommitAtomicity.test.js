@@ -43,6 +43,37 @@ test("whole-turn commit publishes all six canonical assets as one generation", (
   assert.equal(fs.existsSync(journal), false, "successful publication must remove the journal");
 });
 
+test("the journal and the published files use one serialization of each turn document", () => {
+  const intended = generation(7);
+  const text = 'Rīga 🌊 \n "quoted", }], "assets":{} \\ \ud800';
+  let reads = 0;
+  Object.defineProperty(intended.world, "document", {
+    enumerable: true, get: () => ({ get text() { reads++; return text; }, empty: null }),
+  });
+  const dir = path.join(DATA_DIR, "games", gameId);
+  assert.throws(() => store.writeRuntimeTurnState(intended, { failAfterAssetIndex: 5 }), /Injected turn-commit failure/);
+  const raw = fs.readFileSync(path.join(dir, "storage", "turn-commit-journal.json"), "utf8");
+  const journal = JSON.parse(raw);
+  assert.equal(raw, JSON.stringify(journal));
+  assert.equal(journal.assets.world.document.text, text);
+  for (const [key, value] of Object.entries(journal.assets)) {
+    const folder = ["actions", "chat", "events"].includes(key) ? "storage" : "";
+    assert.equal(fs.readFileSync(path.join(dir, folder, key + ".json"), "utf8"), JSON.stringify(value));
+  }
+  assert.deepEqual(readData("world"), journal.assets.world);
+  assert.equal(reads, 1, "writing both the journal and world must only traverse the document once");
+});
+
+test("a serialization failure leaves the prior generation intact without a pending journal", () => {
+  const prior = generation(8);
+  store.writeRuntimeTurnState(prior);
+  const invalid = generation(9);
+  invalid.world.unserializable = 1n;
+  assert.throws(() => store.writeRuntimeTurnState(invalid), /BigInt/);
+  assert.equal(fs.existsSync(path.join(DATA_DIR, "games", gameId, "storage", "turn-commit-journal.json")), false);
+  for (const key of Object.keys(prior)) assert.deepEqual(readData(key), prior[key]);
+});
+
 test("an interruption after every file stage recovers to the complete accepted generation before reads", () => {
   const journal = path.join(DATA_DIR, "games", gameId, "storage", "turn-commit-journal.json");
 
@@ -266,4 +297,26 @@ test("a country switch rejects an intervening canonical document edit",()=>{
   assert.equal(readData("advisor")[0].text,"A new cabinet message");
   store.writeRuntimeTurnState(privateGeneration("France","Spain",1,gameId),session(0));
   assert.equal(readData("game").country,"Spain");
+});
+
+test("a closed campaign that once changed actor can still be edited from the library without a page session",()=>{
+  seedActorGeneration(2);
+  const closed=gameId;
+  store.createGame({id:"actor-fixture-other-"+actorFixture,name:"Other",setActive:true});
+  assert.doesNotThrow(()=>store.updateGame(closed,{gamePatch:{language:"French"}}));
+  // The open campaign keeps its fence.
+  seedActorGeneration(2);
+  assert.throws(()=>store.updateGame(gameId,{gamePatch:{language:"French"}}),/campaign control changed/);
+  assert.doesNotThrow(()=>store.updateGame(gameId,{gamePatch:{language:"French"}},session(2)));
+});
+
+test("idle actor commit rejects same-country ABA and clock or campaign changes without touching any domain",()=>{
+ seedActorGeneration(2);
+ const keys=["actions","chat","events","game","colors","world","advisor","intercepts"],baseline=Object.fromEntries(keys.map(k=>[k,readData(k)]));
+ const stamp={country:"France",revision:2,round:1,gameDate:"2000-01-01"};
+ const intended={...actorGeneration("France",2),game:baseline.game,expectedGameId:gameId,expectedIdleActor:stamp,world:{...baseline.world,notes:"idle QA"}};
+ for(const body of [{...intended,expectedIdleActor:{...stamp,revision:0}},{...intended,expectedIdleActor:{...stamp,round:2}},{...intended,expectedGameId:"other"},{...intended,game:{...baseline.game,round:2}},{...intended,expectedIdleActor:null},{...intended,expectedTurnActor:stamp}]){
+  assert.throws(()=>store.writeRuntimeTurnState(body,session(2)));for(const k of keys)assert.deepEqual(readData(k),baseline[k],k);
+ }
+ store.writeRuntimeTurnState(intended,session(2));assert.equal(readData("world").notes,"idle QA");assert.deepEqual(readData("game"),baseline.game);assert.deepEqual(readData("advisor"),baseline.advisor);
 });

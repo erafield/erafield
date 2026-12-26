@@ -9,9 +9,13 @@
 // basemaps and Your detailed maps (server-side library, thumbnailed), and a
 // Community tab.
 
+import BorderStyleEditor from "../runtime/BorderStyleEditor.jsx";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EDITOR_BASEMAPS, esriPreviewUrl } from "./basemaps.js";
+import ScenarioAtlasPicker from "./ScenarioAtlasPicker.jsx";
+import { scenarioAtlas } from "../runtime/scenarioAtlases.js";
+import { PRIVATE_BUILD } from "../runtime/privateBuild.js";
 import { BACKGROUND_ACCEPT, loadBackgroundFile, vectorLayerToGeoJSON } from "./customBackground.js";
 import { addBackgroundToLibrary, listBasemaps, deleteBasemap as deleteBasemapApi, getBasemapPayload } from "../runtime/basemapLibrary.js";
 import {
@@ -338,6 +342,7 @@ const BasemapPicker = ({
   // one the starting map, take one out, show a detailed map over another
   // drawn map.
   maps = [],
+  countryBorders, onBorders,
   onAddBuiltin = null,
   onAddLibrary = null,
   onMakeStarting = null,
@@ -345,7 +350,8 @@ const BasemapPicker = ({
   onShownOver = null,
 }) => {
   const isMobile = useIsMobile();
-  const [tab, setTab] = useState("mine"); // mine | community
+  const authoring = PRIVATE_BUILD && !browse;
+  const [tab, setTab] = useState(authoring ? "atlas" : "mine");
   // Community shows the hub's basemaps and the detailed maps, filtered.
   const [communityFilter, setCommunityFilter] = useState("all"); // all | painted | detailed
   const [mine, setMine] = useState([]);
@@ -425,7 +431,22 @@ const BasemapPicker = ({
     // payload changes only with its key here.
   }, [open, browse, backgroundsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!open || !authoring) return;
+    const dismiss = event => {
+      if (event.key === "Escape" && !event.defaultPrevented && !busy) onClose();
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [open, authoring, onClose, busy]);
+
   if (!open) return null;
+  const personal = authoring ? maps.filter(map => map.kind !== "builtin") : maps;
+  const imported = maps.filter(map => map.kind === "builtin" && !scenarioAtlas(map.builtinId));
+  const tabProps = value => ({
+    style: authoring ? undefined : tabBtn(tab === value),
+    "aria-pressed": tab === value, onClick: () => setTab(value),
+  });
 
   const painted = mine.filter((bm) => bm.kind !== "tiled");
   const scenarioHashes = new Set(Object.values(mapHashes).filter(Boolean));
@@ -606,17 +627,21 @@ const BasemapPicker = ({
   // its header), and both Settings and the Map Editor are drawn above the
   // rest of the page, so the window has to be above them too.
   return createPortal(
-    <div style={overlay} onClick={onClose}>
-      <div style={panel} onClick={(e) => e.stopPropagation()}>
+    <div style={authoring && isMobile ? { ...overlay, padding: 6 } : overlay} onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Maps" className={authoring ? "ef-map-picker" : undefined}
+        style={authoring ? { position: "relative", width: panel.width, maxHeight: "92dvh", display: "flex", flexDirection: "column", overflow: "hidden", boxShadow: panel.boxShadow } : panel}
+        onClick={(e) => e.stopPropagation()}>
         {/* Wraps rather than clipping Add and ✕ off a phone's edge, the way
             FlagPicker's header does; there Add drops its label to an icon. */}
-        <div style={{ ...headerBar, flexWrap: "wrap", gap: isMobile ? "0.4rem" : "0.6rem" }}>
-          <div style={{ fontSize: isMobile ? "0.95rem" : "1.05rem", fontWeight: 800, marginRight: "0.4rem" }}>Maps</div>
-          <button type="button" style={tabBtn(tab === "mine")} onClick={() => setTab("mine")}>My Maps</button>
-          <button type="button" style={tabBtn(tab === "community")} onClick={() => setTab("community")}>Community</button>
-          {!isMobile && <div style={{ flex: 1 }} />}
+        <header style={authoring ? undefined : { ...headerBar, flexWrap: "wrap", gap: isMobile ? "0.4rem" : "0.6rem" }}>
+          {authoring ? <h1>Scenario maps</h1> : <div style={{ fontSize: isMobile ? "0.95rem" : "1.05rem", fontWeight: 800, marginRight: "0.4rem" }}>Maps</div>}
+          {authoring && <button type="button" {...tabProps("atlas")}>Atlas</button>}
+          {onBorders && <button type="button" {...tabProps("borders")}>Borders</button>}
+          <button type="button" {...tabProps("mine")}>My Maps</button>
+          <button type="button" {...tabProps("community")}>Community</button>
+          {!authoring && !isMobile && <div style={{ flex: 1 }} />}
           <label
-            style={uploadBtn}
+            style={authoring ? undefined : uploadBtn}
             aria-label={isMobile ? "Add basemap or detailed map" : undefined}
             title="A basemap: a picture (.png, .jpg) or a painted map (.geojson, .kml, .zip…). Or a detailed map: a .pmtiles file of picture tiles, up to 500 MB. GeoTIFF files and .pmtiles of vector tiles are shown for the current session only."
           >
@@ -632,18 +657,26 @@ const BasemapPicker = ({
               }}
             />
           </label>
-          <button type="button" className="oh-tap" aria-label="Close basemap picker" style={{ ...closeBtn, marginLeft: isMobile ? "auto" : undefined }} onClick={onClose} title="Close">✕</button>
-        </div>
+          <button type="button" className="oh-tap" aria-label="Close basemap picker" style={authoring ? undefined : { ...closeBtn, marginLeft: isMobile ? "auto" : undefined }} onClick={onClose} title="Close">✕</button>
+        </header>
 
         <div style={bodyBox}>
           {notice && (
             <div role="status" style={{ ...dim, color: notice.tone === "error" ? "#fecaca" : "#fde68a", paddingTop: 0 }}>{notice.text}</div>
           )}
-          {tab === "mine" ? (
+          {onBorders && tab === "borders" ? <BorderStyleEditor value={countryBorders} onChange={onBorders}/> : authoring && tab === "atlas" ? (
+            <ScenarioAtlasPicker maps={maps} onStart={onMakeStarting} onAdd={onAddBuiltin} onRemove={onRemoveMap}>
+              {imported.length > 0 && <details>
+                <summary>Previous map choices ({imported.length})</summary>
+                <p>These older choices use the player's Earth atlas. Selecting a new style keeps them available.</p>
+                <ScenarioMapsList maps={imported} onMakeStarting={onMakeStarting} onRemove={onRemoveMap} />
+              </details>}
+            </ScenarioAtlasPicker>
+          ) : tab === "mine" ? (
             <>
-              {!browse && maps.length > 0 && (
+              {!browse && personal.length > 0 && (
                 <ScenarioMapsList
-                  maps={maps}
+                  maps={personal}
                   onMakeStarting={onMakeStarting}
                   onRemove={onRemoveMap}
                   onShownOver={onShownOver}
@@ -651,7 +684,7 @@ const BasemapPicker = ({
                   inLibrary={(map) => !mapHashes[map.key] || installedHashes.has(mapHashes[map.key])}
                 />
               )}
-              {!browse && (
+              {!browse && !PRIVATE_BUILD && (
               <div style={{ marginBottom: "1.3rem" }}>
                 <div style={rowTitle}>Built-in basemaps</div>
                 <div style={rowScroll}>

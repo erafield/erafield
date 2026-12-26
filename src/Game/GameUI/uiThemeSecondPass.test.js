@@ -22,9 +22,10 @@ test("Rostra preserves upstream theme coverage and tints only its remaining neut
   assert.match(library, /const themeButtonStyle = \{[\s\S]*?background: "var\(--oh-ui-overlay-card,/);
   assert.match(library, /const themeSurfaceStyle = \{[\s\S]*?border: "1px solid var\(--oh-ui-line,/);
   assert.match(library, /const editorNavButtonStyle = \(active\) => \(\{[\s\S]*?background: active \? "var\(--oh-ui-active,/);
-  assert.match(library,/icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
+  assert.match(library,/icon: "create", label: PRIVATE_BUILD \? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
   assert.match(read("./mainMenuV2.css"),/\.oh-menu-primary:not\(\[data-update\]\) \{ background:var\(--oh-ui-active/);
-  assert.equal((library.match(/data-oh-theme-nav=""/g) || []).length, 4);
+  assert.equal((library.match(/data-oh-theme-nav=""/g) || []).length, 5);
+  assert.match(library, /data-oh-theme-nav=""[^>]*onClick=\{check\} aria-keyshortcuts="Control\+Shift\+U"/);
   assert.match(library, /data-oh-theme-nav="" onClick=\{onOpenDebugConsole\} style=\{railButtonStyle\(false\)\}/);
   assert.match(library, /const accent = record\.accentColor \|\| "#a1a1aa"/);
   assert.match(css, /@media \(hover: hover\) \{[\s\S]*?\[data-oh-theme-nav\]:hover:not\(:disabled\)/);

@@ -1,0 +1,6 @@
+.ef-ia .ef-institution-queue { display:grid;gap:1rem;grid-template-columns:minmax(0,1fr) }
+.ef-ia .ef-institution-queue details { padding:1.05rem;border-radius:4px;background:var(--ia-panel);border:1px solid var(--ia-line) }
+.ef-ia .ef-institution-queue summary strong { font:600 1.4rem/1.2 var(--ia-serif) }
+.ef-ia .ef-institution-queue time { margin-inline-start:.6rem;font-size:.76rem }
+.ef-ia .ef-institution-queue p { margin-block:.65rem }
+.ef-ia .ef-institution-queue .oh-ic-text-action { margin-top:.4rem }

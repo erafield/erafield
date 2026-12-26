@@ -1,0 +1,15 @@
+{
+  "status": "approved-local-preview",
+  "reviewedBy": "erafield engineering - local file verification, 2026-12-18, authored map rechecked 2026-12-23",
+  "geographyEvidence": "Modern Day private adoption recorded in server/seed/default/MODERN_DAY_SOURCE.json. Historical seeds match scripts/erafield-release-custody.mjs. Verify all eight desktop assets against scripts/map-assets.json before staging.",
+  "manifestSha256": "707fd9ce09c6175681b8f64379126c79ac1277a1b5d01a6e13c2cc85acc9366f",
+  "seedSha256": {
+    "server/seed/default/regions.geojson": "65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b",
+    "server/seed/default/cities.geojson": "fd641b3c5964cc13cb5850d26223ef992cebcef11a8efce858cec0ac7dbc668b",
+    "server/seed/earlier/fault-lines-2014-v1.geojson": "42169491044907c2a23240324ee48961bf0c75dca52a25ad31c214fe063efa32",
+    "server/seed/earlier/modern-day-world-2026-10-v1.geojson": "34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a",
+    "server/seed/default/modern-day-2016/regions.geojson": "f66640688913f256deb1d23699b4459a688df38f8843153b6656daddea759acd",
+    "server/seed/default/modern-day-2016/cities.geojson": "02c2fc6b86777ceb6a21268f14a8d0d7a5f8858653cbf6352b6bcf9381868564"
+  },
+  "note": "Local, offline verification only. No acquisition, publication or distribution permission."
+}

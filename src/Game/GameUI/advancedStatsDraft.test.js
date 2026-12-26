@@ -7,7 +7,7 @@ import {initialDesignerHistory,recordDesignerEdit,replayDesignerEdit} from "./de
 const fixture = () => normalizeStatSheetDefinition({sections:[
  {key:"economy",label:"Economy",stats:[
   {key:"gdp",label:"GDP",kind:"currency",nativeMetric:"gdp"},
-  {key:"cash",label:"Treasury",kind:"currency",nativeMetric:"treasuryCash"},
+  {key:"outputPerCapita",label:"GDP per capita",kind:"currency",nativeMetric:"gdpPerCapita"},
   {key:"factories",label:"Factories",kind:"number"},
  ]},
  {key:"population",label:"Population",stats:[{key:"people",label:"Population",kind:"number",nativeMetric:"totalPopulation"}]},
@@ -15,23 +15,23 @@ const fixture = () => normalizeStatSheetDefinition({sections:[
 const order = sections => sections.map(s=>[s.key,s.stats.map(r=>r.key)]);
 test("metric moves before and after visible targets, including downward and cross-section",()=>{
  const base=fixture(),moved=moveStatsItem(base,{type:"metric",key:"gdp"},{type:"metric",section:"economy",key:"factories",after:true});
- assert.deepEqual(order(moved),[["economy",["cash","factories","gdp"]],["population",["people"]]]);
+ assert.deepEqual(order(moved),[["economy",["outputPerCapita","factories","gdp"]],["population",["people"]]]);
  const crossed=moveStatsItem(moved,{type:"metric",key:"gdp"},{type:"metric",section:"population",key:"people",after:false});
- assert.deepEqual(order(crossed),[["economy",["cash","factories"]],["population",["gdp","people"]]]);
+ assert.deepEqual(order(crossed),[["economy",["outputPerCapita","factories"]],["population",["gdp","people"]]]);
  assert.equal(crossed[1].stats[0],base[0].stats[0]);
- assert.deepEqual(order(base),[["economy",["gdp","cash","factories"]],["population",["people"]]]);
+ assert.deepEqual(order(base),[["economy",["gdp","outputPerCapita","factories"]],["population",["people"]]]);
  assert.deepEqual(order(normalizeStatSheetDefinition(serializeStatSheet(advancedStatsValue(crossed))).sections),order(crossed));
 });
 test("section reorder and keyboard movement share the same operation",()=>{
  const base=fixture(),moved=stepStatsItem(base,{type:"section",key:"economy"},1);
  assert.deepEqual(moved.map(s=>s.key),["population","economy"]);
- assert.deepEqual(order(stepStatsItem(base,{type:"metric",key:"factories"},1)),[["economy",["gdp","cash"]],["population",["factories","people"]]]);
- assert.equal(moveStatsItem(base,{type:"metric",key:"cash"},{type:"metric",section:"missing"}),base);
+ assert.deepEqual(order(stepStatsItem(base,{type:"metric",key:"factories"},1)),[["economy",["gdp","outputPerCapita"]],["population",["factories","people"]]]);
+ assert.equal(moveStatsItem(base,{type:"metric",key:"outputPerCapita"},{type:"metric",section:"missing"}),base);
 });
 test("full sections and self drops do not mutate the draft",()=>{
  const base=fixture();base[1].stats=Array.from({length:20},(_,i)=>({key:"a"+i,label:"A"+i,kind:"number"}));
- assert.equal(moveStatsItem(base,{type:"metric",key:"cash"},{type:"metric",section:"population"}),base);
- assert.equal(moveStatsItem(base,{type:"metric",key:"cash"},{type:"metric",section:"economy",key:"cash"}),base);
+ assert.equal(moveStatsItem(base,{type:"metric",key:"outputPerCapita"},{type:"metric",section:"population"}),base);
+ assert.equal(moveStatsItem(base,{type:"metric",key:"outputPerCapita"},{type:"metric",section:"economy",key:"outputPerCapita"}),base);
 });
 test("empty groups are visible draft destinations, explicitly blocked at Save",()=>{
  const base=fixture(),added=addStatsSection(base,"Industry");
@@ -46,7 +46,7 @@ test("identity is stable and native constraints cannot be changed by an inspecto
  assert.equal(renamed[0].stats[0].key,"gdp");
  assert.equal(renamed[0].stats[0].nativeMetric,"gdp");
  assert.throws(()=>patchStatsMetric(base,"gdp",{minimum:1}),/fixed value bounds/);
- assert.throws(()=>patchStatsMetric(base,"cash",{kind:"number"}),/Disconnect/);
+ assert.throws(()=>patchStatsMetric(base,"outputPerCapita",{kind:"number"}),/Disconnect/);
  assert.throws(()=>patchStatsMetric(base,"factories",{nativeMetric:"gdp"}),/matching statistic type/);
  assert.equal(patchStatsMetric(base,"factories",{nativeMetric:"totalPopulation"})[0].stats[2].nativeMetric,"totalPopulation");
  assert.equal(base[0].stats[2].nativeMetric,undefined);
@@ -75,7 +75,6 @@ test("reviewed binding suggestions use compatible exact keys and explicit time u
   {key:"gdpGrowthPerMonth",label:"Monthly",kind:"percentage"},
   {key:"populationGrowthRate",label:"Population growth",description:"Calculated each year.",kind:"percentage"},
   {key:"foo",label:"GDP",kind:"currency"},
-  {key:"treasuryCash",label:"Private cash",kind:"currency",nativeMetric:"treasuryCash"},
   {key:"unemployment",label:"Other",kind:"number"},
  ]}]}).sections;
  const suggested=suggestStatsBindings(base);
@@ -114,7 +113,7 @@ test("scenario draft statistic types can transition into and out of composition 
  const number=patchStatsMetric(comp,"factories",{kind:"number"});
  assert.equal(number[0].stats.find(r=>r.key==="factories").composition,undefined);
  assert.deepEqual(advancedStatsValue(number,{...layout,widgets:layout.widgets.map(w=>w.metricKey==="factories"?next:w)}).layout.widgets.find(w=>w.metricKey==="factories"),{...prior,appearance:"number"});
- assert.throws(()=>patchStatsMetric(base,"cash",{kind:"composition"}),/Disconnect/);
+ assert.throws(()=>patchStatsMetric(base,"outputPerCapita",{kind:"composition"}),/Disconnect/);
  assert.throws(()=>patchStatsMetric(comp,"factories",{composition:{...row.composition,totalStatKey:"people"}}),/denominator/i);
 });
 
@@ -215,4 +214,38 @@ test("pasting a percentage style is one undoable draft edit and preserves source
  const history=recordDesignerEdit(initialDesignerHistory(),{kind:"stats",before,after});
  assert.equal(history.past.length,1);
  assert.deepEqual(replayDesignerEdit(history,true,()=>after).value,before);
+});
+
+test("N024: fresh customization preserves native population, GDP, per-capita output and fiscal authority",async()=>{
+ const {customizeStats,standardStats}=await import("./advancedStatsDraft.js");
+ const {defaultCustomStatSheetDefinition}=await import("../../runtime/statIndexDefinitions.js");
+ const {seedScenarioStatBaselines,validateStartingStatBaselines}=await import("../../runtime/scenarioStatBaselines.js");
+ const {normalizeCountryStatSheet}=await import("../../runtime/countryStats.js");
+ const {buildCustomStatsAssessment}=await import("../AI/customStatsAssessment.js");
+ const {resolveNationalStatReading,assertNoLegacyNativeStatCopies}=await import("../../runtime/statsMetricBindings.js");
+ const {ownerMeans}=await import("../../runtime/projectEngine.js");
+ const ids=["totalPopulation","gdp","gdpPerCapita","budgetBalance","publicDebt"];
+ const legacy=serializeStatSheet(defaultCustomStatSheetDefinition());
+ const draft=customizeStats(),definition=normalizeStatSheetDefinition(serializeStatSheet(draft));
+ const rows=definition.sections.flatMap(s=>s.stats);
+ for(const id of ids)assert.equal(rows.find(r=>r.key===id).nativeMetric,id);
+ assert.equal(rows.find(r=>r.key==="agricultureShare").nativeMetric,undefined);
+ assert.equal(rows.find(r=>r.key==="nationalStability").nativeMetric,undefined);
+ assert.equal(standardStats().custom,false);
+ for(const id of ids)assert.equal(normalizeStatSheetDefinition(legacy).sections.flatMap(s=>s.stats).find(r=>r.key===id).nativeMetric,undefined);
+ const polity="Brazil";
+ const source={ownerCodes:[polity],polityOverrides:{[polity]:{name:polity}},startingStatBaselines:{[polity]:{native:{totalPopulation:150000000,gdp:600000000000,budgetBalance:-2.5,publicDebt:45}}}};
+ const world=seedScenarioStatBaselines(source,source,definition),sheet=normalizeCountryStatSheet(world.countryStats[polity]);
+ assertNoLegacyNativeStatCopies(definition,sheet);
+ const plan=buildCustomStatsAssessment({previous:sheet,definition,decision:{reason:"incomplete-baseline"},requireBoundNativeReadings:true});
+ for(const id of ids)assert.ok(!plan.customKeys.includes(id),id+" must not become an independently writable duplicate");
+ assert.ok(!plan.backendKeys.includes("gdp"));
+ assert.equal(resolveNationalStatReading(rows.find(r=>r.key==="gdp"),sheet).value,600000000000);
+ assert.equal(resolveNationalStatReading(rows.find(r=>r.key==="gdpPerCapita"),sheet).value,4000);
+ assert.equal(resolveNationalStatReading(rows.find(r=>r.key==="budgetBalance"),sheet).value,-2.5);
+ assert.equal(ownerMeans(world,polity).budget,950000000);
+ assert.throws(()=>validateStartingStatBaselines({[polity]:{customStats:{gdp:580e9}}},source,definition),/Unknown or connected statistic/);
+ const independent=patchStatsMetric(draft.sections,"gdp",{nativeMetric:undefined});
+ assert.equal(independent.flatMap(s=>s.stats).find(r=>r.key==="gdp").nativeMetric,undefined);
+ assert.equal(draft.sections.flatMap(s=>s.stats).find(r=>r.key==="gdp").nativeMetric,"gdp");
 });

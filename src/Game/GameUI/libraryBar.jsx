@@ -1,5 +1,7 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
+import { ErafieldVersionStamp } from "./ErafieldVersion.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SCREEN_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
@@ -18,7 +20,6 @@ import { guidanceSegmentsFor, promptCharCount } from "../AI/promptGuidance.js";
 import { promptPackFromImport, patchPromptGuidance } from "../AI/promptAuthoring.js";
 import { promptTranslationsVersion, subscribePromptTranslations } from "../../runtime/promptTranslations.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
-import { treasuryIntakeReviewFor } from "../../../server/treasuryIntakeReview.js";
 import {
   activateGame,
   clearGameAsset,
@@ -44,6 +45,7 @@ import {
   selectScenario,
   uploadGameAsset,
   uploadScenarioAsset,
+  getLibraryState,
   useLibraryState,
   withSingleLibraryRefresh,
   writeGameSnapshotsText,
@@ -53,7 +55,7 @@ import { loadCountryNames, normalizeOwnBasemaps, readJson, writeJson, JSON_URLS 
 import { ownBasemapsFromGame } from "../../Editor/ownBasemaps.js";
 import { LABEL_FONT_SUGGESTIONS } from "../../runtime/mapSettings.js";
 import FactionCreator from "./FactionCreator.jsx";
-import { groupRegions, normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
+import { groupFlag, groupRegions, normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
 import FeaturesSectionEditor from "./FeaturesSectionEditor.jsx";
 import { normalizeStatsEditorValue } from "./StatsSheetEditor.jsx";
 import AdvancedScenarioDesigner from "./AdvancedScenarioDesigner.jsx";
@@ -68,12 +70,13 @@ import { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
 import { normalizeScenarioLanguages } from "../../../server/scenarioLanguages.js";
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
+import { invalidScriptedRange, initializeScriptedDates } from "../../../server/gameFeatures.js";
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
 import {validateStartingStatBaselines,assertScenarioBaselineDefinition} from "../../runtime/scenarioStatBaselines.js";
 import { UNIT_TYPES } from "../../runtime/gameState.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
-import { DIFFICULTY_LEVELS } from "../../runtime/difficulty.js";
+import { DIFFICULTY_LEVELS, DEFAULT_DIFFICULTY } from "../../runtime/difficulty.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { bundledFlagUrl, flagImageUrlFromGid, gidToAlpha2 } from "../../runtime/countryFlags.js";
 import { splitScenarioBundleImage, unresolvedBundleBackground } from "../../runtime/communityBasemaps.js";
@@ -82,7 +85,8 @@ import { zipBundle, looksLikeZip } from "../../runtime/bundleZip.js";
 import { SCENARIO_LICENSE_FILE, SCENARIO_LICENSE_TEXT } from "../../runtime/scenarioLicense.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
-import { ECONOMIC_DISPLAY_CURRENCIES, normalizeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
+import EconomicCurrencyChoices from "./EconomicCurrencyChoices.jsx";
+import { normalizeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { splitBundleFiles } from "../../runtime/bundleFiles.js";
 import { buildGameZipBlob, formatZipSize, readGameZip, saveGameZipToDisk } from "../../runtime/gameZip.js";
 import { findScenarioCopyOfBundle } from "../../runtime/importedScenarioCopy.js";
@@ -113,6 +117,11 @@ import {
 } from "./ScenarioSuggestions.jsx";
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
+import PortableSaves from "./PortableSaves.jsx";
+import ErafieldCommunityPanel, {AccountStatus, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
+import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
+import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
+import { observeCommunityLocalImports } from "../../runtime/erafieldCommunityLibrary.js";
 
 // Lazy so OpenLayers only loads when the in-game map editor is opened.
 const MapEditor = lazy(() => import("../../Editor/MapEditor.jsx"));
@@ -236,7 +245,7 @@ const themeButtonStyle = {
   ...actionButtonStyle,
   background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.06))",
   border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.12))",
-  borderRadius: "9px",
+  borderRadius: "var(--ef-native-control, 9px)",
   boxShadow: "none",
 };
 
@@ -267,6 +276,8 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
   };
 
   switch (kind) {
+    case "trash":
+      return <svg {...common} aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>;
     case "close":
       return (
         <svg aria-hidden="true" {...common}>
@@ -399,22 +410,52 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
 // The main menu's pages, in the order the rail shows them (the owner,
 // 2026-10-14: "restyle this ui so the tabs that are currently on top appear as
 // semi square buttons on a menu on the left side of the screen").
+import { browserFor } from "../../runtime/web/browserServices.js";
+import BrowserAccount from "./BrowserAccount.jsx";
+import BrowserSource from "./BrowserSource.jsx";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
+import AtlasIcon from "./AtlasIcon.jsx";
+import { AtlasCollection, AtlasLibraryDossier } from "./AtlasLibrary.jsx";
+import AtlasCover from "./AtlasCover.jsx";
+import AtlasMandate from "./AtlasMandate.jsx";
+import { filterScenarioEra } from "./atlasLibraryModel.js";
+import "./atlasLibrary.css";
+import {LibrarySelection} from "./LibrarySelection.jsx";
+import {scenarioSource} from "./librarySelection.js";
+
 const MENU_TABS = Object.freeze([
   Object.freeze({ id: "games", label: "Games" }),
-  Object.freeze({ id: "scenarios", label: "Scenarios" }),
+  Object.freeze({ id: "scenarios", label: PRIVATE_BUILD ? "Worlds" : "Scenarios" }),
   Object.freeze({ id: "community", label: "Community" }),
-  Object.freeze({ id: "lobbies", label: "Lobbies" }),
+  ...(!PRIVATE_BUILD ? [Object.freeze({ id: "lobbies", label: "Lobbies" })] : []),
 ]);
 const MENU_RAIL_WIDTH = "10.5rem";
 const MENU_RAIL_ICON = 17;
 const MENU_TILE_ICON = 24;
 
 // Compact utility rows at the foot of the rail.
+export function DesktopUpdateCheck() {
+  const [unavailable, setUnavailable] = useState(false);
+  const api = globalThis.window?.erafieldDesktopUpdates;
+  if (typeof api?.check !== "function") return null;
+  const check = async () => {
+    setUnavailable(false);
+    try { if (!await api.check()) setUnavailable(true); }
+    catch { setUnavailable(true); }
+  };
+  return <div className="ef-update-check">
+    <button className="oh-tap-row" data-oh-theme-nav="" style={railButtonStyle(false)} type="button" onClick={check} aria-keyshortcuts="Control+Shift+U">
+      <ButtonIcon kind="refresh" size={MENU_RAIL_ICON} /><span>Check for updates</span>
+    </button>
+    {unavailable && <span role="alert">Update check unavailable. Try again.</span>}
+  </div>;
+}
+
 const railButtonStyle = (active) => ({
   alignItems: "center",
   background: active ? "var(--oh-ui-active, rgba(255,255,255,0.11))" : "transparent",
   border: `1px solid ${active ? "var(--oh-ui-accent, rgba(255,255,255,0.24))" : "transparent"}`,
-  borderRadius: "7px",
+  borderRadius: "var(--ef-native-control, 7px)",
   boxShadow: "none",
   color: active ? "var(--oh-ui-text, #fff)" : "var(--oh-ui-muted, rgba(236,236,240,0.7))",
   cursor: "pointer",
@@ -455,16 +496,16 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
     {/* The mark opens the history of the game's updates (updates/UpdateHistory.jsx). */}
     <button
       aria-label="Update history"
-      className="oh-tap oh-menu-rail-brand"
+      className="oh-tap oh-menu-rail-brand" data-channel={GAME_BRAND.channel}
       onClick={onOpenHistory}
-      title="Update history: every update to Open Historia"
+      title="Update history"
       type="button"
     >
       <div className="oh-menu-rail-mark">
-        <img alt="" src="/logo.png" />
+        <img alt="" src={GAME_BRAND.logoUrl} />
       </div>
-      <div className="oh-menu-rail-name">
-        Open Historia
+      <div className="oh-menu-rail-name ef-wordmark" data-no-translate="">
+        {GAME_BRAND.name}
       </div>
     </button>
     <div className="oh-menu-rail-divider" />
@@ -495,6 +536,9 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
         <span>Settings</span>
       </button>
     )}
+    {PRIVATE_BUILD&&<DesktopUpdateCheck/>}
+    {PRIVATE_BUILD&&<ErafieldVersionStamp placement="rail"/>}
+    {PRIVATE_BUILD&&!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="rail"/>}
   </nav>
 );
 
@@ -525,7 +569,7 @@ const fieldLabelStyle = {
 const inputStyle = {
   background: "rgba(255,255,255,0.04)",
   border: "1px solid rgba(255,255,255,0.1)",
-  borderRadius: "12px",
+  borderRadius: "var(--ef-native-control, 12px)",
   color: "#f8fafc",
   fontSize: "0.9rem",
   outline: "none",
@@ -590,6 +634,7 @@ const buildScenarioEditorState = (details) => {
     name: scenario.name ?? "",
     prompts,
     labelFont: world.labelFont ?? "",
+    countryBorders: world.countryBorders ?? null,
     labelHaloColor: world.labelHaloColor ?? "",
     labelTextColor: world.labelTextColor ?? "",
     simulationRules: world.simulationRules ?? "",
@@ -754,7 +799,7 @@ const PromptSectionEditor = ({
       style={{
         background: "rgba(255,255,255,0.03)",
         border: "1px solid rgba(255,255,255,0.08)",
-        borderRadius: "18px",
+        borderRadius: "var(--ef-native-card, 18px)",
         padding: "0.9rem",
       }}
     >
@@ -816,7 +861,7 @@ const PromptSectionEditor = ({
           style={{
             background: promptTransferStatus.error ? "rgba(239,68,68,0.1)" : "rgba(34,197,94,0.08)",
             border: `1px solid ${promptTransferStatus.error ? "rgba(239,68,68,0.28)" : "rgba(34,197,94,0.2)"}`,
-            borderRadius: "10px",
+            borderRadius: "var(--ef-native-card, 10px)",
             color: promptTransferStatus.error ? "#fca5a5" : "rgba(220,252,231,0.86)",
             fontSize: "0.72rem",
             lineHeight: 1.4,
@@ -875,7 +920,7 @@ const PromptSectionEditor = ({
         style={{
           background: "rgba(255,255,255,0.03)",
           border: "1px solid rgba(255,255,255,0.11)",
-          borderRadius: "12px",
+          borderRadius: "var(--ef-native-card, 12px)",
           color: "rgba(255,255,255,0.62)",
           fontSize: "0.76rem",
           lineHeight: 1.45,
@@ -989,7 +1034,7 @@ const UPDATE_UNCHECKED_NOTE = "This copy was downloaded before the community hub
 // only ever asked for the old link, and keeps New Game: its Update is a button
 // of its own beside the reason, and asks before it replaces their changes
 // (handleScenarioUpdate).
-const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false, compact = false }) => {
+const ScenarioCard = ({ post, duplicate, onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false, compact = false, onInspect, inspected = false }) => {
   const updateAvailable = Boolean(updateReason);
   const updateIsPrimary = updateAvailable && !scenario.hubOrigin?.editedAt;
   const isBuiltIn = scenario.id === "default";
@@ -997,19 +1042,22 @@ const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, s
   const touch = useTouchPrimary();
   const suggestions = openSuggestionsOf(scenario).length;
   return (
-    <article className={"oh-menu-scenario-card"+(compact?" oh-menu-recent-card":"")} data-selected={selected||undefined}>
-      <button type="button" className="oh-menu-scenario-cover" onClick={()=>onSelect(scenario.id)} title={scenario.name} aria-label={scenario.name}>
-        <div className="oh-menu-cover-picture" style={{
+    <article className={"oh-menu-scenario-card"+(compact?" oh-menu-recent-card":"")} data-selected={selected||undefined} data-inspected={inspected||undefined}>
+      <button type="button" className="oh-menu-scenario-cover" onClick={()=>onInspect ? onInspect(scenario.id) : onSelect(scenario.id)} title={scenario.name} aria-label={scenario.name}>
+        {PRIVATE_BUILD ? <AtlasCover url={scenario.coverImageUrl} date={scenario.startDate} /> : <div className="oh-menu-cover-picture" style={{
           background: `url("${cardImageUrl}") center/cover, ` + `url("${DEFAULT_SCENARIO_COVER}") center/cover`,
           boxShadow: COVER_TINT,
-        }}/>
+        }}/>}
         <div aria-hidden="true" style={accentGlowStyle(scenario.accentColor,{at:"14% 18%",alpha:"55",reach:"34%"})}/>
       </button>
       <div className="oh-menu-scenario-body">
         <h3 title={scenario.heroTitle||scenario.name}>{scenario.heroTitle||scenario.name}</h3>
-        <div className="oh-menu-meta" title={scenario.subtitle}>{scenario.subtitle}</div>
+        <div className="oh-menu-meta" title={scenario.subtitle}>{PRIVATE_BUILD?(formatGameDateShort(scenario.startDate,getStoredLanguage())||scenario.startDate||"Undated scenario"):scenario.subtitle}</div>
+        {PRIVATE_BUILD && <div className="ef-copy-id" title={scenario.id}>
+          {scenarioSource(scenario,updateReason,post)}{duplicate && <> · <bdi data-no-translate="">{scenario.id.startsWith("workshop-") ? scenario.id.slice(9,17) : scenario.id}</bdi></>}
+        </div>}
         {!compact && <div className="oh-menu-scenario-origin">
-          <span>{isBuiltIn ? "Built-In" : scenario.hubOrigin?.editedAt ? "Edited copy in your library" : scenario.hubOrigin ? "Community" : scenario.eyebrow || "Scenario"}</span>
+          {!PRIVATE_BUILD && <span>{isBuiltIn ? "Built-In" : scenario.hubOrigin?.editedAt ? "Edited copy in your library" : scenario.hubOrigin ? "Community" : scenario.eyebrow || "Scenario"}</span>}
           <span>{scenario.gameCount} {scenario.gameCount === 1 ? "game" : "games"}</span>
         </div>}
         {suggestions>0 && <SuggestionCountBadge count={suggestions} onClick={()=>onEdit(scenario.id,{initialTab:"sharing"})}/>}
@@ -1024,12 +1072,12 @@ const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, s
             title={updating||updateIsPrimary ? (updateReason==="unchecked"?UPDATE_UNCHECKED_NOTE:UPDATE_NEWER_TITLE) : undefined}
             type="button"
           >
-            {updating ? <><ButtonIcon kind="working" /> Updating…</> : updateIsPrimary ? <><ButtonIcon kind="update" /> Update</> : <><ButtonIcon kind="play" /> New Game</>}
+            {updating ? <><ButtonIcon kind="working" /> Updating…</> : updateIsPrimary ? <><ButtonIcon kind="update" /> Update</> : <><ButtonIcon kind="play" /> {PRIVATE_BUILD?"New campaign":"New Game"}</>}
           </button>
-          <button type="button" className="oh-tap-row oh-menu-quiet" style={touchFit(themeButtonStyle,touch)} onClick={()=>onEdit(scenario.id)}><ButtonIcon kind="edit" /> Edit</button>
+          {!PRIVATE_BUILD&&<button type="button" className="oh-tap-row oh-menu-quiet" style={touchFit(themeButtonStyle,touch)} onClick={()=>onEdit(scenario.id)}><ButtonIcon kind="edit" /> Edit</button>}
           <details className="oh-menu-scenario-more">
             <summary aria-label={`More for ${scenario.name}`} title={`More for ${scenario.name}`}><ButtonIcon kind="menu" /></summary>
-            <div className="oh-menu-scenario-more-panel">
+            <div className="oh-menu-scenario-more-panel">{PRIVATE_BUILD&&<button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} onClick={event=>{event.currentTarget.closest("details").open=false;onEdit(scenario.id);}}><ButtonIcon kind="edit" /> Edit scenario</button>}
               <button type="button" className="oh-tap-row" style={touchFit(themeButtonStyle,touch)} onClick={(event)=>{event.currentTarget.closest("details").open=false;onClone(scenario);}}><ButtonIcon kind="clone" /> Clone Scenario</button>
             </div>
           </details>
@@ -1067,7 +1115,7 @@ const leaveSharedGameFromCard = async () => {
   window.location.reload();
 };
 
-const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete = null, onEdit, onExport, onRecover, resume = false }) => {
+const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete = null, onEdit, onExport, onRecover, resume = false, onInspect, inspected = false }) => {
   const cardImageUrl = game.coverImageUrl || DEFAULT_SCENARIO_COVER;
   const touch = useTouchPrimary();
   const [cardMenuOpen, setCardMenuOpen] = useState(false);
@@ -1127,22 +1175,23 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
     export: [exporting ? "Exporting…" : "Export", runExport, exporting],
     // A guest's stand-in: the shared game left, as its own Leave leaves it.
     leave: ["Leave the shared game", () => { setCardMenuOpen(false); void leaveSharedGameFromCard(); }, false],
+    delete: ["Delete campaign", () => { setCardMenuOpen(false); onDelete(game); }, false, true],
   };
   // What works on this card (gameCardMenu.js): a guest's stand-in offers only leaving.
-  const cardMenuItems = gameCardActions(game).map((action) => cardMenuItemFor[action]);
+  const cardMenuItems = gameCardActions(game, { canDelete: PRIVATE_BUILD && typeof onDelete === "function" }).map((action) => cardMenuItemFor[action]);
 
   return (
-    <article className={"oh-menu-game-card"+(resume?" oh-menu-resume-card":" oh-menu-campaign-row")} data-active={active||undefined} data-menu-open={cardMenuOpen||undefined}>
+    <article className={"oh-menu-game-card"+(resume?" oh-menu-resume-card":" oh-menu-campaign-row")} data-active={active||undefined} data-menu-open={cardMenuOpen||undefined} data-inspected={inspected||undefined}>
       <div className="oh-menu-game-cover" aria-hidden="true">
-        <div className="oh-menu-cover-picture" style={{
+        {PRIVATE_BUILD ? <AtlasCover url={game.coverImageUrl} date={game.currentDate} /> : <div className="oh-menu-cover-picture" style={{
           background: `url("${cardImageUrl}") center/cover, ` + `url("${DEFAULT_SCENARIO_COVER}") center/cover`,
           boxShadow: COVER_TINT,
-        }}/>
+        }}/>}
         {resume && <div aria-hidden="true" style={accentGlowStyle(game.accentColor,{at:"14% 18%",alpha:"55",reach:"34%"})}/>}
       </div>
       <div className="oh-menu-campaign-identity">
         {resume && <div className="oh-menu-kicker">{active?"Current Game":"Continue Playing"}</div>}
-        <h3>{game.country || "No player country"}</h3>
+        <h3>{onInspect&&!resume?<button type="button" className="ef-card-inspect" aria-pressed={inspected} onClick={()=>onInspect(game.id)}>{game.country || "No player country"}</button>:game.country || "No player country"}</h3>
         <div className="oh-menu-meta" title={game.name}>{game.name}</div>
         {!resume && active && <span className="oh-menu-current-label">Current Game</span>}
         {game.archived && <span className="oh-menu-meta">Archived</span>}
@@ -1154,7 +1203,12 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
       {resume && <div className="oh-menu-campaign-counts"><span className="oh-menu-kicker">Events</span><strong data-no-translate>{game.eventCount??0}</strong></div>}
       {resume && <div className="oh-menu-campaign-description" title={game.description}>{game.description || "Playable campaign session."} <span className="oh-menu-meta">· <span>Actions</span> {game.pendingActions??0}</span></div>}
       <div className="oh-menu-campaign-actions">
-        <button type="button" className="oh-tap-row oh-menu-primary" onClick={()=>onActivate(game.id)} style={touchFit(themeButtonStyle,touch)}>{resume ? <><ButtonIcon kind="play" /> Resume</> : active ? "Current" : <><ButtonIcon kind="play" /> Play</>}</button>
+        <button type="button" className="oh-tap-row oh-menu-primary" onClick={()=>onActivate(game.id)} style={touchFit(themeButtonStyle,touch)}>{resume ? <><ButtonIcon kind="play" /> {PRIVATE_BUILD?"Resume campaign":"Resume"}</> : active ? "Current" : <><ButtonIcon kind="play" /> Play</>}</button>
+        {onInspect&&resume&&<button type="button" className="ef-button" aria-pressed={inspected} onClick={()=>onInspect(game.id)}>View details</button>}
+        {PRIVATE_BUILD && onDelete && game.canDelete && !game.standIn &&
+          <button type="button" className="ef-button ef-quick-delete" title="Delete campaign" aria-label="Delete campaign" disabled={busy} onClick={()=>onDelete(game)}>
+            <ButtonIcon kind="trash" />
+          </button>}
                 <div style={{ flex: "0 0 auto", position: "relative" }}>
           <button
             ref={cardMenuButtonRef}
@@ -1185,7 +1239,7 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
               role="menu"
               style={{
                 ...themeSurfaceStyle,
-                borderRadius: 12,
+                borderRadius: "var(--ef-native-shell, 12px)",
                 display: "flex",
                 flexDirection: "column",
                 minWidth: "13rem",
@@ -1196,11 +1250,12 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
                 zIndex: 4,
               }}
             >
-              {cardMenuItems.map(([label, run, working]) => (
+              {cardMenuItems.map(([label, run, working, destructive]) => (
                 <button
                   key={label}
                   className="oh-tap-row"
-                  disabled={exporting}
+                  data-destructive={destructive||undefined}
+                  disabled={exporting||busy}
                   onClick={() => { setHoveredMenuItem(null); run(); }}
                   onFocus={() => setHoveredMenuItem(label)}
                   onBlur={() => setHoveredMenuItem(null)}
@@ -1212,8 +1267,9 @@ const GameCard = ({ active, busy, game, onActivate, onArchive, onClone, onDelete
                     background:
                       working || hoveredMenuItem === label ? "rgba(255,255,255,0.16)" : "transparent",
                     border: "none",
+                    borderTop: destructive ? "1px solid rgba(248,113,113,.25)" : "none",
                     borderRadius: 0,
-                    color: working || hoveredMenuItem === label ? "#fff" : "rgba(248,250,252,0.82)",
+                    color: destructive ? "#fecaca" : working || hoveredMenuItem === label ? "#fff" : "rgba(248,250,252,0.82)",
                     cursor: working ? "progress" : undefined,
                     justifyContent: "flex-start",
                     minWidth: "8rem",
@@ -1317,7 +1373,7 @@ const MenuRow = ({ action, children, description, emptyText, icon, title, layout
           {cards[0]}
         </div>
       ) : (
-        <div className={layout === "recent" ? "oh-menu-recent-strip" : undefined} style={isMobile
+        <div className={layout === "recent" ? "oh-menu-recent-strip" : undefined} style={PRIVATE_BUILD && layout === "recent" ? undefined : isMobile
           ? { display: "flex", gap: "0.9rem", overflowX: "auto", paddingBottom: "0.35rem", scrollbarWidth: "thin" }
           : { display: "grid", gap: "1rem", gridTemplateColumns: LIBRARY_GRID_TEMPLATE }}>
           {children}
@@ -1344,7 +1400,7 @@ const DeletedCard = ({ busy, entry, onRestore, touch }) => (
   <div
     style={{
       ...themeSurfaceStyle,
-      borderRadius: "24px",
+      borderRadius: "var(--ef-native-card, 24px)",
       display: "flex",
       flex: `0 0 ${SHELF_CARD_WIDTH}`,
       flexDirection: "column",
@@ -1420,7 +1476,7 @@ const RecentlyDeletedRow = ({ kind, onChanged, trash }) => {
   return (
     <>
       {rowError && (
-        <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "14px", color: "#fecaca", marginBottom: "0.9rem", padding: "0.8rem 0.9rem" }}>
+        <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "var(--ef-native-card, 14px)", color: "#fecaca", marginBottom: "0.9rem", padding: "0.8rem 0.9rem" }}>
           {rowError}
         </div>
       )}
@@ -1474,9 +1530,10 @@ const BrowsePill = ({ active, children, onClick, style }) => (
   </button>
 );
 
-const LibraryCollection = ({ children, controls, description, emptyText, title, kind = "scenario" }) => {
+const LibraryCollection = ({ children, controls, description, emptyText, title, kind = "scenario", dossier }) => {
   const isMobile = useIsMobile();
   const hasChildren = React.Children.count(children) > 0;
+  if (PRIVATE_BUILD) return <AtlasCollection key={kind} {...{children,controls,description,emptyText,title,kind,dossier}} />;
   return (
     <section style={{ marginBottom: isMobile ? "1.75rem" : "2.3rem", width: "100%" }}>
       <div style={{ alignItems: isMobile ? "stretch" : "flex-end", display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: isMobile ? undefined : "wrap", gap: "0.8rem", justifyContent: "space-between", marginBottom: "0.9rem" }}>
@@ -1631,7 +1688,7 @@ const EditorDrawer = ({
         className="oh-tap-row"
         disabled={promptsTooLong}
         onClick={onSave}
-        style={touchFit({ ...themeButtonStyle, background: accent, borderColor: accent, borderRadius: "11px", boxShadow: `0 3px 12px ${accent}33`, color: "#fff", cursor: promptsTooLong ? "not-allowed" : themeButtonStyle.cursor, flex: isMobile ? "1 1 7rem" : undefined, fontWeight: 700, minHeight: "2.4rem", opacity: promptsTooLong ? 0.5 : 1, width: isMobile ? undefined : "100%" }, touch)}
+        style={touchFit({ ...themeButtonStyle, background: accent, borderColor: accent, borderRadius: "var(--ef-native-control, 11px)", boxShadow: `0 3px 12px ${accent}33`, color: "#fff", cursor: promptsTooLong ? "not-allowed" : themeButtonStyle.cursor, flex: isMobile ? "1 1 7rem" : undefined, fontWeight: 700, minHeight: "2.4rem", opacity: promptsTooLong ? 0.5 : 1, width: isMobile ? undefined : "100%" }, touch)}
         title={promptsTooLong ? PROMPT_TOO_LONG_TEXT : undefined}
         type="button"
       >
@@ -1674,7 +1731,7 @@ const EditorDrawer = ({
         style={{
           background: EDITOR_PANEL,
           border: isMobile ? "none" : "1px solid rgba(255,255,255,0.09)",
-          borderRadius: isMobile ? 0 : "22px",
+          borderRadius: isMobile ? 0 : "var(--ef-native-shell, 22px)",
           boxShadow: "0 24px 70px rgba(0,0,0,0.55)",
           color: "#fff",
           display: "flex",
@@ -1705,7 +1762,7 @@ const EditorDrawer = ({
               style={{
                 background: coverUrl ? `url("${coverUrl}") center/cover, #1c1f27` : "#1c1f27",
                 border: `2px solid ${accent}`,
-                borderRadius: "12px",
+                borderRadius: "var(--ef-native-card, 12px)",
                 flexShrink: 0,
                 height: isMobile ? "2.6rem" : "3.1rem",
                 width: isMobile ? "2.6rem" : "3.1rem",
@@ -1927,7 +1984,7 @@ const EditorDrawer = ({
       )}
 
       {editorSection === "assets" && (
-        <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
+        <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "var(--ef-native-card, 18px)", marginBottom: "0.95rem", padding: "0.9rem" }}>
           <div style={{ display: "grid", gap: "0.7rem" }}>
             {Object.entries(gameAssetLabels).map(([assetKey, label]) => {
               const isCoverAsset = assetKey === "cover";
@@ -1949,7 +2006,7 @@ const EditorDrawer = ({
               return (
                 // On a phone the Upload and Reset buttons drop below the text
                 // rather than squeezing it to a word per line.
-                <div key={assetKey} style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "14px", display: "flex", flexWrap: isMobile ? "wrap" : undefined, gap: "0.75rem", justifyContent: "space-between", padding: "0.72rem 0.78rem" }}>
+                <div key={assetKey} style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "var(--ef-native-card, 14px)", display: "flex", flexWrap: isMobile ? "wrap" : undefined, gap: "0.75rem", justifyContent: "space-between", padding: "0.72rem 0.78rem" }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: "0.9rem", fontWeight: 600 }}>{label}</div>
                     <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.78rem", marginTop: "0.15rem" }}>
@@ -1967,7 +2024,7 @@ const EditorDrawer = ({
                         src={previewUrl}
                         style={{
                           border: "1px solid rgba(255,255,255,0.08)",
-                          borderRadius: "12px",
+                          borderRadius: "var(--ef-native-card, 12px)",
                           display: "block",
                           height: "4.8rem",
                           marginTop: "0.7rem",
@@ -2012,7 +2069,7 @@ const EditorDrawer = ({
       )}
 
       {editorError && (
-        <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "14px", color: "#fecaca", marginTop: "0.4rem", padding: "0.8rem 0.9rem" }}>
+        <div style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "var(--ef-native-card, 14px)", color: "#fecaca", marginTop: "0.4rem", padding: "0.8rem 0.9rem" }}>
           {editorError}
         </div>
       )}
@@ -2029,7 +2086,7 @@ const EditorDrawer = ({
   );
 };
 
-const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen }) => {
+const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen, qaCommunityController=null, accountController=null }) => {
   const {
     activeGame,
     activeGameId,
@@ -2043,6 +2100,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     selectedScenarioId,
   } = useLibraryState();
   const [activeTab, setActiveTab] = useState("games");
+  // Explicit disposable preview composition only. No ambient service, token or fetch.
+  const [cabinetCloud,setCabinetCloud] = useState(null);
+  const cloudController=PRIVATE_BUILD&&!accountController?qaCommunityController:null;
+  const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!(globalThis.erafieldBackups || browserFor(accountController)?.backups)&&isErafieldAccountController(accountController);
+  const openCabinetCloud=(gameId=null)=>{setGameInspectId(null);setScenarioInspectId(null);setCabinetCloud({gameId});};
+  const backToLocalCampaigns=()=>setCabinetCloud(null);
+  const selectLibraryTab=tab=>{setGameInspectId(null);setScenarioInspectId(null);if(tab==="games")setCabinetCloud(null);setActiveTab(tab);};
+  useEffect(()=>cloudController?observeCommunityLocalImports(cloudController,()=>refreshLibraryCatalog({force:true})):undefined,[cloudController]);
   // The history of the game's updates, opened from the menu's mark (updates/UpdateHistory.jsx).
   const [historyOpen, setHistoryOpen] = useState(false);
   const [gameSearch, setGameSearch] = useState(() => gameShelfMemory.search);
@@ -2056,6 +2121,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const [scenarioSearch, setScenarioSearch] = useState("");
   const [scenarioSort, setScenarioSort] = useState("recent");
   const [scenarioView, setScenarioView] = useState("all");
+  const [scenarioEraFilter,setScenarioEraFilter] = useState("all");
+  const [gameInspectId,setGameInspectId] = useState(null);
+  const [scenarioInspectId,setScenarioInspectId] = useState(null);
   // The Lobbies tab's host settings, opened by its "Host a lobby" action.
   const [lobbyHosting, setLobbyHosting] = useState(false);
   const [menuOpen, setMenuOpenState] = useState(menuOpenDefault);
@@ -2109,7 +2177,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   _enterActiveGame = enterActiveGame;
   // Bridge for outside callers: open the main menu on a library tab.
   _openLibraryTab = (tab) => {
-    setActiveTab(tab);
+    selectLibraryTab(PRIVATE_BUILD && tab === "lobbies" ? "games" : tab);
     if (!menuOpenDefault) setMenuOverGame(true);
     setMenuOpen(true);
   };
@@ -2144,6 +2212,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const designerBaselineInputRef = useRef(false);
   const [promptSectionKey, setPromptSectionKey] = useState("leader");
   const [isBusy, setIsBusy] = useState(false);
+  const [selection,setSelection] = useState(null);
   // Save-owner maintenance, accessible even when an over-cap old save cannot
   // be normalized into a live world. Never a gameplay/foreign-intel view.
   const [projectRecoveryGame, setProjectRecoveryGame] = useState(null);
@@ -2267,44 +2336,6 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // separately before the new-game API receives a source-bound acknowledgment;
   // on the server that acknowledgment is rechecked against the current source
   // (race/stale source -> refusal). This is not independent historical verification.
-  const reviewTreasuryForFreshGame = async (scenario) => {
-    const details = await loadScenarioDetails(scenario.id);
-    const world = details?.data?.world;
-    const treasury = world?.nationalTreasury;
-    if (!Object.hasOwn(treasury ?? {}, "settlement")) return undefined;
-    const date = details?.data?.game?.gameDate;
-    const accounts = Array.isArray(treasury.accounts) ? treasury.accounts : [];
-    // Imported strings are untrusted. Do not let control characters or long
-    // source labels impersonate another confirmation line or bury the warning.
-    const shown = (value) => String(value ?? "unknown").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120);
-    const sample = accounts.slice(0, 8).map((account) => {
-      const source = account?.source;
-      return `- ${shown(account?.owner)}: ${shown(account?.liquidCashMinor)} cents opening,
-  monthly revenue ${shown(account?.monthlyCashFlows?.revenueMinor)} cents,
-  ordinary expenses ${shown(account?.monthlyCashFlows?.ordinaryExpenditureMinor)} cents,
-  source ${shown(source?.kind)} / ${shown(source?.id)}`;
-    }).join("\n");
-    const warning = [
-      "Activate scenario-authored national cash accounting?",
-      "",
-      "These figures are supplied by the scenario author. Their historical accuracy",
-      "and any 'reviewed' source label have NOT been independently verified.",
-      "Amounts are in constant-2026-USD cents, not local or historical currency.",
-      "",
-      `Scenario: ${scenario.name}`,
-      `Cash opening date: ${String(date ?? "unknown")}`,
-      `Accounts: ${accounts.length}`,
-      sample,
-      ...(accounts.length > 8 ? [`... plus ${accounts.length - 8} additional accounts covered by this decision.`] : []),
-      "",
-      "Accepted Projects payments, ordinary fiscal flows and N010 loan service",
-      "will affect cash. A time skip may fail if obligations cannot be paid.",
-      "",
-      "Accept this scenario's cash model for the new game?",
-    ].join("\n");
-    if (!window.confirm(warning)) return null;
-    return treasuryIntakeReviewFor(world, scenario.id, date);
-  };
 
   // Create the game from the scenario with the starting country and difficulty
   // the player chose in the two-step picker, and go straight into it.
@@ -2322,14 +2353,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       // itself: patched in a second request, after `setActive` had switched to
       // the game, the opening cover and the HUD named the scenario's default
       // country until it landed.
-      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
-      if (treasuryReview === null) { setMenuOpen(true); return; }
       const canonicalCountry = toCountryName(countryCode);
-      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
+      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) };
       await createGame({
         name: `${scenario.name} Session`,
         scenarioId: scenario.id,
-        ...(treasuryReview ? { treasuryReview } : null),
         ...(Object.keys(gamePatch).length ? { gamePatch } : null),
         setActive: true,
       });
@@ -2360,11 +2388,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setMenuOpen(false);
     let gameId = null;
     try {
-      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
-      if (treasuryReview === null) { setMenuOpen(true); return; }
       const details = await createGame({
         name: `${faction.name} — ${scenario.name}`,
-        ...(treasuryReview ? { treasuryReview } : null),
         scenarioId: scenario.id,
         // The faction's name from the first moment the game is active (the
         // opening cover reads it); the save below writes it again once the
@@ -2434,11 +2459,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setMenuOpen(false);
     let gameId = null;
     try {
-      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
-      if (treasuryReview === null) { setMenuOpen(true); return; }
       const name = String(group.name ?? "").trim();
       const details = await createGame({
-        ...(treasuryReview ? { treasuryReview } : null),
         name: `${name} — ${scenario.name}`,
         scenarioId: scenario.id,
         gamePatch: { country: name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) },
@@ -2455,10 +2477,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         const colors = await readJson(JSON_URLS.colors, { defaultValue: {}, force: true });
         await writeJson(JSON_URLS.colors, { ...colors, [key]: hexToRgbArray(hexColor) }, { pretty: true });
       } catch { /* colours are cosmetic — the group's area draws in its own colour */ }
-      if (group.flag) {
+      const authoredKey = world.groups[key]?.flagKey;
+      if (group.flag || authoredKey) {
         try {
           const flags = await readJson(JSON_URLS.flags, { defaultValue: {}, force: true });
-          await writeJson(JSON_URLS.flags, { ...flags, [key]: group.flag }, { pretty: true });
+          const image = group.flag || groupFlag(flags[authoredKey]);
+          if (image) await writeJson(JSON_URLS.flags, { ...flags, [key]: image }, { pretty: true });
         } catch { /* flag is cosmetic */ }
       }
     } catch (nextError) {
@@ -2508,7 +2532,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setPickerTab("country");
     setPickerGroups([]);
     setBypassWarning(null);
+    setPickerSelection(null);
+    setMandateLevel(DEFAULT_DIFFICULTY);
     setCountryPicker(scenario);
+    pickerCurrencyChosen.current = false;
     setPickerEconomicCurrency("USD");
     // A community basemap the import could not download is tried again (once a
     // session), and shown in the picker when it lands.
@@ -2519,7 +2546,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       .then(([allCountries, details]) => {
         if (!isCurrent()) return;
         if (promptsBypassLimit(details?.data?.prompts)) setBypassWarning(scenario);
-        setPickerEconomicCurrency(normalizeEconomicDisplayCurrency(details?.data?.game?.economicDisplayCurrency));
+        if (!pickerCurrencyChosen.current) {
+          setPickerEconomicCurrency(normalizeEconomicDisplayCurrency(details?.data?.game?.economicDisplayCurrency));
+        }
         setCountryOptions(buildScenarioCountryOptions(
           details?.data?.world,
           [...getBaseCountryOptions(), ...allCountries],
@@ -2532,7 +2561,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         downloadScenarioJsonAsset(scenario.id, "colors")
           .then((colors) => { if (colors && typeof colors === "object" && isCurrent()) setPickerColors(colors); })
           .catch(() => {});
-        setPickerGroups(scenarioGroupsFor(details?.data?.world));
+        const groups = scenarioGroupsFor(details?.data?.world);
+        setPickerGroups(groups);
+        if (groups.some(group => group.flagKey)) {
+          downloadScenarioJsonAsset(scenario.id, "flags").then(images => {
+            if (isCurrent()) setPickerGroups(groups.map(group => group.flagKey
+              ? { ...group, flag: groupFlag(images?.[group.flagKey]) } : group));
+          }).catch(() => {});
+        }
         // Load custom region geometry so the map renders the scenario's actual
         // boundaries instead of the stock world seed.
         if (details?.data?.world?.customRegions) {
@@ -2738,7 +2774,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       const loaded=await openScenarioEditor(id,{initialTab:"sharing"});
       if(!loaded){
         resetEditor();
-        setEditorError("The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.");
+        setEditorError(PRIVATE_BUILD ? "The reviewed world could not be reloaded. Reopen the World Designer before editing it again." : "The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.");
       }
     }
     setReviewTarget(null);
@@ -2937,13 +2973,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       : `Delete the game "${name}"? You can restore it from Recently deleted for ${trash.keepDays} days.`);
 
   const handleGameDelete = async (game) => {
-    if (!game?.canDelete) return;
+    if (isBusy || !game?.canDelete || game.standIn) return;
+    if (PRIVATE_BUILD) { setSelection({kind:"games",single:true,records:[game]}); return; }
+    if (!window.confirm(gameDeleteQuestion(game.name))) return;
     setEditorError(null);
     setIsBusy(true);
     try {
       const wasOpen = game.id === activeGameId && hasEnteredGame();
       await removeGame(game.id);
       if (wasOpen) leaveGame();
+      setGameInspectId(current=>current===game.id?null:current);
       refreshTrash();
     } catch (nextError) {
       setEditorError(nextError.message);
@@ -2999,7 +3038,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // player with nothing.
         setEditorError(
           `“${oversizeScenario.name}” is ${formatZipSize(oversizeScenario.bytes)} — too large to travel inside a game file, ` +
-          `so this export carries everything except the map. Send the scenario separately from the Scenarios tab.`,
+          `so this export carries everything except the map. Send the scenario separately from the ${PRIVATE_BUILD?"Worlds":"Scenarios"} tab.`,
         );
       }
       // Awaited, so a failed write (the Android app's Downloads or share sheet)
@@ -3145,6 +3184,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       return false;
     }
 
+    const authoredEvents = editorState.features?.worldDirection?.scriptedEvents;
+    if (Array.isArray(authoredEvents) && authoredEvents.some(invalidScriptedRange)) {
+      setEditorError("Check scripted event date ranges before saving.");
+      return false;
+    }
     // Never written over the limit: serializing would drop the passage.
     if (promptsOverLimit(editorState.prompts)) {
       setEditorError(PROMPT_TOO_LONG_TEXT);
@@ -3200,6 +3244,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               ? editorState.allowedUnitTypes
               : [...UNIT_TYPES],
             labelFont: editorState.labelFont,
+            countryBorders: editorState.countryBorders,
             labelHaloColor: editorState.labelHaloColor,
             labelTextColor: editorState.labelTextColor,
             language: editorState.language,
@@ -3229,6 +3274,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // it loaded rolled back the date, round, borders, units and polities.
         const baseline = buildGameEditorState(editorDetails);
         const gamePatch = changedFields(editorState, baseline, ["country", "gameDate", "language", "economicDisplayCurrency"]);
+        if (JSON.stringify(authoredEvents) !== JSON.stringify(baseline.features?.worldDirection?.scriptedEvents)) {
+          // A game-specific override can introduce a range after the start.
+          // Preserve existing rolls even when the author only changes prose.
+          const current = editorDetails.data?.game?.scriptedEventDates;
+          const schedule = initializeScriptedDates({},baseline.scenarioFeatures,editorState.features,Math.random,current);
+          gamePatch.scriptedEventDates = schedule.scriptedEventDates ?? [];
+        }
         const worldPatch = changedFields(editorState, baseline, [
           "labelFont",
           "labelHaloColor",
@@ -3304,8 +3356,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   };
 
   const handleEditorAssetSelect = async (assetKey, event) => {
-    const [file] = Array.from(event.target.files ?? []);
-    event.target.value = "";
+    const file = event instanceof File ? event : event.target.files?.[0];
+    if (!(event instanceof File)) event.target.value = "";
 
     if (!file || !editorKind || !editorDetails) {
       return;
@@ -3322,8 +3374,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       // The details only: the form holds no asset, and rebuilding it from the
       // saved record threw away everything typed since the last Save.
       setEditorDetails(details);
+      return true;
     } catch (nextError) {
       setEditorError(nextError.message);
+      return false;
     } finally {
       setIsBusy(false);
     }
@@ -3544,6 +3598,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // shows, converts and saves back.
         projection: world.projection ?? null,
         basemap: world.basemap || null,
+        countryBorders: world.countryBorders ?? null,
         allowedBasemaps: Array.isArray(world.allowedBasemaps) ? world.allowedBasemaps : null,
         ownBasemaps: ownBasemapsFromGame(world.ownBasemaps, ownBasemapsData),
         // Carried like the flags above: a round-trip must not reset it.
@@ -3613,7 +3668,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // Step two of the new-game dialog: the chosen country waits here while the
   // player picks a difficulty.
   const [difficultyPick, setDifficultyPick] = useState(null);
+  const [mandateLevel,setMandateLevel] = useState(DEFAULT_DIFFICULTY);
+  const [pickerSelection,setPickerSelection] = useState(null);
+  const beginGuard = useRef(false);
   const [pickerEconomicCurrency, setPickerEconomicCurrency] = useState("USD");
+  const pickerCurrencyChosen = useRef(false);
   // Which opening of the picker its loads belong to (handleScenarioPlay).
   const [pickerRequest] = useState(createLatestRequest);
 
@@ -3622,6 +3681,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setCountryPicker(null);
     setPlayGameId(null);
     setDifficultyPick(null);
+    setPickerSelection(null);
+    setMandateLevel(DEFAULT_DIFFICULTY);
     setPickerEconomicCurrency("USD");
     setCustomRegionData(null);
     setPickerOwnerOverrides(null);
@@ -3819,6 +3880,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // The chosen built-in basemap so the game renders it (not always ocean).
         basemap: seed.world?.basemap ?? null,
         // Which built-in maps players may switch to (null = any).
+        countryBorders: seed.world?.countryBorders ?? null,
         allowedBasemaps: seed.world?.allowedBasemaps ?? null,
         // Its other basemaps of its own; their payloads go to the
         // ownBasemapsData asset just below.
@@ -4001,6 +4063,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setCountryQuery("");
     setCountryOptions([]);
     setCustomRegionData(null); setPickerOwnerOverrides(null); setPickerColors(null); setPickerBackground(null);
+    setPickerSelection(null);
+    setMandateLevel(DEFAULT_DIFFICULTY);
     setCountryPicker(scenario);
     loadCountryNames().catch(() => [])
       .then((allCountries) => {
@@ -4048,7 +4112,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // Country picker resolution: in the Apply-&-Play flow update the active game;
   // in the normal "New Game" flow create a new game.
-  const choosePlayCountry = async (countryCode, difficulty) => {
+  const choosePlayCountry = async (countryCode, difficulty, displayCurrency) => {
     const gid = playGameId;
     setCountryPicker(null);
     setCustomRegionData(null); setPickerOwnerOverrides(null); setPickerColors(null); setPickerBackground(null);
@@ -4057,7 +4121,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setMenuOpen(false);
     try {
       const canonicalCountry = toCountryName(countryCode);
-      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
+      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null), ...(displayCurrency ? { economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) } : null) };
       if (Object.keys(gamePatch).length) {
         await saveGame(gid, { gamePatch });
       }
@@ -4069,32 +4133,38 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // Picking a country moves to step two (difficulty); picking a difficulty
   // actually creates/updates the game.
-  const pickCountry = (countryCode) => setDifficultyPick({ countryCode });
+  const pickCountry = (countryCode) => { setMandateLevel(DEFAULT_DIFFICULTY); setDifficultyPick({ countryCode }); };
   // A created faction routes through the SAME difficulty step as a picked country —
   // it just carries a faction draft instead of a country code.
-  const pickFaction = (faction) => setDifficultyPick({ faction });
+  const pickFaction = (faction) => { setMandateLevel(DEFAULT_DIFFICULTY); setDifficultyPick({ faction }); };
   // A group (one of the scenario's, or one just made) takes the same step.
-  const pickGroup = (group) => setDifficultyPick({ group });
+  const pickGroup = (group) => { setMandateLevel(DEFAULT_DIFFICULTY); setDifficultyPick({ group }); };
 
-  const pickDifficulty = (difficultyId) => {
+  const pickDifficulty = async (difficultyId) => {
+    if (!difficultyPick || !countryPicker || isBusy || beginGuard.current || !DIFFICULTY_LEVELS.some(level=>level.id===difficultyId)) return;
+    beginGuard.current = true;
+    try {
     const draft = difficultyPick;
     setDifficultyPick(null);
     if (draft?.faction) {
-      startGameForFaction(countryPicker, draft.faction, difficultyId, pickerEconomicCurrency);
+      await startGameForFaction(countryPicker, draft.faction, difficultyId, pickerEconomicCurrency);
       return;
     }
     if (draft?.group) {
-      startGameForGroup(countryPicker, draft.group, difficultyId, pickerEconomicCurrency);
+      await startGameForGroup(countryPicker, draft.group, difficultyId, pickerEconomicCurrency);
       return;
     }
     const countryCode = draft?.countryCode || "";
     if (playGameId) {
-      choosePlayCountry(countryCode, difficultyId);
+      await choosePlayCountry(countryCode, difficultyId, pickerEconomicCurrency);
     } else {
-      startGameForCountry(countryPicker, countryCode, difficultyId, pickerEconomicCurrency);
+      await startGameForCountry(countryPicker, countryCode, difficultyId, pickerEconomicCurrency);
     }
+    } finally { beginGuard.current = false; }
   };
 
+  const pickerSelectedOption = pickerSelection?.code ? countryOptions.find(option=>option.code===pickerSelection.code) : null;
+  const pickerSelectionValid = pickerSelection !== null && (pickerSelection.code === "" || Boolean(pickerSelectedOption));
   const selectedCountryOption = difficultyPick?.countryCode
     ? countryOptions.find((country) => country.code === difficultyPick.countryCode)
     : null;
@@ -4186,6 +4256,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     if (scenarioView === "yours") base = scenarios.filter((scenario) => yourScenarioIds.has(scenario.id));
     else if (scenarioView === "community") base = scenarios.filter((scenario) => Boolean(scenario.hubOrigin));
     else if (scenarioView === "updates") base = scenarios.filter((scenario) => scenarioUpdateReason(scenario));
+    base = filterScenarioEra(base,scenarioEraFilter);
     let filtered = query
       ? base.filter((scenario) => [scenario.name, scenario.heroTitle, scenario.subtitle, scenario.description]
         .some((value) => String(value || "").toLowerCase().includes(query)))
@@ -4199,7 +4270,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       const rankB = recentRank.has(b.id) ? recentRank.get(b.id) : Number.MAX_SAFE_INTEGER;
       return rankA - rankB || String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""));
     });
-  }, [recentScenarios, scenarioSearch, scenarioSort, scenarioView, scenarios, yourScenarioIds]);
+  }, [recentScenarios, scenarioSearch, scenarioSort, scenarioView, scenarios, yourScenarioIds, scenarioEraFilter]);
+  const inspectedGame = [...visibleGames,...archivedGames].find(game=>game.id===gameInspectId);
+  const inspectedScenario = scenarios.find(scenario=>scenario.id===scenarioInspectId);
+  const inspectedScenarioUpdate = inspectedScenario && scenarioUpdateReason(inspectedScenario) && !inspectedScenario.hubOrigin?.editedAt;
 
   // The countries the map open in the drawer offers: the scenario's, or the
   // game's own world (polities founded in play included).
@@ -4222,18 +4296,54 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const tabActions = activeTab === "community" ? [] : activeTab === "lobbies" ? [
+  const landingAccount = browserFor(accountController) ? <BrowserAccount controller={accountController}/> : PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
+  const duplicates = useMemo(()=>{
+    const seen=new Set(), repeated=new Set();
+    for(const entry of scenarios){
+      const title=entry.heroTitle||entry.name;
+      if(seen.has(title))repeated.add(title);
+      seen.add(title);
+    }
+    return repeated;
+  },[scenarios]);
+  const removeSelectionItem = async record => {
+    const isGame = selection.kind==="games";
+    const latest=getLibraryState();
+    const current=(isGame ? latest.games : latest.scenarios).find(item=>item.id===record.id);
+    if(!current || current.cacheToken!==record.cacheToken || !current.canDelete || current.standIn ||
+       (!isGame && (current.gameCount || scenarioUpdates.running().has(current.id)))) {
+      throw new Error("This item changed. Refresh your library and try again.");
+    }
+    if(isGame){
+      const wasOpen=latest.activeGameId===record.id && hasEnteredGame();
+      await removeGame(record.id);
+      if(wasOpen)leaveGame();
+      setGameInspectId(id=>id===record.id?null:id);
+    }else{
+      await removeScenario(record.id);
+      setScenarioInspectId(id=>id===record.id?null:id);
+    }
+  };
+  const tabActions = activeTab === "games" && (cloudController || portableCloud) && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
+    ...(PRIVATE_BUILD && ["games","scenarios"].includes(activeTab) ? [{
+      icon:"trash",label:"Select",disabled:isBusy || !(activeTab==="games"?browsedGames:browsedScenarios).length,
+      run:()=>setSelection({kind:activeTab,records:activeTab==="games"?browsedGames:browsedScenarios})
+    }] : []),
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
     activeTab === "scenarios"
-      ? { icon: "import", label: "Import Scenario", phoneLabel: "Import Scenario", run: () => importScenarioInputRef.current?.click() }
+      ? { icon: "import", label: PRIVATE_BUILD ? "Import World" : "Import Scenario", phoneLabel: PRIVATE_BUILD ? "Import World" : "Import Scenario", run: () => importScenarioInputRef.current?.click() }
       : { icon: "import", label: "Import Game", phoneLabel: "Import Game", run: () => importGameInputRef.current?.click() },
-    ...(activeTab === "scenarios" ? [{ icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
+    ...(activeTab === "scenarios" ? [{ icon: "create", label: PRIVATE_BUILD ? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
+    ...(activeTab === "games" && (cloudController || portableCloud) ? [{ icon: "import", label: "Cloud saves", run: ()=>openCabinetCloud(), disabled: isBusy }] : []),
+    ...(PRIVATE_BUILD && activeTab === "games" ? [{ icon: "create", label: "New game", run: ()=>selectLibraryTab("scenarios"), primary: true }] : []),
   ];
 
   return (
     <>
+      {selection && <LibrarySelection {...selection} updating={updatingScenarioIds} trash={trash}
+        remove={removeSelectionItem} onClose={()=>{setSelection(null);refreshTrash();}}/>}
       {/* In-game the full-width top bar is gone — the map gets the space. What
           remains is a compact floating cluster beside the ⋮ settings button: a
           small sleek pill with the session summary, plus Exit Game.
@@ -4242,17 +4352,19 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           desktop advisor drawer (9997) so a wide drawer covers it too. */}
       {!menuOpen && !isMobile && (
         <div
+          className={PRIVATE_BUILD ? "ef-session-cluster" : undefined}
           style={{
             alignItems: "center",
             display: "flex",
             fontFamily: "sans-serif",
             gap: "0.45rem",
-            left: `calc(3.8rem + ${SAFE_LEFT})`,
+            left: PRIVATE_BUILD ? `calc(var(--ef-top-hud-height) + 0.5rem + ${SAFE_LEFT})` : `calc(3.8rem + ${SAFE_LEFT})`,
             position: "fixed",
             top: TOP_BAR_OFFSET,
             zIndex: 9996,
           }}
         >
+          {!PRIVATE_BUILD && (
           <div
             style={{
               ...surfaceStyle,
@@ -4265,19 +4377,23 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               height: "2.85rem",
               // Shrinks to nothing before it can reach under the date widget
               // on narrow desktop windows (the widget owns the top right).
-              maxWidth: "min(34rem, max(0rem, calc(100vw - 44rem)))",
+              maxWidth: PRIVATE_BUILD ? undefined : "min(34rem, max(0rem, calc(100vw - 44rem)))",
+              ...(PRIVATE_BUILD ? { minWidth: 0, flex: "0 1 auto" } : null),
               overflow: "hidden",
               padding: "0 0.75rem",
             }}
           >
-            <img alt="Open Historia" src="/logo.png" style={{ borderRadius: "7px", flexShrink: 0, height: "1.85rem", width: "1.85rem" }} />
+            <img alt="erafield" data-no-translate="" src={GAME_BRAND.logoUrl} style={{ borderRadius: "7px", flexShrink: 0, height: "1.85rem", width: "1.85rem" }} />
             <div style={{ minWidth: 0, lineHeight: 1.15 }}>
-              <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.72rem", fontWeight: 850 }}>Open Historia</div>
+              <div style={{ color: "rgba(255,255,255,0.94)", fontSize: "0.72rem", fontWeight: 850 }} className="ef-wordmark" data-no-translate="">{GAME_BRAND.name}</div>
               <div style={{ color: "rgba(226,226,229,0.42)", fontSize: "0.6rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summaryText}</div>
             </div>
           </div>
+          )}
           <button
             onClick={exitToMenu}
+            aria-label="Exit Game"
+            className={PRIVATE_BUILD ? ["ef-engraved","ef-engraved-exit"].join(" ") : undefined}
             title="Leave this game and return to the main menu"
             type="button"
             style={{
@@ -4289,9 +4405,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               height: "2.85rem",
               minHeight: "2.85rem",
               padding: "0 0.85rem",
+              ...(PRIVATE_BUILD ? { flexShrink: 0, whiteSpace: "nowrap", width:"var(--ef-top-hud-height)", height:"var(--ef-top-hud-height)",minHeight:0, padding:0 } : null),
             }}
           >
-            ⌂ Exit Game
+            {PRIVATE_BUILD ? <AtlasIcon name="exit" /> : <>⌂ Exit Game</>}
           </button>
         </div>
       )}
@@ -4318,7 +4435,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             onClick={exitToMenu}
             title="Leave this game and return to the main menu"
             type="button"
-            style={touchFit({ ...actionButtonStyle, ...surfaceStyle, borderRadius: "12px", fontSize: "1rem", height: "3.2rem", minHeight: "0", minWidth: "0", padding: 0, width: "3.2rem" }, touch, { icon: true })}
+            style={touchFit({ ...actionButtonStyle, ...surfaceStyle, borderRadius: "var(--ef-native-control, 12px)", fontSize: "1rem", height: "3.2rem", minHeight: "0", minWidth: "0", padding: 0, width: "3.2rem" }, touch, { icon: true })}
           >
             ⌂
           </button>
@@ -4396,13 +4513,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               (mobileUi.js SCREEN_HEIGHT). */}
           <div
             onClick={(e) => e.stopPropagation()}
+            className={PRIVATE_BUILD ? "ef-picker ef-workspace" : undefined}
             style={{
               ...themeSurfaceStyle,
               background: "var(--oh-ui-surface, #11141a)",
               border: "1px solid rgba(255,255,255,0.14)",
               boxShadow: "0 24px 64px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.06)",
               borderRadius: 18,
-              width: difficultyPick ? "min(460px, 92vw)" : isMobile ? "min(640px, 94vw)" : "min(1120px, 95vw)",
+              width: PRIVATE_BUILD ? "min(1440px, 96vw)" : difficultyPick ? "min(460px, 92vw)" : isMobile ? "min(640px, 94vw)" : "min(1120px, 95vw)",
               maxHeight: isMobile ? `calc(${SCREEN_HEIGHT} - 1.5rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : "88vh",
               height: isMobile || difficultyPick ? undefined : "min(720px, 86vh)",
               marginTop: isMobile ? "0.75rem" : undefined,
@@ -4411,12 +4529,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               padding: isMobile ? "1rem" : "1.25rem 1.5rem",
               color: "#fff",
               fontFamily: "sans-serif",
-              overflow: difficultyPick ? "visible" : isMobile ? "auto" : "hidden",
+              overflow: PRIVATE_BUILD ? "auto" : difficultyPick ? "visible" : isMobile ? "auto" : "hidden",
             }}
           >
             {difficultyPick ? (
               <>
-                <div style={{ fontWeight: 800, fontSize: "1.2rem", letterSpacing: "-0.01em" }}>Choose your difficulty</div>
+                <div style={{ fontWeight: 800, fontSize: "1.2rem", letterSpacing: "-0.01em" }}>{PRIVATE_BUILD ? "The Mandate" : "Choose your difficulty"}</div>
                 <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.8rem", margin: "0.2rem 0 0.85rem" }}>
                   How hard should the world fight back?
                 </div>
@@ -4424,7 +4542,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   const flagUrl = flagImageUrlFromGid(selectedCountryOption.code) || flagImageUrlFromGid(selectedCountryOption.name)
                     || (gidToAlpha2(selectedCountryOption.code) ? bundledFlagUrl(`https://flagcdn.com/${gidToAlpha2(selectedCountryOption.code)}.svg`) : null);
                   return (
-                    <div style={{ alignItems: "center", display: "flex", fontSize: "0.95rem", fontWeight: 700, gap: "0.6rem", marginBottom: "0.85rem", padding: "0.6rem 0.85rem", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10 }}>
+                    <div style={{ alignItems: "center", display: "flex", fontSize: "0.95rem", fontWeight: 700, gap: "0.6rem", marginBottom: "0.85rem", padding: "0.6rem 0.85rem", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "var(--ef-native-card, 10px)" }}>
                       {flagUrl ? (
                         <img
                           src={bundledFlagUrl(flagUrl)}
@@ -4442,7 +4560,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   );
                 })()}
                 {difficultyPick?.group && (
-                  <div style={{ alignItems: "center", display: "flex", fontSize: "0.95rem", fontWeight: 700, gap: "0.6rem", marginBottom: "0.85rem", padding: "0.6rem 0.85rem", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10 }}>
+                  <div style={{ alignItems: "center", display: "flex", fontSize: "0.95rem", fontWeight: 700, gap: "0.6rem", marginBottom: "0.85rem", padding: "0.6rem 0.85rem", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "var(--ef-native-card, 10px)" }}>
                     <span aria-hidden="true" style={{ background: difficultyPick.group.color || "#a1a1aa", borderRadius: 4, display: "inline-block", height: 20, width: 20 }} />
                     <div style={{ display: "flex", flexDirection: "column" }}>
                       <span data-no-translate>{difficultyPick.group.name}</span>
@@ -4452,17 +4570,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 )}
                 {!playGameId && (
                   <div style={{ marginBottom: "0.85rem" }}>
-                    <label style={{ color: "rgba(255,255,255,0.72)", display: "block", fontSize: "0.76rem", fontWeight: 700, marginBottom: "0.35rem" }}>GDP display currency</label>
-                    <select aria-label="GDP display currency" value={pickerEconomicCurrency} onChange={(event) => setPickerEconomicCurrency(event.target.value)} style={{ ...inputStyle, width: "100%" }}>
-                      {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => (
-                        <option key={code} value={code}>{name} ({code}, {symbol})</option>
-                      ))}
-                    </select>
+                    <EconomicCurrencyChoices value={pickerEconomicCurrency} onChoose={code => {
+                      pickerCurrencyChosen.current = true;
+                      setPickerEconomicCurrency(code);
+                    }} />
                     <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", marginTop: "0.35rem", lineHeight: 1.4 }}>
                       Display only · fixed 2026 reference rates. The simulation keeps USD accounting; you can change this later.
                     </div>
                   </div>
                 )}
+                {PRIVATE_BUILD ? <AtlasMandate selected={mandateLevel} onSelect={setMandateLevel} onBegin={pickDifficulty} busy={isBusy} /> : (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem", overflowY: "auto" }}>
                   {DIFFICULTY_LEVELS.map((level) => (
                     <button
@@ -4488,7 +4605,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     </button>
                   ))}
                 </div>
-                <button type="button" className="oh-tap-row" onClick={() => setDifficultyPick(null)} style={touchFit({ ...themeButtonStyle, marginTop: "0.85rem", borderRadius: 8, padding: "0.6rem" }, touch)}>
+                )}
+                <button type="button" className="oh-tap-row" onClick={() => setDifficultyPick(null)} style={touchFit({ ...themeButtonStyle, marginTop: "0.85rem", borderRadius: "var(--ef-native-control, 8px)", padding: "0.6rem" }, touch)}>
                   Back
                 </button>
               </>
@@ -4505,7 +4623,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       </span>
                     </div>
                     <div style={{ fontWeight: 800, fontSize: isMobile ? "1.1rem" : "1.3rem", marginTop: "0.2rem", letterSpacing: "-0.01em" }}>
-                      {pickerTab === "group" ? "Play as a group" : "Choose your country"}
+                      {pickerTab === "group" && pickerOffersGroups ? "Play as a group" : pickerTab === "faction" || pickerTab === "group" ? "Create faction" : PRIVATE_BUILD ? "The Seat of Power" : "Choose your country"}
                     </div>
                   </div>
 
@@ -4516,7 +4634,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         display: "flex",
                         background: "rgba(0,0,0,0.35)",
                         padding: 3,
-                        borderRadius: 10,
+                        borderRadius: "var(--ef-native-card, 10px)",
                         border: "1px solid rgba(255,255,255,0.1)",
                         gap: 2,
                       }}
@@ -4528,7 +4646,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         style={touchFit({
                           ...themeButtonStyle,
                           border: "none",
-                          borderRadius: 7,
+                          borderRadius: "var(--ef-native-control, 7px)",
                           fontSize: "0.8rem",
                           fontWeight: 700,
                           background: pickerTab === "country" ? "rgba(255,255,255,0.14)" : "transparent",
@@ -4541,11 +4659,29 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       <button
                         type="button"
                         className="oh-tap-row"
+                        onClick={() => setPickerTab("faction")}
+                        style={touchFit({
+                          ...themeButtonStyle,
+                          border: "none",
+                          borderRadius: "var(--ef-native-control, 7px)",
+                          fontSize: "0.8rem",
+                          fontWeight: 700,
+                          background: pickerTab === "faction" ? "rgba(255,255,255,0.14)" : "transparent",
+                          color: pickerTab === "faction" ? "#fff" : "rgba(255,255,255,0.6)",
+                          padding: "0.4rem 0.85rem",
+                        }, touch)}
+                      >
+                        Create faction
+                      </button>
+                      {pickerOffersGroups && (
+                      <button
+                        type="button"
+                        className="oh-tap-row"
                         onClick={() => setPickerTab("group")}
                         style={touchFit({
                           ...themeButtonStyle,
                           border: "none",
-                          borderRadius: 7,
+                          borderRadius: "var(--ef-native-control, 7px)",
                           fontSize: "0.8rem",
                           fontWeight: 700,
                           background: pickerTab === "group" ? "rgba(255,255,255,0.14)" : "transparent",
@@ -4555,6 +4691,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       >
                         Play as a group
                       </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -4580,7 +4717,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                             onClick={() => pickGroup({ name: entry.name, color: entry.color, description: entry.description, existing: true })}
                             style={touchFit({ ...themeButtonStyle, alignItems: "center", display: "flex", gap: "0.6rem", justifyContent: "flex-start", textAlign: "left" }, touch)}
                           >
-                            <span aria-hidden="true" style={{ background: entry.color, borderRadius: 4, flex: "0 0 auto", height: 16, width: 16 }} />
+                            {entry.flag
+                              ? <img src={bundledFlagUrl(entry.flag)} alt="" style={{ width: 27, height: 18, objectFit: "contain", borderRadius: 3 }} />
+                              : <span aria-hidden="true" style={{ background: entry.color, borderRadius: 4, flex: "0 0 auto", height: 16, width: 16 }} />}
                             <span style={{ display: "flex", flexDirection: "column", gap: "0.1rem", minWidth: 0 }}>
                               <span data-no-translate style={{ fontWeight: 700 }}>{entry.name}</span>
                               <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.7rem" }}>
@@ -4605,10 +4744,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       onCancel={() => { closeCountryPicker(); setPickerTab("country"); }}
                     />
                   </div>
-                ) : pickerTab === "group" && !playGameId ? (
+                ) : (pickerTab === "faction" || pickerTab === "group") && !playGameId ? (
                   <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflowY: "auto" }}>
                     <FactionCreator
-                      mode="group"
+                      mode="faction"
                       regionsGeojson={customRegionData}
                       ownerOverrides={pickerOwnerOverrides}
                       customBackground={pickerBackground}
@@ -4634,12 +4773,17 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                           ownerOverrides={pickerOwnerOverrides}
                           customBackground={pickerBackground}
                           colors={pickerColors}
-                          onPickCountry={(code) => pickCountry(code)}
-                          onPickDefault={() => pickCountry("")}
+                          onPickCountry={(code) => PRIVATE_BUILD ? setPickerSelection({code}) : pickCountry(code)}
+                          onPickDefault={() => PRIVATE_BUILD ? setPickerSelection({code:""}) : pickCountry("")}
+                          selectedCountryCode={PRIVATE_BUILD ? pickerSelection?.code ?? null : undefined}
                           playGameId={playGameId}
                         />
                       </Suspense>
                     </div>
+                    {PRIVATE_BUILD && <div className="ef-picker-choice">
+                      <div><div className="ef-caption">Selected nation</div><strong>{pickerSelectedOption?.name || (pickerSelectionValid ? "Scenario default" : "Choose a country on the map or in the directory")}</strong></div>
+                      <button type="button" className="ef-button" data-variant="primary" disabled={!pickerSelectionValid || isBusy} onClick={()=>pickCountry(pickerSelection.code)}>Configure campaign</button>
+                    </div>}
                     <div style={{ display: "flex", justifyContent: "flex-end", marginTop: isMobile ? "0.6rem" : "0.75rem", borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: "0.6rem", flexShrink: 0 }}>
                       <button
                         type="button"
@@ -4648,7 +4792,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         style={touchFit({
                           ...themeButtonStyle,
                           background: "rgba(255,255,255,0.06)",
-                          borderRadius: 8,
+                          borderRadius: "var(--ef-native-control, 8px)",
                           padding: "0.45rem 1.25rem",
                           fontSize: "0.85rem",
                           fontWeight: 600,
@@ -4677,7 +4821,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           >
             <div
               onClick={(event) => event.stopPropagation()}
-              style={{ ...themeSurfaceStyle, borderRadius: 16, color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
+              style={{ ...themeSurfaceStyle, borderRadius: "var(--ef-native-shell, 16px)", color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
             >
               <div style={{ fontSize: "1rem", fontWeight: 800 }}>This game's scenario isn't here</div>
               <div style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.82rem", lineHeight: 1.5, margin: "0.5rem 0 1rem" }}>
@@ -4688,14 +4832,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 , which isn't in your library — so there is no map to open it on.
                 {pending.importedScenarioOrigin
                   ? " It's on the community hub, so it can be fetched now."
-                  : " Ask whoever sent you the game for the scenario file, then import it from the Scenarios tab."}
+                  : (PRIVATE_BUILD ? " Ask whoever sent you the game for the scenario file, then import it from the Worlds tab." : " Ask whoever sent you the game for the scenario file, then import it from the Scenarios tab.")}
               </div>
               {/* Why Import & play did not work. Said here because no editor is
                   open behind this prompt to show it, and one reason is not
                   cured by a second press: the hub no longer offers the file
                   the game was played on. */}
               {missingScenarioError && (
-                <div role="alert" style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "12px", color: "#fecaca", fontSize: "0.8rem", lineHeight: 1.45, marginBottom: "0.8rem", padding: "0.6rem 0.75rem" }}>
+                <div role="alert" style={{ background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.34)", borderRadius: "var(--ef-native-card, 12px)", color: "#fecaca", fontSize: "0.8rem", lineHeight: 1.45, marginBottom: "0.8rem", padding: "0.6rem 0.75rem" }}>
                   {missingScenarioError}
                 </div>
               )}
@@ -4754,7 +4898,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               data-testid="bypass-limit-warning"
               onClick={(event) => event.stopPropagation()}
               role="dialog"
-              style={{ ...themeSurfaceStyle, borderRadius: 16, color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
+              style={{ ...themeSurfaceStyle, borderRadius: "var(--ef-native-shell, 16px)", color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
             >
               <div style={{ fontSize: "1rem", fontWeight: 800 }}>Longer prompts</div>
               <div data-no-translate style={{ color: "rgba(255,255,255,0.86)", fontSize: "0.86rem", fontWeight: 700, marginTop: "0.35rem", overflowWrap: "anywhere" }}>
@@ -4796,7 +4940,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               aria-modal="true"
               onClick={(event) => event.stopPropagation()}
               role="dialog"
-              style={{ ...themeSurfaceStyle, borderRadius: 16, color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
+              style={{ ...themeSurfaceStyle, borderRadius: "var(--ef-native-shell, 16px)", color: "#fff", fontFamily: "sans-serif", padding: "1.1rem", width: "min(430px, 92vw)" }}
             >
               <div style={{ fontSize: "1rem", fontWeight: 800 }}>Replace your changes?</div>
               <div data-no-translate style={{ color: "rgba(255,255,255,0.86)", fontSize: "0.86rem", fontWeight: 700, marginTop: "0.35rem", overflowWrap: "anywhere" }}>
@@ -4858,6 +5002,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       <Presence open={menuOpen}>
         <div inert={debugOpen||undefined}
           className="oh-main-menu"
+          data-atlas={PRIVATE_BUILD || undefined}
           style={{
             background:
               "var(--oh-ui-bg, #0f0f11)",
@@ -4884,8 +5029,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 }}
               >
                 {/* On a phone too, the mark opens the history of the game's updates. */}
-                <button aria-label="Update history" className="oh-tap" onClick={() => setHistoryOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title="Update history: every update to Open Historia" type="button">
-                  <img alt="" src="/logo.png" style={{ display: "block", height: "1.85rem", width: "1.85rem" }} />
+                <button aria-label="Update history" className="oh-tap" onClick={() => setHistoryOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title="Update history" type="button">
+                  <img alt="" src={GAME_BRAND.logoUrl} style={{ display: "block", height: "1.85rem", width: "1.85rem" }} />
                 </button>
                 {MENU_TABS.map((tab) => (
                   <button
@@ -4893,12 +5038,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     aria-current={activeTab === tab.id ? "page" : undefined}
                     data-oh-theme-nav=""
                     className="oh-tap-row"
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => selectLibraryTab(tab.id)}
                     style={touchFit({
                       ...themeButtonStyle,
                       background: activeTab === tab.id ? "var(--oh-grey-selected)" : "rgba(255,255,255,0.04)",
                       borderColor: activeTab === tab.id ? "var(--oh-grey-border-strong)" : "rgba(255,255,255,0.08)",
-                      borderRadius: "10px",
+                      borderRadius: "var(--ef-native-control, 10px)",
                       fontSize: "0.86rem",
                       fontWeight: activeTab === tab.id ? 700 : 500,
                       minHeight: "2.35rem",
@@ -4912,9 +5057,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   </button>
                 ))}
               </div>
+              {PRIVATE_BUILD&&<ErafieldVersionStamp placement="mobile"/>}
             </div>
           ) : (
-            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={setActiveTab} />
+            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={selectLibraryTab} />
           )}
 
           <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
@@ -4928,6 +5074,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   justifyContent: "space-between",
                   margin: "0 auto",
                   maxWidth: APP_SHELL_MAX_WIDTH,
+                  flexWrap: PRIVATE_BUILD ? "wrap" : undefined,
                   minHeight: `calc(${BAR_HEIGHT}px + ${SAFE_TOP})`,
                   padding: `calc(0.85rem + ${SAFE_TOP}) calc(1.6rem + ${SAFE_RIGHT}) 0.85rem 1.6rem`,
                   width: "100%",
@@ -4935,18 +5082,24 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               >
                 <div className="oh-menu-heading"><h1 style={{ color: "#fff", fontSize: "1.42rem", fontWeight: 800, letterSpacing: "-0.03em", margin: 0, minWidth: 0 }}>
                   {MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
-                </h1>{activeTab==="games"?<div className="oh-menu-meta">Your campaigns, in one place</div>:activeTab==="scenarios"?<div className="oh-menu-meta">Build worlds. Start new campaigns.</div>:null}</div>
+                </h1>{activeTab==="games"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Resume your campaigns and revisit the histories you have shaped.":"Your campaigns, in one place"}</div>:activeTab==="scenarios"?<div className="oh-menu-meta">{PRIVATE_BUILD?"Explore historical starting points, manage your scenarios, and begin a new campaign.":"Build worlds. Start new campaigns."}</div>:PRIVATE_BUILD&&activeTab==="community"?<div className="oh-menu-meta">Discover new histories, made by the community.</div>:null}</div>
                 <div className="oh-menu-header-actions" style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.55rem", justifyContent: "flex-end" }}>
                   {tabActions.map(({ icon, label, run, disabled, primary }) => (
                     <button key={label} className={"oh-tap-row"+(primary?" oh-menu-primary":"")} disabled={disabled} onClick={run} style={touchFit({ ...themeButtonStyle, flexShrink: 0 }, touch)} type="button">
                       <ButtonIcon kind={icon} /> {label}
                     </button>
                   ))}
+                  {landingAccount}
                 </div>
               </div>
             </div>
           )}
 
+          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity">
+            <span className="ef-landing-signature">A living world across time.</span>
+            {!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="mobile"/>}
+            {landingAccount}
+          </div>}
           <div className="oh-main-menu-scroll" style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}
@@ -4977,22 +5130,27 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {activeTab === "lobbies" ? (
+            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController||portableCloud?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
-            ) : activeTab === "community" ? (
+            ) : activeTab === "community" ? (PRIVATE_BUILD ? (
+              <ErafieldCommunityPanel qaController={cloudController} localScenarios={scenarios} localGames={games} shellHosted headingProvided={!isMobile} accountController={PRIVATE_BUILD&&!qaCommunityController?accountController:null} onOpenScenarios={()=>selectLibraryTab("scenarios")} onOpenGames={()=>selectLibraryTab("games")} onCreateScenario={handleCreateScenario} createDisabled={isBusy} />
+            ) : (
               // The Community tab's browse grid has the library's template
               // (communityHub.jsx COMMUNITY_GRID_TEMPLATE), which cannot be
               // read from here without loading the tab.
               <Suspense fallback={<CommunitySkeleton count={isMobile ? 3 : 8} gridTemplate={LIBRARY_GRID_TEMPLATE} label="Loading Community…" withHeader />}>
                 <CommunityPanel fullPage onPlay={handleScenarioPlay} />
               </Suspense>
-            ) : activeTab === "games" ? (
-              <>
+            )) : activeTab === "games" ? (
+              portableCloud && cabinetCloud ?
+                <PortableSaves controller={accountController} games={games} initialGameId={cabinetCloud.gameId}
+                  onBack={backToLocalCampaigns} /> :
+              cloudController && cabinetCloud ? <ErafieldCommunityWorkbench key="cabinet-cloud" controller={cloudController} cabinetOnly initialUploadGameId={cabinetCloud.gameId} onOpenGames={backToLocalCampaigns} /> : <>
               {loaded && visibleGames.length === 0 && archivedGames.length === 0 ? (
                 <div className="oh-menu-empty" style={{ alignItems: "flex-start", display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "15rem", textAlign: "left" }}>
-                  <img alt="" src="/logo.png" style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
+                  <img alt="" src={GAME_BRAND.logoUrl} style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
                   <div style={{ fontSize: "1.5rem", fontWeight: 800, letterSpacing: "-0.02em" }}>No games yet</div>
                   <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.95rem", lineHeight: 1.6, margin: "0.6rem 0 1.6rem", maxWidth: "26rem" }}>
                     Start a new game from one of your scenarios, or grab new scenarios from the community first.
@@ -5011,25 +5169,26 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   {continueGames.length > 0 && (
                     <MenuRow description="Pick up exactly where you left off." icon="▶" title="Continue Playing" layout="continue">
                       {continueGames.map((game, index) => (
-                        <GameCard resume={index === 0} key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
+                        <GameCard resume={index === 0} onInspect={PRIVATE_BUILD ? setGameInspectId : undefined} inspected={game.id===gameInspectId} key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
                       ))}
                     </MenuRow>
                   )}
                   <LibraryCollection
                     kind="game"
-                    title="Campaign library"
+
+                    title={PRIVATE_BUILD?"Your games":"Campaign library"}
                     description="Select a campaign to inspect or continue it."
                     emptyText={gameSearch ? "No games match your search." : "No games in this view."}
                     controls={(
                       <div style={{ alignItems: "center", display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: isMobile ? undefined : "wrap", gap: "0.5rem", width: isMobile ? "100%" : "auto" }}>
-                        <input aria-label="Search games" onChange={(event) => setGameSearch(event.target.value)} placeholder="Search games…" value={gameSearch} style={{ ...inputStyle, borderRadius: "10px", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
+                        <input aria-label="Search games" onChange={(event) => setGameSearch(event.target.value)} placeholder="Search games…" value={gameSearch} style={{ ...inputStyle, borderRadius: "var(--ef-native-control, 10px)", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
                         <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", width: isMobile ? "100%" : "auto" }}>
                           <div style={{ display: "flex", flex: isMobile ? 1 : undefined, gap: "0.35rem" }}>
                             {[['active', 'Active'], ['all', 'All'], ['archived', 'Archived']].map(([value, label]) => (
                               <BrowsePill key={value} active={gameView === value} onClick={() => setGameView(value)} style={isMobile ? { flex: 1, justifyContent: "center", padding: "0 0.4rem" } : undefined}>{label}</BrowsePill>
                             ))}
                           </div>
-                          <select aria-label="Sort games" onChange={(event) => setGameSort(event.target.value)} value={gameSort} style={{ ...inputStyle, borderRadius: "10px", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
+                          <select aria-label="Sort games" onChange={(event) => setGameSort(event.target.value)} value={gameSort} style={{ ...inputStyle, borderRadius: "var(--ef-native-control, 10px)", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
                             <option value="recent">Recently played</option>
                             <option value="turns">Most turns</option>
                             <option value="played">Most played</option>
@@ -5043,26 +5202,31 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                         child either way, so an empty view still says so. */}
                     {loaded
                       ? browsedGames.map((game) => (
-                        <GameCard key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
+                        <GameCard onInspect={PRIVATE_BUILD ? setGameInspectId : undefined} inspected={game.id===gameInspectId} key={game.id} active={game.id === activeGameId} busy={isBusy} game={game} onActivate={handleGameActivate} onArchive={handleGameArchive} onClone={handleGameClone} onDelete={handleGameDelete} onEdit={openGameEditor} onExport={handleGameExport} onRecover={setProjectRecoveryGame} />
                       ))
                       : <MenuCardSkeletons count={isMobile ? 3 : 8} kind="game" width={SHELF_CARD_WIDTH} />}
                   </LibraryCollection>
                 </>
               )}
+              {PRIVATE_BUILD&&!qaCommunityController&&<NativeCloudCampaigns controller={accountController}/>}
               <RecentlyDeletedRow kind="game" onChanged={refreshTrash} trash={trash} />
               </>
             ) : (
               <>
                 {recentScenarios.length > 0 && (
-                  <MenuRow description="The scenarios behind your latest games and edits." icon="🕐" title="Recently Used" layout="recent">
+                  <MenuRow description={PRIVATE_BUILD?"The worlds behind your latest games and edits.":"The scenarios behind your latest games and edits."} icon="🕐" title="Recently Used" layout="recent">
                     {recentScenarios.slice(0,3).map((scenario) => (
                       <ScenarioCard
                         compact
                         key={scenario.id}
+                        duplicate={duplicates.has(scenario.heroTitle||scenario.name)}
+                        post={hubPostById?.[scenario.hubOrigin?.postId]}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
                         onPlay={handleScenarioPlay}
                         onSelect={selectScenario}
+                        onInspect={PRIVATE_BUILD ? setScenarioInspectId : undefined}
+                        inspected={scenario.id===scenarioInspectId}
                         onUpdate={handleScenarioUpdate}
                         scenario={scenario}
                         selected={scenario.id === selectedScenarioId}
@@ -5074,19 +5238,23 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   </MenuRow>
                 )}
                 <LibraryCollection
-                  title="Scenario Library"
-                  description="Your authored scenarios and imported worlds."
-                  emptyText={scenarioSearch ? "No scenarios match your search." : "No scenarios in this view."}
+
+                  title={PRIVATE_BUILD?"World library":"Scenario Library"}
+                  description={PRIVATE_BUILD?"Your authored and imported worlds.":"Your authored scenarios and imported worlds."}
+                  emptyText={scenarioSearch ? (PRIVATE_BUILD?"No worlds match your search.":"No scenarios match your search.") : (PRIVATE_BUILD?"No worlds in this view.":"No scenarios in this view.")}
                   controls={(
                     <div style={{ alignItems: "center", display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: isMobile ? undefined : "wrap", gap: "0.5rem", width: isMobile ? "100%" : "auto" }}>
-                      <input aria-label="Search scenarios" onChange={(event) => setScenarioSearch(event.target.value)} placeholder="Search scenarios…" value={scenarioSearch} style={{ ...inputStyle, borderRadius: "10px", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
+                      {PRIVATE_BUILD && <select aria-label="Starting era" value={scenarioEraFilter} onChange={event=>setScenarioEraFilter(event.target.value)} style={inputStyle}>
+                        <option value="all">All eras</option><option value="bce">Before common era</option><option value="early">1–1499</option><option value="early-modern">1500–1799</option><option value="nineteenth">1800–1899</option><option value="world-wars">1900–1945</option><option value="late-twentieth">1946–1999</option><option value="modern">2000 onwards</option><option value="unknown">Undated worlds</option>
+                      </select>}
+                      <input aria-label={PRIVATE_BUILD?"Search worlds":"Search scenarios"} onChange={(event) => setScenarioSearch(event.target.value)} placeholder={PRIVATE_BUILD?"Search worlds…":"Search scenarios…"} value={scenarioSearch} style={{ ...inputStyle, borderRadius: "var(--ef-native-control, 10px)", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
                       <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", overflowX: isMobile ? "auto" : undefined, width: isMobile ? "100%" : "auto" }}>
                         <div style={{ display: "flex", flex: isMobile ? 1 : undefined, gap: "0.35rem" }}>
                           {[['all', 'All'], ['yours', 'Yours'], ['community', 'Community'], ['updates', 'Updates']].map(([value, label]) => (
                             <BrowsePill key={value} active={scenarioView === value} onClick={() => setScenarioView(value)} style={isMobile ? { flex: "1 0 auto", justifyContent: "center", padding: "0 0.45rem" } : undefined}>{label}</BrowsePill>
                           ))}
                         </div>
-                        <select aria-label="Sort scenarios" onChange={(event) => setScenarioSort(event.target.value)} value={scenarioSort} style={{ ...inputStyle, borderRadius: "10px", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
+                        <select aria-label={PRIVATE_BUILD?"Sort worlds":"Sort scenarios"} onChange={(event) => setScenarioSort(event.target.value)} value={scenarioSort} style={{ ...inputStyle, borderRadius: "var(--ef-native-control, 10px)", flexShrink: 0, minHeight: "2.35rem", padding: "0 0.75rem", width: "auto" }}>
                           <option value="recent">Recently used</option>
                           <option value="updated">Recently updated</option>
                           <option value="played">Most played</option>
@@ -5101,10 +5269,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     ? browsedScenarios.map((scenario) => (
                       <ScenarioCard
                         key={scenario.id}
+                        duplicate={duplicates.has(scenario.heroTitle||scenario.name)}
+                        post={hubPostById?.[scenario.hubOrigin?.postId]}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
                         onPlay={handleScenarioPlay}
                         onSelect={selectScenario}
+                        onInspect={PRIVATE_BUILD ? setScenarioInspectId : undefined}
+                        inspected={scenario.id===scenarioInspectId}
                         onUpdate={handleScenarioUpdate}
                         scenario={scenario}
                         selected={scenario.id === selectedScenarioId}
@@ -5169,7 +5341,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           warSettings: editorState?.warSettings,
           unitTypes: editorState?.unitTypes,
         })}
-        communityCard={drawerScenario ? (
+        communityCard={!PRIVATE_BUILD && drawerScenario ? (
           <ScenarioCommunityCard
             scenario={drawerScenario}
             busy={communityBusy || isBusy || loading}
@@ -5186,7 +5358,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             onUnblockContributor={handleUnblockContributor}
           />
         ) : null}
-        onSuggestChanges={drawerScenario?.hubOrigin && (drawerScenario.hubOrigin.editedAt || (editorState && (formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)))) ? () => handleSuggestChanges(drawerScenario) : null}
+        onSuggestChanges={!PRIVATE_BUILD && drawerScenario?.hubOrigin && (drawerScenario.hubOrigin.editedAt || (editorState && (formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)))) ? () => handleSuggestChanges(drawerScenario) : null}
         countryOptions={editorCountryOptions}
         onFileSelect={handleEditorAssetSelect}
         onOpenFileDialog={(assetKey) => assetFileInputsRef.current[assetKey]?.click()}

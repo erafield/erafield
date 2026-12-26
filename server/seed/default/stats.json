@@ -1,0 +1,652 @@
+{
+  "version": 2,
+  "sections": [
+    {
+      "key": "national",
+      "label": "National Affairs",
+      "icon": "🏛",
+      "stats": [
+        {
+          "key": "nationalStability",
+          "label": "National Stability",
+          "nativeMetric": "nationalStability",
+          "kind": "index",
+          "description": "Political, social and institutional stability. Opening value is a scenario assessment (0–100), not an official statistic.",
+          "color": "#75b69a",
+          "icon": "◈",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": "",
+          "colorBands": {
+            "mode": "value",
+            "thresholds": [
+              35,
+              65
+            ],
+            "colors": [
+              "#d46f70",
+              "#d7ad73",
+              "#75b69a"
+            ]
+          }
+        },
+        {
+          "key": "intelligenceService",
+          "label": "Intelligence Service",
+          "kind": "index",
+          "description": "Scenario-assessed native intelligence and counter-intelligence capability.",
+          "color": "#a99cdb",
+          "icon": "♟",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": "",
+          "minimum": 0,
+          "maximum": 100,
+          "nativeMetric": "intelligenceService"
+        },
+        {
+          "key": "militaryReadiness",
+          "label": "Military Readiness",
+          "kind": "index",
+          "description": "Scenario-assessed native military preparedness; not force size or power. Zero indicates no standing military.",
+          "color": "#c97c78",
+          "icon": "⚔",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": "",
+          "minimum": 0,
+          "maximum": 100,
+          "nativeMetric": "militaryReadiness"
+        },
+        {
+          "key": "innovation",
+          "label": "Innovation",
+          "kind": "index",
+          "description": "Estimated research, technical and institutional capacity (0–100), calibrated to 2015 internet access, economic development, literacy and R&D where available.",
+          "color": "#8aadd2",
+          "icon": "🔬",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": "",
+          "minimum": 0,
+          "maximum": 100,
+          "simulationInfluence": "Consider technology, research funding, skilled labour and institutional conditions when assessing innovation and the feasibility of advanced projects."
+        }
+      ]
+    },
+    {
+      "key": "economy",
+      "label": "Economy",
+      "icon": "📈",
+      "stats": [
+        {
+          "key": "gdp",
+          "label": "Gross Domestic Product",
+          "nativeMetric": "gdp",
+          "kind": "currency",
+          "description": "Annual nominal output, expressed in constant 2026 US dollars.",
+          "color": "#d7ad73",
+          "icon": "▥",
+          "decimals": 2,
+          "compact": true,
+          "prefix": "$",
+          "suffix": ""
+        },
+        {
+          "key": "gdpPerCapita",
+          "label": "GDP per Capita",
+          "nativeMetric": "gdpPerCapita",
+          "kind": "currency",
+          "description": "Annual GDP divided by total population, in constant 2026 US dollars.",
+          "color": "#d7ad73",
+          "icon": "◫",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "$",
+          "suffix": ""
+        },
+        {
+          "key": "gdpGrowth",
+          "label": "Annual GDP Growth",
+          "nativeMetric": "gdpGrowth",
+          "kind": "percentage",
+          "description": "Annual real GDP growth rate.",
+          "color": "#75b69a",
+          "icon": "↗",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%"
+        },
+        {
+          "key": "inflation",
+          "label": "Inflation",
+          "nativeMetric": "inflation",
+          "kind": "percentage",
+          "description": "Annual consumer-price inflation.",
+          "color": "#c7a6a0",
+          "icon": "↗",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%"
+        },
+        {
+          "key": "unemployment",
+          "label": "Unemployment",
+          "nativeMetric": "unemployment",
+          "kind": "percentage",
+          "description": "Share of the labour force unemployed.",
+          "color": "#c7a6a0",
+          "icon": "♟",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%"
+        },
+        {
+          "key": "gdpBySector",
+          "label": "Economic Output by Sector",
+          "kind": "composition",
+          "description": "Share of measured agricultural, industrial and services value added, normalized to 100%. WDI 2015 or nearest available pre-start observation; estimates for uncovered polities. Excludes product-tax adjustment.",
+          "color": "#70bc95",
+          "icon": "▥",
+          "decimals": 2,
+          "compact": false,
+          "prefix": "",
+          "suffix": "",
+          "composition": {
+            "categories": [
+              {
+                "key": "agriculture",
+                "label": "Agriculture",
+                "color": "#83b879"
+              },
+              {
+                "key": "industry",
+                "label": "Industry",
+                "color": "#719fcb"
+              },
+              {
+                "key": "services",
+                "label": "Services",
+                "color": "#b29ad4"
+              }
+            ]
+          },
+          "simulationInfluence": "Consider economic structure alongside absolute GDP and resource access; composition changes with actual structural change, not routine turns."
+        }
+      ]
+    },
+    {
+      "key": "finance",
+      "label": "Public Finances",
+      "icon": "🏦",
+      "stats": [
+        {
+          "key": "budgetBalance",
+          "label": "Budget Balance",
+          "nativeMetric": "budgetBalance",
+          "kind": "percentage",
+          "description": "General fiscal balance as a percentage of GDP; negative is a deficit.",
+          "color": "#d7ad73",
+          "icon": "±",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%"
+        },
+        {
+          "key": "publicDebt",
+          "label": "Public Debt",
+          "nativeMetric": "publicDebt",
+          "kind": "percentage",
+          "description": "Public debt as a percentage of GDP.",
+          "color": "#d7ad73",
+          "icon": "▥",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%"
+        }
+      ]
+    },
+    {
+      "key": "population",
+      "label": "Demographics & Society",
+      "icon": "👥",
+      "stats": [
+        {
+          "key": "totalPopulation",
+          "label": "Total Population",
+          "nativeMetric": "totalPopulation",
+          "kind": "number",
+          "description": "Residents represented by the mapped polity.",
+          "color": "#91aec8",
+          "icon": "♟",
+          "decimals": 0,
+          "compact": true,
+          "prefix": "",
+          "suffix": ""
+        },
+        {
+          "key": "annualPopulationGrowth",
+          "label": "Annual Population Growth",
+          "nativeMetric": "annualPopulationGrowth",
+          "kind": "percentage",
+          "description": "Annual demographic growth rate.",
+          "color": "#91aec8",
+          "icon": "↗",
+          "decimals": 2,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%"
+        },
+        {
+          "key": "lifeExpectancyAtBirth",
+          "label": "Life Expectancy",
+          "kind": "number",
+          "description": "Expected years of life at birth. Historical WDI reading or rounded scenario estimate.",
+          "color": "#8aadd2",
+          "icon": "♥",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": " yrs",
+          "minimum": 0,
+          "maximum": 120
+        },
+        {
+          "key": "literacyRate",
+          "label": "Adult Literacy",
+          "kind": "percentage",
+          "description": "Share of adults aged 15+ who can read and write; 2005–2015 nearest available WDI observation or rounded scenario assessment.",
+          "color": "#b3bbc6",
+          "icon": "📚",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "key": "urbanPopulation",
+          "label": "Urban Population",
+          "kind": "percentage",
+          "description": "Population living in urban areas. WDI historical observation or rounded scenario estimate.",
+          "color": "#8aadd2",
+          "icon": "▥",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%",
+          "minimum": 0,
+          "maximum": 100
+        }
+      ]
+    },
+    {
+      "key": "infrastructure",
+      "label": "Infrastructure & Technology",
+      "icon": "⚡",
+      "stats": [
+        {
+          "key": "internetAccess",
+          "label": "Internet Usage",
+          "kind": "percentage",
+          "description": "Individuals using the internet as a share of population. Historical WDI observation or rounded scenario assessment.",
+          "color": "#8aadd2",
+          "icon": "◉",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "key": "electricityAccess",
+          "label": "Electricity Access",
+          "kind": "percentage",
+          "description": "Population with access to electricity. Historical WDI observation or rounded scenario estimate.",
+          "color": "#d6b475",
+          "icon": "⚡",
+          "decimals": 1,
+          "compact": false,
+          "prefix": "",
+          "suffix": "%",
+          "minimum": 0,
+          "maximum": 100
+        }
+      ]
+    },
+    {
+      "key": "resilience",
+      "label": "Strategic Resilience",
+      "icon": "⚑",
+      "stats": [
+        {
+          "key": "sovereignty",
+          "label": "Sovereignty",
+          "nativeMetric": "sovereignty",
+          "kind": "index",
+          "description": "Practical freedom to govern and act independently. Opening value is a scenario assessment (0–100), not an official statistic.",
+          "color": "#ab9ddc",
+          "icon": "⚑",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": ""
+        },
+        {
+          "key": "internalSecurity",
+          "label": "Internal Security",
+          "nativeMetric": "internalSecurity",
+          "kind": "index",
+          "description": "Capacity to maintain public order and protect institutions. Opening value is a scenario assessment (0–100), not an official statistic.",
+          "color": "#8aadd2",
+          "icon": "◆",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": ""
+        },
+        {
+          "key": "foodAutonomy",
+          "label": "Food Autonomy",
+          "nativeMetric": "foodAutonomy",
+          "kind": "index",
+          "description": "Resilience to disruption of food supply. Opening value is a scenario assessment (0–100), not an official statistic.",
+          "color": "#70bc95",
+          "icon": "◆",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": ""
+        },
+        {
+          "key": "energyAutonomy",
+          "label": "Energy Autonomy",
+          "nativeMetric": "energyAutonomy",
+          "kind": "index",
+          "description": "Resilience to disruption of energy supply. Opening value is a scenario assessment (0–100), not an official statistic.",
+          "color": "#d6b475",
+          "icon": "◆",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": ""
+        },
+        {
+          "key": "economicIndependence",
+          "label": "Economic Independence",
+          "nativeMetric": "economicIndependence",
+          "kind": "index",
+          "description": "Freedom from coercive external economic dependency. Opening value is a scenario assessment (0–100), not an official statistic.",
+          "color": "#8aadd2",
+          "icon": "◆",
+          "decimals": 0,
+          "compact": false,
+          "prefix": "",
+          "suffix": ""
+        }
+      ]
+    }
+  ],
+  "layout": {
+    "version": 1,
+    "widgets": [
+      {
+        "id": "widget1",
+        "metricKey": "nationalStability",
+        "sectionKey": "national",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget2",
+        "metricKey": "intelligenceService",
+        "sectionKey": "national",
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget3",
+        "metricKey": "militaryReadiness",
+        "sectionKey": "national",
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget4",
+        "metricKey": "innovation",
+        "sectionKey": "national",
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget5",
+        "metricKey": "gdp",
+        "sectionKey": "economy",
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 2,
+        "appearance": "number",
+        "options": {
+          "textSize": "large"
+        }
+      },
+      {
+        "id": "widget6",
+        "metricKey": "gdpPerCapita",
+        "sectionKey": "economy",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget7",
+        "metricKey": "gdpGrowth",
+        "sectionKey": "economy",
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget8",
+        "metricKey": "inflation",
+        "sectionKey": "economy",
+        "x": 0,
+        "y": 2,
+        "w": 6,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget9",
+        "metricKey": "unemployment",
+        "sectionKey": "economy",
+        "x": 6,
+        "y": 2,
+        "w": 6,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget10",
+        "metricKey": "gdpBySector",
+        "sectionKey": "economy",
+        "x": 0,
+        "y": 3,
+        "w": 12,
+        "h": 3,
+        "appearance": "donut"
+      },
+      {
+        "id": "widget12",
+        "metricKey": "budgetBalance",
+        "sectionKey": "finance",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget13",
+        "metricKey": "publicDebt",
+        "sectionKey": "finance",
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget14",
+        "metricKey": "totalPopulation",
+        "sectionKey": "population",
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 2,
+        "appearance": "number",
+        "options": {
+          "textSize": "large"
+        }
+      },
+      {
+        "id": "widget15",
+        "metricKey": "annualPopulationGrowth",
+        "sectionKey": "population",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget16",
+        "metricKey": "lifeExpectancyAtBirth",
+        "sectionKey": "population",
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget17",
+        "metricKey": "literacyRate",
+        "sectionKey": "population",
+        "x": 0,
+        "y": 2,
+        "w": 6,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget18",
+        "metricKey": "urbanPopulation",
+        "sectionKey": "population",
+        "x": 6,
+        "y": 2,
+        "w": 6,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget19",
+        "metricKey": "internetAccess",
+        "sectionKey": "infrastructure",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget20",
+        "metricKey": "electricityAccess",
+        "sectionKey": "infrastructure",
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 1,
+        "appearance": "number"
+      },
+      {
+        "id": "widget21",
+        "metricKey": "sovereignty",
+        "sectionKey": "resilience",
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget22",
+        "metricKey": "internalSecurity",
+        "sectionKey": "resilience",
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget23",
+        "metricKey": "foodAutonomy",
+        "sectionKey": "resilience",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget24",
+        "metricKey": "energyAutonomy",
+        "sectionKey": "resilience",
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 1,
+        "appearance": "meter"
+      },
+      {
+        "id": "widget25",
+        "metricKey": "economicIndependence",
+        "sectionKey": "resilience",
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 1,
+        "appearance": "meter"
+      }
+    ]
+  }
+}

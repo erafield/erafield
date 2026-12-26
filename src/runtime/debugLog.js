@@ -1,4 +1,5 @@
 /*! Open Historia — in-game diagnostics log © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { playKeys } from "./web/playProviders.js";
 // The log a player can paste into a bug report.
 //
 // Before this, the only diagnostics the game could hand out were per-incident:
@@ -293,7 +294,7 @@ const collectApiKeyFields = (node, into, depth = 0) => {
 
 // The stored entries named like secrets, as [name, value] pairs.
 const readSecretEntries = () => {
-    const entries = [];
+    const entries = playKeys ? playKeys.redactionEntries() : [];
     if (typeof localStorage === "undefined") return entries;
     try {
         for (let index = 0; index < localStorage.length; index += 1) {
@@ -1077,7 +1078,7 @@ const cutReportedProblem = (text, allowed) => {
 // log, so what a player looks at is what they send.
 const composeLoggingFile = ({ incident, desktop, settings } = {}) => {
     const header = [
-        "OPEN HISTORIA — DIAGNOSTICS LOG",
+        "erafield — DIAGNOSTICS LOG",
         `Generated: ${new Date().toISOString()}`,
         `Clock: the times below are this computer's local time (${utcOffsetLabel()}), the clock the game's own messages use.`,
         contextLine("Build", context.build),
@@ -1227,7 +1228,7 @@ export const buildLoggingFile = async ({ incident, fetchImpl, timeoutMs } = {}) 
 export const buildIncidentReport = (incident) => {
     if (!incident) return "";
     const lines = [
-        `OPEN HISTORIA — ${String(incident.title || "debug report").toUpperCase()}`,
+        `erafield — ${String(incident.title || "debug report").toUpperCase()}`,
         `Generated: ${new Date().toISOString()}`,
         contextLine("Build", context.build),
         contextLine("Player polity", context.playerCountry),
@@ -1260,5 +1261,5 @@ export const buildRenderCrashIncident = (error, componentStack = "") => ({
 export const debugLogFilename = (tag = "") => {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const suffix = String(tag ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-    return `open-historia-log-${stamp}${suffix ? `-${suffix}` : ""}.txt`;
+    return `erafield-log-${stamp}${suffix ? `-${suffix}` : ""}.txt`;
 };

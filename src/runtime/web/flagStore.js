@@ -11,13 +11,15 @@
 // Hash canonicalization must stay identical to server/flagStore.js (sha256 of the
 // data URL), or the same flag dedupes on the download and duplicates on the website.
 
-import { STORES, idbGetAll, idbPut, idbDelete } from "./idb.js";
+import { STORES, idbGetAll, idbPut, idbDelete, idbTransaction } from "./idb.js";
+import { serializeByKey } from "./writeQueue.js";
 // The shared SHA-256 (runtime/sha256.js): WebCrypto on the website, pure JS in
 // the Android app, whose http origin has no crypto.subtle — a flag upload
 // there used to throw right here.
 import { sha256Hex } from "../sha256.js";
 // The same rule as the desktop library, so a flag one build keeps the other does too.
-import { validateFlagDataUrl } from "../../../server/flagValidation.js";
+import { flagDesign } from "../../../server/flagDesign.js";
+import { validateFlagDataUrl, flagDisplayName, matchingFlag } from "../../../server/flagValidation.js";
 import { nameId } from "../../../server/nameId.js";
 
 // Same rule as server/flagStore.js: the game's one rule for an id made from a
@@ -38,12 +40,14 @@ const listFlags = async () => {
   return all.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 };
 
-const createFlag = async (body = {}) => {
+const createFlag = (body = {}) => serializeByKey("flags", async () => {
   const dataUrl = String(body.dataUrl || "");
   validateFlagDataUrl(dataUrl);
+  const design = body.design == null ? null : flagDesign(body.design);
   const flags = await listFlags();
   const contentHash = await sha256Hex(dataUrl);
-  const existing = flags.find((f) => f.contentHash === contentHash);
+  const copyName = design && body.saveAsCopy === true ? flagDisplayName(body.name) : null;
+  const existing = matchingFlag(flags, contentHash, design, copyName);
   if (existing) return existing;
 
   const base = slug(body.name || body.code);
@@ -52,11 +56,12 @@ const createFlag = async (body = {}) => {
 
   const flag = {
     id,
-    name: String(body.name || body.code || "Flag").slice(0, 80),
+    name: copyName ?? String(body.name || body.code || "Flag").slice(0, 80),
     code: String(body.code || "").toUpperCase().slice(0, 12),
     polity: exactPolity(body.polity),
     author: String(body.author || "").slice(0, 80),
     dataUrl,
+    ...(design ? {design} : {}),
     contentHash,
     // See server/flagStore.js — marks a flag installed from the community hub so
     // it isn't re-offered to the hub when a scenario using it is published.
@@ -65,12 +70,23 @@ const createFlag = async (body = {}) => {
   };
   await idbPut(STORES.flags, flag);
   return flag;
-};
+});
 
-const deleteFlag = async (id) => {
+const renameFlag = (id, value) => serializeByKey("flags", () => {
+  const name = flagDisplayName(value);
+  return idbTransaction([STORES.flags], async tx => {
+    const flag = await tx.get(STORES.flags, id);
+    if (!flag) return null;
+    const updated = { ...flag, name };
+    await tx.put(STORES.flags, updated);
+    return updated;
+  });
+});
+
+const deleteFlag = (id) => serializeByKey("flags", async () => {
   await idbDelete(STORES.flags, String(id ?? ""));
   return { id, deleted: true };
-};
+});
 
 // Router entry: /api/flags  and  /api/flags/:id
 export const handleFlags = async ({ method, segments, body }) => {
@@ -78,6 +94,14 @@ export const handleFlags = async ({ method, segments, body }) => {
   if (segments.length === 0 && method === "POST") {
     try {
       return jsonResponse(await createFlag(body ?? {}), 201);
+    } catch (error) {
+      return jsonResponse({ error: error.message }, 400);
+    }
+  }
+  if (segments.length === 2 && segments[1] === "name" && method === "PUT") {
+    try {
+      const row = await renameFlag(decodeURIComponent(segments[0]), body?.name);
+      return row ? jsonResponse(row) : jsonResponse({ error: "Flag not found." }, 404);
     } catch (error) {
       return jsonResponse({ error: error.message }, 400);
     }

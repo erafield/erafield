@@ -24,7 +24,11 @@ test("autonomous formal pass targets only unresolved voters and keeps player sov
   assert.match(gameplay, /!formalBusinessRequested \|\| autonomousBallotActors\.has/);
   // No person is an AI voter: the people, never the one name of the seat acting.
   assert.match(autonomy, /filter\(\(polity\) => !humans\.has\(lower\(polity\)\)\)/);
-  assert.match(gameplay, /collectAutonomousInstitutionBallotWork\(bundle\.world, people, \{ maxInstitutions: 4/);
+  // The exact same single post-turn batch now serves NPC-only Councils
+  // AFTER human-affiliated business, preserving the original 4/48 caps.
+  assert.match(gameplay, /collectAutonomousInstitutionBallotWork\(bundle\.world, people, \{\s*maxInstitutions: 4, maxVotersPerInstitution: 32, maxBallots: 48,\s*includeNpcOnly: true,/);
+  assert.match(autonomy, /if \(includeNpcOnly\) \{/);
+  assert.match(autonomy, /!institutionHasHumanStake\(row, humans\)/);
   assert.match(gameplay, /const people = humanCountriesWith\(bundle\.game, player\)/);
   assert.match(autonomy, /recorded\.has/);
   assert.match(autonomy, /Native governance independently validates every ballot and prevents duplicates/);

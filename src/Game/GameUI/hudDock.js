@@ -2,7 +2,7 @@
 // The dock is the rounded pill at the bottom left holding the launchers: Chat,
 // Actions (with Projects & Operations as its second tab) and Rostra, the social
 // network, in the slot Projects had until 2026-11-02, and Notifications at the end.
-// The future Institutions launcher belongs between Chat and Actions (no Beta placeholder).
+// Institutions is a first-class workspace; notifications live inside Diplomacy.
 // Its width is a function of how many there
 // are, and the Search control sits just to the right of it.
 //
@@ -27,7 +27,7 @@ export const DOCK_GAP_REM = 0.75;
 // The pill's own slack around them.
 const DOCK_SLACK_REM = 0.65;
 
-export const DOCK_LAUNCHERS = ["chat", "actions", "social", "notifications"];
+export const DOCK_LAUNCHERS = ["chat", "institutions", "actions", "social"];
 export const DOCK_MOBILE_GAP_REM = 0.15;
 
 // The launchers a game shows: Rostra only while its feature is on
@@ -82,3 +82,11 @@ export const useDockGeometry = () => {
 // like a mistake when it lines up with nothing.
 export const DOCK_BUTTON_BOTTOM_REM = tidy(DOCK_BOTTOM_REM + (DOCK_HEIGHT_REM - DOCK_BUTTON_REM) / 2);
 export const DOCK_BUTTON_BOTTOM = `${DOCK_BUTTON_BOTTOM_REM}rem`;
+
+// Engraved workspaces use the actual rail footprint and shared safe-area inset.
+export const ATLAS_WORKSPACE_GAP_PX = 12;
+export const ATLAS_WORKSPACE_LEFT = `calc(${DOCK_LEFT_REM}rem + env(safe-area-inset-left, 0px))`;
+export const ATLAS_WORKSPACE_BOTTOM = `calc(${DOCK_BOTTOM_REM + DOCK_HEIGHT_REM}rem + ${ATLAS_WORKSPACE_GAP_PX}px + env(safe-area-inset-bottom, 0px))`;
+export const ATLAS_WORKSPACE_WIDTH = "calc(100vw - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - var(--oh-right-drawer-safe-offset, 0px))";
+export const ATLAS_WORKSPACE_MAX_HEIGHT = `max(0px, calc(var(--oh-app-height, 100vh) - ${ATLAS_WORKSPACE_BOTTOM} - env(safe-area-inset-top, 0px) - 3rem))`;
+export const rightHudGeometry = mobile => {const advisorBottom=mobile?3.6:3,advisorHeight=mobile?3.2:4,countryHeight=4,countryBottom=advisorBottom+advisorHeight+.25;return {advisorBottom,advisorHeight,countryBottom,countryHeight,legendBottom:mobile?advisorBottom+advisorHeight:countryBottom+countryHeight};};

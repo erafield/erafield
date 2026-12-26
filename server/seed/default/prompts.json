@@ -1,4 +1,8 @@
 {
   "promptModel": 2,
-  "guidance": {}
+  "guidance": {
+    "advisor": {},
+    "leader": {},
+    "tasks": {}
+  }
 }

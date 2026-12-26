@@ -22,7 +22,7 @@ import { FEATURE_DEFINITIONS, normalizeFeatureSettings } from "../../server/game
 import { normalizeScenarioMusic } from "../../server/scenarioMusic.js";
 import { normalizeScenarioLanguages } from "../../server/scenarioLanguages.js";
 import { PROMPT_GUIDANCE, normalizePackGuidance } from "../Game/AI/promptGuidance.js";
-import { normalizeGroups } from "./groups.js";
+import { importGroupFlags } from "./groups.js";
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas } from "./warGeography.js";
 import { isCurrentCanonWorld } from "./scenarioCanon.js";
 import { normalizeScenarioPrehistory } from "./scenarioPrehistory.js";
@@ -622,6 +622,7 @@ export const buildScenarioSnapshot = (bundle) => {
   const game = isRecord(data.game) ? data.game : {};
   const { regions, hasGeometry } = buildRegionTable(world, bundleAssetJson(assets.regionsGeojson));
   const citiesFC = bundleAssetJson(assets.citiesGeojson);
+  const authored = importGroupFlags(world.groups, bundleAssetJson(assets.flags), world.polityOverrides);
   const backgroundData = bundleAssetJson(assets.backgroundData);
   const backgroundBounds = normalizeImageBounds(world.background?.bounds);
   return {
@@ -652,9 +653,9 @@ export const buildScenarioSnapshot = (bundle) => {
       legacyOwners,
       polities: isRecord(world.polityOverrides) ? world.polityOverrides : {},
       colors: isRecord(bundleAssetJson(assets.colors)) ? bundleAssetJson(assets.colors) : {},
-      flags: isRecord(bundleAssetJson(assets.flags)) ? bundleAssetJson(assets.flags) : {},
+      flags: authored.flags,
       tags: isRecord(bundleAssetJson(assets.tags)) ? bundleAssetJson(assets.tags) : {},
-      groups: normalizeGroups(world.groups),
+      groups: authored.groups,
       units: indexById(world.units, unitView),
       markers: indexById(world.markers, markerView),
       puppets: indexById(world.puppets, puppetView),
@@ -1215,7 +1216,7 @@ const diffGroups = (base, next, changes) => {
   const b = next.map.groups;
   for (const [name, group] of Object.entries(b)) {
     if (!a[name]) changes.push({ id: `group-add:${name}`, area: "map", kind: "group-add", key: name, to: group });
-    else if (!sameValue({ description: a[name].description, color: a[name].color }, { description: group.description, color: group.color })) {
+    else if (a[name].flag !== group.flag || !sameValue({ description: a[name].description, color: a[name].color }, { description: group.description, color: group.color })) {
       changes.push({ id: `group-change:${name}`, area: "map", kind: "group-change", key: name, from: a[name], to: group });
     }
   }

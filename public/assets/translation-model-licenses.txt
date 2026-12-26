@@ -1,0 +1,480 @@
+erafield | Optional OPUS-MT translation models
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-ar
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-ar/tree/03087980e8ce753d64b3248ed0a912444545b840
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-ar/tree/034a684356c19021a187cda4d7f823298b913921
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-de
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-de/tree/6183067f769a302e3861815543b9f312c71b0ca4
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-de/tree/1ca130c44c4c5441ef16d48aae521a424ab644f7
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | CC BY 4.0. https://creativecommons.org/licenses/by/4.0/
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-es
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-es/tree/5bc4493d463cf000c1f0b50f8d56886a392ed4ab
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-es/tree/4b002a4c7edd54a7ced58877258b87f7efd3f892
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-fr
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-fr/tree/dd7f6540a7a48a7f4db59e5c0b9c42c8eea67f18
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-fr/tree/28726206f80896b90035bd99cccd5cc1e151f916
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-id
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-id/tree/6e4c52d61a6b16fe3509b0267cbfec65011b860b
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-id/tree/b3b41f654c2fb3286d007dee1da7b0f47fd27d82
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-it
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-it/tree/be5a254d936f1a8c8da080406ca582a6615e6658
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-it/tree/075406e3c8c2c30634d4a1bd8f00c21d9e162011
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-nl
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-nl/tree/8aad73b34ff36c090e7fc8a2eb7e2e7cca235d31
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-nl/tree/c3a0541231a7329b4492809fc2bd7ab7d2ceb0bc
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-ROMANCE
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-ROMANCE/tree/f8f3a28e8b6272d0ccc0290b832f699e154ae431
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-ROMANCE/tree/9d2ba69ac80c8e8453c3d9a1e2323a0e7b8ca3cd
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-ru
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-ru/tree/bb09c99d180016eac6819df3dae68edb1690fdee
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-ru/tree/e050376e960175e8ddc5cff85025dc8436cddd68
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-zh
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-zh/tree/408d9bc410a388e1d9aef112a2daba955b945255
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-zh/tree/046f55aec303cdee3e0318604406d4df20f1e8ea
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-da
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-da/tree/55d88cdf73ba0a7fe1e38f4bcf33ddbc26333ea5
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-da/tree/33862dc071a5cc43e821e60742553c501c587e77
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-hu
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-hu/tree/f2ee4d3f21c0ec85db4eb55d00b3ecc55fbd9d9b
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-hu/tree/1b7df958c1bd8f094eff1ce76d536468923ed7e3
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-ro
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-ro/tree/96e8fea9e44dae942c2e8a9078dc1615dd871ed9
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-ro/tree/3d816891778276930df2a45cbfb70689b3fe8981
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-cs
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-cs/tree/2820c6a540ddc2b7c4ea4c95c39b3150bd3ac27e
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-cs/tree/ed163ca109a93297e2f055eb3397bd33230141ad
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-fi
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-fi/tree/2f68f12519005b50f9e1afe6fd57b13add55e156
+Xenova conversion https://huggingface.co/Xenova/opus-mt-en-fi/tree/4e5799273dbd7cce94c1e99cc9d3acb9f191b8eb
+Xenova converted the Helsinki-NLP model to ONNX for Transformers.js. This pack selects the quantized encoder and merged decoder and their support files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-bat
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-bat/tree/25dcda35adeb25b398324bc032530e029e55c8d4
+erafield build 9ebacc51cb842930081b852a104c3bdef6cc0a08bb886c76f5ce7160f7c8893e
+erafield converted the pinned Helsinki-NLP weights to ONNX, quantized the encoder and merged decoder to int8 and adapted the tokenizer and configuration files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-gmq
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-gmq/tree/1011a691a63e61b4beb68d47332790e072f685f0
+erafield build 52eec9f318854cfc6d638ad152ec16a016f3859bed3abe1eccb9f1438423f341
+erafield converted the pinned Helsinki-NLP weights to ONNX, quantized the encoder and merged decoder to int8 and adapted the tokenizer and configuration files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-et
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-et/tree/624b0dc8ad8f4a620ebb6331f06bc47937471f08
+erafield build 6039fcfa702c8288f523acb9e93d531166e901d1fef4ff1571f8bab1f0c7b90b
+erafield converted the pinned Helsinki-NLP weights to ONNX, quantized the encoder and merged decoder to int8 and adapted the tokenizer and configuration files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-sk
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-sk/tree/04d19ccd4566720bceeff93623d5cf93be659816
+erafield build 3bc0f6247a931851ef6fd70524062391c3e2e7df650f79e86c82ed9dcc6e661c
+erafield converted the pinned Helsinki-NLP weights to ONNX, quantized the encoder and merged decoder to int8 and adapted the tokenizer and configuration files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-el
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-el/tree/1653673990e6f1e3baf0a903f38e231730704444
+erafield build 5a732064dd4ec5c9cb912b87f4dedb5a37e3b7efc59ae76078c2aa207fec5e58
+erafield converted the pinned Helsinki-NLP weights to ONNX, quantized the encoder and merged decoder to int8 and adapted the tokenizer and configuration files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-he
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-he/tree/b3df900afbb13bc343b0d28a03ac6f7990091f54
+erafield build a6bdbe1b78dcc749f5cbc978534c9677d7291522b0a78eef4f82da5e56657850
+erafield converted the pinned Helsinki-NLP weights to ONNX, quantized the encoder and merged decoder to int8 and adapted the tokenizer and configuration files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-ga
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-ga/tree/10337fc4a7a24e2ac0c7443b1dca3ed187207d0d
+erafield build 043d783da62915ab50fbdb6c0f115bd1acd824fad90cfcf7f5fe0697c4bf94fe
+erafield converted the pinned Helsinki-NLP weights to ONNX, quantized the encoder and merged decoder to int8 and adapted the tokenizer and configuration files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+OPUS-MT | Helsinki-NLP/opus-mt-en-mt
+Language Technology Research Group, University of Helsinki (Helsinki-NLP) and OPUS-MT contributors
+Helsinki-NLP model card reviewed at https://huggingface.co/Helsinki-NLP/opus-mt-en-mt/tree/c0ce1eed30f6c419955730df41faffb3f0b1119c
+erafield build 86ae64f061816fbe728fa135c7347620ff482fcbae667907af236700c1364c21
+erafield converted the pinned Helsinki-NLP weights to ONNX, quantized the encoder and merged decoder to int8 and adapted the tokenizer and configuration files.
+
+Original OPUS-MT pretrained models | Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/Helsinki-NLP/OPUS-MT-train
+Helsinki-NLP model card | Apache License 2.0. See the Apache licence below and https://www.apache.org/licenses/LICENSE-2.0
+No endorsement by the original authors is implied. The model retains its applicable third-party licence terms.
+
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.

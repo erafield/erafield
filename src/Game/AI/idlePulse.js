@@ -30,18 +30,24 @@ const clean = (value) => String(value ?? "").trim();
 // The player's units are the ones enforceUnitVolume (gameState.js) exempts.
 // `player` is the player's polity, or every polity people play in a shared
 // game (runtime/humanPolities.js humanCountriesOf).
-export const idlePulseUnitOps = (world, unitOps, player) => {
+export const idlePulseUnitOps = (world, unitOps, player, { actor = "" } = {}) => {
   const playerNames = new Set((Array.isArray(player) ? player : [player])
     .map((name) => toCountryName(clean(name)).toLowerCase())
     .filter(Boolean));
   const isPlayers = (ownerCode) => playerNames.has(toCountryName(clean(ownerCode)).toLowerCase());
+  const actorKey = toCountryName(clean(actor)).toLowerCase();
+  const ownsActor = (ownerCode) => !actorKey || toCountryName(clean(ownerCode)).toLowerCase() === actorKey;
   const units = new Map((Array.isArray(world?.units) ? world.units : []).map((unit) => [clean(unit?.id), unit]));
   return (Array.isArray(unitOps) ? unitOps : [])
     .filter((op) => {
       if (!op || typeof op !== "object") return false;
-      if (op.op === "spawn") return !isPlayers(op.unit?.ownerCode);
+      if (op.op === "spawn") {
+        const existing = units.get(clean(op.unit?.id));
+        return !isPlayers(op.unit?.ownerCode) && ownsActor(op.unit?.ownerCode)
+          && (!existing || ownsActor(existing.ownerCode));
+      }
       const unit = units.get(clean(op.unitId));
-      if (!unit || unit.source === "player" || isPlayers(unit.ownerCode)) return false;
+      if (!unit || unit.source === "player" || isPlayers(unit.ownerCode) || !ownsActor(unit.ownerCode)) return false;
       return !(op.op === "move" && unit.type === "garrison");
     })
     .slice(0, 2);
@@ -135,5 +141,26 @@ export const createIdlePulseBackoff = ({ maxHalvings = IDLE_PULSE_MAX_BACKOFF } 
       empties = current === fingerprint ? Math.min(maxHalvings, empties + 1) : 1;
       fingerprint = current;
     },
+  };
+};
+
+// A skip advances the saved round only on success. A restored snapshot thus
+// restores its own allowance, even if a thread was closed or the cap edited.
+export const idleMessagesThisRound = (world, round) => {
+  const usage = world?.idleDiplomacyUsage;
+  return usage?.round === round && Number.isSafeInteger(usage?.count) && usage.count > 0
+    ? usage.count : 0;
+};
+
+export const idleMessageAllowed = (world, round, limit) =>
+  limit === 0 || idleMessagesThisRound(world, round) < limit;
+
+// Stage this in the SAME canonical write as the message. Count even while
+// unlimited so switching to a finite limit midway through a round works.
+export const withIdleMessage = (world, round, limit) => {
+  if (!idleMessageAllowed(world, round, limit)) return null;
+  return {
+    ...world,
+    idleDiplomacyUsage: { round, count: idleMessagesThisRound(world, round) + 1 },
   };
 };

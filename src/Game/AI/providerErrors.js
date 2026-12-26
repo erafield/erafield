@@ -78,7 +78,7 @@ export const errorParamOf = (payload) => {
 // "service_unavailable"), then against the message text, which is all some
 // gateways send.
 export const isBusyErrorPayload = (error) => {
-    if (!error) return false;
+    if (!error || isQuotaExhaustedPayload(error)) return false;
     if (typeof error === "object") {
         for (const key of ["code", "type", "status"]) {
             const value = String(error[key] ?? "").toLowerCase();
@@ -182,8 +182,8 @@ export const isQuotaExhaustedPayload = (error) => {
 // never a reason to change model: a malformed answer is the task runner's
 // business, not the list's.
 export const classifyProviderFailure = ({ status, payload } = {}) => {
-    const code = Number(status) || 0;
     const error = payload?.error ?? payload;
+    const code = Number(status) || Number(error?.code) || (String(error?.status ?? "").toUpperCase() === "RESOURCE_EXHAUSTED" ? 429 : 0);
     const text = errorPayloadText(error) || String(payload?.rawText ?? "");
     // First: it is not the entry's fault, and the next entry may fit it. The
     // wording is kept — contextWindow.js reads the numbers out of it.
@@ -388,15 +388,25 @@ export const couldNotBeReached = () => ({ kind: "busy", reason: "could not be re
 // in every locale (Chromium's "Failed to fetch", Firefox's "NetworkError when
 // attempting to fetch resource.", Safari's "Load failed", Node's "fetch failed").
 const UNREACHABLE_TEXT = /failed to fetch|fetch failed|networkerror|network error|load failed|network request failed|error in (?:input|body) stream/i;
-export const isUnreachableError = (error) => error?.providerFailure?.reason === "could not be reached"
-    || (error instanceof TypeError && UNREACHABLE_TEXT.test(String(error.message)));
+export const isUnreachableError = (error) => {
+    for (let cur = error, depth = 0; cur && depth < 4; cur = cur.cause, depth += 1) {
+        if (cur?.providerFailure?.reason === "could not be reached") return true;
+        if (cur instanceof TypeError && UNREACHABLE_TEXT.test(String(cur.message))) return true;
+    }
+    return false;
+};
 
 // The same thing happening later: fetch() had answered, and the connection
 // broke while the body was being read. Chromium words that "network error" and
 // Firefox "Error in input stream" (or "body stream"). The list above knew
 // neither, so a model whose server went down mid-answer left no mark at all.
 const BROKEN_BODY_TEXT = /^network error$|^error in (?:input|body) stream$/i;
-export const isBrokenBodyError = (error) => error instanceof TypeError && BROKEN_BODY_TEXT.test(String(error.message).trim());
+export const isBrokenBodyError = (error) => {
+    for (let cur = error, depth = 0; cur && depth < 4; cur = cur.cause, depth += 1) {
+        if (cur instanceof TypeError && BROKEN_BODY_TEXT.test(String(cur.message).trim())) return true;
+    }
+    return false;
+};
 
 // The connection closed while the answer was still arriving. What the player
 // reads, whichever way it showed: a body that failed to read partway, or a
@@ -628,3 +638,15 @@ export const contextWindowMessage = (providerLabel, detail, requestChars = 0) =>
     return `${providerLabel} cannot fit this request in the model's context window: it answered "${String(detail ?? "").trim()}".${size} `
         + "A turn needs a model with a large context window (32k tokens or more): pick one in Settings → AI, or a provider that offers one.";
 };
+
+// A complete but reasoning-only diplomatic reply can be tried once. Never
+// replay provider errors, refusals, tool work, truncated streams or answers.
+export function retryDiplomaticReasoning(data, taskKey, thoughtChars) {
+    const choice = data?.choices?.[0];
+    const message = choice?.message;
+    return taskKey === "diplomacy" && thoughtChars > 0 && !!data && !data.error && !data.closedEarly
+        && data.choices?.length === 1 && !!message && !message.refusal
+        && !message.function_call && !message.tool_calls?.length
+        && (!message.content || (typeof message.content === "string" && !message.content.trim()))
+        && [undefined, null, "", "stop", "length"].includes(choice.finish_reason);
+}

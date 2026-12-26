@@ -1,6 +1,7 @@
 /*! Open Historia — portions (standalone map-editor mode) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import UI from "./Game/GameUI/main.jsx";
+import { CONNECTED_WEB, PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
 import { useDiscordPresence } from "./runtime/discordPresence.js";
 import { enterActiveGameFromOutside } from "./Game/GameUI/libraryBar.jsx";
 
@@ -14,6 +15,7 @@ const DiscordInvites = lazy(() => import("./multiplayer/ui/DiscordInvites.jsx"))
 // host's screen (multiplayer/client/sharedGame.js resumeHosting). Desktop only:
 // nowhere else hosts, and the module is fetched only where one was hosted.
 const resumeHostingIfAny = () => {
+  if (PRIVATE_BUILD) return;
   try {
     if (!sessionStorage.getItem("oh:mp:hosting")) return;
   } catch {
@@ -37,6 +39,7 @@ const WorldMap = lazy(() => import("./Game/Map/World.jsx"));
 const UpdateNotice = lazy(() => import("./Game/GameUI/updates/UpdateNotice.jsx"));
 // The first-time setup (language, then theme), before the door: once a device.
 const FirstSetup = lazy(() => import("./Game/GameUI/FirstSetup.jsx"));
+import LivingMosaicStartup from "./runtime/LivingMosaicStartup.jsx";
 import StartupScreen from "./runtime/StartupScreen.jsx";
 import ErrorBoundary from "./runtime/ErrorBoundary.jsx";
 import AppUpdateBanner from "./runtime/AppUpdateBanner.jsx";
@@ -53,7 +56,7 @@ import { holdMusicBehindDoor } from "./runtime/ambientMusic.js";
 import { vaultDoorAlways } from "./runtime/mapSettings.js";
 import { decideVaultDoor, rememberVaultDoorBuild } from "./runtime/vaultDoorDue.js";
 import { isWebsiteBuild } from "./runtime/websiteBuild.js";
-import { buildShowsUpdateNotices, pendingUpdates, previewedUpdates, rememberUpdate } from "./Game/GameUI/updates/updateNotices.js";
+import { browserEdition, buildShowsUpdateNotices, desktopEdition, pendingUpdates, previewedUpdates, rememberUpdate } from "./Game/GameUI/updates/updateNotices.js";
 import { firstSetupDue } from "./runtime/firstSetupDue.js";
 import { appBuildId } from "./runtime/buildId.js";
 import { announceMapRerender } from "./runtime/mapReadiness.js";
@@ -91,11 +94,13 @@ class DoorFrame extends Component {
   }
 }
 
-function GameApp() {
+function GameApp({ qaCommunityController = null, accountController = null }) {
   const mapRef = useRef(null);
   const worldIdleRef = useRef(false);
   const [startupState] = useState(createMenuStartupState);
   const [isReady, setIsReady] = useState(false);
+  const [introComplete, setIntroComplete] = useState(!PRIVATE_BUILD);
+  const finishIntro = useCallback(() => setIntroComplete(true), []);
   // The page starts on the main menu with no game loaded behind it: no map,
   // none of a game's regions, tiles, borders or labels. The map is mounted when
   // the player opens a game (runtime/gameEntry.js says who counts as opening
@@ -115,10 +120,18 @@ function GameApp() {
   // The website's demo has no door (runtime/websiteBuild.js): it opens on the
   // menu, and its music is never held.
   const [door, setDoor] = useState(() => {
-    if (isWebsiteBuild(import.meta.env)) return "open";
+    if (PRIVATE_BUILD || isWebsiteBuild(import.meta.env)) return "open";
     holdMusicBehindDoor(true);
     return "deciding";
   });
+  const [parting, setParting] = useState(false);
+  useEffect(() => {
+    if (door === "deciding" || (door === "shut" && !parting)) {
+      holdMusicBehindDoor(true);
+      return () => holdMusicBehindDoor(false);
+    }
+    return undefined;
+  }, [door, parting]);
   // The first-time setup (GameUI/FirstSetup.jsx) comes before the door, once a
   // device: on a new install and the first time a build with it runs. The door
   // shuts behind it whatever the build, so the setup always gives onto it.
@@ -148,13 +161,16 @@ function GameApp() {
   }, [door]);
   // What the update brings (Game/GameUI/updates/notes.js): each new update once a device, behind the door, so
   // the door opens onto it; shown as the leaves part (or at once, with the door off). ?updateNotice=<id> shows
-  // one whatever was seen, and keeps nothing. The website shows none (buildShowsUpdateNotices).
+  // one whatever was seen, and keeps nothing. Private editions remember what they presented.
   const [notice, setNotice] = useState(() => {
-    const asked = typeof window === "undefined" ? null : previewedUpdates(window.location.search);
+    const search = typeof window === "undefined" ? "" : window.location.search;
+    if (PRIVATE_DESKTOP_BUILD) return desktopEdition(search);
+    if (CONNECTED_WEB) return browserEdition(search);
+    if (PRIVATE_BUILD) return { updates: [], preview: false };
+    const asked = previewedUpdates(search);
     if (asked) return { updates: asked, preview: true };
     return { updates: buildShowsUpdateNotices(import.meta.env) ? pendingUpdates() : [], preview: false };
   });
-  const [parting, setParting] = useState(false);
   const closeNotice = useCallback(() => setNotice((now) => ({ updates: [], preview: now.preview })), []);
   const letMusicIn = useCallback(() => {
     setParting(true);
@@ -171,12 +187,20 @@ function GameApp() {
     doorGone();
   }, [doorGone]);
   const [isGlobeEnabled, setIsGlobeEnabled] = useState(() => {
-    const saved = localStorage.getItem("Globe");
-    return saved !== null ? JSON.parse(saved) : false;
+    try {
+      const saved = localStorage.getItem("Globe");
+      return saved !== null ? Boolean(JSON.parse(saved)) : false;
+    } catch {
+      return false;
+    }
   });
   const [isTerrainEnabled, setIsTerrainEnabled] = useState(() => {
-    const saved = localStorage.getItem("Terrain");
-    if (saved !== null) return JSON.parse(saved);
+    try {
+      const saved = localStorage.getItem("Terrain");
+      if (saved !== null) return Boolean(JSON.parse(saved));
+    } catch {
+      /* ignore corrupt storage */
+    }
     // Terrain is the map's most memory-hungry option: off to start with on the
     // devices the rest of the map treats as short of memory (deviceProfile.js).
     return !isConstrainedDevice();
@@ -205,11 +229,11 @@ function GameApp() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("Globe", JSON.stringify(isGlobeEnabled));
+    try { localStorage.setItem("Globe", JSON.stringify(isGlobeEnabled)); } catch { /* ignore */ }
   }, [isGlobeEnabled]);
 
   useEffect(() => {
-    localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled));
+    try { localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled)); } catch { /* ignore */ }
   }, [isTerrainEnabled]);
 
   // The startup screen ends when the main menu has what it needs, which is the
@@ -258,13 +282,14 @@ function GameApp() {
   // never shows for a moment before a door shuts over it. The decision takes
   // no time on the website and in the Android app, and one request to this
   // computer's own server in the desktop app (at most a second and a half).
-  const menuReady = isReady && door !== "deciding";
+  const menuReady = isReady && introComplete && door !== "deciding";
   const setupShown = menuReady && setupDue;
   const setupDone = useCallback(() => setSetupDue(false), []);
   // What the update brings is shown once the menu is ready and the door is open or opening; it is kept as shown the
   // moment it is shown, not when it is closed, so a page closed on it does not show it again.
   const noticeShown = menuReady && notice.updates.length > 0 && (door === "open" || parting);
   useEffect(() => {
+    if (PRIVATE_BUILD) return;
     if (noticeShown && !notice.preview) rememberUpdate(notice.updates[0].id);
   }, [noticeShown, notice]);
 
@@ -300,11 +325,12 @@ function GameApp() {
       mapRef={mapRef}
       setIsGlobeEnabled={setGlobeEnabled}
       setIsTerrainEnabled={setIsTerrainEnabled}
+      qaCommunityController={qaCommunityController} accountController={accountController}
       />
     )}
-    {noticeShown && (
+    {noticeShown && !setupShown && (
       <Suspense fallback={null}>
-      <UpdateNotice updates={notice.updates} onClose={closeNotice} />
+      <UpdateNotice updates={notice.updates} onPresented={notice.onPresented} onClose={closeNotice} />
       </Suspense>
     )}
     {setupShown && (
@@ -317,7 +343,7 @@ function GameApp() {
       <VaultDoor onOpening={letMusicIn} onOpened={doorOpened} />
       </DoorFrame>
     )}
-    {!menuReady && <StartupScreen {...startupState} />}
+    {!menuReady && (PRIVATE_BUILD ? <LivingMosaicStartup libraryReady={isReady} onComplete={finishIntro} /> : <StartupScreen {...startupState} />)}
     </>
   );
 }
@@ -335,13 +361,19 @@ function StandaloneMapEditor() {
 // Standalone modes are isolated behind URL flags so the real game is untouched:
 //   ?editor=1  -> the OpenLayers map editor (author custom maps)
 // Flags are read once at render time, so hook order stays consistent.
-function App() {
+// Only a separately composed trusted desktop QA entry can supply this controller.
+// The ordinary renderer mounts <App />; no URL, storage or settings enable it.
+function App({ qaCommunityController = null, accountController = null } = {}) {
   const params =
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search)
       : new URLSearchParams();
   if (params.has("editor")) {
-    return <StandaloneMapEditor />;
+    return (
+      <ErrorBoundary>
+        <StandaloneMapEditor />
+      </ErrorBoundary>
+    );
   }
   // Wrap the game view (not the editor route, which has its own Suspense fallback)
   // so a render/lifecycle throw in the map, UI or panels shows a recoverable Reload
@@ -351,12 +383,12 @@ function App() {
     <>
       <AppUpdateBanner />
       <ErrorBoundary>
-        <GameApp />
+        <GameApp qaCommunityController={PRIVATE_DESKTOP_BUILD && !accountController ? qaCommunityController : null} accountController={(PRIVATE_DESKTOP_BUILD || CONNECTED_WEB) && !qaCommunityController ? accountController : null} />
       </ErrorBoundary>
-      <Suspense fallback={null}>
+      {!PRIVATE_BUILD && <Suspense fallback={null}>
         <SharedGameOverlay />
         <DiscordInvites />
-      </Suspense>
+      </Suspense>}
     </>
   );
 }

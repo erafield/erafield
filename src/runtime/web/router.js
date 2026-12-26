@@ -7,10 +7,11 @@
 // through to the real fetch.
 
 import { errorResponse, jsonResponse } from "./util.js";
+import { COMMUNITY_ROOT, closedCommunityReply } from "../erafieldCommunityContract.js";
 import { handleMapEditor } from "./editorStore.js";
 import { handleBasemaps } from "./basemapStore.js";
 import { handleFlags } from "./flagStore.js";
-import { handleLibrary, handleScenarios, handleGames, handleTrash, handleRuntimeJson, handleRuntimeSnapshot, handleRuntimeTurnCommit, handleScenarioInstitutionLogo, handleRuntimeInstitutionLogo, getScenarioPmtilesOverride, earlierBuiltInMapUrl } from "./libraryStore.js";
+import { handleLibrary, handleScenarios, handleGames, handleTrash, handleRuntimeJson, handleRuntimeSnapshot, handleRuntimeTurnCommit, handleScenarioInstitutionLogo, handleRuntimeInstitutionLogo, getScenarioPmtilesOverride, earlierBuiltInMapUrl, fetchBuiltInRegionsBytes } from "./libraryStore.js";
 import { handleLang, handleUiSettings } from "./settingsStore.js";
 import { mapArchiveUrl } from "../worldFiles.js";
 import { isHandoverBuild } from "../native/appMove.js";
@@ -25,10 +26,10 @@ const readBody = async (request, forceRaw) => {
   // express.raw stores the bytes verbatim).
   if (forceRaw || !contentType.includes("application/json")) {
     const buffer = await request.arrayBuffer();
-    return { body: undefined, rawBody: new Uint8Array(buffer), contentType };
+    return { body: undefined, rawBody: new Uint8Array(buffer), contentType, hasBody: false };
   }
   const text = await request.text();
-  return { body: text ? JSON.parse(text) : {}, rawBody: undefined };
+  return { body: text ? JSON.parse(text) : {}, rawBody: undefined, hasBody: text.length > 0 };
 };
 
 const isAssetUpload = (domain, segments, method) =>
@@ -83,6 +84,10 @@ const route = async (request, url) => {
   const segments = parts.slice(2).filter((part) => part !== "");
   const { method } = request;
 
+  if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB && (url.pathname === COMMUNITY_ROOT || url.pathname.startsWith(COMMUNITY_ROOT + "/"))) {
+    const reply = closedCommunityReply(method,url.pathname.slice(COMMUNITY_ROOT.length),url.search);
+    return jsonResponse(reply.body,reply.status,{"X-Content-Type-Options":"nosniff",...(reply.allow?{Allow:reply.allow}:{})});
+  }
   const rangeHeader = request.headers.get("Range");
 
   // Runtime map tiles: a scenario may override the shared archive; otherwise
@@ -102,7 +107,9 @@ const route = async (request, url) => {
   if (domain === "runtime" && segments[0] === "earlier-maps") {
     const mapUrl = earlierBuiltInMapUrl(segments[1]);
     if (!mapUrl) return errorResponse("There is no such map.", 404);
-    return fetch(mapUrl, { cache: "force-cache" });
+    const bytes = await fetchBuiltInRegionsBytes(mapUrl);
+    return bytes ? new Response(bytes, { headers: { "Content-Type": "application/geo+json" } })
+      : errorResponse("The earlier map could not be loaded.", 503);
   }
 
   const ctx = { method, url, segments, query: url.searchParams, rangeHeader, prefer: request.headers.get("Prefer"), ...(await readBody(request, isAssetUpload(domain, segments, method))) };
@@ -182,6 +189,7 @@ const route = async (request, url) => {
   // fetch, which is why the reply is fail-open — a browser that CORS-blocks it
   // simply sees no update, exactly as it does today.
   if (domain === "app-update") {
+    if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) return jsonResponse({});
     const track = url.searchParams.get("track") || "stable";
     const handover = url.searchParams.get("of") !== "app" && await isHandoverBuild();
     const manifest = (handover ? HANDOVER_UPDATE_MANIFESTS : APP_UPDATE_MANIFESTS)[track];
@@ -194,6 +202,7 @@ const route = async (request, url) => {
   }
 
   if (domain === "hub") {
+    if (import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) return errorResponse("Community services are unavailable in the private preview.", 503);
     const base = (import.meta.env.VITE_OH_HUB_URL || "").replace(/\/$/, "");
     // Community bundle downloads (/api/hub/file?url=…) are the only hub call
     // there is. The bundles are files on GitHub, which sends no CORS header on

@@ -1,0 +1,83 @@
+/* erafield | World Tools directory. AGPL-3.0-or-later. */
+.oh-cheats-workspace[data-ef-worldwright]{container-name:wt-shell;--wt-rule:var(--ef-border,#404950);--wt-paper:var(--ef-surface-raised,#1c2127);--wt-inset:var(--ef-surface-inset,#151b21);--wt-faint:var(--ef-text-secondary,#bac6d3);--wt-lit:var(--ef-selection,#344555)}
+.ef-home,.ef-home-nav,.ef-home-context{font:inherit;color:inherit;min-width:0;line-height:1.35}
+:is(.ef-home,.ef-home-nav,.ef-home-context) *{box-sizing:border-box;min-width:0}
+:is(.ef-home,.ef-home-nav) :is(button,input,select){border-radius:4px;padding:8px;display:flex;align-items:center;gap:9px;color:inherit;font:inherit;text-align:left;background:none;border:1px solid transparent;cursor:pointer;overflow-wrap:anywhere;white-space:normal}
+:is(.ef-home,.ef-home-nav) :is(input,select){background:var(--wt-inset);width:100%;border-color:var(--wt-rule);min-height:36px}
+:is(.ef-home,.ef-home-nav) input{cursor:text}
+:is(.ef-home,.ef-home-nav) button:disabled{opacity:.55;cursor:default}
+:is(.ef-home,.ef-home-nav) button:not(:disabled):hover,.ef-home-nav button[aria-current=true]{background:var(--wt-lit);border-color:var(--wt-rule)}
+:is(.ef-home,.ef-home-nav,.ef-home-context) svg:not(.ef-home-compass){width:17px;height:17px;flex-shrink:0;color:var(--wt-faint)}
+.ef-home-context,.ef-home-context span,.ef-home-context time{display:flex;align-items:center;gap:8px}
+.ef-home-context{gap:16px;margin-right:14px;max-width:52%;font-size:.8rem}
+.ef-home-context b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ef-home-context time{white-space:nowrap;flex-shrink:0}
+.ef-home-context .ef-land-flag{width:29px;height:20px}
+[data-ef-worldwright] .oh-cheats-drag small{display:none}
+.ef-home-nav{flex:0 0 222px;background:var(--wt-inset);border-right:1px solid var(--wt-rule);overflow:auto;scrollbar-width:thin}
+.ef-home-side{display:flex;flex-direction:column;gap:4px;min-height:100%;padding:14px 11px;font-size:.82rem}
+.ef-home-side button{width:100%;min-height:36px}
+.ef-home-side .ef-home-child{padding-left:27px;font-size:.79rem}
+.ef-home-side p{margin:auto 0 0;padding:14px 7px 0;color:var(--wt-faint)}
+.ef-home-quick,.ef-home-side>small{border-top:1px solid var(--wt-rule);margin-top:10px;padding-top:10px}
+.ef-home-quick small,.ef-home-side>small{display:block;color:var(--wt-faint);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;padding-left:7px}
+.ef-home-quick select{margin-top:4px;font-size:.8rem}
+.ef-home{flex:1;overflow:auto;scrollbar-width:thin;padding:1px 5px 3px 1px;font-size:.83rem}
+.ef-home-head,.ef-home footer,.ef-home-master>div,.ef-home h3{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.ef-home :is(h2,h3),.ef-home .ef-home-heading{font:500 1.65rem Georgia,serif;margin:0}
+.ef-home-search{position:relative;display:block;flex:0 1 43%}
+.ef-home-search input{padding-right:34px}
+.ef-home-search kbd{position:absolute;right:9px;top:50%;transform:translateY(-50%);padding:1px 6px;border-radius:4px;border:1px solid var(--wt-rule);pointer-events:none}
+.ef-home-master{position:relative;isolation:isolate;overflow:hidden;padding:15px 16% 15px 18px;background:#203347;border:1px solid #53687a;color:#ecf0f3;border-radius:6px;margin-top:14px}
+.ef-home-master input{background:#151c24}
+.ef-home-master h3{justify-content:flex-start;font-size:1.35rem;margin-bottom:6px}
+.ef-home-compass{position:absolute;right:1%;top:0;height:100%;color:#dfbb76;opacity:.8;z-index:-1}
+.ef-home-master>div{margin-top:12px}
+.ef-home-master button,.ef-home-master button:not(:disabled):hover{background:#c9d9e8;color:#142231;flex-shrink:0;justify-content:center;padding:9px 18px;font-weight:600}
+.ef-home-master button:not(:disabled):hover{background:#f3f5ff}
+.ef-home-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0 18px}
+.ef-home[data-overview=true] .ef-home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ef-home .ef-home-heading{font-size:1.08rem;width:100%;padding:6px 0;margin-top:10px}
+.ef-home-heading span{margin-left:auto}
+.ef-home-row{display:flex;border:1px solid var(--wt-rule);background:var(--wt-paper);margin-bottom:-1px}
+.ef-home-row button:first-child{flex:1;min-height:43px;display:grid;grid-template-columns:20px minmax(125px,33%) 1fr}
+.ef-home-row button:last-child{font-size:1.12rem;justify-content:center;min-width:39px}
+.ef-home-row [aria-pressed=true]{color:#eac383}
+.ef-home-row small{color:var(--wt-faint);font-size:.78rem}
+.ef-home footer{border-top:1px solid var(--wt-rule);margin-top:17px;padding-top:10px;color:var(--wt-faint);font-size:.76rem}
+.ef-home-small,.ef-home-short{display:none}
+@container worldwright-content (max-width:990px){
+ .ef-home[data-overview=true] .ef-home-grid{grid-template-columns:minmax(0,1fr)}
+ .ef-home-master{padding-right:14px}
+ .ef-home-compass{opacity:.12}
+}
+@container worldwright-content (max-width:525px){
+ .ef-home-head,.ef-home-master>div{flex-wrap:wrap}
+ .ef-home-head label,.ef-home-master>div>*{flex:1 0 100%}
+ .ef-home-row button:first-child{grid-template-columns:19px 1fr}
+ .ef-home-row small{display:none}
+ .ef-home-master{padding:10px}
+}
+@container wt-shell (max-width:940px){.ef-home-nav{flex-basis:186px}.ef-home-context span{display:none}}
+@container wt-shell (max-width:730px){
+ .oh-cheats-workspace-body:has(.ef-home-nav){flex-direction:column}
+ .ef-home-side{display:none}
+ .ef-home-nav{flex:0 0 auto;overflow:visible}
+ .ef-home-small{display:flex;align-items:center;padding:5px;gap:6px}
+ .ef-home-small>*{flex:1}
+ .ef-home-short{display:block}
+ .ef-home-quick,.ef-home-sections{display:flex;flex-wrap:wrap;gap:4px}
+ .ef-home-quick small{width:100%}
+ .ef-home-short :is(button,select){flex:1 1 128px;font-size:.76rem;border-color:var(--wt-rule);margin:0}
+ .ef-home-sections{margin-top:10px}
+ .ef-home-sections button{background:var(--wt-paper)}
+ .ef-home-context{margin-right:4px;font-size:.72rem}
+}
+@container wt-shell (max-width:470px){.ef-home-context{display:none}}
+
+[data-ef-worldwright] .oh-cheats-drag strong{font:500 1.4rem Georgia,serif}
+
+.ef-home-shortcut{display:flex;align-items:center;flex:1 1 152px}
+.ef-home-shortcut button:last-child:not(:only-child){flex:0 0 29px;padding:4px;justify-content:center;color:var(--wt-faint)}
+.ef-home-shortcut button:first-child{flex:1}
+.ef-home-nav .ef-home-search input{font-size:.77rem}

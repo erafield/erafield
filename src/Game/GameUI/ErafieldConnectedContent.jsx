@@ -102,7 +102,8 @@ export function WorkshopArchiveDownload({row,onOpenScenarios,accountController,o
   try{
    const r=await client.download(target);
    if(activeClient.current!==client||r.phase!=="verified_bytes")return r.phase==="verified_bytes"?{phase:"selection_changed"}:r;
-   if (install) {
+   // Keep the browser library out of desktop's module graph before resolution.
+   if (install && import.meta.env?.VITE_ERAFIELD_PRIVATE_WEB) {
      const {installBrowserWorld}=await import("../../runtime/web/browserWorlds.js");
      const result=await installBrowserWorld(r.blob,()=>activeClient.current===client && selected.current);
      if (result.phase==="installed") onDelivered?.();

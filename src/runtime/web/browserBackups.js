@@ -57,7 +57,9 @@ export function createBrowserBackups(controller, send) {
       if (controller.getSnapshot() !== account || (automatic && mode !== automatic)) throw Error("session_changed");
     };
     async function transfer() {
-      const storage = await import("./libraryStore.js");
+      // Vite sets the flag to false for desktop. Direct Node callers have no Vite environment.
+      const storage = import.meta.env?.VITE_OH_WEB === false ? null : await import("./libraryStore.js");
+      if (!storage) return status("unavailable");
       fence();
       const history = await send("history", undefined, account);
       fence();

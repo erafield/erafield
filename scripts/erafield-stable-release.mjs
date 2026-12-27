@@ -183,6 +183,7 @@ export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,l
 function github(){
   const gh=(args,opts={})=>execFileSync("gh",["api","--hostname","github.com",...args],
     {maxBuffer:32*1024*1024,windowsHide:true,...opts});
+  const binaryFlags=gh(["--help"]).toString("utf8").includes("--allow-escape-sequences")?["--allow-escape-sequences"]:[];
   const base="repos/"+repo;
   const get=(route,...flags)=>JSON.parse(gh([base+route,...flags]));
   return {
@@ -196,7 +197,8 @@ function github(){
     release:id=>get("/releases/"+id),
     download(id,file){
       const fd=fs.openSync(file,"wx");
-      try{gh([base+"/releases/assets/"+id,"-H","Accept: application/octet-stream"],{stdio:["ignore",fd,"pipe"]});}
+      // Binary releases can contain escape bytes. Only write them to the new file handle.
+      try{gh([...binaryFlags,base+"/releases/assets/"+id,"-H","Accept: application/octet-stream"],{stdio:["ignore",fd,"pipe"]});}
       finally{fs.closeSync(fd);}
     },
     publish(id,expected){

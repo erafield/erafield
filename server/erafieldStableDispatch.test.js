@@ -75,3 +75,10 @@ test("Pages rejects replacement or missing manifest pins, preserving landing-onl
   assert.throws(()=>verifyDeploymentPin("website-update",bytes,pin));
   assert.equal(verifyDeploymentPin("website-update",bytes,""),bytes);
 });
+
+test("stable Windows checks use canonical temp paths before creating test fixtures",()=>{
+  const steps=read("stable-release").jobs.validate.steps;
+  const i=steps.findIndex(s=>s.run?.includes("realpathSync.native(process.env.RUNNER_TEMP)"));
+  assert.ok(i>=0 && i<steps.findIndex(s=>s.run?.includes("node --test")));
+  assert.match(steps[i].run,/"TEMP=\$dir","TMP=\$dir".*GITHUB_ENV/);
+});

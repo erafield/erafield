@@ -82,3 +82,13 @@ test("stable Windows checks use canonical temp paths before creating test fixtur
   assert.ok(i>=0 && i<steps.findIndex(s=>s.run?.includes("node --test")));
   assert.match(steps[i].run,/"TEMP=\$dir","TMP=\$dir".*GITHUB_ENV/);
 });
+
+test("stable gives the desktop compiler the same 4 GiB heap as beta",()=>{
+  const script="node scripts/erafield-compile-desktop.mjs";
+  const beta=read("beta-release").jobs.test.steps.find(s=>s.run===script);
+  const steps=read("stable-release").jobs.validate.steps;
+  const compiler=steps.filter(s=>s.run?.includes(script));
+  assert.equal(compiler.length,1);
+  assert.equal(compiler[0].env?.NODE_OPTIONS,"--max-old-space-size=4096");
+  assert.equal(compiler[0].env.NODE_OPTIONS,beta.env.NODE_OPTIONS);
+});

@@ -25544,5 +25544,19 @@
   "✓ City placement active": "都市配置活動",
   "✓ Feature placement active": "特徴配置が有効",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ 配置が有効 - 地図をクリックしてユニットを追加します。停止するにはここをクリックしてください",
-  "＋ Pin a tool": "ツールをピン"
+  "＋ Pin a tool": "ツールをピン",
+  "Saved worlds": "保存した世界",
+  "No matching worlds": "一致する世界はありません",
+  "No published worlds yet": "まだ公開された世界はありません",
+  "View world": "世界を見る",
+  "Rate this world": "この世界を評価",
+  "Install world": "世界をインストール",
+  "Save world": "世界を保存",
+  "Browse worlds. No account needed.": "アカウントなしで世界を閲覧できます。",
+  "Online worlds aren't available.": "オンラインの世界は利用できません。",
+  "Your local worlds remain available.": "ローカルの世界は引き続き利用できます。",
+  "Vox appearance": "Vox の外観",
+  "Browse community worlds": "コミュニティの世界を探す",
+  "Start from a world": "世界を選んで開始",
+  "Search worlds...": "世界を検索..."
 }

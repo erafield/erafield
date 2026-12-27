@@ -25633,5 +25633,19 @@
   "✓ City placement active": "✓ Stadsplacering aktiv",
   "✓ Feature placement active": "✓ Feature placering aktiv",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ Placering aktiv — klicka på kartan för att lägga till en enhet; klicka här för att stoppa",
-  "＋ Pin a tool": "+ Fäst ett verktyg"
+  "＋ Pin a tool": "+ Fäst ett verktyg",
+  "Saved worlds": "Sparade världar",
+  "No matching worlds": "Inga matchande världar",
+  "No published worlds yet": "Inga världar har publicerats ännu",
+  "View world": "Visa värld",
+  "Rate this world": "Betygsätt den här världen",
+  "Install world": "Installera värld",
+  "Save world": "Spara värld",
+  "Browse worlds. No account needed.": "Bläddra bland världar utan konto.",
+  "Online worlds aren't available.": "Onlinevärldar är inte tillgängliga.",
+  "Your local worlds remain available.": "Dina lokala världar är fortfarande tillgängliga.",
+  "Vox appearance": "Utseende för Vox",
+  "Browse community worlds": "Bläddra bland gemenskapens världar",
+  "Start from a world": "Börja med en värld",
+  "Search worlds...": "Sök världar..."
 }

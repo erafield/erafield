@@ -25610,5 +25610,19 @@
   "✓ City placement active": "शहर स्थान सक्रिय",
   "✓ Feature placement active": "फ़ीचर स्थान सक्रिय",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ स्थान सक्रिय - एक इकाई जोड़ने के लिये नक्शेपर क्लिक करे; रुकने के लिये यहाँ क्लिक करे",
-  "＋ Pin a tool": "औज़ार पिन करें"
+  "＋ Pin a tool": "औज़ार पिन करें",
+  "Saved worlds": "सहेजी गई दुनियाएँ",
+  "No matching worlds": "कोई मेल खाती दुनिया नहीं मिली",
+  "No published worlds yet": "अभी तक कोई दुनिया प्रकाशित नहीं हुई है",
+  "View world": "दुनिया देखें",
+  "Rate this world": "इस दुनिया को रेटिंग दें",
+  "Install world": "दुनिया इंस्टॉल करें",
+  "Save world": "दुनिया सहेजें",
+  "Browse worlds. No account needed.": "दुनियाएँ देखें। खाते की ज़रूरत नहीं है।",
+  "Online worlds aren't available.": "ऑनलाइन दुनियाएँ उपलब्ध नहीं हैं।",
+  "Your local worlds remain available.": "आपकी स्थानीय दुनियाएँ अभी भी उपलब्ध हैं।",
+  "Vox appearance": "Vox का रूप",
+  "Browse community worlds": "समुदाय की दुनियाएँ देखें",
+  "Start from a world": "एक दुनिया से शुरू करें",
+  "Search worlds...": "विश्व खोजें..."
 }

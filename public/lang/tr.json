@@ -25645,5 +25645,19 @@
   "✓ City placement active": "✓ Şehir yerleşimi aktif",
   "✓ Feature placement active": "✓ Özellik yerleştirme aktif",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ Yerleştirme aktif — bir birim eklemek için haritaya tıklayınız; durdurmak için buraya tıklayınız",
-  "＋ Pin a tool": "Bir aracı sabitle"
+  "＋ Pin a tool": "Bir aracı sabitle",
+  "Saved worlds": "Kaydedilen dünyalar",
+  "No matching worlds": "Eşleşen dünya yok",
+  "No published worlds yet": "Henüz dünya yayımlanmadı",
+  "View world": "Dünyayı görüntüle",
+  "Rate this world": "Bu dünyayı değerlendir",
+  "Install world": "Dünyayı yükle",
+  "Save world": "Dünyayı kaydet",
+  "Browse worlds. No account needed.": "Hesap açmadan dünyalara göz atın.",
+  "Online worlds aren't available.": "Çevrimiçi dünyalar kullanılamıyor.",
+  "Your local worlds remain available.": "Yerel dünyalarınızı kullanmaya devam edebilirsiniz.",
+  "Vox appearance": "Vox görünümü",
+  "Browse community worlds": "Topluluk dünyalarına göz at",
+  "Start from a world": "Bir dünyadan başla",
+  "Search worlds...": "Dünyaları ara..."
 }

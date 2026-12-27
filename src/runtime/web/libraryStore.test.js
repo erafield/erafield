@@ -1792,6 +1792,27 @@ test("G5M hosted import retains explicit monthly binding and invalid projection 
  assert.ok(reply.status>=400);assert.equal((await library()).scenarios.length,count);
 });
 
+test("a Workshop rename preserves starting readings through web save, reopen and play",async()=>{
+ await reset();
+ const {scenarioAfterWorkshopRenames}=await import("../../Editor/playerCountryAfterSave.js");
+ const bundle=scenarioBundle("Renamed country QA");
+ const readings={native:{totalPopulation:1800000,budgetBalance:0}};
+ bundle.data.world.startingStatBaselines={Testland:readings};
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const {world,game}=ok(await scenarios("GET",id)).data;
+ const renamed=scenarioAfterWorkshopRenames(world,game,[{from:"Testland",to:"Newland"}]);
+ const saved={...renamed.world,polityOverrides:{Newland:{name:"Newland"}},ownerCodes:["Newland"]};
+ ok(await scenarios("PUT",id,{world:saved,game:renamed.game}));
+ const reopened=ok(await scenarios("GET",id)).data;
+ assert.equal(reopened.game.country,"Newland");
+ assert.deepEqual(reopened.world.startingStatBaselines,{Newland:readings});
+ const opening=ok(await games("POST","",{scenarioId:id})).game.id;
+ const stats=ok(await games("GET",opening)).data.world.countryStats;
+ assert.equal(stats.Newland.population.total,1800000);
+ assert.equal(stats.Newland.economy.budgetBalance,0);
+ assert.equal(stats.Testland,undefined);
+});
+
 test("web scenario opening readings seed only fresh games",async()=>{
  await reset();
  const {defaultCustomStatSheetDefinition,serializeStatSheet}=await import("../statIndexDefinitions.js");

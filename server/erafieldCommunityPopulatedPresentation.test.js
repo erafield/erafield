@@ -30,12 +30,17 @@ test("catalogue-only Community renders populated spotlight, browse grid and hone
   assert.equal((full.match(/data-spotlight="true"/g)||[]).length,1);
   assert.equal((full.match(/class="ef-panel ef-discovery-card"/g)||[]).length,8);
   assert.match(full,/5 results shown/);
+  assert.match(full,/aria-label="Featured worlds"/);
+  assert.match(full,/placeholder="Search worlds\.\.\."/);
+  assert.match(full,/Find a world, a creator or a new point in history\./);
+  // User-authored titles stay verbatim even if they contain the old term.
+  assert.match(full,/Local QA scenario/);
   // Static rendering has no public-origin cover store: unavailable is not confirmed absence.
   assert.equal((full.match(/data-cover-state="unavailable"/g)||[]).length,8);
   assert.doesNotMatch(full,/data-cover-state="absent"|data-artwork="true"/);
-  assert.doesNotMatch(full,/No published scenarios yet/);
-  assert.doesNotMatch(render(rows,rows.slice(0,3),"fixture"),/aria-label="Featured scenarios"/);
-  assert.match(render([],[]),/No published scenarios yet/);
-  assert.match(render([],[],"missing"),/No matching scenarios/);
+  assert.doesNotMatch(full,/No published worlds yet/);
+  assert.doesNotMatch(render(rows,rows.slice(0,3),"fixture"),/aria-label="Featured worlds"/);
+  assert.match(render([],[]),/No published worlds yet/);
+  assert.match(render([],[],"missing"),/No matching worlds/);
  }finally{await server.close();}
 });

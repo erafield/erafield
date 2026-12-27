@@ -8,6 +8,7 @@ import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../run
 import { settleGeneratedPoliticalEvent } from "./politicalClaimRepair.js";
 import { exactScriptedParty, scriptedPoliticalOperation, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, sameScriptedPoliticalReceipt } from "../../runtime/scriptedPoliticalOutcomes.js";
 import { resolveScriptedPolityIdentity } from "./scriptedEventResolution.js";
+import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
 import { beatIsWritten } from "./worldDirection.js";
 import { applyWarUpdates, decodeWarUpdates } from "./nativeWarLedger.js";
 import { applyPuppetUpdates, decodePuppetUpdates, landedPolityCheck } from "./nativeDiplomaticDirector.js";
@@ -36,6 +37,27 @@ const opposingInWar = (world, war, left, right) => (
     && list(war.sideA ?? war.actors).some((polity) => samePolity(world, polity, right)))
 );
 const warNameFor = (world, key) => warPolityName(world?.polityOverrides?.[key]?.name || key);
+
+// Territory and polity impacts are committed before the war ledger. Mirror
+// that order for an explicit founding on this event only. A war row alone,
+// an alias, an inactive identity and an unselected outcome grant no identity.
+const warIdentityPreview = (world, changes, sides) => {
+  if (!list(changes).length) return world;
+  let preview = world;
+  for (const token of sides) {
+    const code = clean(token);
+    if (!code || Object.hasOwn(Object.prototype, code) || code === "prototype"
+        || identity(world, code) || Object.hasOwn(world?.polityOverrides ?? {}, code)) continue;
+    const matching = list(changes).filter(change => clean(change?.code).toLowerCase() === code.toLowerCase());
+    if (matching.length !== 1 || matching[0].operation !== "create" || matching[0].code !== code) continue;
+    const known = resolvePolityIdentity(code, world, {allowUnknown:false, allowStockBase:!world?.customRegions});
+    if (known.status !== "unresolved" || known.candidates.length) continue;
+    preview = {...preview, polityOverrides: {...preview.polityOverrides,
+      [code]: {code, name:code, status:"active", aliases:[]},
+    }};
+  }
+  return preview;
+};
 const hasSourceEvent = (row, eventId) => list(row?.sourceEventIds).includes(eventId);
 const activePuppets = (world) => list(world?.puppets).filter((row) => row.status === "active");
 
@@ -193,14 +215,16 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
       continue;
     }
 
-    const actorKey = identity(preview, row.type === "start_war" ? row.actor : row.overlord);
-    const targetKey = identity(preview, row.type === "start_war" ? row.opponent : row.polity);
+    const declaring = row.type === "start_war";
+    const parties = declaring ? warIdentityPreview(preview, authoredLifecycle(beat), [row.actor, row.opponent]) : preview;
+    const actorKey = identity(parties, declaring ? row.actor : row.overlord);
+    const targetKey = identity(parties, declaring ? row.opponent : row.polity);
     if (!actorKey || !targetKey || actorKey === targetKey) {
       fail(beat, "Both sides must name different active polities known to the campaign.");
     }
     const landed = landedPolityCheck(preview, regionCatalog);
     const exists = (polityKey) => Boolean(
-      preview?.polityOverrides?.[polityKey]
+      parties?.polityOverrides?.[polityKey]
       || list(preview?.ownerCodes).some((id) => samePolity(preview, id, polityKey))
       || landed?.(polityKey),
     );
@@ -213,12 +237,12 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
     const event = { id: eventId, date: beat.date, title: beat.title, description: beat.text };
 
     if (row.type === "start_war") {
-      if (list(preview?.wars).some((war) => war.status !== "ended" && opposingInWar(preview, war, actorKey, targetKey))) {
+      if (list(preview?.wars).some((war) => war.status !== "ended" && opposingInWar(parties, war, actorKey, targetKey))) {
         fail(beat, "These countries are already opposing sides of a live war.");
       }
-      req.actor = warNameFor(preview, actorKey);
-      req.opponent = warNameFor(preview, targetKey);
-      if (!samePolity(preview, req.actor, actorKey) || !samePolity(preview, req.opponent, targetKey)) {
+      req.actor = warNameFor(parties, actorKey);
+      req.opponent = warNameFor(parties, targetKey);
+      if (!samePolity(parties, req.actor, actorKey) || !samePolity(parties, req.opponent, targetKey)) {
         fail(beat, "War names cannot be resolved to the selected stable identities.");
       }
       req.warId = contentWarId({ sideA: [req.actor], sideB: [req.opponent], startedDate: beat.date });
@@ -226,9 +250,11 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
         fail(beat, "The authored war identity is already in use.");
       }
       req.warTitle = clean(row.warTitle).replace(/[;~|]/g, "-");
-      const merge = applyWarUpdates({ world: preview, updates: [warRecord(req, eventId)], events: [event], stopDate: beat.date });
+      const merge = applyWarUpdates({ world: parties, updates: [warRecord(req, eventId)], events: [event], stopDate: beat.date });
       if (merge.appliedIds.length !== 1) fail(beat, "Native war creation refused the declaration.");
-      preview = merge.world;
+      verifyNativeScriptedOutcomes([{ ...req, eventId }], merge.world, [event], { checkEventWar: false });
+      // Do not leak projected identities to other rows or later beats.
+      preview = parties === preview ? merge.world : {...preview, wars: merge.world.wars};
     } else {
       if (!landed || !landed(targetKey)) {
         fail(beat, "The subordinate must retain territory; the map must be available.");
@@ -250,9 +276,8 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
         fail(beat, merge.dropped[0]?.reason || "Native subordination refused the arrangement.");
       }
       preview = merge.world;
+      verifyNativeScriptedOutcomes([{ ...req, eventId }], preview, [event], { checkEventWar: false });
     }
-
-    verifyNativeScriptedOutcomes([{ ...req, eventId }], preview, [event], { checkEventWar: false });
     beatRequirements.push(req);
   }
   return { preview, requirements: beatRequirements };
@@ -416,10 +441,11 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
       continue;
     }
     if (req.type === "start_war") {
+      const parties = warIdentityPreview(world, authoredLifecycle(beat), [req.a, req.b]);
       const duplicates = wars.filter(
-        (war) => war.op === "start" && (opposingInWar(world, war, req.a, req.b) || list(war.eventIds).includes(eventId)),
+        (war) => war.op === "start" && (opposingInWar(parties, war, req.a, req.b) || list(war.eventIds).includes(eventId)),
       );
-      const replaced = new Set(duplicates.filter((war) => opposingInWar(world, war, req.a, req.b)).map((war) => war.id));
+      const replaced = new Set(duplicates.filter((war) => opposingInWar(parties, war, req.a, req.b)).map((war) => war.id));
       // A start for an unrelated pair on this same event is not a second authored war.
       wars = wars
         .filter((war) => !duplicates.includes(war))
@@ -496,6 +522,9 @@ export const verifyNativeScriptedRecords = (requirements, candidate, world) => {
     if (isScriptedPoliticalImpact(req.type)) {
       verifyScriptedPoliticalRecord(req, events[0]);
     } else if (req.type === "start_war") {
+      // Re-read the actual event. A discarded or changed founding must not
+      // pass settlement based on the earlier scenario preview.
+      const parties = warIdentityPreview(world, events[0].impacts?.polityChanges, [req.a, req.b]);
       const records = list(candidate.warUpdates).filter(
         (war) => war.id === req.warId && war.op === "start" && list(war.eventIds).includes(req.eventId),
       );
@@ -503,8 +532,8 @@ export const verifyNativeScriptedRecords = (requirements, candidate, world) => {
         records.length !== 1
         || records[0].actors.length !== 1
         || records[0].opponents.length !== 1
-        || !samePolity(world, records[0].actors[0], req.a)
-        || !samePolity(world, records[0].opponents[0], req.b)
+        || !samePolity(parties, records[0].actors[0], req.a)
+        || !samePolity(parties, records[0].opponents[0], req.b)
         || events[0].warId !== req.warId
       ) {
         fail(req, "Native war settlement did not retain the exact authored declaration.");

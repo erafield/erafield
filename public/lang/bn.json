@@ -25708,5 +25708,19 @@
   "✓ Added": "যোগ করা হয়েছে",
   "✓ City placement active": "শহরের অবস্থান সক্রিয়",
   "✓ Feature placement active": "✓ বৈশিষ্ট্য স্থান সক্রিয়",
-  "✓ Placement active — click the map to add a unit; click here to stop": "✓ অবস্থান সক্রিয় — মানচিত্রে ক্লিক করে একটি ইউনিট যোগ করুন; থামাতে এখানে ক্লিক করুন"
+  "✓ Placement active — click the map to add a unit; click here to stop": "✓ অবস্থান সক্রিয় — মানচিত্রে ক্লিক করে একটি ইউনিট যোগ করুন; থামাতে এখানে ক্লিক করুন",
+  "Saved worlds": "সংরক্ষিত জগৎ",
+  "No matching worlds": "কোনো জগৎ মেলেনি",
+  "No published worlds yet": "এখনও কোনো জগৎ প্রকাশিত হয়নি",
+  "View world": "জগৎ দেখুন",
+  "Rate this world": "এই জগৎকে রেটিং দিন",
+  "Install world": "জগৎ ইনস্টল করুন",
+  "Save world": "জগৎ সংরক্ষণ করুন",
+  "Browse worlds. No account needed.": "জগৎ ঘুরে দেখুন। অ্যাকাউন্টের প্রয়োজন নেই।",
+  "Online worlds aren't available.": "অনলাইন জগৎ পাওয়া যাচ্ছে না।",
+  "Your local worlds remain available.": "আপনার স্থানীয় জগৎগুলো এখনও ব্যবহার করতে পারবেন।",
+  "Vox appearance": "Vox-এর চেহারা",
+  "Browse community worlds": "কমিউনিটির জগৎ দেখুন",
+  "Start from a world": "একটি জগৎ থেকে শুরু করুন",
+  "Search worlds...": "জগৎ খুঁজুন..."
 }

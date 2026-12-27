@@ -25503,5 +25503,19 @@
   "✓ City placement active": "○ التوظيف في المدينة نشط",
   "✓ Feature placement active": "○ وضع الصورة النشط",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ التنسيب نشط - انقر على الخريطة لإضافة وحدة؛ انقر هنا لوقفه",
-  "＋ Pin a tool": "إضافة أداة"
+  "＋ Pin a tool": "إضافة أداة",
+  "Saved worlds": "العوالم المحفوظة",
+  "No matching worlds": "لا توجد عوالم مطابقة",
+  "No published worlds yet": "لم تُنشر أي عوالم بعد",
+  "View world": "عرض العالم",
+  "Rate this world": "تقييم هذا العالم",
+  "Install world": "تثبيت العالم",
+  "Save world": "حفظ العالم",
+  "Browse worlds. No account needed.": "تصفّح العوالم دون حساب.",
+  "Online worlds aren't available.": "العوالم عبر الإنترنت غير متاحة.",
+  "Your local worlds remain available.": "لا تزال عوالمك المحلية متاحة.",
+  "Vox appearance": "مظهر Vox",
+  "Browse community worlds": "تصفّح عوالم المجتمع",
+  "Start from a world": "البدء بعالم",
+  "Search worlds...": "البحث عن عوالم..."
 }

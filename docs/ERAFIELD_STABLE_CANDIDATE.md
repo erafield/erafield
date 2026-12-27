@@ -26,7 +26,7 @@ For each stable setup, use the matching geography cache or put all nine map part
 
 ## Prepare the public mirror
 
-Keep the authenticated build and signing workflows in the private repository. Use https://github.com/erafield/erafield-public for distribution. Prepare a history-free source snapshot from the exact selected tree, preserving license files, source, executable modes and build instructions. Name the source tag source- followed by the full reviewed build commit. Compare the tree IDs. Keep Actions disabled on the distribution repository and keep all signing material and private builder assets out. Mirror only reviewed release files with the original digests. Check the stable and beta release links, all nine parts and the revision-specific source link anonymously before enabling play.
+Keep the authenticated build and signing workflows in the private repository. Use https://github.com/erafield/erafield for distribution. Prepare a history-free source snapshot from the exact selected tree, preserving license files, source, executable modes and build instructions. Name the source tag source- followed by the full reviewed build commit. Compare the tree IDs. Keep Actions disabled on the distribution repository and keep all signing material and private builder assets out. Mirror only reviewed release files with the original digests. Check the stable and beta release links, all nine parts and the revision-specific source link anonymously before enabling play.
 
 ## Rehearse the public transition
 

@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   validate:
-    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && github.ref == 'refs/heads/main'
+    if: (github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && github.ref == 'refs/heads/main'
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       draft_id: ${{ steps.plan.outputs.draft_id }}

@@ -17,7 +17,7 @@ test("only the reviewed erafield workflow files are active", () => {
   const triggers = text.slice(text.indexOf("\non:\n"), text.indexOf("\npermissions:\n"));
   assert.match(triggers, /^\non:\n {2}workflow_dispatch:/);
   assert.doesNotMatch(triggers, /^\s{2}(push|pull_request|schedule|release|workflow_run):/m);
-  assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
+  assert.match(text, /\(github\.repository == 'erafield\/erafield' \|\| github\.repository == 'erafield\/erafield-internal'\) && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
   assert.match(text, /^permissions:\n {2}contents: read$/m);
   assert.match(text, /persist-credentials: false/);
   assert.doesNotMatch(text, /secrets\.|gh release|wrangler|signpath|contents: write|continue-on-error:|--publish (always|onTag|onTagOrDraft)/i);
@@ -27,13 +27,13 @@ test("only the reviewed erafield workflow files are active", () => {
 test("main schedules the full beta suite with only the two reviewed read-only downloads", () => {
   const text = read(".github/workflows/erafield-weekly-beta.yml");
   assert.match(text, /^on:\n {2}schedule:\n {4}- cron: "17 5 \* \* 0"\n {6}timezone: Europe\/Riga\n {2}workflow_dispatch:\n\npermissions:\n {2}contents: read$/m);
-  assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
+  assert.match(text, /\(github\.repository == 'erafield\/erafield' \|\| github\.repository == 'erafield\/erafield-internal'\) && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
   assert.match(text, /runs-on: windows-latest/);
   assert.match(text, /ref: refs\/heads\/beta\n +persist-credentials: false/);
   assert.match(text, /run: npm test\n +env:\n +TEMP: \$\{\{ runner\.temp \}\}\n +TMP: \$\{\{ runner\.temp \}\}/);
   assert.deepEqual(text.split("\n").filter(line => /\bgh\s/i.test(line)).map(line => line.trim()), [
-    'gh release download beta-build-inputs-v1 --repo erafield/erafield --pattern base.tar.gz --dir "$env:RUNNER_TEMP"',
-    "gh release download beta-v0.1.8 --repo erafield/erafield --pattern 'erafield-geo-*.part' --dir $maps"
+    'gh release download beta-build-inputs-v1 --repo $env:GITHUB_REPOSITORY --pattern base.tar.gz --dir "$env:RUNNER_TEMP"',
+    "gh release download beta-v0.1.8 --repo $env:GITHUB_REPOSITORY --pattern 'erafield-geo-*.part' --dir $maps"
   ]);
   assert.match(text, /Get-FileHash -LiteralPath \$archive -Algorithm SHA256\)\.Hash -ne \$pin/);
   assert.match(text, /Get-FileHash \$manifest -Algorithm SHA256\)\.Hash -ne '[a-f0-9]{64}'/);
@@ -107,7 +107,7 @@ test("website publication uses one manual/reusable main workflow and always stag
   assert.match(triggers, /^\non:\n {2}workflow_dispatch:\n/);
   assert.match(triggers, /^ {2}workflow_call:$/m);
   assert.doesNotMatch(triggers, /^ {2}(push|pull_request|schedule|release|workflow_run):/m);
-  assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
+  assert.match(text, /\(github\.repository == 'erafield\/erafield' \|\| github\.repository == 'erafield\/erafield-internal'\) && github\.event\.repository\.private == true && github\.ref == 'refs\/heads\/main'/);
   assert.match(text, /^permissions:\n {2}contents: read$/m);
   assert.match(text, /persist-credentials: false/);
   assert.doesNotMatch(text, /uses: [^\n@]+@(?![a-f0-9]{40}\b)/);
@@ -122,8 +122,8 @@ test("website publication uses one manual/reusable main workflow and always stag
   assert.match(read("scripts/erafield-play-probe.mjs"),/https:\/\/erafield\.net/);
   assert.match(read("scripts/erafield-play-probe.mjs"),/\/play\/assets\/erafield-build\.json/);
   assert.match(text,/cp scripts\/erafield-play-gate\.mjs "\$WEB_WORK\/delivery\/site\/_worker\.js"/);
-  assert.match(text, /gh release view "\$tag" --repo erafield\/erafield --json tagName,isDraft,isPrerelease/);
-  assert.match(text, /gh release download "\$tag" --repo erafield\/erafield --pattern 'erafield-web-site-\*\.zip'/);
+  assert.match(text, /gh release view "\$tag" --repo "\$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease/);
+  assert.match(text, /gh release download "\$tag" --repo "\$GITHUB_REPOSITORY" --pattern 'erafield-web-site-\*\.zip'/);
   assert.match(text, /wrangler@4\.170\.0/);
   assert.match(text, /CLOUDFLARE_ACCOUNT_ID: \$\{\{ secrets\.CLOUDFLARE_ACCOUNT_ID \}\}/);
   assert.match(text, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);
@@ -160,7 +160,7 @@ test("stable validation is manual, exact-ref-bound and isolated from protected p
     assert.match(triggers, /^\non:\n {2}workflow_dispatch:/);
     assert.doesNotMatch(triggers, /^ {2}(push|pull_request|schedule|release|workflow_run|workflow_call):/m);
     assert.match(text, /^permissions:\n {2}contents: read$/m);
-    assert.match(text, /github\.repository == 'erafield\/erafield' && github\.event\.repository\.private == true && github\.event_name == 'workflow_dispatch'/);
+    assert.match(text, /\(github\.repository == 'erafield\/erafield' \|\| github\.repository == 'erafield\/erafield-internal'\) && github\.event\.repository\.private == true && github\.event_name == 'workflow_dispatch'/);
     assert.ok(text.includes("github.ref == 'refs/heads/" + branch + "'"));
     assert.ok(text.includes("github.repository_id == '1481630439'"));
     assert.ok(text.includes("(git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA"));

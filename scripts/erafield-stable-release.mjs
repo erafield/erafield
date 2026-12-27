@@ -11,8 +11,8 @@ import {packStableWebsite,stageWebsiteDeployment,checkWebsiteDeployment} from ".
 import {parseGameVersion,versionOrder} from "../src/runtime/erafieldVersion.js";
 
 const ROOT=fileURLToPath(new URL("../",import.meta.url));
-const repo="erafield/erafield", manifest="release-manifest.json", signature="release-manifest.sig";
-const repositoryId=1481630439;
+import {approvedName,repositoryId} from "./erafield-private-repository.mjs";
+const manifest="release-manifest.json", signature="release-manifest.sig";
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 const need=(ok,msg)=>{if(!ok)throw Error(msg);};
 const ordered=(a,b)=>a.path<b.path?-1:a.path>b.path?1:0;
@@ -83,7 +83,8 @@ export async function packStableAssets({site,installer,manifestOptions,landingBy
 
 export function assertDispatch(env,expected){
   stable(expected);
-  need(env.GITHUB_REPOSITORY===repo&&env.GITHUB_REPOSITORY_ID===String(repositoryId)&&env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GITHUB_REF==="refs/heads/main"&&
+  const repo=env.GITHUB_REPOSITORY;
+  need(approvedName(repo)&&env.GITHUB_REPOSITORY_ID===String(repositoryId)&&env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GITHUB_REF==="refs/heads/main"&&
     env.GITHUB_SHA===expected.sourceCommit&&env.GITHUB_WORKFLOW_REF===repo+"/.github/workflows/erafield-stable-release.yml@refs/heads/main",
     "Expected reviewed main dispatch");
   need(/^[1-9]\d*$/.test(env.DRAFT_ID)&&safeId(Number(env.DRAFT_ID))&&digest(env.MANIFEST_SHA256),"Specify the approved draft ID and manifest SHA-256");
@@ -180,7 +181,7 @@ export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,l
   return {published:publish,version:expected.gameVersion,commit:expected.sourceCommit,tag,manifestSha256:pin};
 }
 
-function github(){
+function github(repo){
   const gh=(args,opts={})=>execFileSync("gh",["api","--hostname","github.com",...args],
     {maxBuffer:32*1024*1024,windowsHide:true,...opts});
   const binaryFlags=gh(["--help"]).toString("utf8").includes("--allow-escape-sequences")?["--allow-escape-sequences"]:[];
@@ -190,7 +191,8 @@ function github(){
     state(tag){
       const refs=get("/git/matching-refs/tags/"+tag);
       const ref=refs.find(r=>r.ref==="refs/tags/"+tag);
-      const {id,archived,private:isPrivate}=get("");
+      const {id,archived,private:isPrivate,full_name}=get("");
+      need(full_name===repo && id===repositoryId && isPrivate===true && archived===false,"Private repository changed");
       return {id,archived,private:isPrivate,main:get("/git/ref/heads/main").object.sha,
         tag:ref?ref.object.sha:null,releases:get("/releases?per_page=100","--paginate","--slurp").flat()};
     },
@@ -228,7 +230,7 @@ async function main(){
   need(env.GH_TOKEN&&env.ERAFIELD_RELEASE_PUBLIC_KEY&&env.RUNNER_TEMP&&env.GITHUB_OUTPUT,"Missing release configuration");
   const result=await reviewDraft({expected,landingBytes,publicKey:env.ERAFIELD_RELEASE_PUBLIC_KEY,expectedKeySha256,
     id:Number(env.DRAFT_ID),pin:env.MANIFEST_SHA256,work:path.join(fs.realpathSync.native(env.RUNNER_TEMP),"stable-review"),
-    api:github(),publish:mode==="publish"});
+    api:github(env.GITHUB_REPOSITORY),publish:mode==="publish"});
   console.log(JSON.stringify(result));
   if(result.published)fs.appendFileSync(env.GITHUB_OUTPUT,"version="+result.version+"\nmanifest_sha256="+result.manifestSha256+"\n");
 }

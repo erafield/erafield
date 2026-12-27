@@ -20,14 +20,14 @@ export async function authorize(jwt,bytes,loadKeys,now=Math.floor(Date.now()/100
  const claims=json(decode(b));
  permitted(header.alg==="RS256"&&typeof header.kid==="string"&&header.kid.length<256,"algorithm");
  permitted(claims.iss===issuer,"issuer");
- permitted(claims.repository===repo,"repository");
+ permitted(claims.repository===repo||claims.repository==="erafield/erafield-internal","repository");
  permitted(claims.repository_id==="1481630439","repository-id");
  permitted(claims.repository_visibility==="private","visibility");
  permitted(claims.ref===ref,"branch");
  permitted(claims.event_name==="workflow_dispatch","event");
  permitted(claims.runner_environment==="github-hosted","runner");
  permitted(claims.run_attempt==="1","attempt");
- permitted(claims.workflow_ref===repo+"/.github/workflows/erafield-beta-release.yml@"+ref,"workflow-ref");
+ permitted(claims.workflow_ref===claims.repository+"/.github/workflows/erafield-beta-release.yml@"+ref,"workflow-ref");
  permitted(claims.workflow_sha===claims.sha,"workflow-sha");
  permitted(/^[a-f0-9]{40}$/.test(claims.sha),"sha");
  permitted(/^[1-9]\d+$/.test(claims.run_id),"run-id");

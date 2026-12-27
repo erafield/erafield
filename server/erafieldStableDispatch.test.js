@@ -15,6 +15,18 @@ const pack={tag:"v1.0.0",target:sha,manifestSha256:pin,published:false};
 const approval=packReceipt(pack,"123");
 const read=name=>yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-"+name+".yml",import.meta.url),"utf8"));
 
+test("release workflows restrict both private names to the original repository ID and branch",()=>{
+  for(const [name,branch] of [["stable-release","main"],["beta-release","beta"],["weekly-beta","main"],
+      ["deploy-website","main"],["private-release","main"]]){
+    const jobs=Object.values(read(name).jobs);
+    for(const job of name==="deploy-website"?jobs:[jobs[0]]){
+      assert.ok(job.if.startsWith("(github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true &&"));
+      assert.ok(job.if.includes("github.repository_id == '1481630439'"));
+      assert.ok(job.if.includes("github.ref == 'refs/heads/"+branch+"'"));
+    }
+  }
+});
+
 test("receipt binds draft review and combined publish to the dispatched revision",()=>{
   assert.deepEqual(resolveDispatch({sha,publish:false}),{mode:"validate"});
   for(const publish of [false,true]){

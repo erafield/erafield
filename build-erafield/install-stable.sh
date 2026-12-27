@@ -71,7 +71,7 @@ else
       part_names+=("$1")
       return 0
     fi
-    printf 'Missing or invalid: %s\n  https://github.com/erafield/erafield-public/releases/download/__TAG__/%s\n' "$1" "$1" >&2
+    printf 'Missing or invalid: %s\n  https://github.com/erafield/erafield/releases/download/__TAG__/%s\n' "$1" "$1" >&2
     bad_parts=$((bad_parts + 1))
   }
   __PREFLIGHT__

@@ -4,13 +4,15 @@ import path from "node:path";
 import {execFileSync as exec} from "node:child_process";
 import assert from "node:assert/strict";
 import {verify,createPublicKey} from "node:crypto";
-import {foundation,basePlan,game,hash,encode,gate,read,review,checkProduct} from "./policy.mjs";
+import {privateRepository} from "../erafield-private-repository.mjs";
+import {foundation,basePlan,game as clientRepository,hash,encode,gate,read,review,checkProduct} from "./policy.mjs";
 import {authority,installerName,formats,blockSize,verifyIndex} from "../../electron/erafieldDesktopIndex.mjs";
 import {releaseTag,describeGeography,verifySignedReleaseManifest,selectBeta} from "../../electron/erafieldReleaseVerification.mjs";
 import {versionOrder,parseGameVersion} from "../../src/runtime/erafieldVersion.js";
 import {publishVerified} from "./publish.mjs";
 import {signMetadata} from "./sign.mjs";
 const env=process.env,mode=process.argv[2],temp=env.RUNNER_TEMP,build=env.GITHUB_RUN_ID;
+const game=privateRepository(env);
 const file=(...args)=>path.join(temp,...args);
 const put=(dst,b)=>{fs.mkdirSync(path.dirname(dst),{recursive:true});fs.writeFileSync(dst,b,{flag:"wx"});};
 const gh=(args,token=env.GH_TOKEN)=>exec("gh",args,{encoding:"utf8",timeout:1800000,maxBuffer:32*1024*1024,
@@ -157,7 +159,7 @@ if(mode==="resolve"){
  const next={windows:[{identity:plan.identity,rows:installed},...state.windows.slice(0,7)],
   posix:Object.fromEntries([...Object.entries(state.posix),[version,archive]].slice(-8)),installer:installers["win32-x64"].sha256};
  put(file("metadata/next.json"),encode(next));
- const index={schema:"erafield-desktop/1",channel:"beta",repository:game,commit,version,installers,geography};
+ const index={schema:"erafield-desktop/1",channel:"beta",repository:clientRepository,commit,version,installers,geography};
  const indexSignature=await signMetadata(encode(index),authority);
  const evidence={runtimeSha256:hash(encode(tests)),packagingSha256:hash(encode(next)),geographyRightsSha256:plan.evidence.geographyRightsSha256,
   installerSignatureSha256:hash(indexSignature),webAcceptanceSha256:null};

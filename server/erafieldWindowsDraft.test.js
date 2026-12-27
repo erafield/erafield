@@ -45,13 +45,14 @@ function transport(f){
    state.created=true;state.writes.push("create");return Buffer.alloc(0);
   }
   assert.equal(args[0],"api");
-  const route=args.find(a=>a.startsWith("repos/erafield/erafield")).slice("repos/erafield/erafield".length);
+  const prefix="repos/"+privateRepository();
+  const route=args.find(a=>a.startsWith(prefix)).slice(prefix.length);
   if(args.includes("PATCH")){
    assert.equal(route,"/releases/123");
    assert(args.includes("draft=false")&&args.includes("prerelease=true")&&args.includes("make_latest=false"));
    state.writes.push("publish");f.draft.draft=false;
   }
-  if(route==="")return json({full_name:"erafield/erafield",archived:false,private:state.private});
+  if(route==="")return json({id:1481630439,full_name:privateRepository(),archived:false,private:state.private});
   if(route==="/branches/beta")return json({commit:{sha:state.head}});
   if(route==="/git/matching-refs/tags/"+tag)return json(state.refs);
   if(route==="/releases?per_page=100")return json([[...state.history,...(state.created?[f.draft]:[])]]);
@@ -121,12 +122,18 @@ test("stale, duplicate, public, modified and replaced drafts refuse publication 
  assert.deepEqual(t.writes,[]);
 });
 
+import {privateRepository} from "../scripts/erafield-private-repository.mjs";
 test("dispatch must explicitly match the Windows route, private repository, SHA and publication checkbox",()=>{
- const env={GITHUB_ACTIONS:"true",GITHUB_SHA:commit,GITHUB_REPOSITORY:"erafield/erafield",GITHUB_REF:"refs/heads/beta",
+ const env={GITHUB_ACTIONS:"true",GITHUB_SHA:commit,GITHUB_REPOSITORY:"erafield/erafield",GITHUB_REPOSITORY_ID:"1481630439",GITHUB_REF:"refs/heads/beta",
   GITHUB_EVENT_NAME:"workflow_dispatch",GH_TOKEN:"fixture",ERAFIELD_PUBLISH:"false"};
- const event={repository:{private:true,full_name:"erafield/erafield"},inputs:{route:"windows-draft",publish:"false"}};
+ const event={repository:{private:true,id:1481630439,full_name:"erafield/erafield"},inputs:{route:"windows-draft",publish:"false"}};
  assert.equal(dispatchMode(env,event,commit),"verify");
- for(const patch of [{GITHUB_REF:"refs/heads/main"},{GITHUB_SHA:"b".repeat(40)},{GITHUB_EVENT_NAME:"pull_request"},
+ const internal="erafield/erafield-internal",renamed={...env,GITHUB_REPOSITORY:internal};
+ const renamedEvent={...event,repository:{...event.repository,full_name:internal}};
+ assert.equal(dispatchMode(renamed,renamedEvent,commit),"verify");
+ assert.throws(()=>dispatchMode(renamed,event,commit));
+ assert.throws(()=>dispatchMode(renamed,{...renamedEvent,repository:{...renamedEvent.repository,id:1}},commit));
+ for(const patch of [{GITHUB_REPOSITORY_ID:"1"},{GITHUB_REF:"refs/heads/main"},{GITHUB_SHA:"b".repeat(40)},{GITHUB_EVENT_NAME:"pull_request"},
   {ERAFIELD_PUBLISH:"true"},{ERAFIELD_PUBLISH:""},{GH_TOKEN:""}])assert.throws(()=>dispatchMode({...env,...patch},event,commit));
  event.inputs.publish=env.ERAFIELD_PUBLISH="true";
  assert.equal(dispatchMode(env,event,commit),"publish");

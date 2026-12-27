@@ -447,7 +447,7 @@ for(const unsigned of [false,true])test("stable release binds plan, Windows outp
  const unsignedInstaller=file("compiled/"+name,bytes),signedInstaller=file("signed/"+name,final);
  const receiptBytes=enc({schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity:desktop,
    planSha256:h(planOptions.bytes),sourceTree:tree,admissionSha256:d,installer:{path:name,bytes:bytes.length,sha256:h(bytes)}});
- const landingBytes=Buffer.from('<html><a href="https://github.com/erafield/erafield-public">Source code</a>'+(unsigned?windows100Warning:"")+'</html>'),site=path.join(root,"site");
+ const landingBytes=Buffer.from('<html><a href="https://github.com/erafield/erafield">Source code</a>'+(unsigned?windows100Warning:"")+'</html>'),site=path.join(root,"site");
  file("site/index.html",landingBytes);
  file("site/play/index.html",stampPrivateRendererHtml("<html><head>"+sourceOffer(commit)+"</head><body></body></html>","web",version,"stable"));
  file("site/play/assets/erafield-build.json",enc({...desktop,platform:"web",build:"456"}));

@@ -2,7 +2,8 @@
 # profile requires the user SID. Limit this to the install step's process tree.
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
-    $env:GITHUB_REPOSITORY -cne 'erafield/erafield' -or $env:GH_TOKEN -or $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+    $env:GITHUB_REPOSITORY_ID -cne '1481630439' -or $env:GITHUB_REF -cne 'refs/heads/beta' -or
+    $env:GITHUB_REPOSITORY -cnotin @('erafield/erafield', 'erafield/erafield-internal') -or $env:GH_TOKEN -or $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
     throw 'Expected a hosted Windows smoke step without release credentials'
 }
 

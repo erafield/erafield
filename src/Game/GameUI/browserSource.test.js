@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const require = createRequire(import.meta.url);
 const read = path => fs.readFileSync(new URL(path, import.meta.url), "utf8");
-const repository = "https://github.com/erafield/erafield-public";
+const repository = "https://github.com/erafield/erafield";
 const commit = "16d04095c379741e248d156ba67d59ba4072ff0f";
 const stableWeb = {
   schemaVersion: 1, gameVersion: "1.0.0", channel: "stable", stage: "stable",

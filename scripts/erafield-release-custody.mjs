@@ -7,10 +7,11 @@ import {authority,sha,requireUpdate as check} from "../electron/erafieldDesktopI
 import {small,directory} from "../electron/erafieldReleaseVerification.mjs";
 import {readReleaseExpectation} from "./erafield-release-delivery.mjs";
 
+import {approvedName,repositoryId} from "./erafield-private-repository.mjs";
 export const fingerprint=sha(createPublicKey(authority).export({format:"der",type:"spki"}));
 export function context(){
  const {GITHUB_REF,GITHUB_SHA,GITHUB_EVENT_NAME,GITHUB_REPOSITORY,RUNNER_TEMP,ERAFIELD_INPUTS,GITHUB_RUN_ID}=process.env;
- check(GITHUB_REF==="refs/heads/beta"&&GITHUB_REPOSITORY==="erafield/erafield"&&GITHUB_EVENT_NAME==="workflow_dispatch"&&/^\d+$/.test(GITHUB_RUN_ID),"Expected beta dispatch");
+ check(GITHUB_REF==="refs/heads/beta"&&approvedName(GITHUB_REPOSITORY)&&process.env.GITHUB_REPOSITORY_ID===String(repositoryId)&&GITHUB_EVENT_NAME==="workflow_dispatch"&&/^\d+$/.test(GITHUB_RUN_ID),"Expected beta dispatch");
  check(ERAFIELD_INPUTS&&path.isAbsolute(ERAFIELD_INPUTS)&&RUNNER_TEMP&&path.isAbsolute(RUNNER_TEMP),"Missing protected runner inputs");
  const expected=readReleaseExpectation({channel:"beta",reviewedCommit:GITHUB_SHA});
  const root=path.join(ERAFIELD_INPUTS,GITHUB_SHA);

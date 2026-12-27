@@ -24,7 +24,7 @@ test("the desktop picker exposes the stable installer, three beta platforms and 
   for(let i=0;i*1073741824<bytes;i++)parts.add("erafield-geo-"+sha256+"-"+String(i).padStart(4,"0")+".part");
  }
  assert.equal(parts.size,9);
- const base="https://github.com/erafield/erafield-public/releases",beta="0.2.3";
+ const base="https://github.com/erafield/erafield/releases",beta="0.2.3";
  const expected=[
   ...["exe","command","run"].map(ext=>base+"/download/v"+version+"/erafield-stable-"+version+"-setup."+ext),
   ...[...parts].map(p=>base+"/download/beta-v"+beta+"/"+p),
@@ -38,7 +38,7 @@ const expected={channel:"stable",gameVersion:version,sourceCommit:old};
 function fixture(t){
  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"ef-web-delivery-")));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const site=path.join(root,"site"),archives=path.join(root,"archives"),output=path.join(root,"out");
- const page=name=>Buffer.from('<!doctype html><html><head></head><body>'+name+' landing<a href="https://github.com/erafield/erafield-public">Source code</a></body></html>');
+ const page=name=>Buffer.from('<!doctype html><html><head></head><body>'+name+' landing<a href="https://github.com/erafield/erafield">Source code</a></body></html>');
  const landing=page("Old"),newLanding=page("New");
  function file(p,b){const f=path.join(site,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,b);return {path:p,bytes:b.length,sha256:sha(b)};}
  const cover=Buffer.from("artwork"),files=[file("index.html",landing),file("logo.png",cover),file("play/assets/erafield-build.json",enc(identity)),file("play/assets/game.js",Buffer.from("export const game=1;")),file("play/index.html",Buffer.from(stampPrivateRendererHtml("<html><head>"+sourceOffer(old)+"</head><body>Stable game</body></html>","web",version))),file("play/logo.png",cover)];
@@ -228,6 +228,12 @@ test("stable dispatch binds the repository, exact reviewed main, draft and relea
   GITHUB_SHA:old,GITHUB_WORKFLOW_REF:"erafield/erafield/.github/workflows/erafield-stable-release.yml@refs/heads/main",
   DRAFT_ID:"123",MANIFEST_SHA256:"f".repeat(64)};
  assertDispatch(env,expected);
+ const renamed={...env,GITHUB_REPOSITORY:"erafield/erafield-internal",
+   GITHUB_WORKFLOW_REF:env.GITHUB_WORKFLOW_REF.replace("erafield/erafield/","erafield/erafield-internal/")};
+ assertDispatch(renamed,expected);
+ assert.throws(()=>assertDispatch({...renamed,GITHUB_REPOSITORY_ID:"1"},expected));
+ assert.throws(()=>assertDispatch({...env,GITHUB_WORKFLOW_REF:renamed.GITHUB_WORKFLOW_REF},expected));
+ assert.throws(()=>assertDispatch({...renamed,GITHUB_WORKFLOW_REF:env.GITHUB_WORKFLOW_REF},expected));
  for(const key of Object.keys(env))assert.throws(()=>assertDispatch({...env,[key]:"wrong"},expected));
  assert.throws(()=>assertDispatch(env,{...expected,channel:"beta"}));
 });

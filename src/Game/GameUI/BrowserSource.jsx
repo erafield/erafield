@@ -2,7 +2,7 @@ import React from "react";
 import { GAME_BUILD, normalizeGameBuildIdentity } from "../../runtime/erafieldVersion.js";
 import "./browserSource.css";
 
-const REPOSITORY = "https://github.com/erafield/erafield-public";
+const REPOSITORY = "https://github.com/erafield/erafield";
 
 export default function BrowserSource({ placement, identity = GAME_BUILD }) {
   const build = normalizeGameBuildIdentity(identity);

@@ -31,7 +31,7 @@ export default function ListingEditor({controller,row,onBack,onSaved}){
   <header className="ef-ordinary-publisher-heading"><div><button type="button" className="ef-button" disabled={activity.busy} onClick={onBack}>Back to publications</button><h3 className="ef-heading">Edit listing</h3><p className="ef-caption">Change the listing without publishing another playable version.</p></div></header>
   {!data?<div className="ef-studio-stage"><p role="status">{loading?"Loading listing...":message||"Your listing is unavailable."}</p>{!loading&&<button type="button" className="ef-button" disabled={locked} onClick={()=>void load()}>Load listing</button>}</div>:
    <div className="ef-studio-workbench ef-listing-workbench">
-    <form className="ef-creator-form ef-studio-stage" aria-label="Edit scenario listing" onSubmit={save}>
+    <form className="ef-creator-form ef-studio-stage" aria-label="Edit world listing" onSubmit={save}>
      <WorkshopListingFields title={data.title} description={data.description} chosen={data.categories} tags={tags} onTitle={v=>update("title",v)} onDescription={v=>update("description",v)} onCategories={v=>update("categories",v)} onTags={setTags} tagError={tagResult.error} disabled={locked}/>
      <WorkshopCoverControls disabled={locked} busy={processing} custom={mode==="replace"} hasCover={!!cover} mode={mode} restoreLabel="Keep existing" defaultStatus={data.cover?"Keeping existing artwork":"No cover artwork"} onChoose={choose} onRestore={()=>resetCover("keep")} onRemove={()=>resetCover("remove")} rights={rights} onRights={setRights}/>
      {message&&<p className="ef-workshop-feedback" role="status">{message}</p>}

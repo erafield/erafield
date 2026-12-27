@@ -25703,5 +25703,19 @@
   "✓ City placement active": "✓ Город размещения активный",
   "✓ Feature placement active": "✓ Активное размещение функций",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ Размещение активен — нажмите на карту, чтобы добавить подразделение; нажмите здесь, чтобы остановить",
-  "＋ Pin a tool": "＋ Привязать инструмент"
+  "＋ Pin a tool": "＋ Привязать инструмент",
+  "Saved worlds": "Сохранённые миры",
+  "No matching worlds": "Подходящие миры не найдены",
+  "No published worlds yet": "Пока нет опубликованных миров",
+  "View world": "Посмотреть мир",
+  "Rate this world": "Оценить этот мир",
+  "Install world": "Установить мир",
+  "Save world": "Сохранить мир",
+  "Browse worlds. No account needed.": "Просматривайте миры без учётной записи.",
+  "Online worlds aren't available.": "Миры в сети недоступны.",
+  "Your local worlds remain available.": "Ваши локальные миры по-прежнему доступны.",
+  "Vox appearance": "Оформление Vox",
+  "Browse community worlds": "Обзор миров сообщества",
+  "Start from a world": "Начать с выбора мира",
+  "Search worlds...": "Поиск миров..."
 }

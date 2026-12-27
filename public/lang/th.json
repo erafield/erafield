@@ -25555,5 +25555,19 @@
   "✓ City placement active": "ตั้งค่าการจัดวางเมือง",
   "✓ Feature placement active": "ตั้งค่าการวางตัวอย่าง",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ การวางระเบิดกำลังทำงานอยู่ - คลิกที่แผนที่เพื่อเพิ่มหน่วย; คลิกที่นี่เพื่อหยุด",
-  "＋ Pin a tool": "เพิ่มเครื่องมือ"
+  "＋ Pin a tool": "เพิ่มเครื่องมือ",
+  "Saved worlds": "โลกที่บันทึกไว้",
+  "No matching worlds": "ไม่พบโลกที่ตรงกัน",
+  "No published worlds yet": "ยังไม่มีโลกที่เผยแพร่",
+  "View world": "ดูโลก",
+  "Rate this world": "ให้คะแนนโลกนี้",
+  "Install world": "ติดตั้งโลก",
+  "Save world": "บันทึกโลก",
+  "Browse worlds. No account needed.": "เรียกดูโลกได้โดยไม่ต้องมีบัญชี",
+  "Online worlds aren't available.": "ไม่สามารถเข้าถึงโลกออนไลน์ได้",
+  "Your local worlds remain available.": "ยังคงใช้โลกในเครื่องของคุณได้",
+  "Vox appearance": "รูปลักษณ์ของ Vox",
+  "Browse community worlds": "เรียกดูโลกของชุมชน",
+  "Start from a world": "เริ่มจากโลก",
+  "Search worlds...": "ค้นหาโลก..."
 }

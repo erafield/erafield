@@ -105,7 +105,7 @@ import { playerCountryAfterSave, scenarioAfterWorkshopRenames } from "../../Edit
 import { warGeographyOf, warGeographyWorldPatch } from "../../Editor/warGeographyDoc.js";
 import { downloadHubScenario, fetchHubPosts, fetchPostComments, hubUpdateReason, readScenarioBundleBytes, refreshPublishedRecord } from "../../runtime/hubPosts.js";
 import { isBlockedContributor, missingBasemapOfBundle, scenarioCopyOfHubFile, withContributorBlocked } from "../../../server/hubProvenance.js";
-import { reconcileMapPolityAuthoringOps } from "../../../server/polityRename.js";
+import { reconcileMapPolityAuthoringOps, withRenamedStartingStatBaselines } from "../../../server/polityRename.js";
 import { readSuggestionFile } from "../../runtime/scenarioSuggestion.js";
 import {
   ScenarioCommunityCard,
@@ -3798,7 +3798,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     // World profile among them, follow each rename (playerCountryAfterSave.js
     // scenarioAfterWorkshopRenames). A rename is replayed once, there: a second
     // replay is refused as a clash with the name the first one made.
-    const { world: reconciledWorld, game: currentGame } = scenarioAfterWorkshopRenames(
+    const { world: reconciledWorld, game: currentGame, appliedRenames } = scenarioAfterWorkshopRenames(
       reconcileMapPolityAuthoringOps(currentWorld, seed.polityAuthoringOps),
       details?.data?.game ?? {},
       renames,
@@ -3924,6 +3924,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       // (And the countries its unit types name follow the Workshop's renames, as the world's did.)
       setEditorState((current) => {
         const followed = followSavedFields(current, drawerGame, savedScenarioDetails?.data?.game, ["country", "gameDate"]);
+        // Keep unsaved readings in the drawer under the same keys as the saved map.
+        if (followed && appliedRenames.length) {
+          followed.startingStatBaselines = withRenamedStartingStatBaselines(followed.startingStatBaselines, appliedRenames);
+        }
         return followed && Array.isArray(renames) && renames.length > 0 && Array.isArray(followed.unitTypes)
           ? { ...followed, unitTypes: withRenamedUnitTypeOwners(followed.unitTypes, renames) }
           : followed;
@@ -5153,14 +5157,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   <img alt="" src={GAME_BRAND.logoUrl} style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
                   <div style={{ fontSize: "1.5rem", fontWeight: 800, letterSpacing: "-0.02em" }}>No games yet</div>
                   <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.95rem", lineHeight: 1.6, margin: "0.6rem 0 1.6rem", maxWidth: "26rem" }}>
-                    Start a new game from one of your scenarios, or grab new scenarios from the community first.
+                    {PRIVATE_BUILD ? "Start a game from your library or find a new world in the community." : "Start a new game from one of your scenarios, or grab new scenarios from the community first."}
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.7rem", justifyContent: "center" }}>
                     <button type="button" style={{ ...themeButtonStyle, background: "rgba(255,255,255,0.15)", borderColor: "rgba(255,255,255,0.28)", minHeight: "2.8rem", padding: "0 1.4rem" }} onClick={() => setActiveTab("scenarios")}>
-                      Start from a scenario
+                      {PRIVATE_BUILD ? "Start from a world" : "Start from a scenario"}
                     </button>
                     <button type="button" style={{ ...themeButtonStyle, minHeight: "2.8rem", padding: "0 1.4rem" }} onClick={() => setActiveTab("community")}>
-                      Browse community scenarios
+                      {PRIVATE_BUILD ? "Browse community worlds" : "Browse community scenarios"}
                     </button>
                   </div>
                 </div>

@@ -69,7 +69,10 @@ const NEW_UPDATES = [
         {
           heading: "Your browser library", icon: "star", symbol: "charter",
           summary: "Start a campaign or return to a save in this browser.",
-          items: ["Campaigns are stored in this browser. Export a copy to keep it outside this browser."],
+          items: [
+            "Campaigns are stored in this browser. Export a copy to keep it outside this browser.",
+            "Update notices now use your chosen theme.",
+          ],
         },
         {
           heading: "Cloud saves and community", icon: "people", symbol: "people",
@@ -95,6 +98,10 @@ const NEW_UPDATES = [
         "More menus, buttons and messages now appear in your chosen language.",
         "Use the same colour picker for flag designs and map borders. Preview a colour before applying it.",
         "Search for money in World Tools to find the country editor.",
+        "Renaming a country in the map editor keeps its starting statistics.",
+        "A scripted event can now create a country and declare war with it in the same event.",
+        "Institution emblems are available offline.",
+        "Community listings now use Worlds. The editor calls the social feed Vox and no longer shows the unused Music tab.",
       ],
     }],
   },

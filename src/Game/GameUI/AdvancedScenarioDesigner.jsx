@@ -41,6 +41,13 @@ import { initialDesignerHistory,recordDesignerEdit,replayDesignerEdit,designerSh
 import "./advancedScenarioDesigner.css";
 const PoliticalWorldGenerationPanel=lazy(()=>import("./PoliticalWorldGenerationPanel.jsx"));
 
+// Private builds cannot load the inherited hub's track list. Keep existing
+// music in the draft, but never offer or mount its editor.
+const OVERVIEW_TABS = [
+  ["general","General"], ["assets","Assets"], ["music","Music"],
+  ["languages","Languages"], ["sharing","Community & Sharing"],
+].filter(([key]) => !PRIVATE_BUILD || key !== "music");
+
 // Navigation is local presentation state. All editable scenario data belongs
 // to the enclosing Scenario Editor draft, including the existing Stats asset.
 
@@ -134,7 +141,8 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const [contextFocus,setContextFocus]=useState(false);
   const [simulationTab,setSimulationTab]=useState("world");
   const [militaryTab,setMilitaryTab]=useState("forces");
-  const [overviewTab,setOverviewTab]=useState(initialOverviewTab),[worldTab,setWorldTab]=useState("start");
+  const [overviewTab,setOverviewTab]=useState(() => OVERVIEW_TABS.some(([key]) => key === initialOverviewTab) ? initialOverviewTab : "general");
+  const [worldTab,setWorldTab]=useState("start");
   const [politicsTab,setPoliticsTab]=useState("politicalWorld"),[diplomacyTab,setDiplomacyTab]=useState("relations");
   const [politicsFocus,setPoliticsFocus]=useState(""),[generationVisited,setGenerationVisited]=useState(false);
   const [politicsDomain,setPoliticsDomain]=useState({busy:false,dirty:false});
@@ -291,7 +299,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
         <button className="oh-ad-preferences-launch" type="button" aria-expanded={preferences} onClick={()=>setPreferences(v=>!v)}><span aria-hidden="true">&#9881;</span><span>Editor preferences</span></button>
       </nav>
       <div className="oh-ad-main-column">
-      {page.key==="scenario"&&<WorkspaceTabs tabs={[["general","General"],["assets","Assets"],["music","Music"],["languages","Languages"],["sharing","Community & Sharing"]]} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
+      {page.key==="scenario"&&<WorkspaceTabs tabs={OVERVIEW_TABS} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
       {page.key==="world"&&<WorkspaceTabs tabs={[["start","Starting conditions"],["polities","Polities"],["context","Historical context"],["history","Pre-history"],["scripted","Scripted events"],["appearance","Map appearance"]]} value={worldTab} onChange={chooseWorld} disabled={operationBusy}/>}
       {page.key==="politics"&&<WorkspaceTabs tabs={[["politicalWorld","Political World"],["diplomacy","Diplomacy"],["generation","Generation"]]} value={politicsTab} onChange={choosePolitics} disabled={navigationDisabled}/>}
       {page.key==="military"&&<WorkspaceTabs tabs={[["forces","Forces"],["rules","Warfare rules"],["types","Unit types"],["fronts","Starting fronts"],["deployment","Deployment"],["generation","Generation"]]} value={militaryTab} onChange={chooseMilitary} disabled={navigationDisabled}/>}
@@ -324,7 +332,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
                 <button type="button" className="oh-ad-back" disabled={operationBusy||dirty} onClick={()=>onExportBundle("json")}>{uiString("Download JSON")}</button>
               </div>
               </section>{details?.scenario?.canDelete&&<section className="oh-ad-card"><header><div><h2>Manage scenario</h2><p>Remove this scenario from the library.</p></div></header><button className="oh-ad-back oh-ad-danger" type="button" disabled={operationBusy} onClick={onDelete}>{uiString("Delete")}</button></section>}</aside></div></div>}
-          {overviewTab==="music"&&<ScenarioMusicPanel music={form.music} onChange={next=>recordField("music",next)}/>}
+          {!PRIVATE_BUILD&&overviewTab==="music"&&<ScenarioMusicPanel music={form.music} onChange={next=>recordField("music",next)}/>}
         </div>}
         {languagesVisited&&<div className="oh-ad-overview" hidden={page.key!=="scenario"||overviewTab!=="languages"}>
           <ScenarioLanguagesPanel key={details?.scenario?.id} details={details} formState={form} active={page.key==="scenario"&&overviewTab==="languages"}

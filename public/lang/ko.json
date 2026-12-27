@@ -25668,5 +25668,19 @@
   "✓ City placement active": "✓ 도시 배치 활성화",
   "✓ Feature placement active": "✓ 기능 배치 활성화",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ 배치 활성화 — 지도를 클릭하여 단위를 추가하십시오.",
-  "＋ Pin a tool": "＋ 도구를 핀"
+  "＋ Pin a tool": "＋ 도구를 핀",
+  "Saved worlds": "저장한 세계",
+  "No matching worlds": "일치하는 세계 없음",
+  "No published worlds yet": "아직 공개된 세계가 없습니다",
+  "View world": "세계 보기",
+  "Rate this world": "이 세계 평가하기",
+  "Install world": "세계 설치",
+  "Save world": "세계 저장",
+  "Browse worlds. No account needed.": "계정 없이 세계를 둘러보세요.",
+  "Online worlds aren't available.": "온라인 세계를 이용할 수 없습니다.",
+  "Your local worlds remain available.": "로컬 세계는 계속 이용할 수 있습니다.",
+  "Vox appearance": "Vox 화면 설정",
+  "Browse community worlds": "커뮤니티 세계 둘러보기",
+  "Start from a world": "세계에서 시작",
+  "Search worlds...": "세계 검색..."
 }

@@ -43,6 +43,18 @@ const mapKeys = (record, from, to) => {
   }
   return out;
 };
+// Opening readings are authored under exact roster keys. Unlike stock figures,
+// they must never be dropped as leftovers. Leave unrelated or conflicting rows
+// intact for scenario validation, and move only the renamed country's entry.
+export const withRenamedStartingStatBaselines = (baselines, renames) => {
+  if (!isRecord(baselines)) return baselines;
+  let next = baselines;
+  for (const { from, to } of renames) {
+    if (!Object.hasOwn(next, from) || Object.hasOwn(next, to)) continue;
+    next = Object.fromEntries(Object.entries(next).map(([key, value]) => [key === from ? to : key, value]));
+  }
+  return next;
+};
 const mapValues = (record, from, to) => {
   if (!isRecord(record)) return record;
   const out = {};
@@ -289,6 +301,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("warWeariness", mapRows(world?.warWeariness, (row) => ({ ...row, country: one(row.country) })));
   put("warResources", mapRows(world?.warResources, (row) => ({ ...row, country: one(row.country) })));
   put("attrition", mapRows(world?.attrition, (row) => ({ ...row, country: one(row.country) })));
+  put("startingStatBaselines", withRenamedStartingStatBaselines(world?.startingStatBaselines, [{ from: fromKey, to }]));
   for (const field of ["countryStats", "countryStatsHistory", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
     put(field, mapKeys(world?.[field], fromKey, to));
   }

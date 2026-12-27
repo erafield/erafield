@@ -129,7 +129,7 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
   else if(i.operation==='reportReview'){k='reviews';v={scenarioId:i.scenarioId,versionId:i.versionId,afterId:null,limit:24};}
   else if(i.operation==='editListing')v={operation:'ownListing',scenarioId:i.scenarioId,versionId:i.versionId};
   else if(i.operation==='withdraw')v={operation:'ownPublications',afterId:null,limit:25};
-  else if(i.operation==='removeBookmark'){if(!savedScenariosEnabled){notice='Reload your saved scenarios to reconcile this removal. No automatic retry is available.';emit();return result('unavailable');}v={operation:'savedScenarios',afterId:null,limit:25};}
+  else if(i.operation==='removeBookmark'){if(!savedScenariosEnabled){notice='Reload your saved worlds to reconcile this removal. No automatic retry is available.';emit();return result('unavailable');}v={operation:'savedScenarios',afterId:null,limit:25};}
   else v={operation:'state',scenarioId:i.scenarioId,versionId:i.versionId};
   const r=await call(k,v,{recheck:true});
   const targetUnavailable=r.phase==='rejected'&&['SCENARIO_VERSION_NOT_PUBLIC','SCENARIO_NOT_PUBLIC','REVIEW_VERSION_UNAVAILABLE','REVIEW_NOT_PUBLIC','OWN_PUBLICATION_NOT_FOUND'].includes(r.code);

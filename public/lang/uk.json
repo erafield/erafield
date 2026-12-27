@@ -25704,5 +25704,19 @@
   "✓ City placement active": "✓ Активне розташування міста",
   "✓ Feature placement active": "✓ Активне розташування можливостей",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ Розташування активне — клацніть на карті, щоб додати підрозділ; клацніть тут, щоб зупинити",
-  "＋ Pin a tool": "++ Прикріпити інструмент"
+  "＋ Pin a tool": "++ Прикріпити інструмент",
+  "Saved worlds": "Збережені світи",
+  "No matching worlds": "Відповідних світів не знайдено",
+  "No published worlds yet": "Ще немає опублікованих світів",
+  "View world": "Переглянути світ",
+  "Rate this world": "Оцінити цей світ",
+  "Install world": "Встановити світ",
+  "Save world": "Зберегти світ",
+  "Browse worlds. No account needed.": "Переглядайте світи без облікового запису.",
+  "Online worlds aren't available.": "Світи в мережі недоступні.",
+  "Your local worlds remain available.": "Ваші локальні світи й далі доступні.",
+  "Vox appearance": "Оформлення Vox",
+  "Browse community worlds": "Переглянути світи спільноти",
+  "Start from a world": "Почати з вибору світу",
+  "Search worlds...": "Пошук світів..."
 }

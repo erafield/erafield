@@ -11,8 +11,8 @@ function bridge(){
 export const hasNativeOutboundContent=()=>!!bridge();
 const empty=Object.freeze({phase:"not_checked"}),emptySubscribe=()=>()=>{},emptySnapshot=()=>empty;
 const message=Object.freeze({
- staged:"Scenario prepared. Nothing has been uploaded.",
- reserved:"Ready to upload. Review your scenario before submitting.",
+ staged:"World prepared. Nothing has been uploaded.",
+ reserved:"Ready to upload. Review your world before submitting.",
  committed:"Submission received. Check its publication status.",
  cancelled:"Cancelled.",
  review_required:"This content needs approval before it can be shared.",
@@ -33,7 +33,7 @@ const message=Object.freeze({
  busy:"Please wait...",
  native_community_pending_turn:"Finish or resolve the pending turn before capturing this campaign.",
  native_community_binding_required:"An exact installed Workshop version is required for this campaign.",
- native_community_binding_changed:"The scenario has changed and no longer matches the original version.",
+ native_community_binding_changed:"The world has changed and no longer matches the original version.",
  native_community_review_required:"This content needs approval before it can be shared.",
  native_community_profile_lost:"Couldn't access your local game data.",
  unavailable:"Couldn't complete this action."
@@ -68,25 +68,25 @@ export default function ErafieldNativeOutbound({controller,localScenarios=[],loc
   finally{active.current=false;if(mounted.current)setBusy(false);}
  }
  if(!api)return null;
- if(!ready)return <section className="ef-panel ef-community-section" aria-label="Community upload queue"><h3 className="ef-heading">{cloudEnabled?"Publish and sync":"Publish scenarios"}</h3><p className="ef-caption">{cloudEnabled?"Sign in and verify your account to prepare publications and private saves.":"Sign in and verify your account to prepare scenario publications."}</p></section>;
+ if(!ready)return <section className="ef-panel ef-community-section" aria-label="Community upload queue"><h3 className="ef-heading">{cloudEnabled?"Publish and sync":"Publish worlds"}</h3><p className="ef-caption">{cloudEnabled?"Sign in and verify your account to prepare publications and private saves.":"Sign in and verify your account to prepare world publications."}</p></section>;
  function prepare(e){
   e.preventDefault();if(!chosen||kind==="cloud"&&!cloudEnabled)return;
   const input=kind==="cloud"?{kind,localId:chosen.id}:{kind,localId:chosen.id,title:title.trim(),categories:[category],tags:tags.split(",").map(x=>x.trim()).filter(Boolean)};
   void run(()=>api.prepare(input));
  }
  return <section className="ef-panel ef-community-section" aria-label="Community upload queue">
-  <h3 className="ef-heading">{cloudEnabled?"Publish and sync":"Publish scenarios"}</h3>
-  <p className="ef-caption">Prepare a copy of your scenario before sharing it. Your original stays unchanged.</p>
+  <h3 className="ef-heading">{cloudEnabled?"Publish and sync":"Publish worlds"}</h3>
+  <p className="ef-caption">Prepare a copy of your world before sharing it. Your original stays unchanged.</p>
   <form className="ef-community-section" onSubmit={prepare}>
    {cloudEnabled&&<label>Operation <select disabled={busy} value={kind} onChange={e=>{setKind(e.target.value);setId("");setTitle("");}}><option value="workshop">Workshop publication</option><option value="cloud">Private cloud save</option></select></label>}
-   <label>{kind==="workshop"?"Local scenario":"Local campaign"} <select disabled={busy} required value={id} onChange={e=>{setId(e.target.value);setTitle(rows.find(x=>x.id===e.target.value)?.name??"");}}><option value="">Select an item</option>{rows.map(x=><option key={x.id} value={x.id} data-no-translate>{x.name}</option>)}</select></label>
+   <label>{kind==="workshop"?"Local world":"Local campaign"} <select disabled={busy} required value={id} onChange={e=>{setId(e.target.value);setTitle(rows.find(x=>x.id===e.target.value)?.name??"");}}><option value="">Select an item</option>{rows.map(x=><option key={x.id} value={x.id} data-no-translate>{x.name}</option>)}</select></label>
    {kind==="workshop"&&<>
     <label>Title <input disabled={busy} required maxLength={512} value={title} onChange={e=>setTitle(e.target.value)}/></label>
     <label>Category <select disabled={busy} value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
     <label>Tags (optional, comma-separated) <input disabled={busy} maxLength={330} value={tags} onChange={e=>setTags(e.target.value)} placeholder="historical, diplomacy"/></label>
     <p className="ef-caption">Only share content you have permission to distribute. Publication requires approval.</p>
    </>}
-   {kind==="cloud"&&<p className="ef-caption">Only settled campaigns with a verified scenario-version binding can be prepared. The reviewed cloud lineage determines the revision base.</p>}
+   {kind==="cloud"&&<p className="ef-caption">Only settled campaigns with a verified world version binding can be prepared. The reviewed cloud lineage determines the revision base.</p>}
    <button className="ef-button" data-variant="primary" type="submit" disabled={busy||!chosen}>{busy?"Working...":"Prepare"}</button>
   </form>
   <div className="ef-community-heading"><h4 className="ef-heading">Upload queue</h4><button type="button" className="ef-button" disabled={busy} onClick={()=>{setQueue(null);void run(()=>api.list(),false);}}>Refresh queue</button></div>

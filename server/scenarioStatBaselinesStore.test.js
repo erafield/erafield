@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {defaultCustomStatSheetDefinition,serializeStatSheet} from "./statIndexDefinitions.js";
+import {scenarioAfterWorkshopRenames} from "../src/Editor/playerCountryAfterSave.js";
+import {renamePolityInDocument} from "./polityRename.js";
 test("scenario opening readings survive desktop export/import, seed fresh games and never reseed clones",async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"oh-stat-baselines-"));process.env.OH_DATA_DIR=dir;
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -45,6 +47,21 @@ test("scenario opening readings survive desktop export/import, seed fresh games 
  assert.deepEqual(store.getScenarioDetails(imported).data.world.startingStatBaselines,before.data.world.startingStatBaselines);
  const bad=structuredClone(bundle);bad.data.world.startingStatBaselines.Latvia.customStats.nationalStability=101;
  assert.throws(()=>store.importScenarioBundle(bad),/bounds or precision/);
+
+ // A Workshop save overlays the document's registry and map owners after replaying the rename.
+ const originalData=store.getScenarioDetails(id).data;
+ const {world:renamed,game}=scenarioAfterWorkshopRenames(originalData.world,originalData.game,[{from:"Latvia",to:"Latvija"}]);
+ const doc=renamePolityInDocument({polities:originalData.world.polityOverrides},"Latvia","Latvija");
+ store.updateScenario(id,{world:{...renamed,polityOverrides:doc.polities,ownerCodes:["Latvija","Estonia"]},game});
+ const reopened=store.getScenarioDetails(id).data;
+ assert.equal(reopened.game.country,"Latvija");
+ assert.deepEqual(reopened.world.startingStatBaselines,{Latvija:world.startingStatBaselines.Latvia});
+ const opening=store.createGame({name:"Renamed opening",scenarioId:id}).game.id;
+ const readings=store.getGameDetails(opening).data.world.countryStats;
+ assert.equal(readings.Latvija.customStats.nationalStability,0);
+ assert.equal(readings.Latvija.population.total,1800000);
+ assert.equal(readings.Latvija.economy.gdp,42000000000);
+ assert.equal(readings.Latvia,undefined);
 
  {
  const id=store.createScenario({name:"Standard baseline QA"}).scenario.id;

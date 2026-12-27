@@ -3,10 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeScriptedEvents } from "../../../server/gameFeatures.js";
 import { impactRowProblems, nativeScriptedImpactRows } from "../../../server/scriptedImpacts.js";
-import { normalizeWorldState, normalizeEvents } from "../../runtime/gameState.js";
+import { applyEventImpactsToWorld, normalizeWorldState, normalizeEvents } from "../../runtime/gameState.js";
 import { planScriptedEvents, commitScriptedEventPlan } from "./scriptedEventResolution.js";
 import { ensureScriptedEventsWithImpacts, buildScriptedImpactsInstruction } from "./scriptedEventImpacts.js";
-import { prepareNativeScriptedOutcomes, bindNativeScriptedOutcomes, verifyNativeScriptedRecords, verifyNativeScriptedOutcomes, remapNativeScriptedOutcomes, verifyNativeScriptedCoverage } from "./scriptedNativeOutcomes.js";
+import { partitionPreparedNativeScriptedOutcomes, prepareNativeScriptedOutcomes, bindNativeScriptedOutcomes, verifyNativeScriptedRecords, verifyNativeScriptedOutcomes, remapNativeScriptedOutcomes, verifyNativeScriptedCoverage } from "./scriptedNativeOutcomes.js";
 import { settleWarLedger, applyWarUpdates } from "./nativeWarLedger.js";
 import { applyDiplomaticUpdates } from "./nativeDiplomaticDirector.js";
 import { giveSegmentEventIds, pinLedgersToEvents } from "./ledgerPins.js";
@@ -24,6 +24,59 @@ const declaration={type:"start_war",actor:"Germany",opponent:"Denmark",warTitle:
 const install={type:"install_puppet",polity:"Belgium",overlord:"France",kind:"protectorate",loyalty:"45",secrecy:"open"};
 const beat=(id,rows,extra={})=>normalizeScriptedEvents([{id,date,text:id+" happens.",impactRows:rows,...extra}])[0];
 const prepare=(beats,w=world)=>prepareNativeScriptedOutcomes(beats,w,{regionCatalog});
+const founder={type:"independence",name:"Free Republic",from:"Germany",regions:[{id:"ger",name:"Capital"}]};
+const civilWar={...declaration,actor:founder.name,opponent:"Germany"};
+
+test("a scripted founding can declare war in the same event, even when the model writes an unrelated event",()=>{
+ const beats=[beat("civil",[founder,civilWar])];
+ const {requirements,skippedBeats}=partitionPreparedNativeScriptedOutcomes(beats,world,{regionCatalog});
+ assert.deepEqual(skippedBeats,[]);
+ assert.equal(requirements.length,1);
+ const unrelated={id:"other",date,title:"Harvest",description:"The harvest is in."};
+ const candidate={
+   events:ensureScriptedEventsWithImpacts([unrelated],beats).events,
+   warUpdates:[{id:"duplicate",op:"start",actors:["Germany"],opponents:[founder.name],eventIds:["other"]}],
+   puppetUpdates:[],
+ };
+ giveSegmentEventIds(candidate.events);
+ const records=bindNativeScriptedOutcomes(candidate,beats,requirements,world);
+ settleWarLedger(candidate,{world});
+ verifyNativeScriptedRecords(records,candidate,world);
+ assert.equal(candidate.events.length,2);
+ assert.equal(candidate.warUpdates.length,1);
+ assert.notEqual(records[0].eventId,"other");
+ assert.deepEqual(candidate.warUpdates[0].eventIds,[records[0].eventId]);
+ const next=applyEventImpactsToWorld({world,events:candidate.events,colors:{}});
+ const result=applyWarUpdates({world:next.world,updates:candidate.warUpdates,events:candidate.events,stopDate:date,round:2});
+ verifyNativeScriptedOutcomes(records,result.world,normalizeEvents(candidate.events));
+ assert.equal(result.world.regionOwnershipOverrides.ger,founder.name);
+ assert.deepEqual(result.world.wars[0].sideA,[founder.name]);
+ assert.deepEqual(result.world.wars[0].sideB,["Germany"]);
+ assert.equal(world.regionOwnershipOverrides.ger,"Germany");
+ assert.equal(world.polityOverrides[founder.name],undefined);
+ const event=candidate.events.find(e=>e.id===records[0].eventId);
+ event.impacts.polityChanges=[];
+ assert.throws(()=>verifyNativeScriptedRecords(records,candidate,world),/exact authored declaration/);
+});
+
+test("only the chosen branch and the declaring event can supply the new identity",()=>{
+ const branch=beat("choice",[civilWar],{outcomes:[
+   {id:"yes",text:"Independence.",weight:1,impactRows:[founder]},
+   {id:"no",text:"No change.",weight:1,impactRows:[]},
+ ]});
+ assert.equal(prepare([{...branch,selectedOutcomeId:"yes"}]).length,1);
+ const deny=(beats,base=world)=>assert.throws(()=>prepare(beats,base),/Both sides must name different active polities/);
+ deny([{...branch,selectedOutcomeId:"no"}]);
+ deny([beat("earlier",[founder]),beat("later",[civilWar])]);
+ deny([beat("typo",[founder,{...civilWar,actor:"Free Repuublic"}])]);
+ assert.throws(()=>prepare([beat("same",[founder,{...civilWar,opponent:founder.name}])]),/invalid start_war fields: opponent/);
+ deny([beat("puppet",[founder,{...install,overlord:founder.name}])]);
+ deny([beat("inactive",[founder,civilWar])],{...world,polityOverrides:{...world.polityOverrides,
+   [founder.name]:{code:founder.name,name:founder.name,status:"dissolved"}}});
+ const collision=beat("conflict",[founder,civilWar]);
+ collision.impacts.polityChanges.push({operation:"dissolve",code:founder.name});
+ deny([collision]);
+});
 const pipeline=(beats,{base=world,events=[],warUpdates=[],puppetUpdates=[]}={})=>{
  const req=prepare(beats,base);
  const candidate={events,warUpdates,puppetUpdates};

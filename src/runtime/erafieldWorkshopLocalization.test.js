@@ -7,18 +7,18 @@ const read=p=>JSON.parse(fs.readFileSync(new URL("../../public/lang/"+p,import.m
 const keys=[
  "Browse Workshop",
  "My Workshop",
- "Saved scenarios",
- "Search scenarios",
- "Search scenarios...",
- "No matching scenarios",
- "No published scenarios yet",
+ "Saved worlds",
+ "Search worlds",
+ "Search worlds...",
+ "No matching worlds",
+ "No published worlds yet",
  "Try another search or category.",
  "Workshop discovery",
  "Creator studio",
- "View scenario",
- "Rate this scenario",
- "Install scenario",
- "Save scenario",
+ "View world",
+ "Rate this world",
+ "Install world",
+ "Save world",
  "Version history",
  "Account",
  "Username",
@@ -31,8 +31,8 @@ const keys=[
  "Security details",
  "Reconnecting...",
  "Username updated.",
- "Browse scenarios. No account needed.",
- "Online scenarios aren't available.",
+ "Browse worlds. No account needed.",
+ "Online worlds aren't available.",
  "Publishing isn't available yet",
  "Online downloads aren't available yet.",
  "Signing in...",
@@ -41,7 +41,7 @@ const keys=[
  "Please sign in again.",
  "Account details",
  "Check account",
- "Your local scenarios remain available."
+ "Your local worlds remain available."
 ];
 test("core Workshop and account controls have nonempty entries in all shipped language packs",()=>{
  const catalog=new Set(read("catalog-en.json"));for(const key of keys)assert.ok(catalog.has(key),key);

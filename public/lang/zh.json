@@ -25550,5 +25550,19 @@
   "✓ City placement active": "✓ 城市安置活动",
   "✓ Feature placement active": "✓ 特点放置活动",
   "✓ Placement active — click the map to add a unit; click here to stop": "✓ 位置活动 — 点击地图添加单元;点击此处停止",
-  "＋ Pin a tool": "＋ 固定工具"
+  "＋ Pin a tool": "＋ 固定工具",
+  "Saved worlds": "已保存的世界",
+  "No matching worlds": "没有匹配的世界",
+  "No published worlds yet": "尚未发布任何世界",
+  "View world": "查看世界",
+  "Rate this world": "评价此世界",
+  "Install world": "安装世界",
+  "Save world": "保存世界",
+  "Browse worlds. No account needed.": "浏览世界，无需账号。",
+  "Online worlds aren't available.": "在线世界暂不可用。",
+  "Your local worlds remain available.": "本地世界仍可使用。",
+  "Vox appearance": "Vox 外观",
+  "Browse community worlds": "浏览社区世界",
+  "Start from a world": "从一个世界开始",
+  "Search worlds...": "搜索世界..."
 }

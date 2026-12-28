@@ -11,7 +11,7 @@ import {packStableWebsite,stageWebsiteDeployment,checkWebsiteDeployment} from ".
 import {parseGameVersion,versionOrder} from "../src/runtime/erafieldVersion.js";
 
 const ROOT=fileURLToPath(new URL("../",import.meta.url));
-import {approvedName,repositoryId} from "./erafield-private-repository.mjs";
+import {clientRepository,repositoryId} from "./erafield-private-repository.mjs";
 const manifest="release-manifest.json", signature="release-manifest.sig";
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
 const need=(ok,msg)=>{if(!ok)throw Error(msg);};
@@ -84,14 +84,13 @@ export async function packStableAssets({site,installer,manifestOptions,landingBy
 export function assertDispatch(env,expected){
   stable(expected);
   const repo=env.GITHUB_REPOSITORY;
-  need(approvedName(repo)&&env.GITHUB_REPOSITORY_ID===String(repositoryId)&&env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GITHUB_REF==="refs/heads/main"&&
+  need(repo===clientRepository&&env.GITHUB_REPOSITORY_ID===String(repositoryId)&&env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GITHUB_REF==="refs/heads/main"&&
     env.GITHUB_SHA===expected.sourceCommit&&env.GITHUB_WORKFLOW_REF===repo+"/.github/workflows/erafield-stable-release.yml@refs/heads/main",
     "Expected reviewed main dispatch");
   need(/^[1-9]\d*$/.test(env.DRAFT_ID)&&safeId(Number(env.DRAFT_ID))&&digest(env.MANIFEST_SHA256),"Specify the approved draft ID and manifest SHA-256");
 }
 
-function inventory(release,id,expected,draft){
-  const tag=tagFor(expected);
+function inventory(release,id,expected,draft,tag=tagFor(expected)){
   need(release.id===id&&release.draft===draft&&release.prerelease===false&&release.tag_name===tag&&
     release.target_commitish===expected.sourceCommit,"Incorrect stable draft or target");
   const assets=release.assets;
@@ -99,7 +98,7 @@ function inventory(release,id,expected,draft){
   const names=new Set(),ids=new Set();
   for(const a of assets){
     need(safeId(a.id)&&!ids.has(a.id)&&typeof a.name==="string"&&!names.has(a.name)&&
-      (a.name===manifest||a.name===signature||installerNames(expected).includes(a.name)||zip.test(a.name))&&
+      (a.name===manifest||a.name===signature||a.name==="stable-review.json"||installerNames(expected).includes(a.name)||zip.test(a.name))&&
       a.state==="uploaded"&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<2**31&&
       typeof a.digest==="string"&&/^sha256:[0-9a-f]{64}$/.test(a.digest),"Unexpected or incomplete release asset");
     names.add(a.name);ids.add(a.id);
@@ -112,8 +111,8 @@ function inventory(release,id,expected,draft){
 function stateKey(release,rows){
   return JSON.stringify([release.name,release.body,release.updated_at,rows]);
 }
-function verifyHead(state,expected){
-  need(state.id===repositoryId&&state.private===true&&state.archived===false&&state.main===expected.sourceCommit,"Repository identity, privacy or main changed");
+export function verifyHead(state,expected,expectedPrivate=true){
+  need(state.id===repositoryId&&typeof expectedPrivate==="boolean"&&state.private===expectedPrivate&&state.archived===false&&state.main===expected.sourceCommit,"Repository identity, privacy or main changed");
   need(state.tag===null,"Stable tag already exists");
   for(const item of state.releases){
     if(item.draft||item.prerelease)continue;
@@ -124,14 +123,14 @@ function verifyHead(state,expected){
 
 // A readback of the uploaded draft, including every ZIP member, precedes the
 // only publication operation. No release script from the draft is executed.
-export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,landingBytes,work,api,publish=false}){
+export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,landingBytes,work,api,publish=false,expectedPrivate=true,stagingTag=tagFor(expected),requireReview=false}){
   stable(expected);
   need(safeId(id)&&digest(pin)&&typeof publish==="boolean","Invalid reviewed draft");
   need(path.isAbsolute(work)&&!fs.existsSync(work),"Fresh staging directory required");
   directory(path.dirname(work));
   const tag=tagFor(expected);
-  verifyHead(await api.state(tag),expected);
-  const draft=await api.release(id),rows=inventory(draft,id,expected,true);
+  verifyHead(await api.state(tag),expected,expectedPrivate);
+  const draft=await api.release(id),rows=inventory(draft,id,expected,true,stagingTag);
   const row=name=>rows.find(r=>r.path===name);
   need(row(manifest).sha256===pin,"Unreviewed release manifest");
   const archives=path.join(work,"archives");
@@ -146,6 +145,11 @@ export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,l
     manifestBytes:small(await download(row(manifest)),8*1024*1024),
     signature:small(await download(row(signature)),64)};
   const m=verifySignedReleaseManifest(opts);
+  if(requireReview||row("stable-review.json")){
+    const evidence=row("stable-review.json");
+    need(evidence&&evidence.bytes<=1024*1024&&evidence.sha256===m.evidence.webAcceptanceSha256,"Missing signed native review");
+    await download(evidence);
+  }
   if(m.evidence.windowsPublisher==="unsigned"){
     need(draft.body?.includes(windows100Warning)&&landingBytes.includes(windows100Warning),"Missing unsigned Windows publisher warning");
   }
@@ -168,20 +172,20 @@ export async function reviewDraft({expected,id,pin,publicKey,expectedKeySha256,l
   await checkWebsiteDeployment(output,"stable-release");
   requireGame(path.join(output,"site"),m.web.files);
   const again=await api.release(id);
-  need(stateKey(draft,rows)===stateKey(again,inventory(again,id,expected,true)),"Draft changed during review");
-  verifyHead(await api.state(tag),expected);
+  need(stateKey(draft,rows)===stateKey(again,inventory(again,id,expected,true,stagingTag)),"Draft changed during review");
+  verifyHead(await api.state(tag),expected,expectedPrivate);
   if(publish){
     await api.publish(id,expected);
     const live=await api.release(id);
     need(JSON.stringify(rows)===JSON.stringify(inventory(live,id,expected,false)),"Published asset readback differs");
     const after=await api.state(tag);
-    need(after.id===repositoryId&&after.private===true&&after.archived===false&&
+    need(after.id===repositoryId&&after.private===expectedPrivate&&after.archived===false&&
       after.main===expected.sourceCommit&&after.tag===expected.sourceCommit,"Published tag target mismatch or repository changed");
   }
   return {published:publish,version:expected.gameVersion,commit:expected.sourceCommit,tag,manifestSha256:pin};
 }
 
-function github(repo){
+export function github(repo,expectedPrivate=true){
   const gh=(args,opts={})=>execFileSync("gh",["api","--hostname","github.com",...args],
     {maxBuffer:32*1024*1024,windowsHide:true,...opts});
   const binaryFlags=gh(["--help"]).toString("utf8").includes("--allow-escape-sequences")?["--allow-escape-sequences"]:[];
@@ -192,9 +196,20 @@ function github(repo){
       const refs=get("/git/matching-refs/tags/"+tag);
       const ref=refs.find(r=>r.ref==="refs/tags/"+tag);
       const {id,archived,private:isPrivate,full_name}=get("");
-      need(full_name===repo && id===repositoryId && isPrivate===true && archived===false,"Private repository changed");
+      need(full_name===repo && id===repositoryId && repo===clientRepository && isPrivate===expectedPrivate && archived===false,"Repository changed");
       return {id,archived,private:isPrivate,main:get("/git/ref/heads/main").object.sha,
         tag:ref?ref.object.sha:null,releases:get("/releases?per_page=100","--paginate","--slurp").flat()};
+    },
+    create(tag,expected,body){
+      return get("/releases","--method","POST","-f","tag_name="+tag,"-f","target_commitish="+expected.sourceCommit,
+        "-F","draft=true","-F","prerelease=false","-f","name=erafield "+expected.gameVersion,"-f","body="+body);
+    },
+    upload(id,file){
+      need(safeId(id),"Invalid upload destination");
+      // Use the immutable ID, even when an older draft has the same version.
+      const res=JSON.parse(gh(["https://uploads.github.com/"+base+"/releases/"+id+"/assets?name="+encodeURIComponent(path.basename(file)),
+        "--method","POST","-H","Content-Type: application/octet-stream","--input",file]));
+      need(res.name===path.basename(file)&&res.state==="uploaded","Asset upload failed");
     },
     release:id=>get("/releases/"+id),
     download(id,file){
@@ -203,8 +218,14 @@ function github(repo){
       try{gh([...binaryFlags,base+"/releases/assets/"+id,"-H","Accept: application/octet-stream"],{stdio:["ignore",fd,"pipe"]});}
       finally{fs.closeSync(fd);}
     },
+    preserveDraft(id){
+      need(id===500172907,"Unexpected previous draft");
+      const tag="superseded-draft-"+id;
+      const saved=get("/releases/"+id,"--method","PATCH","-F","draft=true","-f","tag_name="+tag);
+      need(saved.draft&&saved.tag_name===tag&&saved.id===id,"Failed to retain old draft");
+    },
     publish(id,expected){
-      gh([base+"/releases/"+id,"--method","PATCH","-F","draft=false","-F","prerelease=false",
+      gh([base+"/releases/"+id,"--method","PATCH","-F","draft=false","-F","prerelease=false","-f","make_latest=true",
         "-f","target_commitish="+expected.sourceCommit,"-f","tag_name="+tagFor(expected)]);
     }
   };

@@ -1,5 +1,5 @@
 #!/bin/bash
-# First stable installation. Keep the existing app and both channel profiles intact.
+# Install stable or upgrade its approved predecessor. Keep both channel profiles intact.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 unset CDPATH
@@ -36,7 +36,23 @@ private_dir() {
 }
 regular_file() { [[ -f "$1" && ! -L "$1" && "$(link_count "$1")" == 1 ]]; }
 target="$base/$leaf"
-[[ ! -e "$target" && ! -L "$target" ]] || fail 'A stable installation already exists. This setup is for a first install.'
+previous='__PREVIOUS__'
+verify_previous() {
+  local installed="$1" archive="$1/__ASAR__"
+  [[ -n "$previous" ]] || fail 'A stable installation already exists. This setup is for a first install.'
+  owned_dir "$installed"
+  owned_dir "$(dirname "$archive")"
+  regular_file "$installed/$app" && [[ -O "$installed/$app" && -x "$installed/$app" ]] || fail 'Invalid installed program.'
+  regular_file "$archive" && [[ -O "$archive" && "$(hash_file "$archive")" == "$previous" ]] ||
+    fail 'The installed app does not match the previous stable release.'
+  if [[ "$machine" == Darwin-* ]]; then codesign --verify --deep --strict "$installed"; fi
+}
+upgrade=0
+if [[ -e "$target" || -L "$target" ]]; then
+  owned_dir "$base"
+  verify_previous "$target"
+  upgrade=1
+fi
 cache="$data/erafield-geography-cache"
 geo="$cache/__GEO__"
 parts=$(cd "$(dirname "$0")" && pwd -P)
@@ -130,8 +146,24 @@ if [[ "$machine" == Darwin-* ]]; then codesign --verify --deep --strict "$stage/
 private_dir "$data/erafield-connected-stable-data"
 rm "$stage/payload.tar.gz"
 mv "$stage/image" "$stage/$leaf"
+if (( upgrade )); then
+  # Stage fully before touching the old app. Never overwrite another install or
+  # remove the backup, including when a second process wins the final rename.
+  backup=$(mktemp -d "$base/.erafield-backup-XXXXXXXX")
+  restore_previous() {
+    if [[ -d "$backup/$leaf" && ! -L "$backup/$leaf" && ! -e "$target" && ! -L "$target" ]]; then
+      mv -n "$backup/$leaf" "$base/" || printf 'Recover the previous app from %s\n' "$backup" >&2
+    fi
+  }
+  verify_previous "$target"
+  trap restore_previous EXIT
+  mv -n "$target" "$backup/"
+  verify_previous "$backup/$leaf"
+  printf 'Previous erafield installation retained at %s\n' "$backup/$leaf"
+fi
 mv -n "$stage/$leaf" "$base/"
 [[ ! -e "$stage/$leaf" ]] || fail "A stable installation already exists. Inspect $stage."
+trap - EXIT
 rmdir "$stage"
 printf 'Installed erafield __VERSION__ at %s\n' "$target"
 exit 0

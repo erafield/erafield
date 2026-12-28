@@ -15,12 +15,16 @@ const pack={tag:"v1.0.0",target:sha,manifestSha256:pin,published:false};
 const approval=packReceipt(pack,"123");
 const read=name=>yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-"+name+".yml",import.meta.url),"utf8"));
 
-test("release workflows restrict both private names to the original repository ID and branch",()=>{
+test("release workflows require the original ID and branch, stable and website use one repository",()=>{
   for(const [name,branch] of [["stable-release","main"],["beta-release","beta"],["weekly-beta","main"],
       ["deploy-website","main"],["private-release","main"]]){
     const jobs=Object.values(read(name).jobs);
     for(const job of name==="deploy-website"?jobs:[jobs[0]]){
-      assert.ok(job.if.startsWith("(github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true &&"));
+      if(name==="deploy-website"||name==="stable-release"){
+        assert.ok(job.if.startsWith("github.repository == 'erafield/erafield' && "));
+        assert.doesNotMatch(job.if,/erafield-internal|repository\.private/);
+        for(const v of ["private","public"])assert.ok(job.if.includes("github.event.repository.visibility == '"+v+"'"));
+      }else assert.ok(job.if.startsWith("(github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true &&"));
       assert.ok(job.if.includes("github.repository_id == '1481630439'"));
       assert.ok(job.if.includes("github.ref == 'refs/heads/"+branch+"'"));
     }
@@ -58,16 +62,17 @@ test("dispatch CLI produces only validated GitHub outputs",t=>{
 test("stable has beta's default-off Publish switch and always pairs desktop with Pages",()=>{
   const stable=read("stable-release"),site=read("deploy-website");
   const inputs=stable.on.workflow_dispatch.inputs;
-  assert.deepEqual(Object.keys(inputs),["approval","publish"]);
+  assert.deepEqual(Object.keys(inputs),["publish"]);
   assert.equal(inputs.publish.default,false);
   assert.equal(inputs.publish.type,"boolean");
   const {validate,site_preflight,release,website}=stable.jobs;
   assert.match(validate.if,/github\.repository_id == '1481630439'/);
   assert.equal(site_preflight.needs,"validate");
-  assert.deepEqual(release.needs,["validate","site_preflight"]);
-  assert.match(release.if,/!inputs\.publish && needs\.validate\.outputs\.mode == 'check-draft'/);
-  assert.match(release.if,/inputs\.publish && needs\.validate\.outputs\.mode == 'publish' && needs\.site_preflight\.result == 'success'/);
-  assert.match(release.steps.find(s=>s.id==="review").run,/SITE_KEY.*==.*ERAFIELD_RELEASE_KEY_SHA256/);
+  assert.deepEqual(release.needs,["pack","site_preflight"]);
+  assert.match(release.if,/inputs\.publish && needs\.site_preflight\.result == 'success' && needs\.pack\.result == 'success'/);
+  assert.match(release.steps.find(s=>s.id==="review").env.SITE_KEY,/needs\.site_preflight.outputs.fingerprint/);
+  assert.deepEqual(Object.keys(website.secrets).sort(),["CLOUDFLARE_ACCOUNT_ID","CLOUDFLARE_API_TOKEN"]);
+  for(const name of Object.keys(website.secrets))assert.equal(site.on.workflow_call.secrets[name].required,true);
   assert.equal(website.needs,"release");
   assert.equal(website.if,"inputs.publish && needs.release.result == 'success' && github.ref == 'refs/heads/main'");
   assert.equal(website.with.mode,"stable-release");

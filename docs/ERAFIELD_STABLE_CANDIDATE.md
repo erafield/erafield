@@ -1,6 +1,6 @@
 # First stable release
 
-The proposed version is 1.0.0. The stable release workflow couples Windows x64, macOS Apple Silicon, Linux x64 and the browser to the same reviewed main commit. The beta on its own branch remains a separate distribution for Windows, macOS and Linux. Keep the two channels' profiles, manifests, signing policies and version histories independent.
+The first stable version is 1.0.0. Use **Actions > erafield Stable Release** from the original repository's main branch. The stable release workflow couples Windows x64, macOS Apple Silicon, Linux x64 and the browser to the same reviewed main commit. The beta on its own branch remains a separate distribution for Windows, macOS and Linux. Keep the two channels' profiles, manifests, signing policies and version histories independent.
 
 ## Review the main candidate
 
@@ -11,7 +11,7 @@ The proposed version is 1.0.0. The stable release workflow couples Windows x64, 
 
 ## Verify desktop delivery
 
-For the first stable 1.0.0 installer only, the owner permits a Windows build without Authenticode. Use the explicit `manifest-unsigned-1.0.0` mode with an exact copy of the compiler output. Keep the signed build plan and signed release manifest. Check that Windows reports NotSigned. The independent review must set `windowsPublisher` to `unsigned`, leave `signerCertificateSha256` null and include the exact warning below as `unsignedWarning`. Display it on the download page and in the release notes.
+For the first stable 1.0.0 installer only, the owner permits a Windows build without Authenticode. The workflow selects the unsigned exception only for this initial version and checks the exact compiler output. Keep the signed build plan and signed release manifest. Check that Windows reports NotSigned. The independent review must set `windowsPublisher` to `unsigned`, leave `signerCertificateSha256` null and include the exact warning below as `unsignedWarning`. Display it on the download page and in the release notes.
 
 > The Windows 1.0.0 installer is unsigned. Windows may show an unknown publisher or a SmartScreen warning.
 
@@ -22,19 +22,15 @@ For each stable setup, use the matching geography cache or put all nine map part
 1. Compare the part sizes and digests against the approved map inputs. Keep the part links and release assets available for fresh installs and repairs. When geography changes, recheck all links and the manifest before release.
 2. In a disposable, empty Windows profile, test missing parts and a same-size modified part. Neither failure should install the game. Restore the verified files, install, launch, start a campaign, save, exit and reopen. Check reuse of the verified cache with no parts beside setup.
 3. Keep a separate beta profile. Check that the stable application never adopts beta credentials or campaigns. Run each application separately because the current desktop listener uses a fixed local port. Confirm uninstall preserves saves and shared geography.
-4. On Windows, macOS and Linux, check each advertised beta installer against the signed beta index. Check anonymous download, install, upgrade, repair and launch on its target platform. Test each stable setup separately on a fresh native profile. Confirm the campaign reopens and the beta profile is unchanged. The first macOS and Linux installers refuse existing stable installations. The beta updater and the staging-only account panel do not supply a stable updater or production desktop linking.
+4. On Windows, macOS and Linux, check each advertised beta installer against the signed beta index. Check anonymous download, install, upgrade, repair and launch on its target platform. Test each stable setup separately on a fresh native profile. Confirm the campaign reopens and the beta profile is unchanged. First installs refuse unexpected existing applications. Upgrades check the predecessor and the saved campaign. The beta updater and the staging-only account panel do not supply a stable updater or production desktop linking.
 
-## Prepare the public mirror
-
-Keep the authenticated build and signing workflows in the private repository. Use https://github.com/erafield/erafield for distribution. Prepare a history-free source snapshot from the exact selected tree, preserving license files, source, executable modes and build instructions. Name the source tag source- followed by the full reviewed build commit. Compare the tree IDs. Keep Actions disabled on the distribution repository and keep all signing material and private builder assets out. Mirror only reviewed release files with the original digests. Check the stable and beta release links, all nine parts and the revision-specific source link anonymously before enabling play.
 
 ## Rehearse the public transition
 
-Keep the game closed until the release owner approves opening it. Review these dependencies together.
+Use the original `erafield/erafield` repository for code, builds, release tags, source links and downloads. The stable workflow accepts either visibility on the original repository ID. The beta channel has separate signing and visibility rules.
 
-- **Repository contents.** Review history, all branches, tags, release assets, workflow artifacts and logs. Move internal build inputs and predecessor records to protected storage before changing visibility. Preserve immutable hashes, approved download paths and repair support. Rehearse readback of the new inputs and a full next-release build before retiring any old location.
-- **Release controls.** Current dispatch jobs, release scripts and beta signer check private repository identity. Plan the transition with the signer and protected environments. Preserve exact repository ID, workflow, ref, reviewed SHA, channel, authorization and signing checks. Never expose signing credentials to untrusted pull requests.
-- **Browser artifacts.** A stable GitHub release includes site archives. A website password only controls requests to that site. Coordinate any public archive distribution with approval to release the game. Verify anonymous access to the matching source tree and all advertised downloads.
-- **Accounts.** Follow the [browser release checklist](ERAFIELD_BROWSER_RELEASE.md). Verify production identity settings, privacy information, access controls, both account providers, restore and rollback on the approved target. Opening play needs a reviewed access and probe change.
-
-Keep the previous site and service pair together for rollback. Preserve signed published assets and matching source. If a release has already been published, repair delivery separately without replacing its bytes.
+1. Before opening the repository, review its history, branch contents, Actions logs and artifacts, release files, dependency notices and redistribution rights for the held build inputs. Preserve the pinned foundation and all nine map parts. A Pages password cannot protect public GitHub downloads.
+2. Keep the two GitHub release environments restricted to main. Check the stable signing operator, verification key and the [browser access settings](ERAFIELD_BROWSER_RELEASE.md). Keep beta keys separate.
+3. On the intended main revision, rehearse with **Publish** clear. Review all three native results and the offline browser check. A rehearsal creates time-limited Actions artifacts and no release. Confirm graphics, account providers and actual operating system warnings separately.
+4. After launch approval, verify from a signed-out browser that the original repository and the matching commit are readable. Set the intended Pages access policy, then run with **Publish** selected. Check the three downloads, all map links and the deployed game's source link. Verify live sign-in, save, restore and sign-out.
+5. Keep the previous site and service pair together for recovery. Follow [release delivery](ERAFIELD_RELEASE_DELIVERY.md) to retry a failed website deployment without replacing the release.

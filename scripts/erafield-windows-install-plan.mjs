@@ -133,7 +133,7 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
   lines.push('  SetOutPath "'+stage+(dir==="."?"":"\\"+dir)+'"','  File '+Q(path.join(image,r.path)),'  IfErrors failed');
  }
  lines.push('  WriteUninstaller "'+stage+'\\uninstall.exe"','  IfErrors failed','  SetOutPath "$PLUGINSDIR"','  SetDetailsPrint textonly',...notifyAtlas('apply'),
-  ...(beta&&p.predecessor?['  ReadRegStr $R9 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion"']:[]),
+  ...(p.predecessor?['  ReadRegStr $R9 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion"']:[]),
   ...verify('apply','failed'),...notifyAtlas('register'),'  ClearErrors','  SetOverwrite on','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayName" "'+c.displayName+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion" "'+c.version+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "InstallLocation" "$INSTDIR"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "UninstallString" \'"$INSTDIR\\uninstall.exe"\'','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayIcon" "$INSTDIR\\erafield.exe"','  IfErrors registrationFailed',
   ...(beta?['  IfFileExists "$SMPROGRAMS\\'+c.displayName+'.lnk" +3 0','  CreateShortCut "$SMPROGRAMS\\'+c.displayName+'.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0','  IfErrors registrationFailed']:[
    '  IfFileExists "$SMPROGRAMS\\erafield.lnk" shortcutDone 0',
@@ -153,7 +153,7 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
   'refused:',...notifyAtlas('refused',true),'stopRefused:','  SetErrorLevel 2',
   '  Abort "Setup could not complete its checks. No game files were replaced."',
   'registrationFailed:',
-  ...(beta&&p.predecessor?['  StrCmp $R9 "" noRollback',
+  ...(p.predecessor?['  StrCmp $R9 "" noRollback',
   '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" rollback "$INSTDIR" "$R9"\' $0',
   'noRollback:']:[]),...notifyAtlas('registration',true),'  SetDetailsPrint textonly','  SetErrorLevel 3','  Abort "Setup could not verify registration. Check the installation."','failed:',...notifyAtlas('failed',true),'  SetDetailsPrint textonly','  SetErrorLevel 2','  Abort "Installation stopped. Check the game files and try again."','done:',...notifyAtlas('done',true),
   ...(beta?['  ${GetParameters} $0','  StrCmp $0 "/ERAFIELDUPDATE" 0 skipRestart',

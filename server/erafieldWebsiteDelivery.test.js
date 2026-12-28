@@ -230,12 +230,32 @@ test("stable dispatch binds the repository, exact reviewed main, draft and relea
  assertDispatch(env,expected);
  const renamed={...env,GITHUB_REPOSITORY:"erafield/erafield-internal",
    GITHUB_WORKFLOW_REF:env.GITHUB_WORKFLOW_REF.replace("erafield/erafield/","erafield/erafield-internal/")};
- assertDispatch(renamed,expected);
+ assert.throws(()=>assertDispatch(renamed,expected));
  assert.throws(()=>assertDispatch({...renamed,GITHUB_REPOSITORY_ID:"1"},expected));
  assert.throws(()=>assertDispatch({...env,GITHUB_WORKFLOW_REF:renamed.GITHUB_WORKFLOW_REF},expected));
  assert.throws(()=>assertDispatch({...renamed,GITHUB_WORKFLOW_REF:env.GITHUB_WORKFLOW_REF},expected));
  for(const key of Object.keys(env))assert.throws(()=>assertDispatch({...env,[key]:"wrong"},expected));
  assert.throws(()=>assertDispatch(env,{...expected,channel:"beta"}));
+});
+
+test("public main verifies the staged assets before changing a staging tag to the stable tag",async t=>{
+ const {args,draft,state,api,writes}=await draftFixture(t);
+ state.private=false;
+ const tag=draft.tag_name;
+ const stagingTag="stable-staging-456";
+ draft.tag_name=stagingTag;
+ const publish=api.publish;
+ api.publish=async(id,e)=>{draft.tag_name=tag;await publish(id,e);};
+ const result=await reviewDraft({...args,expectedPrivate:false,stagingTag,publish:true});
+ assert.equal(result.published,true);
+ assert.deepEqual(writes,[draft.id]);
+ assert.equal(state.tag,old);
+});
+
+test("hosted releases cannot bypass signed upgrade evidence",async t=>{
+ const {args,writes}=await draftFixture(t);
+ await assert.rejects(reviewDraft({...args,requireReview:true,publish:true}),/Missing signed native review/);
+ assert.deepEqual(writes,[]);
 });
 
 test("stable pack, private draft download, signed site restoration and explicit publication readback",async t=>{

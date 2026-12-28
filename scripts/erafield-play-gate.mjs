@@ -155,10 +155,15 @@ export function createPlayGate(send) {
     if(!landing){
       // Never solicit credentials on preview aliases or an untrusted host.
       if(url.origin!=="https://erafield.net")return denied(404);
-      const password=env.ERAFIELD_PLAY_PASSWORD;
-      if(typeof password!=="string"||!/^[A-Za-z0-9_-]{32}$/.test(password))return denied(503);
-      if(!await matches(request.headers.get("Authorization"),password))
-        return denied(401,{"WWW-Authenticate":'Basic realm="erafield private play", charset="UTF-8"'});
+      const {ERAFIELD_PLAY_ACCESS:access="protected"}=env;
+      if(access==="protected"){
+        const password=env.ERAFIELD_PLAY_PASSWORD;
+        if(typeof password!=="string"||!/^[A-Za-z0-9_-]{32}$/.test(password))return denied(503);
+        if(!await matches(request.headers.get("Authorization"),password))
+          return denied(401,{"WWW-Authenticate":'Basic realm="erafield private play", charset="UTF-8"'});
+      }else if(access!=="public"||env.ERAFIELD_PLAY_PROVIDERS!=="restricted")return denied(503);
+      // Public access removes only the outer challenge. Account sessions,
+      // provider credentials, route allowlists and CSP are unchanged.
       if(serviceRoute) return browserService(request,url,env,send);
       if(providerRoute) return ["restricted","direct"].includes(env.ERAFIELD_PLAY_PROVIDERS) ? playCommandCode(request,send) : denied(404);
       if(url.pathname==="/play")return denied(308,{Location:"/play/"+url.search});

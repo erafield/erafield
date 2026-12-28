@@ -29,6 +29,14 @@ on:
         required: false
         type: string
   workflow_call:
+    secrets:
+      # Supplied by erafield-website-production in protected mode.
+      ERAFIELD_PLAY_PASSWORD:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
     inputs:
       reviewed_commit:
         required: true
@@ -55,7 +63,7 @@ concurrency:
 
 jobs:
   test:
-    if: (github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && inputs.reviewed_commit == github.sha
+    if: github.repository == 'erafield/erafield' && (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'public') && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && inputs.reviewed_commit == github.sha
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,7 +86,7 @@ jobs:
 
   deploy:
     needs: test
-    if: (github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439'
+    if: github.repository == 'erafield/erafield' && (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'public') && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439'
     runs-on: ubuntu-latest
     environment: erafield-website-production
     timeout-minutes: 45
@@ -88,7 +96,9 @@ jobs:
       MODE: ${{ inputs.mode }}
       RELEASE_COMMIT: ${{ inputs.release_commit }}
       RELEASE_VERSION: ${{ inputs.release_version }}
-      ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_RELEASE_KEY_SHA256 }}
+      ERAFIELD_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+      ERAFIELD_PLAY_ACCESS: ${{ vars.ERAFIELD_PLAY_ACCESS || 'protected' }}
+      ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_STABLE_KEY_SHA256 }}
     steps:
       - name: Require exact reviewed main revision
         shell: bash
@@ -122,10 +132,10 @@ jobs:
         shell: bash
         env:
           ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
-          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_RELEASE_PUBLIC_KEY }}
+          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_STABLE_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-          [[ "$ERAFIELD_PLAY_PASSWORD" =~ ^[A-Za-z0-9_-]{32}$ ]]
+          [[ "$ERAFIELD_PLAY_ACCESS" == public || "$ERAFIELD_PLAY_PASSWORD" =~ ^[A-Za-z0-9_-]{32}$ ]]
           test -n "$ERAFIELD_RELEASE_PUBLIC_KEY"
           mkdir "$WEB_WORK"
           printf '%s\n' "$ERAFIELD_RELEASE_PUBLIC_KEY" > "$WEB_WORK/release-public.pem"

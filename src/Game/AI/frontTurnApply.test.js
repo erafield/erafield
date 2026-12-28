@@ -589,3 +589,19 @@ test("the map's regions are handed to the engine as it takes them, and the world
   assert.deepEqual(without.groupAreas, {});
   assert.equal(without.isGroup("The Free Company"), false);
 });
+
+test("a lifted blockade charges only its actual days, with the same daily treasury rounding", async () => {
+  const { turnBlockades, withBlockadeEconomy } = await import("./frontApply.js");
+  const opening = { country: "A", days: 12, pressure: 0.9, covered: 1, by: ["B"] };
+  const world = { blockades: [opening], countryStats: { A: { economy: { gdp: 1000000, budgetBalance: 2, gdpPerCapita: 12345 } } } };
+  const patch = (next, key, delta) => { next.countryStats[key] = { economy: { ...next.countryStats[key].economy, ...delta.economy } }; };
+  const blockadeDays = [[{ ...opening, pressure: 0.7 }], [opening], []];
+  const fronts = { sea: { days: 3, blockadeDays, blockades: [], standing: [] } };
+  const daily = blockadeDays.reduce((state, blockades) => withBlockadeEconomy(state, { sea: { days: 1, blockades } }, patch), world);
+  const end = withBlockadeEconomy(world, fronts, patch);
+  assert.deepEqual(end, daily);
+  assert.deepEqual(turnBlockades(world, fronts), []);
+  assert.equal(world.countryStats.A.economy.gdp, 1000000);
+  assert.ok(end.countryStats.A.economy.gdp < 1000000);
+  assert.equal(end.countryStats.A.economy.budgetBalance, 1.98);
+});

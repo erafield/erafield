@@ -255,7 +255,8 @@ test("the world keeps the turn's battles and when each navy was made or lost, an
   assert.ok(PUBLIC_WORLD_KEYS.includes("seaBattles"));
   const gameplay = read("gameplay.js");
   assert.ok(gameplay.includes("...(turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnFronts.sea?.battles, nextGame.round) } : null),"));
-  assert.ok(gameplay.includes("...(turnFronts?.sea ? { naviesRaised: turnFronts.sea.raised } : null),"));
+  assert.ok(gameplay.includes("...(turnFronts?.sea ? { naviesRaised: turnFronts.sea.raised,"));
+  assert.ok(gameplay.includes("...(turnFronts.sea.refits ? { navalRefits: turnFronts.sea.refits } : {})"));
   const apply = read("frontApply.js");
   assert.ok(apply.includes("sea: run.sea ?? null,"), "the forecast carries the sea to the prompt");
   assert.ok(apply.includes("unitCaps: { perCountry: MAX_UNITS_PER_POLITY, world: MAX_UNITS_GLOBAL },"));
@@ -329,9 +330,18 @@ test("a blockade is taken off the economy of the country it is laid on, by how h
 });
 
 test("the land war of a period is told who is short, by the blockades standing as it begins", async () => {
-  const source = read("frontTurn.js");
-  assert.ok(source.includes("const short = new Map(naval === false ? [] : normalizeBlockades(world?.blockades).map((record) => [fold(record.country), shortageOfBlockade(record)]).filter(([, lacks]) => lacks > 0));"));
-  assert.ok(source.includes("...(short.size > 0 ? { shortageOf: (name) => short.get(fold(name)) ?? 0 } : {}),"));
+  // Check the values actually received by the engine before and after a lift.
+  const pressure = [];
+  const coast = sheet();
+  const prior = [{ country: "Teutonia", by: ["Albion"], pressure: 0.8, covered: 1, days: BLOCKADE_BITES_DAYS / 2, since: "1914-06-01" }];
+  await turn(coast, worldOn(coast, { units: [{ ...blockading()[0], posture: "holding" }], naviesRaised: NO_NAVY, blockades: prior }), {
+    climateSeed: "lift", createFrontRun: (input) => {
+      pressure.push([input.shortageOf("Teutonia", 0), input.shortageOf("teutonia", 1)]);
+      return createFrontRun(input);
+    },
+  });
+  assert.ok(pressure.length);
+  for (const days of pressure) assert.deepEqual(days, [0.4, 0]);
   // The engine is handed it: a stand-in for the engine reads what the turn gave it.
   const map = sheet();
   // (Every run the turn makes of the engine is handed the same.)
@@ -357,6 +367,9 @@ test("the skip is told of the blockades: who is cut off by whom, how much, for h
   // A period fought beforehand: its own blockade, counted from the day it was first laid.
   const sea = { battles: [], commissioned: [], fleets: [{ name: "Grand Fleet", owner: "Albion", strength: 100, posture: "blockade", place: "off Heligoland" }], blockades: [{ country: "Teutonia", by: ["Albion"], pressure: 0.64, covered: 1, days: 30 }] };
   const fought = buildSeasBlock({ sea, players: [], date: "1914-08-01", blockades: standing });
+  const restarted = buildSeasBlock({ sea: { ...sea, standing: [{ ...standing[0], days: 2 }] }, date: "1914-08-01", blockades: standing });
+  assert.ok(restarted.includes("day 2 of the blockade"));
+  assert.ok(!restarted.includes("day 77 of the blockade"));
   assert.ok(fought.includes("\nBlockades of this period:\n- Teutonia is blockaded by Albion: about 64% of its trade is cut, day 105 of the blockade; its armies are short of everything that came by sea.\n"));
   assert.ok(fought.includes(`A fleet in the blockade posture within about ${NAVAL_REACH_KM[2]} km of a coast of a country it is at war with blockades it.`));
   assert.ok(fought.includes("do not change that country's GDP for it yourself."));

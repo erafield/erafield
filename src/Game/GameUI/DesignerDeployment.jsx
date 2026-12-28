@@ -21,7 +21,7 @@ function TypeSymbol({unit,types,large=false}){
  return <span className="oh-unit-symbol" data-large={large||undefined} aria-hidden="true" data-no-translate>{custom?.icon||BASE_GLYPHS[unit.type]||"◇"}</span>;
 }
 const classOf=(unit,types)=>findUnitType(types,unit.unitType)?.name||BASE_LABELS[unit.type]||unit.type||uiString("Unspecified type");
-function FormationInspector({unit,types,countries,flags,blocked,editing,onEdit,update,onMap,onDelete}){
+function FormationInspector({unit,assignment,types,countries,flags,blocked,editing,onEdit,update,onMap,onDelete}){
  const owner=unit.ownerCode,ownerName=countries.find(c=>c.code===owner)?.name||owner;
  const custom=findUnitType(types,unit.unitType),typeValue=startingUnitTypeValue(unit,types);
  const available=types.filter(t=>t.id===custom?.id||mayFieldUnitType(t,owner));
@@ -47,7 +47,8 @@ function FormationInspector({unit,types,countries,flags,blocked,editing,onEdit,u
   </section>
   <section className="oh-military-card oh-deploy-text"><header><h2>Composition</h2></header>{editing?<textarea aria-label="Composition" rows={3} value={unit.composition??""} disabled={blocked} onChange={e=>update({composition:e.target.value})}/>:<p data-no-translate>{unit.composition||uiString("Not set")}</p>}</section>
   <section className="oh-military-card oh-deploy-text"><header><h2>Starting orders</h2></header>{editing?<textarea aria-label="Starting orders" rows={3} value={unit.note??""} disabled={blocked} onChange={e=>update({note:e.target.value})}/>:<p data-no-translate>{unit.note||uiString("Not set")}</p>}<small>Descriptive starting intent, not an executable movement order.</small></section>
-  <section className="oh-military-card"><header><h2>Map placement</h2></header><p>Inspect or change the formation position without editing map geometry.</p><div className="oh-deploy-position" data-no-translate>{Number.isFinite(unit.lng)&&Number.isFinite(unit.lat)?unit.lng.toFixed(3)+"°, "+unit.lat.toFixed(3)+"°":uiString("Position not specified")}</div>
+  <section className="oh-military-card"><header><h2>Map placement</h2></header><p>Inspect or change the formation position without editing map geometry.</p>
+   {assignment&&<div><strong>Assigned starting front</strong><p data-no-translate>{assignment.name||uiString("Unnamed front")}</p><small>Remove the assignment in Starting fronts before deleting this unit or changing its side.</small></div>}<div className="oh-deploy-position" data-no-translate>{Number.isFinite(unit.lng)&&Number.isFinite(unit.lat)?unit.lng.toFixed(3)+"°, "+unit.lat.toFixed(3)+"°":uiString("Position not specified")}</div>
    <button type="button" disabled={blocked} onClick={()=>onMap({mode:"locate",id:unit.id})}>Locate on map →</button><button type="button" disabled={blocked} onClick={()=>onMap({mode:"move",id:unit.id})}>Reposition on map →</button>
   </section>
   <button type="button" className="oh-unit-delete" disabled={blocked} onClick={onDelete}>Remove formation</button>
@@ -122,7 +123,7 @@ export default function DesignerDeployment({details,form,onDetailsChange,parentB
       </section>
       <section className="oh-military-card"><header><h2>Other sources of military forces</h2></header><div className="oh-deploy-links"><button type="button" disabled={blocked} onClick={()=>onTab("fronts")}><strong>Starting fronts →</strong><small>Forces assembled at campaign start.</small></button><button type="button" disabled={blocked} onClick={()=>onTab("forces")}><strong>National military capabilities →</strong><small>Underlying strength and manpower.</small></button></div></section>
      </div>
-     <aside className="oh-deploy-inspector"><header className="oh-politics-pane-header"><strong>Formation inspector</strong></header>{chosen?<FormationInspector key={selectedId} unit={chosen} {...{types,countries,flags}} blocked={locked} editing={editing&&!locked} onEdit={()=>setEditing(v=>!v)} update={update} onMap={setPicker} onDelete={remove}/>:<section className="oh-military-card"><p>Select a starting formation to inspect it.</p></section>}</aside>
+     <aside className="oh-deploy-inspector"><header className="oh-politics-pane-header"><strong>Formation inspector</strong></header>{chosen?<FormationInspector key={selectedId} unit={chosen} assignment={Array.isArray(world.scenarioFronts)&&world.scenarioFronts.find(f=>f?.deployment?.some(plan=>plan?.ids?.includes(chosen.id)))} {...{types,countries,flags}} blocked={locked} editing={editing&&!locked} onEdit={()=>setEditing(v=>!v)} update={update} onMap={setPicker} onDelete={remove}/>:<section className="oh-military-card"><p>Select a starting formation to inspect it.</p></section>}</aside>
     </div>
    </div>
   </div>

@@ -225,7 +225,11 @@ export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form 
   if (!war || !clean(speaker) || !clean(player)) return "";
   const open = openOfferBetween(world?.peaceOffers, speaker, player);
   const lines = [];
-  if (open && fold(open.from) === fold(player)) {
+  if (open?.terms.ceasefire) {
+    lines.push(fold(open.from) === fold(player)
+      ? player + " proposes a ceasefire only. Acceptance stops fighting immediately without settling the war or changing control."
+      : speaker + " has offered a ceasefire. Only the player can accept it.");
+  } else if (open && fold(open.from) === fold(player)) {
     const ground = groundReader(world)(war.id, speaker);
     const suits = wouldAccept({ terms: open.terms, country: speaker, standing: standingOf(ground), weariness: wearinessOf(world?.warWeariness, speaker) });
     lines.push(`${player} has put these terms of peace to ${speaker}: ${describeTerms(open.terms)}. ${speaker} answers them now: it accepts them, declines them, or counters with terms of its own. By the game's reckoning these terms would serve ${speaker} ${suits ? "better" : "worse"} than fighting on; the decision is still its own.`);
@@ -233,6 +237,9 @@ export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form 
     lines.push(`${speaker} has offered ${player} peace (${describeTerms(open.terms)}), and waits for ${player}'s answer, which ${player} gives with the offer's own buttons. ${speaker} may also withdraw it by offering other terms.`);
   } else {
     lines.push(`${speaker} is at war with ${player}. It may offer ${player} peace in this answer if it wants to, on terms of its own; nothing obliges it to.`);
+  }
+  if (war.status === "active" && war.sideA?.length === 1 && war.sideB?.length === 1) {
+    lines.push("For a ceasefire alone use offer ceasefire or counter ceasefire without other terms.");
   }
   if (form === "field") {
     lines.push(`Say what a government decides of peace with ${player} in ${PEACE_ANSWERS_FIELD}, a line each: country | accept, decline, counter <terms> or offer <terms>, the decision one of those four words written so whatever language you write in, and the terms ${TERMS_FORM}. Write no line for a government that decides nothing of peace now. What it says and its line must agree: the game makes the peace, or puts its offer before ${player}, from the line alone.`);

@@ -21,6 +21,9 @@
 // besieged (supply.js), and stays so until the order is replaced, the story
 // says the place was captured or the besiegers repulsed, or the ring is opened.
 
+import { takeLoss } from "./casualties.js";
+import { changeEffort } from "./replacement.js";
+import { draw, menOf, mendBudget } from "./manpower.js";
 import {
   ASSAULT_BASE,
   ASSAULT_DAYS,
@@ -39,7 +42,6 @@ import {
   CAPTURED_LOSS,
   COLLAPSE_LEFT,
   CONTROL_RADIUS_MIN_CELLS,
-  EFFORT_FACTORS,
   FRONT_EFFORTS,
   FRONT_ORDERS,
   FRONT_RESULTS,
@@ -64,7 +66,7 @@ import { nearestHeld, redistance, restoreCells, takeCapsule, takeCells } from ".
 import { cellAt, cheapestWay } from "./ground.js";
 import { WHOLE_LINE, describePoint, findPlace, inSector, placeText, resolveSector, sectorMiddle } from "./sectors.js";
 import { findPockets, nearestOwner, surrenderPocket } from "./supply.js";
-import { KIND_ARTILLERY, KIND_INFANTRY, STATE_ADVANCING, STATE_DUG_IN, STATE_HOLDING, controlRadius, createTroop, isAttack, isLive, liveCount, stands } from "./troops.js";
+import { KIND_ARTILLERY, KIND_INFANTRY, STATE_ADVANCING, STATE_DUG_IN, STATE_HOLDING, controlRadius, createTroop, isAttack, isLive, stands } from "./troops.js";
 import { chanceOf, give, giveOut, giveRoute, takeOrder, waysFor } from "./way.js";
 
 export { cheapestWay };
@@ -227,9 +229,9 @@ export const setStandingOrder = (battle, side, order) => {
     || (besides ? fold(standing.objective) !== fold(order.objective) : sector !== "all" && fold(standing.sector) !== sector));
   const set = { ...order, s: side };
   battle.orders.push(set);
-  const mine = battle.orders.filter((standing) => standing.s === side);
+  const mine = battle.orders.filter((standing) => standing.s === side && !standing.chosen);
   if (mine.length > MAX_ORDERS_PER_SIDE) {
-    const dropped = mine.find((standing) => !standing.chosen) ?? mine[0];
+    const dropped = mine[0];
     battle.orders = battle.orders.filter((standing) => standing !== dropped);
   }
   battle.ordersChanged += 1;
@@ -319,7 +321,8 @@ export const assignOrder = (battle, run, order, today, { picked = null, lagless 
   // (Troops picked out are the order's whoever they are; a stretch of line gives it to those it is for.)
   const mine = picked ? null : takesOrder(battle, run, order, today);
   troops.forEach((troop, index) => {
-    if (isLive(troop) && (picked ? picked.includes(index) : inSector(sector, troop.x, troop.y, kmAt) && mine(troop))) group.push(index);
+    if (isLive(troop) && (picked ? picked.includes(index) : !troop.manual && inSector(sector, troop.x, troop.y, kmAt) && mine(troop)
+      && !(troop.heldOrder && battle.orders.includes(troop.heldOrder)))) group.push(index);
   });
   if (word === "dig in") {
     // They dig in where they stand, and do not move again until told otherwise.
@@ -332,6 +335,9 @@ export const assignOrder = (battle, run, order, today, { picked = null, lagless 
     }
   } else if (word === "hold" || word === "land") {
     for (const index of group) {
+      // Hold cancels movement, but a personal instruction still outranks
+      // the line until the player releases or replaces it.
+      troops[index].heldOrder = word === "hold" && order.chosen ? order : null;
       takeOrder(troops[index], null);
       if (troops[index].order && troops[index].order.resume) troops[index].order.resume = null;
       if (troops[index].dug) troops[index].state = STATE_HOLDING;
@@ -426,6 +432,7 @@ export const assignOrder = (battle, run, order, today, { picked = null, lagless 
 // Which of its side's standing orders a troop is carrying out, or null: the
 // one it was taken off to close on a pocket or to assault a place still counts.
 export const standingOf = (battle, troop) => {
+  if (troop.heldOrder && isLive(troop) && battle.orders.includes(troop.heldOrder)) return troop.heldOrder;
   let order = troop.order && !troop.order.done ? troop.order : null;
   if (order && (order.kind === "reduce" || (order.kind === "assault" && !battle.orders.includes(order.standing)))) order = order.resume && !order.resume.done ? order.resume : null;
   return order && order.standing && battle.orders.includes(order.standing) ? order.standing : null;
@@ -450,12 +457,12 @@ export const giveWay = (battle, side, lossShare, date, reach = OVERRUN_CELLS) =>
     if (cell < 0) {
       const at = describePoint(arena, troop.x, troop.y);
       if (at) battle.log.push({ d: date, k: "overrun", s: side, at });
-      troop.strength = 0;
+      takeLoss(battle, side, troop, 0);
       continue;
     }
     troop.x = (cell % field.cols) + 0.5;
     troop.y = Math.floor(cell / field.cols) + 0.5;
-    troop.strength *= 1 - lossShare;
+    takeLoss(battle, side, troop, troop.strength * (1 - lossShare));
     troop.dig = 0;
   }
 };
@@ -499,7 +506,7 @@ export const fallBackOverland = (battle, side, date, takenRegion, reach) => {
     if (found < 0) {
       const at = describePoint(arena, troop.x, troop.y);
       if (at) battle.log.push({ d: date, k: "overrun", s: side, at });
-      troop.strength = 0;
+      takeLoss(battle, side, troop, 0);
       continue;
     }
     troop.x = (found % cols) + 0.5;
@@ -607,7 +614,7 @@ const repulse = (battle, side, sector, date) => {
   }
   for (const troop of battle.troops[side]) {
     if (!isLive(troop) || !inSector(sector, troop.x, troop.y, place.kmAt)) continue;
-    troop.strength *= 1 - REPULSED_LOSS;
+    takeLoss(battle, side, troop, troop.strength * (1 - REPULSED_LOSS));
     troop.dig = 0;
     troop.hx = 0;
     troop.hy = 0;
@@ -684,19 +691,29 @@ const land = (battle, side, target, today, notes, note) => {
     return;
   }
   const room = MAX_TROOPS_PER_SIDE - battle.troops[side].length;
-  const strength = Math.min(100, battle.pool[side]);
-  if (room <= 0 || strength < 10) {
+  // An order landing fresh troops on an existing front draws from the same
+  // national allowance as replacements. Troops carried here are already paid
+  // for and take the separate putAshore path below.
+  const [, owner] = memberOf(battle, note.side);
+  const member = battle.sides[side][owner];
+  const budget = mendBudget(today.run, today.run.day)(member);
+  const full = menOf(today.run, member);
+  const minimum = Math.ceil(full / 10);
+  let available = Math.floor(Math.min(battle.pool[side], budget.left()) * full / 100 + 1e-8);
+  if (room <= 0 || available < minimum) {
     notes.push({ ...note, kind: "landing-refused", detail: "no-reserves" });
     return;
   }
   const x = (cell % field.cols) + 0.5;
   const y = Math.floor(cell / field.cols) + 0.5;
-  const [, owner] = memberOf(battle, note.side);
   takeCapsule(field, side, x, y, x, y, LANDING_CELLS, LANDING_CELLS, { painter: Math.max(0, owner) });
   battle.anchors.push({ s: side, x, y });
-  for (let landed = 0; landed < Math.min(LANDING_TROOPS, room) && battle.pool[side] >= 10; landed += 1) {
-    const sent = Math.min(100, battle.pool[side]);
-    battle.pool[side] -= sent;
+  for (let landed = 0; landed < Math.min(LANDING_TROOPS, room) && available >= minimum; landed += 1) {
+    const people = Math.min(full, available);
+    const sent = people * 100 / full;
+    available -= people;
+    draw(today.run, member, people);
+    battle.pool[side] = Math.max(0, battle.pool[side] - sent);
     battle.troops[side].push(createTroop({ x: x + (landed % 2 === 0 ? 0.3 : -0.3), y: y + (landed < 2 ? 0.3 : -0.3), strength: sent, kind: KIND_INFANTRY, owner: Math.max(0, owner) }));
   }
   giveWay(battle, 1 - side, 0, today.date);
@@ -808,10 +825,7 @@ export const applyOrder = (battle, moment, today, notes) => {
   }
 
   if (FRONT_EFFORTS.includes(moment.effort) && moment.effort !== battle.effort[side]) {
-    // More effort brings up reserves; less never takes a troop away.
-    const rise = EFFORT_FACTORS[moment.effort] / EFFORT_FACTORS[battle.effort[side]] - 1;
-    if (rise > 0) battle.pool[side] += rise * POOL_PER_TROOP * liveCount(battle.troops[side]) * battle.edge[side].reserves;
-    battle.effort[side] = moment.effort;
+    changeEffort(battle, today.run, side, moment.effort);
   }
 
   if (word === "land") {
@@ -851,7 +865,7 @@ export const applyOrder = (battle, moment, today, notes) => {
       const dx = troop.x - x;
       const dy = troop.y - y;
       if (!isLive(troop) || Math.sqrt(dx * dx + dy * dy) * place.kmAt(y) > BREAKTHROUGH_KM / 2) continue;
-      troop.strength *= 1 - BREAKTHROUGH_LOSS;
+      takeLoss(battle, 1 - side, troop, troop.strength * (1 - BREAKTHROUGH_LOSS));
       troop.dig = 0;
     }
   } else if (result === "repulsed") {
@@ -866,14 +880,14 @@ export const applyOrder = (battle, moment, today, notes) => {
     battle.ordersChanged += 1;
   } else if (result === "collapse") {
     for (const troop of battle.troops[side]) {
-      troop.strength *= COLLAPSE_LEFT;
+      takeLoss(battle, side, troop, troop.strength * COLLAPSE_LEFT);
       troop.dig = 0;
     }
     battle.pool[side] = 0;
     assignOrder(battle, today.run, setStandingOrder(battle, 1 - side, { sector: "all", order: "advance", since: today.date, age: 0 }), today);
   } else if (result === "surrender") {
     if (sector.kind === "all") {
-      for (const troop of battle.troops[side]) troop.strength = 0;
+      for (const troop of battle.troops[side]) takeLoss(battle, side, troop, 0);
       battle.closing = "surrender";
       return;
     }

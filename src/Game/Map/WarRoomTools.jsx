@@ -3,7 +3,7 @@
 // battlefield's own map, and this is what is done on it:
 //
 //   - the battlefield shown is fitted into what the drawer leaves of the map;
-//   - with the Select tool, a box dragged over the player's troops picks them
+//   - a mouse click or drag (and Select on touch) picks out troops
 //     out (Shift adds to what is picked; a click picks the troop under it);
 //   - with a drawing tool, the pointer draws a way: for the troops picked out
 //     (Route), to be stolen (Diversion), for a Board operation (Replan), or a
@@ -11,20 +11,18 @@
 //   - with a placing tool, a click names a place: where the troops picked out
 //     are to be carried (Transport), where the fleet picked out is to sail or
 //     patrol (Fleet), where the player's new troops gather as a swarm
-//     (Deploy, as a swarm), or what the air unit picked out is to strike
-//     (Deploy Aircraft: a ring the size of where its bombs fall follows the
-//     pointer). A drag moves the map and names nothing.
+//     (Deploy, as a swarm). A drag moves the map and names nothing.
 //
-// While a tool is in hand a sheet lies over the map and takes the pointer, so
-// the map does not pan under a drag and a region is not opened by the click
-// that ends one; the wheel and a right-button drag still work the map, as off
-// the sheet. With no tool in hand (Pan) there is no sheet and the map is the map.
+// The sheet owns desktop gestures. Touch can still pan, pinch and rotate
+// on the native map when no drawing tool is active. Replay stays read-only.
 //
 // Nothing is written here. A way that has been drawn is reported
 // (warRoomStore.js reportWarRoomWay) and the panel does the rest.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { currentMapMeasure } from "../../runtime/mapMeasure.js";
+import { kmOnMap } from "../../runtime/unitMotion.js";
 import { useMap } from "react-map-gl/maplibre";
 import { decodeTroops } from "../../runtime/fronts/codec.js";
 import { ownTroopsOf } from "../../runtime/fronts/command.js";
@@ -32,9 +30,15 @@ import { frameBounds, projectorOf, unwrapLng } from "../../runtime/fronts/frame.
 import { foldBattlefieldName, normalizeBattlefield } from "../../runtime/fronts/record.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { lineColour } from "./warRoomMarks.js";
+import { warBattleAt, warCounterHits, watchWarLayout } from "./warCounters.js";
+import { inspectWarBattle } from "../GameUI/warBattleInspect.js";
+import { canDraftRoute, counterHit, counterSelection, currentDrag, cycleMember, directHand, editingText, ownIndices, selectionAfter } from "./warRoomInput.js";
 import { passToMap } from "./mapGestures.js";
 import { getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
 
+import { usePlanInk } from "./usePlanInk.js";
+import ArmyTrace from "./ArmyTrace.jsx";
+import { checkArmyStroke } from "./armySketch.js";
 const NONE = Object.freeze([]);
 const selectCountry = (game) => String(game?.country ?? "");
 const ACCENT = "#2bc1f3";
@@ -105,6 +109,41 @@ const WarRoomTools = () => {
   const cover = useWarRoom((state) => state.cover);
   const rail = useWarRoom((state) => state.rail);
   const fit = useWarRoom((state) => state.fit);
+  useEffect(() => {
+    if (!map || !open) return;
+    const measure = () => {
+      const area = map.getContainer().getBoundingClientRect();
+      const width = Math.min(175, Math.max(80, (area.width - cover) / 15));
+      const y = Math.max(0, area.height - 65);
+      const a = map.unproject([38, y]), b = map.unproject([38 + width, y]);
+      const km = kmOnMap(a.lat, a.lng, b.lat, b.lng, currentMapMeasure());
+      const base = 10 ** Math.floor(Math.log10(km));
+      const unit = [5, 2.5, 2, 1].find(n => n * base <= km) * base;
+      window.dispatchEvent(new CustomEvent("ef-war-scale", { detail: {
+        km: Number.isFinite(unit) ? +unit.toPrecision(3) : 0, width: width * unit / km, bearing: map.getBearing(),
+      } }));
+    };
+    const camera = ({ detail: { action, point } }) => {
+      const offset = [-cover / 2, 0];
+      if (action === "focus" && point?.length === 2 && point.every(Number.isFinite)) {
+        map.easeTo({ center: point, offset, duration: 380 });
+      } else if (action === "north") map.resetNorth();
+      else if (action === "in" || action === "out") {
+        const area = map.getContainer().getBoundingClientRect();
+        const around = map.unproject([(area.width - cover) / 2, area.height / 2]);
+        map.easeTo({ zoom: map.getZoom() + (action === "in" ? 1 : -1), around, duration: 240 });
+      } else if (action === "measure") measure();
+    };
+    window.addEventListener("ef-war-camera", camera);
+    map.on("moveend", measure);
+    map.on("resize", measure);
+    measure();
+    return () => {
+      window.removeEventListener("ef-war-camera", camera);
+      map.off("moveend", measure);
+      map.off("resize", measure);
+    };
+  }, [open, map, cover]);
   const record = useShownRecord(open ? name : "");
   const standing = useMemo(() => standingOf(record), [record]);
   // (For the pointer's handlers, which are attached once a tool and must see
@@ -132,23 +171,24 @@ const WarRoomTools = () => {
   }, [standing, own]);
   // What is being drawn: a box ({ x0, y0, x1, y1 }) or a way ([[x, y]...]), in px of the map.
   const [draft, setDraft] = useState(null);
-  // Where an air strike would fall if the pointer were clicked: { x, y, r } in px of the map, or null.
-  const [aim, setAim] = useState(null);
+  const [lining, setLining] = useState(false);
+  const [live, setLive] = useState(null);
+  const failure = useWarRoom(r=>r.planFailure);
+  const planner = useWarRoom(r=>r.planTool);
+  const trace = failure || (live?.planner === planner ? live?.stroke : null);
   const sheetRef = useRef(null);
-  // The ring is as wide as the strike radius set (the store's `blast`): set on the aircraft's slider while the
-  // pointer stands still (from the keyboard), it grows or shrinks where it is.
-  const blast = useWarRoom((state) => state.blast);
-  const ringAtRef = useRef(null);
-  useEffect(() => {
-    setAim((now) => (now && ringAtRef.current ? ringAtRef.current([now.x, now.y]) : now));
-  }, [blast]);
+  const reviewing = useWarRoom((state) => state.reviewDay != null);
+  const nativeTouch = tool === "pan" && typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches;
 
   // The battlefield fitted into what the drawer leaves of the map: when the war
   // room opens, when another battlefield is shown, and when the panel asks.
   const fittedRef = useRef("");
+  const overview = useWarRoom((state) => ((state.aircraft && !record?.home) || state.supply || state.fleets) && state.reviewDay == null);
+  const landCamera = useRef(null);
   useEffect(() => {
     if (!open || !map || !record?.frame) return;
-    const key = `${foldBattlefieldName(name)}|${fit}`;
+    const frontKey = `${foldBattlefieldName(name)}|${fit}`;
+    const key = `${frontKey}|${overview}`;
     if (fittedRef.current === key) return;
     fittedRef.current = key;
     try {
@@ -156,6 +196,33 @@ const WarRoomTools = () => {
       const right = Math.max(0, Math.min(cover, (size?.width ?? 0) - 240));
       // The tool rail stands on the left of the map: the battlefield is fitted beside it.
       const left = Math.max(0, Math.min(rail, 120));
+      // A fit to the units alone crops off most of the air perimeter and
+      // rear supply area and offshore fleets. Keep the same view across map modes.
+      if (overview) {
+        landCamera.current = { frontKey, center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+        const frame = frameBounds(record.frame);
+        const bounds = [[frame.west, frame.south], [frame.east, frame.north]];
+        const height = size?.height ?? 800;
+        // The floating report is not part of the tool rail. Reserve
+        // its width if centring on the remaining map would crop a flank.
+        const panel = document.querySelector(".ef-war-dock ~ .ef-air-plate, .ef-war-dock .ef-supply-key, .ef-naval-panel");
+        const occupied = panel && size ? panel.getBoundingClientRect().right - size.left : 0;
+        const available = (size?.width ?? 0) - right;
+        const inset = available < 2 * occupied + height * .72 ? Math.min(occupied, available * .37) : 0;
+        const padding = {
+          top: Math.min(140, height * .16), bottom: Math.min(270, height * .23),
+          left: Math.max(left, inset) + 40, right: right + 40,
+        };
+        const camera = map.cameraForBounds(bounds, { padding, maxZoom: 8.5 });
+        if (camera && map.getZoom() > camera.zoom) map.easeTo({ ...camera, duration: 480 });
+        return;
+      }
+      const previous = landCamera.current;
+      landCamera.current = null;
+      if (previous?.frontKey === frontKey) {
+        map.easeTo({ center: previous.center, zoom: previous.zoom, bearing: previous.bearing, pitch: previous.pitch, duration: 400 });
+        return;
+      }
       map.fitBounds(boundsOf(record, standing), {
         padding: { top: 96, bottom: 96, left: left + 48, right: right + 48 },
         duration: 900,
@@ -166,31 +233,19 @@ const WarRoomTools = () => {
     }
     // (The rail slides out as the room opens: the fit reads where it stands when it is asked for.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, map, record, standing, name, fit, cover]);
+  }, [open, map, record, standing, name, fit, cover, overview]);
   useEffect(() => {
-    if (!open) fittedRef.current = "";
+    if (!open) { fittedRef.current = ""; landCamera.current = null; }
   }, [open]);
 
-  // Esc puts the tool down.
-  const drawing = open && tool !== "pan";
-  useEffect(() => {
-    if (!drawing) return undefined;
-    const onKey = (event) => {
-      if (event.key !== "Escape") return;
-      setDraft(null);
-      takeTool("pan");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawing]);
-
-  // The pointer on the sheet. Its handlers are attached by hand, so that the
-  // wheel can be taken without being passive.
+  usePlanInk(map, open && !reviewing, country, record, side);
+  const drawing = open && !reviewing && !nativeTouch;
   useEffect(() => {
     const sheet = sheetRef.current;
-    if (!drawing || !sheet || !map) return undefined;
+    if (!open || reviewing || !map || (!sheet && !nativeTouch)) return undefined;
+    const selecting = directHand(tool);
     // The tools that name a place with a click, and move the map with a drag.
-    const placing = tool === "transport" || tool === "fleet" || tool === "aircraft" || (tool === "deploy" && deployForm === "swarm");
+    const placing = tool === "muster" || tool === "invasion" || tool === "transport" || tool === "fleet" || (tool === "deploy" && deployForm === "swarm");
     let held = null;
     const at = (event) => {
       const box = sheet.getBoundingClientRect();
@@ -200,6 +255,9 @@ const WarRoomTools = () => {
     const onScreen = (place) => map.project([unwrapLng(place[0], map.getCenter().lng), place[1]]);
     const inFrame = (place) => [unwrapLng(place.lng, frameLngRef.current), place.lat];
     const pickAt = ([x, y]) => {
+      const hits = warCounterHits(map, name);
+      const hit = counterHit(hits, [x, y], nativeTouch ? 7 : 3);
+      if (hit || hits.length) return counterSelection(hit, side, ownRef.current);
       let best = -1;
       let bestPx = PICK_PX * PICK_PX;
       mine().forEach((point, index) => {
@@ -211,79 +269,241 @@ const WarRoomTools = () => {
           best = index;
         }
       });
-      return best;
+      return { picked: best < 0 ? [] : [best], stack: [] };
     };
-    // The ring where the bombs of a strike there would fall: as far as they fall (the store's `blast`, km), in px.
-    const ringAt = ([x, y]) => {
-      const km = Number(getWarRoom().blast);
-      if (!(km > 0)) return null;
-      try {
-        const place = map.unproject([x, y]);
-        const east = map.project([place.lng + km / (111.32 * Math.max(0.05, Math.cos((place.lat * Math.PI) / 180))), place.lat]);
-        return { x, y, r: Math.max(4, Math.sqrt((east.x - x) * (east.x - x) + (east.y - y) * (east.y - y))) };
-      } catch {
-        return null;
+    const clickAt = (point, add, cycle = false) => {
+      const room = getWarRoom();
+      if (!room.open || room.reviewDay != null || room.battlefield !== name || !directHand(room.tool)) return;
+      const battle = warBattleAt(map, name, ...point);
+      if (battle != null) {
+        inspectWarBattle(name, battle);
+        return;
+      }
+      if (!room.commandsLocked && !room.issuingRoutes && !room.planPreview) {
+        const { picked, stack } = pickAt(point);
+        const selected = cycle && stack.length ? cycleMember(picked, room.selected) : selectionAfter(room.selected, picked, add);
+        setWarRoom({ selected, stack: picked.some((id) => selected.includes(id)) ? stack : [] });
       }
     };
-    ringAtRef.current = ringAt;
-    const down = (event) => {
-      if (event.button !== undefined && event.button !== 0) return;
+    if (nativeTouch) {
+      const tap = ({ point, originalEvent }) => clickAt([point.x, point.y], originalEvent?.shiftKey);
+      map.on("click", tap);
+      return () => map.off("click", tap);
+    }
+    const boxAt = (from, point) => {
+      const left = Math.min(from[0], point[0]);
+      const right = Math.max(from[0], point[0]);
+      const top = Math.min(from[1], point[1]);
+      const bottom = Math.max(from[1], point[1]);
+      const inside = ({ x, y }) => x >= left && x <= right && y >= top && y <= bottom;
+      const picked = new Set();
+      const visible = new Set();
+      for (const hit of warCounterHits(map, name)) {
+        const ids = ownIndices(hit, side, ownRef.current);
+        for (const id of ids) {
+          visible.add(id);
+          if (inside(hit)) picked.add(id);
+        }
+      }
+      // A displaced stack is selectable where drawn, not at an invisible
+      // second location. The fallback covers maps still loading their layer.
+      mine().forEach((place, index) => {
+        if (!place || visible.has(index)) return;
+        const shown = onScreen(place);
+        if (inside(shown)) picked.add(index);
+      });
+      return [...picked];
+    };
+    // Validate and snap once per frame. Use the same geographic coordinates
+    // and validator as release so drawn previews cannot issue or alter orders.
+    let frame = null;
+    const resetTrace = () => {
+      if (frame != null) cancelAnimationFrame(frame);
+      frame = null;
+      setLive(null);
+    };
+    const planAt = hover => {
+      if (frame != null || tool !== "armyPlan") return;
+      frame = requestAnimationFrame(()=>{
+        frame = null;
+        const room = getWarRoom();
+        const planner = room.planTool;
+        if (!record || room.tool !== "armyPlan" || !planner || room.planFailure || room.commandsLocked ||
+            room.issuingRoutes || room.reviewDay != null || room.battlefield !== name) return;
+        const dragging = held && !held.pan && held.planTool === planner && held.binding === room.routeBinding;
+        if (!dragging && (!hover || planner.kind !== "front")) return;
+        const way = (dragging ? held.way : [hover]).map(p=>inFrame(map.unproject(p)));
+        if (way.length < 2 && planner.kind === "fallback") return;
+        const stroke = checkArmyStroke(record,side,country,planner,way);
+        setLive(!dragging && stroke.error ? null : {planner,stroke});
+      });
+    };
+    let space = false;
+    const cursor = () => {
+      sheet.style.cursor = held?.pan ? "grabbing" : space ? "grab" : selecting ? "default" : "crosshair";
+    };
+    const drop = () => {
+      const id = held?.id;
+      held = null;
+      if (id != null && sheet.hasPointerCapture?.(id)) sheet.releasePointerCapture(id);
+      resetTrace();
+      setDraft(null);
+      setLining(false);
+      cursor();
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape" && held && !editingText(event.target)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        drop();
+        return;
+      }
+      if (event.code !== "Space" || editingText(event.target) || event.altKey || event.metaKey || event.ctrlKey) return;
+      if (event.target?.closest?.("button, a") && !sheet.matches(":hover")) return;
       event.preventDefault();
+      space = true;
+      cursor();
+    };
+    const onKeyUp = (event) => {
+      if (event.code !== "Space" || !space) return;
+      space = false;
+      cursor();
+    };
+    const blur = () => {
+      space = false;
+      drop();
+    };
+    const down = (event) => {
+      const room = getWarRoom();
+      if (held || room.reviewDay != null || room.tool !== tool) return;
+      const pan = event.button === 1 || (event.button === 0 && space);
+      const direct = event.button === 2 && canDraftRoute(room);
+      if (!pan && !direct && event.button !== undefined && event.button !== 0 && !(tool === "armyPlan" && event.button === 2)) return;
+      if (!pan && !selecting && (room.commandsLocked || room.issuingRoutes)) return;
+      event.preventDefault();
+      // Stop an unfinished fit or wheel ease before capturing pixel coordinates.
+      map.stop?.();
       try { sheet.setPointerCapture(event.pointerId); } catch { /* optional */ }
       const point = at(event);
-      held = { id: event.pointerId, from: point, way: [point], add: event.shiftKey };
-      setDraft(tool === "select" ? { x0: point[0], y0: point[1], x1: point[0], y1: point[1] } : placing ? null : [point]);
+      held = { id: event.pointerId, from: point, way: [point], add: event.shiftKey, cycle: event.ctrlKey || event.metaKey, tool, pan };
+      if (pan) {
+        cursor();
+        return;
+      }
+      held.planTool = room.planTool;
+      if (tool === "armyPlan" || tool === "route") {
+        held.binding = room.routeBinding;
+        held.selection = room.selected;
+      }
+      if (tool === "armyPlan") {
+        setWarRoom({planFailure:null});
+        resetTrace();
+        planAt();
+        return;
+      }
+      if (selecting) {
+        Object.assign(held, { binding: room.routeBinding, selection: room.selected });
+      }
+      // Ctrl-click still cycles a stack. Commit to an objective only after
+      // the gesture leaves the normal click radius with a valid selection.
+      held.assault = event.button === 0 && held.cycle && !held.add && canDraftRoute(room);
+      if (direct || held.assault) {
+        setLining(held.assault);
+        held.troops = room.selected;
+        held.record = record;
+        setDraft([point]);
+        return;
+      }
+      setDraft(selecting ? { x0: point[0], y0: point[1], x1: point[0], y1: point[1] } : placing ? null : [point]);
     };
+    let restingPoint = null;
+    const updatePointer = () => {
+      if (!restingPoint || !selecting || space || held) return;
+      const hit = counterHit(warCounterHits(map, name), restingPoint);
+      const canInspect = warBattleAt(map, name, ...restingPoint) != null;
+      sheet.style.cursor = canInspect || (hit?.own && !getWarRoom().commandsLocked) ? "pointer" : "default";
+    };
+    const unwatch = watchWarLayout(map, updatePointer);
     const move = (event) => {
-      // (With Deploy Aircraft in hand, the ring follows the pointer.)
-      if (tool === "aircraft") setAim(ringAt(at(event)));
-      if (!held || event.pointerId !== held.id) return;
+      if (!held) {
+        if (tool === "armyPlan" && !space && event.pointerType !== "touch") planAt(at(event));
+        if (selecting && !space && event.pointerType !== "touch") {
+          restingPoint = at(event);
+          updatePointer();
+        }
+        return;
+      }
+      if (event.pointerId !== held.id) return;
       const point = at(event);
-      if (placing) {
-        // The place may be far off: dragging moves the map under the pointer, and only a click names it.
-        const last = held.way[held.way.length - 1];
-        held.moved = (held.moved ?? 0) + Math.abs(point[0] - last[0]) + Math.abs(point[1] - last[1]);
-        held.way.push(point);
+      if (placing || held.pan) {
+        const last = held.way[0];
+        if (placing) {
+          // A placing drag must not drop its order on release, even if the
+          // cursor returns to the starting point.
+          held.moved = (held.moved ?? 0) + Math.abs(point[0] - last[0]) + Math.abs(point[1] - last[1]);
+        }
+        held.way[0] = point;
         try {
           map.panBy([last[0] - point[0], last[1] - point[1]], { duration: 0 });
         } catch { /* the map is between styles */ }
         return;
       }
-      if (tool === "select") {
+      if (selecting && !held.troops) {
         setDraft({ x0: held.from[0], y0: held.from[1], x1: point[0], y1: point[1] });
         return;
       }
       const last = held.way[held.way.length - 1];
       if ((point[0] - last[0]) * (point[0] - last[0]) + (point[1] - last[1]) * (point[1] - last[1]) < WAY_STEP_PX * WAY_STEP_PX) return;
       held.way.push(point);
-      setDraft(held.way.slice());
+      if (tool === "armyPlan") planAt();
+      else setDraft(held.way.slice());
     };
     const up = (event) => {
       if (!held || event.pointerId !== held.id) return;
       const done = held;
-      held = null;
-      setDraft(null);
+      drop();
+      if (done.pan) return;
       const point = at(event);
-      if (tool === "select") {
-        // (Read from the store now: the handlers are attached once a tool.)
-        const before = new Set(done.add ? getWarRoom().selected : []);
-        const moved = Math.abs(point[0] - done.from[0]) + Math.abs(point[1] - done.from[1]);
-        if (moved < CLICK_PX) {
-          const picked = pickAt(point);
-          if (picked >= 0) {
-            if (before.has(picked)) before.delete(picked);
-            else before.add(picked);
-          }
-        } else {
-          const [left, right] = [Math.min(done.from[0], point[0]), Math.max(done.from[0], point[0])];
-          const [top, bottom] = [Math.min(done.from[1], point[1]), Math.max(done.from[1], point[1])];
-          mine().forEach((place, index) => {
-            if (!place) return;
-            const shown = onScreen(place);
-            if (shown.x >= left && shown.x <= right && shown.y >= top && shown.y <= bottom) before.add(index);
-          });
+      const room = getWarRoom();
+      if (!room.open || room.battlefield !== name || room.reviewDay != null || room.tool !== tool || room.issuingRoutes) return;
+      if (selecting && !done.troops) {
+        const moved = Math.hypot(point[0] - done.from[0], point[1] - done.from[1]);
+        if (moved < CLICK_PX && done.binding === room.routeBinding && done.selection === room.selected) clickAt(point, done.add, done.cycle);
+        else if (!room.planPreview && currentDrag(room, done, name)) {
+          setWarRoom({ selected: selectionAfter(room.selected, boxAt(done.from, point), done.add, true) });
         }
-        setWarRoom({ selected: [...before].sort((a, b) => a - b) });
+        return;
+      }
+      if (room.commandsLocked) return;
+      if (done.troops) {
+        if (!canDraftRoute(room) || !currentDrag(room, done, name) || done.record !== record) return;
+        const places = mine();
+        if (!done.troops.every((id) => places[id])) return;
+        const distance = Math.hypot(point[0] - done.from[0], point[1] - done.from[1]);
+        const direct = distance < CLICK_PX && done.way.length === 1;
+        if (done.assault) {
+          if (direct) { clickAt(point, done.add, done.cycle); return; }
+          if (distance < WAY_LEAST_PX) {
+            setWarRoom({ routeWarning: "Draw a longer objective line for a frontal assault." });
+            return;
+          }
+          const way = [...done.way, point].map(xy => inFrame(map.unproject(xy)));
+          reportWarRoomWay("draftRoute", way, { troops: done.troops, binding: done.binding, assault: true });
+          return;
+        }
+        const target = inFrame(map.unproject(point));
+        // A click is a shared destination, not a detour via the lead unit.
+        // A drag is a common itinerary starting at the first drawn waypoint.
+        const origin = done.troops.map((id) => places[id]).find(([x, y]) => x !== target[0] || y !== target[1]);
+        const way = direct ? [origin ?? places[done.troops[0]], target] : [...done.way.map((xy) => inFrame(map.unproject(xy))), target];
+        reportWarRoomWay("draftRoute", way, { troops: done.troops, binding: done.binding, direct });
+        return;
+      }
+      if (tool === "muster" || tool === "invasion") {
+        if ((done.moved ?? 0) >= CLICK_PX) return;
+        const place = map.unproject(point);
+        const location = [unwrapLng(place.lng,0),place.lat];
+        setWarRoom(tool === "muster" ? {musterPoint:location,tool:"pan"} : {landingPick:{point:location,battlefield:name}});
         return;
       }
       if (tool === "transport") {
@@ -301,15 +521,6 @@ const WarRoomTools = () => {
         reportWarRoomWay("deploy", [place], { form: "swarm" });
         return;
       }
-      if (tool === "aircraft") {
-        if ((done.moved ?? 0) >= CLICK_PX) return;
-        const place = map.unproject(point);
-        // (Read from the store now: which air unit, what it is to strike, and over how wide a circle.)
-        const { wing, strikeKind, strikeRadius } = getWarRoom();
-        takeTool("pan");
-        reportWarRoomWay("aircraft", [[unwrapLng(place.lng, 0), place.lat]], { wing, kind: strikeKind, radius: strikeRadius });
-        return;
-      }
       if (tool === "fleet") {
         if ((done.moved ?? 0) >= CLICK_PX) return;
         const place = map.unproject(point);
@@ -319,11 +530,18 @@ const WarRoomTools = () => {
         reportWarRoomWay("fleet", [[unwrapLng(place.lng, 0), place.lat]], { fleet, station });
         return;
       }
+      if (done.way.at(-1)[0] !== point[0] || done.way.at(-1)[1] !== point[1]) done.way.push(point);
       let length = 0;
       for (let index = 1; index < done.way.length; index += 1) {
         const dx = done.way[index][0] - done.way[index - 1][0];
         const dy = done.way[index][1] - done.way[index - 1][1];
         length += Math.sqrt(dx * dx + dy * dy);
+      }
+      if (tool === "armyPlan") {
+        if (!done.planTool || done.planTool !== room.planTool || !currentDrag(room,done,name)) return;
+        const path = length < CLICK_PX ? [point] : done.way;
+        reportWarRoomWay("armyPlan",path.map(xy=>inFrame(map.unproject(xy))),{...done.planTool,binding:done.binding});
+        return;
       }
       if (length < WAY_LEAST_PX) return;
       const way = done.way.map(([x, y]) => {
@@ -331,28 +549,40 @@ const WarRoomTools = () => {
       });
       const drawn = tool;
       takeTool("pan");
-      reportWarRoomWay(drawn, way, { replan });
+      reportWarRoomWay(drawn, way, { replan, binding: done.binding, selection: done.selection });
     };
     const cancel = (event) => {
       if (!held || event.pointerId !== held.id) return;
-      held = null;
-      setDraft(null);
+      drop();
     };
-    const leave = () => setAim(null);
+    const leave = () => { restingPoint = null; if (!held) resetTrace(); };
     // The wheel, and a right-button press, are handed to the map under the
     // sheet (mapGestures.js passToMap): a mouse wheel or a pinch zooms about
     // the pointer, two fingers on a trackpad zoom (with Shift held, turn and
     // tilt the map), and a
-    // right-button drag turns and tilts it, as anywhere else on the map.
+    // right-button drag turns and tilts it unless planning selected troops.
     const wheel = (event) => {
       event.preventDefault();
       passToMap(map, event);
     };
     const button = (event) => {
+      if (tool === "armyPlan" || canDraftRoute(getWarRoom())) return;
       if (event.button === 2) passToMap(map, event);
     };
     // The browser's menu is kept off the sheet, as MapLibre keeps it off the map.
     const menu = (event) => event.preventDefault();
+    // Pixel coordinates from before a camera move no longer name the same
+    // ground. Keep completed geographic paths, discard the unfinished gesture.
+    const cameraMoved = () => {
+      if (held && !held.pan && !placing) drop();
+      else if (tool === "armyPlan") resetTrace();
+    };
+    cursor();
+    map.on("move", cameraMoved);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", blur);
+    sheet.addEventListener("lostpointercapture", cancel);
     sheet.addEventListener("pointerdown", down);
     sheet.addEventListener("pointermove", move);
     sheet.addEventListener("pointerup", up);
@@ -363,6 +593,12 @@ const WarRoomTools = () => {
     sheet.addEventListener("mouseup", button);
     sheet.addEventListener("contextmenu", menu);
     return () => {
+      unwatch();
+      map.off("move", cameraMoved);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", blur);
+      sheet.removeEventListener("lostpointercapture", cancel);
       sheet.removeEventListener("pointerdown", down);
       sheet.removeEventListener("pointermove", move);
       sheet.removeEventListener("pointerup", up);
@@ -373,11 +609,9 @@ const WarRoomTools = () => {
       sheet.removeEventListener("mouseup", button);
       sheet.removeEventListener("contextmenu", menu);
       // A tool put down in the middle of a drag leaves nothing half drawn.
-      setDraft(null);
-      setAim(null);
-      ringAtRef.current = null;
+      drop();
     };
-  }, [drawing, map, tool, side, replan, medium, deployForm]);
+  }, [open, reviewing, nativeTouch, map, tool, side, replan, medium, deployForm, name, record, country]);
 
   const container = map?.getContainer?.() ?? null;
   if (!drawing || !container) return null;
@@ -402,19 +636,15 @@ const WarRoomTools = () => {
             strokeDasharray="6 4"
           />
         )}
-        {tool === "aircraft" && aim && (
-          <g data-oh-war-room-aim="">
-            <circle cx={aim.x} cy={aim.y} r={aim.r} fill="rgba(43, 193, 243, 0.14)" stroke={ACCENT} strokeWidth="1.6" strokeDasharray="5 4" />
-            <path d={`M${aim.x - 7} ${aim.y}H${aim.x + 7}M${aim.x} ${aim.y - 7}V${aim.y + 7}`} stroke={ACCENT} strokeWidth="1.6" />
-          </g>
-        )}
         {Array.isArray(draft) && draft.length > 1 && (
           <>
             <polyline points={draft.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke="rgba(5, 8, 13, 0.85)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-            <polyline points={draft.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke={colour} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={tool === "diversion" ? "3 9" : undefined} />
+            <polyline points={draft.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke={lining ? "#ffda85" : colour} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" strokeDasharray={lining ? "11 4" : tool === "diversion" ? "3 9" : undefined} />
+            {lining && [draft[0], draft.at(-1)].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={5} fill="#ffda85" stroke="#132327" strokeWidth={2}/>)}
           </>
         )}
       </svg>
+      {tool === "armyPlan" && trace && <ArmyTrace stroke={trace} map={map} cover={cover} final={!!failure}/>}
     </div>,
     container,
   );

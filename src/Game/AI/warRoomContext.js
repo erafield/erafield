@@ -11,7 +11,7 @@
 // once, and is kept on the battlefield from then on (runtime/fronts/command.js).
 
 import { describeBattlefield } from "../../runtime/fronts/brief.js";
-import { chosenOrdersOf, commandTitle, generalsOf, talkOf } from "../../runtime/fronts/command.js";
+import { armyName, chosenOrdersOf, commandTitle, generalsOf, staffSpeech, talkOf } from "../../runtime/fronts/command.js";
 import { GENERAL_NAME_MAX, HOLDER_SIDE_A, HOLDER_SIDE_B, OBJECTIVE_BEYOND_KM, WAR_ROOM_ORDERS } from "../../runtime/fronts/constants.js";
 import { pointInFrame, projectorOf } from "../../runtime/fronts/frame.js";
 import { battlefieldSideOf, findBattlefield, holderAt, isOpenBattlefield } from "../../runtime/fronts/record.js";
@@ -53,8 +53,8 @@ const DOING = Object.freeze({
 export const doingText = (doing) => DOING[doing] ?? "holding its line";
 
 // The generals of the player's side as the model is told of them, a line each.
-export const describeGenerals = (record, side) => {
-  const generals = generalsOf(record, side);
+export const describeGenerals = (record, side, player = "") => {
+  const generals = generalsOf(record, side, { member: player });
   if (generals.length === 0) return "(none)";
   const chosen = chosenOrdersOf(record, side);
   return generals.map((general) => {
@@ -64,6 +64,7 @@ export const describeGenerals = (record, side) => {
       .filter((order) => order.troops.some((troop) => mine.has(troop)))
       .map((order) => (order.way ? "a route drawn for some of them" : `${order.order}${order.objective ? ` toward ${order.objective}` : ""}`));
     const parts = [
+      general.army ? `named ${general.army}` : "",
       `${general.n} formations at ${general.pct}% strength`,
       general.at ? `about ${general.at}` : "",
       doingText(general.doing),
@@ -77,16 +78,24 @@ export const describeGenerals = (record, side) => {
 
 // What the model is asked about names: only while some general has none.
 export const namingText = (record, side, player) => {
-  const generals = generalsOf(record, side);
+  const generals = generalsOf(record, side, { member: player });
   if (generals.every((general) => general.name)) return "Every general has a name: leave `generals` out of the answer.";
   return `Some generals below are listed as (unnamed). In \`generals\`, give every general of the list a rank and a name, in the order listed, fitting ${player} at this date: a real commander of that army where history offers one, an invented one otherwise. The rank and the name only, without his army. Keep any name already given exactly as it is.`;
+};
+
+// Existing saves may have named commanders but no army names. Ask separately
+// so either missing list can be filled during the same chat request.
+const armyNamingText = (record, side, player) => {
+  const generals = generalsOf(record, side, { member: player });
+  if (generals.every(g => g.army)) return "All armies are named. Omit `armies`.";
+  return `Return an \`armies\` array of ${generals.length} strings, one for each listed command in order. Give each unnamed army a distinctive local name drawn from the geography or military traditions of ${player} at this date. Keep existing names. Avoid generic numbers and personal names.`;
 };
 
 // A name as it is kept: the rank and the name, with the army a model hung on
 // it taken off again ("General Orlov, 1st Army", "1st Army: General Orlov").
 const ARMY_BEHIND = /\s*[,;(–—-]\s*\(?\s*(?:the\s+)?\d+(?:st|nd|rd|th)\s+army\s*\)?\s*$/i;
 const ARMY_BEFORE = /^\s*\(?\s*(?:the\s+)?\d+(?:st|nd|rd|th)\s+army\s*\)?\s*[:,;–—-]\s*/i;
-const generalName = (value) => clean(value).replace(ARMY_BEHIND, "").replace(ARMY_BEFORE, "").slice(0, GENERAL_NAME_MAX).trim();
+const generalName = (value) => typeof value === "string" ? clean(value).replace(ARMY_BEHIND, "").replace(ARMY_BEFORE, "").slice(0, GENERAL_NAME_MAX).trim() : "";
 
 // The places of the battlefield a general may be sent at: its cities, the
 // largest first, each with who holds it today.
@@ -181,8 +190,11 @@ export const describeTalk = (record, side, { most = 16 } = {}) => {
 //   intel          what is known of the other side's intentions, in words, or ""
 export const warRoomVariables = ({ record, side, player, cities, intel = "" }) => ({
   warRoomBattlefield: record.name,
-  warRoomGenerals: describeGenerals(record, side),
-  warRoomNaming: namingText(record, side, player),
+  warRoomGenerals: describeGenerals(record, side, player),
+  warRoomNaming: [
+    namingText(record, side, player), armyNamingText(record, side, player),
+    "Use the numbered command for speaker and command. In speech use the army's local name and plain place names. Keep city: and region: tags only in objective.",
+  ].join("\n"),
   warRoomBattlefieldBrief: describeBattlefield(record, { viewer: player }),
   warRoomPlaces: describePlaces(record, cities, { side }),
   warRoomIntel: clean(intel) || "Nothing beyond what the battlefield shows.",
@@ -200,9 +212,8 @@ export const commandOfSpeaker = (value, generals) => {
   for (const general of generals) {
     if (fold(commandTitle(general.command)) === text) return general.command;
   }
-  for (const general of generals) {
-    if (general.name && fold(general.name) === text) return general.command;
-  }
+  const matches = generals.filter(g => fold(g.army) === text || fold(g.name) === text);
+  if (matches.length) return matches.length === 1 ? matches[0].command : -1;
   const numbered = /(\d+)\s*(?:st|nd|rd|th)?/.exec(text);
   if (numbered && /army|\d+(?:st|nd|rd|th)\b/.test(text)) {
     const command = Number(numbered[1]) - 1;
@@ -222,18 +233,31 @@ const AIMED = Object.freeze(["spearhead", "flank", "encircle"]);
 //   lines   [{ who: command, text }]      what was said, in order
 //   orders  [{ command, order, objective }]  what each general is now told
 //   names   the generals' names in the order of their commands ("" for none given)
+//   armies  optional local names in those same slots
 // `cities` (runtime/frontCities.js): given, an objective has to be a city of
 // this battlefield; one that is not is left off, and nothing is put in its
 // stead.
 // A general who objects in what he says has taken no order, whatever the list
 // of orders holds for his army: the model is asked to leave it out, and where
 // it does not, it is left out here.
-export const readWarRoomAnswer = (payload, { record, side, cities = null }) => {
-  const generals = generalsOf(record, side);
+export const readWarRoomAnswer = (payload, { record, side, player = "", cities = null }) => {
+  // The model sees only the player's commands. Expand its two lists back
+  // into stable slots, even if an ally or a lost army creates a gap.
+  const names = [], armies = [];
+  const roster = generalsOf(record, side, { member: player });
+  const given = Array.isArray(payload?.generals) ? payload.generals : [];
+  const titles = Array.isArray(payload?.armies) ? payload.armies : [];
+  const generals = roster.map((general, index) => {
+    while (names.length < general.command) { names.push(""); armies.push(""); }
+    names[general.command] = general.name ? "" : generalName(given[index]);
+    armies[general.command] = general.army ? "" : armyName(titles[index]);
+    // Some models speak under the name introduced in this very response.
+    return { ...general, name: general.name || names[general.command], army: general.army || armies[general.command] };
+  });
   const lines = [];
   const objecting = new Set();
   for (const raw of Array.isArray(payload?.lines) ? payload.lines : []) {
-    const text = String(raw?.text ?? "").trim();
+    const text = staffSpeech(raw?.text);
     const who = commandOfSpeaker(raw?.speaker, generals);
     if (!text || who < 0) continue;
     if (fold(raw?.stance).startsWith("object")) objecting.add(who);
@@ -260,14 +284,7 @@ export const readWarRoomAnswer = (payload, { record, side, cities = null }) => {
     if (!objective && AIMED.includes(order)) order = "advance";
     orders.push({ command, order, objective });
   }
-  // The names come in the order the generals were listed; they are kept by command.
-  const given = Array.isArray(payload?.generals) ? payload.generals : [];
-  const names = [];
-  generals.forEach((general, index) => {
-    while (names.length < general.command) names.push("");
-    names[general.command] = generalName(given[index]);
-  });
-  return { lines, orders, names: names.some(Boolean) ? names : [] };
+  return { lines, orders, names: names.some(Boolean) ? names : [], ...(armies.some(Boolean) ? { armies } : {}) };
 };
 
 // ---- the request ----------------------------------------------------------------------
@@ -280,9 +297,9 @@ export const warRoomRequest = (message) => `The commander says: ${clean(message)
 export const warRoomStanding = ({ world, game, battlefield }) => {
   const player = clean(game?.country);
   const record = findBattlefield(world?.battlefields, battlefield);
-  if (!record || !isOpenBattlefield(record)) return { error: "That battlefield is no longer open." };
+  if (!record || !(isOpenBattlefield(record) || (record.home && record.status === "standing" && fold(record.sides[0][0]) === fold(player)))) return { error: "That battlefield is no longer open." };
   const side = battlefieldSideOf(record, player);
   if (side !== HOLDER_SIDE_A && side !== HOLDER_SIDE_B) return { error: "Your troops are not on that battlefield." };
-  if (generalsOf(record, side).length === 0) return { error: "No general commands troops there yet: they are given their commands when time next passes." };
+  if (generalsOf(record, side, { member: player }).length === 0) return { error: "No general commands troops there yet: they are given their commands when time next passes." };
   return { record, side, player };
 };

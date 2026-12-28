@@ -24,9 +24,13 @@
 // engine and the map's regions are handed in (frontApply.js, for gameplay.js
 // applySimulationResult).
 
+import { airAssistance, normalizeMilitaryAid } from "../../runtime/militaryAid.js";
 import { addGameDays, diffGameDays, gameDateYear } from "../../runtime/gameDates.js";
 import { eraOf, yearInEra } from "../../runtime/unitMotion.js";
 import { resolveAirStrikes, withTroopHits } from "../../runtime/fronts/airStrike.js";
+import { airStations, homeStations, legacyAirCommitments, navalAirCover } from "./airOperations.js";
+import { patrolGeography, readPatrols } from "../../runtime/fronts/airPatrol.js";
+import { normalizeAirCampaign } from "../../runtime/fronts/airCampaign.js";
 import { airArmsForOrders } from "../../runtime/fronts/airStrikeOps.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import { DEFAULT_MUSTER, musterTable } from "../../runtime/mustering.js";
@@ -48,10 +52,14 @@ import { pointInFrame } from "../../runtime/fronts/frame.js";
 import { foldBattlefieldName, normalizeBattlefields } from "../../runtime/fronts/record.js";
 import { TRANSPORT_LOAD_USUAL, TRANSPORT_ORDERS, isUnderWay, normalizeTransports, orderTransport } from "../../runtime/fronts/transports.js";
 import { buildWorldGrid, distanceTo, measureOptions, seasOf, worldSheetKey } from "../../runtime/fronts/worldGrid.js";
+import { engineerLines } from "../../runtime/fronts/engineer.js";
+import { chartOf } from "../../runtime/warRoomChart.js";
+import { regionLocatorOf } from "../../runtime/regionLocator.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { chooseFleetPostures } from "../../runtime/naval/admiral.js";
-import { runNaval } from "../../runtime/naval/engine.js";
-import { normalizeBlockades, shortageOfBlockade } from "../../runtime/naval/blockade.js";
+import { normalizeNavalRefits } from "../../runtime/naval/record.js";
+import { coastsOf, hostilities, REFIT_DAYS, runNaval } from "../../runtime/naval/engine.js";
+import { normalizeBlockades, shortageOfBlockade, withTurnBlockades } from "../../runtime/naval/blockade.js";
 import { shortagesTogether, wearinessGoingIn, wearyShortage } from "../../runtime/warWeariness.js";
 import { normalizeWarResources, resourceShortage } from "../../runtime/warResources.js";
 import { STRIKES_PER_TURN_MOST, findStrikePlace, fliesAsAircraft, pickStrikeOrigin, seaLaunchPlace } from "../../runtime/strikes.js";
@@ -747,10 +755,11 @@ const advanceIn = async (run, days, pause) => {
   return run.finished();
 };
 
-export const runFrontTurn = async ({ createFrontRun, input, loadRegions = null, pause = null, chunkDays = 15 } = {}) => {
+export const runFrontTurn = async ({ createFrontRun, input, loadRegions = null, pause = null, chunkDays = 15, restart = null } = {}) => {
   if (typeof createFrontRun !== "function") return null;
   let regions = input?.map?.regions ?? null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt > 0) restart?.();
     const run = createFrontRun({ ...input, map: { ...input?.map, regions } });
     while (!(await advanceIn(run, chunkDays, pause))) {
       if (typeof pause === "function") await pause();
@@ -1075,6 +1084,128 @@ export const applyFrontUnitChanges = (units, changes) => {
   return next;
 };
 
+// Player fleets and explicit orders keep their posture. A defeat or sinking
+// during the run takes precedence over the admiral's choice.
+const fightAtSea = (input, direction) => {
+  const admiral = direction ? chooseFleetPostures(input, direction) : null;
+  const sea = runNaval(admiral ? { ...input, units: admiral.units } : input);
+  for (const [unitId, posture] of admiral?.chosen ?? []) {
+    const change = sea.unitChanges.find((entry) => entry.unitId === unitId);
+    if (!change) sea.unitChanges.push({ unitId, posture });
+    else if (!change.remove && !change.posture) change.posture = posture;
+  }
+  return { ...sea, days: input.days };
+};
+
+// Use the same one-day decisions, hull strengths and dates on both sides
+// of a save boundary. The opening ledger and coast survey are shared by
+// this run's days and all of the admiral's hypothetical postures.
+function* fleetDays(input, { campaign, direction, refits, blockades }) {
+  // Only changes admitted by the canonical ledger reach the fleets. Truces
+  // and resumptions on existing wars take effect before that day's combat.
+  const changesByDay = new Map();
+  for (const change of asArray(input.warChanges)) {
+    if (!changesByDay.has(change.day)) changesByDay.set(change.day, []);
+    changesByDay.get(change.day).push(change.war);
+  }
+  const ledger = new Map(input.wars.map((war) => [war.id, war]));
+  let wars = input.wars;
+  let campaignCoasts;
+  let units = input.units;
+  let raised = input.raised;
+  let fleets = [];
+  let standing = normalizeBlockades(blockades);
+  const changes = new Map();
+  const fresh = new Set();
+  const battles = [];
+  const blockadeDays = [];
+  const mornings = [];
+  const clocks = new Map(normalizeNavalRefits(refits, units).map((entry) => [entry.id, entry]));
+  for (let day = 1; day <= input.days; day += 1) {
+    if (!campaignCoasts || changesByDay.has(day)) {
+      for (const war of changesByDay.get(day) ?? []) ledger.set(war.id, war);
+      wars = [...ledger.values()];
+      const { enemies } = hostilities(wars);
+      campaignCoasts = coastsOf(input.grid, new Set(enemies.keys()), input.controllerOf, enemies);
+    }
+    const fromDate = addGameDays(input.fromDate, day - 1);
+    const date = addGameDays(fromDate, 1);
+    const refitting = new Map();
+    for (const [id, entry] of clocks) {
+      const age = diffGameDays(entry.date, fromDate);
+      if (age === null || age < 0 || age + 1 >= REFIT_DAYS) clocks.delete(id);
+      else refitting.set(id, { ready: REFIT_DAYS - age, broke: entry.broke });
+    }
+    const orders = direction && { ...direction, kept: new Set([...direction.kept, ...refitting.keys()]) };
+    const wings = yield { day, units, refitting, wars, standing };
+    const airCover = wings?.length ? navalAirCover(wings, units, refitting) : null;
+    const sea = fightAtSea({
+      ...input, wars, units, raised, fromDate, days: 1, campaignCoasts, refitting, airCover,
+      seed: `${campaign}|sea|${date}`,
+    }, orders);
+    raised = sea.raised;
+    fleets = sea.fleets;
+    for (const battle of sea.battles) {
+      battles.push({ ...battle, day });
+      for (const hull of battle.fleets.flat()) {
+        if (!hull.sunk) clocks.set(hull.id, { id: hull.id, owner: hull.owner, date, ...(hull.broke ? { broke: true } : {}) });
+      }
+    }
+    for (const unit of sea.commissioned) fresh.add(unit.id);
+    for (const change of sea.unitChanges) {
+      if (!fresh.has(change.unitId)) changes.set(change.unitId, change.remove ? change : { ...changes.get(change.unitId), ...change });
+    }
+    units = applyFrontUnitChanges(units, sea.unitChanges).concat(sea.commissioned);
+    mornings.push(standing);
+    blockadeDays.push(sea.blockades);
+    standing = withTurnBlockades(standing, sea.blockades, fromDate);
+  }
+  return {
+    days: input.days, battles, fleets, raised, refits: [...clocks.values()],
+    commissioned: units.filter((unit) => fresh.has(unit.id)), unitChanges: [...changes.values()],
+    mornings, blockadeDays, standing, blockades: blockadeDays.at(-1) ?? [],
+  };
+}
+
+// Dawn sees the previous close. Only after the day's wings have been
+// assigned can the fleets move and fight. Advancing a week and reopening
+// each day use the same positions, weather, refit dates and supplies.
+export const campaignFleetClock = (input, options) => {
+  let days, morning;
+  const shortages = [];
+  const reset = () => {
+    shortages.length = 0;
+    days = fleetDays(input, options);
+    morning = days.next();
+  };
+  const advance = (wings) => {
+    const { standing } = morning.value;
+    shortages.push(new Map(standing.map((r) => [fold(r.country), shortageOfBlockade(r)])));
+    morning = days.next(wings);
+  };
+  const before = (day) => {
+    while (!morning.done && morning.value.day < day) advance(null);
+    return !morning.done && morning.value.day === day ? morning.value : null;
+  };
+  reset();
+  return {
+    reset, before,
+    fly: (day, wings) => { if (before(day)) advance(wings); },
+    shortage: (key, day) => {
+      if (day < shortages.length) return shortages[day].get(key) ?? 0;
+      const { standing } = morning.value;
+      const row = standing.find((r) => fold(r.country) === key);
+      return row ? shortageOfBlockade(row) : 0;
+    },
+    finish: () => {
+      while (!morning.done) advance(null);
+      return morning.value;
+    },
+  };
+};
+
+export const runCampaignSea = (input, options) => campaignFleetClock(input, options).finish();
+
 // What the engine could not do as it was told, in the words the simulator
 // reads at the top of its next turn. One line a kind, the cases counted.
 const named = (notes, field) => [...new Set(notes.map((note) => clean(note?.[field])).filter(Boolean))];
@@ -1213,6 +1344,8 @@ const listed = (names, most = 3) => `${names.slice(0, most).join("; ")}${names.l
 //                    scenario has no air units, null when the run was not made
 // The same arguments give the same result: a turn applied twice is one turn.
 export const runTurnFronts = async ({
+  foreignReports = null,
+  watchProjects = [],
   createFrontRun,
   world = {},
   events = [],
@@ -1234,6 +1367,7 @@ export const runTurnFronts = async ({
   seed = "",
   players = [],
   // false leaves every side nobody plays to the orders it is given (runtime/fronts/staff.js decides for it otherwise).
+  engineering = false,
   staff = true,
   // false: the staffs of the sides nobody plays call up no troops of their own (runtime/fronts/engine.js staffCallUp).
   callUps = true,
@@ -1310,7 +1444,12 @@ export const runTurnFronts = async ({
   // country its owner is not at war with, it begins the war where it lands.)
   // A battlefield that closed last turn has had its one more turn on the map.
   const sailing = asArray(world?.transports).some(isUnderWay);
-  if (!saved.some(isOpen) && !atWar && written.length === 0 && !committed && !sailing) return nothing(saved.length ? [] : null);
+  const patrols = air !== false && mechanics?.air === true ? readPatrols(world?.airCampaign?.patrols) : new Map();
+  // A stood-down arm still gets its daily availability report. Otherwise
+  // its last patrol would remain on the roster forever in an empty world.
+  const countedAir = air !== false && mechanics?.air === true &&
+    asArray(world?.airCampaign?.wings).some(wing => Number.isSafeInteger(wing?.aircraft) && wing.aircraft > 0);
+  if (!patrols.size && !countedAir && !saved.some(isOpen) && !atWar && written.length === 0 && !committed && !sailing) return nothing(saved.length ? [] : null);
 
   const read = typeof readMap === "function" ? await readMap() : null;
   const map = read?.map ?? givenMap;
@@ -1474,8 +1613,8 @@ export const runTurnFronts = async ({
     })];
 
   const allowance = typeof tempoAllowance === "function" ? tempoAllowance(days) : tempoAllowance;
-  // The countries under blockade as the period begins, and how short each is for it.
-  const short = new Map(naval === false ? [] : normalizeBlockades(world?.blockades).map((record) => [fold(record.country), shortageOfBlockade(record)]).filter(([, lacks]) => lacks > 0));
+  // Weariness and resources are independent of each morning's blockade.
+  const short = new Map();
   // And a country weary of its war keeps its armies up no better than one cut off (runtime/warWeariness.js): the two together.
   // One the game holds no weariness for yet goes to war as weary as its military figures say, where the scenario weighs them.
   for (const entry of wearinessGoingIn(world?.warWeariness, { wars: stages.flat(), startOf: mechanics?.military === true ? (name) => readers.militaryOf(name)?.weariness ?? null : null })) {
@@ -1496,10 +1635,132 @@ export const runTurnFronts = async ({
     : [];
   // (The rough ground and the ice the arenas are drawn with: the same again when an arena is looked up after the run.)
   const ground = { ...(mechanics?.terrain === true && terrainOf(world) ? { terrain: terrainOf(world) } : {}), ...(frozen.length > 0 ? { frozen: frozen.map((entry) => entry.id) } : {}) };
+  // The war at sea (runtime/naval/engine.js) follows the dated war ledger
+  // over the same days. They are the world's own formations, so what it
+  // comes to is changes to those (a fleet worn down, moved, broken off, gone)
+  // and, for a country at war with a coast and no fleet, one commissioned. It
+  // is given the sheet of the whole map when one has been drawn or can be:
+  // without it nobody is commissioned and nobody closes, and fleets in reach
+  // of each other still fight.
+  const autonomous = air !== false && mechanics?.air === true && days > 0;
+  let sea = null, fleetsAtDawn = null, airGrid = null;
+  if (naval !== false && atWar && days > 0) {
+    try {
+      const water = waterTypeIds(regionTypes);
+      const key = worldSheetKey(clean(map?.key), water);
+      let sheet = clean(map?.key) && arenas ? arenas.get(key) ?? null : null;
+      if (!sheet) {
+        const shapes = await readRegions();
+        sheet = shapes ? buildWorldGrid(shapes, { ...measureOptions(map), water }) : null;
+        if (sheet && clean(map?.key) && arenas) arenas.set(key, sheet);
+      }
+      airGrid = sheet;
+      const warChanges = [];
+      for (let i = 1; i < stages.length; i += 1) {
+        const previous = stages[i - 1];
+        const changed = warMoments(previous, stages[i], { fromDate, days });
+        for (const warId of new Set(changed.map((entry) => entry.warId))) {
+          const war = stages[i].find((entry) => entry.id === warId);
+          const operations = changed.filter((entry) => entry.warId === warId);
+          const truce = operations.find((entry) => entry.op === "ceasefire" || entry.op === "resume");
+          const day = truce?.day ?? operations[0].day + 1;
+          if (war && day <= days) warChanges.push({ day: Math.max(1, day), war });
+        }
+      }
+      const seaInput = {
+        warChanges,
+        fromDate,
+        days,
+        seed: `${seed}|sea`,
+        wars: stages[0],
+        units: asArray(world?.units),
+        strengthOf: readers.strengthOf,
+        controllerOf: readers.controllerOf,
+        grid: sheet,
+        cities: asArray(map?.cities),
+        seas: asArray(world?.seas).map((entry) => ({ name: clean(entry?.name), lng: Number(entry?.point?.[0] ?? entry?.lng), lat: Number(entry?.point?.[1] ?? entry?.lat) })),
+        ...measureOptions(map),
+        caps: unitCaps ?? {},
+        raised: asArray(world?.naviesRaised),
+        ...(unitTypes.length > 0 ? { unitTypes } : {}),
+        era: Number.isInteger(era) ? era : null,
+        ...(mechanics?.military === true ? { militaryOf: readers.militaryOf } : {}),
+        ...(mechanics?.weather === true && clean(climateSeed) ? { weatherSeed: clean(climateSeed) } : {}),
+        ...(frozen.length > 0 ? { iced: frozen.map((entry) => entry.box) } : {}),
+      };
+      const ordered = new Set(list.flatMap((event) => asArray(event?.impacts?.unitOps).map((op) => clean(op?.unit?.id ?? op?.unitId ?? op?.id)).filter(Boolean)));
+      const direction = typeof staffPolicy === "function" ? { players, kept: ordered } : null;
+      if (clean(climateSeed) && addGameDays(fromDate, days)) {
+        const options = { campaign: clean(climateSeed), direction, refits: world?.navalRefits, blockades: world?.blockades };
+        if (autonomous) fleetsAtDawn = campaignFleetClock(seaInput, options);
+        else sea = runCampaignSea(seaInput, options);
+      } else sea = fightAtSea(seaInput, direction);
+    } catch (error) {
+      console.warn("[naval] the war at sea could not be fought this turn; the fleets stand as they were.", error);
+      sea = null;
+    }
+  }
+
+  const mornings = (sea?.mornings ?? [naval === false ? [] : normalizeBlockades(world?.blockades)]).map((records) => new Map(records.map((record) => [fold(record.country), shortageOfBlockade(record)])));
+  const dailyBlockades = Boolean(fleetsAtDawn) || mornings?.some((records) => records.size > 0);
+  // Use the same ground test as the War Room, with the day's live holders.
+  let engineerDay;
+  if (engineering && mechanics?.walls && atWar && days > 0) {
+    const water = waterTypeIds(regionTypes);
+    const key = worldSheetKey(clean(map?.key), water);
+    const shapes = await readRegions();
+    const grid = shapes && (arenas?.get(key) ?? buildWorldGrid(shapes, { ...measureOptions(map), water }));
+    if (grid) {
+      if (clean(map?.key)) arenas?.set(key, grid);
+      const locate = regionLocatorOf(shapes, { water, flat: map?.flat === true });
+      let fortifications = normalizeFortifications(world?.fortifications);
+      let chart;
+      engineerDay = (run, battlefields, date) => {
+        chart ??= chartOf({ grid, controllerOf: run.controllerOf, groupOf: run.groupOf, locate });
+        const result = engineerLines({ ...world, battlefields, fortifications }, { players, date, chart });
+        const added = result.world.fortifications.slice(fortifications.length);
+        fortifications = result.world.fortifications;
+        return added;
+      };
+    }
+  }
+  // A quiet country can fly patrols without a war, a navy or a land army.
+  // Read only once per turn, then pass small region IDs into the daily loop.
+  let policing = {};
+  if (autonomous) {
+    const owners = new Set(patrols.keys());
+    for (const field of saved) {
+      if (field.home && field.status === "standing" && field.sides[0][0]) owners.add(fold(field.sides[0][0]));
+    }
+    if (owners.size) {
+      const shapes = map?.regions?.length ? map.regions : await readRegions();
+      if (shapes?.length) {
+        const locate = regionLocatorOf(shapes, { water: waterTypeIds(regionTypes), flat: map?.flat === true });
+        policing = patrolGeography({ cities: map?.cities, locate, controllerOf: readers.controllerOf,
+          owners, units: flown, campaign: world?.airCampaign });
+      }
+    }
+  }
+  const homes = autonomous ? homeStations(map?.cities, airGrid, readers.controllerOf) : [];
+  const stationsFor = (day) => {
+    const morning = fleetsAtDawn?.before(day);
+    return airStations({ homes, map, wars: morning?.wars ?? stages[0],
+      units: morning?.units ?? flown.filter((unit) => unit.type !== "naval"), refitting: morning?.refitting });
+  };
+  const militaryAid = normalizeMilitaryAid(world?.militaryAid);
   const result = await runFrontTurn({
     createFrontRun,
+    restart: fleetsAtDawn?.reset,
     input: {
       battlefields: saved,
+      warSettings: world?.warSettings,
+      ...(world?.groundEquipment ? { groundEquipment: world.groundEquipment } : {}),
+      ...(militaryAid.length ? {
+        militaryAid,
+        airAidForDay: (owner,day) => airAssistance(militaryAid, owner, addGameDays(fromDate,day)),
+      } : {}),
+      ...(engineerDay ? { engineerDay } : {}),
+      ...(foreignReports ? { foreignReports, watchProjects } : {}),
       fromDate,
       toDate,
       days,
@@ -1531,7 +1792,12 @@ export const runTurnFronts = async ({
       ...(mechanics && typeof mechanics === "object" ? { mechanics } : {}),
       ...(warfare === "swarm" ? { warfare } : {}),
       // A country with no aircraft on the map flies its air arm over its battlefields (runtime/fronts/air.js).
-      ...(mechanics?.air === true ? { airArms: true } : {}),
+      ...(autonomous ? {
+        airArms: true, airCampaign: normalizeAirCampaign(world?.airCampaign), ...policing,
+        airStations: stationsFor(1), airStationsForDay: stationsFor, onAirDay: fleetsAtDawn?.fly,
+        airDestroyed: asArray(world?.units).filter((u) => u.type === "air" && sorties.unitChanges.some((c) => c.unitId === u.id && c.remove)),
+        ...legacyAirCommitments(sorties),
+      } : {}),
       // Each country's own military figures, where the scenario weighs them (runtime/fronts/military.js).
       ...(mechanics?.military === true ? { militaryOf: readers.militaryOf } : {}),
       ...(Number(menEach) >= 1 ? { menEach: Number(menEach) } : {}),
@@ -1545,9 +1811,17 @@ export const runTurnFronts = async ({
       // Each country's mustering curve, where the scenario musters wars (runtime/fronts/muster.js).
       ...(mechanics?.muster === true && clean(gameBegan) ? { musterOf: readers.musterOf, gameBegan: clean(gameBegan) } : {}),
       ...(Number(manpowerShare) > 0 ? { manpowerShare: Number(manpowerShare) } : {}),
-      // How short each country is of what comes by sea, by the blockades standing as the period begins
+      // Each dawn uses only pressure that stood at the close of the previous day
       // (runtime/naval/blockade.js): the side it fights on is weighed for it (runtime/fronts/handicap.js).
-      ...(short.size > 0 ? { shortageOf: (name) => short.get(fold(name)) ?? 0 } : {}),
+      ...(short.size > 0 || dailyBlockades ? {
+        dailyBlockades,
+        shortageOf: (name, day = 0) => {
+          const key = fold(name);
+          const lacks = short.get(key) ?? 0;
+          const pressure = fleetsAtDawn?.shortage(key, day) ?? mornings[Math.min(day, mornings.length - 1)]?.get(key) ?? 0;
+          return pressure && lacks ? shortagesTogether(pressure, lacks) : pressure || lacks;
+        },
+      } : {}),
       ...(staff === false ? { staff: false } : {}),
       ...(callUps === false ? { callUps: false } : {}),
       ...(typeof staffPolicy === "function" ? { staffPolicy, ...(rehearsers ? { rehearsers } : {}) } : {}),
@@ -1555,6 +1829,7 @@ export const runTurnFronts = async ({
       pace,
       flipAllowance: frontFlipAllowance({ allowance, events: list }),
       seed,
+      ...(clean(climateSeed) ? { landSeed: clean(climateSeed) } : {}),
       arenas,
       ...(asArray(authored).length ? { authored: asArray(authored) } : {}),
     },
@@ -1566,66 +1841,7 @@ export const runTurnFronts = async ({
   });
   // The map could not be read: the turn goes on without the engine.
   if (!result) return nothing(null);
-
-  // The war at sea (runtime/naval/engine.js): the fleets of the countries at
-  // war, over the same days. They are the world's own formations, so what it
-  // comes to is changes to those (a fleet worn down, moved, broken off, gone)
-  // and, for a country at war with a coast and no fleet, one commissioned. It
-  // is given the sheet of the whole map when one has been drawn or can be:
-  // without it nobody is commissioned and nobody closes, and fleets in reach
-  // of each other still fight.
-  let sea = null;
-  if (naval !== false && atWar && days > 0) {
-    try {
-      const water = waterTypeIds(regionTypes);
-      const key = worldSheetKey(clean(map?.key), water);
-      let sheet = clean(map?.key) && arenas ? arenas.get(key) ?? null : null;
-      if (!sheet) {
-        const shapes = await readRegions();
-        sheet = shapes ? buildWorldGrid(shapes, { ...measureOptions(map), water }) : null;
-        if (sheet && clean(map?.key) && arenas) arenas.set(key, sheet);
-      }
-      const seaInput = {
-        fromDate,
-        days,
-        seed: `${seed}|sea`,
-        wars: stages[0],
-        units: asArray(world?.units),
-        strengthOf: readers.strengthOf,
-        controllerOf: readers.controllerOf,
-        grid: sheet,
-        cities: asArray(map?.cities),
-        seas: asArray(world?.seas).map((entry) => ({ name: clean(entry?.name), lng: Number(entry?.point?.[0] ?? entry?.lng), lat: Number(entry?.point?.[1] ?? entry?.lat) })),
-        ...measureOptions(map),
-        caps: unitCaps ?? {},
-        raised: asArray(world?.naviesRaised),
-        ...(unitTypes.length > 0 ? { unitTypes } : {}),
-        era: Number.isInteger(era) ? era : null,
-        ...(mechanics?.military === true ? { militaryOf: readers.militaryOf } : {}),
-        ...(mechanics?.weather === true && clean(climateSeed) ? { weatherSeed: clean(climateSeed) } : {}),
-        ...(frozen.length > 0 ? { iced: frozen.map((entry) => entry.box) } : {}),
-      };
-      // EXPERIMENT, in the lab: where the lab's own staff leads the land war (runtime/fronts/mind/trained.js), the
-      // countries nobody plays have an admiral too (runtime/naval/admiral.js), who chooses their fleets' postures
-      // by fighting the period out with each. A fleet the turn's story moved or ordered keeps what it was told.
-      const ordered = new Set(list.flatMap((event) => asArray(event?.impacts?.unitOps).map((op) => clean(op?.unit?.id ?? op?.unitId ?? op?.id)).filter(Boolean)));
-      const admiral = typeof staffPolicy === "function" ? chooseFleetPostures(seaInput, { players, kept: ordered }) : null;
-      sea = runNaval(admiral ? { ...seaInput, units: admiral.units } : seaInput);
-      // What the admiral chose is what the world keeps (unless the war at sea sank the fleet or broke it off).
-      if (admiral) {
-        for (const [unitId, posture] of admiral.chosen) {
-          const change = sea.unitChanges.find((entry) => entry.unitId === unitId);
-          if (!change) sea.unitChanges.push({ unitId, posture });
-          else if (!change.remove && !change.posture) change.posture = posture;
-        }
-      }
-      // (How long the period was, for what its blockades cost: frontApply.js withBlockadeEconomy.)
-      sea.days = days;
-    } catch (error) {
-      console.warn("[naval] the war at sea could not be fought this turn; the fleets stand as they were.", error);
-      sea = null;
-    }
-  }
+  if (fleetsAtDawn) sea = fleetsAtDawn.finish();
 
   // A battlefield an order names "border: A / B" is a border fortified in
   // peace, which the engine opens itself; one it does not know is not the
@@ -1818,8 +2034,11 @@ export const runTurnFronts = async ({
     ],
     // The war room's air strikes as they were flown, with what their bombs did to the troops on the battlefields.
     airStrikes: withTroopHits(sorties.strikes, result.notes),
+    ...(result.groundEquipment ? { groundEquipment: result.groundEquipment } : {}),
+    ...(autonomous && result.airCampaign ? { airCampaign: result.airCampaign } : {}),
     // What the period came to at sea: its battles, the fleets as it leaves them, and any commissioned (runtime/naval/engine.js).
-    sea: sea ? { battles: asArray(sea.battles), fleets: asArray(sea.fleets), commissioned: asArray(sea.commissioned), raised: asArray(sea.raised), blockades: asArray(sea.blockades), fromDate, days: sea.days } : null,
+    sea: sea ? { battles: asArray(sea.battles), fleets: asArray(sea.fleets), commissioned: asArray(sea.commissioned), raised: asArray(sea.raised), blockades: asArray(sea.blockades), fromDate, days: sea.days,
+      ...(sea.blockadeDays ? { blockadeDays: sea.blockadeDays, standing: sea.standing, refits: sea.refits } : {}) } : null,
     notes,
     flips: asArray(result.flips),
     stats: result.stats ?? null,
@@ -1830,11 +2049,13 @@ export const runTurnFronts = async ({
     starts: asArray(result.starts),
     // What recruitment drew from each country's people and what came home, in men: for frontApply.js withFrontManpower.
     manpower: asArray(result.manpower),
+    ...(result.combatDays ? { combatDays: result.combatDays } : {}),
     // How much each country's formations advanced, which its war resources pay for (runtime/warResources.js).
     effort: asArray(result.effort),
     // What the weather and being cut off took from each country, besides the fighting (runtime/fronts/attrition.js).
     attrition: asArray(result.attrition),
     // What the fighting did to the walls: their breaches and wear (runtime/fronts/walls.js).
+    ...(result.newLines ? { newLines: result.newLines } : {}),
     fortifications: asArray(result.fortifications),
     // The water frozen this turn (runtime/fronts/climate.js): for the map to show as ice.
     frozen: frozen.map((entry) => entry.id),

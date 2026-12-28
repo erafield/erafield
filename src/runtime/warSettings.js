@@ -39,6 +39,8 @@
 //
 // A country may say otherwise for itself: its military stats (militaryStats.js).
 
+import { normalizeGroundRules } from "./fronts/groundEquipment.js";
+import { nameKey } from "../../server/nameKey.js";
 import { gameDateYear } from "./gameDates.js";
 import { normalizeWarOutcomes } from "./warOutcomes.js";
 
@@ -90,8 +92,13 @@ export const normalizeWarSettings = (value) => {
   const share = numberIn(value.manpowerShare, 1, 100);
   const weight = numberIn(value.technologyWeight, 0, TECHNOLOGY_WEIGHT_MOST);
   const outcomes = normalizeWarOutcomes(value.outcomes);
+  const capabilities = normalizeCapabilities(value.capabilities);
+  const groundEquipment = normalizeGroundRules(value.groundEquipment);
   return {
     mechanics,
+    ...(capabilities.length ? { capabilities } : {}),
+    ...(value.sustainedCombat === true ? { sustainedCombat: true } : {}),
+    ...(groundEquipment.length ? { groundEquipment } : {}),
     era: normalizeEra(value.era),
     menPerCounter: men === null ? null : Math.round(men),
     manpowerShare: share === null ? null : Math.round(share * 10) / 10,
@@ -122,3 +129,66 @@ export const warfareOf = (world, date) => {
   if (Number.isFinite(year)) return year < FRONTS_FROM_YEAR ? "swarm" : "front";
   return kept?.era !== null && kept?.era !== undefined && kept.era < 2 ? "swarm" : "front";
 };
+
+// Opt-in starting equipment and combat modifiers. These presets never change
+// the four movement eras, nor infer aircraft inventories for existing saves.
+export const CAPABILITY_PRESETS = [
+  ["early", "Pre-industrial", 0, 0, 0, 0, 0],
+  ["industry", "Early industrial", 1800, 0, 0, 0, 0],
+  ["mass", "Mass mobilisation", 1914, 12, 0, 0, .05],
+  ["mechanised", "Mechanised warfare", 1935, 48, 0, 0, .15],
+  ["jet", "Early jets", 1945, 72, 0, 2, .2],
+  ["precision", "Precision warfare", 1980, 96, 2, 8, .35],
+  ["networked", "Networked warfare", 2010, 96, 8, 10, .45],
+  ["drones", "Widespread drones", 2022, 96, 24, 12, .5],
+];
+export const MAX_CAPABILITY_RULES = 512;
+export const CAPABILITY_LIMITS = { aircraft: 20000, drones: 10000, missiles: 10000, airDefence: 1, airWear: 3, airEffect: 3, droneEffect: 3, missileEffect: 3 };
+const countryKey = nameKey;
+const byYear = (a,b) => (a.year ?? -Infinity) - (b.year ?? -Infinity);
+
+// One sparse patch per scope and year. Invalid dates must never become
+// unconditional rules or malformed country selectors become global defaults.
+function normalizeCapabilities(rows) {
+  const kept = new Map();
+  if (!Array.isArray(rows)) return [];
+  for (const raw of rows.slice(0, MAX_CAPABILITY_RULES)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    if (raw.country !== undefined && (typeof raw.country !== "string" || raw.country.length > 120 || raw.country && !countryKey(raw.country))) continue;
+    const country = raw.country?.trim() || "";
+    const year = raw.year ?? null;
+    if (year !== null && (!Number.isInteger(year) || year < 1 || year > 9999)) continue;
+    const row = { country, year };
+    if (raw.preset === "date" || CAPABILITY_PRESETS.some(([id]) => id === raw.preset)) row.preset = raw.preset;
+    for (const [key, max] of Object.entries(CAPABILITY_LIMITS)) {
+      const n = raw[key];
+      if (Number.isFinite(n) && n >= 0 && n <= max && (max <= 3 || Number.isInteger(n))) row[key] = n;
+    }
+    if (Object.keys(row).length > 2) kept.set(JSON.stringify([countryKey(country),year]), row);
+  }
+  return [...kept.values()];
+}
+
+export function warCapabilitiesOf(world, date, nationId = "") {
+  const year = gameDateYear(date);
+  const rows = normalizeCapabilities(world?.warSettings?.capabilities)
+    .filter(row => row.year === null || Number.isFinite(year) && row.year <= year).sort(byYear);
+  const effective = { aircraft: null, drones: 0, missiles: 0, airDefence: 0, airEffect: 1, droneEffect: 1, missileEffect: 1 };
+  const patches = {};
+  // A country's own choices take priority over global defaults. Presets
+  // supply defaults even when an earlier rule already set an explicit count.
+  for (const scope of new Set(["", countryKey(nationId)])) {
+    for (const row of rows) {
+      if (countryKey(row.country) !== scope) continue;
+      const preset = row.preset === "date" && Number.isFinite(year)
+        ? CAPABILITY_PRESETS.findLast(([, , from]) => year >= from) ?? CAPABILITY_PRESETS[0]
+        : CAPABILITY_PRESETS.find(([id]) => row.preset === id);
+      if (preset) {
+        const [, , , aircraft, drones, missiles, airDefence] = preset;
+        Object.assign(effective, { aircraft, drones, missiles, airDefence });
+      }
+      for (const key of Object.keys(CAPABILITY_LIMITS)) if (row[key] !== undefined) patches[key] = row[key];
+    }
+  }
+  return Object.assign(effective, patches);
+}

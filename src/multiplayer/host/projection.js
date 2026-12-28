@@ -37,6 +37,7 @@
 //   The advice the week itself brings each player (world.seatAdvice) is theirs
 //   alone, and so is their advisor's thread of secrets (advisorDesk.js).
 
+import { sha256 } from "@noble/hashes/sha2.js";
 import { advisorThreadFor } from "./advisorDesk.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
 import { normalizeReports } from "../../runtime/reports.js";
@@ -89,8 +90,6 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   "warResources",
   // And what attrition has cost each (runtime/attrition.js).
   "attrition",
-  // How the scenario's wars are fought (runtime/warSettings.js): the scenario's own rules.
-  "warSettings",
   // And its own unit types (runtime/unitTypes.js): what a dragon is, every player may know.
   "unitTypes",
   // What the scenario draws on its map for war (runtime/warGeography.js): there for all to see.
@@ -126,7 +125,9 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
 // The narrator's and the engine's own. Never in any view.
 export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   "actionSuggestions", "chargedRefusals", "chatKnowledgeCursors", "consolidatedHistory",
-  "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "notes",
+  "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "navalRefits", "notes",
+  // Internal force records and correspondence are never sent as raw ledgers.
+  "warArchive", "airCampaign", "militaryAid", "forces", "forcesWarLog", "formerUnits", "institutionCorrespondence",
   "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",
   // A beta save's record of the work its older lending put on the game's
   // board (runtime/seatBoards.js settleBoards reads it, and drops it).
@@ -249,13 +250,26 @@ const FILTERED_WORLD_KEYS = Object.freeze({
       .map((unit) => (same(unit?.ownerCode, viewer) ? unit : { ...asSeen(unit), orderId: "" }));
     const ids = new Set(standing.map((unit) => clean(unit?.id)));
     const stoodDown = standingDown(actions, viewer, host).filter((unit) => !ids.has(clean(unit.id))).map((unit) => ({ ...asSeen(unit), orderId: "" }));
-    return [...standing, ...stoodDown];
+    // Resolve the host's pending/withdrawn records by their real keys first.
+    // Foreign fleet markers need continuity, but never a host order target.
+    return [...standing, ...stoodDown].map((unit) => {
+      if (unit?.type !== "naval" || same(unit.ownerCode, viewer) || !unit.id) return unit;
+      const identity = JSON.stringify([fold(viewer), fold(unit.ownerCode), unit.id]);
+      const key = sha256(new TextEncoder().encode(identity)).slice(0, 16);
+      return { ...unit, id: "observed-fleet-" + Array.from(key, (n) => n.toString(16).padStart(2, "0")).join("") };
+    });
   },
   // Transporters are seen as fleets are, once under way: a convoy only ordered
   // is its owner's (host/onlyOrdered.js transportSeenBy, the rule a hunt is
   // held to as well), and whom a country's ships hunt is that country's own.
   transports: (world, viewer) => list(world.transports)
     .filter((entry) => transportSeenBy(entry, viewer))
+    .map(entry => {
+      if (!entry?.marines || same(entry.owner, viewer)) return entry;
+      const visible = { ...entry };
+      delete visible.marines;
+      return visible;
+    })
     .map((entry) => (Array.isArray(entry?.hunters) ? { ...entry, hunters: entry.hunters.filter((name) => same(name, viewer)) } : entry)),
   // A line ordered since the last skip is its owner's; once time has passed
   // it is seen by everyone, built or still being built. (`building` stays on a
@@ -276,6 +290,21 @@ const FILTERED_WORLD_KEYS = Object.freeze({
   // what has been taken. A side's standing orders and its reserves are its own
   // (runtime/fronts/view.js), and the engine's bookkeeping stays with the host.
   battlefields: (world, viewer) => battlefieldsForViewer(world.battlefields, viewer),
+
+  // Opening stores and the running inventory are national. Only the host
+  // needs the complete ledger to compute the next day's allocations.
+  warSettings: (world, viewer) => {
+    const rules = world.warSettings;
+    if (!rules?.groundEquipment) return rules;
+    return { ...rules, groundEquipment: list(rules.groundEquipment).filter(row => same(row?.owner, viewer)) };
+  },
+  groundEquipment: (world, viewer) => {
+    const ledger = world.groundEquipment;
+    if (!isRecord(ledger)) return undefined;
+    const ownRows = rows => list(rows).filter(row => same(row?.owner, viewer));
+    return { asOf: ledger.asOf, stocks: ownRows(ledger.stocks), losses: ownRows(ledger.losses),
+      ...(ledger.partial === true ? { partial: true } : {}) };
+  },
 
   // An agent is known to its owner (who never learns it was turned) and to the
   // country that caught it; to nobody else. One caught whose sender was never

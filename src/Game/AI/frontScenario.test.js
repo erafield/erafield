@@ -141,3 +141,55 @@ test("a scenario without fronts builds nothing, and one whose map cannot be read
   const unread = await buildScenarioFronts({ world: worldOn(map, { scenarioFronts: [front()] }), game, createFrontRun, ...mapOf(map), loadRegions: async () => null });
   assert.equal(unread.battlefields, null);
 });
+
+test("authored map units count once, hold reserves across reload and keep placements", async () => {
+  const map = sheet();
+  const unit = (id, ownerCode, lng) => ({ id, ownerCode, lng, lat: 51.2, name: id, type: "infantry", strength: 73, source: "scenario" });
+  const units = [unit("guard", "Aland", 21.3), unit("reserve", "Aland", 21.42), unit("line", "Borduria", 21.6), unit("east", "Borduria", 23.45)];
+  const world = worldOn(map, { units, scenarioFronts: [
+    front({ troops: [8, 6], deployment: [{ mode: "placed", ids: ["guard"] }, { mode: "fill", ids: ["line"] }] }),
+    front({ name: "Eastern border", war: false, sides: [["Borduria"], ["Syldavia"]], troops: [5, 6], deployment: [{mode:"fill",ids:["east"]},null] }),
+  ] });
+  const built = await buildScenarioFronts({ world, game, createFrontRun, ...mapOf(map) });
+  const [war, border] = built.battlefields;
+  assert.deepEqual(war.named.map(t => t.unitId), ["guard","line"]);
+  assert.deepEqual(border.named.map(t => t.unitId), ["east"]);
+  assert.equal(living(war,0).length, 1);
+  assert.equal(Math.round(living(war,0)[0].strength), 73);
+  assert.equal(living(war,1).length, 6);
+  assert.equal(living(border,0).length, 5);
+  assert.ok(war.brief.carry.mapReserves.includes("reserve"));
+  assert.equal(built.unitChanges.some(change=>change.unitId==="reserve"),false);
+  const next = await runTurnFronts({
+    createFrontRun,
+    world: JSON.parse(JSON.stringify({ ...world, units: units.map(u=>({...u, committedTo:built.unitChanges.find(c=>c.unitId===u.id)?.committedTo})), wars: built.wars, battlefields: built.battlefields, scenarioFronts: [] })),
+    events: [], frontOrders: [], warStages: [built.wars],
+    fromDate: "1916-07-01", toDate: "1916-07-02", ...mapOf(map),
+  });
+  assert.deepEqual(next.battlefields[0].named.map(t=>t.unitId),["guard","line"]);
+  assert.ok(next.battlefields[0].brief.carry.mapReserves.includes("reserve"));
+});
+
+test("twelve assigned out of thirteen stay twelve at campaign start with a normalized editor export", async()=>{
+  const {normalizeWorldState}=await import("../../runtime/gameState.js");
+  const map=sheet(),units=Array.from({length:13},(_,i)=>({
+    id:"regiment-"+i,ownerCode:"Aland",lng:21.35,lat:50.5+i*.1,name:"Guard "+i,
+    type:"armor",unitType:"guards",strength:100,status:"idle",source:"scenario"
+  }));
+  const ids=units.slice(0,12).map(u=>u.id);
+  const source=worldOn(map,{
+    units,unitTypes:[{id:"guards",base:"armor",name:"Guards",icon:"G",owners:["Aland"]}],
+    scenarioFronts:[front({troops:[12,12],deployment:[{mode:"fill",ids},null]})],
+    warSettings:{capabilities:[{country:"Aland",preset:"precision",aircraft:8}]}
+  });
+  const world=normalizeWorldState(JSON.parse(JSON.stringify(source)));
+  assert.equal(world.units.length,13);
+  assert.equal(world.unitTypes[0].icon,"G");
+  assert.equal(world.warSettings.capabilities[0].aircraft,8);
+  assert.deepEqual(world.scenarioFronts[0].deployment[0].ids,ids);
+  const built=await buildScenarioFronts({world,game,createFrontRun,...mapOf(map)});
+  const [war]=built.battlefields;
+  assert.equal(living(war,0).length,12);
+  assert.deepEqual(war.named.map(t=>t.unitId),ids);
+  assert.deepEqual(war.brief.carry.mapReserves,["regiment-12"]);
+});

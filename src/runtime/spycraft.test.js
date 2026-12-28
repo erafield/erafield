@@ -5,7 +5,7 @@ import test from "node:test";
 import {
   DEFAULT_INTELLIGENCE, MAX_ACTIVE_SPIES, MAX_FOREIGN_SPIES,
   activeSpies, applySpyOps, deploySpy, detectionChance, espionageBrief, expelSpy, foreignAgentBrief, foreignDeployChance,
-  foreignSpies, intelligenceOf, normalizeIntercepts, normalizeSpies, recallSpy, redactExchange, redactText,
+  foreignSpies, foreignWatch, intelligenceOf, normalizeIntercepts, normalizeSpies, recallSpy, redactExchange, redactText,
   resolveEspionage, setCoverStory, signalClarity, suspicionChance, turnChance, turnSpy,
 } from "./spycraft.js";
 import { isSeal, newSeal, openExchange, openText, sealExchange, sealText } from "./spySeal.js";
@@ -374,4 +374,45 @@ test("spy events name a polity grammatically and do not all read alike", () => {
   assert.ok(all.filter((title) => /Giants/.test(title)).every((title) => /the Giants/.test(title)), "mid-sentence 'The' is lower-cased");
   assert.ok(new Set(all.filter((title) => /Giants/.test(title)).map((title) => title.replace(/the Giants/, "X"))).size >= 2, "more than one wording");
   assert.ok(new Set(all.filter((title) => /Pentos/.test(title)).map((title) => title.replace(/Pentos|House Stark/g, "X"))).size >= 2, "more than one wording");
+});
+
+test("foreign surveillance follows campaign dates, without processing the player's operation twice", () => {
+  const startDate = "2026-03-01";
+  const playerPolity = "Republic of Latvia";
+  const candidates = [{ polity: "Republic of Lithuania", hostility: 1 }];
+  const settings = { playerPolity, candidates };
+  const date = (n) => "2026-03-" + String(n).padStart(2, "0");
+  const play = (steps) => {
+    let spies = [];
+    let day = 1;
+    const events = [], notices = [];
+    for (const n of steps) {
+      const fromDate = date(day);
+      day += n;
+      const toDate = date(day);
+      const watch = foreignWatch({ spies }, settings, { startDate, fromDate, toDate });
+      const end = resolveEspionage({ spies: watch.spies }, { ...settings, date: toDate, round: 99, foreignDay: watch.foreignDay });
+      spies = end.spies;
+      events.push(...watch.events, ...end.events);
+      notices.push(...watch.notices, ...end.notices);
+    }
+    return { spies, events, notices };
+  };
+  const daily = play([1, 1, 1, 1, 1, 1, 1]);
+  assert.equal(daily.spies[0].deployedAt, date(3));
+  assert.deepEqual(play([7]), daily);
+  assert.deepEqual(play([3, 4]), daily);
+  assert.deepEqual(play([28]), play(Array(28).fill(1)));
+  const dates = { startDate, fromDate: startDate, toDate: date(8) };
+  assert.equal(foreignWatch({}, settings, { ...dates, toDate: startDate }), null);
+  const changes = foreignWatch({}, settings, dates).changes;
+  assert.deepEqual(changes[0], { day: 0, agents: [] });
+  assert.equal(changes[1].day, 2);
+  assert.deepEqual(Object.keys(changes[1].agents[0]).sort(), ["id", "owner", "status", "target"]);
+  const own = deploySpy({}, "Sweden", { date: startDate, playerPolity });
+  const held = foreignWatch({ spies: own }, { ...settings, candidates: [], operations: [
+    { spyId: own[0].id, kind: "operation", instructions: "observe", outcome: "success" },
+  ] }, dates);
+  assert.deepEqual(held.spies, normalizeSpies(own));
+  assert.deepEqual(held.events, []);
 });

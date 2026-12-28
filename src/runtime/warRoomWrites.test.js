@@ -14,7 +14,10 @@ import { setSharedRequester } from "../multiplayer/client/sharedGameBridge.js";
 import { startRemoteRuntime, stopRemoteRuntime } from "../multiplayer/client/remoteRuntime.js";
 import { setRuntimeAssetEndpoints } from "./assets.js";
 import { readWorldState } from "./gameState.js";
-import { TURN_RUNNING_REFUSAL, sendFleetOp, sendFortifyOp } from "./warRoomWrites.js";
+import { actorStamp } from "../../server/runtimeActorTransition.js";
+import { battlefieldOn } from "./fronts/testKit.js";
+import { syntheticMap } from "./fronts/syntheticMap.js";
+import { TURN_RUNNING_REFUSAL, sendFleetOp, sendFortifyOp, sendWarRoomOp } from "./warRoomWrites.js";
 
 const store = new Map();
 globalThis.fetch = async (url, init = {}) => {
@@ -112,5 +115,43 @@ test("in a shared game the host is asked, with the op cut to its fields, and its
   } finally {
     stopRemoteRuntime();
     setSharedRequester(null);
+  }
+});
+
+test("a client checks the original stroke before shrinking an order for the host", async () => {
+  const map = syntheticMap({ layout: ["AB","NB"], legend: { A:"Aland", B:"Borduria", N:"Neutralia" },
+    west: 20, north: 52, step: 1, stepLat: 1 });
+  const expectedRecord = battlefieldOn(map);
+  const way = Array.from({ length: 1700 }, (_, i) => i === 1 ? [20.5, 50.5] : [20.5 + i / 1699, 51.5]);
+  const asked = [];
+  setSharedRequester(async (_, fields) => { asked.push(fields); return { ok: true }; });
+  startRemoteRuntime({ publish: () => {}, urlFor: () => "" });
+  try {
+    for (const op of ["route", "plan"]) {
+      await assert.rejects(sendWarRoomOp({ op, way, battlefield: expectedRecord.name }, { expectedRecord }), /whole route/);
+    }
+    assert.equal(asked.length, 0);
+    await sendWarRoomOp({ op: "route", way: way.slice(2), battlefield: expectedRecord.name }, { expectedRecord });
+    assert.equal(asked.length, 1);
+    assert.ok(asked[0].op.way.length <= 96);
+  } finally {
+    stopRemoteRuntime();
+    setSharedRequester(null);
+  }
+});
+
+test("stale handover, release and report-only replies cannot write against another front revision", async () => {
+  reset();
+  const map = syntheticMap({ layout: ["AB","AB"], legend: { A:"Aland", B:"Borduria" } });
+  const record = battlefieldOn(map);
+  const old = JSON.stringify({ ...JSON.parse(store.get("world")), battlefields: [record] });
+  store.set("world",old);
+  const options = { expectedActor: actorStamp(JSON.parse(store.get("game"))), expectedGameId: "campaign-war-room",
+    expectedRecord: { ...record, brief: { ...record.brief, carry: { orderRevision: 17 } } } };
+  for (const op of [{op:"delegate",mode:"generals"},{op:"release",troops:[0]},{op:"talk",said:"Situation?",lines:[{who:0,text:"Holding."}]}]) {
+    const sent = { ...op, battlefield: record.name };
+    await assert.rejects(sendWarRoomOp(sent, options), /The front changed/);
+    await assert.rejects(sendWarRoomOp(sent, { ...options, turnRunning: () => true }), /turn is being resolved/);
+    assert.equal(store.get("world"), old);
   }
 });

@@ -14,7 +14,7 @@
 // Pure, and loads in plain Node.
 
 import { battlefieldSideOf } from "../../runtime/fronts/record.js";
-import { projectorOf } from "../../runtime/fronts/frame.js";
+import { projectorOf, unwrapLng, latToY, yToLat } from "../../runtime/fronts/frame.js";
 
 // The most aircraft drawn for a side over a battlefield, how wide each circles, and how long a circle takes.
 export const AIR_MOST_A_SIDE = 6;
@@ -23,6 +23,39 @@ export const AIR_TURN_SECONDS = 26;
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const live = (troop) => Number(troop?.strength) > 0 && Number.isFinite(troop?.x) && Number.isFinite(troop?.y);
+
+// One representative aircraft per battlefield, using only an observed
+// national assignment. Never project a third party's bases, flight plans,
+// losses or strength. Fly the shortest path over the date line.
+export function campaignFlights(revealed, roster) {
+  if (!Array.isArray(roster?.wings) || !revealed.length) return [];
+  const paths = [];
+  const fold = value => String(value ?? "").trim().toLowerCase();
+  for (const { record, country, date, animate } of revealed) {
+    if (!date || date !== roster.asOf) continue;
+    const wing = roster.wings.find(w => w?.battlefield === record.name && fold(w.owner) === fold(country)
+      && !w.reason && w.sorties > 0 && w.strength > 0
+      && ["support", "strike", "recon", "interdiction", "intercept"].includes(w.mission)
+      && [w.lng, w.lat, w.targetLng, w.targetLat].every(Number.isFinite)
+      && Math.max(Math.abs(w.lng), Math.abs(w.targetLng)) <= 180 && Math.max(Math.abs(w.lat), Math.abs(w.targetLat)) <= 90);
+    if (!wing) continue;
+    const dx = unwrapLng(wing.targetLng, wing.lng) - wing.lng;
+    const dy = latToY(wing.targetLat) - latToY(wing.lat);
+    paths.push({ x: wing.lng, y: latToY(wing.lat), dx, dy, mission: wing.mission, animate,
+      heading: Math.round((Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360) });
+  }
+  return paths;
+}
+export function flightFrame(paths, progress = 1) {
+  const features = paths.map(({ x, y, dx, dy, mission, heading, animate }) => {
+    const t = animate ? Math.max(0, Math.min(1, progress)) : 1;
+    return {
+      type: "Feature", properties: { tone: "own", heading, mission },
+      geometry: { type: "Point", coordinates: [unwrapLng(x + t * dx), yToLat(y + t * dy)] },
+    };
+  });
+  return { type: "FeatureCollection", features };
+}
 
 // `count` of a side's troops, spread along its line: sorted west to east, then evenly picked.
 const spread = (troops, count) => {

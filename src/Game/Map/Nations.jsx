@@ -9,6 +9,7 @@ import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { campaignPreviewScope, sameCampaignPreviewScope, publishCampaignPreview } from "../../runtime/campaignLoadingPresentation.js";
 import { capitalCandidates, capitalInArtwork, campaignTipCapabilities } from "../../runtime/campaignLoadingDetails.js";
+import { useWarRoom } from "./warRoomStore.js";
 import { playerFrontsKey } from "../GameUI/warRoomData.js";
 import { sharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
@@ -406,7 +407,12 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
   // scenario author set", so it changes nothing until it is filled in.
   const labelFontOverride = useMapSettingValue(MAP_SETTING_KEYS.labelFont);
   const labelMaxZoom = usePolityLabelMaxZoom();
-  const labelVisibility = useMemo(() => polityLabelVisibilityFor(labelMaxZoom), [labelMaxZoom]);
+  // Let counters and movement orders lead at continental zoom. Change
+  // only paint, without replacing the label records or the user's cutoff.
+  const labelOpacity = useWarRoom(state => state.open) ? 0.30 : 1;
+  const labelVisibility = useMemo(() => ({
+    ...polityLabelVisibilityFor(labelMaxZoom), opacity: labelOpacity,
+  }), [labelMaxZoom, labelOpacity]);
   // PTR-1.7 is the default polity-name renderer The old MapLibre
   // label stack remains mounted only as a last-resort fallback while PTR is
   // waiting for canonical records, if PTR fails to mount, or when explicitly
@@ -3478,16 +3484,16 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
   // scale property must match the layout's buildCountryTextSize call.
   const pointLabelLayerPaint = useMemo(() => ({
     ...labelPaintBase,
-    "text-opacity": buildCountryTextOpacity(STOCK_LABEL_RAMP, 0.72, isGlobe, "areaScale", labelMaxZoom),
-  }), [isGlobe, labelPaintBase, labelMaxZoom]);
+    "text-opacity": buildCountryTextOpacity(STOCK_LABEL_RAMP, 0.72, isGlobe, "areaScale", labelMaxZoom, labelOpacity),
+  }), [isGlobe, labelPaintBase, labelMaxZoom, labelOpacity]);
   const curvedStockLabelLayerPaint = useMemo(() => ({
     ...labelPaintBase,
-    "text-opacity": buildCountryTextOpacity(STOCK_LABEL_RAMP, 0.78, isGlobe, "areaScale", labelMaxZoom),
-  }), [isGlobe, labelPaintBase, labelMaxZoom]);
+    "text-opacity": buildCountryTextOpacity(STOCK_LABEL_RAMP, 0.78, isGlobe, "areaScale", labelMaxZoom, labelOpacity),
+  }), [isGlobe, labelPaintBase, labelMaxZoom, labelOpacity]);
   const curvedLabelLayerPaint = useMemo(() => ({
     ...labelPaintBase,
-    "text-opacity": buildCountryTextOpacity(CUSTOM_CURVED_LABEL_RAMP, 0.78, isGlobe, "areaScale", labelMaxZoom),
-  }), [isGlobe, labelPaintBase, labelMaxZoom]);
+    "text-opacity": buildCountryTextOpacity(CUSTOM_CURVED_LABEL_RAMP, 0.78, isGlobe, "areaScale", labelMaxZoom, labelOpacity),
+  }), [isGlobe, labelPaintBase, labelMaxZoom, labelOpacity]);
   const integratedLabelLayerPaint = useMemo(() => ({
     // Stronger atlas treatment: the polity name is a primary political layer,
     // not a faint annotation. Keep a crisp dark edge so large white serif text
@@ -3497,8 +3503,8 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
     "text-halo-width": subduedLabels ? MIDNIGHT_PRESENTATION.labelHaloWidth : 1.62,
     "text-halo-blur": subduedLabels ? MIDNIGHT_PRESENTATION.labelHaloBlur : 0.20,
     // The live line and point layers both size 1 × fitScale.
-    "text-opacity": buildCountryTextOpacity(LIVE_LABEL_RAMP, 1, isGlobe, "fitScale", labelMaxZoom),
-  }), [isGlobe, labelHaloColor, labelTextColor, labelMaxZoom, midnight, subduedLabels]);
+    "text-opacity": buildCountryTextOpacity(LIVE_LABEL_RAMP, 1, isGlobe, "fitScale", labelMaxZoom, labelOpacity),
+  }), [isGlobe, labelHaloColor, labelTextColor, labelMaxZoom, labelOpacity, midnight, subduedLabels]);
 
   return (
     <>

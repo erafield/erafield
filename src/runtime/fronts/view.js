@@ -13,6 +13,7 @@
 // (plans.js knownPlans): it is worked out from the whole record, by whoever
 // holds it.
 
+import { readAssaults } from "./frontage.js";
 import { battlefieldSideOf } from "./record.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -28,6 +29,15 @@ const carryFor = (carry, orders, side) => {
     if (order?.s === side) kept.set(index, kept.size);
   });
   const seen = { ...carry };
+  delete seen.orderRevision;
+  delete seen.motion;
+  // National recruitment totals belong to the simulation, never to the shared map.
+  delete seen.recruitment;
+  delete seen.replacements;
+  delete seen.armyBorders;
+  delete seen.armyReach;
+  delete seen.recruitDraft;
+  delete seen.reserveCommands;
   if (Array.isArray(carry.under)) {
     seen.under = [0, 1].map((index) => pair(carry.under[index]).map((serves) => (index === side ? kept.get(serves) ?? -1 : -1)));
   }
@@ -39,7 +49,7 @@ const carryFor = (carry, orders, side) => {
   // (And what its members are still owed of their levies, muster.js: a side's own, as its reserves are; and
   // where its new troops come in, deploy.js.)
   // (And what its own staff means to do, mind/planner.js: the other side's agents may find that out, not its map.)
-  for (const key of ["generals", "talk", "plans", "levy", "deploy", "staff"]) {
+  for (const key of ["generals", "armies", "armyPlans", "recruits", "talk", "plans", "levy", "deploy", "staff", "manual", "delegation"]) {
     if (Array.isArray(carry[key])) seen[key] = [0, 1].map((index) => (index === side ? pair(carry[key][index]) : []));
   }
   // Where a side waits in a halt, and for how long, is its own too.
@@ -53,13 +63,20 @@ const carryFor = (carry, orders, side) => {
 export const battlefieldForViewer = (battlefield, viewer) => {
   if (!battlefield || typeof battlefield !== "object") return battlefield;
   const side = battlefieldSideOf(battlefield, viewer);
-  const { field: _field, ...seen } = battlefield;
+  const { field: _field, assaults, ...seen } = battlefield;
   const orders = Array.isArray(battlefield.orders) ? battlefield.orders : [];
   const view = {
     ...seen,
     orders: orders.filter((order) => order?.s === side),
     pool: [0, 1].map((index) => (index === side ? Number(battlefield.pool?.[index]) || 0 : 0)),
   };
+  if (side < 0) {
+    delete view.personnel;
+  delete view.materiel;
+    delete view.engagements;
+  }
+  const ownAssaults = side < 0 ? [] : readAssaults(assaults, battlefield, viewer);
+  if (ownAssaults.length) view.assaults = ownAssaults;
   if (isRecord(battlefield.brief)) {
     const brief = { ...battlefield.brief, carry: carryFor(battlefield.brief.carry, orders, side) };
     // What each body of troops is at is its general's to know.

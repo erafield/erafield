@@ -1231,6 +1231,7 @@ export const writeJson = async (
     // Keep the request target separate from the canonical cache/event URL.
     expectedGameId,
     expectedActor,
+    expectedWorld,
   } = {},
 ) => {
   if (expectedActor === undefined && expectedGameId !== undefined && (url !== JSON_URLS.world
@@ -1244,8 +1245,13 @@ export const writeJson = async (
   }
   const gameUrl = expectedGameId === undefined ? url
     : `${url}${String(url).includes("?") ? "&" : "?"}expectedGameId=${encodeURIComponent(expectedGameId)}`;
-  const requestUrl = expectedActor === undefined ? gameUrl
+  const actorUrl = expectedActor === undefined ? gameUrl
     : `${gameUrl}&expectedActor=${encodeURIComponent(JSON.stringify(expectedActor))}`;
+  if (expectedWorld !== undefined && (url !== JSON_URLS.world || !expectedActor
+    || typeof expectedWorld !== "string" || !/^[0-9a-f]{64}$/.test(expectedWorld))) {
+    throw new Error("Invalid actor write target.");
+  }
+  const requestUrl = expectedWorld === undefined ? actorUrl : `${actorUrl}&expectedWorld=${expectedWorld}`;
   const stringifyStartedAt = perfNow();
   const payload = JSON.stringify(data, null, pretty ? 2 : 0);
   warnSlowJson("stringify", url, stringifyStartedAt, `${Math.round(payload.length / 1024)} KiB`);

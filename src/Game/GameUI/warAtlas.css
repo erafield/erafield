@@ -1,0 +1,230 @@
+/* erafield | The desktop map table */
+:root {
+  /* All desktop overlays reserve the same insets. Keep text readable on
+     laptops and stop growing the controls once the map has ample room. */
+  --ef-war-type: clamp(14px, min(1.37vh, 1vw), 17px);
+  --ef-war-edge: clamp(12px, .75vw, 24px);
+  --ef-war-top: clamp(52px, min(5.5vh, 3.5vw), 74px);
+  --ef-war-toolbar: clamp(44px, 3.05 * var(--ef-war-type), 52px);
+  --ef-war-plate: calc(var(--ef-war-edge) + var(--ef-war-toolbar) + 10px);
+  --ef-war-bottom: max(var(--ef-war-edge), var(--ef-war-credit, 0px));
+}
+/* The map owns this control and the text and links inside it. */
+body:has(.ewa-map) .maplibregl-ctrl-bottom-right:has(.maplibregl-ctrl-attrib) {
+  right:var(--ef-war-cover, 0px);
+  width:calc(100% - var(--ef-war-cover, 0px));
+}
+body:has(.ewa-map) .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  margin:0;
+  line-height:1.28;
+  font:500 11px/1.26 "Segoe UI",sans-serif;
+  color:#b6c7c2;
+  background:#132327;
+  border-radius:3px 0 0;
+  max-width:100%;
+  box-sizing:border-box;
+}
+body:has(.ewa-map) .maplibregl-ctrl-attrib-inner {padding:2px 6px}
+body:has(.ewa-map) .maplibregl-ctrl-attrib-inner a {color:#e9e1d2}
+.ewa {
+  --edge: var(--ef-war-edge);
+  --line: #385356;
+  --gold: #e2c680;
+  --paper: #fbf5e7;
+  --dim: #b6c7c2;
+  --lift: 0 .26em .78em #080f1166;
+  color: #e9e1d2 !important;
+  font: 400 var(--ef-war-type)/1.35 "Montserrat", "Segoe UI", sans-serif !important;
+  font-variant-numeric: tabular-nums !important;
+}
+.ewa *, .ewa { box-sizing: border-box }
+.ewa [hidden] {display:none!important}
+.ewa :is(h1,h2) {color:var(--paper);font:600 1.5em/1.1 "Crimson Text", Georgia, serif;margin:0}
+.ewa :is(header,nav,.ewa-title,.ewa-date,.ewa-party,.ewa-route,.ewa-zoom,.ewa-front>div,.ewa-actions,.ewa-chat form),
+.ewa :where(button) {display:flex;align-items:center;gap:.55em}
+.ewa :where(button) {cursor:pointer;border:0;border-radius:.2em;color:inherit;background:transparent;justify-content:center;padding:.4em;font-family:inherit;font-size:1em;font-weight:600;line-height:1.25;min-width:0}
+.ewa button:disabled {opacity:.55;cursor:default}
+.ewa :where(button):hover:enabled {color:var(--paper);background:#28484b}
+.ewa button:focus-visible {outline:2px solid var(--gold);outline-offset:-2px}
+.ewa .ef-icon {height:100%;width:100%}
+.ewa :is(.ewa-party,.ewa-date,.ewa-army,.ewa-route) small {display:block;font-size:.86em;font-weight:400;color:var(--dim);line-height:1.5}
+.ewa-scroll p {font-size:.92em;color:var(--dim);display:flex;gap:.6em;line-height:1.55;margin:.85em 0 1.1em}
+.ewa p svg {margin-top:.18em}
+.ewa-map {position:fixed;inset:0;pointer-events:none;z-index:9998}
+.ewa-map>* {position:absolute;pointer-events:auto}
+.ewa-map header {left:0;top:0;width:100vw;height:var(--ef-war-top);border-bottom:1px solid #64847f;background:#132327;padding:0 1.2em;gap:.9em;color:var(--paper);white-space:nowrap;font-size:1.04em;font-weight:600}
+.ewa-map header>img {height:58%;width:auto;aspect-ratio:1}
+.ewa-map header h1 {font-size:1.82em}
+.ewa-map header i {height:55%;border-left:1px solid #64847f;margin:0 .4em}
+.ewa-party {min-width:0;gap:.8em;margin:0 .36em}
+.ewa-party>span,.ewa-front>button span,.ewa-route strong {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ewa-date {margin-left:auto;gap:.85em}
+.ewa-date small {font-size:.66em;font-weight:600;letter-spacing:.1em;text-transform:uppercase}
+.ewa-map header button {flex-shrink:0}
+.ewa-advance,.ewa-actions button {border:1px solid #64847f;background:#1d353a;color:var(--paper);min-height:2.6em;font-size:1em}
+.ewa-advance {font-size:.92em;padding:.35em 1.2em;gap:1.15em;margin-left:1.25em}
+.ewa-layers,.ewa-zoom,.ewa-layers>div,.ewa-front aside {background:#132327;box-shadow:var(--lift);border:1px solid #64847f;border-radius:.32em}
+.ewa-layers,.ewa-zoom {right:var(--edge)}
+.ewa-layers {top:calc(var(--ef-war-top) + var(--edge))}
+.ewa-layers>button {min-height:calc(var(--ef-war-toolbar) - 2px);padding:0 .85em}
+.ewa-layers>div {position:absolute;right:0;top:calc(100% + .4em);min-width:13em;padding:.7em}
+.ewa-layers label {display:flex;gap:.7em;align-items:center;padding:.55em;cursor:pointer;font-size:.94em}
+.ewa-layers input {accent-color:#d4b46a;width:1em;height:1em}
+.ewa-map .ewa-zoom {bottom:var(--ef-war-bottom);flex-direction:column;gap:0;padding:0 .3em}
+.ewa-zoom button {width:2.3em;height:2.8em;border-radius:0}
+.ewa-zoom button+button {border-top:1px solid var(--line)}
+.ewa-compass {left:var(--edge);bottom:calc(2.5em + var(--ef-war-bottom));width:7em;padding:.25em;opacity:.78}
+.ewa-compass svg {width:100%;filter:drop-shadow(0 1px 3px #102e37)}
+.ewa-map .ewa-compass:hover:enabled {background:transparent;opacity:1;filter:brightness(1.2)}
+.ewa-map .ewa-scale {left:calc(var(--edge) + .55em);bottom:var(--ef-war-bottom);white-space:nowrap;text-shadow:0 1px 3px #000;pointer-events:none;display:flex;justify-content:space-between;font-size:.87em;font-weight:600;padding-bottom:.5em;min-width:5.1em}
+.ewa-scale:after,.ewa-scale:before {content:"";position:absolute;bottom:0;height:.42em;left:0;width:100%;border:1px solid var(--paper);background:#132327;box-sizing:border-box}
+.ewa-scale:after {width:50%;background:var(--paper)}
+.ewa-panel {background:#101d20;border-left:1px solid #64847f!important;box-shadow:-.18em 0 .85em #080f1140!important;container: atlas / inline-size}
+.ewa-front {position:relative;background:#162c32;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:.44em;padding:0 1.2em;flex:none;height:clamp(5.55em,10vh,6.45em)}
+.ewa-engraving {position:absolute;opacity:.55;inset:0;height:100%;width:100%;pointer-events:none}
+.ewa-front>button {position:relative;max-width:84%;font:600 1.96em/1.15 "Crimson Text",Georgia,serif;padding:0;gap:.2em;color:var(--paper)}
+.ewa-front>div {position:relative;font-size:.92em;font-weight:500;color:var(--dim);gap:.65em}
+.ewa-front>div b {color:#75a69b}
+.ewa-front aside {position:absolute;top:80%;left:1em;right:1em;z-index:2;max-height:40vh;overflow:auto;padding:.45em}
+.ewa-front aside button {min-height:2.8em;width:100%;justify-content:space-between;text-align:left}
+.ewa-panel>nav {flex:none;gap:.4em;height:3.1em;border-block:1px solid var(--line);background:#132327;justify-content:space-around;padding:0 .4em}
+.ewa-panel>nav button {height:100%;border-radius:0;color:var(--dim);position:relative;padding-inline:.6em}
+.ewa-panel>nav button[aria-pressed=true] {color:var(--gold);box-shadow:inset 0 -.18em #d4b46a}
+.ewa-scroll,.ewa-reports {overflow:auto;min-height:0;flex:1;scrollbar-color:#385356 transparent;scrollbar-width:thin}
+.ewa-scroll {padding:1em 1.15em}
+.ewa-title {justify-content:space-between;margin-bottom:.48em}
+.ewa-title button,.ewa-discard {font-size:.88em;color:var(--dim);gap:.9em}
+.ewa-title button svg {color:#92aca8}
+.ewa-scroll>section:first-child {margin-bottom:.9em;padding-bottom:.5em;border-bottom:1px solid var(--line)}
+.ewa-army {width:calc(100% + 1.25em);margin:0 -.625em;gap:.93em;border-left:.18em solid transparent;position:relative;text-align:left;justify-content:start;padding:.45em .7em;min-height:3.92em;font-size:1em}
+.ewa-army+.ewa-army:before {position:absolute;left:.625em;right:.625em;top:0;border-top:1px solid var(--line);content:""}
+.ewa-army[aria-pressed=true] {background:#28484b;border-color:var(--gold);color:var(--paper)}
+.ewa-army>span:first-of-type,.ewa-route button:first-child span {min-width:0;flex:1}
+.ewa-army strong,.ewa-commander {display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.28}
+.ewa-commander {font-weight:500;font-size:.91em;color:#d0dfdb;margin-top:.14em}
+.ewa-army>span:nth-of-type(2) {margin-left:auto;min-width:3.6em;text-align:right;font-size:.94em}
+.ewa-army i {margin:.54em 0 .26em;display:block;background:#101d20;border-radius:1em;height:.26em}
+.ewa-army i b {background:currentColor;display:block;height:100%;border-radius:inherit}
+.ewa-army>span:last-child {color:#92aca8}
+.ewa-army[aria-pressed=true]>span:last-child {color:#e2c680}
+.ewa-army small,.ewa-route small {margin-top:.24em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.ewa-route {gap:.4em;border-bottom:1px solid var(--line);min-height:3.75em}
+.ewa-route button {color:var(--dim);font-size:.92em;padding:.4em}
+.ewa-route button:first-child {color:var(--paper);justify-content:flex-start;flex:1;font-size:1em;text-align:left;gap:.9em}
+.ewa-route button b {flex:none;display:grid;place-items:center;background:#1d353a;color:var(--dim);width:1.9em;height:1.9em;border-radius:50%;border:1px solid #64847f}
+.ewa-route button[aria-pressed=true] {background:#233f43}
+.ewa-route button[aria-pressed=true] b, .ewa-route button:first-child:is(:hover,:focus-visible) b {background:var(--gold);color:#101d20;border-color:var(--gold)}
+.ewa-scroll,.ewa-chat {
+  --war-main-size: var(--ef-war-type);
+  --war-caption-size: max(13px, .875 * var(--ef-war-type));
+  --war-tray: #162c32;
+  overflow-wrap: anywhere;
+}
+.ewa-panel .ewa-section-title {font:600 1.4em/1.35 "Crimson Text",serif!important;letter-spacing:normal!important;color:var(--paper)!important}
+.ewa-scroll .ewa-unit {padding:.55em .65em!important;margin-top:.32em!important;gap:.65em!important;border:1px solid var(--line)!important;align-items:center}
+.ewa-scroll .ewa-unit:is(:hover,:focus-within) {border-color:#64847f!important;background:#1d353a!important}
+.ewa-unit button {color:var(--dim)!important;font-weight:600!important;min-height:1.65em}
+.ewa-unit button:is(:hover,:focus-visible) {color:var(--gold)!important;text-decoration:underline}
+.ewa-panel [data-oh-war-room-rehearsal] {background:none!important;padding:0!important;box-shadow:none!important;border:none!important}
+.ewa-actions {margin:.75em 0}
+.ewa-actions button {flex:1;padding:.4em;gap:.45em;min-height:max(36px,2.7em)}
+.ewa-actions button.ewa-issue {color:#101d20;background:#d4b46a;border-color:#e2c680;flex:1.45}
+.ewa-actions button.ewa-issue:hover:enabled {background:#f0d48a;color:#101d20}
+.ewa-discard {display:block;margin-left:auto}
+.ewa-chat {padding:.85em 1em;background:#132327;border-top:1px solid var(--line)}
+.ewa-chat>div {max-height:23vh}
+.ewa-panel .ewa-chat form {background:#101d20!important;border:1px solid #64847f!important;border-radius:.25em;align-items:center!important;padding:.5em!important;box-shadow:none!important}
+.ewa-chat form:focus-within {outline:1px solid var(--gold)}
+.ewa-chat form button {color:var(--dim);padding:.35em}
+.ewa-chat form button[type=submit] {background:#28484b!important;color:var(--gold)!important;border:none!important;width:2.5em!important;height:2.5em!important;box-shadow:none!important;font-size:inherit!important}
+.ewa-chat textarea {background:transparent!important;color:var(--paper)!important;font-size:.96em!important;padding:.25em 0!important;min-width:0;border:none!important;line-height:1.4}
+.ewa-chat textarea::placeholder {color:#92aca8}
+.ewa-note {font-size:.95em;color:var(--gold);padding:.6em 1.4em;background:#1d353a}
+@container atlas (width < 490px) {
+  .ewa-panel>nav button {padding-inline:.38em;gap:.32em;font-size:.92em}
+  .ewa-panel>nav {gap:0}
+  .ewa-scroll {padding:1em 1.1em}
+  .ewa-army {padding-inline:.6em;gap:.65em}
+  .ewa-army>span:nth-of-type(2) {min-width:3.1em}
+}
+@media (max-width:1450px), (max-height:820px) {
+  .ewa-map header {gap:.55em;font-size:1em}
+  .ewa-map header>img {height:59%}
+  .ewa-map header h1 {font-size:1.82em}
+  .ewa-advance {margin:0;padding:.3em .6em}
+  .ewa-date small {display:none}
+  .ewa-compass {width:6em}
+  .ewa-zoom button {height:2.6em}
+  .ewa-chat {padding:.74em}
+}
+@media (max-width:1100px) {
+  .ewa-map header {padding:0 .55em}
+  .ewa-map header i,.ewa-compass,.ewa-map .ewa-scale,.ewa-map header h1 {display:none}
+  .ewa-party {margin:0;gap:.5em}
+}
+/* Do not bury Issue underneath an input disabled by those same drafts. */
+@media (max-height:910px) {
+  .ewa-panel:has([data-oh-draft-list]) .ewa-chat {display:none}
+}
+.ewa-panel [data-oh-draft-list] [data-oh-war-room-rehearsal] {display:contents}
+/* Let the issue row meet the chat divider. Otherwise a sliver of the
+   next route remains clickable below the pinned buttons. */
+.ewa-scroll:has([data-oh-draft-list]) {
+  padding-bottom:0;
+  scroll-padding-bottom:4.25em;
+}
+.ewa-panel [data-oh-draft-list] .ewa-actions {
+  position:sticky;
+  bottom:0;
+  margin-bottom:0;
+  padding:.6em 0;
+  border-top:1px solid var(--line);
+  background:#101d20;
+  z-index:1;
+}
+@media (max-height:815px) {
+  .ewa-front {height:5.5em;gap:.3em}
+  .ewa-army {min-height:3.72em;padding-block:.28em}
+  .ewa-route {min-height:4em}
+  .ewa-title {margin-bottom:.4em}
+  .ewa-scroll>section:first-child {margin-bottom:.6em}
+}
+
+.ewa-map .ewa-contact {
+  top:calc(var(--ef-war-top) + var(--edge));
+  left:50%;
+  transform:translateX(-50%);
+  width:max-content;
+  max-width:min(36em, 100% - 23em);
+  flex-direction:column;
+  gap:.45em;
+  background:#132327;
+  border:1px solid #63807b;
+  border-top:3px solid var(--result, var(--gold));
+  box-shadow:var(--lift);
+  padding:.55em 1em .68em;
+  white-space:nowrap;
+}
+.ewa-contact[data-gained=true] {--result:#8edaca}
+.ewa-contact[data-gained=false] {--result:#ffa690}
+.ewa-contact :is(.ewa-sides,.ewa-flash,.ewa-combatant), .ewa-map .ewa-last {
+  display:flex;
+  align-items:center;
+  gap:.75em;
+  min-width:0;
+  max-width:100%;
+}
+.ewa-map .ewa-last {flex-direction:row;max-width:min(36em, 100% - 23em);padding:.8em 1em}
+.ewa-last span:last-of-type {color:var(--dim);font-weight:500}
+.ewa-contact :is(strong,.ewa-combatant span), .ewa-last span:last-of-type {overflow:hidden;text-overflow:ellipsis}
+.ewa-flash {color:var(--result)}
+.ewa-flash strong {font:600 1.62em/1 "Crimson Text", Georgia, serif;color:var(--paper)}
+.ewa-sides {font-size:.88em}
+.ewa-contact .ewa-combatant {gap:.5em;color:#e5ebe8}
+.ewa-combatant b {color:var(--gold)}
+.ewa-assault {border-block-end:1px solid var(--line);padding:.15em 0 .45em}
+.ewa-assault .ewa-objective {border:none}
+.ewa-assault summary {color:var(--gold);font-size:.9em;padding:.35em;cursor:pointer}
+@media (max-width:1280px) {
+  .ewa-map .ewa-contact {left:var(--edge);transform:none;max-width:calc(100% - 13em);font-size:.93em}
+}

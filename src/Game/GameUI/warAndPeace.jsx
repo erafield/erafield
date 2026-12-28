@@ -49,6 +49,7 @@ const refusalText = (error) => {
   if (error === "not-yours") return "This is not yours to answer.";
   if (error === "played") return "That side is led by another player: make peace with them in a chat.";
   if (error === "crossed") return "Another player fights on against you in this war, so no peace can take you out of it yet.";
+  if (error === "not-bilateral") return "A ceasefire needs one country on each side of an active war.";
   if (error === "no-war") return "That war is over.";
   if (error === "not-in-war") return "You are not in that war.";
   return clean(error) || "That could not be done.";
@@ -65,7 +66,7 @@ export const sendPeaceAnswer = async (op, ref, terms = null, where = {}) => {
       const answer = await requestFromHost("peace", { op, ref, terms: terms ?? {}, ...(clean(where.to) ? { to: clean(where.to) } : {}) });
       return { ok: answer.ok === true, error: answer.ok ? "" : clean(answer.error), accepted: answer.ok === true && (op === "accept" || op === "honour"), to: "" };
     }
-    return await answerDiplomacy({ op, ref, terms, to: clean(where.to), chatId: clean(where.chatId), messageId: clean(where.messageId) });
+    return await answerDiplomacy({ op, ref, terms, expiresBefore: where.expiresBefore, to: clean(where.to), chatId: clean(where.chatId), messageId: clean(where.messageId) });
   } catch (error) {
     return { ok: false, error: clean(error?.message) || "That could not be done.", accepted: false, to: "" };
   }
@@ -76,6 +77,7 @@ export { refusalText as peaceRefusalText };
 // Terms in the player's words: the ground, the land and the country handed
 // over, the money, and any other conditions.
 export const TermsText = ({ terms }) => {
+  if (terms?.ceasefire) return <div>Fighting stops on acceptance. Control and borders stay as they are.</div>;
   const payment = terms?.reparations ?? null;
   const share = payment ? Math.round(payment.share * 1000) / 10 : 0;
   const annexed = terms?.annexed ?? null;
@@ -182,11 +184,12 @@ export const PeaceOfferCard = ({ offer, viewer }) => {
     setBusy(false);
     if (!answer.ok) setError(refusalText(answer.error));
   };
-  const state = open ? (mine ? "Waiting for their answer" : "") : OFFER_STATUS_TEXT[offer?.status] ?? "";
+  const truce = offer?.terms?.ceasefire;
+  const state = truce && offer.status === "accepted" ? "Ceasefire agreed" : open ? (mine ? "Waiting for their answer" : "") : OFFER_STATUS_TEXT[offer?.status] ?? "";
   return (
     <div role="group" data-peace-offer={offer?.id} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${open && toMe ? "rgba(43,193,243,0.55)" : "rgba(255,255,255,0.14)"}`, borderRadius: "12px", color: "#e7e9ea", display: "flex", flexDirection: "column", gap: "0.4rem", fontSize: "0.78rem", lineHeight: 1.4, margin: "0.35rem 0", opacity: open ? 1 : 0.72, padding: "0.7rem 0.85rem" }}>
       <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-        {mine ? <>Your terms of peace · <span data-no-translate>{offer?.to}</span></> : <>Peace offered · <span data-no-translate>{offer?.from}</span></>}
+        {truce ? <>Ceasefire with <span data-no-translate>{mine ? offer.to : offer.from}</span></> : mine ? <>Your terms of peace · <span data-no-translate>{offer?.to}</span></> : <>Peace offered · <span data-no-translate>{offer?.from}</span></>}
         {state ? <> · {state}</> : null}
       </span>
       <div style={{ color: "rgba(255,255,255,0.85)" }}><TermsText terms={offer?.terms} /></div>
@@ -254,7 +257,7 @@ export const termsFromForm = ({ viewer = "", enemy = "", ground = TERRITORY_REST
 //   busy            the chat is waiting on a reply
 //   onSend          (terms) => Promise<string>: "" once they were put, else why not
 //   onCancel        closes the form
-export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, onSend, onCancel }) => {
+export const PeaceTermsForm = ({ viewer, enemy, allowCeasefire = false, person = false, busy = false, onSend, onCancel }) => {
   const [territory, setTerritory] = useState(TERRITORY_RESTORED);
   const [money, setMoney] = useState("none");
   const [country, setCountry] = useState("free");
@@ -268,7 +271,7 @@ export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, on
     setSending(true);
     setSaid("");
     try {
-      const error = await onSend?.(termsFromForm({ viewer, enemy, ground: territory, money, country, theirs, ours, more }));
+      const error = await onSend?.(territory === "ceasefire" && allowCeasefire ? { ceasefire: true } : termsFromForm({ viewer, enemy, ground: territory, money, country, theirs, ours, more }));
       if (error) setSaid(refusalText(error));
     } catch (error) {
       setSaid(refusalText(error?.message || String(error || "")));
@@ -281,9 +284,11 @@ export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, on
       <div style={{ fontSize: ".56rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>Propose peace</div>
       <div style={{ fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>{person ? "Your terms are sent in this chat, where they accept or decline them." : "Your terms are sent in this chat. Their leader answers them in the reply: accepts, declines or offers other terms."}</div>
       <select aria-label="The ground" value={territory} onChange={(event) => setTerritory(event.target.value)} style={fieldStyle}>
+        {allowCeasefire && <option value="ceasefire">Ceasefire only</option>}
         <option value={TERRITORY_RESTORED}>The old borders: every region goes back</option>
         <option value={TERRITORY_AS_HELD}>Each side keeps the ground it holds</option>
       </select>
+      {territory === "ceasefire" && allowCeasefire ? <TermsText terms={{ ceasefire: true }} /> : <>
       <select aria-label="Their country" value={country} onChange={(event) => setCountry(event.target.value)} style={fieldStyle}>
         {COUNTRY_CHOICES.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
       </select>
@@ -293,10 +298,11 @@ export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, on
         {REPARATION_CHOICES.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
       </select>
       <textarea aria-label="Other conditions" placeholder="Any other conditions, a line each" rows={2} value={more} onChange={(event) => setMore(event.target.value)} style={{ ...fieldStyle, resize: "vertical" }} />
+      </>}
       {said ? <div role="status" style={{ color: "#fca5a5", fontSize: ".58rem" }}>{said}</div> : null}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: ".35rem" }}>
         <button type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
-        <button type="button" className="oh-tap-row" disabled={sending || busy} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send terms</button>
+        <button type="button" className="oh-tap-row" disabled={sending || busy || (territory === "ceasefire" && !allowCeasefire)} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send terms</button>
       </div>
     </div>
   );

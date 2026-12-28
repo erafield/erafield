@@ -337,16 +337,24 @@ test("every other place that applies events is one the engine has no part in", (
     // other's is ceded or handed back. No time passes; the war it ends is
     // closed on its battlefields by the engine at its next run.
     "Game/AI/warAndPeace.js:1",
-    // The Game Master's tools: no time passes.
-    "Game/GameUI/cheats.jsx:2",
     // The reveal of a turn: the first events of a turn already applied, on its
     // restore point. They carry the engine's operations.
     "Game/GameUI/time.jsx:2",
     // Detached exact region and marker preparation, without time advance.
     "Game/GameUI/worldwrightMapAdmin.js:2",
+    // Reviewed group edits and annexations share one World Tools writer.
+    "Game/GameUI/worldwrightTerritory.js:1",
     // The world as seen while a turn is revealed: the same replay as the reveal's.
     "runtime/gameState.js:1",
   ]);
+  // Reviewed territory changes apply at the current instant. Passing motion
+  // would move units outside the turn that owns their orders.
+  const territory = read("../GameUI/worldwrightTerritory.js");
+  const manual = territory.match(/applyEventImpactsToWorld\(([\s\S]*?)\)\.world/);
+  assert.ok(manual, "the World Tools writer returns the updated world");
+  assert.match(manual[1], /\bround:\s*game\.round\b/);
+  assert.match(manual[1], /\bdate:\s*game\.gameDate\b/);
+  assert.doesNotMatch(manual[1], /\bmotion\b/);
   // Project territory still reaches the same authoritative event writer,
   // through a fail-closed adapter that runs before the turn can be persisted.
   const projectAdapter = read("../../runtime/projectTerritorySettlement.js");

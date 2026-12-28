@@ -1,4 +1,5 @@
 /*! Open Historia — portions (troop deployments + era troop types) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { normalizeGroundEquipment } from "./fronts/groundEquipment.js";
 import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnapshot.js";
 import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from "./historyTiers.js";
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
@@ -8,16 +9,19 @@ import { actorRecords, replaceActorRecords } from "./playerControlTransition.js"
 import { unitOrderFields } from "../../server/runtimeUnitOrder.js";
 import { hasActorControl } from "./playerControlActions.js";
 import { controlSessionUrl } from "./playerControlSession.js";
+import { worldWriteBasis } from "../../server/runtimeWorldWriteGuard.js";
 import { transitionBaseHashes } from "../../server/runtimeActorTransition.js";
 import { advisorOfSeat, SEAT_ADVISORS_ROLE } from "./seatAdvisors.js";
 import { populationFigureOf } from "./populationFigure.js";
-import { normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
+import { normalizeWarArchive } from "./warArchive.js";
+import { normalizeNavalRefits, normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
 import { normalizeBlockades } from "./naval/blockade.js";
 import { normalizeCallsToArms } from "./alliances.js";
 import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "./peaceTerms.js";
 import { normalizeTreatyOffers } from "./treatyOffers.js";
 import { normalizeWarWeariness } from "./warWeariness.js";
 import { MAX_WAR_SIDE_MEMBERS, normalizeWarRecord, normalizeWarRecords, referencedWarIds } from "./warRecord.js";
+import { normalizeMilitaryAid } from "./militaryAid.js";
 import { normalizeWarResources } from "./warResources.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
@@ -145,6 +149,7 @@ import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.j
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
 import { normalizeStrikes } from "./strikes.js";
+import { normalizeAirCampaign } from "./fronts/airCampaign.js";
 import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
 import { sharedGameHostCountry } from "./humanPolities.js";
@@ -4754,18 +4759,23 @@ export const normalizeWorldState = (world) => {
       ? Math.max(0, Math.trunc(Number(nextWorld.diplomaticLedgerVersion)))
       : 0,
     wars: normalizeWorldWars(nextWorld.wars, nextWorld),
+    ...(nextWorld.warArchive !== undefined ? { warArchive: normalizeWarArchive(nextWorld.warArchive) } : {}),
     // Shape and length only: the engine wrote every record, and this runs on
     // every read of the world.
     battlefields: normalizeBattlefields(nextWorld.battlefields),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
+    ...(nextWorld.groundEquipment ? { groundEquipment: normalizeGroundEquipment(nextWorld.groundEquipment) } : {}),
+    ...(nextWorld.airCampaign ? { airCampaign: normalizeAirCampaign(nextWorld.airCampaign) } : {}),
     airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
     airStrikes: normalizeAirStrikes(nextWorld.airStrikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
     naviesRaised: normalizeNaviesRaised(nextWorld.naviesRaised),
+    ...(nextWorld.navalRefits !== undefined ? { navalRefits: normalizeNavalRefits(nextWorld.navalRefits, units) } : {}),
     blockades: normalizeBlockades(nextWorld.blockades),
     warWeariness: normalizeWarWeariness(nextWorld.warWeariness),
     warResources: normalizeWarResources(nextWorld.warResources),
+    ...(Array.isArray(nextWorld.militaryAid) ? { militaryAid: normalizeMilitaryAid(nextWorld.militaryAid) } : {}),
     attrition: normalizeAttrition(nextWorld.attrition),
     // How the scenario's wars are fought (warSettings.js): null where it says nothing.
     warSettings: normalizeWarSettings(nextWorld.warSettings),
@@ -4952,9 +4962,10 @@ export const readWorldStateView = async ({ force = false } = {}) => {
   return normalized;
 };
 
-export const readWorldState = async ({ force = false, strict = false } = {}) => {
+export const readWorldState = async ({ force = false, strict = false, captureBasis } = {}) => {
   const raw=await readJson(JSON_URLS.world, strict?{force}:{defaultValue:WORLD_DEFAULTS,force});
   if(strict&&(!raw||typeof raw!=="object"||Array.isArray(raw)))throw new Error("The world could not be read; nothing was changed.");
+  if (captureBasis) captureBasis(worldWriteBasis(raw));
   const world = withMapClaims(
     normalizeWorldState(raw),
     getPrimedScenarioRegionCatalog(),
@@ -5431,7 +5442,7 @@ export const mutateCanonicalTurnState = (mutator, {
 // changed after the call was made. `fence`: see underFence.
 const RUNTIME_DOCUMENTS = {
   world: {
-    read: ({strictRead=false}={}) => readWorldState({ force: true,strict:strictRead }),
+    read: ({strictRead=false, captureBasis}={}) => readWorldState({ force: true, strict: strictRead, captureBasis }),
     write: (value, options) => writeWorldState(value, options),
   },
   chats: {
@@ -5485,6 +5496,7 @@ export const mutateRuntimeDocument = (key, mutator, {
   guardRuntimeGeneration = true,
   fence = null,
   strictRead = false,
+  matchWorld = false,
   ...writeOptions
 } = {}) => {
   const document = RUNTIME_DOCUMENTS[key];
@@ -5502,7 +5514,9 @@ export const mutateRuntimeDocument = (key, mutator, {
     assertRuntimeGeneration();
     if (writeOptions.expectedActor) assertActorIdentity(writeOptions.expectedActor,
       normalizeGameData(await readJson(JSON_URLS.game,{force:true})));
-    const current = await document.read({strictRead});
+    const captureBasis = matchWorld ? hash => { writeOptions.expectedWorld = hash; } : undefined;
+    const current = await document.read({ strictRead, captureBasis });
+    if (matchWorld && !writeOptions.expectedWorld) throw new Error("Invalid actor write target.");
     const next = await apply(current);
     assertRuntimeGeneration();
     if (next === null || next === undefined) return null;
@@ -5756,6 +5770,9 @@ export const viewAsSeen = async ({ world, events, chats, game } = {}, { unseen =
   } catch { /* no restore point to stage from: the finished world, less the unseen papers */ }
   const seenDate = normalizeOptionalString(seenTurnEvents.at(-1)?.date) || normalizeOptionalString(turn.fromDate);
   return {
+    // A finished map is a display fallback only. A speaker must never
+    // attribute its contents to an earlier reveal date.
+    revealIncomplete: !seenWorld || !seenDate,
     world: seenWorld ?? { ...world, reports: withoutUnseenReports(world?.reports, hidden) },
     events: withoutUnseenEvents(events, hidden),
     chats: withoutUnseenChats(chats, hidden),

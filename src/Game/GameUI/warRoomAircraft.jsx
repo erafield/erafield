@@ -1,31 +1,19 @@
 /*! Open Historia — the war room's aircraft: Deploy Aircraft © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// "make it so in the war room you can Deploy Aircraft Add. a tool that allows
-// players to deploy air units directly to attack/bomb somewhere" (the owner,
-// 2026-11-01).
-//
-// The rail's Aircraft key puts out a plate beside it (beside the map its
-// target is clicked on): the player's air units, one to pick out, what it is
-// to strike (troops, a structure or a city), and the key that takes up the
-// tool for clicking it. A strike waits until time next passes, when the game
-// flies it (runtime/fronts/airStrike.js): the defenders' air units within
-// reach may intercept it, and its fighters fight theirs. Under it, what the
-// last strike of the one picked came to.
-//
-// In the drawer, the strikes waiting and what the last turn's came to. Like
-// the rail, these only show and ask: the panel (warRoom.jsx) sends every order
-// through runtime/warRoomWrites.js.
-
-import React, { useEffect, useRef } from "react";
-import { AIR_STRIKE_RADIUS_LEAST, AIR_STRIKE_RADIUS_MOST, AIR_STRIKE_RADIUS_STEP } from "../../runtime/fronts/airStrike.js";
-import { useWarRoom } from "../Map/warRoomStore.js";
+import React, { useEffect, useMemo, useState } from "react";
+import { diffGameDays, formatGameDateReadable } from "../../runtime/gameDates.js";
+import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
+import { WarIcon, focusWarPoint } from "./WarAtlasKit.jsx";
+import { AIR_TINT, airControl, airDebrief, airPicture } from "./warAirMission.js";
 import { placeName } from "./warRoomData.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
-import { AMBER, BONE, BONE_SOFT, RED, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomTheme.js";
+import { AMBER } from "./warRoomTheme.js";
+import "./warAirMission.css";
 
-const softText = { color: BONE_SOFT, fontSize: "0.72rem", lineHeight: 1.4 };
-const smallKey = (on, disabled) => ({ ...keyStyle(on, disabled), fontSize: "0.7rem", padding: "0.34rem 0.45rem" });
+const dateLabel = (date) => formatGameDateReadable(date) || date;
+const number = (v) => v == null ? "—" : v > 0 && v < 0.1 ? "<0.1" : v.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
-export const STRIKE_KINDS = Object.freeze(["troops", "structure", "city"]);
+// Read old direct-strike records separately. Their results never count
+// towards the operational picture or a current wing's readiness.
 const KindKey = ({ kind }) => {
   if (kind === "structure") return <>Structure</>;
   if (kind === "city") return <>City</>;
@@ -34,234 +22,344 @@ const KindKey = ({ kind }) => {
 
 // What a strike came to, in words.
 export const OutcomeLine = ({ strike }) => {
-  if (strike.outcome === "unopposed") return <>Nobody rose against it: its bombs fell on target.</>;
-  if (strike.outcome === "through") return <>Intercepted, and its bombers got through.</>;
-  if (strike.outcome === "partly") return <>Intercepted: only part of its bombers got through.</>;
-  if (strike.outcome === "turned back") return <>Intercepted: its bombers turned back without bombing.</>;
-  if (strike.outcome === "out of reach") return <>Its target was out of reach: it did not fly.</>;
-  return <>It was gone before it could fly.</>;
+  if (strike.outcome === "unopposed") return <>Unopposed</>;
+  if (strike.outcome === "through") return <>Broke through</>;
+  if (strike.outcome === "partly") return <>Partial strike</>;
+  if (strike.outcome === "turned back") return <>Turned back without bombing</>;
+  if (strike.outcome === "out of reach") return <>No flight · Out of range</>;
+  return <>No flight · Wing unavailable</>;
 };
-
-// What its bombs did there.
-const DoneLine = ({ strike }) => {
-  if (strike.outcome === "turned back" || strike.outcome === "out of reach" || strike.outcome === "gone") return null;
-  const enemy = strike.hits.filter((hit) => !hit.own).reduce((sum, hit) => sum + hit.n, 0);
-  const own = strike.hits.filter((hit) => hit.own).reduce((sum, hit) => sum + hit.n, 0);
-  return (
-    <>
-      {strike.kind === "troops" && (enemy > 0 ? <>Hit {enemy} enemy formations.</> : <>No enemy troops were under its bombs.</>)}
-      {own > 0 && <span style={{ color: AMBER }}> {own} of your own side's formations were caught under them.</span>}
-      {strike.status === "destroyed" && <> Destroyed.</>}
-      {strike.status === "damaged" && <> Damaged.</>}
-      {strike.kind === "structure" && strike.status && strike.status !== "damaged" && strike.status !== "destroyed" && <> Still standing.</>}
-      {strike.dead > 0 && <> About {strike.dead.toLocaleString()} killed.</>}
-    </>
-  );
-};
-
-// What it lost, and what those who rose against it lost.
-const LossLine = ({ strike }) => (
-  <>
-    Lost {strike.lost}% of its strength.
-    {strike.intercepted.map((entry) => (
-      <span key={entry.name}> <span data-no-translate>{entry.name}</span> lost {entry.lost}%.</span>
-    ))}
-  </>
-);
 
 // What is struck, by its name.
 const TargetName = ({ order }) => <span data-no-translate>{placeName(order.target) || order.battlefield || order.country}</span>;
 
-// A heading stencilled on the plate, ruled off to the right (as the drawer's own are).
-const Heading = ({ children, style = null }) => (
-  <div style={{ alignItems: "center", display: "flex", gap: "0.55rem", ...style }}>
-    <div style={stencilStyle}>{children}</div>
-    <div aria-hidden="true" style={{ background: "rgba(201,165,76,0.3)", flex: 1, height: "1px" }} />
-  </div>
-);
-
-// The strike radius, a slider. "make the bombing radius be a slider not buttons, and dont have it actually say how
-// big it is, just the visual circle" (the owner, 2026-11-09): no figure beside it, and its size is told only by the
-// circles on the map, which follow it as it moves (onRadius). While it is pointed at, held or focused, the map shows
-// a circle of the radius set even where nothing is aimed (onSizing: WarRoomMarks.jsx); a strike waiting is ordered
-// again with it only once it is let go (onRadiusSet), not at every step it passes.
-const RadiusSlider = ({ radius, disabled, onRadius, onRadiusSet, onSizing }) => {
-  const slider = useRef(null);
-  const pointing = useRef(false);
-  const holding = useRef(false);
-  // (The latest handlers, for a release the window hears and for the slider taken away while it was being set.)
-  const latest = useRef({ onRadiusSet, onSizing });
-  useEffect(() => {
-    latest.current = { onRadiusSet, onSizing };
-  }, [onRadiusSet, onSizing]);
-  const valueOf = () => Number(slider.current?.value);
-  useEffect(() => () => latest.current.onSizing(false), []);
-  // A drag may end off the slider: the window hears it let go.
-  const hold = () => {
-    holding.current = true;
-    onSizing(true);
-    const letGo = () => {
-      window.removeEventListener("pointerup", letGo);
-      window.removeEventListener("pointercancel", letGo);
-      holding.current = false;
-      latest.current.onRadiusSet(valueOf());
-      if (!pointing.current) latest.current.onSizing(false);
-    };
-    window.addEventListener("pointerup", letGo);
-    window.addEventListener("pointercancel", letGo);
-  };
-  return (
-    <input
-      ref={slider}
-      type="range"
-      aria-label="Strike radius"
-      data-oh-war-room-strike-radius=""
-      min={AIR_STRIKE_RADIUS_LEAST}
-      max={AIR_STRIKE_RADIUS_MOST}
-      step={AIR_STRIKE_RADIUS_STEP}
-      value={radius}
-      disabled={disabled}
-      onChange={(event) => onRadius(Number(event.target.value))}
-      onPointerDown={hold}
-      onPointerEnter={() => {
-        pointing.current = true;
-        onSizing(true);
-      }}
-      onPointerLeave={() => {
-        pointing.current = false;
-        if (!holding.current) onSizing(false);
-      }}
-      onFocus={() => {
-        if (!pointing.current && !holding.current) onSizing(true);
-      }}
-      onKeyDown={() => onSizing(true)}
-      onKeyUp={() => onRadiusSet(valueOf())}
-      onBlur={() => {
-        if (!pointing.current && !holding.current) onSizing(false);
-        onRadiusSet(valueOf());
-      }}
-      style={{ accentColor: RED, cursor: disabled ? "default" : "pointer", margin: 0, width: "100%" }}
-    />
-  );
+// Keep the report independent of the current wing. It may have moved,
+// been reinforced or even been lost since it flew this mission.
+const StrikeReport = ({ strike }) => {
+  const { flew, reached, friendly, other } = airDebrief(strike);
+  if (!flew) return null;
+  return <>
+    <div className="ef-air-stats">
+      <span>Sorties <b>{strike.sorties}</b></span>
+      <span>Shot down <b>{strike.down}</b></span>
+      <span>Strength lost <b>{strike.lost}</b></span>
+    </div>
+    {strike.intercepted.length > 0 && <div>
+      <strong>Intercepted by</strong>
+      {strike.intercepted.map((unit, index) => (
+        <div className="ef-air-row" key={index}>
+          <span data-no-translate>{[unit.owner, unit.name].filter(Boolean).join(" · ")}</span>
+          <span>Strength lost <b>{unit.lost}</b></span>
+        </div>
+      ))}
+    </div>}
+    {reached && <>
+      {strike.kind === "structure" && <>
+        {strike.status === "destroyed" && <div>Structure destroyed</div>}
+        {strike.status === "damaged" && <div>Structure damaged</div>}
+        {["active", "inactive", "under_construction"].includes(strike.status) && <div>Structure still standing</div>}
+      </>}
+      {strike.kind === "city" && <>
+        {strike.dead > 0 && <div>About {strike.dead.toLocaleString()} killed.</div>}
+        {strike.weariness > 0 && <div><span data-no-translate>{strike.country}</span> · War weariness +{strike.weariness.toLocaleString()}</div>}
+      </>}
+      {strike.kind === "troops" && !other && !friendly && <div>No formations hit.</div>}
+      {other + friendly > 0 && <div>Formations hit <b>{other + friendly}</b></div>}
+      {strike.hits.map((hit, index) => hit.n > 0 && <div key={index} className="ef-air-row" data-ef-air-hit={hit.own ? "own" : "other"}>
+        <span data-no-translate>{hit.country}</span>
+        <span>{hit.n} hit · Strength lost {hit.lost}</span>
+      </div>)}
+      {friendly > 0 && <strong className="ef-air-warning">Friendly formations hit <b>{friendly}</b></strong>}
+    </>}
+  </>;
 };
 
-//   wings      the player's air units (runtime/fronts/airStrikeOps.js airUnitsOf); picked, the id of the one picked out
-//   kind       what a click on the map is to strike: "troops", "structure" or "city"
-//   radius     the strike radius set (runtime/fronts/airStrike.js strikeRadiusOf); blast, how far the bombs of one
-//              strike fall at the default radius, in km (none: no radius to set)
-//   reach      how far an air unit reaches, in km
-//   flown      the player's strikes of the last turn (runtime/fronts/airStrike.js normalizeAirStrikes)
-//   locked     nothing can be ordered now; radiusLocked, the strike radius cannot be set now (only while a turn
-//              runs: the slider is not taken out of the player's hand while one of its own orders is being sent,
-//              which would take the keyboard's focus off it at every step)
-//   tool       the tool in hand
-//   onPick(id), onKind(kind), onAim(), onCallOff(id), onClose()
-//   onRadius(radius)     the slider moved: as it moves (the circles on the map follow it)
-//   onRadiusSet(radius)  the slider let go: what is to be ordered
-//   onSizing(on)         the slider pointed at, held or focused, or no longer
-export const AircraftPlate = ({ isMobile, wings, picked, kind, radius = 1, blast = 0, reach, flown, locked, radiusLocked = locked, tool, onPick, onKind, onRadius = () => {}, onRadiusSet = () => {}, onSizing = () => {}, onAim, onCallOff, onClose }) => {
-  const rail = useWarRoom((state) => state.rail);
-  const wing = wings.find((entry) => entry.id === picked) ?? null;
-  // The first is picked out while none is (and when the one picked is gone).
-  useEffect(() => {
-    if (!wing && wings.length > 0) onPick(wings[0].id);
-  }, [wing, wings, onPick]);
-  const off = locked || !wing || wing.pending;
-  const aiming = tool === "aircraft";
-  const last = wing ? [...flown].reverse().find((strike) => strike.unitId === wing.id) ?? null : null;
+function Legacy({ legacy, locked, onCallOff }) {
+  if (!legacy || !(legacy.orders.length || legacy.flown.length)) return null;
+  return <>
+    {legacy.orders.map((order) => (
+      <div key={order.id} data-ef-air-legacy="" className="ef-air-mission">
+        <strong>Strike saved before air operations</strong>
+        <div><KindKey kind={order.kind} /> · <TargetName order={order} /></div>
+        <button type="button" disabled={locked} onClick={() => onCallOff(order.unit)}>Call off strike</button>
+      </div>
+    ))}
+    {legacy.flown.length > 0 && <details>
+      <summary>Previous strike reports</summary>
+      {legacy.flown.map((strike) => (
+        <div className="ef-air-mission" key={strike.id}>
+          <div className="ef-air-row">
+            <strong><OutcomeLine strike={strike} /></strong>
+            <span data-no-translate>{dateLabel(strike.date)}</span>
+          </div>
+          <div><KindKey kind={strike.kind} /> · <TargetName order={strike} /></div>
+          <StrikeReport strike={strike} />
+        </div>
+      ))}
+    </details>}
+  </>;
+}
+
+function Assignment({ mission, reason }) {
+  if (reason === "empty") return <>No aircraft available</>;
+  if (reason === "crews") return <>Awaiting crews</>;
+  if (reason === "maintenance") return <>Under maintenance</>;
+  if (reason === "weather") return <>Weather prevents flight</>;
+  if (reason === "range") return <>Front out of range</>;
+  if (reason === "depleted") return <>No strength left</>;
+  if (reason === "reserve") return <>Held in reserve</>;
+  if (reason === "no-target") return <>No eligible mission</>;
+  if (reason === "conserve") return <>Resting to conserve aircraft</>;
+  if (reason === "grounded" || mission === "grounded") return <>Grounded</>;
+  if (mission === "support") return <>Ground support</>;
+  if (mission === "interdiction") return <>Interdiction</>;
+  if (mission === "recon") return <>Reconnaissance</>;
+  if (mission === "intercept") return <>Interception</>;
+  if (mission === "strike") return <>Ground attack</>;
+  if (mission === "naval") return <>Naval patrol</>;
+  if (mission === "defense") return <>Home defense</>;
+  if (mission === "pending") return <>Awaiting assignment</>;
+  if (mission === "reserve") return <>Reserve</>;
+  return <>No report</>;
+}
+
+function PriorityHint({ value }) {
+  if (value === "superiority") return <>Favor interceptions to weaken enemy air missions.</>;
+  if (value === "support") return <>Give close support to troops fighting on this front.</>;
+  if (value === "defense") return <>Favor home defense and interceptions.</>;
+  if (value === "conserve") return <>Limit deployments and rest weakened wings.</>;
+  return <>Command assigns wings each day as fighting, range and weather allow.</>;
+}
+
+function Control({ picture, record }) {
+  const { margin, share, sides, effects } = picture;
+  const [ours, theirs] = sides;
+  const observed = margin != null;
+  const control = airControl(margin);
+  const activeEffects = ["support", "recon", "interdiction", "intercept"].filter((key) => effects?.[key] > 0);
   return (
-    <div role="dialog" aria-label="Deploy Aircraft" data-oh-war-room-aircraft="" style={besideRailStyle(rail, isMobile)}>
-      <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
-        <div style={{ ...stencilStyle, flex: 1, fontSize: "0.72rem" }}>Deploy Aircraft</div>
-        <button type="button" onClick={onClose} style={linkStyle}>Close</button>
+    <section className="ef-air-control" data-ef-air-control={control} style={{ "--air-marker": AIR_TINT[control] }}>
+      <div className="ef-air-row">
+        <strong>{!observed ? <>No air report</> : control === "contested" ? <>Contested airspace</>
+          : margin > 0 ? <>Friendly air advantage</> : <>Enemy air advantage</>}</strong>
+        {observed && record.asOf && <span data-no-translate>{dateLabel(record.asOf)}</span>}
       </div>
-      {wings.length === 0 && <div style={softText}>You have no air units.</div>}
-      <div role="listbox" aria-label="Your air units" style={{ display: "flex", flexDirection: "column", gap: "0.2rem", maxHeight: "9rem", overflowY: "auto" }}>
-        {wings.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            role="option"
-            aria-selected={entry.id === picked}
-            className="oh-tap"
-            data-oh-war-room-wing={entry.id}
-            onClick={() => onPick(entry.id)}
-            style={{ ...trayStyle(entry.id === picked), alignItems: "baseline", color: BONE, cursor: "pointer", display: "flex", gap: "0.45rem", padding: "0.3rem 0.45rem", textAlign: "left" }}
-          >
-            <span data-no-translate style={{ flex: 1, fontSize: "0.78rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.name}</span>
-            <span style={{ ...softText, flex: "0 0 auto" }}>{entry.order ? "→ " : ""}{entry.strength}%</span>
+      <div className="ef-air-legend">
+        <span style={{ "--tint": AIR_TINT.friendly }}>Friendly</span>
+        <span style={{ "--tint": AIR_TINT.contested }}>Contested</span>
+        <span style={{ "--tint": AIR_TINT.enemy }}>Enemy</span>
+      </div>
+      {!observed && <div>Grey marks the front until air power is reported.</div>}
+      <div className="ef-air-sides">
+        <span data-no-translate>{ours.names.join(" · ")}</span>
+        {theirs.names.length > 0 && <span data-no-translate>{theirs.names.join(" · ")}</span>}
+      </div>
+      {observed && <>
+        <div className="ef-air-balance" aria-hidden="true"><div style={{ width: share + "%" }} /></div>
+        <div className="ef-air-band">Contested at 45–55% air power</div>
+        <div className="ef-air-table">
+          <b>{number(share)}%</b><span>Air power</span><b>{number(100 - share)}%</b>
+          <b>{number(ours.wings)}</b><span>Wings</span><b>{number(theirs.wings)}</b>
+          {ours.sorties != null && <>
+            <b>{number(ours.sorties)}</b><span>Daily sorties</span><b>{number(theirs.sorties)}</b>
+            <b>{number(ours.loss)}</b><span>Daily strength lost</span><b>{number(theirs.loss)}</b>
+          </>}
+        </div>
+        <div className="ef-air-sides">
+          <span><Assignment mission={ours.mission} /></span>
+          <span><Assignment mission={theirs.mission} /></span>
+        </div>
+        {(activeEffects.length > 0 || picture.strike > 0) && <div className="ef-air-effects">
+          {picture.strike > 0 && <div className="ef-air-row" data-ef-air-effect="strike">
+            Strike coverage <strong>{number(picture.strike * 100)}%</strong>
+          </div>}
+          {activeEffects.map((key) => (
+            <div className="ef-air-row" key={key} data-ef-air-effect={key}>
+              {key === "support" && <>Attack and defense</>}
+              {key === "recon" && <>Attack from scouting</>}
+              {key === "interdiction" && <>Enemy movement speed</>}
+              {key === "intercept" && <>Enemy mission strength</>}
+              <strong>{key === "support" || key === "recon" ? "+" : "−"}{number(effects[key] * 100)}%</strong>
+            </div>
+          ))}
+        </div>}
+      </>}
+    </section>
+  );
+}
+
+function Wing({ wing, selected, pick, away = false }) {
+  return (
+    <button className="ef-air-wing" type="button" data-ef-air-wing="" aria-pressed={selected} onClick={pick}>
+      <span className="ef-air-row">
+        <b>{wing.delivery ? <>Delivered aircraft</> : wing.name ? <span data-no-translate>{wing.name}</span> : <>Wing {wing.number}</>}</b>
+        <span>{number(wing.strength)}%</span>
+      </span>
+      {wing.aircraft != null && <span>Aircraft {number(wing.aircraft)} · Serviceable {number(wing.ready)}</span>}
+      <span className="ef-air-strength" aria-hidden="true"><span style={{ width: wing.strength + "%" }} /></span>
+      <span><Assignment {...wing} />{wing.battlefield && away && <span data-no-translate> &middot; {wing.battlefield}</span>}</span>
+    </button>
+  );
+}
+
+function TurnReport({ report, date, units, country }) {
+  if (!report.length) return null;
+  return (
+    <details>
+      <summary>All missions this turn</summary>
+      <div className="ef-air-row">
+        <b>Total sorties</b><strong>{number(report.reduce((sum, r) => sum + (r.sorties ?? 0), 0))}</strong>
+      </div>
+      {date && <div>Through <span data-no-translate>{dateLabel(date)}</span></div>}
+      {report.map((row, i) => <div key={i} className="ef-air-report">
+        <strong><Assignment mission={row.mission} /></strong>
+        {row.battlefield && <span data-no-translate> · {row.battlefield}</span>}
+        {row.station && row.mission === "naval" && <div data-no-translate>
+          {units?.find((u) => u.id === row.station && u.ownerCode === country && u.type === "naval")?.name}
+        </div>}
+        <div className="ef-air-row">
+          <span>Sorties <b>{number(row.sorties)}</b></span>
+          <span>Strength lost <b>{number(row.loss)}</b></span>
+          {row.aircraftLost != null && <span>Aircraft lost <b>{number(row.aircraftLost)}</b></span>}
+        </div>
+      </div>)}
+    </details>
+  );
+}
+
+function NationalRoster({ picture, capabilities }) {
+  const { local, away, stock } = picture;
+  const known = capabilities.aircraft != null;
+  if (!known && !stock?.delivered) return null;
+  const wings = [...local, ...away].filter(w => known || w.delivery);
+  const sum = (field, rows = wings) => rows.reduce((total, wing) => total + (wing[field] ?? 0), 0);
+  const lost = (known ? stock?.lost ?? 0 : 0) + (stock?.aidLost ?? 0);
+  const remaining = Math.max(0, (capabilities.aircraft ?? 0) - (stock?.lost ?? 0))
+    + Math.max(0, (stock?.delivered ?? 0) - (stock?.aidLost ?? 0));
+  return <section>
+    <strong>{known ? <>National aircraft</> : <>Delivered aircraft only</>}</strong>
+    <div className="ef-air-stats">
+      <span>Total <b>{number(remaining)}</b></span>
+      <span>Serviceable <b>{remaining > 0 && !wings.some(w => w.ready != null) ? <>Unreported</> : number(sum("ready"))}</b></span>
+      <span>Lost to date <b>{number(lost)}</b></span>
+    </div>
+    <div className="ef-air-row">
+      <span>Assigned here <b>{number(sum("assigned", local))}</b></span>
+      <span>Flew here today <b>{number(sum("flown", local))}</b></span>
+    </div>
+    {wings.every(w => w.ready != null) && sum("aircraft") > sum("ready") && <div>Grounded or awaiting maintenance <b>{number(sum("aircraft") - sum("ready"))}</b></div>}
+  </section>;
+}
+
+function ModernOperations({ picture, capabilities, disabled, onDelegation }) {
+  const { stock, operation: row, priority, policy } = picture;
+  const drones = Math.max(0, capabilities.drones - (stock?.droneLosses ?? 0));
+  const missiles = Math.max(0, capabilities.missiles - (stock?.launches ?? 0));
+  if (!capabilities.drones && !capabilities.missiles && !row) return null;
+  const repairing = diffGameDays(row?.date, row?.repairs) > 0;
+  return <section>
+    <strong>Delegated operations</strong>
+    {capabilities.drones > 0 && <button type="button" disabled={disabled} aria-pressed={policy?.drones !== false}
+      onClick={() => onDelegation(priority, { drones: policy?.drones === false })}>
+      Drone reconnaissance · {policy?.drones === false ? <>Off</> : <>Automatic</>} · {number(drones)} left
+    </button>}
+    {capabilities.missiles > 0 && <button type="button" disabled={disabled} aria-pressed={policy?.missiles !== false}
+      onClick={() => onDelegation(priority, { missiles: policy?.missiles === false })}>
+      Missile strikes · {policy?.missiles === false ? <>Off</> : <>Automatic</>} · {number(missiles)} left
+    </button>}
+    <div>These orders apply here. All fronts share the same stock.</div>
+    {row?.drones > 0 && <div className="ef-air-report">
+      <div className="ef-air-row"><b>Drone patrol</b><span data-no-translate>{dateLabel(row.date)}</span></div>
+      <div>Deployed {row.drones} · Lost {row.down} · Defence {number(row.defence * 100)}%</div>
+      <div>Attack from scouting +{number(row.recon * 100)}%</div>
+      {row.recon >= .01 ? <>Movement reports available today.</> : <>Too little evidence to confirm movement.</>}
+    </div>}
+    {row?.missiles > 0 && <div className="ef-air-report">
+      <div className="ef-air-row"><b>Last missile strike</b><span data-no-translate>{dateLabel(row.strikeDate)}</span></div>
+      <div>Launched {row.missiles} · Intercepted {row.intercepted}</div>
+      {!row.disruption ? <>No confirmed disruption.</> : repairing ? <>
+        <div>Enemy movement speed −{number(row.disruption * 100)}%</div>
+        <div>Routes restored on <span data-no-translate>{dateLabel(row.repairs)}</span></div>
+      </> : <>Military routes repaired.</>}
+    </div>}
+  </section>;
+}
+
+export function AircraftPlate({ capabilities = {}, onDelegation, isMobile, country, record, side, campaign, units, reach, legacy, locked, shared, notice, onPriority, onCallOff, onClose }) {
+  const rail = useWarRoom((state) => state.rail);
+  const picture = useMemo(() => airPicture({ campaign, country, record, side, units }), [campaign, country, record, side, units]);
+  const { priority, local, away, report } = picture;
+  const [picked, pick] = useState("");
+  const wing = local.find((item) => item.id === picked) ?? away.find((item) => item.id === picked)
+    ?? local[0] ?? away.find((item) => !item.battlefield && !item.station && item.strength > 0);
+  const active = record.status === "active";
+  const available = active && !shared && reach > 0;
+  useEffect(() => {
+    if (!active || (!picture.centre && !wing)) return undefined;
+    setWarRoom({ airspace: {
+      owner: country, front: record.name, operation: picture.operation, centre: picture.centre, margin: picture.margin,
+      lng: wing?.lng, lat: wing?.lat, targetLng: wing?.targetLng, targetLat: wing?.targetLat, reach,
+    } });
+    return () => setWarRoom({ airspace: null });
+  }, [active, wing, reach, country, record.name, picture]);
+
+  return (
+    <div role="dialog" aria-label="Air operations" className="ef-air-plate" data-oh-war-room-aircraft="" style={besideRailStyle(rail, isMobile)}>
+      <header>
+        <WarIcon name="air" size="1.6em" color={AMBER} />
+        <div>
+          <strong>Air operations</strong>
+          <div data-no-translate>{record.name}</div>
+        </div>
+        <button type="button" onClick={onClose}>Close</button>
+      </header>
+      <Control {...{ picture, record }} />
+      {!shared && <NationalRoster {...{ picture, capabilities }} />}
+      <section>
+        <div className="ef-air-row"><strong>Standing priority</strong><span data-no-translate>{country}</span></div>
+        <select aria-label="Standing priority" data-ef-air-priority="" value={priority} disabled={locked || !available}
+          onChange={(event) => onPriority(event.target.value)}>
+          <option value="auto">Automatic</option>
+          <option value="superiority">Air superiority</option>
+          <option value="support">Ground support</option>
+          <option value="defense">Defensive operations</option>
+          <option value="conserve">Conserve aircraft</option>
+        </select>
+        <div role="status">
+          {shared ? <>Air priorities are read-only in a shared game.</>
+            : record.status === "frozen" ? <>A ceasefire has paused operations on this front.</>
+            : !active ? <>Select an active front to set an air priority.</>
+            : !reach ? <>Air priorities are unavailable in this era.</>
+            : <PriorityHint value={priority} />}
+        </div>
+        {notice && <div data-no-translate className="ef-air-warning">{notice}</div>}
+      </section>
+      {!shared && <ModernOperations {...{ picture, capabilities, onDelegation }} disabled={locked || !available} />}
+      <section>
+        <div className="ef-air-row">
+          <strong>Wing readiness</strong>
+          {campaign?.asOf && <span data-no-translate>{dateLabel(campaign.asOf)}</span>}
+        </div>
+        {!local.length && <div className="ef-air-idle">
+          {!campaign?.asOf ? <>Awaiting the first daily assignment.</>
+            : !away.length ? <>No wings available.</>
+            : <>No wings assigned to this front.</>}
+        </div>}
+        {local.map((item) => <Wing key={item.id} wing={item} selected={wing === item} pick={() => pick(item.id)} />)}
+        {away.length > 0 && <details open={!local.length}>
+          <summary>Other wings ({away.length})</summary>
+          {away.map((item) => <Wing key={item.id} wing={item} selected={wing === item} pick={() => pick(item.id)} away />)}
+        </details>}
+        {active && wing && reach > 0 && <div className="ef-air-key" title="Aircraft range over land and sea">
+          <span>Range {reach.toLocaleString()} km</span>
+          {Number.isFinite(wing.targetLng) && <span>Mission</span>}
+          <button type="button" aria-label="Locate wing" title="Locate wing" onClick={() => focusWarPoint(wing.lng, wing.lat)}>
+            <WarIcon name="target" size="1.35em" />
           </button>
-        ))}
-      </div>
-      {wing && (
-        <>
-          {wing.pending && <div style={softText}>It joins your order of battle when time next passes; it takes orders then.</div>}
-          <div style={softText}>It reaches {reach.toLocaleString()} km from its base.</div>
-          <Heading>Strike</Heading>
-          <div role="radiogroup" aria-label="What to strike" style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
-            {STRIKE_KINDS.map((entry) => (
-              <button
-                key={entry}
-                type="button"
-                role="radio"
-                className="oh-tap"
-                aria-checked={kind === entry}
-                data-oh-war-room-strike-kind={entry}
-                disabled={off}
-                onClick={() => onKind(entry)}
-                style={smallKey(kind === entry, off)}
-              ><KindKey kind={entry} /></button>
-            ))}
-          </div>
-          {blast > 0 && (
-            <>
-              <RadiusSlider radius={radius} disabled={radiusLocked || wing.pending} onRadius={onRadius} onRadiusSet={onRadiusSet} onSizing={onSizing} />
-              <div style={softText}>Smaller is deadlier; wider touches more, each less.</div>
-            </>
-          )}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
-            <button type="button" className="oh-tap" aria-pressed={aiming} disabled={off} data-oh-war-room-aim-key="" onClick={onAim} style={smallKey(aiming, off)}>{aiming ? <>Cancel</> : <>Choose target</>}</button>
-            {wing.order && <button type="button" className="oh-tap" disabled={locked} onClick={() => onCallOff(wing.id)} style={smallKey(false, locked)}>Call off</button>}
-          </div>
-          {wing.order && <div style={softText}>Ordered to strike <TargetName order={wing.order} /> when time next passes.</div>}
-          {last && (
-            <>
-              <Heading style={{ marginTop: "0.2rem" }}>Last strike</Heading>
-              <div style={softText}>
-                <TargetName order={last} />: <OutcomeLine strike={last} /> <DoneLine strike={last} /> <LossLine strike={last} />
-              </div>
-            </>
-          )}
-        </>
-      )}
+        </div>}
+      </section>
+      <TurnReport units={units} country={country} report={report} date={campaign?.asOf} />
+      <Legacy {...{ legacy, locked, onCallOff }} />
     </div>
   );
-};
-
-// The strikes waiting and the last turn's, for the drawer: nothing when there are none.
-//   orders     the player's strikes waiting; flown, the player's strikes of the last turn
-//   names      (unitId) => the air unit's name
-//   onPick(id) the air unit is picked out on the plate beside the rail
-export const AircraftList = ({ orders, flown, names, onPick }) => {
-  if (orders.length === 0 && flown.length === 0) return null;
-  return (
-    <>
-      <Heading style={{ marginTop: "0.8rem" }}>Air strikes</Heading>
-      {orders.map((order) => (
-        <div key={order.id} data-oh-war-room-strike={order.id} style={{ ...trayStyle(false), display: "flex", gap: "0.55rem", marginTop: "0.3rem", padding: "0.4rem 0.5rem" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><span data-no-translate>{names(order.unit)}</span> → <TargetName order={order} /></div>
-            <div style={softText}>Flies when time next passes.</div>
-          </div>
-          <button type="button" className="oh-tap" onClick={() => onPick(order.unit)} style={{ ...linkStyle, alignSelf: "center", flex: "0 0 auto" }}>Pick</button>
-        </div>
-      ))}
-      {flown.map((strike) => (
-        <div key={strike.id} data-oh-war-room-struck={strike.id} style={{ ...trayStyle(false), marginTop: "0.3rem", padding: "0.4rem 0.5rem" }}>
-          <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><span data-no-translate>{strike.unit || names(strike.unitId)}</span> → <TargetName order={strike} /></div>
-          <div style={softText}><OutcomeLine strike={strike} /> <DoneLine strike={strike} /> <LossLine strike={strike} /></div>
-        </div>
-      ))}
-    </>
-  );
-};
+}

@@ -472,7 +472,8 @@ export const createPlanner = ({ params: given = plainPlanner(), look = LOOK_DAYS
   // then, has what was decided then (memo).
   function* think(battle, side, context = {}, run = null) {
     if (!run) return undefined;
-    if (battle.daysRun > 0 && battle.daysRun % look !== 0) return { keep: true };
+    const reviewDay = context.reviewDay ?? battle.daysRun;
+    if (reviewDay > 0 && reviewDay % look !== 0) return { keep: true };
     const key = memo && context?.key ? lookKey(battle, side, context.key) : "";
     if (key && memo.has(key)) return structuredClone(memo.get(key));
     const answer = yield* decide(battle, side, run);

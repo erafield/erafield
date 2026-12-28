@@ -38,7 +38,7 @@ import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasur
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
-import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
+import { assertExpectedRuntimeWorldGame, assertWorldWriteBasis } from "../../../server/runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS, transitionBaseHashes } from "../../../server/runtimeActorTransition.js";
 import { applyUnitOrderCommit, isUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
@@ -1250,7 +1250,7 @@ const runtimeWorldOf = async (activeGame) => {
   return scenario?.json?.world ?? null;
 };
 
-const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, expectedGameId, expectedActor, controlSession } = {}) => {
+const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, expectedGameId, expectedActor, controlSession, expectedWorld } = {}) => {
   // Resolve once INSIDE the serialized write. A guarded mutation must neither
   // create a new game nor re-read a different active game after validation.
   let activeGame=await getActiveGameRecord();
@@ -1261,6 +1261,10 @@ const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, e
     if (expectedActor === undefined) assertExpectedRuntimeWorldGame(assetKey, expectedGameId, activeGame?.id);
     else assertRuntimeActorWrite(assetKey,expectedGameId,expectedActor,activeGame?.id,
       activeGame ? jsonAsset(activeGame,"game") : null);
+  }
+  if (expectedWorld !== undefined) {
+    assertWorldWriteBasis(assetKey, expectedWorld, expectedActor, controlGame,
+      activeGame ? await readRuntimeJsonAsset("world", activeGame) : null);
   }
   if (assetKey === "snapshotsIndex") {
     throw new Error(`Unsupported JSON asset key: ${assetKey}`);
@@ -2891,16 +2895,18 @@ export const handleRuntimeJson = async ({ method, segments, body, prefer, query,
       const expectedGameId = expected.length === 1 ? expected[0] : expected.length ? expected : undefined;
       const sessions=query?.getAll("controlSession")??[];
       const controlSession=sessions.length===1?sessions[0]:sessions.length?sessions:undefined;
+      const bases = query?.getAll("expectedWorld") ?? [];
+      const expectedWorld = bases.length === 1 ? bases[0] : bases.length ? bases : undefined;
       const actors = query?.getAll("expectedActor") ?? [];
       const expectedActor = actors.length === 1 ? actors[0] : actors.length ? actors : undefined;
       // Prefer: return=minimal (RFC 7240), as server.js honours it: the rollback
       // archive is written whole every turn and nothing needs it echoed, so do
       // not read it back and serialise it only for the page to discard.
       if (/\breturn=minimal\b/i.test(String(prefer ?? ""))) {
-        await writeRuntimeJsonAsset(key, body ?? {}, { readBack: false, expectedGameId, expectedActor, controlSession });
+        await writeRuntimeJsonAsset(key, body ?? {}, { readBack: false, expectedGameId, expectedActor, controlSession, expectedWorld });
         return new Response(null, { status: 204, headers: { "Cache-Control": "no-store", "Preference-Applied": "return=minimal" } });
       }
-      return jsonResponse(await writeRuntimeJsonAsset(key, body ?? {}, { expectedGameId, expectedActor, controlSession }));
+      return jsonResponse(await writeRuntimeJsonAsset(key, body ?? {}, { expectedGameId, expectedActor, controlSession, expectedWorld }));
     }
     return null;
   } catch (error) {

@@ -87,6 +87,7 @@
 //
 // Only + - * / and comparisons (sqrt for a distance).
 
+import { takeLoss } from "./casualties.js";
 import { hashSeed } from "../unitMotion.js";
 import { ORDINARY, unitFigures } from "../unitTypes.js";
 import { AIR_REACH_KM } from "./air.js";
@@ -364,7 +365,10 @@ export const resolveAirStrikes = ({ orders = [], units = [], wars = [], seed = "
   const strikes = [];
   const moments = [];
   for (const order of waiting) {
-    const flier = air.get(order.unit);
+    // A wing transferred since the order was issued is gone to the sender.
+    // Keep the receipt with that sender, without the new wing's name or base.
+    const current = air.get(order.unit);
+    const flier = current && fold(current.unit.ownerCode) === fold(order.owner) ? current : null;
     const owner = clean(flier?.unit?.ownerCode) || order.owner;
     const told = {
       id: `air:${order.id}`,
@@ -390,7 +394,7 @@ export const resolveAirStrikes = ({ orders = [], units = [], wars = [], seed = "
       hits: [],
     };
     // Gone, or of another's now, or worn to nothing by an earlier strike this turn: it does not fly.
-    if (!flier || fold(flier.unit.ownerCode) !== fold(order.owner) || !(flier.strength >= 1)) {
+    if (!flier || !(flier.strength >= 1)) {
       strikes.push({ ...told, outcome: "gone" });
       continue;
     }
@@ -508,7 +512,7 @@ export const bombTroops = (run, moment, day) => {
         const sheltered = troop.dug ? (battle.works ? battle.works.loss : DUG_IN_LOSS) : 1;
         const cut = Math.min(troop.strength, hit * (1 - (AIR_BLAST_FALLOFF * distance) / km) * sheltered);
         if (!(cut > 0)) continue;
-        troop.strength -= cut;
+        takeLoss(battle, side, troop, troop.strength - cut);
         const country = battle.sides[side][troop.owner] ?? battle.sides[side][0] ?? "";
         const key = `${side}|${fold(country)}`;
         if (!hits.has(key)) hits.set(key, { country, n: 0, lost: 0, ...(side === ownSide ? { own: true } : {}) });

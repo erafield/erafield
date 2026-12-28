@@ -1,0 +1,45 @@
+.ewa-home { color:var(--paper,#e9e1d2); font:inherit; line-height:1.4; }
+.ewa-home:empty { display:none }
+.ewa-home details { padding:.64em 0; border-bottom:1px solid var(--line,#385356); margin-bottom:.62em }
+.ewa-home summary { font-weight:600; cursor:pointer; padding:.32em 0; color:var(--gold,#e2c680) }
+.ewa-home label, .ewa-home button { display:flex; flex-wrap:wrap; gap:.3em; justify-content:space-between; align-items:center; margin:.42em 0 }
+.ewa-home select, .ewa-home button { font:inherit; color:inherit; background:#192e30; border:1px solid var(--line,#385356); border-radius:.25em; padding:.46em; max-width:100%; cursor:pointer }
+.ewa-home select { min-width:55% }
+.ewa-home button { width:100%; justify-content:center }
+.ewa-home button:hover, .ewa-home button[aria-pressed=true] { border-color:var(--gold,#e2c680) }
+.ewa-home button:disabled { opacity:.55; cursor:default }
+.ewa-home p, .ewa-home small { color:var(--dim,#b6c7c2); margin:.5em 0; font-size:.91em }
+.ewa-home [role=alert] { color:#ffb4a8 }
+
+.ewa-home fieldset { margin:0; border:0; padding:0; min-width:0 }
+.ewa-home select { max-width:60%; text-overflow:ellipsis }
+.ewa-home input, .ewh.ef-rename-dialog input {
+  box-sizing:border-box; width:55%; min-width:0; padding:.46em .58em; border:1px solid var(--line,#385356);
+  border-radius:.25em; font:inherit; background:#0f2022; color:inherit; font-variant-numeric:tabular-nums;
+}
+.ewa-home input[type=number] { width:5.4em }
+.ewa-home input:focus-visible, .ewh.ef-rename-dialog input:focus-visible { outline:1px solid var(--gold,#e2c680) }
+.ewa-home-stat, .ewa-home-training>div, .ewa-home-forecast>div, .ewa-home-drafts {
+  display:flex; flex-wrap:wrap; gap:.3em; justify-content:space-between; align-items:center;
+  font-variant-numeric:tabular-nums; min-width:0;
+}
+.ewa-home-stat button, .ewa-home-drafts button { width:auto; flex:1 0 auto }
+.ewa-home-stat, .ewa-home-training, .ewa-home-forecast { color:var(--dim,#b6c7c2); margin:.38em 0; font-size:.94em }
+.ewa-home-training, .ewa-home-forecast, .ewa-name-list {
+  border-block:1px solid var(--line,#385356); padding:.55em 0; line-height:1.55
+}
+.ewa-home-training strong, .ewa-home-forecast strong { color:var(--paper,#e9e1d2) }
+.ewa-home-forecast p { color:var(--gold,#e2c680); font-size:1em; margin-bottom:0 }
+.ewa-name-list { overflow:auto; max-height:7em; overflow-wrap:anywhere; scrollbar-width:thin }
+.ewa-home button.ewa-home-suggest, .ewa button.ewa-rename, button.ewa-rename {
+  background:transparent; color:var(--gold,#e2c680); font-size:.92em; padding:.25em .4em;
+}
+.ewa-home button.ewa-raise, .ewh.ef-rename-dialog button[type=submit] {
+  border-color:var(--gold,#e2c680); font-weight:600; background:var(--gold,#e2c680); color:#132528;
+}
+.ewa-home button.ewa-raise:hover:enabled, .ewh.ef-rename-dialog button[type=submit]:hover:enabled { background:#f0d998; color:#132528 }
+dialog.ewh.ef-rename-dialog { width:min(28em,95vw) }
+.ewh.ef-rename-dialog header button { margin-left:auto }
+.ewh.ef-rename-dialog form { display:grid; gap:1em; padding:1.2em }
+.ewh.ef-rename-dialog input { display:block; margin-top:.35em; width:100% }
+.ewh.ef-rename-dialog [role=alert] { color:#ffb4a8; margin:0 }

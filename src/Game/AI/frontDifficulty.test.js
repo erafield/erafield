@@ -110,8 +110,20 @@ test("the player is told too: in the war room, and where the level is chosen", (
   assert.match(room, /const given = handicapOf\(\{ difficulty: game\.difficulty, sides: record\.sides, players: people \}\);/);
   assert.match(room, /return given\.side === 1 - side \? \{ power: Math\.round\(given\.edge\.power \* 100\), pace: Math\.round\(given\.edge\.pace \* 100\), reserves: Math\.round\(given\.edge\.reserves \* 100\) \} : null;/);
   assert.match(room, /\{theirEdge && \(\s*<div data-oh-war-room-edge="" [^>]*>\s*At this difficulty their troops here fight at \{theirEdge\.power\}% of their strength and advance at \{theirEdge\.pace\}% of their pace, with \{theirEdge\.reserves\}% of the usual reserves\.\s*<\/div>\s*\)\}/);
-  const panel = read("../GameUI/cheats.jsx");
-  assert.match(panel, /On battlefields the level is also a stated handicap\. Medium is realistic and fair\. Above it the armies fighting you fight harder, advance faster and are reinforced more, hugely so on Impossible\. Below it they are the ones held back\./);
-  // (The panel's own account of the level is the game's; the battlefields' is beside it.)
-  assert.match(panel, /Difficulty decides how things tend to go for you./);
+  // World Tools opens the difficulty panel. The panel now reports the
+  // actual four modifiers relative to Medium instead of fixed examples.
+  const tools = read("../GameUI/cheats.jsx");
+  assert.match(tools, /import \{ DifficultyPanel, CountrySwitchPanel \} from "\.\/SimulationTools\.jsx";/);
+  assert.match(tools, /tool==="difficulty"\?<DifficultyPanel game=\{game\} busy=\{busy\} save=\{setDifficulty\}/);
+  const panel = read("../GameUI/SimulationTools.jsx");
+  assert.match(panel, /medium:\["Neither side gets an advantage\."/);
+  assert.match(panel, /active=normalizeDifficulty\(game\?\.difficulty\)/);
+  assert.match(panel, /const edge=edgeOfDifficulty\(active\)/);
+  assert.match(panel, /aria-expanded=\{stats\} onClick=\{\(\)=>toggle\(!stats\)\}/);
+  assert.match(panel, /Enemy armies compared with Medium/);
+  for (const [label, key] of [["Power", "power"], ["Advance", "pace"], ["Reserves", "reserves"], ["Recovery", "mend"]]) {
+    assert.ok(panel.includes(JSON.stringify([label, key])), label);
+  }
+  assert.match(panel, /const percent=Math\.round\(\(edge\[key\]-1\)\*100\)/);
+  assert.match(panel, /Only the enemy side gets these modifiers in land battles with players on one side\. Battles with players on both sides or neither side stay even\./);
 });

@@ -20,6 +20,8 @@
 //     replay,                       the last run, kept to be played back: each
 //                                   troop's path and the ground as it was
 //                                   taken (replay.js); null where there is none
+//     engagements?,                 bounded contact reports for this replay
+//                                   only (frontEngagement.js)
 //     held,                         unused since the ground is painted
 //     contested,                    [regionId, name]: regions taken in name
 //                                   and not in full, and whose the map still
@@ -31,7 +33,10 @@
 // them. normalizeWorldState runs on every read of the world, so this is shape
 // and length only.
 
-import { PACKED_TEXT, decodeMask, decodeTroops, troopLayoutOf } from "./codec.js";
+import { readMateriel } from "./materiel.js";
+import { readPersonnel } from "./casualties.js";
+import { readAssaults } from "./frontage.js";
+import { PACKED_TEXT, decodeMask, decodeTroops, savedWaypoint, troopLayoutOf } from "./codec.js";
 import {
   BATTLEFIELD_NAME_MAX,
   BATTLEFIELD_STATUSES,
@@ -58,6 +63,7 @@ import { cellIndexAt, normalizeFrame, projectorOf } from "./frame.js";
 import { readAttacks } from "./invade.js";
 import { normalizeReplay, replayBetween, replayDayOn, replayOf, replayWindowOf } from "./replay.js";
 import { readChronicle } from "./chronicle.js";
+import { readEngagements } from "./frontEngagement.js";
 
 const NAME_MAX = 120;
 const DATE_MAX = 40;
@@ -125,13 +131,11 @@ const normalizeOrder = (raw) => {
     const lng = Number(Array.isArray(point) ? point[0] : NaN);
     const lat = Number(Array.isArray(point) ? point[1] : NaN);
     if (!Number.isFinite(lng) || !Number.isFinite(lat) || Math.abs(lat) > 90) continue;
-    way.push([Math.round(lng * 10000) / 10000, Math.round(lat * 10000) / 10000]);
+    way.push(savedWaypoint(lng, lat));
     if (way.length >= MAX_WAY_POINTS) break;
   }
   if (way.length > 0) entry.way = way;
-  // The countries outside the war a route goes into, which sending troops
-  // along it attacks (invade.js). The engine works them out afresh whenever
-  // the route is put to its troops; what is kept is for whoever reads the record.
+  // Historical warnings kept on standing forces and completed records.
   const attacks = entry.chosen ? readAttacks(raw.attacks) : [];
   if (attacks.length > 0) entry.attacks = attacks;
   return entry;
@@ -143,16 +147,52 @@ const normalizeOrder = (raw) => {
 // by attacking, and "withdrew" and "returned" for a side that took its troops
 // off the battlefield and brought them back, and "bombed" for an air strike
 // the war room ordered: fronts/airStrike.js.)
-const normalizeOrders = (value) => {
+const normalizeOrders = (value, brief) => {
   const kept = [];
-  const count = [0, 0];
-  for (const raw of Array.isArray(value) ? value : []) {
+  const positions = [];
+  const source = Array.isArray(value) ? value : [];
+  const invalid = [false, false];
+  const standing = [0, 0], chosen = [0, 0];
+  for (let i = 0; i < source.length; i += 1) {
+    const raw = source[i];
     const order = normalizeOrder(raw);
-    if (!order || count[order.s] >= MAX_ORDERS_PER_SIDE) continue;
+    const count = order?.chosen ? chosen : standing;
+    if (!order || count[order.s] >= (order.chosen ? MAX_TROOPS_PER_SIDE : MAX_ORDERS_PER_SIDE)) {
+      const side = sideIndex(raw?.s);
+      if (side >= 0) invalid[side] = true;
+      continue;
+    }
     count[order.s] += 1;
+    positions.push(i);
     kept.push(order);
   }
-  return kept;
+  if (kept.length === source.length || !isRecord(brief.carry)) return { orders: kept, brief };
+
+  // A dropped row must never silently assign the next order to its troops.
+  // Ages are indexed by order. The other arrays are indexed by troop and
+  // only their references change. Leave the source restore point untouched.
+  const carry = { ...brief.carry };
+  const moved = new Map(positions.map((before, after) => [before, after]));
+  if (Array.isArray(carry.ages)) carry.ages = positions.map((i) => carry.ages[i] ?? null);
+  if (Array.isArray(carry.under)) {
+    carry.under = carry.under.slice(0, 2).map((list, side) => !Array.isArray(list) ? [] :
+      list.slice(0, MAX_TROOPS_PER_SIDE).map((old) => {
+        const index = moved.get(old);
+        if (kept[index]?.s === side) return index;
+        if (Number.isInteger(old) && old >= 0) invalid[side] = true;
+        return -1;
+      }));
+    if (Array.isArray(carry.next)) {
+      carry.next = carry.next.slice(0, 2).map((list, side) => !Array.isArray(list) ? [] :
+        list.slice(0, MAX_TROOPS_PER_SIDE).map((point, i) => carry.under[side]?.[i] >= 0 ? point : -1));
+    }
+  }
+  // Leave the other side's motion key valid across simple renumbering.
+  // An affected side must reconstruct movement from its surviving orders.
+  if (Array.isArray(carry.motion?.orders)) {
+    carry.motion = { ...carry.motion, orders: carry.motion.orders.slice(0, 2).map((key, side) => invalid[side] ? null : key) };
+  }
+  return { orders: kept, brief: { ...brief, carry } };
 };
 
 const normalizeNamed = (value) => {
@@ -207,6 +247,12 @@ export const normalizeBattlefield = (raw) => {
   const frame = normalizeFrame(raw.frame);
   if (!name || !frame || sides[0].length === 0 || sides[1].length === 0) return null;
   const status = BATTLEFIELD_STATUSES.includes(raw.status) ? raw.status : "active";
+  const { orders, brief } = normalizeOrders(raw.orders, isRecord(raw.brief) ? raw.brief : {});
+  // Old active-front arrows could declare war by movement alone. Clear the
+  // obsolete warning before the first render or briefing, even during a truce.
+  if (!raw.home && (status === "active" || status === "frozen")) {
+    for (const order of orders) delete order.attacks;
+  }
   const record = {
     v: BATTLEFIELD_VERSION,
     name,
@@ -224,17 +270,25 @@ export const normalizeBattlefield = (raw) => {
     effort: pairOf(raw.effort, (value) => (FRONT_EFFORTS.includes(value) ? value : DEFAULT_EFFORT)),
     // EXPERIMENT, in the lab (mind/policy.js): what a side's trained staff remembers, a list of numbers a side.
     ...(Array.isArray(raw.mind) ? { mind: [0, 1].map((side) => (Array.isArray(raw.mind[side]) ? raw.mind[side].slice(0, 64).map((value) => (Number.isFinite(Number(value)) ? Number(value) : 0)) : [])) } : {}),
-    orders: normalizeOrders(raw.orders),
+    orders,
     replay: normalizeReplay(raw.replay),
     held: packed(raw.held),
     contested: normalizeContested(raw.contested),
-    brief: isRecord(raw.brief) ? raw.brief : {},
+    brief,
     log: normalizeLog(raw.log),
     // What its war has come to, run by run (chronicle.js), for its report once it is over.
     ...(readChronicle(raw.chronicle) ? { chronicle: readChronicle(raw.chronicle) } : {}),
     // A country's forces at home, built up in peace (home.js).
     ...(raw.home === true ? { home: true } : {}),
   };
+  const materiel = readMateriel(raw.materiel, record);
+  if (materiel) record.materiel = materiel;
+  const personnel = readPersonnel(raw.personnel, record);
+  if (personnel) record.personnel = personnel;
+  const engagements = readEngagements(raw.engagements, record);
+  if (engagements) record.engagements = engagements;
+  const assaults = readAssaults(raw.assaults, record);
+  if (assaults.length) record.assaults = assaults;
   if (status === "closed") record.closedDate = clean(raw.closedDate, DATE_MAX);
   else if (isRecord(raw.field)) record.field = { mask: packed(raw.field.mask), band: packed(raw.field.band), key: clean(raw.field.key, 40) };
   return record;
@@ -394,6 +448,16 @@ const atDay = (battlefield, from, until) => {
   if (!replay) return battlefield;
   if (until < replay.s) return null;
   const then = { ...battlefield, replay: replayBetween(replay, Math.max(from, replay.s), until), held: "", contested: [] };
+  if (until < replay.e) {
+    delete then.assaults;
+    const materiel = readMateriel(then.materiel, then);
+    if (materiel) then.materiel = materiel;
+    else delete then.materiel;
+    const personnel = readPersonnel(then.personnel, then);
+    if (personnel) then.personnel = personnel;
+    else delete then.personnel;
+  }
+  if (battlefield.engagements) then.engagements = battlefield.engagements.filter(([day]) => day <= then.replay.until);
   if (battlefield.status === "closed" && until < replay.e) {
     then.status = "active";
     delete then.closedDate;

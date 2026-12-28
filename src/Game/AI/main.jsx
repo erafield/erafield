@@ -157,7 +157,8 @@ import {
     withCarriedRounds,
 } from "./toolTurns.js";
 import { GROUP_LOOKUP_TOOLS, buildLookupContext, executeLookup } from "./lookupTools.js";
-import { audienceSeesReport, audienceStoleReport, viewerAudience } from "./audience.js";
+import { buildIdleActorBundle } from "./idleDiplomaticKnowledge.js";
+import { audienceSeesReport, audienceStoleReport, polityMatches, viewerAudience } from "./audience.js";
 import { MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn } from "../../runtime/mapSettings.js";
 import {
     buildPromptContext,
@@ -204,6 +205,7 @@ import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiploma
 import { describeWeatherForAdvisor } from "./advisorWeather.js";
 import { describeWarsForAdvisor } from "./advisorWars.js";
 import { describeLeaderStanding, describeOurFigures, describeTerritoryForConversation } from "./standingContext.js";
+import { peaceReplyKey } from "../../runtime/peaceTerms.js";
 import { OWN_WARS_HEADING, buildWarStatsBlock, describePeaceTalk } from "./warStatsPrompt.js";
 import { beginAiRequestScope } from "./aiRequestControl.js";
 import { answerOf, carriedCall, failureOf, payProfileOf, payerCallOf } from "./roundCarrier.js";
@@ -4027,35 +4029,30 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // The panel passes its country objects; `- ${country}` of one read
     // "- [object Object]", and every leader was told that was the table.
     const participantList = countries.map(participantName).filter(Boolean).map((name) => `- ${name}`).join("\n");
-    const [savedGame, savedActions, savedChats, savedWorld, savedEvents, savedAdvisor] = await Promise.all([
+    const [savedGame, savedActions, savedChats, savedWorld, savedEvents] = await Promise.all([
         readJson(JSON_URLS.game, { defaultValue: {} }),
         readJson(JSON_URLS.actions, { defaultValue: [] }),
         readJson(JSON_URLS.chat, { defaultValue: [] }),
         readJson(JSON_URLS.world, { defaultValue: {} }),
         readJson(JSON_URLS.events, { defaultValue: [] }),
-        readJson(JSON_URLS.advisor, { defaultValue: [] }),
     ]);
     // A leader answering the player mid-reveal speaks from the world the player
     // has been shown (runtime/unseenEvents.js), not the one the turn finished.
-    const { game: gameData, chats: chatData, world: worldData, events: eventData } = await viewAsSeen({
+    const seen = await viewAsSeen({
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
+    if (seen.revealIncomplete) return null;
+    const player = participantName(playerCountry || seen.game?.country).trim();
+    const available = countries.filter(entry => participantName(entry).trim()
+        && !polityMatches(entry, player) && !polityMatches(entry, seen.game?.country));
+    const recipient = speakingAs ? available.find(entry => polityMatches(entry, participantName(speakingAs))) : available[0];
+    const speaker = participantName(recipient).trim();
+    if (!player || !speaker) return null;
 
-    const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
-    const advisorData=hasActorControl(savedGame) ? [] : advisorOfSeat(savedAdvisor,"");
-    // A leader only knows the conversations they are actually in. The leader
-    // prompt carries the recent chat history, and this used to hand it EVERY
-    // chat — so the polity answering here could see, and react to, what the
-    // player had said to someone else. Diplomacy with others is private; the
-    // only way to learn it is the spy the game now lets the player plant.
-    //
-    // One rule, in chatVisibility.js — the same matcher promptContext applies
-    // again on the way into the transcript. The speaker is settled FIRST, so
-    // the filter never runs against a blank name: with no speaker at all a
-    // leader is shown no chats, never all of them.
-    const speaker = speakingAs || countries.find((country) => country !== playerCountry) || "";
-    const chats = Array.isArray(chatData) ? chatData : [];
-    const ownChats = speaker ? filterChatsVisibleTo(chats, speaker) : [];
+    // Apply the same reader boundary as idle diplomacy before expanding any
+    // template, including old event history and the global map summary.
+    const { game: gameData, world: worldData, events: eventData, chats: ownChats,
+        actions: actionData, advisor: advisorData } = buildIdleActorBundle({ ...seen, actions: savedActions }, speaker);
     const threadId = String(chatId || "");
     const otherOwnChats = threadId ? ownChats.filter((chat) => String(chat?.id || "") !== threadId) : ownChats;
     // Of this leader's older conversations kept on file (AI/chatArchive.js),
@@ -4095,7 +4092,8 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // turned gets the cover story the player wrote instead, and believes it.
     // The four most recently active, not the last four stored: the store lists
     // chats newest-created first, and an old thread can hold the newest cable.
-    const heldChats=playerChatsFor(chats,savedGame,savedWorld);
+    const heldChats = playerChatsFor(seen.chats, savedGame, seen.world);
+    const heldActions = playerActionsFor(savedActions, savedGame, seen.world);
     const otherChats = speaker ? heldChats.filter((chat) => !isChatVisibleTo(chat, speaker)) : heldChats;
     const stolen = [
         ...sortDiplomaticChatsByRecentActivity(otherChats).slice(0, 4).map((chat) => {
@@ -4103,9 +4101,9 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
             const last = (chat.messages || []).slice(-4).map((m) => (m.speaker || m.role) + ": " + m.text).join(" | ");
             return last ? "Talks between " + who + ": " + last : "";
         }),
-        ...(Array.isArray(actionData) ? actionData : []).filter((a) => a?.status === "planned").slice(-5).map((a) => "Planned by " + (playerCountry || "the player") + ": " + (a.title || a.text || a.description || "")),
+        ...(Array.isArray(heldActions) ? heldActions : []).filter((a) => a?.status === "planned").slice(-5).map((a) => "Planned by " + (playerCountry || "the player") + ": " + (a.title || a.text || a.description || "")),
     ].filter(Boolean).join("\n");
-    const agent = foreignAgentBrief(worldData, speakingAs, { playerPolity: playerCountry || gameData?.country || "", material: stolen });
+    const agent = foreignAgentBrief(seen.world, speaker, { playerPolity: playerCountry || gameData?.country || "", material: stolen });
     const espionage = agent ? "\n\n[Your Intelligence]\n" + agent : "";
 
     // The player's reputation and this leader's own, and its own government's
@@ -4116,7 +4114,9 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // owner, the holder or a claimant and those differ: a claim to press, an
     // occupation to protest. Empty when there are none.
     const territory = speaker
-        ? await describeTerritoryForConversation(worldData, loadRegionCatalog, [speaker, playerCountry || gameData?.country || ""])
+        ? await describeTerritoryForConversation(worldData, loadRegionCatalog,
+            [speaker],
+            { speaker, date: gameData?.gameDate })
         : "";
 
     // One copy each of the briefing and the rules (see buildAdvisorSystemPrompt).
@@ -4207,7 +4207,7 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
             .map(value => typeof value === "string" ? value : value?.name).filter(Boolean);
     };
     const identity = { speakingAs: participantName(speaker), playerCountry: toCountryName(playerName), speakerNames: officeNames(speaker), playerNames: officeNames(playerName), gameDate: gameData?.gameDate || "" };
-    onIdentity?.(identity);
+    onIdentity?.({ ...identity, replyActor: actorStamp(savedGame), replyKey: peaceReplyKey(worldData?.peaceOffers, speaker, playerName) });
     const wars = speaker ? buildWarStatsBlock({ world: worldData, countries: [speaker], heading: OWN_WARS_HEADING, max: 1800 }) : "";
     const peaceTalk = speaker && playerName ? describePeaceTalk({ world: worldData, speaker, player: playerName, form: "line" }) : "";
 
@@ -4471,6 +4471,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
     const priorMemoryTime = diplomaticMemoryThroughTime;
     let identity = {};
     const freshPrompt = await buildDiplomaticSystemPrompt(countries, null, speakingAs, { chatId, proposal, onIdentity: value => { identity = value; } });
+    if (!freshPrompt) throw new Error("Diplomacy needs a current speaker and a consistent view of the turn.");
 
     const asked = { role: "user", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "user", speaker: identity.playerCountry, time: opts.messageTime || identity.gameDate, text: withCatchUp(playerMessage, catchUp) }, formatDateReadable) }] };
     const history = compactConversationHistory([...priorHistory, asked]);
@@ -4522,7 +4523,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // PEACE line, "" for nothing (the panel carries it out: gameplay.js answerPeaceInChat).
         // `treaty`: what the leader decided of a treaty and the treaty itself, its hidden TREATY line
         // (gameplay.js answerTreatyInChat).
-        return { reply, reaction, memorySummary, peace, treaty };
+        return { reply, reaction, memorySummary, peace, treaty, replyKey: identity.replyKey, replyActor: identity.replyActor };
     } catch (err) {
         if (diplomaticConversation.isCurrent(conversation)) removeEntry(diplomaticHistory, asked);
         logDebugEvent("diplomacy", `${speakingAs} failed to reply after ${elapsedSeconds(startedAt)} — the message was rolled back off the history.`, err);
@@ -4542,6 +4543,7 @@ export async function buildDiplomaticEvaluationRequest({
 } = {}) {
     let identity = {};
     const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId, onIdentity: value => { identity = value; } });
+    if (!systemPrompt) throw new Error("Diplomacy needs a current speaker and a consistent view of the turn.");
 
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     let history = priorMessages

@@ -1365,7 +1365,7 @@ app.put("/api/runtime/json/:assetKey", oneWriter((req) => theOpenGame(req.params
     // sending all of it every turn cost this process and the page a copy each.
     const minimal = /\breturn=minimal\b/i.test(String(req.get("prefer") ?? ""));
     const asset = writeRuntimeJsonAsset(req.params.assetKey, req.body, {
-      readBack: !minimal, expectedGameId: req.query.expectedGameId, expectedActor: req.query.expectedActor, controlSession:req.query.controlSession,
+      readBack: !minimal, expectedWorld: req.query.expectedWorld, expectedGameId: req.query.expectedGameId, expectedActor: req.query.expectedActor, controlSession:req.query.controlSession,
     });
     res.setHeader("Cache-Control", "no-store");
     if (minimal) {

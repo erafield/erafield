@@ -79,7 +79,10 @@ export const buildSeasBlock = ({ sea = null, units = [], wars = [], players = []
   // the days it stood before; else those standing as the turn begins.
   const standing = normalizeBlockades(blockades);
   const before = new Map(standing.map((record) => [fold(record.country), record.days]));
-  const laid = fought
+  // Dated runs already counted consecutive days, including any lift and restart.
+  const laid = Array.isArray(sea?.standing)
+    ? sea.standing.map((entry) => ({ entry, days: entry.days }))
+    : fought
     ? list(sea.blockades).filter((entry) => clean(entry?.country)).map((entry) => ({ entry, days: (before.get(fold(entry.country)) ?? 0) + (Number(entry.days) || 0) }))
     : standing.map((entry) => ({ entry, days: entry.days }));
   if (fleets.length === 0 && battles.length === 0 && laid.length === 0) return "";

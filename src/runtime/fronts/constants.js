@@ -31,7 +31,10 @@ export const MAX_TROOPS_PER_SIDE = 400;
 export const MAX_NAMED_TROOPS = 64;
 // (A side a person plays has an order for each of its generals and one for
 // every route drawn for a body of troops, besides what its sectors were told.)
+// Keep the original cap on sector-wide orders. Personal orders are bounded
+// separately by the formations that can serve them, one per live formation.
 export const MAX_ORDERS_PER_SIDE = 16;
+export const MAX_STORED_ORDERS_PER_SIDE = MAX_TROOPS_PER_SIDE + MAX_ORDERS_PER_SIDE;
 
 // A side's troops on a battlefield are under its GENERALS, each with a body of
 // them: one general under the first of these counts, two under the second, and
@@ -492,6 +495,13 @@ export const DIG_MAX_HOLD = 0.5;
 export const DIG_LOST_KM = 2;
 export const REINFORCE_PER_DAY = 1;
 
+// Optional long campaigns use the same rates on both sides. Unconfigured
+// scenarios retain the original scale, including when a save is reloaded.
+export const SUSTAINED = Object.freeze({
+  attrition: 0.055, quiet: 0.055, reinforce: 0.06,
+  airStrike: 0.18, weatherLoss: 0.09, exposure: 0.012,
+});
+
 // What the game's difficulty gives the side that fights a country a person
 // plays (handicap.js), by the difficulty's id. Medium is the fight as it is:
 // realistic, and the same for both sides. Above it that side has an edge, and
@@ -662,10 +672,9 @@ export const ROUTE_JOIN_KM = 20;
 // made it, and also when it cannot be made: once none of them has got this
 // much further along it in this many days, it is given up and they go back to
 // what their stretch of the line is told.
-// A route drawn for troops that goes this far into the land of a country
-// outside the war is an attack on it (invade.js): less is a corner clipped,
-// and attacks nobody. The country is at war when a troop on the route comes
-// within the second distance of its land. An order names at most so many.
+// Distance used for peacetime route warnings. Existing war fronts reject
+// any neutral crossing. The second distance governs transfer to a separate
+// battlefield where the sender already fights that enemy.
 export const ROUTE_INTO_KM = 30;
 export const INVADE_REACH_KM = 18;
 // Troops that go over to another battlefield (engine.js handOver) stand where
@@ -841,8 +850,10 @@ export const DUG_IN_LOSS = 0.55;
 // holds digs in faster and deeper, one dug in defends harder and loses less,
 // and an assault on troops in their works costs the attacker up to `assault`
 // times its losses (all of the defence dug in; a part of it, that part).
+// The works already raise the odds against an assault and protect the defender.
+// Keep the extra cost modest and within the fight's upper ratio (combat.js).
 export const WORKS = Object.freeze({ defence: DUG_IN_DEFENCE, loss: DUG_IN_LOSS, perDay: DIG_PER_DAY_HOLD, most: DIG_MAX_HOLD, assault: 1 });
-export const STRONG_WORKS = Object.freeze({ defence: 2.5, loss: 0.35, perDay: 0.06, most: 0.7, assault: 2.5 });
+export const STRONG_WORKS = Object.freeze({ defence: 2.5, loss: 0.35, perDay: 0.06, most: 0.7, assault: 1.375 });
 export const THROWN_OUT_LOSS = 15;
 
 // Ground to be closed on draws in the nearest troops, whatever they are at: one

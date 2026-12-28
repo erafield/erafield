@@ -78,6 +78,12 @@ test("a record keeps how its ground is supplied, what each side's staff means to
   // Each side keeps its own staff's plan from the other in a shared game; its agents may find it out.
   const seen = battlefieldForViewer(record, "Aland");
   assert.equal(seen.brief.carry.staff[1].length ?? 0, 0);
+  const ledger = { rows: [{ name: "Aland", net: 1200, population: 10000 }] };
+  const host = { ...record, brief: { ...record.brief, carry: { ...record.brief.carry, recruitment: ledger } } };
+  for (const viewer of ["Aland", "Borduria", "Observer"]) {
+    assert.equal(battlefieldForViewer(host, viewer).brief.carry.recruitment, undefined);
+  }
+  assert.equal(host.brief.carry.recruitment, ledger);
   // The aircraft over it, and what each side's were sent to do.
   assert.ok(record.brief.air, "both sides fly their air arms");
   assert.equal(record.brief.air.missions.length, 2);

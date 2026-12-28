@@ -1,14 +1,45 @@
 /*! erafield - War Room report display. AGPL-3.0-or-later (see LICENSE). */
 import { replayOf, trackAt } from "../../runtime/fronts/replay.js";
 import { addGameDays } from "../../runtime/gameDates.js";
-import { frontDayCasualties } from "../../runtime/fronts/casualties.js";
+import { frontDayCasualties, frontDayMateriel } from "../../runtime/fronts/casualties.js";
 
 // Read the complete day from the ledger. Engagements are a bounded
 // selection of contacts, not an accounting of the whole battlefield.
+const reportDay = (span, day) => span?.date && Number.isInteger(day) && day >= Math.max(1, span.start ?? 1) && day <= span.end
+  ? addGameDays(span.date, day) : null;
+
 export const dailyCasualties = (record, span, day) => {
-  if (!span?.date || !Number.isInteger(day) || day < 1 || day > span.end) return null;
-  return frontDayCasualties(record, addGameDays(span.date, day));
+  const date = reportDay(span, day);
+  return date ? frontDayCasualties(record, date) : null;
 };
+
+export const dailyMateriel = (record, span, day) => {
+  const date = reportDay(span, day);
+  return date ? frontDayMateriel(record, date) : null;
+};
+
+// Display only measured categories. Missing values and measured zeroes
+// have different meanings, particularly for scenarios without air stocks.
+export const groundLabels = {
+  armour: "Armour", artillery: "Artillery", transport: "Transport", airDefence: "Air defence",
+};
+const equipment = [...Object.entries(groundLabels), ["aircraft", "Aircraft"], ["drones", "Drones"]];
+const knownCount = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+export function materielGroups(sides) {
+  const groups = [];
+  function add(id, title, labels, read) {
+    const rows = labels.map(([type, label]) => ({
+      type, label, values: sides.map(m => knownCount(read(m, type))),
+    })).filter(row => row.values.some(n => n !== null));
+    if (rows.length) groups.push({ id, title, rows });
+  }
+  add("personnel", "", [["replacements", "Replacements"]], m => m?.replacements);
+  add("destroyed", "Equipment lost", equipment, (m, type) => m?.destroyed?.[type]);
+  add("expended", "Expended", [["missiles", "Missiles"]], m => m?.missilesExpended);
+  add("repaired", "Equipment repaired", equipment, (m, type) => m?.repaired?.[type]);
+  add("delivered", "Equipment delivered", equipment, (m, type) => m?.delivered?.[type]);
+  return groups;
+}
 
 export const placeOf = (entry) => entry.place || [entry.lat.toFixed(2) + "°", entry.lng.toFixed(2) + "°"].join(", ");
 

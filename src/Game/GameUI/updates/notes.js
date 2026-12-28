@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-field-strength",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "33" },
+    banners: [{
+      title: "Replacements and equipment",
+      items: [
+        "With sustained combat enabled, replacements train before travelling to their units. Poor supply delays their arrival and encirclement blocks it.",
+        "Check Intelligence for equipment in service, in reserve and under repair when your scenario tracks it.",
+        "Read battle reports and replay a war to compare casualties, replacements and equipment losses.",
+        "Set starting equipment and choose sustained combat in the World Editor to slow advances on defended ground.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-home-patrols",
     kind: "minor",
     date: "2026-12-28",

@@ -64,7 +64,12 @@ dialog.ewh {
 .ewh-parties>div>div {display:flex;align-items:center;gap:.55em;font-weight:600;overflow-wrap:anywhere;margin-top:.4em;font-size:.95em}
 .ewh-ledger table {width:100%;border-collapse:collapse;line-height:1.25}
 .ewh-ledger :is(th,td) {text-align:right;padding:.62em 0;border-bottom:1px solid #2f4649;font-weight:500;white-space:nowrap}
-.ewh-ledger th:first-child {text-align:left;color:#c0cfcb}
+.ewh-ledger th:first-child {text-align:left;color:#c0cfcb;white-space:normal}
+.ewh-ledger tr[data-ef-materiel] :is(th,td) {padding-block:.38em}
+@media(min-width:801px) {
+  .ewh-ledger:has(tr[data-ef-materiel]) {max-height:clamp(23em,59dvh,44em);overflow:auto;padding-right:.65em}
+  .ewh-ledger:has(tr[data-ef-materiel]) thead {position:sticky;top:0;background:#101f23}
+}
 .ewh-ledger td {font-weight:600; padding-left:.55em}
 .ewh-ledger tr.ewh-loss :is(th,td) {color:var(--paper);font-weight:700}
 .ewh-ledger tr.ewh-loss td {font-size:1.32em}

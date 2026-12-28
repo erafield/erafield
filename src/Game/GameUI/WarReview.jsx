@@ -28,7 +28,7 @@ const DayReport = ({ record, side, span, day, contacts }) => {
       <span>Friendly formations</span><strong>{count}</strong>
     </div>
     <div style={{ ...line, justifyContent: "space-between" }}>
-      <span>Average strength</span><strong>{strength}%</strong>
+      <span>Average strength of surviving formations</span><strong>{strength}%</strong>
     </div>
     <div style={{ height: 5, marginTop: 6, background: STEEL.seam }}><div style={{ height: "100%", width: strength + "%", background: "#8cded0" }} /></div>
     <DailyLosses {...{ record, span, day, side }} />

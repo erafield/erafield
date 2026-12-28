@@ -1,4 +1,5 @@
 /*! erafield - front reconnaissance and finite interdiction strikes. AGPL-3.0-or-later (see LICENSE). */
+import { airTally } from "./materiel.js";
 import { addGameDays, diffGameDays, isGameDate } from "../gameDates.js";
 import { BATTLEFIELD_NAME_MAX, MAX_BATTLEFIELDS, MAX_SIDE_MEMBERS } from "./constants.js";
 import { count } from "./airInventory.js";
@@ -58,6 +59,7 @@ export function planModern(run, nations, day, enabled) {
         row.down = Math.floor(risk);
         stock.exposure = risk - row.down;
         stock.droneLosses += row.down;
+        airTally(battle,side,"destroyed","drones",row.down);
         row.recon = Math.min(.09 - impact.recon,
           .008 * row.drones * rule.droneEffect * (1 - defence) * Math.min(1, weather));
         impact.recon += row.recon;
@@ -67,6 +69,7 @@ export function planModern(run, nations, day, enabled) {
         row.missiles = Math.min(4, missiles);
         missiles = 0;
         stock.launches += row.missiles;
+        airTally(battle,side,"missilesExpended",null,row.missiles);
         const screen = stock.interception + row.missiles * defence;
         row.intercepted = Math.floor(screen);
         stock.interception = screen - row.intercepted;

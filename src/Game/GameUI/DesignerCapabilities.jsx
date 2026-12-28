@@ -8,7 +8,7 @@ import DisclosureChevron from "./DisclosureChevron.jsx";
 
 const labels={
  aircraft:"Aircraft", drones:"Drones", missiles:"Missile stock", airDefence:"Air defence (%)",
- airEffect:"Air mission effect", droneEffect:"Drone mission effect", missileEffect:"Missile strike effect"
+ airWear:"Aircraft attrition", airEffect:"Air mission effect", droneEffect:"Drone mission effect", missileEffect:"Missile strike effect"
 };
 const presets=[["","Inherited"],["date","By year"],...CAPABILITY_PRESETS];
 export default function DesignerCapabilities({settings,gameDate,patch,countries,flags,busy}){
@@ -42,7 +42,7 @@ export default function DesignerCapabilities({settings,gameDate,patch,countries,
   {locked&&!busy&&<p role="alert">Remove a rule before adding another.</p>}
   <div className="oh-war-metrics">{Object.entries(CAPABILITY_LIMITS).map(([key,max])=>{
    const percent=key==="airDefence",factor=percent?100:1;
-   const n=current[key]??effective[key];
+   const n=current[key]??effective[key]??(key==="airWear"?1:null);
    return <div key={key} className="oh-war-metric">
     <NumericControl label={labels[key]} value={n===null?"":Math.round(n*factor*100)/100} min={0} max={max*factor} step={max===3 ? .05 : 1} multiplier={max===3} disabled={locked} slider={false} onChange={value=>change({[key]:value/factor})}/>
     <div className="oh-war-metric-footer"><small>{current[key]!==undefined?"Authored":n===null?"Automatic":"Inherited"}</small><button type="button" disabled={locked||current[key]===undefined} onClick={()=>change({[key]:undefined})}>Reset</button></div>

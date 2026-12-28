@@ -39,6 +39,7 @@
 //
 // A country may say otherwise for itself: its military stats (militaryStats.js).
 
+import { normalizeGroundRules } from "./fronts/groundEquipment.js";
 import { nameKey } from "../../server/nameKey.js";
 import { gameDateYear } from "./gameDates.js";
 import { normalizeWarOutcomes } from "./warOutcomes.js";
@@ -92,9 +93,12 @@ export const normalizeWarSettings = (value) => {
   const weight = numberIn(value.technologyWeight, 0, TECHNOLOGY_WEIGHT_MOST);
   const outcomes = normalizeWarOutcomes(value.outcomes);
   const capabilities = normalizeCapabilities(value.capabilities);
+  const groundEquipment = normalizeGroundRules(value.groundEquipment);
   return {
     mechanics,
     ...(capabilities.length ? { capabilities } : {}),
+    ...(value.sustainedCombat === true ? { sustainedCombat: true } : {}),
+    ...(groundEquipment.length ? { groundEquipment } : {}),
     era: normalizeEra(value.era),
     menPerCounter: men === null ? null : Math.round(men),
     manpowerShare: share === null ? null : Math.round(share * 10) / 10,
@@ -139,7 +143,7 @@ export const CAPABILITY_PRESETS = [
   ["drones", "Widespread drones", 2022, 96, 24, 12, .5],
 ];
 export const MAX_CAPABILITY_RULES = 512;
-export const CAPABILITY_LIMITS = { aircraft: 20000, drones: 10000, missiles: 10000, airDefence: 1, airEffect: 3, droneEffect: 3, missileEffect: 3 };
+export const CAPABILITY_LIMITS = { aircraft: 20000, drones: 10000, missiles: 10000, airDefence: 1, airWear: 3, airEffect: 3, droneEffect: 3, missileEffect: 3 };
 const countryKey = nameKey;
 const byYear = (a,b) => (a.year ?? -Infinity) - (b.year ?? -Infinity);
 

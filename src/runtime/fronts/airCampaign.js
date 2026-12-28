@@ -1,6 +1,7 @@
 /*! erafield - the national air roster, daily assignments and sortie ledger. AGPL-3.0-or-later (see LICENSE). */
 // The front engine owns the roster. A battlefield only borrows a wing for one
 // day. In particular a frozen, renamed or newly split line cannot raise wings.
+import { airTally } from "./materiel.js";
 import { allocateAircraft, count, flyAircraft, nationalInventory, readStocks, wingCounts } from "./airInventory.js";
 import { assignPatrol, preparePatrols, readPatrols } from "./airPatrol.js";
 import { planModern, readOperations } from "./airModern.js";
@@ -143,7 +144,7 @@ export const campaignSnapshot = (run) => run.airReport ? normalizeAirCampaign({
 
 export const recordSortie = (run, wing, wear) => {
   const began = wing.strength;
-  wing.strength = Math.max(0, began - wear / (wing.toughness ?? 1));
+  wing.strength = Math.max(0, began - wear * (wing.stock ? run.airRules?.get(fold(wing.owner))?.airWear ?? 1 : 1) / (wing.toughness ?? 1));
   if (wing.strength < 1) wing.strength = 0;
   const loss = began - wing.strength;
   const lost = flyAircraft(wing, loss);
@@ -371,7 +372,12 @@ export const planAirDay = (run, day, reach, ownReach) => {
           }
           if (closest) closest.battle.airDefense[closest.side] += wing.strength * wing.effect * (worth || 1) * (wing.fighters ?? 0.5) * station.weather;
         }
+        const before = wing.aircraft;
         recordSortie(run, wing, (station.threat ? 0.45 : 0.15) / station.weather);
+        // A station sortie is national. Associate it once with a war only
+        // when there is a single participating theatre.
+        const report = fronts.length === 1 ? fronts[0] : null;
+        if (report && wing.stock) airTally(report.battle,report.side,"destroyed","aircraft",before - wing.aircraft);
       } else if (chosen) {
         const { battle, side, lng, lat } = chosen;
         Object.assign(wing, { battlefield: battle.name, mission: missionOf(chosen, wing, date), targetLng: lng, targetLat: lat });

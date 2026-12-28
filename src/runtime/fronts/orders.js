@@ -22,6 +22,8 @@
 // says the place was captured or the besiegers repulsed, or the ring is opened.
 
 import { takeLoss } from "./casualties.js";
+import { changeEffort } from "./replacement.js";
+import { draw, menOf, mendBudget } from "./manpower.js";
 import {
   ASSAULT_BASE,
   ASSAULT_DAYS,
@@ -40,7 +42,6 @@ import {
   CAPTURED_LOSS,
   COLLAPSE_LEFT,
   CONTROL_RADIUS_MIN_CELLS,
-  EFFORT_FACTORS,
   FRONT_EFFORTS,
   FRONT_ORDERS,
   FRONT_RESULTS,
@@ -65,7 +66,7 @@ import { nearestHeld, redistance, restoreCells, takeCapsule, takeCells } from ".
 import { cellAt, cheapestWay } from "./ground.js";
 import { WHOLE_LINE, describePoint, findPlace, inSector, placeText, resolveSector, sectorMiddle } from "./sectors.js";
 import { findPockets, nearestOwner, surrenderPocket } from "./supply.js";
-import { KIND_ARTILLERY, KIND_INFANTRY, STATE_ADVANCING, STATE_DUG_IN, STATE_HOLDING, controlRadius, createTroop, isAttack, isLive, liveCount, stands } from "./troops.js";
+import { KIND_ARTILLERY, KIND_INFANTRY, STATE_ADVANCING, STATE_DUG_IN, STATE_HOLDING, controlRadius, createTroop, isAttack, isLive, stands } from "./troops.js";
 import { chanceOf, give, giveOut, giveRoute, takeOrder, waysFor } from "./way.js";
 
 export { cheapestWay };
@@ -690,19 +691,29 @@ const land = (battle, side, target, today, notes, note) => {
     return;
   }
   const room = MAX_TROOPS_PER_SIDE - battle.troops[side].length;
-  const strength = Math.min(100, battle.pool[side]);
-  if (room <= 0 || strength < 10) {
+  // An order landing fresh troops on an existing front draws from the same
+  // national allowance as replacements. Troops carried here are already paid
+  // for and take the separate putAshore path below.
+  const [, owner] = memberOf(battle, note.side);
+  const member = battle.sides[side][owner];
+  const budget = mendBudget(today.run, today.run.day)(member);
+  const full = menOf(today.run, member);
+  const minimum = Math.ceil(full / 10);
+  let available = Math.floor(Math.min(battle.pool[side], budget.left()) * full / 100 + 1e-8);
+  if (room <= 0 || available < minimum) {
     notes.push({ ...note, kind: "landing-refused", detail: "no-reserves" });
     return;
   }
   const x = (cell % field.cols) + 0.5;
   const y = Math.floor(cell / field.cols) + 0.5;
-  const [, owner] = memberOf(battle, note.side);
   takeCapsule(field, side, x, y, x, y, LANDING_CELLS, LANDING_CELLS, { painter: Math.max(0, owner) });
   battle.anchors.push({ s: side, x, y });
-  for (let landed = 0; landed < Math.min(LANDING_TROOPS, room) && battle.pool[side] >= 10; landed += 1) {
-    const sent = Math.min(100, battle.pool[side]);
-    battle.pool[side] -= sent;
+  for (let landed = 0; landed < Math.min(LANDING_TROOPS, room) && available >= minimum; landed += 1) {
+    const people = Math.min(full, available);
+    const sent = people * 100 / full;
+    available -= people;
+    draw(today.run, member, people);
+    battle.pool[side] = Math.max(0, battle.pool[side] - sent);
     battle.troops[side].push(createTroop({ x: x + (landed % 2 === 0 ? 0.3 : -0.3), y: y + (landed < 2 ? 0.3 : -0.3), strength: sent, kind: KIND_INFANTRY, owner: Math.max(0, owner) }));
   }
   giveWay(battle, 1 - side, 0, today.date);
@@ -814,10 +825,7 @@ export const applyOrder = (battle, moment, today, notes) => {
   }
 
   if (FRONT_EFFORTS.includes(moment.effort) && moment.effort !== battle.effort[side]) {
-    // More effort brings up reserves; less never takes a troop away.
-    const rise = EFFORT_FACTORS[moment.effort] / EFFORT_FACTORS[battle.effort[side]] - 1;
-    if (rise > 0) battle.pool[side] += rise * POOL_PER_TROOP * liveCount(battle.troops[side]) * battle.edge[side].reserves;
-    battle.effort[side] = moment.effort;
+    changeEffort(battle, today.run, side, moment.effort);
   }
 
   if (word === "land") {

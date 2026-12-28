@@ -6,6 +6,8 @@ import { warTimeline } from "../../runtime/warArchive.js";
 import { geography, mapPath, measure, pointOK, theatre } from "./warHistory.js";
 import { WarFlag, WarIcon } from "./WarAtlasKit.jsx";
 import { SeaEngagement } from "./SeaEngagement.jsx";
+import { materielGroups } from "./warReport.js";
+import { MaterielRows } from "./warReportLosses.jsx";
 import "./warOverview.css";
 
 const format = date => formatGameDateReadable(date, "D MMM YYYY") || date;
@@ -67,6 +69,7 @@ function TheatreMap({ frames, frame, frontName }) {
 }
 
 function RecordTable({sides}){
+  const groups=materielGroups(sides.map(s=>s.materiel));
   return <section className="ewh-ledger">
     <h3>Belligerents</h3>
     <div className="ewh-parties">
@@ -81,12 +84,15 @@ function RecordTable({sides}){
         <tr title="Current field strength plus recorded casualties"><th>Committed</th>{sides.map((s,i)=><td key={i}>{measure(s.committed)}</td>)}</tr>
         <tr><th>In the field</th>{sides.map((s,i)=><td key={i}>{measure(s.current)}</td>)}</tr>
         <tr className="ewh-loss"><th>Casualties</th>{sides.map((s,i)=><td key={i}>{measure(s.casualties)}</td>)}</tr>
+        <MaterielRows groups={groups}/>
         <tr className="ewh-heading"><th colSpan="3">Territory · km²</th></tr>
         <tr><th>Gained</th>{sides.map((s,i)=><td key={i}>{measure(s.gainedKm2)}</td>)}</tr>
         <tr><th>Lost</th>{sides.map((s,i)=><td key={i}>{measure(s.lostKm2)}</td>)}</tr>
       </tbody>
     </table>
-    <p>Personnel covers ground forces. Territory is approximate and counts recaptures. A dash means no figure was recorded.</p>
+    <p>Personnel covers ground forces. {groups.length>0&&<>Totals cover all fronts through this date. </>}
+      {groups.some(g=>g.id==="destroyed")&&<>Ground equipment losses include captures. </>}
+      Territory is approximate and counts recaptures. A dash means no figure was recorded.</p>
   </section>;
 }
 

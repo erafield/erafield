@@ -16,6 +16,7 @@
 //
 // Only + - * / and comparisons.
 
+import { hasGroundRules } from "./groundEquipment.js";
 import { STILL_EDGE, STRONG_WORKS } from "./constants.js";
 import { guardLeft, legsLeft, punchLeft, tireDay } from "./fatigue.js";
 import { mendBudget } from "./manpower.js";
@@ -41,7 +42,7 @@ export const dawnsOn = (run) => anyMechanic(run.mech) || Boolean(run.steer?.read
 
 
 export const dawn = (run, battle, day) => {
-  if (run.input?.militaryAid) battle.aid = supportOnFront(run.input.militaryAid, battle, run.dateOf(day));
+  if (run.input?.militaryAid) battle.aid = supportOnFront(run.input.militaryAid.filter(o => o.kit !== "vehicles" || !hasGroundRules(run.input.warSettings?.groundEquipment, o.recipient, "armour")), battle, run.dateOf(day));
   if (!dawnsOn(run)) return;
   // The walls standing today, and who fights from one (walls.js): the ground each side leaves alone with them.
   if (run.mech.walls) {

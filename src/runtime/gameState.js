@@ -1,4 +1,5 @@
 /*! Open Historia — portions (troop deployments + era troop types) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { normalizeGroundEquipment } from "./fronts/groundEquipment.js";
 import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnapshot.js";
 import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from "./historyTiers.js";
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
@@ -4764,6 +4765,7 @@ export const normalizeWorldState = (world) => {
     battlefields: normalizeBattlefields(nextWorld.battlefields),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
+    ...(nextWorld.groundEquipment ? { groundEquipment: normalizeGroundEquipment(nextWorld.groundEquipment) } : {}),
     ...(nextWorld.airCampaign ? { airCampaign: normalizeAirCampaign(nextWorld.airCampaign) } : {}),
     airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
     airStrikes: normalizeAirStrikes(nextWorld.airStrikes),

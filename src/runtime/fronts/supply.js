@@ -323,7 +323,7 @@ const giveUp = (battle, index, date, kind) => {
   for (let cell = 0; cell < field.size; cell += 1) if (battle.pocketOf[pocket.s][cell] === index) cells.push(cell);
   for (const troop of battle.troops[pocket.s]) {
     const cell = ownCell(field, pocket.s, troop.x, troop.y);
-    if (isLive(troop) && cell >= 0 && battle.pocketOf[pocket.s][cell] === index) takeLoss(battle, pocket.s, troop, 0);
+    if (isLive(troop) && cell >= 0 && battle.pocketOf[pocket.s][cell] === index) takeLoss(battle, pocket.s, troop, 0, true);
   }
   if (cells.length === 0) return;
   takeCells(field, 1 - pocket.s, cells, nearestOwner(battle, 1 - pocket.s));
@@ -395,7 +395,7 @@ export const settlePockets = (battle, date) => {
     }
     if (overrun) {
       for (const troop of held) {
-        takeLoss(battle, pocket.s, troop, canEscape(battle, pocket.s, troop) ? Math.max(0, troop.strength - OVERRUN_LOSS) : 0);
+        takeLoss(battle, pocket.s, troop, canEscape(battle, pocket.s, troop) ? Math.max(0, troop.strength - OVERRUN_LOSS) : 0, true);
         if (troop.order) troop.order = null;
         troop.fallback = null;
       }

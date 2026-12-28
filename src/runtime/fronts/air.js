@@ -57,6 +57,8 @@
 //
 // Only + - * / and comparisons (sqrt for a distance).
 
+import { SUSTAINED } from "./constants.js";
+import { airTally } from "./materiel.js";
 import { modernEffects } from "./airModern.js";
 import { airWorth } from "./military.js";
 import { planAirDay, recordSortie } from "./airCampaign.js";
@@ -264,11 +266,12 @@ export const skyOfWings = (run, battle, day) => {
 // The evening: what a side's wings sent to strike did to the other's troops, as part of their day's losses (combat.js
 // closeDay, where works take their share off).
 export const airStrikes = (battle) => {
+  const rate = battle.sustainedCombat ? SUSTAINED.airStrike : AIR_STRIKE;
   const strike = battle.wings?.strike;
   if (!(strike > 0)) return;
   for (const troop of battle.troops[1 - battle.wings.holds]) {
     if (!isLive(troop)) continue;
-    troop.loss += (troop.strength / 100) * AIR_STRIKE * strike;
+    troop.loss += (troop.strength / 100) * rate * strike;
   }
 };
 
@@ -285,7 +288,9 @@ export const wearWings = (run, battle) => {
       if (sky.effects) {
         const risk = wing.mission === "strike" ? AIR_STRIKE_WEAR : wing.mission === "recon" ? 0.75 : 1;
         const wearToday = AIR_LOSS * (0.1 + lost * 0.45 + sky.effects[1 - side].intercept) * risk;
+        const aircraft = wing.aircraft;
         sky.losses[side] += recordSortie(run, wing, wearToday);
+        if (wing.stock) airTally(battle,side,"destroyed","aircraft",aircraft - wing.aircraft);
         continue;
       }
       // (A wing of the scenario's own is worn its type's toughness times less.)

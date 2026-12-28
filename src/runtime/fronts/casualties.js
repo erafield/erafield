@@ -1,4 +1,9 @@
 /*! erafield | Ground personnel and losses before reinforcements. AGPL-3.0-or-later (see LICENSE). */
+import { groundDayOf, takeGroundLoss, normalizeGroundRules } from "./groundEquipment.js";
+import { beginMateriel, recordMateriel, saveMateriel, reportMateriel } from "./materiel.js";
+import { warCapabilitiesOf } from "../warSettings.js";
+import { replacementsOf } from "./replacement.js";
+export const frontDayMateriel = (record,date) => reportMateriel(record,date,true);
 import { diffGameDays, isCanonicalGameDate } from "../gameDates.js";
 import { menOf } from "./manpower.js";
 
@@ -17,6 +22,8 @@ const points = (ledger, name) => {
 export function beginPersonnel(battle, run, record) {
   const base = run.input?.fromDate;
   if (!isCanonicalGameDate(base) || battle.home) return;
+  if (Array.isArray(run.battles)) beginMateriel(battle, run, record, normalizeGroundRules(run.input.warSettings?.groundEquipment),
+    owner => warCapabilitiesOf(run.input, base, owner));
   const prior = record && readPersonnel(record.personnel, record);
   const end = prior?.rows.at(-1);
   // A legacy save already in progress has no evidence for its earlier losses.
@@ -28,13 +35,15 @@ export function beginPersonnel(battle, run, record) {
 
 // This is the original strength write, with only the decrement accounted
 // for. Clamp overkill for the report without changing combat arithmetic.
-export function takeLoss(battle, side, troop, remaining) {
+export function takeLoss(battle, side, troop, remaining, capture = false) {
   const before = troop.strength;
   troop.strength = remaining;
+  const gear = takeGroundLoss(battle, side, troop, before, remaining, capture);
   const ledger = ledgers.get(battle);
   if (!ledger || !(before > 0) || !(remaining < before) || !battle.warId || battle.status !== "active") return;
   const name = battle.sides[side][troop.owner];
   ledger.lost[side] += (before - Math.max(0, remaining)) * points(ledger, name);
+  return gear;
 }
 
 // The recorder's day runs from 0. Keep precise totals so splitting a skip
@@ -42,6 +51,7 @@ export function takeLoss(battle, side, troop, remaining) {
 export function recordPersonnel(battle, day) {
   const ledger = ledgers.get(battle);
   if (!ledger || !battle.warId || battle.home || battle.status === "standing") return;
+  recordMateriel(battle, day, groundDayOf(battle), replacementsOf(battle));
   const current = battle.troops.map((troops, side) => {
     let n = 0;
     for (const troop of troops) {
@@ -60,6 +70,7 @@ export function recordPersonnel(battle, day) {
 export function savePersonnel(battle, record) {
   const ledger = ledgers.get(battle);
   if (!ledger?.rows.length || !record.warId || record.home) return;
+  saveMateriel(battle,record);
   record.personnel = { war: record.warId, base: ledger.base, rows: ledger.rows.map(row => row.slice()),
     ...(ledger.partial ? { partial: true } : {}) };
 }
@@ -104,9 +115,10 @@ export function frontPersonnel(record, date = record?.asOf) {
   const ledger = readPersonnel(record?.personnel, record);
   const through = ledger && diffGameDays(ledger.base, date);
   const row = Number.isFinite(through) ? ledger.rows.findLast(r => r[0] <= through) : null;
+  const gear = reportMateriel(record,date);
   return [0, 1].map(side => {
     const current = row ? row[1 + side] : null;
     const casualties = row && !ledger.partial ? Math.round(row[3 + side]) : null;
-    return { committed: casualties == null ? null : current + casualties, current, casualties };
+    return { committed: casualties == null ? null : current + casualties, current, casualties, ...(gear?.[side] ? { materiel: gear[side] } : {}) };
   });
 }

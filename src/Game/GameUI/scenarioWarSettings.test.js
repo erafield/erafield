@@ -105,3 +105,12 @@ test("equipment presets preserve automatic movement, country overrides, zeros an
  assert.equal(resolve("A","2025-01-01").missiles,6);
  assert.equal(withWarSettings(settings,{capabilities:[]}),null);
 });
+
+test("sustained combat is an explicit scenario choice that can be cleared", async () => {
+  const { withWarSettings, compactWarSettings } = await import("./scenarioWarSettings.js");
+  const { warSettingsOf } = await import("../../runtime/warSettings.js");
+  assert.equal(compactWarSettings({ sustainedCombat: "true" }), null);
+  const on = withWarSettings(null, { sustainedCombat: true });
+  assert.equal(warSettingsOf({ warSettings: JSON.parse(JSON.stringify(on)) }).sustainedCombat, true);
+  assert.equal(withWarSettings(on, { sustainedCombat: false }), null);
+});

@@ -23,6 +23,9 @@
 // arena not kept) it answers { needsRegions: true } having changed nothing,
 // and is run again in full with them.
 
+import { beginReplacements } from "./replacement.js";
+import { clearAirTally } from "./materiel.js";
+import { beginGroundDay, endGroundDay, groundSnapshot, takeGroundCargoLoss } from "./groundEquipment.js";
 import { attritionReport } from "./attrition.js";
 import { addGameDays, compareGameDates, diffGameDays, gameDateYear } from "../gameDates.js";
 import { MAX_WAR_SIDE_MEMBERS, mintWarId } from "../warRecord.js";
@@ -1169,9 +1172,16 @@ const reinforceOnFront = (run, battle, moment, day) => {
     return;
   }
   const owner = Math.max(0, memberIndex(battle, side, moment.side));
-  const strength = memberWeights(battle, run, side).reduce((sum, weight) => sum + weight, 0);
-  // What its own strength raises here: the number a draft is judged against.
-  const usual = Math.max(troopsLeast(run.troops), Math.round(troopsWanted(strength, battle.effort[side], run.troops)));
+  // A deployment with an explicit size needs neither a front weight nor
+  // a default draft size. Home recruitment tracks other fronts only as
+  // personnel rosters, without the live battle geometry and member sets.
+  const said = Number(moment.count);
+  const specified = Number.isFinite(said) && said >= 1;
+  let usual = 0;
+  if (!moment.deployed || !specified) {
+    const strength = memberWeights(battle, run, side).reduce((sum, weight) => sum + weight, 0);
+    usual = Math.max(troopsLeast(run.troops), Math.round(troopsWanted(strength, battle.effort[side], run.troops)));
+  }
   const live = liveCount(battle.troops[side]);
   // (A call-up of a deployment drawn in the war room is a player's own: it is held by the men there are and the room
   // the line has, never by what its strength usually raises, which knows nothing of the army it already fields.)
@@ -1189,8 +1199,7 @@ const reinforceOnFront = (run, battle, moment, day) => {
   const fullCounters = noArmy ? 0 : formationsLeft(run, drafted);
   const lastPart = military && !noArmy ? partLeft(run, drafted) : 0;
   const men = fullCounters + (lastPart > 0 ? 1 : 0);
-  const said = Number(moment.count);
-  const asked = Number.isFinite(said) && said >= 1 ? Math.min(REINFORCE_MOST, Math.round(said)) : Math.max(2, Math.round(usual * REINFORCE_USUAL_SHARE));
+  const asked = specified ? Math.min(REINFORCE_MOST, Math.round(said)) : Math.max(2, Math.round(usual * REINFORCE_USUAL_SHARE));
   const count = Math.max(0, Math.min(asked, room, men));
   if (count === 0) {
     run.notes.push({ ...note, kind: room > 0 && men <= 0 ? "reinforce-no-men" : "reinforce-full" });
@@ -2665,6 +2674,7 @@ const airliftDay = (run, index, before, moved, war, mine, day, options) => {
   let left = moved;
   for (const [n, finder] of seen.found.entries()) {
     const hit = struck(left, transportChance(run.seed, moved.id, day, `airlift|hurt|${n}`), date);
+    takeGroundCargoLoss(run,left,hit.lost);
     const near = cityNear(run, finder.at[0], finder.at[1], 250);
     tellVoyage(run, day, hit.transport.status === "lost" ? "lost" : "intercepted", left, { by: finder.by, with: finder.with, lost: hit.lost, at: near, where: finder.at });
     left = hit.transport;
@@ -2715,6 +2725,7 @@ const moveTransports = (run, day) => {
     });
     if (risk.chance > 0 && transportChance(run.seed, moved.id, day, "caught") < risk.chance) {
       const hit = struck(moved, transportChance(run.seed, moved.id, day, "hurt"), date);
+      takeGroundCargoLoss(run,moved,hit.lost);
       run.transports[index] = hit.transport;
       const near = middle ? cityNear(run, middle.lng, middle.lat, 250) : "";
       tellVoyage(run, day, hit.transport.status === "lost" ? "lost" : "intercepted", moved, { by: risk.by, with: risk.with, lost: hit.lost, at: near, where: middle ? [Math.round(middle.lng * 1000) / 1000, Math.round(middle.lat * 1000) / 1000] : null });
@@ -3213,6 +3224,11 @@ function* stepDay(run) {
   }
   const fighting = run.input?.landSeed ? [...run.wars.values()].filter((war) => war.status === "active")
     .map((war) => ({ sideA: [...war.sides[0]], sideB: [...war.sides[1]] })) : null;
+  for (const battle of run.battles) {
+    clearAirTally(battle);
+    if (battle.status !== "closed") beginReplacements(battle,run);
+  }
+  beginGroundDay(run,day);
   beginAirDay(run, day);
   for (let index = 0; index < run.battles.length; index += 1) {
     const battle = run.battles[index];
@@ -3265,6 +3281,7 @@ function* stepDay(run) {
   // The day's sailing: whoever arrives is on the ground from this evening.
   moveTransports(run, day);
   applyMoments(run, day);
+  endGroundDay(run,day);
   for (const battle of run.battles) {
     if (battle.status !== "closed" && battle.recorded !== day) recordDay(battle, day, day >= run.days);
     // Whoever came today (reserves, a landing, a formation taken in) is put under a general.
@@ -3315,6 +3332,7 @@ const snapshot = (run) => {
     starts: run.starts.map((start) => ({ ...start })),
     unitChanges: changes,
     ...(campaignAirOn(run) ? { airCampaign: campaignSnapshot(run) } : {}),
+    ...(run.input.warSettings?.groundEquipment?.length ? { groundEquipment: groundSnapshot(run) } : {}),
     // The transporters as the days leave them, and what became of each on the way.
     transports: run.transports.map((transport) => ({ ...transport })),
     voyages: run.voyages.map(({ battlefield, ...voyage }) => (battlefield ? { ...voyage, battlefield: battlefield.name } : voyage)),

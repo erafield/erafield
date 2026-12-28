@@ -495,6 +495,13 @@ export const DIG_MAX_HOLD = 0.5;
 export const DIG_LOST_KM = 2;
 export const REINFORCE_PER_DAY = 1;
 
+// Optional long campaigns use the same rates on both sides. Unconfigured
+// scenarios retain the original scale, including when a save is reloaded.
+export const SUSTAINED = Object.freeze({
+  attrition: 0.055, quiet: 0.055, reinforce: 0.06,
+  airStrike: 0.18, weatherLoss: 0.09, exposure: 0.012,
+});
+
 // What the game's difficulty gives the side that fights a country a person
 // plays (handicap.js), by the difficulty's id. Medium is the fight as it is:
 // realistic, and the same for both sides. Above it that side has an edge, and

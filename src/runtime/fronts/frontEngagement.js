@@ -5,6 +5,8 @@
 //           longest contested advance (km), effects, attackers, defenders].
 // Each force: [count, mean strength at contact, mean at close, member indices,
 //              [troop index, strength at contact, strength at close, ...], casualties?].
+import { cleanMateriel } from "./materiel.js";
+import { groundDayOf } from "./groundEquipment.js";
 import { menOf } from "./manpower.js";
 import { addGameDays, diffGameDays } from "../gameDates.js";
 import { decodeTroops, troopLayoutOf } from "./codec.js";
@@ -34,9 +36,11 @@ export const engagementDay = (battle, day, players, run) => {
   // by each contact, then apply its actual shelter and overkill cap before
   // replacement. Never duplicate a formation's entire day across contacts.
   const factors = new Map();
+  const writes = new Map();
   const groups = new Map();
   const { field, place, arena } = battle;
   return {
+    equipment(troop, lost) { if (lost) writes.set(troop,lost); },
     cost(troop, exposure) {
       factors.set(troop, exposure);
     },
@@ -91,6 +95,32 @@ export const engagementDay = (battle, day, players, run) => {
         });
       }
       list.sort((a, b) => b.player - a.player || b.attack.size + b.defence.size - a.attack.size - a.defence.size);
+      // Divide the *actual* transfers and losses between simultaneous
+      // engagements. Resolve remainders deterministically before limiting
+      // the feed. A unit appearing twice never duplicates its whole day.
+      const visits = new Map();
+      for (const group of list) for (const force of [group.attack,group.defence]) {
+        for (const [troop,row] of force) {
+          if (!visits.has(troop)) visits.set(troop,[]);
+          visits.get(troop).push(row);
+        }
+      }
+      for (const [troop,entries] of visits) {
+        const sum = entries.reduce((a,r) => a+r.loss,0);
+        const distribute = (n,write) => {
+          let prior = 0, pos = 0;
+          for (const row of entries) {
+            pos += sum ? row.loss/sum : 1/entries.length;
+            const target = Math.round(pos*n);
+            write(row,target-prior);
+            prior = target;
+          }
+        };
+        if (run) distribute(troop.replaced ?? 0,(r,n)=>{ r.received=n; });
+        for (const [kind,lost] of Object.entries(writes.get(troop) ?? {}))
+          distribute(lost,(r,n)=>{ (r.gear ??= {})[kind] = n; });
+      }
+      const today = groundDayOf(battle);
       const history = reports.get(battle) ?? [];
       // For simultaneous contacts, put the main one last. The drawer opens
       // the last report and the map can draw its marker on top.
@@ -99,7 +129,7 @@ export const engagementDay = (battle, day, players, run) => {
         const id = label(arena.ids[region]);
         const name = label(arena.names[region]);
         history.push([day, side, coordinate(lng), coordinate(lat), id, name === id ? "" : name,
-          km > 0 ? Math.max(0.01, Math.round(km * 100) / 100) : 0, flags, forceOf(attack, ranks), forceOf(defence, ranks)]);
+          km > 0 ? Math.max(0.01, Math.round(km * 100) / 100) : 0, flags, forceOf(attack, ranks, today[side]), forceOf(defence, ranks, today[1-side])]);
       }
       if (history.length > MAX_REPORTS) history.splice(0, history.length - MAX_REPORTS);
       reports.set(battle, history);
@@ -107,7 +137,7 @@ export const engagementDay = (battle, day, players, run) => {
   };
 };
 
-const forceOf = (force, ranks) => {
+const forceOf = (force, ranks, report) => {
   const members = new Set();
   const troops = [...force.keys()];
   let before = 0;
@@ -123,7 +153,16 @@ const forceOf = (force, ranks) => {
   troops.sort((a, b) => score(b) - score(a) || ranks.get(a).index - ranks.get(b).index);
   const units = troops.slice(0, PER_FORCE).flatMap((troop) => [ranks.get(troop).index, strength(force.get(troop).before), strength(troop.strength)]);
   const row = [troops.length, strength(before / troops.length), strength(after / troops.length), [...members], units];
-  if (Number.isFinite(losses)) row.push(Math.round(losses));
+  if (Number.isFinite(losses)) {
+    row.push(Math.round(losses));
+    const allocations = [...force.values()];
+    if (allocations.some(r=>r.received !== undefined)) {
+      const replacements = allocations.reduce((n,r)=>n+(r.received??0),0);
+      const destroyed = Object.fromEntries(Object.keys(report?.destroyed ?? {}).map(k =>
+        [k,allocations.reduce((n,r)=>n+(r.gear?.[k]??0),0)]));
+      row.push(cleanMateriel({replacements,destroyed}));
+    }
+  }
   return row;
 };
 
@@ -166,8 +205,9 @@ const troopCount = (text) => {
   return Math.min(MAX_TROOPS_PER_SIDE, Math.floor((text.length - from) / letters));
 };
 const validForce = (force, members, troops) => {
-  if (!Array.isArray(force) || (force.length !== 5 && force.length !== 6)) return false;
-  if (force.length === 6 && (!Number.isSafeInteger(force[5]) || force[5] < 0)) return false;
+  if (!Array.isArray(force) || (force.length < 5 || force.length > 7)) return false;
+  if (force.length === 7 && !cleanMateriel(force[6])) return false;
+  if (force.length >= 6 && (!Number.isSafeInteger(force[5]) || force[5] < 0)) return false;
   const [count, before, after, owners, samples] = force;
   if (!Number.isInteger(count) || count < 1 || count > troops || !inRange(before, 0, 100) || !inRange(after, 0, 100)) return false;
   if (!Array.isArray(owners) || !owners.length || owners.length > Math.min(count, members, MAX_SIDE_MEMBERS)
@@ -206,7 +246,7 @@ export const readEngagements = (raw, record) => {
     if (day > previous) count = 0;
     previous = day;
     if (++count > PER_DAY) continue;
-    const copy = ([n, before, after, owners, samples, ...cost]) => [n, before, after, owners.slice(), samples.slice(), ...cost];
+    const copy = ([n, before, after, owners, samples, ...cost]) => [n, before, after, owners.slice(), samples.slice(), ...cost.slice(0,1), ...(cost.length > 1 ? [cleanMateriel(cost[1])] : [])];
     kept.push([day, side, lng, lat, region, name, km, flags, copy(attack), copy(defence)]);
   }
   return fitReports(kept);
@@ -224,7 +264,7 @@ const forceView = (raw, side, record, troops) => {
     units.push({ index, owner: record.sides[side][troop.owner], name: label(named?.name),
       kind: TROOP_KINDS[troop.kind], before: samples[at + 1], strength: samples[at + 2] });
   }
-  return { members, count, before, strength: after, units, ...(raw.length === 6 ? { casualties: raw[5] } : {}) };
+  return { members, count, before, strength: after, units, ...(raw.length >= 6 ? { casualties: raw[5] } : {}), ...(raw[6] ? { materiel: raw[6] } : {}) };
 };
 
 // A country sees only its own ground contacts. Reveal neither staff orders

@@ -1,4 +1,6 @@
 /*! erafield - counted aircraft and national stocks. AGPL-3.0-or-later (see LICENSE). */
+import { groundDefence, hasGroundRules } from "./groundEquipment.js";
+import { airTally } from "./materiel.js";
 import { warCapabilitiesOf } from "../warSettings.js";
 import { gameDateYear } from "../gameDates.js";
 
@@ -36,7 +38,9 @@ export function nationalInventory(run, nation, day) {
     warCapabilitiesOf({ warSettings: run.input.warSettings }, date, owner));
   const rule = run.airRules.get(key);
   const aid = run.input.airAidForDay?.(owner, day);
-  const defence = Math.min(1, rule.airDefence + (Number.isFinite(aid?.airDefence) ? Math.max(0, aid.airDefence) : 0));
+  const shield = hasGroundRules(run.input.warSettings?.groundEquipment, owner, "airDefence")
+    ? groundDefence(run,owner) : Number.isFinite(aid?.airDefence) ? Math.max(0,aid.airDefence) : 0;
+  const defence = Math.min(1, rule.airDefence + shield);
   const delivered = count(aid?.aircraft);
   let stock = run.airStocks.get(key);
   if (!stock && (delivered || rule.aircraft != null || rule.drones || rule.missiles) && run.airStocks.size < 4096) {
@@ -50,6 +54,8 @@ export function nationalInventory(run, nation, day) {
     const survivors = Math.max(0, stock.delivered - stock.aidLost);
     const arrived = delivered - stock.delivered;
     if (wing) wing.strength = (survivors * wing.strength + arrived * 100) / (survivors + arrived);
+    const place = nation.fronts[0];
+    if (place) airTally(place.battle,place.side,"delivered","aircraft",arrived);
     stock.delivered = delivered;
   }
   Object.assign(nation, { rule, stock, defence });

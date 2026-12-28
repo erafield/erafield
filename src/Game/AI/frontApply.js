@@ -22,6 +22,7 @@
 // Every one of them does nothing, and reads nothing, in a game whose fronts are
 // switched off (frontsGate.js).
 
+import { normalizeGroundEquipment } from "../../runtime/fronts/groundEquipment.js";
 import { noteReceipt } from "../../runtime/applicationReceipt.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { citiesFollowing, cityPopulationKey, cityPopulationOverridesByTileName, countryPopulationMoves, effectiveCityPopulation } from "../../runtime/cityPopulation.js";
@@ -295,6 +296,7 @@ const runFrontsWhere = async (args, signal = null) => {
 const warGroundOf = (world) => [
   world?.warSettings ?? null,
   world?.militaryAid ?? null,
+  world?.groundEquipment ?? null,
   world?.warResources ?? null,
   world?.terrainAreas ?? null,
   world?.fortifications ?? null,
@@ -615,7 +617,8 @@ export const withBlockadeEconomy = (world, fronts, patch) => {
 export const withAirStrikes = (world, fronts, { round = 0, date = "", patch = null } = {}) => {
   if (!world || !Array.isArray(fronts?.airStrikes)) return world;
   const flown = normalizeAirStrikes(fronts.airStrikes).map((strike) => ({ ...strike, round, date: clean(date) || strike.date }));
-  let next = { ...world, ...(fronts.airCampaign ? { airCampaign: normalizeAirCampaign(fronts.airCampaign) } : {}), airStrikeOrders: [], airStrikes: withTurnAirStrikes(world.airStrikes, flown, round) };
+  let next = { ...world, ...(fronts.groundEquipment ? { groundEquipment: normalizeGroundEquipment(fronts.groundEquipment) } : {}),
+    ...(fronts.airCampaign ? { airCampaign: normalizeAirCampaign(fronts.airCampaign) } : {}), airStrikeOrders: [], airStrikes: withTurnAirStrikes(world.airStrikes, flown, round) };
   const struck = new Map(flown.filter((strike) => strike.kind === "structure" && strike.marker && strike.status).map((strike) => [strike.marker, strike.status]));
   if (struck.size > 0) {
     next.markers = asArray(next.markers).map((marker) => (struck.has(clean(marker?.id)) && clean(marker?.status) !== struck.get(clean(marker.id))

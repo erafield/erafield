@@ -18,6 +18,7 @@
 // is held: a region taken in name is drawn as its old holder's, with the
 // taker's ground painted over it, until the last of it has changed hands.
 
+import { beginReplacements, saveReplacements } from "./replacement.js";
 import { recruitOf, savedRecruits, trainFormation, recruitDraft } from "./recruitment.js";
 import { beginPersonnel, savePersonnel, takeLoss } from "./casualties.js";
 import { addGameDays, diffGameDays } from "../gameDates.js";
@@ -248,6 +249,8 @@ export const setHandicap = (battle, run) => {
 };
 
 const createBattle = (run, { name, warId, sides, frame, arena, openedDate, openedDay }) => ({
+  // Re-read the scenario on every restore. Combat rules never come from an order.
+  sustainedCombat: run.input?.warSettings?.sustainedCombat === true,
   name,
   warId,
   status: "active",
@@ -835,6 +838,7 @@ export const loadBattle = (run, record, arena) => {
   if (run.input?.landSeed && (record.status === "active" || record.status === "frozen") && record.asOf === run.input.fromDate) {
     loadMotion(battle, record, read);
   }
+  beginReplacements(battle, run, record, read);
   // Troops left on ice that has thawed since (climate.js) get off it as they can: to the nearest ground of
   // their side, at a cost; one with none within reach is lost with it.
   read.forEach((list, side) => list.forEach((troop) => {
@@ -892,6 +896,7 @@ export const openBattle = (run, { name, warId, sides, frame, arena, day, home = 
   const battle = createBattle(run, { name, warId, sides, frame, arena, openedDate: run.dateOf(day), openedDay: day });
   battle.home = home === true;
   beginPersonnel(battle, run);
+  beginReplacements(battle, run);
   setHandicap(battle, run);
   readRegions(battle, run);
   battle.field = openField(arena, run.input.map.regions, battle.regionSide, battle.iceSide);
@@ -1222,6 +1227,8 @@ export const saveBattle = (battle, run, day, changes, brief) => {
   if (closed) record.closedDate = battle.closedDate;
   else {
     record.field = packField(field);
+    const pending = saveReplacements(battle,record,run);
+    if (pending) record.brief.carry.replacements = pending;
     if (run.input?.landSeed && (record.status === "active" || record.status === "frozen") && battle.gone.every((set) => !set.size)) {
       record.brief.carry.motion = saveMotion(battle, record, day);
       if (battle.supply) record.brief.carry.motion.supply = saveSupply(battle, record, run, day);

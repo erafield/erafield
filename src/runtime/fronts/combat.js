@@ -32,9 +32,12 @@
 // input gives the same war to the last digit on every machine.
 
 import { takeLoss } from "./casualties.js";
+import { groundReadiness } from "./groundEquipment.js";
+import { deliverReplacements } from "./replacement.js";
 import {
   ATTACK_COST,
   ATTRITION,
+  SUSTAINED,
   ATTRITION_RATIO_MAX,
   ATTRITION_RATIO_MIN,
   CLOSE_WEAR,
@@ -92,11 +95,11 @@ const terrainDefence = (speed) => 1 + Math.min(0.8, Math.max(0, 1 - speed)) * TE
 const defensivePower = (battle, side, troop, front = true) =>
   troop.strength * TROOP_DEFENCE[troop.kind] * (!front ? 1 : troop.dug ? (battle.works ? battle.works.defence : DUG_IN_DEFENCE) : 1 + troop.dig)
   * battle.quality[side] * battle.edge[side].power * troop.supply * (troop.pocket ? POCKET_DEFENCE : 1) * troop.guard
-  * formationPower(troop, false) * equipmentFactor(battle, side, troop, false);
+  * formationPower(troop, false) * equipmentFactor(battle, side, troop, false) * groundReadiness(battle, side, troop);
 // And in attack.
 const offensivePower = (battle, side, troop) =>
   troop.strength * TROOP_ATTACK[troop.kind] * battle.quality[side] * battle.edge[side].power * troop.supply * (troop.pocket ? POCKET_ATTACK : 1) * troop.punch
-  * formationPower(troop, true) * equipmentFactor(battle, side, troop, true);
+  * formationPower(troop, true) * equipmentFactor(battle, side, troop, true) * groundReadiness(battle, side, troop);
 
 // ---- who is near whom ----------------------------------------------------------
 
@@ -257,7 +260,7 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
     parts = Math.max(parts, Math.ceil(entry.dayCells / (entry.radius * 0.5)));
   }
   parts = Math.min(SUBSTEPS_MAX, parts);
-  const share = (ATTRITION / 100) / parts;
+  const share = ((battle.sustainedCombat ? SUSTAINED.attrition : ATTRITION) / 100) / parts;
 
   for (let part = 0; part < parts && active.length > 0; part += 1) {
     claims.moment += 1;
@@ -309,14 +312,24 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
       });
       const raw = defence;
       if (inPlay(aheadX, aheadY)) defence *= terrainDefence(arena.speed[Math.floor(aheadY) * field.cols + Math.floor(aheadX)]);
-      const ratio = defence > 0 ? attack / defence : Infinity;
+      // In sustained combat only part of the excess
+      // force can fight abreast. Dispersed or absent defenders leave room
+      // for breakthroughs. A single marginal contact cannot cap movement.
+      const odds = defence > 0 ? attack / defence : Infinity;
+      const ratio = battle.sustainedCombat && odds > 1 ? Math.sqrt(odds) : odds;
       // Ground nobody defends is walked at the full pace, but for what the
       // difficulty gives the side that holds it: the harder its troops fight,
       // the more slowly its ground is taken, defended or empty (never faster
       // than 1 / power of the pace: a lone defender far off is no way round it).
       const theirs = inPlay(aheadX, aheadY) && field.holders[Math.floor(aheadY) * field.cols + Math.floor(aheadX)] === 1 - side;
       const open = theirs ? Math.min(1, 1 / battle.edge[1 - side].power) : 1;
-      const gain = Math.min(open, defence > 0 ? Math.min(1, Math.max(0, (GAIN * (ratio - RATIO_NEEDED)) / (ratio + RATIO_SOFTNESS))) : 1);
+      const pressure = defence > 0 ? Math.max(0, (ratio - RATIO_NEEDED) / (ratio + RATIO_SOFTNESS)) : 1;
+      // During contact, movement projects less control beyond the formation.
+      // Avoid claiming a full disc of disputed ground on a tiny first step.
+      entry.claimRadius = entry.radius * (battle.sustainedCombat && defence > 0 ? attack / (attack + defence) : 1);
+      const advance = !defence ? 1 : battle.sustainedCombat ? GAIN * pressure * pressure
+        : Math.max(0, (GAIN * (ratio - RATIO_NEEDED)) / (ratio + RATIO_SOFTNESS));
+      const gain = Math.min(open, 1, advance);
       entry.power = attack;
       entry.fromX = troop.x;
       entry.fromY = troop.y;
@@ -343,10 +356,10 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
         const works = battle.works && raw > 0 ? 1 + (battle.works.assault - 1) * (entrenched < raw ? entrenched / raw : 1) : 1;
         // Keep the minimum cost of a favourable fight before charging for works.
         // On a failing assault the premium counts towards the same upper limit as the odds.
-        const cost = Math.min(ATTRITION_RATIO_MAX, clampRatio(Math.sqrt(defence / attack)) * works);
+        const cost = Math.min(ATTRITION_RATIO_MAX, clampRatio(Math.sqrt(battle.sustainedCombat ? 1 / ratio : defence / attack)) * works);
         troop.loss += troop.strength * share * ATTACK_COST * cost;
         troop.fought = true;
-        const theirs = share * clampRatio(Math.sqrt(attack / defence));
+        const theirs = share * clampRatio(Math.sqrt(ratio));
         const contact = contacts?.attack(entry, aheadX, aheadY, defence > raw, wall, troop.loss - lossBefore);
         eachNear(standing[1 - side], aheadX, aheadY, (enemy) => {
           if (enemy.besieged || spared(sparing, enemy.x, enemy.y)) return;
@@ -372,7 +385,7 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
       for (const entry of active) {
         if (entry.side !== side || entry.length <= 0) continue;
         const { troop } = entry;
-        takeCapsule(field, side, entry.fromX, entry.fromY, entry.toX, entry.toY, entry.radius, entry.radius, {
+        takeCapsule(field, side, entry.fromX, entry.fromY, entry.toX, entry.toY, entry.claimRadius, entry.claimRadius, {
           claims,
           strength: entry.power,
           painter: troop.owner,
@@ -420,11 +433,13 @@ export const stepForward = (battle, paceKm, pace, contacts = null) => {
 // side's reserves; and what each troop is seen to be doing.
 export const closeDay = (battle, contacts = null) => {
   const { kmAt } = battle.place;
+  const attrition = battle.sustainedCombat ? SUSTAINED.attrition : ATTRITION;
+  const quiet = battle.sustainedCombat ? SUSTAINED.quiet : QUIET_ATTRITION;
   const standing = [squaresOf(battle, battle.troops[0], isLive), squaresOf(battle, battle.troops[1], isLive)];
   for (const side of [HOLDER_SIDE_A, HOLDER_SIDE_B]) {
     for (const troop of battle.troops[side]) {
       if (!isLive(troop)) continue;
-      // A quiet stretch in contact costs a little: a tenth of a fight's worth.
+      // A quiet stretch in contact costs a little: a fraction of a fight's worth.
       // Not in a besieged place, which wastes by its own figure and no other.
       if (!troop.besieged && !troop.engaged && !troop.walkedToday && troop.loss === 0) {
         const reach = reachCells(kmAt, troop.y);
@@ -441,7 +456,7 @@ export const closeDay = (battle, contacts = null) => {
             const dy = friend.y - troop.y;
             ours += friend.strength * kernel(Math.sqrt(dx * dx + dy * dy), reach);
           });
-          troop.loss += troop.strength * (ATTRITION / 100) * QUIET_ATTRITION * clampRatio(theirs / ours);
+          troop.loss += troop.strength * (attrition / 100) * quiet * clampRatio(theirs / ours);
         }
       }
     }
@@ -456,7 +471,7 @@ export const closeDay = (battle, contacts = null) => {
       // (And what the day's cold or heat takes: from a troop short of supply, and
       // with attrition on from every troop out in it: weather.js weatherLoss.
       // Being cut off and the weather are its attrition, counted: dawn.js.)
-      const weathered = battle.sky ? weatherLoss(battle.sky, troop, battle.exposure ? battle.exposure[side] : null) : 0;
+      const weathered = battle.sky ? weatherLoss(battle.sky, troop, battle.exposure ? battle.exposure[side] : null, battle.sustainedCombat) : 0;
       const wasted = wasting + weathered;
       if (battle.lostBy && wasted > 0) battle.lostBy[side].set(troop.owner, (battle.lostBy[side].get(troop.owner) ?? 0) + (wasted < troop.strength ? wasted : troop.strength));
       const exposure = troop.dug ? (battle.works ? battle.works.loss : DUG_IN_LOSS) : 1;
@@ -469,11 +484,15 @@ export const closeDay = (battle, contacts = null) => {
         const cost = Math.min(troop.strength, troop.loss * exposure + (surrender ? Math.max(0, remaining) : 0));
         contacts.cost(troop, cost / troop.loss);
       }
-      takeLoss(battle, side, troop, surrender ? 0 : remaining);
+      const lostGear = takeLoss(battle, side, troop, surrender ? 0 : remaining, surrender ? Math.max(0, remaining) : 0);
+      if (contacts && troop.loss > 0) contacts.equipment?.(troop, lostGear);
     }
   }
   for (const side of [HOLDER_SIDE_A, HOLDER_SIDE_B]) {
+    const dailyCap = battle.sustainedCombat ? SUSTAINED.reinforce * battle.edge[side].mend
+      : REINFORCE_PER_DAY * battle.edge[side].mend;
     for (const troop of battle.troops[side]) {
+      deliverReplacements(battle, side, troop, dailyCap);
       if (troop.strength > 0) {
         const busy = troop.order !== null && !troop.order.done;
         if (troop.dug) troop.dig = 1;
@@ -481,17 +500,6 @@ export const closeDay = (battle, contacts = null) => {
         else if (!busy && troop.dig < (battle.works ? battle.works.most : DIG_MAX_HOLD)) {
           const most = battle.works ? battle.works.most : DIG_MAX_HOLD;
           troop.dig = Math.min(most, troop.dig + (battle.works ? battle.works.perDay : DIG_PER_DAY_HOLD));
-        }
-        // Reserves reach every troop that is not cut off.
-        if (!troop.pocket && troop.strength < 100 && battle.pool[side] > 0) {
-          // (And, weighing countries' own military figures, only with men its country still has: dawn.js dusk.)
-          const budget = battle.mendOf ? battle.mendOf(side, troop.owner) : null;
-          const sent = budget ? Math.min(REINFORCE_PER_DAY * battle.edge[side].mend, 100 - troop.strength, battle.pool[side], budget.left()) : Math.min(REINFORCE_PER_DAY * battle.edge[side].mend, 100 - troop.strength, battle.pool[side]);
-          if (budget) budget.spend(sent);
-          troop.strength += sent;
-          battle.pool[side] -= sent;
-          // (Men sent to make good a loss are recruits like any others: manpower.js counts them.)
-          battle.mendedBy[side][troop.owner] = (battle.mendedBy[side][troop.owner] ?? 0) + sent;
         }
       } else {
         troop.strength = 0;

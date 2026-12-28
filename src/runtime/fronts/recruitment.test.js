@@ -114,3 +114,31 @@ test("remaining suggested names persist in an unfunded draft with no manpower or
   assert.deepEqual(saved.brief.carry.recruits[0].map(row=>row.name),names.slice(0,3));
   assert.equal(serviceCosts([saved]).get("aland").monthly,9);
 });
+
+test("wartime recruitment counts other fronts without treating their rosters as live battles", () => {
+  const wars = frontInput(sheet).wars;
+  for (const [country, lng] of [["Aland", 23.6], ["Borduria", 24.5]]) {
+    const wartime = opts => input({ players: [country], wars, peopleOf: () => 50_000_000, ...opts });
+    const { battlefields } = runFronts(wartime({ days: 1 }));
+    const front = battlefields.find(b => b.status === "active");
+    assert.ok(front);
+    const before = structuredClone(front);
+    const draft = { ...choice, count: 2, point: [lng, 51.4] };
+    const recruit = (wave, extra) => raiseHomeDivision(wartime({
+      fromDate: front.asOf, battlefields: wave, ...extra,
+    }), country, draft);
+    const first = recruit(battlefields);
+    assert.deepEqual(front, before);
+    const home = first.battlefields.find(b => b.home && b.sides[0][0] === country);
+    assert.equal(home.brief.carry.recruits[0].filter(Boolean).length, 2);
+    assert.deepEqual(first.battlefields.find(b => b.name === front.name).troops, front.troops);
+    const restored = JSON.parse(JSON.stringify(first.battlefields));
+    const more = recruit(restored);
+    assert.equal(more.battlefields.find(b => b.name === home.name).brief.carry.recruits[0].filter(Boolean).length, 4);
+    assert.throws(() => recruit(restored, { peopleOf: () => 1 }), /Too few/);
+    const after = runFronts(wartime({ fromDate: front.asOf, battlefields: restored, days: 28 }));
+    const recruits = after.battlefields.flatMap(b => (b.brief.carry.recruits ?? []).flat()).filter(Boolean);
+    assert.equal(recruits.length, 2);
+    assert.ok(recruits.every(recruit => trainedForDuty({ recruit }, after.battlefields[0].asOf)));
+  }
+});

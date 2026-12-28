@@ -4,7 +4,7 @@ import { addGameDays, formatGameDateReadable } from "../../runtime/gameDates.js"
 import { focusWarPoint, WarFlag, WarIcon } from "./WarAtlasKit.jsx";
 import { readAssaults } from "../../runtime/fronts/frontage.js";
 import { contactSummary, dayStrength, placeOf } from "./warReport.js";
-import { BattleLosses, ContactLosses, DailyLosses } from "./warReportLosses.jsx";
+import { BattleLosses, BattleNote, ContactLosses, DailyLosses, FrontTotals } from "./warReportLosses.jsx";
 import WarReportReplay from "./warReportReplay.jsx";
 import "./warReport.css";
 
@@ -142,8 +142,7 @@ const InlineReport = ({ events, index, select, dismiss }) => {
       </header>
       <BattleSummary entry={entry} />
       <div className="ef-report-notes">
-        {entry.attacker.casualties != null && <>Casualties count combat losses before replacements. </>}
-        Strength compares first contact with the end of the day, including replacements.
+        <BattleNote entry={entry} />
         <BattleEffects entry={entry} />
       </div>
       <FormationList force={entry.attacker} ours={entry.ours === "attacker"} />
@@ -161,7 +160,7 @@ const DaySummary = ({ record, side, span, day }) => {
     </div>
     <div className="ef-report-line ef-report-readings">
       <span>Friendly formations <strong>{count}</strong></span>
-      <span>Average strength <strong>{strength}%</strong></span>
+      <span>Average strength of surviving formations <strong>{strength}%</strong></span>
     </div>
     <div className="ef-report-bar" aria-hidden="true"><div style={{ width: strength + "%" }} /></div>
     <DailyLosses {...{ record, span, day, side }} />
@@ -234,6 +233,7 @@ const ReportList = ({ record, controls, reviewDay, events, select, returnTo }) =
         {span && <button type="button" className="ef-report-watch" data-oh-review-start="" onClick={start} disabled={blocked}>
           <WarIcon name="play" size="1.25em" /> Watch turn
         </button>}
+        <FrontTotals record={record} side={side} date={controls.date} />
         <AssaultReturn record={record} country={controls.country} date={controls.date} />
         <CombatSummary events={events} />
       </>}

@@ -1,4 +1,5 @@
 /*! erafield | Military assistance. AGPL-3.0-or-later (see LICENSE). */
+import { hasGroundRules } from "../../runtime/fronts/groundEquipment.js";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
@@ -43,6 +44,10 @@ function AidDialog({ game, world, locked, options, orders, close, campaignId }) 
     dlg.showModal();
     return () => dlg.close();
   }, []);
+  const counted = ({kit,recipient}) => {
+    const kind = kit === "vehicles" ? "armour" : kit === "airDefence" ? "airDefence" : null;
+    return kind && hasGroundRules(world.warSettings?.groundEquipment,recipient,kind);
+  };
   const recipient = picked ? options.find(o => JSON.stringify(o) === picked) : options[0];
   const order = {...recipient,donor:game.country,date:game.gameDate,kit};
   const schedule = aidSchedule(order);
@@ -87,7 +92,9 @@ function AidDialog({ game, world, locked, options, orders, close, campaignId }) 
               <small>{AID_KITS[id].cost}</small>
             </button>)}</div>
           <div className="ef-aid-forecast">
-            <p>{effects[kit]} {!["airDefence","aircraft"].includes(kit) && <>Isolated formations receive no bonus.</>}</p>
+            <p>{counted(order)
+              ? (kit === "vehicles" ? "12 armoured vehicles" : "4 air defence systems") + " join the recipient's national inventory when crews are ready."
+              : <>{effects[kit]} {!["airDefence","aircraft"].includes(kit) && <>Isolated formations receive no bonus.</>}</>}</p>
             <div><span>Arrival <b>{format(schedule.arrival)}</b></span><span>Ready <b>{format(schedule.ready)}</b></span></div>
           </div>
           <div className="ef-aid-heading"><span>Contributing equipment does not enter you into the war.</span>
@@ -100,12 +107,13 @@ function AidDialog({ game, world, locked, options, orders, close, campaignId }) 
         {error && <p role="alert">{error}</p>}
         {!!orders.length && <div className="ef-aid-history"><h3>Recent shipments</h3>
           {orders.slice(-12).reverse().map(o=>{
-            const phase=aidPhase(o,game.gameDate);
+            const state=aidPhase(o,game.gameDate);
+            const phase=counted(o) && state==="expired" ? "ready" : state;
             const {ready,end}=aidSchedule(o);
             return <div key={JSON.stringify(o)}>
               <div><strong>{labels[o.kit]}</strong> · <span data-no-translate>{o.recipient===game.country?o.donor:o.recipient}</span>
                 <small>{o.recipient===game.country?<>Incoming</>:<>Outgoing</>} · <span data-no-translate>{o.front}</span></small></div>
-              <div>{phases[phase]}<small>{phase==="ready" && end?<>Until {format(end)}</>:<>Ready {format(ready)}</>}</small></div>
+              <div>{phases[phase]}<small>{phase==="ready" && end && !counted(o)?<>Until {format(end)}</>:<>Ready {format(ready)}</>}</small></div>
             </div>;
           })}
         </div>}

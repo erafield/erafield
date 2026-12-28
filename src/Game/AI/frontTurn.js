@@ -1754,6 +1754,7 @@ export const runTurnFronts = async ({
     input: {
       battlefields: saved,
       warSettings: world?.warSettings,
+      ...(world?.groundEquipment ? { groundEquipment: world.groundEquipment } : {}),
       ...(militaryAid.length ? {
         militaryAid,
         airAidForDay: (owner,day) => airAssistance(militaryAid, owner, addGameDays(fromDate,day)),
@@ -2033,6 +2034,7 @@ export const runTurnFronts = async ({
     ],
     // The war room's air strikes as they were flown, with what their bombs did to the troops on the battlefields.
     airStrikes: withTroopHits(sorties.strikes, result.notes),
+    ...(result.groundEquipment ? { groundEquipment: result.groundEquipment } : {}),
     ...(autonomous && result.airCampaign ? { airCampaign: result.airCampaign } : {}),
     // What the period came to at sea: its battles, the fleets as it leaves them, and any commissioned (runtime/naval/engine.js).
     sea: sea ? { battles: asArray(sea.battles), fleets: asArray(sea.fleets), commissioned: asArray(sea.commissioned), raised: asArray(sea.raised), blockades: asArray(sea.blockades), fromDate, days: sea.days,

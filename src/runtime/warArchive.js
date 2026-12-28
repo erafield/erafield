@@ -2,7 +2,8 @@
 import { addGameDays, compareGameDates, diffGameDays } from "./gameDates.js";
 import { cleanWarId, warDate, warMembers, warPolityKey, WAR_STATUSES } from "./warRecord.js";
 import { normalizeSeaBattle } from "./naval/record.js";
-import { normalizeBattlefields } from "./fronts/record.js";
+import { foldBattlefieldName, normalizeBattlefields } from "./fronts/record.js";
+import { cleanMateriel } from "./fronts/materiel.js";
 import { archiveMap, MAX_GROUND, MAX_LINES, MAX_MARKERS, MAX_VERTICES } from "./warArchiveMap.js";
 
 // Keep compact, dated display data apart from short-lived battle records.
@@ -22,9 +23,13 @@ const area = n => validNumber(n) ? Math.round(n * 1000) / 1000 : null;
 const point = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
   Math.abs(p[0]) <= 540 && Math.abs(p[1]) <= 90 ? [p[0], p[1]] : null;
 const points = (values, size) => list(values).slice(0, size).map(point).filter(Boolean);
-const personnel = row => ({
-  committed: count(row?.committed), current: count(row?.current), casualties: count(row?.casualties),
-});
+const personnel = row => {
+  const materiel = cleanMateriel(row?.materiel);
+  return {
+    committed: count(row?.committed), current: count(row?.current), casualties: count(row?.casualties),
+    ...(materiel ? { materiel } : {}),
+  };
+};
 function readLines(raw, left, closed = false) {
   const lines = [];
   for (const chain of list(raw).slice(0, MAX_LINES)) {
@@ -123,6 +128,42 @@ function reversed(record, war) {
 const total = numbers => numbers.length && numbers.every(validNumber)
   ? numbers.reduce((a, b) => a + b, 0) : null;
 
+// Front totals already include past days. Add each front's change once and
+// retain losses on closed fronts. A missing observation or a reset counter
+// makes that particular war total unknown, even when other types are known.
+function materielAt(fronts, previous, i) {
+  const first = fronts[0]?.personnel[i]?.materiel;
+  if (!first) return null;
+  const prior = new Map(previous?.fronts.map(f => [foldBattlefieldName(f.name), f.personnel[i]]));
+  const last = previous?.sides[i]?.materiel;
+  const sum = read => {
+    let n = prior.size ? read(last) : 0;
+    if (!Number.isSafeInteger(n)) return null;
+    for (const f of fronts) {
+      const current = read(f.personnel[i].materiel);
+      const priorFront = prior.get(foldBattlefieldName(f.name));
+      const old = priorFront ? read(priorFront.materiel) : 0;
+      if (!Number.isSafeInteger(current) || !Number.isSafeInteger(old) || current < old) return null;
+      n += current - old;
+      if (!Number.isSafeInteger(n)) return null;
+    }
+    return n;
+  };
+  const result = {};
+  for (const key of ["replacements", "missilesExpended"]) {
+    if (first[key] == null) continue;
+    const value = sum(m => m?.[key]);
+    if (value !== null) result[key] = value;
+  }
+  for (const key of ["destroyed", "repaired", "delivered"]) {
+    for (const type of Object.keys(first[key] ?? {})) {
+      const value = sum(m => m?.[key]?.[type]);
+      if (value !== null) (result[key] ??= {})[type] = value;
+    }
+  }
+  return cleanMateriel(result);
+}
+
 function numbersAt(rows, previous, i) {
   // A closed battlefield can disappear while fighting elsewhere continues.
   // Carry its losses forward, without counting its returning troops twice.
@@ -135,10 +176,12 @@ function numbersAt(rows, previous, i) {
     return n === null ? null : Math.max(0, n - (recent.get(f.name) ?? 0));
   }));
   const casualties = changes == null ? null : changes + (last?.casualties ?? 0);
+  const materiel = materielAt(fronts, previous, i);
   const gains = side => total(rows.map(r => r.taken?.[side]));
   const plus = (before, n) => n === null ? null : area((before ?? 0) + n);
   return {
     current, committed: total([current, casualties]), casualties,
+    ...(materiel ? { materiel } : {}),
     gainedKm2: plus(last?.gainedKm2, gains(i)),
     lostKm2: plus(last?.lostKm2, gains(1 - i)),
   };

@@ -6,7 +6,7 @@ import { battlefieldSideOf } from "../../runtime/fronts/record.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { onInspectWarBattle } from "./warBattleInspect.js";
 import { dayContacts, placeOf } from "./warReport.js";
-import { BattleLosses } from "./warReportLosses.jsx";
+import { BattleLosses, BattleNote, FrontTotals } from "./warReportLosses.jsx";
 import WarReportPanel, { BattleEffects, Kind, Outcome } from "./warReportPanel.jsx";
 import WarReportReplay from "./warReportReplay.jsx";
 import { AMBER, BONE, BONE_SOFT, BRASS, STEEL, STENCIL, keyStyle, plateStyle, stencilStyle, trayStyle } from "./warRoomTheme.js";
@@ -111,7 +111,7 @@ const BattleDetail = ({ events, index, select, dismiss }) => {
           <Army force={entry.attacker} ours={entry.ours === "attacker"} attacking />
           <Army force={entry.defender} ours={entry.ours === "defender"} />
         </div>
-        <p style={{ ...note, margin: "0.55rem 0 0" }}>{entry.attacker.casualties != null && <>Casualties count combat losses before replacements. </>}Average strength at contact and at day's end includes replacements.</p>
+        <p style={{ ...note, margin: "0.55rem 0 0" }}><BattleNote entry={entry} /></p>
         <BattleEffects entry={entry} style={{ color: BONE, paddingLeft: "1.05rem", fontSize: "0.82rem", lineHeight: 1.5 }} />
         {events.length > 1 && (
           <nav aria-label="Battle reports" style={{ ...row, borderTop: "1px solid " + STEEL.lip, paddingTop: "0.7rem", marginTop: "0.7rem" }}>
@@ -172,6 +172,7 @@ export default function WarBattle({ record, country, date, open = true, reviewDa
       {reviewDay != null && controls.span && <WarReportReplay {...{ controls, select, foldedNow }} mobile day={reviewDay} contact={latest} />}
       {!foldedNow && reviewDay == null && (
         <section data-oh-war-battle="" style={{ ...trayStyle(), margin: "0 0 0.7rem", padding: "0.6rem 0.65rem", overflowWrap: "anywhere" }}>
+          <FrontTotals record={record} side={controls.side} date={date} />
           {latest ? (
             <div style={row}>
               <div style={{ minWidth: 0, flex: "1 1 9rem" }}>

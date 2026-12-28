@@ -33,6 +33,7 @@
 // them. normalizeWorldState runs on every read of the world, so this is shape
 // and length only.
 
+import { readMateriel } from "./materiel.js";
 import { readPersonnel } from "./casualties.js";
 import { readAssaults } from "./frontage.js";
 import { PACKED_TEXT, decodeMask, decodeTroops, savedWaypoint, troopLayoutOf } from "./codec.js";
@@ -280,6 +281,8 @@ export const normalizeBattlefield = (raw) => {
     // A country's forces at home, built up in peace (home.js).
     ...(raw.home === true ? { home: true } : {}),
   };
+  const materiel = readMateriel(raw.materiel, record);
+  if (materiel) record.materiel = materiel;
   const personnel = readPersonnel(raw.personnel, record);
   if (personnel) record.personnel = personnel;
   const engagements = readEngagements(raw.engagements, record);
@@ -447,6 +450,9 @@ const atDay = (battlefield, from, until) => {
   const then = { ...battlefield, replay: replayBetween(replay, Math.max(from, replay.s), until), held: "", contested: [] };
   if (until < replay.e) {
     delete then.assaults;
+    const materiel = readMateriel(then.materiel, then);
+    if (materiel) then.materiel = materiel;
+    else delete then.materiel;
     const personnel = readPersonnel(then.personnel, then);
     if (personnel) then.personnel = personnel;
     else delete then.personnel;

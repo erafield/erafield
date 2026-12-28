@@ -40,6 +40,7 @@ import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { closeWarRoom, getWarRoom, mayLeaveWarRoom, onWarRoomWay, openWarRoom, setWarRoom, showBattlefield, takeTool, useWarRoom } from "../Map/warRoomStore.js";
 import { canDraftRoute, editingText } from "../Map/warRoomInput.js";
 import { dayStrength } from "./warReport.js";
+import WarInventory from "./WarInventory.jsx";
 import { ArmyWorkspace, startArmyLine, planHint, planKind } from "./ArmyWorkspace.jsx";
 import { armyStrokeResult, checkArmyStroke } from "../Map/armySketch.js";
 import { previewArmyPlan, armyPlansOf } from "../../runtime/fronts/armyPlans.js";
@@ -129,6 +130,7 @@ const selectGame = (game) => ({
   round: game?.round,
   playerControl: game?.playerControl,
   gameDate: String(game?.gameDate || game?.startDate || ""),
+  startDate: String(game?.startDate || ""),
   humanCountries: Array.isArray(game?.humanCountries) ? game.humanCountries : null,
   // (What the level gives the other side on a battlefield is said in the room.)
   difficulty: String(game?.difficulty || ""),
@@ -957,6 +959,7 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
   }, [isMobile]);
   const nameOf =(command) => generals.find((general) => general.command === command)?.name || "";
   const locked = turnRunning || busy || reviewing || Boolean(sending) || routes.length > 0 || issuingRoutes;
+  const inventory = open && !turnRunning && !reviewing && <WarInventory world={world} game={game} />;
   const homePanel = open && !reviewing && world && <HomeRecruitment
     key={JSON.stringify([activeGame?.id, game.country, game.playerControl?.revision, name])}
     musterPoint={musterPoint} pickingMuster={tool==="muster"} onMusterPick={()=>takeTool("muster")}
@@ -1312,6 +1315,7 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
         {!record && !foldedNow && (
           <div style={{ padding: "1rem", overflowY: "auto" }}>
             <Heading>Forces at home</Heading>
+            {inventory}
             {homePanel}
           </div>
         )}
@@ -1377,6 +1381,7 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
                 </>}
               </>}
               {(!atlas || tab === "intelligence") && <>
+              {!foldedNow && inventory}
               {atlas && <h2>Command status</h2>}
               {/* The key: who commands which troops. */}
               {!foldedNow && !reviewing && (

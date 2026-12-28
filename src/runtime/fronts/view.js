@@ -33,6 +33,7 @@ const carryFor = (carry, orders, side) => {
   delete seen.motion;
   // National recruitment totals belong to the simulation, never to the shared map.
   delete seen.recruitment;
+  delete seen.replacements;
   delete seen.armyBorders;
   delete seen.armyReach;
   delete seen.recruitDraft;
@@ -71,6 +72,7 @@ export const battlefieldForViewer = (battlefield, viewer) => {
   };
   if (side < 0) {
     delete view.personnel;
+  delete view.materiel;
     delete view.engagements;
   }
   const ownAssaults = side < 0 ? [] : readAssaults(assaults, battlefield, viewer);

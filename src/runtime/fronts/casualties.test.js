@@ -27,6 +27,7 @@ test("a successful advance reports casualties on both sides before replacements"
   const [event] = frontEngagements(record, "Aland");
   assert.ok(event.advanced);
   assert.equal(event.attacker.strength, event.attacker.before);
+  assert.ok(event.attacker.materiel.replacements > 0);
   const [control] = frontEngagements(run({ count: 2, pool: [0, 0] }), "Aland");
   const totals = frontPersonnel(record);
   for (const [side, key] of ["attacker", "defender"].entries()) {
@@ -39,6 +40,14 @@ test("a successful advance reports casualties on both sides before replacements"
   assert.deepEqual(frontDayCasualties(record, first), [event.attacker.casualties, event.defender.casualties]);
   assert.equal(frontPersonnel(record, start)[0].current, 20000);
   assert.equal(frontPersonnel(record, start)[0].casualties, 0);
+});
+
+test("sustained combat reports the first day's loss before trained replacements arrive", () => {
+  const record = run({ count: 2, warSettings: { sustainedCombat: true } });
+  const [event] = frontEngagements(record, "Aland");
+  assert.ok(event.attacker.casualties > 0);
+  assert.ok(event.attacker.strength < event.attacker.before);
+  assert.equal(event.attacker.materiel.replacements, 0);
 });
 
 test("a defender sharing two contacts loses men once across those battles", () => {

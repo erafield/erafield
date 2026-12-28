@@ -1,4 +1,4 @@
-// The private build repository may be renamed once. Public source has a different ID.
+// Stable requires clientRepository and repositoryId. The alias below is for legacy private jobs only.
 export const clientRepository="erafield/erafield";
 export const repositoryId=1481630439;
 export const approvedName=name=>name===clientRepository || name==="erafield/erafield-internal";

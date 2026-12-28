@@ -90,7 +90,7 @@ export async function makeStableManifest({planOptions,receiptBytes,unsignedInsta
       webAcceptanceSha256:sha(reviewBytes)}};
 }
 
-function verifySigner(file,unsigned){
+export function verifySigner(file,unsigned){
   need(process.platform==="win32","Verify the signed setup on Windows");
   const pin=process.env.ERAFIELD_STABLE_CERT_SHA256;
   if(!unsigned)need(/^[a-f0-9]{64}$/.test(pin??""),"Configure the reviewed Authenticode certificate fingerprint");

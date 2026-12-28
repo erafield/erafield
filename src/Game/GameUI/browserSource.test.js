@@ -41,7 +41,7 @@ const hrefs = html => Array.from(html.matchAll(/\bhref="([^"]+)"/g), match => ma
 test("the compiled stable web identity links both the repository and the matching source tree", () => {
   for (const placement of ["rail", "mobile"]) {
     const markup = render({ placement });
-    assert.deepEqual(hrefs(markup), [repository, repository + "/tree/source-" + commit]);
+    assert.deepEqual(hrefs(markup), [repository, repository + "/tree/" + commit]);
     assert.ok(markup.includes('data-placement="' + placement + '"'));
     assert.match(markup, /Source code/);
     assert.match(markup, /AGPL-3\.0/);

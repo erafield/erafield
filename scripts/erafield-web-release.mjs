@@ -5,7 +5,7 @@ const repository = "https://github.com/erafield/erafield";
 export function sourceOffer(revision) {
   if (!/^[a-f0-9]{40}$/.test(revision)) throw Error("Missing browser source revision.");
   return '<link rel="alternate" type="text/html" title="AGPL-3.0 source code" href="' +
-    repository + '/tree/source-' + revision + '">';
+    repository + '/tree/' + revision + '">';
 }
 
 // Check the actual files selected for delivery, including landing-only updates.

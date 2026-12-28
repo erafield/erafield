@@ -7,7 +7,7 @@ import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
 import {isDeepStrictEqual} from "node:util";
 import {checkFile,checkAdmissionTree,directory,identity,small} from "../electron/erafieldReleaseVerification.mjs";
-import {parseGameVersion} from "../src/runtime/erafieldVersion.js";
+import {parseGameVersion,versionOrder} from "../src/runtime/erafieldVersion.js";
 import {packageUnix} from "./desktop/unix.mjs";
 import {DESKTOP_ASSET_PATHS} from "./erafield-desktop-assets.mjs";
 import {verifyPayloadArchive} from "./erafield-payload-archive.mjs";
@@ -35,6 +35,12 @@ export function stableUnixInstallerName(target,version){
 export function renderStablePosix({target,version,review,map}){
   stableUnixInstallerName(target,version);
   need(digest(review.payload)&&digest(review.archive),"Invalid installer payload pins");
+  const {predecessors={}}=review;
+  need(predecessors&&typeof predecessors==="object"&&!Array.isArray(predecessors)&&
+    Object.keys(predecessors).length<=1,"Invalid stable predecessor set");
+  const [previous]=Object.entries(predecessors);
+  if(previous)need(parseGameVersion(previous[0],"stable")&&versionOrder(version,previous[0])>0&&
+    digest(previous[1])&&previous[1]!==review.archive,"Invalid stable predecessor");
   const {machine,resources}=targets[target];
   const required=new Set(DESKTOP_ASSET_PATHS),dirs=new Set(),sizes=new Map(),parts=new Map(),verify=[],assemble=[];
   const entries=JSON.parse(map)?.assets;
@@ -58,6 +64,7 @@ export function renderStablePosix({target,version,review,map}){
   need(!required.size,"Incomplete stable geography manifest");
   const orderedDirs=[...dirs].sort();
   const values={MACHINE:machine,VERSION:version,ASAR:`${resources}/app.asar`,ARCHIVE:review.archive,PAYLOAD:review.payload,
+    PREVIOUS:previous?.[1]??"",
     GEO:sha(map),TAG:geographyTag,GEOCOUNT:orderedDirs.length+entries.length,
     VERIFYDIRS:orderedDirs.map(dir=>`owned_dir "$geo/${dir}"`).join("\n  "),
     VERIFYFILES:verify.join("\n  "),MAKEDIRS:orderedDirs.map(dir=>`mkdir "$geo/${dir}"`).join("\n  "),
@@ -89,7 +96,9 @@ async function main(){
   const bytes=small(path.join(inputs,"plan.json"),16*1024*1024);
   const plan=verifyWindowsBuildPlan({bytes,signature:small(path.join(inputs,"plan.sig"),64),publicKey:small(publicKeyFile,16384),
     expectedKeySha256:process.env.ERAFIELD_RELEASE_KEY_SHA256,expected,expectedTree});
-  need(plan.predecessor===null,"First stable POSIX preparation requires no predecessor");
+  // The signed predecessor inventory includes the same app.asar on all platforms.
+  const prior=plan.predecessor;
+  const predecessors=prior?{[prior.identity.gameVersion]:prior.rows.find(r=>r.path==="resources/app.asar").sha256}:{};
   const reviewed=deriveReviewedImageRows(plan),archive=path.join(inputs,"app.asar"),adm=path.join(inputs,"admission");
   const verifyResources=async (appPath,admissionPath)=>{
     await checkFile(appPath,reviewed.archive);
@@ -114,7 +123,7 @@ async function main(){
   try{
     const file=path.join(temp,name);
     await packageUnix({target,version:expected.gameVersion,temp,archive,digest:reviewed.archive.sha256,adm,map,
-      renderPosix:renderStablePosix,file,channel:"stable",electronZip,verifyResources});
+      renderPosix:renderStablePosix,file,channel:"stable",electronZip,verifyResources,predecessors});
     const installer=await fileRow(file);
     readReleaseExpectation({root:ROOT,channel:"stable",reviewedCommit});
     fs.mkdirSync(output,{mode:0o700});

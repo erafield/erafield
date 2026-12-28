@@ -1,18 +1,14 @@
-# Manual like beta. Stable always delivers desktop and browser together.
+# Run once from main. The same signed files are tested and shipped.
 name: erafield Stable Release
 
 on:
   workflow_dispatch:
     inputs:
-      approval:
-        description: "Approved pack receipt (commit:draft:manifest). Leave blank for validation only."
-        required: false
-        type: string
       publish:
         type: boolean
-        description: Publish verified desktop installers and deploy the matching browser game
-        default: false
+        description: Publish all three verified desktop installers and deploy the matching browser game
         required: true
+        default: false
 
 permissions:
   contents: read
@@ -21,174 +17,473 @@ concurrency:
   group: erafield-stable-release
   cancel-in-progress: false
 
+env:
+  ERAFIELD_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+  NODE_OPTIONS: --max-old-space-size=6144
+
 jobs:
   validate:
-    if: (github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && github.ref == 'refs/heads/main'
-    outputs:
-      mode: ${{ steps.plan.outputs.mode }}
-      draft_id: ${{ steps.plan.outputs.draft_id }}
-      manifest_sha256: ${{ steps.plan.outputs.manifest_sha256 }}
-    runs-on: windows-latest
+    if: github.repository == 'erafield/erafield' && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'public')
+    runs-on: windows-2022
     timeout-minutes: 45
     steps:
-      - name: Checkout exact dispatched source
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - &lf
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Require independent release tooling
-        shell: pwsh
-        run: |
-          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Checkout revision mismatch.' }
-          foreach ($file in @('scripts/erafield-compile-desktop.mjs','scripts/erafield-package.mjs','server/erafieldPackagePreparation.test.js')) {
-            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Independent release tooling missing: $file. Converge reviewed beta source first." }
-          }
-
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
-          node-version: 22
-
-      - name: Use a canonical Windows temporary directory for release checks
+          node-version: 22.22.0
+          package-manager-cache: false
+      - &temp
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          # Windows can expose the runner profile through an 8.3 alias.
-          # Keep the release verifier's strict directory checks intact.
           $dir = node -p "require('node:fs').realpathSync.native(process.env.RUNNER_TEMP)"
           if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $dir -PathType Container)) { throw 'Invalid runner temp directory' }
           "TEMP=$dir","TMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Bind checks or publication to this main revision
-        id: plan
-        env:
-          APPROVAL: ${{ inputs.approval }}
-          PUBLISH: ${{ inputs.publish }}
-        run: node scripts/erafield-stable-dispatch.mjs resolve
-
-      - name: Verify the reviewed package channel
-        run: node --input-type=module -e "import {readGameVersion} from './scripts/erafield-version.mjs'; if (readGameVersion().channel !== 'stable') throw Error('Wrong release channel')"
-
-      - name: Install locked validation dependencies
-        run: npm ci --no-audit --no-fund --ignore-scripts
-
-      - name: Install locked browser service dependencies
-        run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
-
-      - name: Validate release and website safeguards
-        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js server/erafieldWindowsReleaseBuilder.test.js server/erafieldWebPreview.test.js server/erafieldStableDispatch.test.js server/erafieldStableUnix.test.js
-
-      - name: Exercise browser accounts with offline upstreams
-        run: node --test server/erafieldBrowserRelease.test.js community-services/browser/release.test.mjs
-
-      - name: Compile independent renderer in memory
-        shell: pwsh
+      - name: Require independent release tooling
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Checkout revision mismatch.' }
+          node --input-type=module -e "import {readGameVersion} from './scripts/erafield-version.mjs'; if (readGameVersion().channel !== 'stable') throw Error('Wrong release channel')"
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
+      - name: Validate release, signing and delivery safeguards
+        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js server/erafieldWindowsReleaseBuilder.test.js server/erafieldWebPreview.test.js server/erafieldStableDispatch.test.js server/erafieldStableUnix.test.js server/erafieldHostedStableBuild.test.js server/erafieldHostedStableBrowser.test.js server/erafieldStableSmoke.test.js server/erafieldStableSigner.test.js server/erafieldStablePipeline.test.js
+      - run: node --test server/erafieldBrowserRelease.test.js community-services/browser/release.test.mjs src/Game/GameUI/browserSource.test.js
+      - name: Check the independent renderer in memory
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           $lines = @(node scripts/erafield-compile-desktop.mjs)
-          if ($LASTEXITCODE -ne 0) { throw 'Private renderer compilation failed' }
-          $lines | Write-Output
+          if ($LASTEXITCODE -ne 0) { throw 'Renderer compilation failed' }
           $receipt = $lines[-1] | ConvertFrom-Json
           if ($receipt.mode -ne 'compile-only' -or $receipt.entries -lt 1 -or $receipt.runtimeAccepted -ne $false -or $receipt.fullSuiteRun -ne $false) { throw 'Invalid compilation receipt' }
-          @{
-            channel = 'stable'
-            source = $env:GITHUB_SHA
-            mode = 'compile-only'
-            entries = $receipt.entries
-            runtimeAccepted = $false
-            fullSuiteRun = $false
-            published = $false
-          } | ConvertTo-Json | Set-Content -Encoding utf8 erafield-build-receipt.json
-
-      - name: Upload compilation receipt (not a runnable game)
-        if: steps.plan.outputs.mode == 'validate'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: erafield-stable-compilation-receipt
-          path: erafield-build-receipt.json
-          if-no-files-found: error
-          retention-days: 3
 
   site_preflight:
     needs: validate
-    if: inputs.publish && needs.validate.outputs.mode == 'publish' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: erafield-website-production
+    timeout-minutes: 5
     outputs:
       fingerprint: ${{ steps.policy.outputs.fingerprint }}
-    environment: erafield-website-production
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: 22
-          package-manager-cache: false
+      - *checkout
+      - *node
       - id: policy
-        name: Check private Pages configuration before publishing a combined release
-        shell: bash
+        if: inputs.publish
+        name: Require matching Pages policy and website verification key
         env:
-          ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_RELEASE_KEY_SHA256 }}
-          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_RELEASE_PUBLIC_KEY }}
+          ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_STABLE_KEY_SHA256 }}
+          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_STABLE_PUBLIC_KEY }}
+          ERAFIELD_PLAY_ACCESS: ${{ vars.ERAFIELD_PLAY_ACCESS || 'protected' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
         run: |
           set -euo pipefail
-          [[ "$ERAFIELD_PLAY_PASSWORD" =~ ^[A-Za-z0-9_-]{32}$ ]]
-          node --input-type=module -e 'import {createPublicKey,createHash} from "node:crypto"; const k=createPublicKey(process.env.ERAFIELD_RELEASE_PUBLIC_KEY); if(k.asymmetricKeyType!=="ed25519" || createHash("sha256").update(k.export({type:"spki",format:"der"})).digest("hex")!==process.env.ERAFIELD_RELEASE_KEY_SHA256) throw Error("Website release key mismatch")'
+          [[ "$ERAFIELD_PLAY_ACCESS" == public || "$ERAFIELD_PLAY_PASSWORD" =~ ^[A-Za-z0-9_-]{32}$ ]]
+          node --input-type=module -e 'import {verifyAuthority} from "./scripts/stable/sign.mjs"; verifyAuthority(process.env.ERAFIELD_RELEASE_PUBLIC_KEY,process.env.ERAFIELD_RELEASE_KEY_SHA256)'
           node scripts/erafield-play-probe.mjs --policy
           echo "fingerprint=$ERAFIELD_RELEASE_KEY_SHA256" >> "$GITHUB_OUTPUT"
 
-  release:
-    needs: [validate, site_preflight]
-    if: ${{ !cancelled() && needs.validate.result == 'success' && github.ref == 'refs/heads/main' && ((!inputs.publish && needs.validate.outputs.mode == 'check-draft') || (inputs.publish && needs.validate.outputs.mode == 'publish' && needs.site_preflight.result == 'success')) }}
+  resolve:
+    needs: validate
     runs-on: ubuntu-latest
     environment: erafield-stable-release
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.prior.outputs.version }}
+      fingerprint: ${{ steps.prior.outputs.fingerprint }}
+      certificate: ${{ steps.prior.outputs.certificate }}
+    steps:
+      - *checkout
+      - *node
+      - id: prior
+        name: Check source, version and signed upgrade inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_STABLE_KEY_SHA256 }}
+          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_STABLE_PUBLIC_KEY }}
+          ERAFIELD_STABLE_CERT_SHA256: ${{ vars.ERAFIELD_STABLE_CERT_SHA256 }}
+        run: node scripts/stable/inputs.mjs resolve
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: prior
+          path: ${{ runner.temp }}/prior
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  web:
+    needs: [resolve, site_preflight]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 55
+    outputs:
+      build: ${{ steps.compiler.outputs.build }}
+    steps:
+      - *checkout
+      - *node
+      - &foundation
+        name: Restore and verify the pinned build inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/stable/inputs.mjs base
+      - name: Restore verified geography from this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/stable/inputs.mjs maps
+      - &install
+        run: node scripts/desktop/install-dependencies.mjs
+      - id: compiler
+        run: node scripts/stable/inputs.mjs web
+      - name: Launch the exact staged site offline in Chrome
+        env:
+          ERAFIELD_STABLE_BUILD: ${{ steps.compiler.outputs.build }}
+        run: node scripts/stable/browser.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: site
+          path: dist-erafield-stable-site
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: true
+
+  propose:
+    needs: web
+    runs-on: windows-2022
     timeout-minutes: 45
-    # GitHub requires push access to see private draft releases. The check
-    # command performs GETs only. Only a publish dispatch may run the PATCH.
+    steps:
+      - *lf
+      - *checkout
+      - *node
+      - *temp
+      - *foundation
+      - &get_prior
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: prior
+          path: ${{ runner.temp }}/prior
+      - *install
+      - env:
+          ERAFIELD_STABLE_BUILD: ${{ needs.web.outputs.build }}
+        run: node scripts/stable/build.mjs propose
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: plan
+          path: ${{ runner.temp }}/proposal/plan.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: archive
+          path: ${{ runner.temp }}/proposal/app.asar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  approve:
+    needs: [web, propose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: erafield-stable-release
+    permissions: &signing
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - *checkout
+      - *node
+      - *foundation
+      - *get_prior
+      - &get_plan
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: plan
+          path: ${{ runner.temp }}/proposal
+      - env: &authority
+          GH_TOKEN: ${{ github.token }}
+          ERAFIELD_STABLE_BUILD: ${{ needs.web.outputs.build }}
+          ERAFIELD_STABLE_SIGNER_URL: ${{ vars.ERAFIELD_STABLE_SIGNER_URL }}
+          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_STABLE_PUBLIC_KEY }}
+          ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_STABLE_KEY_SHA256 }}
+        run: node scripts/stable/sign.mjs plan
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: approved
+          path: ${{ runner.temp }}/approved
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: [web, resolve, approve]
+    strategy: &native
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, target: win32-x64 }
+          - { os: macos-15, target: darwin-arm64 }
+          - { os: ubuntu-22.04, target: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - *lf
+      - *checkout
+      - *node
+      - *temp
+      - *foundation
+      - *get_prior
+      - *get_plan
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: archive
+          path: ${{ runner.temp }}/proposal
+      - &get_approved
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: approved
+          path: ${{ runner.temp }}/approved
+      - *install
+      - env: &build
+          ERAFIELD_STABLE_BUILD: ${{ needs.web.outputs.build }}
+          ERAFIELD_RELEASE_KEY_SHA256: ${{ needs.resolve.outputs.fingerprint }}
+          ERAFIELD_STABLE_CERT_SHA256: ${{ needs.resolve.outputs.certificate }}
+        run: node scripts/stable/build.mjs build
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: compiled-${{ matrix.target }}
+          path: ${{ runner.temp }}/product
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  # No installer runs in this job. 1.0.0 alone carries the reviewed publisher warning.
+  windows:
+    needs: [build, resolve]
+    runs-on: windows-2022
+    timeout-minutes: 20
+    environment: erafield-stable-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: compiled-win32-x64
+          path: ${{ runner.temp }}/product
+      - if: needs.resolve.outputs.version != '1.0.0'
+        name: Preserve compiler output and verify the exact installer path
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'product'
+          $exe = Join-Path $dir "erafield-stable-$env:VERSION-setup.exe"
+          $receipt = Get-Content -Raw (Join-Path $dir 'windows-builder-receipt.json') | ConvertFrom-Json
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $receipt.installer.sha256) { throw 'Setup changed' }
+          New-Item -ItemType Directory -Path "$dir/unsigned" | Out-Null
+          Copy-Item -LiteralPath $exe -Destination "$dir/unsigned"
+      - if: needs.resolve.outputs.version != '1.0.0'
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - if: needs.resolve.outputs.version != '1.0.0'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+          files: ${{ runner.temp }}/product/erafield-stable-${{ needs.resolve.outputs.version }}-setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: windows
+          path: ${{ runner.temp }}/product
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke:
+    needs: [windows, build, resolve, web]
+    strategy: *native
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - *lf
+      - *checkout
+      - *node
+      - *temp
+      - *get_prior
+      - *get_plan
+      - *get_approved
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ${{ matrix.target == 'win32-x64' && 'windows' || format('compiled-{0}', matrix.target) }}
+          path: ${{ runner.temp }}/product
+      - name: Retrieve the checked maps and previous installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/stable/inputs.mjs smoke
+      - name: Install, start a campaign, reopen and check upgrades
+        env: *build
+        run: node scripts/stable/smoke.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: verified-${{ matrix.target }}
+          path: ${{ runner.temp }}/verified
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  assemble:
+    needs: [smoke, web, resolve]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - &get_site
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: site
+          path: ${{ runner.temp }}/site
+      - *get_plan
+      - *get_approved
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: windows
+          path: ${{ runner.temp }}/products/win32-x64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: compiled-darwin-arm64
+          path: ${{ runner.temp }}/products/darwin-arm64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: compiled-linux-x64
+          path: ${{ runner.temp }}/products/linux-x64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: verified-win32-x64
+          path: ${{ runner.temp }}/tests/win32-x64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: verified-darwin-arm64
+          path: ${{ runner.temp }}/tests/darwin-arm64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: verified-linux-x64
+          path: ${{ runner.temp }}/tests/linux-x64
+      - env: *build
+        run: node scripts/stable/delivery.mjs assemble
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: metadata
+          path: ${{ runner.temp }}/metadata
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: installers
+          path: ${{ runner.temp }}/products/*-setup.*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: [assemble, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: erafield-stable-release
+    permissions: *signing
+    steps:
+      - *checkout
+      - *node
+      - *get_plan
+      - *get_approved
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: metadata
+          path: ${{ runner.temp }}/metadata
+      - env: *authority
+        run: node scripts/stable/sign.mjs manifest
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: signed
+          path: ${{ runner.temp }}/metadata
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  pack:
+    needs: [sign, resolve, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    outputs:
+      manifest_sha256: ${{ steps.pack.outputs.manifest_sha256 }}
+    steps:
+      - *checkout
+      - *node
+      - *get_site
+      - *get_approved
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: installers
+          path: ${{ runner.temp }}/installers
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: signed
+          path: ${{ runner.temp }}/metadata
+      - id: pack
+        env: *build
+        run: node scripts/stable/delivery.mjs pack
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: stable-release
+          path: ${{ runner.temp }}/bundle
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: [pack, site_preflight]
+    if: inputs.publish && needs.site_preflight.result == 'success' && needs.pack.result == 'success' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: erafield-stable-release
+    timeout-minutes: 75
     permissions:
       contents: write
     outputs:
       version: ${{ steps.review.outputs.version }}
       manifest_sha256: ${{ steps.review.outputs.manifest_sha256 }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - *checkout
+      - *node
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Verify the entire signed draft and publish only when requested
-        id: review
-        shell: bash
+          name: stable-release
+          path: ${{ runner.temp }}/bundle
+      - id: review
+        name: Upload, re-download and verify the entire draft before publishing
         env:
           GH_TOKEN: ${{ github.token }}
-          ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_RELEASE_KEY_SHA256 }}
-          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_RELEASE_PUBLIC_KEY }}
-          DRAFT_ID: ${{ needs.validate.outputs.draft_id }}
-          MANIFEST_SHA256: ${{ needs.validate.outputs.manifest_sha256 }}
+          PUBLISH: ${{ inputs.publish }}
+          MANIFEST_SHA256: ${{ needs.pack.outputs.manifest_sha256 }}
           SITE_KEY: ${{ needs.site_preflight.outputs.fingerprint }}
-          TARGET: ${{ needs.validate.outputs.mode }}
-        run: |
-          set -euo pipefail
-          gh --version
-          df -h "$RUNNER_TEMP"
-          case "$TARGET" in
-            check-draft) node scripts/erafield-stable-release.mjs check-draft "$GITHUB_SHA" ;;
-            publish)
-              [[ "$SITE_KEY" == "$ERAFIELD_RELEASE_KEY_SHA256" && -n "$SITE_KEY" ]]
-              node scripts/erafield-stable-release.mjs publish "$GITHUB_SHA" ;;
-            *) exit 1 ;;
-          esac
+          ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_STABLE_PUBLIC_KEY }}
+          ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_STABLE_KEY_SHA256 }}
+        run: node scripts/stable/delivery.mjs publish
 
   website:
     needs: release
@@ -196,6 +491,9 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/erafield-deploy-website.yml
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     with:
       mode: stable-release
       reviewed_commit: ${{ github.sha }}

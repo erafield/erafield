@@ -199,7 +199,7 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
  const overlap=(a,b)=>{const r=path.relative(a,b);return !r||!path.isAbsolute(r)&&r!==".."&&!r.startsWith(".."+path.sep);};
  for(const input of [ROOT,imageRoot,nsisRoot])need(!overlap(input,output)&&!overlap(output,input),"Output overlaps reviewed input");
  await verifyInstallImage(imageRoot,plan.image);await verifyNsisTree(nsisRoot,plan.nsis);
- const csc=channel==="beta"&&plan.cscSha256===hostedCscHash
+ const csc=plan.cscSha256===hostedCscHash
   ?hostedCompilerPath(process.env.RUNNER_TEMP):path.join(framework(),"csc.exe");
  checkInstallerCompiler(csc,plan.cscSha256);
  // The actual accepted archive is supplied, never fabricated from a blocked

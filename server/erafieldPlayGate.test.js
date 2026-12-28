@@ -8,6 +8,7 @@ import gate from "../scripts/erafield-play-gate.mjs";
 import {probe,checkPagesPolicy,checkGameDelivery} from "../scripts/erafield-play-probe.mjs";
 
 const origin="https://erafield.net",password=randomBytes(24).toString("base64url");
+const released={ERAFIELD_PLAY_ACCESS:"public",ERAFIELD_REPOSITORY_VISIBILITY:"public"};
 const auth=(secret=password,user="admin")=>({Authorization:"Basic "+btoa(user+":"+secret)});
 function setup(secret=password){
   const calls=[];
@@ -19,7 +20,7 @@ function setup(secret=password){
   return {calls,get,env};
 }
 
-test("only the homepage is public, including on alternate hostnames",async()=>{
+test("by default only the homepage is public, including on alternate hostnames",async()=>{
   const {get,calls}=setup();
   for(const path of ["/","/index.html","/?campaign=landing","https://erafield.pages.dev/"])
     assert.equal((await get(path)).status,200);
@@ -47,6 +48,36 @@ test("no valid secret means no files, no activation, no fallback",async()=>{
     assert.equal((await get("/")).status,200);
   }
 });
+test("public play requires explicit access, restricted providers and the canonical host",async()=>{
+  const {env,calls,get}=setup();
+  env.ERAFIELD_PLAY_PROVIDERS="restricted";
+  for(const access of ["","PUBLIC","public ",null,"test"]){
+    env.ERAFIELD_PLAY_ACCESS=access;
+    assert.equal((await get("/play/",auth())).status,503);
+    assert.equal((await get("/play-services/session",auth(),"POST")).status,503);
+  }
+  env.ERAFIELD_PLAY_ACCESS="protected";
+  assert.equal((await get("/play/")).status,401);
+  delete env.ERAFIELD_PLAY_PASSWORD;
+  env.ERAFIELD_PLAY_ACCESS="public";
+  for(const providers of [undefined,"direct","offline"]){
+    env.ERAFIELD_PLAY_PROVIDERS=providers;
+    assert.equal((await get("/play/")).status,503);
+  }
+  env.ERAFIELD_PLAY_PROVIDERS="restricted";
+  for(const url of ["https://erafield.pages.dev/play/","http://erafield.net/play/","/_worker.js","/other"]){
+    assert.equal((await get(url)).status,404);
+  }
+  assert.equal((await get("/play/_ai/command-code/models",{"Sec-Fetch-Site":"same-origin"})).status,400);
+  assert.equal((await get("/play-services/session",{},"POST")).status,503);
+  assert.equal(calls.length,0);
+  const res=await get("/play/",{...auth(),Cookie:"private"});
+  assert.equal(res.status,200);
+  assert.equal(res.headers.has("www-authenticate"),false);
+  assert.equal(res.headers.get("cache-control"),"private, no-store");
+  assert.match(res.headers.get("content-security-policy"),/frame-ancestors 'none'/);
+  assert.deepEqual([...calls[0].headers],[]);
+});
 test("the gate strips credentials, preserves byte ranges, prevents public caching and refuses APIs",async()=>{
   const {get,calls}=setup();
   assert.equal((await get("/play?start=1",auth())).headers.get("location"),"/play/?start=1");
@@ -63,17 +94,36 @@ test("the gate strips credentials, preserves byte ranges, prevents public cachin
 test("release probe requires a private challenge followed by the authenticated stable identity",async()=>{
   const {env,calls}=setup();
   const send=(url,options)=>gate.fetch(new Request(url,options),env);
-  assert.equal(JSON.parse(await probe(password,send)).channel,"stable");
+  assert.equal(JSON.parse(await probe(password,send,{})).channel,"stable");
   assert.equal(calls.length,1);
-  await assert.rejects(probe(password,async()=>Response.json({})),/challenge/);
-  await assert.rejects(probe(randomBytes(24).toString("base64url"),send),/verify/);
+  await assert.rejects(probe(password,async()=>Response.json({}),{}),/challenge/);
+  await assert.rejects(probe(randomBytes(24).toString("base64url"),send,{}),/verify/);
   await assert.rejects(probe(password,async(_,options)=>options.headers.Authorization?
-    Response.json({channel:"beta",platform:"web",sourceState:"clean"}):new Response(null,{status:401})),/Unexpected/);
+    Response.json({channel:"beta",platform:"web",sourceState:"clean"}):new Response(null,{status:401}),{}),/Unexpected/);
+});
+
+test("public probe never sends credentials, including when a previous password still exists",async()=>{
+  const {env,calls}=setup();
+  const send=(url,options)=>{
+    assert.equal(options.redirect,"error");
+    assert(!new Headers(options.headers).has("authorization"));
+    return gate.fetch(new Request(url,options),env);
+  };
+  await assert.rejects(probe(password,send,released),/verify/);
+  env.ERAFIELD_PLAY_ACCESS="public";
+  env.ERAFIELD_PLAY_PROVIDERS="restricted";
+  for(const visibility of [undefined,"internal","private"])
+    await assert.rejects(probe(password,send,{...released,ERAFIELD_REPOSITORY_VISIBILITY:visibility}),/public repository/);
+  await assert.rejects(probe(password,send,{...released,ERAFIELD_PLAY_ACCESS:"wrong"}),/access/);
+  assert.equal(calls.length,0);
+  for(const secret of [undefined,password])assert.equal(JSON.parse(await probe(secret,send,released)).channel,"stable");
+  assert.equal(calls.length,2);
+  await assert.rejects(probe(password,send,{ERAFIELD_REPOSITORY_VISIBILITY:"public"}),/challenge/);
 });
 
 test("Pages uploads require a private, fail-closed production policy before static files are sent",async()=>{
   const config={fail_open:false,env_vars:{ERAFIELD_PLAY_PASSWORD:{type:"secret_text"},ERAFIELD_PLAY_PROVIDERS:{type:"plain_text",value:"restricted"},ERAFIELD_BROWSER_BRIDGE_SECRET:{type:"secret_text"}}};
-  const check=(production,branch="main")=>checkPagesPolicy({CLOUDFLARE_ACCOUNT_ID:"c".repeat(32),CLOUDFLARE_API_TOKEN:"fixture"},async(url,options)=>{
+  const check=(production,branch="main",env={})=>checkPagesPolicy({...env,CLOUDFLARE_ACCOUNT_ID:"c".repeat(32),CLOUDFLARE_API_TOKEN:"fixture"},async(url,options)=>{
     assert.equal(url,"https://api.cloudflare.com/client/v4/accounts/"+"c".repeat(32)+"/pages/projects/erafield");
     assert.equal(options.redirect,"error");
     return Response.json({success:true,result:{name:"erafield",domains:["erafield.net"],production_branch:branch,deployment_configs:{production}}});
@@ -85,17 +135,30 @@ test("Pages uploads require a private, fail-closed production policy before stat
   await assert.rejects(check({fail_open:false}),/encrypted/);
   await assert.rejects(check({...config,env_vars:{ERAFIELD_PLAY_PASSWORD:{type:"plain_text"}}}),/encrypted/);
   await assert.rejects(check(config,"beta"),/destination/);
+  const override=changes=>({...config,env_vars:{...config.env_vars,...changes}});
+  const mode=value=>({type:"plain_text",value});
+  await check(override({ERAFIELD_PLAY_ACCESS:mode("protected")}),"main",{ERAFIELD_REPOSITORY_VISIBILITY:"public"});
+  const policy={ERAFIELD_PLAY_ACCESS:mode("public"),ERAFIELD_PLAY_PASSWORD:undefined};
+  await check(override(policy),"main",released);
+  await assert.rejects(check(override(policy)),/access/);
+  await assert.rejects(check(config,"main",released),/access/);
+  await assert.rejects(check(override(policy),"main",{...released,ERAFIELD_REPOSITORY_VISIBILITY:"private"}),/public repository/);
+  for(const binding of [null,mode("protected"),mode(""),{type:"secret_text",value:"public"}])
+    await assert.rejects(check(override({ERAFIELD_PLAY_ACCESS:binding}),"main",released),/access/);
+  await assert.rejects(check(override({...policy,ERAFIELD_PLAY_PROVIDERS:mode("direct")}),"main",released),/restricted/);
+  await assert.rejects(check(override({...policy,ERAFIELD_BROWSER_BRIDGE_SECRET:undefined}),"main",released),/bridge/);
+  await assert.rejects(check({...override(policy),fail_open:true},"main",released),/fail closed/);
 });
 
-test("deployment also checks the protected game shell, aliases and exact first map range",async t=>{
+test("both access modes check the game shell, restricted CSP, exact first map range and signed-out session",async t=>{
   const site=fs.mkdtempSync(path.join(os.tmpdir(),"ef-play-check-"));
   t.after(()=>fs.rmSync(site,{recursive:true,force:true}));
   fs.mkdirSync(path.join(site,"play/assets"),{recursive:true});
   const html="<html>game</html>",map=randomBytes(32768);
   fs.writeFileSync(path.join(site,"play/index.html"),html);
   fs.writeFileSync(path.join(site,"play/assets/regions.pmtiles"),map);
-  const check=async fault=>{
-    const env={ERAFIELD_PLAY_PROVIDERS:fault==="offline"?"offline":"restricted",ERAFIELD_PLAY_PASSWORD:password,ASSETS:{async fetch(req){
+  const check=async (fault,policy={})=>{
+    const env={ERAFIELD_PLAY_ACCESS:policy.ERAFIELD_PLAY_ACCESS,ERAFIELD_PLAY_PROVIDERS:fault==="offline"?"offline":"restricted",ERAFIELD_PLAY_PASSWORD:password,ASSETS:{async fetch(req){
       assert(!req.headers.has("authorization"));
       if(new URL(req.url).pathname==="/play/")return new Response(fault==="shell"?"landing":html,{headers:{"Content-Type":"text/html"}});
       assert.equal(req.headers.get("Range"),"bytes=0-16383");
@@ -103,14 +166,19 @@ test("deployment also checks the protected game shell, aliases and exact first m
         status:fault==="range"?200:206,headers:{"Content-Range":"bytes 0-16383/"+(fault==="length"?32769:32768)}});
     }}};
     return checkGameDelivery(site,password,async(url,options)=>{
+      if(policy===released)assert(!new Headers(options.headers).has("authorization"));
       if(url.endsWith("/play-services/session")&&options.method==="POST"){
-        assert.equal(options.headers.Authorization,auth().Authorization);
+        assert.equal(options.headers.Authorization,policy===released?undefined:auth().Authorization);
         return Response.json({phase:fault==="api"?"unavailable":"signed_out"},{status:401,headers:{"Cache-Control":"no-store"}});
       }
       if(fault==="public"&&url.endsWith("/logo.png"))return new Response("logo");
       return gate.fetch(new Request(url,options),env);
-    });
+    },policy);
   };
-  await check();
-  for(const fault of ["public","shell","bytes","range","length","offline","api"])await assert.rejects(check(fault),/challenge|response|bytes/);
+  await assert.rejects(check("public"),/challenge/);
+  for(const policy of [{},released]){
+    await check(undefined,policy);
+    for(const fault of ["shell","bytes","range","length","offline","api"])
+      await assert.rejects(check(fault,policy),/challenge|response|bytes/);
+  }
 });

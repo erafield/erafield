@@ -196,11 +196,12 @@ test("stable validation is manual, exact-ref-bound and isolated from protected p
   }
 });
 
-test("beta PRs cannot reach a release runner or obtain write privileges",()=>{
+// This release preflight runs before npm ci. Parse the full YAML in erafieldPrChecks.test.js.
+test("PRs to any branch cannot reach a release runner or obtain write privileges",()=>{
   const pr=read(".github/workflows/erafield-beta-tests.yml");
-  assert.match(pr,/pull_request:\n {4}branches: \[beta\]/);
-  assert.match(pr,/contents: read/);
-  assert.match(pr,/npm run test:beta -- .*base.sha/);
+  assert.match(pr,/^on:\n  pull_request:\n\npermissions:\n  contents: read$/m);
+  assert.match(pr,/npm run test:beta -- "\$env:PR_BASE_SHA"/);
+  assert.match(pr,/PR_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
   assert.doesNotMatch(pr,/self-hosted|secrets\.|write|pull_request_target|environment:|continue-on-error/);
   const wf=read(".github/workflows/erafield-beta-release.yml");
   assert.match(wf,/^name: Desktop beta installers\non:\n {2}workflow_dispatch:/);
@@ -228,7 +229,7 @@ test("beta PRs cannot reach a release runner or obtain write privileges",()=>{
   assert.ok(wf.indexOf("contents: write")>wf.indexOf("needs: [test, verify]"));
   // The hosted Windows account can expose an 8.3 alias through TEMP or TMP.
   for (const [workflow, count] of [[pr, 1], [wf, 2]]) {
-    const steps = workflow.split(/^ {6}- /m).filter(step => step.startsWith("run: npm run test:beta"));
+    const steps = workflow.split(/^ {6}- /m).filter(step => step.includes("run: npm run test:beta"));
     assert.equal(steps.length, count);
     for (const step of steps) {
       assert.match(step, /^ {8}env:\n {10}TEMP: \$\{\{ runner\.temp \}\}\n {10}TMP: \$\{\{ runner\.temp \}\}$/m);

@@ -6,7 +6,7 @@
 //
 //   supply      how well supplied the ground each side holds is (the record's
 //               brief.supply, runtime/fronts/battle.js supplyLevels): the
-//               player's own ground that is stretched or cut off, and the other
+//               player's own ground at each level, and the other
 //               side's that is cut off: "Supply on the War Room map" (the
 //               owner's list, 2026-10-16)
 //   rehearsal   what the player's side would gain and lose if time passed with
@@ -20,6 +20,7 @@
 //
 // Pure, and loads in plain Node.
 
+import { airControl, airMargin, AIR_TINT } from "../GameUI/warAirMission.js";
 import { decodeFourMask, decodeMask } from "../../runtime/fronts/codec.js";
 import { HOLDER_SIDE_A, HOLDER_SIDE_B } from "../../runtime/fronts/constants.js";
 import { projectorOf } from "../../runtime/fronts/frame.js";
@@ -66,25 +67,109 @@ const areaOf = (frame, kindOf, kind) => {
   return Math.round(km2);
 };
 
-// ---- supply -------------------------------------------------------------------------------------------
+// Join only exposed cell edges. A border around each row of fill would
+// stripe the region. Interior front lines are not airspace boundaries.
+function perimeter(frame, inside, colour) {
+  const { cols, rows } = frame;
+  const stride = cols + 1;
+  const edges = new Map();
+  const link = (a, b) => {
+    if (!edges.has(a)) edges.set(a, []);
+    edges.get(a).push(b);
+  };
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      if (!inside(i)) continue;
+      const a = y * stride + x;
+      const b = a + stride;
+      if (!y || !inside(i - cols)) link(a, a + 1);
+      if (x + 1 === cols || !inside(i + 1)) link(a + 1, b + 1);
+      if (y + 1 === rows || !inside(i + cols)) link(b + 1, b);
+      if (!x || !inside(i - 1)) link(b, a);
+    }
+  }
+  const { toLngLat } = projectorOf(frame);
+  const x = (k) => k % stride;
+  const y = (k) => Math.floor(k / stride);
+  const coordinates = [];
+  for (const [start, outgoing] of edges) {
+    while (outgoing.length) {
+      // Each vertex has equal in/out degree, including diagonal contacts.
+      const ring = [];
+      let at = start;
+      do {
+        ring.push(at);
+        at = edges.get(at).pop();
+      } while (at !== start);
+      // Soften the stair steps of the halo only, by at most half a cell.
+      // Ground fills and areas keep the exact grid. Preserve tiny islands.
+      const points = [];
+      const n = ring.length;
+      for (let i = 0; i < n; i++) {
+        const a = ring[(i + n - 1) % n], b = ring[i], c = ring[(i + 1) % n];
+        if (b - a === c - b) continue;
+        const corner = (axis) => n < 16 ? axis(b) : (axis(a) + 2 * axis(b) + axis(c)) / 4;
+        points.push(toLngLat(corner(x), corner(y)));
+      }
+      points.push(points[0]);
+      coordinates.push(points);
+    }
+  }
+  return { type: "Feature", properties: { kind: "rim", colour }, geometry: { type: "MultiLineString", coordinates } };
+}
 
-// What the supply map shades of a battlefield for the player's `side`: "stretched" and "cut" of its own ground, and
-// "theirs-cut", the other side's ground that is cut off. With the area of each, in km².
+// Bound the view by the native battlefield, including both sides but
+// excluding water, unrelated countries and holes. Never infer control
+// from the political map or from a base's range circle.
+export function airShading(record, side) {
+  // At home the grid includes neutral neighbours and ends at an arbitrary
+  // padding distance. Only a wing's actual range belongs on this map.
+  if (record?.home) return EMPTY;
+  const frame = record?.frame;
+  if (!frame || !record.field?.mask || ![HOLDER_SIDE_A, HOLDER_SIDE_B].includes(side)) return EMPTY;
+  const holders = decodeMask(record.field.mask, frame.cols * frame.rows);
+  const inside = (i) => holders[i] === HOLDER_SIDE_A || holders[i] === HOLDER_SIDE_B;
+  const control = airControl(airMargin(record, side));
+  const features = cellRuns(frame, (i) => inside(i) ? control : "");
+  if (features.length) features.push(perimeter(frame, inside, AIR_TINT[control]));
+  return { type: "FeatureCollection", features };
+}
+
+export const SUPPLY_TINT = Object.freeze({
+  supplied: "#51e2e4", stretched: "#2978da", cut: "#182b76", unknown: "#8995a5", "theirs-cut": "#f4dfbb",
+});
+
+// Only our side's levels and the previously visible enemy pockets.
+// Missing or partial reports never count as a healthy supply network.
 export const supplyShading = (record, side) => {
   const frame = record?.frame;
-  if (!frame || (side !== HOLDER_SIDE_A && side !== HOLDER_SIDE_B) || typeof record?.brief?.supply !== "string" || !record.field?.mask) return { data: EMPTY, areas: null };
+  if (!frame || ![HOLDER_SIDE_A, HOLDER_SIDE_B].includes(side) || !record.field?.mask) return { data: EMPTY, areas: null };
   const size = frame.cols * frame.rows;
   const holders = decodeMask(record.field.mask, size);
-  const levels = decodeFourMask(record.brief.supply, size);
+  const levels = decodeFourMask(typeof record.brief?.supply === "string" ? record.brief.supply : "", size);
+  const kinds = ["unknown", "supplied", "stretched", "cut"];
   const kindOf = (cell) => {
-    if (holders[cell] === side) return levels[cell] === 3 ? "cut" : levels[cell] === 2 ? "stretched" : "";
+    if (holders[cell] === side) return kinds[levels[cell]];
     if (holders[cell] === 1 - side && levels[cell] === 3) return "theirs-cut";
     return "";
   };
-  return {
-    data: { type: "FeatureCollection", features: cellRuns(frame, kindOf) },
-    areas: { stretched: areaOf(frame, kindOf, "stretched"), cut: areaOf(frame, kindOf, "cut"), theirsCut: areaOf(frame, kindOf, "theirs-cut") },
-  };
+  const { kmAt } = projectorOf(frame);
+  const areas = { supplied: 0, stretched: 0, cut: 0, unknown: 0, theirsCut: 0 };
+  let known = false;
+  for (let row = 0; row < frame.rows; row++) {
+    const area = kmAt(row + 0.5) ** 2;
+    for (let col = 0; col < frame.cols; col++) {
+      const kind = kindOf(row * frame.cols + col);
+      if (!kind) continue;
+      if (kind !== "unknown") known = true;
+      areas[kind === "theirs-cut" ? "theirsCut" : kind] += area;
+    }
+  }
+  for (const key of Object.keys(areas)) areas[key] = Math.round(areas[key]);
+  const features = cellRuns(frame, kindOf);
+  if (holders.includes(side)) features.push(perimeter(frame, (i) => holders[i] === side, known ? "#93dbf6" : "#c2ccd6"));
+  return { data: { type: "FeatureCollection", features }, areas: known ? areas : null };
 };
 
 // ---- a rehearsal --------------------------------------------------------------------------------------

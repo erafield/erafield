@@ -84,7 +84,13 @@ export const MAP_LAYER_ORDER = [
   "ice-edge-repair",
   // What the war room shades of a battlefield's ground (WarRoomLayers.jsx: its
   // supply, and a rehearsal's gains and losses): over its paint, under the borders.
+  "warroom-shade-veil",
+  "naval-region-fill",
+  "naval-region-glow",
+  "naval-region-edge",
   "warroom-shade-fill",
+  "warroom-shade-glow",
+  "warroom-shade-edge",
 
   // Sovereign frontiers are presentation, but must remain above every
   // political fill and below every semantic object/label layer.
@@ -118,6 +124,10 @@ export const MAP_LAYER_ORDER = [
   // The ways a battlefield's troops have come: a faint line along what they
   // walked long ago, and arrows raised off the map (shadow, edge, face) along
   // their last days, over the borders and under every label.
+  "fronts-contact-casing",
+  "fronts-contact-left",
+  "fronts-contact-right",
+  "fronts-contact-seam",
   "fronts-arrows-past",
   "fronts-arrows-shadow",
   "fronts-arrows-edge",
@@ -168,11 +178,8 @@ export const MAP_LAYER_ORDER = [
   "warroom-lines-draft",
   "warroom-lines-label",
   "warroom-plans-casing",
-  "warroom-plans",
-  "warroom-plans-decoy",
   "warroom-plans-deploy",
   "warroom-plans-spot",
-  "warroom-plans-head",
   "warroom-plans-label",
   "fronts-sides-lit",
   "fronts-sides",
@@ -182,6 +189,11 @@ export const MAP_LAYER_ORDER = [
   "fronts-troops",
   "fronts-troops-picked",
   "fronts-troops-kind",
+    "fronts-formation-leaders",
+    "fronts-formation-counters",
+  "fronts-campaign-standards",
+  "fronts-campaign-battles",
+  "fronts-campaign-dates",
   "fronts-troops-name",
 
   // Transporters cross the map over the fronts they sail to (TransportLayers.jsx).
@@ -208,14 +220,15 @@ export const MAP_LAYER_ORDER = [
   "warroom-fleets-course",
   "warroom-fleets-head",
   "warroom-fleets-ring",
-  // The war room's air strikes: the reach of the air unit picked out, and the rings where their bombs fall.
+  // One friendly wing's reach and assignment, under the unit counters.
+  "warroom-air-coverage",
   "warroom-air-reach",
-  "warroom-air-blast",
-  "warroom-air-edge",
-  "warroom-air-target",
+  "warroom-air-assignment",
+  "warroom-air-stations",
 
   // Unit counters are interactive operational objects and remain topmost.
   "units-fill",
+  "units-hulls",
   "units-icons",
   "units-name",
 

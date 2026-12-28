@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { runFronts } from "../../runtime/fronts/engine.js";
 import { decodeMask, encodeMask } from "../../runtime/fronts/codec.js";
 import { frontInput, syntheticMap } from "../../runtime/fronts/syntheticMap.js";
-import { cellRuns, rehearsalShading, supplyShading } from "./warRoomCells.js";
+import { airShading, cellRuns, rehearsalShading, supplyShading } from "./warRoomCells.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const sheet = () => syntheticMap({ layout: ["AAAABBBB", "AAAABBBB", "AAAABBBB", "AAAABBBB"], legend, west: 20, north: 52, step: 1, stepLat: 0.5, key: "war-room-cells" });
@@ -21,14 +21,16 @@ test("a run of cells along a row is one rectangle, on the frame's own places", (
   for (const feature of features) assert.equal(feature.geometry.coordinates[0].length, 5);
 });
 
-test("the supply map shades the player's own ground that is stretched or cut off, and the other side's cut off", () => {
+test("the supply map shades healthy, stretched and cut-off friendly ground, and the other side's cut off", () => {
   const record = recordOf();
   assert.equal(typeof record.brief.supply, "string");
   const { data, areas } = supplyShading(record, 0);
   // Two countries side by side, each fed from home: nothing is cut off yet.
   assert.equal(areas.cut, 0);
   assert.equal(areas.theirsCut, 0);
-  for (const feature of data.features) assert.ok(["stretched", "cut", "theirs-cut"].includes(feature.properties.kind));
+  assert.ok(areas.supplied > 0);
+  assert.ok(data.features.some((f) => f.properties.kind === "supplied"));
+  for (const feature of data.features) assert.ok(["supplied", "stretched", "cut", "theirs-cut", "rim"].includes(feature.properties.kind));
   // No record, no side, or no supply kept: nothing.
   assert.equal(supplyShading(null, 0).data.features.length, 0);
   assert.equal(supplyShading(record, -1).data.features.length, 0);
@@ -58,4 +60,48 @@ test("a rehearsal shades what the player would gain and lose, and nothing where 
   // From the other side's chair, the same change the other way round.
   const turned = rehearsalShading(record, { ...record, field: { ...record.field, mask: encodeMask(after) } }, 1);
   assert.deepEqual([turned.gainedKm2, turned.lostKm2], [shaded.lostKm2, shaded.gainedKm2]);
+});
+
+const patch = {
+  frame: { lng0: 10, lat0: 0, cell: 1, cols: 4, rows: 2, flat: true, scale: 1 },
+  field: { mask: encodeMask([0, 0, 1, 2, 0, 1, 1, 0]) },
+  brief: { supply: encodeMask([1, 2, 1, 0, 3, 2, 3, 0]) },
+};
+const kinds = (data) => data.features.map((f) => f.properties.kind);
+
+test("supply reads the friendly side only, marks gaps and preserves visible enemy pockets", () => {
+  const ours = supplyShading(patch, 0);
+  assert.deepEqual(kinds(ours.data), ["supplied", "stretched", "cut", "theirs-cut", "unknown", "rim"]);
+  assert.deepEqual(kinds(supplyShading(patch, 1).data), ["supplied", "theirs-cut", "stretched", "cut", "rim"]);
+  const missing = supplyShading({ ...patch, brief: {} }, 0);
+  assert.equal(missing.areas, null);
+  assert.deepEqual([...new Set(kinds(missing.data))], ["unknown", "rim"]);
+  assert.ok(!kinds(supplyShading({ ...patch, brief: { supply: encodeMask([2]) } }, 0).data).includes("supplied"));
+});
+
+test("air marks both sides of one region without joining across walls or leaking wing data", () => {
+  const air = { holds: 1, superiority: 0.25, secret: "private wing" };
+  const b = { ...patch, brief: { air } };
+  const data = airShading(b, 0);
+  assert.deepEqual(kinds(data), ["enemy", "enemy", "rim"]);
+  assert.deepEqual(kinds(airShading(b, 1)), ["friendly", "friendly", "rim"]);
+  assert.deepEqual(kinds(airShading(b, -1)), []);
+  assert.deepEqual(kinds(airShading({ ...patch, home: true }, 0)), [], "neutral neighbours are not a home air region");
+  assert.deepEqual(kinds(airShading(patch, 0)), ["unknown", "unknown", "rim"]);
+  assert.ok(!JSON.stringify(data).includes("private wing"));
+  const [ring] = data.features.at(-1).geometry.coordinates;
+  assert.deepEqual(ring[0], ring.at(-1));
+  assert.equal(ring.length, 7);
+  for (const [superiority, kind] of [[0, "contested"], [0.1, "contested"], [0.11, "enemy"], [NaN, "unknown"], [1.01, "unknown"]]) {
+    const report = { ...patch, brief: { air: { ...air, superiority } } };
+    assert.equal(kinds(airShading(report, 0))[0], kind);
+  }
+});
+
+test("air perimeter closes coastal islands and inner holes independently", () => {
+  const b = { ...patch, frame: { ...patch.frame, cols: 5, rows: 3 },
+    field: { mask: encodeMask([0,0,1,2,1, 0,2,1,2,2, 0,0,1,2,2]) } };
+  const rings = airShading(b, 0).features.at(-1).geometry.coordinates;
+  assert.equal(rings.length, 3);
+  for (const ring of rings) assert.deepEqual(ring.at(-1), ring[0]);
 });

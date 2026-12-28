@@ -1,0 +1,31 @@
+/* erafield - latest dated contact while the Dispatch is open */
+.ef-campaign-report {
+  position:fixed;
+  z-index:9995;
+  top:calc(.75rem + env(safe-area-inset-top, 0px));
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  align-items:center;
+  gap:.95em;
+  max-width:min(36vw,34em);
+  padding:.55em 1em;
+  font:500 clamp(13px,1.14vh,18px)/1.4 "Montserrat","Segoe UI",sans-serif;
+  color:#e7e6db;
+  background:#13272b;
+  border:1px solid #68817b;
+  border-radius:4px;
+  box-shadow:0 3px 14px #08151966;
+  text-align:left;
+  cursor:pointer;
+}
+.ef-campaign-report:hover {background:#214045}
+.ef-campaign-report:focus-visible {outline:2px solid #e2c680}
+.ef-campaign-report>span {min-width:0}
+.ef-campaign-line {display:flex;align-items:baseline;gap:1em;justify-content:space-between;white-space:nowrap}
+.ef-campaign-line>strong,.ef-campaign-line>span:first-child {overflow:hidden;text-overflow:ellipsis}
+.ef-campaign-line strong {font:600 1.45em/1.26 "Crimson Text",Georgia,serif;color:#fff4db}
+.ef-campaign-line span:last-child {color:#b6c7c2}
+.ef-campaign-line b {color:#ffa690;font-weight:600}
+.ef-campaign-line b[data-favourable=true] {color:#8edaca}
+@media (max-width:1180px) {.ef-campaign-report {top:4.7rem;max-width:50vw}}

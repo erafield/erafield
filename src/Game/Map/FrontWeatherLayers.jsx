@@ -31,6 +31,7 @@ import { WEATHER_DRAWN, WEATHER_LAYERS, weatherImageId, weatherPattern } from ".
 import { resolveMissingImages } from "./missingImages.js";
 import { useLayerOrder } from "./useLayerOrder.js";
 import { weatherPatchFeatures, zoneWeatherById } from "./weatherPatches.js";
+import { useWarRoom } from "./warRoomStore.js";
 
 const AREAS = "fronts-weather-source";
 const LAYERS = ["fronts-weather-wash", "fronts-weather-pattern", "fronts-weather-pattern-b", "fronts-weather-pattern-c"];
@@ -64,6 +65,13 @@ const provide = (map, id) => {
 };
 
 const FrontWeatherLayers = ({ midnight = false }) => {
+  const warRoom = useWarRoom((state) => state.open);
+  // Keep the weather's wash. The three pattern tiles need much less ink
+  // behind an army of counters. Zoom remains the outer interpolation.
+  const patternOpacity = useMemo(() => {
+    const base = midnight ? MIDNIGHT_PATTERN_OPACITY : PATTERN_OPACITY;
+    return warRoom ? base.map((value, i) => i >= 4 && i % 2 === 0 ? ["*", 0.16, value] : value) : base;
+  }, [warRoom, midnight]);
   const { current: mapRef } = useMap();
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const switchedOn = useMapSettingDefaultOn(MAP_SETTING_KEYS.seasonsWeather);
@@ -118,19 +126,19 @@ const FrontWeatherLayers = ({ midnight = false }) => {
         id="fronts-weather-pattern"
         type="fill"
         filter={["has", "pattern"]}
-        paint={{ "fill-pattern": PATTERN_LAYERS[0], "fill-opacity": midnight ? MIDNIGHT_PATTERN_OPACITY : PATTERN_OPACITY, "fill-antialias": false }}
+        paint={{ "fill-pattern": PATTERN_LAYERS[0], "fill-opacity": patternOpacity, "fill-antialias": false }}
       />
       <Layer
         id="fronts-weather-pattern-b"
         type="fill"
         filter={["has", "pattern"]}
-        paint={{ "fill-pattern": PATTERN_LAYERS[1], "fill-opacity": midnight ? MIDNIGHT_PATTERN_OPACITY : PATTERN_OPACITY, "fill-antialias": false }}
+        paint={{ "fill-pattern": PATTERN_LAYERS[1], "fill-opacity": patternOpacity, "fill-antialias": false }}
       />
       <Layer
         id="fronts-weather-pattern-c"
         type="fill"
         filter={["has", "pattern"]}
-        paint={{ "fill-pattern": PATTERN_LAYERS[2], "fill-opacity": midnight ? MIDNIGHT_PATTERN_OPACITY : PATTERN_OPACITY, "fill-antialias": false }}
+        paint={{ "fill-pattern": PATTERN_LAYERS[2], "fill-opacity": patternOpacity, "fill-antialias": false }}
       />
     </Source>
   );

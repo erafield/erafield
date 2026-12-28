@@ -22,6 +22,7 @@ import { placeChatPolls } from "./chatPollPlacement.js";
 import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
 import { openDemandOf, placeDemandCards, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { describeChatCutIn, planChatReveal, randomChatRevealPauseMs } from "../AI/chatActions.js";
+import { DiplomaticAid } from "./MilitaryAid.jsx";
 import { logForNextStep, startChatReveal } from "./chatReveal.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { assertNoTurnRunning, isChatGenerationLikely, subscribeChatGeneration } from "../AI/simulationStatus.js";
@@ -1920,7 +1921,8 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             const repliedOn = asked?.time || gameDate;
             try {
                 const proposal = proposalsRef.current.has(playerMessage);
-                const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, messageTime: repliedOn });
+                const expectedGameId = activeCampaignNow();
+                const { reply, reaction, memorySummary, peace, treaty, replyKey, replyActor } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, messageTime: repliedOn });
                 // The thread's rolling durable memory rides on the reply that
                 // produced it, so a reopened thread, the advisor's one-off sends
                 // and the world director read the same continuity. Its id is set
@@ -1965,7 +1967,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 // hidden PEACE line: carried out by the game, its offer shown on
                 // this reply. No request: the line came with the reply.
                 if (peace && !isGroup) {
-                    void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })
+                    void answerPeaceInChat({ speaker: country.name, line: peace, replyKey, replyActor, expectedGameId, chatId: chat.id, messageId: leaderMessage.id })
                         .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on peace could not be carried out.`, error));
                 }
                 if (proposal) proposalsRef.current.delete(playerMessage);
@@ -2408,7 +2410,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             const put = await sendPeaceAnswer("propose", peaceWar.id, terms, { chatId: chat.id, messageId, to: peaceCounterpart?.name });
             if (!put.ok) return put.error || "That could not be done.";
             setPeaceFormOpen(false);
-            await submitPlayerText(uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(terms) }), { id: messageId });
+            await submitPlayerText(terms.ceasefire ? uiString("We propose an immediate ceasefire. Neither side gives up land.") : uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(terms) }), { id: messageId });
             return "";
         };
 
@@ -2961,6 +2963,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         <button type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("reject")} style={{ border: "1px solid rgba(239,68,68,.2)", borderRadius: 8, background: "rgba(239,68,68,.07)", color: "#fca5a5", padding: ".3rem .46rem", fontSize: ".54rem", cursor: isLoading ? "wait" : "pointer" }}>Reject</button>
                     </div> : isInstitutional && !lifecycleTerminal ? <button type="button" className="oh-tap-row" disabled={isLoading} onClick={handleLifecycleContinue} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".3rem .48rem", fontSize: ".55rem", fontWeight: 760, cursor: isLoading ? "wait" : "pointer", whiteSpace: "nowrap" }}>Continue hearing →</button> : lifecycleCanRequestResponse ? <button type="button" className="oh-tap-row" disabled={isLoading} onClick={handleLifecycleContinue} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".3rem .48rem", fontSize: ".55rem", fontWeight: 760, cursor: isLoading ? "wait" : "pointer", whiteSpace: "nowrap" }}>Request response →</button> : null}
                 </div>}
+                {!isLifecycleConversation && (isInstitutionCouncil || counterparts.length === 1) &&
+                  <DiplomaticAid world={world} player={playerCountry} locked={isLoading}
+                    counterpart={isInstitutionCouncil ? "" : (counterparts[0]?.name || counterparts[0]?.code)}/>}
                 {canCallChatVote && pollComposerOpen && <div data-player-chat-poll-composer="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)" }}>
                     <div style={{ fontSize: ".56rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>Call a conversational vote</div>
                     <div style={{ marginTop: ".12rem", fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>Recorded in this diplomatic thread. This does not create institutional law or a formal institution ballot.</div>
@@ -2996,7 +3001,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
-                {canProposePeace && peaceFormOpen && <PeaceTermsForm viewer={playerCountry} enemy={peaceCounterpart?.name} person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />}
+                {canProposePeace && peaceFormOpen && <PeaceTermsForm allowCeasefire={peaceWar.status === "active" && peaceWar.sideA?.length === 1 && peaceWar.sideB?.length === 1} viewer={playerCountry} enemy={peaceCounterpart?.name} person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />}
                 {canProposeTreaty && treatyFormOpen && <TreatyForm busy={isLoading} onSend={proposeTreatyHere} onCancel={() => setTreatyFormOpen(false)} />}
                 {treatyCounterpart && proposalOpen && <ProposalBox counterpart={treatyCounterpart} busy={isLoading} onSend={sendProposal} onCancel={() => setProposalOpen(false)} />}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>

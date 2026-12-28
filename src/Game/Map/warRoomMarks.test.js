@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { kmBetween } from "../../runtime/fronts/worldGrid.js";
-import { FLEET_COLOURS, LINE_COLOURS, fleetFeatures, lineColour, lineFeatures, ringAround, stillBuilding } from "./warRoomMarks.js";
+import { airFeatures, rangeBounds, FLEET_COLOURS, LINE_COLOURS, fleetFeatures, lineColour, lineFeatures, ringAround, stillBuilding } from "./warRoomMarks.js";
 
 const what = (collection) => collection.features.map((feature) => feature.properties.what);
 
@@ -34,7 +34,7 @@ test("a line stands once it is built, and is drawn broken until then; the line d
   assert.deepEqual(what(lineFeatures({ lines, date: "1915-01-01" })), ["line", "line"], "built by then, and nothing drawn");
 });
 
-test("a fleet has its ring, a patrol its station, and a move its arrow, the one picked out brighter", () => {
+test("a fleet has its ring, a patrol its station, and a move its destination, the one picked out brighter", () => {
   const fleets = [
     { id: "u1", lng: 5.5, lat: 52.5, order: { kind: "patrol", toLng: 5.2, toLat: 51.6, radiusKm: 150 } },
     { id: "u2", lng: 5.5, lat: 52.5, order: { kind: "move", toLng: -1.5, toLat: 52.5 } },
@@ -55,5 +55,26 @@ test("a fleet has its ring, a patrol its station, and a move its arrow, the one 
   // A course across the date line goes the short way.
   const [from, to] = drawn.features[6].geometry.coordinates;
   assert.deepEqual([from, to], [[178, 10], [182, 10]]);
+  assert.deepEqual(drawn.features[7].geometry, { type: "Point", coordinates: to });
   assert.equal(ringAround(0, 0, 0)[0][0], 0);
+});
+
+test("home range spans sea and land with or without a standing army, and never reports enemy control", () => {
+  const base = { home: true, owner: "Latvia", front: "", lng: 24.1, lat: 56.95, reach: 900,
+    centre: [25, 57], margin: -1, targetLng: 27, targetLat: 57 };
+  const data = airFeatures(base, "Latvia", "");
+  assert.deepEqual(what(data), ["range", "base"]);
+  const ring = data.features[0].geometry.coordinates[0];
+  assert.deepEqual(ring[0], ring.at(-1));
+  assert.ok(ring.length > 100);
+  for (const [lng, lat] of ring) assert.ok(Math.abs(kmBetween(base.lng, base.lat, lng, lat) - 900) < 1);
+  const [[west, south], [east, north]] = rangeBounds(data);
+  assert.ok(west < 15 && east > 33 && north > 61 && south < 52);
+  assert.deepEqual(what(airFeatures({ ...base, front: "home" }, "Latvia", "home")), ["range", "base"]);
+  assert.deepEqual(what(airFeatures(base, "Estonia", "")), []);
+  assert.deepEqual(what(airFeatures(base, "Latvia", "war")), []);
+  assert.deepEqual(what(airFeatures({ ...base, home: false }, "Latvia", "")), []);
+  assert.equal(rangeBounds(airFeatures({ ...base, reach: 0 }, "Latvia", "")), null);
+  const across = rangeBounds(airFeatures({ ...base, lng: 179, lat: 32 }, "Latvia", ""));
+  assert.ok(across[1][0] > 180 && across[1][0] - across[0][0] < 30);
 });

@@ -15,7 +15,7 @@ const baseKey=kind=>"base:"+kind;
 const glyph=type=>type.icon||BASE_GLYPHS[type.base];
 const fixed=n=>Number(n).toFixed(2);
 const pct=n=>Number(n.toFixed(1))+"%";
-const symbolChoices=["⚔️","🛡️","✈️","⚓","🐉","🎯","⭐","🚁"];
+const symbolChoices=["⚔️","🛡️","✈️","⚓","🐉","🎯","⭐","🚁","♞","🏹","🛞","🏰","🚀","📡","🛩️","🪂"];
 function UnitSymbol({type,large=false}){
  return <span className="oh-unit-symbol" data-large={large||undefined} aria-hidden="true" data-no-translate>{glyph(type)}</span>;
 }

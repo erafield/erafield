@@ -23,6 +23,7 @@ import { resolveUnitFlagUrl, syncUnitFlagIcons, unitFlagIdentityIndex } from "./
 import { useWorldState } from "./useWorldState.js";
 import { mapRing } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
+import { FLEET_SYMBOL, installFleetSymbol } from "./fleetSymbol.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
 
 export { shortUnitLabel };
@@ -60,12 +61,14 @@ const COUNTER_RADIUS = [
     ["case", ["get", "covert"], covert, normal],
   ]),
 ];
+const IS_FLEET = ["==", ["get", "type"], "naval"];
 const FLAG_ICON_SIZE = [
   "interpolate", ["linear"], ["zoom"],
   ...COUNTER_RADIUS_STOPS.flatMap(([zoom, normal, covert]) => [
     zoom,
     [
-      "case", ["get", "covert"],
+      "case", IS_FLEET, normal * 1.13 / FLAG_ICON_PX,
+      ["get", "covert"],
       (2 * covert * FLAG_DISC_RATIO) / FLAG_ICON_PX,
       (2 * normal * FLAG_DISC_RATIO) / FLAG_ICON_PX,
     ],
@@ -323,6 +326,7 @@ const Units = () => {
     // dropped icon from cached pixels without a second network request.
     const refreshFlagIcons = () => {
       const mapInstance = map?.getMap?.() ?? map;
+      if (unitsRef.current.some(unit => unit.type === "naval")) installFleetSymbol(mapInstance);
       const { customFlags, polities } = flagSourcesRef.current;
       const owners = [...new Set(unitsRef.current.map((unit) => unit.ownerCode).filter(Boolean))];
       // (One index of the polities for every owner: this runs again as each flag arrives.)
@@ -507,7 +511,7 @@ const Units = () => {
             // Pending (player-requested, not yet AI-resolved) units are translucent;
             // so is a force detected with no known line of support.
             "circle-opacity": [
-              "case",
+              "case", IS_FLEET, 0,
               ["==", ["get", "status"], "pending"], 0.32,
               ["get", "covert"], 0.42,
               0.92,
@@ -522,13 +526,25 @@ const Units = () => {
               "#ffffff",
             ],
             "circle-stroke-opacity": [
-              "case",
+              "case", IS_FLEET, 0,
               ["==", ["get", "status"], "pending"], 0.55,
               ["get", "covert"], 0.7,
               1,
             ],
             "circle-pitch-alignment": "map",
           }}
+        />
+        <Layer
+          id="units-hulls"
+          type="symbol"
+          filter={IS_FLEET}
+          layout={{
+            "icon-image": FLEET_SYMBOL,
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 2, .5, 6, .79, 12, 1.15],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          }}
+          paint={{ "icon-opacity": ["case", ["==", ["get", "status"], "pending"], .55, ["get", "covert"], .65, 1] }}
         />
         <Layer
           id="units-icons"
@@ -541,9 +557,10 @@ const Units = () => {
             // which is also the only place the unit TYPE still shows on the map.
             "icon-image": ["get", "flagIcon"],
             "icon-size": FLAG_ICON_SIZE,
+            "icon-offset": ["case", IS_FLEET, ["literal", [76, 0]], ["literal", [0, 0]]],
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
-            "text-field": ["case", ["==", ["get", "flagIcon"], ""], ["get", "glyph"], ""],
+            "text-field": ["case", IS_FLEET, "", ["==", ["get", "flagIcon"], ""], ["get", "glyph"], ""],
             "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
             "text-allow-overlap": true,
             "text-ignore-placement": true,
@@ -589,7 +606,7 @@ const Units = () => {
             "text-allow-overlap": false,
             "text-ignore-placement": false,
             "text-padding": 2,
-            "text-offset": [0, 1.35],
+            "text-offset": ["case", IS_FLEET, ["literal", [0, 1.65]], ["literal", [0, 1.35]]],
             "text-size": ["interpolate", ["linear"], ["zoom"], 3, 9, 8, 11, 12, 13],
           }}
           paint={{

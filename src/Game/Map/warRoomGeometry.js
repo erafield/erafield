@@ -122,7 +122,7 @@ const middleOf = (way) => {
 //   plans, known   as plansOf / knownPlans give them
 //   pointed        the id of the plan the panel points at
 //   labelOf(plan)  the words to set beside a plan, or ""
-export const planFeatures = ({ plans = [], known = [], pointed = "", labelOf = () => "" } = {}) => {
+export const planFeatures = ({ plans = [], known = [], pointed = "", labelOf = () => "", labelsAndDeploymentsOnly = false } = {}) => {
   const features = [];
   const add = (plan, theirs) => {
     const tone = planTone(plan, { theirs });
@@ -135,16 +135,19 @@ export const planFeatures = ({ plans = [], known = [], pointed = "", labelOf = (
       }
       return;
     }
+    const label = String(labelOf(plan, theirs) ?? "").trim();
+    const labelOnly = labelsAndDeploymentsOnly && tone !== "deploy";
+    if (labelOnly && !label) return;
     let named = false;
     for (const raw of Array.isArray(plan.ways) ? plan.ways : []) {
       if (!Array.isArray(raw) || raw.length < 2) continue;
       const way = smoothWay(raw);
-      const head = tone === "deploy" ? null : arrowHead(way);
-      // The line stops short of the point of its head, so the two do not blur.
-      features.push({ type: "Feature", geometry: { type: "LineString", coordinates: way }, properties: { ...properties, what: "way" } });
-      if (head) features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [head] }, properties: { ...properties, what: "head" } });
-      const label = named ? "" : String(labelOf(plan, theirs) ?? "").trim();
-      if (label) {
+      if (!labelOnly) {
+        const head = tone === "deploy" ? null : arrowHead(way);
+        features.push({ type: "Feature", geometry: { type: "LineString", coordinates: way }, properties: { ...properties, what: "way" } });
+        if (head) features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [head] }, properties: { ...properties, what: "head" } });
+      }
+      if (!named && label) {
         named = true;
         features.push({ type: "Feature", geometry: { type: "Point", coordinates: middleOf(way) }, properties: { ...properties, what: "name", label } });
       }

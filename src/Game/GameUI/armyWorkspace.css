@@ -1,0 +1,40 @@
+.ewa-roster {
+  padding:.75em 0; border-bottom:1px solid var(--line,#375056); line-height:1.4;
+  color:var(--paper,#eeeae0); font-size:.96em;
+}
+.ewa-roster-top,.ewa-actions,.ewa-preview>div,.ewa-names>div,.ewa-members>div,.ewa-names label {
+  display:flex; flex-wrap:wrap; gap:.4em; align-items:center;
+}
+.ewa-roster-top, .ewa-members>div {justify-content:space-between; margin-bottom:.42em}
+.ewa-roster strong,.ewa-preview,.ewa-standing,.ewa-roster summary{color:var(--gold,#ebce89);overflow-wrap:anywhere}
+.ewa-roster p,.ewa-roster small{font-size:.92em;display:block;margin:.42em 0;color:var(--dim,#b7c8c8)}
+.ewa-roster summary {cursor:pointer;padding:.42em 0;font-weight:600}
+.ewa-roster button,.ewa-roster select,.ewa-roster input:not([type=checkbox]) {
+  font:inherit; border:1px solid var(--line,#375056); border-radius:3px; padding:.45em .54em; color:inherit;
+  background:#193237; cursor:pointer; min-width:0; max-width:100%;
+}
+.ewa-roster button:hover:not(:disabled),.ewa-roster select:hover {border-color:var(--gold,#ebce89)}
+.ewa-roster button:disabled,.ewa-roster select:disabled {opacity:.5; cursor:default}
+.ewa-roster button.main {color:#132226; background:#e6c77e; font-weight:600}
+.ewa-roster .ewa-members {max-height:14.5em;overflow:auto;scrollbar-width:thin;margin:.4em 0}
+.ewa-members>div {flex-wrap:nowrap; border-bottom:1px solid var(--line,#375056)}
+.ewa-members label {display:flex;align-items:center;gap:.45em;flex:1;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.ewa-members input {accent-color:#e6c77e}
+.ewa-members small {margin:.1em 0 .45em}
+.ewa-roster .ewa-rename,.ewa-roster-top button {font-size:.91em;padding:.2em .35em;color:var(--gold,#ebce89);background:transparent}
+.ewa-roster .ewa-actions>* {flex:1 1 auto}
+.ewa-plan-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.38em;margin:.55em 0}
+.ewa-roster .ewa-standing {color:#9ed0c8}
+.ewa-names label {margin:.46em 0}
+.ewa-roster .ewa-names input {flex:1 1 50%;background:#102329;cursor:text}
+.ewa-preview {border-left:2px solid currentColor;padding:.25em .6em;background:#1a3033}
+.egc .egc-plan[aria-pressed=true] {color:var(--gold,#e6c77e);border-color:currentColor}
+
+[data-ef-plan-error] {
+  position:absolute; pointer-events:none; padding:.58em .76em; box-sizing:border-box;
+  background:#102124; color:#ffe9df; border:1px solid #aa7769; border-left:3px solid #ff8175;
+  border-radius:3px; box-shadow:0 2px 6px #05101366; font:500 13px/1.35 Montserrat,"Segoe UI",sans-serif;
+}
+.ewa-roster .ewa-retry {color:#ffb4a8}
+.ewa-roster .ewa-plan-status {margin:.45em 0; border-left:2px solid #8cc9c0; padding-left:.65em}
+.ewa-roster .ewa-plan-status p {margin:.16em 0}

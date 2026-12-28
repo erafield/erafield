@@ -158,3 +158,25 @@ test("the war room is shown what the player's agents and Board have of the other
   const own = warRoomPlans({ world: world([], [operation()]), game, record, side: 0, cities });
   assert.deepEqual(own.map((plan) => [plan.kind, plan.name, plan.objective, plan.live, plan.own]), [["project", "Operation Kingfisher", "city: Brod", true, true]]);
 });
+
+test("a dated report changes the next morning on a continuous front just as after a restart", () => {
+  const { map, record } = fresh();
+  const first = orderTroops(record, {
+    side: 0, troops: [0, 1, 2, 3, 4, 5], way: [[21.2, 50.8], [22.5, 50.8]], by: "Aland",
+  });
+  const run = (saved, days, foreignReports) => runFronts(frontInput(map, {
+    days, fromDate: saved.asOf, battlefields: [saved], players: ["Aland"], steering: steady,
+    landSeed: "watch-test", foreignReports,
+  })).battlefields[0];
+  const reports = [{ day: 0, agents: [] }, { day: 1, agents: [spy()] }];
+  const dayOne = run(first, 1, reports);
+  assert.deepEqual(dayOne.troops, run(first, 1, []).troops, "no early reaction");
+  const warned = turnPlanned({
+    world: { battlefields: [JSON.parse(JSON.stringify(dayOne))], spies: [spy()] },
+    game: { ...game, gameDate: dayOne.asOf }, cities,
+  }).battlefields[0];
+  const both = run(first, 2, reports);
+  assert.notDeepEqual(both.troops[1], run(first, 2, []).troops[1], "the report matters");
+  const split = run(warned, 1, []);
+  for (const key of ["troops", "orders", "field", "held"]) assert.deepEqual(both[key], split[key], key);
+});

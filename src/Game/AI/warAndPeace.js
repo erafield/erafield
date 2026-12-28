@@ -45,7 +45,7 @@
 // but what it is handed, so the same turn applied twice is the same world.
 
 import { TREATY_BROKEN_REPUTATION, agreementsWithout, agreementForCallReference, callsForTurn, defendersOf, honoursCall, normalizeCallsToArms, reputationAfterBreaking } from "../../runtime/alliances.js";
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { compareGameDates, diffGameDays, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
 import {
   TERRITORY_AS_HELD,
@@ -63,6 +63,10 @@ import {
   reparationsOf,
   treatyFromSkip,
   withOffer,
+  answerableOffer,
+  bilateralWar,
+  ceasefireOnly,
+  peaceReplyKey,
   withTurnPeaceOffers,
 } from "../../runtime/peaceTerms.js";
 import { startingWearinessOf } from "../../runtime/militaryStats.js";
@@ -71,10 +75,12 @@ import { landWeightsOf } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { normalizeWarWeariness, wearinessGoingIn, wearinessOf, withTurnWeariness } from "../../runtime/warWeariness.js";
 import { wearinessFromStrikes } from "../../runtime/fronts/airStrike.js";
+import { serviceCosts } from "../../runtime/fronts/recruitment.js";
 import { economyRate, withTurnResources } from "../../runtime/warResources.js";
 import { withTurnAttrition } from "../../runtime/attrition.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
+import { captureWarHistory } from "../../runtime/warArchive.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
 import { applyAgreementEffectList } from "./agreementEngine.js";
 import { normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
@@ -414,6 +420,7 @@ const leavingByPeace = (war, { from = "", to = "", players = [] } = {}) => {
 // The same world when the war is not being fought, or when nobody can leave it
 // yet.
 export const makePeace = (world, { warId = "", from = "", to = "", terms = null, date = "", round = 0, by = "offer", players = [], regions = [] } = {}) => {
+  if (terms?.ceasefire !== undefined) return world;
   const war = list(world?.wars).find((entry) => clean(entry?.id) === clean(warId));
   if (!war || !settleable(war)) return world;
   const leaving = leavingByPeace(war, { from, to, players });
@@ -468,8 +475,9 @@ export const makePeace = (world, { warId = "", from = "", to = "", terms = null,
   // What was offered in that war is answered by its ending; by a separate peace, only what was offered to or by
   // those who left, and the calls to arms for them.
   const answered = (entry, ...names) => ended.has(clean(entry?.warId)) && entry.status === "open" && (!leaving || names.some((name) => leavers.has(fold(name))));
+  // A peace between skips still closes the historical timeline.
   return {
-    ...next,
+    ...captureWarHistory(next, { before: world, date, only: ended }),
     reparations: normalizeReparations([...list(next.reparations), ...reparationsOf(read, { warId: war.id, date })]),
     peaceTreaties: normalizePeaceTreaties([...list(next.peaceTreaties).filter((entry) => entry?.id !== treaty.id), treaty]),
     peaceOffers: normalizePeaceOffers(list(next.peaceOffers).map((offer) => (answered(offer, offer.from, offer.to) ? { ...offer, status: "lapsed", answeredRound: turn } : offer))),
@@ -583,18 +591,30 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
 
   // ---- weariness ----
   // (A country that goes to war with none yet goes as weary as its own military figures say.)
-  const weariness = withTurnWeariness(wearinessGoingIn(before, { wars: next.wars, startOf: startingWearinessOf(next) }), {
+  const startOf = startingWearinessOf(next);
+  const account = (prior, activity) => withTurnWeariness(wearinessGoingIn(prior, { wars: activity.wars, startOf }), {
+    peopleOf: (name) => peopleOf(next, name),
+    heldBy: (name) => holdings.get(fold(name)) ?? 0,
+    ...activity,
+  });
+  const bombed = wearinessFromStrikes(fronts?.airStrikes);
+  const weariness = days > 0 && fronts?.combatDays?.length === days
+    ? fronts.combatDays.reduce((prior, activity, index) => account(prior, {
+      ...activity, days: 1,
+      blockades: fronts.sea?.blockadeDays?.[index] ?? fronts.sea?.blockades,
+      flips: list(fronts.flips).filter((flip) => (flip.day || 1) === index + 1),
+      bombed: index === 0 ? bombed : [],
+    }), before)
+    : account(before, {
     days,
     wars: next.wars,
     manpower: fronts?.manpower,
-    peopleOf: (name) => peopleOf(next, name),
     flips: fronts?.flips,
-    heldBy: (name) => holdings.get(fold(name)) ?? 0,
     blockades: fronts?.sea?.blockades,
     // (And what attrition took, where the scenario's wars count it: runtime/fronts/attrition.js.)
     attrition: fronts?.attrition,
     // (And what the war room's air strikes on its cities did: runtime/fronts/airStrike.js.)
-    bombed: wearinessFromStrikes(fronts?.airStrikes),
+    bombed,
   });
   next = { ...next, warWeariness: weariness };
   // What attrition has cost each country at war (runtime/attrition.js).
@@ -614,6 +634,7 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
       warResources: withTurnResources(baseWorld?.warResources, {
         days,
         toDate: date,
+        costs: serviceCosts(baseWorld.battlefields),
         effort: fronts?.effort,
         fortifications: next.fortifications,
         attrition: fronts?.attrition,
@@ -649,7 +670,7 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
   }
   next = endWarsOnPuppets(next, { date, round: turn });
   next = endConqueredWars(next, { held: holdings, date, round: turn });
-  next = { ...next, peaceOffers: withTurnPeaceOffers(next.peaceOffers, { wars: next.wars, round: turn }) };
+  next = { ...next, peaceOffers: withTurnPeaceOffers(next.peaceOffers, { wars: next.wars, round: turn, date }) };
   // (And a treaty one player put to another lapses when it stood too long, or the two went to war: treatyOffers.js.)
   if (Array.isArray(next.treatyOffers) && next.treatyOffers.length) next = { ...next, treatyOffers: withTurnTreatyOffers(next.treatyOffers, { wars: next.wars, round: turn }) };
   return next;
@@ -744,18 +765,43 @@ export const turnDays = (baseGame, nextGame) => {
 // another person in it, the taker leaves it (makePeace). The same world when
 // the offer is not open.
 //   players   the countries people play
+// Signed between turns, effective immediately. The ledger, the map and
+// the blockades change in the same write. No transfer or demobilisation.
+const signCeasefire = (world, offer, date, round) => {
+  const war = list(world.wars).find((entry) => entry.id === offer.warId);
+  if (!bilateralWar(war, offer.from, offer.to) || !isCanonicalGameDate(date)
+    || compareGameDates(date, offer.date) < 0
+    || (isCanonicalGameDate(war.lastUpdatedDate) && compareGameDates(war.lastUpdatedDate, offer.date) > 0)) return world;
+  const next = applyWarUpdates({
+    world, updates: [{ id: war.id, op: "ceasefire", actors: [], opponents: [], eventIds: [], baselineDate: date }],
+    events: [], stopDate: date, round, limit: Infinity,
+  }).world;
+  if (!list(next.wars).some((entry) => entry.id === war.id && entry.status === "ceasefire")) return world;
+  const released = (a, b) => [offer.from, offer.to].map(fold).includes(fold(a))
+    && [offer.from, offer.to].map(fold).includes(fold(b)) && fold(a) !== fold(b)
+    && !list(next.wars).some((other) => active(other) && sidesOf(other).every((side) => side.some((name) => [fold(a), fold(b)].includes(fold(name)))));
+  return {
+    ...next,
+    battlefields: list(world.battlefields).map((front) => front.warId === war.id && front.status === "active" ? { ...front, status: "frozen" } : front),
+    blockades: list(world.blockades).flatMap((record) => {
+      const by = list(record.by).filter((other) => !released(record.country, other));
+      return by.length === list(record.by).length ? [record] : by.length ? [{ ...record, by }] : [];
+    }),
+  };
+};
+
 export const acceptPeaceOffer = (world, offerId, { date = "", round = 0, players = [], regions = [] } = {}) => {
   const offer = normalizePeaceOffers(world?.peaceOffers).find((entry) => entry.id === clean(offerId, 80));
-  if (!offer || offer.status !== "open") return world;
-  const made = makePeace(world, { warId: offer.warId, from: offer.from, to: offer.to, terms: offer.terms, date, round, by: "offer", players, regions });
+  if (!answerableOffer(offer, date, round)) return world;
+  const made = offer.terms.ceasefire ? signCeasefire(world, offer, date, round) : makePeace(world, { warId: offer.warId, from: offer.from, to: offer.to, terms: offer.terms, date, round, by: "offer", players, regions });
   if (made === world) return world;
   return { ...made, peaceOffers: normalizePeaceOffers(list(made.peaceOffers).map((entry) => (entry.id === offer.id ? { ...entry, status: "accepted", answeredRound: Math.max(1, Math.round(figure(round))) } : entry))) };
 };
 
 // A world with an offer of peace turned down: its maker does not offer again for a while.
-export const declinePeaceOffer = (world, offerId, { round = 0 } = {}) => {
+export const declinePeaceOffer = (world, offerId, { date = "", round = 0 } = {}) => {
   const offers = normalizePeaceOffers(world?.peaceOffers);
-  if (!offers.some((entry) => entry.id === clean(offerId, 80) && entry.status === "open")) return world;
+  if (!offers.some((entry) => entry.id === clean(offerId, 80) && answerableOffer(entry, date, round))) return world;
   return { ...world, peaceOffers: offers.map((entry) => (entry.id === clean(offerId, 80) ? { ...entry, status: "declined", answeredRound: Math.max(1, Math.round(figure(round))) } : entry)) };
 };
 
@@ -768,8 +814,8 @@ export const declinePeaceOffer = (world, offerId, { round = 0 } = {}) => {
 //   source              "skip" | "chat" | "counter"
 //   chatId, messageId   the thread and the message that carry it
 // Returns { world, offer, reason }: `reason` says why nothing was offered ("" when it was).
-export const offerPeace = (world, { from = "", to = "", terms = null, players = [], date = "", round = 0, source = "skip", chatId = "", messageId = "" } = {}) => {
-  const made = offerFromAi({ from, to, terms, wars: world?.wars, players, round, date, source, chatId, messageId, offers: world?.peaceOffers });
+export const offerPeace = (world, { from = "", to = "", terms = null, players = [], date = "", expiresBefore, round = 0, source = "skip", chatId = "", messageId = "" } = {}) => {
+  const made = offerFromAi({ from, to, terms, wars: world?.wars, players, round, date, expiresBefore, source, chatId, messageId, offers: world?.peaceOffers });
   if (!made.offer) return { world, offer: null, reason: made.reason };
   return { world: { ...world, peaceOffers: withOffer(world?.peaceOffers, made.offer) }, offer: made.offer, reason: "" };
 };
@@ -786,7 +832,7 @@ export const offerPeace = (world, { from = "", to = "", terms = null, players = 
 // Returns { world, offer, to, reason }: `reason` says why nothing happened ("" when the terms were put): "played"
 // for terms put to the AI on a side a person leads, "crossed" for a peace nobody could leave the war by
 // (leavingByPeace: another person fights on against each of the two).
-export const proposePeace = (world, { warId = "", from = "", to: named = "", terms = null, players = [], date = "", round = 0, chatId = "", messageId = "" } = {}) => {
+export const proposePeace = (world, { warId = "", from = "", to: named = "", terms = null, expiresBefore, players = [], date = "", round = 0, chatId = "", messageId = "" } = {}) => {
   const war = list(world?.wars).find((entry) => clean(entry?.id) === clean(warId));
   if (!war || !settleable(war)) return { world, offer: null, to: "", reason: "no-war" };
   const sides = sidesOf(war);
@@ -796,6 +842,8 @@ export const proposePeace = (world, { warId = "", from = "", to: named = "", ter
   const person = clean(named) ? sides[1 - mine].find((member) => fold(member) === fold(named) && played.has(fold(member))) : null;
   const to = person ?? sides[1 - mine][0];
   if (!to || (!person && played.has(fold(to)))) return { world, offer: null, to: to ?? "", reason: "played" };
+  if (terms?.ceasefire !== undefined && (!ceasefireOnly(terms) || !bilateralWar(war, from, to)
+    || (clean(named) && fold(named) !== fold(to)) || !played.has(fold(from)))) return { world, offer: null, to, reason: "not-bilateral" };
   const leaving = leavingByPeace(war, { from, to, players });
   if (leaving && leaving.length === 0) return { world, offer: null, to, reason: person ? "crossed" : "played" };
   const turn = Math.max(0, Math.round(figure(round)));
@@ -806,6 +854,7 @@ export const proposePeace = (world, { warId = "", from = "", to: named = "", ter
     from: own,
     to,
     terms: clampTerms(terms, { from: own, to }),
+    expiresBefore,
     date: clean(date),
     round: turn,
     status: "open",
@@ -813,6 +862,7 @@ export const proposePeace = (world, { warId = "", from = "", to: named = "", ter
     chatId,
     messageId,
   }]);
+  if (!offer) return { world, offer: null, to, reason: "not-open" };
   return { world: { ...world, peaceOffers: withOffer(world?.peaceOffers, offer) }, offer, to, reason: "" };
 };
 
@@ -826,17 +876,21 @@ export const proposePeace = (world, { warId = "", from = "", to: named = "", ter
 //   players     the countries people play
 //   chatId, messageId   the thread and the leader's message
 // Returns { world, outcome, reason }: outcome "peace" | "declined" | "offered" | "", `reason` when nothing was done.
-export const answerPeaceProposal = (world, { from = "", to = "", verdict = null, players = [], date = "", round = 0, chatId = "", messageId = "", regions = [] } = {}) => {
+export const answerPeaceProposal = (world, { from = "", to = "", verdict = null, replyKey, expiresBefore, players = [], date = "", round = 0, chatId = "", messageId = "", regions = [] } = {}) => {
   const word = clean(verdict?.verdict).toLowerCase();
   const turn = Math.max(1, Math.round(figure(round)));
   const open = openOfferBetween(world?.peaceOffers, from, to);
   const put = open && fold(open.from) === fold(to) && fold(open.to) === fold(from) ? open : null;
+  if (replyKey !== undefined && replyKey !== peaceReplyKey(world?.peaceOffers, from, to)) return { world, outcome: "", reason: "stale-offer" };
+  if (put && (!answerableOffer(put, date, turn) || list(players).some((name) => fold(name) === fold(from))
+    || !list(players).some((name) => fold(name) === fold(to)))) return { world, outcome: "", reason: "not-open" };
+  if (put?.terms.ceasefire && replyKey === undefined) return { world, outcome: "", reason: "stale-offer" };
   const marked = (offers, status) => normalizePeaceOffers(list(offers).map((entry) => (entry?.id === put.id ? { ...entry, status, answeredRound: turn } : entry)));
   if (word === "accept") {
     if (!put) return { world, outcome: "", reason: "nothing put" };
-    const made = makePeace(world, { warId: put.warId, from: put.from, to: put.to, terms: put.terms, date, round, by: "proposal", players, regions });
+    const made = put.terms.ceasefire ? signCeasefire(world, put, date, turn) : makePeace(world, { warId: put.warId, from: put.from, to: put.to, terms: put.terms, date, round, by: "proposal", players, regions });
     if (made === world) return { world, outcome: "", reason: "no-war" };
-    return { world: { ...made, peaceOffers: marked(made.peaceOffers, "accepted") }, outcome: "peace", reason: "" };
+    return { world: { ...made, peaceOffers: marked(made.peaceOffers, "accepted") }, outcome: put.terms.ceasefire ? "ceasefire" : "peace", reason: "" };
   }
   if (word === "decline") {
     if (!put) return { world, outcome: "", reason: "nothing put" };
@@ -845,7 +899,7 @@ export const answerPeaceProposal = (world, { from = "", to = "", verdict = null,
   if (word === "counter" || word === "offer") {
     // A counter turns down what was put and offers other terms; an offer is made fresh.
     const base = put ? { ...world, peaceOffers: marked(world.peaceOffers, "declined") } : world;
-    const made = offerPeace(base, { from, to, terms: verdict?.terms, players, date, round, source: put ? "counter" : "chat", chatId, messageId });
+    const made = offerPeace(base, { from, to, terms: verdict?.terms, expiresBefore, players, date, round, source: put ? "counter" : "chat", chatId, messageId });
     if (!made.offer) return put ? { world: base, outcome: "declined", reason: made.reason } : { world, outcome: "", reason: made.reason };
     return { world: made.world, outcome: "offered", reason: "" };
   }
@@ -887,7 +941,7 @@ export const answerCallToArms = (world, callId, honour, { date = "", round = 0, 
 // nothing was done ("" when something was), `accepted` whether an offer or a
 // call was taken, `offerId` the terms a "propose" put.
 //   chatId, messageId   for "propose": the thread and the message that put the terms
-export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "", country = "", players = [], date = "", round = 0, chatId = "", messageId = "", regions = [], onPayment } = {}) => {
+export const playerDiplomacy = (world, { op = "", ref = "", terms = null, expiresBefore, to = "", country = "", players = [], date = "", round = 0, chatId = "", messageId = "", regions = [], onPayment } = {}) => {
   const who = fold(country);
   const nothing = (error) => ({ world, error, accepted: false, to: "" });
   if (!who) return nothing("nobody");
@@ -898,7 +952,7 @@ export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "
     // Terms a person put are taken only while that person plays their country
     // (multiplayer/host/foundings.js withSeatLetGo lapses a let-go player's).
     if (op === "accept" && offer.source === "player" && !list(players).some((name) => fold(name) === fold(offer.from))) return nothing("maker-gone");
-    const next = op === "accept" ? acceptPeaceOffer(world, offer.id, { date, round, players, regions }) : declinePeaceOffer(world, offer.id, { round });
+    const next = op === "accept" ? acceptPeaceOffer(world, offer.id, { date, round, players, regions }) : declinePeaceOffer(world, offer.id, { date, round });
     return next === world ? nothing("not-open") : { world: next, error: "", accepted: op === "accept", to: offer.from };
   }
   if (op === "honour" || op === "refuse") {
@@ -908,7 +962,7 @@ export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "
     return { world: answerCallToArms(world, call.id, op === "honour", { date, round, regions, onPayment }), error: "", accepted: op === "honour", to: call.defender };
   }
   if (op === "propose") {
-    const put = proposePeace(world, { warId: ref, from: country, to, terms, players, date, round, chatId, messageId });
+    const put = proposePeace(world, { warId: ref, from: country, to, terms, expiresBefore, players, date, round, chatId, messageId });
     return { world: put.world, error: put.reason, accepted: false, to: put.to, offerId: put.offer?.id ?? "" };
   }
   return nothing("unknown");

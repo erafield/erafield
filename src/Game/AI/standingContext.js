@@ -508,8 +508,19 @@ export const hasTerritorialRecords = (world) =>
 // matched to the conversation's polities by exact name, so they are read
 // through the same normalisation the jump's rows are. `loadCatalog` is asked
 // only when there is something to describe.
-export const describeTerritoryForConversation = async (world, loadCatalog, polities) => {
-  if (!hasTerritorialRecords(world)) return "";
-  const catalog = await Promise.resolve().then(loadCatalog).catch(() => []);
-  return describeTerritoryFor(normalizeWorldState(world), catalog, polities);
+export const describeTerritoryForConversation = async (world, loadCatalog, polities, { date = "", speaker = "" } = {}) => {
+  // Date the audience's visible snapshot, never a later turn or an order.
+  // An old occupation can outlive its removal in the conversation history.
+  const dated = polities.includes(speaker) && speaker && /^-?\d{4,6}-\d{2}-\d{2}$/.test(date);
+  const fighting = dated && Array.isArray(world?.wars) && world.wars.some((war) =>
+    ["active", "ceasefire"].includes(war?.status) && [war.sideA, war.sideB].some((side) => Array.isArray(side) && side.includes(speaker)));
+  const records = hasTerritorialRecords(world);
+  if (!records && !fighting) return "";
+  const catalog = records ? await Promise.resolve().then(loadCatalog).catch(() => null) : [];
+  const text = records ? describeTerritoryFor(normalizeWorldState(world), catalog ?? [], polities) : "";
+  if (!dated) return text;
+  if (text) return text + "\nControl as recorded on " + date + ". This supersedes older accounts of the same regions. A claim or order does not change control.";
+  if (!fighting || (records && (!Array.isArray(catalog) || !catalog.length))) return "";
+  return "[Occupied and Contested Regions]\nAs of " + date
+    + ", this view lists no current disputed or occupied regions for the governments in this briefing. Earlier reports alone cannot establish current possession.";
 };

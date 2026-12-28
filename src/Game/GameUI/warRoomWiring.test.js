@@ -49,26 +49,32 @@ test("the war room is the player's when his troops are on a battlefield with a w
   assert.equal(placeName("Kharkiv"), "Kharkiv");
 });
 
-test("the button is there only while there is a war, beside the dock where Search otherwise is", () => {
+test("the button opens active fronts and the player’s war history, with room beside Search", () => {
   assert.match(main, /const warFronts = useRuntimeState\("world", \(world\) => playerFrontsKey\(world\?\.battlefields, playerCountry, world\?\.wars\), playerCountry\);/);
   assert.match(main, /const hasFronts = Boolean\(warFronts\) && activeWars\(\)\.battlefields;/);
   assert.match(main, /const atWar = hasFronts && fightingIn\(warFronts\);/);
-  assert.match(main, /\{\(hasFronts \|\| isWarRoomOpen\) && \(\s*<WarRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\s*\)\}/);
+  assert.match(main, /const canOpenWarRoom = Boolean\(playerCountry\) && activeWars\(\)\.battlefields;/);
+  assert.match(main, /\{\(canOpenWarRoom \|\| isWarRoomOpen\) && \(!warRoomShown \|\| isMobile\) && \(\s*<WarRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\s*\)\}/);
   // It takes Search's place, and Search begins beyond it.
-  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{hasFronts\} \/>/);
+  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{canOpenWarRoom\} \/>/);
   // Both from the dock the game shows (hudDock.js useDockGeometry: Rostra can be switched off).
   assert.match(read("search.jsx"), /besideWarRoom && !isMobile \? dock\.besideWarRoomLeft : dock\.besideDockLeft/);
   assert.match(main, /isMobile \? `\$\{DOCK_LEFT_REM\}rem` : dock\.besideDockLeft\}/);
-  assert.equal(WAR_ROOM_BUTTON_REM, DOCK_HEIGHT_REM, "as tall as the dock it stands beside");
+  assert.equal(WAR_ROOM_BUTTON_REM, 2.4, "same compact footprint as Search");
+  assert.ok(WAR_ROOM_BUTTON_REM < DOCK_HEIGHT_REM);
+  assert.match(read("search.jsx"), /const COMPACT_SIZE = "2\.4rem"/);
+  assert.match(main, /0\.35 : DOCK_BUTTON_BOTTOM_REM/);
   assert.ok(parseFloat(BESIDE_WAR_ROOM_LEFT) >= parseFloat(BESIDE_DOCK_LEFT) + WAR_ROOM_BUTTON_REM, "Search clears the button");
   for (const buttons of [2, 3]) {
     const dock = dockGeometry(buttons);
     assert.ok(parseFloat(dock.besideWarRoomLeft) >= parseFloat(dock.besideDockLeft) + WAR_ROOM_BUTTON_REM, `Search clears the button beside a dock of ${buttons}`);
   }
-  // Brushed metal, and the panel is not loaded until it is asked for.
-  assert.match(main, /backgroundImage: `url\(\$\{brushedMetalUrl\(160\)\}\)`/);
+  assert.doesNotMatch(main, /brushedMetalUrl/);
+  assert.match(main, /className="ef-war-launch"/);
+  assert.match(read("warLaunch.css"), /\.ef-war-launch:focus-visible/);
+  assert.match(main, /clamp\(340px, min\(34vh, 19\.5vw\), 470px\)/);
   assert.match(main, /const LazyWarRoomPanel = lazy\(\(\) =>\s*import\("\.\/warRoom\.jsx"\)/);
-  assert.match(main, /const toggleWarRoom = \(\) => \{\s*setShouldLoadWarRoom\(true\);/);
+  assert.match(main, /const toggleWarRoom = \(\) => \{\s*if \(isWarRoomOpen && !mayLeaveWarRoom\(\)\) return;\s*setShouldLoadWarRoom\(true\);/);
 });
 
 test("while the war room is open every other control is out of sight, and none of them is unmounted", () => {
@@ -88,9 +94,9 @@ test("while the war room is open every other control is out of sight, and none o
   // In the room the button goes to the corner of the screen.
   assert.match(main, /left: `calc\(\$\{open \? `\$\{WAR_ROOM_OPEN_INSET_REM\}rem` : isMobile/);
   // Opening it shuts the other drawers, and they shut it.
-  assert.match(main, /const toggleWarRoom = \(\) => \{\s*setShouldLoadWarRoom\(true\);\s*setIsAdvisorOpen\(false\);\s*setIsCountryOpen\(false\);\s*setIsWarRoomOpen\(\(open\) => !open\);/);
-  assert.match(main, /const toggleCountry = \(\) => \{\s*setIsWarRoomOpen\(false\);/);
-  assert.match(main, /useBackToClose\(isWarRoomOpen, \(\) => setIsWarRoomOpen\(false\)\);/);
+  assert.match(main, /const toggleWarRoom = \(\) => \{\s*if \(isWarRoomOpen && !mayLeaveWarRoom\(\)\) return;\s*setShouldLoadWarRoom\(true\);\s*setIsAdvisorOpen\(false\);\s*setIsCountryOpen\(false\);\s*setIsWarRoomOpen\(\(open\) => !open\);/);
+  assert.match(main, /const toggleCountry = \(\) => \{\s*if \(isWarRoomOpen && !mayLeaveWarRoom\(\)\) return;\s*setIsWarRoomOpen\(false\);/);
+  assert.match(main, /<AdvisorButton[\s\S]*?if \(isWarRoomOpen && !mayLeaveWarRoom\(\)\) return;\s*setIsWarRoomOpen\(false\);/);
 });
 
 test("on the map at large a troop has its counter only from close in; in the war room from far off", () => {
@@ -128,7 +134,7 @@ test("on the map at large a troop has its counter only from close in; in the war
 
 test("the war room's layers have their place on the map: plans under the troops, marks among them", () => {
   const index = (id) => MAP_LAYER_ORDER.indexOf(id);
-  const plans = ["warroom-plans-casing", "warroom-plans", "warroom-plans-decoy", "warroom-plans-deploy", "warroom-plans-spot", "warroom-plans-head", "warroom-plans-label"];
+  const plans = ["warroom-plans-casing", "warroom-plans-deploy", "warroom-plans-spot", "warroom-plans-label"];
   for (const id of [...plans, "fronts-sides-lit", "fronts-troops-lit", "fronts-troops-picked"]) assert.ok(index(id) >= 0, `${id} is missing from the map's order`);
   assert.deepEqual([...plans].sort((a, b) => index(a) - index(b)), plans);
   for (const id of plans) {
@@ -141,20 +147,32 @@ test("the war room's layers have their place on the map: plans under the troops,
   assert.ok(index("fronts-troops-picked") < index("units-fill"));
   // What the room shades of the ground (supply, a rehearsal's gains and losses): over the battlefield's paint, under the borders.
   assert.ok(index("warroom-shade-fill") > index("fronts-paint-11") && index("warroom-shade-fill") < index("polity-boundaries"));
+  const shade = ["warroom-shade-veil", "warroom-shade-fill", "warroom-shade-glow", "warroom-shade-edge"];
+  assert.ok(shade.every((id, i) => index(id) > index(i ? shade[i - 1] : "fronts-paint-11") && index(id) < index("polity-boundaries")));
+  assert.match(read("../Map/WarRoomLayers.jsx"), /labelsAndDeploymentsOnly: true/);
+  assert.match(read("../Map/WarCounters.jsx"), /movementOrders\(individualRoutes \? plans : plans\.filter\(p=>!p\.mark\?\.startsWith\("army:"\)\), drafts, pointed, known\)/);
   const drawn = [...read("../Map/WarRoomLayers.jsx").matchAll(/id="([a-z-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(drawn.sort(), [...plans, "warroom-shade-fill"].sort(), "every layer the room declares is in the order, and no other");
+  assert.deepEqual(drawn.sort(), [...plans, ...shade].sort(), "every layer the room declares is in the order, and no other");
 });
 
 test("the war room writes through its own seam and asks one request a message", () => {
-  assert.match(panel, /await sendWarRoomOp\(op, \{ turnRunning: isSimulationBusy \}\);/);
+  assert.match(panel, /await sendWarRoomOp\(op, \{ turnRunning: isSimulationBusy, expectedActor: actorStamp\(game\), expectedGameId: activeGame\?\.id, expectedRecord: record \}\);/);
+  assert.match(panel, /await sendWarRoomOp\(\{ op: "talk", battlefield: answer\.battlefield,[^\n]*\}, \{ turnRunning: isSimulationBusy, expectedActor: actorStamp\(game\), expectedGameId: activeGame\?\.id, expectedRecord: record \}\);/);
   assert.doesNotMatch(panel, /mutateWorldState|writeWorldState|readWorldState\(/, "the panel never writes the world itself");
   assert.equal(panel.split("generateWarRoomReply(").length - 1, 1, "one place asks the generals");
   assert.match(panel, /if \(controller\.signal\.aborted \|\| \(answer\.campaignId && gameIdRef\.current && answer\.campaignId !== gameIdRef\.current\)\) return;/, "an answer for another game is not written into this one");
   const writes = read("../../runtime/warRoomWrites.js");
   assert.match(writes, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\("warroom", \{ op: sent \}\);/);
-  assert.match(writes, /if \(turnRunning\(\)\) throw new Error\(TURN_RUNNING_REFUSAL\);/);
+  const orders = writes.slice(writes.indexOf("export const sendWarRoomOp ="), writes.indexOf("const sendHeldToMap ="));
+  assert.match(orders, /if \(turnRunning\(\)\) throw new Error\(TURN_RUNNING_REFUSAL\);\s*if \(!expectedActor \|\| !expectedGameId\) throw new Error/);
+  assert.match(orders, /await mutateWorldState\(async \(world\) => \{\s*const game = await readGameData\(\{ force: true, strict: true \}\);\s*assertActorStamp\(expectedActor, game\);\s*if \(turnRunning\(\) \|\| inSharedGame\(\)\) throw new Error\(TURN_RUNNING_REFUSAL\);/);
+  assert.match(orders, /if \(\["talk", "delegate", "release", "armyRoster", "armyPlan", "landing"\]\.includes\(sent\.op\) \|\| sent\.invasion === true\) \{[\s\S]*?if \(!expectedRecord \|\| rows\.length !== 1 \|\| JSON\.stringify\(normalizeBattlefield\(rows\[0\]\)\) !== JSON\.stringify\(expectedRecord\)\) \{\s*throw new Error[\s\S]*?const result = applyWarRoomOp\(/);
+  assert.match(orders, /\}, \{ strictRead: true, matchWorld: true, expectedActor, expectedGameId \}\);/);
   // What the model wrote is shown as it came; the interface's own words are translated.
-  assert.match(panel, /<div\s+data-no-translate\s+style=\{\{\s+background: own \? RED_DARK : OLIVE/);
+  assert.match(read("GeneralsChat.jsx"), /<div className="egc-text" data-no-translate>\{line\.text\}<\/div>/);
+  assert.match(panel, /<GeneralsChat key=\{threadKey\}/);
+  assert.match(panel, /<WarCommand key=\{threadKey/);
+  assert.match(panel, /onDelegate=\{mode => act\(\{ op: "delegate", battlefield: name, mode \}\)\}/);
 });
 
 test("a scenario's fronts are authored in the Workshop and built when its game is first entered", () => {
@@ -228,7 +246,7 @@ test("the troop tools are on a rail at the left of the map, and the drawer keeps
   for (const prop of ["onTool={takeTool}", "onOrder={orderPicked}", "onRelease={releasePicked}", "locked={locked}", "turnRunning={turnRunning}", "notice={notice}"]) assert.ok(panel.includes(prop), `the rail is given ${prop}`);
   assert.doesNotMatch(rail, /sendWarRoomOp|mutateWorldState|writeWorldState/);
   // It is out while the map is in sight: beside the drawer, and on a phone once the drawer is folded down.
-  assert.match(panel, /const railShown = open && Boolean\(record\) && \(!isMobile \|\| foldedNow\);/);
+  assert.match(panel, /const railShown = open && !reviewing && Boolean\(record\) && \(!isMobile \|\| foldedNow\);/);
   // It comes out of the left edge, and can be tucked back against it.
   assert.match(rail, /left: 0,/);
   assert.match(rail, /transform: out \? "translateX\(0\)" : "translateX\(-100%\)",/);
@@ -242,4 +260,16 @@ test("the troop tools are on a rail at the left of the map, and the drawer keeps
   assert.match(read("../Map/warRoomStore.js"), /\n {2}rail: 0,\n/);
   // No gradient and no glass on it: the plate is the war room's own.
   assert.doesNotMatch(rail, /gradient|backdrop-filter|backdropFilter/i);
+});
+
+test("pending routes stay visible and ordinary exits consult the same guard", () => {
+  const rail = read("warRoomRail.jsx");
+  assert.match(main, /useBackToClose\(isWarRoomOpen, \(\) => \{ if \(mayLeaveWarRoom\(\)\) setIsWarRoomOpen\(false\); \}\)/);
+  assert.match(panel, /if \(!on && mayLeaveWarRoom\(\)\) showBattlefield/);
+  assert.match(panel, /if \(mayLeaveWarRoom\(\)\) onClose\?\.\(\)/);
+  assert.match(panel, /<DraftCount routes=\{routes\} \/>/);
+  assert.match(rail, /<DraftCount routes=\{routes\} \/>/);
+  assert.match(panel, /open && !reviewing && !routes.length && <RehearsalTray key=\{rehearsalKey\}/);
+  assert.match(panel, /planned.length === 0 && !underWay.length && !routes.length && !deployLine/);
+  assert.doesNotMatch(rail, /Leaving Select discards drafts/);
 });

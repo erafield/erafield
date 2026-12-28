@@ -1,3 +1,4 @@
+import DesignerCapabilities from "./DesignerCapabilities.jsx";
 import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Scenario-wide warfare rules; all edits belong to the shared scenario form. */
 import React,{useState} from "react";
@@ -90,6 +91,7 @@ export default function DesignerWarfareRules({value,gameDate,onChange,countries=
      <div className="oh-war-forms" role="group" aria-label="Warfare">{warfareModes.map(([key,label,description])=><button type="button" key={key} disabled={busy} aria-pressed={(settings.warfare??"")===key} onClick={()=>patch({warfare:key||null})}><WarfareGlyph kind={key}/><div><strong>{label}</strong><small>{description}{key===""?" · "+uiString(autoWarfare==="front"?"Fronts":"Swarms"):""}</small></div></button>)}</div>
      <small className="oh-war-muted">{uiString("Automatic warfare uses swarms before {{year}} and fronts thereafter. Players can still deploy either way in the war room.",{year:FRONTS_FROM_YEAR})}</small>
     </RuleCard>
+    <DesignerCapabilities {...{settings,gameDate,patch,countries,flags,busy}}/>
     <RuleCard title="Force scale and military power">
      <div className="oh-war-metrics">{metric("menPerCounter","Men per counter","Personnel represented by a counter.",MEN_PER_FORMATION_BY_ERA[era],1,MEN_PER_COUNTER_MOST,1,"",false)}{metric("manpowerShare","Manpower (%)","Share of population available to fight.",12,1,100,.1,"%")}{metric("technologyWeight","Importance of technology","Weight of training, arms and funding relative to manpower.",TECHNOLOGY_WEIGHT_MODERN,0,TECHNOLOGY_WEIGHT_MOST,.1,"")}</div>
      <p>At a technology weight of 0, only manpower counts. At 1, manpower and equipment count alike. Individual military profiles may override formation size and manpower.</p>

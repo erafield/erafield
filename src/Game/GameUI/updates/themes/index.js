@@ -40,7 +40,14 @@ const COUNCIL_CHROME = Object.freeze({
   skip: { color: "#d1dfd9" },
 });
 
+const DISPATCH_CHROME = Object.freeze({
+      button: { background: "#f6ca74", color: "#152128", borderRadius: "3px", fontWeight: 800 },
+      arrow: { background: "#16272d", color: "#ffe2a9", border: "1px solid #63797b", borderRadius: "3px" },
+      dot: { on: "#f6ca74", off: "#607579", radius: "1px" }, skip: { color: "#e5ded2" },
+});
+
 export const THEMES = Object.freeze({
+  warDispatch: { Page: lazy(() => import("./WarDispatch.jsx")), chrome: DISPATCH_CHROME },
   council: { Page: lazy(() => import("./Council.jsx")), chrome: COUNCIL_CHROME },
   mapEditorV2: { Page: lazy(() => import("./MapEditorV2.jsx")), chrome: MAP_EDITOR_V2_CHROME },
   campaignRecords: { Page: lazy(() => import("./CampaignRecords.jsx")), chrome: CAMPAIGN_RECORDS_CHROME },

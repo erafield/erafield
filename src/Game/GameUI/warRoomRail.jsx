@@ -1,12 +1,11 @@
 /*! Open Historia — the war room's tool rail © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// The troop tools: a thin plate that comes out of the left edge of the screen
+// The desktop dock and the mobile rail share these keys and instructions.
+// The mobile rail is a thin plate that comes out of the left edge of the screen
 // while the war room is open, with a key a tool. What is done ON the map is
 // beside the map, and not in the drawer across the screen from it: the drawer
 // keeps what is read (the generals, the plans, the talk). At its foot, two that
 // are not for troops: Fortify, a line drawn to be built (warRoomFortify.jsx),
 // and Fleets, the plate that commands the player's fleets (warRoomFleets.jsx).
-// Beside Deploy, Aircraft: the plate that sends an air unit to strike
-// (warRoomAircraft.jsx).
 //
 // Beside the rail, a small plate says what the tool in hand wants done, how
 // many troops are picked out, and why nothing can be ordered when it cannot.
@@ -15,10 +14,13 @@
 // which sends every change through runtime/warRoomWrites.js.
 
 import React, { useEffect, useRef, useState } from "react";
-import { setWarRoom } from "../Map/warRoomStore.js";
+import { getWarRoom, setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
+import { selectionAfter } from "../Map/warRoomInput.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
-import { BONE, BONE_FAINT, BONE_SOFT, BRASS, RED, RED_BRIGHT, STEEL, STENCIL, linkStyle, plateStyle, rivetStyle, stencilStyle } from "./warRoomTheme.js";
+import { DockKey, SupplyKey, WarDock } from "./warDock.jsx";
+import { formationCount } from "./warRoomOrders.js";
+import { AMBER, keyStyle, BONE, BONE_FAINT, BONE_SOFT, BRASS, RED, RED_BRIGHT, STEEL, STENCIL, linkStyle, plateStyle, rivetStyle, stencilStyle } from "./warRoomTheme.js";
 
 // The most formations one dispatch of a transporter carries (runtime/fronts/transports.js TRANSPORT_LOAD_MOST).
 const LOAD_MOST = 40;
@@ -105,7 +107,7 @@ const keyLook = (on, disabled) => ({
 });
 
 // `on` is given for a tool, which is in hand or not; an order is a key that is only pressed.
-const RailKey = ({ label, title, on, disabled = false, onClick, children }) => (
+const ClassicKey = ({ label, title, on, disabled = false, onClick, children }) => (
   <button type="button" className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} aria-label={title} data-oh-war-room-key="" style={keyLook(on === true, disabled)}>
     {children}
     <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "clip", whiteSpace: "nowrap" }}>{label}</span>
@@ -113,6 +115,70 @@ const RailKey = ({ label, title, on, disabled = false, onClick, children }) => (
 );
 
 const Rule = () => <div aria-hidden="true" style={{ background: STEEL.seam, boxShadow: `0 1px 0 ${STEEL.lip}`, flex: "0 0 auto", height: "1px", margin: "0.12rem 0.2rem" }} />;
+
+// The drawer and map report exactly the same pending groups and total.
+const Formations = ({ count }) => count === 1 ? <>1 formation</> : <>{count} formations</>;
+
+export const DraftCount = ({ routes }) => (
+  <strong data-oh-draft-count={routes.length} style={{ color: AMBER }}>
+    {routes.length === 1 ? <>1 draft route</> : <>{routes.length} draft routes</>} · <Formations count={formationCount(routes)} />
+  </strong>
+);
+
+export const DraftActions = ({ issuingRoutes, canIssue, onIssueRoutes, onDiscardRoutes, onUndoRoute }) => (
+  <div data-oh-draft-actions="" style={{ display: "flex", gap: "0.65rem", alignItems: "center", flexWrap: "wrap", marginTop: "0.35rem" }}>
+    <button type="button" disabled={!canIssue} style={keyStyle(true, !canIssue)} onClick={onIssueRoutes}>Issue routes</button>
+    {onUndoRoute && <button type="button" disabled={issuingRoutes} style={linkStyle} onClick={onUndoRoute}>Undo</button>}
+    <button type="button" disabled={issuingRoutes} style={linkStyle} onClick={onDiscardRoutes}>Discard routes</button>
+  </div>
+);
+
+export const OrderReceipt = ({ receipt }) => (
+  <div role="status" data-oh-order-receipt={receipt.kind} style={{ color: "#b9e8af", fontWeight: 700 }}>
+    {receipt.kind === "route" && (receipt.routes > 1 ? <>{receipt.routes} routes issued</> : <>Route issued</>)}
+    {receipt.kind === "advance" && <>Advance ordered</>}
+    {receipt.kind === "hold" && <>Hold ordered</>}
+    {receipt.kind === "dig in" && <>Dig in ordered</>}
+    {receipt.kind === "fall back" && <>Fall back ordered</>}
+    {receipt.kind === "withdraw" && <>Withdrawal ordered</>}
+    {" · "}<Formations count={receipt.count} />
+  </div>
+);
+
+// A crowded counter is one click to select. Its roster also allows a
+// single formation to be isolated or any subset to be checked off on touch.
+const StackPicker = ({ selected }) => {
+  const stack = useWarRoom((state) => state.stack);
+  if (!stack.length) return null;
+  const choose = (ids, add) => {
+    const room = getWarRoom();
+    if (room.stack !== stack || room.selected !== selected || room.reviewDay != null
+      || room.commandsLocked || room.issuingRoutes) return;
+    setWarRoom({ selected: selectionAfter(selected, ids, add), stack });
+  };
+  return (
+    <details data-oh-stack-picker="" style={{ margin: "0.25rem 0" }}>
+      <summary style={{ color: AMBER, cursor: "pointer", fontWeight: 700 }}>Choose formations · {stack.length}</summary>
+      <div style={{ maxHeight: "min(9rem, 24vh)", overflowY: "auto", paddingRight: "0.25rem", marginTop: "0.15rem" }}>
+        {stack.map(({ index, label, strength, kind }) => {
+          const picked = selected.includes(index);
+          const title = label || "#" + (index + 1);
+          return (
+            <div key={index} style={{ display: "flex", alignItems: "center", gap: "0.3rem", background: picked ? STEEL.sunk : undefined }}>
+              <input type="checkbox" checked={picked} aria-label={title} onChange={() => choose([index], true)} style={{ accentColor: BRASS, width: "1rem", height: "1rem" }} />
+              <button type="button" onClick={(event) => choose([index], event.shiftKey)} style={{ ...linkStyle, display: "flex", flex: 1, minWidth: 0, textAlign: "left", alignItems: "center", gap: "0.35rem", padding: "0.3rem 0.1rem", textTransform: "none", color: picked ? BONE : BONE_SOFT }}>
+                <span data-no-translate style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
+                {kind === "armor" ? <>Armor</> : kind === "artillery" ? <>Artillery</> : <>Infantry</>}
+                <span style={{ color: AMBER, minWidth: "2.5rem", textAlign: "right" }}>{Math.round(strength)}%</span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <button type="button" onClick={() => choose(stack.map(({ index }) => index), false)} style={linkStyle}>Select this stack</button>
+    </details>
+  );
+};
 
 //   shown        the rail is out: the war room is open and the map is in sight
 //   top          where its top is, as a CSS length (under the frame's bar)
@@ -138,21 +204,25 @@ const Rule = () => <div aria-hidden="true" style={{ background: STEEL.seam, boxS
 //   station      what a click orders for the fleet picked out, while the fleet tool is in hand
 //   deployForm   what the Deploy tool deploys, "front" or "swarm" (runtime/fronts/swarms.js); onDeployForm, chosen
 //   aircraft     the scenario's wars have air units (the Wars feature): without them there is no Aircraft key
-//   wings        how many air units the player has; aircraftOut, the aircraft's plate is out (warRoomAircraft.jsx);
+//   aircraftOut  air operations is open (warRoomAircraft.jsx)
 //                onAircraft, the plate is put out, or away
 //   supply       the map shades how well supplied the ground is (Map/warRoomCells.js); onSupply, shown or not;
-//                supplyAreas, how much of it is stretched and cut off, in km²
+//                supplyAreas, area at each reported level, in km²
 //   foot         how much of the screen's foot the drawer covers, in px (a phone's folded drawer): the rail ends above it
 //   peace        it is a border built up in peace, or a country's forces at home (runtime/fronts/home.js): Withdraw
 //                is Stand down
 //   home         it is a country's forces at home: there is no front to go forward or back from, nor an enemy to
 //                deceive, and the troops go where a route is drawn (into another country's land, the war beginning)
-const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning, notice, carriers = [], carrying = "", own = 0, away = false, onTool, onOrder, onRelease, onClear, onCarrier, onWithdraw, onReturn, canFortify = false, drafted = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", deployForm = "front", onDeployForm = () => {}, aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, peace = false, home = false, supply = false, onSupply = () => {}, supplyAreas = null, foot = 0 }) => {
+const WarRoomRail = (props) => {
+  const { atlas = false, shown, top, isMobile, tool, selected, control, released, locked, turnRunning, notice, routePlanning, reviewing, routeWarning, receipt, draftActions, carriers = [], carrying = "", own = 0, away = false, onTool, onOrder, onRelease, onClear, onCarrier, onWithdraw, onReturn, canFortify = false, drafted = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", deployForm = "front", onDeployForm = () => {}, aircraft: planes = true, aircraftOut = false, onAircraft = () => {}, peace = false, home = false, supply = false, onSupply = () => {}, supplyAreas = null, foot = 0 } = props;
+  const { routes, issuingRoutes, canIssue } = draftActions;
   const none = selected.length === 0;
+  const selecting = tool === "select" || tool === "pan";
   const drawing = tool !== "pan";
   // The choice of carrier, open beside the rail.
   const [choosing, setChoosing] = useState(false);
   const choice = choosing && shown && !none && !locked;
+  if (choosing && !choice && atlas) setChoosing(false);
   // Tucked away against the edge, should the player want the map under it.
   // It comes out again each time the room is opened.
   const [tucked, setTucked] = useState(false);
@@ -161,7 +231,7 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
     setWasShown(shown);
     if (!shown) setTucked(false);
   }
-  const out = shown && !tucked;
+  const out = shown && !tucked && !reviewing && !atlas;
 
   // How far the rail covers the map from the left, so that a battlefield is
   // fitted into what is left of it (Map/WarRoomTools.jsx).
@@ -182,8 +252,178 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
     };
   }, [out]);
 
-  const plate = plateStyle();
-  const says = shown && (turnRunning || drawing || !none || Boolean(notice) || supply);
+  if (atlas && (!shown || reviewing)) return null;
+  const plate = atlas ? null : plateStyle();
+  // One set of order buttons keeps each desktop action under the same guards
+  // as its mobile counterpart. Aircraft has its own segment on desktop.
+  const aircraft = planes && !atlas;
+  const RailKey = atlas ? DockKey : ClassicKey;
+  const select = <RailKey label="Select" title="Select troops: drag a box round them on the map" on={tool === "select"} disabled={locked && !canIssue} onClick={() => onTool("select")}><SelectIcon /></RailKey>;
+  const route = <RailKey label="Route" title="Draw route: draw the way the troops picked out are to go" on={tool === "route"} disabled={locked || none} onClick={() => onTool("route")}><RouteIcon /></RailKey>;
+  const hold = <RailKey label="Hold" title="Hold: these troops keep their ground and attack nothing" disabled={locked || none} onClick={() => onOrder("hold")}><HoldIcon /></RailKey>;
+  const fortify = <RailKey label="Fortify" title="Fortify: draw a line to be built, then choose how strong it is to be" on={tool === "fortify" || drafted} disabled={locked || !canFortify} onClick={() => onTool("fortify")}><FortifyIcon /></RailKey>;
+  const withdraw = away
+    ? <RailKey label="Send back" title="Send your troops back onto this battlefield" disabled={locked} onClick={onReturn}><ReturnIcon /></RailKey>
+    : peace
+      ? <RailKey label="Stand down" title="Stand down: these troops go home. With none picked out, all of yours do" disabled={locked || (none && own === 0)} onClick={onWithdraw}><WithdrawIcon /></RailKey>
+      : <RailKey label="Withdraw" title="Withdraw: these troops leave the battlefield and go home. With none picked out, all of yours do" disabled={locked || (none && own === 0)} onClick={onWithdraw}><WithdrawIcon /></RailKey>;
+  const advance = !home && <RailKey label="Advance" title="Send these troops forward from where they stand, with no route drawn for them" disabled={locked || none} onClick={() => onOrder("advance")}><AdvanceIcon /></RailKey>;
+  const dig = <RailKey label="Dig in" title="Dig in: these troops entrench where they stand" disabled={locked || none} onClick={() => onOrder("dig in")}><DigInIcon /></RailKey>;
+  const retreat = !home && <RailKey label="Fall back" title="Fall back: these troops give ground toward their own rear" disabled={locked || none} onClick={() => onOrder("fall back")}><FallBackIcon /></RailKey>;
+  const release = <RailKey label="Release" title="Release the picked formations from their current assignments" disabled={locked || none} onClick={onRelease}><ReleaseIcon /></RailKey>;
+  const transport = <>{carriers.length > 0 && <RailKey label="Transport" title="Transport: carry these troops by ship, rail or air to a place your side has no border with" on={tool === "transport" || choice} disabled={locked || none} onClick={() => (tool === "transport" ? onTool("pan") : setChoosing((value) => !value))}><ShipIcon /></RailKey>}</>;
+  const diversion = !home && <RailKey label="Diversion" title="Draw a diversion: a movement you want the other side to believe" on={tool === "diversion"} disabled={locked} onClick={() => onTool("diversion")}><DiversionIcon /></RailKey>;
+  const frontline = props.onFrontline && <RailKey label={tool==="armyPlan" ? props.planLabel : "Frontline"}
+    title={tool==="armyPlan" ? "Stop drawing" : "Assign an army to a border"} on={tool==="armyPlan"} disabled={locked}
+    onClick={props.onFrontline}><DeployIcon /></RailKey>;
+  const deploy = (
+    <>
+      {!none && frontline}
+      {!home && !peace && <RailKey label="Call up" title="Request new reinforcements on this line or at a gathering point" on={tool === "deploy"} disabled={locked} onClick={() => onTool("deploy")}><DeployIcon /></RailKey>}
+      {aircraft && <RailKey label="Aircraft" title="Air operations" on={aircraftOut} disabled={drafted} onClick={onAircraft}><AircraftIcon /></RailKey>}
+    </>
+  );
+
+  const carrierMenu = choice && (
+    <div
+      role="menu"
+      aria-label="Carry them"
+      data-oh-war-room-carriers=""
+      style={atlas ? undefined : {
+        ...plate,
+        border: `2px solid ${STEEL.seam}`,
+        borderRadius: "4px",
+        boxShadow: `inset 0 1px 0 ${STEEL.lip}, 0 3px 12px rgba(0,0,0,0.5)`,
+        boxSizing: "border-box",
+        color: BONE,
+        display: "flex",
+        flexDirection: "column",
+        gap: "0.3rem",
+        left: `calc(${RAIL_WIDTH} + ${SAFE_LEFT} + 1.5rem)`,
+        maxWidth: "min(19rem, calc(100vw - 7.5rem))",
+        padding: "0.5rem 0.55rem",
+        position: "fixed",
+        top: `calc(${top} + 9rem)`,
+        zIndex: isMobile ? 10031 : 9998,
+      }}
+    >
+      <div style={{ ...stencilStyle, fontSize: "0.66rem" }}>Carry the {selected.length} picked out</div>
+      {carriers.length === 0 && <div style={{ color: BONE_SOFT, fontSize: "0.74rem" }}>Nothing carries troops yet.</div>}
+      {selected.length > LOAD_MOST && <div style={{ color: BONE_SOFT, fontSize: "0.7rem", lineHeight: 1.35 }}>One dispatch carries {LOAD_MOST} formations at most: the rest stay where they are.</div>}
+      {carriers.map((carrier) => {
+        const Picture = CARRIER_ICONS[carrier.medium] ?? ShipIcon;
+        // (A country with no navy, or no air force, has that carrier shown and cannot choose it: runtime/fronts/transports.js transportBar.)
+        const barred = Boolean(carrier.bar);
+        const fewer = carrier.medium === "air" && carrier.most > 0 && selected.length > carrier.most;
+        return (
+          <button
+            key={carrier.medium}
+            type="button"
+            role="menuitem"
+            className="oh-tap"
+            data-oh-war-room-carrier={carrier.medium}
+            disabled={barred}
+            aria-disabled={barred}
+            onClick={() => {
+              if (barred) return;
+              setChoosing(false);
+              onCarrier(carrier.medium);
+            }}
+            style={{ ...keyLook(false, barred), alignItems: "center", flexDirection: "row", fontSize: "0.76rem", gap: "0.55rem", height: "auto", justifyContent: "flex-start", padding: "0.4rem 0.55rem", textAlign: "left", width: "100%" }}
+          >
+            <Picture />
+            <span style={{ display: "flex", flexDirection: "column", gap: "0.14rem", minWidth: 0 }}>
+              <span><CarrierWord medium={carrier.medium} /></span>
+              <span style={{ color: BONE_SOFT, fontFamily: "sans-serif", fontSize: "0.68rem", fontWeight: 400, letterSpacing: 0, textTransform: "none" }}>
+                {carrier.bar === "no-navy" && <>You have no navy.</>}
+                {carrier.bar === "no-air-force" && <>You have no air force.</>}
+                {!barred && carrier.medium === "air" && <><span data-no-translate>{carrier.kind}</span> · {carrier.most} formations at most · {carrier.speed} km a day</>}
+                {!barred && carrier.medium !== "air" && <><span data-no-translate>{carrier.kind}</span> · {carrier.capacity} formations each · {carrier.speed} km a day</>}
+              </span>
+              {!barred && fewer && (
+                <span style={{ color: BONE_SOFT, fontFamily: "sans-serif", fontSize: "0.68rem", fontWeight: 400, letterSpacing: 0, textTransform: "none" }}>{carrier.most} of the {selected.length} go: the rest stay where they are.</span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+      <button type="button" onClick={() => setChoosing(false)} style={{ ...linkStyle, alignSelf: "flex-start" }}>Cancel</button>
+    </div>
+  );
+  const progress = (
+    <>
+      {turnRunning && <>A turn is being resolved. Orders are taken once it has landed.</>}
+      {issuingRoutes && <>Issuing routes...</>}
+      {!issuingRoutes && !turnRunning && selecting && !atlas && (
+        <>
+          {tool === "select" && none && <>Drag a box to select troops. Hold Shift to add a group.</>}
+          {!none && routePlanning && !isMobile && <div>Right-click to set a destination or right-drag to draw a route.</div>}
+          {!none && (!routePlanning || isMobile) && <div>Use Route to draw a march or choose an order.</div>}
+        </>
+      )}
+    </>
+  );
+  const instructions = (
+    <>
+      {!turnRunning && tool === "route" && <>Draw the way for the {selected.length} picked out. Release to issue immediately.</>}
+      {!turnRunning && tool === "armyPlan" && !atlas && props.planHint}
+      {!turnRunning && tool === "invasion" && <>Pick an embarkation port, then a landing site.</>}
+      {!turnRunning && tool === "muster" && <>Click your own land to choose a training location.</>}
+      {!turnRunning && tool === "diversion" && <>Draw the movement you want the other side to believe.</>}
+      {!turnRunning && tool === "deploy" && (
+        <>
+          {/* Deployed along a front, or as a swarm: a group under a general of its own (runtime/fronts/swarms.js). */}
+          <div role="radiogroup" aria-label="Deploy as" style={{ display: "flex", gap: "0.3rem", marginBottom: "0.35rem" }}>
+            {[["front", "Front"], ["swarm", "Swarm"]].map(([form, word]) => (
+              <button
+                key={form}
+                type="button"
+                role="radio"
+                className="oh-tap"
+                aria-checked={(deployForm === "swarm") === (form === "swarm")}
+                data-oh-war-room-deploy-form={form}
+                onClick={() => onDeployForm(form)}
+                style={{ ...keyLook((deployForm === "swarm") === (form === "swarm"), false), flexDirection: "row", fontSize: "0.72rem", height: "auto", padding: "0.28rem 0.7rem", width: "auto" }}
+              >{form === "swarm" ? <>Swarm</> : <>Front</>}</button>
+            ))}
+          </div>
+          {/* How many it calls up is the country's (runtime/fronts/engine.js callUpSize): "remove the thing to select how
+              many troops and just make it a realistic amount" (the owner, 2026-11-02). */}
+          <div style={{ color: BONE_FAINT, marginBottom: "0.35rem" }}>Request new troops next turn. Manpower, supply and war weariness limit call-ups.</div>
+          {deployForm === "swarm"
+            ? <>Click a gathering point for new troops and later reinforcements under one general.</>
+            : <>Draw an arrival line on friendly ground. Later reinforcements join it too.</>}
+        </>
+      )}
+      {!turnRunning && tool === "replan" && <>Draw the operation’s way anew.</>}
+      {!turnRunning && tool === "transport" && carrying !== "air" && <>Click the place the {selected.length} picked out are to be carried to. Drag to move the map. They board when time next passes.</>}
+      {!turnRunning && tool === "transport" && carrying === "air" && <>Click the place the {selected.length} picked out are to be flown to: anywhere, enemy land too. Over enemy ground they can be intercepted. Drag to move the map. They board when time next passes.</>}
+      {!turnRunning && tool === "fortify" && <>Draw the fortified line on the map. You choose how strong it is to be once it is drawn.</>}
+      {!turnRunning && tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol. Drag to move the map.</>}
+      {!turnRunning && tool === "fleet" && station !== "patrol" && <>Click the place at sea the fleet is to sail to. Drag to move the map.</>}
+      {!atlas && !turnRunning && !drawing && supply && (
+        <SupplyKey areas={supplyAreas} onClose={onSupply} />
+      )}
+      {drawing && (!atlas || tool!=="armyPlan") && !turnRunning && !issuingRoutes && <> <button type="button" onClick={() => onTool("pan")} style={linkStyle}>Cancel</button></>}
+      {notice && tool!=="armyPlan" && <div role="alert" data-no-translate style={{ color: "#ffb4a8", marginTop: turnRunning || drawing || !none ? "0.25rem" : 0 }}>{notice}</div>}
+    </>
+  );
+
+  if (atlas) return (
+    <WarDock
+      {...props}
+      buttons={{ select, route, hold, fortify, withdraw, advance, dig, retreat, release, transport, diversion, deploy, frontline }}
+      carrierMenu={carrierMenu}
+      setChoosing={setChoosing}
+      progress={progress}
+      instructions={instructions}
+      receiptLine={!turnRunning && receipt && <OrderReceipt receipt={receipt} />}
+      controlLine={!turnRunning && (!none || released) && <WarRoomControlSummary control={control} released={released} />}
+      picker={!turnRunning && !none && selecting && !issuingRoutes && <StackPicker selected={selected} />}
+    />
+  );
+
+  const says = shown && !reviewing && (turnRunning || drawing || !none || Boolean(notice) || released || supply || routes.length > 0 || receipt);
   return (
     <>
       <div
@@ -193,7 +433,7 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
         role="toolbar"
         aria-label="Troop tools"
         aria-orientation="vertical"
-        aria-hidden={!shown}
+        aria-hidden={!shown || reviewing}
         style={{
           ...plate,
           position: "fixed",
@@ -220,7 +460,7 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
           scrollbarWidth: "none",
           transform: out ? "translateX(0)" : "translateX(-100%)",
           transition: `transform ${ADVISOR_SLIDE}, box-shadow ${ADVISOR_SLIDE}`,
-          visibility: shown ? "visible" : "hidden",
+          visibility: shown && !reviewing ? "visible" : "hidden",
           zIndex: isMobile ? 10030 : 9997,
         }}
       >
@@ -234,34 +474,22 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
             display: "flex", flex: "0 0 auto", fontFamily: STENCIL, fontSize: "0.86rem", fontWeight: 700, height: "1.45rem", justifyContent: "center", width: KEY_SIZE,
           }}
         >{selected.length}</div>
-        <RailKey label="Select" title="Select troops: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
-        <RailKey label="Route" title="Draw route: draw the way the troops picked out are to go" on={tool === "route"} disabled={locked || none} onClick={() => onTool("route")}><RouteIcon /></RailKey>
+        {select}
+        {route}
         <Rule />
-        {/* An advance with no route: each goes straight out from where it stands, as a line told to advance does. */}
-        {!home && <RailKey label="Advance" title="Send these troops forward from where they stand, with no route drawn for them" disabled={locked || none} onClick={() => onOrder("advance")}><AdvanceIcon /></RailKey>}
-        <RailKey label="Dig in" title="Dig in: these troops entrench where they stand" disabled={locked || none} onClick={() => onOrder("dig in")}><DigInIcon /></RailKey>
-        <RailKey label="Hold" title="Hold: these troops keep their ground and attack nothing" disabled={locked || none} onClick={() => onOrder("hold")}><HoldIcon /></RailKey>
-        {!home && <RailKey label="Fall back" title="Fall back: these troops give ground toward their own rear" disabled={locked || none} onClick={() => onOrder("fall back")}><FallBackIcon /></RailKey>}
-        <RailKey label="Release" title="Give these troops back to their stretch of the line" disabled={locked || none} onClick={onRelease}><ReleaseIcon /></RailKey>
-        {/* Off the battlefield altogether: the ground stays as it is. With none picked out, every troop of the player's goes. */}
-        {away
-          ? <RailKey label="Send back" title="Send your troops back onto this battlefield" disabled={locked} onClick={onReturn}><ReturnIcon /></RailKey>
-          : peace
-            ? <RailKey label="Stand down" title="Stand down: these troops go home. With none picked out, all of yours do" disabled={locked || (none && own === 0)} onClick={onWithdraw}><WithdrawIcon /></RailKey>
-            : <RailKey label="Withdraw" title="Withdraw: these troops leave the battlefield and go home. With none picked out, all of yours do" disabled={locked || (none && own === 0)} onClick={onWithdraw}><WithdrawIcon /></RailKey>}
+        {advance}
+        {dig}
+        {hold}
+        {retreat}
+        {release}
+        {withdraw}
         <Rule />
-        {/* Carried to where their side holds no land: by ship, rail or air, then a click on the map for where. (None
-            when the game has every transport switched off.) */}
-        {carriers.length > 0 && <RailKey label="Transport" title="Transport: carry these troops by ship, rail or air to a place your side has no border with" on={tool === "transport" || choice} disabled={locked || none} onClick={() => (tool === "transport" ? onTool("pan") : setChoosing((value) => !value))}><ShipIcon /></RailKey>}
-        {!home && <RailKey label="Diversion" title="Draw a diversion: a movement you want the other side to believe" on={tool === "diversion"} disabled={locked} onClick={() => onTool("diversion")}><DiversionIcon /></RailKey>}
-        <RailKey label="Deploy" title="Deploy: choose where your new troops on this battlefield come in, along a front or as a swarm" on={tool === "deploy"} disabled={locked} onClick={() => onTool("deploy")}><DeployIcon /></RailKey>
-        {/* Deploy Aircraft: an air unit sent to strike troops, a structure or a city when time next passes. */}
-        {aircraft && <RailKey label="Aircraft" title="Deploy Aircraft: send an air unit to strike troops, a structure or a city" on={aircraftOut || tool === "aircraft"} disabled={wings === 0} onClick={onAircraft}><AircraftIcon /></RailKey>}
+        {transport}
+        {diversion}
+        {deploy}
         <Rule />
-        {/* What is built and what sails: a fortified line drawn on the map (its level is chosen once it is drawn), and the fleets. */}
-        <RailKey label="Fortify" title="Fortify: draw a line to be built, then choose how strong it is to be" on={tool === "fortify" || drafted} disabled={locked || !canFortify} onClick={() => onTool("fortify")}><FortifyIcon /></RailKey>
-        {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} disabled={fleets === 0} onClick={onFleets}><FleetIcon /></RailKey>}
-        {/* How well supplied the ground is, shaded on the map. */}
+        {fortify}
+        {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} onClick={onFleets}><FleetIcon /></RailKey>}
         <RailKey label="Supply" title="Supply: shade how well supplied the ground is" on={supply} onClick={onSupply}><SupplyIcon /></RailKey>
         <span aria-hidden="true" style={rivetStyle({ left: `calc(0.16rem + ${SAFE_LEFT})`, top: "0.16rem" }, "0.34rem")} />
         <span aria-hidden="true" style={rivetStyle({ right: "0.16rem", top: "0.16rem" }, "0.34rem")} />
@@ -286,7 +514,7 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
           borderRadius: "0 4px 4px 0",
           color: BRASS,
           cursor: "pointer",
-          display: shown ? "flex" : "none",
+          display: shown && !reviewing ? "flex" : "none",
           height: "2.5rem",
           justifyContent: "center",
           left: out ? `calc(${RAIL_WIDTH} + ${SAFE_LEFT})` : 0,
@@ -303,73 +531,7 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
         </svg>
       </button>
 
-      {/* What is to carry them: a key a carrier there is this year. */}
-      {choice && (
-        <div
-          role="menu"
-          aria-label="Carry them"
-          data-oh-war-room-carriers=""
-          style={{
-            ...plate,
-            border: `2px solid ${STEEL.seam}`,
-            borderRadius: "4px",
-            boxShadow: `inset 0 1px 0 ${STEEL.lip}, 0 3px 12px rgba(0,0,0,0.5)`,
-            boxSizing: "border-box",
-            color: BONE,
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.3rem",
-            left: `calc(${RAIL_WIDTH} + ${SAFE_LEFT} + 1.5rem)`,
-            maxWidth: "min(19rem, calc(100vw - 7.5rem))",
-            padding: "0.5rem 0.55rem",
-            position: "fixed",
-            top: `calc(${top} + 9rem)`,
-            zIndex: isMobile ? 10031 : 9998,
-          }}
-        >
-          <div style={{ ...stencilStyle, fontSize: "0.66rem" }}>Carry the {selected.length} picked out</div>
-          {carriers.length === 0 && <div style={{ color: BONE_SOFT, fontSize: "0.74rem" }}>Nothing carries troops yet.</div>}
-          {selected.length > LOAD_MOST && <div style={{ color: BONE_SOFT, fontSize: "0.7rem", lineHeight: 1.35 }}>One dispatch carries {LOAD_MOST} formations at most: the rest stay where they are.</div>}
-          {carriers.map((carrier) => {
-            const Picture = CARRIER_ICONS[carrier.medium] ?? ShipIcon;
-            // (A country with no navy, or no air force, has that carrier shown and cannot choose it: runtime/fronts/transports.js transportBar.)
-            const barred = Boolean(carrier.bar);
-            const fewer = carrier.medium === "air" && carrier.most > 0 && selected.length > carrier.most;
-            return (
-              <button
-                key={carrier.medium}
-                type="button"
-                role="menuitem"
-                className="oh-tap"
-                data-oh-war-room-carrier={carrier.medium}
-                disabled={barred}
-                aria-disabled={barred}
-                onClick={() => {
-                  if (barred) return;
-                  setChoosing(false);
-                  onCarrier(carrier.medium);
-                }}
-                style={{ ...keyLook(false, barred), alignItems: "center", flexDirection: "row", fontSize: "0.76rem", gap: "0.55rem", height: "auto", justifyContent: "flex-start", padding: "0.4rem 0.55rem", textAlign: "left", width: "100%" }}
-              >
-                <Picture />
-                <span style={{ display: "flex", flexDirection: "column", gap: "0.14rem", minWidth: 0 }}>
-                  <span><CarrierWord medium={carrier.medium} /></span>
-                  <span style={{ color: BONE_SOFT, fontFamily: "sans-serif", fontSize: "0.68rem", fontWeight: 400, letterSpacing: 0, textTransform: "none" }}>
-                    {carrier.bar === "no-navy" && <>You have no navy.</>}
-                    {carrier.bar === "no-air-force" && <>You have no air force.</>}
-                    {!barred && carrier.medium === "air" && <><span data-no-translate>{carrier.kind}</span> · {carrier.most} formations at most · {carrier.speed} km a day</>}
-                    {!barred && carrier.medium !== "air" && <><span data-no-translate>{carrier.kind}</span> · {carrier.capacity} formations each · {carrier.speed} km a day</>}
-                  </span>
-                  {!barred && fewer && (
-                    <span style={{ color: BONE_SOFT, fontFamily: "sans-serif", fontSize: "0.68rem", fontWeight: 400, letterSpacing: 0, textTransform: "none" }}>{carrier.most} of the {selected.length} go: the rest stay where they are.</span>
-                  )}
-                </span>
-              </button>
-            );
-          })}
-          <button type="button" onClick={() => setChoosing(false)} style={{ ...linkStyle, alignSelf: "flex-start" }}>Cancel</button>
-        </div>
-      )}
+      {carrierMenu}
 
       {/* What the tool in hand wants done, beside the rail. */}
       {says && (
@@ -388,6 +550,8 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
             left: out ? `calc(${RAIL_WIDTH} + ${SAFE_LEFT} + 1.5rem)` : `calc(${SAFE_LEFT} + 1.5rem)`,
             lineHeight: 1.4,
             maxWidth: "min(21rem, calc(100vw - 7.5rem))",
+            maxHeight: isMobile ? "50vh" : "65vh",
+            overflowY: "auto",
             padding: "0.4rem 0.6rem",
             position: "fixed",
             top: isMobile ? `calc(${top} + 3.4rem)` : top,
@@ -395,62 +559,42 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
             zIndex: isMobile ? 10030 : 9997,
           }}
         >
-          {turnRunning && <>A turn is being resolved. Orders are taken once it has landed.</>}
-          {!turnRunning && tool === "select" && <>Drag a box round your troops on the map. Hold Shift to add to those picked.{selected.length > 0 && <> {selected.length} picked out.</>}</>}
-          {!turnRunning && tool === "route" && <>Draw the way for the {selected.length} picked out. They follow it as the ground and the enemy allow.</>}
-          {!turnRunning && tool === "diversion" && <>Draw the movement you want the other side to believe.</>}
-          {!turnRunning && tool === "deploy" && (
-            <>
-              {/* Deployed along a front, or as a swarm: a group under a general of its own (runtime/fronts/swarms.js). */}
-              <div role="radiogroup" aria-label="Deploy as" style={{ display: "flex", gap: "0.3rem", marginBottom: "0.35rem" }}>
-                {[["front", "Front"], ["swarm", "Swarm"]].map(([form, word]) => (
-                  <button
-                    key={form}
-                    type="button"
-                    role="radio"
-                    className="oh-tap"
-                    aria-checked={(deployForm === "swarm") === (form === "swarm")}
-                    data-oh-war-room-deploy-form={form}
-                    onClick={() => onDeployForm(form)}
-                    style={{ ...keyLook((deployForm === "swarm") === (form === "swarm"), false), flexDirection: "row", fontSize: "0.72rem", height: "auto", padding: "0.28rem 0.7rem", width: "auto" }}
-                  >{form === "swarm" ? <>Swarm</> : <>Front</>}</button>
-                ))}
-              </div>
-              {/* How many it calls up is the country's (runtime/fronts/engine.js callUpSize): "remove the thing to select how
-                  many troops and just make it a realistic amount" (the owner, 2026-11-02). */}
-              <div style={{ color: BONE_FAINT, marginBottom: "0.35rem" }}>As many come as your men, supplies, war weariness and mustering allow, called up inside your country.</div>
-              {deployForm === "swarm"
-                ? <>Click the place your new troops here are to gather at. Those called up come in there as a swarm when time next passes, under one general of their own, and so do later levies, drafts and reinforcements. Each moves and fights as troops on a front do. Drag to move the map.</>
-                : <>Draw the line your new troops here are to come in on. Those called up come in on it when time next passes, and so do later levies, drafts and reinforcements. They stand on ground your side holds along it.</>}
-            </>
-          )}
-          {!turnRunning && tool === "replan" && <>Draw the operation’s way anew.</>}
-          {!turnRunning && tool === "transport" && carrying !== "air" && <>Click the place the {selected.length} picked out are to be carried to. Drag to move the map. They board when time next passes.</>}
-          {!turnRunning && tool === "transport" && carrying === "air" && <>Click the place the {selected.length} picked out are to be flown to: anywhere, enemy land too. Over enemy ground they can be intercepted. Drag to move the map. They board when time next passes.</>}
-          {!turnRunning && tool === "fortify" && <>Draw the fortified line on the map. You choose how strong it is to be once it is drawn.</>}
-          {!turnRunning && tool === "aircraft" && <>Click what the air unit is to strike. Its bombs fall inside the ring, on your own troops there too. Drag to move the map.</>}
-          {!turnRunning && tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol. Drag to move the map.</>}
-          {!turnRunning && tool === "fleet" && station !== "patrol" && <>Click the place at sea the fleet is to sail to. Drag to move the map.</>}
-          {!turnRunning && !drawing && supply && (
-            <div data-oh-war-room-supply="">
-              Supply: your ground in amber is stretched past where supplies come in full, in red it is cut off; pale ground is theirs, cut off.
-              {!supplyAreas
-                ? <> How well supplied it is shows once time next passes here.</>
-                : supplyAreas.stretched > 0 || supplyAreas.cut > 0 || supplyAreas.theirsCut > 0
-                  ? <> Stretched {supplyAreas.stretched.toLocaleString()} km², cut off {supplyAreas.cut.toLocaleString()} km²; theirs cut off {supplyAreas.theirsCut.toLocaleString()} km².</>
-                  : <> All your ground here is well supplied.</>}
-              {" "}<button type="button" onClick={onSupply} style={linkStyle}>Hide</button>
+          {!turnRunning && receipt && <OrderReceipt receipt={receipt} />}
+          {!turnRunning && !none && (
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "1rem" }}>
+              <strong style={{ ...stencilStyle, color: BONE }}>{selected.length} selected</strong>
+              <button type="button" disabled={issuingRoutes} onClick={onClear} style={linkStyle}>Clear</button>
             </div>
           )}
-          {!turnRunning && !drawing && selected.length > 0 && (
-            <>{selected.length} picked out. <button type="button" onClick={onClear} style={linkStyle}>Clear</button></>
+          {!turnRunning && (!none || released) && <WarRoomControlSummary control={control} released={released} />}
+          {!turnRunning && !none && selecting && !issuingRoutes && <StackPicker selected={selected} />}
+          {progress}
+          {routes.length > 0 && (
+            <div style={{ borderTop: "1px solid " + STEEL.lip, paddingTop: "0.35rem", marginTop: "0.25rem" }}>
+              <DraftCount routes={routes} />
+              <DraftActions {...draftActions} />
+              {routeWarning && <div role="alert" style={{ color: AMBER }}>{routeWarning}</div>}
+            </div>
           )}
-          {drawing && !turnRunning && <> <button type="button" onClick={() => onTool("pan")} style={linkStyle}>Cancel</button></>}
-          {notice && <div role="alert" data-no-translate style={{ color: "#ffb4a8", marginTop: turnRunning || drawing || !none ? "0.25rem" : 0 }}>{notice}</div>}
+          {instructions}
         </div>
       )}
     </>
   );
 };
 
-export { WarRoomRail };
+// This reports what the chosen formations are doing, independently of their army roster.
+const WarRoomControlSummary = ({ control, released }) => (
+  <div data-oh-war-room-control="" style={{ maxHeight: "min(6rem, 18vh)", overflowY: "auto" }}>
+    {released && <div style={{ color: BONE }}>Release accepted.</div>}
+    {control?.personal > 0 && <div><strong>Personal control</strong>{" "}<span>{control.personal}</span></div>}
+    {control?.commanded.map(({ command, name, count }) => (
+      <div key={command}><strong>General's orders</strong>{" "}<span data-no-translate>{name}</span>{" "}<span>{count}</span></div>
+    ))}
+    {control?.other > 0 && <div><strong>Other orders</strong>{" "}<span>{control.other}</span></div>}
+    {control?.training > 0 && <div><strong>In training</strong>{" "}<span>{control.training}</span></div>}
+    {control?.standing > 0 && <div><strong>Standing duty</strong>{" "}<span>{control.standing}</span></div>}
+  </div>
+);
+
+export { WarRoomControlSummary, WarRoomRail };

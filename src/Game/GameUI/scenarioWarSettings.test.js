@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { formDiffers } from "../../runtime/editorForm.js";
-import { TECHNOLOGY_WEIGHT_MODERN, WAR_MECHANICS, warSettingsOf } from "../../runtime/warSettings.js";
+import { TECHNOLOGY_WEIGHT_MODERN, WAR_MECHANICS, warCapabilitiesOf, warSettingsOf } from "../../runtime/warSettings.js";
 import { compactWarSettings, warNumberText, withWarMechanic, withWarNumber, withWarSettings } from "./scenarioWarSettings.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -82,4 +82,26 @@ test("the Wars feature carries the settings, and Save writes them with the scena
   assert.ok(panel.includes(">Importance of technology<"));
   assert.ok(panel.includes('onText={typed("technologyWeight")}'));
   assert.ok(panel.includes(`>Empty: ${TECHNOLOGY_WEIGHT_MODERN}, configured for the modern world.<`));
+});
+
+test("equipment presets preserve automatic movement, country overrides, zeros and year boundaries",()=>{
+ const legacy=warCapabilitiesOf({},"2026-01-01","B");
+ assert.deepEqual(legacy,{aircraft:null,drones:0,missiles:0,airDefence:0,airEffect:1,droneEffect:1,missileEffect:1});
+ const settings=withWarSettings(null,{capabilities:[
+  {preset:"date"}, {country:"A",aircraft:30,missiles:0,airEffect:1.6}, {country:"A",year:2023,preset:"jet",drones:3},
+  {country:"A",year:2025,missiles:6}, {country:" ",aircraft:99}, {year:2020.5,aircraft:60}, {country:"A",year:2030,drones:-2,airDefence:2}
+ ]});
+ assert.equal(settings.capabilities.length,4);
+ assert.equal(settings.era,null);
+ const world={warSettings:JSON.parse(JSON.stringify(withWarMechanic(settings,"fatigue",false)))};
+ const resolve=(country,date)=>warCapabilitiesOf(world,date,country);
+ assert.deepEqual(resolve("B","Year 12"),legacy);
+ assert.equal(resolve("B","1900-01-01").aircraft,0);
+ assert.equal(resolve("B","2009-12-31").drones,2);
+ assert.equal(resolve("B","2010-01-01").drones,8);
+ assert.equal(resolve("B","2021-12-31").drones,8);
+ assert.equal(resolve("B","2022-01-01").drones,24);
+ assert.deepEqual(resolve("a","2023-02-01"),{...legacy,aircraft:30,missiles:0,drones:3,airDefence:.2,airEffect:1.6});
+ assert.equal(resolve("A","2025-01-01").missiles,6);
+ assert.equal(withWarSettings(settings,{capabilities:[]}),null);
 });

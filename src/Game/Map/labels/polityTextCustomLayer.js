@@ -947,7 +947,7 @@ export const createPolityTextCustomLayer = ({
         if (opacity <= 0.002 || !boundsOverlap(entry.mercatorBounds, viewportBounds)) continue;
         if (globePlane && behindGlobe(entry.globeSamples ?? [], globePlane)) continue;
         this._visibleEntries[visibleCount] = entry;
-        this._visibleOpacity[visibleCount] = opacity;
+        this._visibleOpacity[visibleCount] = opacity * (visibility?.opacity ?? 1);
         visibleCount += 1;
       }
       if (!visibleCount) return;

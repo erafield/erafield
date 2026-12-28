@@ -1,0 +1,365 @@
+/* Scale the floating controls with the available battlefield. The full
+   map stays interactive between the toolbar and the command card. */
+.ef-war-dock {
+  --ed-rule: #385356;
+  --ed-light: #fbf5e7;
+  --ed-sub: #b6c7c2;
+  --ed-gold: #e2c680;
+  --ed-surface: #132327;
+  --ed-edge: var(--ef-war-edge);
+  --ed-map-em: var(--ef-war-type);
+  --ed-corner: calc(var(--ed-edge) + 7 * var(--ed-map-em) + 8px);
+  --ed-shadow: 0 .26em .78em #080f1166;
+  position: fixed;
+  inset: var(--ef-war-top, 76px) 0 0 0;
+  container: orders / inline-size;
+  pointer-events: none;
+  z-index: 9997;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  font: 400 calc(var(--ef-war-type) - .5px)/1.3 Montserrat, "Segoe UI", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ed-sub);
+}
+
+.ef-war-dock:has(.ef-dock-popup, [data-oh-stack-picker][open]) { z-index: 9999; }
+
+.ef-war-dock :is(.ef-dock-branches, .ef-dock-card, .ef-dock-popup, [data-oh-stack-picker][open]) {
+  pointer-events: auto;
+  background: var(--ed-surface);
+  border: 1px solid #516b6a;
+  border-radius: .31em;
+  box-shadow: var(--ed-shadow);
+  box-sizing: border-box;
+}
+
+.ef-war-dock button {
+  font-family: inherit;
+  font-weight: 600;
+  font-size: inherit;
+  line-height: 1.2;
+  color: var(--ed-light);
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: .18em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .47em;
+  cursor: pointer;
+}
+
+.ef-war-dock button .ef-icon { width: 100%; height: 100%; }
+.ef-war-dock button > svg {
+  color: var(--ed-sub);
+  width: 1.3em;
+  height: 1.3em;
+  flex: none;
+}
+.ef-war-dock button:disabled {
+  --ed-icon: #829b98;
+  color: #92aca8;
+  cursor: default;
+}
+.ef-war-dock button:disabled svg { color: #829b98; }
+.ef-war-dock :is(button, summary, input):focus-visible {
+  outline: 2px solid var(--ed-gold);
+  outline-offset: 2px;
+}
+
+.ef-dock-branches {
+  position: absolute;
+  top: var(--ed-edge);
+  left: var(--ed-edge);
+  display: flex;
+  min-height: var(--ef-war-toolbar);
+  gap: .2em;
+  padding: .22em;
+}
+.ef-dock-branches button {
+  color: var(--ed-sub);
+  padding-inline: .85em;
+  min-height: 34px;
+  position: relative;
+}
+.ef-dock-branches button + button::before {
+  content: "";
+  position: absolute;
+  left: -.2em;
+  height: 1.55em;
+  border-left: 1px solid var(--ed-rule);
+}
+.ef-dock-branches button[aria-pressed="true"]::before,
+.ef-dock-branches button[aria-pressed="true"] + button::before { display: none; }
+.ef-dock-branches button[aria-pressed="true"] {
+  --ed-icon: var(--ed-gold);
+  background: #28484b;
+  border-color: #75a69b;
+  color: var(--ed-light);
+}
+.ef-dock-branches button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto .86em -1px;
+  height: max(2px, .136em);
+  background: #d4b46a;
+}
+.ef-dock-branches button[aria-pressed="true"] svg { color: var(--ed-gold); }
+
+.ef-war-dock .ef-dock-card {
+  position: relative;
+  margin-bottom: var(--ef-war-bottom);
+  width: min(68.5em, 100% - 2 * var(--ed-corner));
+  padding: .72em 1em .55em;
+}
+.ef-war-dock .ef-dock-card[data-selected="true"] {
+  box-shadow: inset 0 2px #87c6bd, var(--ed-shadow);
+}
+.ef-dock-card[data-selected="false"] .ef-dock-selection strong {
+  font-size: 1.32em;
+  color: var(--ed-sub);
+}
+.ef-dock-row { display: flex; gap: 1em; }
+.ef-dock-selection {
+  display: flex;
+  align-items: center;
+  border-right: 1px solid var(--ed-rule);
+  padding-right: .8em;
+  gap: .82em;
+  flex: 0 0 23.6%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.ef-dock-selection > svg { width: 2.25em; height: 2.4em; flex: none; color: #8ed0d8; }
+.ef-dock-selection > div { min-width: 0; }
+.ef-dock-selection strong {
+  display: block;
+  font: 600 1.46em/1 "Crimson Text", Georgia, serif;
+  letter-spacing: -.01em;
+  color: var(--ed-light);
+  overflow-wrap: anywhere;
+}
+.ef-dock-selection > div > span { display: block; font-size: .87em; font-weight: 600; margin-top: .18em; }
+.ef-dock-selection .ef-dock-clear { margin-left: auto; min-width: 24px; min-height: 32px; }
+.ef-dock-selection .ef-dock-clear svg { width: 1.14em; }
+.ef-dock-actions { display: flex; gap: .65em; flex: 1; min-width: 0; }
+.ef-war-dock .ef-dock-key {
+  padding: .35em .53em;
+  min-height: max(36px, 2.6em);
+  background: #1d353a;
+  border-color: var(--ed-rule);
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.ef-war-dock .ef-dock-key[aria-pressed="true"],
+.ef-war-dock .ef-dock-key[aria-expanded="true"] {
+  --ed-icon: var(--ed-gold);
+  border-color: #d4b46a;
+  color: var(--ed-gold);
+  background: #28484b;
+}
+.ef-war-dock .ef-dock-key[aria-pressed="true"] > svg { color: var(--ed-gold); }
+.ef-war-dock .ef-dock-more svg { width: 1em; }
+.ef-war-dock .ef-dock-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ef-war-dock button:enabled:hover {
+  background-color: #305053;
+  border-color: #75a69b;
+  color: var(--ed-light);
+}
+
+.ef-dock-shortcuts, .ef-dock-guidance, .ef-dock-status {
+  font-size: max(12px, .84em);
+  line-height: 1.36;
+  overflow-wrap: anywhere;
+}
+.ef-dock-shortcuts, .ef-dock-status {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  flex-wrap: wrap;
+}
+.ef-dock-shortcuts {
+  justify-content: space-around;
+  margin-top: .63em;
+  padding-top: .5em;
+  color: #a4b9b6;
+  border-top: 1px solid var(--ed-rule);
+}
+.ef-dock-shortcuts > span {
+  display: flex;
+  gap: .5em;
+  align-items: center;
+  position: relative;
+}
+.ef-dock-shortcuts > span + span::before {
+  position: absolute;
+  left: -.85em;
+  content: "";
+  height: 1.1em;
+  border-left: 1px solid var(--ed-rule);
+}
+.ef-dock-shortcuts svg { width: 1.26em; height: 1.5em; flex: none; }
+.ef-dock-status:empty, .ef-dock-guidance:empty { display: none; }
+.ef-dock-status:not(:empty), .ef-dock-guidance:not(:empty) { margin-top: .62em; }
+.ef-dock-status:not(:empty) ~ .ef-dock-shortcuts { margin-top: .56em; }
+.ef-dock-status [data-oh-war-room-control] { display: flex; flex-wrap: wrap; gap: .4em 1.25em; }
+.ef-dock-status [data-oh-war-room-control] strong { font-weight: 600; }
+.ef-dock-status [data-oh-order-receipt] { margin-left: auto; }
+.ef-dock-guidance { max-height: 18vh; overflow-y: auto; overscroll-behavior: contain; }
+.ef-dock-guidance [role="alert"] { color: var(--ed-gold); }
+
+.ef-dock-popup, .ef-war-dock [data-oh-stack-picker][open] {
+  position: absolute;
+  bottom: calc(100% + .55em);
+  right: 0;
+  padding: .75em;
+  width: min(24em, 100%);
+  max-height: 42vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 1;
+}
+.ef-dock-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: .55em; }
+.ef-dock-list button { justify-content: flex-start; }
+.ef-war-dock [data-oh-stack-picker] { margin: 0 !important; }
+.ef-war-dock [data-oh-stack-picker][open] { left: 0; right: auto; width: min(28em, 100%); }
+.ef-war-dock [data-oh-stack-picker] summary { color: var(--ed-gold) !important; }
+.ef-war-dock [data-oh-stack-picker] button,
+.ef-dock-guidance button, .ef-dock-popup button {
+  font-family: inherit !important;
+  font-size: inherit !important;
+  font-weight: 600 !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+}
+.ef-dock-popup [data-oh-war-room-carriers] { display: grid; gap: .55em; }
+.ef-dock-popup [data-oh-war-room-carriers] div,
+.ef-dock-popup [data-oh-war-room-carrier] span,
+.ef-dock-guidance > div:not([role="alert"]) {
+  font-family: inherit !important;
+  color: inherit !important;
+  font-size: inherit !important;
+}
+.ef-dock-popup [data-oh-war-room-carrier], .ef-dock-guidance [role="radio"] {
+  background: #1d353a !important;
+  border: 1px solid var(--ed-rule) !important;
+  box-shadow: none !important;
+}
+.ef-dock-guidance [role="radio"][aria-checked="true"] { border-color: #d4b46a !important; background: #28484b !important; }
+
+/* These three dialogs are siblings rendered by the drawer. Keep them just
+   below the branches, clear of the command card and the selected unit. */
+.ef-war-dock ~ :is([data-oh-war-room-fleets], [data-oh-war-room-aircraft], [data-oh-war-room-fortify]) {
+  top: calc(var(--ef-war-top) + var(--ef-war-plate)) !important;
+  bottom: auto !important;
+  left: var(--ef-war-edge) !important;
+  max-height: calc(100vh - var(--ef-war-top) - var(--ef-war-plate) - var(--ef-war-bottom) - max(185px, 11 * var(--ef-war-type))) !important;
+  overscroll-behavior: contain;
+  background: #132327 !important;
+  border: 1px solid #64847f !important;
+  border-radius: 5px !important;
+  font-family: Montserrat, "Segoe UI", Arial, sans-serif !important;
+}
+
+/* Leave room on both sides for the compass, map scale and zoom keys. */
+@media (max-width: 1450px), (max-height: 820px) {
+  .ef-war-dock { --ed-corner: calc(var(--ed-edge) + 6 * var(--ed-map-em) + 8px); }
+}
+@media (max-width: 1100px) {
+  .ef-war-dock { --ed-corner: 66px; }
+}
+@container orders (max-width: 1230px) {
+  .ef-dock-row { gap: .7em; }
+  .ef-dock-actions { gap: .45em; }
+  .ef-dock-selection { gap: .45em; padding-right: .38em; flex-basis: 25.5%; }
+  .ef-dock-selection strong { font-size: 1.4em; }
+  .ef-dock-shortcuts > span { gap: .43em; }
+  .ef-dock-shortcuts > span + span::before { display: none; }
+}
+@container orders (max-width: 1140px) {
+  .ef-war-dock .ef-dock-card { padding: .76em .81em .65em; }
+  .ef-dock-selection > svg { width: 2.2em !important; }
+  .ef-dock-actions .ef-dock-key { padding-inline: .33em; gap: .3em; }
+  .ef-dock-shortcuts { display: grid; grid-template-columns: repeat(2, 1fr); margin-top: .63em; gap: .33em; }
+}
+/* At 1280x720 retain a single row of orders alongside the selection.
+   Switch to two rows only when the player opens a wider right panel. */
+@container orders (max-width: 999px) {
+  .ef-dock-branches button { padding-inline: .64em; }
+  .ef-dock-selection { flex-basis: 24%; }
+  .ef-dock-selection strong { font-size: 1.28em; }
+  .ef-dock-actions { gap: .3em; }
+  .ef-dock-actions .ef-dock-key { padding-inline: .25em; }
+}
+@container orders (max-width: 925px) {
+  .ef-dock-row { display: grid; }
+  .ef-dock-selection { border-right: 0; padding: 0; }
+  .ef-dock-selection > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: .62em; }
+  .ef-dock-selection > svg { height: 2em; }
+  .ef-dock-actions { flex-wrap: wrap; }
+}
+@container orders (max-width: 700px) {
+  .ef-dock-branches button { padding-inline: .42em; gap: .25em; }
+  .ef-dock-actions .ef-dock-key:not(.ef-dock-more) > svg { display: none; }
+  .ef-dock-shortcuts { display: flex; justify-content: flex-start; }
+}
+@container orders (max-width: 510px) {
+  .ef-dock-branches button { flex-direction: column; font-size: .9em; min-width: 3.83em; }
+  .ef-dock-list { grid-template-columns: 1fr; }
+}
+
+/* Match the map toolbar at desktop and ultrawide scales. */
+.ef-war-dock ~ .ef-air-plate {
+  width: clamp(325px, 23 * var(--ef-war-type), 392px);
+  max-width: min(392px, 42vw) !important;
+  font-size: max(13px, .9 * var(--ef-war-type)) !important;
+  padding: .7em .8em !important;
+  gap: .55em !important;
+}
+.ef-war-dock ~ .ef-air-plate header strong { font-size: 1.55em }
+.ef-war-dock ~ .ef-air-plate select { font-size: 1em }
+.ef-supply-key {
+  color: #e3ebe7;
+  display: grid;
+  gap: .6em;
+  font: 500 13px/1.35 Montserrat, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.ef-war-dock .ef-supply-key {
+  pointer-events: auto;
+  position: absolute;
+  top: var(--ef-war-plate);
+  left: var(--ed-edge);
+  width: min(25em, calc(100% - var(--ed-edge) * 2));
+  border: 1px solid #64847f;
+  border-radius: .31em;
+  box-shadow: var(--ed-shadow);
+  padding: .85em 1em 1em;
+  background: #132327;
+  box-sizing: border-box;
+  font-size: max(13px, .9 * var(--ef-war-type));
+}
+.ef-supply-key header { display: flex; align-items: center; gap: .5em }
+.ef-supply-key header strong { color: #fbf5e7; font: 700 1.55em/1.1 "Crimson Text", Georgia, serif }
+.ef-supply-key header button { margin-left: auto; color: #e2c680; background: #1c3539; border: 1px solid #51676b; padding: .3em .55em }
+.ef-supply-meter { display: flex; height: .58em; overflow: hidden; border-radius: 2px; background: #34545a }
+.ef-supply-row { display: grid; align-items: center; grid-template-columns: .92em 1fr auto 3.9em; gap: .55em }
+.ef-supply-row i { height: .92em; border-radius: 2px; box-shadow: inset 0 0 0 1px #e3f7ff66 }
+.ef-supply-row span { color: #b6c7c2; text-align: right }
+.ef-supply-row b { text-align: right; color: #fbf5e7 }
+@media (max-width: 700px) {
+  .ef-supply-key { font-size: 11px; gap: .25em }
+  .ef-supply-row { grid-template-columns: .9em 1fr auto 3.8em; gap: .3em }
+}
+
+.ef-dock-planning { display:flex; flex:1; min-width:0; align-items:center; gap:1em; }
+.ef-dock-planning > span { flex:1; color:var(--ed-light); line-height:1.35; }
+.ef-war-dock .ef-dock-planning .ef-dock-key { flex:0 0 auto; align-self:stretch; padding-inline:.8em; }
+@media (max-width:980px) {
+  .ef-dock-planning { flex-wrap:wrap; gap:.45em }
+  .ef-dock-planning > span { flex:1 1 11em }
+}

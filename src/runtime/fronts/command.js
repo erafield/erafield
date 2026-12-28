@@ -22,7 +22,8 @@
 // A SWARM (swarms.js) has a general of its own: its troops are his alone, and
 // they are never shared out among the line's generals.
 
-import { decodeTroops } from "./codec.js";
+import { hashSeed } from "../unitMotion.js";
+import { decodeTroops, savedWaypoint } from "./codec.js";
 import {
   COMMAND_TROOPS,
   FRONT_COMMANDS_MOST,
@@ -32,7 +33,7 @@ import {
   HOLDER_SIDE_B,
   MAX_COMMANDS,
   MARK_MAX,
-  MAX_ORDERS_PER_SIDE,
+  MAX_STORED_ORDERS_PER_SIDE,
   MAX_TALK_LINES,
   MAX_WAY_POINTS,
   TALK_TEXT_MAX,
@@ -167,6 +168,18 @@ export const readGenerals = (value) => [HOLDER_SIDE_A, HOLDER_SIDE_B].map((side)
   return names.slice(0, MAX_COMMANDS).map((name) => clean(name, GENERAL_NAME_MAX));
 });
 
+// The numbered command remains the order key. Never lock a slot to its
+// placeholder if a model simply echoed the list instead of giving it a name.
+export const armyName = (value) => {
+  const name = typeof value === "string" ? clean(value, GENERAL_NAME_MAX) : "";
+  if (!/\p{L}/u.test(name) || /^(?:(?:the )?(?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh|eighth) army|army(?: \d+)?|\(?unnamed\)?|null|none|n\/a)$/i.test(name)) return "";
+  return name;
+};
+
+// Objective tags remain part of engine orders. Remove them only in staff
+// speech, including older transcripts, never in the player's own messages.
+export const staffSpeech = (value) => String(value ?? "").replace(/\b(?:city|region)[ \t]*:[ \t]*(?=[\p{L}"'“])/giu, "").trim();
+
 // What was said in each side's war room, read on the way in: a list a side of
 //   { who, text, at }
 // `who` is "" for the person who commands the side, else the command of the
@@ -175,10 +188,11 @@ export const readTalk = (value) => [HOLDER_SIDE_A, HOLDER_SIDE_B].map((side) => 
   const lines = Array.isArray(value) && Array.isArray(value[side]) ? value[side] : [];
   const kept = [];
   for (const line of lines) {
-    const text = String(line?.text ?? "").replace(/[ \t]+/g, " ").trim().slice(0, TALK_TEXT_MAX);
-    if (!text) continue;
     const command = Number(line?.who);
-    kept.push({ who: line?.who === "" || !Number.isInteger(command) || command < 0 || command >= MAX_COMMANDS ? "" : command, text, at: clean(line?.at, 40) });
+    const who = line?.who === "" || !Number.isInteger(command) || command < 0 || command >= MAX_COMMANDS ? "" : command;
+    const raw = String(line?.text ?? "").replace(/[ \t]+/g, " ").trim().slice(0, TALK_TEXT_MAX);
+    const text = who === "" ? raw : staffSpeech(raw);
+    if (text) kept.push({ who, text, at: clean(line?.at, 40) });
   }
   return kept.slice(-MAX_TALK_LINES);
 });
@@ -231,7 +245,7 @@ const underIn = (record, troops) => {
 
 // The generals of a side of a saved battlefield, in the order of their
 // commands, each with the troops under him:
-//   { command, name, troops: [index in the record's list], n, pct, at, doing, cut, dug }
+//   { command, name, army?, troops: [index in the record's list], n, pct, at, doing, cut, dug }
 // `at` (the place his troops stand about), `doing`, `cut` and `dug` are the
 // engine's, from the brief; a general with nobody left is left out.
 //   member   on a side of several countries, the one whose generals are wanted:
@@ -243,6 +257,7 @@ export const generalsOf = (record, side, { member = "" } = {}) => {
   const owner = wanted ? (record.sides?.[side] ?? []).findIndex((name) => clean(name, 120).toLowerCase() === wanted) : -1;
   const commands = commandsIn(record, troops)[side].map((command, index) => (owner >= 0 && troops[side][index].owner !== owner ? -1 : command));
   const names = readGenerals(carryOf(record).generals)[side];
+  const armies = readGenerals(carryOf(record).armies)[side];
   const told = Array.isArray(record.brief?.commands?.[side]) ? record.brief.commands[side] : [];
   const generals = [];
   commands.forEach((command, index) => {
@@ -256,6 +271,7 @@ export const generalsOf = (record, side, { member = "" } = {}) => {
     const brief = told[general.command] ?? {};
     return {
       ...general,
+      ...(armies[general.command] ? { army: armies[general.command] } : {}),
       pct: Math.round(general.pct / Math.max(1, general.n)),
       at: clean(brief.at, 120),
       doing: clean(brief.doing, 40),
@@ -274,19 +290,74 @@ export const commandOfTroops = (record, side) => {
 
 // A record with its generals named: `names` in the order of their commands.
 // A name already there is kept unless `replace` says otherwise.
-export const nameGenerals = (record, side, names, { replace = false } = {}) => {
+export const nameGenerals = (record, side, names, { replace = false, armies = [] } = {}) => {
   if (!record || (side !== 0 && side !== 1)) return record;
-  const generals = readGenerals(carryOf(record).generals);
-  let changed = false;
-  (Array.isArray(names) ? names : []).slice(0, MAX_COMMANDS).forEach((name, command) => {
-    const next = clean(name, GENERAL_NAME_MAX);
-    if (!next || (generals[side][command] && !replace) || generals[side][command] === next) return;
-    while (generals[side].length < command) generals[side].push("");
-    generals[side][command] = next;
-    changed = true;
-  });
-  if (!changed) return record;
-  return { ...record, brief: { ...record.brief, carry: { ...carryOf(record), generals } } };
+  const carry = carryOf(record);
+  const updates = {};
+  const assign = (key, values, normalize) => {
+    if (!Array.isArray(values) || !values.length) return;
+    const lists = readGenerals(carry[key]);
+    const slots = lists[side];
+    values.slice(0, MAX_COMMANDS).forEach((value, command) => {
+      const next = normalize(value);
+      if (!next || (slots[command] && !replace) || slots[command] === next) return;
+      if (key === "armies" && slots.some(name => name.toLowerCase() === next.toLowerCase())) return;
+      while (slots.length < command) slots.push("");
+      slots[command] = next;
+      updates[key] = lists;
+    });
+  };
+  assign("generals", names, name => typeof name === "string" ? clean(name, GENERAL_NAME_MAX) : "");
+  assign("armies", armies, armyName);
+  if (!updates.generals && !updates.armies) return record;
+  return { ...record, brief: { ...record.brief, carry: { ...carry, ...updates } } };
+};
+
+// An enemy changing its watch must not restart our routes. Match assignments
+// within each side, even when removing another side's order shifts indices.
+export const motionOrdersKey = (r, s) => {
+  const keys = r.orders.map((o) => [o.s, o.order, o.by, o.sector, o.since, o.objective,
+    o.effort, o.chosen, o.mark, o.way, o.attacks]);
+  const carry = r.brief.carry;
+  const under = carry.under?.[s];
+  const local = new Map();
+  keys.forEach((key, i) => { if (key[0] === s) local.set(i, local.size); });
+  return hashSeed(JSON.stringify([keys.filter((k) => k[0] === s), carry.command?.[s], carry.next?.[s],
+    Array.isArray(under) ? under.map((i) => local.get(i) ?? -1) : []]));
+};
+
+// Only the native writer knows which orders it kept when compacting the list.
+// Drop the old waypoint and steering for a new assignment, even after reissuing
+// the same route. Never give a stale side a fresh validation key.
+const keepRouteProgress = (record, next) => {
+  const prior = carryOf(record);
+  const carry = next.brief.carry;
+  const motion = prior.motion;
+  for (const s of [0, 1]) {
+    const changed = carry.under[s].map((index, i) =>
+      record.orders[prior.under?.[s]?.[i]] !== next.orders[index]);
+    if (!changed.some(Boolean)) continue;
+    if (Array.isArray(carry.next?.[s]) && Array.isArray(carry.next)) {
+      carry.next = carry.next.slice();
+      carry.next[s] = carry.next[s].map((value, i) => changed[i] ? -1 : value);
+    }
+    if (motion?.v !== 1 || !Array.isArray(motion.orders) || !Array.isArray(motion.rows)
+        || !Array.isArray(motion.rows[s]) || motion.rows[s].length !== changed.length
+        || motion.orders[s] !== motionOrdersKey(record, s)) continue;
+    if (carry.motion === motion) carry.motion = { ...motion, orders: motion.orders.slice(), rows: motion.rows.slice() };
+    carry.motion.rows[s] = motion.rows[s].map((row, i) => {
+      if (!changed[i] || !Array.isArray(row) || row.length !== 16) return row;
+      const updated = row.slice();
+      updated[9] = updated[10] = updated[15] = null; // dug, fallback, old route
+      return updated;
+    });
+    if (Array.isArray(motion.marks) && Array.isArray(motion.marks[s])) {
+      if (carry.motion.marks === motion.marks) carry.motion.marks = motion.marks.slice();
+      carry.motion.marks[s] = motion.marks[s].map((mark, i) => changed[i] ? null : mark);
+    }
+    carry.motion.orders[s] = motionOrdersKey(next, s);
+  }
+  return next;
 };
 
 // The standing orders of a record with those nobody serves any more taken out
@@ -305,11 +376,11 @@ const tidy = (record, orders, under, ages) => {
     kept.push(order);
     keptAges.push(ages[index] ?? 0);
   });
-  return {
+  return keepRouteProgress(record, {
     ...record,
     orders: kept,
     brief: { ...record.brief, carry: { ...carryOf(record), under: under.map((list) => list.map((order) => moved.get(order) ?? -1)), ages: keptAges } },
-  };
+  });
 };
 
 // A saved record with an order written onto it for a body of a side's troops,
@@ -323,7 +394,7 @@ const tidy = (record, orders, under, ages) => {
 //   mark       what it was written for, when not by hand (record.js normalizeOrder)
 // The record comes back unchanged when there is nothing to write: no such
 // troops, a word the engine does not know, or no room for another order.
-export const orderTroops = (record, { side, troops, order, objective = "", way = null, by = "", since = "", mark = "" } = {}) => {
+export const orderTroops = (record, { side, troops, order, objective = "", way = null, by = "", since = "", mark = "", personal = false } = {}) => {
   if (!record || !Array.isArray(record.orders) || (side !== 0 && side !== 1)) return record;
   // A route is an advance along it, whatever word came with it or none.
   const word = Array.isArray(way) && way.length > 0 ? "advance" : clean(order, 20).toLowerCase();
@@ -344,7 +415,14 @@ export const orderTroops = (record, { side, troops, order, objective = "", way =
   });
   // They serve this order now and no other.
   const index = record.orders.length;
-  for (const troop of wanted) under[side][troop] = index;
+  // Taking over a general's troops lasts beyond the end of a route or
+  // a completed Dig In. A plain route outside a command still ends normally.
+  const takeover = personal && [...wanted].some((i) => /^(general|army):/.test(record.orders[under[side][i]]?.mark ?? ""));
+  const manual = takeover ? manualRows(record, decoded) : null;
+  for (const troop of wanted) {
+    if (manual && /^(general|army):/.test(record.orders[under[side][troop]]?.mark ?? "")) manual[side][troop] = true;
+    under[side][troop] = index;
+  }
   const entry = { s: side, sector: "all", order: route.length > 0 ? "advance" : word, since: clean(since, 40), chosen: true };
   const named = clean(objective, 120);
   if (named && route.length === 0) entry.objective = named;
@@ -352,29 +430,52 @@ export const orderTroops = (record, { side, troops, order, objective = "", way =
   if (giver) entry.by = giver;
   const written = clean(mark, MARK_MAX);
   if (written) entry.mark = written;
-  if (route.length > 0) entry.way = thinRoute(route, MAX_WAY_POINTS);
+  if (route.length > 0) entry.way = thinRoute(route, MAX_WAY_POINTS).map(([lng, lat]) => savedWaypoint(lng, lat));
   const next = tidy(record, [...record.orders, entry], under, [...ages, 0]);
-  // No room: the oldest of this side's orders for troops picked out gives way, and failing that nothing is written.
-  if (next.orders.filter((standing) => standing.s === side).length > MAX_ORDERS_PER_SIDE) return record;
+  if (manual) next.brief.carry.manual = manual;
+  // Never displace an unrelated assignment to make room for a new one.
+  if (next.orders.filter((standing) => standing.s === side).length > MAX_STORED_ORDERS_PER_SIDE) return record;
   return next;
 };
 
-// A saved record with a body of troops taken off whatever order they were
-// given by hand: they go back to what their stretch of the line is told.
-export const releaseTroops = (record, { side, troops } = {}) => {
+// A command is local to one side. Older unmarked chosen orders stay personal.
+export const generalMark = (command) => "general:" + command;
+
+const manualRows = (record, decoded) => decoded.map((list, side) =>
+  list.map((troop, index) => live(troop) && carryOf(record).manual?.[side]?.[index] === true));
+
+// Release rejoins a still-serving order from the same general and owner.
+// If nobody serves it any more, never reconstruct an obsolete objective.
+export const releaseTroops = (record, { side, troops, rejoin = false } = {}) => {
   if (!record || !Array.isArray(record.orders) || (side !== 0 && side !== 1)) return record;
   const decoded = [decodeTroops(record.troops[0]), decodeTroops(record.troops[1])];
   const under = underIn(record, decoded);
+  const commands = commandsIn(record, decoded)[side];
+  const manual = rejoin && carryOf(record).manual ? manualRows(record, decoded) : null;
   let changed = false;
   for (const troop of Array.isArray(troops) ? troops : []) {
     const order = under[side]?.[troop];
-    if (order === undefined || order < 0 || !record.orders[order].chosen) continue;
-    under[side][troop] = -1;
+    const returning = manual?.[side]?.[troop] === true;
+    if (!returning && !record.orders[order]?.chosen) continue;
+    if (returning) manual[side][troop] = false;
+    // When other troops still serve the line, assignStanding restores
+    // only its recorded members. Explicitly put a released Hold back on it.
+    const owner = record.sides[side][decoded[side][troop].owner ?? 0];
+    const mark = generalMark(commands[troop]);
+    const general = !rejoin || commands[troop] < 0 ? -1 : record.orders.findLastIndex((entry) => entry.s === side && entry.chosen
+      && entry.mark === mark && entry.by && entry.by.toLowerCase() === owner?.toLowerCase());
+    const restoreLine = returning || record.orders[order]?.order === "hold";
+    under[side][troop] = general >= 0 && general !== order ? general : restoreLine ? record.orders.findLastIndex((entry) =>
+      entry.s === side && !entry.chosen && entry.sector === "all" && entry.order !== "assault"
+      && (!entry.by || entry.by === owner)) : -1;
     changed = true;
   }
   if (!changed) return record;
   const ages = record.orders.map((entry, index) => carryOf(record).ages?.[index] ?? 0);
-  return tidy(record, record.orders, under, ages);
+  const next = tidy(record, record.orders, under, ages);
+  if (manual?.some((list) => list.some(Boolean))) next.brief.carry.manual = manual;
+  else if (manual) delete next.brief.carry.manual;
+  return next;
 };
 
 // A saved record on which a side that withdrew is sent back: its standing
@@ -384,7 +485,10 @@ export const releaseTroops = (record, { side, troops } = {}) => {
 export const returnTroops = (record, { side, by = "", since = "" } = {}) => {
   if (!record || !Array.isArray(record.orders) || (side !== 0 && side !== 1)) return record;
   const leaving = (order) => order.s === side && !order.chosen && order.order === "withdraw";
-  if (carryOf(record).away?.[side] !== true && !record.orders.some(leaving)) return record;
+  // The away flag stays up until the next morning. Without a withdrawal
+  // order the return is already pending. Repeated clicks must not add more
+  // standing Holds. The first Return replaces at least one existing order.
+  if (!record.orders.some(leaving)) return record;
   const decoded = [decodeTroops(record.troops[0]), decodeTroops(record.troops[1])];
   const under = underIn(record, decoded);
   const ages = record.orders.map((entry, index) => carryOf(record).ages?.[index] ?? 0);

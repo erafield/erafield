@@ -44,6 +44,8 @@
 
 import { normalizeTransports } from "../fronts/transports.js";
 import { placeAlong, wayKm } from "../fronts/worldGrid.js";
+import { REFIT_DAYS } from "./engine.js";
+import { diffGameDays, isCanonicalGameDate } from "../gameDates.js";
 import { kmOnMap } from "../unitMotion.js";
 
 export const FLEET_POSTURES = Object.freeze(["patrol", "blockade", "assaulting", "holding", "withdrawing", "transit"]);
@@ -61,7 +63,19 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const finite = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value));
 const round4 = (value) => Math.round(Number(value) * 10000) / 10000;
 
+// Campaign naval time advances one day before the next fight. A fleet
+// forced to break off cannot keep another posture until that first day
+// is clear of its mandatory withdrawal. Ordinary maintenance is different.
+export const withdrawingForRefit = (refits, id, owner, date) => {
+  if (!id || !owner || !isCanonicalGameDate(date)) return false;
+  const entry = list(refits).findLast(row => row?.id === id && row.owner === owner && isCanonicalGameDate(row.date));
+  if (entry?.broke !== true) return false;
+  const age = diffGameDays(entry.date, date);
+  return age !== null && age >= 0 && age + 1 < REFIT_DAYS;
+};
+
 const REFUSED = Object.freeze({
+  refit: "This fleet must withdraw for refit before taking new orders.",
   nothing: "Nothing was asked.",
   nobody: "You play no country to command it.",
   fleet: "That is not a fleet of yours.",
@@ -171,6 +185,7 @@ export const applyFleetOp = (world, op, { player = "", date = "", round = 0, cha
   if (fold(unit.status) === "pending") return { error: REFUSED.pending };
   if (clean(unit.committedTo)) return { error: REFUSED.committed };
   const id = clean(unit.id);
+  if (op.op !== "stand" && withdrawingForRefit(world?.navalRefits, id, unit.ownerCode, date)) return { error: REFUSED.refit };
   const from = [Number(unit.lng), Number(unit.lat)];
   const orders = list(world?.pendingUnitOrders).filter((entry) => entry && typeof entry === "object");
   const standing = orderOf(orders.find((entry) => clean(entry.unitId) === id));

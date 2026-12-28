@@ -40,7 +40,8 @@
 import { hashSeed } from "../unitMotion.js";
 import { AIR_REACH_KM } from "./air.js";
 import { AIR_FIND, INTERCEPTORS_MOST } from "./airStrike.js";
-import { BATTLEFIELD_NAME_MAX } from "./constants.js";
+import { BATTLEFIELD_NAME_MAX, MAX_COMMANDS } from "./constants.js";
+import { recruitOf } from "./recruitment.js";
 import { MEDIA, WAY_POINTS_MOST, findWay } from "./wayfinder.js";
 import { kmBetween, placeAlong } from "./worldGrid.js";
 
@@ -214,6 +215,18 @@ export const normalizeTransport = (entry) => {
     by: clean(entry.by),
     note: clean(entry.note, 160),
   };
+  if (entry.invasion === true) {
+    // Invalid orders remain restricted. Never fall back to a surprise attack.
+    record.invasion = true;
+    if (record.load.length && Array.isArray(entry.marines)) {
+      record.marines = record.load.map(([, kind], index) => {
+        const troop = entry.marines[index];
+        const command = troop?.command;
+        return { recruit: recruitOf(troop?.recruit, kind),
+          command: Number.isInteger(command) && command >= 0 && command < MAX_COMMANDS ? command : -1 };
+      });
+    }
+  }
   // The countries outside its war that it is bound for: putting troops down
   // there is an attack on them (the engine writes it when it sets out).
   const attacks = readNames(entry.attacks, 2);
@@ -283,6 +296,7 @@ export const orderTransport = (transports, spec = {}, { date = "", year = null }
     to: spec.to,
     speed: said > 0 ? said : usual?.speed,
     capacity: Math.round(Number(spec.capacity) || 0) || usual?.capacity || 1,
+    invasion: spec.invasion,
     load: spec.load,
     raise: spec.raise,
     embark: spec.embark,
@@ -481,6 +495,7 @@ export const struck = (transport, draw, date = "") => {
   const lost = clamp(Math.max(Math.min(transport.capacity, aboard), Math.round(aboard * share)), 1, aboard);
   const load = transport.load.slice(0, aboard - lost);
   const next = { ...transport, load, hits: transport.hits + 1, sunk: transport.sunk + lost };
+  if (transport.marines) next.marines = transport.marines.slice(0, load.length);
   return { transport: load.length === 0 ? { ...next, status: "lost", ended: date } : next, lost };
 };
 

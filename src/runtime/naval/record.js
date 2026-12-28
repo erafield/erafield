@@ -12,6 +12,21 @@
 //
 // Pure, and loads in plain Node.
 
+import { isCanonicalGameDate } from "../gameDates.js";
+
+// Operational clocks survive the short-lived map history. A reused name or
+// a different owner must never inherit another hull's refit.
+export const normalizeNavalRefits = (value, units) => {
+  if (!Array.isArray(value) || !value.length) return [];
+  const owners = new Map(units.filter((u) => u?.type === "naval" && u.id && u.ownerCode && u.strength > 0).map((u) => [u.id, u.ownerCode]));
+  const kept = new Map();
+  for (const entry of value) {
+    if (!entry || !owners.has(entry.id) || owners.get(entry.id) !== entry.owner || !isCanonicalGameDate(entry.date)) continue;
+    kept.set(entry.id, { id: entry.id, owner: entry.owner, date: entry.date, ...(entry.broke === true ? { broke: true } : {}) });
+  }
+  return [...kept.values()];
+};
+
 export const SEA_BATTLES_KEPT_MOST = 24;
 export const SEA_BATTLE_ROUNDS_KEPT = 2;
 // world.naviesRaised: when each country was last given a navy by the game, or

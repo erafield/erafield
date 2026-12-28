@@ -260,3 +260,22 @@ test("the staff that looks ahead decides with the engine's own arithmetic", () =
   const source = fs.readFileSync(path.join(here, "planner.js"), "utf8").split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
   for (const word of forbidden) assert.equal(source.includes(word), false, `${word} in mind/planner.js`);
 });
+
+test("a restored planner keeps its review cadence through a split skip", () => {
+  const reviews = [];
+  const planner = createPlanner({ look: 5, ahead: 1, refine: 0, plans: ["carry on"],
+    observe: () => reviews.push(date) });
+  let date;
+  const policy = (battle, side, context, run) => {
+    date = run.dateOf(run.day + 1);
+    return planner(battle, side, context, run);
+  };
+  policy.often = true;
+  const input = { landSeed: "review", staffPolicy: policy, days: 3 };
+  const first = runFronts(war(input)).battlefields;
+  const prior = new Set(reviews);
+  reviews.length = 0;
+  runFronts(war({ ...input, battlefields: first, fromDate: first[0].asOf }));
+  assert.deepEqual([...prior], ["2024-03-02"]);
+  assert.deepEqual([...new Set(reviews)], ["2024-03-07"]);
+});

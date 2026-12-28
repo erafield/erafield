@@ -3,9 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeMask } from "./codec.js";
+import { decodeMask, encodeMask } from "./codec.js";
 import { HOLDER_SIDE_A, HOLDER_SIDE_B } from "./constants.js";
-import { findPockets } from "./supply.js";
+import { findPockets, loadSupply, refreshSupply, saveSupply } from "./supply.js";
 
 // The least of a battle that findPockets reads: the field, whose home ground
 // each cell is (as three stand-in regions: side A's, side B's, nobody's), and
@@ -83,4 +83,68 @@ test("a scrap of home ground inside a ring does not feed the ring", () => {
   const inside = 5 * cols + 12;
   assert.notEqual(battle.pocketOf[HOLDER_SIDE_B][inside], -1, "the ringed ground is a pocket");
   assert.equal(battle.fed[HOLDER_SIDE_B][20], 1, "and the rest of the country is fed");
+});
+
+test("reopening preserves the previous supply ground and next refresh without changing holders or pockets", () => {
+  const fixture = () => ({
+    field: { cols: 6, rows: 2, size: 12, holders: Uint8Array.from([0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1]),
+      play: new Uint8Array(12).fill(1), turns: 1 },
+    arena: { region: Uint8Array.from([0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1]), frame: { km: 200 } },
+    homeSide: Int8Array.from([0, 1]), place: { rowKm: [200, 200] }, anchors: [], sieges: [], pockets: [],
+    troops: [[{ strength: 10, supply: 0.5 }], [{ strength: 10, supply: 1 }]],
+  });
+  const a = fixture();
+  const run = { era: 0, mech: {} };
+  const record = { field: {}, frame: { ...a.arena.frame, cols: 6, rows: 2 }, brief: { carry: { motion: { id: 123 } } } };
+  refreshSupply(a, 3, 0);
+  const old = a.supply;
+  a.field.holders[3] = 0;
+  a.field.turns += 1;
+  record.field.mask = encodeMask(a.field.holders);
+  refreshSupply(a, 4, 0);
+  const saved = JSON.parse(JSON.stringify(saveSupply(a, record, run, 4)));
+  assert.ok(saved.mask && saved.phase === 1);
+  const restore = (value, input = run, change = () => {}) => {
+    const b = fixture();
+    b.field.holders.set(a.field.holders);
+    b.troops[0][0].supply = 1;
+    b.pockets = [{ cell: 4, s: 1, days: 2 }];
+    change(b);
+    const before = structuredClone([b.field, b.homeSide, b.pockets]);
+    record.brief.carry.motion.supply = value;
+    loadSupply(b, record, b.troops, input);
+    assert.deepEqual([b.field, b.homeSide, b.pockets], before);
+    return b;
+  };
+  const b = restore(saved);
+  assert.equal(b.troops[0][0].supply, 0.5);
+  assert.deepEqual(b.supply, old);
+  refreshSupply(b, 1, 0);
+  assert.deepEqual(b.supply, old);
+  refreshSupply(a, 6, 0);
+  refreshSupply(b, 2, 0);
+  assert.notDeepEqual(b.supply, old);
+  assert.deepEqual(b.supply, a.supply);
+  const current = saveSupply(b, record, run, 2);
+  assert.equal(current.mask, "");
+  assert.equal(current.phase, 0);
+  assert.deepEqual(restore(current).supply, b.supply);
+  for (const bad of [undefined, {}, { ...saved, key: null }, { ...saved, phase: 3 },
+    { ...saved, phase: 1.5 }, { ...saved, mask: "bad" }, { ...saved, mask: "A".repeat(26) },
+    { ...saved, levels: [[0], [1]] }, { ...saved, levels: [[1, 1], [1]] }]) {
+    const ignored = restore(bad);
+    assert.equal(ignored.supply, undefined);
+    assert.equal(ignored.troops[0][0].supply, 1);
+  }
+  assert.equal(restore(saved, { ...run, era: 1 }).supply, undefined);
+  assert.equal(restore(saved, { ...run, mech: { supply: true } }).supply, undefined);
+  assert.equal(restore(saved, run, (r) => { r.homeSide[0] = 1; }).supply, undefined);
+  assert.equal(restore(saved, run, (r) => { r.anchors.push({ s: 0, x: 1, y: 1 }); }).supply, undefined);
+  assert.equal(restore(saved, run, (r) => { r.field.holders[1] = 1; }).supply, undefined);
+  // A prior mask with a different wall must fail even with a matching key.
+  a.supply[0][0] = 0;
+  a.supplyTurns = -1;
+  assert.equal(restore(saveSupply(a, record, run, 6)).supply, undefined);
+  record.brief.carry.motion.id += 1;
+  assert.equal(restore(saved).supply, undefined);
 });

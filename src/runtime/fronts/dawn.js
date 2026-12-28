@@ -27,6 +27,7 @@ import { harshnessOf, skyOver } from "./weather.js";
 import { ATTRITION_HARSH_FROM } from "./constants.js";
 import { climateAt } from "./climate.js";
 import { cellAt } from "./ground.js";
+import { supportOnFront } from "../militaryAid.js";
 
 // (A test may set a side's readiness outright: input.steering.readiness = { punch: [a, b], guard, legs }.)
 const steered = (run, key, side) => {
@@ -38,7 +39,9 @@ const steered = (run, key, side) => {
 // Whether the mornings of a run have anything to do.
 export const dawnsOn = (run) => anyMechanic(run.mech) || Boolean(run.steer?.readiness);
 
+
 export const dawn = (run, battle, day) => {
+  if (run.input?.militaryAid) battle.aid = supportOnFront(run.input.militaryAid, battle, run.dateOf(day));
   if (!dawnsOn(run)) return;
   // The walls standing today, and who fights from one (walls.js): the ground each side leaves alone with them.
   if (run.mech.walls) {
@@ -46,7 +49,8 @@ export const dawn = (run, battle, day) => {
     battle.kept = keptWith(battle);
   }
   // The day's weather (weather.js): what it does to every troop's march and blows.
-  const sky = run.mech.weather ? skyOver(run, battle, day) : null;
+  // The campaign allocator already surveyed every front before dispatch.
+  const sky = run.mech.weather ? (battle.airWeatherDay === day ? battle.sky : skyOver(run, battle, day)) : null;
   if (!sky) battle.sky = null;
   const pace = sky ? sky.effects.pace : 1;
   const blows = sky ? sky.effects.attack : 1;

@@ -1,0 +1,149 @@
+{
+  "contract": "E009/1",
+  "purpose": "Synthetic, offline, single-player fixture. No campaign or geography data.",
+  "campaignId": "fixture-baltic",
+  "viewer": "Baltic Union",
+  "date": "1942-10-02",
+  "round": 7,
+  "revision": 3,
+  "parties": [
+    "Baltic Union",
+    "Soviet Union",
+    "Neutral Observer"
+  ],
+  "war": {
+    "id": "war-baltic",
+    "status": "active",
+    "sideA": [
+      "Baltic Union"
+    ],
+    "sideB": [
+      "Soviet Union"
+    ]
+  },
+  "region": {
+    "id": "region-1",
+    "label": "Leningrad",
+    "controller": "Baltic Union",
+    "sovereign": "Soviet Union"
+  },
+  "formations": [
+    {
+      "id": "f1",
+      "owner": "Baltic Union",
+      "army": "a1",
+      "name": "1st Division",
+      "currentOrder": "advance"
+    },
+    {
+      "id": "f2",
+      "owner": "Baltic Union",
+      "army": "a1",
+      "name": "2nd Division",
+      "currentOrder": "advance"
+    }
+  ],
+  "army": {
+    "id": "a1",
+    "owner": "Baltic Union",
+    "name": "Northern Army",
+    "general": "General A"
+  },
+  "message": {
+    "id": "m1",
+    "date": "1942-10-02",
+    "visibility": "bilateral",
+    "text": "I trust the view from Leningrad has clarified our position. Ready to talk?"
+  },
+  "offer": {
+    "id": "offer-a",
+    "version": 1,
+    "warId": "war-baltic",
+    "from": "Baltic Union",
+    "to": "Soviet Union",
+    "regionId": "region-1",
+    "terms": [
+      "withdraw-occupying-forces",
+      "recognize-baltic-independence"
+    ],
+    "issuedOn": "1942-10-03",
+    "expiresBefore": "1942-10-09",
+    "status": "open"
+  },
+  "endExclusive": "1942-10-09",
+  "schedules": [
+    [
+      7
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  ],
+  "alternatives": [
+    {
+      "id": "talk",
+      "expect": "No agreement. Attacks remain legal. The 2 October message creates no offer. Present A on 3 October."
+    },
+    {
+      "id": "halt",
+      "date": "1942-10-05",
+      "issuer": "Baltic Union",
+      "expect": "Stop our advance. Soviet attacks and Baltic defence remain possible."
+    },
+    {
+      "id": "ceasefire",
+      "date": "1942-10-05",
+      "consents": [
+        "Baltic Union",
+        "Soviet Union"
+      ],
+      "expect": "Both sides stop attacking in war-baltic before combat. Occupation and sovereignty remain distinct."
+    },
+    {
+      "id": "counter",
+      "date": "1942-10-04",
+      "replaces": "offer-a",
+      "newId": "offer-b",
+      "newTerms": [
+        "permanent-annexation"
+      ],
+      "replyOn": "1942-10-05",
+      "replyTo": "offer-a",
+      "expect": "No acceptance of B. A is superseded. Preserve both letters."
+    },
+    {
+      "id": "recapture",
+      "date": "1942-10-06",
+      "controller": "Soviet Union",
+      "expect": "Preserve correspondence. Withdrawal clause needs review. No obsolete transfer."
+    },
+    {
+      "id": "council",
+      "date": "1942-10-06",
+      "phase": "afterCommit",
+      "expect": "A vote requesting a halt cannot undo losses or supply bilateral consent."
+    },
+    {
+      "id": "accept",
+      "date": "1942-10-08",
+      "replyTo": "offer-a",
+      "expect": "Timely. Validate terms and authority. Require a real commitment before claiming recognition."
+    },
+    {
+      "id": "expired",
+      "date": "1942-10-09",
+      "replyTo": "offer-a",
+      "expect": "Too late. Leave fighting and territory unchanged by the reply."
+    }
+  ]
+}

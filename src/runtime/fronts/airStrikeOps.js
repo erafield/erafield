@@ -178,6 +178,14 @@ export const applyAirStrikeOp = (world, op, { player = "", date = "", round = 0,
   const owner = clean(player, 120);
   if (!owner) return { error: REFUSED.nobody };
   const wanted = clean(op.unit, 160);
+  // A queued order from an earlier version still belongs to the issuing
+  // country, even when its wing was transferred, destroyed or stood down.
+  if (op.op === "unairstrike" && wanted) {
+    const queued = normalizeAirStrikeOrders(world?.airStrikeOrders);
+    const kept = queued.filter((order) => order.unit !== wanted || fold(order.owner) !== fold(owner));
+    if (kept.length !== queued.length) return { world: { ...world, airStrikeOrders: kept }, order: null };
+    if (queued.some((order) => order.unit === wanted)) return { error: REFUSED.unit };
+  }
   const unit = wanted ? list(world?.units).find((entry) => entry && clean(entry.id) === wanted) ?? airArmsOf(world, owner).find((entry) => entry.id === wanted) ?? null : null;
   if (!unit || fold(unit.type) !== "air" || fold(unit.ownerCode) !== fold(owner)) return { error: REFUSED.unit };
   const id = clean(unit.id);

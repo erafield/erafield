@@ -103,7 +103,7 @@ test("troops sent into it go over to the battlefield where that enemy is fought,
   assert.deepEqual(second.joins, []);
 });
 
-test("with no battlefield of that war to go over to, a route into another country is what it was: an attack on it", () => {
+test("without another battlefield a restored order cannot attack the other country", () => {
   const world = sheet();
   // Only the eastern war is being fought: Cordovia is at peace with Aland.
   const peaceful = [wars[0]];
@@ -114,5 +114,6 @@ test("with no battlefield of that war to go over to, a route into another countr
   const picked = map.troops[side].map((troop, index) => ({ index, lat: troop.lat, strength: troop.strength })).filter((troop) => troop.strength > 0)
     .sort((a, b) => b.lat - a.lat).slice(0, 8).map((troop) => troop.index);
   const put = runFronts(frontInput(world, { battlefields: [orderTroops(east, { side, troops: picked, way: WAY, by: "Aland" })], days: 0, wars: peaceful, strengthOf: () => 2, steering: { wander: 0 }, players: ["Aland"] }));
-  assert.deepEqual(put.battlefields[0].orders.filter((order) => order.chosen).map((order) => order.attacks), [["Cordovia"]]);
+  assert.deepEqual(put.battlefields[0].orders.filter((order) => order.chosen).map((order) => [order.order, order.attacks]), [["hold", undefined]]);
+  assert.deepEqual(put.joins, []);
 });

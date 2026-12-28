@@ -34,12 +34,14 @@
 // For a group, which is sovereign nowhere, the area it held when the run began
 // stands for its home ground: otherwise every rising would be a pocket.
 
+import { takeLoss } from "./casualties.js";
 import {
   CORRIDOR_COST,
   CORRIDOR_KM,
   EMPTY_POCKET_KM2,
   HOLDER_SIDE_A,
   HOLDER_SIDE_B,
+  HOLDER_WALL,
   OVERRUN_ESCAPE_KM,
   OVERRUN_LOSS,
   OVERRUN_ODDS,
@@ -54,6 +56,8 @@ import {
   SUPPLY_LEAST,
   SUPPLY_PIECE_SHARE,
 } from "./constants.js";
+import { hashSeed } from "../unitMotion.js";
+import { decodeMask, encodeMask } from "./codec.js";
 import { bodiesOf, ownCell, takeCells } from "./field.js";
 import { distanceFrom } from "./ground.js";
 import { describePoint } from "./sectors.js";
@@ -319,7 +323,7 @@ const giveUp = (battle, index, date, kind) => {
   for (let cell = 0; cell < field.size; cell += 1) if (battle.pocketOf[pocket.s][cell] === index) cells.push(cell);
   for (const troop of battle.troops[pocket.s]) {
     const cell = ownCell(field, pocket.s, troop.x, troop.y);
-    if (isLive(troop) && cell >= 0 && battle.pocketOf[pocket.s][cell] === index) troop.strength = 0;
+    if (isLive(troop) && cell >= 0 && battle.pocketOf[pocket.s][cell] === index) takeLoss(battle, pocket.s, troop, 0);
   }
   if (cells.length === 0) return;
   takeCells(field, 1 - pocket.s, cells, nearestOwner(battle, 1 - pocket.s));
@@ -391,7 +395,7 @@ export const settlePockets = (battle, date) => {
     }
     if (overrun) {
       for (const troop of held) {
-        troop.strength = canEscape(battle, pocket.s, troop) ? Math.max(0, troop.strength - OVERRUN_LOSS) : 0;
+        takeLoss(battle, pocket.s, troop, canEscape(battle, pocket.s, troop) ? Math.max(0, troop.strength - OVERRUN_LOSS) : 0);
         if (troop.order) troop.order = null;
         troop.fallback = null;
       }
@@ -427,7 +431,7 @@ export const settlePockets = (battle, date) => {
 // days, and only if ground changed hands since.
 export const refreshSupply = (battle, day, era) => {
   const { field, arena } = battle;
-  if (battle.supply && (day % SUPPLY_EVERY_DAYS !== 0 || battle.supplyTurns === field.turns)) return;
+  if (battle.supply && ((day + (battle.supplyPhase ?? 0)) % SUPPLY_EVERY_DAYS !== 0 || battle.supplyTurns === field.turns)) return;
   findPockets(battle);
   const { cols, rows, size } = field;
   const fullKm = SUPPLY_FULL_KM[era];
@@ -504,6 +508,58 @@ export const refreshSupply = (battle, day, era) => {
     battle.supply[side] = supply;
   }
   battle.supplyTurns = field.turns;
+};
+
+// An active front uses yesterday's supply until the next scheduled evening.
+// The two grids have a positive value only on the ground their side held
+// at the last refresh. Keep that mask only when it differs from today's.
+const supplyKey = (battle, record, run, phase, mask, levels) => {
+  const { km, flat, scale, proj, factor } = record.frame;
+  return hashSeed(JSON.stringify([record.brief.carry.motion.id, km, flat, scale, proj, factor,
+    run.era, run.mech.supply === true, battle.sides, battle.homeSide, battle.anchors.map(({ s, x, y }) => [s, x, y]),
+    phase, mask, levels]));
+};
+
+export const saveSupply = (battle, record, run, day) => {
+  const phase = (day + (battle.supplyPhase ?? 0)) % SUPPLY_EVERY_DAYS;
+  let mask = "";
+  if (battle.supplyTurns !== battle.field.turns) {
+    const [a, b] = battle.supply;
+    const prior = encodeMask(Uint8Array.from(a, (v, i) => v > 0 ? HOLDER_SIDE_A : b[i] > 0 ? HOLDER_SIDE_B : HOLDER_WALL));
+    if (prior !== record.field.mask) mask = prior;
+  }
+  // With no figure for newly captured ground the troop keeps its last level.
+  const levels = battle.troops.some((side) => side.some((t) => isLive(t) && t.supply !== 1))
+    ? battle.troops.map((side) => side.map((t) => isLive(t) ? t.supply : 1)) : null;
+  return { phase, mask, levels, key: supplyKey(battle, record, run, phase, mask, levels) };
+};
+
+// Only after the seeded continuation matched. Rebuild on scratch ground:
+// neither the saved holders nor the calculation's pockets replace live ones.
+export const loadSupply = (battle, record, troops, run) => {
+  const saved = record.brief.carry.motion.supply;
+  if (!saved) return;
+  const { phase, mask, levels, key } = saved;
+  const { field } = battle;
+  if (field.cols !== record.frame.cols || field.rows !== record.frame.rows || battle.arena.key !== record.field.key
+      || !Number.isInteger(phase) || phase < 0 || phase >= SUPPLY_EVERY_DAYS
+      || typeof mask !== "string" || mask.length > 2 * field.size || encodeMask(field.holders) !== record.field.mask) return;
+  if (levels !== null && (!Array.isArray(levels) || levels.length !== 2 || !troops.every((side, s) =>
+    Array.isArray(levels[s]) && levels[s].length === side.length
+      && levels[s].every((v) => Number.isFinite(v) && v >= SUPPLY_LEAST && v <= 1)))) return;
+  if (key !== supplyKey(battle, record, run, phase, mask, levels)) return;
+  const holders = mask ? decodeMask(mask, field.size) : field.holders;
+  if (mask && (encodeMask(holders) !== mask
+      || holders.some((side, i) => (side === HOLDER_WALL) !== (field.holders[i] === HOLDER_WALL)))) return;
+  const previous = {
+    field: { ...field, holders, bodies: null }, arena: battle.arena, place: battle.place,
+    homeSide: battle.homeSide, anchors: battle.anchors, corridors: run.mech.supply === true, sieges: [], pockets: [],
+  };
+  refreshSupply(previous, 0, run.era);
+  battle.supply = previous.supply;
+  battle.supplyTurns = mask ? -1 : field.turns;
+  battle.supplyPhase = phase;
+  if (levels) troops.forEach((side, s) => side.forEach((t, i) => { if (isLive(t)) t.supply = levels[s][i]; }));
 };
 
 // How well supplied each troop is where it stands today. A troop that is cut

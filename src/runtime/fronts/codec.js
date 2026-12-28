@@ -21,6 +21,9 @@ const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 const VALUE_OF = new Int8Array(128).fill(-1);
 for (let index = 0; index < ALPHABET.length; index += 1) VALUE_OF[ALPHABET.charCodeAt(index)] = index;
 
+// Route coordinates use the same precision when issued and after a save.
+export const savedWaypoint = (lng, lat) => [Math.round(lng * 10000) / 10000, Math.round(lat * 10000) / 10000];
+
 // What a packed string may contain; `;` parts the strands of a line.
 export const PACKED_TEXT = /^[A-Za-z0-9_;-]*$/;
 
@@ -240,7 +243,9 @@ export const encodeTroops = (troops) => {
   for (const troop of list) {
     writer.write(clampInt((Number(troop?.x) || 0) * TROOP_UNITS, 0, 4095), 12);
     writer.write(clampInt((Number(troop?.y) || 0) * TROOP_UNITS, 0, 4095), 12);
-    writer.write(clampInt(((Number(troop?.strength) || 0) * 63) / 100, 0, 63), 6);
+    const strength = Number(troop?.strength) || 0;
+    // Reserve zero for casualties, even when a survivor is below the first rounding boundary.
+    writer.write(clampInt((strength * 63) / 100, strength > 0 ? 1 : 0, 63), 6);
     writer.write(clampInt(indexIn(TROOP_KINDS, troop?.kind), 0, TROOP_KINDS.length - 1), 2);
     if (wide) writer.write(clampInt(troop?.owner, 0, TROOP_OWNERS_MOST - 1), 8);
     else writer.write(clampInt(troop?.owner, 0, NARROW_OWNERS - 1), 3);

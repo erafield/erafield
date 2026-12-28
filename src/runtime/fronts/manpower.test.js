@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { decodeTroops } from "./codec.js";
 import { MANPOWER_SHARE, MEN_PER_FORMATION_BY_ERA, REINFORCE_ORDER } from "./constants.js";
 import { runFronts } from "./engine.js";
-import { menPerFormation, shareOf } from "./manpower.js";
+import { draw, formationsLeft, giveBack, keepRecruitment, mendBudget, menPerFormation, readRecruitment, shareOf } from "./manpower.js";
 import { frontInput, syntheticMap } from "./syntheticMap.js";
 
 const legend = { A: "Aland", B: "Borduria", "~": null };
@@ -112,4 +112,108 @@ test("a country's men to call up are never fewer than the scenario's share, what
   assert.equal(rated(1, 0.05), 0.05, "the scenario's own share");
   assert.equal(rated(null), MANPOWER_SHARE);
   assert.equal(shareOf({ mech: {}, militaryOf: () => ({ manpowerShare: 60 }), manpowerShare: 0 }, "Ireland"), MANPOWER_SHARE, "figures not weighed");
+});
+
+test("replacing losses cannot spend the same recruits twice in a campaign", () => {
+  // 600 eligible men, all in the opening partial counter. A month of losses
+  // can leave room in that counter without leaving any men to send to it.
+  const input = {
+    fromDate: "1400-03-01", mechanics: { military: true },
+    peopleOf: people({ Aland: 1000, Borduria: 4e6 }),
+    militaryOf: (name) => name === "Aland" ? { manpowerShare: 60 } : null,
+    moments: [{ day: 0, type: "order", battlefield: "The front", side: "Aland", order: "advance", sector: "all" }],
+  };
+  const raised = run(input);
+  const fought = run({ ...input, days: 30 });
+  assert.equal(ledger(raised, "Aland").drawn, 600);
+  assert.equal(ledger(fought, "Aland").drawn, 600);
+  assert.equal(fought.battlefields[0].pool[0], raised.battlefields[0].pool[0]);
+  assert.ok(live(fought.battlefields[0], 0).every((troop) => troop.strength < 30));
+});
+
+test("reserves share a country's remaining recruits with later drafts on other fronts", () => {
+  const campaign = {
+    battles: [], manpower: new Map(), menEach: 1000,
+    input: { peopleOf: people({ Aland: 25000 }) },
+  };
+  const budget = mendBudget(campaign, 1);
+  draw(campaign, "Aland", 2000);
+  const reserves = budget("Aland");
+  assert.equal(reserves.left(), 100);
+  draw(campaign, "Aland", 1000);
+  assert.equal(reserves.left(), 0);
+  assert.equal(budget("Aland").left(), 0);
+  assert.equal(budget("Unknown").left(), Infinity);
+  assert.equal(mendBudget({ ...campaign, input: { ...campaign.input, manpower: false } }, 2)("Aland").left(), Infinity);
+});
+
+test("an exhausted campaign stays exhausted over split advances, with or without a posted population debit", () => {
+  const campaign = (steps, debit) => {
+    let fromDate = "1400-03-01";
+    let battlefields = [];
+    let drawn = 0;
+    for (const days of steps) {
+      const result = run({
+        days, fromDate, battlefields, landSeed: "test", troops: 1, mechanics: { military: true },
+        peopleOf: people({ Aland: debit ? 1000 - drawn : 1000, Borduria: 4e6 }),
+        militaryOf: (name) => name === "Aland" ? { manpowerShare: 60 } : null,
+        moments: drawn ? [] : [{ day: 0, type: "order", battlefield: "The front", side: "Aland", order: "advance", sector: "all" }],
+      });
+      drawn += ledger(result, "Aland").drawn;
+      battlefields = structuredClone(result.battlefields);
+      fromDate = battlefields[0].asOf;
+    }
+    return drawn;
+  };
+  for (const steps of [[60], [30, 30], [15, 15, 15, 15], [90], [30, 30, 30]]) {
+    assert.equal(campaign(steps, true), 600, String(steps));
+    assert.equal(campaign(steps, false), 600, String(steps));
+  }
+});
+
+test("a dated commitment follows its country once, releases returns and rejects unrelated records", () => {
+  const input = { landSeed: "campaign", fromDate: "2024-03-01", peopleOf: people({ Aland: 8000 }) };
+  const state = { input, battles: [], manpower: new Map(), menEach: 100, manpowerShare: 0.5, priorRecruitment: new Map() };
+  const front = (name) => ({
+    name, warId: "war-1", status: "active", asOf: input.fromDate, field: {}, sides: [["Aland"], ["Borduria"]], brief: { carry: {} },
+  });
+  const a = front("North");
+  const b = front("South");
+  keepRecruitment({ ...state, input: { ...input, peopleOf: people({ Aland: 10000 }) } }, [a, b], [{ name: "Aland", drawn: 3000, returned: 1000 }]);
+  assert.equal(b.brief.carry.recruitment, undefined);
+  const saved = a.brief.carry.recruitment;
+  assert.deepEqual(saved.rows, [{ name: "Aland", net: 2000, population: 10000 }]);
+  const duplicate = { ...b, brief: { carry: { recruitment: { ...saved, front: b.name } } } };
+  state.priorRecruitment = readRecruitment(state, [a, duplicate]);
+  assert.equal(formationsLeft(state, "Aland"), 30);
+  const reserves = mendBudget(state, 1)("Aland");
+  assert.equal(reserves.left(), 3000);
+  giveBack(state, "Aland", 500);
+  assert.equal(reserves.left(), 3500);
+  assert.equal(formationsLeft(state, "Aland"), 35);
+  keepRecruitment(state, [b], [{ name: "Aland", drawn: 0, returned: 500 }]);
+  assert.equal(b.brief.carry.recruitment.rows[0].net, 1500);
+  assert.equal(readRecruitment(state, [{ ...a, status: "closed" }]).size, 0);
+  assert.equal(readRecruitment(state, [{ ...a, asOf: "2024-03-02" }]).size, 0);
+  assert.equal(readRecruitment(state, [{ ...a, name: "Other" }]).size, 0);
+  assert.equal(readRecruitment(state, [{ ...a, warId: "war-2" }]).size, 0);
+  assert.equal(readRecruitment({ ...state, input: { ...input, landSeed: "" } }, [a]).size, 0);
+  const stale = structuredClone(a);
+  stale.brief.carry.recruitment.date = "2024-02-29";
+  assert.equal(readRecruitment(state, [stale]).size, 0);
+  const oversized = structuredClone(a);
+  oversized.brief.carry.recruitment.rows = Array(3).fill(saved.rows[0]);
+  assert.equal(readRecruitment(state, [oversized]).size, 0);
+  // Even a false record of a large population decline cannot put extra
+  // people in today's pool or in today's recruitment ledger.
+  const forged = structuredClone(a);
+  forged.brief.carry.recruitment.rows[0].population = 2e10;
+  const ordinary = { ...state, priorRecruitment: new Map() };
+  const altered = { ...state, priorRecruitment: readRecruitment(state, [forged]) };
+  assert.ok(formationsLeft(altered, "Aland") <= formationsLeft(ordinary, "Aland"));
+  for (const change of [{ net: -1 }, { net: 1.5 }, { net: "2000" }, { net: 10001 }, { population: Infinity }, { name: "Elsewhere" }]) {
+    const bad = structuredClone(a);
+    Object.assign(bad.brief.carry.recruitment.rows[0], change);
+    assert.equal(readRecruitment(state, [bad]).size, 0);
+  }
 });

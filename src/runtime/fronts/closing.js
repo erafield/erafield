@@ -43,6 +43,10 @@ import { KIND_ARTILLERY, isLive } from "./troops.js";
 
 const heading = [0, 0];
 
+// A personal Hold is a defensive assignment, not a spare formation.
+// Removed orders lose authority immediately, even before a new save.
+export const onPersonalHold = (battle, troop) => Boolean(troop.heldOrder && battle.orders.includes(troop.heldOrder));
+
 // Whether a troop is under an order it is still carrying out.
 export const liveOrder = (troop) => (troop.order && !troop.order.done ? troop.order : null);
 
@@ -374,7 +378,7 @@ export const drawIn = (battle, side, day) => {
         bearings.push(bearingOf(troop));
         return;
       }
-      if (troop.dug || troop.strength < CLOSE_UNDER_STRENGTH || troop.rested > day) return;
+      if (troop.dug || onPersonalHold(battle, troop) || troop.strength < CLOSE_UNDER_STRENGTH || troop.rested > day) return;
       // One sent at a named place or formation is not drawn off it; nor one told to fall back, or to leave.
       if (order && (order.kind === "assault" || order.kind === "fallback" || order.kind === "withdraw")) return;
       if (onSiegeRing(battle, side, troop)) return;

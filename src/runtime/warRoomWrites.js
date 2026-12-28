@@ -22,9 +22,15 @@
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
 import { JSON_URLS, readJson } from "./assets.js";
 import { frontCitiesOf } from "./frontCities.js";
+import { equipFormation, formationPlan, recruitDraft, renameRecruit } from "./fronts/recruitment.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "./fronts/airStrikeOps.js";
+import { applyHomeAir } from "./fronts/homeAir.js";
+import { applyAirPriority } from "./fronts/airPriority.js";
 import { applyFortifyOp, cleanFortifyOp } from "./fronts/fortifyOps.js";
-import { applyWarRoomOp, cleanWarRoomOp } from "./fronts/warRoomOps.js";
+import { assertActorStamp } from "../../server/runtimeActorTransition.js";
+import { foldBattlefieldName, normalizeBattlefield } from "./fronts/record.js";
+import { routeArea, ROUTE_BLOCKED } from "./fronts/routeAccess.js";
+import { applyImmediateRoute, applyRouteDrafts, applyWarRoomOp, cleanWarRoomOp, WAR_ROOM_WAY_MOST } from "./fronts/warRoomOps.js";
 import { activeTransportMedia, activeWars } from "./gameFeatures.js";
 import { mutateWorldState, readGameData } from "./gameState.js";
 import { transportFiguresOf } from "./militaryStats.js";
@@ -33,11 +39,71 @@ import { eraSettingOf } from "./warSettings.js";
 
 export const TURN_RUNNING_REFUSAL = "A turn is being resolved: the generals take orders once it has landed.";
 
+// Campaign-local home recruitment. The map reader is injected by the page
+// so ordinary War Room writes stay independent of the gameplay bundle.
+export async function sendRecruitment(choice, { turnRunning, expectedActor, expectedGameId, expectedDate, raise, expectedHome }) {
+  const plan = formationPlan(choice);
+  if (!plan || !expectedActor || !expectedGameId || inSharedGame()) throw new Error("Open a local campaign to recruit.");
+  if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);
+  await mutateWorldState(async world => {
+    const game = await readGameData({ force: true, strict: true });
+    assertActorStamp(expectedActor, game);
+    if (!activeWars().battlefields || expectedDate !== (game.gameDate || game.startDate)) throw new Error("Refresh the War Room before recruiting.");
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    const home = world.battlefields.find(row => row.home && row.status === "standing" && row.sides[0][0] === game.country);
+    if (expectedHome !== undefined && JSON.stringify(home ? normalizeBattlefield(home) : null) !== JSON.stringify(expectedHome ? normalizeBattlefield(expectedHome) : null)) {
+      throw new Error("The home roster changed. Check the army and try again.");
+    }
+    const warResources = equipFormation(world.warResources, game.country, plan, choice.count);
+    const next = await raise(world, game, choice);
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    return { ...next, warResources };
+  }, { strictRead: true, matchWorld: true, expectedActor, expectedGameId });
+}
+
+// A name change and a saved recruitment draft never call up troops, rerun
+// movement or spend equipment. Reject an index from an obsolete roster.
+async function editRecruitment(op, { turnRunning, expectedActor, expectedGameId, expectedDate, expectedRecord }, draftOnly) {
+  if (!expectedActor || !expectedGameId || !expectedRecord || inSharedGame()) throw new Error("Open a local campaign to edit divisions.");
+  if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);
+  await mutateWorldState(async world => {
+    const game = await readGameData({ force: true, strict: true });
+    assertActorStamp(expectedActor, game);
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    const rows = world.battlefields.filter(row => row.name === expectedRecord.name);
+    const record = rows[0];
+    if (!activeWars().battlefields || expectedDate !== (game.gameDate || game.startDate) || rows.length !== 1 ||
+        JSON.stringify(normalizeBattlefield(record)) !== JSON.stringify(normalizeBattlefield(expectedRecord))) {
+      throw new Error("The roster changed. Select the division again.");
+    }
+    let next;
+    if (draftOnly) {
+      if (!record.home || record.status !== "standing" || record.sides[0][0] !== game.country) throw new Error("Choose your home army.");
+      const carry = { ...record.brief.carry };
+      const draft = recruitDraft(op);
+      if (draft) carry.recruitDraft = draft;
+      else if (op === null) delete carry.recruitDraft;
+      else throw new Error("Check your recruitment plan.");
+      next = { ...record, brief: { ...record.brief, carry } };
+    } else next = renameRecruit(record, game.country, op.side, op.index, op.name);
+    return { ...world, battlefields: world.battlefields.map(row => row === record ? next : row) };
+  }, { strictRead: true, matchWorld: true, expectedActor, expectedGameId });
+}
+
+export const sendDivisionName = (op, context) => editRecruitment(op, context, false);
+export const saveRecruitDraft = (op, context) => editRecruitment(op, context, true);
+
 // Applies one op for the player. Resolves with nothing; throws with a reason a
 // person can read when it was refused. `turnRunning` says whether a turn is
 // being resolved on this page (the caller has the flag: AI/simulationStatus.js).
-export const sendWarRoomOp = async (op, { turnRunning = () => false } = {}) => {
-  const sent = cleanWarRoomOp(op);
+export const sendWarRoomOp = async (op, { turnRunning = () => false, expectedActor, expectedGameId, expectedRecord } = {}) => {
+  // Do not lose an out-of-bounds detour when reducing a pointer stroke
+  // to the wire budget. The host still checks what it receives on its map.
+  if ((op?.op === "route" || op?.op === "plan") && op.way?.length && expectedRecord?.status === "active"
+      && (op.way.length > WAR_ROOM_WAY_MOST * 25 || !routeArea(expectedRecord)(op.way))) {
+    throw new Error(ROUTE_BLOCKED);
+  }
+  const sent = cleanWarRoomOp(op, { local: !inSharedGame() });
   if (!sent) throw new Error("Nothing was asked.");
   if (inSharedGame()) {
     const answer = await requestFromHost("warroom", { op: sent });
@@ -45,19 +111,31 @@ export const sendWarRoomOp = async (op, { turnRunning = () => false } = {}) => {
     return;
   }
   if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);
-  const game = await readGameData();
+  if (!expectedActor || !expectedGameId) throw new Error("Open a local campaign to issue orders.");
   let refusal = "";
-  await mutateWorldState((world) => {
+  let taken;
+  await mutateWorldState(async (world) => {
+    const game = await readGameData({ force: true, strict: true });
+    assertActorStamp(expectedActor, game);
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
     // (What may carry troops: the Wars feature's switches, and the player's navy and air force: transports.js transportBar.)
-    const result = applyWarRoomOp(world?.battlefields, sent, { player: game?.country, date: game?.gameDate || game?.startDate, transports: world?.transports, era: eraSettingOf(world), media: activeTransportMedia(), military: transportFiguresOf(world, game?.country) });
+    if (["talk", "delegate", "release", "armyRoster", "armyPlan", "landing"].includes(sent.op) || sent.invasion === true) {
+      const rows = world.battlefields.filter((row) => foldBattlefieldName(row?.name) === foldBattlefieldName(sent.battlefield));
+      if (!expectedRecord || rows.length !== 1 || JSON.stringify(normalizeBattlefield(rows[0])) !== JSON.stringify(expectedRecord)) {
+        throw new Error(sent.op === "talk" ? "The front changed. Ask the generals again." : "The front changed. Check command again.");
+      }
+    }
+    const result = applyWarRoomOp(world?.battlefields, sent, { wars: world?.wars, player: game?.country, date: game?.gameDate || game?.startDate, transports: world?.transports, era: eraSettingOf(world), media: activeTransportMedia(), military: transportFiguresOf(world, game?.country) });
     if (result.error) {
       refusal = result.error;
       return null;
     }
+    taken = result.taken;
     // (An op for a transporter changes the world's transporters, and no battlefield.)
     return { ...world, battlefields: result.battlefields, ...(result.transports ? { transports: result.transports } : null) };
-  });
+  }, { strictRead: true, matchWorld: true, expectedActor, expectedGameId });
   if (refusal) throw new Error(refusal);
+  return taken;
 };
 
 // The war room's fortified lines (runtime/fronts/fortifyOps.js) and fleets
@@ -113,10 +191,49 @@ export const sendFleetOp = async (op, { turnRunning = () => false, readChart = a
 // An air strike for one of the player's air units, or its strike called off. The map is read for a city struck:
 // whose the ground is, and the city itself with how many live there. (None in a scenario without air units: the
 // Wars feature.)
-export const sendAirStrikeOp = async (op, { turnRunning = () => false, readChart = async () => null } = {}) => {
+export const sendAirStrikeOp = async (op, { turnRunning = () => false, readChart = async () => null, expectedActor, expectedGameId } = {}) => {
   const sent = cleanAirStrikeOp(op);
   if (!sent) throw new Error("Nothing was asked.");
   const apply = (world, given, context) => applyAirStrikeOp(world, given, { ...context, air: activeWars().air });
+  if (!inSharedGame() && sent.op === "unairstrike" && (expectedActor || expectedGameId))
+    return sendAirChange(sent, { turnRunning, expectedActor, expectedGameId }, apply);
   const city = sent.op === "airstrike" && sent.kind === "city";
   await sendHeldToMap(sent, { request: "airstrike", apply, needsChart: city, needsCities: city }, { turnRunning, readChart });
 };
+
+// Commit the priority against the same actor and campaign as the visible front.
+// Never post a new, unsupported command to older multiplayer hosts.
+const sendAirChange = async (op, { turnRunning = () => false, expectedActor, expectedGameId }, apply) => {
+  if (inSharedGame() || !expectedGameId || !expectedActor) throw new Error("Open a local campaign to direct aircraft.");
+  if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);
+  await mutateWorldState(async (world) => {
+    const game = await readGameData({ force: true, strict: true });
+    assertActorStamp(expectedActor, game);
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    const result = apply(world, op, { player: game.country, date: game.gameDate || game.startDate, enabled: activeWars().air });
+    if (result.error) throw new Error(result.error);
+    return result.world;
+  }, { strictRead: true, matchWorld: true, expectedActor, expectedGameId });
+};
+
+export const sendHomeAirOp = (op, options = {}) => sendAirChange({ ...op }, options, applyHomeAir);
+export const sendAirPriorityOp = (op, options = {}) => sendAirChange({ ...op }, options, applyAirPriority);
+
+// Drafts are local UI state. Commit all routes on one fresh world or none.
+// No new saved order format, separate clock, or client authority in shared games.
+const sendRoutes = async ({ record, drafts, expectedActor, expectedGameId, turnRunning }, apply) => {
+  if (inSharedGame() || !expectedGameId || !expectedActor) throw new Error("Open a local campaign to plan routes.");
+  if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);
+  await mutateWorldState(async (world) => {
+    const game = await readGameData({ force: true, strict: true });
+    assertActorStamp(expectedActor, game);
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    const result = apply(world.battlefields, record, drafts, { player: game.country, date: game.gameDate, wars: world.wars });
+    if (result.error) throw new Error(result.error);
+    return { ...world, battlefields: result.battlefields };
+  }, { strictRead: true, matchWorld: true, expectedActor, expectedGameId });
+};
+
+export const sendRouteDrafts = (request) => sendRoutes(request, applyRouteDrafts);
+export const sendImmediateRoute = ({ stroke, ...request }) =>
+  sendRoutes({ ...request, drafts: stroke }, applyImmediateRoute);

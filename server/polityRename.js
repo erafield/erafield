@@ -249,6 +249,33 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
   put("spies", mapRows(world?.spies, (spy) => ({ ...spy, owner: one(spy.owner), target: one(spy.target) })));
   put("wars", mapRows(world?.wars, (war) => ({ ...war, sideA: mapList(war.sideA, fromKey, to), sideB: mapList(war.sideB, fromKey, to) })));
+  if (Array.isArray(world?.warSettings?.capabilities)) {
+    put("warSettings", { ...world.warSettings, capabilities: mapRows(world.warSettings.capabilities,
+      row => row.country ? { ...row, country: one(row.country) } : row) });
+  }
+  if (isRecord(world?.airCampaign)) {
+    const air = { ...world.airCampaign };
+    for (const field of ["stocks","priorities","report","operations","wings","patrols"]) {
+      if (!Array.isArray(air[field])) continue;
+      air[field] = mapRows(air[field], row => {
+        if (!samePolityName(row.owner, fromKey)) return row;
+        const next = { ...row, owner: to };
+        // Map-wing identities are authored ids. Only generated arms derive
+        // their identity from their owner and must follow the rename.
+        if (field === "wings" && row.arm === true) {
+          const old = str(row.owner).toLowerCase(), key = to.toLowerCase();
+          if (row.id === "delivered-air|" + old) next.id = "delivered-air|" + key;
+          const prefix = "national-air|" + old + "|";
+          if (typeof row.id === "string" && row.id.startsWith(prefix) && /^\d+$/.test(row.id.slice(prefix.length))) {
+            next.id = "national-air|" + key + "|" + row.id.slice(prefix.length);
+          }
+        }
+        return next;
+      });
+    }
+    put("airCampaign", air);
+  }
+  put("militaryAid", mapRows(world?.militaryAid, row => ({ ...row, donor: one(row.donor), recipient: one(row.recipient) })));
   put("scenarioFronts",mapRows(world?.scenarioFronts,front=>Array.isArray(front.sides)?{...front,sides:front.sides.map(side=>mapList(side,fromKey,to))}:front));
   // Keep the current obligation parties canonical without rewriting the
   // immutable peace source, war reference or private historical receipts.

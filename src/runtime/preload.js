@@ -185,8 +185,14 @@ const STARTUP_TASKS = [
     id: "cities",
     label: "Caching city layer",
     weight: 10,
-    deps: [],
-    run: ({ signal }) => warmPmtilesArchive(PMTILES_ARCHIVES.cities, { signal }),
+    deps: ["state"],
+    run: async ({ signal }) => {
+      // Cities.jsx reads authored cities on demand, even an empty layer.
+      // That editable GeoJSON is deliberately not cached by readJson.
+      const world = await readJson(JSON_URLS.world, { defaultValue: {}, signal });
+      if (world?.customCities || signal.aborted) return undefined;
+      return warmPmtilesArchive(PMTILES_ARCHIVES.cities, { signal });
+    },
   },
   {
     id: "regions",

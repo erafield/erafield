@@ -29,7 +29,7 @@
 // "fallback", "pursue", "reduce", "assault", "breakout".
 
 import { hashSeed } from "../unitMotion.js";
-import { nearestOnRoute } from "./command.js";
+import { routeStart } from "./routeAccess.js";
 import {
   BLITZ_BREADTH,
   BLITZ_MASS_DAYS,
@@ -44,7 +44,6 @@ import {
   ROUND_KM,
   ROUTE_BREADTH_BRUSHES,
   ROUTE_BREADTH_MIN_KM,
-  ROUTE_JOIN_KM,
   ROUTE_SET_OFF_DAYS,
   ROUTE_STOPS_SHORT_KM,
   ROUTE_STOPS_SHORT_MOST,
@@ -390,38 +389,67 @@ export const giveRoute = (battle, side, picked, { day, way, standing, lagless = 
   if (picked.length === 0 || way.length === 0) return;
   const { kmAt } = battle.place;
   const troops = battle.troops[side];
+  // Each member of a player-drawn line already has an individual lane.
+  // Random spread and stagger would undo that assignment. Readiness,
+  // entrenchment, supply and contact still act on each formation normally.
+  const frontage = standing?.chosen && picked.length === 1
+    && ((standing.mark === "frontage" && way.length === 1) || standing.mark?.startsWith("army:"));
   const breadth = Math.max(ROUTE_BREADTH_MIN_KM, Math.sqrt(picked.length) * battle.radiusKm[side] * ROUTE_BREADTH_BRUSHES);
   for (const index of picked) {
     const troop = troops[index];
-    let skip = 0;
-    if (way.length > 1 && lagless && Number.isInteger(troop.next) && troop.next >= 0) skip = Math.min(troop.next, way.length - 1);
-    else if (way.length > 1 && lagless) {
-      const { at, part } = nearestOnRoute(way, troop.x, troop.y);
-      skip = at === 0 && part === 0 ? 0 : at + 1;
-    } else if (way.length > 1) {
-      const dx = way[1][0] - way[0][0];
-      const dy = way[1][1] - way[0][1];
-      const fromX = troop.x - way[0][0];
-      const fromY = troop.y - way[0][1];
-      skip = fromX * dx + fromY * dy > 0 || Math.sqrt(fromX * fromX + fromY * fromY) * kmAt(troop.y) <= ROUTE_JOIN_KM ? 1 : 0;
-    }
+    const skip = routeStart(troop, way, kmAt, lagless);
     const ahead = skip > 0 ? way.slice(skip) : way;
     const legs = legsOf([troop.x, troop.y], ahead);
-    // It stands at the end of the route already: there is nowhere to send it.
-    if (legs.length === 0) continue;
+    // A fresh direct destination can be exactly where one selected troop
+    // already stands. Supersede its earlier line movement just as for its
+    // travelling companions. Do not retain an order after arrival, interrupt
+    // an assault, or change how a route already under way finishes.
+    if (legs.length === 0) {
+      if (frontage) {
+        holdAtFrontage(battle, troop, standing);
+        if (troop.order?.kind === "reduce" || troop.order?.kind === "assault") troop.order.resume = null;
+        else troop.order = null;
+        continue;
+      }
+      if (!lagless && way.length === 1 && standing?.chosen && !standing.mark
+          && troop.order?.standing && !troop.order.standing.chosen
+          && ["way", "fallback", "withdraw"].includes(troop.order.kind)) {
+        takeOrder(troop, null);
+        troop.fallback = null;
+      }
+      continue;
+    }
     const km = kmAt(troop.y);
-    const slot = (routeChance(battle, side, index, standing, "place") - 0.5) * breadth;
+    const slot = frontage ? 0 : (routeChance(battle, side, index, standing, "place") - 0.5) * breadth;
     const last = legs[legs.length - 1];
-    const short = ROUTE_STOPS_SHORT_KM * routeChance(battle, side, index, standing, "stop");
+    const short = frontage ? 0 : ROUTE_STOPS_SHORT_KM * routeChance(battle, side, index, standing, "stop");
     const stop = 1 - Math.min(ROUTE_STOPS_SHORT_MOST, short / Math.max(1e-6, last.length * km));
     // A troop that was dug in takes a day to leave its works.
-    const lag = lagless ? 0 : troop.lag + (troop.dug ? 1 : 0) + Math.floor(ROUTE_SET_OFF_DAYS * routeChance(battle, side, index, standing, "wait"));
+    const lag = lagless ? 0 : troop.lag + (troop.dug ? 1 : 0)
+      + (frontage ? 0 : Math.floor(ROUTE_SET_OFF_DAYS * routeChance(battle, side, index, standing, "wait")));
     troop.dug = false;
     // `skip`: how many of the route's points lay behind it when it was told,
     // so that the point it is making for is the route's skip + leg (battle.js).
-    takeOrder(troop, { kind: "way", standing, word: "path", legs, leg: 0, skip: skip + ahead.length - legs.length, slot: slot / km, stop, since: day + lag, day });
+    takeOrder(troop, { kind: "way", standing, word: "path", frontage: Boolean(frontage), origin: [troop.x, troop.y], legs, leg: 0, skip: skip + ahead.length - legs.length, slot: slot / km, stop, since: day + lag, day });
     troop.fallback = null;
   }
+};
+
+// Reaching a player-drawn front is a change of orders on the day of
+// arrival. Keep the chosen slot in the order table so a save boundary
+// cannot put this formation back under an older sector advance or retreat.
+// A stalled route never gets here. It follows the usual release rules.
+export const holdAtFrontage = (battle, troop, standing) => {
+  const stationed = standing?.mark?.startsWith("army:");
+  if (!standing?.chosen || (!stationed && standing.mark !== "frontage") || !battle.orders.includes(standing)) return;
+  standing.order = "hold";
+  if (!stationed) delete standing.mark;
+  delete standing.way;
+  troop.heldOrder = standing;
+  troop.fallback = null;
+  troop.goal = -1;
+  troop.dug = false;
+  battle.ordersChanged += 1;
 };
 
 // How far a troop still has to go to the line across its leg's end, in cells:

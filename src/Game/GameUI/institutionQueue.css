@@ -1,17 +1,6 @@
-.ef-institution-queue {
-  margin-bottom: .85rem;
-  padding: .8rem 1rem;
-  background: var(--oh-ui-surface, #172837);
-  border: 1px solid var(--oh-ui-line, rgba(157,193,215,.18));
-  border-radius: .65rem;
-  font-size: .8rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.ef-institution-queue header strong { color: var(--oh-ui-accent, #dfc580); }
-.ef-institution-queue p { margin: .2rem 0 .6rem; color: var(--oh-ui-muted, #bfcbcd); }
-.ef-institution-queue details { border-top: 1px solid var(--oh-ui-line, rgba(157,193,215,.18)); }
-.ef-institution-queue summary { padding: .65rem 0; cursor: pointer; }
-.ef-institution-queue summary strong { font-size: .92rem; }
-.ef-institution-queue time { display: inline-block; margin-left: .6rem; font-size: .72rem; color: var(--oh-ui-muted, #bfcbcd); }
-.ef-institution-queue button { margin: .2rem 0 .55rem; }
+.ef-ia .ef-institution-queue { display:grid;gap:1rem;grid-template-columns:minmax(0,1fr) }
+.ef-ia .ef-institution-queue details { padding:1.05rem;border-radius:4px;background:var(--ia-panel);border:1px solid var(--ia-line) }
+.ef-ia .ef-institution-queue summary strong { font:600 1.4rem/1.2 var(--ia-serif) }
+.ef-ia .ef-institution-queue time { margin-inline-start:.6rem;font-size:.76rem }
+.ef-ia .ef-institution-queue p { margin-block:.65rem }
+.ef-ia .ef-institution-queue .oh-ic-text-action { margin-top:.4rem }

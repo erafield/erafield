@@ -1,7 +1,5 @@
 /*! Open Historia — explicitly approved, lossless migration of national Stats display ownership. */
 import { isGameDate } from "./gameDates.js";
-import { nationalTreasuryView } from "./nationalTreasuryView.js";
-import { normalizeNationalTreasury } from "./nationalTreasury.js";
 import { ratedIntelligenceOf } from "./spycraft.js";
 import { militaryPower } from "./militaryPower.js";
 import { militaryReadinessOf } from "./militaryStats.js";
@@ -9,7 +7,7 @@ import { normalizeCountryStatSheet, appendCountryStatHistorySample } from "./cou
 import { NATIONAL_NATIVE_METRICS, normalizeStatSheetDefinition, projectNativeStatValue } from "./statIndexDefinitions.js";
 import { nationalStatsAuthoringContract, assertNoLegacyNativeStatCopies } from "./statsMetricBindings.js";
 import { isProjectOpen, isBelief } from "./projects.js";
-import { normalizeProjectPlan, projectFundingMode } from "./projectEngine.js";
+import { normalizeProjectPlan } from "./projectEngine.js";
 import { buildOwnerAliasMap, createOwnerResolver, ownerIdentityKey } from "./ownerNames.js";
 import {
   KEEP_NATIVE_DECISION,
@@ -22,19 +20,6 @@ const finite = (v) => typeof v === "number" && Number.isFinite(v);
 const snapshot = (sheet) => JSON.stringify(normalizeCountryStatSheet(sheet));
 const nativeValue = (sheet, id) => NATIONAL_NATIVE_METRICS[id].path?.reduce((obj, part) => obj?.[part], sheet);
 
-// Only the current, fully revealed, private national cash source may be
-// retained. The review holds the exact minor amount transiently; the Stats
-// archive must never become another store of the private cash balance.
-const treasuryReviewEvidence = ({ world, country, host, date, shared, unseen }) => {
-  if (!world || !host || shared || unseen || world.activeInteractive || projectFundingMode(world) !== "gdp-proxy") return null;
-  const resolveOwner = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
-  if (resolveOwner(country) !== resolveOwner(host)) return null;
-  const nationalTreasury = normalizeNationalTreasury(world.nationalTreasury, { resolveOwner, projectFinance: world.projectFinance });
-  if (!nationalTreasury) return null;
-  const view = nationalTreasuryView({ ...world, nationalTreasury }, { country: host, gameDate: date }, { target: country, shared });
-  if (!["opening", "settled"].includes(view.status) || view.asOfDate !== date) return null;
-  return { nativeCashMinorAtReview: String(view.liquidCashMinor), nativeCashSourceAtReview: view.source };
-};
 
 // Existing contracts may target an independent reading in additive units.
 // Archiving that source cannot silently convert their approved benefits into
@@ -104,15 +89,6 @@ export const previewNationalStatsSourceReconciliation = ({
       }
       if (independent.has(legacyKey)) {
         blockers.push(`Legacy key ${legacyKey} still belongs to an independently authored scenario metric. Redefine that metric before migration.`);
-        continue;
-      }
-      if (nativeMetric === "treasuryCash") {
-        const evidence = treasuryReviewEvidence({ world: projectWorld, country, host: projectHost, date, shared, unseen });
-        if (!evidence || !finite(sheet.customStats[legacyKey])) {
-          blockers.push("Native source treasuryCash has no authoritative value for " + country + ".");
-          continue;
-        }
-        if (!old) reviewKeys.set(legacyKey, { legacyKey, cardKey, nativeMetric, legacyValue: sheet.customStats[legacyKey], ...evidence });
         continue;
       }
       const rawNative = nativeMetric === "intelligenceService" ? ratedIntelligenceOf(projectWorld, country)
@@ -198,7 +174,7 @@ export const applyReviewedNationalStatsSourceReconciliation = ({
     id: `nsr1:${review.date}:${review.round}:${entry.nativeMetric}:${entry.legacyKey}:${previousArchive.length + index}`,
     country: review.country, cardKey: entry.cardKey, legacyKey: entry.legacyKey,
     nativeMetric: entry.nativeMetric, legacyValue: entry.legacyValue,
-    ...(entry.nativeMetric === "treasuryCash" ? {} : { nativeValueAtReview: entry.nativeValueAtReview }),
+    nativeValueAtReview: entry.nativeValueAtReview,
     ...(entry.nativeMetric === "gdpGrowthMonthly" ? { nativeAnnualGrowthAtReview: entry.nativeAnnualGrowthAtReview } : {}),
     date: review.date, round: review.round, decision: KEEP_NATIVE_DECISION,
   }));

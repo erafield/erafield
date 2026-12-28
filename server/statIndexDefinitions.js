@@ -29,7 +29,6 @@ export function compositionDenominatorStat(config,rows=[]){
 // GDP/population are read from their existing territorial/national authority.
 // Current economy.gdpGrowth is an ANNUAL rate; publicDebt/budgetBalance are %GDP.
 export const NATIONAL_NATIVE_METRICS = Object.freeze({
-  treasuryCash: Object.freeze({ label: "National Treasury (liquid cash)", kind: "currency", minimum: 0, presentationOnly: true }),
   gdp: Object.freeze({ path: Object.freeze(["economy", "gdp"]), kind: "currency", minimum: 0 }),
   gdpPerCapita: Object.freeze({ path: Object.freeze(["economy", "gdpPerCapita"]), kind: "currency", minimum: 0 }),
   totalPopulation: Object.freeze({ path: Object.freeze(["population", "total"]), historyKey: "population", kind: "number", minimum: 0 }),
@@ -310,7 +309,38 @@ const cloneDefaultSections = () => DEFAULT_CUSTOM_STAT_SECTIONS.map((section) =>
   stats: section.stats.map((stat) => ({ ...stat })),
 }));
 
+// Old scenarios may have authored a balance widget, including in an
+// otherwise empty section. Drop only the retired binding and its layout
+// references before validating the remaining custom definitions.
+export function migrateRetiredStats(value) {
+  const sections = Array.isArray(value) ? value : value?.sections;
+  if (!Array.isArray(sections)) return value;
+  const retired = new Set(), removedSections = new Set();
+  const next = sections.flatMap(section => {
+    if (!Array.isArray(section?.stats)) return [section];
+    const stats = section.stats.filter(stat => {
+      if (stat?.nativeMetric !== "treasuryCash") return true;
+      if (stat.key) retired.add(stat.key);
+      return false;
+    });
+    if (stats.length === section.stats.length) return [section];
+    if (stats.length) return [{ ...section, stats }];
+    removedSections.add(section.key);
+    return [];
+  });
+  if (Array.isArray(value)) return next;
+  const layout = value.layout;
+  if (!Array.isArray(layout?.widgets)) return { ...value, sections: next };
+  const widgets = layout.widgets.filter(row => row?.system !== "finances" && !retired.has(row?.metricKey));
+  const result = { ...value, sections: next, layout: { ...layout, widgets } };
+  if (Array.isArray(layout.sectionRules))
+    result.layout.sectionRules = layout.sectionRules.filter(rule => !removedSections.has(rule?.sectionKey));
+  if (removedSections.size && !next.length && !widgets.length) delete result.layout;
+  return result;
+}
+
 export const normalizeStatSheetSections = (value, { fallback = false } = {}) => {
+  value = migrateRetiredStats(value);
   const rawSections = Array.isArray(value)
     ? value
     : Array.isArray(value?.sections)
@@ -377,7 +407,7 @@ export const normalizeStatSheetSections = (value, { fallback = false } = {}) => 
 };
 
 export const normalizeStatSheetDefinition = (value, { fallbackStandard = true } = {}) => {
-  // V1 compatibility: yesterday's experimental stats.json was {indices:[...]};
+  value = migrateRetiredStats(value);
   // migrate it into a real section rather than losing the author's work.
   const legacyIndices = normalizeStatIndexRows(value, { fallback: false });
   if (value?.layout !== undefined && !Array.isArray(value?.sections)) throw new Error("Stats layout requires a custom section definition.");
@@ -408,6 +438,7 @@ export const seedCustomStatGrowth = (world, definition) => seedGrowthWorld(world
 // Optional JSON assets are byte-faithful. Validate newly supported explicit
 // contracts without rewriting unrelated legacy definitions.
 export const assertCustomStatsAsset = (raw) => {
+  raw = migrateRetiredStats(raw);
   const rows = Array.isArray(raw?.sections)
     ? raw.sections.flatMap(section => Array.isArray(section?.stats) ? section.stats : [])
     : Array.isArray(raw?.indices) ? raw.indices : Array.isArray(raw) ? raw : [];
@@ -433,14 +464,12 @@ export const assertCustomStatsAsset = (raw) => {
       throw new Error("Statistic simulation influence is outside the saved Stats definition.");
     }
   }
-  for (const metric of ["gdpGrowthMonthly", "treasuryCash"]) {
+  for (const metric of ["gdpGrowthMonthly"]) {
     const count = influenceRows.filter(row => row?.nativeMetric === metric).length;
     if (!count) continue;
     const normalized = getNormalized();
     if (normalized.sections.flatMap(section => section.stats).filter(row => row.nativeMetric === metric).length !== count) {
-      throw new Error(metric === "gdpGrowthMonthly"
-        ? "Monthly GDP growth projection is outside the saved Stats definition."
-        : "Treasury cash binding is outside the saved Stats definition.");
+      throw new Error("Monthly GDP growth projection is outside the saved Stats definition.");
     }
   }
 };
@@ -524,7 +553,7 @@ export const describeStatSheetDefinition = (definitionInput) => {
         ? ` range ${Number.isFinite(stat.minimum) ? stat.minimum : "unbounded"}..${Number.isFinite(stat.maximum) ? stat.maximum : "unbounded"}`
         : "";
       const display = [stat.prefix, stat.suffix].filter(Boolean).join(" / ");
-      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}${stat.nativeMetric === "gdpGrowthMonthly" ? " (effective monthly projection of annual nativeReadings.gdpGrowth; never submit monthly rate as a writable reading)" : stat.nativeMetric === "treasuryCash" ? " (private native fiscal ledger; no writable Stats reading)" : stat.nativeMetric === "intelligenceService" ? " (live espionage capability; no writable Stats reading)" : stat.nativeMetric === "militaryPower" ? " (calculated native military strength; no writable Stats reading)" : stat.nativeMetric === "militaryReadiness" ? " (native assessed preparedness; no writable Stats reading)" : ""}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
+      return `${stat.key} = ${stat.label} [${stat.kind}${range}${display ? `; display ${display}` : ""}]${stat.nativeMetric ? ` READ-ONLY native:${stat.nativeMetric}${stat.nativeMetric === "gdpGrowthMonthly" ? " (effective monthly projection of annual nativeReadings.gdpGrowth; never submit monthly rate as a writable reading)" : stat.nativeMetric === "intelligenceService" ? " (live espionage capability; no writable Stats reading)" : stat.nativeMetric === "militaryPower" ? " (calculated native military strength; no writable Stats reading)" : stat.nativeMetric === "militaryReadiness" ? " (native assessed preparedness; no writable Stats reading)" : ""}; do NOT author customStats.${stat.key}` : ""}${stat.description ? ` — ${stat.description}` : ""}`;
     }).join("; ");
     return `${section.label}: ${stats}`;
   }).join("\n");

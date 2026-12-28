@@ -202,9 +202,15 @@ test("the speech program carries the project's name and the app's version", asyn
   assert.match(speechAssemblyInfo("2.5.0"), /AssemblyFileVersion\("2\.5\.0\.0"\)/);
 });
 
-test("the README carries the code signing policy SignPath Foundation asks for", () => {
+test("the README distinguishes beta metadata signing from inherited Open Historia signing", () => {
   const readme = read("README.md");
   assert.match(readme, /^#+ Code signing policy$/m);
-  assert.ok(readme.includes("Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)"));
+  assert.match(readme, /private erafield beta signs release metadata/);
+  assert.match(readme, /Windows installer is unsigned/);
+  assert.doesNotMatch(readme, /Free code signing provided by/);
+  const release = read("scripts/desktop/release.mjs");
+  assert.match(release, /await signMetadata\(encode\(index\),authority\)/);
+  assert.match(release, /assert\.equal\(win\.status,"unsigned-installer-compiled"\)/);
+  assert.match(read("docs/code-signing.md"), /SignPath/);
   assert.match(read("docs/code-signing.md"), /SIGNPATH_API_TOKEN/);
 });

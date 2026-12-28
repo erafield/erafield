@@ -25,6 +25,7 @@
 import { GROUP_DEAL_TYPES, groupPartyKey } from "../../runtime/groupParties.js";
 import { canonicalizeAgreementEffects, normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
 import { normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
+import { readingWorld } from "../../runtime/worldLookups.js";
 import { MAX_PUPPETS, PUPPET_COUP_LOYALTY, PUPPET_KINDS } from "../../runtime/puppets.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { resolvePolityIdentity, buildPolityIdentityIndex } from "../../runtime/polityIdentity.js";
@@ -266,14 +267,16 @@ const normalizeAgreementStatus = (value, fallback = "active") => {
   return AGREEMENT_STATUS_SET.has(status) ? status : fallback;
 };
 
-const normalizedRelations = (world) => array(normalizeWorldState(world)?.relations)
+// These helpers take the world already normalized at the operation boundary.
+// Rebuilding the entire world here also rebuilds every government and institution.
+const relationsOfNormalizedWorld = (world) => array(world.relations)
   .map((entry) => entry && typeof entry === "object"
     ? { ...entry, status: normalizeRelationStatus(entry.status, entry.score) }
     : null)
   .filter(Boolean)
   .slice(0, MAX_RELATIONS);
 
-const normalizedAgreements = (world) => array(normalizeWorldState(world)?.agreements)
+const agreementsOfNormalizedWorld = (world) => array(world.agreements)
   .map((entry) => entry && typeof entry === "object" ? entry : null)
   .filter(Boolean)
   .slice(0, MAX_AGREEMENTS);
@@ -553,15 +556,23 @@ export const pregameAgreementBaselineCompatibilityError = (expected, actual, wor
 
 const relationMapFromWorld = (world) => {
   const map = new Map();
-  for (const relation of normalizedRelations(world)) {
+  for (const relation of relationsOfNormalizedWorld(world)) {
     const key = relationPairKey(relation.a, relation.b, world);
     if (key) map.set(key, relation);
   }
   return map;
 };
 
-const agreementMapFromWorld = (world) =>
-  new Map(normalizedAgreements(world).map((agreement) => [clean(agreement.id), agreement]));
+const agreementMapFromNormalizedWorld = (world) =>
+  new Map(agreementsOfNormalizedWorld(world).map((agreement) => [clean(agreement.id), agreement]));
+
+// Repair and validation read the same ledger synchronously. An answer with
+// no agreement changes needs no lookup. Never reuse it across passes, as a
+// previous segment may have changed the agreements in place.
+const agreementReader = (world) => {
+  let records;
+  return () => records ??= agreementMapFromNormalizedWorld(normalizeWorldState(world));
+};
 
 const splitFixedFields = (value, cuts) => {
   const fields = [];
@@ -858,17 +869,16 @@ const sameCanonicalPartySet = (left, right, world) => {
 // (applyAgreementUpdates). Titles were matched by the words they shared, and
 // two wordings of one treaty shared none in a language that is not written in
 // spaced words, or none at all once translated.
-const normalizeDuplicateAgreementStarts = (candidate, world) => {
+const normalizeDuplicateAgreementStarts = (candidate, world, readAgreements) => {
   if (!candidate || typeof candidate !== "object") return { repaired: 0, dropped: 0 };
 
   const wasString = typeof candidate?.agreementUpdates === "string";
-  const existing = agreementMapFromWorld(world);
   const output = [];
   let repaired = 0;
   let dropped = 0;
 
   for (const update of decodeAgreementUpdates(candidate?.agreementUpdates)) {
-    const prior = existing.get(clean(update?.id)) || null;
+    const prior = readAgreements().get(clean(update?.id)) || null;
     if (update?.op !== "start" || !prior || ["ended", "expired"].includes(prior.status)) {
       output.push(update);
       continue;
@@ -965,12 +975,11 @@ const LIFECYCLE_OPS_BY_STATUS = {
 // the event and the relation update still carry what happened. A row whose id a
 // `start` in the same response creates is not unknown to the model and is left
 // for validation as before; it must never be re-aimed at an older instrument.
-const normalizeUnknownAgreementLifecycle = (candidate, world) => {
+const normalizeUnknownAgreementLifecycle = (candidate, world, readAgreements) => {
   if (!candidate || typeof candidate !== "object") return { rewritten: 0, dropped: 0, droppedUpdates: [] };
 
   const wasString = typeof candidate?.agreementUpdates === "string";
   const updates = decodeAgreementUpdates(candidate?.agreementUpdates);
-  const existing = agreementMapFromWorld(world);
   const startedHere = new Set(updates.filter((update) => update.op === "start").map((update) => clean(update.id)));
   const output = [];
   const droppedUpdates = [];
@@ -980,7 +989,7 @@ const normalizeUnknownAgreementLifecycle = (candidate, world) => {
   for (const update of updates) {
     const id = clean(update?.id);
     const allowedStatuses = LIFECYCLE_OPS_BY_STATUS[update?.op];
-    if (!allowedStatuses || existing.has(id) || startedHere.has(id)) {
+    if (!allowedStatuses || readAgreements().has(id) || startedHere.has(id)) {
       output.push(update);
       continue;
     }
@@ -989,7 +998,7 @@ const normalizeUnknownAgreementLifecycle = (candidate, world) => {
     const parties = canonicalizeParties(named, world);
     const type = update?.type;
     const matches = parties.length >= 2 && parties.length === named.length && type !== "other"
-      ? [...existing.values()].filter((agreement) =>
+      ? [...readAgreements().values()].filter((agreement) =>
         allowedStatuses.includes(agreement?.status) &&
         agreement?.type === type &&
         sameCanonicalPartySet(parties, agreement?.parties, world) &&
@@ -1084,9 +1093,10 @@ export const salvageDiplomaticLedgerPayload = (candidate, { world, playerNotes =
   // pact the story ended stayed active. Only what they cannot place goes below.
   // They work on a copy, adopted only when they changed something, so a clean
   // answer is left exactly as it arrived.
+  const readAgreements = agreementReader(world);
   const lifecycle = { agreementUpdates: candidate.agreementUpdates };
-  const duplicateStarts = normalizeDuplicateAgreementStarts(lifecycle, world);
-  const unknownIds = normalizeUnknownAgreementLifecycle(lifecycle, world);
+  const duplicateStarts = normalizeDuplicateAgreementStarts(lifecycle, world, readAgreements);
+  const unknownIds = normalizeUnknownAgreementLifecycle(lifecycle, world, readAgreements);
   if (duplicateStarts.repaired || duplicateStarts.dropped || unknownIds.rewritten || unknownIds.dropped) {
     candidate.agreementUpdates = lifecycle.agreementUpdates;
   }
@@ -1096,7 +1106,6 @@ export const salvageDiplomaticLedgerPayload = (candidate, { world, playerNotes =
   }
 
   const agreementsWereString = typeof candidate.agreementUpdates === "string";
-  const existing = agreementMapFromWorld(world);
   const agreements = decodeAgreementUpdates(candidate.agreementUpdates);
   const keptAgreements = [];
   for (const update of agreements) {
@@ -1107,11 +1116,11 @@ export const salvageDiplomaticLedgerPayload = (candidate, { world, playerNotes =
     if (!id) why = "it names no agreement";
     else if (!["start", "update", "suspend", "resume", "end", "expire", "break"].includes(op)) why = `"${op}" is not an agreement operation`;
     else if (op === "start") {
-      const prior = existing.get(id);
+      const prior = readAgreements().get(id);
       if (prior && !["ended", "expired"].includes(prior.status)) { why = "it already exists - update, suspend, resume or end it instead"; key = "agreementAlreadyInForce"; }
       else if (canonicalizeParties(update.parties, world).length < 2) { why = "fewer than two of its parties are polities on this map"; key = "agreementTooFewParties"; }
       else if (!clean(update.title)) { why = "it has no title"; key = "agreementUntitled"; }
-    } else if (!existing.has(id)) { why = `no agreement "${id}" exists to ${op}`; key = "agreementMissing"; }
+    } else if (!readAgreements().has(id)) { why = `no agreement "${id}" exists to ${op}`; key = "agreementMissing"; }
     if (why) {
       drop(`Agreement ${id || "(no id)"} ${op || ""} was dropped: ${why}.`.replace(/\s+/g, " "), key, { name: clean(update?.title) || id });
       continue;
@@ -1144,11 +1153,12 @@ export const validateDiplomaticLedgerPayload = (
 ) => {
   const events = normalizeEvents(candidate?.events);
   const skip = authority === "skip";
+  const readAgreements = agreementReader(world);
 
   // Ordinary world simulation is allowed to repair redundant lifecycle verbs
   // before structural validation. GM/admin preview remains fail-closed.
   if (skip) {
-    const lifecycleRepair = normalizeDuplicateAgreementStarts(candidate, world);
+    const lifecycleRepair = normalizeDuplicateAgreementStarts(candidate, world, readAgreements);
     if (lifecycleRepair.repaired || lifecycleRepair.dropped) {
       console.info(
         `[OH diplomacy lifecycle repair] ${lifecycleRepair.repaired} duplicate start(s) normalized, ` +
@@ -1157,7 +1167,7 @@ export const validateDiplomaticLedgerPayload = (
     }
     // The GM/admin preview stays fail-closed: an administrator naming an
     // agreement that does not exist should be told so.
-    normalizeUnknownAgreementLifecycle(candidate, world);
+    normalizeUnknownAgreementLifecycle(candidate, world, readAgreements);
   }
 
   // Summaries are one pair's plain-text reason, not additional packed relation
@@ -1199,19 +1209,18 @@ export const validateDiplomaticLedgerPayload = (
     if (!RELATION_STATUS_SET.has(update.status)) return `Relation update ${a} ↔ ${b} has unsupported status "${update.status}".`;
   }
 
-  const existing = agreementMapFromWorld(world);
   for (const update of agreements) {
     if (!["start", "update", "suspend", "resume", "end", "expire", "break"].includes(update.op)) {
       return `Agreement ${update.id} has unsupported operation "${update.op}".`;
     }
     if (update.op === "start") {
-      if (existing.has(update.id) && existing.get(update.id)?.status !== "ended" && existing.get(update.id)?.status !== "expired") {
+      if (readAgreements().has(update.id) && readAgreements().get(update.id)?.status !== "ended" && readAgreements().get(update.id)?.status !== "expired") {
         return `Agreement ${update.id} already exists; use update/suspend/resume/end instead of start.`;
       }
       const parties = canonicalizeParties(update.parties, world);
       if (parties.length < 2) return `Agreement ${update.id} start requires at least two resolvable parties.`;
       if (!update.title) return `Agreement ${update.id} start requires a nonblank title.`;
-    } else if (!existing.has(update.id)) {
+    } else if (!readAgreements().has(update.id)) {
       return `Agreement ${update.id} does not exist; ${update.op} cannot occur before start.`;
     }
   }
@@ -1256,6 +1265,12 @@ const citedEventIds = (causalEvents) => unique(causalEvents.map((event) => clean
 // event. A record is never tied to an event by what its words share with one.
 export const applyRelationUpdates = ({ world, updates, events = [], stopDate = "", round = 0, limit } = {}) => {
   const nextWorld = normalizeWorldState(world);
+  // Only the local relation map changes. Share identity lookups for the
+  // existing pairs and the incoming names, never across a world change.
+  return readingWorld(nextWorld, () => mergeRelations(nextWorld, updates, events, stopDate, round, limit));
+};
+
+const mergeRelations = (nextWorld, updates, events, stopDate, round, limit) => {
   const map = relationMapFromWorld(nextWorld);
   const decoded = bindRelationUpdatesToEvents(updates, events, { limit });
   const applied = [];
@@ -1308,7 +1323,7 @@ export const applyRelationUpdates = ({ world, updates, events = [], stopDate = "
 // claiming it began the day the campaign did.
 export const applyAgreementUpdates = ({ world, updates, events = [], stopDate = "", round = 0, allowUnboundBaseline = false, limit } = {}) => {
   const nextWorld = normalizeWorldState(world);
-  const map = agreementMapFromWorld(nextWorld);
+  const map = agreementMapFromNormalizedWorld(nextWorld);
   const decoded = bindAgreementUpdatesToEvents(updates, events, { limit });
   const applied = [];
 
@@ -2208,7 +2223,8 @@ export const buildBoundedDiplomaticContext = (
 
   // Formal commitments and current wars can pull in a directly connected actor,
   // but the whole context remains bounded.
-  for (const agreement of normalizedAgreements(world)) {
+  const ledgerAgreements = agreementsOfNormalizedWorld(world);
+  for (const agreement of ledgerAgreements) {
     if (!["active", "suspended"].includes(agreement.status)) continue;
     if (!array(agreement.parties).some((party) => seedActorKeys.has(politySetKey(party)))) continue;
     array(agreement.parties).forEach(pushActor);
@@ -2224,12 +2240,12 @@ export const buildBoundedDiplomaticContext = (
     if (actors.length >= maxActors) break;
   }
 
-  const relations = normalizedRelations(world)
+  const relations = relationsOfNormalizedWorld(world)
     .filter((relation) => actorKeys.has(politySetKey(relation.a)) && actorKeys.has(politySetKey(relation.b)))
     .sort((a, b) => Math.abs(Number(b.score) || 0) - Math.abs(Number(a.score) || 0))
     .slice(0, MAX_CONTEXT_RELATIONS);
 
-  const agreements = normalizedAgreements(world)
+  const agreements = ledgerAgreements
     .filter((agreement) => ["active", "suspended"].includes(agreement.status))
     .filter((agreement) => {
       const parties = array(agreement.parties);

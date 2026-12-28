@@ -42,6 +42,17 @@ if(process.isMainFrame){
  }
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-ordinary-workshop")){
   const invoke=(k,...args)=>ipcRenderer.invoke("erafield:ordinary-workshop:"+k,...args);
+  if(process.argv.includes("--erafield-portable-saves")){
+    contextBridge.exposeInMainWorld("erafieldFlags",Object.freeze({publish:v=>invoke("flag",v),activity:(flagId,action,rating=null)=>invoke("flag",{flagId,action,rating})}));
+    contextBridge.exposeInMainWorld("erafieldBackups",Object.freeze({
+      list:()=>invoke("backup",{operation:"list",id:null}),
+      save:id=>invoke("backup",{operation:"upload",id}),
+      restore:id=>invoke("backup",{operation:"restore",id}),
+      automatic:id=>invoke("backup",{operation:"automatic",id}),
+      stop:()=>invoke("backup",{operation:"stop",id:null}),
+      status:()=>invoke("backup",{operation:"status",id:null}),
+    }));
+  }
   contextBridge.exposeInMainWorld("erafieldOrdinaryWorkshop",Object.freeze({install:v=>invoke("install",v),inspect:v=>invoke("inspect",v),chooseFile:()=>invoke("chooseFile"),chooseScenario:id=>invoke("chooseScenario",id),publish:v=>invoke("publish",v),pending:()=>invoke("pending"),retry:id=>invoke("retry",id),check:id=>invoke("check",id)}));
  }
  if(Array.isArray(process.argv)&&process.argv.includes("--erafield-connected-content")){

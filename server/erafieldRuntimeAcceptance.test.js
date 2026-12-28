@@ -162,7 +162,8 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   assert.deepEqual(catalog.scenarios.map(s=>s.id),["default"]);
   for(const [key,file] of [["regionsGeojson","regions.geojson"],["citiesGeojson","cities.geojson"]]){
     const result=await request("/api/scenarios/default/assets/"+key);
-    assert.equal(sha(result.body),marker.seedSha256["server/seed/default/"+file]);
+    const receipt=JSON.parse(fs.readFileSync(path.join(root,"server/seed/default/MODERN_DAY_SOURCE.json")));
+    assert.equal(sha(result.body),receipt.sourceFiles.find(row=>row.path==="assets/"+file).sha256);
   }
   const earlier=await request("/api/runtime/earlier-maps/fault-lines-2014-v1");
   assert.equal(sha(earlier.body),marker.seedSha256["server/seed/earlier/fault-lines-2014-v1.geojson"]);
@@ -181,41 +182,26 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   const id=created.game.id;
   const detail=(await request("/api/games/"+id)).json();
   assert.equal(detail.data.game.country,"French Republic");
-  assert.equal(detail.data.game.gameDate,"2026-01-01");
+  assert.equal(detail.data.game.gameDate,"2016-01-01");
   assert.equal(detail.data.game.difficulty,"hard");
   assert.equal(detail.data.game.economicDisplayCurrency,"EUR");
   await request("/api/games/"+id,200,write("PUT",{name:"QA persisted",gamePatch:{economicDisplayCurrency:"GBP",round:1}}));
   // Deterministic transport/persistence replay, NOT an AI-generated game turn.
   const keys=["actions","chat","events","game","colors","world"];
   const readGeneration=async()=>Object.fromEntries(await Promise.all(keys.map(async key=>[key,(await request("/api/runtime/json/"+key)).json()])));
-  // The inherited empty event seed is {}. The renderer normalizes it before
-  // committing a turn. Initialize that same empty array through native HTTP.
-  const seededEvents=(await request("/api/runtime/json/events")).json();
-  if (!Array.isArray(seededEvents)) {
-    assert.deepEqual(seededEvents,{});
-    await request("/api/runtime/json/events",200,write("PUT",[]));
-  }
   const base=await readGeneration();
-  // This exact historical seed contains both a canonical Cape Verde color and
-  // a Cabo Verde alias. Native whole-turn writes resolve both to Cape Verde.
-  // Validate the one expected alias collapse, not an arbitrary normalized diff.
-  const canonicalBase=structuredClone(base);
-  if (Object.hasOwn(base.colors,"Cabo Verde")) {
-    assert.ok(base.world.polityOverrides["Cape Verde"].aliases.includes("Cabo Verde"));
-    assert.deepEqual(base.colors["Cape Verde"],[155,115,120]);
-    delete canonicalBase.colors["Cabo Verde"];
-  }
-  assert.ok(Array.isArray(base.events));
+  assert.deepEqual(base.events,[]);
+  assert.ok(base.colors["Republic of Cabo Verde"]);
   assert.equal(base.game.round,1);
   const stamp={country:base.game.country,revision:0,round:1,gameDate:base.game.gameDate};
-  const snapshot={id:"qa-restore",campaignId:id,round:1,fromDate:"2026-01-01",toDate:"2026-02-01",capturedAt:new Date().toISOString(),state:base};
+  const snapshot={id:"qa-restore",campaignId:id,round:1,fromDate:"2016-01-01",toDate:"2016-02-01",capturedAt:new Date().toISOString(),state:base};
   await request("/api/games/"+id+"/snapshots",200,write("PUT",[snapshot]));
-  const turn={...base,game:{...base.game,round:2,gameDate:"2026-02-01"},events:[...base.events,{id:"qa-deterministic-event",date:"2026-02-01",title:"QA deterministic replay",description:"Transport acceptance only."}],expectedGameId:id,expectedTurnActor:stamp};
+  const turn={...base,game:{...base.game,round:2,gameDate:"2016-02-01"},events:[...base.events,{id:"qa-deterministic-event",date:"2016-02-01",title:"QA deterministic replay",description:"Transport acceptance only."}],expectedGameId:id,expectedTurnActor:stamp};
   await request("/api/runtime/turn-commit",400,write("PUT",{...turn,expectedGameId:"wrong-campaign"}));
   assert.deepEqual(await readGeneration(),base);
   const committed=(await request("/api/runtime/turn-commit",200,write("PUT",turn))).json();
   assert.ok(committed.transactionId);
-  assert.deepEqual(committed.assets,{...canonicalBase,game:turn.game,events:turn.events});
+  assert.deepEqual(committed.assets,{...base,game:turn.game,events:turn.events});
   assert.deepEqual(await readGeneration(),committed.assets);
   await request("/api/runtime/turn-commit",400,write("PUT",turn));
   assert.deepEqual(await readGeneration(),committed.assets);
@@ -226,7 +212,7 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   assert.equal(persisted.game.name,"QA persisted");
   assert.equal(persisted.data.game.economicDisplayCurrency,"GBP");
   assert.equal(persisted.data.game.country,"French Republic");
-  assert.equal(persisted.data.game.gameDate,"2026-02-01");
+  assert.equal(persisted.data.game.gameDate,"2016-02-01");
   assert.equal(persisted.data.game.round,2);
   assert.deepEqual(await readGeneration(),committed.assets);
   const library=(await request("/api/library")).json();
@@ -234,16 +220,16 @@ test("isolated native HTTP: real maps, denied services, campaign creation and pr
   const restoredPoint=(await request("/api/runtime/snapshots/qa-restore")).json();
   assert.deepEqual(restoredPoint.state,base);
   const restored=(await request("/api/runtime/turn-commit",200,write("PUT",{
-    ...restoredPoint.state,expectedGameId:id,expectedRestoreActor:{...stamp,round:2,gameDate:"2026-02-01"},
+    ...restoredPoint.state,expectedGameId:id,expectedRestoreActor:{...stamp,round:2,gameDate:"2016-02-01"},
   }))).json();
   assert.ok(restored.transactionId);
-  assert.deepEqual(restored.assets,canonicalBase);
-  assert.deepEqual(await readGeneration(),canonicalBase);
+  assert.deepEqual(restored.assets,base);
+  assert.deepEqual(await readGeneration(),base);
   await request("/api/games/"+id+"/snapshots",200,write("PUT",[]));
   await request("/api/runtime/snapshots/qa-restore",404);
   await stop();
   stop=await startNative(t,env);
-  assert.deepEqual(await readGeneration(),canonicalBase);
+  assert.deepEqual(await readGeneration(),base);
   assert.deepEqual((await request("/api/games/"+id+"/snapshots")).json(),[]);
   await stop();
   verifyDesktopAssets({root:paths.root,manifest});

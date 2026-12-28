@@ -1,8 +1,8 @@
 /*! Open Historia - shared national-statistics semantic contract. AGPL-3.0-or-later. */
 // These describe the existing native accounting fields, not new mutation
 // permissions. Keep them shared by prompt builders and schemas.
-export const BUDGET_BALANCE_DEFINITION = "Annual government revenue minus expenditure, expressed as a percentage of annual GDP; negative is deficit, positive is surplus. This is not a Treasury cash balance.";
-export const PUBLIC_DEBT_DEFINITION = "Outstanding government debt as a percentage of annual GDP, not undrawn credit or the government's liquid cash.";
+export const BUDGET_BALANCE_DEFINITION = "Annual government revenue minus expenditure as a percentage of GDP. Negative is a deficit and positive is a surplus.";
+export const PUBLIC_DEBT_DEFINITION = "Outstanding government debt as a percentage of annual GDP.";
 
 export const STATS_CORE_DOCTRINE = [
   "Use the campaign's canonical date, territorial scope, established values and accepted developments. Historical knowledge seeds unresolved initial conditions only within the shared-history frontier; never import later real-world outcomes over alternate history.",
@@ -10,7 +10,7 @@ export const STATS_CORE_DOCTRINE = [
   "GDP growth is an annual real percentage; net population growth is an annual percentage including migration. Native progression already advances supported rates over elapsed game time. Do not apply that same elapsed growth again as an event or reassessment.",
   `budgetBalance: ${BUDGET_BALANCE_DEFINITION}`,
   `publicDebt: ${PUBLIC_DEBT_DEFINITION}`,
-  "Treasury liquid cash is a separate dated stock in the native fiscal ledger. Estimated project allowance is spending capacity, not cash. Credit authorization is not disbursement; restricted loan funds are not unrestricted Treasury cash. Do not write, reset or infer Treasury balances through Stats patches.",
+  "Account for public revenue and spending when assessing budget balance and public debt. Distinguish government proceeds from private turnover.",
   "Unknown and zero are distinct. Estimate unresolved applicable fields only within the requested contract; omit optional unsupported values. Respect nonmonetary scenarios and creator-defined units, meanings and independent keys; never create duplicate writable copies of native-bound readings.",
 ].join("\n");
 

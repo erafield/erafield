@@ -14,8 +14,6 @@ import {publicDatedEvent,validateEventPressure} from "../../runtime/politicalEve
 import { sourceNamesEntity, PUBLIC_POLICY_FIELDS, allowsPoliticalContinuityOperation } from "./politicalContinuityReview.js";
 import { IDEOLOGIES } from "../../runtime/politics.js";
 import { POLITICAL_STRATEGY_CLAIM_FIELDS } from "./politicalClaimWire.js";
-import { ordinaryFiscalEffectSchema } from "./gameplaySchemas.js";
-import { buildFiscalConsequenceReview,applyFiscalConsequenceReview } from "./fiscalConsequenceReview.js";
 
 const list = value => Array.isArray(value)?value:[];
 const clean = value => typeof value==="string"?value.trim():"";
@@ -73,7 +71,7 @@ export const TIMELINE_CONSEQUENCE_CORRECTION_TOOL = Object.freeze({
 // previous tool and its request shape remain identical when no optional
 // strategy review address has been offered.
 export const timelineConsequenceCorrectionTool=plan=>{
-  if(!plan?.strategyTargets?.length&&!plan?.fiscalReview?.targets?.length)return TIMELINE_CONSEQUENCE_CORRECTION_TOOL;
+  if(!plan?.strategyTargets?.length)return TIMELINE_CONSEQUENCE_CORRECTION_TOOL;
   const tool=TIMELINE_CONSEQUENCE_CORRECTION_TOOL;
   return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
     ...(plan.strategyTargets?.length?{strategyRepairs:{type:"array",maxItems:TIMELINE_CONSEQUENCE_LIMITS.strategyRepairs,items:{type:"object",properties:{
@@ -82,9 +80,6 @@ export const timelineConsequenceCorrectionTool=plan=>{
         field:{type:"string",enum:POLITICAL_STRATEGY_CLAIM_FIELDS},previous:{type:"string"},next:{type:"string"},evidence:{type:"string"}
       },required:["field","previous","next","evidence"],additionalProperties:false}}
     },required:["eventId","eventNumber","polityKey","amendments"],additionalProperties:false}}}:{}),
-    ...(plan.fiscalReview?.targets?.length?{fiscalRepairs:{type:"array",maxItems:TIMELINE_CONSEQUENCE_LIMITS.fiscalRepairs,
-      items:{type:"object",properties:{eventId:{type:"string"},eventNumber:{type:"integer"},effect:ordinaryFiscalEffectSchema},
-       required:["eventId","eventNumber","effect"],additionalProperties:false}}}:{}),
   }}};
 };
 
@@ -411,7 +406,7 @@ const correctionInstruction=[
   "Call submit_timeline_consequences once."
 ].join("\n");
 
-export const buildTimelineConsequencePlan = (candidate,world,claimContext,{bindingPlan=null,playerPolity="",playerPolities=[],allowStandaloneReview=true,fiscalContext=null}={}) => {
+export const buildTimelineConsequencePlan = (candidate,world,claimContext,{bindingPlan=null,playerPolity="",playerPolities=[],allowStandaloneReview=true}={}) => {
   const events=list(candidate?.events),ids=events.map(event=>clean(event.id));
   const empty={candidate,world,claimContext,targets:[],profileTargets:[],strategyTargets:[],playerPolity,playerPolities:[...list(playerPolities)],bindingPlan:null,userMessage:"",systemPrompt:""};
   if(!ids.length||ids.some(id=>!id)||new Set(ids).size!==ids.length)return empty;
@@ -479,19 +474,11 @@ export const buildTimelineConsequencePlan = (candidate,world,claimContext,{bindi
     if(trial.length>maxMessage)continue;
     strategyTargets.push(address);strategyBlocks.push(block);userMessage=trial;
   }
-  let fiscalReview=buildFiscalConsequenceReview(candidate,fiscalContext,{
-    allowStandaloneReview,existingReview:Boolean(targets.length||profileTargets.length||strategyTargets.length||bindingPlan?.targets?.length)});
-  if(fiscalReview?.targets.length){
-    const trial=JSON.stringify({...JSON.parse(userMessage),fiscalTargets:fiscalReview.blocks,fiscalContext:fiscalReview.contextText});
-    if(trial.length<=maxMessage)userMessage=trial;
-    else fiscalReview=null;
-  }
-  return {...empty,targets,profileTargets,strategyTargets,fiscalReview,bindingPlan:bindingPlan?.targets?.length?bindingPlan:null,
+  return {...empty,targets,profileTargets,strategyTargets,bindingPlan:bindingPlan?.targets?.length?bindingPlan:null,
     snapshots:events.map(event=>JSON.stringify(event)),eventRefs:[...events],rows,
     userMessage,systemPrompt:[correctionInstruction,
       ...(profileBlocks.length?[newPartyProfileInstruction]:[]),
       ...(strategyBlocks.length?[strategyReviewInstruction]:[]),
-      ...(fiscalReview?.targets.length?[fiscalReview.instruction]:[]),
       ...(blocks.some(block=>block.heldLegislativeResult||block.omittedHeldResult?.kind==="legislative")?[legislativeResultInstruction]:[]),
       ...(blocks.some(block=>block.heldLegislativeResult?.successor)?[typedHeldLegislativeInstruction]:[]),
       ...(blocks.some(block=>block.heldLegislativeResult&&!block.heldLegislativeResult.successor)?[heldLegislativeInstruction]:[]),
@@ -1026,7 +1013,7 @@ export const applyTimelineConsequenceResponse = (candidate,plan,payload) => {
      payload.eventRepairs.length>maxTargets||typeof payload.summary!=="string"||
      (payload.electionRepairs!==undefined&&!Array.isArray(payload.electionRepairs))||list(payload.electionRepairs).length>TIMELINE_CONSEQUENCE_LIMITS.electionRepairs||
      (payload.bindings!==undefined&&!Array.isArray(payload.bindings))||list(payload.bindings).length>TIMELINE_CONSEQUENCE_LIMITS.bindings||
-     Object.keys(payload).some(key=>!["eventRepairs","electionRepairs","bindings","strategyRepairs","fiscalRepairs","summary"].includes(key))||
+     Object.keys(payload).some(key=>!["eventRepairs","electionRepairs","bindings","strategyRepairs","summary"].includes(key))||
      events.length!==plan.eventRefs?.length||events.some((event,i)=>event!==plan.eventRefs[i]||JSON.stringify(event)!==plan.snapshots[i]))return {...result,error:"Stale or malformed consequence correction."};
   const targetMap=new Map(plan.targets.map(t=>[t.eventId,t]));
   const profileMap=new Map(list(plan.profileTargets).map(t=>[t.eventId,t]));
@@ -1152,16 +1139,12 @@ export const applyTimelineConsequenceResponse = (candidate,plan,payload) => {
     const bound=applyScriptedSlotBindings(events,plan.bindingPlan,list(payload.bindings));
     result.bindings=bound.notes;rejected.push(...bound.rejected);
   }
-  if(Object.hasOwn(payload,"fiscalRepairs")){
-    const fiscal=applyFiscalConsequenceReview(candidate,plan.fiscalReview,payload.fiscalRepairs);
-    result.fiscalApplied=fiscal.applied;rejected.push(...fiscal.rejected);
-  }
   return result;
 };
 
 export const runTimelineConsequenceCorrection = async ({state,candidate,plan,budget,execute,signal}={}) => {
   if(!state||state.timelineConsequenceCorrectionAttempted||!budget||
-    (!plan?.targets?.length&&!plan?.profileTargets?.length&&!plan?.strategyTargets?.length&&!plan?.bindingPlan?.targets?.length&&!plan?.fiscalReview?.targets?.length)||
+    (!plan?.targets?.length&&!plan?.profileTargets?.length&&!plan?.strategyTargets?.length&&!plan?.bindingPlan?.targets?.length)||
     typeof execute!=="function"||signal?.aborted||!budget.take("jumpRetry"))return {attempted:false,applied:0,rejected:[]};
   // The flag lives on the entire jump state, including held segment retries.
   state.timelineConsequenceCorrectionAttempted=true;

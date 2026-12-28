@@ -52,18 +52,13 @@ import {
   isProjectOpen,
   sortProjects,
 } from "../../runtime/projects.js";
-import { ProjectFinancePanel } from "./projectFinance.jsx";
 import { ProjectBudgetEditor, ProjectBudgetInput } from "./projectBudgetControls.jsx";
 import { parseProjectBudgetInput } from "../../runtime/projectBudgetAuthority.js";
-import { treasuryCashRunway } from "../../runtime/governmentFinanceView.js";
-import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
 import { confirmDialog } from "../../runtime/uiDialog.js";
 import { playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { isSimulationBusy, enterSimulation, endSimulation } from "../AI/simulationStatus.js";
-import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
-import { projectFinanceSnapshot } from "../../runtime/projectFinance.js";
-import { projectOwnerOf, DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, hasSettledProjectTreasury, ownerMeans, projectFundingProjection, statMeasure, projectOpsContainPlan, projectCustomContractOf } from "../../runtime/projectEngine.js";
+import { DAYS_PER_MONTH, dailyCostOf, estimateProjectFinish, ownerMeans, statMeasure, projectOpsContainPlan, projectCustomContractOf } from "../../runtime/projectEngine.js";
 import { actualProjectStatBenefitChange } from "../../runtime/projectBenefitReceipts.js";
 import { ownProjectBenefitRecords, latestOwnProjectBenefitResult } from "./projectBenefitPresentation.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
@@ -485,7 +480,7 @@ const PlanFacts = ({ plan, owner, costShown = false, displayCurrency, statDefini
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.8rem", fontSize: "0.72rem", color: "rgba(255,255,255,0.8)" }}>
         <span>{uiString("{{days}} days of work", { days: plan.durationDays })}</span>
         {!costShown && <span>{uiString("{{amount}} a month", { amount: formatMoney(plan.monthlyCost, displayCurrency) })}</span>}
-        {plan.monthlyCeilingMinor !== undefined && <span>{uiString("Maximum monthly expenditure")}: {formatTreasuryMinor(plan.monthlyCeilingMinor,displayCurrency)}</span>}
+        {plan.monthlyCeilingMinor !== undefined && <span>{uiString("Maximum monthly expenditure")}: {formatMoney(Number(plan.monthlyCeilingMinor) / 100, displayCurrency)}</span>}
         {plan.ongoing && <span>{uiString("Runs on once set up")}</span>}
       </div>
       <PlannedEffects plan={plan} owner={owner} statDefinition={statDefinition} settled={settled}/>
@@ -545,7 +540,7 @@ const Milestones = ({ plan }) => {
 
 // ---- one card --------------------------------------------------------------
 
-const ProjectCard = memo(({ project, inspector = false, fundingProjection, fundingMode, displayCurrency, sharedSession, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
+const ProjectCard = memo(({ project, inspector = false, fundingMode, displayCurrency, sharedSession, statDefinition, eventTitles, expanded, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
   const flags = deriveProjectFlags(project);
   const open = isProjectOpen(project);
   const mine = isPlayerProject(project, playerCountry);
@@ -553,16 +548,12 @@ const ProjectCard = memo(({ project, inspector = false, fundingProjection, fundi
   const tone = STATUS_TONES[toneKey] || STATUS_TONES.active;
   const toneLabel = project.status === "stalled" ? (STALL_REASON_LABELS[project.stallReason] || tone.label) : tone.label;
   const [confirmingAbandon, setConfirmingAbandon] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(Boolean(financeFocus || inspector));
-  const [inspectorTab,setInspectorTab]=useState(financeFocus ? "funding" : "overview");
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(inspector));
+  const [inspectorTab,setInspectorTab]=useState("overview");
   const showOverview=!inspector || inspectorTab==="overview";
   const showFunding=!inspector || inspectorTab==="funding";
   const showActivity=!inspector || inspectorTab==="activity";
   const chooseInspectorTab=tab=>{setInspectorTab(tab);setConfirmingAbandon(false);if(tab==="activity" && project.eventIds.length && !expanded)onToggleExpand(project.id);};
-  const cardRef=useRef(null);
-  useEffect(()=>{
-    if(financeFocus)cardRef.current?.scrollIntoView({block:"nearest"});
-  },[financeFocus]);
   const toggleDetails = () => {
     if (detailsOpen && expanded) onToggleExpand(project.id);
     if (detailsOpen) setConfirmingAbandon(false);
@@ -598,7 +589,7 @@ const ProjectCard = memo(({ project, inspector = false, fundingProjection, fundi
   })();
 
   return (
-    <article ref={cardRef} className="oh-project-card" style={cardStyle}>
+    <article className="oh-project-card" style={cardStyle}>
       <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem", minWidth: 0, flex: "1 1 13rem" }}>
           {inspector ? <h3 className="ef-directorate-heading" data-no-translate="">{project.name}</h3> : <button type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
@@ -684,16 +675,6 @@ const ProjectCard = memo(({ project, inspector = false, fundingProjection, fundi
           {open && <span>{uiString("Planned cost: {{amount}} per month", { amount: formatMoney(dailyCostOf(project) * DAYS_PER_MONTH, displayCurrency) })}</span>}
           {Number(project.spent) > 0 && <span>{uiString("Actually paid to date: {{amount}}", { amount: formatMoney(project.spent, displayCurrency) })}</span>}
           {flags.underfunded && <span style={{color:"#fbbf24"}}>{uiString("Received {{share}}% of planned funding last period", { share: Math.round(Number(project.paidShare) * 100) })}</span>}
-          {mine&&open&&fundingProjection&&BigInt(fundingProjection.allocatedMinor)>0n&&
-            <div style={{flexBasis:"100%",display:"flex",flexWrap:"wrap",columnGap:"0.6rem",rowGap:"0.2rem"}}>
-              {fundingProjection.gross>0&&<>
-                <span>{uiString("Next 30 days")}:</span>
-                <span>{uiString("From Treasury")}: <strong data-no-translate>{formatMoney(fundingProjection.government,displayCurrency)}</strong></span>
-                <span>{uiString("From financing")}: <strong data-no-translate>{formatMoney(fundingProjection.financed,displayCurrency)}</strong></span>
-
-              </>}
-              <span title={formatTreasuryMinor(fundingProjection.allocatedMinor,displayCurrency)}>{uiString("Allocated financing")}: <strong data-no-translate>{formatMoney(Number(fundingProjection.allocatedMinor)/100,displayCurrency)}</strong></span>
-            </div>}
         </div>
       )}
 
@@ -1426,26 +1407,16 @@ const SectionTitle = ({ children, count }) => (
 );
 
 // `isOpen`: the Actions panel is open on this tab. Closing either is closing the board.
-const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
+const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef }) => {
   const projects = useRuntimeState("world", selectProjects);
   // Save-owner archive; never exposed by multiplayer guest-world projections.
   const projectArchive = useRuntimeState("world", selectArchivedProjects);
   const polityOverrides = useRuntimeState("world", selectPolities);
   const countryStats = useRuntimeState("world", selectCountryStats);
   const projectFundingMode = useRuntimeState("world", selectProjectFundingMode);
-  const financing = useRuntimeState("world", world=>world?.projectFinance ?? null);
-  const treasury = useRuntimeState("world", world=>world?.nationalTreasury ?? null);
-  const [financeOpen,setFinanceOpen]=useState(false);
-  const closeFinance = useCallback(() => setFinanceOpen(false), []);
   const { country, gameDate, round,playerRevision } = useRuntimeState("game", selectGameStamp);
   const { activeGameId, token } = useLibraryState();
   const creationKey = JSON.stringify([activeGameId, token, country]);
-  const consumedFinanceRequest=useRef(null);
-  useEffect(()=>{
-    if(!isOpen||!financeRequest||consumedFinanceRequest.current===financeRequest||financeRequest.campaignId!==activeGameId||financeRequest.country!==country||financeRequest.actorEpoch!==playerRevision)return;
-    consumedFinanceRequest.current=financeRequest;
-    setFinanceOpen(true);
-  },[isOpen,financeRequest,activeGameId,country,playerRevision]);
   const [statPresentation, setStatPresentation] = useState(null);
   const statDefinition = statPresentation?.scope === creationKey ? statPresentation.definition : null;
   useEffect(() => {
@@ -1506,7 +1477,6 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
-  const [financeFocus,setFinanceFocus]=useState(null);
   const [pendingId, setPendingId] = useState("");
   const planningId = reviewOpen ? reviewTarget.id : "";
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -1575,11 +1545,9 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   useEffect(() => {
     if (isOpen) return;
     setExpandedId(null);
-    setFinanceFocus(null);
     setShowClosed(false);
     setArchiveOpen(false);
     setTagMenuOpen(false);
-    setFinanceOpen(false);
   }, [isOpen]);
 
   // Only the projects the player knows of: their own, and those abroad their
@@ -1625,36 +1593,14 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
 
   // The player's budget and when each project should be done at the pace it is
   // going (projectEngine.js), worked out here from the world as it stands.
-  const engineWorld = useMemo(() => ({ countryStats, projects, projectFundingMode, nationalTreasury: treasury }), [countryStats, projects, projectFundingMode, treasury]);
+  const engineWorld = useMemo(() => ({ countryStats, projects, projectFundingMode }), [countryStats, projects, projectFundingMode]);
   const means = useMemo(() => ownerMeans(engineWorld, playerCountry, projects, playerCountry), [engineWorld, playerCountry, projects]);
-  const financedOwners = useMemo(() => {
-    if (!financing?.receipts?.length) return new Set();
-    try {
-      return new Set(
-        projectFinanceSnapshot(financing, financing.receipts.at(-1).date)
-          .filter((f) => f.outstandingMinor || f.interestDueMinor || f.buckets.some((b) => b.projectId && b.remainingMinor))
-          .map((f) => f.terms.borrower),
-      );
-    } catch {
-      return new Set();
-    }
-  }, [financing]);
   const finishes = useMemo(() => new Map(visible.map((project) => [
     project.id,
-    (financedOwners.has(projectOwnerOf(project,playerCountry)) || hasSettledProjectTreasury(engineWorld, projectOwnerOf(project, playerCountry))) ? "" : project.targetDate || estimateProjectFinish(project, { world: engineWorld, projects, host: playerCountry, date: gameDate }),
-  ])), [visible, engineWorld, projects, playerCountry, gameDate, financedOwners]);
+    project.targetDate || estimateProjectFinish(project, { world: engineWorld, projects, host: playerCountry, date: gameDate }),
+  ])), [visible, engineWorld, projects, playerCountry, gameDate]);
 
   const sharedSession = useSyncExternalStore(subscribeSharedGameRole, isSharedMultiplayerSession, () => false);
-  const hiddenFinanceEvents=useUnseenEventIds();
-  const treasuryView = useMemo(() => hiddenFinanceEvents.size?{status:"unavailable"}:nationalTreasuryView({ nationalTreasury: treasury, polityOverrides, projectFundingMode }, { country, gameDate, round }, { shared: sharedSession }), [treasury, polityOverrides, projectFundingMode, country, gameDate, round, sharedSession,hiddenFinanceEvents.size]);
-  const fundingProjection=useMemo(()=>{
-    if(sharedSession||hiddenFinanceEvents.size||!playerCountry||treasuryView.status==="clock-mismatch")return null;
-    try{return projectFundingProjection({...engineWorld,projectFinance:financing},playerCountry,projects,playerCountry,gameDate);}
-    catch{return null;}
-  },[sharedSession,hiddenFinanceEvents.size,playerCountry,treasuryView.status,engineWorld,financing,projects,gameDate]);
-  const ordinaryCommitment=fundingProjection?.government??means.committed;
-  const ordinaryCovered=fundingProjection?.covered??means.covered;
-  const runway=treasuryCashRunway(treasuryView,fundingProjection??means.committed);
   const toggleTag = useCallback((tag) => {
     setActiveTags((current) => (current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag]));
   }, []);
@@ -1864,13 +1810,11 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   const nearLimit = projects.length >= PROJECT_BOARD_LIMIT - 10;
   const card = (project, inspector = false) => (
     <ProjectCard
-      key={JSON.stringify([project.id,financeFocus?.id===project.id?financeFocus.serial:0])}
+      key={project.id}
       inspector={inspector}
-      financeFocus={financeFocus?.id===project.id?financeFocus.serial:0}
       project={project}
       fundingMode={means.mode}
       sharedSession={sharedSession}
-      fundingProjection={fundingProjection?.byProject.get(project.id)}
       displayCurrency={displayCurrency}
       statDefinition={statDefinition}
       eventTitles={eventTitles}
@@ -1915,8 +1859,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
     </div>;
   };
   const renderPortfolioGroup=group=>PRIVATE_BUILD ? <>{group.some(pinned) && <SectionTitle>{uiString("Pinned projects")}</SectionTitle>}{group.filter(pinned).map(project=>compactRow(project,group))}{group.some(pinned) && group.some(project=>!pinned(project)) && <SectionTitle>{uiString("Other projects")}</SectionTitle>}{group.filter(project=>!pinned(project)).map(project=>compactRow(project,group))}</> : group.map(project=>card(project));
-  const FinanceSummary=PRIVATE_BUILD ? "details" : "div";
-  const showFinance = isOpen && financeOpen && !sharedSession && means.mode !== "nonmonetary" && playerCountry;
+  const CostSummary=PRIVATE_BUILD ? "details" : "div";
 
   return (
     <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
@@ -1924,10 +1867,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
       {reviewTarget && <NewProject key={JSON.stringify([creationKey, reviewTarget.id])} open={reviewOpen} active={isOpen} onClose={closeReview}
         existingProject={reviewTarget} owner={playerCountry} fundingMode={means.mode} displayCurrency={displayCurrency} sharedSession={sharedSession} statDefinition={statDefinition}
         writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}
-      {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} onAskAdvisor={askAdvisor}
-        onOpenProject={id=>{const project=known.find(row=>row.id===id);if(!project)return;setQuery("");setActiveTags([]);setShowClosed(isProjectClosed(project));if(PRIVATE_BUILD)chooseProject(id);setExpandedId(id);setFinanceFocus(previous=>({id,serial:(previous?.serial??0)+1}));closeFinance();}} />}
-      <div className={PRIVATE_BUILD ? "ef-directorate-workspace" : undefined} data-inspecting={PRIVATE_BUILD ? Boolean(selectedProject) : undefined} style={creationOpen || reviewOpen || showFinance ? {display:"none"} : PRIVATE_BUILD ? undefined : {display:"contents"}}>
-      <div className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen || showFinance ? { display: "none" } : { display: "flex" }}
+      <div className={PRIVATE_BUILD ? "ef-directorate-workspace" : undefined} data-inspecting={PRIVATE_BUILD ? Boolean(selectedProject) : undefined} style={creationOpen || reviewOpen ? {display:"none"} : PRIVATE_BUILD ? undefined : {display:"contents"}}>
+      <div className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen ? { display: "none" } : { display: "flex" }}
       >
       <div style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"0.65rem",flexWrap:"wrap"}}>
@@ -1936,13 +1877,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
         </div>
         {latestBenefit && <BenefitResultStrip project={latestBenefit.project} record={latestBenefit.record}
           owner={playerCountry} statDefinition={statDefinition} compact showName />}
-        {!sharedSession && means.mode !== "nonmonetary" && playerCountry && <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-          <button type="button" onClick={()=>setFinanceOpen(true)} style={{...selectStyle,cursor:"pointer",fontWeight:700}}>{uiString("Government Finances")}</button>
-          <span style={{fontSize:"0.68rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.55))"}}>{uiString("Your government cash, spending and funding")}</span>
-
-        </div>}
-        <FinanceSummary className={PRIVATE_BUILD ? "ef-project-finance-summary" : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
-        {PRIVATE_BUILD && <summary>Portfolio finance summary</summary>}
+        <CostSummary className={PRIVATE_BUILD ? "ef-project-cost-summary" : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
+        {PRIVATE_BUILD && <summary>Project costs</summary>}
         <section className="oh-project-portfolio-summary" style={{...cardStyle, display:"grid", gap:"0.8rem"}}>
           {means.mode === "nonmonetary" ? (
             <div style={{fontSize:"0.8rem"}}>{uiString("Non-monetary project funding: time and capacity only; no GDP or cash payments required")}</div>
@@ -1950,40 +1886,27 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
             <>
               <div className="oh-portfolio-metrics">
                 <div>
-                  <span style={smallLabel}>{uiString("National Treasury")}</span>
-                  <div className="oh-portfolio-value" data-no-translate>{treasuryView.status === "settled" || treasuryView.status === "opening" || treasuryView.status === "clock-mismatch" ? formatTreasuryMinor(treasuryView.liquidCashMinor, displayCurrency) : "—"}</div>
-                  <div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>
-                    {treasuryView.status === "settled" ? uiString("Settled cash") : treasuryView.status === "opening" ? uiString("Opening balance only") : treasuryView.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed")}
-                    {treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · {economicDisplayUnitLabel(displayCurrency)}</span>}
-                  </div>
-                </div>
-                <div>
                   <span style={smallLabel}>{uiString("Planned monthly commitments")}</span>
                   <div className="oh-portfolio-value" data-no-translate>{formatMoney(means.committed, displayCurrency)}</div>
                   <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{economicDisplayUnitLabel(displayCurrency)}</span>
-                  {fundingProjection?.financed>0&&<div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))",marginTop:".25rem"}}>{uiString("From financing")}: <strong data-no-translate>{formatMoney(fundingProjection.financed,displayCurrency)}</strong></div>}
                 </div>
               </div>
-              {runway?.warning&&<div role="status" style={{border:"1px solid var(--oh-ui-line)",borderRadius:8,padding:".6rem",color:"#fbbf24",fontSize:".77rem"}}>
-                <strong>{runway.exhausted?uiString("Treasury cash exhausted"):runway.arrears?uiString("Outstanding ordinary arrears"):uiString("Estimated cash runway: {{days}} days",{days:runway.days})}</strong>
-              </div>}
               <div style={{borderTop:"1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",paddingTop:"0.7rem",display:"grid",gap:"0.45rem"}}>
                 <div style={{display:"flex",justifyContent:"space-between",gap:"0.5rem",flexWrap:"wrap",fontSize:"0.77rem"}}>
-                  <span>{uiString("Estimated project allowance")}{fundingProjection?.financed>0&&<> · <span data-no-translate>{formatMoney(ordinaryCommitment,displayCurrency)}</span> {uiString("From Treasury")}</>}</span>
+                  <span>{uiString("Estimated project allowance")}</span>
                   <strong data-no-translate>{means.budget === null ? "—" : formatMoney(means.budget, displayCurrency)}</strong>
                 </div>
                 {means.budget === null ? <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{uiString("No native GDP baseline: paid projects cannot receive funding until assessed")}</span> : (
                   <>
-                    <Bar value={means.budget > 0 ? ordinaryCommitment / means.budget * 100 : ordinaryCommitment > 0 ? 100 : 0} color={ordinaryCovered < 1 ? "#fbbf24" : CHROME_ACCENT} />
-                    <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{uiString("Monthly spending capacity, not liquid cash")}</span>
-                    {ordinaryCovered < 1 && <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{uiString("Underfunded: planned costs exceed allowance")}</span>}
+                    <Bar value={means.budget > 0 ? means.committed / means.budget * 100 : means.committed > 0 ? 100 : 0} color={means.covered < 1 ? "#fbbf24" : CHROME_ACCENT} />
+                    {means.covered < 1 && <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{uiString("Underfunded: planned costs exceed allowance")}</span>}
                   </>
                 )}
               </div>
             </>
           )}
         </section>
-        </FinanceSummary>
+        </CostSummary>
         {known.length > 0 && (
           <>
             <div style={{ position: "relative" }}>

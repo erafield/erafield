@@ -1,7 +1,9 @@
 import { createRoot } from "react-dom/client";
+import { connectBrowser } from "./runtime/web/browserServices.js";
 import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
 import { createNativeAccountPresentation, startNativeAccountMaintenance } from "./runtime/erafieldNativeAccountPresentation.js";
-import { registerNativeWorkshopPresentation } from "./runtime/erafieldNativeWorkshopPresentation.js";
+import { browserFor } from "./runtime/web/browserServices.js";
+import { registerBrowserWorkshopPresentation, registerNativeWorkshopPresentation } from "./runtime/erafieldNativeWorkshopPresentation.js";
 import { installUiTheme } from "./runtime/uiTheme.js";
 import { installAppHeight } from "./runtime/mobileUi.js";
 import { installScrollHoverFreeze } from "./runtime/scrollHoverFreeze.js";
@@ -58,10 +60,10 @@ const mount = () => {
     // (Game/Map/mapLibreSetup.js), so the library stays out of this one.
     const accountController = PRIVATE_DESKTOP_BUILD ? createNativeAccountPresentation({
         desktop: true, currentOrigin: window.location.origin, bridge: window.erafieldAccountStatus, lifecycle: window.erafieldAccountLifecycle, security: window.erafieldAccountSecurity,
-    }) : null;
-    const workshopPresentation=accountController?registerNativeWorkshopPresentation({controller:accountController,desktop:true,currentOrigin:window.location.origin,workshop:window.erafieldWorkshopLifecycle??null,staff:window.erafieldStaffModeration??null}):null;
-    const stopAccountMaintenance=accountController?startNativeAccountMaintenance({controller:accountController,document,window}):null;
-    if (accountController) window.addEventListener("pagehide", () => {stopAccountMaintenance?.();workshopPresentation?.dispose();accountController.dispose();}, { once: true });
+    }) : connectBrowser();
+    const workshopPresentation=PRIVATE_DESKTOP_BUILD&&accountController?registerNativeWorkshopPresentation({controller:accountController,desktop:true,currentOrigin:window.location.origin,workshop:window.erafieldWorkshopLifecycle??null,staff:window.erafieldStaffModeration??null}):registerBrowserWorkshopPresentation(accountController,browserFor(accountController));
+    const stopAccountMaintenance=PRIVATE_DESKTOP_BUILD&&accountController?startNativeAccountMaintenance({controller:accountController,document,window}):null;
+    if (accountController) window.addEventListener("pagehide", event => {if (!PRIVATE_DESKTOP_BUILD && event.persisted) return;stopAccountMaintenance?.();workshopPresentation?.dispose();accountController.dispose();}, { once: PRIVATE_DESKTOP_BUILD });
     createRoot(document.getElementById("root"), {
         // React console.errors every error a boundary catches, before the
         // boundary's componentDidCatch runs. Still printed for a developer, but

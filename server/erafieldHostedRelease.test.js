@@ -16,9 +16,14 @@ const workflow=game+"/.github/workflows/erafield-beta-release.yml@"+ref;
 const bytes=Buffer.from(JSON.stringify({schema:"erafield-desktop/1",channel:"beta",version:"0.1.4",repository:game,commit:sha,
  installers:{"linux-x64":{},"darwin-arm64":{},"win32-x64":{}}}));
 test("GitHub authorizes dispatchers. Wrong repository, stale source, fork, PR or retry fails",()=>{
- const env={GITHUB_REPOSITORY:game,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_WORKFLOW_REF:workflow,GITHUB_REF:ref,
+ const env={GITHUB_REPOSITORY:game,GITHUB_REPOSITORY_ID:"1481630439",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_WORKFLOW_REF:workflow,GITHUB_REF:ref,
   GITHUB_RUN_ATTEMPT:"1",RUNNER_ENVIRONMENT:"github-hosted",GITHUB_SHA:sha};
  const repo={id:1481630439,full_name:game,private:true,archived:false};
+ const renamed="erafield/erafield-internal";
+ const changed={...env,GITHUB_REPOSITORY:renamed,GITHUB_WORKFLOW_REF:workflow.replace(game,renamed)};
+ gate(changed,{...repo,full_name:renamed},sha);
+ assert.throws(()=>gate(changed,repo,sha));
+ assert.throws(()=>gate({...changed,GITHUB_WORKFLOW_REF:workflow},{...repo,full_name:renamed},sha));
  for(const actor of ["owner","other-admin","maintainer"])gate({...env,GITHUB_ACTOR:actor},repo,sha);
  for(const key of Object.keys(env))assert.throws(()=>gate({...env,[key]:"wrong"},repo,sha),key);
  for(const change of [{private:false},{archived:true},{id:1},{full_name:"test"}])assert.throws(()=>gate(env,{...repo,...change},sha));
@@ -36,6 +41,10 @@ test("the signer accepts one exact document from an authenticated beta job and r
   return msg+"."+sign("sha256",Buffer.from(msg),privateKey).toString("base64url");
  }
  await authorize(jwt(),bytes,k,1000);
+ const repository="erafield/erafield-internal",workflow_ref=workflow.replace(game,repository);
+ await authorize(jwt({repository,workflow_ref}),bytes,k,1000);
+ for(const bad of [{repository},{workflow_ref},{repository,workflow_ref,repository_visibility:"public"},
+   {repository,workflow_ref,repository_id:"1"}])await assert.rejects(authorize(jwt(bad),bytes,k,1000));
  // Exercise the same admission digest as the reviewed desktop plan. The
  // separately deployed signer deliberately keeps its own independent pin.
  const approved=workshopPlan({image:[],archiveInventory:[]}).admissionSha256;
@@ -130,6 +139,18 @@ test("only metadata jobs can request identity. Only deliberate publication jobs 
  assert.match(jobs.publish.if,/inputs.publish/);
  assert.equal(jobs.test.steps.filter(s=>s.run?.includes("build.mjs propose")).length,1);
 });
+test("beta renderer compilation has the same heap budget in PRs and installer builds",()=>{
+ const yaml=createRequire(import.meta.url)("js-yaml");
+ const jobs=kind=>yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-beta-"+kind+".yml",import.meta.url),"utf8")).jobs;
+ const pr=jobs("tests"),release=jobs("release");
+ const compile="node scripts/erafield-compile-desktop.mjs";
+ // The all-platform proposal launches the compiler as a child process.
+ for(const [job,command] of [[pr.test,compile],[release.test,compile],[release.test,"node scripts/desktop/build.mjs propose"]]){
+  const step=job.steps.find(s=>s.run===command);
+  assert.equal(step?.env?.NODE_OPTIONS,"--max-old-space-size=4096",command);
+ }
+});
+
 test("installers cannot be substituted across jobs",()=>{
  const id={commit:sha,build:"321",version:"0.1.4",target:"linux-x64",plan:"p",archive:"a"};
  const receipt={...id,installer:{path:"app.run",bytes:bytes.length,sha256:hash(bytes)}};
@@ -220,4 +241,28 @@ test("plan review rejects stale Workshop runtime, launch and admission bytes",()
  }
  assert.throws(()=>accept({...p,archiveInventory:base.archiveInventory,
   evidence:{...p.evidence,packagingReviewSha256:hash(encode(base.archiveInventory))}}));
+});
+
+test("hosted builds retry the interrupted locked install only, with bounded network retries", async () => {
+ const {installDependencies}=await import("../scripts/desktop/install-dependencies.mjs");
+ const yaml=createRequire(import.meta.url)("js-yaml");
+ const {jobs}=yaml.load(fs.readFileSync(new URL("../.github/workflows/erafield-beta-release.yml",import.meta.url),"utf8"));
+ for(const job of [jobs.test,jobs.build]){
+  assert.equal(job.steps.filter(s=>s.run==="node scripts/desktop/install-dependencies.mjs").length,1);
+ }
+ const ok={status:0},reset={status:202,stderr:"npm error code ECONNRESET\nnpm error syscall read\n"};
+ const calls=[],waits=[],results=[ok,reset,ok];
+ await installDependencies(args=>{calls.push(args);return results.shift();},ms=>waits.push(ms));
+ const flags=["--no-audit","--no-fund","--ignore-scripts"];
+ const service=["ci","--prefix","community-services",...flags];
+ assert.deepEqual(calls,[["ci",...flags],service,service]);
+ assert.deepEqual(waits,[5000]);
+ for(const code of ["EINTEGRITY","EUSAGE","E401","ERESOLVE"]){
+  let tries=0;
+  await assert.rejects(installDependencies(()=>{tries++;return {status:1,stderr:"npm error code "+code};},assert.fail),/failed for root/);
+  assert.equal(tries,1);
+ }
+ let tries=0;
+ await assert.rejects(installDependencies(()=>{tries++;return reset;},()=>{}),/failed for root/);
+ assert.equal(tries,3);
 });

@@ -40,6 +40,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { advisorThreadFor } from "./advisorDesk.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
+import { borderStyle } from "../../runtime/borderStyle.js";
 import { normalizeReports } from "../../runtime/reports.js";
 import { visiblePuppetsFor } from "../../runtime/puppets.js";
 import { buildPublicPoliticalView } from "../../runtime/politicalKnowledge.js";
@@ -124,18 +125,22 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
 
 // The narrator's and the engine's own. Never in any view.
 export const HOST_ONLY_WORLD_KEYS = Object.freeze([
+  // Correspondence with an institutional office is private to the solo campaign.
+  "institutionCorrespondence",
+  // Obsolete scene data is migrated to activeInteractive before play.
+  // Never send a raw pre-migration scene or solo idle counts to guests.
+  "activeCatalyst", "idleDiplomacyUsage",
   "actionSuggestions", "chargedRefusals", "chatKnowledgeCursors", "consolidatedHistory",
   "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "navalRefits", "notes",
   // Internal force records and correspondence are never sent as raw ledgers.
-  "warArchive", "airCampaign", "militaryAid", "forces", "forcesWarLog", "formerUnits", "institutionCorrespondence",
+  "warArchive", "airCampaign", "militaryAid", "forces", "forcesWarLog", "formerUnits",
   "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",
   // A beta save's record of the work its older lending put on the game's
   // board (runtime/seatBoards.js settleBoards reads it, and drops it).
   // Projects deliberately shelved by the game owner are save-management
   // records, not public game intelligence; the archive may contain covert work.
   "projectSeatLoans", "projectRecoveryArchive",
-  // Finance V1 is single-player bookkeeping; never disclose the ledger or residual debt.
-  // Stats v1.5 cash baselines are private accounting and not multiplayer authority.
+  // Keep old save records private even if a raw world reaches the projector.
   "projectFinance", "projectFinanceDebt", "nationalTreasury",
   "storylines",
   // What a seat's person left waiting while nobody shared the game (heldSeats.js):
@@ -239,6 +244,8 @@ const unidentifiedAgentIds = (spies, viewer) => new Map(list(spies)
 // Filtered keys: each is given the whole world and returns what the viewer may
 // have of that key. `actions`: the order queue, for what is only ordered.
 const FILTERED_WORLD_KEYS = Object.freeze({
+  // Only the four validated paint settings from a scenario reach other seats.
+  countryBorders: (world) => borderStyle(world.countryBorders) ?? undefined,
   // Units are seen, their orders are not. Another country's formation raised
   // this round (pending) is not seen yet, one it stood down still is, and a
   // fleet a player ordered today is as it stood before the order

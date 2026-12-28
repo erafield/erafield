@@ -21,7 +21,15 @@
 .ef-chronicle-empty{padding:1rem;border:1px solid var(--ef-border);background:var(--ef-surface);border-radius:var(--ef-radius);color:var(--ef-text-secondary);line-height:1.6}
 [data-ef-moment]{width:52rem!important}
 [data-ef-moment] [data-no-translate]{overflow-wrap:anywhere}
-.ef-moment-actions{display:grid;gap:.5rem;padding:.65rem;background:var(--ef-surface);border:1px solid var(--ef-border);border-radius:var(--ef-radius);position:sticky;bottom:0;z-index:1;max-height:38vh;overflow:auto}
+/* The history and actions share a scrolling flex column. A scrollable flex
+   item can shrink to its padding, so reserve the actions at their natural
+   height and let only long lists of choices scroll above the composer. */
+.ef-moment-actions{flex:none;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,auto) auto auto;gap:.5rem;padding:.65rem;background:var(--ef-surface);border:1px solid var(--ef-border);border-radius:var(--ef-radius);position:sticky;bottom:0;z-index:1;max-height:38vh;overflow:auto}
+.ef-moment-choices{overflow-y:auto;min-height:0}
+.ef-moment-choices button{flex:none}
 [data-ef-moment] .ef-moment-actions button{border-color:var(--ef-border)!important}
-@media(max-width:850px){.ef-chronicle-workspace{grid-template-columns:minmax(0,1fr);overflow:auto!important}.ef-chronicle-rail,.ef-chronicle-reader{max-height:none;overflow:visible}.ef-moment-actions{position:static;max-height:none;overflow:visible}}
-@media(max-height:650px){.ef-moment-actions{position:static;max-height:none;overflow:visible}}
+@media(max-width:850px){.ef-chronicle-workspace{grid-template-columns:minmax(0,1fr);overflow:auto!important}.ef-chronicle-rail,.ef-chronicle-reader{max-height:none;overflow:visible}}
+@media(max-width:850px),(max-height:650px){
+ .ef-moment-actions{position:static;max-height:none;overflow:visible}
+ .ef-moment-choices{overflow:visible}
+}

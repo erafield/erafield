@@ -837,11 +837,11 @@ export const PROJECT_PLAN_SCHEMA = {
 const institutionLifecycleImpactOpSchema = {
   type: "object",
   description:
-    "A canonical institution lifecycle act by an AI-controlled government. Use only when this event itself politically justifies founding, inviting, applying, responding, withdrawing, or opening formal discipline/dissolution business. The actor is sovereign: never use the human player's polity as actor for accept/apply/found/withdraw/respond. An invitation/application is NOT membership; native institution law resolves it.",
+    "A canonical institution lifecycle act by an AI-controlled government. Use only when this event itself politically justifies founding, inviting, applying, responding, withdrawing, or opening formal reform/discipline/dissolution business. The actor is sovereign: never use the human player's polity as actor for accept/apply/found/withdraw/respond. An invitation/application is NOT membership; native institution law resolves it.",
   properties: {
     op: {
       type: "string",
-      enum: ["found", "invite", "apply", "respond", "withdraw", "expel", "suspend", "reinstate", "dissolve"],
+      enum: ["found", "invite", "apply", "respond", "withdraw", "expel", "suspend", "reinstate", "reform", "dissolve"],
     },
     actorPolity: textSchema("AI-controlled polity making this institutional act, using its exact canonical name."),
     institutionId: textSchema("Existing institution id copied exactly from canonical institution context. Omit only for found."),
@@ -851,10 +851,10 @@ const institutionLifecycleImpactOpSchema = {
     decision: { type: "string", enum: [...INSTITUTION_LIFECYCLE_DECISIONS] },
     reason: textSchema("Concise political/strategic reason grounded in current relations, PWv2 context and institution fit."),
     terms: textSchema("Counterconditions or accession terms when relevant."),
-    name: textSchema("found: institution name."),
-    shortName: textSchema("found: optional short name/acronym."),
+    name: textSchema("found or reform: proposed institution name."),
+    shortName: textSchema("found or reform: proposed short name/acronym."),
     kind: textSchema("found: institution kind, e.g. military_alliance, regional_bloc, economic_union, international_organization, other."),
-    purpose: stringArraySchema("found: concrete purposes/mandates."),
+    purpose: stringArraySchema("found or reform: proposed list of purposes."),
     geographicScope: stringArraySchema("found: political/geographic scope; this informs whether membership makes sense."),
     primaryThreatModel: stringArraySchema("found: named threats/adversaries the institution explicitly organizes around, if any."),
     politicalCharacter: textSchema("found: concise political identity/character."),
@@ -968,7 +968,7 @@ const impactsSchema = {
     institutionLifecycleOps: {
       type: "array",
       description:
-        "Institution acts of AI-controlled governments in this event (found/invite/apply/respond/withdraw, discipline, dissolution), each judged by PWv2, relations and the institution's purpose/scope/obligations. Never make a sovereign membership decision for the human player; an invitation to the player is allowed, and the player answers it.",
+        "Formal acts here, else []. Weigh PWv2, relations and purpose/scope/obligations. Never make a sovereign membership decision for the human player. You may invite them.",
       items: institutionLifecycleImpactOpSchema,
     },
     reports: {
@@ -1422,21 +1422,7 @@ const withScriptedBeatProperty = (event) => ({
   ...event,
   properties: { ...event.properties, [SCRIPTED_BEAT_FIELD]: SCRIPTED_BEAT_SCHEMA },
 });
-const fiscalOutcomeSchema={
-  type:"object",description:"Realized result of one approved fiscal Action cited in actionIds.",
-  properties:{actionId:{type:"string"},deltaMinor:{type:"string"},effectiveDate:{type:"string"}},
-  required:["actionId","deltaMinor","effectiveDate"],additionalProperties:false,
-};
-export const ordinaryFiscalEffectSchema={
-  type:"object",description:"Realized domestic fiscal effect from an ordinary Action or non-sovereign consequence, not reviewed fiscalOutcome.",
-  properties:{actionId:{type:"string",description:"Exact ordinary Action ID or empty for a non-sovereign consequence."},policyEventId:{type:"string",description:"Prior accepted policy event ID for delegated-routine follow-through only."},policyBasis:{type:"string",description:"Exact excerpt of that prior policy mandate; required together with policyEventId."},effectiveDate:{type:"string"},revenueDeltaMinor:{type:"string"},ordinaryExpenditureDeltaMinor:{type:"string"},cashDeltaMinor:{type:"string"},basis:{type:"string"}},
-  required:["actionId","effectiveDate","revenueDeltaMinor","ordinaryExpenditureDeltaMinor","cashDeltaMinor","basis"],additionalProperties:false,
-};
-const fiscalClaimSchema={type:"object",description:"A realized quantified fiscal assertion requiring a structured effect; not a forecast or authorization.",
- properties:{lane:{type:"string",enum:["rates","cash"]},basis:{type:"string"}},required:["lane","basis"],additionalProperties:false};
-const jumpAnswerEventSchema = withScriptedBeatProperty({
-  ...eventSchema,properties:{...eventSchema.properties,fiscalOutcome:fiscalOutcomeSchema,fiscalEffect:ordinaryFiscalEffectSchema,fiscalClaim:fiscalClaimSchema,fiscalEffectIncomplete:{type:"boolean"}},
-});
+const jumpAnswerEventSchema = withScriptedBeatProperty(eventSchema);
 
 const interactiveSchema = {
   type: "object",
@@ -2153,7 +2139,6 @@ export const DESCRIPTION_TO_ACTION_SCHEMA = {
     kind: textSchema('Command kind: "action" unless the player explicitly asked to open a diplomatic chat.'),
     invitees: stringArraySchema("Exact polity names invited to a chat; empty for a normal action."),
     chatStarter: textSchema("Opening message for a chat; empty for a normal action."),
-    fiscalIntent:{type:"object",description:"Optional explicitly fiscal draft for player review, only where authorized.",properties:{metric:{type:"string",enum:["revenueMinor","ordinaryExpenditureMinor","cashDeltaMinor"]},maxDeltaMinor:{type:"string",description:"Signed exact modeled USD-2026 cents, recurring per 30 days or one-off cash."}},required:["metric","maxDeltaMinor"],additionalProperties:false},
   },
   required: ["title", "text", "kind"],
   additionalProperties: false,
@@ -2213,7 +2198,7 @@ const chatActionSchema = {
     content: textSchema("send_message: spoken message only, in the actor's own voice, written TO the others (never the player's words, never addressed to the actor's own government, capital or leader). Match the length and tone of what it answers. actorName already identifies the speaker; never prefix content with the polity name plus a colon or dash."),
     targetEntryId: textSchema("add_reaction: the id of the message reacted to, copied from the transcript."),
     emoji: textSchema("add_reaction: one emoji."),
-    title: textSchema("rename_chat: the new title."),
+    title: textSchema("Required for institution_lodge_proposal alongside summary. For rename_chat, the new title."),
     targetName: textSchema("add_member / remove_member: the polity, by exact FULL name. Never a human-controlled participant."),
     pollRef: textSchema("create_poll: your own short label for the poll, so you can vote on it in this same answer. add_poll_option / poll_vote: that label, or the id of a poll already open."),
     question: textSchema("create_poll: the binding question — a treaty, an armistice, war credits, a conference resolution. Never a mood check."),
@@ -2235,7 +2220,7 @@ const chatActionSchema = {
     allowCustom: { type: "boolean", description: "create_poll: whether a participant may add a choice of its own." },
     proposalId: textSchema("institution_*: canonical proposal id copied from the formal institutional governance block."),
     proposalType: textSchema("institution_lodge_proposal: proposal type, normally resolution unless the formal governance block permits another type."),
-    summary: textSchema("institution_lodge_proposal: concise formal proposal summary."),
+    summary: textSchema("Required for institution_lodge_proposal. State what members would decide, separately from the title."),
     amendmentId: textSchema("institution_resolve_amendment: canonical amendment id copied from the formal governance block."),
     amendmentText: textSchema("institution_amendment: exact formal amendment text."),
     amendmentStatus: textSchema("institution_resolve_amendment: accepted, rejected, or withdrawn."),
@@ -3922,7 +3907,7 @@ const PLACE_FEED_SCHEMA = {
 // (readSkipPosts): one that is not a person's is left out, never the request.
 const ROSTRA_FEED_SCHEMA = {
   type: "object",
-  description: "The first posts on Rostra, by the people who make the news.",
+  description: "New posts by the people who make the news.",
   properties: { posts: SOCIAL_POSTS_SENT_SCHEMA },
   required: ["posts"],
   additionalProperties: false,
@@ -4071,20 +4056,6 @@ export const withEventActors = (tool, sent = true) => {
   };
 };
 
-// Fiscal results are needed only by skips carrying a reviewed fiscal Action.
-export const withFiscalActionOutcomes = (tool, enabled = false) => {
-  const events=tool?.schema?.properties?.events,event=events?.items;
-  if(!enabled||!tool?.schema?.properties?.stopDate||!event?.properties?.impacts||event.properties.fiscalOutcome)return tool;
-  return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
-    events:{...events,items:{...event,properties:{...event.properties,fiscalOutcome:fiscalOutcomeSchema}}}}}};
-};
-
-export const withOrdinaryFiscalEffects=(tool,enabled=false)=>{
-  const events=tool?.schema?.properties?.events,event=events?.items;
-  if(!enabled||!tool?.schema?.properties?.stopDate||!event?.properties?.impacts||event.properties.fiscalEffect)return tool;
-  return {...tool,schema:{...tool.schema,properties:{...tool.schema.properties,
-    events:{...events,items:{...event,properties:{...event.properties,fiscalEffect:ordinaryFiscalEffectSchema,fiscalClaim:fiscalClaimSchema}}}}}};
-};
 
 export const INTELLIGENCE_RATING_FIELD = "intelligenceService";
 export const withIntelligenceRating = (tool) => {
@@ -4316,8 +4287,8 @@ export const withWarEndings = (tool, entries = []) => {
 //
 // And its one-line digest, for the same reason: optional, a small model leaves
 // it off, and a later skip then shows that event's history as a cut of its
-// story instead (promptContext.js). Political claims and the two small native
-// consequence arrays must also be explicitly considered, including empty
+// story instead (promptContext.js). Political claims and the political and
+// institutional arrays must be explicitly considered, including empty
 // values. This affects the SENT contract only, not the saved answer schema.
 export const withEventImpacts = (tool) => {
   const event = tool?.schema?.properties?.events?.items;
@@ -4326,7 +4297,7 @@ export const withEventImpacts = (tool) => {
   const asked = ["impacts", "digest", "politicalClaims", "concerns"].filter(name => event.properties[name] && !required.includes(name));
   const impacts = event.properties.impacts;
   const impactRequired = Array.isArray(impacts.required) ? impacts.required : [];
-  const impactAsked = ["actionIds", "politicalActorOps", "politicalPressureSignals"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));
+  const impactAsked = ["actionIds", "politicalActorOps", "politicalPressureSignals", "institutionLifecycleOps"].filter(name => impacts.properties?.[name] && !impactRequired.includes(name));
   if (!asked.length && !impactAsked.length) return tool;
   const events = tool.schema.properties.events;
   return {
@@ -4852,7 +4823,7 @@ const looksLikeStatsUpdateSchema = (schema) => Boolean(
 
 // The native-bound layout exposes only its selected canonical scalar owners.
 // The four backend stocks/ratios retain the existing backend transport; derived
-// readings (GDP per capita, military power, treasury) never become writable.
+// readings (GDP per capita, military power) never become writable.
 const customTurnTask = taskKey => taskKey === "jumpForward" || taskKey === "autoJumpForward";
 const customTurnNativeProperties = rows => {
   const keys = new Set(rows.map(row => nativeStatOwnerMetric(row.nativeMetric)));
@@ -5911,26 +5882,7 @@ export const normalizeGameplayPayload = (taskKey, value) => {
   delete candidate.clear_actions;
   delete candidate.actionsResolved;
 
-  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(entry=>{
-    const event=normalizeEventShape(entry);
-    if(!isPlainRecord(event))return event;
-    // Keep an unambiguous misplaced fiscal assertion visible to native review.
-    // Contradictory or structurally unreadable submissions authorize nothing.
-    for(const [key,schema] of [["fiscalEffect",ordinaryFiscalEffectSchema],["fiscalClaim",fiscalClaimSchema]]){
-      if(isPlainRecord(event.impacts)&&Object.hasOwn(event.impacts,key)){
-        const {[key]:nested,...rest}=event.impacts;
-        event.impacts=rest;
-        if(!Object.hasOwn(event,key))event[key]=nested;
-        else if(JSON.stringify(event[key])!==JSON.stringify(nested)){
-          delete event[key];event.fiscalEffectIncomplete=true;
-        }
-      }
-      if(Object.hasOwn(event,key)&&validateAgainstSchema(schema,event[key],key)){
-        delete event[key];event.fiscalEffectIncomplete=true;
-      }
-    }
-    return event;
-  });
+  if (Array.isArray(candidate.events)) candidate.events = candidate.events.map(entry => normalizeEventShape(entry));
   // A custom reading belongs to the same polity change, not a second owner.
   // Move an unambiguous misplaced object only; conflicting or malformed
   // envelopes remain visible to the existing schema and native validators.

@@ -328,7 +328,7 @@ test("every other place that applies events is one the engine has no part in", (
     // applySimulationResult (the engine runs before it; a round stopped by
     // Intervene, a held turn and a kept one all come through it again), the
     // Game Master's Apply (no time passes: what it changes on a battlefield the
-    // engine takes up at its next run), the idle pulse (no time passes) and the
+    // engine takes up at its next run), and the idle pulse (no time passes).
     // The projects engine's completions now cross the strict, isolated
     // projectTerritorySettlement boundary. The event writer is injected into
     // that adapter, so gameplay has one fewer DIRECT invocation.

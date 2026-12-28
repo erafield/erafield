@@ -3,6 +3,7 @@ import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { electionObligationOf } from "./electionSchedule.js";
 export { electionDateWindow, electionObligationOf } from "./electionSchedule.js";
 import { resolveScriptedPolityIdentity } from "./polityIdentity.js";
+import { readingWorld } from "./worldLookups.js";
 import { powerTierForPolity } from "./powerStatus.js";
 import { getPoliticalProfile } from "./politicalActors.js";
 import { advancePoliticalActorPreview } from "./politicalEventPreview.js";
@@ -17,7 +18,10 @@ const byIdentity=(a,b)=>a.polity.localeCompare(b.polity)||a.id.localeCompare(b.i
 
 // Bound attention, not truth. Unselected obligations remain present in the
 // canonical government's schedule; never mutate it merely to fit a prompt.
-export const planElectionAttention=(world,{originDate,targetDate,people=[],round=0,segmentIndex=0,limit=ELECTION_ATTENTION_LIMIT}={})=>{
+export const planElectionAttention = (world, options) =>
+  readingWorld(world, () => electionAttentionForWorld(world, options));
+
+const electionAttentionForWorld=(world,{originDate,targetDate,people=[],round=0,segmentIndex=0,limit=ELECTION_ATTENTION_LIMIT}={})=>{
   if(!isCanonicalGameDate(originDate)||!isCanonicalGameDate(targetDate)||compareGameDates(targetDate,originDate)<0)return {selected:[],total:0,waiting:0};
   const seats=new Set(list(people).map(p=>resolveScriptedPolityIdentity(world,p)).filter(Boolean));
   const candidates=[],seen=new Set();

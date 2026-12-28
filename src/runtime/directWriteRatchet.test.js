@@ -57,8 +57,8 @@ const ALLOWED = {
   // and event metadata plus reaction links into the canonical generation.
   // Three guarded but separate asset writes remain visible here (color, cities, region).
   "Game/GameUI/cheats.jsx": {
-    "writeWorldState": 5, "writeGameData": 1,
-    "writeJson(citiesGeojson)": 1, "writeJson(colors)": 2, "writeJson(regionsGeojson)": 1,
+    "writeWorldState": 1,
+    "writeJson(citiesGeojson)": 1, "writeJson(colors)": 1, "writeJson(regionsGeojson)": 1,
   },
   // Unit commands now use the canonical mutation queue and paired atomic commits.
   // M3C removes both direct Advisor Actions and Projects whole-document writes.

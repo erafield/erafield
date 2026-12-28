@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 const source=fs.readFileSync(new URL("./projects.jsx",import.meta.url),"utf8");
 const form=source.slice(source.indexOf("const NewProject ="),source.indexOf("// ---- the Tags menu"));
-test("creation is a dedicated controlled subview whose form persists through the board and financing",()=>{
+test("creation is a dedicated controlled subview whose form persists through the board",()=>{
  assert.match(source,/const creationKey = JSON.stringify\(\[activeGameId, token, country\]\)/);
  assert.match(source,/<NewProject key=\{creationKey\} open=\{creationOpen\} active=\{isOpen\}/);
- assert.match(source,/\{showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel/);
- assert.match(source,/style=\{creationOpen \|\| reviewOpen \|\| showFinance \? \{ display: "none" \}/);
+ assert.match(source,/style=\{creationOpen \|\| reviewOpen \? \{ display: "none" \}/);
  assert.match(form,/if \(!open\) return null/);
  assert.match(form,/useBackToClose\(open && active, close\)/);
  assert.match(form,/className="oh-project-create oh-government-scroll"/);

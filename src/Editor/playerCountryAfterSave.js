@@ -41,6 +41,9 @@ export const playerCountryAfterSave = (currentCountry, seed) => {
 export const scenarioAfterWorkshopRenames = (world, game, renames) => {
   let nextWorld = world ?? {};
   let country = game?.country;
+  // The open scenario form also holds draft starting readings. Only successful
+  // moves may re-key those rows, using the same canonical source as the world.
+  const appliedRenames = [];
   // Names whose world records a refused step left under an older name: the
   // records under such a name belong to another polity, so a later rename of
   // it must not move them.
@@ -54,7 +57,9 @@ export const scenarioAfterWorkshopRenames = (world, game, renames) => {
       stranded.add(to);
     } else {
       try {
-        nextWorld = renamePolityInWorld(nextWorld, from, to).world;
+        const renamed = renamePolityInWorld(nextWorld, from, to);
+        nextWorld = renamed.world;
+        appliedRenames.push({ from: renamed.from, to: renamed.to });
         stranded.delete(to);
       } catch (error) {
         // The old registry already holds the new name (a polity deleted in the
@@ -65,5 +70,5 @@ export const scenarioAfterWorkshopRenames = (world, game, renames) => {
     }
     if (clean(country) === from) country = to;
   }
-  return { world: nextWorld, game: country === game?.country ? game : { ...game, country } };
+  return { world: nextWorld, game: country === game?.country ? game : { ...game, country }, appliedRenames };
 };

@@ -11,6 +11,8 @@
 // editor chrome's blue ACCENT. Keeping the constants local (rather than importing
 // the editor's) is what makes the two pickers look like siblings.
 
+import {PRIVATE_BUILD} from "../runtime/privateBuild.js";
+import PolityFlagPicker from "../Game/GameUI/PolityFlagPicker.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { builtInFlagChoices, filterBuiltInFlags, suggestedBuiltInFlag } from "./builtInFlags.js";
 import {
@@ -178,7 +180,7 @@ const isDataUrl = (value) => typeof value === "string" && value.startsWith("data
 
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(8rem, 1fr))", gap: "0.7rem" };
 
-const FlagPicker = ({ open, onClose, ownerCode, currentFlag, groupMode = false, groupFlags, mapFlags = {}, author = "", onPick }) => {
+const LegacyFlagPicker = ({ open, onClose, ownerCode, currentFlag, groupMode = false, groupFlags, mapFlags = {}, author = "", onPick }) => {
   const isMobile = useIsMobile();
   const [tab, setTab] = useState("mine"); // mine | community
   const [query, setQuery] = useState("");
@@ -381,7 +383,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, groupMode = false, 
             Flags{ownerCode ? ` — ${ownerCode}` : ""}
           </div>
           <button type="button" style={tabBtn(tab === "mine")} onClick={() => setTab("mine")}>In the game</button>
-          <button type="button" style={tabBtn(tab === "community")} onClick={() => setTab("community")}>Community</button>
+          {!PRIVATE_BUILD && <button type="button" style={tabBtn(tab === "community")} onClick={() => setTab("community")}>Community</button>}
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -444,7 +446,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, groupMode = false, 
                         imageUrl={f.dataUrl}
                         active={currentFlag === f.dataUrl}
                         onClick={() => pick(f.dataUrl)}
-                        onPublish={isDataUrl(f.dataUrl) ? () => handlePublish({ name: `${f.code} flag`, polity: f.group ? "" : f.code, dataUrl: f.dataUrl }) : undefined}
+                        onPublish={!PRIVATE_BUILD && isDataUrl(f.dataUrl) ? () => handlePublish({ name: `${f.code} flag`, polity: f.group ? "" : f.code, dataUrl: f.dataUrl }) : undefined}
                         fromCommunity={communityUrlByImage.has(f.dataUrl)}
                         communityUrl={communityUrlByImage.get(f.dataUrl) || null}
                       />
@@ -467,7 +469,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, groupMode = false, 
                           imageUrl={f.dataUrl}
                           active={currentFlag === f.dataUrl}
                           onClick={() => pick(f.dataUrl)}
-                          onPublish={isDataUrl(f.dataUrl) ? () => handlePublish({ name: f.name, polity: f.polity || "", code: f.code || "", dataUrl: f.dataUrl, author: f.author }) : undefined}
+                          onPublish={!PRIVATE_BUILD && isDataUrl(f.dataUrl) ? () => handlePublish({ name: f.name, polity: f.polity || "", code: f.code || "", dataUrl: f.dataUrl, author: f.author }) : undefined}
                           fromCommunity={Boolean(f.source?.community)}
                           communityUrl={f.source?.url || null}
                           onDelete={() => { void handleDelete(f); }}
@@ -581,4 +583,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, groupMode = false, 
   );
 };
 
-export default FlagPicker;
+export default function FlagPicker(props) {
+  if (!PRIVATE_BUILD) return <LegacyFlagPicker {...props}/>;
+  return props.open ? <PolityFlagPicker {...props}/> : null;
+}

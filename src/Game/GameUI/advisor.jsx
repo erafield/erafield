@@ -12,9 +12,7 @@ import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from ".
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { chatLanguageDiffersFromUi, chatTextDirection } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
-import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
-import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
-import { unseenEvents } from "../../runtime/unseenEvents.js";
+import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { applyProjectOpsToWorld, mutatePlayerActionsState, mutatePlayerAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readPlayerAdvisorMessages as readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
 import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroupForReply, advisorGroups, advisorMessagesFor, advisorOfficeStatus, advisorRecipientType, archiveAdvisorContact, archiveAdvisorGroup, createAdvisorGroup, reviseAdvisorGroup, chiefAdvisorProfile, createAdvisorContact, politicalAdvisorOffices, reorderAdvisorContact, replaceAdvisorThread, resetChiefAdvisorProfile, reviseAdvisorContact, saveChiefAdvisorProfile, withSavedActionReceipts } from "../../runtime/advisorThreads.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
@@ -324,7 +322,6 @@ const selectReviewedAdvisorActions = (actions) => {
 const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetAction, onDiscuss, onProceed, onCancel, onOpenActions, disabled }) => {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
-    const currency=useSyncExternalStore(subscribeEconomicDisplayCurrency,getActiveEconomicDisplayCurrency);
     const name = proposal.title || proposal.text || (proposal.operation === "remove" ? "Remove queued Action" : "Change queued Action");
     const label = proposal.operation === "remove" ? "Remove proposed Action"
         : proposal.operation === "edit" ? "Proposed Action change" : "Proposed Action";
@@ -384,21 +381,6 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
         {proposal.text && proposal.text !== name && (
             <div data-no-translate style={{ fontSize: "0.73rem", opacity: 0.77, marginTop: "0.3rem" }}>{proposal.text}</div>
         )}
-        {proposal.fiscalIntent && (() => {
-            const rawDelta = String(proposal.fiscalIntent.maxDeltaMinor ?? "").trim();
-            if (!/^-?\d+$/.test(rawDelta)) return null;
-            const isNegative = BigInt(rawDelta) < 0n;
-            const absDelta = rawDelta.replace(/^-/, "");
-            return (
-                <div style={{fontSize:"0.73rem",marginTop:"0.4rem"}}>
-                    {proposal.fiscalIntent.metric==="cashDeltaMinor" ? <>
-                      {isNegative?uiString("One-off expenditure"):uiString("One-off income")} · {uiString("Maximum")}: <span data-no-translate>{formatEconomicDisplayMinor(absDelta,currency)}</span>
-                    </> : <>
-                      {isNegative?"Reduce":"Increase"} {proposal.fiscalIntent.metric==="revenueMinor"?"revenue":"ordinary expenditure"} by up to {formatEconomicDisplayMinor(absDelta,currency)} / 30 days
-                    </>}
-                </div>
-            );
-        })()}
         {proposal.operation === "edit" && targetAction?.status === "planned" && (
             <div style={{ marginTop: "0.4rem", fontSize: "0.7rem", color: "#fde68a" }}>
                 This updates the existing queued Action <strong data-no-translate>{targetAction.title}</strong>. It will not create a separate Action.
@@ -2118,13 +2100,6 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 assertReady: ()=>{
                     assertNoTurnRunning();
                     if(campaignChanged(campaignId,getLibraryState()?.activeGameId))throw new Error("The campaign changed before the Action could be queued.");
-                },
-                assertFiscalAvailable: async()=>{
-                    const [world,game]=await Promise.all([readWorldStateView(),readJson(JSON_URLS.game,{force:true})]);
-                    if(campaignChanged(campaignId,getLibraryState()?.activeGameId)||isSharedMultiplayerSession()
-                        ||unseenEvents.unseenFor(world).size||world.activeInteractive||nationalTreasuryView(world,game).status!=="settled"){
-                        throw new Error("Native fiscal Actions require a fully revealed, settled government Treasury.");
-                    }
                 },
             });
             if (campaignChanged(campaignId, getLibraryState()?.activeGameId)) {

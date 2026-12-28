@@ -1,7 +1,7 @@
 // Deployment-neutral, same-origin web edge adapter for public metadata only.
 // Not mounted in the website workflow. An approved staging edge must compose
 // it for these exact paths; the legacy browser /api router remains untouched.
-import {CATALOGUE_WEB_ORIGINS,CATALOGUE_SERVICE_ORIGIN,parsePublicCatalogueTarget,readPublicCatalogueResponse} from "./erafieldPublicCatalogueContract.js";
+import {CATALOGUE_WEB_ORIGINS,CATALOGUE_SERVICE_ORIGIN,parsePublicCatalogueTarget,isFlagImagePath,readFlagImage,readPublicCatalogueResponse} from "./erafieldPublicCatalogueContract.js";
 const headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const error=(status,code,extra={})=>Response.json({error:{code}},{status,headers:{...headers,...extra}});
 export function createPublicWebCatalogueRelay({origin,request}={}){
@@ -20,7 +20,8 @@ export function createPublicWebCatalogueRelay({origin,request}={}){
   active++;
   try{
    const destination=CATALOGUE_SERVICE_ORIGIN+target.path+target.search;
-   const response=await request(new Request(destination,{method:"GET",headers:{Accept:"application/json"},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.any([input.signal,AbortSignal.timeout(10000)])}));
+   const response=await request(new Request(destination,{method:"GET",headers:{Accept:isFlagImagePath(target.path)?"image/png":"application/json"},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.any([input.signal,AbortSignal.timeout(10000)])}));
+   if(isFlagImagePath(target.path))return new Response(await readFlagImage(response,destination),{headers:{"Content-Type":"image/png","X-Content-Type-Options":"nosniff","Cache-Control":"no-store"}});
    const value=await readPublicCatalogueResponse(response,destination,target);
    if(input.signal.aborted)return error(503,"COMMUNITY_UNAVAILABLE");
    return Response.json(value,{headers});

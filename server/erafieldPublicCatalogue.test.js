@@ -122,44 +122,90 @@ test("normal native and web application entry use the same public view without e
  assert.match(server,/app\.use\(COMMUNITY_ROOT, closedCommunityMiddleware\)/);
  assert.match(panel,/<ErafieldPublicCatalogue accountController=\{accountController\} onOpenScenarios=\{onOpenScenarios\}\/>/);assert.match(view,/function ErafieldPublicCatalogue\(\{accountController=null,onOpenScenarios\}\)/);assert.match(view,/shellHosted catalogueOnly accountController=\{accountController\}/);
  assert.match(view,/VITE_ERAFIELD_PRIVATE_DESKTOP/);assert.match(view,/VITE_ERAFIELD_PRIVATE_WEB/);
- assert.match(discovery,/catalogueOnly\?<><span[^>]*>Scenario details/);assert.match(discovery,/!hasNativeLibraryContent\(\)&&<p className="ef-caption">Scenario installation isn't available\.<\/p>/);
- assert.match(discovery,/catalogueOnly\?<><span[\s\S]*?<WorkshopArchiveDownload key=\{key\(row\)\+"\/"\+row\.sha256\} row=\{row\} onOpenScenarios=\{onOpenScenarios\}\/>\{!hasNativeLibraryContent\(\)&&<p[^>]*>Scenario installation isn't available/);
+ assert.match(discovery,/catalogueOnly\?<><span[^>]*>World details/);assert.match(discovery,/!hasNativeLibraryContent\(\)&&<p className="ef-caption">World installation isn't available\.<\/p>/);
+ assert.match(discovery,/catalogueOnly\?<><span[\s\S]*?<WorkshopArchiveDownload key=\{key\(row\)\+"\/"\+row\.sha256\} row=\{row\} accountController=\{accountController\} onRefresh=\{onRefresh\} onDelivered=\{\(\)=>\{delivered\.current=true;\}\} onOpenScenarios=\{onOpenScenarios\}\/>\{!hasNativeLibraryContent\(\)&&<p[^>]*>World installation isn't available/);
  const connected=source("src/Game/GameUI/ErafieldConnectedContent.jsx");
  assert.match(connected,/await saveBlobToDisk\(r\.blob,r\.filename\)/);
  assert.doesNotMatch(connected,/createObjectURL|\.download\s*=|proposeInstall|refreshCloud/);
  assert.doesNotMatch(view,/proposeInstall|refreshCloud|createQaCommunityPortal|Authorization|localStorage/);
  const router=source("src/runtime/web/router.js");assert.match(router,/!url\.pathname\.startsWith\("\/api\/"\)/);
  const require=createRequire(import.meta.url),{buildSync}=require("esbuild"),React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
- const output=buildSync({entryPoints:[new URL("../src/Game/GameUI/ErafieldCommunityDiscovery.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1")],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",external:["react","react-dom","react/jsx-runtime"]}).outputFiles[0].text;
+ // The release test renders the real components without running the lazy map
+ // installer. Leave only the build-generated geography imports unresolved here.
+ const external=["react","react-dom","react/jsx-runtime","./generated/fallbackColors.js",
+   "./generated/defaultScenarioMeta.js","./generated/defaultScenario.js"];
+ const output=buildSync({entryPoints:[new URL("../src/Game/GameUI/ErafieldCommunityDiscovery.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1")],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",external}).outputFiles[0].text;
  const module={exports:{}};new Function("require","module","exports",output)(require,module,module.exports);
  const c=createPublicCatalogueController({origin,desktop:true,request:async r=>mock(r)});await c.search();
  const markup=renderToStaticMarkup(React.createElement(module.exports.default,{state:c.getSnapshot(),controller:c,shellHosted:true,catalogueOnly:true}));
- assert.match(markup,/Fixture world/);assert.match(markup,/Browse Workshop/);assert.doesNotMatch(markup,/Install scenario|Check your library|Refresh library|Saved scenarios|My Workshop|Staff administration|Rate this version/);
+ assert.match(markup,/Fixture world/);assert.match(markup,/Browse Workshop/);assert.doesNotMatch(markup,/Install world|Check your library|Refresh library|Saved scenarios|My Workshop|Staff administration|Rate this version/);
  // Render the actual capability-gated download component with synthetic window state.
  const entry=new URL("../src/Game/GameUI/ErafieldConnectedContent.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1");
  const priorWindow=Object.getOwnPropertyDescriptor(globalThis,"window");
  try {
   for(const [desktop,webEnabled,location,capability,enabled] of [[true,false,origin,null,false],[true,false,origin,{downloadWorkshop(){},cloudList(){},downloadCloud(){}},true],[true,false,"https://other.invalid",{downloadWorkshop(){},cloudList(){},downloadCloud(){}},false],[false,true,web,null,true],[false,true,"https://other.invalid",null,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:webEnabled,VITE_OH_NATIVE:false})},external:["react","react-dom","react/jsx-runtime"]}).outputFiles[0].text;
+   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:webEnabled,VITE_OH_NATIVE:false})},external}).outputFiles[0].text;
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},...(capability?{erafieldConnectedContent:capability}:{})}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row}));
-   assert.equal(html.includes("Download scenario archive"),enabled);
+   assert.equal(html.includes("Download world archive"),enabled);
    assert.equal(html.includes("Online downloads aren&#x27;t available yet."),!enabled);
-   assert.doesNotMatch(html,/Install scenario|Restore campaign/);
+   assert.doesNotMatch(html,/Install world|Restore campaign/);
+  }
+  // A connected private preview may offer installation only on its own origin.
+  for(const [site,connected,allowed] of [[web,true,true],[web,false,false],["https://erafield.net",true,false],["https://other.invalid",true,false]]){
+   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",
+    define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_WEB:true,VITE_ERAFIELD_CONNECTED_PREVIEW:connected}),
+      "globalThis.location":JSON.stringify({origin:site})},external}).outputFiles[0].text;
+   const mod={exports:{}};
+   new Function("require","module","exports",built)(require,mod,mod.exports);
+   Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:site}}});
+   const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row:{...row,sha256:"a".repeat(64)}}));
+   assert.equal(html.includes("Install world"),allowed,site);
   }
   // Ordinary native installation is a separate exact capability, not a
   // legacy archive downloader. Test both its positive and denied surfaces.
   const ordinary=Object.fromEntries(["install","chooseFile","chooseScenario","publish","pending","retry","check"].map(k=>[k,()=>{}]));
   const ordinaryRow={...row,sha256:"a".repeat(64),mediaType:"application/zip"};
   for(const [desktop,location,capability,exactRow,expected] of [[true,origin,{...ordinary,inspect(){}},true,true],[true,origin,{...ordinary,inspect:1},true,false],[true,origin,{...ordinary,inspect(){},extra(){}},true,false],[true,origin,ordinary,true,true],[true,origin,ordinary,false,false],[true,origin,{...ordinary,extra(){}},true,false],[true,"https://other.invalid",ordinary,true,false],[false,origin,ordinary,true,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:false,VITE_OH_NATIVE:false})},external:["react","react-dom","react/jsx-runtime"]}).outputFiles[0].text;
+   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:false,VITE_OH_NATIVE:false})},external}).outputFiles[0].text;
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},erafieldOrdinaryWorkshop:capability}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row:exactRow?ordinaryRow:row}));
    assert.doesNotMatch(html,/Check compatibility|File compatibility|Not checked/);
-   assert.equal(html.includes("Install scenario"),expected);assert.doesNotMatch(html,/Download scenario archive|Restore campaign/);
-   if(desktop&&location===origin&&capability===ordinary&&!exactRow)assert.match(html,/Refresh Workshop to obtain the current scenario file/);
+   assert.equal(html.includes("Install world"),expected);assert.doesNotMatch(html,/Download world archive|Restore campaign/);
+   if(desktop&&location===origin&&capability===ordinary&&!exactRow)assert.match(html,/Refresh Workshop to obtain the current world file/);
   }
  }finally{if(priorWindow)Object.defineProperty(globalThis,"window",priorWindow);else delete globalThis.window;}
+});
+
+test("approved catalogue exposes bounded flag reads only and rejects mismatched image data",async()=>{
+ const {readFlagImage}=await import("./erafieldPublicCatalogueContract.js");
+ const {createHash}=await import("node:crypto");
+ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+ const flag={flagId:id,creatorId,creatorUsername:"Fixture_Creator",subjectId:versionId,subjectKey:"test",subjectName:"Test",subjectKind:"country",
+  title:"Test flag",classification:"fictional",flagType:"national",governmentKey:null,validFromYear:null,validToYear:null,tags:["one","two","three"],
+  attribution:"Fixture",sourceReference:"Fixture",licenseReference:"Fixture",assetSha256:createHash("sha256").update(png).digest("hex"),
+  imageBytes:png.length,mediaType:"image/png",widthPx:1,heightPx:1,publishedAt:"2026-12-11T00:00:00.000Z"};
+ const path="/v1/flags/"+id+"/image";
+ const target=parsePublicCatalogueTarget("/v1/flags?limit=12&q=Test");
+ assert.deepEqual(projectPublicCatalogue(list([flag]),target),list([flag]));
+ for(const bad of [{flagId:"unknown"},{widthPx:99999},{assetSha256:""},{mediaType:"text/html"},{unreviewed:true}]){
+  assert.throws(()=>projectPublicCatalogue(list([{...flag,...bad}]),target));
+ }
+ for(const route of [path+"?v=1","/v1/flags/publish","/v1/flags?limit=75","/v1/flags?limit=12&token=x"])assert.throws(()=>parsePublicCatalogueTarget(route));
+ const image=()=>new Response(png,{headers:{"cache-control":"no-store","content-type":"image/png"}});
+ const gateway=createPublicCatalogueGateway({record:review,request:async req=>{
+  assert.equal(req.credentials,"omit");assert.equal(req.headers.get("authorization"),null);
+  return req.url.endsWith(path)?image():json(list([flag]));
+ }});
+ assert.deepEqual((await call(gateway,"/v1/flags?limit=12")).body,list([flag]));
+ assert.equal((await call(gateway,path,"POST")).code,405);
+ const res=response();
+ res.type=t=>{res.contentType=t;return res;};res.send=body=>{res.body=body;res.writableEnded=true;return res;};
+ await gateway({method:"GET",originalUrl:path,headers:{}},res);
+ assert.equal(res.contentType,"image/png");assert.deepEqual(res.body,png);
+ assert.deepEqual(Buffer.from(await readFlagImage(image(),path,flag)),png);
+ await assert.rejects(readFlagImage(image(),path,{...flag,assetSha256:"a".repeat(64)}));
+ await assert.rejects(readFlagImage(image(),path,{...flag,widthPx:2}));
 });

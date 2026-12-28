@@ -19,7 +19,7 @@
 .ef-order-preview summary { cursor:pointer; font-size:.75rem; color:var(--ef-text-secondary); }
 .ef-order-preview strong { display:block; font-size:.85rem; overflow-wrap:anywhere; margin:.4rem 0; }
 .ef-order-preview p { white-space:pre-wrap; overflow-wrap:anywhere; margin:.4rem 0; font-size:.8rem; }
-.ef-project-finance-summary > summary { cursor:pointer; padding:.4rem 0; font-weight:650; color:var(--ef-accent); font-size:.78rem; }
+.ef-project-cost-summary > summary { cursor:pointer; padding:.4rem 0; font-weight:650; color:var(--ef-accent); font-size:.78rem; }
 .ef-directorate-workspace { overflow:hidden; }
 .ef-directorate-inspector { flex:1; min-height:0; min-width:0; overflow-y:auto; overscroll-behavior:contain; padding:.75rem; background:var(--ef-surface); border-left:1px solid var(--ef-border); box-sizing:border-box; }
 .ef-directorate-inspector > .oh-project-card { margin-top:.5rem; }

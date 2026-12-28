@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-const source = fs.readFileSync(new URL("./InstitutionsWorkspace.jsx", import.meta.url), "utf8");
+const source = ["InstitutionsWorkspace.jsx","InstitutionRoster.jsx"].map(name =>
+  fs.readFileSync(new URL("./"+name,import.meta.url),"utf8")).join("\n");
 
 test("all institution membership surfaces use status-aware presentation", () => {
   assert.match(source, /institutionMembershipDisplayLabel/);

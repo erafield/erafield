@@ -32,7 +32,7 @@ const palettes = new Map();
 export function colorEditorRelief(pixels, basemap, z) {
   const authored = scenarioAtlas(basemap);
   const legacy = basemap === "midnight-terrain" || basemap === "ocean-dark" ? basemap : "slate-atlas";
-  const id = authored && !authored.online ? authored.style.id : legacy;
+  const id = authored && PHYSICAL_ATLAS_STYLES.some(style => style.id === authored.style.id) ? authored.style.id : legacy;
   if (!palettes.has(id)) palettes.set(id, buildColors(PHYSICAL_ATLAS_STYLES.find(a => a.id === id)));
   const colors = palettes.get(id);
   const heights = new Uint16Array(SIZE * SIZE);

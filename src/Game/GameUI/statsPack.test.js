@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {normalizeStatSheetDefinition,serializeStatSheet,defaultStatsLayout,addStatsSystemWidget,addStatsWidget,setStatsSectionLimit,STATS_SYSTEM_WIDGET,STATS_FINANCE_WIDGET,compileCustomStatGrowthRules,statSheetKeys,MAX_CUSTOM_STATS} from "../../runtime/statIndexDefinitions.js";
+import {normalizeStatSheetDefinition,serializeStatSheet,defaultStatsLayout,addStatsSystemWidget,addStatsWidget,setStatsSectionLimit,STATS_SYSTEM_WIDGET,compileCustomStatGrowthRules,statSheetKeys,MAX_CUSTOM_STATS} from "../../runtime/statIndexDefinitions.js";
 import {statsPackFromDraft,statsDraftFromPack,assertStatsImportBaselines,applyReviewedStatsImport,MAX_STATS_PACK_BYTES} from "./statsPack.js";
 import {customizeStats,standardStats} from "./advancedStatsDraft.js";
 import {initialDesignerHistory,recordDesignerEdit,replayDesignerEdit} from "./designerEditHistory.js";
 const fixture=()=>{
  const d=normalizeStatSheetDefinition({sections:[{key:"economy",label:"Economy",stats:[
   {key:"output",label:"Output",kind:"currency",nativeMetric:"gdp",color:"#abcdef",colorBands:{mode:"change",thresholds:[-.1,.1],colors:["#ef4444","#94a3b8","#34d399"]}},
-  {key:"cash",label:"Cash",kind:"currency",nativeMetric:"treasuryCash"},
   {key:"stock",label:"Factories",kind:"number",compoundGrowth:{rateKey:"rate",period:"year"},description:"Production sites",simulationInfluence:"Affects industrial capacity.",decimals:2,compact:true},
   {key:"rate",label:"Growth",kind:"percentage",minimum:-10,maximum:20},
  ]},{key:"society",label:"Society",stats:[
@@ -17,7 +16,6 @@ const fixture=()=>{
   {key:"people",label:"Population",kind:"number",nativeMetric:"totalPopulation"}
  ]}]});
  let layout=setStatsSectionLimit(defaultStatsLayout(d.sections),d.sections,"economy",2);
- layout=addStatsSystemWidget(layout,d.sections,"economy",STATS_FINANCE_WIDGET).layout;
  layout=addStatsSystemWidget(layout,d.sections,"society",STATS_SYSTEM_WIDGET).layout;
  layout=addStatsWidget(layout,d.sections,"output","society").layout;
  return {...d,layout};
@@ -54,11 +52,11 @@ test("invalid and lossy imports fail closed instead of changing identities or dr
   p=>p.definition.version=3,p=>p.definition.sections[0].stats[0].nativeMetric="unknown",
   p=>p.definition.sections[0].stats[0].kind="number",
   p=>p.definition.sections[0].stats[1].key="output",
-  p=>p.definition.sections[0].stats[2].compoundGrowth.rateKey="missing",
+  p=>p.definition.sections[0].stats[1].compoundGrowth.rateKey="missing",
   p=>p.definition.sections[1].stats[0].composition.totalStatKey="missing",
-  p=>p.definition.sections[0].stats[2].description="x".repeat(451),
-  p=>p.definition.sections[0].stats[2].unexpected="discarded",
-  p=>p.definition.sections[0].stats[2].kind="unknown",
+  p=>p.definition.sections[0].stats[1].description="x".repeat(451),
+  p=>p.definition.sections[0].stats[1].unexpected="discarded",
+  p=>p.definition.sections[0].stats[1].kind="unknown",
   p=>p.definition.layout.widgets[0].metricKey="missing",
  ];
  for(const mutate of mutations){const p=statsPackFromDraft(fixture());mutate(p);assert.throws(()=>statsDraftFromPack(JSON.stringify(p)),undefined,mutate.toString());}

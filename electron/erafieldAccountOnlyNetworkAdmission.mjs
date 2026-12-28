@@ -1,7 +1,7 @@
 // Account-only connected launcher admission predicate. It does NOT install
 // a network guard or grant a host approval. Use in an independently admitted
 // main-process wrapper, before creating any trusted transports. No P2 edits.
-import {parsePublicCatalogueTarget} from "../server/erafieldPublicCatalogueContract.js";
+import {isFlagImagePath,parsePublicCatalogueTarget} from "../server/erafieldPublicCatalogueContract.js";
 const community="api.erafield.net",auth="dojiwnpjggufhpimpzmz.supabase.co";
 const authRoutes=new Set(["/auth/v1/token?grant_type=password","/auth/v1/token?grant_type=refresh_token","/auth/v1/logout?scope=local"]);
 const optionKeys=new Set(["method","agent","family","autoSelectFamily","servername","rejectUnauthorized","minVersion","maxHeaderSize","lookup","signal","headers"]);
@@ -34,7 +34,8 @@ export function classifyAccountOnlyRequest(url,options,{publishableKey,https,pro
   }
   if(url.origin!=="https://"+host||Object.keys(options).some(k=>!optionKeys.has(k))||options.agent!==false||options.family!==4||options.autoSelectFamily!==false||options.servername!==host||options.rejectUnauthorized!==true||options.minVersion!=="TLSv1.2"||options.maxHeaderSize!==16384||!(options.signal instanceof AbortSignal)||options.signal.aborted)return "deny";
   const h=headerMap(options.headers),route=url.pathname+url.search;
-  if(h.get("accept")!=="application/json"||h.get("accept-encoding")!=="identity"||h.get("cache-control")!=="no-store")return "deny";
+  const accept=host===community&&isFlagImagePath(url.pathname)?"image/png":"application/json";
+  if(h.get("accept")!==accept||h.get("accept-encoding")!=="identity"||h.get("cache-control")!=="no-store")return "deny";
   const common=["accept","accept-encoding","cache-control"];
   if(host===community){
    if(productionAccounts===true&&(route==="/v1/me/profile"||accountManagement===true&&route==="/v1/me/account")){

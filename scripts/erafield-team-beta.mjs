@@ -11,7 +11,8 @@ import {versionOrder} from './erafield-windows-install-plan.mjs';
 import {releaseTag,cachedGeography,checkTree,verifySignedReleaseManifest} from './erafield-release-delivery.mjs';
 import {createHash} from 'node:crypto';
 
-const repo='erafield/erafield', api='repos/'+repo;
+import {privateRepository,repositoryId} from "./erafield-private-repository.mjs";
+const repo=privateRepository(), api='repos/'+repo;
 const requireOk=(v,msg)=>{if(!v)throw Error(msg);};
 const beta=v=>parseGameVersion(v,'beta')?.stage==='beta';
 const tagFor=v=>releaseTag('beta',v);
@@ -42,7 +43,7 @@ export async function verifyAssets(dir,version,trust){
 }
 export async function runTeamBeta({mode,current,dir,trust,run=gh,appData=process.env.APPDATA}){
  const meta=JSON.parse(run(['api',api]));
- requireOk(meta.private===true&&meta.full_name===repo&&!meta.archived,'Wrong or non-private repository');
+ requireOk(meta.id===repositoryId&&meta.private===true&&meta.full_name===repo&&!meta.archived,'Wrong or non-private repository');
  const rows=JSON.parse(run(['api','--paginate','--slurp',api+'/releases?per_page=100'])).flat();
  const next=selectBeta(rows,mode==='draft'?'fresh':current);
  if(mode==='check')return {next,repository:repo};

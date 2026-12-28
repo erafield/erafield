@@ -6,11 +6,12 @@ import {spawn,execFileSync} from "node:child_process";
 import {waitForDesktop} from "./launch.mjs";
 import profiles from "../../electron/erafieldDesktopProfile.cjs";
 import acl from "../../electron/erafieldWindowsProfileAcl.cjs";
-import {game,hash,read,encode,checkProduct} from "./policy.mjs";
+import {privateRepository} from "../erafield-private-repository.mjs";
+import {hash,read,encode,checkProduct} from "./policy.mjs";
 import {installerName,authority} from "../../electron/erafieldDesktopIndex.mjs";
 import {verify} from "node:crypto";
 const env=process.env,join=path.join,temp=env.RUNNER_TEMP,target=process.platform+"-"+process.arch;
-assert.equal(env.RUNNER_ENVIRONMENT,"github-hosted");assert.equal(env.GITHUB_REPOSITORY,game);
+assert.equal(env.RUNNER_ENVIRONMENT,"github-hosted");assert.equal(env.GITHUB_REPOSITORY,privateRepository(env));
 assert(!env.GH_TOKEN&&!env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
 const version=env.VERSION,start=env.UPGRADE_FROM,dir=join(temp,target),maps=join(temp,"maps");
 const name=installerName(version,target),source=join(dir,name);
@@ -28,7 +29,14 @@ if(windows){
  const root=join(env.LOCALAPPDATA,"Programs","erafield-beta");
  assert(!fs.existsSync(root));
  // The installed game can pass its working directory to Setup on relaunch.
- const install=f=>execFileSync(f,["/S"],{cwd:f===setup&&start!=="fresh"?root:undefined,timeout:600000,stdio:"ignore"});
+ const install=f=>{
+  const label=f===setup?(start==="fresh"?"fresh":"upgrade"):"predecessor";
+  const began=Date.now();
+  console.log("Windows setup started",label);
+  execFileSync(f,["/S"],{cwd:f===setup&&start!=="fresh"?root:undefined,timeout:600000,
+   env:{...env,ERAFIELD_SETUP_TRACE:"1"},stdio:["ignore","ignore","inherit"]});
+  console.log("Windows setup completed",label,Date.now()-began,"ms");
+ };
  const checkRows=rows=>{
   for(const r of rows){
    const f=join(root,r.path);assert(path.relative(root,f).split(path.sep)[0]!=="..");
@@ -70,8 +78,24 @@ if(windows){
 }else{
  assert.equal(start,"fresh");
  execFileSync("/bin/bash",[setup],{timeout:600000,stdio:"ignore"});
- const asar=process.platform==="darwin"?"Applications/erafield Beta.app/Contents/Resources/app.asar":".local/opt/erafield-beta/resources/app.asar";
- assert.equal(hash(read(join(env.HOME,asar),2**31-1)),archive);
+ const mac=process.platform==="darwin";
+ const roots=mac?["/Applications",join(env.HOME,"Applications")]:[join(env.HOME,".local/opt")];
+ const installs=roots.map(root=>join(root,mac?"erafield Beta.app":"erafield-beta")).filter(p=>fs.existsSync(p));
+ assert.equal(installs.length,1,"Expected exactly one installed app");
+ const asar=join(installs[0],mac?"Contents/Resources/app.asar":"resources/app.asar");
+ assert.equal(hash(read(asar,2**31-1)),archive);
+ // The runner supplies all parts offline. Also exercise the exact bundled
+ // runtime and ASAR loader needed when a tester downloads just Setup.
+ const binary=join(installs[0],mac?"Contents/MacOS/erafield":"erafield");
+ const checked=execFileSync(binary,["--input-type=module","-",asar,version,hash(read("scripts/map-assets.json"))],{
+  env:{HOME:env.HOME,PATH:"/usr/bin:/bin:/usr/sbin:/sbin",ELECTRON_RUN_AS_NODE:"1"},
+  timeout:30000,encoding:"utf8",input:`
+   import {pathToFileURL} from "node:url";
+   const [archive,version,manifestHash]=process.argv.slice(2);
+   const helper=await import(pathToFileURL(archive+"/electron/erafieldSetupMaps.mjs"));
+   console.log(helper.setupDescriptor(version,manifestHash).platform);
+  `});
+ assert.equal(checked.trim(),target);
 }
 await waitForDesktop({version,exited,diagnose});
 checkProfile?.();

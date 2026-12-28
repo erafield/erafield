@@ -24,6 +24,12 @@ test("Country Editor converts a displayed GDP edit back into USD, and never writ
 test("New Game, scenario editor and campaign Settings persist one independent currency preference", () => {
   const library = read("./libraryBar.jsx");
   const settings = read("./settings.jsx");
+  const choices = read("./EconomicCurrencyChoices.jsx");
+  assert.match(choices, /ECONOMIC_DISPLAY_CURRENCIES\.map/);
+  assert.match(choices, /type="radio"[^>]+checked=\{value === code\} onChange=\{\(\) => onChoose\(code\)\}/);
+  assert.match(library, /<EconomicCurrencyChoices value=\{pickerEconomicCurrency\}[\s\S]*?pickerCurrencyChosen\.current = true/);
+  assert.match(library, /if \(!pickerCurrencyChosen\.current\) \{\s*setPickerEconomicCurrency/);
+  assert.match(settings, /<EconomicCurrencyChoices value=\{currency\} onChoose=\{change\} disabled=\{saving\}/);
   assert.match(library, /economicDisplayCurrency: editorState\.economicDisplayCurrency/);
   assert.match(library, /setPickerEconomicCurrency\(normalizeEconomicDisplayCurrency\(details\?\.data\?\.game\?\.economicDisplayCurrency\)\)/);
   assert.match(library, /startGameForCountry\(countryPicker, countryCode, difficultyId, pickerEconomicCurrency\)/);
@@ -35,7 +41,8 @@ test("New Game, scenario editor and campaign Settings persist one independent cu
 
 test("existing custom-sheet GDP uses the selected currency in Country, Ranking and Advanced Statistics", () => {
   const stats = read("./stats.jsx");
-  assert.match(stats, /const CustomStatsSheet = \(\{ definition, sheet, hiddenKeys = \[\], displayCurrency, growthRules = \[\], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null, world = null, onReviewSource = null \}\)/);
+  assert.match(stats, /const CustomStatsSheet = \(\{[^}]*\bdisplayCurrency\b[^}]*\}\)/);
+  assert.match(stats, /<CustomStatsSheet\b(?:(?!\/>)[\s\S])*?displayCurrency=\{displayCurrency\}/);
   // Legacy custom GDP keeps its existing independently authored numeric value
   // and currency path; explicit native GDP instead reads its canonical backend.
   assert.match(stats, /value=\{reading \? reading\.value : values\[stat\.key\]\} displayCurrency=\{displayCurrency\}/);

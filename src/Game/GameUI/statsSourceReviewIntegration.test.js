@@ -36,7 +36,9 @@ test("P1B: commit operates inside the canonical generation write queue, never fr
   assert.match(apply, /applyNationalStatsSourceReviewToWorld\(world, sourceReview, definition, KEEP_NATIVE_DECISION, \{ projectHost: currentGame.country, shared: isSharedMultiplayerSession\(\), unseen: unseenEvents\.unseenFor\(world\)\.size > 0 \}\)/);
   assert.match(apply, /readWorldStateView\(\{ force: true \}\)/);
   assert.match(queue, /export const mutateWorldState = \(mutator, options\) => mutateRuntimeDocument\("world", mutator, options\)/);
-  assert.match(queue, /const current = await document\.read\(\{strictRead\}\)/);
+  assert.match(queue, /const current = await document\.read\(\{ strictRead, captureBasis \}\)/);
+  assert.match(queue, /const captureBasis = matchWorld \? hash => \{ writeOptions\.expectedWorld = hash; \} : undefined/);
+  assert.match(queue, /if \(matchWorld && !writeOptions\.expectedWorld\) throw new Error/);
   assert.match(queue, /return document\.write\(next, writeOptions\)/);
 });
 
@@ -79,7 +81,7 @@ test("P1B/P1C: campaign identity is captured with the preview and re-validated b
 
 test("G5M: Advanced custom metric descriptors retain the native binding supplied to all history readers", () => {
   const customBranch = stats.slice(stats.indexOf("const advancedMetricGroupsFor ="), stats.indexOf("const AdvancedLineChart ="));
-  assert.match(customBranch, /metrics: section\.stats\.filter\(stat => !\["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"\]\.includes\(stat\.nativeMetric\)\)\.map\(\(stat\) => \(\{\s*key: stat\.key,\s*stat,/);
+  assert.match(customBranch, /metrics: section\.stats\.filter\(stat => !\["intelligenceService", "militaryPower", "militaryReadiness"\]\.includes\(stat\.nativeMetric\)\)\.map\(\(stat\) => \(\{\s*key: stat\.key,\s*stat,/);
 });
 
 test("source conflicts offer direct navigation in both authored and legacy layouts, not automatic approval",()=>{

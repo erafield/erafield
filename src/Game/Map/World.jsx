@@ -695,7 +695,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   // Snapshot this during render, before a changed map key can unmount the old
   // MapScene/PTR effect during commit. Reading it later inside the effect is too
   // late: PolityTextLayer cleanup may already have deleted the old probe.
-  const { atlas: physicalAtlas, stream: onlineStyle } = scenarioAppearance(
+  const { atlas: physicalAtlas, stream: onlineStyle, reference: referenceId } = scenarioAppearance(
     deviceAppearance ? null : shownMap.builtinId,
     useMapSettingValue(MAP_SETTING_KEYS.physicalAtlas),
     useMapSettingValue(MAP_SETTING_KEYS.cartography),
@@ -703,7 +703,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   const renderQuality = normalizeMapRenderQuality(useMapSettingValue(MAP_SETTING_KEYS.renderQuality));
   const nativeEarth = PRIVATE_BUILD && !effectiveCustomBg && !effectiveBgDeclared;
   const browserOnline = useBrowserOnline();
-  const stream = useCartography(nativeEarth && shownMap.kind === "builtin", browserOnline, onlineStyle);
+  const stream = useCartography(nativeEarth && shownMap.kind === "builtin", browserOnline, onlineStyle, referenceId);
   const streamOnError = stream.style ? stream.onError : undefined;
   const onMapError = useMemo(() => mapStartupErrorHandler(streamOnError), [streamOnError]);
   const appearanceKey = stream.style
@@ -1041,6 +1041,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   useEffect(() => () => clearTimeout(settleTimerRef.current), []);
   const handleIdle = useCallback(() => {
     recordMapTrace("map:idle");
+    stream.checkCoverage?.(mapRef?.current?.getMap?.());
     // Every idle, not only the first: the loading screen a game opens under
     // waits for the one that follows the polity layers (mapReadiness.js).
     markMapIdle();
@@ -1085,6 +1086,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
     stopLoadingToast();
   }, [
     emitMapMotion,
+    stream.checkCoverage,
     finishBasemapTransition,
     natGeoDarkActive,
     natGeoDarkStyle,
@@ -1367,9 +1369,10 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
           </div>
         </div>
       )}
-      {stream.failed && (
+      {(stream.failed || stream.degraded) && (
         <div className="ef-map-fallback" role="status">
-          Online map unavailable. Showing your offline atlas.
+          {stream.degraded ? "Some map tiles are missing. The overview fills the gaps."
+            : "Online map unavailable. Showing your offline atlas."}
           <button type="button" onClick={stream.retry}>Retry</button>
         </div>
       )}

@@ -69,6 +69,23 @@ internal static partial class VerifyInstall {
             Directory.CreateDirectory(root);
             string dest=Path.Combine(root,"erafield-beta");
             string side=Path.Combine(Source,Parts[0].Rel);
+            if(mode=="cached-upgrade"){
+                // Mirror a silent update launched inside the previous installation.
+                // The verified cache is the only map source available to Setup.
+                string cached=Local(GeoVersion,Geography[0].Rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(cached));
+                File.WriteAllText(Local(GeoCache,".erafield-geography-cache.json"),CacheMarker);
+                File.Move(side,cached);
+                WriteValues(Values(dest,OldVersion));
+                Directory.CreateDirectory(dest);
+                foreach(var e in Old)File.WriteAllText(Local(dest,e.Rel),"prior");
+                Directory.SetCurrentDirectory(dest);
+                int result=Install(Suggested(),null,null,i=>{});
+                Require(result==0,"Cached upgrade "+result);
+                Registration(Version);Check(Target,New,true);
+                Check(Backup,Old,false);Check(GeoVersion,Geography,false);
+                return 0;
+            }
             if(mode=="saves"){
                 PrepareProfileParent();
                 Directory.CreateDirectory(Profile);

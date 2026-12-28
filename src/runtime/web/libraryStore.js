@@ -15,7 +15,7 @@ import {
   parseJsonValue, serializeJsonValue,
 } from "./util.js";
 import FALLBACK_COLORS from "./generated/fallbackColors.js";
-import { builtInMap as BUILT_IN_MAP, builtInRevision as BUILT_IN_REVISION, earlierMaps as EARLIER_BUILT_IN_MAPS, regionsUrl as BUILT_IN_REGIONS_URL, regionsTransport as BUILT_IN_REGIONS_TRANSPORT } from "./generated/defaultScenarioMeta.js";
+import { builtInMap as BUILT_IN_MAP, builtInRevision as BUILT_IN_REVISION, earlierMaps as EARLIER_BUILT_IN_MAPS, earlierTransport, regionsUrl as BUILT_IN_REGIONS_URL, regionsTransport as BUILT_IN_REGIONS_TRANSPORT } from "./generated/defaultScenarioMeta.js";
 import { loadNativeGeography } from "../nativeGeography.js";
 import { readPinnedGzipSeed } from "./pinnedSeedTransport.js";
 import {
@@ -31,13 +31,12 @@ import {
   GAME_BUNDLE_SCHEMA, ACCEPTED_GAME_BUNDLE_SCHEMAS, GAME_BUNDLE_DATA_KEYS,
   OPTIONAL_GAME_BUNDLE_KEYS, BUILT_IN_SCENARIO_IDS, missingBasemapField, scenarioMusicField, scenarioLanguagesField,
 } from "./models.js";
-import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+import { initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
-import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
+import { withoutLegacyLedgers } from "../../../server/legacyEconomy.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
-import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame, assertWorldWriteBasis } from "../../../server/runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS, transitionBaseHashes } from "../../../server/runtimeActorTransition.js";
 import { applyUnitOrderCommit, isUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
@@ -676,10 +675,12 @@ const bundledMapUrlOf = (record) => {
 const usesBuiltInMap = (record) => Boolean(bundledMapUrlOf(record));
 export const earlierBuiltInMapUrl = (stamp) => (Object.prototype.hasOwnProperty.call(EARLIER_BUILT_IN_MAPS || {}, stamp) ? EARLIER_BUILT_IN_MAPS[stamp] : null);
 const builtInRegionsPromises = new Map();
-const fetchBuiltInRegionsBytes = (url) => {
+const mapTransports = new Map(Object.entries(earlierTransport).map(([stamp, pin]) => [earlierBuiltInMapUrl(stamp), pin]));
+mapTransports.set(BUILT_IN_REGIONS_URL, BUILT_IN_REGIONS_TRANSPORT);
+export const fetchBuiltInRegionsBytes = (url) => {
   if (!builtInRegionsPromises.has(url)) {
     builtInRegionsPromises.set(url, fetch(url, { cache: "force-cache" })
-      .then((response) => (response.ok ? (url === BUILT_IN_REGIONS_URL && BUILT_IN_REGIONS_TRANSPORT ? readPinnedGzipSeed(response, BUILT_IN_REGIONS_TRANSPORT) : response.arrayBuffer()) : null))
+      .then((response) => (response.ok ? (mapTransports.get(url) ? readPinnedGzipSeed(response, mapTransports.get(url)) : response.arrayBuffer()) : null))
       .catch(() => null)
       .then((bytes) => {
         if (!bytes || bytes.byteLength === 0) { builtInRegionsPromises.delete(url); return null; }
@@ -1388,8 +1389,6 @@ const createScenario = async (body = {}) => {
     record.geojson = { ...(baseRecord.geojson ?? {}) };
   }
 
-  // A scenario fork is a fresh authoring source, not an archived cash run.
-  assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
 
   // Meta cascade + seed inheritance, byte-faithful to server createScenario (:1260).
   const createdAt = nowIso();
@@ -1580,7 +1579,7 @@ const createGame = async (body = {}) => {
   const baseRecord = (await getScenario(DEFAULT_SCENARIO_ID)) ?? await defaultScenarioSeedRecord();
   let sourceScenarioSummary = null;
   let sourceGameSummary = null;
-  let sourceTreasuryWorld = null;
+  let sourceBaselineWorld = null;
 
   if (body.seedGameId && (await getGame(body.seedGameId))) {
     sourceGameSummary = await getGameSummary(body.seedGameId);
@@ -1594,7 +1593,7 @@ const createGame = async (body = {}) => {
     // Server calls getScenarioSummary here, which THROWS on an unknown id → 400.
     sourceScenarioSummary = await getScenarioSummary(nextScenarioId);
     const sourceScenario = await getScenario(nextScenarioId);
-    sourceTreasuryWorld = jsonAsset(sourceScenario, "world");
+    sourceBaselineWorld = jsonAsset(sourceScenario, "world");
     seedGameJsonFromScenario(record, sourceScenario, baseRecord);
     copyOptionalJsonAssets(record, sourceScenario);
   }
@@ -1604,17 +1603,12 @@ const createGame = async (body = {}) => {
     record.json.game = canonicalizeGameCountry({ ...jsonAsset(record, "game"), ...body.gamePatch }, jsonAsset(record, "world"));
   }
 
-  // Deliberate seedGameId duplicates retain their save history; new campaigns
-  // from scenarios must never inherit a former run's fiscal journal.
   if (sourceScenarioSummary) {
     // Match desktop scenario-copy initialization without changing save clones.
-    if (!Object.hasOwn(record.json.game, "round")) record.json.game = {...record.json.game, round: 1};
-    assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
+    record.json.game = initializeScriptedDates({ round: 1, ...record.json.game }, sourceScenarioSummary.features, body.features);
     const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
-    record.json.world=seedScenarioStatBaselines(record.json.world,sourceTreasuryWorld,statsDefinition??null);
+    record.json.world=seedScenarioStatBaselines(withoutLegacyLedgers(record.json.world),sourceBaselineWorld,statsDefinition??null);
     record.json.world = seedCustomStatGrowth(record.json.world, statsDefinition);
-    assertTreasuryIntakeReview(sourceTreasuryWorld, sourceScenarioSummary.id,
-      record.json.game?.gameDate, body.treasuryReview);
   }
 
   // Meta cascade + seed inheritance, byte-faithful to server createGame (:1343).
@@ -2041,6 +2035,8 @@ const exportScenarioBundle = async (id) => {
       : { fileName, mode: "default" };
   }
   return {
+    ...(record.cloudLicense ? {license:record.cloudLicense} : {}),
+    ...(record.cloudNotice ? {cloudNotice:record.cloudNotice} : {}),
     schema: SCENARIO_BUNDLE_SCHEMA, version: SCENARIO_BUNDLE_VERSION, mode: "full", exportedAt: nowIso(),
     // Its music (which hub tracks, by id and version) is left out of the file
     // altogether when it names none (server twin).
@@ -2084,7 +2080,7 @@ const applyScenarioBundleAsset = async (scenarioId, key, descriptor) => {
   }
 };
 
-const importScenarioBundle = async (bundle) => {
+const importScenarioBundle = async (bundle, select = true, notice = null) => {
   // Accept every schema we can read, not just the one we write — a v1 bundle
   // imports fine, arriving unmarked and named by the migration on first read.
   if (!bundle || typeof bundle !== "object" || !isScenarioBundleSchema(bundle.schema)) throw new Error("Unsupported scenario bundle.");
@@ -2118,8 +2114,10 @@ const importScenarioBundle = async (bundle) => {
     // A community basemap the game could not download is kept as its reference,
     // so opening the scenario later can try again (server twin).
     const missingBasemap = missingBasemapOfBundle(bundle);
-    if (hubOrigin || missingBasemap) {
+    if (hubOrigin || missingBasemap || notice || bundle.license) {
       const record = await getScenario(newId);
+      if (notice) record.cloudNotice = notice;
+      if (bundle.license) record.cloudLicense = bundle.license;
       writeScenarioMeta(record, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
       await putScenario(record);
     }
@@ -2134,7 +2132,7 @@ const importScenarioBundle = async (bundle) => {
     } catch { /* best-effort rollback */ }
     throw error;
   }
-  await setSelectedScenario(newId);
+  if (select) await setSelectedScenario(newId);
   return getScenarioDetails(newId);
 };
 
@@ -2671,7 +2669,7 @@ const uniqueGameName = async (requested) => {
 // Not createGame: that seeds from a scenario and throws on an unknown id, and an
 // imported game brings its own data and may name a scenario this browser has
 // never held. Never activates, for the same reason the server twin does not.
-const importGameBundle = async (bundle) => {
+const importGameBundle = async (bundle, backup = null) => {
   if (!bundle || typeof bundle !== "object") throw new Error("Game bundle must be a JSON object.");
   if (!ACCEPTED_GAME_BUNDLE_SCHEMAS.has(bundle.schema)) throw new Error("Unsupported game bundle schema.");
 
@@ -2715,6 +2713,10 @@ const importGameBundle = async (bundle) => {
     updatedAt: trimmed(metaIn.updatedAt) || arrivedAt,
   };
 
+  if (backup) {
+    backup.fence();
+    setGameSnapshots(record, backup.snapshots);
+  }
   await putGame(record);
   const manifest = await getGameManifest();
   const order = resolveOrderedIds(manifest.order, await listGameIds(), DEFAULT_GAME_ID).filter((e) => e !== id);
@@ -2930,3 +2932,47 @@ export const handleRuntimeSnapshot = async ({ method, segments }) => {
     return errorResponse(error.message, 404);
   }
 };
+
+// Captures only native portable fields. Settings, providers and the browser's
+// local scenario references must never travel with a backup.
+export const installBrowserScenario = (bundle,notice) => importScenarioBundle(bundle,false,notice);
+
+export const captureBrowserBackup = id => serializeWrite(async () => {
+  const bundle = await exportGameBundle(id);
+  const scenarioId = bundle.scenarioRef.scenarioId;
+  const record = await getScenario(scenarioId);
+  if (!record || bundle.scenarioRef.missing || (await getGameSummary(id))?.standIn) throw Error("invalid_save");
+  const scenario = await exportScenarioBundle(scenarioId);
+  if (scenario.assets.regionsGeojson.mode === "default") {
+    scenario.assets.regionsGeojson = { mode:"embedded", fileName:"regions.geojson", contentType:"application/json",
+      data:await servedScenarioGeojson(record, "regionsGeojson") };
+  }
+  if (record.cloudNotice) scenario.cloudNotice = record.cloudNotice;
+  if (record.cloudLicense) scenario.license = record.cloudLicense;
+  bundle.scenarioRef = {scenarioId,scenarioName:scenario.scenario.name};
+  scenario.exportedAt = bundle.exportedAt = bundle.game.updatedAt || bundle.game.createdAt;
+  return {bundle, scenario, snapshots:await readGameSnapshots(id)};
+});
+
+export async function restoreBrowserBackup({bundle,scenario,snapshots}, fence) {
+  fence();
+  const copy = await importScenarioBundle({...scenario, hubOrigin:null}, false);
+  const scenarioId = copy.scenario.id;
+  try {
+    fence();
+    if (scenario.cloudNotice || scenario.license) {
+      const record = await getScenario(scenarioId);
+      record.cloudNotice = scenario.cloudNotice;
+      record.cloudLicense = scenario.license;
+      await putScenario(record);
+    }
+    const result = await importGameBundle({...bundle, scenarioRef:{scenarioId, scenarioName:copy.scenario.name}}, {snapshots,fence});
+    return result.game.id;
+  } catch (error) {
+    // A manifest write may have failed after the new game was stored.
+    // Never discard its map if a campaign already refers to it.
+    if (!(await getGameCatalog()).games.some(g => g.scenarioId === scenarioId))
+      await moveToTrash("scenario", scenarioId, Date.now(), {keep:false});
+    throw error;
+  }
+}

@@ -20,13 +20,13 @@ const headerMap=h=>{
  return map;
 };
 const exact=(h,keys)=>h.size===keys.length&&keys.every(k=>h.has(k));
-export function createConnectedRequestClassifier({mode,publishableKey,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,accountManagement=false,lifecycleRoute=null,staffModeration=false,contentReadRoute=null,contentWriteRoute=null,cloudEnabled=false}={}){
+export function createConnectedRequestClassifier({mode,publishableKey,productionAccounts=false,recoveryEnabled=false,socialEnabled=false,accountManagement=false,lifecycleRoute=null,staffModeration=false,contentReadRoute=null,contentWriteRoute=null,portableSaves=false,cloudEnabled=false}={}){
  const dynamic=mode==="workshop-distribution",ordinary=mode==="workshop-ordinary";
  if(!["account-only","community-read","full","production-full","workshop-distribution","workshop-ordinary"].includes(mode)||typeof publishableKey!=="string"||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)||publishableKey.length>256)throw Error("Invalid connected guard configuration.");
  if(![productionAccounts,recoveryEnabled,socialEnabled,accountManagement].every(v=>typeof v==="boolean")||(!productionAccounts&&(recoveryEnabled||socialEnabled||accountManagement))||mode==="full"&&productionAccounts||(mode==="production-full"||dynamic||ordinary)&&(!productionAccounts||!accountManagement))throw Error("Invalid account lifecycle guard configuration.");
  if(typeof staffModeration!=="boolean"||(["community-read","production-full","workshop-distribution","workshop-ordinary"].includes(mode)?(!productionAccounts||!accountManagement||typeof lifecycleRoute!=="function"):lifecycleRoute!==null||staffModeration))throw Error("Invalid Community lifecycle guard configuration.");
  if(["full","production-full","workshop-distribution","workshop-ordinary"].includes(mode)&&(typeof contentReadRoute!=="function"||typeof contentWriteRoute!=="function"))throw Error("Full Community routes required.");
- if(cloudEnabled!==false||(mode==="production-full"||dynamic||ordinary)&&staffModeration)throw Error("Invalid cloud scope.");
+ if(typeof portableSaves!=="boolean"||portableSaves&&!ordinary||cloudEnabled!==false||(mode==="production-full"||dynamic||ordinary)&&staffModeration)throw Error("Invalid cloud scope.");
  return (url,options,secure)=>{
   try{
    const base=classifyAccountOnlyRequest(url,options,{publishableKey,https:secure,productionAccounts,recoveryEnabled,socialEnabled,accountManagement});
@@ -47,13 +47,15 @@ export function createConnectedRequestClassifier({mode,publishableKey,production
    }
    if(!["full","production-full","workshop-distribution","workshop-ordinary"].includes(mode)||!(url instanceof URL)||secure!==true||url.origin!=="https://"+community||url.username||url.password||url.hash||url.href.includes("?")||url.pathname.includes("%")||!options||!allowed(options,communityKeys)||options.agent!==false||options.family!==4||options.autoSelectFamily!==false||options.servername!==community||options.rejectUnauthorized!==true||options.minVersion!=="TLSv1.2"||options.maxHeaderSize!==16384||typeof options.lookup!=="function"||!(options.signal instanceof AbortSignal)||options.signal.aborted)return "deny";
    // Use the exact independently frozen service route owners, including the
-   // shared cloud package GET/PUT path. Never admit flags in the ZIP client.
-   if((mode==="production-full"||dynamic||ordinary)&&!cloudEnabled&&url.pathname.startsWith("/v1/me/cloud/"))return "deny";
+   // shared cloud package GET/PUT path. Flag submission has a separate JSON route.
+   const portable=portableSaves&&contentReadRoute(url.pathname,true)?.portable===true;
+   if((mode==="production-full"||dynamic||ordinary)&&!portable&&url.pathname.startsWith("/v1/me/cloud/"))return "deny";
    const w=contentWriteRoute(url.pathname,ordinary),write=w?.method===options.method?w:null;
-   const read=!write&&options.method==="GET"?contentReadRoute(url.pathname):null;
+   const read=!write&&options.method==="GET"?contentReadRoute(url.pathname,portable):null;
    if(!write&&!read||read?.binary&&read.media!=="application/zip")return "deny";
    const h=headerMap(options.headers),privateRoute=!!write||read?.private===true;
-   if(ordinary&&(write?write.kind!=="workshop":read?.workshop!==true||privateRoute||!read.binary))return "deny";
+   if(portable&&(!privateRoute||(write?write.kind!=="portable":!read?.portable)))return "deny";
+   if(ordinary&&!portable&&(write?write.kind!=="workshop"&&!(portableSaves&&write.kind==="flag"&&["/v1/flags/publish","/v1/flags/activity"].includes(url.pathname)):read?.workshop!==true||privateRoute||!read.binary))return "deny";
    if(dynamic&&(write?write.kind!=="workshop":read?.workshop!==true||privateRoute||!read.binary||!/^[a-f0-9]{64}$/.test(h.get("x-erafield-workshop-nonce")??"")))return "deny";
    const keys=["accept","accept-encoding","cache-control",...(dynamic&&!write?["x-erafield-workshop-nonce"]:[]),...(privateRoute?["authorization"]:[]),...(write?.limit?["content-type","content-length"]:[])];
    if(!exact(h,keys)||!(ordinary&&read?.workshop?["application/json","application/zip"].includes(h.get("accept")):h.get("accept")===(read?.binary?"application/zip":"application/json"))||h.get("accept-encoding")!=="identity"||h.get("cache-control")!=="no-store"||privateRoute&&!bearer(h.get("authorization")))return "deny";

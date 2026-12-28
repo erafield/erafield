@@ -1,5 +1,6 @@
 /*! Presentation-only grouping of the native scenario feature catalogue. */
 import {FEATURE_DEFINITIONS,normalizeFeatureSettings,transportMediaOf} from "../../../server/gameFeatures.js";
+import {PRIVATE_BUILD} from "../../runtime/privateBuild.js";
 
 const groups=[
  {id:"world",title:"World dynamics",description:"Event pacing, world coverage and territorial change.",keys:["worldDirection"]},
@@ -7,7 +8,7 @@ const groups=[
  {id:"military",title:"Military systems",description:"Native battles, air units, fleets and transport.",keys:["fronts"]},
  {id:"economy",title:"Economic simulation",description:"The funding basis for national Projects.",keys:[]},
  {id:"campaign",title:"Campaign behaviour",description:"Opening history and the default player focus.",keys:["pregameHistory","playerFocus"]},
- {id:"public",title:"Public communications",description:"Rostra availability and its era-appropriate appearance.",keys:["socialMedia"]},
+ {id:"public",title:"Public communications",description:PRIVATE_BUILD?"Choose whether Vox is available and how it looks.":"Rostra availability and its era-appropriate appearance.",keys:["socialMedia"]},
 ];
 export function simulationGroups(){
  const assigned=new Set(groups.flatMap(group=>group.keys));

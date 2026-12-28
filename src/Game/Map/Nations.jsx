@@ -1,4 +1,5 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import {borderStyle,borderPaint} from "../../runtime/borderStyle.js";
 import { consumeFeaturePick } from "./featurePick.js";
 import { CartographyContext } from "./useCartography.js";
 import { MIDNIGHT_PRESENTATION } from "./physicalAtlas.js";
@@ -363,7 +364,9 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
     labelFont,
     labelHaloColor,
     labelTextColor,
+    countryBorders,
   } = useWorldState();
+  const borderPreference = useMapSettingValue(MAP_SETTING_KEYS.countryBorders);
   // The diplomatic map's view (useDiplomaticView.js), shared with the
   // battlefields' ground (FrontLayers.jsx) and the legend: null on the
   // political map.
@@ -1306,6 +1309,18 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
     },
     [diplomaticView, resolveOwnerRgb, midnight],
   );
+  const boundaryPaint = useMemo(() => {
+    const style = borderStyle(borderPreference) || borderStyle(countryBorders);
+    if (!style) return null;
+    const owners = new Map();
+    if (style.style === "national") {
+      for (const record of customRegionMeta.records ?? []) {
+        const owner = toCountryName(regionOwnershipOverrides[record.id] ?? record.owner ?? "");
+        if (owner && !owners.has(owner)) owners.set(owner,ownerColorCss(owner));
+      }
+    }
+    return borderPaint(style,customActive && worldKnown,POLITY_BOUNDARY_WIDTH_STOPS,[...owners]);
+  }, [countryBorders,borderPreference,customActive,worldKnown,ownerColorCss,customRegionMeta.records,regionOwnershipOverrides]);
   // A disputed or occupied region's stripes in the colours the map shows its
   // claimants in: the view's on the diplomatic map, never the political ones.
   const stripeRgbOf = useCallback(
@@ -3719,7 +3734,7 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
           type="line"
           filter={visibleBoundaryFilter}
           layout={{ "line-cap": "round", "line-join": "round" }}
-          paint={{
+          paint={boundaryPaint?.shadow ?? {
             "line-color": "rgba(1, 4, 8, 0.72)",
             "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_SHADOW_WIDTH_STOPS.flat()],
             "line-blur": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_SHADOW_BLUR_STOPS.flat()],
@@ -3731,7 +3746,7 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
           type="line"
           filter={visibleBoundaryFilter}
           layout={{ "line-cap": "round", "line-join": "round" }}
-          paint={{
+          paint={boundaryPaint?.line ?? {
             "line-color": "rgba(5, 8, 13, 0.96)",
             "line-width": ["interpolate", ["linear"], ["zoom"], ...POLITY_BOUNDARY_WIDTH_STOPS.flat()],
             "line-opacity": customActive && worldKnown ? 0.94 : 0,

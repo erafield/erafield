@@ -1,12 +1,11 @@
 /*! Open Historia - shared authored national widget renderer. */
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { readCustomStatNumber,STATS_HISTORY_APPEARANCES,STATS_FINANCE_WIDGET,projectStatsWidgets } from "../../runtime/statIndexDefinitions.js";
-import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFormatting.js";
+import { readCustomStatNumber,STATS_HISTORY_APPEARANCES,projectStatsWidgets } from "../../runtime/statIndexDefinitions.js";
+import { formatCustomStatValue } from "./customStatFormatting.js";
 import { uiString } from "../../runtime/translator.js";
 import {widgetHistoryPoints,widgetHistoryGeometry,widgetBoundedFraction,illustrativeWidgetPoints,widgetChartFrame,widgetChartDateTicks} from "./statsWidgetHistory.js";
 import "./statsWidgetGrid.css";
 import { conditionalStatColor } from "./statColorPresentation.js";
-import StatsFinanceSummary from "./StatsFinanceSummary.jsx";
 import StatsCompositionReading from "./StatsCompositionReading.jsx";
 
 export const statsWidgetGridStyle = widget => ({
@@ -30,7 +29,7 @@ export const statsWidgetAppearanceLabel=appearance=>{
     default:return uiString("Number");
   }
 };
-export const StatsSystemWidgetPreview=({system}={})=>system===STATS_FINANCE_WIDGET?<StatsFinanceSummary illustrative/>:<div className="oh-swg-reading oh-swg-system"><strong>{uiString("What changed?")}</strong><div className="oh-swg-note">{uiString("Recent accepted changes appear here.")}</div></div>;
+export const StatsSystemWidgetPreview=({system}={})=><div className="oh-swg-reading oh-swg-system"><strong>{uiString("What changed?")}</strong><div className="oh-swg-note">{uiString("Recent accepted changes appear here.")}</div></div>;
 const deltaLabel=(stat,graph,options,displayCurrency)=>{
   const relative=options.changeMode==="relative",delta=relative?graph.relative:graph.delta;
   if(!Number.isFinite(delta))return null;
@@ -82,12 +81,11 @@ function WidgetChart({points,appearance,options,stat,color,displayCurrency}){
     </svg>}
   </div>;
 }
-export function StatsWidgetReading({stat,value,appearance,options={},history=[],illustrative=false,historyScope,displayCurrency,treasuryMinor,denominator,children}) {
+export function StatsWidgetReading({stat,value,appearance,options={},history=[],illustrative=false,historyScope,displayCurrency,denominator,children}) {
   if(stat.kind==="composition")return <StatsCompositionReading stat={stat} value={value} appearance={appearance} options={options} denominator={denominator} displayCurrency={displayCurrency} illustrative={illustrative}/>;
   const n=readCustomStatNumber(value);
   const displayStat=options.compact===undefined?stat:{...stat,compact:options.compact};
-  const formatted=stat.nativeMetric==="treasuryCash"?formatTreasuryWidgetValue(displayStat,treasuryMinor,displayCurrency)
-    :stat.kind==="index"?(n===null?"\u2014":Math.round(Math.max(0,Math.min(100,n)))+" / 100")
+    const formatted=stat.kind==="index"?(n===null?"\u2014":Math.round(Math.max(0,Math.min(100,n)))+" / 100")
     :formatCustomStatValue(displayStat,value,{economicDisplayCurrency:displayCurrency});
   const historical=historyPresentations.has(appearance),fraction=widgetBoundedFraction(stat,n);
   const points=historical&&n!==null?(illustrative?illustrativeWidgetPoints(stat,n,options.range):widgetHistoryPoints(stat,history,{...historyScope,range:options.range})):[];
@@ -98,7 +96,7 @@ export function StatsWidgetReading({stat,value,appearance,options={},history=[],
   const showChange=options.showChange??(appearance==="delta"||appearance==="line");
   return <div className="oh-swg-reading" data-presentation={appearance} data-chart={historical&&appearance!=="delta"||undefined} data-text-size={options.textSize??"normal"} style={{textAlign:options.align||undefined}}>
     <div className="oh-swg-label" dir="auto">{stat.icon} {stat.label}</div>
-    {(options.showValue!==false||n===null&&stat.nativeMetric!=="treasuryCash")&&<div className="oh-swg-value" data-no-translate style={{color:options.color||bandColor||(stat.kind==="index"?undefined:stat.color||undefined)}}>{formatted}</div>}
+    {(options.showValue!==false||n===null)&&<div className="oh-swg-value" data-no-translate style={{color:options.color||bandColor||(stat.kind==="index"?undefined:stat.color||undefined)}}>{formatted}</div>}
     {appearance==="meter"&&fraction!==null&&<div className="oh-swg-meter"><span style={{width:fraction*100+"%",background:bandColor||color}}/></div>}
     {appearance==="gauge"&&fraction!==null&&<svg className="oh-swg-gauge" viewBox="0 0 120 62" role="img" aria-label={formatted}>
       <path d="M9 56 A51 51 0 0 1 111 56" stroke="var(--oh-grey-border-strong)" strokeWidth="9" fill="none" strokeLinecap="round"/>

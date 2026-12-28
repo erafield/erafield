@@ -239,21 +239,16 @@ const independentOrderIds = (event) => {
       agency.sovereignPolity !== proof.polityKey || agency.principal !== proof.polityKey ||
       !agency.authorityRef || !ids.includes(agency.authorityRef) || !asArray(proof.actionIds).includes(agency.authorityRef) ||
       !ops.length || ops.some(op=>op?.op!=="set-strategy" || op.polityKey!==proof.polityKey) ||
-      event.fiscalEffectIncomplete || event.fiscalEffect || event.scriptedBeat) return new Set();
+      event.scriptedBeat) return new Set();
   return new Set(proof.actionIds);
 };
 
 export const settleOrders = (actions, events, { round } = {}) => {
   // A citation still proves which order the event was about; it does not
   // prove that a refused political consequence happened. Keep such orders
-  // queued. A separately reviewed fiscal outcome is settled by its own native
-  // transaction; never leave its paid Action queued for a second payment.
+  // queued.
   const cited = asArray(events);
-  const fiscalActions = new Set(asArray(actions).filter(action=>action?.fiscalIntent!==undefined).map(action=>asText(action.id)));
-  const fiscal = new Set(cited.filter(event=>fiscalActions.has(asText(event?.fiscalOutcome?.actionId)) && event?.fiscalOutcome?.actionId &&
-    asArray(event.impacts?.actionIds).includes(event.fiscalOutcome.actionId))
-    .map(event=>asText(event.fiscalOutcome.actionId)));
-  const answered = new Set(fiscal), independent = new Map(), blocked = new Set();
+  const answered = new Set(), independent = new Map(), blocked = new Set();
   for (const event of cited) {
     const eligible = event?.politicalOutcomeIncomplete === true ? independentOrderIds(event) : null;
     for (const id of asArray(event?.impacts?.actionIds).map(asText).filter(Boolean)) {
@@ -272,7 +267,7 @@ export const settleOrders = (actions, events, { round } = {}) => {
       return { ...rest, status: "resolved", ...stamp };
     }
     const id = asText(action.id);
-    const separate = independent.has(id) && !blocked.has(id) && !fiscalActions.has(id) &&
+    const separate = independent.has(id) && !blocked.has(id) &&
       (!action.ownerCode || action.ownerCode === independent.get(id));
     if (answered.has(id) || separate) {
       const { overdue: _overdue, ...rest } = action;

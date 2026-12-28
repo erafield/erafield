@@ -14,7 +14,7 @@
 //             ENGINEER_KM_MOST of it about that stretch's middle
 //   how high  the highest level, ENGINEER_LEVEL_MOST down to 3, whose building
 //             takes no longer than ENGINEER_DAYS_MOST (fortifyCost.js: its
-//             length, the country's treasury and its men); where none would,
+//             length, the country's budget and its men); where none would,
 //             a shorter line about the same middle, down to ENGINEER_KM_LEAST
 //   how       by the very op a person's war room sends (applyFortifyOp): on the
 //             country's own ground, every kilometre of it, or not at all

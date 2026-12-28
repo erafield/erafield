@@ -14,11 +14,11 @@ const moduleRoot="src/Game/Map/vnext/";
 const {compileCampaignCoverageSpans,buildCampaignCoveragePreview,COVERAGE_CACHE_VERSION}=await load(moduleRoot+"campaignCoveragePreview.js");
 const {capitalCandidates}=await load("src/runtime/campaignLoadingDetails.js"),{toCountryName}=await load("src/runtime/ownerNames.js");
 globalThis.self={postMessage(){}};const {buildMetadata}=await load(moduleRoot+"polityBoundariesWorker.js");
-const bytes=fs.readFileSync(path.join(root,"server/seed/default/regions.geojson")),geometryHash=sha(bytes),regions=JSON.parse(bytes),world=read("server/seed/default/world.json"),cities=read("server/seed/default/cities.geojson");
-assert.equal(geometryHash,"65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b");assert.equal(regions.features.length,6623);
+const bytes=fs.readFileSync(path.join(root,"server/seed/default/modern-day-2016/regions.geojson")),geometryHash=sha(bytes),regions=JSON.parse(bytes),world=read("server/seed/default/world.json"),cities=read("server/seed/default/modern-day-2016/cities.geojson");
+assert.equal(geometryHash,"f66640688913f256deb1d23699b4459a688df38f8843153b6656daddea759acd");assert.equal(regions.features.length,4719);
 const records=buildMetadata(regions).records,owners=[...new Set(records.map(r=>toCountryName(world.regionOwnershipOverrides?.[r.id]??r.owner??"")).filter(Boolean))].sort();
 const source={version:COVERAGE_CACHE_VERSION,sha256:geometryHash,bytes:bytes.length,regions:records.length};
-const frames=[[925,861,owners],[926,861,["Republic of Latvia","United Kingdom of Great Britain and Northern Ireland","Russian Federation","Republic of Poland","United States of America"]],[2236,1440,["Republic of Latvia","United Kingdom of Great Britain and Northern Ireland","Russian Federation","Republic of Poland","United States of America"]]];
+const frames=[[925,861,owners],[926,861,["Republic of Latvia","United Kingdom","Russian Federation","Republic of Poland","United States of America"]],[2236,1440,["Republic of Latvia","United Kingdom","Russian Federation","Republic of Poland","United States of America"]]];
 const results=[],assets=[];let total=0;fs.mkdirSync(out,{recursive:false});fs.mkdirSync(path.join(out,"coverage-cache-data"));
 const scheduler={yieldTask:()=>new Promise(r=>setImmediate(r))};
 for(const [width,height,list] of frames)for(const owner of list){

@@ -4,6 +4,7 @@
 
 import {
   applyInstitutionCharterResolution,
+  applyInstitutionReformResolution,
   applyInstitutionMembershipResolution,
   applyInstitutionStatusResolution,
   canonicalInstitutionIdentity,
@@ -734,6 +735,19 @@ export const implementInstitutionProposal = ({
         sourceProposalId: proposal.id,
         note: consequence.note || proposal.title,
       });
+    } else if (kind === "institution-profile") {
+      // A passed status alone cannot authorize a different electorate or
+      // weaker rule. Refuse stale or malformed imported voting snapshots.
+      const rule = proposalRuleFor(baseInstitution, proposal);
+      const voters = institutionEligibleVoters(baseInstitution, rule);
+      const authorized = rule.type !== "unspecified" && voters.length > 0
+        && proposal.type === "charter-amendment" && institutionCanTableProposal(baseInstitution, proposal.createdBy, proposal)
+        && JSON.stringify(rule) === JSON.stringify(proposal.voting?.rule)
+        && JSON.stringify(voters) === JSON.stringify(proposal.voting?.eligibleVoters)
+        && tallyInstitutionBallot({ institution: baseInstitution, proposal }).status === "passed";
+      result = authorized
+        ? applyInstitutionReformResolution({ world, institutionId: baseInstitution.id, proposal, consequence, date })
+        : { world, error: "Institution reform requires a passed ballot under the current charter." };
     } else if (["institution-charter", "charter"].includes(kind)) {
       result = applyInstitutionCharterResolution({
         world,
@@ -1433,13 +1447,15 @@ export const applyInstitutionalDiplomaticReply = ({
 
 export const commitInstitutionalDiplomaticReply = async ({
   institutionId = "", playerCountry = "", speakingAs = "", code = "", reply = "",
-  memorySummary = "", reaction = "", date = "", expectedGameId = "", expectedIdleActor = null, shouldCommit = null,
+  memorySummary = "", reaction = "", date = "", expectedGameId = "", expectedIdleActor = null, shouldCommit = null, prepareIdleWorld = null,
 } = {}) => {
   let result = null;
   const committed = await mutateCanonicalTurnState(({ world, chats, events, game }) => {
-    if(shouldCommit&&!shouldCommit())return null;
+    if (shouldCommit && !shouldCommit()) return null;
+    const nextWorld = prepareIdleWorld ? prepareIdleWorld(world) : world;
+    if (!nextWorld) return null;
     result = applyInstitutionalDiplomaticReply({
-      world, chats, events, institutionId,
+      world: nextWorld, chats, events, institutionId,
       playerCountry: playerCountry || game?.country || "",
       speakingAs, code, reply, memorySummary, reaction,
       date: date || game?.gameDate || "",
@@ -1668,6 +1684,8 @@ export const applyInstitutionalChatGovernanceBatch = ({
     const parts = [...groups.entries()].slice(0, 4).map(([reason, names]) => {
       const shown = names.slice(0, 4);
       const actorText = `${shown.join(", ")}${names.length > shown.length ? ` +${names.length - shown.length} more` : ""}`;
+      if (reason === "institution_lodge_proposal requires summary.") return actorText + " submitted a proposal without a summary.";
+      if (reason === "institution_lodge_proposal requires title.") return actorText + " submitted a proposal without a title.";
       return `${actorText}: ${reason}`;
     });
     if (parts.length) {

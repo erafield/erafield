@@ -2,8 +2,8 @@
   "name": "erafield",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "version": "0.1.9",
-  "erafieldChannel": "beta",
+  "version": "1.0.0",
+  "erafieldChannel": "stable",
   "type": "module",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
@@ -22,7 +22,7 @@
     "preview": "node scripts/erafield-legacy-command.mjs",
     "preview:web": "node scripts/erafield-web-preview.mjs --serve",
     "preview:site": "node scripts/erafield-legacy-command.mjs",
-    "test:beta:assets": "node --test server/erafieldModernDay2026Seed.test.js server/erafieldPayloadStage.test.js",
+    "test:beta:assets": "node --test server/erafieldModernDay2016Seed.test.js server/erafieldPayloadStage.test.js",
     "test:beta": "node scripts/erafield-beta-tests.mjs",
     "test": "node --test \"server/**/*.test.js\" \"src/**/*.test.js\"",
     "electron": "electron .",
@@ -135,6 +135,7 @@
       "electron/erafieldAccountSignIn.html",
       "electron/erafieldNativeContentBridge.mjs",
       "src/runtime/erafieldAccountController.js",
+      "src/runtime/erafieldAccountSecurityProjection.js",
       "electron/erafield-desktop-geography.json",
       "electron/zoomKeys.cjs",
       "scripts/erafield-desktop-assets.mjs",

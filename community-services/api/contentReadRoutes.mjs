@@ -11,8 +11,13 @@ const types=Object.freeze({
  cloud:Object.freeze({private:true,binary:true,media:'application/zip',limit:50_000_000,disposition:'attachment; filename="save.zip"'}),
  list:Object.freeze({private:true,binary:false,limit:4_000_000})
 });
-export function contentReadRoute(path){
+export function contentReadRoute(path,portable=false){
  if(typeof path!=='string')return null;
+ if(portable===true&&path==='/v1/me/cloud/portable')return {...types.list,portable:true};
+ if(portable===true&&path.startsWith('/v1/me/cloud/portable/')){
+  const id=path.slice('/v1/me/cloud/portable/'.length);
+  if(new RegExp('^'+uuid+'$').test(id)&&id.length===36&&id!==zero)return {...types.cloud,portable:true,id};
+ }
  if(path==='/v1/me/cloud/saves')return types.list;
  for(const [re,t] of [[scenario,types.scenario],[flag,types.flag],[cloud,types.cloud]]){
   const m=re.exec(path);

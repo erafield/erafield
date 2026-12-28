@@ -5,9 +5,11 @@ import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef,
 import ScenarioMusicPanel from "./ScenarioMusicPanel.jsx";
 import {DesignerAssets,DesignerMapAppearance} from "./DesignerScenarioPresentation.jsx";
 import ScenarioLanguagesPanel from "./ScenarioLanguagesPanel.jsx";
+import PolitiesWorkspace from "./PolitiesWorkspace.jsx";
 import StartingConditionsWorkspace from "./StartingConditionsWorkspace.jsx";
 import PrehistoryPanel from "./PrehistoryPanel.jsx";
 import HistoricalContextWorkspace from "./HistoricalContextWorkspace.jsx";
+import { invalidScriptedRange } from "../../../server/gameFeatures.js";
 import ScriptedEventsEditor from "./ScriptedEventsEditor.jsx";
 import DesignerModeBar from "./DesignerModeBar.jsx";
 import PoliticalWorldAuthoringPanel from "./PoliticalWorldAuthoringPanel.jsx";
@@ -38,6 +40,13 @@ import {useBackToClose} from "../../runtime/backToClose.js";
 import { initialDesignerHistory,recordDesignerEdit,replayDesignerEdit,designerShortcut,isDesignerTextInput,readDesignerRedoPreference,writeDesignerRedoPreference } from "./designerEditHistory.js";
 import "./advancedScenarioDesigner.css";
 const PoliticalWorldGenerationPanel=lazy(()=>import("./PoliticalWorldGenerationPanel.jsx"));
+
+// Private builds cannot load the inherited hub's track list. Keep existing
+// music in the draft, but never offer or mount its editor.
+const OVERVIEW_TABS = [
+  ["general","General"], ["assets","Assets"], ["music","Music"],
+  ["languages","Languages"], ["sharing","Community & Sharing"],
+].filter(([key]) => !PRIVATE_BUILD || key !== "music");
 
 // Navigation is local presentation state. All editable scenario data belongs
 // to the enclosing Scenario Editor draft, including the existing Stats asset.
@@ -132,7 +141,8 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const [contextFocus,setContextFocus]=useState(false);
   const [simulationTab,setSimulationTab]=useState("world");
   const [militaryTab,setMilitaryTab]=useState("forces");
-  const [overviewTab,setOverviewTab]=useState(initialOverviewTab),[worldTab,setWorldTab]=useState("start");
+  const [overviewTab,setOverviewTab]=useState(() => OVERVIEW_TABS.some(([key]) => key === initialOverviewTab) ? initialOverviewTab : "general");
+  const [worldTab,setWorldTab]=useState("start");
   const [politicsTab,setPoliticsTab]=useState("politicalWorld"),[diplomacyTab,setDiplomacyTab]=useState("relations");
   const [politicsFocus,setPoliticsFocus]=useState(""),[generationVisited,setGenerationVisited]=useState(false);
   const [politicsDomain,setPoliticsDomain]=useState({busy:false,dirty:false});
@@ -254,7 +264,9 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const page = WORKSPACES.find(item => item.key === pageKey) ?? WORKSPACES[0];
   const worldCapability=politicalWorldCapability(details?.data?.world??{},{polityCount:Array.isArray(details?.data?.world?.ownerCodes)?details.data.world.ownerCodes.length:0});
   const politicsStatus=worldCapability.status===POLITICAL_WORLD_CAPABILITY.ABSENT?"No world":worldCapability.status===POLITICAL_WORLD_CAPABILITY.SPARSE?"Partial":null;
-  const statsSaveIssue = hasBaselineScratch ? "Review invalid baseline readings before saving." : statsFailed ? "" : statsDraftSaveIssue(statsValue)||startingStatBaselineIssue(form.startingStatBaselines,details?.data?.world??{},statsValue);
+  const scripted = form.features?.worldDirection?.scriptedEvents;
+  const statsSaveIssue = Array.isArray(scripted) && scripted.some(invalidScriptedRange)
+    ? "Check scripted event date ranges before saving." : hasBaselineScratch ? "Review invalid baseline readings before saving." : statsFailed ? "" : statsDraftSaveIssue(statsValue)||startingStatBaselineIssue(form.startingStatBaselines,details?.data?.world??{},statsValue);
   const militarySaveDisabled=operationBusy||saveBlocked||Boolean(statsSaveIssue)||!dirty;
   const statsCount = statsFailed ? null : (statsValue?.sections ?? []).reduce((n, section) => n + (section.stats?.length ?? 0), 0);
   const contextFocused=(page.key==="world"&&worldTab==="context"||page.key==="prompts")&&contextFocus;
@@ -287,12 +299,12 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
         <button className="oh-ad-preferences-launch" type="button" aria-expanded={preferences} onClick={()=>setPreferences(v=>!v)}><span aria-hidden="true">&#9881;</span><span>Editor preferences</span></button>
       </nav>
       <div className="oh-ad-main-column">
-      {page.key==="scenario"&&<WorkspaceTabs tabs={[["general","General"],["assets","Assets"],["music","Music"],["languages","Languages"],["sharing","Community & Sharing"]]} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
-      {page.key==="world"&&<WorkspaceTabs tabs={[["start","Starting conditions"],["context","Historical context"],["history","Pre-history"],["scripted","Scripted events"],["appearance","Map appearance"]]} value={worldTab} onChange={chooseWorld} disabled={operationBusy}/>}
+      {page.key==="scenario"&&<WorkspaceTabs tabs={OVERVIEW_TABS} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
+      {page.key==="world"&&<WorkspaceTabs tabs={[["start","Starting conditions"],["polities","Polities"],["context","Historical context"],["history","Pre-history"],["scripted","Scripted events"],["appearance","Map appearance"]]} value={worldTab} onChange={chooseWorld} disabled={operationBusy}/>}
       {page.key==="politics"&&<WorkspaceTabs tabs={[["politicalWorld","Political World"],["diplomacy","Diplomacy"],["generation","Generation"]]} value={politicsTab} onChange={choosePolitics} disabled={navigationDisabled}/>}
       {page.key==="military"&&<WorkspaceTabs tabs={[["forces","Forces"],["rules","Warfare rules"],["types","Unit types"],["fronts","Starting fronts"],["deployment","Deployment"],["generation","Generation"]]} value={militaryTab} onChange={chooseMilitary} disabled={navigationDisabled}/>}
       {page.key==="simulation"&&<WorkspaceTabs tabs={simulationGroups().map(group=>[group.id,group.title])} value={simulationTab} onChange={key=>attemptNavigation(()=>setSimulationTab(key))} disabled={operationBusy}/>}
-      <main ref={scroll} className="oh-ad-main" data-politics-workspace={page.key==="institutions"||page.key==="politics"||page.key==="military"||undefined} data-stats-workspace={page.key === "stats" || undefined} data-simulation-workspace={page.key==="simulation"||undefined} data-rules-workspace={page.key==="prompts"||undefined} data-world-start={page.key==="world"&&worldTab==="start"||undefined} data-world-context={page.key==="world"&&worldTab==="context"||undefined} data-world-timeline={page.key==="world"&&(worldTab==="scripted"||worldTab==="history"&&!pendingHistoryContext.length)||undefined}>
+      <main ref={scroll} className="oh-ad-main" data-politics-workspace={page.key==="institutions"||page.key==="politics"||page.key==="military"||undefined} data-stats-workspace={page.key === "stats" || undefined} data-simulation-workspace={page.key==="simulation"||undefined} data-rules-workspace={page.key==="prompts"||undefined} data-world-start={page.key==="world"&&(worldTab==="start"||worldTab==="polities")||undefined} data-world-context={page.key==="world"&&worldTab==="context"||undefined} data-world-timeline={page.key==="world"&&(worldTab==="scripted"||worldTab==="history"&&!pendingHistoryContext.length)||undefined}>
         {preferences&&<section className="oh-ad-preferences oh-ad-card"><header><h2>Editor preferences</h2><button type="button" onClick={()=>setPreferences(false)} aria-label={uiString("Close")}>&#215;</button></header>
           <div><strong>{uiString("Undo")}</strong> <kbd data-no-translate>Ctrl+Z</kbd></div>
           <label><strong>{uiString("Redo")}</strong><select value={redoMode} onChange={e=>{setRedoMode(e.target.value);writeDesignerRedoPreference(e.target.value);}}><option value="both" data-no-translate>Ctrl+Shift+Z / Ctrl+Y</option><option value="shiftZ" data-no-translate>Ctrl+Shift+Z</option><option value="y" data-no-translate>Ctrl+Y</option></select></label>
@@ -311,7 +323,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
                 <input type="file" hidden ref={coverInput} accept={acceptFor(coverAccept)} onChange={onCoverSelect}/>
               </div>
             </div>}/>}
-          {overviewTab==="assets"&&<DesignerAssets details={details} coverUrl={coverUrl} busy={operationBusy} onSelect={onAssetSelect} onReset={onAssetReset}/>}
+          {overviewTab==="assets"&&<DesignerAssets countryOptions={countryOptions} details={details} coverUrl={coverUrl} busy={operationBusy} onSelect={onAssetSelect} onReset={onAssetReset}/>}
           {overviewTab==="sharing"&&<div className="oh-presentation"><header className="oh-presentation-heading"><h1>Community &amp; Sharing</h1><p>{communityCard?"Manage community links, contributions and scenario exports.":"Export your scenario for sharing or keep a local backup."}</p></header><div className={communityCard?"oh-ad-overview-grid":"oh-ad-sharing-grid"}>{communityCard&&<fieldset disabled={operationBusy||Boolean(statsSaveIssue)} className="oh-designer-community">{communityCard}</fieldset>}<aside className="oh-ad-stack"><section className="oh-ad-card"><header><div><h2>Export &amp; sharing</h2><p>Share your scenario or keep a local backup.</p></div></header>
               <p><a href={SCENARIO_LICENSE_URL} target="_blank" rel="noopener noreferrer">{uiString("A scenario you post or share in any way is released under CC BY 4.0.")}</a></p>
               <p>{dirty ? uiString("Exports use the saved scenario. Save your changes first to include them.") : uiString("Exports use the saved scenario. The current saved version is ready to export.")}</p>
@@ -320,14 +332,15 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
                 <button type="button" className="oh-ad-back" disabled={operationBusy||dirty} onClick={()=>onExportBundle("json")}>{uiString("Download JSON")}</button>
               </div>
               </section>{details?.scenario?.canDelete&&<section className="oh-ad-card"><header><div><h2>Manage scenario</h2><p>Remove this scenario from the library.</p></div></header><button className="oh-ad-back oh-ad-danger" type="button" disabled={operationBusy} onClick={onDelete}>{uiString("Delete")}</button></section>}</aside></div></div>}
-          {overviewTab==="music"&&<ScenarioMusicPanel music={form.music} onChange={next=>recordField("music",next)}/>}
+          {!PRIVATE_BUILD&&overviewTab==="music"&&<ScenarioMusicPanel music={form.music} onChange={next=>recordField("music",next)}/>}
         </div>}
         {languagesVisited&&<div className="oh-ad-overview" hidden={page.key!=="scenario"||overviewTab!=="languages"}>
           <ScenarioLanguagesPanel key={details?.scenario?.id} details={details} formState={form} active={page.key==="scenario"&&overviewTab==="languages"}
             onChange={next=>recordField("languages",next)} onRunChange={handleLanguageRun}/>
         </div>}
-        {page.key==="world"&&<div className="oh-ad-overview oh-ad-world" data-start={worldTab==="start"||undefined} data-context={worldTab==="context"||undefined} data-timeline={worldTab==="scripted"||worldTab==="history"&&!pendingHistoryContext.length||undefined}>
+        {page.key==="world"&&<div className="oh-ad-overview oh-ad-world" data-start={worldTab==="start"||worldTab==="polities"||undefined} data-context={worldTab==="context"||undefined} data-timeline={worldTab==="scripted"||worldTab==="history"&&!pendingHistoryContext.length||undefined}>
           {worldTab==="history"&&pendingHistoryContext.length>0&&<section className="oh-ad-intro"><div className="oh-ad-kicker">World</div><h1>{uiString(({start:"Starting conditions",context:"Historical context",history:"Pre-history",scripted:"Scripted events"})[worldTab])}</h1><p>{uiString(({start:"Define the conditions when a campaign begins.",context:"Set the historical briefing that informs the simulation.",history:"Build the timeline and canonical facts before the campaign begins.",scripted:"Author dated future events, conditions, chances and outcomes."})[worldTab])}</p></section>}
+          {worldTab==="polities"&&<PolitiesWorkspace key={details?.scenario?.id} details={details} countryOptions={countryOptions} initial={form.country} onSelect={onAssetSelect} busy={operationBusy}/>}
           {worldTab==="start"&&<StartingConditionsWorkspace form={form} details={details} countryOptions={countryOptions} onChange={recordField} styles={fieldStyles} busy={operationBusy} pendingContext={pendingHistoryContext} onOpenContext={()=>chooseWorld("context")} onOpenHistory={()=>chooseWorld("history")}/>}
           {worldTab==="context"&&<HistoricalContextWorkspace form={form} details={details} pendingContext={pendingHistoryContext} busy={operationBusy} focused={contextFocused} onFocusChange={setContextFocus} editorHistory={editorHistory} onChange={next=>recordField("startingTimelineText",next)} onOpenHistory={()=>chooseWorld("history")} onOpenScripted={()=>chooseWorld("scripted")}/>}
           {worldTab==="history"&&<>

@@ -1531,7 +1531,8 @@ test("the Workshop's sweep welds to find and never to repair, and counts what is
 test("adopted Modern Day staged search bounds real union calls and discards cancelled partial results",async()=>{
   const file=new URL("../../server/seed/default/regions.geojson",import.meta.url),bytes=fs.readFileSync(file);
   const features=new GeoJSON().readFeatures(JSON.parse(bytes.toString("utf8")),{featureProjection:"EPSG:3857"}).filter(f=>f.getGeometry());
-  assert.equal(features.length,6617);
+  assert.equal(createHash("sha256").update(bytes).digest("hex"),"65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b");
+  assert.equal(features.length,6623);
   const source=new VectorSource({features});
   const before=features.map(f=>createHash("sha256").update(JSON.stringify(f.getGeometry().getFlatCoordinates())).digest("hex"));
   const calls=[];

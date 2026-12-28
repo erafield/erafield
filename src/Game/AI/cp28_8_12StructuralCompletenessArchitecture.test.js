@@ -34,7 +34,7 @@ test("jump political claims bind before event sorting and are removed before per
   const prepareIndex = gameplay.indexOf("const politicalClaimContext = preparePoliticalClaimContext(candidate,{partial:true});");
   const sortIndex = gameplay.indexOf("sortTimelineEventsChronologically(candidate);", prepareIndex);
   const validateIndex = gameplay.indexOf(
-    "const worldChangeError = await validateGeneratedWorldChanges(candidate, bundle.world, {",
+    "const worldChangeError = await validateGeneratedWorldChanges(candidate, validationWorld, {",
     sortIndex,
   );
   const gracefulIndex = gameplay.indexOf("gracefulTimeline: true", validateIndex);
@@ -44,6 +44,9 @@ test("jump political claims bind before event sorting and are removed before per
   assert.ok(prepareIndex >= 0, "political claims must bind before the jump is sorted");
   assert.ok(sortIndex > prepareIndex, "event sorting must happen after transient claim binding");
   assert.ok(validateIndex > sortIndex, "world-change validation must see the bound claim context");
+  assert.match(gameplay.slice(sortIndex, validateIndex),
+    /const validationWorld = ledgerWorld\.institutions === bundle\.world\.institutions\s*\? bundle\.world : \{ \.\.\.bundle\.world, institutions: ledgerWorld\.institutions \};/);
+  assert.match(gameplay.slice(validateIndex, gracefulIndex), /\bpoliticalClaimContext,\s*politicalWorld: ledgerWorld,/);
   assert.ok(gracefulIndex > validateIndex && gracefulIndex < clearIndex, "normal acceptance settles the effects before clearing claims");
   assert.ok(clearIndex > validateIndex, "claim bindings must survive through world-change validation");
   assert.ok(deleteIndex > clearIndex, "transient politicalClaims must be removed only after bindings are cleared");

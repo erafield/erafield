@@ -54,6 +54,8 @@ import WarMapPanel from "./WarMapPanel.jsx";
 import { WAR_LISTS, isWarTool, newClimateZone, newFortification, newTerrainArea, warGeographyOf } from "./warGeographyDoc.js";
 import SearchBar from "./SearchBar.jsx";
 import BasemapPicker from "./BasemapPicker.jsx";
+import { PRIVATE_BUILD } from "../runtime/privateBuild.js";
+import { currentAtlasMetadata } from "../runtime/scenarioAtlases.js";
 import { useWaterBrush, WaterBrushControls } from "./WaterBrushControls.jsx";
 import FlagPicker from "./FlagPicker.jsx";
 import { useMapDocument, createDocument, newId, openStoredDocument } from "./useMapDocument.js";
@@ -236,6 +238,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   // This modern street reference exists only for the current editing session;
   // scenario/document basemap choice and authored historical regions stay intact.
   const [streetReference, setStreetReference] = useState(false);
+  const [referenceStyle, setReferenceStyle] = useState("streets");
+  const [streetArchive, setStreetArchive] = useState(null);
+  const [streetStatus, setStreetStatus] = useState("");
   const [basemapPickerOpen, setBasemapPickerOpen] = useState(false);
   // Which country's flag we're picking, or null. Owned HERE, not in the inspector:
   // panelSurface used to carry backdrop-filter, which makes a containing block
@@ -1609,6 +1614,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     const base = createDocument({ name: initialMap.name || "Scenario Map", kind: "import-world" });
     base.metadata.author = initialMap.author || "";
     // Restore the chosen built-in basemap so re-opening shows it (not the default).
+    if (initialMap.countryBorders) base.metadata.countryBorders = initialMap.countryBorders;
     if (initialMap.basemap) base.metadata.basemap = initialMap.basemap;
     // And which built-in maps players may switch to, so Apply keeps the choice.
     if (Array.isArray(initialMap.allowedBasemaps)) base.metadata.allowedBasemaps = initialMap.allowedBasemaps;
@@ -1679,6 +1685,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         composition: String(u.composition || ""),
         note: String(u.note || ""),
       }));
+    if (PRIVATE_BUILD) base.metadata = currentAtlasMetadata(base.metadata);
     d.setDoc(base);
     if (initialMap.colors) d.mergeColors(normalizePolityKeyedMap(initialMap.colors, initialMap.polities));
     // Some historical scenarios keep their authored colour only in the polity
@@ -2001,7 +2008,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       <div style={{ position: "absolute", top: 0, right: dockRight, bottom: 0, left: dockLeft }}>
       <OlMap
         basemap={d.basemap}
-        streetReference={streetReference}
+        streetReference={streetReference} referenceStyle={referenceStyle}
+        streetArchive={streetReference === "archive" ? streetArchive : null}
+        onStreetStatus={setStreetStatus}
         types={d.types}
         colors={d.colors}
         selectionIds={d.selection}
@@ -2244,7 +2253,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         />
       )}
       {openPanel === "layers" && <LayersPanel streetReference={streetReference}
-          onStreetReferenceChange={setStreetReference}
+          referenceStyle={referenceStyle} onReferenceStyle={setReferenceStyle} onStreetArchive={setStreetArchive}
+          streetStatus={streetStatus} onStreetReferenceChange={setStreetReference}
           hasCustomBackground={["image", "vector", "raster", "plain"].includes(customBg?.kind)} api={api} onClose={() => setOpenPanel(null)} />}
       {openPanel === "projection" && (
         <ProjectionPanel
@@ -2588,6 +2598,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           const normalized = normalizeBackground(customBg);
           return normalized?.kind === "vector" ? normalized.geojson : null;
         })() : null}
+        countryBorders={d.doc?.metadata?.countryBorders}
+        onBorders={countryBorders=>d.patchMetadata({countryBorders})}
         maps={scenarioMapList}
         onAddBuiltin={addBuiltinToMaps}
         onAddLibrary={addLibraryToMaps}

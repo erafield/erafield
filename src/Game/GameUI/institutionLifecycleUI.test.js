@@ -17,13 +17,13 @@ test("Institutions workspace exposes a live founding wizard instead of scenario-
   assert.match(source, /Hide advanced settings/);
   assert.match(source, /Political character/);
   assert.match(source, /Geographic scope/);
-  assert.match(source, /Primary threat \/ adversary model/);
+  assert.match(source, /Primary threats<input value=\{value.primaryThreatModel\}/);
   assert.match(source, /Invite founding governments/);
   assert.match(source, /data-polity-multi-picker="true"/);
   assert.match(source, /data-polity-picker-results="true"/);
   assert.match(source, /Search governments…/);
   assert.doesNotMatch(source, /current PWv2/);
-  assert.match(source, /current Political World/);
+  assert.match(source, /Each invited government decides whether to join/);
   assert.match(source, /Member vote required/);
   assert.match(source, /Direct after acceptance/);
   assert.match(source, /Notice required/);
@@ -43,7 +43,9 @@ test("membership lifecycle controls remain native formal actions and cover acces
   assert.match(source, /Propose reinstatement/);
   assert.match(source, /Propose expulsion/);
   assert.match(source, /Propose dissolution/);
-  assert.match(source, /Membership constitution/);
+  assert.match(source, /How decisions work/);
+  assert.match(source, /Joining/);
+  assert.match(source, /Leaving/);
   assert.match(source, /Membership history/);
 });
 
@@ -199,6 +201,6 @@ test("the invitation picker lists governments represented below the status on of
 test("a government represented below full membership is offered Request membership, and not observer status again", () => {
   const source = read("./InstitutionsWorkspace.jsx");
   assert.match(source, /const playerMayRise = institutionMayRequestMembership\(selectedRow\?\.institution, playerCountry\);/);
-  assert.match(source, /\{\(!selectedRow\.member \|\| playerMayRise\) && lower\(institution\.status\) !== "dissolved" && <div data-institution-accession-controls="true"/);
+  assert.match(source, /\{!selectedPendingLifecycle\.some\([^]*?\(!selectedRow\.member \|\| playerMayRise\) && lower\(institution\.status\) !== "dissolved" && <div data-institution-accession-controls="true"/);
   assert.match(source, /\{!selectedRow\.member && list\(institution\?\.charter\?\.lifecycle\?\.accession\?\.allowedStatuses\)\.includes\("observer"\) && <button/);
 });

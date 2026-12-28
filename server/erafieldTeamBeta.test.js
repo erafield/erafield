@@ -6,7 +6,8 @@ import os from 'node:os';
 import {generateKeyPairSync,sign,createHash} from 'node:crypto';
 import {runTeamBeta,selectBeta,verifyAssets} from '../scripts/erafield-team-beta.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
-const v='0.1.3',legacy='0.1.0-beta.2',repo='erafield/erafield';
+import {privateRepository} from "../scripts/erafield-private-repository.mjs";
+const v='0.1.3',legacy='0.1.0-beta.2',repo=privateRepository();
 const release=x=>({tag_name:(x.includes('-')?'v':'beta-v')+x,draft:false,prerelease:true});
 function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ef-team-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -25,7 +26,7 @@ test('fresh uses newest beta, upgrades take next numeric version and ignore draf
 });
 test('private authenticated download stages only a verified installer',async t=>{
  const f=fixture(t),dir=path.join(f.root,'new');const run=args=>{
- if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?[[{...release(v),assets:f.assets}]]:{private:true,full_name:repo});
+ if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?[[{...release(v),assets:f.assets}]]:{id:1481630439,private:true,full_name:repo});
  assert.equal(args[args.indexOf('--repo')+1],repo);assert.equal(args[1],'download');assert.equal(args[2],'beta-v'+v);for(const a of f.assets)fs.copyFileSync(path.join(f.dir,a.name),path.join(dir,a.name));};
  const r=await runTeamBeta({mode:'download',current:'fresh',dir,trust:f.trust,run});assert(r.verified&&!r.executed);
 });
@@ -38,7 +39,7 @@ test('wrong authority, wrong tag, extra files and changed bytes fail closed',asy
 test('public destination blocked before upload',async()=>{await assert.rejects(runTeamBeta({mode:'draft',current:v,run:()=>JSON.stringify({full_name:repo,private:false})}),/non-private/);});
 test('draft only, verify uploaded digests',async t=>{
  const f=fixture(t);let created=false,target='a'.repeat(40);
- const run=args=>{if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?(created?[[{...release(v),draft:true,target_commitish:target,assets:f.assets,html_url:'fixture'}]]:[[]]):{private:true,full_name:repo});
+ const run=args=>{if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?(created?[[{...release(v),draft:true,target_commitish:target,assets:f.assets,html_url:'fixture'}]]:[[]]):{id:1481630439,private:true,full_name:repo});
  if(args[1]==='create'){assert.equal(args[2],'beta-v0.1.3');assert.equal(args[args.indexOf('--target')+1],'a'.repeat(40));assert.equal(args[args.indexOf('--repo')+1],repo);assert(args.includes('--draft')&&args.includes('--prerelease'));created=true;return '';}
  return JSON.stringify({isDraft:true,isPrerelease:true,tagName:'beta-v'+v,assets:f.assets,url:'fixture'});};
  assert((await runTeamBeta({...f,mode:'draft',current:v,run})).verified&&created);
@@ -90,7 +91,7 @@ async function mapped(t){
   const output=path.join(f.root,'download-'+attempt++);
   function run(args){
    if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?
-    [[release(legacy),{...release(v),assets:remote}]]:{private:true,full_name:repo});
+    [[release(legacy),{...release(v),assets:remote}]]:{id:1481630439,private:true,full_name:repo});
    for(const [i,arg] of args.entries())if(arg==='--pattern'){
     const name=args[i+1];
     fs.copyFileSync(path.join(dir,name),path.join(output,name));
@@ -111,7 +112,7 @@ test('single beta draft and fresh download carry one copy of each required map',
  let created=false;
  const run=args=>{
   if(args[0]==='api')return JSON.stringify(args.includes('--paginate')?
-   [created?[{...release(v),draft:true,target_commitish:'a'.repeat(40),assets:f.assets}]:[]]:{private:true,full_name:repo});
+   [created?[{...release(v),draft:true,target_commitish:'a'.repeat(40),assets:f.assets}]:[]]:{id:1481630439,private:true,full_name:repo});
   assert.equal(args[1],'create');
   assert.equal(args.filter(x=>x.endsWith('.part')).length,7);
   created=true;

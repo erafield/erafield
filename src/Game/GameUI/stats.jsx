@@ -40,9 +40,8 @@ import { assessPoliticalLandscape, ensureCountryAssessed, ensureIntelligenceRate
 import { wantsRating } from "../AI/militaryRating.js";
 import { militaryLookup, militaryReadinessOf } from "../../runtime/militaryStats.js";
 import PoliticalOverview from "./PoliticalOverview.jsx";
-import NationalTreasuryCard, { ClassifiedTreasuryReading } from "./NationalTreasuryCard.jsx";
-import { STATS_FINANCE_WIDGET, statsSectionLimit } from "../../runtime/statIndexDefinitions.js";
 import { projectFundingMode } from "../../runtime/projectEngine.js";
+import { statsSectionLimit } from "../../runtime/statIndexDefinitions.js";
 import { conditionalStatColor } from "./statColorPresentation.js";
 import { StatsWidgetGrid, StatsWidgetReading } from "./StatsWidgetGrid.jsx";
 import StatsCompositionReading from "./StatsCompositionReading.jsx";
@@ -53,7 +52,6 @@ import { nativeStatsCalibrationAllowed } from "../../runtime/nativeStatsCalibrat
 import StatAssessmentHistory from "./StatAssessmentHistory.jsx";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
-import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
@@ -379,7 +377,7 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
 };
 
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null, world = null, onReviewSource = null }) => {
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, ratedIntelligence = null, world = null, onReviewSource = null }) => {
     const unseen=useUnseenEventIds();
     // Read-only display: use accepted persistent history plus the visible current
     // sheet, never the snapshot backfill writer or a new provider assessment.
@@ -395,37 +393,25 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const values = sheet?.customStats || {};
     const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
     const sections = definition.sections
-        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key) && (stat.nativeMetric !== "treasuryCash" || (!shared && monetary))) }))
+        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key)) }))
         .filter((section) => section.stats.length > 0);
 
     const visibleKeys = new Set(sections.flatMap(section => section.stats).map(stat => stat.key));
-    const widgets = definition.layout?.widgets.filter(widget => visibleKeys.has(widget.metricKey)||(widget.system==="assessmentHistory"&&own&&!shared&&!unseen.size)||(widget.system===STATS_FINANCE_WIDGET&&own&&!shared&&monetary));
+    const widgets = definition.layout?.widgets.filter(widget => visibleKeys.has(widget.metricKey)||(widget.system==="assessmentHistory"&&own&&!shared&&!unseen.size));
     const powerVisible = sections.some(section => section.stats.some(stat =>
         stat.nativeMetric === "militaryPower" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
     const readinessVisible = sections.some(section => section.stats.some(stat =>
         stat.nativeMetric === "militaryReadiness" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
     const nativeMilitaryProfile = useMilitaryProfile(powerVisible || readinessVisible ? world : null, target, readinessVisible);
     const nativeMilitaryReadiness = readinessVisible ? militaryReadinessOf(world, target) : null;
-    // One expanded review in the section flow, outside fixed-size widgets.
-    const [treasurySection,setTreasurySection]=useState(null);
-    const treasuryScope=JSON.stringify([target,date,round]);
-    const activeTreasurySection=own&&!shared&&monetary&&treasurySection?.scope===treasuryScope?treasurySection.section:null;
-    const closeTreasury=useCallback(()=>setTreasurySection(null),[]);
-    const openTreasury=section=>setTreasurySection({scope:treasuryScope,section});
-    const treasuryDetails=section=>activeTreasurySection===section.key&&<NationalTreasuryCard target={target} own={own} shared={shared} inlineDetails onCloseDetails={closeTreasury}/>;
     const sourceStateNote = status => status === "review-required"
         ? onReviewSource
             ? <button type="button" className="oh-stat-source-review-link" onClick={onReviewSource}>Review statistic source</button>
             : "Statistics source review required."
         : status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding.";
     const renderStat = (stat, widget = null, sectionKey) => {
-        // A foreign Treasury slot is layout-only: do not resolve a legacy
-        // value, inspect an account or offer a details action.
-        if (stat.nativeMetric === "treasuryCash" && !own)
-            return !shared && monetary ? <ClassifiedTreasuryReading key={stat.key} stat={stat} options={widget?.options}/> : null;
         if(stat.kind==="composition")return <StatsWidgetReading key={stat.key} stat={stat} value={values[stat.key]} appearance={widget?.appearance??"donut"} options={widget?.options} denominator={resolveCompositionDenominator(stat,[...rows.values()],sheet)} displayCurrency={displayCurrency}/>;
         const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile?.power ?? null, militaryReadiness: nativeMilitaryReadiness }) : null;
-        if (stat.nativeMetric === "treasuryCash" && reading?.status === "context-required") return <NationalTreasuryCard key={stat.key} target={target} own={own} shared={shared} widget={stat} layoutWidget={Boolean(widget)} widgetOptions={widget?.options} onDetails={()=>openTreasury(sectionKey)} detailsOpen={Boolean(activeTreasurySection)} />;
         // Keep the existing live intelligence alias at its authored
         // position rather than injecting a second compulsory card.
         if (!stat.nativeMetric && stat.key === "intelligenceService" && stat.kind === "index" && intelligence !== null && intelligence !== undefined)
@@ -457,8 +443,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
         {definition.sections.filter(section => widgets.some(widget => widget.sectionKey === section.key)).map((section, sectionIndex) => (
             <React.Fragment key={section.key}>
                 <div className="oh-country-stat-category" data-first={sectionIndex === 0 ? "true" : undefined} style={{ ...sectionTitleStyle, margin: undefined }}>{section.icon} {section.label}</div>
-                <StatsWidgetGrid section={section} widgets={widgets} maxPerRow={statsSectionLimit(definition.layout,section.key)} renderWidget={widget => widget.system==="assessmentHistory"?<StatAssessmentHistory sheet={sheet} own={own} shared={shared} definition={definition} hiddenKeys={intelligence!=null?[...hiddenKeys,"intelligenceService"]:hiddenKeys} displayCurrency={displayCurrency} layoutWidget/>:widget.system===STATS_FINANCE_WIDGET?<NationalTreasuryCard target={target} own={own} shared={shared} financeWidget onDetails={()=>openTreasury(section.key)} detailsOpen={Boolean(activeTreasurySection)}/>:renderStat(rows.get(widget.metricKey), widget, section.key)} />
-                {treasuryDetails(section)}
+                <StatsWidgetGrid section={section} widgets={widgets} maxPerRow={statsSectionLimit(definition.layout,section.key)} renderWidget={widget => widget.system==="assessmentHistory"?<StatAssessmentHistory sheet={sheet} own={own} shared={shared} definition={definition} hiddenKeys={intelligence!=null?[...hiddenKeys,"intelligenceService"]:hiddenKeys} displayCurrency={displayCurrency} layoutWidget/>:renderStat(rows.get(widget.metricKey), widget, section.key)} />
             </React.Fragment>
         ))}
     </>;
@@ -474,7 +459,6 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
                             return renderStat(stat,null,section.key);
                         })}
                     </div>
-                    {treasuryDetails(section)}
                 </React.Fragment>
             ))}
         </>
@@ -1218,7 +1202,7 @@ const advancedMetricGroupsFor = (indexRows = INDEX_ROWS, definition = null, disp
             key: section.key,
             label: section.label,
             icon: section.icon || "◆",
-            metrics: section.stats.filter(stat => !["treasuryCash", "intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric)).map((stat) => ({
+            metrics: section.stats.filter(stat => !["intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric)).map((stat) => ({
                 key: stat.key,
                 stat,
                 label: stat.label,
@@ -2356,7 +2340,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         if (statsView === "economy") {
             loadSheet().then(async () => {
                 if (cancelled) return;
-                // Opening Stats must never initiate a private Treasury review.
                 await ensureIntelligenceRated(targetCountry, { reason: "stats pane" }).catch(() => {});
             });
         } else if (statsView === "ranking") {
@@ -2943,7 +2926,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     target={resolvedTargetKey || targetCountry}
                     own={isPlayer}
                     shared={sharedGame}
-                    monetary={projectFundingMode(worldSnapshot)!=="nonmonetary"}
                     intelligence={intelligence}
                     ratedIntelligence={ratedIntelligenceOf(worldSnapshot, targetCountry)}
                     onReviewSource={sourceReview && state.status === "ready" ? openSourceReview : null}
@@ -3119,7 +3101,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                         <div style={{ display: "grid", gap: "0.3rem", margin: "0.5rem 0" }}>
                             {sourceReview.entries.map((entry) => (
                                 <div key={`${entry.nativeMetric}:${entry.legacyKey}`} data-no-translate style={{ fontSize: "0.69rem", overflowWrap: "anywhere" }}>
-                                    {entry.legacyKey}: {entry.legacyValue.toLocaleString()} → native {entry.nativeMetric}: {entry.nativeMetric === "treasuryCash" ? formatTreasuryMinor(entry.nativeCashMinorAtReview, "USD") : entry.nativeValueAtReview.toLocaleString()}
+                                    {entry.legacyKey}: {entry.legacyValue.toLocaleString()} → native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()}
                                     {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
                                 </div>
                             ))}
@@ -3177,7 +3159,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                                 {sheet.statSourceReconciliations.map((entry) => (
                                     <div key={entry.id} data-no-translate style={{ fontSize: "0.66rem", overflowWrap: "anywhere" }}>
                                         {entry.date} · {entry.legacyKey}: {entry.legacyValue.toLocaleString()} ·
-                                        native {entry.nativeMetric}{entry.nativeMetric !== "treasuryCash" && <>: {entry.nativeValueAtReview.toLocaleString()}</>} · {entry.decision}
+                                        native {entry.nativeMetric}: {entry.nativeValueAtReview.toLocaleString()} · {entry.decision}
                                         {entry.nativeMetric === "gdpGrowthMonthly" && <span> (effective %/month; annual source: {entry.nativeAnnualGrowthAtReview.toLocaleString()}%)</span>}
                                     </div>
                                 ))}

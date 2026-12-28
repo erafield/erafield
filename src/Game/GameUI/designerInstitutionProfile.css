@@ -42,61 +42,109 @@
 
 /* The designer owns the columns, navigation and save controls. */
 .oh-institution-profile { container-name:profile }
-.ef-ia-vote { display:grid;grid-template-columns:minmax(0,1fr) minmax(14rem,30%);gap:.8rem;align-items:start }
-.ef-ia-vote aside small { font-weight:700;color:var(--oh-grey-muted) }
-.ef-ia-vote meter { width:100%;height:1rem }
-.ef-ia-vote meter::-webkit-meter-optimum-value { background:var(--oh-ui-accent) }
-.ef-ia-voters { min-width:0;max-height:24rem;overflow:auto;scrollbar-width:thin }
-.ef-ia-voters table { width:100%;border-collapse:collapse;font-size:.81rem;font-variant-numeric:tabular-nums }
-.ef-ia-voters :is(th,td) { text-align:left;padding:.55rem .4rem;border-bottom:1px solid var(--oh-grey-border) }
-.ef-ia-voters th[scope] { min-width:6rem;overflow-wrap:anywhere }
-.ef-ia-voters thead { position:sticky;top:0;background:var(--oh-grey-surface);font-size:.72rem;color:var(--oh-grey-muted) }
-.ef-ia-voters tbody tr:is(:hover,:focus-within) { background:var(--oh-ui-hover,var(--oh-grey-raised)) }
-.oh-pwp .ef-ia-voters :is(select,input[type=number]) { font-size:.78rem;padding:.45rem .5rem }
-.oh-pwp .ef-ia-voters input[type=number] { width:5rem;font-variant-numeric:tabular-nums }
-.oh-pwp .ef-ia-voters input[type=checkbox] { width:1rem;height:1rem;accent-color:var(--oh-ui-accent) }
-.ef-ia-voters select { min-width:6.25rem }
-.ef-ia-history { display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap;border-bottom:1px solid var(--oh-grey-border);padding:.5rem }
-@container profile (max-width: 820px) { .ef-ia-vote { grid-template-columns:minmax(0,1fr) } }
 
-.oh-institution-profile .ef-ia-rule { display:grid;align-items:start;grid-template-columns:repeat(6,minmax(0,1fr));gap:.75rem }
-.ef-ia-rule>* { grid-column:span 2;min-width:0 }
-.ef-ia-rule>details { grid-column:span 3 }
-.ef-ia-rule .oh-pwp-score-head p { font-size:.72rem }
-.ef-ia-eligibility summary { cursor:pointer;font-weight:600 }
-.ef-ia-eligibility[open] { grid-column:1/-1 }
-.ef-ia-rule>.oh-institution-law-details[open] { grid-column:1/-1 }
-@container profile (max-width: 650px) {
-  .oh-institution-profile .ef-ia-rule { display:flex;flex-direction:column;align-items:stretch }
+.ef-iv-split{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(17rem,1fr);align-items:start;gap:1rem}
+.ef-iv-split>*{overflow-wrap:anywhere;max-width:100%;min-width:0}
+.ef-iv-live{position:sticky;top:.5rem;max-height:calc(100vh - 13rem);overflow:auto;scrollbar-width:thin}
+.ef-iv-live>header,.ef-iv-flex,.ef-iv-number,.ef-iv-country,.ef-iv-tags,.ef-iv-scope,.ef-iv-option{display:flex;align-items:center;gap:.55rem}
+.ef-iv-live>header,.ef-iv-flex{justify-content:space-between}
+.ef-iv-flex>select{flex:1}
+.ef-iv-number{flex:0 0 6.4rem}
+.oh-pwp .ef-iv-number input[type=number]{padding:.4rem;font-variant-numeric:tabular-nums}
+.ef-iv-scope{font-weight:700}
+.ef-iv-scope select{flex:1;color:var(--oh-ui-accent);text-overflow:ellipsis}
+.ef-iv-flex,.ef-iv-live small{font-size:.77rem}
+.ef-iv-tags,.ef-iv-weight{flex-wrap:wrap}
+.oh-pwp .ef-iv-tags select{width:auto;max-width:100%}
+.ef-iv-weight{padding:.5rem 0;border-top:1px solid var(--oh-grey-border)}
+.ef-iv-weight>.ef-iv-country{flex:1 1 5rem}
+.ef-iv-country .oh-politics-flag{width:1.55rem;height:1.05rem;flex-shrink:0}
+.ef-iv-country strong{overflow-wrap:anywhere}
+.ef-iv-modes{display:flex;gap:.25rem;padding:.25rem;flex-wrap:wrap;background:var(--oh-grey-bg);border-radius:6px}
+.oh-pwp .ef-iv-modes button{flex:1 1 3.5rem;background:transparent;padding:.42rem .25rem;font-size:.75rem;white-space:normal;border:1px solid transparent}
+.oh-pwp .ef-iv-modes button[aria-pressed=true],.ef-iv-option[data-active=true]{border-color:var(--oh-ui-accent);background:var(--oh-ui-active,var(--oh-grey-raised))}
+.ef-iv-option{border:1px solid var(--oh-grey-border);padding:.7rem;border-radius:6px;cursor:pointer;align-items:start}
+.oh-pwp .ef-iv-option input[type=radio]{flex:0 0 1rem;width:1rem;height:1rem;margin:0;padding:0;accent-color:var(--oh-ui-accent)}
+.ef-iv-option small,.ef-iv-voter small{display:block;margin-top:.25rem}
+.ef-iv-result,.ef-iv-right{padding:.85rem;line-height:1.5;border:1px solid var(--oh-grey-border);border-radius:8px;background:var(--oh-grey-bg)}
+.ef-iv-result{display:grid;gap:.45rem;--vote-color:var(--oh-ui-accent);font-size:.8rem;border-color:color-mix(in srgb,var(--vote-color) 45%,var(--oh-grey-bg));background:color-mix(in srgb,var(--vote-color) 8%,var(--oh-grey-bg))}
+.ef-iv-result[data-result=passed],.oh-pwp select[data-choice=yes]{--vote-color:#78d5aa}
+.ef-iv-result[data-result=vetoed],.oh-pwp select:is([data-choice=no],[data-choice=veto]){--vote-color:#f6a28d}
+.ef-iv-result h3,.oh-pwp select[data-choice]{color:var(--vote-color,var(--oh-grey-text))}
+.ef-iv-reason{border-top:1px solid var(--oh-grey-border);padding-top:.55rem}
+.ef-iv-bar{display:flex;height:.4rem;gap:1px;overflow:hidden;border-radius:.2rem;background:var(--oh-grey-raised)}
+.ef-iv-bar span[data-vote=yes]{background:#78d5aa}
+.ef-iv-bar span:is([data-vote=no],[data-vote=veto]){background:#e58e78}
+.ef-iv-bar span[data-vote=abstain]{background:var(--oh-grey-muted)}
+.ef-iv-roll,.oh-institution-profile .oh-institution-members{max-height:24rem;overflow:auto;scrollbar-width:thin;grid-template-columns:minmax(0,1fr)}
+.ef-iv-voter{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto 5.85rem;gap:.45rem;padding:.5rem 0;border-top:1px solid var(--oh-grey-border);font-size:.79rem}
+.ef-iv-voter>div small{color:var(--oh-ui-accent)}
+.ef-iv-voter select{grid-column:3}
+.oh-pwp .ef-iv-voter select{padding:.4rem .3rem}
+.oh-pwp .ef-iv-jump{display:none}
+.oh-institution-profile .oh-institution-law-card>header>div{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@container profile (max-width: 660px){
+  .ef-iv-split{grid-template-columns:minmax(0,1fr)}
+  .ef-iv-live{position:static;max-height:none;overflow:visible}
+  .oh-pwp .ef-iv-jump{display:block;position:sticky;top:0;z-index:2;background:var(--oh-grey-raised);color:var(--oh-ui-accent)}
+  .oh-institution-profile :is(.oh-pwp-card,.oh-pwp-body,.oh-pwp-stack,.oh-pwp-score,.oh-pwp-score-head){min-width:0;max-width:100%;overflow-wrap:anywhere}
+  .oh-institution-profile .oh-pwp-score-head{flex-wrap:wrap}
+  .oh-institution-profile .oh-institution-law-card>header{display:grid;grid-template-columns:minmax(0,1fr)}
 }
-.ef-ia-voters td { white-space:nowrap;overflow-wrap:normal }
-@container profile (max-width: 555px) {
-  .oh-institution-profile :is(.oh-pwp-card,.oh-pwp-body,.oh-pwp-stack,.oh-pwp-score,.oh-pwp-score-head,.oh-institution-law-add,.ef-ia-vote,.ef-ia-voters) { min-width:0;max-width:100%;overflow-wrap:anywhere }
-  .oh-institution-profile .oh-institution-law-add { display:flex;flex-flow:column;align-items:stretch }
-  .oh-institution-profile .oh-institution-law-add>* { width:100%;min-width:0 }
-  .oh-institution-profile .oh-pwp-score-head { flex-wrap:wrap }
-  .ef-ia-voters table,.ef-ia-voters tbody,.ef-ia-voters tfoot { display:block }
-  .ef-ia-voters thead { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%) }
-  .ef-ia-voters tr { display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--oh-grey-border);padding:.5rem 0 }
-  .ef-ia-voters tr :is(td,th) { padding:0;border:none;min-width:0 }
-  .ef-ia-voters tbody th { width:100% }
-  .ef-ia-voters td:has(select) { margin-left:auto }
-  .ef-ia-voters td input[type=number] { width:4rem }
-  .ef-ia-voters td:has([type=checkbox]) { display:flex;gap:.2rem;align-items:center }
+@container profile (max-width: 400px){
+  .ef-iv-flex,.ef-iv-scope{flex-wrap:wrap}
+  .ef-iv-modes button{flex-basis:40%}
+  .oh-pwp .ef-iv-flex>select,.ef-iv-scope select{flex-basis:100%}
+  .ef-iv-split .ef-iv-voter{grid-template-columns:minmax(0,1fr) auto}
+  .ef-iv-split .ef-iv-voter select{grid-column:1/-1}
+  .ef-iv-voter .ef-iv-country strong{font-size:.8rem}
+  .oh-institution-members>div{grid-template-columns:1.55rem minmax(0,1fr)}
+  .oh-institution-members>div>button:last-child:not(:nth-child(2)){grid-column:2}
 }
 
-.ef-ia-veto span { display:none }
-@container profile (max-width:555px) { .ef-ia-veto span { display:inline } }
+.ef-iv-dock.oh-institution-profile{display:block;width:100%;margin:0}
+.ef-iv-dock .ef-iv-live{padding:0;border:0;position:static;max-height:none;overflow:visible}
+.ef-iv-dock .ef-iv-roll{max-height:clamp(10rem,100vh - 38rem,38rem)}
+.ef-iv-dock .ef-iv-country strong{white-space:normal}
+.ef-iv-dock .ef-iv-live>header{flex-wrap:wrap}
 
-.oh-institution-profile .oh-institution-law-card>header>div {
-  min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere
-}
-.oh-institution-profile .oh-institution-law-card>header :is(h3,p) {
-  min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere
-}
-@container profile (max-width: 555px) {
-  .oh-institution-profile .oh-institution-law-card>header { display:grid;grid-template-columns:minmax(0,1fr) }
-  .ef-ia-voters thead { clip-path:inset(100%);contain:strict }
-  .ef-ia-voters thead th { padding:0;overflow:hidden;font-size:0 }
-  .ef-ia-voters tbody th { font-size:.88rem }
-}
+/* Read-only overview. Keep the workbench, typography and field controls shared with Politics. */
+.ef-ip-overview,.ef-ip-preview,.ef-ip-overview *,.ef-ip-preview *{min-width:0;overflow-wrap:anywhere}
+.ef-ip-overview,.ef-ip-preview{grid-template-columns:minmax(0,1fr)}
+.ef-ip-cards,.ef-ip-values,.ef-ip-laws,.ef-ip-numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
+.ef-ip-values{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);padding-top:.6rem;border-top:1px solid var(--oh-grey-border)}
+.ef-ip-laws,.ef-ip-numbers{grid-template-columns:repeat(auto-fit,minmax(min(100%,8.6rem),1fr));gap:.5rem}
+.ef-ip-numbers{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none}
+.ef-ip-values>div,.ef-ip-laws>div,.ef-ip-numbers>div,.ef-ip-flags>div{display:grid;align-content:start;gap:.22rem}
+.ef-ip-numbers b{font-size:1.55rem;font-weight:800}
+.ef-ip-numbers>div:last-child:nth-child(3){color:#68bdca}
+.ef-ip-numbers small,.ef-ip-laws small,.ef-ip-values small,.ef-ip-cards small{text-transform:uppercase;font-size:.67rem;letter-spacing:.045em;font-weight:650;color:var(--oh-grey-muted)}
+.ef-ip-cards small:last-child{letter-spacing:normal;text-transform:none;font-weight:450;font-size:.77rem}
+.ef-ip-laws>div,.ef-ip-rule{background:var(--oh-grey-raised);padding:.6rem;border-radius:var(--ef-native-card,6px)}
+.ef-ip-fact,.ef-ip-flags,.ef-ip-filters{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.ef-ip-fact{justify-content:space-between;border-top:1px solid var(--oh-grey-border);padding-top:.5rem;font-size:.79rem}
+.ef-ip-fact>span{color:var(--oh-grey-muted)}
+.ef-ip-flags{gap:.4rem .55rem}
+.ef-ip-flags>span{display:flex}
+.ef-ip-flags .oh-politics-flag{width:1.95rem;height:1.25rem}
+.ef-ip-flags .ef-iv-country strong{white-space:normal}
+.ef-ip-bar{height:.42rem;background:var(--oh-grey-border-strong);border-radius:2px;overflow:hidden}
+.ef-ip-bar i{display:block;height:100%;background:var(--oh-ui-accent)}
+.ef-ip-members{background:#68b5c3}
+.ef-ip-members i{background:#73b69d}
+.ef-ip-seats{display:block;width:min(100%,17.5rem);justify-self:center;fill:var(--oh-grey-text);text-anchor:middle}
+.ef-ip-preview .ef-ip-warning{border-color:var(--oh-ui-accent);background:color-mix(in srgb,var(--oh-ui-accent) 9%,var(--oh-grey-bg))}
+.ef-ip-warning h3{color:var(--oh-ui-accent)}
+.oh-institution-profile .oh-pwp-state[data-status=active]{background:rgba(48,169,115,.14);color:#89dabc}
+.oh-institution-profile .oh-pwp-hero-main h1,.oh-institution-profile .oh-pwp-hero dd{overflow-wrap:anywhere;white-space:normal}
+.ef-ip-filters button,.ef-ip-filters select,.ef-ip-create{border:1px solid var(--oh-grey-border-strong);font-size:.73rem;font-weight:650;color:var(--oh-grey-text);background:var(--oh-grey-raised);padding:.45rem;cursor:pointer;border-radius:var(--ef-native-button,5px);min-width:0;max-width:100%;overflow-wrap:anywhere}
+.ef-ip-filters>*{flex:1 1 auto}
+.ef-ip-filters [aria-pressed=true],.ef-ip-create:hover,.ef-ip-filters button:hover{border-color:var(--oh-ui-accent);background:var(--oh-ui-active)}
+.ef-ip-create{margin:.5rem .7rem;padding:.62rem}
+@container(max-width:555px){.ef-ip-cards{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:440px){.ef-ip-values{grid-template-columns:minmax(0,1fr)}}
+
+.ef-ip-overview .oh-institution-law-card>header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.ef-ip-overview .oh-institution-law-card>header>div:first-child{flex:1 1 7rem}
+.ef-ip-filters select{flex:1 1 4.6rem;width:4.6rem}
+@container(max-width:300px){.ef-ip-numbers{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(min(100%,5.5rem),1fr))}}

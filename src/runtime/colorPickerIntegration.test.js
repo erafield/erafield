@@ -18,7 +18,8 @@ test("first-party JSX uses the shared color picker rather than OS color inputs",
     }
   }
   scan(src);assert.deepEqual(legacy,[]);
-  for(const p of ["Editor/fields.jsx","Editor/GroupsPanel.jsx","Editor/WarMapPanel.jsx","Game/GameUI/AdvancedScenarioDesigner.jsx","Game/GameUI/AdvancedStatsCanvas.jsx","Game/GameUI/AdvancedStatsWorkspace.jsx","Game/GameUI/cheats.jsx","Game/GameUI/FactionCreator.jsx","Game/GameUI/libraryBar.jsx","Game/GameUI/ScriptedImpactsEditor.jsx","Game/GameUI/StatsSheetEditor.jsx","Game/GameUI/UiThemeSettings.jsx"]){
+  assert.match(read("Game/GameUI/cheats.jsx"), /<ColourChoice\b/);
+  for(const p of ["Editor/fields.jsx","Editor/GroupsPanel.jsx","Editor/WarMapPanel.jsx","Game/GameUI/AdvancedScenarioDesigner.jsx","Game/GameUI/AdvancedStatsCanvas.jsx","Game/GameUI/AdvancedStatsWorkspace.jsx","Game/GameUI/TerritoryTools.jsx","Game/GameUI/FactionCreator.jsx","Game/GameUI/libraryBar.jsx","Game/GameUI/ScriptedImpactsEditor.jsx","Game/GameUI/StatsSheetEditor.jsx","Game/GameUI/UiThemeSettings.jsx"]){
     assert.match(read(p),/<ColorPicker\b/,p);
   }
   assert.match(read("Editor/fields.jsx"),/onChange\(hexToRgb\(nextColor\)\)/);

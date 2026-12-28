@@ -472,6 +472,7 @@ const buildTurnRecord = ({ entry, index, history, eventLookup, game }) => {
 
     return {
         date: entry.date || toDate,
+        authoredCards: entry.authoredCards,
         eventCount: events.length,
         events,
         fromDate,
@@ -806,7 +807,6 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
         {event.politicalOutcomeIncomplete === true && <MetricPill tone="default">Political outcome incomplete</MetricPill>}
-        {event.fiscalEffectIncomplete === true && <MetricPill tone="default">Fiscal outcome incomplete</MetricPill>}
         </div>
         </div>
         <h3 className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
@@ -3482,7 +3482,7 @@ const DateWidget = ({
 
     // Read-only page projection: completed scenes share the preceding Events page.
     // The real commit order remains authoritative for restore points and engine checks.
-    const timelineHistory = useMemo(() => projectTimelineHistory(worldState?.simulationHistory), [worldState?.simulationHistory]);
+    const timelineHistory = useMemo(() => projectTimelineHistory(worldState?.simulationHistory, events, unseenEventIds), [worldState?.simulationHistory, events, unseenEventIds]);
     // The newest turn alone: this runs on every world write, and an older turn
     // is built only while the player has turned back to it (below).
     const latestTurnRecord = useMemo(() => {
@@ -3502,7 +3502,7 @@ const DateWidget = ({
     const keptTurnCount = timelineHistory.length;
     const [archiveOpen, setArchiveOpen] = useState(false);
     const archiveMode = archiveOpen && !skipInFlight;
-    const archiveEvents = useMemo(() => olderLedgerEvents(events, worldState?.simulationHistory, unseenEventIds), [events, worldState?.simulationHistory, unseenEventIds]);
+    const archiveEvents = useMemo(() => olderLedgerEvents(events, timelineHistory, unseenEventIds), [events, timelineHistory, unseenEventIds]);
     const turnIndex = skipInFlight ? 0 : shownTurnIndex(turnChoice, latestTurnRecord?.id ?? null, keptTurnCount);
     const olderTurnRecord = useMemo(() => {
         if (turnIndex <= 0) return null;
@@ -4147,7 +4147,7 @@ const DateWidget = ({
         // Nor while a held turn's retry runs: it is about to write one.
         canRollbackTurn={undoCount > 0 && !isLoading && !skipInFlight && !isRetryingHeld && !olderTurnRecord}
         onRollbackTurn={() => runUndo({ stayOnHistory: true })}
-        canIntervene={!latestTurnRecord?.sceneAppendCount && canInterveneTurn && undoCount > 0 && !isLoading && !skipInFlight && !isRetryingHeld && !olderTurnRecord}
+        canIntervene={!latestTurnRecord?.sceneAppendCount && canInterveneTurn && !latestTurnRecord?.authoredCards && undoCount > 0 && !isLoading && !skipInFlight && !isRetryingHeld && !olderTurnRecord}
         onIntervene={runIntervene}
         // The last written turn's offer, never on a skip still being written:
         // that skip replaces it.

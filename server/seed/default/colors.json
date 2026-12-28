@@ -1,1192 +1,1012 @@
 {
-  "Japan": [
-    208,
-    203,
-    192
-  ],
-  "Democratic People's Republic of Korea": [
-    194,
-    107,
-    121
-  ],
-  "People's Republic of China": [
-    202,
-    73,
-    73
-  ],
-  "Mongolia": [
-    118,
-    109,
-    98
-  ],
   "Russian Federation": [
-    43,
-    80,
-    47
-  ],
-  "Republic of Kazakhstan": [
-    132,
-    186,
-    210
-  ],
-  "Republic of Korea": [
-    229,
-    226,
-    214
-  ],
-  "Kyrgyz Republic": [
-    169,
-    99,
-    76
-  ],
-  "Republic of Tajikistan": [
-    169,
-    147,
+    59,
+    161,
     117
   ],
-  "Republic of Uzbekistan": [
-    118,
-    188,
-    158
-  ],
-  "Turkmenistan": [
-    122,
-    141,
-    111
-  ],
-  "Islamic Emirate of Afghanistan": [
-    203,
-    195,
-    195
-  ],
-  "Islamic Republic of Iran": [
-    112,
-    178,
-    121
-  ],
-  "Islamic Republic of Pakistan": [
-    78,
-    95,
-    79
-  ],
-  "Republic of Azerbaijan": [
-    47,
-    152,
-    131
-  ],
-  "Republic of Armenia": [
-    98,
-    70,
-    109
-  ],
-  "Republic of Türkiye": [
-    184,
-    81,
-    81
-  ],
-  "Republic of Iraq": [
-    133,
-    120,
-    96
-  ],
-  "Democratic Autonomous Administration of North and East Syria": [
-    192,
-    203,
-    42
-  ],
-  "Syrian Arab Republic": [
-    72,
-    112,
-    78
-  ],
-  "Turkish Republic of Northern Cyprus": [
-    192,
-    145,
-    145
-  ],
-  "Republic of Cyprus": [
-    215,
-    186,
-    137
-  ],
-  "United Kingdom of Great Britain and Northern Ireland": [
-    164,
-    65,
-    65
-  ],
-  "Republic of South Ossetia": [
-    77,
-    143,
-    83
-  ],
-  "Republic of Georgia": [
-    215,
-    178,
-    178
-  ],
-  "Ukraine": [
-    113,
-    143,
-    174
-  ],
-  "Republic of Abkhazia": [
-    77,
-    143,
-    83
-  ],
-  "United States of America": [
-    78,
-    134,
-    162
-  ],
-  "Republic of Belarus": [
-    189,
-    117,
-    112
-  ],
-  "Republic of Poland": [
-    187,
-    124,
-    142
-  ],
-  "Pridnestrovian Moldavian Republic": [
-    129,
-    44,
-    61
-  ],
-  "Republic of Moldova": [
-    131,
-    121,
-    154
-  ],
-  "Romania": [
-    156,
-    139,
-    95
-  ],
-  "Czech Republic": [
-    141,
-    126,
-    155
-  ],
-  "Slovak Republic": [
-    77,
-    92,
-    111
-  ],
-  "Republic of Austria": [
-    194,
-    194,
-    194
-  ],
-  "Hungary": [
-    155,
-    118,
-    93
-  ],
-  "Republic of Serbia": [
-    151,
-    155,
-    180
-  ],
-  "Republic of Croatia": [
-    136,
-    139,
-    205
-  ],
-  "Republic of Slovenia": [
-    152,
-    180,
-    151
-  ],
-  "Federal Republic of Germany": [
-    107,
-    107,
-    107
-  ],
-  "Italian Republic": [
-    98,
-    145,
-    89
-  ],
-  "Republic of Bulgaria": [
-    47,
-    127,
-    60
-  ],
-  "Hellenic Republic": [
-    110,
-    156,
-    191
-  ],
-  "Republic of North Macedonia": [
-    164,
-    113,
-    70
-  ],
-  "Bosnia and Herzegovina": [
-    142,
-    128,
-    107
-  ],
-  "Republic of Kosovo": [
-    61,
-    69,
-    118
-  ],
-  "Montenegro": [
-    142,
-    104,
-    96
-  ],
-  "Republic of Albania": [
-    97,
-    72,
-    72
-  ],
-  "Republic of San Marino": [
-    96,
-    190,
-    188
-  ],
-  "Vatican City State": [
-    205,
-    191,
-    29
-  ],
-  "Republic of Malta": [
-    185,
-    65,
-    65
-  ],
-  "Republic of Finland": [
-    207,
-    207,
-    207
-  ],
-  "Republic of Estonia": [
-    75,
-    102,
-    114
-  ],
-  "Republic of Latvia": [
-    108,
-    20,
-    39
-  ],
-  "Kingdom of Norway": [
-    97,
-    117,
-    143
-  ],
-  "Republic of Lithuania": [
-    206,
-    183,
-    105
-  ],
-  "Kingdom of Sweden": [
-    86,
-    125,
-    159
-  ],
-  "Kingdom of Denmark": [
-    214,
-    154,
-    154
-  ],
-  "French Republic": [
-    67,
-    91,
-    122
-  ],
-  "Principality of Andorra": [
-    215,
-    166,
-    29
-  ],
-  "Kingdom of Spain": [
-    192,
-    185,
-    109
-  ],
-  "Republic of Tunisia": [
-    221,
-    152,
-    152
-  ],
-  "People's Democratic Republic of Algeria": [
-    118,
-    162,
-    124
-  ],
-  "Portuguese Republic": [
-    117,
-    142,
-    107
-  ],
-  "Canada": [
-    162,
-    109,
-    123
-  ],
-  "Principality of Liechtenstein": [
-    114,
-    135,
-    172
-  ],
-  "Swiss Confederation": [
-    191,
-    115,
-    105
-  ],
-  "Principality of Monaco": [
-    242,
-    242,
-    242
-  ],
-  "Kingdom of the Netherlands": [
-    202,
-    140,
-    63
-  ],
-  "Kingdom of Belgium": [
+  "Democratic People's Republic of Korea": [
     181,
-    194,
-    81
-  ],
-  "Grand Duchy of Luxembourg": [
-    76,
-    141,
-    174
-  ],
-  "Ireland": [
-    91,
-    133,
-    98
-  ],
-  "Republic of Iceland": [
-    81,
-    126,
-    169
-  ],
-  "Republic of China (Taiwan)": [
-    77,
-    86,
-    122
-  ],
-  "Kingdom of Bhutan": [
-    201,
-    104,
-    13
-  ],
-  "Republic of India": [
-    176,
-    138,
-    84
-  ],
-  "Federal Democratic Republic of Nepal": [
-    123,
-    101,
-    122
-  ],
-  "Republic of the Union of Myanmar": [
-    54,
-    166,
-    72
-  ],
-  "Kachin Independence Army": [
-    141,
-    139,
-    139
-  ],
-  "People's Republic of Bangladesh": [
-    59,
-    104,
-    74
-  ],
-  "Hong Kong Special Administrative Region": [
-    138,
-    0,
-    0
-  ],
-  "Macao Special Administrative Region": [
-    26,
-    91,
-    66
-  ],
-  "Socialist Republic of Viet Nam": [
-    184,
-    101,
-    101
-  ],
-  "Republic of the Philippines": [
-    67,
-    82,
-    107
-  ],
-  "Lao People's Democratic Republic": [
-    118,
-    77,
-    168
-  ],
-  "Kingdom of Cambodia": [
-    58,
-    58,
-    90
-  ],
-  "United Wa State Army": [
-    32,
-    204,
-    207
-  ],
-  "Restoration Council of Shan State": [
-    163,
-    185,
-    55
-  ],
-  "Kingdom of Thailand": [
-    128,
-    115,
-    160
-  ],
-  "Karen National Liberation Army": [
-    97,
-    162,
-    184
-  ],
-  "Ta'ang National Liberation Army": [
-    69,
-    115,
-    70
-  ],
-  "People's Defence Force": [
-    177,
-    43,
-    43
-  ],
-  "Shan State Progress Party": [
-    92,
-    66,
-    66
-  ],
-  "Chinland Council and Brotherhood Forces": [
-    125,
-    54,
-    106
-  ],
-  "Arakan Army": [
-    56,
-    54,
-    186
-  ],
-  "Karenni Nationalities Defence Force": [
-    109,
-    125,
-    171
-  ],
-  "Republic of Kiribati": [
-    201,
-    151,
-    151
-  ],
-  "Republic of Naoero": [
-    15,
-    10,
-    41
-  ],
-  "Federated States of Micronesia": [
-    119,
-    172,
-    168
-  ],
-  "Republic of the Marshall Islands": [
-    47,
-    68,
-    131
-  ],
-  "Tuvalu": [
-    89,
-    98,
-    105
-  ],
-  "Independent State of Papua New Guinea": [
-    131,
-    112,
-    99
-  ],
-  "Republic of Indonesia": [
-    168,
-    97,
+    79,
     97
   ],
-  "Republic of Palau": [
-    117,
-    163,
-    160
+  "People's Republic of China": [
+    204,
+    76,
+    105
   ],
-  "Republic of Fiji": [
-    80,
-    151,
-    165
+  "Japan": [
+    202,
+    180,
+    132
   ],
-  "Republic of Vanuatu": [
-    161,
-    141,
-    112
+  "Republic of Korea": [
+    209,
+    192,
+    138
   ],
-  "New Zealand": [
-    120,
-    106,
-    131
+  "Kingdom of Norway": [
+    112,
+    56,
+    56
   ],
-  "Solomon Islands": [
-    150,
+  "Kingdom of Sweden": [
+    73,
+    137,
+    193
+  ],
+  "Federal Republic of Germany": [
+    70,
+    70,
+    70
+  ],
+  "Kingdom of Denmark": [
+    185,
+    86,
+    100
+  ],
+  "Czech Republic": [
+    142,
+    97,
+    184
+  ],
+  "Republic of Austria": [
+    178,
+    202,
+    77
+  ],
+  "Swiss Confederation": [
+    202,
+    97,
+    83
+  ],
+  "Republic of Poland": [
+    201,
+    92,
+    124
+  ],
+  "Kingdom of the Netherlands": [
+    199,
+    134,
+    53
+  ],
+  "United Kingdom": [
+    255,
+    62,
+    62
+  ],
+  "Republic of the Philippines": [
+    91,
+    142,
+    190
+  ],
+  "Republic of China": [
+    194,
+    73,
+    102
+  ],
+  "Republic of the Marshall Islands": [
+    186,
+    86,
+    86
+  ],
+  "Papua New Guinea": [
+    175,
     116,
-    95
+    77
   ],
-  "Commonwealth of Australia": [
+  "United States of America": [
+    26,
+    40,
+    172
+  ],
+  "Republic of Nauru": [
+    181,
+    175,
+    83
+  ],
+  "Republic of Indonesia": [
+    174,
+    84,
+    151
+  ],
+  "Federated States of Micronesia": [
+    85,
+    180,
+    174
+  ],
+  "Republic of Palau": [
+    85,
+    180,
+    174
+  ],
+  "Australia": [
     112,
     164,
     127
   ],
-  "Malaysia": [
-    108,
-    135,
-    138
+  "Timor-Leste": [
+    186,
+    146,
+    85
   ],
   "Brunei Darussalam": [
-    195,
-    205,
-    50
-  ],
-  "Democratic Republic of Timor-Leste": [
-    200,
-    91,
-    91
-  ],
-  "Democratic Socialist Republic of Sri Lanka": [
-    173,
-    162,
-    138
-  ],
-  "Republic of Singapore": [
-    242,
-    176,
-    176
-  ],
-  "Lebanese Republic": [
-    172,
-    172,
-    128
-  ],
-  "State of Israel": [
-    133,
-    166,
-    193
-  ],
-  "Hashemite Kingdom of Jordan": [
-    84,
-    53,
-    115
-  ],
-  "Supreme Legal Committee in Suwayda": [
-    185,
-    65,
-    163
-  ],
-  "State of Palestine": [
-    140,
-    133,
-    110
-  ],
-  "Kingdom of Saudi Arabia": [
-    96,
-    128,
-    100
-  ],
-  "State of Kuwait": [
-    149,
-    134,
-    106
-  ],
-  "State of Libya": [
-    188,
-    182,
-    143
-  ],
-  "Government of National Stability": [
-    139,
-    60,
-    88
-  ],
-  "Hamas government in Gaza": [
-    45,
-    77,
-    51
-  ],
-  "Arab Republic of Egypt": [
-    195,
-    200,
-    137
-  ],
-  "Sultanate of Oman": [
-    146,
-    104,
-    93
-  ],
-  "United Arab Emirates": [
-    125,
-    140,
-    112
-  ],
-  "State of Qatar": [
-    141,
-    88,
-    101
-  ],
-  "Kingdom of Bahrain": [
-    223,
-    119,
-    119
-  ],
-  "Southern Transitional Council": [
-    70,
-    203,
-    221
-  ],
-  "Federal Republic of Somalia": [
-    170,
-    243,
-    242
-  ],
-  "Supreme Political Council": [
-    102,
-    210,
+    190,
+    122,
     81
   ],
-  "Republic of Yemen": [
-    141,
-    113,
-    88
+  "Malaysia": [
+    86,
+    170,
+    179
   ],
-  "Republic of Somaliland": [
-    54,
-    72,
-    84
-  ],
-  "State of Eritrea": [
-    169,
-    142,
-    155
-  ],
-  "Federal Democratic Republic of Ethiopia": [
-    129,
-    116,
-    154
-  ],
-  "Republic of Djibouti": [
-    146,
-    138,
-    255
-  ],
-  "Republic of the Sudan": [
-    58,
-    75,
-    61
-  ],
-  "Republic of Chad": [
-    100,
-    111,
-    82
-  ],
-  "Sudan Liberation Movement/Army": [
-    61,
-    39,
-    78
-  ],
-  "Government of Peace and Unity": [
-    51,
-    91,
-    92
-  ],
-  "Tigray People's Liberation Front": [
-    155,
+  "Socialist Republic of Viet Nam": [
+    195,
     80,
     80
   ],
-  "Sudan People's Liberation Movement–North": [
-    208,
-    169,
-    62
+  "Republic of Fiji": [
+    137,
+    180,
+    82
   ],
-  "Abyei Special Administrative Area": [
-    208,
-    205,
-    205
+  "New Zealand": [
+    136,
+    85,
+    176
   ],
-  "Republic of South Sudan": [
-    103,
-    93,
-    81
+  "French Republic": [
+    34,
+    75,
+    151
   ],
-  "Islamic State – West Africa Province": [
-    45,
-    42,
-    42
+  "Solomon Islands": [
+    187,
+    119,
+    78
   ],
-  "Republic of Cameroon": [
-    104,
-    166,
-    108
-  ],
-  "Puntland": [
-    100,
-    185,
-    196
-  ],
-  "Harakat al-Shabaab al-Mujahideen": [
-    90,
-    88,
+  "Republic of Vanuatu": [
+    189,
+    148,
     88
   ],
-  "Republic of Maldives": [
-    193,
+  "Republic of Kazakhstan": [
+    120,
+    192,
+    187
+  ],
+  "Mongolia": [
+    171,
+    130,
+    80
+  ],
+  "Ukraine": [
+    88,
+    141,
+    196
+  ],
+  "Republic of Belarus": [
+    123,
+    99,
+    186
+  ],
+  "Republic of Estonia": [
+    69,
+    116,
+    192
+  ],
+  "Republic of Finland": [
+    209,
+    209,
+    209
+  ],
+  "Republic of Latvia": [
+    182,
+    48,
+    77
+  ],
+  "Republic of Lithuania": [
+    196,
+    166,
+    68
+  ],
+  "Pridnestrovian Moldavian Republic": [
     144,
-    156
+    85,
+    169
   ],
-  "Jubaland Darawiish Force": [
-    79,
-    124,
-    60
+  "Republic of Moldova": [
+    121,
+    96,
+    185
   ],
-  "Republic of Kenya": [
-    153,
-    187,
+  "Romania": [
+    189,
+    158,
+    78
+  ],
+  "Slovak Republic": [
+    145,
+    185,
+    87
+  ],
+  "Hungary": [
+    189,
+    122,
+    76
+  ],
+  "Republic of Serbia": [
+    94,
+    106,
+    183
+  ],
+  "Bosnia and Herzegovina": [
+    181,
+    143,
+    85
+  ],
+  "Republic of Croatia": [
+    191,
+    87,
+    102
+  ],
+  "Republic of Uzbekistan": [
+    94,
+    185,
+    145
+  ],
+  "Kyrgyz Republic": [
+    180,
+    135,
+    91
+  ],
+  "Republic of Azerbaijan": [
+    87,
+    178,
     134
   ],
-  "Seychelles": [
-    138,
-    118,
-    92
+  "Turkmenistan": [
+    122,
+    180,
+    88
   ],
-  "Republic of Madagascar": [
-    204,
-    196,
-    147
-  ],
-  "Republic of Mauritius": [
-    185,
-    117,
-    75
-  ],
-  "Union of the Comoros": [
-    148,
-    230,
-    216
-  ],
-  "United Republic of Tanzania": [
-    135,
-    192,
-    165
-  ],
-  "Republic of Mozambique": [
-    37,
-    91,
-    90
-  ],
-  "Sudan People's Liberation Movement-in-Opposition": [
-    114,
-    186,
+  "Georgia": [
+    184,
+    124,
     94
   ],
-  "Republic of Rwanda": [
-    69,
-    91,
-    120
+  "Nagorno-Karabakh Republic": [
+    171,
+    79,
+    158
   ],
-  "Republic of Burundi": [
-    57,
+  "Republic of Tajikistan": [
     177,
+    91,
+    162
+  ],
+  "Islamic Republic of Pakistan": [
+    75,
+    162,
+    79
+  ],
+  "Islamic Republic of Afghanistan": [
+    182,
+    124,
+    75
+  ],
+  "Republic of Armenia": [
+    188,
+    98,
+    83
+  ],
+  "Islamic Republic of Iran": [
+    174,
+    134,
+    74
+  ],
+  "Nepal": [
+    175,
+    85,
+    167
+  ],
+  "Republic of India": [
+    189,
+    125,
+    77
+  ],
+  "Kingdom of Bhutan": [
+    92,
+    116,
+    185
+  ],
+  "Republic of Iraq": [
+    119,
+    85,
+    47
+  ],
+  "State of Kuwait": [
+    185,
+    150,
+    84
+  ],
+  "Republic of South Ossetia": [
+    181,
+    139,
     81
   ],
-  "Republic of Uganda": [
-    136,
-    103,
-    53
-  ],
-  "Democratic Republic of the Congo": [
-    95,
-    126,
-    155
-  ],
-  "March 23 Movement": [
-    97,
-    187,
-    189
-  ],
-  "Republic of Malawi": [
-    57,
-    71,
-    70
-  ],
-  "Republic of Zimbabwe": [
-    108,
-    157,
-    114
-  ],
-  "Republic of Zambia": [
-    105,
-    93,
-    126
-  ],
-  "Republic of South Africa": [
+  "Republic of Abkhazia": [
     122,
-    95,
-    149
+    168,
+    83
   ],
-  "Kingdom of Eswatini": [
-    97,
-    73,
-    110
+  "Republic of Turkey": [
+    104,
+    48,
+    34
   ],
-  "Republic of Botswana": [
-    84,
-    150,
-    166
+  "Syrian Arab Republic": [
+    185,
+    107,
+    69
   ],
-  "Kingdom of Lesotho": [
-    101,
+  "Lebanese Republic": [
+    190,
+    126,
+    80
+  ],
+  "Republic of Cyprus": [
+    92,
+    116,
+    185
+  ],
+  "Turkish Republic of Northern Cyprus": [
+    183,
+    132,
+    77
+  ],
+  "State of Israel": [
+    89,
+    147,
+    193
+  ],
+  "Hashemite Kingdom of Jordan": [
+    190,
     134,
-    114
+    85
   ],
-  "Central African Republic": [
-    153,
-    160,
-    121
+  "Kingdom of Saudi Arabia": [
+    201,
+    158,
+    92
   ],
-  "Republic of the Congo": [
-    177,
-    129,
-    115
+  "State of Palestine": [
+    175,
+    154,
+    82
   ],
-  "Republic of Angola": [
-    127,
+  "Republic of Bulgaria": [
+    118,
+    181,
+    83
+  ],
+  "Republic of Kosovo": [
+    157,
+    185,
+    91
+  ],
+  "Republic of Macedonia": [
+    191,
+    134,
+    83
+  ],
+  "Montenegro": [
+    184,
+    96,
+    78
+  ],
+  "Republic of Albania": [
+    179,
+    80,
+    118
+  ],
+  "Hellenic Republic": [
+    83,
+    140,
+    191
+  ],
+  "Italian Republic": [
+    96,
+    185,
+    81
+  ],
+  "Arab Republic of Egypt": [
+    194,
+    138,
+    82
+  ],
+  "Libya": [
+    195,
+    163,
+    87
+  ],
+  "Lao People's Democratic Republic": [
+    175,
+    136,
+    77
+  ],
+  "Kingdom of Thailand": [
+    119,
+    92,
+    186
+  ],
+  "Kingdom of Cambodia": [
+    180,
+    85,
+    164
+  ],
+  "Republic of Singapore": [
+    192,
     87,
     87
   ],
-  "Republic of Namibia": [
-    151,
-    130,
-    137
+  "Republic of the Union of Myanmar": [
+    82,
+    174,
+    111
   ],
-  "Kingdom of Morocco": [
-    145,
-    106,
-    95
+  "People's Republic of Bangladesh": [
+    80,
+    179,
+    86
   ],
-  "Sahrawi Arab Democratic Republic": [
-    150,
+  "United Arab Emirates": [
     131,
-    100
-  ],
-  "Jama'at Nusrat al-Islam wal-Muslimin": [
-    222,
-    211,
-    211
-  ],
-  "Republic of the Niger": [
-    137,
-    111,
-    149
-  ],
-  "Islamic State - Sahel Province": [
-    36,
-    36,
-    36
-  ],
-  "Azawad Liberation Front": [
-    166,
-    207,
+    179,
     89
   ],
-  "Republic of Mali": [
-    145,
-    143,
-    64
+  "State of Qatar": [
+    184,
+    75,
+    101
   ],
-  "Islamic Republic of Mauritania": [
-    48,
-    65,
-    53
-  ],
-  "Republic of Senegal": [
-    145,
+  "Kingdom of Bahrain": [
     187,
-    93
+    91,
+    91
   ],
-  "Commonwealth of the Bahamas": [
+  "Sultanate of Oman": [
+    190,
     104,
-    172,
-    171
+    82
   ],
-  "Republic of Cuba": [
-    52,
-    90,
-    168
+  "Republic of Yemen": [
+    185,
+    125,
+    75
   ],
-  "Dominican Republic": [
-    140,
-    138,
-    104
+  "Sri Lanka": [
+    190,
+    112,
+    78
   ],
-  "Republic of Haiti": [
-    53,
+  "Republic of Seychelles": [
+    183,
+    136,
+    75
+  ],
+  "Republic of Mauritius": [
+    190,
+    122,
+    81
+  ],
+  "Republic of Madagascar": [
+    204,
+    189,
+    101
+  ],
+  "Republic of Maldives": [
+    180,
+    87,
+    132
+  ],
+  "Union of the Comoros": [
+    85,
+    180,
+    123
+  ],
+  "Republic of Somaliland": [
     79,
+    174,
+    148
+  ],
+  "Federal Republic of Somalia": [
+    195,
+    133,
+    83
+  ],
+  "State of Eritrea": [
+    98,
+    180,
     95
   ],
-  "United Mexican States": [
-    112,
-    135,
-    104
+  "Ethiopia": [
+    118,
+    86,
+    177
   ],
-  "Federation of Saint Kitts and Nevis": [
-    120,
-    114,
-    151
+  "Republic of Djibouti": [
+    195,
+    133,
+    83
   ],
-  "Commonwealth of Dominica": [
-    49,
-    99,
-    52
+  "Republic of the Sudan": [
+    191,
+    121,
+    74
   ],
-  "Antigua and Barbuda": [
-    141,
-    132,
-    104
+  "Republic of South Sudan": [
+    172,
+    128,
+    75
   ],
-  "Saint Lucia": [
-    141,
-    132,
-    104
-  ],
-  "Republic of Cabo Verde": [
-    42,
-    47,
-    76
-  ],
-  "Jamaica": [
-    130,
-    144,
-    105
-  ],
-  "Republic of Honduras": [
-    59,
-    181,
-    128
-  ],
-  "Belize": [
-    108,
-    129,
-    151
-  ],
-  "Republic of El Salvador": [
-    47,
-    66,
+  "Republic of Chad": [
+    82,
+    173,
     96
   ],
-  "Republic of Guatemala": [
-    125,
-    183,
-    191
+  "Central African Republic": [
+    98,
+    180,
+    95
   ],
-  "Zapatista Army of National Liberation": [
-    54,
-    43,
-    43
+  "Republic of Kenya": [
+    179,
+    138,
+    77
   ],
-  "Federal Republic of Nigeria": [
-    48,
+  "United Republic of Tanzania": [
+    81,
+    175,
+    108
+  ],
+  "Republic of Uganda": [
+    189,
+    148,
+    88
+  ],
+  "Democratic Republic of the Congo": [
+    114,
+    87,
+    178
+  ],
+  "Republic of Burundi": [
+    189,
+    148,
+    88
+  ],
+  "Republic of Rwanda": [
+    186,
+    86,
+    86
+  ],
+  "Republic of the Congo": [
+    197,
+    113,
+    88
+  ],
+  "Republic of Mozambique": [
+    187,
+    119,
+    78
+  ],
+  "Republic of Malawi": [
     85,
-    55
+    180,
+    174
+  ],
+  "Republic of Zambia": [
+    122,
+    88,
+    180
+  ],
+  "Republic of Zimbabwe": [
+    169,
+    83,
+    140
+  ],
+  "Republic of South Africa": [
+    189,
+    94,
+    120
+  ],
+  "Kingdom of Swaziland": [
+    76,
+    157,
+    185
+  ],
+  "Republic of Botswana": [
+    76,
+    157,
+    185
+  ],
+  "Kingdom of Lesotho": [
+    85,
+    180,
+    123
+  ],
+  "Republic of Angola": [
+    102,
+    172,
+    82
+  ],
+  "Republic of Namibia": [
+    182,
+    104,
+    132
+  ],
+  "Republic of Iceland": [
+    101,
+    156,
+    188
+  ],
+  "Kingdom of Belgium": [
+    205,
+    167,
+    65
+  ],
+  "Grand Duchy of Luxembourg": [
+    189,
+    90,
+    133
+  ],
+  "Ireland": [
+    74,
+    181,
+    92
+  ],
+  "Canada": [
+    193,
+    86,
+    114
+  ],
+  "Republic of Slovenia": [
+    190,
+    191,
+    231
+  ],
+  "Principality of Liechtenstein": [
+    88,
+    122,
+    184
+  ],
+  "Republic of San Marino": [
+    189,
+    90,
+    133
+  ],
+  "Republic of Malta": [
+    99,
+    179,
+    87
+  ],
+  "Republic of Tunisia": [
+    190,
+    118,
+    77
+  ],
+  "Algeria": [
+    200,
+    151,
+    89
+  ],
+  "Principality of Andorra": [
+    183,
+    136,
+    75
+  ],
+  "Kingdom of Spain": [
+    207,
+    167,
+    84
+  ],
+  "Portuguese Republic": [
+    112,
+    181,
+    88
+  ],
+  "Kingdom of Morocco": [
+    186,
+    103,
+    80
+  ],
+  "Republic of Niger": [
+    157,
+    97,
+    184
+  ],
+  "Republic of Mali": [
+    76,
+    157,
+    185
+  ],
+  "Islamic Republic of Mauritania": [
+    179,
+    85,
+    162
   ],
   "Burkina Faso": [
-    154,
-    107,
-    107
+    186,
+    86,
+    86
+  ],
+  "Sahrawi Arab Democratic Republic": [
+    188,
+    149,
+    86
+  ],
+  "Republic of Senegal": [
+    137,
+    180,
+    82
+  ],
+  "Republic of Guinea-Bissau": [
+    116,
+    92,
+    181
+  ],
+  "Republic of The Gambia": [
+    116,
+    92,
+    181
+  ],
+  "Federal Republic of Nigeria": [
+    181,
+    108,
+    80
+  ],
+  "Republic of Cameroon": [
+    101,
+    85,
+    178
+  ],
+  "Republic of Benin": [
+    85,
+    180,
+    123
   ],
   "Republic of Ghana": [
-    157,
-    169,
-    96
+    179,
+    184,
+    78
   ],
   "Togolese Republic": [
     157,
-    133,
-    168
-  ],
-  "Republic of Benin": [
     97,
-    152,
-    98
+    184
   ],
   "Republic of Côte d'Ivoire": [
-    205,
-    174,
-    91
-  ],
-  "Gabonese Republic": [
-    78,
-    96,
-    126
-  ],
-  "Ambazonia": [
-    71,
     157,
-    194
-  ],
-  "Democratic Republic of São Tomé and Príncipe": [
-    63,
-    196,
-    54
-  ],
-  "Republic of Equatorial Guinea": [
-    171,
-    171,
-    171
-  ],
-  "Republic of Liberia": [
-    125,
-    103,
-    131
+    97,
+    184
   ],
   "Republic of Guinea": [
-    211,
-    161,
-    146
+    197,
+    113,
+    88
   ],
   "Republic of Sierra Leone": [
-    99,
-    107,
-    131
-  ],
-  "Saint Vincent and the Grenadines": [
-    130,
-    144,
-    105
-  ],
-  "Republic of The Gambia": [
-    81,
-    97,
-    164
-  ],
-  "Barbados": [
-    155,
-    115,
-    120
-  ],
-  "Republic of Guinea-Bissau": [
-    46,
     92,
-    61
+    116,
+    185
   ],
-  "Republic of Trinidad and Tobago": [
-    184,
-    132,
-    148
+  "Republic of Liberia": [
+    82,
+    173,
+    96
   ],
-  "Bolivarian Republic of Venezuela": [
-    162,
-    118,
-    109
+  "Gabonese Republic": [
+    99,
+    179,
+    87
   ],
-  "Grenada": [
-    138,
-    118,
-    92
+  "Republic of Equatorial Guinea": [
+    197,
+    113,
+    88
+  ],
+  "São Tomé and Príncipe": [
+    88,
+    122,
+    184
   ],
   "Co-operative Republic of Guyana": [
-    88,
-    126,
-    78
+    86,
+    154,
+    183
   ],
-  "Republic of Suriname": [
-    164,
-    128,
-    106
-  ],
-  "Republic of Colombia": [
-    213,
-    215,
-    101
-  ],
-  "Federative Republic of Brazil": [
-    38,
-    151,
-    72
-  ],
-  "Republic of Peru": [
-    210,
-    184,
-    167
-  ],
-  "Republic of Panama": [
-    117,
-    136,
+  "Saint Lucia": [
+    181,
+    157,
     83
   ],
-  "Republic of Costa Rica": [
-    150,
-    105,
+  "Barbados": [
+    186,
+    90,
+    102
+  ],
+  "Bolivarian Republic of Venezuela": [
+    181,
+    99,
+    83
+  ],
+  "Republic of Cabo Verde": [
+    186,
+    90,
+    102
+  ],
+  "Republic of Suriname": [
+    190,
+    122,
+    81
+  ],
+  "Commonwealth of Dominica": [
+    180,
+    87,
+    132
+  ],
+  "Saint Kitts and Nevis": [
+    101,
+    85,
+    178
+  ],
+  "Antigua and Barbuda": [
+    181,
+    157,
+    83
+  ],
+  "Republic of Trinidad and Tobago": [
+    98,
+    180,
+    95
+  ],
+  "Grenada": [
+    183,
+    136,
+    75
+  ],
+  "Saint Vincent and the Grenadines": [
+    147,
+    182,
+    84
+  ],
+  "Commonwealth of the Bahamas": [
+    99,
+    179,
+    87
+  ],
+  "Republic of Haiti": [
+    86,
+    134,
+    185
+  ],
+  "Republic of Colombia": [
+    200,
+    111,
+    90
+  ],
+  "Dominican Republic": [
+    181,
+    175,
+    83
+  ],
+  "Federative Republic of Brazil": [
+    55,
+    165,
     105
   ],
-  "Republic of Nicaragua": [
-    112,
-    141,
-    153
-  ],
-  "Republic of Ecuador": [
-    105,
-    99,
-    84
-  ],
   "Republic of Paraguay": [
-    99,
-    93,
-    126
-  ],
-  "Argentine Republic": [
-    126,
-    176,
-    201
-  ],
-  "Oriental Republic of Uruguay": [
-    31,
-    42,
-    193
+    101,
+    85,
+    178
   ],
   "Plurinational State of Bolivia": [
-    190,
-    165,
-    111
-  ],
-  "Republic of Chile": [
-    135,
-    116,
+    181,
+    150,
     84
   ],
-  "Independent State of Samoa": [
-    163,
-    120,
-    92
+  "Argentine Republic": [
+    127,
+    102,
+    188
   ],
-  "Kingdom of Tonga": [
+  "Republic of Chile": [
+    194,
+    102,
+    78
+  ],
+  "Republic of Peru": [
+    200,
+    133,
+    90
+  ],
+  "Oriental Republic of Uruguay": [
+    182,
+    121,
+    76
+  ],
+  "Republic of Cuba": [
+    198,
+    83,
+    136
+  ],
+  "Mexico": [
+    101,
+    173,
+    77
+  ],
+  "Republic of Costa Rica": [
+    180,
+    87,
+    132
+  ],
+  "Jamaica": [
     147,
-    113,
-    92
+    182,
+    84
+  ],
+  "Republic of Panama": [
+    147,
+    182,
+    84
+  ],
+  "Republic of Honduras": [
+    82,
+    173,
+    96
+  ],
+  "Belize": [
+    86,
+    134,
+    185
+  ],
+  "Republic of Nicaragua": [
+    86,
+    154,
+    183
+  ],
+  "Republic of El Salvador": [
+    88,
+    122,
+    184
+  ],
+  "Republic of Guatemala": [
+    189,
+    90,
+    133
+  ],
+  "Republic of Ecuador": [
+    86,
+    134,
+    185
+  ],
+  "Republic of Kiribati": [
+    182,
+    121,
+    76
+  ],
+  "Independent State of Samoa": [
+    181,
+    157,
+    83
   ],
   "Cook Islands": [
-    140,
-    138,
-    104
+    181,
+    175,
+    83
+  ],
+  "Kingdom of Tonga": [
+    187,
+    119,
+    78
   ]
 }

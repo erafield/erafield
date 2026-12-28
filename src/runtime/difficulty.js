@@ -370,7 +370,6 @@ export const TASKS_WITHOUT_DIFFICULTY = Object.freeze(new Set([
   "scenarioTranslation",
   "scenarioPromptWriting",
   "campaignChronicle",
-  "projectFinanceReview",
 ]));
 
 // A call that does not say which task it is (a connection test) gets nothing.

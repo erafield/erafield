@@ -11,7 +11,7 @@ import { COMMUNITY_ROOT, closedCommunityReply } from "../erafieldCommunityContra
 import { handleMapEditor } from "./editorStore.js";
 import { handleBasemaps } from "./basemapStore.js";
 import { handleFlags } from "./flagStore.js";
-import { handleLibrary, handleScenarios, handleGames, handleTrash, handleRuntimeJson, handleRuntimeSnapshot, handleRuntimeTurnCommit, handleScenarioInstitutionLogo, handleRuntimeInstitutionLogo, getScenarioPmtilesOverride, earlierBuiltInMapUrl } from "./libraryStore.js";
+import { handleLibrary, handleScenarios, handleGames, handleTrash, handleRuntimeJson, handleRuntimeSnapshot, handleRuntimeTurnCommit, handleScenarioInstitutionLogo, handleRuntimeInstitutionLogo, getScenarioPmtilesOverride, earlierBuiltInMapUrl, fetchBuiltInRegionsBytes } from "./libraryStore.js";
 import { handleLang, handleUiSettings } from "./settingsStore.js";
 import { mapArchiveUrl } from "../worldFiles.js";
 import { isHandoverBuild } from "../native/appMove.js";
@@ -107,7 +107,9 @@ const route = async (request, url) => {
   if (domain === "runtime" && segments[0] === "earlier-maps") {
     const mapUrl = earlierBuiltInMapUrl(segments[1]);
     if (!mapUrl) return errorResponse("There is no such map.", 404);
-    return fetch(mapUrl, { cache: "force-cache" });
+    const bytes = await fetchBuiltInRegionsBytes(mapUrl);
+    return bytes ? new Response(bytes, { headers: { "Content-Type": "application/geo+json" } })
+      : errorResponse("The earlier map could not be loaded.", 503);
   }
 
   const ctx = { method, url, segments, query: url.searchParams, rangeHeader, prefer: request.headers.get("Prefer"), ...(await readBody(request, isAssetUpload(domain, segments, method))) };

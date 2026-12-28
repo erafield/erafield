@@ -80,3 +80,48 @@ test("a flag named in another script has an id of its own, the same on both buil
     assert.notEqual(one, "flag", first);
   }
 });
+
+test("Flag Studio keeps a name-only copy and renames a saved flag in place on both platforms", async () => {
+  fake.clear();
+  const { templates } = await import("../../Game/GameUI/flagArt.js");
+  const original = {
+    name: "Latvia", dataUrl: "data:image/png;base64,iVBORw0KGgoBAgM=",
+    design: templates.find(t => t.name === "Latvia").design, saveAsCopy: true,
+  };
+  const create = async body => {
+    const row = desktop.createFlag(body);
+    const response = await handleFlags({method:"POST", segments:[], body});
+    assert.equal(response.status, 201);
+    const web = await response.json();
+    assert.equal(web.id, row.id);
+    assert.equal(web.name, row.name);
+    return [row, web];
+  };
+  const [first, firstWeb] = await create(original);
+  const copy = {...original, name:"Evil Latvia"};
+  const [second] = await create(copy);
+  assert.notEqual(first.id, second.id);
+  assert.equal(second.name, copy.name);
+  assert.equal((await create(copy))[0].id, second.id);
+  const rename = (id, name) => handleFlags({
+    method:"PUT", segments:[encodeURIComponent(id),"name"], body:{name},
+  });
+  const name = "Ļaunā Latvija";
+  const updated = desktop.renameFlag(first.id, "  "+name+"  ");
+  assert.deepEqual(updated, {...first, name});
+  const response = await rename(first.id, "  "+name+"  ");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {...firstWeb, name});
+  for (const bad of ["  ", "x".repeat(81), "bad\nname", null, 27]) {
+    assert.throws(() => desktop.renameFlag(first.id, bad));
+    assert.equal((await rename(first.id, bad)).status, 400);
+  }
+  assert.equal(desktop.renameFlag("unknown", name), null);
+  assert.equal((await rename("unknown", name)).status, 404);
+  const webRows = await (await handleFlags({method:"GET",segments:[]})).json();
+  assert.equal(webRows.length, 2);
+  for (const rows of [desktop.listFlags(), webRows]) {
+    assert.equal(rows.find(f => f.id === first.id).name, name);
+    assert.equal(rows.find(f => f.id === second.id).name, copy.name);
+  }
+});

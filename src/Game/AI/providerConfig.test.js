@@ -810,7 +810,10 @@ test("Workbench batch writes canonical task picks once, preserves unrelated pick
   const first=config.getFallbackList()[0],second=config.addEntry({connectionId:first.connectionId,model:"qa-model"});
   store.set("ai_task_picks",JSON.stringify({catalystSummary:first.id,advisor:first.id,unknownLegacy:"keep"}));
   const snapshot=config.getTaskRoutingSnapshot();
-  assert.equal(snapshot.tasks.length,40);
+  const keys = snapshot.tasks.map(task => task.key);
+  assert.deepEqual(keys, config.AI_TASK_ROUTING.map(task => task.key));
+  assert.equal(new Set(keys).size, keys.length);
+  assert.ok(!keys.includes("projectFinanceReview"));
   const oldSet=localStorage.setItem;let writes=0;localStorage.setItem=(k,v)=>{if(k==="ai_task_picks")writes++;oldSet(k,v);};
   try{
     config.applyTaskRoutingBatch([{key:"diplomacy",entryId:second},{key:"interactiveSummary",entryId:""}],{expectedVersion:snapshot.version});

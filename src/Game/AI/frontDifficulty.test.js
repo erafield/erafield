@@ -120,6 +120,7 @@ test("the player is told too: in the war room, and where the level is chosen", (
   assert.match(panel, /active=normalizeDifficulty\(game\?\.difficulty\)/);
   assert.match(panel, /const edge=edgeOfDifficulty\(active\)/);
   assert.match(panel, /aria-expanded=\{stats\} onClick=\{\(\)=>toggle\(!stats\)\}/);
+  assert.match(panel, /aria-expanded=\{stats\}[\s\S]*?"Show numbers"/);
   assert.match(panel, /Enemy armies compared with Medium/);
   for (const [label, key] of [["Power", "power"], ["Advance", "pace"], ["Reserves", "reserves"], ["Recovery", "mend"]]) {
     assert.ok(panel.includes(JSON.stringify([label, key])), label);

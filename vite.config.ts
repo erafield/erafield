@@ -8,6 +8,7 @@ import { privateRendererKind, stampPrivateRendererHtml } from './electron/erafie
 import { reactMapMountGuard, reactMapMountGuardOptimizer } from './scripts/react-map-mount-guard.mjs'
 import { verifyLoadingCoverageCache } from './scripts/verify-loading-coverage-cache.mjs'
 import { createGameBuildIdentity } from './scripts/erafield-version.mjs'
+import { releaseBrowserBuild } from './scripts/erafield-web-release.mjs'
 
 // The big map binaries live in public/ so the dev server and the Express server can
 // serve them off disk, but NEITHER build serves them from the bundle: the desktop
@@ -164,10 +165,13 @@ export default defineConfig(({ mode }) => {
   // An admitted desktop rebuild must reproduce its reviewed build identity.
   const buildId = kind === 'desktop' ? process.env.ERAFIELD_DESKTOP_BUILD_ID ?? WEB_BUILD_ID : WEB_BUILD_ID
   const gameBuild = kind ? createGameBuildIdentity({ platform: kind, build: buildId }) : null
+  const releaseBrowser = releaseBrowserBuild(gameBuild, mode, process.env)
   return ({
   define: {
     'import.meta.env.VITE_ERAFIELD_BUILD_IDENTITY': JSON.stringify(gameBuild),
+    'import.meta.env.VITE_ERAFIELD_CONNECTED_RELEASE': JSON.stringify(releaseBrowser),
     'import.meta.env.VITE_ERAFIELD_PRIVATE_DESKTOP': JSON.stringify(privateRendererKind(mode, process.env) === 'desktop'),
+    'import.meta.env.VITE_ERAFIELD_CONNECTED_PREVIEW': JSON.stringify(kind === 'web' && mode === 'web' && process.env.ERAFIELD_CONNECTED_PREVIEW === '1'),
     'import.meta.env.VITE_ERAFIELD_PRIVATE_WEB': JSON.stringify(privateRendererKind(mode, process.env) === 'web'),
     // Empty off the web, which is what keeps the banner inert on desktop/dev.
     'import.meta.env.VITE_WEB_BUILD': JSON.stringify(mode === 'web' ? WEB_BUILD_ID : ''),

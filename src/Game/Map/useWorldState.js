@@ -1,3 +1,4 @@
+import {borderStyle} from "../../runtime/borderStyle.js";
 import { capitalMapNames } from "../../runtime/capitalSeats.js";
 import { useEffect, useState } from "react";
 import { JSON_URLS, encodeOwnBasemaps, readJson, reportPerfOperation } from "../../runtime/assets.js";
@@ -242,6 +243,7 @@ const deriveMapState = (state) => ({
   capitalNames: capitalNamesOf(state),
   retiredCapitalNames: retiredCapitalNamesOf(state),
   labelFont: state?.labelFont ?? "",
+  countryBorders: JSON.stringify(borderStyle(state?.countryBorders)),
   labelHaloColor: state?.labelHaloColor ?? "",
   labelTextColor: state?.labelTextColor ?? "",
 });
@@ -261,6 +263,7 @@ const sameMapState = (prev, next) =>
   prev.noGlobe === next.noGlobe &&
   prev.noWrap === next.noWrap &&
   prev.labelFont === next.labelFont &&
+  prev.countryBorders === next.countryBorders &&
   prev.labelHaloColor === next.labelHaloColor &&
   prev.labelTextColor === next.labelTextColor &&
   prev.regionOwnershipOverrides === next.regionOwnershipOverrides &&
@@ -477,6 +480,7 @@ export function useWorldBackground() {
     return {
       background: current?.background ?? null,
       basemap: current?.basemap || null,
+      countryBorders: current?.countryBorders ?? null,
       allowedBasemaps: current?.allowedBasemaps ?? null,
       ownBasemaps: current?.ownBasemaps ?? null,
       pictureSheet: current?.pictureSheet ?? null,
@@ -491,6 +495,7 @@ export function useWorldBackground() {
     const handler = (data) => {
       const background = data?.background ?? null;
       const basemap = data?.basemap || null;
+      const countryBorders = data?.countryBorders ?? null;
       const allowedBasemaps = data?.allowedBasemaps ?? null;
       const ownBasemaps = data?.ownBasemaps ?? null;
       const pictureSheet = data?.pictureSheet ?? null;
@@ -502,11 +507,11 @@ export function useWorldBackground() {
           prev.background === background ||
           areEqualStructured(prev.background, background);
 
-        if (backgroundSame && prev.basemap === basemap && prev.allowedBasemaps === allowedBasemaps && prev.ownBasemaps === ownBasemaps && prev.pictureSheet === pictureSheet && prev.noGlobe === noGlobe && prev.noWrap === noWrap) {
+        if (backgroundSame && prev.countryBorders === countryBorders && prev.basemap === basemap && prev.allowedBasemaps === allowedBasemaps && prev.ownBasemaps === ownBasemaps && prev.pictureSheet === pictureSheet && prev.noGlobe === noGlobe && prev.noWrap === noWrap) {
           return prev;
         }
 
-        return { background, basemap, allowedBasemaps, ownBasemaps, pictureSheet, noGlobe, noWrap };
+        return { background, countryBorders, basemap, allowedBasemaps, ownBasemaps, pictureSheet, noGlobe, noWrap };
       });
     };
 

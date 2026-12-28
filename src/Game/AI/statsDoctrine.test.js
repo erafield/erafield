@@ -10,12 +10,11 @@ test("missing refresh readings stay absent rather than becoming a fabricated zer
  const result=compactStatSheet({stability:null,indices:{missing:null,known:0,empty:""},population:{total:null},economy:{gdp:null,budgetBalance:0,publicDebt:"",inflation:false},gdpBreakdown:{agriculture:null,industry:0}},[{key:"missing"},{key:"known"},{key:"empty"}]);
  assert.deepEqual(JSON.parse(JSON.stringify(result)),{indices:{known:0},population:{},economy:{budgetBalance:0},gdpBreakdown:{industry:0}});
 });
-test("all backend estimation surfaces define fiscal flow separately from liquid cash",()=>{
+test("backend estimation surfaces share the annual fiscal definition",()=>{
  const sheet={population:{total:100},economy:{gdp:100000,budgetBalance:-2,publicDebt:40}};
  for(const prompt of [statsBackendInstruction(),statsBackendTurnRule({Test:sheet}),conflictBackendsRequest({countries:[{name:"Test"}]}).systemPrompt,statsRefreshRequest({countries:[{name:"Test"}]}).systemPrompt,statsRefreshRequest({sheet:{keys:[],description:"native"} ,countries:[{name:"Test"}]}).systemPrompt]){
   assert.match(prompt,fiscal);
-  assert.match(prompt,/not (?:a |the )?(?:Treasury |government )?cash (?:balance|stock)/i);
-  assert.doesNotMatch(prompt,/treasury's balance|treasury owes/i);
+  assert.match(prompt,/positive is a surplus/i);
  }
  assert.match(STATS_BACKEND_SCHEMA.properties.budgetBalance.description,fiscal);
  assert.match(STATS_BACKEND_SCHEMA.properties.publicDebt.description,/outstanding government debt/i);

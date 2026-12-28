@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
@@ -93,7 +94,10 @@ internal static partial class VerifyInstall {
         Chain(Path.GetDirectoryName(f));
         FileAttributes a=File.GetAttributes(f);
         Require((a&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Nonregular file");
-        using(var s=new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.Read)){
+        // Full-image checks read multi-gigabyte maps repeatedly during an upgrade.
+        // Batch sequential reads while preserving the same handle, byte count and SHA-256.
+        int buffer=e.Bytes>=65536?65536:4096;
+        using(var s=new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.Read,buffer,FileOptions.SequentialScan)){
             Require(s.Length==e.Bytes,"Size mismatch: "+e.Rel);
             using(var h=SHA256.Create())Require(BitConverter.ToString(h.ComputeHash(s)).Replace("-","").ToLowerInvariant()==e.Hash,"Digest mismatch: "+e.Rel);
         }
@@ -189,6 +193,7 @@ internal static partial class VerifyInstall {
     }
     const long PartSize=1073741824L;
     const string CacheMarker="{\"schema\":\"erafield-geography-cache/1\",\"purpose\":\"verified-geography-only\"}\n";
+    static bool AcceptsMapParts(){return InstallName=="erafield"||InstallName=="erafield-beta";}
     static void CheckCacheRoot(){
         Chain(GeoCache);
         string marker=Path.Combine(GeoCache,".erafield-geography-cache.json");
@@ -208,9 +213,84 @@ internal static partial class VerifyInstall {
             left-=size;
         }
     }
+    // A name alone is not proof of ownership. Reopen without following the
+    // leaf, compare the file identity and dispose of that same locked object.
+    static class OwnedFile {
+        [StructLayout(LayoutKind.Sequential)]
+        struct Info {
+            public uint attributes,ctLo,ctHi,atLo,atHi,wtLo,wtHi,serial,sizeHi,sizeLo,links,indexHi,indexLo;
+        }
+        [DllImport("kernel32.dll")]
+        static extern bool GetFileInformationByHandle(SafeFileHandle file,out Info info);
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr security,uint disposition,uint flags,IntPtr template);
+        [DllImport("kernel32.dll")]
+        static extern bool SetFileInformationByHandle(SafeFileHandle file,int kind,ref int value,int size);
+        public static string Identity(FileStream f){
+            Info i;
+            Require(GetFileInformationByHandle(f.SafeFileHandle,out i)&&i.links==1&&
+                (i.attributes&(uint)(FileAttributes.ReparsePoint|FileAttributes.Directory))==0,"Unsafe file");
+            return String.Format("{0:x8}{1:x8}{2:x8}{3:x8}{4:x8}",i.serial,i.indexHi,i.indexLo,i.ctHi,i.ctLo);
+        }
+        public static string Digest(FileStream f){
+            Require(f.Length>0&&f.Length<=1024*1024,"Unexpected shortcut size");
+            f.Position=0;
+            using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(f)).Replace("-","");
+        }
+        public static void Remove(string path,string expected,bool shortcut){
+            if(String.IsNullOrEmpty(expected))return;
+            Chain(Path.GetDirectoryName(path));
+            const uint readDelete=0x80010000,openExisting=3,openReparsePoint=0x00200000;
+            using(var handle=CreateFileW(path,readDelete,0,IntPtr.Zero,openExisting,openReparsePoint,IntPtr.Zero)){
+                if(handle.IsInvalid)return;
+                using(var f=new FileStream(handle,FileAccess.Read)){
+                    string identity=Identity(f);
+                    if((shortcut?identity+":"+Digest(f):identity)!=expected)return;
+                    int delete=1;
+                    Require(SetFileInformationByHandle(handle,4,ref delete,sizeof(int)),"File cleanup refused");
+                }
+            }
+        }
+    }
+    static void Shortcut(bool install){
+        Require(InstallName=="erafield","Stable shortcut only");
+        Registration(Version);
+        string menu=Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+        Require(Path.IsPathRooted(menu),"Missing Start menu");
+        Chain(menu);
+        string link=Path.Combine(menu,"erafield.lnk");
+        const string field="StartMenuReceipt";
+        using(var key=Registry.CurrentUser.OpenSubKey(RegistryKey,true)){
+            Require(key!=null,"Missing shortcut registration");
+            if(!install){
+                OwnedFile.Remove(link,key.GetValue(field,"") as string,true);
+                return;
+            }
+            if(!Absent(link))return;
+            string source=Path.Combine(Path.GetDirectoryName(typeof(VerifyInstall).Assembly.Location),"erafield.lnk");
+            string created=null;
+            try{
+                using(var input=new FileStream(source,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                    OwnedFile.Identity(input);
+                    string digest=OwnedFile.Digest(input);
+                    input.Position=0;
+                    using(var output=new FileStream(link,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
+                        created=OwnedFile.Identity(output);
+                        input.CopyTo(output);
+                        output.Flush();
+                        Require(OwnedFile.Digest(output)==digest,"Shortcut copy failed");
+                        key.SetValue(field,created+":"+digest,RegistryValueKind.String);
+                    }
+                }
+            }catch{
+                try{OwnedFile.Remove(link,created,false);}catch{/* Keep the original error. */}
+                throw;
+            }
+        }
+    }
     static void PrepareMaps(string folder,bool install){
         check=Refusal.Parts;
-        Require(InstallName=="erafield-beta"&&folder!=null&&Path.IsPathRooted(folder)&&Same(Path.GetFullPath(folder),folder),"Missing verified geography");
+        Require(AcceptsMapParts()&&folder!=null&&Path.IsPathRooted(folder)&&Same(Path.GetFullPath(folder),folder),"Missing verified geography");
         Chain(folder);
         foreach(var e in Geography){
 #if ATLAS_BOOTSTRAP
@@ -230,21 +310,51 @@ internal static partial class VerifyInstall {
         }
         CheckCacheRoot();
         string stage=Path.Combine(GeoCache,".staging-"+Guid.NewGuid().ToString("N"));
-        Require(CreateDirectoryW(stage,IntPtr.Zero),"Cache staging refused");
+        var files=new Dictionary<string,string>();
+        var dirs=new Stack<string>();
+        CreatePrivateStage(stage);
+        dirs.Push(stage);
+        try{
+            BuildMaps(folder,stage,files,dirs);
+        }catch{
+            // Never enumerate old staging trees or recursively delete a directory.
+            foreach(var pair in files){
+                try{OwnedFile.Remove(pair.Key,pair.Value,false);}catch{/* Preserve the original refusal. */}
+            }
+            foreach(string dir in dirs){
+                try{Chain(dir);Directory.Delete(dir,false);}catch{/* Preserve unknown entries. */}
+            }
+            throw;
+        }
+    }
+    static void BuildMaps(string folder,string stage,Dictionary<string,string> files,Stack<string> dirs){
         Chain(stage);
         foreach(var e in Geography){
             string file=Local(stage,e.Rel);
             string dir=Path.GetDirectoryName(file);
-            Directory.CreateDirectory(dir);Chain(dir);
-#if ATLAS_BOOTSTRAP
-            string verified;
-            if(Reusable.TryGetValue(e.Rel,out verified)){
-                CheckFile(verified,e);
-                File.Copy(Local(verified,e.Rel),file);
-                continue;
+            var missing=new Stack<string>();
+            for(string p=dir;!dirs.Contains(p);p=Path.GetDirectoryName(p)){
+                Require(p!=null&&p.StartsWith(stage+Path.DirectorySeparatorChar,StringComparison.Ordinal),"Invalid map directory");
+                missing.Push(p);
             }
+            foreach(string p in missing){
+                Chain(Path.GetDirectoryName(p));
+                Require(CreateDirectoryW(p,IntPtr.Zero),"Cache directory creation refused");
+                dirs.Push(p);
+            }
+            Chain(dir);
+            using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                files.Add(file,OwnedFile.Identity(output));
+#if ATLAS_BOOTSTRAP
+                string verified;
+                if(Reusable.TryGetValue(e.Rel,out verified)){
+                    CheckFile(verified,e);
+                    using(var input=File.OpenRead(Local(verified,e.Rel)))input.CopyTo(output,1024*1024);
+                    continue;
+                }
 #endif
-            using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))ReadParts(folder,e,output);
+                ReadParts(folder,e,output);
+            }
         }
         // Verify all compiled-in paths, sizes and full hashes before exposing a cache.
         check=Refusal.MapDigest;
@@ -413,7 +523,7 @@ internal static partial class VerifyInstall {
             if(args.Length==3&&args[0]=="rollback"&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target)){
                 RollbackRegistration(args[2]);return 0;
             }
-            bool parts=args.Length==3&&InstallName=="erafield-beta"&&(args[0]=="preflight"||args[0]=="begin");
+            bool parts=args.Length==3&&AcceptsMapParts()&&(args[0]=="preflight"||args[0]=="begin");
             string folder=parts?args[2]:null;
             Require((args.Length==2||parts)&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target),"Incorrect fixed target");
             switch(args[0]){
@@ -421,6 +531,8 @@ internal static partial class VerifyInstall {
                 case "begin": Begin(folder);return 0;
                 case "apply": Apply();return 0;
                 case "installed": Registration(Version);Check(Target,New,true);return 0;
+                case "shortcut-install": Shortcut(true);return 0;
+                case "shortcut-remove": Shortcut(false);return 0;
                 case "uninstall": Closed();Registration(Version);Check(Target,New,true);return 0;
                 default:return 3;
             }

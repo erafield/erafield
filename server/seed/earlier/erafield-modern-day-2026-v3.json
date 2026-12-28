@@ -1,0 +1,55 @@
+{
+  "sourceArchive": "modern-day-2026-2-2-scenaresio.zip",
+  "sourceArchiveSha256": "4197206c6191ef5b132da0a20369b137bac078b595ebd9c72408859f1354c7f4",
+  "sourceScenarioId": "modern-day-2026-2-2",
+  "sourceBuiltInMap": "fault-lines-2014-v1",
+  "sourceBuiltInRevision": 2,
+  "exportedAt": "2026-12-16T13:23:49.673Z",
+  "mapAuthors": [
+    "iszlev",
+    "kernel"
+  ],
+  "ownerAuthorizedPrivateAdoption": "2026-12-16",
+  "sourceFiles": [
+    {
+      "path": "assets/cover-image.bin",
+      "bytes": 1979057,
+      "sha256": "06473fd008cb9e18e52e25abba0bbcd20701207f662b87ce43c71238acf54ab6"
+    },
+    {
+      "path": "assets/flags.json",
+      "bytes": 4443539,
+      "sha256": "61fcd14fd37f94f850d1db64d047bf566da72feaf2ddb29f998e2ce007ae1098"
+    },
+    {
+      "path": "assets/regions.geojson",
+      "bytes": 70146036,
+      "sha256": "65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b"
+    },
+    {
+      "path": "assets/cities.geojson",
+      "bytes": 469041,
+      "sha256": "fd641b3c5964cc13cb5850d26223ef992cebcef11a8efce858cec0ac7dbc668b"
+    },
+    {
+      "path": "scenario.json",
+      "bytes": 4273055,
+      "sha256": "314c3925551e03ec02c03b5288e0859d392c1689e23b2728454cb2d829b27e36"
+    },
+    {
+      "path": "LICENSE.txt",
+      "bytes": 564,
+      "sha256": "e90e1e31298f622fe86dd6d83d84a69503b139dd5de8ce3058209605f638a531"
+    }
+  ],
+  "geometryUnchanged": true,
+  "seedEnvelopeChanges": [
+    "scenario.id = default",
+    "scenario createdAt and updatedAt = export timestamp",
+    "coverImageContentType from asset",
+    "world.builtInMap = erafield-modern-day-2026-v3",
+    "world.builtInRevision = 1",
+    "world.mapCredit = author credit"
+  ],
+  "rights": "Source CC BY 4.0 notice retained. Owner authorized inclusion in the private beta."
+}

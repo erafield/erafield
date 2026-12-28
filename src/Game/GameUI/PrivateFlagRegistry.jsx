@@ -1,3 +1,4 @@
+import FlagStudio from "./FlagStudio.jsx";
 import {useBackdropDismiss} from "../../runtime/useBackdropDismiss.js";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
@@ -94,7 +95,7 @@ export default function PrivateFlagRegistry({polity,world,onClose,onApplied,scal
   const backdropDismiss=useBackdropDismiss(requestClose,{nativeDialog:true});
   return createPortal(<dialog ref={dialog} {...backdropDismiss} data-ef-flag-registry="" aria-label="Flag Registry" onCancel={event=>{event.preventDefault();requestClose();}} style={{maxHeight:`calc(${APP_HEIGHT} - 2rem - ${SAFE_TOP} - ${SAFE_BOTTOM})`,maxWidth:`calc(100vw - 2rem - ${SAFE_LEFT} - ${SAFE_RIGHT})`}}>
     <header className="ef-flag-header"><div><div className="ef-inspector-kicker">National identity</div><h2>Flag Registry</h2><strong data-no-translate="">{polity?.name||targetKey}</strong></div><button type="button" className="ef-inspector-button" disabled={busy} onClick={requestClose}>Close</button></header>
-    <div className="ef-flag-tabs" aria-label="Flag sources">{[["campaign","Campaign flags"],["community","Community flags"],["packs","Scenario flag packs"]].map(([key,label])=><button type="button" className="ef-inspector-button" key={key} aria-pressed={tab===key} disabled={busy} onClick={()=>{setTab(key);setQuery("");setPage(0);}}>{label}</button>)}</div>
+    <div className="ef-flag-tabs" aria-label="Flag sources">{[["campaign","Campaign flags"],["studio","My flags & designer"]].map(([key,label])=><button type="button" className="ef-inspector-button" key={key} aria-pressed={tab===key} disabled={busy} onClick={()=>{setTab(key);setQuery("");setPage(0);}}>{label}</button>)}</div>
     <div className="ef-flag-workspace">
       <section className="ef-flag-results">
         {tab==="campaign"?<>
@@ -102,7 +103,9 @@ export default function PrivateFlagRegistry({polity,world,onClose,onApplied,scal
           <div className="ef-inspector-muted"><span data-no-translate="">{result.count} / {result.stored}</span> <span>matching campaign flags</span></div>
           {flags===null?<p>{error?"Campaign flags unavailable.":"Loading..."}</p>:!result.count?<p>No matching flags.</p>:<div className="ef-flag-grid">{result.choices.map(choice=><button type="button" key={choice.imageUrl} className="ef-flag-choice" disabled={busy} aria-pressed={stage?.kind==="image"&&stage.imageUrl===choice.imageUrl} onClick={()=>{setStage({kind:"image",imageUrl:choice.imageUrl,label:choice.label});setError("");setStatus("");}}><FlagImage url={choice.imageUrl}/><strong data-no-translate="">{choice.label}</strong>{choice.names.length>1&&<small data-no-translate="" title={choice.names.join(", ")}>{choice.names.join(" · ")}</small>}</button>)}</div>}
           {result.pages>1&&<div className="ef-flag-pagination"><button type="button" className="ef-inspector-button" disabled={result.index===0} onClick={()=>setPage(result.index-1)}>Previous</button><span data-no-translate="">{result.index+1} / {result.pages}</span><button type="button" className="ef-inspector-button" disabled={result.index+1>=result.pages} onClick={()=>setPage(result.index+1)}>Next</button></div>}
-        </>:<div className="ef-flag-offline"><strong>{tab==="community"?"Community flags":"Scenario flag packs"}</strong><p>Online flag sources are unavailable in private erafield. Reuse a campaign flag or upload an image locally.</p></div>}
+        </>:<FlagStudio initial="mine" disabled={disabled} onPick={(imageUrl,label)=>{
+          setStage({kind:"image",imageUrl,label});setError("");setStatus("");setTab("campaign");
+        }}/>}
       </section>
       <aside className="ef-flag-preview">
         <span className="ef-inspector-kicker">Current flag</span><FlagImage url={current.imageUrl}/>

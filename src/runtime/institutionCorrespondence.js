@@ -1,6 +1,7 @@
 /*! erafield — private correspondence with an institution's public office.
  * AGPL-3.0-or-later. No Council conversation, ballot or legal authority.
  */
+import { membershipGuidance } from "./institutionMembershipContext.js";
 import { diffGameDays } from "./gameDates.js";
 import { institutionalAgendaEventScope } from "./institutionalAgendaOpportunities.js";
 
@@ -37,6 +38,9 @@ export function officeRecord({world, game, events, unseen, institutionId, player
   const history = correspondenceFor(world, institutionId, player);
   if (!history) throw new Error("Could not read this correspondence.");
   const current = (office.members || []).find(m => same(m.polity, player));
+  const identity = office.charter?.lifecycle?.identity;
+  const entries = values => Array.isArray(values) ? values.slice(0, 5).map(v => clean(v).slice(0, 160)).filter(Boolean) : [];
+  const terms = membershipGuidance(office, { office: true, actors: [player] });
   const recent = [];
   for (let i = events.length - 1; i >= 0 && recent.length < 6; --i) {
     const e = events[i];
@@ -48,6 +52,10 @@ export function officeRecord({world, game, events, unseen, institutionId, player
   return {
     date: game.gameDate, sender: game.country, senderStatus: current?.status || "non-member",
     office: {id: office.id, name: office.name, kind: office.kind,
+      politicalCharacter: clean(identity?.politicalCharacter).slice(0, 500),
+      geographicScope: entries(identity?.geographicScope),
+      primaryThreats: entries(identity?.primaryThreatModel),
+      ...(terms ? { publicMembershipTerms: terms } : {}),
       purpose: (office.charter?.lifecycle?.purpose || []).slice(0,6).map(s => clean(s).slice(0,200))},
     recent, count:history.length,
     previous:history.slice(-6).map(({date, question, reply}) => ({date, question, reply})),

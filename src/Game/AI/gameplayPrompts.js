@@ -1,5 +1,6 @@
 /*! Open Historia — portions (troop & era prompt additions) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import DEFAULT_PROMPTS from "./defaultPrompts.json";
+import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { AGREEMENT_EFFECTS_FORMAT } from "../../runtime/agreementEffects.js";
 import { POLITICAL_TRAIT_KEYS } from "../../runtime/politicalTraitRegistry.js";
 import { POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE } from "../../runtime/politicalActorOps.js";
@@ -295,15 +296,19 @@ export const PROMPT_SECTION_DEFINITIONS = [
     type: "task",
   },
   {
-    description: "The first posts on Rostra, the social network: what the people who make the news write when the player presses Refresh on an empty feed.",
+    description: PRIVATE_BUILD
+      ? "The first posts by public figures when the player selects Refresh in an empty Vox feed."
+      : "The first posts on Rostra, the social network: what the people who make the news write when the player presses Refresh on an empty feed.",
     key: "rostraFeed",
-    label: "Rostra Refresh",
+    label: PRIVATE_BUILD ? "Vox refresh" : "Rostra Refresh",
     type: "task",
   },
   {
-    description: "What ordinary people in a place are posting: the feed Rostra's Search tab opens on a country or a region. It is there while the game has social media (the Features tab's Social media switch).",
+    description: PRIVATE_BUILD
+      ? "What people in a country or region post when the player opens Search in Vox. Turn on Social media to enable this feed."
+      : "What ordinary people in a place are posting: the feed Rostra's Search tab opens on a country or a region. It is there while the game has social media (the Features tab's Social media switch).",
     key: "placeFeed",
-    label: "Rostra Search",
+    label: PRIVATE_BUILD ? "Vox search" : "Rostra Search",
     type: "task",
   },
   {

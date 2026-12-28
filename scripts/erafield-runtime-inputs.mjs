@@ -75,6 +75,7 @@ export async function readRuntimeTarball(bytes,integrity,location,expected) {
 // Committed flag/NOAA relief sets retain their source notices; models, audio,
 // restricted map geometry, inherited brand art and website remain excluded.
 export function staticCandidatePath(p) {
+  if(/^public\/offline-atlas\/(?:streets\.pmtiles|earth\.pmtiles|SOURCE\.txt)$/.test(p)) return "dist/"+p.slice(7);
   if(p==="build-erafield/icon.png") return "dist/logo.png";
   if(/^public\/branding\/beta\/erafield-beta-(?:compact-(?:16|32|48|128|256|512)|label-(?:128|512))\.png$/.test(p)) return "dist/"+p.slice(7);
   if(["public/manifest.json","public/icon-16.png","public/icon-32.png","public/icon-48.png","public/icon-192.png","public/icon-512.png"].includes(p)) return "dist/"+p.slice(7);

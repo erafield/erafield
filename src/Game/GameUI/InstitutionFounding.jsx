@@ -1,5 +1,6 @@
 /*! erafield — campaign founding and invitation review. AGPL-3.0-or-later. */
 import React, { useState } from "react";
+import {Country} from "./InstitutionCountries.jsx";
 import { normalizeInstitutionLogoUrl } from "../../runtime/institutionLogos.js";
 
 // Campaign records carry a small thumbnail. The scenario editor keeps its
@@ -58,8 +59,9 @@ export function InvitationReview({value, invitees, onEdit, busy, onSubmit}) {
     <h3 data-no-translate>{value.name} {value.shortName && "("+value.shortName+")"}</h3>
     <p data-no-translate>{value.purpose}</p>
     <dl>{[["Type",value.kind],["Decision rule",value.votingRule],["Accession",value.accessionMode],
-      ["Minimum founding members",String(min)],["Invitations",invitees.join(", ") || "None"]].map(([label,v]) =>
-      <React.Fragment key={label}><dt>{label}</dt><dd>{label==="Invitations"?v:v.replace(/[-_]/g," ")}</dd></React.Fragment>)}</dl>
+        ["Minimum founding members",String(min)]].map(([label,v]) =>
+        <React.Fragment key={label}><dt>{label}</dt><dd>{v.replace(/[-_]/g," ")}</dd></React.Fragment>)}
+        <dt>Invitations</dt><dd className="ia-stack">{invitees.length?invitees.map(polity=><Country key={polity} polity={polity}/>):"None"}</dd></dl>
     <p>Each invited government decides whether to join.</p>
     {min > invitees.length+1 && <p role="status">You will need more members to reach the founding minimum.</p>}
     <footer><button className="ef-ia-btn" type="button" disabled={busy} onClick={onEdit}>Back to charter</button>

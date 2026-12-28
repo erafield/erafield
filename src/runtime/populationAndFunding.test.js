@@ -25,7 +25,7 @@ import {
   fundingPerHead,
   middleFundingPerHead,
   militaryFunding,
-  treasuryFactor,
+  budgetFactor,
 } from "./militaryFunding.js";
 import { POPULATION_FIGURE_MOST, formatPopulationFigure, populationFigureOf, readPopulationFigure } from "./populationFigure.js";
 
@@ -104,26 +104,26 @@ test("the game takes a country's and a group's people from its scenario until a 
 
 test("a country's funding is a share of its economy, more with a surplus, less with a deficit and a heavy debt", () => {
   assert.equal(MILITARY_GDP_SHARE, 0.03);
-  assert.equal(treasuryFactor(sheet()), 1);
+  assert.equal(budgetFactor(sheet()), 1);
   assert.equal(militaryFunding(sheet({ gdp: 1e12 })), 3e10);
   assert.ok(militaryFunding(sheet({ balance: 5 })) > militaryFunding(sheet()));
   assert.ok(militaryFunding(sheet({ balance: -8 })) < militaryFunding(sheet()));
   assert.ok(militaryFunding(sheet({ debt: 180 })) < militaryFunding(sheet({ debt: 60 })));
-  assert.equal(treasuryFactor(sheet({ debt: 60 })), 1, "a debt that is easily carried costs nothing");
+  assert.equal(budgetFactor(sheet({ debt: 60 })), 1, "a debt that is easily carried costs nothing");
   // Held within its bounds, whatever a sheet says.
-  assert.equal(treasuryFactor(sheet({ balance: -1000, debt: 1000 })), 0.6);
-  assert.equal(treasuryFactor(sheet({ balance: 1000 })), 1.25);
+  assert.equal(budgetFactor(sheet({ balance: -1000, debt: 1000 })), 0.6);
+  assert.equal(budgetFactor(sheet({ balance: 1000 })), 1.25);
   // No economy known: nothing to spend that anybody knows of.
   assert.equal(militaryFunding({ population: { total: 5e6 } }), 0);
   assert.equal(militaryFunding(null), 0);
   assert.equal(fundingPerHead(sheet({ people: 1e6, gdp: 1e9 })), 30);
 });
 
-test("funding moves a country's weight in a land war: its treasury alone, or against the others whose economies are known", () => {
+test("funding moves a country's weight in a land war: its budget alone, or against the others whose economies are known", () => {
   // Nothing known of it: nothing changes.
   assert.equal(fundingFactor(null), 1);
   assert.equal(fundingFactor({ population: { total: 5e6 } }), 1);
-  // Nobody to compare with: how its own treasury stands.
+  // Nobody to compare with: how its own budget stands.
   assert.equal(fundingFactor(sheet()), 1);
   assert.ok(fundingFactor(sheet({ balance: -10, debt: 150 })) < 0.9);
   assert.ok(fundingFactor(sheet({ balance: 6 })) > 1.1);

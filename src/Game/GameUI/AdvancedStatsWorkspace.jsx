@@ -2,7 +2,7 @@
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MAX_CUSTOM_STATS, MAX_STAT_DESCRIPTION_CHARS, MAX_STAT_INFLUENCE_CHARS, MAX_STAT_SECTIONS, MAX_STATS_PER_SECTION, NATIONAL_NATIVE_METRICS, STAT_KINDS, addStatsWidget, MAX_COMPOSITION_CATEGORIES, COMPOSITION_NATIVE_TOTALS, eligibleCompositionTotal } from "../../runtime/statIndexDefinitions.js";
-import { formatCustomStatValue, formatTreasuryWidgetValue } from "./customStatFormatting.js";
+import { formatCustomStatValue } from "./customStatFormatting.js";
 import { uiString } from "../../runtime/translator.js";
 import { confirmDialog } from "../../runtime/uiDialog.js";
 import { editableStatsSections, advancedStatsValue, customizeStats, standardStats, moveStatsItem, stepStatsItem, addStatsSection, addStatsMetric, patchStatsSection, patchStatsMetric, removeStatsItem, statsRemovalDependencies, suggestStatsBindings, applyStatsBindingSuggestions, addBuiltInStatsMetric, repeatedStatsConnections, addCompositionCategories, copyMetricDraft, pasteMetricDraft } from "./advancedStatsDraft.js";
@@ -33,7 +33,6 @@ const sampleNumber=row=>{
 const sampleColor=row=>conditionalStatColor(row,sampleNumber(row),{illustrative:true})||row.color||undefined;
 const sample = row => {
   if(row.kind==="composition")return (row.composition.mode==="dynamic"?"\u2264"+row.composition.maxCategories:row.composition.categories.length)+" "+uiString("Categories");
-  if(row.nativeMetric==="treasuryCash") return formatTreasuryWidgetValue(row,"120000000000");
   const value=sampleNumber(row);
   return row.kind==="index"?value+"/100":formatCustomStatValue(row,value);
 };
@@ -121,11 +120,10 @@ const Inspector=({selected,section,row,sections,editRow,editSection,remove,step,
             <span className="oh-ads-choice-dot" aria-hidden="true"/><span><strong>Connect to a game statistic</strong><small>{uiString("Display a built-in game reading, rather than a separate copy.")}</small></span>
           </button>
           {(native||connecting)&&<label className="oh-ads-field"><span>{uiString("Connections")}</span><select disabled={readOnly} value={row.nativeMetric||""} onChange={e=>{if(e.target.value&&patch("nativeMetric",e.target.value))setConnecting(false);}}><option value="" disabled>{uiString("Choose a statistic")}</option>{compatible.map(([id])=><option key={id} value={id}>{nativeName(id)}</option>)}</select></label>}
-          {connecting&&!native&&<p className="oh-ads-help">Only matching value types are listed. Treasury uses Currency/value.</p>}
+          {connecting&&!native&&<p className="oh-ads-help">Only matching value types are listed.</p>}
           <button type="button" className="oh-ads-quiet oh-ads-reading-link" onClick={openReadings}>Browse built-in readings</button>
           {native&&<p className="oh-ads-help">{uiString("Existing campaign values stay unchanged. Conflicting saved values may need review in-game.")}</p>}
         </fieldset>}
-        {row.nativeMetric==="treasuryCash"&&<p className="oh-ads-help">Private government cash; the native ledger is its only source.</p>}
         {row.nativeMetric==="gdpGrowthMonthly"&&<p className="oh-ads-help">Effective monthly GDP growth is compounded from the same native annual rate.</p>}
         {row.nativeMetric==="annualPopulationGrowth"&&<p className="oh-ads-help">Annual net population growth, including migration.</p>}
         {native&&["number","currency"].includes(row.kind)&&<label className="oh-ads-field"><span>{uiString("Grow using another statistic")}</span><select disabled value="native"><option value="native">{uiString("Built-in game system")}</option></select><small>{uiString("Growth is managed by the game system.")}</small></label>}

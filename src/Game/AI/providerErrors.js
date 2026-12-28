@@ -638,3 +638,15 @@ export const contextWindowMessage = (providerLabel, detail, requestChars = 0) =>
     return `${providerLabel} cannot fit this request in the model's context window: it answered "${String(detail ?? "").trim()}".${size} `
         + "A turn needs a model with a large context window (32k tokens or more): pick one in Settings → AI, or a provider that offers one.";
 };
+
+// A complete but reasoning-only diplomatic reply can be tried once. Never
+// replay provider errors, refusals, tool work, truncated streams or answers.
+export function retryDiplomaticReasoning(data, taskKey, thoughtChars) {
+    const choice = data?.choices?.[0];
+    const message = choice?.message;
+    return taskKey === "diplomacy" && thoughtChars > 0 && !!data && !data.error && !data.closedEarly
+        && data.choices?.length === 1 && !!message && !message.refusal
+        && !message.function_call && !message.tool_calls?.length
+        && (!message.content || (typeof message.content === "string" && !message.content.trim()))
+        && [undefined, null, "", "stop", "length"].includes(choice.finish_reason);
+}

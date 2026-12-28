@@ -20,7 +20,7 @@ export function ProjectFundingField({ formState, onChange, styles }) {
         <option value="nonmonetary">Non-monetary time and effort</option>
       </select>
       <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", lineHeight: 1.4, marginTop: "0.35rem" }}>
-        GDP allowance is an estimate, not treasury cash. Non-monetary scenarios advance projects by time and capacity without recording financial payments; no GDP is required.
+        Monetary projects share a spending allowance based on GDP. Non-monetary scenarios advance projects by time and capacity without recording financial payments; no GDP is required.
       </div>
     </div>
   );

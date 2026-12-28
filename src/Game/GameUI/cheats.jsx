@@ -30,7 +30,6 @@ import {
 import COUNTRY_NAMES from "../../runtime/generated/countryNames.js";
 import { normalizeGroups } from "../../runtime/groups.js";
 import { TerritoryTools, ColourChoice, CountryChoice, NationalIdentity, CountryLinks, RegionSearch, RegionDetails } from "./TerritoryTools.jsx";
-import { countryCashPlan, reviewedCashDelta } from "./worldwrightTerritory.js";
 import { mapAdminRegion, mapAdminRegionKey, prepareRegionImpact, mapAdminCoordinates, prepareMapMarkerImpact, readScenarioCityCollection, cityPopulationDraft } from "./worldwrightMapAdmin.js";
 import MapFeatureTools from "./MapFeatureTools.jsx";
 import {armFeaturePick} from "../Map/featurePick.js";
@@ -71,10 +70,9 @@ import { countryDraftReview, countryReviewInputKey, countryReviewStateKey, asser
 import { switchPlayerControl } from "../../runtime/playerControlSwitch.js";
 import { createSerialQueue } from "../../runtime/serialQueue.js";
 
-import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, countryEditorTreasuryText, countryNativeStatEditBlocker, compositionEditorKey, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
+import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, countryNativeStatEditBlocker, compositionEditorKey, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { isIntelligenceRated } from "../../runtime/spycraft.js";
-import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { economicCurrencySymbol, economicDisplayUnitLabel, fromDisplayCurrency, normalizeEconomicDisplayCurrency, toDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
@@ -602,7 +600,6 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     useLayoutEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = pageScroll.current[page] || 0; }, [page]);
     const [loading, setLoading] = useState(false);
     const [form, setForm] = useState({});
-    const [cashInput,setCashInput]=useState("");
     const [linkWorld,setLinkWorld]=useState(null);
     const [customStatForm, setCustomStatForm] = useState({});
     const [capabilityForm, setCapabilityForm] = useState({});
@@ -674,9 +671,6 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 const gdp = sheet?.economy?.gdp;
                 const perCapita = sheet?.economy?.gdpPerCapita;
 
-                const account=isSharedMultiplayerSession() ? {status:"unavailable"} : nationalTreasuryView(world, gameData, { target, shared: isSharedGame(gameData) });
-                const treasuryCash=countryEditorTreasuryText(account,gameData?.gameDate);
-                setCashInput("");
                 const loadedCapabilities = countryCapabilityFormFromWorld(world, target);
                 const loadedPolitics = politicalEditorStateFromWorld(world, target);
                 const loadedForm = {
@@ -714,9 +708,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     componentCount: Array.isArray(sheet?.territorialComponents) ? sheet.territorialComponents.length : 0,
                     statsDefinition,
                     statsError: statsRead.error,
-                    treasuryCash, canAdjustCash:PRIVATE_BUILD&&account.status==="settled"&&account.owner===target,
                     liveIntelligence,
-                    customStats: countryCustomStatFormFromSheet({ sheet, definition: statsDefinition, liveIntelligence, treasuryCash }),
+                    customStats: countryCustomStatFormFromSheet({ sheet, definition: statsDefinition, liveIntelligence }),
                     capabilities: loadedCapabilities,
                     perCapita: Number.isFinite(perCapita) ? toDisplayCurrency(perCapita, displayCurrency) : null,
                     economicDisplayCurrency: displayCurrency,
@@ -724,7 +717,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     politics: loadedPolitics,
                 });
                 setPoliticsForm(loadedPolitics);
-                setCustomStatForm(countryCustomStatFormFromSheet({ sheet, definition: statsDefinition, liveIntelligence, treasuryCash }));
+                setCustomStatForm(countryCustomStatFormFromSheet({ sheet, definition: statsDefinition, liveIntelligence }));
                 setCapabilityForm(loadedCapabilities);
                 setPoliticsDebug(politicalDebugSnapshotFromWorld(world, target));
                 setDecisionContextText(buildPoliticalDecisionContext(world, target, { maxChars: 12000 })?.text || "");
@@ -749,19 +742,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     }, []);
     const ready = Boolean(baseline && baseline.target === target && baseline.reloadKey === reloadKey && !loading);
     const draft = useMemo(() => ({ form, customStatForm, capabilityForm, politicsForm }), [form, customStatForm, capabilityForm, politicsForm]);
-    const cash=useMemo(()=>{
-        if(!ready||!cashInput.trim())return null;
-        try{
-            const delta=reviewedCashDelta(cashInput);
-            const balance=BigInt(baseline.treasuryCash.replace(".",""))+(delta.direction==="credit"?1n:-1n)*BigInt(delta.amountMinor);
-            if(balance<0n||balance>=10n**30n)throw Error("This adjustment exceeds the allowed balance.");
-            return {after:String(balance/100n)+"."+String(balance%100n).padStart(2,"0")};
-        }catch(e){return {error:e.message};}
-    },[cashInput,baseline,ready]);
-    const reviewRows = useMemo(() => ready ? [...countryDraftReview(draft, baseline),...(cash?[{
-        group:"Treasury",id:"gm-cash",label:"Liquid cash (2026 USD)",before:baseline.treasuryCash,after:cash.after||cash.error,
-    }]:[])] : [], [draft, baseline, ready,cash]);
-    const draftKey = ready ? JSON.stringify([countryReviewInputKey(draft, baseline),cashInput]) : "";
+  const reviewRows = useMemo(() => ready ? countryDraftReview(draft, baseline) : [], [draft, baseline, ready]);
+  const draftKey = ready ? countryReviewInputKey(draft, baseline) : "";
     const reviewCurrent = Boolean(review && draftKey && review.draftKey === draftKey);
     useEffect(()=>{
         let request=0;
@@ -923,11 +905,6 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     const prepareCountryEdit = async (world, liveGame) => {
         if (isDissolvedPolity(world, target) || !(await loadPolities(world)).polities.some(polity => polity.code === target)) throw new Error("This polity is no longer editable. Reload the country.");
         const beforeKey = countryReviewStateKey(world, target, getPoliticalProfile(world, target), countryCapabilityFormFromWorld(world, target));
-        if(cash?.error)throw Error(cash.error);
-        if(cash&&!baseline.canAdjustCash)throw Error("A current private treasury is required.");
-        const cashPlan=cash?countryCashPlan({world,game:liveGame,target,input:cashInput,loaded:baseline.world.nationalTreasury,
-            shared:isSharedGame(liveGame)||isSharedMultiplayerSession()}):null;
-        if(cashPlan)world={...world,nationalTreasury:cashPlan.treasury};
         const existing = world.polityOverrides?.[target] ?? {};
         // Only what the player changed since the form loaded: a turn may have
         // moved the rest meanwhile, and writing the form back undid it.
@@ -1037,15 +1014,15 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         if (capabilityPatch) applyCountryCapabilityPatchToWorld(world, target, capabilityPatch);
         const rgb = hexToRgb(colorHex);
         if (patch && !nextSheet) throw new Error("The native statistics edit could not be applied.");
-        if (!cashPlan && !identityChanged && !politicsChanged && !patch && customEdit.intelligenceRating == null && !capabilityPatch) throw new Error("No writable changes were found.");
+        if (!identityChanged && !politicsChanged && !patch && customEdit.intelligenceRating == null && !capabilityPatch) throw new Error("No writable changes were found.");
         const colorUrl = JSON_URLS.colors;
         const colors = rgb ? await readJson(colorUrl, { force: true }) : null;
         if (rgb && (!colors || typeof colors !== "object" || Array.isArray(colors))) throw new Error("Could not read the current color registry.");
         if (rgb && (existing.color || (Array.isArray(colors[target]) ? rgbToHex(colors[target]) : "")) !== baseline.form.color) throw new Error("The country color changed while this editor was open. Reset and try again.");
-        const effective = { ...(cashPlan?{treasury:cashPlan.entry}:{}), identity: identityChanged ? { name: nextName, ...(rgb ? { color: colorHex } : {}) } : null, politicalWorld: Boolean(nextPoliticalActor), statistics: patch, intelligence: customEdit.intelligenceRating, capabilities: capabilityPatch };
+        const effective = { identity: identityChanged ? { name: nextName, ...(rgb ? { color: colorHex } : {}) } : null, politicalWorld: Boolean(nextPoliticalActor), statistics: patch, intelligence: customEdit.intelligenceRating, capabilities: capabilityPatch };
         const afterKey = countryReviewStateKey(world, target, politicsChanged ? nextPoliticalActor : getPoliticalProfile(world, target), countryCapabilityFormFromWorld(world, target));
         const colorBeforeKey = rgb ? JSON.stringify(colors[target] ?? null) : null;
-        if (!cashPlan && beforeKey === afterKey && (!rgb || colorBeforeKey === JSON.stringify(rgb))) throw new Error("No writable changes were found.");
+        if (beforeKey === afterKey && (!rgb || colorBeforeKey === JSON.stringify(rgb))) throw new Error("No writable changes were found.");
         const planKey = JSON.stringify([beforeKey, afterKey, effective, colorBeforeKey]);
 
         const nativeUpdates = Object.entries(customEdit.patch || {}).filter(([key]) => key !== "customStats").flatMap(([key, value]) =>
@@ -1054,7 +1031,6 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         const customNotes = customUpdates.slice(0, 6).map(([key, value]) => key+": "+(typeof value==="object"?JSON.stringify(value):value));
         if (customUpdates.length > customNotes.length) customNotes.push(`and ${customUpdates.length - customNotes.length} more Stats edits`);
         const edits = [
-            cashPlan?"reviewed treasury adjustment":"",
             previousName && previousName !== nextName ? `renamed it from ${previousName}` : "",
             ...customNotes,
             customEdit.intelligenceRating != null ? `live intelligence: ${customEdit.intelligenceRating}` : "",
@@ -1074,9 +1050,9 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             nextPoliticalActor?.government?.ideology,
         ].map((value) => String(value || "").trim()).filter(Boolean).join(" · ");
         const wroteStats = Boolean(patch || customEdit.intelligenceRating != null || capabilityPatch);
-        const kind = cashPlan || wroteStats || (!hasCustomStatDefinition && hasComponentBaseline) ? "stats" : "polity";
+        const kind = wroteStats || (!hasCustomStatDefinition && hasComponentBaseline) ? "stats" : "polity";
         const summary = `Edited ${nextName} in the country editor${edits.length ? `: ${edits.join("; ")}` : ""}${politicalSummary ? `${edits.length ? "; " : ": "}Political World ${politicalSummary}` : ""}.`;
-        const message = cashPlan ? "Country changes and treasury adjustment saved." : capabilityPatch
+        const message = capabilityPatch
             ? `${nextName} live intelligence/military capabilities updated. Future simulation may change them naturally.`
             : hasCustomStatDefinition
             ? wroteStats
@@ -1218,7 +1194,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             {target && ready && (
                 <>
                     <div className="oh-cheats-country-tabs" role="group" aria-label="Country Editor">
-                        {[["identity","Identity"],["politics","Politics"],["economy","Economy & Treasury"],["stats","Stats"],["military","Military"],["diplomacy","Diplomacy"],["territory","Territory"]].map(([id,label])=><button type="button" key={id} aria-pressed={page===id} onClick={()=>selectPage(id)}>{uiString(label)}</button>)}
+                        {[["identity","Identity"],["politics","Politics"],["economy","Economy"],["stats","Stats"],["military","Military"],["diplomacy","Diplomacy"],["territory","Territory"]].map(([id,label])=><button type="button" key={id} aria-pressed={page===id} onClick={()=>selectPage(id)}>{uiString(label)}</button>)}
                     </div>
                     {["territory","diplomacy"].includes(page)&&(linkWorld?.error
                         ? <p role="alert">Could not refresh country links. Reload the country to try again.</p>
@@ -1535,18 +1511,6 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     </div>
 
                     </div>
-                    {page==="economy"&&<section className="ef-records ef-land-inline">
-                        <div className="ef-record-card ef-land-stack">
-                            <h3>Treasury · 2026 USD</h3>
-                            <strong>{baseline.treasuryCash?"$"+baseline.treasuryCash:"Balance unavailable"}</strong>
-                            {baseline.canAdjustCash?<details>
-                                <summary>Adjust treasury</summary>
-                                <label>Amount to add or subtract<input aria-label="Treasury adjustment" type="text" maxLength={43} placeholder="+500,000.00" value={cashInput} onChange={e=>setCashInput(e.target.value)}/></label>
-                                <small>Enter a negative amount to withdraw cash. The ledger records this separately from taxes and spending.</small>
-                            </details>:<small>Only your own active treasury can be adjusted. A current ledger is required.</small>}
-                            {cash?.error?<p role="alert">{cash.error}</p>:cash&&<p>Proposed balance · ${cash.after}</p>}
-                        </div>
-                    </section>}
                     <div hidden={page!=="stats" && page!=="economy"} data-country-page="stats-economy">
                     {hasCustomStatDefinition ? (
                         <div style={{ ...editorFieldStyle, marginTop: "0.65rem" }} data-country-editor-custom-stats="true">
@@ -1554,13 +1518,13 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.58))", fontSize: "0.65rem", lineHeight: 1.5, marginBottom: "0.55rem" }}>
                                 These values come from this scenario's canonical Stats definition. Only explicitly changed metrics are saved.
                                 A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values.
-                                Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.
+                                Calculated readings are read-only here. Native currency amounts are in modeled 2026 USD.
                             </div>
                             {(baseline?.statsDefinition?.sections || []).map((section) => {
                                 const rows = section.stats.filter(stat =>
                                     stat.key !== "intelligenceService"
                                     && !["intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric)
-                                    && ((page==="economy") === ["treasuryCash","gdp","gdpPerCapita","totalPopulation","annualPopulationGrowth","gdpGrowth","gdpGrowthMonthly","inflation","unemployment","publicDebt","budgetBalance"].includes(stat.nativeMetric)));
+                                    && ((page==="economy") === ["gdp","gdpPerCapita","totalPopulation","annualPopulationGrowth","gdpGrowth","gdpGrowthMonthly","inflation","unemployment","publicDebt","budgetBalance"].includes(stat.nativeMetric)));
                                 return rows.length > 0 && (
                                 <div key={section.key} style={{ marginTop: "0.75rem" }}>
                                     <div style={{ ...editorSectionLabelStyle, color: "var(--oh-ui-text, rgba(255,255,255,0.72))", marginBottom: "0.4rem" }}>

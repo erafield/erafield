@@ -38,7 +38,9 @@ export function createRememberedSessionVault({directory,profileId,safeStorage,as
   try{let step=g.next();while(!step.done)step=g.next(syncCrypto(step.value));return step.value;}catch{try{g.return();}catch{}throw fail();}finally{busy=false;}
  }
  function take(){return run(function*(){
-  yield* encrypted();const old=inspect(file);if(old===null)return null;check(old.size>0);
+  // An absent record needs no Keychain prompt. Recheck the file after any OS wait.
+  const old=inspect(file);if(old===null)return null;check(old.size>0);
+  yield* encrypted();unchanged(file,old);
   let ciphertext;const fd=fs.openSync(file,'r');
   try{const before=fs.fstatSync(fd);check(same(before,old)&&before.size===old.size&&before.nlink===1);ciphertext=Buffer.alloc(before.size);let at=0;while(at<ciphertext.length){const n=fs.readSync(fd,ciphertext,at,ciphertext.length-at,at);check(n>0);at+=n;}const after=fs.fstatSync(fd);check(same(before,after)&&after.size===before.size&&after.mtimeMs===before.mtimeMs&&after.ctimeMs===before.ctimeMs);}finally{fs.closeSync(fd);}
   const plain=yield {op:'decrypt',value:ciphertext};check(typeof plain==='string'&&Buffer.byteLength(plain)<=recordLimit*2);

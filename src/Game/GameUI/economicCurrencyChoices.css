@@ -1,0 +1,32 @@
+.ef-currency {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  color: var(--ef-text, #eee9df);
+  container-type: inline-size;
+}
+.ef-currency legend { padding: 0 0 .4rem; font-size: .78rem; font-weight: 700; }
+.ef-currency > div { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .45rem; }
+.ef-currency > div > label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  align-items: center;
+  gap: .2rem .5rem;
+  padding: .5rem;
+  border: 1px solid var(--ef-border, #395156);
+  border-radius: var(--ef-native-control, 5px);
+  background: var(--ef-surface, #162c32);
+  cursor: pointer;
+  font-size: .84rem;
+  overflow-wrap: anywhere;
+}
+.ef-currency input { margin: 0; width: .9rem; height: .9rem; accent-color: var(--ef-accent, #d4b46a); }
+.ef-currency span { grid-column: 2; font-size: .76rem; color: var(--ef-text-muted, #b5c5c2); }
+.ef-currency label:has(:checked) { background: var(--ef-selection, #304342); color: var(--ef-accent, #d4b46a); }
+.ef-currency label:hover, .ef-currency label:has(:checked) { border-color: var(--ef-accent, #d4b46a); }
+.ef-currency label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
+.ef-currency:disabled label { opacity: .7; cursor: wait; }
+@container (max-width: 54rem) { .ef-currency > div { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 27rem) { .ef-currency > div { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

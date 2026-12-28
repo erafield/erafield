@@ -8,6 +8,7 @@
 
 import { useRef, useState } from "react";
 import Icon from "./Icon.jsx";
+import { acceptFor } from "../runtime/fileAccept.js";
 import { inputStyle, panelSurface, toolButton } from "./editorStyles.js";
 import { listDocuments, deleteDocument } from "./documentIO.js";
 
@@ -79,7 +80,7 @@ const DocumentsMenu = ({ currentId, author, onAuthorChange, onNew, onSave, onExp
         <Icon name="chevronDown" size={12} style={{ opacity: 0.6 }} />
       </button>
 
-      <input ref={file} hidden type="file" accept=".json,application/json" aria-label="Open compact copy"
+      <input ref={file} hidden type="file" accept={acceptFor(".json,application/json")} aria-label="Open compact copy"
         onChange={event => {
           const picked = event.target.files?.[0];
           event.target.value = "";

@@ -147,7 +147,6 @@ export const approveAdvisorAction = async ({
   readActions = null,
   requestFromHost = null,
   assertReady = () => {},
-  assertFiscalAvailable = null,
 } = {}) => {
   const { message, proposal } = await readReviewedProposal({
     threadId, messageId, proposalId, readAdvisorMessages,
@@ -157,11 +156,6 @@ export const approveAdvisorAction = async ({
   const previous = message.actionReceipts?.[proposalId];
   if (previous && previous.status !== "cancelled") return previous;
 
-  if(proposal.fiscalIntent!==undefined){
-    if(sharedGame||typeof assertFiscalAvailable!=="function")throw new Error("Native fiscal Actions require an available solo government Treasury.");
-    await assertFiscalAvailable();
-    assertReady();
-  }
   const planned = await changeQueue(
     { sharedGame, readActions, requestFromHost, mutateActionsState, assertReady },
     (current) => planApprovedAdvisorAction(current, proposal, normalizeAction, { repeatOf }),

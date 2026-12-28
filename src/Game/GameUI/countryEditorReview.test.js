@@ -26,7 +26,7 @@ test("review includes only changed inputs, preserves exact zero and does not mut
     const original = structuredClone([b, d]);
     const rows = countryDraftReview(d, b);
     assert.deepEqual(rows.map(row => [row.group, row.before, row.after]), [
-        ["Economy & Treasury", "", "0"], ["Stats", "", "0"], ["Military", "25", "0"], ["Politics", '{\n  "trait": ""\n}', '{\n  "trait": "0"\n}'],
+        ["Economy", "", "0"], ["Stats", "", "0"], ["Military", "25", "0"], ["Politics", '{\n  "trait": ""\n}', '{\n  "trait": "0"\n}'],
     ]);
     assert.equal(rows[1].label, "Authored metric");
     assert.deepEqual([b,d], original);
@@ -72,9 +72,9 @@ test("native review context changes for selected country, not unrelated world ed
     world.countryStats.France.economy.gdp = 101;
     assert.notEqual(key(),original);
     world.countryStats.France.economy.gdp = 100;
-    world.projectFinanceDebt[0].otherMinor = "0";
+    world.countryStats.France.economy.publicDebt = 40;
     assert.notEqual(key(),original);
-    world.projectFinanceDebt[0].otherMinor = "100";
+    delete world.countryStats.France.economy.publicDebt;
     world.warResources = [{country:"Spain",value:20}];
     assert.equal(key(),original);
     world.warResources.push({country:"France",value:40});

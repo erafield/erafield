@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync,spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {gzipSync} from "node:zlib";
 import {tmpdir} from "node:os";
@@ -23,7 +23,7 @@ test("beta factory produces only the native uninstaller and never extracts the g
 test("Windows offline installation, private login, interruption, bad bytes, repairs, refusal and rollback",{skip:process.platform!=="win32"},t=>{
  const dir=mkdtempSync(join(tmpdir(),"atlas-"));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
- const map=row("maps/example","01234567"),part="erafield-geo-"+map.sha256+"-0000.part";
+ const map=row("maps/example","01234567");
  const verifier=renderInstallVerifier(read("VerifyInstall.cs"),p,rows,[map],"c".repeat(64));
  const uninstall=row("uninstall.exe","MZ"+"x".repeat(80));
  const isolated=(src,i)=>{
@@ -64,15 +64,34 @@ test("Windows offline installation, private login, interruption, bad bytes, repa
  run(two,["partial-cache"],mkdtempSync(join(dir,"case-")));
  // Also run the same silent WPF entry point as the hosted smoke job. Keep
  // both special folders and the registry isolated exactly as above.
+ // Cross several verification buffers and include a non-aligned tail.
+ const content=Buffer.alloc(3*65536+19,37);
+ const large=row("maps/example",content);
+ const largePart=join(dir,"erafield-geo-"+large.sha256+"-0000.part");
+ const largeVerifier=isolated(renderInstallVerifier(read("VerifyInstall.cs"),p,rows,[large],"c".repeat(64)),"large");
+ const largePins=pinsFor("large-pins.cs",[large]);
  const setup=join(dir,"silent.exe"),framework=join(process.env.WINDIR,"Microsoft.NET","Framework64","v4.0.30319");
  run(csc,["/nologo","/codepage:65001","/target:winexe","/platform:x64","/define:ATLAS_BOOTSTRAP","/main:AtlasSetup","/out:"+setup,"/resource:"+image+",image.gz",
   "/win32manifest:"+resolve("build-erafield/AtlasSetup.manifest"),
   ...["System.Net.Http","System.Web.Extensions","Microsoft.CSharp","System.Xaml","System.Xml.Linq","System.Windows.Forms"].map(n=>"/reference:"+n+".dll"),
   ...["PresentationCore","PresentationFramework","WindowsBase"].map(n=>"/reference:"+join(framework,"WPF",n+".dll")),
-  ...inputs,bind,resolve("server/AtlasInstallFixture.cs"),resolve("build-erafield/AtlasSetup.cs"),resolve("build-erafield/AtlasWindow.cs")],dir);
+  largeVerifier,...inputs.slice(1),largePins,resolve("server/AtlasInstallFixture.cs"),resolve("build-erafield/AtlasSetup.cs"),resolve("build-erafield/AtlasWindow.cs")],dir);
  const cwd=mkdtempSync(join(dir,"silent-"));
  mkdirSync(join(cwd,"data"));
- writeFileSync(join(dir,part),"01234567");
- run(setup,["/S"],cwd);
+ const damaged=Buffer.from(content);
+ damaged[damaged.length-1]^=1;
+ writeFileSync(largePart,damaged);
+ const bad=spawnSync(setup,["/S"],{cwd,windowsHide:true,encoding:"utf8",timeout:60000,env:{...process.env,ERAFIELD_SETUP_TRACE:"0"}});
+ assert.equal(bad.status,18,"same-size corruption in the last buffer must fail verification");
+ assert.equal(bad.stderr,"");
+ writeFileSync(largePart,content);
+ const good=spawnSync(setup,["/S"],{cwd,windowsHide:true,encoding:"utf8",timeout:60000,env:{...process.env,ERAFIELD_SETUP_TRACE:"1"}});
+ assert.equal(good.status,0,good.stderr);
+ assert.deepEqual(good.stderr.trim().split(/\r?\n/),["preflight","prepare","extract","verify and swap","register"].map(s=>"Windows setup phase: "+s));
  assert.equal(readFileSync(join(cwd,"data","Programs","erafield-beta","erafield.exe"),"utf8"),"sample");
+ const cached=join(dir,"upgrade.exe");
+ run(csc,["/nologo","/define:ATLAS_BOOTSTRAP","/main:EntryPoint","/out:"+cached,"/resource:"+image+",image.gz",
+  "/reference:System.Net.Http.dll","/reference:System.Web.Extensions.dll","/reference:Microsoft.CSharp.dll",
+  largeVerifier,...inputs.slice(1),largePins,resolve("server/AtlasInstallFixture.cs")],dir);
+ run(cached,["cached-upgrade"],mkdtempSync(join(dir,"case-")));
 });

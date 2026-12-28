@@ -31,15 +31,16 @@ test("Council notifications resolve the exact thread before selecting a destinat
  assert.ok(shell.includes('if (!isPrivateCouncilChat(exact)) setChatReadState'));
  assert.ok(shell.includes('currentView==="institutions" ? visibleCouncilChatId'));
 });
-test("all seven detail sections use one design vocabulary and retain canonical commands",()=>{
+test("all detail sections use one design vocabulary and retain canonical commands",()=>{
  for(const scope of ["overview","agenda","decisions","charter","members","documents","council"])assert.ok(workspace.includes('section === "'+scope+'"'),scope);
  for(const hook of ["oh-ic-overview","ef-ia-subject","oh-ic-agenda-grid","oh-ic-decisions","oh-ic-charter","oh-ic-members","oh-ic-documents"]){
   assert.ok(workspace.includes(hook),"DOM "+hook);
   assert.ok(css.includes("."+hook),"CSS "+hook);
  }
  for(const mutation of ["commitInstitutionGovernanceCommand","commitInstitutionalPlayerProposal","commitInstitutionalPlayerVoteRequest","commitInstitutionLifecycleCommand","ensureInstitutionalChannel"])assert.ok(workspace.includes(mutation),mutation);
+ assert.ok(workspace.includes('section==="agenda"?"council":section==="documents"?"charter":section'));
  assert.match(workspace,/role="tablist" aria-label="Institution sections"/);
- assert.match(workspace,/role="tab" aria-selected=\{section === key\}/);
+ assert.match(workspace,/role="tab" aria-selected=\{sectionKey===key\}/);
 });
 test("the institution dossier follows game theme tokens and mobile/reduced-motion contracts",()=>{
  for(const token of ["--oh-ui-bg","--oh-ui-surface","--oh-ui-header","--oh-ui-raised","--oh-ui-text","--oh-ui-muted","--oh-ui-accent","--oh-ui-line","--oh-ui-hover"])assert.ok(css.includes(token),token);

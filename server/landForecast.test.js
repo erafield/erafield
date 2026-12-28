@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { war, worldOf } from "../src/runtime/forces/testKit.js";
 import { normalizeForces } from "../src/runtime/forces/state.js";
 import { addGameDays } from "../src/runtime/gameDates.js";
-import { openLandForecast } from "./landForecast.js";
+import { openLandForecast } from "../tools/e009/landForecast.js";
 
 const json = x => JSON.parse(JSON.stringify(x));
 function setup() {

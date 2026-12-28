@@ -15,6 +15,7 @@ import {installConnectedMainProcessGuard,createConnectedRequestClassifier} from 
 import {createRememberedSessionVault} from "./erafieldRememberedSessionVault.mjs";
 import {createAuthPreference} from "./erafieldAuthPreference.mjs";
 import {validLaneCall,validLaneReply,laneUnavailable} from "./erafieldAuthLaneProtocol.mjs";
+import {isFlagImagePath} from "../server/erafieldPublicCatalogueContract.js";
 import {createNativePublicCatalogueTransport} from "../server/erafieldNativePublicCatalogueTransport.js";
 import aclModule from "./erafieldWindowsProfileAcl.cjs";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
@@ -24,7 +25,7 @@ demand(!isMainThread&&parentPort&&(exact(workerData,baseWorkerKeys)||exact(worke
 const workshopInstall=workerData.workshopInstall??null,ordinaryWorkshopPort=workerData.ordinaryWorkshopPort??null;
 demand((!Object.hasOwn(workerData,"workshopInstall")||workshopInstall!==null)&&(!Object.hasOwn(workerData,"ordinaryWorkshopPort")||ordinaryWorkshopPort!==null));
 const {epoch,state,proofPort,cryptoPort,ownerEpoch,appData,paths,profileId,profileBinding,cancelState,helperFile,stage,flags,publishableKey}=workerData;
-demand(/^[a-f0-9]{32}$/.test(ownerEpoch)&&exact(flags,["recoveryEnabled","socialProviders"])&&typeof flags.recoveryEnabled==="boolean"&&flags.socialProviders.join(",")==="google,discord"&&paths.root===path.join(appData,"erafield-private-desktop")&&paths.data===path.join(paths.root,"server","data"));
+demand(/^[a-f0-9]{32}$/.test(ownerEpoch)&&exact(flags,["recoveryEnabled","socialProviders",...(flags.portableSaves===true?["portableSaves"]:[])])&&(!flags.portableSaves||ordinaryWorkshopPort!==null)&&typeof flags.recoveryEnabled==="boolean"&&flags.socialProviders.join(",")==="google,discord"&&paths.root===path.join(appData,"erafield-private-desktop")&&paths.data===path.join(paths.root,"server","data"));
 demand(typeof profileBinding==="string"&&/^[a-f0-9]{64}$/.test(profileBinding)&&cancelState instanceof SharedArrayBuffer&&cancelState.byteLength===4);
  const cancelled=new Int32Array(cancelState);
  const lane=bindAuthLaneCustody({epoch,state,proofPort,cryptoPort}),acl=aclModule.createWindowsProfileAclVerifier({appData,systemRoot:process.env.SystemRoot,rememberedSession:true,helperFile});
@@ -141,7 +142,7 @@ async function runOperation(id,method,args){
  if(method==="reconcilePresentation"){await a.reconcilePresentation(args[0]);return null;}
  if(method==="catalogue"){
   const ac=new AbortController();catalogueSignals.set(id,ac);
-  try{const req=new Request("https://api.erafield.net"+args[0],{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",headers:{accept:"application/json"},signal:ac.signal}),r=await catalogue.request(req),body=new Uint8Array(await r.arrayBuffer());return {status:r.status,body};}finally{catalogueSignals.delete(id);}
+  try{const req=new Request("https://api.erafield.net"+args[0],{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",headers:{accept:isFlagImagePath(args[0])?"image/png":"application/json"},signal:ac.signal}),r=await catalogue.request(req),body=new Uint8Array(await r.arrayBuffer());return {status:r.status,body};}finally{catalogueSignals.delete(id);}
  }
  if(method==="cancelSocial"){if(activeSocial)activeSocial.cancelled=true;denyBrowser();return await a.cancelSocial();}
  if(method==="signInSocialChosen"||method==="signInSocial"){
@@ -171,7 +172,7 @@ async function boot(){
  demand(owns());
  const {communityLifecycleRoute}=await imp("api/nativeLifecycleRoutePolicy.mjs");
  const routes=workshopInstall===null&&ordinaryWorkshopPort===null?{}:{...(await imp("api/contentReadRoutes.mjs")),...(await imp("api/contentWriteRoutes.mjs"))};
- classification=createConnectedRequestClassifier({mode:ordinaryWorkshopPort!==null?"workshop-ordinary":workshopInstall===null?"community-read":"workshop-distribution",publishableKey,productionAccounts:true,recoveryEnabled:flags.recoveryEnabled,socialEnabled:true,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false,...(workshopInstall===null&&ordinaryWorkshopPort===null?{}:{contentReadRoute:routes.contentReadRoute,contentWriteRoute:routes.contentWriteRoute})});
+ classification=createConnectedRequestClassifier({portableSaves:flags.portableSaves===true,mode:ordinaryWorkshopPort!==null?"workshop-ordinary":workshopInstall===null?"community-read":"workshop-distribution",publishableKey,productionAccounts:true,recoveryEnabled:flags.recoveryEnabled,socialEnabled:true,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false,...(workshopInstall===null&&ordinaryWorkshopPort===null?{}:{contentReadRoute:routes.contentReadRoute,contentWriteRoute:routes.contentWriteRoute})});
  workshopContract=await imp("api/workshopLifecycleContract.mjs");
  const {createConnectedAccountRuntime,createConnectedContentRuntime}=await imp("client/connectedContentRuntime.mjs"),{createClient}=await imp("node_modules/@supabase/supabase-js/dist/index.mjs");
  const directory=path.dirname(custody.journalRoot),vault=createRememberedSessionVault({directory,profileId,safeStorage:lane.safeStorage,assertCustody:owns,assertPrivateFile:acl.assertPrivateFile,asyncCrypto:true});
@@ -179,7 +180,7 @@ async function boot(){
  catalogue=createNativePublicCatalogueTransport();
  const options={publishableKey,createClient,assertCustody:owns,productionAccounts:true,accountManagement:true,workshopLifecycle:true,savedScenarios:true,staffModeration:false,sessionVault:vault,socialProviders:flags.socialProviders,openBrowser,recoveryEnabled:flags.recoveryEnabled,diagnosticSink:diag.emit};
  if(ordinaryWorkshopPort!==null){
-  runtime=await createConnectedContentRuntime({...options,restrictedAuth:true,journalRoot:custody.journalRoot,workshopOnly:true,ordinaryWorkshop:true});
+  runtime=await createConnectedContentRuntime({...options,restrictedAuth:true,journalRoot:custody.journalRoot,workshopOnly:true,ordinaryWorkshop:true,portableSaves:flags.portableSaves===true});
   ordinaryControl=serveOrdinaryWorkshop({port:ordinaryWorkshopPort,ownerEpoch,content:runtime.content,getAccountState:runtime.accountRuntime.sessionClient.getState,assertCustody:()=>!closing&&owns(),canList:()=>started&&!starting&&(!exclusiveOperation||["workshopAction","workshopReviews"].includes(exclusiveOperation.method)),canWrite:()=>started&&!starting&&!exclusiveOperation,waitForWrite:waitForWorkshopWrite});
  }else if(workshopInstall===null)runtime=createConnectedAccountRuntime(options);
  else{

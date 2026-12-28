@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Link this game to private staging</title>
+<link rel="stylesheet" href="gamePanel.css"></head>
+<body><main>
+<header>erafield <span>Private staging</span></header>
+<h1>Link this game</h1>
+<p>Sign in with the same Google or Discord account you use in browser play. Choose <b>Link desktop</b> in your browser.</p>
+<button id="open" type="button">Open staging in browser ↗</button>
+<form><label for="code">One-time desktop code</label>
+<input id="code" type="password" maxlength="32" autocomplete="off" spellcheck="false" required aria-describedby="hint">
+<small id="hint">Paste within 90 seconds. Never share this code.</small>
+<div><button id="submit" type="submit">Connect</button><button type="button" id="cancel">Cancel</button></div>
+<p role="status" id="status"></p></form>
+<footer>Cloud access lasts up to 30 minutes. Use Games → Cloud saves to transfer a campaign. This test profile is local to this run.</footer>
+</main><script src="gamePanel.js"></script></body></html>

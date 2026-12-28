@@ -381,9 +381,11 @@ const extractTemplatePlaceholderKeys = (template) => {
 };
 
 const LIVE_RUNTIME_VARIABLE_KEYS = Object.freeze({
-  actions: Object.freeze(["playerPolity", "playerPolityReputationContext", "playerPolityIntelligenceContext", "playerPolityMilitaryContext"]),
+  actions: Object.freeze(["playerPolity", "playerPolityReputationContext", "playerPolityIntelligenceContext", "playerPolityMilitaryContext", "playerGroupContext"]),
   autoJumpForward: Object.freeze([
     "playerPolity",
+    "groupsContext",
+    "playerGroupContext",
     "date",
     "dateReadable",
     "targetDate",
@@ -402,8 +404,12 @@ const LIVE_RUNTIME_VARIABLE_KEYS = Object.freeze({
     "diplomaticContinuity",
     "worldBeforeRoundOne",
   ]),
-  interactiveCreation: Object.freeze(["playerPolity", "playerPolityReputationContext", "playerPolityIntelligenceContext", "playerPolityMilitaryContext"]),
-  interactiveExecutor: Object.freeze(["playerPolity", "playerPolityReputationContext", "playerPolityIntelligenceContext", "playerPolityMilitaryContext"]),
+  chatActions: Object.freeze(["playerGroupContext"]),
+  descriptionToAction: Object.freeze(["playerGroupContext"]),
+  interactiveCreation: Object.freeze(["playerPolity", "playerPolityReputationContext", "playerPolityIntelligenceContext", "playerPolityMilitaryContext", "playerGroupContext"]),
+  interactiveExecutor: Object.freeze(["playerPolity", "playerPolityReputationContext", "playerPolityIntelligenceContext", "playerPolityMilitaryContext", "playerGroupContext"]),
+  interactiveSummary: Object.freeze(["playerGroupContext"]),
+  warRoom: Object.freeze(["playerGroupContext"]),
   countryStatSheet: Object.freeze([
     "statsTerritorialContext",
     "statsTerritorialReferenceContext",
@@ -418,9 +424,10 @@ const LIVE_RUNTIME_VARIABLE_KEYS = Object.freeze({
   ]),
   eventConsolidator: Object.freeze(["actionsToConsolidate", "historyDocumentContext"]),
   // projectsSummary: the [Projects & Operations] directive shows the board.
-  gameMaster: Object.freeze(["gameMasterMode", "territorialControlContext", "projectsSummary"]),
+  gameMaster: Object.freeze(["gameMasterMode", "territorialControlContext", "projectsSummary", "groupsContext", "playerGroupContext"]),
   idleDiplomacy: Object.freeze([
     "playerPolity",
+    "playerGroupContext",
     "canonicalDiplomaticContext",
     "eventDiplomaticReactionContext",
     "unitsSummary",
@@ -428,6 +435,8 @@ const LIVE_RUNTIME_VARIABLE_KEYS = Object.freeze({
   ]),
   jumpForward: Object.freeze([
     "playerPolity",
+    "groupsContext",
+    "playerGroupContext",
     "date",
     "dateReadable",
     "targetDate",

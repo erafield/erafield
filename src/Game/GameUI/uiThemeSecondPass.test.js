@@ -22,9 +22,10 @@ test("Rostra preserves upstream theme coverage and tints only its remaining neut
   assert.match(library, /const themeButtonStyle = \{[\s\S]*?background: "var\(--oh-ui-overlay-card,/);
   assert.match(library, /const themeSurfaceStyle = \{[\s\S]*?border: "1px solid var\(--oh-ui-line,/);
   assert.match(library, /const editorNavButtonStyle = \(active\) => \(\{[\s\S]*?background: active \? "var\(--oh-ui-active,/);
-  assert.match(library,/icon: "create", label: "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
+  assert.match(library,/icon: "create", label: PRIVATE_BUILD \? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true/);
   assert.match(read("./mainMenuV2.css"),/\.oh-menu-primary:not\(\[data-update\]\) \{ background:var\(--oh-ui-active/);
-  assert.equal((library.match(/data-oh-theme-nav=""/g) || []).length, 4);
+  assert.equal((library.match(/data-oh-theme-nav=""/g) || []).length, 5);
+  assert.match(library, /data-oh-theme-nav=""[^>]*onClick=\{check\} aria-keyshortcuts="Control\+Shift\+U"/);
   assert.match(library, /data-oh-theme-nav="" onClick=\{onOpenDebugConsole\} style=\{railButtonStyle\(false\)\}/);
   assert.match(library, /const accent = record\.accentColor \|\| "#a1a1aa"/);
   assert.match(css, /@media \(hover: hover\) \{[\s\S]*?\[data-oh-theme-nav\]:hover:not\(:disabled\)/);
@@ -68,7 +69,11 @@ test("Theme accents stop at HUD chrome; canonical map, warnings and original pal
   assert.match(mapMode, /borderColor: isDiplo \? "var\(--oh-ui-glass-active-line,/);
   assert.match(mapMode, /data-oh-theme-hud=""/);
   assert.match(css, /\[data-oh-ui-theme\]:not\(\[data-oh-ui-theme="default"\]\) \[data-oh-theme-hud\]:focus-visible/);
-  assert.match(advisorDock, /backgroundColor: "#a8181e"/);
+  assert.match(advisorDock, /className="ef-war-launch"/);
+  const warButton = read("./warLaunch.css");
+  assert.match(warButton, /button\.ef-war-launch \{[^}]*background: #162d33;/);
+  assert.match(warButton, /button\.ef-war-launch:focus-visible \{[^}]*outline: 2px solid #ffdf97;/);
+  assert.doesNotMatch(warButton, /--oh-ui-(accent|glass)/);
   const tokens = uiThemeTokens({ preset: "forest" });
   assert.equal(tokens["--oh-ui-accent"], "#78C8A1");
   assert.ok(tokens["--oh-ui-glass-active"].startsWith("rgba("), "chosen HUD controls stay translucent");

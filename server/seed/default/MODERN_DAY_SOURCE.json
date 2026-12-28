@@ -1,55 +1,51 @@
 {
-  "sourceArchive": "modern-day-2026-2-2-scenaresio.zip",
-  "sourceArchiveSha256": "4197206c6191ef5b132da0a20369b137bac078b595ebd9c72408859f1354c7f4",
-  "sourceScenarioId": "modern-day-2026-2-2",
-  "sourceBuiltInMap": "fault-lines-2014-v1",
-  "sourceBuiltInRevision": 2,
-  "exportedAt": "2026-12-16T13:23:49.673Z",
-  "mapAuthors": [
-    "iszlev",
-    "kernel"
-  ],
-  "ownerAuthorizedPrivateAdoption": "2026-12-16",
+  "sourceArchive": "modern-day-2016-r6-pw6.zip",
+  "sourceArchiveSha256": "5149f3de3faed978e54eeb4a1b3b57fab5ddb4cf56843205c42abb085ec1da93",
+  "sourceScenarioId": "fault-lines",
+  "exportedAt": "2026-12-21T19:17:58.379Z",
+  "sourceTitle": "Modern Day (Default)",
+  "ownerAuthorizedPrivateAdoption": "2026-12-23",
   "sourceFiles": [
     {
-      "path": "assets/cover-image.bin",
-      "bytes": 1979057,
-      "sha256": "06473fd008cb9e18e52e25abba0bbcd20701207f662b87ce43c71238acf54ab6"
-    },
-    {
-      "path": "assets/flags.json",
-      "bytes": 4443539,
-      "sha256": "61fcd14fd37f94f850d1db64d047bf566da72feaf2ddb29f998e2ce007ae1098"
-    },
-    {
       "path": "assets/regions.geojson",
-      "bytes": 70146036,
-      "sha256": "65edff4d8e29fcc069c6759e1880cfaa13fffd7e1147265efbc09f81cfeb4a2b"
+      "bytes": 17554347,
+      "sha256": "f66640688913f256deb1d23699b4459a688df38f8843153b6656daddea759acd"
     },
     {
       "path": "assets/cities.geojson",
-      "bytes": 469041,
-      "sha256": "fd641b3c5964cc13cb5850d26223ef992cebcef11a8efce858cec0ac7dbc668b"
+      "bytes": 842822,
+      "sha256": "02c2fc6b86777ceb6a21268f14a8d0d7a5f8858653cbf6352b6bcf9381868564"
     },
     {
       "path": "scenario.json",
-      "bytes": 4273055,
-      "sha256": "314c3925551e03ec02c03b5288e0859d392c1689e23b2728454cb2d829b27e36"
+      "bytes": 3509992,
+      "sha256": "ad5ebebd6abf64d5853c417715e73ebd33950108f1d208c1c28e6ca622169fd7"
     },
     {
       "path": "LICENSE.txt",
-      "bytes": 564,
-      "sha256": "e90e1e31298f622fe86dd6d83d84a69503b139dd5de8ce3058209605f638a531"
+      "bytes": 2054,
+      "sha256": "80942bcaad041e6f09ab48e3c0609e3e8990170f08ee35c95e85ddfcba26df5b"
+    },
+    {
+      "path": "assets/cover-image.bin",
+      "bytes": 222530,
+      "sha256": "b112a82e527be4e87bce5ae38addf216771a46bd1b09d78ecdee5e41c85b1972"
     }
   ],
   "geometryUnchanged": true,
+  "geometryDirectory": "modern-day-2016",
   "seedEnvelopeChanges": [
     "scenario.id = default",
+    "scenario.name and heroTitle = modern day",
     "scenario createdAt and updatedAt = export timestamp",
     "coverImageContentType from asset",
-    "world.builtInMap = erafield-modern-day-2026-v3",
+    "world.builtInMap = erafield-modern-day-2016-v2",
     "world.builtInRevision = 1",
-    "world.mapCredit = author credit"
+    "empty optional tags and institution logos for default-mode assets",
+    "Preserve unambiguous stock-name aliases on matching polity IDs from the 2026-v3 seed.",
+    "Use the 29 authored charter purposes as political character, with geographic scope for the institution office. Retain the prior NATO threat references and native UN, EU and NATO consultation interests.",
+    "Normalize the empty event log from {} to [] for first-turn commits.",
+    "Omit the retired nationalTreasury ledger, stat and widget. Place budget balance and public debt side by side."
   ],
-  "rights": "Source CC BY 4.0 notice retained. Owner authorized inclusion in the private beta."
+  "rights": "Archive LICENSE.txt and city source notices retained verbatim. Owner supplied the map and cover for the private beta."
 }

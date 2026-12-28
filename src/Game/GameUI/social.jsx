@@ -60,7 +60,7 @@ import { getWorldStateSnapshot } from "../Map/useWorldState.js";
 import RostraSearch from "./rostraSearch.jsx";
 import CharacterLimitCounter from "./CharacterLimitCounter.jsx";
 import { onRostraPlace, takeRostraPlace } from "./rostraOpen.js";
-import EmptyFeedRefresh from "./rostraRefresh.jsx";
+import FeedRefresh from "./rostraRefresh.jsx";
 import { RS, rostraFrame, rostraLookVars } from "./rostraLooks.js";
 import { LookMark, LookMaterial, LookRule, NewspaperMasthead, ScrollRoll, ensureLookStyles } from "./rostraDress.jsx";
 import { useRostraLook } from "../../runtime/gameFeatures.js";
@@ -908,6 +908,9 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
             </div>
           )}
 
+          {tab === "all" && posts.length > 0 && !composing && (
+            <FeedRefresh compact canPost={canPost && !posting} />
+          )}
           {tab === "search" ? (
             <RostraSearch
               shown={isOpen}
@@ -928,7 +931,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
               )}
             />
           ) : posts.length === 0 && tab === "all" ? (
-            <EmptyFeedRefresh canPost={canPost} />
+            <FeedRefresh canPost={canPost} />
           ) : posts.length === 0 ? (
             <p style={{ color: INK_FAINT, fontSize: "0.78rem", fontStyle: "italic", lineHeight: 1.5, margin: 0, padding: "1.2rem 1.1rem" }}>
               {EMPTY_TEXTS[tab]}

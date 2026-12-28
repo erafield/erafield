@@ -4,7 +4,7 @@ import {atlasHost,notifyAtlas,setupRefusals} from "./erafield-atlas-host.mjs";
 import path from "node:path";
 import {createHash,createPublicKey,verify} from "node:crypto";
 import {normalizeGameBuildIdentity,parseGameVersion} from "../src/runtime/erafieldVersion.js";
-import {safeRelative,validateInventory} from "./erafield-payload-stage.mjs";
+import {safeRelative,validateInventory,validateInstallImageInventory} from "./erafield-payload-stage.mjs";
 
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const need=(v,m)=>{if(!v)throw Error(m);};
@@ -16,7 +16,11 @@ export function windowsChannel(channel){
  throw Error("Invalid installer channel");
 }
 export function normalizedRows(rows,{image=false}={}){
- validateInventory(rows);
+ return normalizeInventory(rows,image,false);
+}
+function normalizeInventory(rows,image,predecessor){
+ if(image===true||predecessor)validateInstallImageInventory(rows);
+ else validateInventory(rows);
  const sorted=rows.map(r=>{
   need(keys(r,["path","bytes","sha256"]),"Unexpected inventory fields");
   safeRelative(r.path);
@@ -79,7 +83,7 @@ export function verifyWindowsBuildPlan({bytes,signature,publicKey,expectedKeySha
   const backup=old.sourceCommit.slice(0,12);
   need(!versions.has(old.gameVersion)&&!backups.has(backup),"Ambiguous predecessor");
   versions.add(old.gameVersion);backups.add(backup);
-  const o=normalizedRows(predecessor.rows);
+  const o=normalizeInventory(predecessor.rows,false,true);
   for(const name of ["erafield.exe","resources/app.asar","uninstall.exe"])need(o.some(r=>r.path===name&&r.bytes>0),"Incomplete predecessor inventory");
  }
  return p;
@@ -98,10 +102,10 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
  const c=installerPlan(p),Q=nsisLiteral,win=p=>p.replaceAll("/","\\"),prefix="$LOCALAPPDATA\\Programs\\",target=prefix+c.directory,stage=prefix+c.stageName;
  normalizedRows(rows,{image:true});
  const sourceNames=new Set(rows.map(r=>r.path));need(sourceNames.has("erafield.exe"),"Missing executable");
- const beta=c.channel==="beta",mapFolder=beta?' "$EXEDIR"':"";
+ const beta=c.channel==="beta";
  const verify=(mode,error)=>[
   '  SetDetailsPrint none','  ClearErrors',
-  '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" '+mode+' "$INSTDIR"'+(['begin','preflight'].includes(mode)?mapFolder:'')+'\' $0',
+  '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" '+mode+' "$INSTDIR"'+(['begin','preflight'].includes(mode)?' "$EXEDIR"':'')+'\' $0',
   '  SetDetailsPrint textonly','  IfErrors '+error,
   '  StrCmp $0 0 +2','  Goto '+(error==='refused'?'checkRefusal':error)
  ];
@@ -129,8 +133,17 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
   lines.push('  SetOutPath "'+stage+(dir==="."?"":"\\"+dir)+'"','  File '+Q(path.join(image,r.path)),'  IfErrors failed');
  }
  lines.push('  WriteUninstaller "'+stage+'\\uninstall.exe"','  IfErrors failed','  SetOutPath "$PLUGINSDIR"','  SetDetailsPrint textonly',...notifyAtlas('apply'),
-  ...(beta&&p.predecessor?['  ReadRegStr $R9 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion"']:[]),
-  ...verify('apply','failed'),...notifyAtlas('register'),'  ClearErrors','  SetOverwrite on','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayName" "'+c.displayName+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion" "'+c.version+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "InstallLocation" "$INSTDIR"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "UninstallString" \'"$INSTDIR\\uninstall.exe"\'','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayIcon" "$INSTDIR\\erafield.exe"','  IfErrors registrationFailed','  IfFileExists "$SMPROGRAMS\\'+c.displayName+'.lnk" +3 0','  CreateShortCut "$SMPROGRAMS\\'+c.displayName+'.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0','  IfErrors registrationFailed','  SetOutPath "$PLUGINSDIR"','  DetailPrint "Checking the installed files..."',...verify('installed','registrationFailed'),'  Goto done',
+  ...(p.predecessor?['  ReadRegStr $R9 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion"']:[]),
+  ...verify('apply','failed'),...notifyAtlas('register'),'  ClearErrors','  SetOverwrite on','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayName" "'+c.displayName+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayVersion" "'+c.version+'"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "InstallLocation" "$INSTDIR"','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "UninstallString" \'"$INSTDIR\\uninstall.exe"\'','  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\'+c.directory+'" "DisplayIcon" "$INSTDIR\\erafield.exe"','  IfErrors registrationFailed',
+  ...(beta?['  IfFileExists "$SMPROGRAMS\\'+c.displayName+'.lnk" +3 0','  CreateShortCut "$SMPROGRAMS\\'+c.displayName+'.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0','  IfErrors registrationFailed']:[
+   '  IfFileExists "$SMPROGRAMS\\erafield.lnk" shortcutDone 0',
+   // NSIS stores the current output directory as the shortcut's "Start in" folder.
+   '  SetOutPath "$INSTDIR"','  IfErrors registrationFailed',
+   '  CreateShortCut "$PLUGINSDIR\\erafield.lnk" "$INSTDIR\\erafield.exe" "" "$INSTDIR\\erafield.exe" 0',
+   '  IfErrors registrationFailed','  SetOutPath "$PLUGINSDIR"','  IfErrors registrationFailed',
+   ...verify('shortcut-install','registrationFailed'),'shortcutDone:'
+  ]),
+  '  SetOutPath "$PLUGINSDIR"','  DetailPrint "Checking the installed files..."',...verify('installed','registrationFailed'),'  Goto done',
   // Only a completed verifier call can supply a reason. Extraction and
   // ExecWait failures must ignore stale register values.
   'checkRefusal:',
@@ -140,7 +153,7 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
   'refused:',...notifyAtlas('refused',true),'stopRefused:','  SetErrorLevel 2',
   '  Abort "Setup could not complete its checks. No game files were replaced."',
   'registrationFailed:',
-  ...(beta&&p.predecessor?['  StrCmp $R9 "" noRollback',
+  ...(p.predecessor?['  StrCmp $R9 "" noRollback',
   '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" rollback "$INSTDIR" "$R9"\' $0',
   'noRollback:']:[]),...notifyAtlas('registration',true),'  SetDetailsPrint textonly','  SetErrorLevel 3','  Abort "Setup could not verify registration. Check the installation."','failed:',...notifyAtlas('failed',true),'  SetDetailsPrint textonly','  SetErrorLevel 2','  Abort "Installation stopped. Check the game files and try again."','done:',...notifyAtlas('done',true),
   ...(beta?['  ${GetParameters} $0','  StrCmp $0 "/ERAFIELDUPDATE" 0 skipRestart',
@@ -150,6 +163,8 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
 function uninstallSection(c,helper,rows){
  const Q=nsisLiteral,win=p=>p.replaceAll("/","\\");
  const lines=['Function un.onInit','  SetShellVarContext current','  InitPluginsDir','  SetOutPath "$PLUGINSDIR"','  File '+Q(helper),'  ExecWait \'"$PLUGINSDIR\\verify-install.exe" uninstall "$INSTDIR"\' $0','  IfErrors +2','  StrCmp $0 0 +3','  SetErrorLevel 2','  Abort "Close the game or installed files differ. Preserved."','FunctionEnd','Section "Uninstall"','  SetOutPath "$TEMP"'];
+ // After confirmation only. An absent, changed or inaccessible shortcut is preserved.
+ if(c.channel==="stable")lines.push('  ExecWait \'"$PLUGINSDIR\\verify-install.exe" shortcut-remove "$INSTDIR"\' $0','  ClearErrors');
  for(const r of rows)lines.push('  Delete "$INSTDIR\\'+win(r.path)+'"');
  const dirs=new Set();for(const r of rows){let d=path.win32.dirname(win(r.path));while(d!=="."){dirs.add(d);d=path.win32.dirname(d);}}
  for(const d of [...dirs].sort((a,b)=>b.length-a.length||a.localeCompare(b,"en")))lines.push('  RMDir "$INSTDIR\\'+d+'"');

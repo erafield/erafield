@@ -28,6 +28,16 @@ export const saveFlag = async (body) => {
   return r.json();
 };
 
+export const renameFlag = async (id, name) => {
+  const r = await fetch(API + "/" + encodeURIComponent(id) + "/name", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!r.ok) throw new Error(r.status === 404 ? "Flag not found." : "Could not rename this flag.");
+  return r.json();
+};
+
 export const deleteFlag = async (id) => {
   const r = await fetch(`${API}/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!r.ok) throw new Error(`Delete flag: HTTP ${r.status}`);

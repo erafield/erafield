@@ -39,6 +39,14 @@ test("a time skip does not build the force posture it never shows", () => {
   }
 });
 
+test("live group demand distinguishes the full roster from the player's own group", () => {
+  for (const task of ["gameMaster", "jumpForward", "autoJumpForward", "actions", "idleDiplomacy", "warRoom", "countryStatSheet"]) {
+    const keys = demanded(task);
+    assert.equal(keys.has("groupsContext"), ["gameMaster", "jumpForward", "autoJumpForward"].includes(task), task);
+    assert.equal(keys.has("playerGroupContext"), task !== "countryStatSheet", task);
+  }
+});
+
 test("the Game Master is built the Projects board its directive tells it to copy ids from", () => {
   // Whatever its template says: a campaign's frozen copy may reach nothing.
   assert.ok(demanded("gameMaster", "You are the Game Master.").has("projectsSummary"));

@@ -72,7 +72,10 @@ test("the Android app carries the website's files: one list, one stager", () => 
   assert.equal(scripts["build:web"], "node scripts/erafield-web-preview.mjs --build");
   assert.equal(scripts["build:site"], "node scripts/erafield-legacy-command.mjs");
   const preview=read("../../scripts/erafield-web-preview.mjs");
-  assert.ok(preview.includes("stageMapAssets({ cacheDir, offline: true })"));
+  assert.equal(preview.split("await desktopWebInputs({assetRoot,seedRoot})").length-1,2);
+  assert.ok(preview.includes("await verifyDesktopAssetsAsync({root:assetRoot,manifest:desktop})"));
+  assert.ok(preview.includes("source.sha256!==entry.sha256 || source.bytes!==entry.bytes"));
+  assert.ok(preview.includes('matches(path.join(out,"play",e.path),e.sha256)'));
   assert.ok(preview.includes('layMapAssets(staged, path.join(out, "play"))'));
 });
 

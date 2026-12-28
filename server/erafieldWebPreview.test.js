@@ -5,8 +5,21 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { stagePlayerResources, desktopWebInputs, stableWebTarget, previewBlockers, RECORD, MANIFEST, PREVIEW_CSP, localPreviewOptions } from "../scripts/erafield-web-preview.mjs";
+import { stableRendererHtml } from "../scripts/erafield-web-preview.mjs";
+import { checkStableHtml } from "../scripts/erafield-release-delivery.mjs";
 import { stageMapAssets, readWebMapManifest } from "../scripts/stage-map-assets.mjs";
 import { REQUIRED_SEEDS } from "../scripts/erafield-release-preflight.mjs";
+
+test("the actual shared HTML template reaches stable intake without admitting preview builds",()=>{
+  const shell=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  const sha="a".repeat(40);
+  assert.throws(()=>checkStableHtml(shell),/Local preview/);
+  const out=stableRendererHtml(shell,PREVIEW_CSP,sha);
+  assert.ok(out.includes("Content-Security-Policy")&&out.includes("https://github.com/erafield/erafield/tree/"+sha));
+  assert.doesNotMatch(out,/noindex/i);
+  for(const marker of ['<meta name="robots" content="noindex,nofollow" />',"local-preview-ready","Local browser preview"])
+    assert.throws(()=>stableRendererHtml(shell+marker,PREVIEW_CSP,sha),/Local preview/);
+});
 
 test("local browser gate rejects missing approval, missing seeds and changed content", t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "erafield-web-gate-"));
@@ -60,7 +73,7 @@ test("local browser seed pins match the current desktop scenario and historical 
   const desktop=json("scripts/map-assets.json"), web=json(MANIFEST);
   assert.equal(record.manifestSha256,createHash("sha256").update(fs.readFileSync(new URL("../"+MANIFEST,import.meta.url))).digest("hex"));
   for(const name of ["cities.geojson","regions.geojson"])
-    assert.equal(record.seedSha256["server/seed/default/"+name],release.sourceFiles.find(x=>x.path==="assets/"+name).sha256);
+    assert.equal(record.seedSha256["server/seed/default/modern-day-2016/"+name],release.sourceFiles.find(x=>x.path==="assets/"+name).sha256);
   assert.equal(record.seedSha256["server/seed/earlier/modern-day-world-2026-10-v1.geojson"],desktop.sourceSha256);
   for(const asset of [...web.assets,...Object.values(web.physicalArchives)])
     assert.ok(desktop.assets.some(d=>d.sha256===asset.sha256&&d.bytes===asset.bytes));

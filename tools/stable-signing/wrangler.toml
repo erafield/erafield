@@ -1,0 +1,12 @@
+name = "erafield-stable-signing"
+main = "worker.mjs"
+compatibility_date = "2026-12-28"
+workers_dev = true
+preview_urls = false
+
+# Set STABLE_SIGNING_KEY and STABLE_ACTOR_IDS as Worker secrets.
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true

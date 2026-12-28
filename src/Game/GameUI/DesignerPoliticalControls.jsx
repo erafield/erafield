@@ -27,14 +27,14 @@ function AutoTextarea({value,...props}){
   },[resize]);
   return <textarea ref={ref} className="oh-pwp-autotext" rows={1} value={value??""} {...props}/>;
 }
-export function InlineValue({label,value,onChange,editing=true,kind="text",options,display,max=100000,allowEmpty=true}){
+export function InlineValue({label,value,onChange,editing=true,kind="text",options,display,max=100000,allowEmpty=true,placeholder,descriptionId,maxLength}){
   if(!editing)return <span className="oh-pwp-inline-read" data-no-translate={known(value)?true:undefined}>{display??show(value)}</span>;
   if(kind==="suggest")return <SuggestValue {...{label,value,onChange,options}}/>;
   if(kind==="select"){
     const rows=options??[];
     return <select aria-label={label} value={value??""} onChange={e=>onChange(e.target.value)}>{allowEmpty&&<option style={authoringOptionStyle} value="">Not set</option>}{known(value)&&!rows.some(([k])=>k===value)&&<option style={authoringOptionStyle} value={value}>{value}</option>}{rows.map(([k,v])=><option style={authoringOptionStyle} key={k} value={k}>{v}</option>)}</select>;
   }
-  if(kind==="prose")return <AutoTextarea aria-label={label} value={value} onChange={e=>onChange(e.target.value)}/>;
+  if(kind==="prose")return <AutoTextarea aria-label={label} aria-describedby={descriptionId} placeholder={placeholder} maxLength={maxLength} value={value} onChange={e=>onChange(e.target.value)}/>;
   if(kind==="date")return <DateValue {...{label,value,onChange}}/>;
   if(kind==="integer")return <AtlasNumberInput compact aria-label={label} type="number" min="0" max={max} step="1" value={value??""} onChange={e=>onChange(e.target.value)}/>;
   return <input aria-label={label} value={value??""} onChange={e=>onChange(e.target.value)}/>;
@@ -50,8 +50,12 @@ function DateValue({label,value,onChange}){
   const parsed=/^\d{4}-\d{2}-\d{2}$/.test(text)&&parseGameDate(text);
   return <div className="oh-pwp-date"><input aria-label={label} value={text} onChange={e=>onChange(e.target.value)}/><input aria-label={label+" calendar"} type="date" value={parsed?text:""} onChange={e=>{if(e.target.value)onChange(e.target.value);}}/></div>;
 }
-export function DossierField({label,value,onChange,editing=true,kind,options,display,max,allowEmpty}){
-  return <div className="oh-pwp-dossier-field"><small>{label}</small><InlineValue {...{label,value,onChange,editing,kind,options,display,max,allowEmpty}}/></div>;
+export function DossierField({label,value,onChange,editing=true,kind,options,display,max,allowEmpty,description,placeholder,maxLength}){
+  const id=useId();
+  return <div className="oh-pwp-dossier-field"><small>{label}</small>
+    <InlineValue {...{label,value,onChange,editing,kind,options,display,max,allowEmpty,placeholder,maxLength}} descriptionId={description?id:undefined}/>
+    {description&&<span id={id} className="oh-pwp-inline-read">{description}</span>}
+  </div>;
 }
 export function PercentControl({label,value,onChange,editing=true,unit="",description}){
   const valid=validPercent(value);
@@ -65,7 +69,7 @@ export function PartyColour({value,onChange}){
   const six=valid?(hex.length===4?"#"+[...hex.slice(1)].map(c=>c+c).join(""):hex):"#808080";
   return <div className="oh-pwp-dossier-field"><small>Party colour (hex)</small><div className="oh-pwp-colour"><ColorPicker aria-label="Choose party colour" value={six} onChange={onChange}/><input aria-label="Party colour (hex)" value={hex} placeholder="#rrggbb" aria-invalid={Boolean(hex&&!valid)} onChange={e=>onChange(e.target.value)}/>{hex&&<button type="button" onClick={()=>onChange("")}>Clear</button>}</div></div>;
 }
-export function ListEntries({label,value,onChange,editing,limit=32,icon,bounded=false}){
+export function ListEntries({label,value,onChange,editing,limit=32,icon,bounded=false,placeholder}){
   const uid=useId();
   const listRef=useRef(null);
   const focusNew=useRef(false);
@@ -80,7 +84,7 @@ export function ListEntries({label,value,onChange,editing,limit=32,icon,bounded=
   const update=next=>onChange(next.join("\n"));
   const move=(i,delta)=>{const j=i+delta;if(j<0||j>=rows.length)return;const next=[...rows];[next[i],next[j]]=[next[j],next[i]];update(next);};
   return <div className="oh-pwp-list-entries" data-bounded={bounded||undefined}><div ref={listRef} className="oh-pwp-list-body">
-    {(editing?rows:rows.filter(v=>v.trim())).map((item,i)=><div className="oh-pwp-list-entry" key={uid+":"+i}><span className="oh-pwp-list-mark" aria-hidden="true">{icon??"•"}</span>{editing?<><AutoTextarea aria-label={label+" "+(i+1)} value={item} onChange={e=>update(rows.map((v,j)=>j===i?e.target.value.replace(/\r?\n/g," "):v))}/><div className="oh-pwp-list-actions"><button type="button" aria-label="Move up" disabled={i===0} onClick={()=>move(i,-1)}>↑</button><button type="button" aria-label="Move down" disabled={i===rows.length-1} onClick={()=>move(i,1)}>↓</button><button type="button" aria-label="Remove entry" onClick={()=>update(rows.filter((_,j)=>j!==i))}>×</button></div></>:<span data-no-translate>{item}</span>}</div>)}
+    {(editing?rows:rows.filter(v=>v.trim())).map((item,i)=><div className="oh-pwp-list-entry" key={uid+":"+i}><span className="oh-pwp-list-mark" aria-hidden="true">{icon??"•"}</span>{editing?<><AutoTextarea placeholder={placeholder} aria-label={label+" "+(i+1)} value={item} onChange={e=>update(rows.map((v,j)=>j===i?e.target.value.replace(/\r?\n/g," "):v))}/><div className="oh-pwp-list-actions"><button type="button" aria-label="Move up" disabled={i===0} onClick={()=>move(i,-1)}>↑</button><button type="button" aria-label="Move down" disabled={i===rows.length-1} onClick={()=>move(i,1)}>↓</button><button type="button" aria-label="Remove entry" onClick={()=>update(rows.filter((_,j)=>j!==i))}>×</button></div></>:<span data-no-translate>{item}</span>}</div>)}
     {!editing&&!rows.some(v=>v.trim())&&<p>Not specified.</p>}
     </div>{editing&&<button type="button" className="oh-pwp-add-entry" disabled={rows.length>=limit||!rows.at(-1)?.trim()} onClick={()=>{focusNew.current=true;update([...rows,""]);}}>+ Add entry</button>}
   </div>;

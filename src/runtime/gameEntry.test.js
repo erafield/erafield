@@ -95,7 +95,9 @@ test("archiving or deleting the open game leaves it, and eligible campaign cards
   assert.match(bar, /delete: \["Delete campaign", \(\) => \{ setCardMenuOpen\(false\); onDelete\(game\); \}/);
   assert.match(bar, /gameCardActions\(game, \{ canDelete: PRIVATE_BUILD && typeof onDelete === "function" \}\)/);
   assert.match(bar, /onDelete=\{inspectedGame\.canDelete&&!inspectedGame\.standIn\?\(\)=>handleGameDelete\(inspectedGame\):undefined\}/);
-  assert.match(bar, /const handleGameDelete = async \(game\) => \{\s+if \(isBusy \|\| !game\?\.canDelete \|\| game\.standIn \|\| !window\.confirm\(gameDeleteQuestion\(game\.name\)\)\) return;/);
+  assert.match(bar, /const handleGameDelete = async \(game\) => \{\s+if \(isBusy \|\| !game\?\.canDelete \|\| game\.standIn\) return;\s+if \(PRIVATE_BUILD\) \{ setSelection\(\{kind:"games",single:true,records:\[game\]\}\); return; \}\s+if \(!window\.confirm\(gameDeleteQuestion\(game\.name\)\)\) return;/);
+  assert.match(bar, /<LibrarySelection \{\.\.\.selection\}[^>]*remove=\{removeSelectionItem\}/);
+  assert.match(bar, /const removeSelectionItem = async record => \{[\s\S]*?current\.cacheToken!==record\.cacheToken \|\| !current\.canDelete \|\| current\.standIn[\s\S]*?throw new Error[\s\S]*?const wasOpen=latest\.activeGameId===record\.id && hasEnteredGame\(\);\s+await removeGame\(record\.id\);\s+if\(wasOpen\)leaveGame\(\);/);
   assert.equal(bar.match(/onDelete=\{handleGameDelete\}/g).length, 2);
   assert.match(bar, /const handleEmpty = \(\) => \{\s+setConfirmEmpty\(false\);\s+run\(\(\) => emptyTrash\(kind\)\);\s+\};/);
   assert.match(bar, /action=\{confirmEmpty \? \([\s\S]+?onClick=\{\(\) => setConfirmEmpty\(false\)\}[\s\S]+?onClick=\{handleEmpty\}[\s\S]+?onClick=\{\(\) => setConfirmEmpty\(true\)\}[\s\S]+?description=\{confirmEmpty \? question : description\}/);

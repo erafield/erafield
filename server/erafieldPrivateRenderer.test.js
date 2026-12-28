@@ -51,6 +51,32 @@ async function configOf(mode, webFlag) {
   }
 }
 
+test("only browser builds resolve Workshop and cloud imports into the browser library", async () => {
+  for (const [mode, web] of [["erafield-desktop", false], ["web", true]]) {
+    const config = await configOf(mode, "1");
+    // Record imports at resolution time, before later tree shaking can hide
+    // a dependency on generated browser files absent in clean desktop builds.
+    const requests = new Set();
+    const input = ["src/Game/GameUI/ErafieldConnectedContent.jsx", "src/runtime/web/browserBackups.js"];
+    await build({
+      root: ROOT, mode, configFile: false, publicDir: false, logLevel: "silent",
+      define: config.define,
+      build: { write: false, rollupOptions: {
+        input: input.map(p => path.join(ROOT, p)),
+        preserveEntrySignatures: "strict",
+        external(id, importer) {
+          if (!importer) return false;
+          requests.add(id);
+          return true;
+        },
+      }},
+    });
+    for (const name of ["browserWorlds.js", "libraryStore.js"]) {
+      assert.equal([...requests].some(id => id.endsWith("/" + name)), web, mode + " " + name);
+    }
+  }
+});
+
 test("actual Vite configuration keeps private build flags separate from inherited modes", async () => {
   for (const [mode, flag, desktop, web] of [
     ["erafield-desktop", "1", true, false],
@@ -77,8 +103,9 @@ for (const [mode, kind] of [["erafield-desktop", "desktop"], ["web", "web"]]) {
       if (previous === undefined) delete process.env.VITE_ERAFIELD_PRIVATE_WEB;
       else process.env.VITE_ERAFIELD_PRIVATE_WEB = previous;
     });
-    // Keep ../../src rooted in this worktree when node_modules is a junction.
-    const dir = fs.mkdtempSync(path.join(ROOT, "server", ".erafield-renderer-"));
+    // Keep ../../src rooted in this checkout and the concurrent payload audit
+    // free of temporary directories under server/.
+    const dir = fs.mkdtempSync(path.join(ROOT, "tools", ".erafield-renderer-"));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const config = await configOf(mode, "1");
     const plugin = config.plugins.find(p => p.name === "erafield-private-renderer-identity");

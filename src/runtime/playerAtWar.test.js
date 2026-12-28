@@ -51,8 +51,9 @@ test("the game's screen plays the at-war music for a war in the ledger, battlefi
   assert.ok(screen.includes("const inWar = useRuntimeState(\"world\", (world) => playerAtWar(world?.wars, playerCountry), playerCountry);"));
   // The war room shown plays the battle music only when there is a war: forces built up in peace have none.
   assert.ok(screen.includes("atWar: atWar || inWar, war: battlefieldShown && (atWar || inWar) });"));
-  // The war room's button is still the battlefields' alone.
-  // (Battlefields being on is the Wars feature's Fronts switch.)
+  // With battlefields enabled the player can manage forces even before a front exists.
   assert.ok(screen.includes("const atWar = hasFronts && fightingIn(warFronts);"));
-  assert.ok(screen.includes("{(hasFronts || isWarRoomOpen) && ("));
+  assert.ok(screen.includes("const canOpenWarRoom = Boolean(playerCountry) && activeWars().battlefields;"));
+  assert.ok(screen.includes("{(canOpenWarRoom || isWarRoomOpen) && (!warRoomShown || isMobile) && ("));
+  assert.ok(!screen.includes("{(hasFronts || isWarRoomOpen) && ("));
 });

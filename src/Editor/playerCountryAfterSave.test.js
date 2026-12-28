@@ -5,6 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { playerCountryAfterSave, scenarioAfterWorkshopRenames } from "./playerCountryAfterSave.js";
+import { withRenamedStartingStatBaselines } from "../../server/polityRename.js";
+import { assertScenarioBaselineDefinition } from "../../server/scenarioStatBaselines.js";
 
 // A seed as buildGameSeed makes it: the first owner is its only pick.
 const seed = {
@@ -54,6 +56,33 @@ test("a Workshop rename of the player country carries into the scenario", () => 
   assert.deepEqual(world.countryTags, { "Empire of Japan": ["imperial"], Korea: ["occupied"] });
   assert.deepEqual(world.playerGoals, { "Empire of Japan": "Dominate the Pacific" });
   assert.deepEqual(world.relations, [{ a: "Empire of Japan", b: "Korea", value: -40 }]);
+  assert.equal(Object.hasOwn(world, "startingStatBaselines"), false);
+});
+
+test("saved and unsaved opening readings follow the same canonical rename chain independently", () => {
+  const saved = { Japan: { native: { gdp: 100 } }, Korea: { native: { budgetBalance: 0 } } };
+  const draft = { ...saved, Japan: { native: { gdp: 200 } } };
+  const { world, appliedRenames } = scenarioAfterWorkshopRenames(
+    { ...scenarioWorld, startingStatBaselines: saved }, { country: "Korea" },
+    [{ from: "Japan", to: "JAPAN" }, { from: "JAPAN", to: "Nippon" }],
+  );
+  assert.deepEqual(world.startingStatBaselines, { Nippon: saved.Japan, Korea: saved.Korea });
+  assertScenarioBaselineDefinition(world, null);
+  const followed = withRenamedStartingStatBaselines(draft, appliedRenames);
+  assert.deepEqual(followed, { Nippon: draft.Japan, Korea: draft.Korea });
+  assertScenarioBaselineDefinition({ ...world, startingStatBaselines: followed }, null);
+  assert.equal(saved.Japan.native.gdp, 100);
+  assert.equal(draft.Japan.native.gdp, 200);
+});
+
+test("a rename cannot discard unknown, inactive or conflicting opening readings to get past validation", () => {
+  const polityOverrides = { ...scenarioWorld.polityOverrides, Former: { status: "inactive" } };
+  for (const key of ["Unknown", "Former", "Nippon"]) {
+    const startingStatBaselines = { Japan: { native: { gdp: 100 } }, [key]: { native: { gdp: 200 } } };
+    const { world } = scenarioAfterWorkshopRenames({ polityOverrides, startingStatBaselines }, {}, [{ from: "Japan", to: "Nippon" }]);
+    assert.deepEqual(world.startingStatBaselines[key], startingStatBaselines[key]);
+    assert.throws(() => assertScenarioBaselineDefinition(world, null), /Unknown or inactive polity/);
+  }
 });
 
 test("renames replay in order, and other countries are left alone", () => {
@@ -85,5 +114,6 @@ test("after a refused step, a later rename does not move the other polity's reco
   const renames = [{ from: "Japan", to: "Nippon" }, { from: "Nippon", to: "Empire of Japan" }];
   const out = scenarioAfterWorkshopRenames(world, { country: "Japan" }, renames);
   assert.deepEqual(out.world.countryTags, { Japan: ["imperial"], Nippon: ["shogunate"] });
+  assert.deepEqual(out.appliedRenames, []);
   assert.equal(out.game.country, "Empire of Japan");
 });

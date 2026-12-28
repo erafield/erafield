@@ -34,9 +34,6 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { playerActionsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { uiString } from "../../runtime/translator.js";
-import { APPROVE_FISCAL_DRAFT } from "../../runtime/fiscalAction.js";
-import { queueManualFiscalAction } from "../../runtime/manualFiscalActionApproval.js";
-import { formatEconomicDisplayMinor } from "../../runtime/economicDisplayCurrency.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
 import { refusedOrdersKey, latestSkipIdsKey, incompleteOrderEventsKey } from "./overdueOrders.js";
@@ -408,12 +405,6 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
 // place (`onEdit(fields)`, which answers "" or why it was not kept).
 // `refusal`: { fate, note } when the last time skip wrote an event for this
 // order and the engine kept it off the timeline (overdueOrders.js).
-const fiscalTermsLabel=(intent,currency)=>{
-    const negative=BigInt(intent.maxDeltaMinor)<0n;
-    const label=intent.metric==="cashDeltaMinor"?uiString(negative?"One-off expenditure":"One-off income"):uiString(intent.metric==="revenueMinor"?"Government revenue":"Ordinary expenditure");
-    const amount=formatEconomicDisplayMinor(intent.maxDeltaMinor.replace(/^-/,""),currency);
-    return `${label} · ${uiString("Maximum")}: ${intent.metric==="cashDeltaMinor"?"":negative?"−":"+"}${amount}${intent.metric==="cashDeltaMinor"?"":" · "+uiString("Monthly")}`;
-};
 export const OverdueNotice = ({refusal, politicalEvent}) => (
     <div role="status" style={{borderTop:"1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",paddingTop:"0.5rem",color:"rgba(253,186,116,0.95)",fontSize:"0.73rem",lineHeight:"1.45"}}>
         {(politicalEvent != null || refusal) && <strong>{uiString("Overdue order")}</strong>}
@@ -489,7 +480,6 @@ const ActionItem = ({ action, inspector = false, displayCurrency, onDelete, onEd
             {"✕"}
             </button>
         </div>
-        {normalized.fiscalIntent&&<span style={{fontSize:"0.72rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.65))"}}>{fiscalTermsLabel(normalized.fiscalIntent,displayCurrency)}</span>}
         {showTitle && (
             <div data-no-translate style={{ fontSize: "0.92rem", fontWeight: 750, lineHeight: 1.4, overflowWrap: "anywhere" }}>
             {normalized.title}
@@ -1069,7 +1059,6 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const [selectedOrderId,setSelectedOrderId]=React.useState(null);
     const [editingOrderId,setEditingOrderId]=React.useState(null);
     const chooseOrdersMode = mode => { if(editingOrder)return;setOrdersMode(mode); writeOrdersMode(browserStorage(), mode); };
-    const [fiscalDraft,setFiscalDraft]=React.useState(null);
     const game = useRuntimeState("game", selectGameHeader);
     const actorAliases = useRuntimeState("world", world=>world?.polityOverrides ?? {});
     const campaignId=getLibraryState()?.activeGameId;
@@ -1243,14 +1232,6 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
 
         setIsSubmitting(true);
         try {
-            if(fiscalDraft){
-                try{
-                    const saved=await queueManualFiscalAction({action:nextAction,draft:fiscalDraft,game,campaignId,approval:APPROVE_FISCAL_DRAFT});
-                    if(!saved)throw Error(ORDER_NOT_SAVED);
-                    setActions(saved);setSaveError("");setInputValue("");setTitleValue("");setFiscalDraft(null);setImproveFailure(null);
-                }catch(error){setSaveError(error?.message||ORDER_NOT_SAVED);}
-                return;
-            }
             // In a shared game an order is the host's to queue; its answer comes
             // back in the next view.
             if (inSharedGame()) {
@@ -1304,7 +1285,6 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             }
             const improvedText = refined?.action?.text || buildActionDisplayText(refined?.action) || trimmed;
             setInputValue(improvedText);
-            setFiscalDraft(refined.fiscalDraft??null);
             inputRef.current?.focus();
         } catch (error) {
             // Stopping on purpose is not a failure, and it must leave the text the
@@ -1334,7 +1314,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             setSaveError(answer.ok ? "" : answer.error || ORDER_NOT_REMOVED);
             return;
         }
-        if ((movesUnit(removed)||removed?.fiscalIntent) && isSimulationBusy()) return;
+        if ((movesUnit(removed)) && isSimulationBusy()) return;
         if (movesUnit(removed)) {
             let saved;
             try { saved=await withdrawUnitOrder(removed.id,writeOptions()); }
@@ -1350,7 +1330,6 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         const done = await persistChange((stored) => {
             const taken = removeOrderFrom(stored, removed?.id);
             if (movesUnit(taken.removed)) return {next:null,outcome:ORDER_NOT_REMOVED};
-            if (taken.removed?.fiscalIntent && isSimulationBusy()) return {next:null,outcome:TURN_RUNNING_NOTE};
             return taken;
         }, ORDER_NOT_REMOVED);
         if (!done) return;
@@ -1457,7 +1436,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const renderOrder=({normalized,originalIndex},inspector=false)=><ActionItem key={normalized.id || originalIndex}
         action={normalized} inspector={inspector} displayCurrency={game.economicDisplayCurrency} refusal={refusedOrders[normalized.id] ?? null}
         politicalEvent={Object.hasOwn(incompleteEvents,normalized.id) ? incompleteEvents[normalized.id] : null}
-        locked={turnRunning && (movesUnit(normalized) || Boolean(normalized.fiscalIntent))} editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
+        locked={turnRunning && (movesUnit(normalized))} editBlock={orderEditBlock(normalized, { turnRunning, sharedGame, roundPhase })}
         sharedGame={sharedGame} onEdit={(fields)=>handleEdit(normalized.id,fields)} onDelete={()=>handleDelete(originalIndex)}
         editingElsewhere={Boolean(editingOrder && editingOrderId!==normalized.id)}
         onEditState={PRIVATE_BUILD ? active=>setEditingOrderId(active?normalized.id:null) : undefined} />;
@@ -1569,7 +1548,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         {/* The Projects & Operations board, under the same header (projects.jsx). */}
         {boardOpened && (
             <div style={{ display: tab === "projects" ? "flex" : "none", flex: 1, flexDirection: "column", minHeight: 0 }}>
-            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} financeRequest={requestedTab?.finance===true?requestedTab:null} />
+            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} />
             </div>
         )}
 
@@ -1732,8 +1711,8 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         <div className={PRIVATE_BUILD ? "ef-orders-composition" : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
         {selectedOrder && <aside className="ef-order-inspector" aria-label="Order inspector"><div className="ef-portfolio-controls"><button type="button" disabled={editingOrder} onClick={()=>setSelectedOrderId(null)}>Compose new order</button></div>{renderOrder(selectedOrder,true)}</aside>}
         <div className={PRIVATE_BUILD ? "ef-order-composer" : undefined} hidden={Boolean(selectedOrder)} inert={selectedOrder ? true : undefined} style={PRIVATE_BUILD ? undefined : {display:"contents"}}>
-        {PRIVATE_BUILD && <label className="ef-order-title">Optional title<input aria-label="Optional title" value={titleValue} maxLength={sharedGame ? ORDER_TITLE_MAX : undefined} disabled={isSubmitting || isImproving} onChange={event=>{setTitleValue(event.target.value);setFiscalDraft(null);}} /></label>}
-        {PRIVATE_BUILD && <OrderFormattingTools value={inputValue} fieldRef={inputRef} disabled={isSubmitting || isImproving} maxLength={sharedGame ? ORDER_MAX_CHARS : undefined} onChange={value=>{setInputValue(value);setFiscalDraft(null);}} />}
+        {PRIVATE_BUILD && <label className="ef-order-title">Optional title<input aria-label="Optional title" value={titleValue} maxLength={sharedGame ? ORDER_TITLE_MAX : undefined} disabled={isSubmitting || isImproving} onChange={event=>{setTitleValue(event.target.value);}} /></label>}
+        {PRIVATE_BUILD && <OrderFormattingTools value={inputValue} fieldRef={inputRef} disabled={isSubmitting || isImproving} maxLength={sharedGame ? ORDER_MAX_CHARS : undefined} onChange={value=>{setInputValue(value);}} />}
         {PRIVATE_BUILD && ordersMode==="workspace" && <details className="ef-order-preview"><summary>Order preview</summary><strong data-no-translate="">{titleValue.trim() || titleFromWords(inputValue)}</strong><p data-no-translate="">{inputValue.trim()}</p></details>}
         {improveFailure && (
             <div style={{ padding: "0 1.25rem 0.5rem" }}>
@@ -1745,7 +1724,6 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             </div>
         )}
 
-        {fiscalDraft&&<div role="status" style={{padding:"0 1.25rem 0.4rem",fontSize:"0.72rem",color:"var(--oh-ui-text)"}}>{fiscalTermsLabel(fiscalDraft.intent,game.economicDisplayCurrency)}</div>}
         {saveError && (
             <div role="alert" style={{ color: "rgba(253,186,116,0.9)", fontSize: "0.72rem", lineHeight: "1.45", padding: "0 1.25rem 0.5rem" }}>
             {saveError}
@@ -1776,7 +1754,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         aria-label={PRIVATE_BUILD ? "Order text" : undefined}
         disabled={PRIVATE_BUILD && (isSubmitting || isImproving)}
         enterKeyHint="enter"
-        onChange={(event) => {setInputValue(event.target.value);setFiscalDraft(null);}}
+        onChange={(event) => {setInputValue(event.target.value);}}
         onKeyDown={handleKeyDown}
         style={{
             background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.2))",

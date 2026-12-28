@@ -30,12 +30,14 @@ const importsOf = (file) => {
   return out;
 };
 
-test("the desktop package ships server/ and only the explicitly admitted account-controller source leaf", () => {
+test("the desktop package ships server/ and only the explicitly admitted account-controller modules", () => {
   assert.ok(packaged.includes("server/**"), "server/** is packaged");
   const accountLeaf = "src/runtime/erafieldAccountController.js";
-  assert.deepEqual(packaged.filter((entry) => /^src\b/.test(entry)), [accountLeaf], "only the shared main-process account controller may ship outside dist/");
+  const projection = "src/runtime/erafieldAccountSecurityProjection.js";
+  assert.deepEqual(packaged.filter((entry) => /^src\b/.test(entry)), [accountLeaf, projection], "only the reviewed account modules may ship outside dist/");
   assert.ok(importsOf(path.join(root,"electron/erafieldAccountStatusBridge.mjs")).includes("../"+accountLeaf), "the explicit leaf is required by the trusted main-process bridge");
-  assert.deepEqual(importsOf(path.join(root,accountLeaf)), [], "the packaged account leaf must not pull in more renderer source");
+  assert.deepEqual(importsOf(path.join(root,accountLeaf)), ["./erafieldAccountSecurityProjection.js"]);
+  assert.deepEqual(importsOf(path.join(root,projection)), [], "the security projection must remain a leaf");
 });
 
 test("no server module imports from src/, even the explicitly packaged main-process leaf", () => {

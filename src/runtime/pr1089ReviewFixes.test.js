@@ -2,9 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assertUnchangedControl, transitionBaseHashes, TRANSITION_BASE_KEYS } from "../../server/runtimeActorTransition.js";
-import { parseFinanceMillions } from "./recordedLoanDraft.js";
 import { projectForViewer } from "../multiplayer/host/projection.js";
-import { buildFiscalConsequenceReview } from "../Game/AI/fiscalConsequenceReview.js";
 import { normalizeWorldState } from "./gameState.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 
@@ -31,11 +29,6 @@ test("assertUnchangedControl rejects tampering with formerCountries", () => {
   );
 });
 
-test("parseFinanceMillions shifts decimals as exact strings without float64 drift", () => {
-  assert.equal(parseFinanceMillions("1.15"), 115000000);
-  assert.equal(parseFinanceMillions("0.000001"), 100);
-  assert.equal(parseFinanceMillions("19.99"), 1999000000);
-});
 
 test("projectForViewer strips playerControl from projected game sent to guests", () => {
   const projected = projectForViewer({
@@ -50,54 +43,6 @@ test("projectForViewer strips playerControl from projected game sent to guests",
     advisor: [],
   }, "Germany");
   assert.equal(Object.hasOwn(projected.game, "playerControl"), false);
-});
-
-test("buildFiscalConsequenceReview surfaces fiscalEffectIncomplete candidates at top priority", () => {
-  const world = normalizeWorldState({
-    nationalTreasury: {
-      version: 1,
-      accountingUnit: "USD_2026_CENTS",
-      accounts: [{
-        owner: "France",
-        cashAsOfDate: "1914-01-01",
-        liquidCashMinor: 100000,
-        source: { kind: "scenario", id: "finance" },
-        monthlyCashFlows: { revenueMinor: 50000, ordinaryExpenditureMinor: 40000 },
-      }],
-      settlement: { version: 1, receipts: [] },
-    },
-  });
-  const actions = [{ id: "levy-1", kind: "action", source: "advisor", status: "planned", text: "Enact the emergency war levy." }];
-  const review = buildFiscalConsequenceReview(
-    {
-      events: [{
-        id: "ev-incomplete",
-        date: "1914-02-01",
-        title: "Emergency war levy",
-        description: "Parliament enacted a war levy raising revenue.",
-        playerRelated: true,
-        kind: "player",
-        impacts: { actionIds: ["levy-1"] },
-        fiscalEffectIncomplete: true,
-      }],
-    },
-    {
-      directive: "ORDINARY FISCAL EFFECTS",
-      world,
-      game: { country: "France", gameDate: "1914-01-01", round: 1 },
-      actions,
-      clearActions: true,
-      mode: "jump",
-      shared: false,
-      unseen: false,
-      toDate: "1914-02-01",
-      priorEvents: [],
-      previousEvents: [],
-    },
-  );
-  assert.ok(review);
-  assert.equal(review.targets.length, 1);
-  assert.equal(review.targets[0].eventId, "ev-incomplete");
 });
 
 test("advanceCountryStatsInterval preserves gdpPerCapita on uninhabited population=0 sentinel rows", () => {

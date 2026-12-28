@@ -78,7 +78,7 @@ export default function AdminFormationPanel({disabled,onFocus,template=null}) {
   const canEdit=Boolean(context&&!stale&&!locked&&!uncertain);
   return <section className="ef-admin-formation">
     {template&&<p>Template · {template.name}. Choose a new name and position. Orders and combat status are not copied.</p>}
-    <p className="ef-force-hint">Creates an immediate authored map formation for an existing polity, not a pending deployment. No player order, recruitment cost, treasury change or time advance is generated.</p>
+    <p className="ef-force-hint">Creates an immediate authored map formation for an existing polity, not a pending deployment. No player order, recruitment cost, or time advance is generated.</p>
     <button className="ef-button" type="button" disabled={locked} onClick={load}>{context?"Reload eligible countries":"Load countries and map"}</button>
     {stale&&<p role="alert" className="ef-force-error">Campaign context changed. Reload before creating a formation.</p>}
     {context&&<>

@@ -85,6 +85,8 @@ export const buildInstitutionProposalView = (institution, proposal, playerCountr
     title: clean(proposal?.title || proposal?.id || UNTITLED_PROPOSAL_LABEL),
     summary: clean(proposal?.summary),
     status: lower(proposal?.status || "draft"),
+    // Never derive a historical result from the institution's current charter.
+    decisionRule: voting?.rule ? votingRuleView(voting.rule) : null,
     ruleLabel: voting ? ruleLabel(voting.rule) : "",
     eligibleVoters: voting ? list(voting.eligibleVoters).length : 0,
     ballotsRecorded: voting?.ballots && typeof voting.ballots === "object" ? Object.keys(voting.ballots).length : 0,
@@ -156,6 +158,7 @@ export const buildInstitutionDiplomacyView = ({ world = {}, institutionId = "", 
     role: humanize(entry?.role || "member"),
     status: humanize(entry?.status || "member"),
     since: clean(entry?.sinceDate || entry?.joinedDate || entry?.accessionDate),
+    ...(entry?.conditions ? { conditions: clean(entry.conditions) } : {}),
   })).filter((entry) => entry.polity);
   return {
     institution,

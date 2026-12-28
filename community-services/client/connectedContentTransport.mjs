@@ -18,16 +18,17 @@ export function publicIPv4(address){
  return a>0&&a<224&&a!==10&&a!==127&&!(a===100&&b>=64&&b<=127)&&!(a===169&&b===254)&&!(a===172&&b>=16&&b<=31)&&
  !(a===192&&(b===168||b===0&&(c===0||c===2)||b===88&&c===99))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&!(a===203&&b===0&&c===113);
 }
-function route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent,workshopOnly,ordinaryWorkshop){
+function route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent,workshopOnly,ordinaryWorkshop,portableSaves){
  check(input instanceof Request&&input.credentials==='omit'&&input.redirect==='error'&&input.cache==='no-store'&&!input.signal.aborted);
  const u=new URL(input.url);
- check(!workshopOnly||!(u.pathname==='/v1/me/cloud'||u.pathname.startsWith('/v1/me/cloud/')));
+ check(!workshopOnly||portableSaves&&contentReadRoute(u.pathname,true)?.portable||!(u.pathname==='/v1/me/cloud'||u.pathname.startsWith('/v1/me/cloud/')));
  const lifecycle=communityLifecycleRoute(u,input.method,{workshopLifecycle,staffModeration,ordinaryWorkshop});
  check(u.origin===origin&&!u.username&&!u.password&&!u.hash&&(lifecycle||!input.url.includes('?'))&&!u.pathname.includes('%'));
- const w=workshopLifecycle&&!fullContent?null:contentWriteRoute(u.pathname,ordinaryWorkshop),r=workshopLifecycle&&!fullContent?null:contentReadRoute(u.pathname);
+ const w=workshopLifecycle&&!fullContent?null:contentWriteRoute(u.pathname,ordinaryWorkshop),r=workshopLifecycle&&!fullContent?null:contentReadRoute(u.pathname,portableSaves);
  const profile=productionAccounts&&(u.pathname==='/v1/me/profile'||accountManagement&&u.pathname==='/v1/me/account')&&['GET','POST'].includes(input.method);
  const sessions=sessionControl&&u.pathname==='/v1/me/sessions'&&input.method==='POST';
  const privacy=accountPrivacy&&u.pathname==='/v1/me/privacy'&&input.method==='POST';
+ check(w?.kind!=='flag'||ordinaryWorkshop&&portableSaves&&input.method==='POST');
  const write=sessions||privacy?{limit:4096,media:'application/json'}:lifecycle?.requestLimit?{limit:lifecycle.requestLimit,media:'application/json'}:w?.method===input.method?w:profile&&input.method==='POST'?{limit:4096,media:'application/json'}:null;
  const read=lifecycle&&!lifecycle.requestLimit?{private:false,binary:false,limit:lifecycle.responseLimit}:!write&&input.method==='GET'?r:null;
  const account=input.method==='GET'&&u.pathname==='/v1/me/session'||profile;
@@ -91,7 +92,8 @@ async function requestBytes(input,length,signal){
   check(at===length);done=true;return out;
  }finally{signal.removeEventListener('abort',abort);if(!done)void reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function createConnectedContentTransport({productionAccounts=false,accountManagement=false,workshopLifecycle=false,staffModeration=false,sessionControl=false,accountPrivacy=false,fullContent=false,workshopOnly=false,ordinaryWorkshop=false,attemptDiagnostic=null,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
+export function createConnectedContentTransport({productionAccounts=false,accountManagement=false,workshopLifecycle=false,staffModeration=false,sessionControl=false,accountPrivacy=false,fullContent=false,workshopOnly=false,ordinaryWorkshop=false,portableSaves=false,attemptDiagnostic=null,request=(...args)=>https.request(...args),lookup=(...args)=>dns.lookup(...args)}={}){
+ check(typeof portableSaves==="boolean"&&(!portableSaves||ordinaryWorkshop));
  check((attemptDiagnostic===null||ordinaryWorkshop&&typeof attemptDiagnostic==='function')&&typeof ordinaryWorkshop==='boolean'&&(!ordinaryWorkshop||workshopOnly)&&typeof workshopOnly==='boolean'&&(!workshopOnly||fullContent)&&typeof fullContent==='boolean'&&(!fullContent||productionAccounts&&accountManagement&&workshopLifecycle)&&typeof accountPrivacy==='boolean'&&(!accountPrivacy||sessionControl&&productionAccounts&&accountManagement)&&typeof sessionControl==='boolean'&&(!sessionControl||productionAccounts&&accountManagement)&&typeof productionAccounts==='boolean'&&typeof accountManagement==='boolean'&&(!accountManagement||productionAccounts)&&typeof workshopLifecycle==='boolean'&&typeof staffModeration==='boolean'&&(!workshopLifecycle||productionAccounts&&accountManagement)&&(!staffModeration||workshopLifecycle)&&typeof request==='function'&&typeof lookup==='function');
  let active=0,large=false,disposed=false;const lifetime=new AbortController();
  async function send(input){
@@ -102,7 +104,7 @@ export function createConnectedContentTransport({productionAccounts=false,accoun
   const knownCodes=new Set(["NOT_FOUND","SESSION_INVALID","COMMUNITY_UNAVAILABLE","CONTENT_WRITER_BUSY","WRITE_RECONCILIATION_REQUIRED","INVALID_CONTENT_TARGET","NOT_OWNER","ACCOUNT_INACTIVE","PUBLISHING_RESTRICTED","INVALID_BODY","INVALID_REQUEST","METHOD_NOT_ALLOWED","ORIGIN_NOT_ALLOWED","UNRECOGNIZED"]);
   let httpStatus=null,r;
   report('transport_entered');
-  try{check(!disposed&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');r=route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent,workshopOnly,ordinaryWorkshop);}catch(e){report('route_rejected');throw e;}
+  try{check(!disposed&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0');r=route(input,productionAccounts,accountManagement,workshopLifecycle,staffModeration,sessionControl,accountPrivacy,fullContent,workshopOnly,ordinaryWorkshop,portableSaves);}catch(e){report('route_rejected');throw e;}
   const heavy=!!r.write||r.read?.binary===true;
   if(!(active<2&&(!heavy||!large))){report('capacity_busy');throw fail();}active++;if(heavy)large=true;
   const signal=AbortSignal.any([input.signal,lifetime.signal,AbortSignal.timeout(r.lifecycle?29500:r.write?58000:r.read?.binary?29000:9500)]);

@@ -1920,10 +1920,6 @@ const involvedOf = (choosers, records, resolver) => uniqueStrings([
 const citedOrderOf = (event, human) => {
   const owned = new Set(normalizeArray(human?.actionRecords).map((entry) => entry.id));
   const citations=normalizeArray(event?.impacts?.actionIds).map(normalizeString);
-  const fiscalRef=normalizeString(event?.fiscalEffect?.actionId);
-  // A fiscal consequence may cite several orders, but its own exact current
-  // owned citation identifies the order that authorizes its monetary lane.
-  if(fiscalRef&&owned.has(fiscalRef)&&citations.includes(fiscalRef))return fiscalRef;
   return citations.find((id) => owned.has(id)) || "";
 };
 

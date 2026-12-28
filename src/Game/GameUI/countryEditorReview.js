@@ -18,7 +18,7 @@ export function countryDraftReview(draft, baseline) {
     const identity = new Set(["name", "color"]);
     const labels = { name: "Display name", color: "Color", populationM: "Population (millions)", gdpB: "GDP (display currency, billions)", gdpGrowth: "GDP growth (%)", annualGrowthRate: "Annual population change (%)", publicDebt: "Public debt (%)", budgetBalance: "Budget balance (%)" };
     for (const key of changedEditorFields(draft.form, baseline.form))
-        add(identity.has(key) ? "Identity" : "Economy & Treasury", key, labels[key] ?? humanize(key), baseline.form?.[key], draft.form?.[key]);
+        add(identity.has(key) ? "Identity" : "Economy", key, labels[key] ?? humanize(key), baseline.form?.[key], draft.form?.[key]);
     const statLabels = new Map((baseline.statsDefinition?.sections ?? []).flatMap(section => (section.stats ?? []).map(stat => [stat.key, stat.label])));
     flat("Stats", draft.customStatForm, baseline.customStats, key => statLabels.get(key) ?? humanize(key));
     flat("Military", draft.capabilityForm, baseline.capabilities);
@@ -57,7 +57,6 @@ export const countryReviewStateKey = (world, target, politicalActor, capabilitie
     politics: politicalActor ?? null,
     intelligence: world.intelligence?.[target] ?? null,
     reputation: world.internationalReputation?.[target] ?? null,
-    debt: world.projectFinanceDebt?.find(row => row.owner === target) ?? null,
     capabilities,
     weariness: countryLedgerRows(world.warWeariness, target),
     resources: countryLedgerRows(world.warResources, target),

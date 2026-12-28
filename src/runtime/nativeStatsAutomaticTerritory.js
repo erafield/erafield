@@ -5,7 +5,6 @@ import { nativeStatsRegionIdentity, nativeStatsTerritorialFingerprint, nativeSta
 import { buildOwnerAliasMap, createOwnerResolver, isDissolvedPolity } from "./ownerNames.js";
 import { compareGameDates, isGameDate } from "./gameDates.js";
 import { appendNativeStockAllocationReceipt, assertUnallocatedTerritoryDisjoint, MAX_NATIVE_ALLOCATION_REGIONS, nativeStockAllocationReceipt, normalizeNativeUnallocatedTerritory, readConservedStockParts, nativePendingValuationReceipt, readNewNativeTerritorialParts, unallocatedNativeRegionIds } from "./nativeStatsUnallocatedTerritory.js";
-import { refreshFinanceDebtRatios } from "./projectFinanceWorld.js";
 import { sha256HexPure } from "./sha256.js";
 
 const fold=value=>String(value??"").trim().toLowerCase();
@@ -372,7 +371,6 @@ export const applyNativeStockAllocation=({world,regionCatalog,date,round,countri
     nativeStatsUnallocatedComponents:world.nativeStatsUnallocatedComponents.filter(row=>row.regionIds[0]!==current.stockKey),
     nativeStatsAllocationHistory:appendNativeStockAllocationReceipt(world.nativeStatsAllocationHistory,receipt)};
   assertUnallocatedTerritoryDisjoint(next);
-  refreshFinanceDebtRatios(next);
   for(const {code} of current.owners)next.countryStatsHistory=appendCountryStatHistorySample(next.countryStatsHistory,code,next.countryStats[code],{date,round});
   return next;
 };
@@ -440,7 +438,6 @@ export const applyNativePendingValuation=({world,regionCatalog,date,round,countr
   const next={...world,countryStats:{...world.countryStats,[code]:sheet},
     nativeStatsAllocationHistory:appendNativeStockAllocationReceipt(world.nativeStatsAllocationHistory,receipt)};
   assertUnallocatedTerritoryDisjoint(next);
-  refreshFinanceDebtRatios(next);
   next.countryStatsHistory=appendCountryStatHistorySample(next.countryStatsHistory,code,next.countryStats[code],{date,round});
   return next;
 };

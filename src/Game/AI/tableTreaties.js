@@ -3,8 +3,6 @@
 // manufacture a fresh agreement identity or repeat its onSign effects.
 import { readTreaty, treatyAgreement } from "./treatyTalk.js";
 import { sameAgreementParties, settleAgreementStarts } from "./agreementEngine.js";
-import { executeNativeAgreementBoundary } from "../../runtime/nativeAgreementTurn.js";
-import { applyCountryStatPatchToWorld } from "../../runtime/gameState.js";
 import { hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 
 const clean=value=>String(value??"").trim();
@@ -76,7 +74,5 @@ export const tableTreatiesWorld=(world,raw,{
     made.push(agreement);
   }
   if(!made.length)return null;
-  return executeNativeAgreementBoundary(world,date,onPayment=>
-    settleAgreementStarts({...world,agreements:[...made.reverse(),...prior]},{date,round,regions,onPayment}).world,
-    applyCountryStatPatchToWorld);
+  return settleAgreementStarts({...world,agreements:[...made.reverse(),...prior]},{date,round,regions}).world;
 };

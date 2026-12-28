@@ -60,22 +60,6 @@ const Illustration = ({ scene, still }) => (
         ))}
       </g>
     )}
-    {scene === "finance" && (
-      <g>
-        <rect x="74" y="33" width="294" height="144" fill={C.paper} stroke={C.accent} strokeWidth="2" />
-        {[0, 1, 2, 3, 4].map((index) => (
-          <path key={index} d={`M92 ${57 + index * 23} H350`} stroke={C.ink} opacity=".35" />
-        ))}
-        <path d="M220 40 V170 M294 40 V170" stroke={C.ink} opacity=".35" />
-        <Lines x={102} y={66} width={95} count={7} />
-        <path d="M384 106 H443 M431 95 L443 106 L431 117" stroke={C.accent} strokeWidth="3" fill="none" />
-        <g style={motion(still, "ohUpdRise", 650, 250)}>
-          <path d="M474 166 V95 H517 V166 M524 166 V57 H568 V166 M575 166 V115 H620 V166" fill={C.green} stroke={C.accent} strokeWidth="2" />
-          <path d="M459 166 H639" stroke={C.paper} strokeWidth="3" />
-          <circle cx="545" cy="38" r="16" fill={C.accent} stroke={C.ink} />
-        </g>
-      </g>
-    )}
     {scene === "scenario" && (
       <g>
         {[[80, 62], [80, 143], [317, 102], [552, 60], [552, 144]].map(([x, y], index) => (

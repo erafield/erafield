@@ -1,15 +1,18 @@
-// Application-owned public JPEGs only. No HTTP responses, accounts, API
+// Application-owned public artwork only. No HTTP responses, accounts, API
 // credentials, scenario packages or lists. IndexedDB is scoped to the origin.
-const table="covers",limit=128;
+const limit=128;
 export const coverLifetime=7*24*60*60*1000;
 
-export function openCoverCache(origin){
+export const openCoverCache=origin=>openArtworkCache(origin,"erafield-public-artwork","covers");
+export const openFlagCache=origin=>openArtworkCache(origin,"erafield-public-flags","flags");
+
+function openArtworkCache(origin,name,table){
  if(globalThis.location?.origin!==origin)return null;
  let factory;
  try{factory=globalThis.indexedDB;}catch{return null;}
  if(!factory)return null;
  const ready=new Promise((resolve,reject)=>{
-  const open=factory.open("erafield-public-artwork",1);
+  const open=factory.open(name,1);
   open.onupgradeneeded=()=>{
    const store=open.result.createObjectStore(table,{keyPath:"key"});
    store.createIndex("savedAt","savedAt");
@@ -43,7 +46,7 @@ export function openCoverCache(origin){
  function save(entries,now){
   return transaction("readwrite",store=>{
    for(const entry of entries)store.put(entry);
-   // Trim in this transaction without copying every JPEG back into JS.
+   // Trim in this transaction without copying every image back into JS.
    const cursor=store.index("savedAt").openKeyCursor(null,"prev");
    let kept=0;
    cursor.onsuccess=()=>{

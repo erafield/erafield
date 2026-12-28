@@ -1,60 +1,53 @@
-/*! erafield | World Designer. Test choices live only in this component. AGPL-3.0-or-later. */
-import React,{useMemo,useState} from "react";
-import { upsertScenarioInstitution } from "../../runtime/institutionAuthoring.js";
+/*! erafield | World Designer. Practice votes have no access to the authoring transaction. AGPL-3.0-or-later. */
+import React from "react";
 import { PoliticsFlag } from "./DesignerPoliticsPrimitives.jsx";
-import { sampleBallot } from "./institutionSampleBallot.js";
+import { decisionText, ruleText, vetoText, percent } from "./institutionVotingGuide.js";
 
-const percent = n => Number((100*n).toFixed(2))+"%";
+export function Country({polity,resolvePolityOption,flagFor}){
+  const option=resolvePolityOption(polity);
+  return <span className="ef-iv-country" data-no-translate>
+    {option && <PoliticsFlag url={flagFor(option.polityKey)}/>}
+    <strong>{option?.label || polity}</strong>
+  </span>;
+}
 
-export default function SampleBallot({draft, world, edit, resolvePolityOption, flagFor}) {
-  const [choices,setChoices] = useState(new Map());
-  const {institution,error} = useMemo(()=>upsertScenarioInstitution(world,draft),[world,draft]);
-  const result = sampleBallot(institution,choices);
-  if (!result) return <p role="status">{error || "Choose a decision rule and add eligible members to test a vote."}</p>;
-  const {rows,tally,total,weighted} = result;
-  const share = weighted?tally.yesWeightShare:tally.yesShare;
-  const rule = draft.charter.votingRule;
-  const change = patch=>edit("charter",{...draft.charter,votingRule:{...rule,...patch}});
-  const setWeight = (polity,weight) => {
-    if (!Number.isFinite(weight) || weight<=0 || weight>1000000) return;
-    const key = Object.keys(rule.weightsByPolity).find(k=>k.toLowerCase()===polity.toLowerCase()) || polity;
-    change({weightsByPolity:{...rule.weightsByPolity,[key]:weight}});
-  };
-  return <section className="ef-ia-vote">
-    <div className="ef-ia-voters">
-      <table>
-        <thead><tr><th>Member</th>{weighted && <><th>Weight</th><th>Share</th></>}<th>Veto</th><th>Example vote</th></tr></thead>
-        <tbody>{rows.map(({polity,veto,weight,choice})=>{
-          const option = resolvePolityOption(polity);
-          const direct = rule.vetoPolities.some(p=>p.toLowerCase()===polity.toLowerCase());
-          const byRole = rule.vetoRoles.includes(institution.members.find(m=>m.polity===polity)?.role);
-          return <tr key={polity}>
-            <th data-no-translate scope="row">{option && <PoliticsFlag url={flagFor(option.polityKey)}/>} {option?.label || polity}</th>
-            {weighted && <><td><input aria-label={"Voting weight: "+polity} type="number" step="any" min="0" max="1000000"
-              key={weight} defaultValue={weight} onBlur={e=>{setWeight(polity,e.target.valueAsNumber);e.target.value=String(weight);}}
-              onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/></td><td>{percent(weight/total)}</td></>}
-            <td><label className="ef-ia-veto"><span>Veto</span><input aria-label={"Veto: "+polity} type="checkbox" checked={veto} disabled={byRole}
-              title={byRole?"Granted by role":undefined} onChange={()=>change({vetoPolities:direct
-                ?rule.vetoPolities.filter(p=>p.toLowerCase()!==polity.toLowerCase()):[...rule.vetoPolities,polity]})}/></label></td>
-            <td><select aria-label={"Example vote: "+polity} value={choice}
-              onChange={e=>setChoices(new Map(choices).set(polity,e.target.value))}>
-              <option value="yes">Yes</option><option value="no">No</option>
-              <option value="abstain">Abstain</option><option value="absent">Absent</option>
-              {veto && <option value="veto">Veto</option>}
-            </select></td>
-          </tr>;
-        })}</tbody>
-        <tfoot><tr><th>Total</th>{weighted && <><td>{Number(total.toFixed(5))}</td><td>100%</td></>}<td colSpan={2}>{rows.length} eligible</td></tr></tfoot>
-      </table>
+export function ballotTitle(t){
+  if (!t) return "No vote available";
+  if (t.status==="vetoed") return "Motion vetoed";
+  if (!t.quorumMet) return "Too few voters";
+  return t.status==="passed" ? "Motion passes" : "Motion fails";
+}
+
+export default function SampleBallot({result,rule,error,flagFor,resolvePolityOption,onVote,reset,returnToRules}){
+  if(!result) return <p role="status">{error || (rule.type==="unspecified"
+    ? "Choose a decision rule to test a vote." : "No members can vote. Check the eligible statuses and the member list.")}</p>;
+  const {rows,tally:t,weighted,total}=result;
+  const ordinary=rows.filter(row=>row.veto && row.choice==="no" && !rule.negativeVoteIsVeto);
+  return <>
+    <header><h3>Test a vote</h3><button type="button" onClick={reset}>All Yes</button></header>
+    <p>These votes are for practice. They never change the charter.</p>
+    <div className="ef-iv-result" role="status" data-result={t.status}>
+      <h3>{ballotTitle(t)}</h3>
+      <div className="ef-iv-bar" aria-hidden="true">{rows.map(row=>
+        <span key={row.polity} data-vote={row.choice} style={{flex:row.weight}}/>)}</div>
+      <span>{decisionText(rule,t)}</span>
+      {t.status!=="vetoed" && t.quorumMet && !["consensus","unanimity"].includes(rule.type) && <span>{ruleText(rule)}</span>}
+      {ordinary.length>0 && <div className="ef-iv-reason">
+        <b data-no-translate>{ordinary.map(row=>resolvePolityOption(row.polity)?.label || row.polity).join(", ")}</b> voted No. {vetoText(rule)}
+      </div>}
     </div>
-    <aside className="oh-pwp-score" aria-live="polite">
-      <small>Example ballot</small>
-      <h3>{tally.status==="passed"?"Motion passes":tally.status==="vetoed"?"Motion vetoed":!tally.quorumMet?"No quorum":"Motion fails"}</h3>
-      <meter min="0" max="1" value={share} aria-label="Share in favour"/>
-      <p>{percent(share)} in favour · {tally.participating} present · {tally.quorumRequired} required</p>
-      {weighted && <p>Support must exceed {percent(rule.threshold)} of the counted weight.</p>}
-      <p>Weights and veto rights change the charter. Example votes are never saved.</p>
-      <button type="button" onClick={()=>setChoices(new Map())}>Reset votes</button>
-    </aside>
-  </section>;
+    <div className="ef-iv-flex"><span>{t.participating} of {t.eligible} present</span><span>{t.quorumRequired} needed</span></div>
+    <div className="ef-iv-roll">{rows.slice().sort((a,b)=>Number(b.veto)-Number(a.veto)).map(row=>
+      <div className="ef-iv-voter" key={row.polity}>
+        <div><Country polity={row.polity} {...{flagFor,resolvePolityOption}}/>{row.veto && <small>Veto holder</small>}</div>
+        {weighted && <small data-no-translate>× {row.weight}<br/>{percent(row.weight/total)}</small>}
+        <select aria-label={"Example vote: "+row.polity} data-choice={row.choice} value={row.choice}
+          onChange={event=>onVote(row.polity,event.target.value)}>
+          <option value="yes">Yes</option><option value="no">No</option>
+          <option value="abstain">Abstain</option><option value="absent">Absent</option>
+          {row.veto && <option value="veto">Veto</option>}
+        </select>
+      </div>)}</div>
+    <button className="ef-iv-jump" type="button" onClick={returnToRules}>↑ Back to voting rules</button>
+  </>;
 }

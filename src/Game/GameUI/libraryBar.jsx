@@ -20,7 +20,6 @@ import { guidanceSegmentsFor, promptCharCount } from "../AI/promptGuidance.js";
 import { promptPackFromImport, patchPromptGuidance } from "../AI/promptAuthoring.js";
 import { promptTranslationsVersion, subscribePromptTranslations } from "../../runtime/promptTranslations.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
-import { treasuryIntakeReviewFor } from "../../../server/treasuryIntakeReview.js";
 import {
   activateGame,
   clearGameAsset,
@@ -71,6 +70,7 @@ import { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
 import { normalizeScenarioLanguages } from "../../../server/scenarioLanguages.js";
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
+import { invalidScriptedRange, initializeScriptedDates } from "../../../server/gameFeatures.js";
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
 import {validateStartingStatBaselines,assertScenarioBaselineDefinition} from "../../runtime/scenarioStatBaselines.js";
@@ -85,7 +85,8 @@ import { zipBundle, looksLikeZip } from "../../runtime/bundleZip.js";
 import { SCENARIO_LICENSE_FILE, SCENARIO_LICENSE_TEXT } from "../../runtime/scenarioLicense.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
-import { ECONOMIC_DISPLAY_CURRENCIES, normalizeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
+import EconomicCurrencyChoices from "./EconomicCurrencyChoices.jsx";
+import { normalizeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { splitBundleFiles } from "../../runtime/bundleFiles.js";
 import { buildGameZipBlob, formatZipSize, readGameZip, saveGameZipToDisk } from "../../runtime/gameZip.js";
 import { findScenarioCopyOfBundle } from "../../runtime/importedScenarioCopy.js";
@@ -104,7 +105,7 @@ import { playerCountryAfterSave, scenarioAfterWorkshopRenames } from "../../Edit
 import { warGeographyOf, warGeographyWorldPatch } from "../../Editor/warGeographyDoc.js";
 import { downloadHubScenario, fetchHubPosts, fetchPostComments, hubUpdateReason, readScenarioBundleBytes, refreshPublishedRecord } from "../../runtime/hubPosts.js";
 import { isBlockedContributor, missingBasemapOfBundle, scenarioCopyOfHubFile, withContributorBlocked } from "../../../server/hubProvenance.js";
-import { reconcileMapPolityAuthoringOps } from "../../../server/polityRename.js";
+import { reconcileMapPolityAuthoringOps, withRenamedStartingStatBaselines } from "../../../server/polityRename.js";
 import { readSuggestionFile } from "../../runtime/scenarioSuggestion.js";
 import {
   ScenarioCommunityCard,
@@ -116,6 +117,7 @@ import {
 } from "./ScenarioSuggestions.jsx";
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
+import PortableSaves from "./PortableSaves.jsx";
 import ErafieldCommunityPanel, {AccountStatus, NativeCloudCampaigns} from "./ErafieldCommunityPanel.jsx";
 import {isErafieldAccountController} from "../../runtime/erafieldAccountController.js";
 import ErafieldCommunityWorkbench from "./ErafieldCommunityWorkbench.jsx";
@@ -408,7 +410,10 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
 // The main menu's pages, in the order the rail shows them (the owner,
 // 2026-10-14: "restyle this ui so the tabs that are currently on top appear as
 // semi square buttons on a menu on the left side of the screen").
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { browserFor } from "../../runtime/web/browserServices.js";
+import BrowserAccount from "./BrowserAccount.jsx";
+import BrowserSource from "./BrowserSource.jsx";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import { AtlasCollection, AtlasLibraryDossier } from "./AtlasLibrary.jsx";
 import AtlasCover from "./AtlasCover.jsx";
@@ -533,6 +538,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
     )}
     {PRIVATE_BUILD&&<DesktopUpdateCheck/>}
     {PRIVATE_BUILD&&<ErafieldVersionStamp placement="rail"/>}
+    {PRIVATE_BUILD&&!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="rail"/>}
   </nav>
 );
 
@@ -628,6 +634,7 @@ const buildScenarioEditorState = (details) => {
     name: scenario.name ?? "",
     prompts,
     labelFont: world.labelFont ?? "",
+    countryBorders: world.countryBorders ?? null,
     labelHaloColor: world.labelHaloColor ?? "",
     labelTextColor: world.labelTextColor ?? "",
     simulationRules: world.simulationRules ?? "",
@@ -2096,6 +2103,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // Explicit disposable preview composition only. No ambient service, token or fetch.
   const [cabinetCloud,setCabinetCloud] = useState(null);
   const cloudController=PRIVATE_BUILD&&!accountController?qaCommunityController:null;
+  const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!(globalThis.erafieldBackups || browserFor(accountController)?.backups)&&isErafieldAccountController(accountController);
   const openCabinetCloud=(gameId=null)=>{setGameInspectId(null);setScenarioInspectId(null);setCabinetCloud({gameId});};
   const backToLocalCampaigns=()=>setCabinetCloud(null);
   const selectLibraryTab=tab=>{setGameInspectId(null);setScenarioInspectId(null);if(tab==="games")setCabinetCloud(null);setActiveTab(tab);};
@@ -2328,44 +2336,6 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // separately before the new-game API receives a source-bound acknowledgment;
   // on the server that acknowledgment is rechecked against the current source
   // (race/stale source -> refusal). This is not independent historical verification.
-  const reviewTreasuryForFreshGame = async (scenario) => {
-    const details = await loadScenarioDetails(scenario.id);
-    const world = details?.data?.world;
-    const treasury = world?.nationalTreasury;
-    if (!Object.hasOwn(treasury ?? {}, "settlement")) return undefined;
-    const date = details?.data?.game?.gameDate;
-    const accounts = Array.isArray(treasury.accounts) ? treasury.accounts : [];
-    // Imported strings are untrusted. Do not let control characters or long
-    // source labels impersonate another confirmation line or bury the warning.
-    const shown = (value) => String(value ?? "unknown").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120);
-    const sample = accounts.slice(0, 8).map((account) => {
-      const source = account?.source;
-      return `- ${shown(account?.owner)}: ${shown(account?.liquidCashMinor)} cents opening,
-  monthly revenue ${shown(account?.monthlyCashFlows?.revenueMinor)} cents,
-  ordinary expenses ${shown(account?.monthlyCashFlows?.ordinaryExpenditureMinor)} cents,
-  source ${shown(source?.kind)} / ${shown(source?.id)}`;
-    }).join("\n");
-    const warning = [
-      "Activate scenario-authored national cash accounting?",
-      "",
-      "These figures are supplied by the scenario author. Their historical accuracy",
-      "and any 'reviewed' source label have NOT been independently verified.",
-      "Amounts are in constant-2026-USD cents, not local or historical currency.",
-      "",
-      `Scenario: ${scenario.name}`,
-      `Cash opening date: ${String(date ?? "unknown")}`,
-      `Accounts: ${accounts.length}`,
-      sample,
-      ...(accounts.length > 8 ? [`... plus ${accounts.length - 8} additional accounts covered by this decision.`] : []),
-      "",
-      "Accepted Projects payments, ordinary fiscal flows and N010 loan service",
-      "will affect cash. A time skip may fail if obligations cannot be paid.",
-      "",
-      "Accept this scenario's cash model for the new game?",
-    ].join("\n");
-    if (!window.confirm(warning)) return null;
-    return treasuryIntakeReviewFor(world, scenario.id, date);
-  };
 
   // Create the game from the scenario with the starting country and difficulty
   // the player chose in the two-step picker, and go straight into it.
@@ -2383,14 +2353,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       // itself: patched in a second request, after `setActive` had switched to
       // the game, the opening cover and the HUD named the scenario's default
       // country until it landed.
-      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
-      if (treasuryReview === null) { setMenuOpen(true); return; }
       const canonicalCountry = toCountryName(countryCode);
       const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) };
       await createGame({
         name: `${scenario.name} Session`,
         scenarioId: scenario.id,
-        ...(treasuryReview ? { treasuryReview } : null),
         ...(Object.keys(gamePatch).length ? { gamePatch } : null),
         setActive: true,
       });
@@ -2421,11 +2388,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setMenuOpen(false);
     let gameId = null;
     try {
-      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
-      if (treasuryReview === null) { setMenuOpen(true); return; }
       const details = await createGame({
         name: `${faction.name} — ${scenario.name}`,
-        ...(treasuryReview ? { treasuryReview } : null),
         scenarioId: scenario.id,
         // The faction's name from the first moment the game is active (the
         // opening cover reads it); the save below writes it again once the
@@ -2495,11 +2459,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setMenuOpen(false);
     let gameId = null;
     try {
-      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
-      if (treasuryReview === null) { setMenuOpen(true); return; }
       const name = String(group.name ?? "").trim();
       const details = await createGame({
-        ...(treasuryReview ? { treasuryReview } : null),
         name: `${name} — ${scenario.name}`,
         scenarioId: scenario.id,
         gamePatch: { country: name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) },
@@ -2574,6 +2535,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setPickerSelection(null);
     setMandateLevel(DEFAULT_DIFFICULTY);
     setCountryPicker(scenario);
+    pickerCurrencyChosen.current = false;
     setPickerEconomicCurrency("USD");
     // A community basemap the import could not download is tried again (once a
     // session), and shown in the picker when it lands.
@@ -2584,7 +2546,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       .then(([allCountries, details]) => {
         if (!isCurrent()) return;
         if (promptsBypassLimit(details?.data?.prompts)) setBypassWarning(scenario);
-        setPickerEconomicCurrency(normalizeEconomicDisplayCurrency(details?.data?.game?.economicDisplayCurrency));
+        if (!pickerCurrencyChosen.current) {
+          setPickerEconomicCurrency(normalizeEconomicDisplayCurrency(details?.data?.game?.economicDisplayCurrency));
+        }
         setCountryOptions(buildScenarioCountryOptions(
           details?.data?.world,
           [...getBaseCountryOptions(), ...allCountries],
@@ -3220,6 +3184,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       return false;
     }
 
+    const authoredEvents = editorState.features?.worldDirection?.scriptedEvents;
+    if (Array.isArray(authoredEvents) && authoredEvents.some(invalidScriptedRange)) {
+      setEditorError("Check scripted event date ranges before saving.");
+      return false;
+    }
     // Never written over the limit: serializing would drop the passage.
     if (promptsOverLimit(editorState.prompts)) {
       setEditorError(PROMPT_TOO_LONG_TEXT);
@@ -3275,6 +3244,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               ? editorState.allowedUnitTypes
               : [...UNIT_TYPES],
             labelFont: editorState.labelFont,
+            countryBorders: editorState.countryBorders,
             labelHaloColor: editorState.labelHaloColor,
             labelTextColor: editorState.labelTextColor,
             language: editorState.language,
@@ -3304,6 +3274,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // it loaded rolled back the date, round, borders, units and polities.
         const baseline = buildGameEditorState(editorDetails);
         const gamePatch = changedFields(editorState, baseline, ["country", "gameDate", "language", "economicDisplayCurrency"]);
+        if (JSON.stringify(authoredEvents) !== JSON.stringify(baseline.features?.worldDirection?.scriptedEvents)) {
+          // A game-specific override can introduce a range after the start.
+          // Preserve existing rolls even when the author only changes prose.
+          const current = editorDetails.data?.game?.scriptedEventDates;
+          const schedule = initializeScriptedDates({},baseline.scenarioFeatures,editorState.features,Math.random,current);
+          gamePatch.scriptedEventDates = schedule.scriptedEventDates ?? [];
+        }
         const worldPatch = changedFields(editorState, baseline, [
           "labelFont",
           "labelHaloColor",
@@ -3379,8 +3356,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   };
 
   const handleEditorAssetSelect = async (assetKey, event) => {
-    const [file] = Array.from(event.target.files ?? []);
-    event.target.value = "";
+    const file = event instanceof File ? event : event.target.files?.[0];
+    if (!(event instanceof File)) event.target.value = "";
 
     if (!file || !editorKind || !editorDetails) {
       return;
@@ -3397,8 +3374,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       // The details only: the form holds no asset, and rebuilding it from the
       // saved record threw away everything typed since the last Save.
       setEditorDetails(details);
+      return true;
     } catch (nextError) {
       setEditorError(nextError.message);
+      return false;
     } finally {
       setIsBusy(false);
     }
@@ -3619,6 +3598,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // shows, converts and saves back.
         projection: world.projection ?? null,
         basemap: world.basemap || null,
+        countryBorders: world.countryBorders ?? null,
         allowedBasemaps: Array.isArray(world.allowedBasemaps) ? world.allowedBasemaps : null,
         ownBasemaps: ownBasemapsFromGame(world.ownBasemaps, ownBasemapsData),
         // Carried like the flags above: a round-trip must not reset it.
@@ -3692,6 +3672,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const [pickerSelection,setPickerSelection] = useState(null);
   const beginGuard = useRef(false);
   const [pickerEconomicCurrency, setPickerEconomicCurrency] = useState("USD");
+  const pickerCurrencyChosen = useRef(false);
   // Which opening of the picker its loads belong to (handleScenarioPlay).
   const [pickerRequest] = useState(createLatestRequest);
 
@@ -3817,7 +3798,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     // World profile among them, follow each rename (playerCountryAfterSave.js
     // scenarioAfterWorkshopRenames). A rename is replayed once, there: a second
     // replay is refused as a clash with the name the first one made.
-    const { world: reconciledWorld, game: currentGame } = scenarioAfterWorkshopRenames(
+    const { world: reconciledWorld, game: currentGame, appliedRenames } = scenarioAfterWorkshopRenames(
       reconcileMapPolityAuthoringOps(currentWorld, seed.polityAuthoringOps),
       details?.data?.game ?? {},
       renames,
@@ -3899,6 +3880,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // The chosen built-in basemap so the game renders it (not always ocean).
         basemap: seed.world?.basemap ?? null,
         // Which built-in maps players may switch to (null = any).
+        countryBorders: seed.world?.countryBorders ?? null,
         allowedBasemaps: seed.world?.allowedBasemaps ?? null,
         // Its other basemaps of its own; their payloads go to the
         // ownBasemapsData asset just below.
@@ -3942,6 +3924,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       // (And the countries its unit types name follow the Workshop's renames, as the world's did.)
       setEditorState((current) => {
         const followed = followSavedFields(current, drawerGame, savedScenarioDetails?.data?.game, ["country", "gameDate"]);
+        // Keep unsaved readings in the drawer under the same keys as the saved map.
+        if (followed && appliedRenames.length) {
+          followed.startingStatBaselines = withRenamedStartingStatBaselines(followed.startingStatBaselines, appliedRenames);
+        }
         return followed && Array.isArray(renames) && renames.length > 0 && Array.isArray(followed.unitTypes)
           ? { ...followed, unitTypes: withRenamedUnitTypeOwners(followed.unitTypes, renames) }
           : followed;
@@ -4314,7 +4300,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const landingAccount = PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
+  const landingAccount = browserFor(accountController) ? <BrowserAccount controller={accountController}/> : PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
   const duplicates = useMemo(()=>{
     const seen=new Set(), repeated=new Set();
     for(const entry of scenarios){
@@ -4342,7 +4328,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       setScenarioInspectId(id=>id===record.id?null:id);
     }
   };
-  const tabActions = activeTab === "games" && cloudController && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
+  const tabActions = activeTab === "games" && (cloudController || portableCloud) && cabinetCloud ? [] : activeTab === "community" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     ...(PRIVATE_BUILD && ["games","scenarios"].includes(activeTab) ? [{
@@ -4354,7 +4340,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       ? { icon: "import", label: PRIVATE_BUILD ? "Import World" : "Import Scenario", phoneLabel: PRIVATE_BUILD ? "Import World" : "Import Scenario", run: () => importScenarioInputRef.current?.click() }
       : { icon: "import", label: "Import Game", phoneLabel: "Import Game", run: () => importGameInputRef.current?.click() },
     ...(activeTab === "scenarios" ? [{ icon: "create", label: PRIVATE_BUILD ? "Create World" : "Create Scenario", run: handleCreateScenario, disabled: isBusy, primary: true }] : []),
-    ...(activeTab === "games" && cloudController ? [{ icon: "import", label: "Cloud saves", run: ()=>openCabinetCloud(), disabled: isBusy }] : []),
+    ...(activeTab === "games" && (cloudController || portableCloud) ? [{ icon: "import", label: "Cloud saves", run: ()=>openCabinetCloud(), disabled: isBusy }] : []),
     ...(PRIVATE_BUILD && activeTab === "games" ? [{ icon: "create", label: "New game", run: ()=>selectLibraryTab("scenarios"), primary: true }] : []),
   ];
 
@@ -4588,12 +4574,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 )}
                 {!playGameId && (
                   <div style={{ marginBottom: "0.85rem" }}>
-                    <label style={{ color: "rgba(255,255,255,0.72)", display: "block", fontSize: "0.76rem", fontWeight: 700, marginBottom: "0.35rem" }}>GDP display currency</label>
-                    <select aria-label="GDP display currency" value={pickerEconomicCurrency} onChange={(event) => setPickerEconomicCurrency(event.target.value)} style={{ ...inputStyle, width: "100%" }}>
-                      {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => (
-                        <option key={code} value={code}>{name} ({code}, {symbol})</option>
-                      ))}
-                    </select>
+                    <EconomicCurrencyChoices value={pickerEconomicCurrency} onChoose={code => {
+                      pickerCurrencyChosen.current = true;
+                      setPickerEconomicCurrency(code);
+                    }} />
                     <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", marginTop: "0.35rem", lineHeight: 1.4 }}>
                       Display only · fixed 2026 reference rates. The simulation keeps USD accounting; you can change this later.
                     </div>
@@ -5115,7 +5099,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             </div>
           )}
 
-          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity"><span className="ef-landing-signature">A living world across time.</span>{landingAccount}</div>}
+          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity">
+            <span className="ef-landing-signature">A living world across time.</span>
+            {!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="mobile"/>}
+            {landingAccount}
+          </div>}
           <div className="oh-main-menu-scroll" style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}
@@ -5146,7 +5134,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
+            {PRIVATE_BUILD && activeTab==="games" && inspectedGame ? (<AtlasLibraryDossier record={inspectedGame} kind="game" onClose={()=>setGameInspectId(null)} onAction={()=>handleGameActivate(inspectedGame.id)} actionLabel="Resume" disabled={isBusy} onCloud={cloudController||portableCloud?openCabinetCloud:undefined} onDelete={inspectedGame.canDelete&&!inspectedGame.standIn?()=>handleGameDelete(inspectedGame):undefined} />) : PRIVATE_BUILD && activeTab==="scenarios" && inspectedScenario ? (<AtlasLibraryDossier record={inspectedScenario} kind="scenario" onClose={()=>setScenarioInspectId(null)} onAction={()=>inspectedScenarioUpdate ? handleScenarioUpdate(inspectedScenario) : handleScenarioPlay(inspectedScenario)} onSelect={()=>selectScenario(inspectedScenario.id)} actionLabel={inspectedScenarioUpdate ? "Update" : "New game"} disabled={isBusy || updatingScenarioIds.has(inspectedScenario.id)} />) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
@@ -5160,20 +5148,23 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 <CommunityPanel fullPage onPlay={handleScenarioPlay} />
               </Suspense>
             )) : activeTab === "games" ? (
+              portableCloud && cabinetCloud ?
+                <PortableSaves controller={accountController} games={games} initialGameId={cabinetCloud.gameId}
+                  onBack={backToLocalCampaigns} /> :
               cloudController && cabinetCloud ? <ErafieldCommunityWorkbench key="cabinet-cloud" controller={cloudController} cabinetOnly initialUploadGameId={cabinetCloud.gameId} onOpenGames={backToLocalCampaigns} /> : <>
               {loaded && visibleGames.length === 0 && archivedGames.length === 0 ? (
                 <div className="oh-menu-empty" style={{ alignItems: "flex-start", display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "15rem", textAlign: "left" }}>
                   <img alt="" src={GAME_BRAND.logoUrl} style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
                   <div style={{ fontSize: "1.5rem", fontWeight: 800, letterSpacing: "-0.02em" }}>No games yet</div>
                   <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.95rem", lineHeight: 1.6, margin: "0.6rem 0 1.6rem", maxWidth: "26rem" }}>
-                    Start a new game from one of your scenarios, or grab new scenarios from the community first.
+                    {PRIVATE_BUILD ? "Start a game from your library or find a new world in the community." : "Start a new game from one of your scenarios, or grab new scenarios from the community first."}
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.7rem", justifyContent: "center" }}>
                     <button type="button" style={{ ...themeButtonStyle, background: "rgba(255,255,255,0.15)", borderColor: "rgba(255,255,255,0.28)", minHeight: "2.8rem", padding: "0 1.4rem" }} onClick={() => setActiveTab("scenarios")}>
-                      Start from a scenario
+                      {PRIVATE_BUILD ? "Start from a world" : "Start from a scenario"}
                     </button>
                     <button type="button" style={{ ...themeButtonStyle, minHeight: "2.8rem", padding: "0 1.4rem" }} onClick={() => setActiveTab("community")}>
-                      Browse community scenarios
+                      {PRIVATE_BUILD ? "Browse community worlds" : "Browse community scenarios"}
                     </button>
                   </div>
                 </div>

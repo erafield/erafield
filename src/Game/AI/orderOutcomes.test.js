@@ -48,8 +48,6 @@ test("real refusals, omitted writes, extra claims, scripted outcomes and stale e
    fixture({ops:[{...strategy,polityKey:"Other"}]})];
  for(const event of events)assert.ok(settleOrders(orders,[event]).every(a=>a.overdue),JSON.stringify(event));
  assert.equal(settleOrders(orders,[changed])[2].overdue,true);
- const fiscal=orders.map(a=>({...a,fiscalIntent:{}}));
- assert.ok(settleOrders(fiscal,[fixture()]).every(a=>a.overdue));
  const blocked={...fixture({refused:true}),id:"e2",impacts:{actionIds:["budget"]}};
  const result=settleOrders(orders,[fixture(),blocked]);
  assert.equal(result[0].overdue,true);

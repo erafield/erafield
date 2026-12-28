@@ -1,5 +1,6 @@
 /*! Open Historia — portions (server relay for OpenAI-style APIs + reasoning toggle) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { PLAY_BROWSER, isCommandBase, playProviderFetch } from "../../runtime/web/playProviders.js";
+import { PLAY_BROWSER, playProviderFetch } from "../../runtime/web/playProviders.js";
+import { fastFlashXTurnsEnabled, isCommandFlashX, refusedFlashXEffort, shouldUseLowFlashXEffort } from "./flashX.js";
 
 const fetchAI = (url, init, geminiKey) => PLAY_BROWSER
     ? playProviderFetch(url, init, geminiKey)
@@ -102,6 +103,7 @@ import {
     isUnreachableError,
     providerErrorReplyMessage,
     REASONING_ONLY_MESSAGE,
+    retryDiplomaticReasoning,
     shouldRetryProviderFailure,
     stoppedAtOutputLimit,
     TOOL_CALL_INSISTENCE,
@@ -110,6 +112,7 @@ import {
 } from "./providerErrors.js";
 import { ANSWER_SENTINEL_DIRECTIVE } from "./jsonSalvage.js";
 import { unmarkedEndVerdict } from "./toolResponsePayload.js";
+import { feedFormatRejected, isVoxFeed } from "./voxFeed.js";
 import { createModeObserver, nextStructuredMode, startingStructuredMode } from "./structuredMode.js";
 import { createTemperatureMemory, temperatureBody, temperatureRefusalKey } from "./sampling.js";
 import { isForcedToolChoiceRefusal, refusesForcedToolChoice, structuredToolChoice, toolCallReminder, withToolCallReminder } from "./anthropicToolChoice.js";
@@ -118,7 +121,7 @@ import { nativeHttpAvailable, nativeHttpFetch } from "../../runtime/native/http.
 import { createRelayOnlyOrigins } from "./relayOrigins.js";
 import { createFirstByteTimer, createStreamUsage, normalizeUsage, sumUsage } from "./usageStats.js";
 import { toGeminiSchema } from "./geminiSchema.js";
-import { askGeminiAnswer, geminiAnswersAsText } from "./geminiAnswer.js";
+import { askGeminiAnswer, geminiAnswersAsText, geminiRequestSettings } from "./geminiAnswer.js";
 import { geminiPoliticalPacer, geminiPoliticalPacingSettings, isGeminiPoliticalPacedTask } from "./geminiPoliticalPacing.js";
 import {
     applyAnthropicFrame,
@@ -185,7 +188,6 @@ import { viewAsSeen } from "../../runtime/gameState.js";
 import { hasActorControl, playerActionsFor, playerChatsFor } from "../../runtime/playerControlActions.js";
 import { advisorOfSeat } from "../../runtime/seatAdvisors.js";
 import { getRuntimeSlice } from "../../runtime/runtimeStore.js";
-import { governmentFinanceAdvisorContext } from "../../runtime/governmentFinanceView.js";
 import { advisorRostraContext } from "../../runtime/advisorRostra.js";
 import { publicAudienceOptions, publicIssuerOptions, publicStatementContext, permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { withCatchUp } from "./conversationCatchUp.js";
@@ -507,16 +509,20 @@ function getGeminiUrl(model, apiKey, stream) {
 // request whose declarations Gemini can refuse for their size. A time skip
 // weighs its riders against that (gameplay.js fitSkipRiders). `watched`: the
 // skip's events are shown as they are written.
-export const geminiDeclaresTaskFunction = (taskKey, { watched = false } = {}) => {
+export const preferredGeminiTaskModel = (taskKey) => {
     try {
         const { entries, preferredEntryId } = resolveTaskFallbackEntries(taskKey);
         const entry = entries.find((candidate) => candidate.id === preferredEntryId) ?? entries[0];
-        if (entry?.provider !== "gemini") return false;
-        const model = normalizeGeminiModel(entry.model) || GEMINI_DEFAULT_MODEL;
-        return !geminiAnswersAsText(model, { watched });
+        if (entry?.provider !== "gemini") return "";
+        return normalizeGeminiModel(entry.model) || GEMINI_DEFAULT_MODEL;
     } catch {
-        return false;
+        return "";
     }
+};
+
+export const geminiDeclaresTaskFunction = (taskKey, { watched = false } = {}) => {
+    const model = preferredGeminiTaskModel(taskKey);
+    return Boolean(model) && !geminiAnswersAsText(model, { watched, taskKey });
 };
 
 // AI calls go straight from the browser to the provider so the player's API key
@@ -1271,12 +1277,11 @@ async function callGemini(systemPrompt, history, {
                 body: JSON.stringify({
                     system_instruction: { parts: [{ text: systemPrompt }] },
                     contents: geminiContentsFromHistory(chatToolsRefused ? flattenLookupRounds(history) : history),
-                    generationConfig: {
+                    ...geminiRequestSettings({
                         maxOutputTokens: Math.max(1, Number(maxTokens) || 8192),
                         ...samplingConfig,
                         ...(wantsReasoning ? { thinkingConfig: { thinkingBudget: 8192 } } : {}),
-                    },
-                    ...customParams,
+                    }, customParams),
                     ...(chatTools.length ? {
                         tools: [{ functionDeclarations: chatTools.map((entry) => ({
                             name: entry.name,
@@ -1369,6 +1374,7 @@ async function callGemini(systemPrompt, history, {
             overloadedRetryDelay: OVERLOADED_RETRY_DELAY,
         }, {
             model,
+            taskKey,
             systemPrompt,
             history,
             tool,
@@ -1455,6 +1461,8 @@ async function callOpenAIStyleChatCompletions({
     allowJsonSchemaFallback = false,
     configuredStructuredMode = "auto",
     politicalFactPreferJsonSchema = false,
+    feedRetryMode,
+    allowFastTurn = false,
     onTransport,
     observerKey = "",
     maxTokens,
@@ -1491,7 +1499,8 @@ async function callOpenAIStyleChatCompletions({
     // method; a configured mode starts lower, skipping rungs this endpoint has
     // already been shown not to honour. Either way the ladder can still walk
     // down from here — a setting is a starting point, never a lock.
-    const startedStructuredMode = startingStructuredMode(politicalFactRetryMode({
+    const compatibleFeed = allowJsonSchemaFallback && isVoxFeed(taskKey);
+    const startedStructuredMode = startingStructuredMode(compatibleFeed && feedRetryMode ? feedRetryMode : politicalFactRetryMode({
         configured: configuredStructuredMode, compatible: allowJsonSchemaFallback,
         toolName: tool?.name, preferJsonSchema: politicalFactPreferJsonSchema,
     }));
@@ -1508,6 +1517,7 @@ async function callOpenAIStyleChatCompletions({
     // model its own maximum, which is what the no-cap branch below already does.
     // It can only flip once, so the retry it drives can only ever add one pass.
     let liftedCapForReasoning = false;
+    let retriedBufferedReasoning = false;
     // Same one-shot discipline as liftedCapForReasoning: it drives a retry that
     // does not consume an attempt, so it must only ever be able to flip once.
     let retriedAfterOverload = false;
@@ -1528,9 +1538,9 @@ async function callOpenAIStyleChatCompletions({
     const ownTemperature = temperatureBody(taskKey);
     let disableTemperature = temperatureRefusals.refuses(samplingKey);
     const wantsReasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
-    // Command Code FlashX rejects the automatic effort field for both chat and
-    // tools. Leave reasoning to the provider and preserve explicit custom parameters.
-    const providerManagesEffort = (customParams?.model ?? model) === "z-ai/glm-5.3-flashx" && isCommandBase(endpoint);
+    const providerManagesEffort = isCommandFlashX(endpoint, customParams?.model ?? model);
+    let flashXTurnEffort = providerManagesEffort && allowFastTurn && fastFlashXTurnsEnabled()
+        && shouldUseLowFlashXEffort({ taskKey, tool, wantsReasoning, customParams });
     const sendDefaultEffort = wantsReasoning && !providerManagesEffort;
     const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
     const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
@@ -1598,6 +1608,7 @@ async function callOpenAIStyleChatCompletions({
                 // reject the tools+reasoning combination surface the documented
                 // error below and the call retries without it.
                 ...(sendDefaultEffort && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
+                ...(flashXTurnEffort ? { reasoning_effort: "low" } : {}),
                 // Thinking-class local models (Qwen3, Seed-OSS) key on
                 // enable_thinking, not reasoning_effort — textgen/oobabooga
                 // honors it per-request, llama.cpp/LM Studio ignore unknown
@@ -1685,6 +1696,13 @@ async function callOpenAIStyleChatCompletions({
             // Too big for the window: no concession below shrinks the request, and
             // walking the ladder would spend a request per rung finding that out.
             if (failure.kind === "tooBig") throw providerFailureError(contextWindowMessage(providerLabel, errorMessage, requestChars), failure);
+
+            // Keep the tool contract intact if this gateway stops accepting low.
+            if (flashXTurnEffort && refusedFlashXEffort(payload, errorMessage)) {
+                if (signal?.aborted || !canRetryBeforeDeadline(deadline, 0)) throw providerFailureError(errorMessage, failure);
+                flashXTurnEffort = false;
+                continue;
+            }
 
             const sentOwnTemperature = Object.keys(ownTemperature).length > 0
                 && requestCustomParams.temperature === undefined;
@@ -1806,7 +1824,7 @@ async function callOpenAIStyleChatCompletions({
             // (worse) passing its chain of thought off as advice. Anthropic has
             // always raised max_tokens to fit its thinking budget; this is the
             // same idea for a provider that gives no budget knob to raise.
-            if (streamedReasoning && !liftedCapForReasoning) {
+            if (streamedReasoning && !liftedCapForReasoning && !retriedBufferedReasoning && !signal?.aborted && canRetryBeforeDeadline(deadline, 0)) {
                 liftedCapForReasoning = true;
                 console.warn(`[ai] ${providerLabel} returned only reasoning; retrying with the token cap lifted`);
                 continue;
@@ -1822,8 +1840,6 @@ async function callOpenAIStyleChatCompletions({
                 streamFrames: streamResult.frames,
                 answerChars: streamed.length,
                 reasoningChars: streamedReasoning.length,
-                reasoningTail: streamedReasoning.slice(-600),
-                sampleFrames: streamResult.sample,
             });
         }
 
@@ -1857,6 +1873,7 @@ async function callOpenAIStyleChatCompletions({
         }
 
         if (tool) {
+            const feedMode = compatibleFeed ? { feedResponseMode: structuredMode } : {};
             const toolInput = structuredMode === "tool" ? extractOpenAIToolInput(data, tool) : null;
             if (politicalFactTask) {
                 try { onTransport?.(structuredResponseObservation({
@@ -1869,7 +1886,7 @@ async function callOpenAIStyleChatCompletions({
             }
             if (toolInput) {
                 if (isPoliticalActorTool(tool) && data?.closedEarly && toolInput._pwTransportErrors?.length && !toolInput.proposals?.length) throw connectionClosedError();
-                return { rawText: text, toolInput };
+                return { rawText: text, toolInput, ...feedMode };
             }
             // Not the answer but a question: the model called lookup functions.
             if (structuredMode === "tool" && lookupDeclarations.length) {
@@ -1896,7 +1913,17 @@ async function callOpenAIStyleChatCompletions({
             // rather than hand the task an empty "answer" to spend an attempt on.
             // A partial tool call is left to the salvage pass, as before.
             if (!text && streamedError && !extractOpenAIToolRaw(data, tool)) {
-                throw toolStreamRefusalError(providerLabel, streamedError, retriedAfterOverload);
+                const refusal = toolStreamRefusalError(providerLabel, streamedError, retriedAfterOverload);
+                if (compatibleFeed && feedFormatRejected(taskKey, structuredMode, refusal)
+                    && !signal?.aborted && canRetryBeforeDeadline(deadline, 0)) {
+                    const nextMode = nextStructuredMode(structuredMode);
+                    if (nextMode) {
+                        logDebugEvent("ai-call", `Vox provider rejected ${structuredMode}. Retrying with ${nextMode}.`);
+                        structuredMode = nextMode;
+                        continue;
+                    }
+                }
+                throw refusal;
             }
 
             // The model talked itself out of answering: no tool call, and the text
@@ -1942,7 +1969,7 @@ async function callOpenAIStyleChatCompletions({
                     if (nextMode === "tool") insistedOnToolCall = true;
                     continue;
                 }
-                if (!insistedOnToolCall) {
+                if (!insistedOnToolCall && !compatibleFeed) {
                     insistedOnToolCall = true;
                     liftedCapForReasoning = true;
                     console.warn(`[ai] ${providerLabel} answered in words instead of calling ${tool.name}; retrying once, insisting on the tool call`);
@@ -1952,7 +1979,7 @@ async function callOpenAIStyleChatCompletions({
 
             if (structuredMode === "tool") {
                 const toolRaw = extractOpenAIToolRaw(data, tool);
-                return { rawText: toolRaw || text, toolInput: null, ...(toolRaw ? {} : thoughtOnly) };
+                return { rawText: toolRaw || text, toolInput: null, ...feedMode, ...(toolRaw ? {} : thoughtOnly) };
             }
             // Landed below where this call began, with something to show for it.
             // The ladder only steps down after a failure above, so arriving here
@@ -1960,8 +1987,8 @@ async function callOpenAIStyleChatCompletions({
             // recorded so the player can be offered it after a second sighting
             // rather than the game re-learning it on every call.
             if (text) noteStructuredModeLanding(observerKey, startedStructuredMode, structuredMode, configuredStructuredMode);
-            if (structuredMode === "json_schema" && text) return { rawText: text, toolInput: null };
-            return { rawText: text, toolInput: null, ...thoughtOnly };
+            if (structuredMode === "json_schema" && text) return { rawText: text, toolInput: null, ...feedMode };
+            return { rawText: text, toolInput: null, ...thoughtOnly, ...feedMode };
         }
         keepProseClosedEarly(data?.closedEarly, text, onUnmarkedEnd);
 
@@ -1987,6 +2014,14 @@ async function callOpenAIStyleChatCompletions({
             // answer must reach the normal Retry path without exposing the
             // provider's reasoning in the reply or the copyable diagnostics.
             const thoughtChars = bufferedError ? 0 : extractOpenAIReasoning(data).length;
+            if (!retriedBufferedReasoning && !liftedCapForReasoning && attempt < retries
+                && !signal?.aborted && canRetryBeforeDeadline(deadline, 0)
+                && retryDiplomaticReasoning(data, taskKey, thoughtChars)) {
+                retriedBufferedReasoning = true;
+                attempt += 1;
+                logDebugEvent("ai-call", "Retrying a diplomatic reply with no final answer.", { reasoningChars: thoughtChars });
+                continue;
+            }
             const bufferedMessage = bufferedError
                 ? (bufferedBusy ? busyProviderMessage(providerLabel, bufferedDetail, retriedAfterOverload)
                     : providerErrorReplyMessage(providerLabel, bufferedDetail))
@@ -2003,6 +2038,7 @@ async function callOpenAIStyleChatCompletions({
                 responseShape: Object.keys(data ?? {}),
                 messageKeys: Object.keys(data?.choices?.[0]?.message ?? {}),
                 reasoningChars: thoughtChars,
+                retriedBufferedReasoning,
             });
             if (bufferedError) err.providerFailure = classifyProviderFailure({ payload: bufferedError });
             throw err;
@@ -3655,11 +3691,11 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     // While a skip is being revealed, the advisor knows what the player has been
     // shown and no more (runtime/unseenEvents.js): an event still to come — or
     // one Intervene may yet discard — is not something its staff can speak of.
-    const { game: gameData, chats: seenChats, world: worldData, events: eventData, unseen: hiddenFinanceEvents } = await viewAsSeen({
+    const { game: gameData, chats: seenChats, world: worldData, events: eventData, unseen: unseenEventsForAdvice } = await viewAsSeen({
         game: savedGame, chats: savedChats, world: savedWorld, events: savedEvents,
     });
 
-    if (typed && (hiddenFinanceEvents?.size || worldData.activeInteractive || isSimulationBusy())) {
+    if (typed && (unseenEventsForAdvice?.size || worldData.activeInteractive || isSimulationBusy())) {
         throw new Error("Finish the current turn or event reveal before preparing a typed Advisor draft.");
     }
     const actionData=playerActionsFor(savedActions,savedGame,savedWorld);
@@ -3742,7 +3778,6 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // contradicted the panel the player was looking at. A country with no
         // sheet yet is told to estimate, and to say so.
         describeOurFigures(worldData, gameData?.country || "", { statistics: officialStats }),
-        governmentFinanceAdvisorContext(worldData,gameData,{shared:isSharedMultiplayerSession(),unseen:Boolean(hiddenFinanceEvents?.size)}),
         ADVISOR_MILITARY_STRENGTH_DIRECTIVE,
         // The country's wars and their fronts, as its general staff knows them
         // (advisorWars.js): "the advisor should know everything thats going on
@@ -4505,7 +4540,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         const stillOpen = diplomaticConversation.isCurrent(conversation);
         if (memorySummary && stillOpen) {
             diplomaticMemorySummary = memorySummary;
-            if (generatedMemorySummary) diplomaticMemoryThroughTime = opts?.messageTime || diplomaticMemoryThroughTime;
+            if (generatedMemorySummary && generatedMemorySummary !== priorMemory) diplomaticMemoryThroughTime = opts?.messageTime || diplomaticMemoryThroughTime;
         }
         // Both the parsed reply and the reaction the REACTION: line carried. A
         // trailing "REACTION:🙂" that ends up in the bubble instead of on the

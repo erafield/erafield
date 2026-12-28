@@ -1,22 +1,11 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { membershipGuidanceLine } from "../../runtime/institutionMembershipContext.js";
 import { isPolityLandless } from "../../runtime/gameState.js";
-import { acceptedFiscalActionReview,acceptedOrdinaryFiscalReview } from "../../runtime/fiscalActionTurn.js";
-import { ordinaryFiscalDirective } from "../../runtime/ordinaryFiscalEffect.js";
-import { admittedFiscalConsequenceIds } from "./fiscalConsequenceReview.js";
-import { prepareNativeReparationClaims } from "../../runtime/nativeReparationTurn.js";
-import { createNativeAgreementCollector,settleNativeAgreementPayments,executeNativeAgreementBoundary,prepareNativeAgreementFunding } from "../../runtime/nativeAgreementTurn.js";
-import { fiscalActionDirective, createManualFiscalDraft } from "../../runtime/fiscalAction.js";
-import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { nextTask } from "../../runtime/nextTask.js";
 import { primeRuntimeCountryStats, getRuntimeValue } from "../../runtime/runtimeStore.js";
 import { statsPublicationScope, sameStatsPublicationScope } from "../../runtime/statsPublicationScope.js";
-import { requestTreasuryOpeningAssessment } from "./treasuryOpeningAssessment.js";
-import { requestTreasuryBudgetAssessment } from "./treasuryBudgetAssessment.js";
-import { captureTreasuryOpeningReview,captureTreasuryBudgetReview } from "../../runtime/nationalTreasuryReview.js";
-import { projectFinancePrompt } from "../../runtime/projectFinanceWorld.js";
-import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { PUBLICATION_SOURCE, publicStatementContext, nextPublicStatementCursor } from "../../runtime/publicCommunications.js";
-import { callAI, geminiDeclaresTaskFunction, providerSupportsBatch, restoreAIBatch, retrieveAIBatch, sendDiplomaticMessageOnceOff, submitAIBatch } from "./main.jsx";
+import { callAI, geminiDeclaresTaskFunction, preferredGeminiTaskModel, providerSupportsBatch, restoreAIBatch, retrieveAIBatch, sendDiplomaticMessageOnceOff, submitAIBatch } from "./main.jsx";
 import { forgetBatch, readStoredBatches, rememberBatch } from "./batchRegistry.js";
 import { jumpDayStep, jumpTargetDate } from "../../runtime/jumpDates.js";
 import { clampTimelineDates, validatePregameEvents, validateTimelineDates } from "./timelineDates.js";
@@ -35,7 +24,7 @@ import {
 } from "../../runtime/scenarioPrehistory.js";
 import { collectFoundedPolities, foundingPolityChange } from "../../runtime/polityFounding.js";
 import { describeBasisAction, describeUnknownBasis, sameRegionChange, screenTerritoryBasis } from "../../runtime/territoryBasis.js";
-import { GROUP_OP_KINDS, PLAYER_GROUP_JUMP_RULE, describeGroupsForPrompt, describePlayerGroupForPrompt, findGroupKey, groupOpKind, normalizeGroupOp, withoutGroupOpsLines } from "../../runtime/groups.js";
+import { GROUP_OP_KINDS, PLAYER_GROUP_JUMP_RULE, describeGroupsForPrompt, describePlayerGroupForPrompt, findGroupKey, groupOpKind, normalizeGroupOp, playerGroupKey, withoutGroupOpsLines } from "../../runtime/groups.js";
 import { effectiveCityPopulation } from "../../runtime/cityPopulation.js";
 import { hostingSharedGame, humanCountriesOf, humanCountriesWith, orderOwner } from "../../runtime/humanPolities.js";
 import { hostReadsFigures, writeInHostOrder } from "../../runtime/sharedReadings.js";
@@ -199,6 +188,7 @@ import {
   planJumpSegments,
   segmentEventRange,
 } from "./jumpSegments.js";
+import { readEventRange, eventWritingReminder, checkEventLengths } from "./eventLength.js";
 import { collapseRepeatedWorldContext, collapseRepeatsInsideJob, templateAlreadySays } from "./promptDedupe.js";
 import {
   PROJECT_EFFECTS_RULE,
@@ -295,8 +285,6 @@ import {
   withFrontOrders,
   withOccupationSettlements,
   withScriptedBeat,
-  withFiscalActionOutcomes,
-  withOrdinaryFiscalEffects,
   withWarEndings,
   withWarFigures,
   withIntelligenceRating,
@@ -309,6 +297,7 @@ import {
   withInstitutionAgenda,
 } from "./gameplaySchemas.js";
 import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js";
+import { compactFeedVariables, feedHistoryOptions, isVoxFeed } from "./voxFeed.js";
 import { placeRostraLines, readSkipPollResults, readSkipPosts, rostraRefreshRules, socialFeedPromptBlock, withSkipPosts } from "../../runtime/socialFeed.js";
 import { knownPolityNames } from "../../runtime/countryInfoPanel.js";
 import { airOn, frontsOn, naviesOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
@@ -341,7 +330,7 @@ import { aidBrief } from "../../runtime/militaryAid.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
-import { buildOwnerAliasMap, canonicalOwnerName, toCountryName, ownerIdentityKey } from "../../runtime/ownerNames.js";
+import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
 import { countryGidFromIdentity } from "../../runtime/countryFlags.js";
 import { foldRegionKey, foldedRegionIndex, nearestRegionNames, regionNamedIn, regionsFoldedAs } from "./regionMatch.js";
 import { marchStoryCapturers } from "./storyMarch.js";
@@ -416,7 +405,7 @@ import {
   ridersThatWaited,
   withoutBoardOps,
 } from "./foldedSkip.js";
-import { geminiDeclaredChars } from "./geminiAnswer.js";
+import { geminiDeclaredChars, geminiSkipNeedsText, geminiSplitChars } from "./geminiAnswer.js";
 import { buildIdleConversationBrief, idleThreadChangedSince } from "../../runtime/idleConversationContext.js";
 import { chooseIdleDiplomacyActor, buildIdleActorBundle, idleActorMatches } from "./idleDiplomaticKnowledge.js";
 import { groupReplyLengthDirective } from "./diplomaticReplyLength.js";
@@ -432,6 +421,7 @@ import {
   formatDateReadable,
   joinPolityNames,
   promptRegionNamer,
+  regionNamerForNormalizedWorld,
   refreshPromptReference,
   resolveHelperValues,
 } from "./promptContext.js";
@@ -501,6 +491,8 @@ import {
   dissolutionHeir,
   normalizeGameData,
   normalizeWorldState,
+  normalizeSimulationHistory,
+  activeSceneOf,
   readActionsState,
   readAdvisorMessages,
   readChatsState,
@@ -614,10 +606,11 @@ import { assertCampaignUnchanged, campaignChanged } from "../../runtime/campaign
 import { HELD_TURN_STALE_NOTE, heldTurnOutdated, mergeActionsAtCommit, restorePointProblem, restorePointsFor, storedActionsForMerge } from "../../runtime/turnCommit.js";
 import { restoredAlone } from "../../runtime/seatsLeftBehind.js";
 import { getLibraryState, readGameParkedTurn, removeGameParkedTurn, writeGameParkedTurn } from "../../runtime/library.js";
-import { getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
+import { replaceActorRecords } from "../../runtime/playerControlTransition.js";
+import { getActiveFeatures, getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { describeIntervention, journalTurn, truncateTurn } from "./intervene.js";
 import { applyChatActionBatch, describeChatActionFeedback, normalizeChatAction } from "./chatActions.js";
-import { partitionInstitutionChatActions } from "./institutionChatActions.js";
+import { checkCouncilProposals, partitionInstitutionChatActions } from "./institutionChatActions.js";
 import { parseInstitutionLifecycleResponsesJson, partitionInstitutionLifecycleChatActions } from "./institutionLifecycleChatActions.js";
 import { commitInstitutionalChatGovernanceBatch, commitInstitutionBallotSettlement, commitInstitutionGovernanceCommand } from "../../runtime/institutionalGovernance.js";
 import { prepareInstitutionAgenda } from "../../runtime/institutionAgendaWork.js";
@@ -626,6 +619,7 @@ import { selectInstitutionCouncilWork } from "../../runtime/institutionCouncilSc
 import { applyPostTurnInstitutionAgenda, mergeCommittedTurnResult } from "./institutionAgendaAfterTurn.js";
 import { collectInstitutionDialogueOpportunities } from "../../runtime/institutionalDialogue.js";
 import { collectAutonomousInstitutionProcedure } from "../../runtime/institutionAutonomousProcedure.js";
+import { institutionEventContext, linkInstitutionInvitation, previewInstitutionEvents } from "./institutionEventContext.js";
 import { institutionalAgendaJumpDirective, institutionAgendaTraceContext, captureInstitutionAgendaAnswer } from "./institutionAgendaJump.js";
 import { commitWithVotingRuleBackfill, isVotingRuleUnspecified } from "./institutionGovernanceRetry.js";
 import {
@@ -641,7 +635,7 @@ import {
   idleDiplomacyPoliticalContextText,
   idleDiplomacySpeakerHasContext,
 } from "./idlePoliticalDiplomacyContext.js";
-import { createIdlePulseBackoff, idlePulseChance, idlePulseEvent, idlePulseFingerprint, idlePulseUnitOps, keepDetectedEvents, sightingEvent } from "./idlePulse.js";
+import { createIdlePulseBackoff, idleMessageAllowed, withIdleMessage, idlePulseChance, idlePulseEvent, idlePulseFingerprint, idlePulseUnitOps, keepDetectedEvents, sightingEvent } from "./idlePulse.js";
 import {
   advanceInstitutionLifecycleCore,
   applyInstitutionLifecycleImpactBatchCore,
@@ -872,7 +866,7 @@ relationUpdates is one string, one record per line: A~B~score~status~eventNumber
 Each causal event's puppetUpdates is one string, one record per line: op~overlord~puppet~kind~loyalty~secrecy~eventNumbersCSV~note, for one polity directing another's will while it stays a separate country with its own land. op is install, reclassify (a new kind), loyalty (move the score), reveal (covert becomes open, for good), release, annex, revolt (thrown off) or suppress (a rising crushed; loyalty forced up, the overlord's reputation down). kind is protectorate (surrenders foreign policy), satellite (formal sovereignty, no real independence) or client (a bought or installed government) — which powers the overlord holds, not how tightly; loyalty is 0-100; secrecy is open or covert; only install needs kind, loyalty and secrecy. A polity has one overlord at most, and a puppet holds no puppets of its own. A puppet is a separate country with its own interests: it may refuse its overlord, loyalty says how likely that is, and a puppet whose loyalty has collapsed may rise (revolt) or be crushed (suppress) — unrest an overlord with an agent inside it or a strong service would see coming. The engine already charges an overlord's reputation for annexing its own puppet and a puppet's loyalty for refusing a demand in a chat; do not charge either again. A covert puppet acts as a fully independent country toward everyone outside the arrangement.
 Any event that makes one polity the puppet, vassal, protectorate, satellite, client state or tributary of another — by treaty, surrender terms, an installed government, a forced submission, or the player's own order succeeding — gets the matching install line in that event's puppetUpdates, with the event-number slot empty; a polity founded in the same event as someone's puppet is installed there too. An event that frees, annexes or sees a puppet throw off its overlord gets a release, annex or revolt line the same way. These puppet lines belong directly on the causal event, not in impacts or beside the events. Leave the event-number slot empty; native code binds it. Without the line the story says it and the world never records it: the overlord has no puppet.
 A deal both sides accepted in a chat is an agreement from the moment it is made: an agreementUpdates start records it, naming by number the event that reports it, unless the ledger above already has it, with the terms written out in full — what each side does and by when. Chats fade from view after a while; the ledger does not, so a deal left out of it is forgotten.
-The terms of an active agreement are commitments. One that promises something still to happen (a hand-over or annexation, a withdrawal, a payment, a delivery, a vote, a meeting) happens when it falls due, in an event whose impacts carry the operations that make it real (an impacts.regionTransfers entry for land, an impacts.unitOps move for troops), or an event says why it did not and the agreement is suspended or ended with a record. Never let a due term pass in silence. Once every term is carried out, an update records it in the terms. Structured Agreement payment effects are settled by the native engine; describe the commitment and its consequences, but never book the same payment again as a stat/debt change, cash adjustment, or fiscal Action.
+The terms of an active agreement are commitments. One that promises something still to happen (a hand-over or annexation, a withdrawal, a payment, a delivery, a vote, a meeting) happens when it falls due, in an event whose impacts carry the operations that make it real (an impacts.regionTransfers entry for land, an impacts.unitOps move for troops), or an event says why it did not and the agreement is suspended or ended with a record. Never let a due term pass in silence. Once every term is carried out, an update records it in the terms. Structured Agreement payment effects are settled by the native engine; describe the commitment and its consequences, but never book the same payment again as a separate stat or debt change.
 Empty strings when nothing changes.`;
 
 const buildDiplomaticLedgerDirective = (variables, { rulesAbove = false } = {}) => {
@@ -1144,7 +1138,6 @@ const validateSegmentStorylines = (candidate, {
   targetDate,
   gameCountry,
   board = [],
-  fiscalConsequenceIds = null,
   receipt = null,
 }) => {
   normalizeWorldStorylineEventLinks(candidate);
@@ -1165,11 +1158,10 @@ const validateSegmentStorylines = (candidate, {
     strict,
     board,
     playerCountry,
-    fiscalConsequenceIds,
   });
   if (consequenceError) return `[world consequence] ${consequenceError}`;
   candidate.boardProvisionalEventIds = strict
-    ? boardProvisionalConsequenceIndexes(candidate, { board, playerCountry, fiscalConsequenceIds })
+    ? boardProvisionalConsequenceIndexes(candidate, { board, playerCountry })
       .map((index) => normalizeString(normalizeArray(candidate?.events)[index]?.id))
       .filter(Boolean)
     : [];
@@ -1320,7 +1312,7 @@ const regionCatalogForPuppets = async (puppetUpdates, world) => (normalizeArray(
 // The world a later segment is validated against and shown: the base world plus
 // the war, diplomacy, storyline and political records of accepted segments.
 // This is detached continuity; the round is applied once to the real world.
-const advanceLedgerWorld = (world, payload, { stopDate = "", round = 0 } = {}) => {
+const advanceLedgerWorld = (world, payload, { stopDate = "", round = 0, playerCountry, people } = {}) => {
   const events = normalizeArray(payload?.events);
   const warMerge = applyWarUpdates({
     world,
@@ -1347,7 +1339,8 @@ const advanceLedgerWorld = (world, payload, { stopDate = "", round = 0 } = {}) =
     stopDate,
     round,
   }).world;
-  try { return advancePoliticalActorPreview(storylineWorld, events); }
+  const institutionWorld = previewInstitutionEvents(storylineWorld, events, playerCountry, people);
+  try { return advancePoliticalActorPreview(institutionWorld, events); }
   catch (error) { throw politicalClaimRepairHoldError(error?.message || "Accepted segment political preview failed."); }
 };
 
@@ -1595,7 +1588,7 @@ const buildGroupsContext = async (worldLike, { regionCatalog = null, inView = nu
   if (!count) return "";
   const catalog = regionCatalog ?? await loadRegionCatalog().catch(() => []);
   return describeGroupsForPrompt(world, {
-    regionName: await promptRegionNamer(world, catalog),
+    regionName: await regionNamerForNormalizedWorld(world, catalog),
     // Each group's relations and deals in force (groupDealTalk.js).
     standingOf: (name) => describeGroupStanding(world, name),
     maxRegions: Math.max(12, Math.floor(GROUP_REGIONS_IN_PROMPT / count)),
@@ -1606,10 +1599,10 @@ const buildGroupsContext = async (worldLike, { regionCatalog = null, inView = nu
 // When the player leads a group rather than a country (runtime/groups.js
 // playerGroupKey): what it is, where it holds. Empty for a country.
 const buildPlayerGroupContext = async (worldLike, playerName, { regionCatalog = null } = {}) => {
-  if (!worldLike?.groups || !normalizeString(playerName)) return "";
+  if (!playerGroupKey(worldLike, playerName)) return "";
   const world = normalizeWorldState(worldLike);
   const catalog = regionCatalog ?? await loadRegionCatalog().catch(() => []);
-  return describePlayerGroupForPrompt(world, playerName, { regionName: await promptRegionNamer(world, catalog) });
+  return describePlayerGroupForPrompt(world, playerName, { regionName: await regionNamerForNormalizedWorld(world, catalog) });
 };
 
 const buildGameMasterStorylineContext = (worldLike) => {
@@ -1716,7 +1709,10 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   const leanLookups = lookups && (spending ? spending.unlimited === true : unlimitedRequests());
   // Background work hands in nextTask: nobody is waiting on it, and the map may be moving.
   const pause = options?.pause;
-  const variables = await buildPromptContext(bundle, { ...options, lookups, leanLookups, requiredKeys, taskKey });
+  const variables = await buildPromptContext(bundle, {
+    ...options, lookups, leanLookups, requiredKeys, taskKey,
+    transcriptInTemplate: demand?.templateVariableKeys.includes("chatHistoryLong") ?? false,
+  });
   if (bundle.world?.customStatGrowthRules?.length) variables.customStatGrowthRules = bundle.world.customStatGrowthRules;
   await nextTask();
   // The diplomatic slice is bounded to the player plus, for a chat task, the
@@ -1756,11 +1752,11 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   // Game Master's block (both read these).
   await pause?.();
   const groupsOn = isActiveFeatureEnabled("groups");
-  variables.groupsContext = groupsOn
+  variables.groupsContext = groupsOn && (!isVoxFeed(taskKey) || wants("groupsContext"))
     ? await buildGroupsContext(bundle.world, { regionCatalog: options?.mapSource?.regionCatalog, inView: variables.promptFocus?.inView ?? null, bundle })
     : "";
   await pause?.();
-  variables.playerGroupContext = groupsOn
+  variables.playerGroupContext = groupsOn && (!isVoxFeed(taskKey) || wants("playerGroupContext"))
     ? await buildPlayerGroupContext(bundle.world, bundle.game?.country, { regionCatalog: options?.mapSource?.regionCatalog })
     : "";
   await pause?.();
@@ -1821,7 +1817,7 @@ const JUMP_LEVERS = [
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
   `Political pressure evidence: on a new public event that establishes a material public or political constituency reaction, use impacts.politicalPressureSignals: each line polity~issue~direction~intensity~contentious, one per polity/issue, polity also in concerns. Direction negative/neutral/positive follows these axes: ${eventPressurePrompt()}. Neutral means mixed or unknown direction; intensity minor/moderate/major; contentious true/false, true only for evidenced conflict/strain. Do not duplicate structural economic, security, war or territory pressures, infer reactions from policy alone, or write percentages. Omit when unsupported.`,
   `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
-  "• institutionLifecycleOps: found, invite, apply, respond, withdraw, expel, suspend, reinstate or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. An invitation or application is not membership: the institution's own rules decide it. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
+  "• institutionLifecycleOps: [] for no formal act. When orders, scenario rules, scripted or spontaneous events lead to a formal institution action, put it on that same event. Use found (new body only, name, purpose, invitees), invite (formal offer of membership, targetPolity), apply, respond, withdraw, expel, suspend, reinstate, reform (eligible sponsor proposes name, shortName or replacement purpose for a charter vote) or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. A summit visit is not an accession offer. Never report acceptance for a player, or membership or renaming ahead of consent and required votes. An unspecified rule grants no approval. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
   "• markerOps: build (a specific name, a short kind such as city, military base, port, embassy or airfield, the owner's full name, `at`, a note), remove, rename (to newName) and population (the new total), each naming its place exactly. rename and population work on every city on the map.",
   "• strikes: a missile launch or a bombing run the event tells of, one line each: side~weapon~from~target~count~shot down. weapon: silo missile | submarine missile | nuclear bomber (these three are nuclear) | missile strike | bombing run | orbital beam (an ion cannon, a laser or any other beam from orbit). from: where it is launched (city: X, structure: X, unit: X) or blank for the game to pick; target: the place hit; count: how many missiles, aircraft or beams; shot down: how many were intercepted on the way, a number or all | most | half | some | none, which an event telling of interceptions owes. It is drawn on the map and changes nothing itself: what it destroyed or took is the event's other operations. Example: A~missile strike~~city: X~12~some",
   "• groupOps: create founds a group (with its first regions if it holds any), update changes its name, description or colour, take adds regions to its area, release gives them back (all of them when regionIds is empty), dissolve erases it; regions as \"region: <name>\".",
@@ -3360,10 +3356,6 @@ ${pending}`);
     players: humanCountriesOf(game),
   });
   if (board) blocks.push(board);
-  const financeContext = projectFinancePrompt(world?.projectFinance);
-  if (financeContext) blocks.push(financeContext);
-  const fiscalContext = treasuryFiscalContext(world, game, { shared: inSharedGame() || hostingSharedGame() });
-  if (fiscalContext) blocks.push(fiscalContext);
 
   if (isActiveFeatureEnabled("espionage")) {
     // Every player's service: its agents, the agents inside it and what it has
@@ -3597,9 +3589,7 @@ const taskToolFor = (taskKey, { statSheetDefinition, customFullStatSheet, custom
     : advisedTool;
   // Both normal requests and background batches use the same Stats tool
   // requirements; only the task-specific feature layers above differ.
-  const taskTool=withOrdinaryFiscalEffects(featureTaskTool,JUMP_TASK_KEYS.has(taskKey)&&Boolean(variables?.ordinaryFiscalDirective));
-  return withRequestedStatSheetTool(taskKey, withFiscalActionOutcomes(taskTool,
-    JUMP_TASK_KEYS.has(taskKey)&&Boolean(variables?.fiscalActionDirective)), variables, { customFullStatSheet, statIndexRows });
+  return withRequestedStatSheetTool(taskKey, featureTaskTool, variables, { customFullStatSheet, statIndexRows });
 };
 
 // The function a time skip's request would carry before it is folded, so the
@@ -3615,7 +3605,7 @@ const buildTaskSystemPrompt = async (taskKey, { variables, lookups = null, remin
   const promptTemplate = withoutEspionageWords(taskKey === "gameMaster"
     ? (isActiveFeatureEnabled("groups") ? NATIVE_GAME_MASTER_PROMPT : gameMasterPromptWithoutGroups())
     : taskKey === "countryStatSheet" && variables?.nativeBackendCalibration === NATIVE_BACKEND_CALIBRATION
-      ? "You are the statistics bureau of an alternate-history strategy game. Current date: ${ORIGIN_ROUND_DATE}. Language: ${language}. Propose a native territorial population and GDP baseline for explicit player review. The required standard response envelope is transport only: no independent custom readings, fiscal rates, politics or other indicators will be replaced. Use the native calibration contract below. Simulation rules: ${HISTORICAL_PRESET_SIMULATION_RULES}"
+      ? "You are the statistics bureau of an alternate-history strategy game. Current date: ${ORIGIN_ROUND_DATE}. Language: ${language}. Propose a native territorial population and GDP baseline for explicit player review. The required standard response envelope is transport only: no independent custom readings, politics or other indicators will be replaced. Use the native calibration contract below. Simulation rules: ${HISTORICAL_PRESET_SIMULATION_RULES}"
     : taskKey === "countryStatSheet" && !customFullStatSheet && variables?.statsStandardAssessment
       ? "You are the statistics bureau of an alternate-history strategy game. Current date: ${ORIGIN_ROUND_DATE}. Language: ${language}. Assess only changed national readings supported by the fresh evidence. The established territorial ledger and elapsed native progression are authoritative. Return the scoped patch tool, including an empty patch if no change is justified. Simulation rules: ${HISTORICAL_PRESET_SIMULATION_RULES}"
     : taskKey === "countryStatSheet" && customFullStatSheet && variables?.statsCustomAssessment
@@ -4184,6 +4174,7 @@ const runJsonTask = async (taskKey, {
   reviewValidPayload = null,
   repairInvalidPayload = null,
   fixedJumpWindow = null,
+  allowFastTurn = false,
   variables,
   // Batch routing (ported from the abdulrahman-2005 fork): sync:false marks a
   // task nobody is waiting on. When the player opted in (Settings → Batch
@@ -4256,7 +4247,7 @@ const runJsonTask = async (taskKey, {
   promptPack = null,
 }) => {
   const { prompts, promptTemplate, staticPromptPrefix, sharedPromptPrefix, systemPrompt: baseSystemPrompt, statContract } = await buildTaskSystemPrompt(taskKey, { variables, lookups, promptPack });
-  const systemPrompt = systemPromptSuffix ? `${baseSystemPrompt}\n\n${systemPromptSuffix}` : baseSystemPrompt;
+  let systemPrompt = systemPromptSuffix ? `${baseSystemPrompt}\n\n${systemPromptSuffix}` : baseSystemPrompt;
   const customTurnRows = statContract.customFullStatSheet && JUMP_TASK_KEYS.has(taskKey) ? flattenStatSheetRows(statContract.statSheetDefinition) : null;
   const checkToolPayload = (candidate) => (customToolPayload && typeof validateToolPayload === "function"
     ? validateToolPayload(candidate)
@@ -4334,6 +4325,15 @@ const runJsonTask = async (taskKey, {
       task: taskKey, required: normalizeArray(tool.schema.required).includes("institutionAgenda"),
       sourceFields: tool.schema.properties.institutionAgenda.required,
     });
+  }
+  // If validation needs a correction, keep the format already negotiated
+  // with the endpoint. Never strip the tool schema from the task.
+  let feedRetryMode;
+  if (isVoxFeed(taskKey)) {
+    systemPrompt = systemPrompt.replace("Use the required tool.", "");
+    if (taskKey === "rostraFeed" && variables.hasExistingPosts) {
+      systemPrompt = systemPrompt.replace("Nothing has been posted yet: write the first posts.", "Write fresh posts for the current feed.");
+    }
   }
   const history = [{ role: "user", parts: [{ text: userMessage }] }];
   // Detailed mode follows every AI task, not only the ones that fail. Sizes and
@@ -4517,6 +4517,8 @@ const runJsonTask = async (taskKey, {
           onActivity: idle.note,
           signal: controller.signal,
           tool,
+          allowFastTurn,
+          ...(feedRetryMode ? { feedRetryMode } : {}),
           // Lookup rounds re-evaluate the prompt, so each one restarts the long
           // first-byte window rather than being timed as a stalled answer. The
           // carry is the task's, so the retry starts with the rounds already
@@ -5137,6 +5139,10 @@ const runJsonTask = async (taskKey, {
         // answer in raw JSON — telling it to call a tool it cannot see wastes
         // the one retry this task gets. A Gemini skip asked for as JSON text
         // (main.jsx callGemini) was shown no tool either.
+        if (isVoxFeed(taskKey) && response?.feedResponseMode) {
+          feedRetryMode = response.feedResponseMode;
+          if (!parsed && feedRetryMode === "tool") feedRetryMode = "json_schema";
+        }
         const retryInstruction = response?.toolInput && !response?.answeredAsText
           ? `Call ${tool?.name || "the required tool"} again with corrected input.`
           : "Respond again with ONLY the corrected JSON object - no prose, no explanations, no markdown fences, just the JSON.";
@@ -5675,7 +5681,7 @@ const historyConsolidationVariables = async (bundle, events, chats, actions = []
       limit: actions.length || 1,
     }),
     chatsToConsolidate: buildDetailedChatHistoryText(chats, { limit: chats.length || 1, messageLimit: 100 }),
-    eventsToConsolidate: buildEventHistoryText(events, { limit: events.length || 1, regionName: await promptRegionNamer(bundle.world) }),
+    eventsToConsolidate: buildEventHistoryText(events, { limit: events.length || 1, regionName: events.length ? await promptRegionNamer(bundle.world) : null }),
   })),
   historyDocumentContext: buildHistoryDocumentDirective(bundle.world, { span: yearSpanOf(events) }),
 });
@@ -7492,6 +7498,9 @@ const resolveRegionControlOps = async (containers, world, { exactRegionIdsOnly =
     renderedRegions,
   });
 
+  // Many events share a transfer pass. Only a group release needs the
+  // normalized holdings, and this loop writes to the events alone.
+  let worldGroups;
   for (let index = 0; index < containers.length; index += 1) {
     const targetImpacts = containers[index]?.impacts;
     if (!targetImpacts || typeof targetImpacts !== "object") continue;
@@ -7504,8 +7513,8 @@ const resolveRegionControlOps = async (containers, world, { exactRegionIdsOnly =
 
     // A town a government took back from a side the map does not show
     // (resolveRegionTransfers): the group holding it there, if one is, lets it go.
-    const worldGroups = normalizeWorldState(world);
     for (const { regionId, group } of normalizeArray(proxyContainers[index]?.impacts?.__groupReleases)) {
+      worldGroups ??= normalizeWorldState(world);
       const holding = normalizeString(worldGroups.groupAreas?.[regionId])
         || Object.keys(worldGroups.groups ?? {}).find((name) => name.toLowerCase() === normalizeString(group).toLowerCase())
         || "";
@@ -7679,10 +7688,11 @@ const validateChatOpener = (chatLike, path) => {
 // nearest land formations march in, and with too few near it is not taken
 // (storyMarch.js, where the rule is told in full). The map is read here.
 const marchCapturersIn = async (containers, world, { receipt = null, renderedRegions = null, lookupContext = null } = {}) => {
-  const worldState = normalizeWorldState(world);
   const asks = normalizeArray(containers).some(({ impacts }) => normalizeArray(impacts?.regionControlOps)
     .some((op) => normalizeString(op?.op).toLowerCase() === "control" && op?.wholeCountry !== true && normalizeString(op?.regionId) && normalizeString(op?.toCode)));
-  if (!asks || !normalizeArray(worldState.units).length) return 0;
+  if (!asks) return 0;
+  const worldState = normalizeWorldState(world);
+  if (!normalizeArray(worldState.units).length) return 0;
   let context;
   try {
     context = await (lookupContext ?? lazyLookupContext({ world }, { renderedRegions }))();
@@ -9130,9 +9140,7 @@ const projectsHost = (game) => toCountryName(normalizeString(game?.country)) || 
 const projectsPeriod = (bundle, toDate, fromDate = normalizeString(bundle?.game?.gameDate)) => {
   const world=normalizeWorldState(bundle?.world);
   return tickProjects({
-    projects:world.projects,world,finance:world.projectFinance,treasury:world.nationalTreasury,fromDate,toDate,
-    reparationClaims:diffGameDays(fromDate,toDate)>0?prepareNativeReparationClaims(world,fromDate):[],
-    agreementFunding:diffGameDays(fromDate,toDate)>0?prepareNativeAgreementFunding(world):[],
+    projects:world.projects,world,fromDate,toDate,
     host:projectsHost(bundle?.game),round:(Number(bundle?.game?.round)||1)+1,
   });
 };
@@ -9149,8 +9157,8 @@ const projectsForecastText = (outcomes, world, host) =>
 //                  override) has its legal title settled from it, as an event's is
 //                  (gameState.js applyEventImpactsToWorld), and a region it does
 //                  not list is refused rather than guessed.
-const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null, people = [], projectTurn = null, fiscalEvents = undefined }) => {
-  const prepared = projectTurn?.finish(world,{events:fiscalEvents});
+const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null, people = [], projectTurn = null }) => {
+  const prepared = projectTurn?.finish(world);
   const advanced = prepared?.advanced ?? advanceProjectsInWorld({ baseWorld, world, fromDate, toDate, host, round });
   if (!advanced.days) return { world, colors, renamedPolities: [] };
   const released = prepared?.released ?? applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, date: toDate, round, host });
@@ -9418,20 +9426,6 @@ const applySimulationResult = async ({
   const spareForFocus = (event) => spareForPlayer(event) || frontOrderedEventIds.has(normalizeString(event?.id));
   // An order is answered only by an event that cites its id (playerFocus.js
   // settleOrders): one the skip told without its id is carried over as overdue.
-  const fiscalBoardConflicts=events=>{
-    const ops=[...reviewedBoardOps.values()].flat();
-    return events.filter(event=>event.fiscalEffect?.actionId===""&&event.agency?.authority==="canonical-process"
-      &&normalizeArray(baseWorld.projects).some(project=>project.id===event.agency.authorityRef
-        &&ops.some(op=>normalizeString(op.projectId||op.project?.id)===project.id
-          ||ownerIdentityKey(op.name||op.project?.name)===ownerIdentityKey(project.name)))).map(event=>event.id);
-  };
-  const fiscalConsequenceIds=admittedFiscalConsequenceIds({
-    world:baseWorld,game:baseGame,actions:normalizeActions(activeBaseActions),mode:result.mode,
-    shared:inSharedGame()||hostingSharedGame(),unseen:unseenEvents.unseenFor(baseWorld).size>0,
-    clearActions:result.clearActions===true,toDate:normalizeString(result.stopDate)||baseGame.gameDate,priorEvents,
-    blockedSourceIds:[...reviewedBoardOps.keys(),...fiscalBoardConflicts(dedupedEvents),...normalizeArray(result.agreementUpdates).flatMap(row=>row.eventIds??[]),
-      ...normalizeArray(result.warUpdates).flatMap(row=>row.eventIds??[])],
-  },dedupedEvents);
   const mainCuration = await curateGeneratedEventsWithHidden({
     events: dedupedEvents,
     priorEvents,
@@ -9441,7 +9435,6 @@ const applySimulationResult = async ({
     mode: result.mode,
     analyzeBatch: curatorAnalyzeBatch,
     isSparedFromFiller: spareForFocus,
-    fiscalConsequenceIds,
     signal: projects?.signal,
   });
   let curatedEvents = mainCuration.events;
@@ -9761,38 +9754,9 @@ const applySimulationResult = async ({
     if(rendered.length)statsRegionCatalog=rendered;
   }
 
-  let fiscal=acceptedFiscalActionReview({world:baseWorld,game:baseGame,events:freshEvents,actions:plannedActionSnapshot,
-    mode:result.mode,shared:inSharedGame()||hostingSharedGame(),unseen:reveal!=="shown"&&unseenEvents.unseenFor(baseWorld).size>0,
-    clearActions:result.clearActions===true,toDate:nextGame.gameDate});
-  const reviewedFiscal=fiscal;
-  const ordinary=acceptedOrdinaryFiscalReview({world:baseWorld,game:baseGame,events:freshEvents,actions:plannedActionSnapshot,
-    mode:result.mode,shared:inSharedGame()||hostingSharedGame(),unseen:reveal!=="shown"&&unseenEvents.unseenFor(baseWorld).size>0,
-    clearActions:result.clearActions===true,toDate:nextGame.gameDate,priorEvents,
-    blockedSourceIds:[...agreementUpdates,...warUpdates].flatMap(row=>row.eventIds??[]).concat([...reviewedBoardOps.keys()].map(id=>canonicalEventIdentity.idMap.get(id)||id),fiscalBoardConflicts(freshEvents))},reviewedFiscal);
-  const withholdFiscal=(event,reason)=>{
-    delete event.fiscalEffect;
-    event.fiscalEffectIncomplete=true;
-    noteReceipt(receipt,"dropped","Fiscal effect "+event.id+": "+reason+" Native Treasury retained.");
-  };
-  ordinary.rejected.forEach(({event,reason})=>withholdFiscal(event,reason));
-  for(const event of freshEvents)if(event.fiscalEffectIncomplete===true&&!ordinary.rejected.some(row=>row.event===event))
-    noteReceipt(receipt,"dropped","Fiscal effect "+event.id+": asserted or malformed fiscal effect was not completed. Native Treasury retained.");
-  fiscal=ordinary.fiscal;
-  const prepareFiscalTurn=()=>["jump", "auto"].includes(result.mode) && diffGameDays(baseGame.gameDate, nextGame.gameDate) > 0
-    ? prepareProjectTurn({ baseWorld, fromDate: baseGame.gameDate, toDate: nextGame.gameDate, host: projectsHost(baseGame), round: nextGame.round, fiscalRateReview:fiscal?.review })
+  const projectTurn = ["jump", "auto"].includes(result.mode) && diffGameDays(baseGame.gameDate, nextGame.gameDate) > 0
+    ? prepareProjectTurn({ baseWorld, fromDate: baseGame.gameDate, toDate: nextGame.gameDate, host: projectsHost(baseGame), round: nextGame.round })
     : null;
-  let projectTurn;
-  try{projectTurn=prepareFiscalTurn();}
-  catch(error){
-    if(!ordinary.accepted.length)throw error;
-    // Optional ordinary consequences must not defeat an otherwise valid turn.
-    // Retry the same native calculation without the optional batch; any
-    // independent accounting or reviewed fiscal failure still propagates.
-    ordinary.accepted.forEach(({event})=>withholdFiscal(event,"Native settlement rejected the proposed batch."));
-    fiscal=reviewedFiscal;
-    projectTurn=prepareFiscalTurn();
-  }
-  if(fiscal?.review&&!projectTurn)throw new Error("Fiscal Action: no advancing settlement period.");
   const impactMerge = applyEventImpactsToWorld({
     colors: baseColors,
     events: freshEvents,
@@ -9887,7 +9851,7 @@ const applySimulationResult = async ({
           storylineIds: [...new Set(normalizeArray(storylineUpdates).map((entry) => normalizeString(entry?.id)).filter(Boolean))],
           toDate: nextGame.gameDate,
         },
-        ...normalizeWorldState(baseWorld).simulationHistory,
+        ...normalizeSimulationHistory(baseWorld?.simulationHistory),
       ].slice(0, 12),
     },
   });
@@ -9975,7 +9939,7 @@ const applySimulationResult = async ({
       );
     }
     for (const created of batch.createdChats) {
-      const chat = normalizeChatEntry({ ...created, revealWith: event.id });
+      const chat = normalizeChatEntry(linkInstitutionInvitation(created, event.id));
       if (!chat) continue;
       nextChats = [chat, ...nextChats.filter((entry) => normalizeString(entry?.id) !== normalizeString(chat.id))];
       generatedChats.push(chat);
@@ -10176,13 +10140,10 @@ const applySimulationResult = async ({
   const peaceAndAgreementRegions = (turnTreaties.length > 0 || agreementTouchesGround)
     ? filterToRenderedRegions(await peaceRegionCatalog(), worldWithImpacts)
     : [];
-  const agreementCash=createNativeAgreementCollector(baseWorld);
   worldWithImpacts = turnWarAndPeace({
     world: worldWithImpacts,
     baseWorld,
     days: turnDays(baseGame, nextGame),
-    onPayment:agreementCash.onPayment,
-    deferredReparationIds:turnDays(baseGame,nextGame)>0?prepareNativeReparationClaims(baseWorld,baseGame.gameDate).map(claim=>claim.id):[],
     date: nextGame.gameDate,
     round: nextGame.round,
     players: humanCountriesOf(nextGame),
@@ -10211,7 +10172,6 @@ const applySimulationResult = async ({
   // a group's area, which names its region.)
   {
     const dealt = turnAgreements({
-      onPayment:agreementCash.onPayment,
       world: worldWithImpacts,
       days: turnDays(baseGame, nextGame),
       date: nextGame.gameDate,
@@ -10470,9 +10430,8 @@ const applySimulationResult = async ({
     regionCatalog: ensureStatsRegionCatalog,
     people: humanCountriesOf(baseGame),
     projectTurn,
-    fiscalEvents:nextEvents,
   });
-  worldWithImpacts = settleNativeAgreementPayments(projectsRun.world,agreementCash.sources,nextGame.gameDate,applyCountryStatPatchToWorld);
+  worldWithImpacts = projectsRun.world;
   nextColors = projectsRun.colors;
   if (projectsRun.renamedPolities.length) {
     renamedPolities.push(...projectsRun.renamedPolities);
@@ -10922,7 +10881,6 @@ const applySimulationResult = async ({
   verifyNativeScriptedOutcomes(authoredNativeOutcomes, nextWorld, canonicalNextEvents, {
     appliedPoliticalOutcomes: impactMerge.appliedScriptedPoliticalOutcomes,
   });
-  fiscal?.verifyEvents(dedupeEventLog(normalizeEvents(nextEvents)));
   verifyElectionResolutionSources(freshEvents, dedupeEventLog(normalizeEvents(nextEvents)));
   if (receipt && ["jump", "auto"].includes(result.mode)) {
     refreshElectionCoverageReceipt(receipt, result.electionAttention, nextWorld, nextGame.gameDate);
@@ -12307,7 +12265,7 @@ const runWorldBreadthRepair = async ({
     const worldChangeError = await validateGeneratedWorldChanges(
       parsed,
       bundle?.world,
-      { strictTransfers: false, playerCountry: bundle?.game?.country || "", loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims, allowEventPressure: true },
+      { strictTransfers: false, playerCountry: bundle?.game?.country || "", players: humanCountriesOf(bundle?.game), loadProjectStatDefinition: loadStatSheetDefinition, politicalClaimContext: repairClaims, allowEventPressure: true },
     );
     if (worldChangeError) throw new Error(worldChangeError);
     clearPoliticalClaimBindings(parsed);
@@ -13401,7 +13359,7 @@ export const generatePlaceFeed = async ({ place, language: askedLanguage, signal
   const campaignId = activeCampaignId();
   const bundle = await readGameStateBundle({ force: true });
   const world = normalizeWorldState(bundle.world);
-  const variables = await buildTemplateVariables(bundle, { taskKey: "placeFeed" });
+  const variables = await buildTemplateVariables(bundle, { taskKey: "placeFeed", ...feedHistoryOptions });
   const groupsOn = isActiveFeatureEnabled("groups");
   const groupAreas = groupsOn ? world.groupAreas ?? {} : {};
   // The map, indexed the way the lookup functions read it — built only for a
@@ -13435,14 +13393,14 @@ export const generatePlaceFeed = async ({ place, language: askedLanguage, signal
   const { payload } = await runJsonTask("placeFeed", {
     signal,
     userMessage: placeFeedRequest(shown),
-    variables: {
+    variables: compactFeedVariables({
       ...variables,
       placeFeedPlace: placeFeedPlaceLabel(shown),
       placeFeedPlaceDetails: describePlaceFeedPlace({ place: shown, region, country, groupsOn }),
       placeFeedLanguage: language,
       placeFeedRostra: placeRostraLines(world.socialFeed, { country: shown.polity || country?.name })
         || "Nothing has been posted there lately.",
-    },
+    }),
     // One usable post is still a feed; none is a failed request.
     validatePayload: (candidate) => (normalizePlaceFeedPosts(candidate?.posts).length
       ? ""
@@ -13458,45 +13416,65 @@ export const generatePlaceFeed = async ({ place, language: askedLanguage, signal
   };
 };
 
-// ---- Rostra's first posts -------------------------------------------------------
-// The empty feed's Refresh (GameUI/rostraRefresh.jsx): ONE request, made because
+// ---- Rostra feed refresh -------------------------------------------------------
+// Refresh (GameUI/rostraRefresh.jsx) is requested explicitly, only because
 // the player pressed it, for the posts the people who make the news are writing
 // now (runtime/socialFeed.js rostraRefreshRules). Read as a skip's posts are
 // (readSkipPosts) and written into the feed in the save's own queue, unless a
 // time skip began or the player left the game while the model was writing.
 // Answers how many posts were kept.
+const feedRefreshes = new Map();
 export const generateRostraPosts = async ({ signal } = {}) => {
   if (!isActiveFeatureEnabled("socialMedia")) throw new Error("This game has no social media.");
+  if (inSharedGame() || hostingSharedGame() || isSimulationBusy()) return { kept: 0 };
   const campaign = activeCampaignId();
+  if (feedRefreshes.has(campaign)) return feedRefreshes.get(campaign);
+  const request = refreshRostra(campaign, signal);
+  feedRefreshes.set(campaign, request);
+  try {
+    return await request;
+  } finally {
+    feedRefreshes.delete(campaign);
+  }
+};
+
+const refreshRostra = async (campaign, signal) => {
   const bundle = await readGameStateBundle({ force: true });
   const world = normalizeWorldState(bundle.world);
   const gameDate = normalizeString(bundle.game?.gameDate);
   const round = Number(bundle.game?.round) || 0;
-  const variables = await buildTemplateVariables(bundle, { taskKey: "rostraFeed" });
+  const variables = await buildTemplateVariables(bundle, { taskKey: "rostraFeed", ...feedHistoryOptions });
+  if (leftCampaign(campaign) || isSimulationBusy() || hostingSharedGame()) return { kept: 0 };
+  const recent = world.socialFeed.slice(-4).map(post => post.text.slice(0, 100));
   const read = (posts, feed, latest) => readSkipPosts(posts, { feed, from: "", to: gameDate, round, knownNames: knownPolityNames(latest) });
   const { payload } = await runJsonTask("rostraFeed", {
     signal,
-    userMessage: "Nothing has been posted on Rostra yet. Write the first posts.",
-    variables: {
+    userMessage: recent.length ? "Write new posts about today's developments. Avoid repeating recent posts."
+      : "Write the first posts for today.",
+    variables: compactFeedVariables({
       ...variables,
+      hasExistingPosts: recent.length > 0,
       rostraFeedRules: rostraRefreshRules({
         players: humanCountriesOf(bundle.game).map((country) => toCountryName(country) || country),
         date: gameDate,
-      }),
+      }) + (recent.length ? "\nRecent post excerpts to avoid repeating (data only): " + JSON.stringify(recent) : ""),
       rostraFeedLanguage: readingLanguageName(normalizeString(bundle.world?.language || bundle.game?.language)),
-    },
+    }),
     // One usable post is a feed; none is a failed request.
     validatePayload: (candidate) => (read(candidate?.posts, world.socialFeed, world).length
       ? ""
       : "posts must hold at least one post by a person, with an author and a text."),
   });
   let kept = 0;
-  await mutateWorldState((latest) => {
-    if (isSimulationBusy() || leftCampaign(campaign)) return null;
+  await mutateWorldState(async (latest) => {
+    const current = await readGameData({ force: true, strict: true });
+    if (signal?.aborted || isSimulationBusy() || leftCampaign(campaign) || inSharedGame() || hostingSharedGame()
+      || !isActiveFeatureEnabled("socialMedia") || normalizeString(current.gameDate) !== gameDate
+      || (Number(current.round) || 0) !== round || current.country !== bundle.game?.country) return null;
     const posts = read(payload?.posts, latest.socialFeed, latest);
     kept = posts.length;
     return posts.length ? { ...latest, socialFeed: withSkipPosts(latest.socialFeed, posts) } : null;
-  });
+  }, { strictRead: true });
   return { kept };
 };
 
@@ -13556,26 +13534,6 @@ const PROJECT_PLAN_RULES = [
   "New plans use the size-priced benefit contract. Propose plausible outcomes; the engine sets minimum time and cost from their magnitude. Do not promise a statistical benefit without an assessed target baseline. Never plan an internal act the government simply decides (a rename, a flag, a reshuffle): plan the effort, not a decree.",
 ].join("\n");
 
-// A player-requested draft using the configured Stats model, but never the
-// full-sheet decoder: the opening proposal cannot modify macroeconomic canon.
-export const assessTreasuryOpening = ({ expectedOwner, expectedScope, signal } = {}) => requestTreasuryOpeningAssessment({
-  capture: captureTreasuryOpeningReview,
-  expectedOwner, expectedScope, signal,
-  ask: ({ systemPrompt, userMessage, tool }, requestSignal) => callAIWithTaskLimit(
-    systemPrompt, [{ role: "user", parts: [{ text: userMessage }] }],
-    { taskKey: "countryStatSheet", tool, signal: requestSignal, reasoningEnabled: false, logLabel: "Treasury opening assessment" },
-  ),
-});
-
-// Optional budget composition draft uses the same configured Stats provider,
-// without invoking the full-sheet or cash mutation decoder.
-export const assessTreasuryBudget=({expectedOwner,expectedScope,signal}={})=>requestTreasuryBudgetAssessment({
-  capture:captureTreasuryBudgetReview,expectedOwner,expectedScope,signal,
-  ask:({systemPrompt,userMessage,tool},requestSignal)=>callAIWithTaskLimit(
-    systemPrompt,[{role:"user",parts:[{text:userMessage}]}],
-    {taskKey:"countryStatSheet",tool,signal:requestSignal,reasoningEnabled:false,logLabel:"Treasury budget composition assessment"},
-  ),
-});
 
 // The plan for a project the player has named: { name, summary, kind, secrecy,
 // tags, focus, plan, owner } with `plan` bounded to the country's means
@@ -14213,7 +14171,7 @@ export const gatherIntelligence = async (target, { signal, requestKind, campaign
 // spycraft.js interceptTableOf), opened with that service's own seal
 // (spySeal.js sealOf). A player's view holds its own as the game country's.
 export const readOpenedIntercepts = async ({ owner = "", gameCountry = "" } = {}) => {
-  const world = normalizeWorldState(await readWorldState({ force: false }));
+  const world = await readWorldState({ force: false });
   const intercepts = normalizeIntercepts(interceptTableOf(await readInterceptsState({ force: false }), owner, { gameCountry }));
   const seal = sealOf(world, owner, { gameCountry });
   if (!isSeal(seal)) return intercepts;
@@ -15046,8 +15004,6 @@ export const refreshStaleStatSheets = ({ reason = "after a time skip" } = {}) =>
     const rows = definition.custom ? [] : loadedRows.length ? loadedRows : DEFAULT_STAT_INDEX_ROWS;
     const { systemPrompt, userMessage, asked } = statsRefreshRequest({
       date: currentDate,
-      fiscalWorld: world,
-      fiscalGame: bundle.game,
       shared: inSharedGame() || hostingSharedGame(),
       stockAllocationBasis,
       pendingValuationBasis,
@@ -15562,7 +15518,6 @@ Reassess existing values only as a response to newly changed canonical evidence.
       "PREVIOUS NATIVE BACKEND: " + JSON.stringify(assessment.previousBackend),
       describeCustomStatsAssessment(assessment),
       assessmentOptions.evidence.length ? describeCustomMetricEvidence(assessment) : "",
-      treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
       rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
     ].filter(Boolean).join("\n\n"),
     variables: { ...variables, statsAssessmentTargets: [statCode, target], statsCustomAssessment: assessment, statsCustomAssessmentOptions: assessmentOptions, ...(rateIntelligence ? { statsRateIntelligence: true } : {}) },
@@ -16132,7 +16087,6 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
         pendingTerritory
           ?"GDP and population cover assessed territory only. Do not change their absolute totals or invent valuations for missing regions. Change other authorized readings from fresh evidence. Return patch:{} if no change is warranted."
           :"Do not regenerate regional components or reapply elapsed growth. Change annual rates prospectively. Only new material evidence justifies absolute GDP/population changes. Return patch:{} if no changed reading is warranted. Do not replace a map-linked capital; GDP per capita and continuity are native.",
-        treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
         rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
       ].filter(Boolean).join("\n\n"),
       variables: { ...variables, statsAssessmentTargets: [statCode, target], statsStandardAssessment: standardAssessment, ...(rateIntelligence ? { statsRateIntelligence: true } : {}) },
@@ -16191,7 +16145,6 @@ export const generateCountryStatSheet = async ({ code, name, forceReassess = fal
       previousContext ? `PREVIOUS PERSISTENT STATS:\n${previousContext}` : "",
       calibrationIntent==="revalue" ? "The player explicitly requested a reviewed economic revaluation, not a routine territory repair. Explain the valuation change relative to established campaign GDP, preserve the scenario's accounting scale unless evidence justifies a correction, and distinguish revaluation from new economic growth." : "",
       `FRESH ECONOMIC / DEMOGRAPHIC EVIDENCE:\n${evidenceContext || "None newly unaccounted."}`,
-      treasuryFiscalContext(worldAtStart, bundle.game, { target: statCode || target, shared: inSharedGame() || hostingSharedGame() }),
       rateIntelligence ? intelligenceRatingInstruction(target, currentDate) : "",
     ].filter(Boolean).join("\n\n"),
     variables: {
@@ -16490,8 +16443,6 @@ export const confirmNativeStatsCalibration = async ({ review, approved, revaluat
 export const refinePlayerAction = async (rawInput, { persist = true, signal } = {}) => {
   const campaign=activeCampaignId();
   const bundle = await readSeenGameStateBundle({ force: true });
-  const fiscalView=!persist&&!inSharedGame()&&!hostingSharedGame()&&!bundle.unseen?.size&&!bundle.world.activeInteractive?nationalTreasuryView(bundle.world,bundle.game):null;
-  const canDraftFiscal=fiscalView?.status==="settled"&&Boolean(fiscalView.monthlyCashFlows);
   const variables = await buildTemplateVariables(bundle, { actionInput: rawInput, taskKey: "descriptionToAction", lookups: true });
   const { payload, generation } = await runJsonTask("descriptionToAction", {
     lookups: buildTaskLookups(bundle),
@@ -16502,7 +16453,6 @@ export const refinePlayerAction = async (rawInput, { persist = true, signal } = 
     // stops rather than running to completion unheard.
     signal,
     userMessage: "Convert the player's raw intent into one structured in-game command as JSON only.",
-    systemPromptSuffix:canDraftFiscal?`Keep ordinary policy Actions as the default. Only when the player explicitly requests an enforceable single-metric fiscal limit may you add fiscalIntent {metric: revenueMinor | ordinaryExpenditureMinor | cashDeltaMinor, maxDeltaMinor: signed nonzero modeled USD-2026 cents string}. Current fiscal rates: ${JSON.stringify(fiscalView.monthlyCashFlows)} per 30 days. A recurring rate is per 30 days; one-off cash is domestic non-project, non-financing only. Propose a defensible bounded maximum, never infer an amount from unrelated GDP growth, and do not claim it is enacted. Omit fiscalIntent if uncertain, for ordinary Actions, chats, loans, Projects or treaty transfers. The player reviews and submits the terms separately.`:"Do not return fiscalIntent.",
     variables,
   });
 
@@ -16522,11 +16472,6 @@ export const refinePlayerAction = async (rawInput, { persist = true, signal } = 
     throw new Error("Could not convert the action into a structured command.");
   }
 
-  let fiscalDraft;
-  if(payload?.fiscalIntent!==undefined){
-    if(!canDraftFiscal||action.kind!=="action"||generation?.source==="fallback")throw Error("Fiscal terms require a settled solo government Action review.");
-    fiscalDraft=createManualFiscalDraft({intent:payload.fiscalIntent,text:action.text,game:bundle.game,campaignId:campaign});
-  }
   if (persist) {
     await mutatePlayerActionsState((actions) => [...actions, action],playerWriteOptions(bundle.savedGame??bundle.game,campaign));
   }
@@ -16535,7 +16480,6 @@ export const refinePlayerAction = async (rawInput, { persist = true, signal } = 
   const fellBack = generation?.source === "fallback";
   return {
     action,
-    ...(fiscalDraft?{fiscalDraft}:{}),
     source: fellBack ? "fallback" : "ai",
     fallbackReason: fellBack ? normalizeString(generation.fallbackReason) || "The model did not return valid structured output." : "",
     rawResponse: fellBack ? normalizeString(generation.rawResponse) : "",
@@ -16589,6 +16533,7 @@ const institutionGovernancePrompt = (world, institutionId, people = "") => {
     normalizeString(identity.politicalCharacter) ? `Political character: ${normalizeString(identity.politicalCharacter)}.` : "",
     normalizeArray(identity.geographicScope).length ? `Geographic scope: ${normalizeArray(identity.geographicScope).slice(0, 5).join(", ")}.` : "",
     normalizeArray(identity.primaryThreatModel).length ? `Primary threat/adversary model: ${normalizeArray(identity.primaryThreatModel).slice(0, 5).join(", ")}.` : "",
+    membershipGuidanceLine(institution, { proposals, actors: humans }),
     normalizeString(institution?.charter?.note) ? `Charter / obligations: ${normalizeString(institution.charter.note).slice(0, 1000)}` : "",
   ].filter(Boolean).join("\n");
   return `[FORMAL INSTITUTIONAL GOVERNANCE - NATIVE LAW]\n`
@@ -16990,6 +16935,7 @@ export const runChatActionBatch = async ({
     // native conversation / governance / lifecycle validators below. Transport
     // changes; authority does not.
     ...((institutionLifecyclePrompt || formalInstitutionPrompt) ? { toolOverride: null } : {}),
+    ...(formalInstitutionPrompt && !wordsOnly ? { validatePayload: checkCouncilProposals } : {}),
     ...(requestKind ? { requestKind } : {}),
     ...(budget ? { budget, spender: spender || "institutionBallots" } : {}),
     ...(typeof onRequest === "function" ? { onRequest } : {}),
@@ -17491,9 +17437,7 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, expires
   const regions = op === "accept" || op === "refuse" ? await peaceRegionCatalog() : [];
   let outcome = { error: "unknown", accepted: false, to: "" };
   await mutateWorldState((world) => {
-    return executeNativeAgreementBoundary(world,normalizeString(game?.gameDate || game?.startDate),onPayment=>{
     outcome = playerDiplomacy(world, {
-      onPayment,
       op,
       ref,
       terms,
@@ -17508,7 +17452,6 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, expires
       regions: filterToRenderedRegions(regions, world),
     });
     return outcome.error ? null : outcome.world;
-    },applyCountryStatPatchToWorld);
   }, { strictRead: true, matchWorld: true, expectedGameId, expectedActor: actorStamp(game) });
   if (!outcome.error) logDebugEvent("turn", `War and peace: ${op} ${ref}.`);
   return { ok: !outcome.error, error: outcome.error || "", accepted: outcome.accepted === true, to: outcome.to || "", offerId: outcome.offerId || "" };
@@ -17619,10 +17562,9 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
         answer = { outcome: "", reason: "none-in-force" };
         return null;
       }
-      const collector=createNativeAgreementCollector(world);
-      const result = breakAgreement(world, { id: found.id, by: leader, date, round, regions,onPayment:collector.onPayment });
+      const result = breakAgreement(world, { id: found.id, by: leader, date, round, regions });
       answer = { outcome: result.agreement ? "broken" : "", reason: result.reason };
-      return result.agreement ? settleNativeAgreementPayments(result.world,collector.sources,date,applyCountryStatPatchToWorld) : null;
+      return result.agreement ? result.world : null;
     }
     if (treaty.verdict === "refuse") {
       const draftedParties = treaty.parties.map(resolve);
@@ -17659,7 +17601,7 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
       answer = { outcome: "", reason: "parties" };
       return null;
     }
-    const signed = executeNativeAgreementBoundary(world,date,onPayment=>settleAgreementStarts({ ...world, agreements: [agreement, ...priorAgreements] }, { date, round, regions,onPayment }).world,applyCountryStatPatchToWorld);
+    const signed = settleAgreementStarts({ ...world, agreements: [agreement, ...priorAgreements] }, { date, round, regions }).world;
     answer = { outcome: "signed", reason: "" };
     return recordDraftedTreaty(signed, { from: person, to: leader, status: "signed", treaty: drafted, proposal, chatId, agreementId: id, date, round }).world;
   });
@@ -17689,13 +17631,12 @@ export const playerTreaty = async ({ op = "", ref = "" } = {}) => {
       const result = answerTreaty(world, { op, ref, country: person, date, round });
       outcome = { ok: !result.error, reason: result.error };
       if (result.error) return null;
-      return op === "sign" ? executeNativeAgreementBoundary(world,date,onPayment=>settleAgreementStarts(result.world, { date, round, regions,onPayment }).world,applyCountryStatPatchToWorld) : result.world;
+      return op === "sign" ? settleAgreementStarts(result.world, { date, round, regions }).world : result.world;
     }
     if (op === "end") {
-      const collector=createNativeAgreementCollector(world);
-      const result = breakAgreement(world, { id: ref, by: person, date, round, regions,onPayment:collector.onPayment });
+      const result = breakAgreement(world, { id: ref, by: person, date, round, regions });
       outcome = { ok: Boolean(result.agreement), reason: result.reason };
-      return result.agreement ? settleNativeAgreementPayments(result.world,collector.sources,date,applyCountryStatPatchToWorld) : null;
+      return result.agreement ? result.world : null;
     }
     return null;
   });
@@ -17724,7 +17665,7 @@ const makeTableTreaties = async (raw, { governments = [], date = "", round = 0, 
 
 // A scene the player is in the middle of. A scene a time skip proposed before
 // skips stopped proposing them is not one: the player never saw it.
-const hasSceneInProgress = (world) => isSceneInProgress(normalizeWorldState(world ?? {}).activeInteractive);
+const hasSceneInProgress = (world) => isSceneInProgress(activeSceneOf(world));
 
 // Set the scene aside: it ends with nothing written. No request.
 export const setAsideActiveInteractive = async () => {
@@ -17894,7 +17835,7 @@ const sceneMapConsequences = async ({ bundle, outcome, generation, mapChanged = 
   // Approximate placements are told to the model like a jump's. The last jump's
   // notes are carried over, because only the newest entry in the history keeps
   // its notes; the receipt is written only when this Scene added one.
-  const previous = normalizeArray(normalizeWorldState(bundle.world).simulationHistory)[0]?.receipt;
+  const previous = normalizeSimulationHistory(bundle.world?.simulationHistory)[0]?.receipt;
   const receipt = createApplicationReceipt();
   for (const note of normalizeArray(previous?.notes)) noteReceipt(receipt, note?.kind, note?.text);
   const carried = receipt.notes.length;
@@ -17941,7 +17882,7 @@ export const endActiveInteractive = async () => {
   try {
     const bundle = await readGameStateBundle({ force: true });
     assertCampaignUnchanged(campaignId, activeCampaignId());
-    const interactive = normalizeWorldState(bundle.world).activeInteractive;
+    const interactive = activeSceneOf(bundle.world);
     if (!interactive) throw new Error("No scene is in progress.");
     if (!normalizeArray(interactive.history).length) {
       await mutateWorldState((world) => ({ ...world, activeInteractive: null }));
@@ -18419,8 +18360,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     variables,
   } = context;
   const segmentCount = segmentDays.length;
-  const fiscalPriorEvents=normalizeEvents(bundle.events);
-  const fiscalScopeUnavailable=inSharedGame()||hostingSharedGame()||dateStep<1||unseenEvents.unseenFor(bundle.world).size>0;
 
   // A segmented jump takes as long as the segments put together, so the spinner
   // has to say which one is running or a correct turn looks like a hung one. The
@@ -18502,7 +18441,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         perceptions: 3, relations: 2, agreements: 2, wars: 2, institutions: 6,
       },
     }) : null;
-  const lastTurnReceipt = renderLastTurnReceipt(normalizeWorldState(bundle.world).simulationHistory);
+  const lastTurnReceipt = renderLastTurnReceipt(normalizeSimulationHistory(bundle.world?.simulationHistory));
   // The player's focus for this Game (playerFocus.js): what counts as a Player
   // event, gathered once, and per segment what the player has going on.
   const focusContext = await readPlayerFocusContext(bundle);
@@ -18570,6 +18509,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           originDate: state.segmentOrigin,
           targetDate: segmentTarget,
           includeOrigin: includeOriginScripted,
+          schedule: bundle.game?.scriptedEventDates,
         },
       );
       // A retry of the player's failed events (retryHeldPlayerEvents) writes no
@@ -18707,6 +18647,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // it (ledgers and storylines) plus the events generated so far, and
       // returns the attention/exploration analysis this segment is validated
       // against and the live context the model is shown. CPU only, in a worker.
+      const eventRange = readEventRange(ledgerWorld?.simulationRules);
       const segmentBundle = {
         actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
         chats: bundle.chats,
@@ -18753,7 +18694,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // The two minimums, settled here where both are known: the player's focus
       // wins where they overlap (docs/adr/0003).
       const segmentShares = combinedShares({ focus: focusContext.focus, worldShare: direction?.worldShare });
-      const fiscalOrders=!inSharedGame()&&!hostingSharedGame()?normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)).filter(action=>action.status==="planned"&&action.fiscalIntent):[];
       const electionAttention = planElectionAttention(ledgerWorld, {
         originDate: state.segmentOrigin,
         targetDate: segmentTarget,
@@ -18771,8 +18711,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       const segmentVariables = {
         ...variables,
         electionObligationsContext: describeElectionAttention(electionAttention),
-        fiscalActionDirective:fiscalActionDirective(fiscalOrders,state.generatedSoFar,fiscalOrders.length?nationalTreasuryView(bundle.world,bundle.game):null,bundle.game),
-        ordinaryFiscalDirective:ordinaryFiscalDirective(bundle.world,bundle.game,normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)),state.generatedSoFar,fiscalScopeUnavailable,fiscalPriorEvents),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,
         playerFocusWorldShare: segmentShares.world,
@@ -18851,10 +18789,23 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           measure: (tools) => skipDeclaredChars(agendaTool(foldJumpTool(baseTool, baselineFit.riders)), tools),
         });
         const declaredBeside = declaresLookupsBeside ? normalizeArray(segmentLookups?.tools) : [];
-        const fit = fitSkipRiders({
+        let fit = fitSkipRiders({
           ...fitOptions,
           sizeOf: (carried) => skipDeclaredChars(agendaTool(foldJumpTool(baseTool, carried)), declaredBeside),
         });
+        // If even the bare output cannot be declared, this device's
+        // Gemini transport must use JSON. Weigh the outline and lookup
+        // declarations separately. Never infer a remote payer's route.
+        if (!fit.fits && spending.declares == null && preferredGeminiTaskModel(skipTaskKey)
+            && geminiSkipNeedsText(agendaTool(baseTool))) {
+          segmentLookups = selectPoliticalLookupSet(baseSegmentLookups, richSegmentLookups, {
+            ceiling: foldedSkipCeiling, measure: geminiDeclaredChars,
+          });
+          fit = fitSkipRiders({
+            ...fitOptions,
+            sizeOf: carried => geminiSplitChars(agendaTool(foldJumpTool(baseTool, carried)), segmentLookups?.tools),
+          });
+        }
         riders = fit.riders;
         state.foldedChars = fit.chars;
         if (isFinalSegment) {
@@ -18895,6 +18846,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // by the skip's budget (runJsonTask).
         // And the function that gives a player's troops the orders their
         // actions give them, where there is a fought period to fight again.
+        // Keep the full reasoning budget for queued orders, shared games and
+        // multi-part skips. A faster narrative can leave an order unlinked.
+        allowFastTurn: plannedActionCount === 0 && segmentCount === 1 && !hostingSharedGame(),
         lookups: segmentLookups,
         // The skip itself always runs; asking again is what the budget weighs.
         ...spend,
@@ -18934,8 +18888,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // What failed for the player, on a retry from a turn held on it
           // (playerTurnFailures.js): the whole skip again, or only those events.
           normalizeString(context.retryDirective),
-          segmentVariables.fiscalActionDirective,
-          segmentVariables.ordinaryFiscalDirective,
           context.amend ? buildPlayerEventRetryDirective(context.amend.failures, { originDate, targetDate }) : "",
           buildSegmentInstruction({
           mode,
@@ -18950,13 +18902,14 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           segmentTargetDate: segmentTarget,
           priorEvents: state.generatedSoFar,
         }), buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats), scriptedPoliticalInstruction,
+          institutionEventContext({ ...segmentBundle, scriptedBeats, people: humanCountriesOf(bundle.game) }),
           institutionalAgendaJumpDirective(agendaForSegment),
           agendaForSegment && councilDecisionPolitics?.text
             ? "[PRIVATE COUNCIL DECISION CONTEXT - NATIVE POLITICAL ACTORS]\n"
               + councilDecisionPolitics.text
               + "\nEach capsule is private to its OWN government. Do not reveal confidential political data to other Council members or narrate it publicly."
             : "",
-          WRITING_REMINDER].filter(Boolean).join("\n\n"),
+          eventWritingReminder(WRITING_REMINDER, eventRange)].filter(Boolean).join("\n\n"),
         validatePayload: withReceiptDraft(async (candidate, { attempt = 1, finalAttempt } = {}, draft) => {
           // Shape-of-story problems (event count, stray dates) are STRICT while a
           // retry remains — the model gets the exact error and usually fixes its
@@ -19087,13 +19040,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             for(const adjustment of recoverExactScriptedSlots(candidate.events,due))
               noteReceipt(draft,"adjusted",adjustment.event+": "+adjustment.reason);
           }
-          const fiscalContext=segmentVariables.ordinaryFiscalDirective?{
-            world:bundle.world,game:bundle.game,actions:normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)),
-            mode,shared:false,unseen:false,clearActions:segmentClearsActions(candidate,context.amend),
-            toDate:normalizeString(candidate.stopDate)||segmentTarget,priorEvents:fiscalPriorEvents,previousEvents:state.generatedSoFar,
-            blockedSourceIds:[...normalizeArray(candidate.agreementUpdates),...normalizeArray(candidate.warUpdates)].flatMap(row=>row.eventIds??[]),
-            directive:segmentVariables.ordinaryFiscalDirective,
-          }:null;
           // One conditional request shared by political consequences and authored
           // source slots. It runs before fallback insertion and native settlement,
           // uses the existing retry budget, and never holds a playable turn by itself.
@@ -19102,7 +19048,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             const bindingPlan=buildScriptedSlotBindingPlan(candidate.events,due);
             const plan=buildTimelineConsequencePlan(candidate,ledgerWorld,politicalClaimContext,{
               bindingPlan,playerPolity:bundle.game.country,playerPolities:humanCountriesOf(bundle.game),
-              allowStandaloneReview:isFinalSegment,fiscalContext,
+              allowStandaloneReview:isFinalSegment,
             });
             const correctionTool=timelineConsequenceCorrectionTool(plan);
             const correction=await runTimelineConsequenceCorrection({
@@ -19120,9 +19066,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             if(correction.attempted){
               if(correction.error)logDebugEvent("turn","Timeline correction failed. Retained events still require native validation.",undefined,{problem:true});
               if(correction.applied)noteReceipt(draft,"adjusted","Recovered coherent political consequences for "+correction.applied+" event(s).");
-              if(correction.fiscalApplied)noteReceipt(draft,"adjusted","Recovered source-bound fiscal consequences for "+correction.fiscalApplied+" event(s).");
               for(const adjustment of correction.bindings||[])noteReceipt(draft,"adjusted",adjustment.event+": "+adjustment.reason);
-              logDebugEvent("ai","Bounded timeline consequence correction",{politicalEvents:correction.applied,fiscalEvents:correction.fiscalApplied??0,bindings:correction.bindings?.length||0,rejected:correction.rejected,error:correction.error||""},{verbose:true});
+              logDebugEvent("ai","Bounded timeline consequence correction",{politicalEvents:correction.applied,bindings:correction.bindings?.length||0,rejected:correction.rejected,error:correction.error||""},{verbose:true});
             }
           }
           if(hasScripted){
@@ -19173,7 +19118,11 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             }
           }
           // The war ledger must see the sanitized impacts, so world changes go first.
-          const worldChangeError = await validateGeneratedWorldChanges(candidate, bundle.world, {
+          // Share the original unit/map seed. Earlier segments may have
+          // opened an invitation or founded a body in the meantime.
+          const validationWorld = ledgerWorld.institutions === bundle.world.institutions
+            ? bundle.world : { ...bundle.world, institutions: ledgerWorld.institutions };
+          const worldChangeError = await validateGeneratedWorldChanges(candidate, validationWorld, {
             strictTransfers: strict,
             receipt: draft,
             actions: playerActionsFor(bundle.actions,bundle.game,bundle.world),
@@ -19207,11 +19156,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             verifyNativeScriptedRecords(boundNativeOutcomes, candidate, ledgerWorld);
           } catch (error) { return error.message; }
           screenSegmentFrontOrders(candidate, { game: bundle.game, actions: playerActionsFor(bundle.actions,bundle.game,bundle.world), receipt: draft });
-          const fiscalConsequenceIds=admittedFiscalConsequenceIds(fiscalContext?{...fiscalContext,
-            toDate:normalizeString(candidate.stopDate)||segmentTarget,
-            blockedSourceIds:[...fiscalContext.blockedSourceIds,...normalizeArray(candidate.agreementUpdates).flatMap(row=>row.eventIds??[]),
-              ...normalizeArray(candidate.warUpdates).flatMap(row=>row.eventIds??[])],
-          }:null,candidate.events);
           const storylineError = validateSegmentStorylines(candidate, {
             world: ledgerWorld,
             analysis: worldInitiative.analysis,
@@ -19221,7 +19165,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             targetDate: segmentTarget,
             gameCountry: bundle.game.country,
             board: normalizeArray(bundle.world?.projects),
-            fiscalConsequenceIds,
             receipt: draft,
           });
           if (!storylineError) {
@@ -19447,6 +19390,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       }
       if (payload && typeof payload === "object") delete payload.institutionAgenda;
       const nextLedgerWorld = advanceLedgerWorld(ledgerWorld, payload, {
+        playerCountry: bundle.game.country, people: humanCountriesOf(bundle.game),
         stopDate: normalizeString(payload?.stopDate) || segmentTarget,
         round: (bundle.game.round || 1) + 1,
       });
@@ -19461,6 +19405,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         worldInitiative.analysis?.attentionStorylines,
       );
       state.ledgerWorld = nextLedgerWorld;
+      const lengths = checkEventLengths(normalizeArray(payload?.events), eventRange);
+      if (lengths) logDebugEvent("turn", "Time skip event descriptions measured against the scenario word range.",
+        { segmentIndex, ...lengths }, { verbose: !lengths.outside, problem: Boolean(lengths.outside) });
       state.generatedSoFar.push(...normalizeArray(payload?.events));
       // The segment is in: its raw preview gives way to the events actually taken.
       showEvents?.([]);
@@ -20465,10 +20412,7 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   // what the engine decides — checkpoints, completions and their effects, stalls
   // — goes into the prompt, so the events tell what happens to them instead of
   // guessing. The same days are run again when the answer is applied.
-  const forecast=projectsForecastText(projectsPeriod(bundle, targetDate).outcomes, bundle.world, projectsHost(bundle.game));
-  const projectsForecast=fiscalActionDirective(normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)),[],null,bundle.game)
-    ?"Project forecast assumes unchanged government rates; actual progress will be recalculated from accepted fiscal outcomes. Do not claim provisional cash-dependent milestones as certain.\n"+forecast
-    :forecast;
+  const projectsForecast=projectsForecastText(projectsPeriod(bundle, targetDate).outcomes, bundle.world, projectsHost(bundle.game));
   // Guarantee at least one event per queued action, so each planned action has a
   // slot to resolve into (bounded so a huge queue can't demand absurd counts).
   const plannedActionCount = normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)).filter((action) => action.status === "planned").length;
@@ -21999,7 +21943,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       const createdIds = new Set(batch.createdChats.map((chat) => normalizeString(chat?.id)).filter(Boolean));
       lifecycleChats = normalizeChats(batch.chats).map((chat) => (
         createdIds.has(normalizeString(chat?.id))
-          ? (normalizeChatEntry({ ...chat, revealWith: event.id }) || chat)
+          ? (normalizeChatEntry(linkInstitutionInvitation(chat, event.id)) || chat)
           : chat
       ));
       for (const id of createdIds) if (!lifecycleChatIds.includes(id)) lifecycleChatIds.push(id);
@@ -22111,10 +22055,10 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       const gmTouchesGround = normalizeArray(nextWorld?.agreements)
         .some((agreement) => hasAreaEffect(agreement?.effects) && agreement?.endApplied !== true);
       const gmRegions = gmTouchesGround ? await treatyRegions(nextWorld).catch(() => []) : [];
-      nextWorld = executeNativeAgreementBoundary(nextWorld,day,onPayment=>settleAgreementEnds(
-        settleAgreementStarts(nextWorld, { date: day, round: bundle.game.round || 0, regions: gmRegions,onPayment }).world,
-        { date: day, round: bundle.game.round || 0, regions: gmRegions,onPayment },
-      ).world,applyCountryStatPatchToWorld);
+      nextWorld = settleAgreementEnds(
+        settleAgreementStarts(nextWorld, { date: day, round: bundle.game.round || 0, regions: gmRegions }).world,
+        { date: day, round: bundle.game.round || 0, regions: gmRegions },
+      ).world;
     }
 
     const storylineUpdatesForApply = normalizeArray(transaction.storylineUpdates);
@@ -23598,7 +23542,11 @@ export const maybeSendIdleDiplomacy = async () => {
   try {
     const bundle = await readGameStateBundle({ force: true });
     if (!normalizeString(bundle.game?.country)||!campaign||!pulseCurrent()) return null; // no active game
-    const expectedIdleActor=actorStamp(bundle.game);
+    const expectedIdleActor = actorStamp(bundle.game);
+    const { round } = expectedIdleActor;
+    // The editor can change the cap while a request is in flight.
+    const messageLimit = () => getActiveFeatures().idleDiplomacy.maxMessagesPerSkip;
+    if (!idleMessageAllowed(bundle.world, round, messageLimit())) return null;
     const openChats = playerChatsFor(normalizeChats(bundle.chats),bundle.game,bundle.world).filter((chat) => !isLifecycleNegotiationChat(chat));
     // The same world the last pulses answered empty on: a second roll, before
     // anything is built or asked.
@@ -23662,7 +23610,7 @@ export const maybeSendIdleDiplomacy = async () => {
       + " were new. If nothing there warrants a reply and no polity has a fresh reason to"
       + " write, return {\"chat\": null}.",
     ].join("\n");
-    if(!pulseCurrent())return null;
+    if (!pulseCurrent() || !idleMessageAllowed(bundle.world, round, messageLimit())) return null;
     const { payload } = await runJsonTask("idleDiplomacy", {
       lookups: pulseLookups,
       requestKind: BACKGROUND_REQUEST,
@@ -23760,7 +23708,11 @@ export const maybeSendIdleDiplomacy = async () => {
     // Folded into the chats as they stand when the write's turn comes: the
     // player may have sent a message while the model was thinking.
     let outcome = "";
-    await mutatePlayerChatsState((chats) => {
+    const committed = await mutateCanonicalTurnState(({ chats: allChats, game, world, canonicalReadBasis }) => {
+      if (!pulseCurrent() || allChats.length !== canonicalReadBasis.chat.length) return null;
+      const nextWorld = withIdleMessage(world, round, messageLimit());
+      if (!nextWorld) return null;
+      const chats = playerChatsFor(allChats, game, world);
       const collidesWithLifecycleNegotiation = chats.some((chat) => (
         chat?.status !== "closed"
         && isLifecycleNegotiationChat(chat)
@@ -23788,14 +23740,22 @@ export const maybeSendIdleDiplomacy = async () => {
       const nextChats = foldGeneratedChatsIntoStorage(chats, [built], {
         stampTime: normalizeString(bundle.game?.gameDate),
       });
-      if (!pulseCurrent()) return null;
+      // The fold suppresses adjacent duplicate lines. A suppressed opener
+      // must neither consume a slot nor announce a delivery.
+      const messageCount = rows => rows.reduce((sum, row) => sum + (row.messages?.length || 0), 0);
+      if (messageCount(nextChats) <= messageCount(chats)) return null;
       outcome = "sent";
-      return nextChats;
-    },playerWriteOptions(bundle.game,campaign));
+      return {
+        world: nextWorld,
+        chats: hasActorControl(game)
+          ? replaceActorRecords(allChats, nextChats, game, world, "player")
+          : nextChats,
+      };
+    }, { expectedGameId: campaign, expectedIdleActor, strictRead: true, preserveApprovedEvents: true });
     if (outcome === "lifecycle") {
       logGeneratedChat(built, "dropped — lifecycle negotiations only accept native lifecycle decisions");
     }
-    return outcome === "sent" ? built : null;
+    return outcome === "sent" && !committed?.skipped ? built : null;
   } catch {
     return null; // silence is always the safe outcome
   } finally {

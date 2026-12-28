@@ -296,15 +296,13 @@ const linkedRecordTouchesEvent = (records, eventIndex, eventId = "") =>
     || normalizeArray(entry?.eventIndexes).some((value) => Number(value) === eventIndex)
   );
 
-const eventCanonicalConsequenceChannels = (candidate, eventIndex, fiscalConsequenceIds) => {
+const eventCanonicalConsequenceChannels = (candidate, eventIndex) => {
   const event = normalizeArray(candidate?.events)[eventIndex];
   if (!event || typeof event !== "object") return [];
   const eventId = normalizeString(event?.id);
 
   const impacts = event?.impacts && typeof event.impacts === "object" ? event.impacts : {};
   const channels = [];
-  // Only native provisional admission may supply this channel.
-  if(fiscalConsequenceIds?.has(eventId))channels.push("fiscal");
 
   for (const field of [
     "regionTransfers",
@@ -350,17 +348,17 @@ const eventLooksStrategicallyMajor = (event) => {
 // A crisis that runs on is a Storyline by definition, and the skip is told to
 // open one for it (jumpSegments.js STORYLINE_INSTRUCTION): an event tied to one
 // has a consequence of its own here. Its words no longer make it a crisis.
-const eventRestsOnBoardConsequence = (candidate, index, board, playerCountry, fiscalConsequenceIds) => {
+const eventRestsOnBoardConsequence = (candidate, index, board, playerCountry) => {
   const event = normalizeArray(candidate?.events)[index];
   if (!eventLooksStrategicallyMajor(event)) return false;
-  if (eventCanonicalConsequenceChannels(candidate, index, fiscalConsequenceIds).length) return false;
+  if (eventCanonicalConsequenceChannels(candidate, index).length) return false;
   return boardEntriesConcernedByEvent(event, board, { playerCountry }).length > 0;
 };
 
-export const boardProvisionalConsequenceIndexes = (candidate, { board = [], playerCountry = "", fiscalConsequenceIds } = {}) =>
+export const boardProvisionalConsequenceIndexes = (candidate, { board = [], playerCountry = "" } = {}) =>
   normalizeArray(candidate?.events)
     .map((_, index) => index)
-    .filter((index) => eventRestsOnBoardConsequence(candidate, index, board, playerCountry, fiscalConsequenceIds));
+    .filter((index) => eventRestsOnBoardConsequence(candidate, index, board, playerCountry));
 
 // A strict pass's one consequence rule: an event the model rated major or
 // notable changes something on record. A pass "dominated by administrative
@@ -373,7 +371,6 @@ export const validateWorldEventConsequencePayload = (
     strict = true,
     board = [],
     playerCountry = "",
-    fiscalConsequenceIds,
   } = {},
 ) => {
   if (!strict) return "";
@@ -381,12 +378,12 @@ export const validateWorldEventConsequencePayload = (
 
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index];
-    const channels = eventCanonicalConsequenceChannels(candidate, index, fiscalConsequenceIds);
+    const channels = eventCanonicalConsequenceChannels(candidate, index);
 
     if (
       eventLooksStrategicallyMajor(event) &&
       channels.length === 0 &&
-      !eventRestsOnBoardConsequence(candidate, index, board, playerCountry, fiscalConsequenceIds)
+      !eventRestsOnBoardConsequence(candidate, index, board, playerCountry)
     ) {
       const boardOwner = normalizeArray(board).some(isProjectOpen) ? ", a Board entry named exactly as the Board names it" : "";
       return `Strategically major event ${index + 1} ("${normalizeString(event?.title)}") has no canonical consequence at all. Keep the event only if something materially changes in an existing owner (storyline, Stats, relations, agreements, units, war, territory/control, polity metadata, markers${boardOwner}, or a created diplomatic chat); otherwise downgrade/drop the card instead of narrating a consequence-free crisis.`;

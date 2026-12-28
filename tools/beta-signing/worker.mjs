@@ -20,14 +20,14 @@ export async function authorize(jwt,bytes,loadKeys,now=Math.floor(Date.now()/100
  const claims=json(decode(b));
  permitted(header.alg==="RS256"&&typeof header.kid==="string"&&header.kid.length<256,"algorithm");
  permitted(claims.iss===issuer,"issuer");
- permitted(claims.repository===repo,"repository");
+ permitted(claims.repository===repo||claims.repository==="erafield/erafield-internal","repository");
  permitted(claims.repository_id==="1481630439","repository-id");
  permitted(claims.repository_visibility==="private","visibility");
  permitted(claims.ref===ref,"branch");
  permitted(claims.event_name==="workflow_dispatch","event");
  permitted(claims.runner_environment==="github-hosted","runner");
  permitted(claims.run_attempt==="1","attempt");
- permitted(claims.workflow_ref===repo+"/.github/workflows/erafield-beta-release.yml@"+ref,"workflow-ref");
+ permitted(claims.workflow_ref===claims.repository+"/.github/workflows/erafield-beta-release.yml@"+ref,"workflow-ref");
  permitted(claims.workflow_sha===claims.sha,"workflow-sha");
  permitted(/^[a-f0-9]{40}$/.test(claims.sha),"sha");
  permitted(/^[1-9]\d+$/.test(claims.run_id),"run-id");
@@ -51,7 +51,7 @@ export async function authorize(jwt,bytes,loadKeys,now=Math.floor(Date.now()/100
  let identity;
  if(doc.schema==="erafield-windows-build/2"){
   identity=doc.identity;
-  permitted(doc.admissionSha256==="dd1c6ee44a5e0929fec88663b2c9b055318359e0f815f939c04df43838631997","admission");
+  permitted(doc.admissionSha256==="461c7ec5573a705c1fb452825dac7bbe5070968e72d0af7d471b9e6465ff5332","admission");
  }else if(doc.schema==="erafield-release-delivery/2"){
   identity=doc.desktop.identity;
   permitted(doc.channel==="beta"&&doc.web===null&&doc.sourceCommit===claims.sha&&doc.gameVersion===identity.gameVersion,"manifest");

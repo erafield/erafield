@@ -53,6 +53,42 @@ const makePeerWorld = () => ({
   wars: [],
 });
 
+test("one power refresh preserves direct membership before aliases and forgets prior membership on edits", () => {
+  const world = makePeerWorld();
+  world.polityOverrides.Testland.aliases = ["Old Testland"];
+  const members = [
+    { country: "Old Testland", role: "leader" },
+    { member: "Testland", status: "suspended" },
+    { polity: "Testland", role: "leader" },
+    { polity: "Peera", role: "leading-member" },
+    { polity: "Peerb", status: "candidate" },
+  ];
+  world.institutions.byId = {
+    alliance: { name: "Test Alliance", kind: "security_alliance", members },
+    past: { name: "Former Alliance", status: "dissolved", members: [{ polity: "Testland", role: "leader" }] },
+  };
+  const scores = () => {
+    const { byPolity } = refreshPowerStatus(world).powerStatus;
+    for (const key of Object.keys(world.polityOverrides)) {
+      const single = estimateNativePowerScore(world, key);
+      assert.equal(byPolity[key].institutionalLeverageScore, single.institutionalLeverageScore, key);
+      assert.deepEqual(byPolity[key].reasons, single.reasons, key);
+    }
+    return byPolity;
+  };
+  const initial = scores();
+  assert.equal(initial.Testland.institutionalLeverageScore, 0);
+  assert.equal(initial.Peera.institutionalLeverageScore, 6.5);
+  assert.equal(initial.Peerb.institutionalLeverageScore, 0);
+  members.splice(1, 2);
+  assert.equal(scores().Testland.institutionalLeverageScore, 9.5);
+  world.polityOverrides.Testland.aliases = [];
+  world.polityOverrides.Peerc.aliases = ["Old Testland"];
+  const changed = scores();
+  assert.equal(changed.Testland.institutionalLeverageScore, 0);
+  assert.equal(changed.Peerc.institutionalLeverageScore, 9.5);
+});
+
 test("power-tier hysteresis advances at most once per campaign round", () => {
   let world = seedPowerTier(makePeerWorld(), "Testland", "minor-power", { basis: "authored", date: "2014-01-01", round: 1 });
 

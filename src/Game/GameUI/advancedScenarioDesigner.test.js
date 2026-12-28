@@ -67,7 +67,7 @@ test("Advanced Stats uses live drag previews, a single commit door and editable 
 });
 
 test("authored widget canvas and National view use the same geometry and reading components",()=>{
- const player=read("./stats.jsx"),card=read("./NationalTreasuryCard.jsx"),basic=read("./StatsSheetEditor.jsx");
+ const player=read("./stats.jsx"),basic=read("./StatsSheetEditor.jsx");
  assert.match(canvas,/editStatsWidget\(s.base,sections,base.id,patch\)/);
  assert.match(canvas,/s.layout===layout&&s.sections===sections\)\{if\(s.next\)change\(\(\)=>s.next\)/);
  assert.match(canvas,/onLayoutChange\(next===undefined\?undefined:validateStatsLayout\(next,sections\)\)/);
@@ -77,10 +77,7 @@ test("authored widget canvas and National view use the same geometry and reading
  assert.match(player,/if \(definition.layout\) return/);
  assert.match(player,/<StatsWidgetGrid section=\{section\} widgets=\{widgets\}/);
  assert.match(player,/visibleKeys.has\(widget.metricKey\)/);
- assert.match(player,/activeTreasurySection===section.key&&<NationalTreasuryCard/);
- assert.match(player,/<StatsWidgetGrid section=\{section\}[\s\S]*?\{treasuryDetails\(section\)\}/);
- assert.doesNotMatch(card,/showModal|createPortal|<dialog/);
- assert.match(card,/layoutWidget && widget\) return <StatsWidgetReading/);
+ assert.doesNotMatch(player,/NationalTreasuryCard|STATS_FINANCE_WIDGET/);
  assert.match(grid,/gridStyle|statsWidgetGridStyle/);
  assert.match(basic,/layout: structuredClone\(definition.layout\)/);
  assert.doesNotMatch(drawer,/<StatsSheetEditor/);

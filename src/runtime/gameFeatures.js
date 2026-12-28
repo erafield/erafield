@@ -1,6 +1,8 @@
 /*! Open Historia — the running game's gameplay features © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { useSyncExternalStore } from "react";
+import { PRIVATE_BUILD } from "./privateBuild.js";
 import {
+  FEATURE_DEFINITIONS as nativeDefinitions,
   idleDiplomacyChancePerMinute as chancePerMinute,
   isFeatureEnabled,
   playerFocusOf,
@@ -11,8 +13,21 @@ import {
   worldDirectionOf,
 } from "../../server/gameFeatures.js";
 
+// Both editors render these labels. Keep the shared feature schema, option
+// values and normalization on the server definitions for existing saves.
+export const FEATURE_DEFINITIONS = PRIVATE_BUILD ? Object.freeze(nativeDefinitions.map(feature =>
+  feature.key !== "socialMedia" ? feature : Object.freeze({
+    ...feature,
+    description: "Vox shows public posts from people in this world. Players can post as their leader and quote other posts. Each time skip takes those posts into account and adds new ones. Turn this off to hide Vox and stop generating posts.",
+    settings: Object.freeze(feature.settings.map(setting => setting.key !== "look" ? setting : Object.freeze({
+      ...setting,
+      label: "Vox appearance",
+      description: "Choose how Vox looks in this world. The posts stay the same.",
+    }))),
+  })
+)) : nativeDefinitions;
+
 export {
-  FEATURE_DEFINITIONS,
   FEATURE_KEYS,
   featureDefaults,
   isFeatureEnabled,

@@ -168,10 +168,10 @@ export const buildPowerReference = (world) => lookedUp(world, "powerReference", 
 // the Round-Zero baseline the generator set (baselineScore), or a tier an
 // explicit prior record holds.
 
-const institutionPowerContribution = (world, polity, identityIndex = null) => {
+const institutionPowerContribution = (world, polity, identityIndex, memberIndexes) => {
   let score = 0;
   const reasons = [];
-  for (const { institution, member } of institutionsForPolity(world, polity, { includeSuspended: false, identityIndex })) {
+  for (const { institution, member } of institutionsForPolity(world, polity, { includeSuspended: false, identityIndex, memberIndexes })) {
     const priority = institutionStrategicPriority(institution);
     if (member.status !== "member") continue;
     const roleBoost = member.role === "leader" ? 8 : member.role === "leading-member" ? 5 : 0;
@@ -207,7 +207,7 @@ const baselinePowerScore = (world, polity) => {
 
 // `identityIndex`: the polity identity index of this same world, when the caller
 // scores many polities of it in turn (refreshPowerStatus); otherwise built as needed.
-export const estimateNativePowerScore = (world, polityInput, referenceInput = null, identityIndex = null) => {
+export const estimateNativePowerScore = (world, polityInput, referenceInput = null, identityIndex = null, memberIndexes = null) => {
   const polity = canonicalPolity(polityInput, world, identityIndex);
   if (!polity) {
     return {
@@ -253,7 +253,7 @@ export const estimateNativePowerScore = (world, polityInput, referenceInput = nu
 
   // These are leverage/relevance, not sovereign capability. They may change how
   // much attention or reach an actor has without changing what it materially IS.
-  const institutions = institutionPowerContribution(world, polity, identityIndex);
+  const institutions = institutionPowerContribution(world, polity, identityIndex, memberIndexes);
   const strategic = strategicActivityContribution(world, polity, identityIndex);
 
   if (!evidence && generatedBaseline == null) {
@@ -384,6 +384,9 @@ export const refreshPowerStatus = (worldLike, { date = "", round = 0, immediate 
   // map this loop does not change: one identity index serves them all, where
   // each built its own (221 in one time skip of a big scenario, 2026-10-24).
   const identityIndex = buildPolityIdentityIndex(world);
+  // Scoped to this refresh. Even in-place roster or alias edits must be
+  // visible the next time we score the same world.
+  const memberIndexes = new Map();
   const powerStatus = normalizePowerStatus(world.powerStatus, world, identityIndex);
   const polities = activePowerPolities(world);
   const reference = buildPowerReference(world);
@@ -396,7 +399,7 @@ export const refreshPowerStatus = (worldLike, { date = "", round = 0, immediate 
       delete powerStatus.byPolity[polity];
       continue;
     }
-    const native = estimateNativePowerScore({ ...world, powerStatus }, polity, reference, identityIndex);
+    const native = estimateNativePowerScore({ ...world, powerStatus }, polity, reference, identityIndex, memberIndexes);
     const prior = powerStatus.byPolity[polity];
     if (!isFinitePowerScore(native.score)) {
       if (!prior) {

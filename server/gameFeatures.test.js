@@ -42,7 +42,7 @@ test("a scenario's configuration is made complete, with malformed values replace
   });
   assert.deepEqual(settings, {
     espionage: { enabled: false },
-    idleDiplomacy: { enabled: true, averageMinutes: 8 },
+    idleDiplomacy: { enabled: true, averageMinutes: 8, maxMessagesPerSkip: 0 },
     groups,
     fronts,
     socialMedia,
@@ -53,7 +53,7 @@ test("a scenario's configuration is made complete, with malformed values replace
   // The boolean shorthand and clamping to the setting's range.
   assert.deepEqual(normalizeFeatureSettings({ espionage: false, idleDiplomacy: { averageMinutes: 100000 } }), {
     espionage: { enabled: false },
-    idleDiplomacy: { enabled: true, averageMinutes: 720 },
+    idleDiplomacy: { enabled: true, averageMinutes: 720, maxMessagesPerSkip: 0 },
     groups,
     fronts,
     socialMedia,
@@ -376,4 +376,16 @@ test("N031 player-control predicates survive scenario normalization",()=>{
  const [e]=normalizeScriptedEvents([{id:"election-test",date:"1914-03-21",text:"Election",trigger:{mode:"rules",operator:"all",percent:100,conditions:types.map(type=>({type,polityId:"GER"}))}}]);
  assert.deepEqual(e.trigger.conditions,types.map(type=>({type,polityId:"GER"})));
  assert.deepEqual(normalizeScriptedEvents([e]),[e]);
+});
+
+test("idle message limits inherit separately from cadence and allow explicit unlimited", () => {
+  const scenario = { idleDiplomacy: { averageMinutes: 10, maxMessagesPerSkip: 3 } };
+  const effective = patch => resolveFeatures(scenario, { idleDiplomacy: patch }).idleDiplomacy;
+  assert.equal(effective({ averageMinutes: 2 }).maxMessagesPerSkip, 3);
+  assert.equal(effective({ maxMessagesPerSkip: "" }).maxMessagesPerSkip, 3);
+  assert.equal(effective({ maxMessagesPerSkip: "bad" }).maxMessagesPerSkip, 3);
+  assert.equal(effective({ maxMessagesPerSkip: 0 }).maxMessagesPerSkip, 0);
+  assert.equal(effective({ maxMessagesPerSkip: 4.7 }).maxMessagesPerSkip, 5);
+  assert.equal(effective({ maxMessagesPerSkip: 101 }).maxMessagesPerSkip, 100);
+  assert.equal(effective({ maxMessagesPerSkip: 1 }).averageMinutes, 10);
 });

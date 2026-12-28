@@ -14,6 +14,7 @@ import { verifyDesktopGeography } from "../electron/erafieldDesktopGeography.mjs
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const hashPattern = /^[a-f0-9]{64}$/;
 const MAX_FILE = 256 * 1024 * 1024;
+const MAX_INSTALLED_ASAR = 384 * 1024 * 1024;
 const MAX_TOTAL = 2 * 1024 * 1024 * 1024;
 const reserved = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i;
 const blank = v => typeof v !== "string" || !v.trim();
@@ -88,10 +89,15 @@ const fixedSource = [
   "server/seed/default/colors.json", "server/seed/default/game.json",
   "server/seed/default/prompts.json", "server/seed/default/scenario.json",
   "server/seed/default/world.json",
+  "server/seed/default/modern-day-2016/regions.geojson",
+  "server/seed/default/modern-day-2016/cities.geojson",
   "server/seed/default/cover-image.bin", "server/seed/default/flags.json",
   "server/seed/default/tags.json", "server/seed/default/stats.json", "server/seed/default/institution-logos.json",
   "server/seed/default/LICENSE.txt", "server/seed/default/MODERN_DAY_SOURCE.json",
   "server/seed/earlier/modern-day-world-2026-10-v1.geojson",
+  "server/seed/earlier/erafield-modern-day-2016-v1.geojson",
+  "server/seed/earlier/erafield-modern-day-2016-v1.json",
+  "server/seed/earlier/erafield-modern-day-2016-v1.LICENSE.txt",
   ...["actions", "advisor", "chat", "events"].map(n => "server/seed/default/storage/" + n + ".json"),
   ...REQUIRED_SEEDS,
 ];
@@ -106,6 +112,7 @@ export const CONNECTED_PAYLOAD_SOURCE_PATHS = Object.freeze([
   "electron/erafieldUpdateCache.mjs",
   "electron/erafieldUpdateWorker.mjs",
   "electron/erafieldGithubUpdates.mjs",
+  "electron/erafieldSetupMaps.mjs",
   "electron/erafieldReleaseVerification.mjs",
   "electron/erafield-connected-launch.json",
   "electron/erafieldConnectedDesktopEntry.mjs",
@@ -118,6 +125,7 @@ export const CONNECTED_PAYLOAD_SOURCE_PATHS = Object.freeze([
   "electron/erafieldWorkshopInstallControl.mjs",
   "electron/erafieldWorkshopFiles.mjs",
   "electron/erafieldOrdinaryWorkshopLane.mjs",
+  "electron/erafieldPortableSaves.mjs",
   "electron/erafieldOrdinaryWorkshopBridge.mjs",
   "electron/erafieldWorkshopAdmittedInstall.mjs",
   "electron/erafieldWorkshopAdmittedLane.mjs",
@@ -186,6 +194,7 @@ function dependencyOwner(relative, packages) {
 }
 
 function allowedInput(relative, packages) {
+  if (/^dist\/offline-atlas\/(?:streets\.pmtiles|earth\.pmtiles|SOURCE\.txt)$/.test(relative)) return true;
   // Match exactly the eight owned static Beta artwork leaves emitted by staticCandidatePath.
   if (/^dist\/branding\/beta\/erafield-beta-(?:compact-(?:16|32|48|128|256|512)|label-(?:128|512))\.png$/.test(relative)) return true;
   if (["server/scenarioDiplomacyReview.generated.mjs", "THIRD_PARTY_NOTICES.txt"].includes(relative)) return true;
@@ -200,13 +209,23 @@ function allowedInput(relative, packages) {
 }
 
 export function validateInventory(entries) {
+  return validateRows(entries, false);
+}
+
+// Only the installed container gets extra space. Members use validateInventory.
+export function validateInstallImageInventory(entries) {
+  return validateRows(entries, true);
+}
+
+function validateRows(entries, installImage) {
   if (!Array.isArray(entries) || !entries.length || entries.length > 50000) throw new Error("Invalid payload inventory.");
   const folded = new Map();
   const files = new Set();
   let total = 0;
   for (const e of entries) {
     const relative = safeRelative(e?.path);
-    if (!Number.isSafeInteger(e.bytes) || e.bytes < 0 || e.bytes > MAX_FILE || !hashPattern.test(e.sha256)) {
+    const limit = installImage && relative === "resources/app.asar" ? MAX_INSTALLED_ASAR : MAX_FILE;
+    if (!Number.isSafeInteger(e.bytes) || e.bytes < 0 || e.bytes > limit || !hashPattern.test(e.sha256)) {
       throw new Error("Invalid payload entry: " + relative);
     }
     total += e.bytes;

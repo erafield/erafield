@@ -9,7 +9,7 @@ library card preview. Other unfinished workspaces show explicit placeholders.
 
 Statistics initially renders an illustrative visual grid from the existing
 normalized definition, with a properties inspector and the existing metric
-editor on a separate tab. No live national readings or treasury cash are
+editor on a separate tab. No live national readings are
 generated or persisted by the preview. The current definition and its existing
 validation/serialization are unchanged. A failed Stats asset load does not expose
 an editable replacement. This is not yet the Statistics V2 layout contract.
@@ -17,7 +17,7 @@ an editable replacement. This is not yet the Statistics V2 layout contract.
 Next design stage: separate metric identity/source from visual widget identity;
 validate bounded grid geometry; migrate legacy sections without deleting
 readings; support drag/resize, preview using the actual player renderer, optional
-native widgets (including Treasury), reviewed binding suggestions and explicit
+native widgets, reviewed binding suggestions and explicit
 source reconciliation. No mandatory visible widgets. Do not introduce a second
 AI writer, second save mechanism or independent copy of a scenario draft. The
 remaining workspaces stay out of scope until their own implementation milestone.
@@ -58,13 +58,12 @@ artboard, pointer move/resize with snapped collision preview, coordinate
 fields, cross-section placement, keyboard movement/resize and bounded local
 Undo/Redo. The same grid and reading components are used in gameplay, with
 deterministic two-column narrow reflow and existing native reading/status
-checks; Treasury remains own-government private and only one displayed
-instance can launch its native opening review in a dialog. No generated
+checks. No generated
 sample values are stored. Provisional geometry limits and breakpoints are
 design decisions, not a finalized responsive contract. Additional chart/delta
 widgets, drag between arbitrary tabs, narrow overrides, full RTL/a11y and
 real campaign acceptance remain open. No changes to the original simulation
-ownership or fiscal/project engines.
+ownership or project funding.
 
 ## Creative workspace refinement (fourth milestone)
 
@@ -107,8 +106,7 @@ that violates either geometry or section bounds remains invalid. Visual
 presentation choices and optional formatting are persisted in the existing
 layout schema. Historical renderers consume accepted dated observations only,
 preserving missing-data gaps and date/round visibility. Preview data are
-illustrative and never persisted. Private Treasury currently exposes its
-actual balance as a number, not a fabricated historical series. The optional
+illustrative and never persisted. The optional
 What changed? system widget uses the existing private assessment receipts and
 is not a metric or an AI assessment target.
 
@@ -133,14 +131,7 @@ Adding an existing reading makes only another display reference. Adding a missin
 native reading creates a typed definition and its widget in one draft transaction.
 The existing Save door, slot limits, source bindings and undo history are retained.
 
-The shared layout validator admits one of each known system widget: assessmentHistory
-and finances. Neither is a metric, AI assessment key, or native mutation target.
-Finances uses native private Treasury view and accepted fiscal receipts only; the
-latest modeled result is partial coverage, not the annual national budget balance.
-It is hidden for foreign/shared/nonmonetary contexts, and its Treasury details
-control opens the existing native review interface explicitly (not an automatic
-assessment). The editor uses illustrative values only. Finances defaults to 12x3,
-with a 6-column, 3-row minimum; the history widget retains its previous geometry.
+The layout accepts a single assessmentHistory system widget. It displays existing assessment records and uses illustrative data in the editor.
 
 ## Authored layout constraints
 
@@ -212,8 +203,8 @@ automatic migration of old recorded taxonomies is implied.
 A composition may be shares only, reference a public native additive total
 (totalPopulation or gdp), or reference an independent authored number/currency
 row by its stable key (totalStatKey). Existing totalMetric population
-bindings need no migration. Rates, indices, per-capita readings, private
-Treasury, other compositions and dangling/ambiguous references are rejected.
+bindings need no migration. Rates, indices, per-capita readings,
+other compositions and dangling/ambiguous references are rejected.
 Disconnect a dependent composition before deleting or changing its source.
 No minimum is mandatory for a generic custom total, but a negative bound is
 ineligible and a missing/negative reading produces shares only, not fabricated

@@ -1,5 +1,6 @@
-import { fiscalActionPrompt } from "../../runtime/fiscalAction.js";
+import { diplomaticMemorySource } from "../../runtime/diplomaticEnvelope.js";
 import dayjs from "dayjs";
+import { feedEventLine, isVoxFeed } from "./voxFeed.js";
 import { JSON_URLS, getNationTags, loadRegionCatalog, loadScenarioRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
 import { resolveAllCountryTags, resolveCountryTags } from "../../runtime/countryTags.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName } from "../../runtime/ownerNames.js";
@@ -11,7 +12,9 @@ import {
   normalizeActions,
   normalizeChats,
   normalizeEvents,
+  normalizeHistoryState,
   normalizeWorldState,
+  normalizeSimulationHistory,
 } from "../../runtime/gameState.js";
 import { buildRegionOwnershipText, buildUnruledBordersText, hasUnruledLand, ownerRoster, regionOwnerName, regionTouchingMapSliced } from "./regionVocab.js";
 import { buildPromptSnapshot, changedSinceSnapshot, neighbourPowers, splitInView, storylinePowers } from "./promptFocus.js";
@@ -27,7 +30,7 @@ import { regionNamer, unitHandles } from "./nameRefs.js";
 import { describePlayerGroupForPrompt } from "../../runtime/groups.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { deriveProjectFlags, isBelief, isPlayerProject, isProjectOpen } from "../../runtime/projects.js";
-import { describeEffects, estimateProjectFinish, hasSettledProjectTreasury, projectOwnerOf } from "../../runtime/projectEngine.js";
+import { describeEffects, estimateProjectFinish } from "../../runtime/projectEngine.js";
 import { readableFigure } from "../../runtime/statsBackend.js";
 import { buildTerritoryIndex } from "./territoryOutlines.js";
 import { compareGameDates, compareGameDatesNewestFirst, diffGameDays, formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
@@ -151,7 +154,7 @@ export const resolveHelperValues = (
 // only moves this line.
 export const getUnconsolidatedEvents = (events, world) => {
   const normalizedEvents = normalizeEvents(events);
-  const last = normalizeWorldState(world).consolidatedHistory.at(-1);
+  const last = normalizeHistoryState(world).consolidatedHistory.at(-1);
   const throughEventId = last?.throughEventId;
   if (!throughEventId) return normalizedEvents;
 
@@ -301,6 +304,7 @@ export const buildEventHistoryText = (
     limit = 10,
     maxChars = 0,
     world = null,
+    feedDigest = false,
     digests = false,
     alsoListed = 0,
     regionName = null,
@@ -311,7 +315,7 @@ export const buildEventHistoryText = (
     return "No unconsolidated events have been recorded yet.";
   }
   const newest = digests && world
-    ? new Set(normalizeArray(normalizeWorldState(world).simulationHistory?.[0]?.eventIds).map(normalizeString).filter(Boolean))
+    ? new Set(normalizeArray(normalizeSimulationHistory(world.simulationHistory)[0]?.eventIds).map(normalizeString).filter(Boolean))
     : null;
   const inFull = (event) => !newest || newest.size === 0 || newest.has(event.id);
 
@@ -319,9 +323,9 @@ export const buildEventHistoryText = (
   const rendered = selected
     .map((event) => {
       const date = normalizeString(event.date) || "undated";
+      if (feedDigest) return feedEventLine(date, event.title, eventDigestOf(event));
       const description = inFull(event) ? normalizeString(event.description) : eventDigestOf(event);
       const impactNotes = [];
-      if (event.fiscalEffectIncomplete === true) impactNotes.push("Fiscal outcome incomplete: proposed monetary consequence was not settled; canonical Treasury prevails.");
       if (event.politicalOutcomeIncomplete === true) impactNotes.push("Political outcome incomplete: the narrative is not proof of unapplied political changes; current canonical Political World prevails.");
 
       if (event.impacts.regionTransfers.length > 0) {
@@ -576,7 +580,7 @@ export const buildConsolidatedHistoryText = (
     selection = "tail",
   } = {},
 ) => {
-  const normalizedWorld = normalizeWorldState(world);
+  const normalizedWorld = normalizeHistoryState(world);
   // The history in tiers (runtime/historyTiers.js): the canon first, which
   // never fades, then the eras and the years, each within its own share of
   // `maxChars` (all of their budgets when there is none).
@@ -655,8 +659,7 @@ const hasDurableStructuralEventImpact = (event) => {
   });
 };
 
-const buildHistoricallyLinkedEventIds = (worldLike) => {
-  const world = normalizeWorldState(worldLike);
+const buildHistoricallyLinkedEventIds = (world) => {
   const ids = new Set();
   const addOrigin = (entry) => {
     const first = normalizeArray(entry?.sourceEventIds)
@@ -822,17 +825,67 @@ const buildDiplomaticMessageLine = (message) => {
   return `${dateLabel ? `[${dateLabel}] ` : ""}${who}: ${text}`;
 };
 
-const getLatestDiplomaticMemory = (chat) => {
-  const messages = normalizeArray(chat?.messages);
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const summary = normalizeString(messages[index]?.memorySummary);
-    if (!summary) continue;
-    return {
-      summary,
-      time: normalizeString(messages[index]?.time),
-    };
+// The single-player government is implicit in a bilateral chat. Use the
+// recorded speakers, never a guess based on a current player or a roster
+// that may have changed since a promise was made.
+const diplomaticLineFor = chat => {
+  const countries = normalizeArray(chat?.countries);
+  if (countries.length !== 1 || chat.institutionId || chat.lifecycleInstitutionId
+      || normalizeArray(chat.events).some(e => e.kind === "member_left")) return buildDiplomaticMessageLine;
+  const partner = normalizeString(countries[0]?.name);
+  let owner = normalizeString(chat.player);
+  for (const m of normalizeArray(chat.messages)) {
+    if (m.role === "user" && !owner) owner = normalizeString(m.speaker);
+    if ((m.role === "user" && m.speaker !== owner) ||
+        (m.role === "leader" && m.speaker !== partner)) return buildDiplomaticMessageLine;
   }
-  return null;
+  if (!owner || !partner || owner === partner) return buildDiplomaticMessageLine;
+  return message => {
+    if (message.writtenBy || !["user", "leader"].includes(message.role)) return buildDiplomaticMessageLine(message);
+    const recipient = message.role === "user" ? partner : owner;
+    return buildDiplomaticMessageLine({ ...message, speaker: message.speaker + " to " + recipient });
+  };
+};
+
+const getLatestDiplomaticMemory = chat => diplomaticMemorySource(chat?.messages);
+
+// Keep letters whole. A clipped suffix can lose the sender, a condition,
+// a negation or the shared-game disclaimer. The newest reply takes priority.
+// Only the current memory's exchange is eligible for the two reserved slots.
+const diplomaticEvidence = (chat, memory, limit, budget, shown = null) => {
+  if (!memory || limit <= 0 || budget <= 0) return "";
+  const messages = normalizeArray(chat?.messages);
+  const eligible = index => ["user", "leader"].includes(normalizeString(messages[index]?.role));
+  const render = diplomaticLineFor(chat);
+  const selected = new Map();
+  // A remembered reply can refer to conditions in the preceding letter.
+  // Reserve the exchange together or keep the space for newer messages.
+  const take = (...indices) => {
+    const pending = indices.filter(index => !selected.has(index));
+    if (selected.size + pending.length > limit || !pending.every(eligible)) return false;
+    const lines = pending.map(index => render(messages[index]));
+    const cost = lines.join("\n").length + (selected.size && lines.length ? 1 : 0);
+    if (cost > budget) return false;
+    budget -= cost;
+    pending.forEach((index, i) => selected.set(index, lines[i]));
+    return true;
+  };
+  let index = messages.length - 1;
+  for (; index >= 0; index -= 1) {
+    if (!eligible(index)) continue;
+    if (!take(index)) break;
+    // Once the last two letters fit, preserve the original reply and the
+    // preceding request if possible, then spend remaining room on recency.
+    if (selected.size === 2 && limit >= 4 && memory.index < index) {
+      if (memory.index > 0 && eligible(memory.index - 1)) take(memory.index - 1, memory.index);
+      else take(memory.index);
+    }
+    if (selected.size >= limit) break;
+  }
+  // null means the transcript already shows this exact selection. Empty
+  // evidence alone says nothing about whether the memory was sent.
+  if (shown && [...selected.keys()].every(index => shown.has(index))) return null;
+  return [...selected.entries()].sort(([a],[b]) => a - b).map(([,line]) => line).join("\n");
 };
 
 const buildDiplomaticMemoryLine = (chat, { maxChars = 1400 } = {}) => {
@@ -882,14 +935,30 @@ export const sortDiplomaticChatsByRecentActivity = (chats) =>
     })
     .map((entry) => entry.chat);
 
-const buildSingleChatHistoryText = (chat, { messageLimit = 10 } = {}) => {
+const buildSingleChatHistoryText = (chat, { messageLimit = 10, shown = null } = {}) => {
   if (!chat) return "No chat history.";
 
   const memoryLine = buildDiplomaticMemoryLine(chat);
-  const recentMessages = normalizeArray(chat.messages)
-    .slice(-messageLimit)
-    .map(buildDiplomaticMessageLine)
-    .join("\n");
+  const messages = normalizeArray(chat.messages);
+  const recent = messages.slice(-messageLimit);
+  const render = diplomaticLineFor(chat);
+  const memory = getLatestDiplomaticMemory(chat);
+  // A brief rolling summary can obscure who made an offer. Preserve its
+  // source exchange once, including a request just outside the visible window.
+  const firstVisible = messages.length - recent.length;
+  if (memory && firstVisible > 0 && memory.index <= firstVisible) {
+    const exchange = messages.slice(Math.max(0, memory.index - 1), Math.min(firstVisible, memory.index + 1));
+    if (exchange.every(m => ["user", "leader"].includes(m.role))
+        && exchange.map(render).join("\n").length <= 1800) {
+      recent.unshift(...exchange);
+    }
+  }
+  if (shown && memory) {
+    // Match indices in the normalized thread, never words inside a letter.
+    const visible = new Set(recent);
+    messages.forEach((message, index) => { if (visible.has(message)) shown.add(index); });
+  }
+  const recentMessages = recent.map(render).join("\n");
 
   return [
     memoryLine,
@@ -939,6 +1008,7 @@ export const buildDetailedChatHistoryText = (
     messageLimit = 10,
     visibleTo = "",
     memoryThreads = 0,
+    shownThreads = null,
   } = {},
 ) => {
   // sortDiplomaticChatsByRecentActivity normalizes; filterChatsVisibleTo takes
@@ -959,21 +1029,22 @@ export const buildDetailedChatHistoryText = (
     const owner = hostingSharedGame() ? normalizeString(chat.player) || sharedGameHostCountry() : "";
     return `Chat ${index + 1}: ${chat.countries.map((country) => country.name).join(", ")}${owner ? ` (with ${owner})` : ""}`;
   };
-  const rendered = normalizedChats.slice(0, limit).map((chat, index) => `${headerOf(chat, index)}\n${buildSingleChatHistoryText(chat, { messageLimit })}`);
+  const rendered = normalizedChats.slice(0, limit).map((chat, index) => {
+    const shown = shownThreads ? new Set() : null;
+    const history = buildSingleChatHistoryText(chat, { messageLimit, shown });
+    if (shown?.size) shownThreads.set(index, shown);
+    return `${headerOf(chat, index)}\n${history}`;
+  });
   if (memoryThreads > 0) {
     const shownWithMemory = normalizedChats.slice(0, limit).filter((chat) => getLatestDiplomaticMemory(chat)).length;
     const older = normalizedChats.slice(limit).filter((chat) => getLatestDiplomaticMemory(chat));
     let room = MEMORY_THREADS_MAX_CHARS;
     for (const chat of older.slice(0, Math.max(0, memoryThreads - shownWithMemory))) {
-      const recent = normalizeArray(chat.messages)
-        .filter((message) => ["user", "leader"].includes(normalizeString(message?.role)))
-        .slice(-4)
-        .map(buildDiplomaticMessageLine)
-        .join("\n");
+      const recent = diplomaticEvidence(chat, getLatestDiplomaticMemory(chat), 4, 1800);
       const row = [
         `${headerOf(chat, rendered.length)} (an older thread with a standing memory)`,
         buildDiplomaticMemoryLine(chat, { maxChars: 1000 }),
-        recent.length > 1800 ? `…${recent.slice(-1799).trimStart()}` : recent,
+        recent,
       ].filter(Boolean).join("\n");
       if (row.length > room) break;
       room -= row.length;
@@ -981,7 +1052,7 @@ export const buildDetailedChatHistoryText = (
     }
   }
 
-  return joinWithinCharBudget(rendered, {
+  const text = joinWithinCharBudget(rendered, {
     maxChars,
     separator: "\n\n",
     take: "head",
@@ -989,6 +1060,14 @@ export const buildDetailedChatHistoryText = (
       "[${count} additional lower-priority diplomatic thread(s) omitted from this task context; "
       + "their canonical chat records remain in the save.]",
   });
+  if (shownThreads) {
+    let offset = 0;
+    for (const [index, row] of rendered.entries()) {
+      if (!text.startsWith(row, offset)) shownThreads.delete(index);
+      offset += row.length + 2;
+    }
+  }
+  return text;
 };
 
 // The most the older threads with a memory add to a skip's [Diplomacy So Far]
@@ -1006,13 +1085,14 @@ export const buildDiplomaticContinuityText = (
     maxCharsPerThread = 1000,
     evidenceMessageLimit = 4,
     maxEvidenceCharsPerThread = 1800,
+    shownThreads = null,
     maxTotalChars = 12000,
   } = {},
 ) => {
   const rows = [];
   let usedChars = 0;
 
-  for (const chat of sortDiplomaticChatsByRecentActivity(chats)) {
+  for (const [index, chat] of sortDiplomaticChatsByRecentActivity(chats).entries()) {
     const memory = getLatestDiplomaticMemory(chat);
     if (!memory?.summary) continue;
 
@@ -1025,14 +1105,8 @@ export const buildDiplomaticContinuityText = (
       ? `${memory.summary.slice(0, Math.max(0, maxCharsPerThread - 1)).trimEnd()}…`
       : memory.summary;
 
-    const recentEvidenceRaw = normalizeArray(chat?.messages)
-      .filter((message) => ["user", "leader"].includes(normalizeString(message?.role)))
-      .slice(-evidenceMessageLimit)
-      .map(buildDiplomaticMessageLine)
-      .join("\n");
-    const recentEvidence = recentEvidenceRaw.length > maxEvidenceCharsPerThread
-      ? `…${recentEvidenceRaw.slice(-Math.max(0, maxEvidenceCharsPerThread - 1)).trimStart()}`
-      : recentEvidenceRaw;
+    const recentEvidence = diplomaticEvidence(chat, memory, evidenceMessageLimit, maxEvidenceCharsPerThread, shownThreads?.get(index));
+    if (recentEvidence === null) continue;
 
     const row = [
       `Participants: ${participants}`,
@@ -1096,7 +1170,7 @@ export const buildActionHistoryText = (actions, { includeResolved = false, inclu
     const kindLabel = `${action.kind === "chat" ? "chat" : "action"}${action.ownerCode ? `, ${action.ownerCode}` : ""}`;
     const statusLabel = action.status !== "planned" ? ` [${action.status}]` : "";
     const id = ids && action.status === "planned" && action.id ? `[${action.id}] ` : "";
-    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`;
+    return `- ${id}(${kindLabel}) ${action.title}${statusLabel}: ${buildActionDisplayText(action)}`;
   };
 
   if (!includeResolved) {
@@ -1497,7 +1571,7 @@ export const buildPlannedActionsWithIdsText = (actions) => {
   const planned = normalizeActions(actions).filter((action) => action.status === "planned");
   if (planned.length === 0) return "No planned actions are currently queued.";
   return planned
-    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}${fiscalActionPrompt(action)}`)
+    .map((action) => `- [id ${action.id}] (${action.kind === "chat" ? "chat" : "action"}) ${action.title}: ${buildActionDisplayText(action)}`)
     .join("\n");
 };
 
@@ -1552,8 +1626,7 @@ export const buildProjectsSummaryText = (world, game, { compact = false, closedL
     const status = normalizeString(project.status);
     if (status === "complete") return `done ${normalizeString(project.completedAt) || ""}`.trim();
     if (!isProjectOpen(project)) return "";
-    const date = hasSettledProjectTreasury(world, projectOwnerOf(project, player))
-      ? "" : normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
+      const date = normalizeString(project.targetDate) || estimateProjectFinish(project, { world, projects, host: player, date: gameDate });
     return date ? `done ~${date}` : "no finish in sight";
   };
   const row = (project) => {
@@ -1716,8 +1789,10 @@ export const buildPlayerPolityRegionsText = async (bundle, regionCatalog = null,
 // country (nameRefs.js regionNamer), and "" for one the map does not have.
 // The polities the game knows count as countries beside those the map's rows
 // carry.
-export const promptRegionNamer = async (worldLike, catalog = null) => {
-  const world = normalizeWorldState(worldLike);
+export const promptRegionNamer = async (worldLike, catalog = null) =>
+  regionNamerForNormalizedWorld(normalizeWorldState(worldLike), catalog);
+
+export const regionNamerForNormalizedWorld = async (world, catalog = null) => {
   const rows = Array.isArray(catalog) && catalog.length ? catalog : await loadRegions();
   const countries = Object.entries(world.polityOverrides ?? {}).flatMap(([key, entry]) => [key, entry?.name]);
   return regionNamer(filterToRenderedRegions(rows, world), { countries });
@@ -2532,6 +2607,7 @@ export const buildPromptContext = async (bundle, {
   interactivePremise = "",
   chat = null,
   chatHistoryLongMaxChars = 0,
+  transcriptInTemplate = null,
   chatLimit = 8,
   chatsToConsolidate = "",
   // The polity this prompt SPEAKS AS, when that limits what it may have read.
@@ -2668,7 +2744,8 @@ export const buildPromptContext = async (bundle, {
   await pause?.();
   if (wants("recentEvents")) {
     result.recentEvents = buildEventHistoryText(bundle.events, { currentDate: bundle.game?.gameDate,
-      regionName: await eventRegionName(),
+      regionName: isVoxFeed(taskKey) ? null : await eventRegionName(),
+      feedDigest: isVoxFeed(taskKey),
       limit: eventLimit,
       maxChars: eventHistoryMaxChars,
       world: bundle.world,
@@ -2748,7 +2825,8 @@ export const buildPromptContext = async (bundle, {
       const recentEventLimit = lookups ? Math.min(longEventLimit, leanLookups ? LEAN_RECENT_EVENTS : 8) : longEventLimit;
       const recentAlsoListed = SKIP_TASKS.has(taskKey) && !lookups ? 40 : 0;
       const campaignRecentEvents = buildEventHistoryText(bundle.events, { currentDate: bundle.game?.gameDate,
-        regionName: await eventRegionName(),
+        regionName: isVoxFeed(taskKey) ? null : await eventRegionName(),
+        feedDigest: isVoxFeed(taskKey),
         limit: recentEventLimit,
         maxChars: lookups && !longEventHistoryMaxChars ? 3000 : longEventHistoryMaxChars,
         world: bundle.world,
@@ -2823,7 +2901,7 @@ export const buildPromptContext = async (bundle, {
     const normalizedChat =
       chat && typeof chat === "object" ? normalizeChats([chat])[0] : null;
     const consolidatedChatIds = new Set(
-      normalizeWorldState(bundle.world).consolidatedHistory.flatMap((entry) => entry.chatIds),
+      normalizeHistoryState(bundle.world).consolidatedHistory.flatMap((entry) => entry.chatIds),
     );
     const unconsolidatedChats = normalizeChats(bundle.chats)
       .filter((entry) => !consolidatedChatIds.has(entry.id));
@@ -2853,13 +2931,19 @@ export const buildPromptContext = async (bundle, {
   // and its last words in [Diplomacy So Far], and no separate memory block
   // repeating both (buildDetailedChatHistoryText memoryThreads). With them, the
   // short view stays short and the memory keeps its own block.
-  const chatsOnce = SKIP_TASKS.has(taskKey) && !lookups;
+  const includesTranscript = SKIP_TASKS.has(taskKey) && wants("chatHistoryLong") && transcriptInTemplate !== false;
+  const chatsOnce = includesTranscript && !lookups;
+  // Only deduplicate on positive evidence from the loaded template. Both
+  // views use the same normalized, sorted, visibility-filtered thread list.
+  const shownThreads = includesTranscript && lookups && transcriptInTemplate && !chatVisibleTo && !hostingSharedGame()
+    ? new Map() : null;
   if (wants("chatHistoryLong")) {
     result.chatHistoryLong = buildDetailedChatHistoryText(promptChats, {
       limit: chatLimit,
       // With lookups, a short view; chat_history has the transcripts.
       maxChars: lookups && !chatHistoryLongMaxChars ? 1500 : chatHistoryLongMaxChars,
       visibleTo: chatVisibleTo,
+      shownThreads,
       ...(chatsOnce ? { memoryThreads: 12 } : {}),
     });
     const onFile = renderArchivedChats(archivedChats, pastTalks, { player: bundle.game?.country, lookups });
@@ -2871,7 +2955,7 @@ export const buildPromptContext = async (bundle, {
   }
   if (wants("chatSummary")) result.chatSummary = buildChatSummaryText(promptChats);
   if (wants("diplomaticContinuity")) {
-    result.diplomaticContinuity = chatsOnce ? "" : buildDiplomaticContinuityText(promptChats);
+    result.diplomaticContinuity = chatsOnce ? "" : buildDiplomaticContinuityText(promptChats, { shownThreads });
   }
   if (wants("lastSpeaker")) {
     result.lastSpeaker = currentChat?.messages?.at(-1)?.speaker || "";

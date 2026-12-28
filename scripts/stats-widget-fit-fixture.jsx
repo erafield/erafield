@@ -5,8 +5,6 @@ import {StatsWidgetGrid, StatsWidgetReading, StatsSystemWidgetPreview} from "../
 import StatsCanvasTile from "../src/Game/GameUI/StatsCanvasTile.jsx";
 import AdvancedStatsCanvas from "../src/Game/GameUI/AdvancedStatsCanvas.jsx";
 import StatAssessmentHistory from "../src/Game/GameUI/StatAssessmentHistory.jsx";
-import StatsFinanceSummary from "../src/Game/GameUI/StatsFinanceSummary.jsx";
-import {ClassifiedTreasuryReading} from "../src/Game/GameUI/NationalTreasuryCard.jsx";
 import {sampleValue} from "../src/Game/GameUI/statsWidgetLibrary.js";
 import {statsWidgetAppearances,validateStatsLayout} from "../server/statWidgetLayout.js";
 import "../src/Game/GameUI/advancedStatsCanvas.css";
@@ -19,7 +17,6 @@ const composition={key:"mix",kind:"composition",label:"Economy share",icon:"",co
 const largeComposition={...composition,label:"Detailed economic sector composition",composition:{mode:"fixed",categories:categories(64),totalStatKey:"total"}};
 const total={key:"total",kind:"currency",label:"Output",prefix:"$",decimals:2};
 const longStat={...scalar,kind:"currency",minimum:undefined,maximum:undefined,label:"An unusually long but entirely legitimate metric label",prefix:"USD ",suffix:"accounting units",decimals:4};
-const treasury={...total,key:"cash",nativeMetric:"treasuryCash",label:"National Treasury (liquid cash)"};
 const specs=[
  ...statsWidgetAppearances(scalar).map(appearance=>({name:appearance,stat:scalar,appearance,value:3.2,options:{showChange:true,showAxes:true}})),
  ...statsWidgetAppearances(composition).map(appearance=>({name:appearance,stat:composition,appearance,value:sampleValue(composition),count:3})),
@@ -28,18 +25,13 @@ const specs=[
  {name:"long-history",stat:longStat,appearance:"line",value:987654321012345.125,options:{textSize:"large",showChange:true,showAxes:true}},
  {name:"missing-value",stat:scalar,appearance:"line",value:null},
  {name:"source-review",stat:scalar,appearance:"number",value:null,sourceReview:true},
- {name:"treasury",stat:treasury,appearance:"number",treasuryMinor:"123456789012345678901234567890",options:{textSize:"large"}},
- {name:"classified",stat:treasury,appearance:"number",classified:true},
- {name:"finances",system:"finances",appearance:"finances",minW:6,minH:3},
  {name:"assessmentHistory",system:"assessmentHistory",appearance:"history",minW:6,minH:1}
 ];
 const historySheet={statAssessmentReceipts:[{version:1,id:"stat-assessment-v1:1",date:"2026-01-08",round:2,kind:"manual-custom",shownCount:0,evidenceRefs:[],changes:[{metric:"customStats.mix",before:sampleValue(composition),after:sampleValue(composition)},{metric:"customStats.stat",before:3.1,after:3.2}]}]};
 function Reading({spec,editor,mode}){
  if(spec.system==="assessmentHistory"&&mode==="player")return <StatAssessmentHistory sheet={historySheet} own shared={false} definition={{custom:false,sections:[{stats:[composition,scalar]}]}} layoutWidget/>;
- if(spec.system==="finances")return editor?<StatsSystemWidgetPreview system={spec.system}/>:<StatsFinanceSummary view={{liquidCashMinor:"123456789012345678901234567890",asOfDate:"2026-01-01",owner:true,monthlyCashFlows:{revenueMinor:"123456789012345678901234567890",ordinaryExpenditureMinor:"90000000000000000000000000000"},ordinaryArrearsMinor:"1234567890000000"}} fiscal={{fromDate:"2025-12-01",toDate:"2026-01-01",modeledNetMinor:"2500000000"}} status="Settled cash" onReview={()=>{}}/>;
  if(spec.system)return <StatsSystemWidgetPreview system={spec.system}/>;
- if(spec.classified)return <ClassifiedTreasuryReading stat={spec.stat} options={spec.options}/>;
- return <StatsWidgetReading stat={spec.stat} appearance={spec.appearance} value={spec.value} options={spec.options} treasuryMinor={spec.treasuryMinor} denominator={spec.denominator} illustrative>{spec.sourceReview&&<div className="oh-swg-note">{editor?"Review statistic source":<button className="oh-stat-source-review-link" type="button">Review statistic source</button>}</div>}{spec.name==="treasury"&&<div className="oh-swg-note">Available cash</div>}</StatsWidgetReading>;
+ return <StatsWidgetReading stat={spec.stat} appearance={spec.appearance} value={spec.value} options={spec.options} denominator={spec.denominator} illustrative>{spec.sourceReview&&<div className="oh-swg-note">{editor?"Review statistic source":<button className="oh-stat-source-review-link" type="button">Review statistic source</button>}</div>}</StatsWidgetReading>;
 }
 function Case({spec,w,h,width,mode}){
  const editor=mode==="edit";
@@ -70,7 +62,7 @@ function checkReading(reading,cell,expected,problems){
  if(reading.scrollWidth>reading.clientWidth+EPS||reading.scrollHeight>reading.clientHeight+EPS)problems.push("reading overflow "+reading.scrollWidth+"/"+reading.clientWidth+" "+reading.scrollHeight+"/"+reading.clientHeight);
  const rows=[...reading.querySelectorAll(".oh-swg-composition-entry")];
  if(rows.length!==expected)problems.push("category count "+rows.length+"/"+expected);
- for(const child of reading.querySelectorAll(".oh-swg-label,.oh-swg-value,.oh-swg-note,.oh-swg-composition-entry,.oh-swg-composition-entry>*,.oh-swg-composition-bar,.oh-swg-composition-chart,.oh-swg-meter,.oh-swg-gauge,.oh-swg-chart-frame,.oh-swg-change,.oh-swg-finance-heading,.oh-swg-finance-cash,.oh-swg-finance-rates,.oh-swg-finance-review")){
+ for(const child of reading.querySelectorAll(".oh-swg-label,.oh-swg-value,.oh-swg-note,.oh-swg-composition-entry,.oh-swg-composition-entry>*,.oh-swg-composition-bar,.oh-swg-composition-chart,.oh-swg-meter,.oh-swg-gauge,.oh-swg-chart-frame,.oh-swg-change")){
    if(!contained(child,reading))problems.push("child outside reading "+(child.className?.baseVal??child.className));
    // Ink can exceed its own line-height without being clipped. Check actual
    // text ranges against the reading and the fixed/auto cell instead.

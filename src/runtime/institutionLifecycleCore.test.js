@@ -1199,3 +1199,25 @@ test("an accepted invitation consents to its own ballot alone; any other accessi
   // An invitation the player has not accepted opens no ballot at all: nothing to carry out.
   assert.equal(invited.world.institutions.byId["baltic-club"].proposals?.[invitation.proposalId || "none"], undefined);
 });
+
+test("a large roster cannot displace invitation IDs, threat warnings or active membership guidance", () => {
+  const result = foundBaltic(["Russian Federation"]);
+  const inst = result.world.institutions.byId[result.institution.id];
+  inst.charter.lifecycle.note = "Promote negotiation.";
+  inst.charter.lifecycle.accession.note = "Consult all neighbours.";
+  inst.charter.lifecycle.withdrawal.note = "WITHDRAWAL_ONLY";
+  inst.members[0].conditions = "Keeps a national currency.";
+  inst.members[0].note = "PRIVATE_MEMBER_REASON";
+  inst.members.push(...Array.from({length:180},(_,i)=>({polity:"A country with a long name "+i,status:"member",role:"member"})));
+  const {text} = buildInstitutionLifecycleDecisionContext(result.world, {
+    institutionId: inst.id, caseIds: result.caseIds, actorPolities:["Russian Federation"], playerCountry:"Republic of Latvia"
+  });
+  assert.ok(text.includes(result.caseIds[0]));
+  assert.match(text,/Compatibility warning: Russian Federation/);
+  assert.match(text,/Consult all neighbours/);
+  assert.match(text,/Promote negotiation/);
+  assert.match(text,/Keeps a national currency/);
+  assert.match(text,/Never act for the human player/);
+  assert.doesNotMatch(text,/WITHDRAWAL_ONLY|PRIVATE_MEMBER_REASON/);
+  assert.ok(text.length<=7000);
+});

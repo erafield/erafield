@@ -104,7 +104,7 @@ test("authored native aliases and annual/monthly projections use dashboard readi
   assert.match(text,/Monthly output growth 0.5%\/month/);
   assert.match(text,/Output \$433,000,000,000 \(2026 USD\)/);
   assert.match(text,/Food resilience 47\/100/);
-  assert.match(text,/Cash reserves \(see own-government financial context/);
+ assert.doesNotMatch(text,/Cash reserves/);
   assert.match(text,/Unassessed field \(not assessed\)/);
   assert.match(text,/Player display currency \(EUR/);
   const conflicting=describeCountryStatsForAdvisor({...ROC,customStats:{food:999}},{definition});

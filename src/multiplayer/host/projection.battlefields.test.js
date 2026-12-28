@@ -76,3 +76,30 @@ test("a side's standing orders and reserves reach that side and nobody else", ()
   assert.deepEqual(seen(ESTONIA).pool, [0, 123]);
   assert.deepEqual(seen(LATVIA).pool, [0, 0]);
 });
+
+test("opening inventories, repairs and losses stay with their owner", () => {
+  const snapshot = state();
+  const owners = [LATVIA, RUSSIA];
+  const opening = owners.map(owner => ({ owner, stock: { armour: 10 }, templates: { armour: { armour: 2 } } }));
+  const stocks = owners.map(owner => ({
+    owner, kind: "armour", initial: 10, stock: 5, damaged: 2, destroyed: 3, serviceable: 0,
+    required: 2, captured: 0, received: 0, repaired: 0, returned: 0, issued: 5, exposure: 0, seizure: 0,
+    repairShare: 0, queue: [["2014-04-04", 2, "w1", "East", "2014-03-01"]],
+  }));
+  const losses = owners.map(owner => ({
+    owner, kind: "armour", warId: "w1", front: "East", openedDate: "2014-03-01",
+    destroyed: 3, captured: 0, damaged: 2, repaired: 0, delivered: 0,
+  }));
+  snapshot.world.warSettings = { sustainedCombat: true, groundEquipment: opening };
+  snapshot.world.groundEquipment = { asOf: "2014-04-01", stocks, losses, partial: true };
+  for (const viewer of [RUSSIA, ESTONIA, LATVIA]) {
+    const { world } = projectForViewer(snapshot, viewer);
+    const own = rows => rows.filter(row => row.owner === viewer);
+    assert.equal(world.warSettings.sustainedCombat, true);
+    assert.deepEqual(world.warSettings.groundEquipment ?? [], own(opening));
+    assert.deepEqual(world.groundEquipment, {
+      asOf: "2014-04-01", stocks: own(stocks), losses: own(losses), partial: true,
+    });
+  }
+  assert.equal(snapshot.world.groundEquipment.stocks.length, 2);
+});

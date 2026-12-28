@@ -90,8 +90,6 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   "warResources",
   // And what attrition has cost each (runtime/attrition.js).
   "attrition",
-  // How the scenario's wars are fought (runtime/warSettings.js): the scenario's own rules.
-  "warSettings",
   // And its own unit types (runtime/unitTypes.js): what a dragon is, every player may know.
   "unitTypes",
   // What the scenario draws on its map for war (runtime/warGeography.js): there for all to see.
@@ -292,6 +290,21 @@ const FILTERED_WORLD_KEYS = Object.freeze({
   // what has been taken. A side's standing orders and its reserves are its own
   // (runtime/fronts/view.js), and the engine's bookkeeping stays with the host.
   battlefields: (world, viewer) => battlefieldsForViewer(world.battlefields, viewer),
+
+  // Opening stores and the running inventory are national. Only the host
+  // needs the complete ledger to compute the next day's allocations.
+  warSettings: (world, viewer) => {
+    const rules = world.warSettings;
+    if (!rules?.groundEquipment) return rules;
+    return { ...rules, groundEquipment: list(rules.groundEquipment).filter(row => same(row?.owner, viewer)) };
+  },
+  groundEquipment: (world, viewer) => {
+    const ledger = world.groundEquipment;
+    if (!isRecord(ledger)) return undefined;
+    const ownRows = rows => list(rows).filter(row => same(row?.owner, viewer));
+    return { asOf: ledger.asOf, stocks: ownRows(ledger.stocks), losses: ownRows(ledger.losses),
+      ...(ledger.partial === true ? { partial: true } : {}) };
+  },
 
   // An agent is known to its owner (who never learns it was turned) and to the
   // country that caught it; to nobody else. One caught whose sender was never

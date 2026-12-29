@@ -94,7 +94,8 @@ function main(args) {
     assert(worker.includes('"'+admission+'"'),channel+" signer admission differs from the reviewed inputs");
     console.log(channel,digest(worker));
   }
-  if (predecessor) console.log("A signed predecessor and Windows publisher certificate are required.");
+  if (predecessor) console.log("Verify the signed predecessor and all native upgrades.");
+  console.log("Windows Setup is unsigned pending SignPath. Signed plans and update manifests are required.");
   if (!apply) {
     console.log("Preview only. No changes. Local tool and signer sources may include pending edits.");
     return;

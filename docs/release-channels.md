@@ -32,7 +32,11 @@ This creates a local `promote/v1.0.0` review branch based on main and merges the
 1. Review `git status` and `git diff --cached origin/beta`. Only the package, lock and landing may differ from beta. Review the full changes against main too. Run `node --test server/erafieldPromotion.test.js server/erafieldStableDispatch.test.js server/erafieldWebsiteDelivery.test.js` and the complete stable validation suite. If preparation stops, inspect the review branch before continuing. An unfinished local merge can be abandoned with `git merge --abort` after checking for work to preserve.
 2. With the appropriate approvals, commit the reviewed integration, push that branch and open a PR into `main`. Use a merge commit to preserve beta ancestry. Confirm neither branch moved during review. If either moved, regenerate from the newly reviewed heads. Avoid a raw beta merge that would leave the stable package marked beta.
 3. On the resulting main commit, run **erafield Stable Release** with **Publish** clear to rehearse. Check installer tests, signed plan, manifest and browser acceptance. When release is approved and access checks pass, start a fresh run on that same commit with **Publish** selected. The workflow publishes stable desktop and then deploys the verified browser package. Check both outcomes. If the last step fails, inspect the live identity before recovery. Never overwrite the published tag.
-4. Continue experimental work on beta. Choose the next stable version explicitly for each promotion. After 1.0.0, releases require a signed predecessor, an upgrade test and working Windows publisher signing. The unsigned Windows exception and disclosure are specific to 1.0.0.
+4. Continue experimental work on beta. Choose the next stable version explicitly for each promotion. Every release after 1.0.0 requires a verified signed predecessor manifest and upgrade tests.
+
+## Windows installers until SignPath
+
+Stable and beta installers may ship without Authenticode until SignPath Foundation signing is approved, integrated and verified. This applies to later releases too. Preserve the versioned Windows warning on every stable download page and release. Continue signing the build plan, release manifest and beta update index with the separate release authorities. Require the exact reviewed installer bytes and all normal upgrade checks. No failed signature may fall back to unsigned delivery. See [release verification](ERAFIELD_RELEASE_DELIVERY.md).
 
 ## Before opening access
 

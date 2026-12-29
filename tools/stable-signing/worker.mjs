@@ -69,8 +69,10 @@ export function checkDocument(doc, sha) {
     requireClaim([e?.runtimeSha256,e?.packagingSha256,e?.geographyRightsSha256,e?.webAcceptanceSha256]
       .every(sha256), "evidence");
     requireClaim(e.windowsPublisher === "unsigned" ?
-      version === "1.0.0" && e.installerReviewSha256 === e.webAcceptanceSha256 :
-      e.windowsPublisher === undefined && sha256(e.installerSignatureSha256), "publisher");
+      !version.startsWith("0.") && !Object.hasOwn(e,"installerSignatureSha256") &&
+      e.installerReviewSha256 === e.webAcceptanceSha256 :
+      e.windowsPublisher === undefined && !Object.hasOwn(e,"installerReviewSha256") &&
+      sha256(e.installerSignatureSha256), "publisher");
   }
   return {kind:plan ? "plan" : "manifest", build:desktop.build};
 }

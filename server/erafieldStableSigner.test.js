@@ -7,7 +7,7 @@ import {hostedCscHash} from "../scripts/desktop/compiler.mjs";
 import {workshopPins} from "../scripts/desktop/workshop-pins.mjs";
 import {reviewManifest,reviewFoundation,signDocument,verifyAuthority} from "../scripts/stable/sign.mjs";
 import {authority as betaKey} from "../electron/erafieldDesktopIndex.mjs";
-import {windows100Warning} from "../electron/erafieldReleaseVerification.mjs";
+import {windows100Warning,windowsUnsignedWarning} from "../electron/erafieldReleaseVerification.mjs";
 
 const provider=generateKeyPairSync("rsa",{modulusLength:2048});
 const stable=generateKeyPairSync("ed25519");
@@ -50,8 +50,16 @@ function assertion(bytes,overrides={},privateKey=provider.privateKey) {
   return head+"."+sign("RSA-SHA256",Buffer.from(head),privateKey).toString("base64url");
 }
 
+function patchRelease(value){
+  return JSON.parse(JSON.stringify(value).replaceAll("1.0.0","1.0.1"));
+}
+const previous={identity:{...desktop,sourceCommit:"e".repeat(40),baseCommit:"e".repeat(40),build:"1798399999999"},
+  rows:[row("erafield.exe"),row("resources/app.asar"),row("uninstall.exe")]};
+const upgradePlan={...patchRelease(plan),predecessor:previous};
+const upgradeManifest=patchRelease(manifest);
+
 test("isolated Worker signs only the requested stable bytes for an authorized main dispatch before and after launch",async()=>{
-  for (const doc of [plan,manifest]) for (const repository_visibility of ["private","public"]) {
+  for (const doc of [plan,manifest,upgradePlan,upgradeManifest]) for (const repository_visibility of ["private","public"]) {
     const bytes=metadata(doc);
     const req=new Request("https://signer.invalid/sign",{method:"POST",body:bytes,headers:{
       Authorization:"Bearer "+assertion(bytes,{repository_visibility}),
@@ -103,6 +111,9 @@ test("the stable authority rejects beta schemas, changed pins and partial deskto
     {...plan,admissionSha256:"3".repeat(64)}, {...plan,image:[row("resources/app.asar")]},
     {...plan,identity:{...desktop,sourceCommit:"4".repeat(40)}},{...plan,identity:{...desktop,channel:"beta"}},
     {...manifest,schema:"erafield-release-delivery/2"},{...manifest,web:null},
+    {...upgradePlan,predecessor:null},
+    {...upgradeManifest,evidence:{...upgradeManifest.evidence,installerSignatureSha256:pin}},
+    {...upgradeManifest,evidence:{...upgradeManifest.evidence,installerReviewSha256:digest("bad")}},
     {...manifest,web:{...manifest.web,identity:{...desktop,platform:"web",build:"1798400000001"}}},
     {...manifest,desktop:{...manifest.desktop,platforms:{}}},
     {...manifest,evidence:{...manifest.evidence,webAcceptanceSha256:"9".repeat(64)}},
@@ -214,6 +225,21 @@ test("manifest approval needs a verified plan from the same commit, source tree,
   const reviewed=value=>({...manifest,evidence:{...manifest.evidence,
     webAcceptanceSha256:digest(metadata(value)),installerReviewSha256:digest(metadata(value))}});
   const valid=reviewed(review);
+  const upgradedBytes=metadata({...patchRelease(JSON.parse(bytes)),predecessor:previous});
+  const upgradedApproval={...approval,bytes:upgradedBytes,signature:sign(null,upgradedBytes,stable.privateKey),
+    expected:{...approval.expected,gameVersion:"1.0.1"}};
+  const next={...structuredClone(review),planSha256:digest(upgradedBytes),upgrade:true,predecessor:"1.0.0",
+    unsignedWarning:windowsUnsignedWarning("1.0.1"),webSha256:digest(JSON.stringify(upgradeManifest.web)+"\n")};
+  for(const item of Object.values(next.platforms))item.upgrade=true;
+  function approveNext(value){
+    const doc={...upgradeManifest,evidence:reviewed(value).evidence};
+    checkDocument(doc,commit);
+    reviewManifest(doc,upgradedApproval,metadata(value),run);
+  }
+  approveNext(next);
+  for(const patch of [{upgrade:false},{predecessor:null},{signerCertificateSha256:pin},
+    {unsignedWarning:windows100Warning},{windowsPublisher:undefined},{planSha256:pin}])
+    assert.throws(()=>approveNext({...next,...patch}));
   const check=(doc=valid,approved=approval)=>reviewManifest(doc,approved,metadata(review),run);
   check();
   for (const changes of [{signature:Buffer.alloc(64)},{expectedTree:commit},{expectedKeySha256:digest("bad")},

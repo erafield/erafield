@@ -4,7 +4,7 @@ import fs from "node:fs";
 import {checkRemote,prepare} from "../scripts/erafield-promote.mjs";
 import {files,identity,landing,plan,checkDivergence} from "../scripts/erafield-promotion-plan.mjs";
 import {checkLegacyDraft} from "../scripts/stable/delivery.mjs";
-import {windows100Warning} from "../electron/erafieldReleaseVerification.mjs";
+import {windows100Warning,windowsUnsignedWarning} from "../electron/erafieldReleaseVerification.mjs";
 
 const page = fs.readFileSync(new URL("../erafield-site/index.html",import.meta.url),"utf8");
 const fixture = (channel,version,html=page) => ({
@@ -49,7 +49,11 @@ test("next cycle allows only generated differences on main and preserves depende
   const next=plan(data);
   assert.equal(next.predecessor,"v1.0.0");
   assert.equal(identity(next.result,"stable"),"1.1.0");
-  assert(!next.result[files[2]].includes(windows100Warning));
+  const upgraded=next.result[files[2]];
+  assert(!upgraded.includes(windows100Warning));
+  assert(upgraded.includes(windowsUnsignedWarning("1.1.0")));
+  assert(landing(upgraded,"1.1.1","0.4.0").includes(windowsUnsignedWarning("1.1.1")));
+  assert.throws(()=>landing(upgraded.replace(windowsUnsignedWarning("1.1.0"),""),"1.1.1","0.4.0"));
   checkDivergence(files,data.source,next.result);
   assert.throws(()=>plan({...data,version:"1.0.0"}));
   assert.throws(()=>checkDivergence(["src/feature.js"],input.source,prior));

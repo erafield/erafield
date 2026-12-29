@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {authority as betaKey} from "../../electron/erafieldDesktopIndex.mjs";
-import {directory,verifySignedReleaseManifest,identity,small,windows100Warning} from "../../electron/erafieldReleaseVerification.mjs";
+import {directory,verifySignedReleaseManifest,identity,small,windowsUnsignedWarning} from "../../electron/erafieldReleaseVerification.mjs";
 import {readReleaseExpectation} from "../erafield-release-delivery.mjs";
 import {validateInventory,validateInstallImageInventory} from "../erafield-payload-stage.mjs";
 import {deriveReviewedImageRows,verifyWindowsBuildPlan} from "../erafield-windows-install-plan.mjs";
@@ -77,7 +77,8 @@ export function reviewManifest(doc,approval,reviewBytes,runId) {
   assert.equal(doc.evidence.webAcceptanceSha256,hash(reviewBytes));
   assert.equal(review.windowsPublisher,doc.evidence.windowsPublisher);
   if (review.windowsPublisher==="unsigned") {
-    assert.equal(review.unsignedWarning,windows100Warning);
+    assert.equal(review.unsignedWarning,windowsUnsignedWarning(doc.gameVersion));
+    assert(!Object.hasOwn(doc.evidence,"installerSignatureSha256"));
     assert.equal(review.signerCertificateSha256,null);
     assert.equal(doc.evidence.installerReviewSha256,hash(reviewBytes));
   } else {

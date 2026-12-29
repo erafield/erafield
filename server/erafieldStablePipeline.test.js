@@ -5,7 +5,7 @@ import fs from "node:fs";
 import yaml from "js-yaml";
 import os from "node:os";
 import path from "node:path";
-import {dispatch,latest,checkLanding,priorState,assembleWebMaps} from "../scripts/stable/inputs.mjs";
+import {dispatch,latest,checkLanding,priorState,assembleWebMaps,requireUnsignedWindows} from "../scripts/stable/inputs.mjs";
 import {checkSmoke,checkLegacyDraft} from "../scripts/stable/delivery.mjs";
 import {requireStableAccess,verifySiteSource} from "../scripts/stable/site-access.mjs";
 import {verifyHead} from "../scripts/erafield-stable-release.mjs";
@@ -58,7 +58,14 @@ test("stable release runs the complete build and test path on every dispatch and
   assert.match(jobs.release.if,/^inputs\.publish &&/);
   assert.equal(jobs.website.needs,"release");
   assert.match(jobs.website.with.manifest_sha256,/needs\.release\.outputs\.manifest_sha256/);
-  for(const s of steps("windows").filter(s=>s.uses?.startsWith("azure/")))assert.equal(s.if,"needs.resolve.outputs.version != '1.0.0'");
+  assert.equal(config.env.ERAFIELD_WINDOWS_PUBLISHER,"unsigned");
+  assert.deepEqual(jobs.windows.permissions,{contents:"read"});
+  assert.doesNotMatch(JSON.stringify(jobs.windows),/azure\/|id-token|AZURE_|1\.0\.0|secrets\./i);
+  const inspect=steps("windows").find(s=>s.run?.includes("Get-AuthenticodeSignature"));
+  assert(!inspect.if);
+  assert.match(inspect.run,/Get-FileHash/);
+  assert.match(inspect.run,/NotSigned/);
+  assert.deepEqual(Object.keys(jobs).filter(j=>jobs[j].permissions?.["id-token"]==="write"),["approve","sign"]);
 });
 
 test("a stable publication cannot silently pair public installers with protected play",()=>{
@@ -144,6 +151,15 @@ test("all three native reports bind every acceptance check to the signed plan an
     assert.throws(()=>checkSmoke(ok,config));
     assert.equal(checkSmoke({...ok,upgrade:true},config).upgrade,true);
   }
+});
+
+test("unsigned Windows mode is explicit and refuses publisher downgrade",()=>{
+  const policy={ERAFIELD_WINDOWS_PUBLISHER:"unsigned"};
+  requireUnsignedWindows(policy);
+  requireUnsignedWindows(policy,{evidence:{windowsPublisher:"unsigned"}});
+  for(const invalid of [{},{ERAFIELD_WINDOWS_PUBLISHER:"signpath"},{...policy,ERAFIELD_STABLE_CERT_SHA256:"f".repeat(64)}])
+    assert.throws(()=>requireUnsignedWindows(invalid));
+  assert.throws(()=>requireUnsignedWindows(policy,{evidence:{installerSignatureSha256:"a".repeat(64)}}),/downgrade/);
 });
 
 test("upgrade inputs come from the newest ordinary release and its signed inventory",()=>{

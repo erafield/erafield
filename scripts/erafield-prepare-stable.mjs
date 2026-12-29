@@ -6,7 +6,7 @@ import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {isDeepStrictEqual} from "node:util";
-import {small,checkFile,directory,identity,windows100Warning} from "../electron/erafieldReleaseVerification.mjs";
+import {small,checkFile,directory,identity,windowsUnsignedWarning} from "../electron/erafieldReleaseVerification.mjs";
 import {readReleaseExpectation} from "./erafield-release-delivery.mjs";
 import {verifyWindowsBuildPlan} from "./erafield-windows-install-plan.mjs";
 import {prepareWebCandidate} from "./erafield-website-delivery.mjs";
@@ -63,10 +63,11 @@ export async function makeStableManifest({planOptions,receiptBytes,unsignedInsta
   const installer=await fileRow(signedInstaller);
   const unsigned=certificate===null;
   if(unsigned){
-    need(expected.gameVersion==="1.0.0"&&plan.predecessor===null&&
+    const warning=windowsUnsignedWarning(expected.gameVersion);
+    need((expected.gameVersion==="1.0.0")===(plan.predecessor===null)&&
       review.windowsPublisher==="unsigned"&&review.signerCertificateSha256===null&&
-      review.unsignedWarning===windows100Warning&&landingBytes.includes(windows100Warning),
-      "Unsigned Windows installer requires first stable 1.0.0 review and warning");
+      review.unsignedWarning===warning&&landingBytes.includes(warning),
+      "Unsigned Windows installer requires the correct predecessor, explicit review and versioned warning");
     need(isDeepStrictEqual(installer,receipt.installer),"Unsigned setup differs from verified compiler output");
   }else{
     need(installer.sha256!==receipt.installer.sha256,"Supply the separately signed installer");
@@ -111,10 +112,10 @@ export function verifySigner(file,unsigned){
 
 async function main(){
   const [mode,reviewedCommit,inputs,publicKeyFile,build,...rest]=process.argv.slice(2);
-  const unsigned=mode==="manifest-unsigned-1.0.0";
+  const unsigned=mode==="manifest-unsigned"||mode==="manifest-unsigned-1.0.0";
   need((mode==="build"&&rest.length===0||(mode==="manifest"||unsigned)&&rest.length===3)&&
     [inputs,publicKeyFile,build,...rest].every(p=>typeof p==="string"&&path.isAbsolute(p)),
-    "Supply build, manifest or manifest-unsigned-1.0.0, reviewed commit, absolute inputs, authority public key, Windows output and (for manifest) setup, review and output file");
+    "Supply build, manifest or manifest-unsigned, reviewed commit, absolute inputs, authority public key, Windows output and (for manifest) setup, review and output file");
   const source=()=>readReleaseExpectation({root:ROOT,channel:"stable",reviewedCommit});
   const expected=source(),site=path.join(ROOT,"dist-erafield-stable-site");
   directory(inputs);
@@ -150,7 +151,11 @@ async function main(){
   fresh(output);
   const receiptBytes=small(receiptFile,16*1024*1024);
   const signedRow=await fileRow(signedInstaller);
-  if(unsigned)console.warn(windows100Warning);
+  if(mode==="manifest-unsigned-1.0.0")need(expected.gameVersion==="1.0.0","Legacy command is specific to 1.0.0");
+  if(unsigned){
+    need(!process.env.ERAFIELD_STABLE_CERT_SHA256,"Remove conflicting publisher settings before unsigned review");
+    console.warn(windowsUnsignedWarning(expected.gameVersion));
+  }
   const certificate=verifySigner(signedInstaller,unsigned);
   const doc=await makeStableManifest({planOptions,receiptBytes,site,landingBytes,signedInstaller,certificate,
     unsignedInstaller:path.join(compiled,"erafield-stable-"+expected.gameVersion+"-setup.exe"),

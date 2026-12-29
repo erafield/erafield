@@ -1,7 +1,7 @@
 // Build a stable candidate from beta. No credentials, writes or network calls here.
 import assert from "node:assert/strict";
 import {parseGameVersion, versionOrder} from "../src/runtime/erafieldVersion.js";
-import {selectBeta, windows100Warning} from "../electron/erafieldReleaseVerification.mjs";
+import {selectBeta, windowsUnsignedWarning} from "../electron/erafieldReleaseVerification.mjs";
 import {latest, checkLanding} from "./stable/inputs.mjs";
 
 export const files = ["package.json", "package-lock.json", "erafield-site/index.html"];
@@ -50,6 +50,8 @@ export function landing(html, stable, beta) {
   for (const [label, channel, version, tag] of [["Stable","stable",stable,"v"],["Beta","beta",beta,"beta-v"]]) {
     const old = html.match(new RegExp("<h3>" + label + " ([0-9.]+)</h3>"))?.[1];
     assert(numeric(old), "Review " + label + " download heading");
+    if (channel === "stable")
+      html = once(html, "<p>" + windowsUnsignedWarning(old) + "</p>", "<p>" + windowsUnsignedWarning(version) + "</p>");
     html = once(html, "<h3>" + label + " " + old + "</h3>", "<h3>" + label + " " + version + "</h3>");
     for (const ext of platforms) {
       const url = v => 'href="' + base + "download/" + tag + v + "/erafield-" + channel + "-" + v + "-setup." + ext + '"';
@@ -58,8 +60,6 @@ export function landing(html, stable, beta) {
     const notes = v => 'href="' + base + "tag/" + tag + v + '"';
     html = once(html, notes(old), notes(version));
   }
-  if (stable !== "1.0.0" && html.includes(windows100Warning))
-    html = once(html, "<p>" + windows100Warning + "</p>\n", "");
   assert.deepEqual(maps(html), keep);
   checkLanding(html, stable);
   return html;

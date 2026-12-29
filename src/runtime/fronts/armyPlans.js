@@ -1,7 +1,9 @@
 /*! erafield | Standing army plans. AGPL-3.0-or-later (see LICENSE). */
 import { decodeTroops, savedWaypoint } from "./codec.js";
 import { commandOfTroops, generalsOf, orderTroops, releaseTroops, thinRoute } from "./command.js";
-import { MAX_COMMANDS, OBJECTIVE_BEYOND_KM } from "./constants.js";
+import { armyPlanTroops, planIndex, validDivisionList } from "./armyPlanAssignments.js";
+export { armyPlanTroops } from "./armyPlanAssignments.js";
+import { MAX_COMMANDS, MAX_TROOPS_PER_SIDE, OBJECTIVE_BEYOND_KM } from "./constants.js";
 import { personalTroopsOf } from "./warHandover.js";
 import { trainedForDuty } from "./recruitment.js";
 import { giveRoute } from "./way.js";
@@ -23,13 +25,20 @@ const noarmy = { error: "Select one of your armies first." };
 
 export function readArmyPlans(value, sides) {
   return [0,1].map(side => {
-    const rows = [];
+    const rows = [], reserved = new Set();
     if (!Array.isArray(value?.[side])) return rows;
-    for (const raw of value[side].slice(0,MAX_COMMANDS * (sides?.[side]?.length ?? 0))) {
+    for (const raw of value[side].slice(0,MAX_TROOPS_PER_SIDE + MAX_COMMANDS * (sides?.[side]?.length ?? 0))) {
       const by = sides[side].find(member => same(member, raw?.by));
-      if (!by || !commandSlot(raw.command) || !["front","fallback"].includes(raw.kind) || !validWay(raw.way)
-        || rows.some(p => match(p,by,raw.command))) continue;
+      const slot = raw?.slot === undefined ? 0 : raw.slot;
+      if (!by || !commandSlot(raw.command) || !planIndex(slot) || !["front","fallback"].includes(raw.kind) || !validWay(raw.way)
+        || rows.some(p => match(p,by,raw.command) && (p.slot ?? 0) === slot)) continue;
       const plan = { by, command:raw.command, kind:raw.kind, way:raw.way, executing:false };
+      if (slot) plan.slot = slot;
+      if (slot || raw.troops !== undefined) {
+        if (!validDivisionList(raw.troops) || raw.troops.some(i => reserved.has(i))) continue;
+        plan.troops = [...raw.troops];
+        for (const i of plan.troops) reserved.add(i);
+      }
       if (raw.suspended === true) plan.suspended = true;
       if (raw.kind === "front") {
         plan.neighbor = typeof raw.neighbor === "string" ? raw.neighbor.slice(0,120) : "";
@@ -62,12 +71,44 @@ export function previewArmyPlan(record,side,player,op) {
   const { command, kind } = op;
   const by = record.sides[side]?.find(member => same(member,player));
   if (!by || !commandSlot(command)) return noarmy;
-  const prior = armyPlansOf(record,side,by).find(p => p.command === command);
-  if (kind === "clear" && prior) return { plan:null };
+  const plans = armyPlansOf(record,side,by).filter(p => p.command === command);
+  const stale = { error:"Select the plan you want to change." };
+  if (op.slot === undefined && plans.length > 1) return stale;
+  const slot = op.slot === undefined ? plans[0]?.slot ?? 0 : op.slot;
+  if (!planIndex(slot)) return stale;
+  const prior = plans.find(p => (p.slot ?? 0) === slot);
+  const create = op.create === true;
+  if (op.create !== undefined && typeof op.create !== "boolean") return stale;
+  if (create && (prior || !["front","fallback","offensive","spearhead"].includes(kind))) return stale;
+  if (!create && (op.troops !== undefined || (!prior && (slot || plans.length)))) return stale;
+  if (kind === "clear" && prior) return { plan:null, slot };
   if (record.brief?.carry?.reserveCommands?.[side] === command) return noarmy;
   const army = generalsOf(record,side,{member:by}).find(g => g.command === command && g.troops.length);
   if (!army) return noarmy;
-  return planOnGround(record, planningArea(record,side), by, op, prior, army);
+  let assigned = prior?.troops;
+  if (create && (plans.length || slot || op.troops !== undefined)) {
+    if (!validDivisionList(op.troops) || !op.troops.every(i => army.troops.includes(i))) {
+      return { error:"Select divisions from this army for the new plan." };
+    }
+    const selected = new Set(op.troops);
+    const manual = new Set(personalTroopsOf(record,side,by));
+    if (op.troops.some(i => manual.has(i))) return { error:"Select divisions without personal orders." };
+    for (const other of plans) {
+      const current = armyPlanTroops(plans,other,army.troops).filter(i => !manual.has(i));
+      if (current.length && current.every(i => selected.has(i))) {
+        return { error:"Leave at least one division on each existing plan." };
+      }
+    }
+    assigned = [...op.troops];
+  }
+  const troops = armyPlanTroops(plans,{by,command,troops:assigned},army.troops);
+  if (!troops.length) return { error:"This plan has no divisions left." };
+  const result = planOnGround(record,planningArea(record,side),by,op,prior,{ ...army, troops });
+  if (result.plan) {
+    if (slot) result.plan.slot = slot;
+    if (assigned) result.plan.troops = assigned;
+  }
+  return result;
 }
 
 // An objective with no explicit front needs a staging line. Use the span
@@ -145,12 +186,30 @@ function withPlans(record, armyPlans) {
   return { ...record, brief:{ ...record.brief, carry } };
 }
 export function editArmyPlan(record,side,player,op,date) {
-  const {plan,error} = previewArmyPlan(record,side,player,op);
+  const {plan,error,slot} = previewArmyPlan(record,side,player,op);
   if (error) return {error};
   const rows = readArmyPlans(record.brief.carry.armyPlans,record.sides);
-  rows[side] = rows[side].filter(p => !match(p,player,op.command));
-  if (plan) rows[side].push(plan);
-  const next = refreshArmyPlans(withPlans(record,rows),side,player,date);
+  const target = plan?.slot ?? slot ?? 0;
+  const at = rows[side].findIndex(p => match(p,player,op.command) && (p.slot ?? 0) === target);
+  const roster = plan?.troops ?? rows[side][at]?.troops;
+  const affected = roster && new Set(roster);
+  if (op.create && plan?.troops) {
+    // Freeze both halves on the first split. Clearing one attack must not
+    // silently send its divisions to the remaining objective.
+    const army = generalsOf(record,side,{member:player}).find(g => g.command === op.command);
+    const picked = new Set(plan.troops);
+    for (const other of rows[side]) {
+      if (!match(other,player,op.command)) continue;
+      const group = armyPlanTroops(rows[side],other,army.troops);
+      if (!group.some(i => picked.has(i))) continue;
+      other.troops = group.filter(i => !picked.has(i));
+      for (const i of group) affected.add(i);
+    }
+  }
+  if (!plan) rows[side].splice(at,1);
+  else if (at >= 0) rows[side][at] = plan;
+  else rows[side].push(plan);
+  const next = refreshArmyPlans(withPlans(record,rows),side,player,date,affected);
   return {record:next};
 }
 export function suspendArmyPlans(record,side,player,date) {
@@ -164,7 +223,7 @@ export function suspendArmyPlans(record,side,player,date) {
 // along the line. An existing order is kept if its goal is unchanged.
 function allocate(area, plan, roster, troops) {
   const available = new Set(roster);
-  const mark = "army:" + plan.command + ":" + (plan.executing ? plan.attack.kind : plan.kind);
+  const mark = "army:" + plan.command + ":" + (plan.slot ? plan.slot + ":" : "") + (plan.executing ? plan.attack.kind : plan.kind);
   const result = [];
   for (const goal of stations(area,plan,available.size)) {
     if (!goal) continue;
@@ -184,10 +243,12 @@ const current = (previous, {mark,goal,here}) => previous?.mark === mark && (
   previous.order === "hold" ? here : previous.way?.at(-1)?.every((v,i) => v === goal[i]));
 const canIssue = order => !order?.chosen || isArmy(order) || order.mark === "delegated" || order.mark?.startsWith("general:");
 
-export function refreshArmyPlans(record,side,player,date) {
+// Editing one plan must not reset route progress on an unrelated attack.
+export function refreshArmyPlans(record,side,player,date,affected) {
   if (!["standing","active"].includes(record?.status)) return record;
   const carry = record.brief?.carry ?? {};
-  const plans = armyPlansOf(record,side,player).filter(plan => !plan.suspended && plan.command !== carry.reserveCommands?.[side]);
+  const all = armyPlansOf(record,side,player);
+  const plans = all.filter(plan => !plan.suspended && plan.command !== carry.reserveCommands?.[side]);
   if (!plans.length && !record.orders?.some(isArmy)) return record;
   const troops = decodeTroops(record.troops[side]);
   const commands = commandOfTroops(record,side);
@@ -196,6 +257,7 @@ export function refreshArmyPlans(record,side,player,date) {
   const prior = i => record.orders[carry.under?.[side]?.[i]];
   troops.forEach((t,i) => {
     if (t.strength <= 0 || !same(record.sides[side][t.owner ?? 0],player)) return;
+    if (affected && !affected.has(i)) return;
     if (isArmy(prior(i))) release.add(i);
     if (!personal.has(i) && canIssue(prior(i))) owned.push(i);
   });
@@ -203,7 +265,8 @@ export function refreshArmyPlans(record,side,player,date) {
   let next = record;
   for (const plan of plans) {
     if (!deployed(record)) plan.executing = false;
-    const roster = owned.filter(i => commands[i] === plan.command);
+    const roster = armyPlanTroops(all,plan,owned.filter(i => commands[i] === plan.command));
+    if (!roster.length) continue;
     for (const slot of allocate(area,plan,roster,troops)) {
       const { at, goal, here, mark } = slot;
       if (!trainedForDuty({recruit:carry.recruits?.[side]?.[at]},date)) continue;
@@ -235,7 +298,8 @@ export function followArmyPlans(run,battle,day) {
         if (t.strength > 0 && t.command === plan.command && t.owner === owner && !t.manual && canIssue(standingOf(battle,t))) roster.push(i);
       });
       if (!roster.length) continue;
-      for (const slot of allocate(area,plan,roster,troops)) {
+      const assigned = armyPlanTroops(battle.armyPlans[side],plan,roster);
+      for (const slot of allocate(area,plan,assigned,troops)) {
         const {at,goal,mark,here} = slot;
         const troop = troops[at], previous = standingOf(battle,troop);
         if (!trainedForDuty(troop,date) || current(previous,slot) || (previous?.mark === mark && previous.way && troop.order && !troop.order.done)) continue;
@@ -257,15 +321,20 @@ export function followArmyPlans(run,battle,day) {
 
 // A different war cannot inherit this border's target. Keep the line
 // ready, require explicit execution, and validate it in the new frame.
-export function handOverPlans(home,battle,side,country,transferred) {
+export function handOverPlans(home,battle,side,country,transferred,moved) {
   if (!home.armyPlans?.[0]?.length || !transferred?.size || !deployed(battle)) return;
   battle.armyPlans ??= [[],[]];
   const area = terrain(battle,side);
   for (const plan of home.armyPlans[0]) {
     const command = transferred.get(plan.command);
-    if (!same(plan.by,country) || !commandSlot(command) || battle.armyPlans[side].some(p => match(p,country,command))) continue;
+    if (!same(plan.by,country) || !commandSlot(command) || battle.armyPlans[side].some(p =>
+      match(p,country,command) && (p.slot ?? 0) === (plan.slot ?? 0))) continue;
     if (plan.neighbor && !battle.sides[1-side].some(member => same(member,plan.neighbor))) continue;
     const next = { ...plan, command, executing:false };
+    if (plan.troops) {
+      next.troops = plan.troops.map(i => moved.get(i)?.index).filter(i => battle.troops[side][i]?.command === command);
+      if (!next.troops.length) continue;
+    }
     if (plan.kind === "front") {
       const line = snapFront(area, plan.full ? [plan.way[0]] : plan.way);
       if (line) next.way = thinRoute(line.way,512);

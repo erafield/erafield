@@ -2,13 +2,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { raiseHomeDivision, runFronts } from "./engine.js";
-import { decodeTroops } from "./codec.js";
+import { decodeTroops, encodeTroops } from "./codec.js";
 import { battlefieldForViewer } from "./view.js";
 import { frontInput, syntheticMap } from "./syntheticMap.js";
 import { battlefieldOn } from "./testKit.js";
 import { applyWarRoomOp, cleanWarRoomOp } from "./warRoomOps.js";
 import { generalsOf } from "./command.js";
-import { armyPlansOf, armyPlanArea, previewArmyPlan } from "./armyPlans.js";
+import { armyPlansOf, armyPlanTroops, readArmyPlans, armyPlanArea, previewArmyPlan } from "./armyPlans.js";
 import { routeArea } from "./routeAccess.js";
 import { projectorOf } from "./frame.js";
 
@@ -211,5 +211,149 @@ test("an attack without a drawn line stages only on its army's sector, explicit 
       assert.deepEqual(chosen.way,plan(assigned).way);
       assert.equal(chosen.full,plan(assigned).full);
     }
+  }
+});
+
+// Use the same serialisation boundary as a local War Room write.
+function draw(r,slot,kind,way,troops) {
+  const request = {...op(r,kind,way),slot,...(troops && {create:true,troops})};
+  const clean = cleanWarRoomOp(request,{local:true});
+  assert.ok(clean);
+  const updated = applyWarRoomOp([r],clean,as);
+  assert.ifError(updated.error);
+  return updated.record;
+}
+const plans = r => armyPlansOf(r,0,as.player);
+const indexOf = p => p.slot ?? 0;
+const bySlot = (r,n) => plans(r).find(p=>indexOf(p)===n);
+const assignedOrder = (r,i) => r.orders[r.brief.carry.under[0][i]];
+const north = [[24.6,52.1]], south = [[24.5,50.7]];
+
+test("one command can prepare two offensives, execute both and change either after reload",()=>{
+  const base = field();
+  const g = generalsOf(base,0)[0], selected = g.troops.slice(-3);
+  const first = issue(base,"offensive",north);
+  const ready = draw(first,1,"offensive",south,selected);
+  assert.deepEqual(plans(ready).map(p=>p.executing),[false,false]);
+  assert.deepEqual(bySlot(ready,0),{...plan(first),troops:g.troops.slice(0,-3)});
+  const one = draw(ready,1,"execute");
+  assert.deepEqual(plans(one).map(p=>p.executing),[false,true]);
+  const both = draw(one,0,"execute");
+  const check = r => {
+    assert.equal(plans(r).length,2);
+    assert.deepEqual(bySlot(r,1).troops,selected);
+    for (const p of plans(r)) {
+      assert.equal(p.command,g.command);
+      assert.ok(p.executing);
+      const group = armyPlanTroops(plans(r),p,g.troops);
+      assert.equal(group.length,p.slot ? 3 : g.troops.length-3);
+      for (const i of group) {
+        const order = assignedOrder(r,i);
+        assert.equal(order?.mark,"army:"+g.command+":"+(p.slot?"1:":"")+"offensive");
+        // Offensive stations spread up to 30 km either side of the objective.
+        const [lng,lat] = order.way.at(-1);
+        assert.equal(lng,p.attack.way[0][0]);
+        assert.ok(Math.abs(lat-p.attack.way[0][1]) < 0.3);
+      }
+    }
+  };
+  check(both);
+  const saved = JSON.parse(JSON.stringify(both));
+  const next = runFronts(frontInput(sheet(),{battlefields:[saved],days:1,players:[as.player]})).battlefields[0];
+  check(next);
+  const stopped = draw(next,1,"clear");
+  for (const i of selected) assert.ok(!assignedOrder(stopped,i)?.mark?.startsWith("army:"));
+  assert.deepEqual(plans(stopped),[bySlot(next,0)]);
+  const paused = draw(next,0,"pause");
+  for (const i of selected) assert.deepEqual(assignedOrder(paused,i),assignedOrder(next,i));
+  assert.deepEqual(plans(paused).map(p=>p.executing),[false,true]);
+  const redrawn = draw(paused,0,"spearhead",north);
+  assert.deepEqual(bySlot(redrawn,1),bySlot(next,1));
+  assert.equal(bySlot(redrawn,0).attack.kind,"spearhead");
+  const cleared = draw(redrawn,0,"clear");
+  assert.deepEqual(plans(cleared),[bySlot(next,1)]);
+  assert.ok(orders(cleared).every(o=>o.mark.endsWith(":1:offensive")));
+  assert.equal(orders(cleared).length,selected.length);
+  const restored = draw(cleared,0,"spearhead",north,g.troops.slice(0,2));
+  assert.deepEqual(bySlot(restored,1),bySlot(next,1));
+  const delegated = applyWarRoomOp([restored],{op:"delegate",battlefield:restored.name,mode:"generals"},as).record;
+  assert.ok(plans(delegated).every(p=>p.suspended && !p.executing));
+  assert.equal(orders(delegated).length,0);
+  assert.equal(orders(draw(delegated,0,"resume")).length,2);
+});
+
+test("splits, individual orders and transfers keep division ownership disjoint",()=>{
+  const r = field(), g = generalsOf(r,0)[0];
+  const [a,b,c,d,e] = g.troops;
+  const primary = draw(r,0,"offensive",north,[a,b,c,d]);
+  const second = draw(primary,1,"spearhead",south,[c,d]);
+  const third = draw(second,2,"front",anchor,[a,c,e]);
+  assert.deepEqual(plans(third).map(p=>p.troops),[[b],[d],[a,c,e]]);
+  const held = applyWarRoomOp([third],{op:"order",battlefield:r.name,troops:[a],order:"hold"},as).record;
+  const changed = draw(held,2,"spearhead",north);
+  const running = draw(changed,2,"execute");
+  assert.equal(assignedOrder(running,a).order,"hold");
+  assert.ok(!assignedOrder(running,a).mark?.startsWith("army:"));
+  assert.equal(assignedOrder(running,e).mark,"army:"+g.command+":2:spearhead");
+  const moved = applyWarRoomOp([running],{op:"armyRoster",battlefield:r.name,kind:"create",troops:[c,d]},as);
+  assert.ifError(moved.error);
+  assert.deepEqual(plans(moved.record).map(p=>p.troops),[[b],[a,e]]);
+  assert.ok(bySlot(moved.record,2).executing);
+  assert.deepEqual(plans(running).map(p=>p.troops),[[b],[d],[a,c,e]]);
+});
+
+test("invalid selections, stale writes and ambiguous edits cannot replace the other attack",()=>{
+  const r = field(), g = generalsOf(r,0)[0], [a,b] = g.troops;
+  const first = issue(r,"spearhead",north);
+  const added = draw(first,1,"offensive",south,[a,b]);
+  const invalid = {...op(added,"spearhead",north),slot:2,create:true};
+  for (const troops of [[],[a,a],[-1],[400],["1"],null]) {
+    assert.equal(cleanWarRoomOp({...invalid,troops},{local:true}),null);
+    assert.ok(previewArmyPlan(added,0,as.player,{...invalid,troops}).error);
+  }
+  for (const spec of [{troops:[399]},{troops:[a,b]},{troops:g.troops},{slot:1,troops:[a]},
+    {create:false,slot:3},{create:false,slot:undefined},{create:false,slot:-1}]) {
+    assert.ok(applyWarRoomOp([added],{...invalid,...spec},as).error);
+  }
+  assert.ok(apply(added,"clear").error);
+  assert.ok(apply(added,"execute").error);
+  assert.equal(cleanWarRoomOp({...invalid,troops:[a]}),null);
+  const [primary,extra] = plans(added);
+  const bad = [{...extra,slot:2},{...extra,slot:3,troops:[]},{...extra,slot:4,troops:undefined}];
+  assert.deepEqual(readArmyPlans([[primary,extra,...bad],[]],r.sides)[0],[primary,extra]);
+});
+
+test("casualties remap explicit assignments before replacements join on the next turn",()=>{
+  const r = field(), [a,b,c,d] = generalsOf(r,0)[0].troops;
+  const ready = draw(issue(r,"offensive",north),1,"spearhead",south,[b,d]);
+  const both = draw(draw(ready,0,"execute"),1,"execute");
+  const units = decodeTroops(both.troops[0]);
+  units[a].strength = units[b].strength = 0;
+  const withLosses = {...both,troops:[encodeTroops(units),both.troops[1]]};
+  const next = runFronts(frontInput(sheet(),{battlefields:[withLosses],days:1,players:[as.player]})).battlefields[0];
+  assert.deepEqual(bySlot(next,1).troops,[d-2]);
+  assert.ok(assignedOrder(next,d-2).mark.endsWith(":1:spearhead"));
+  assert.ok(assignedOrder(next,c-2).mark.endsWith(":offensive"));
+});
+
+test("home plans follow their own recruits to wartime indices and still require Execute",()=>{
+  const input = extra => frontInput(sheet(),{days:0,wars:[],players:["Aland"],peopleOf:()=>1000000,
+    mechanics:{marching:true},landSeed:"home",...extra});
+  const r = raiseHomeDivision(input({}),"Aland",{base:"infantry",specialty:"line",support:"none",count:4}).battlefields[0];
+  const assigned = generalsOf(r,0)[0].troops.slice(-2);
+  const primary = issue(r,"spearhead",[[24.35,51.4]]);
+  const ready = draw(primary,1,"offensive",[[24.35,51.7]],assigned);
+  const waiting = runFronts(input({battlefields:[ready],days:25})).battlefields.find(b=>b.home);
+  assert.equal(plans(waiting).length,2);
+  const war = runFronts(input({fromDate:waiting.asOf,battlefields:[waiting],wars:frontInput(sheet()).wars,days:1}));
+  const active = war.battlefields.find(b=>b.status==="active");
+  const carried = plans(active);
+  assert.equal(carried.length,2);
+  assert.equal(new Set(carried.flatMap(p=>p.troops)).size,4);
+  for (const p of carried) {
+    assert.equal(p.executing,false);
+    assert.equal(p.attack.kind,p.slot ? "offensive" : "spearhead");
+    assert.equal(p.troops.length,2);
+    assert.ok(p.troops.every(i=>active.brief.carry.recruits[0][i]));
   }
 });

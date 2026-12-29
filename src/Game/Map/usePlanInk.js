@@ -3,7 +3,8 @@ import {useEffect,useState} from "react";
 import {warRoomChart} from "../AI/gameplayLazy.js";
 import {unwrapLng} from "../../runtime/fronts/frame.js";
 import {armyPlansOf,armyPlanArea} from "../../runtime/fronts/armyPlans.js";
-import {attackConnector} from "./armySketch.js";
+import {armyBadgePosition,armyPlanLayers,attackConnector} from "./armySketch.js";
+import {warCounterHits} from "./warCounters.js";
 import {warArmyColor} from "./warInkPalette.js";
 import {useWarRoom} from "./warRoomStore.js";
 
@@ -56,6 +57,7 @@ export function usePlanInk(map,open,country,record,side) {
     if (!map || !open) return;
     const plans = record && show && side>=0 ? armyPlansOf(record,side,country) : [];
     const proposal = draft?.op.battlefield === record?.name ? draft?.plan : null;
+    const layers = armyPlanLayers(plans,proposal);
     const area = planner && record && side>=0 ? armyPlanArea(record,side,planner.kind) : [];
     if (!plans.length && !proposal && !muster && !sites && !sea?.length && !planner) return;
     const el = document.createElement("canvas");
@@ -83,10 +85,11 @@ export function usePlanInk(map,open,country,record,side) {
         ctx.strokeStyle=color;ctx.lineWidth=size;ctx.stroke(path);
         ctx.setLineDash([]);
       }
-      function badge({x,y},color,text) {
-        ctx.fillStyle=dark;ctx.beginPath();ctx.arc(x,y,9,0,Math.PI*2);ctx.fill();
+      ctx.font="bold 11px Montserrat, sans-serif";
+      function badge({x,y,half=9},color,text) {
+        ctx.fillStyle=dark;ctx.beginPath();ctx.roundRect(x-half,y-9,half*2,18,9);ctx.fill();
         ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();
-        ctx.fillStyle=color;ctx.font="bold 11px Montserrat, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+        ctx.fillStyle=color;ctx.textAlign="center";ctx.textBaseline="middle";
         ctx.fillText(text,x,y+.5);
       }
       function draw(points,color,width,dash,arrow=false,ticks=false){
@@ -114,9 +117,13 @@ export function usePlanInk(map,open,country,record,side) {
           ctx.lineWidth=1.5;ctx.strokeStyle=dark;ctx.stroke();ctx.fill();ctx.restore();
         }
       }
-      function army(plan,preview){
+      // Several attacks can leave the same point on the border. Put each
+      // number on its own arrow and draw the badges above all the lines.
+      const badges=[];
+      const counters=warCounterHits(map,record?.name);
+      function army({plan,preview,label,connector:join}){
         const points=plan.way.map(project);
-        const connector=attackConnector(plan.way,plan.attack?.way ?? []).map(project);
+        const connector=join.map(project);
         const base=connector[0] ?? mid(points);
         if (!base) return;
         const color=preview?"#ffdb7f":warArmyColor(plan.command);
@@ -128,7 +135,9 @@ export function usePlanInk(map,open,country,record,side) {
           draw(connector,color,narrow?2.5:5,plan.executing?[]:[7,6],true);
           draw(end,color,narrow?2:4,[7,4]);
         }
-        badge(base,color,String(plan.command+1));
+        const half=Math.ceil(ctx.measureText(label).width/2)+5;
+        const pos=armyBadgePosition(base,connector[1],half,badges,counters);
+        badges.push({...pos,color,label,alpha:ctx.globalAlpha});
         ctx.globalAlpha=1;
       }
       if(area.length) {
@@ -173,12 +182,16 @@ export function usePlanInk(map,open,country,record,side) {
           const p=project([c.lng,c.lat]);ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.stroke();
         }
       }
-      for(const plan of plans) if (plan.command!==proposal?.command) army(plan,false);
-      if(proposal) army(proposal,true);
+      for(const layer of layers) army(layer);
+      for(const b of badges) {
+        ctx.globalAlpha=b.alpha;
+        badge(b,b.color,b.label);
+      }
+      ctx.globalAlpha=1;
       if(sea?.length) draw(sea.map(project),"#79d7ff",3,[6,5],true);
       if(muster) badge(project(muster),"#ffdb7f","+");
     }
-    map.on("move",paint);map.on("resize",paint);paint();
-    return ()=>{map.off("move",paint);map.off("resize",paint);el.remove();};
+    map.on("move",paint);map.on("moveend",paint);map.on("resize",paint);paint();
+    return ()=>{map.off("move",paint);map.off("moveend",paint);map.off("resize",paint);el.remove();};
   },[map,open,country,record,side,draft,sea,muster,focus,show,sites,picking,planner]);
 }

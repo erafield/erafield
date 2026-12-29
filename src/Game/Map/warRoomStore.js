@@ -24,7 +24,7 @@ import { useSyncExternalStore } from "react";
 //              or, with `deployForm` "swarm", click the place they are to gather at as a swarm (runtime/fronts/swarms.js)
 export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "armyPlan", "muster", "invasion", "post"]);
 
-const clearPlanning = Object.freeze({planTool:null, planPreview:null, planFailure:null, landingPick:null, landingPreview:null, musterPoint:null, postPick:null});
+const clearPlanning = Object.freeze({planCommand:null, planSlot:null, planTool:null, planPreview:null, planFailure:null, landingPick:null, landingPreview:null, musterPoint:null, postPick:null});
 const CLOSED = Object.freeze({
   ...clearPlanning,
   open: false,
@@ -145,6 +145,15 @@ export const setWarRoom = (patch) => {
   if (patch?.fleets === false || patch?.reviewDay != null || patch?.aircraft || patch?.draft
     || (patch?.battlefield != null && patch.battlefield !== state.battlefield)) {
     patch = { ...patch, seaRegions: null };
+  }
+  // A plan selection is local to an army. Never carry a draft or an
+  // unfinished drag across a change of slot, even for the same order kind.
+  const target = patch?.planTool ?? patch?.planPreview?.op;
+  if (target) {
+    patch = { ...patch, planCommand:target.command, planSlot:target.slot ?? 0 };
+  } else if (patch && ((Object.hasOwn(patch,"planCommand") && patch.planCommand !== state.planCommand)
+    || (Object.hasOwn(patch,"planSlot") && patch.planSlot !== state.planSlot))) {
+    patch = { ...patch, planTool:null, planPreview:null, planFailure:null };
   }
   // A declined stroke belongs to one command, tool and map. Clear its
   // feedback on the next attempt, camera-independent of pointer capture.

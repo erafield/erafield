@@ -24,7 +24,19 @@
 .ewa-roster .ewa-rename,.ewa-roster-top button {font-size:.91em;padding:.2em .35em;color:var(--gold,#ebce89);background:transparent}
 .ewa-roster .ewa-actions>* {flex:1 1 auto}
 .ewa-plan-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.38em;margin:.55em 0}
-.ewa-roster .ewa-standing {color:#9ed0c8}
+.ewa-plan-list {position:relative;display:grid;gap:.28em;max-height:14em;overflow:auto;scrollbar-width:thin}
+.ewa-roster .ewa-plan-list button {
+  display:flex;align-items:center;text-align:left;gap:.7em;padding:.35em .6em;
+  background:transparent;border-left-width:3px;overflow-wrap:anywhere;
+}
+.ewa-roster .ewa-plan-list button[aria-pressed=true] {
+  border-left-color:var(--gold,#ebce89);background:#193237;
+}
+.ewa-plan-list b {color:var(--gold,#ebce89);flex-shrink:0;font-variant-numeric:tabular-nums}
+.ewa-plan-list button small,.ewa-plan-tools small {margin:.1em 0}
+.ewa-plan-list button[aria-pressed=true] small {color:#9ed0c8}
+.ewa-plan-tools {display:flex;align-items:center;justify-content:space-between;gap:.42em;margin:.42em 0}
+.ewa-roster .ewa-plan-tools button {flex-shrink:0;color:var(--gold,#ebce89);padding:.32em .62em}
 .ewa-names select {font:inherit;background:#102329;color:inherit;padding:.45em;border-radius:4px;border:1px solid #446064;min-width:50%}
 .ewa-names select[name=armyInsignia] {font-size:1.3em;padding:.2em}
 .ewa-names label {margin:.46em 0}

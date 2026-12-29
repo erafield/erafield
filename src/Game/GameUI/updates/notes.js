@@ -77,6 +77,7 @@ const NEW_UPDATES = [
       items: [
         "Save a division design in the War Room and compare equipment, training time and upkeep before recruiting.",
         "Give an army a colour and insignia to recognise it on the map.",
+        "Use Add plan in the War Room to give divisions in the same army different objectives. Launch or pause each offensive independently.",
         "Army lines stay in place as you zoom. If a drag strays off the front or crosses water, you can review the longest valid section.",
         "Without a drawn front, an attack uses the army's current sector. Its arrow starts near the objective.",
         "Turns with several wars resolve faster, especially when fleets and aircraft are involved.",

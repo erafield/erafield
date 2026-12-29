@@ -142,12 +142,12 @@ function ClosedCommunityPanel({onOpenScenarios,onOpenGames,onCreateScenario,crea
   return <CommunityAccess controller={accountController}><section className="ef-community ef-community-destination" data-shell-hosted="" data-atlas-landing="" aria-label="erafield Community">
     {!headingProvided&&<header className="ef-hub-mobile-heading"><h2 className="ef-heading">Community</h2><p>Discover and share worlds with other players.</p></header>}
     <nav className="ef-hub-nav ef-atlas-hub-nav" aria-label="Community sections">
-      {[["discover","Discover"],["saved","Saved worlds"],["flags","Flags"],["create","My Workshop"]].map(([key,label])=><button type="button" aria-pressed={section===key} key={key} onClick={()=>setSection(key)}>{label}</button>)}
+      {[["discover","Featured"],["browse","Browse"],["saved","Saved worlds"],["flags","Flags"],["create","My Workshop"]].map(([key,label])=><button type="button" aria-pressed={section===key} key={key} onClick={()=>setSection(key)}>{label}</button>)}
       <CommunityLinks section={section} select={setSection}/>
       <button type="button" className="ef-button ef-hub-creator" disabled={createDisabled} onClick={onCreateScenario??onOpenScenarios}>{onCreateScenario?"+ Create a world":"Open Worlds"}</button>
     </nav>
     <WorkshopUncertainty controller={accountController}/>
-    {section==="discover"?<><ErafieldPublicCatalogue accountController={accountController} onOpenScenarios={onOpenScenarios}/>{!CONNECTED_WEB&&capability.mode==="unavailable"&&!hasNativeLibraryContent()&&<p className="ef-caption ef-atlas-availability">Online downloads aren't available yet.</p>}</>:
+    {section==="discover"||section==="browse"?<><ErafieldPublicCatalogue key={section} showFeatured={section==="discover"} accountController={accountController} onOpenScenarios={onOpenScenarios}/>{!CONNECTED_WEB&&capability.mode==="unavailable"&&!hasNativeLibraryContent()&&<p className="ef-caption ef-atlas-availability">Online downloads aren't available yet.</p>}</>:
     section==="profile"||section==="staff"?<CommunityDesk section={section} onBack={()=>setSection("discover")}/>:
     section==="flags"?<FlagStudio verified={verified} username={verified?account.assurance.username:null}/>:
     section==="saved"?<SavedScenarioCollection controller={accountController} onDiscover={()=>setSection("discover")}/>:

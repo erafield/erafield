@@ -18,8 +18,9 @@ const invalid=()=>Error("PUBLIC_CATALOGUE_INVALID");
 const fields=["scenarioId","versionId","creatorId","creatorUsername","ordinal","title","packageBytes","firstPublishedAt","updatedAt","ratingCount","averageRating","weightedRating","verifiedDownloadAccounts","trendingDownloadAccounts","categories","tags"];
 const ordinaryFields=["description","sha256","mediaType"];
 const featureFields=["featuredSlot","featuredStartsAt","featuredEndsAt"];
-function row(v,featured=false){
- const ordinary=ordinaryFields.some(k=>Object.hasOwn(v??{},k)),expected=[...fields,...(featured?featureFields:[]),...(ordinary?ordinaryFields:[])];
+function row(v,featured=false,editorial=false){
+ const ordinary=ordinaryFields.some(k=>Object.hasOwn(v??{},k)),expected=[...fields,...(editorial?["isFeatured","isVerified"]:[]),...(featured?featureFields:[]),...(ordinary?ordinaryFields:[])];
+ if(editorial&&(typeof v?.isVerified!=="boolean"||typeof v?.isFeatured!=="boolean"||(featured&&!v.isFeatured)))throw invalid();
  if(!exact(v,expected)||ordinary&&(typeof v.description!=="string"||[...v.description].length>4000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffd\u202a-\u202e\u2066-\u2069]/u.test(v.description)||typeof v.sha256!=="string"||!/^[a-f0-9]{64}$/.test(v.sha256)||!["application/json","application/zip"].includes(v.mediaType))||![v.scenarioId,v.versionId,v.creatorId].every(uuid)||!username(v.creatorUsername)||
  !int(v.ordinal,1)||!int(v.packageBytes,1,50_000_000)||!text(v.title,512)||!iso(v.firstPublishedAt)||!iso(v.updatedAt)||
  !int(v.ratingCount)||!int(v.verifiedDownloadAccounts)||!int(v.trendingDownloadAccounts)||
@@ -29,9 +30,9 @@ function row(v,featured=false){
  (featured&&(!int(v.featuredSlot,1,5)||!iso(v.featuredStartsAt)||!iso(v.featuredEndsAt)||v.featuredEndsAt<=v.featuredStartsAt)))throw invalid();
  return Object.freeze({...v,categories:Object.freeze([...v.categories]),tags:Object.freeze([...v.tags])});
 }
-function list(items,max,featured=false){
+function list(items,max,featured=false,editorial=false){
  if(!Array.isArray(items)||items.length>max)throw invalid();
- const rows=items.map(x=>row(x,featured));
+ const rows=items.map(x=>row(x,featured,editorial));
  if(new Set(rows.map(x=>x.scenarioId)).size!==rows.length||
  (featured&&rows.some((x,i)=>i>0&&x.featuredSlot<=rows[i-1].featuredSlot)))throw invalid();
  return Object.freeze(rows);
@@ -56,11 +57,14 @@ export function parsePublicCatalogueTarget(raw){
      (p.sort&&!["new","popular","downloads","rating"].includes(p.sort)))throw invalid();
   }else if(p.limit!=="12"||entries.some(([k,v])=>!["q","limit"].includes(k)||!text(v,100)))throw invalid();
  }else if(u.pathname==="/v1/workshop"){
-  if(entries.some(([k,v])=>!["q","sort","category","tag","limit"].includes(k)||!text(v,128,true))||
+  if(p.editorial!==undefined&&p.editorial!=="1")throw invalid();
+  if(entries.some(([k,v])=>!["q","sort","category","tag","limit","editorial"].includes(k)||!text(v,128,true))||
    (p.sort!==undefined&&!sorts.includes(p.sort))||(p.category!==undefined&&!categories.includes(p.category))||
    (p.tag!==undefined&&!tag(p.tag))||(p.limit!==undefined&&(!/^[1-9][0-9]?$/.test(p.limit)||Number(p.limit)>50)))throw invalid();
  }else if(u.pathname==="/v1/workshop/featured"){
-  if(raw.includes("?"))throw invalid();
+  if(raw.includes("?")&&(!exact(p,["editorial"])||p.editorial!=="1"))throw invalid();
+ }else if(u.pathname==="/v1/workshop/creator"&&p.editorial==="1"){
+  if(!exact(p,["scenarioId","versionId","editorial"])||!uuid(p.scenarioId)||!uuid(p.versionId))throw invalid();
  }else if(u.pathname==="/v1/workshop/covers"){if(!exact(p,["targets"]))throw invalid();const pairs=p.targets.split(",");if(pairs.length>8||new Set(pairs).size!==pairs.length||pairs.some(x=>{const [s,v,...rest]=x.split(".");return rest.length||!uuid(s)||!uuid(v);}))throw invalid();
  }else if(!exact(p,["scenarioId","versionId"])||!uuid(p.scenarioId)||!uuid(p.versionId))throw invalid();
  return Object.freeze({path:u.pathname,search:u.search,query:Object.freeze(p)});
@@ -129,11 +133,11 @@ export function projectPublicCatalogue(value,target){
  if(target.path==="/v1/workshop"||target.path==="/v1/workshop/featured"){
   if(!exact(value,["schemaVersion","items"]))throw invalid();
   const featured=target.path.endsWith("/featured");
-  return Object.freeze({schemaVersion:1,items:list(value.items,featured?5:Number(target.query.limit??24),featured)});
+  return Object.freeze({schemaVersion:1,items:list(value.items,featured?5:Number(target.query.limit??24),featured,target.query.editorial==="1")});
  }
  if(target.path!=="/v1/workshop/creator"||!exact(value,["schemaVersion","scenarioId","versionId","creatorUsername","scenarioCount","ratingCount","scenarioDownloadSignals","items"])||
  value.scenarioId!==target.query.scenarioId||value.versionId!==target.query.versionId||!username(value.creatorUsername)||!int(value.scenarioCount,1)||!int(value.ratingCount)||!int(value.scenarioDownloadSignals))throw invalid();
- const items=list(value.items,24);
+ const items=list(value.items,24,false,target.query.editorial==="1");
  if(items.length!==Math.min(value.scenarioCount,24)||items.some(x=>x.creatorUsername!==value.creatorUsername||x.creatorId!==items[0].creatorId||(x.scenarioId===value.scenarioId&&x.versionId!==value.versionId)))throw invalid();
  const ratings=items.reduce((n,x)=>n+x.ratingCount,0),signals=items.reduce((n,x)=>n+x.verifiedDownloadAccounts,0);
  if(!int(ratings)||!int(signals)||ratings>value.ratingCount||signals>value.scenarioDownloadSignals||
@@ -153,6 +157,8 @@ export async function readPublicCatalogueResponse(response,url,target){
  const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.byteLength;}
  const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
  if(response.status===200){const projected=projectPublicCatalogue(value,target);const covers=target.path==="/v1/workshop/covers"?projected.items.map(x=>x.cover):target.path==="/v1/workshop/cover"?[projected.cover]:[];for(const c of covers.filter(Boolean))await verifyPublicCover(c);return projected;}
+ if(target.query.editorial==="1"&&response.status===400&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="INVALID_QUERY")
+  throw Object.assign(Error("INVALID_QUERY"),{code:"INVALID_QUERY"});
  if(response.status===503&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="COMMUNITY_UNAVAILABLE")throw Object.assign(Error("COMMUNITY_UNAVAILABLE"),{code:"COMMUNITY_UNAVAILABLE"});
  if(response.status===404&&["/v1/workshop/creator","/v1/workshop/cover"].includes(target.path)&&exact(value,["error"])&&exact(value.error,["code"])&&value.error.code==="SCENARIO_VERSION_NOT_PUBLIC")throw Object.assign(Error("SCENARIO_VERSION_NOT_PUBLIC"),{code:"SCENARIO_VERSION_NOT_PUBLIC"});
  throw invalid();

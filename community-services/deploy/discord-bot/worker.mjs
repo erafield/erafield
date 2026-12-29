@@ -3,7 +3,12 @@ import {join,isAbsolute,resolve} from "node:path";
 import {randomUUID} from "node:crypto";
 import {checkChannel,checkGuild,fields,guildAccess,guildId,preflight,readHistory,requireThat,validId} from "./discord.mjs";
 
+const editorialTitles={
+  feature:"Scenario featured",unfeature:"Scenario removed from Featured",
+  verify:"Scenario version verified",unverify:"Scenario verification removed"
+};
 const titles={
+  ...editorialTitles,
   report:"New report",appeal:"New appeal",remove:"Publication removed",dismiss:"Report dismissed",
   direct_remove:"Direct removal",uphold:"Decision upheld",restore:"Publication restored",reverse:"Restriction reversed",
   appoint_moderator:"Moderator appointed",revoke_moderator:"Moderator access revoked",
@@ -27,6 +32,8 @@ export function renderEvent(event){
     typeof category==="string"&&Object.hasOwn(categories,category)&&channel===(report?"reports":"log")&&
     typeof createdAt==="string"&&Number.isFinite(Date.parse(createdAt))&&
     (caseId==null||uuid(caseId)),"DISCORD_BAD_EVENT");
+  const editorial=Object.hasOwn(editorialTitles,type);
+  if(editorial)requireThat(category==="scenario"&&uuid(caseId),"DISCORD_BAD_EVENT");
   let title=titles[type];
   if((type==="badge_award"||type==="badge_revoke")&&event.badge!=null){
     requireThat(typeof event.badge==="string"&&Object.hasOwn(badgeTitles,event.badge),"DISCORD_BAD_EVENT");
@@ -41,7 +48,7 @@ export function renderEvent(event){
     value:"`"+event.targetUsername+"`",inline:true});
   if(manual)fields.push({name:"Changed via",value:"Supabase",inline:true});
   else if(!report&&safeName(event.actorUsername))fields.push({name:"Staff",value:"`"+event.actorUsername+"`",inline:true});
-  if(caseId)fields.push({name:"Case",value:caseId});
+  if(caseId)fields.push({name:editorial?"Version":"Case",value:caseId});
   return {nonce:"ef-"+id,enforce_nonce:true,allowed_mentions:{parse:[]},embeds:[{
     title,color:report?0xd4b46a:0x477f80,timestamp:new Date(createdAt).toISOString(),
     fields,footer:{text:"erafield · event "+id}

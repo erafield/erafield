@@ -67,6 +67,23 @@ Use the matching API contract, desktop runtime, web gateway, game UI and bot bef
 
 The two staff insignia reflect the current administrator or moderator role. They are never selectable or awardable. Developer and Verified Designer are cosmetic and confer no permissions. The same applies to Closed Beta Tester. A player can display any subset of the three earned badges, in fixed visual order. Awards start hidden. Revocation clears only that selection. The Discord /badges command shows public staff insignia and display choices privately to the caller. No additional Discord role is managed.
 
+## Featured scenarios and verification
+
+Community opens on Featured. One of up to five eligible scenarios gets the large card for this launch. The other cards keep their slot order. Browse and filtered results still show the official labels. An empty selection leaves the full catalogue available.
+
+An administrator or moderator with MFA can open another creator's published scenario and choose **Manage scenario tags**. Pick the action, enter a private reason, review the target and confirm. Staff cannot curate their own scenarios. The server checks the current publication and staff role again at submission.
+
+- **Featured** uses the first free slot for 30 days. It follows the scenario across published versions. Remove a placement to free its slot immediately. A sixth pick is refused without replacing an earlier one.
+- **Verified** records review of the exact published version. New versions need fresh review. Verification is independent of placement and of the creator's Verified Designer badge.
+- Author-supplied tags never confer either status. Decisions and reasons appear in the private staff audit. The public response exposes only the two status flags and existing placement metadata.
+
+### Upgrade order
+
+1. After approval, back up and check the ordinary Workshop discovery and presentation migrations, Community /13 and `database/access/community_badge_catalog.sql`. Run `database/access/community_editorial.sql` once as the managed database operator. This preserves current placements.
+2. For the optional private Discord log, update the worker first. Apply `database/access/community_discord_editorial.sql` once after both the editorial upgrade and `database/access/community_discord_badges.sql`. The trigger queues only future decisions with their public version ID, creator and staff usernames. It sends no reasons and makes no role changes. The worker can be offline during moderation.
+3. Deploy the matching API and gateway before the web and desktop clients. Verify the trusted runtime and authorize the reviewed beta signer separately. Requests with `editorial=1` return the two flags. Existing clients retain their original response shape. A typed unsupported-query response permits fallback to the old catalogue.
+4. In a private test, fill five slots, try a sixth, remove one and refill it. Verify a scenario, publish a new version, then confirm that the placement remains while verification clears. Check guests, a staff session without MFA, the creator and a second staff member. Confirm retries produce a single receipt and optional log entry. Preserve all history during rollback.
+
 ## Private acceptance
 
 - Use distinct player, creator, staff and independent reviewer accounts. Report an exact scenario version. Inspect the title, version, report and text preview. Record a rule and reason. Verify that owners, reporters, revoked staff and sessions missing MFA cannot decide it.

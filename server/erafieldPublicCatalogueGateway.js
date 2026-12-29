@@ -46,7 +46,7 @@ export function createPublicCatalogueGateway({record=null,request=null}={}){
    const value=await readPublicCatalogueResponse(response,url,target);
    if(!abort.signal.aborted&&!res.destroyed)return res.status(200).json(value);
   }catch(e){
-   if(!abort.signal.aborted&&!res.destroyed)return e.code==="SCENARIO_VERSION_NOT_PUBLIC"?err(res,404,e.code):err(res,503,"COMMUNITY_UNAVAILABLE");
+   if(!abort.signal.aborted&&!res.destroyed)return e.code==="INVALID_QUERY"&&target.query.editorial==="1"?err(res,400,"INVALID_QUERY"):e.code==="SCENARIO_VERSION_NOT_PUBLIC"?err(res,404,e.code):err(res,503,"COMMUNITY_UNAVAILABLE");
   }finally{active--;res.removeListener("close",disconnect);}
  };
 }

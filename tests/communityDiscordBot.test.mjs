@@ -156,6 +156,14 @@ test("event kinds route to redacted embeds, only stable case UUIDs and no mentio
     assert.deepEqual(body.allowed_mentions,{parse:[]});assert.equal(body.enforce_nonce,true);
     assert.doesNotMatch(JSON.stringify(body),/private|everyone|redacted|@/);
   }
+  for(const type of ["feature","unfeature","verify","unverify"]){
+    const row={...event(3,type),targetUsername:"PlayerQA",actorUsername:"StaffQA"};
+    const body=renderEvent(row);
+    assert.deepEqual(body.allowed_mentions,{parse:[]});
+    assert.deepEqual(body.embeds[0].fields.map(f=>f.name),["Subject","Creator","Staff","Version"]);
+    assert.doesNotMatch(JSON.stringify(body),/private|everyone|redacted|@/);
+    assert.throws(()=>renderEvent({...row,category:"account"}),/BAD_EVENT/);
+  }
   for(const bad of [{category:"@everyone"},{channel:"log"},{caseId:"no"},{type:"unknown"}])
     assert.throws(()=>renderEvent({...event(1),...bad}),/BAD_EVENT/);
 });

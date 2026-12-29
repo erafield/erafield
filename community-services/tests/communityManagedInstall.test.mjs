@@ -5,7 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {readFile,readdir} from 'node:fs/promises';
-import {randomUUID as uuid} from 'node:crypto';
+import {createHash,randomUUID as uuid} from 'node:crypto';
+import {createPostgresPublicCatalogueReadRepository} from '../api/postgresPublicCatalogueReadRepository.mjs';
+import {createCommunityReadService} from '../api/communityReadService.mjs';
+import {actionInput,actionProjection,mutation} from '../api/workshopLifecycleContract.mjs';
 import {communityMigration} from '../deploy/prepareCommunityAdministration.mjs';
 
 const read=file=>readFile(new URL(file,import.meta.url),'utf8');
@@ -201,4 +204,121 @@ test('managed postgres installs the atomic Community bundle with restricted owne
  await assert.rejects(invoke(),/SESSION_INVALID/);
  await admin('ALTER ROLE postgres BYPASSRLS;');
  assert.deepEqual(await invoke(),{items:[],nextId:null});
+});
+
+test('staff curate five slots and verify only the reviewed version through the managed database',async t=>{
+ const db=new PGlite();
+ t.after(()=>db.close());
+ const subject=uuid(),session=uuid();
+ const {actor,revision}=await predecessor(db,subject,session,uuid());
+ const query=async (sql,params=[])=>(await db.query(sql,params)).rows;
+ const one=async (...args)=>Object.values((await query(...args))[0])[0];
+ await db.exec(await communityMigration());
+ await db.exec(await read('../database/access/community_badge_catalog.sql'));
+ const migration=await read('../database/access/community_editorial.sql');
+ await assert.rejects(db.exec(migration.replace(/^COMMIT;$/m,'SELECT 1/0; COMMIT;')),/division by zero/);
+ await db.exec('ROLLBACK;');
+ assert.equal(await one("SELECT to_regclass('erafield_private.scenario_verification_events')"),null);
+ await db.exec(migration);
+ await assert.rejects(db.exec(migration),/predecessor|already exists/);
+ await db.exec('ROLLBACK; SET ROLE erafield_migration_owner;');
+ const hash='a'.repeat(64);
+ const sha = value => createHash('sha256').update(value).digest('hex');
+ const asset = 'b'.repeat(64);
+ const profile = JSON.stringify({ schema: 'erafield-runtime-default-profile/1', target: 'desktop-nondefault-import' });
+ await query('INSERT INTO erafield_private.runtime_default_profiles(profile_sha256,profile_json) VALUES($1,$2)', [sha(profile), profile]);
+ async function publish(author,old){
+  const scenario=old?.scenarioId??await one(
+    'INSERT INTO erafield_private.scenarios(owner_id) VALUES($1) RETURNING scenario_id', [author]);
+  const { version_id: version } = (await query(`
+    INSERT INTO erafield_private.scenario_versions(scenario_id,ordinal,title,package_sha256,package_bytes)
+    VALUES($1,$3,'Visible scenario',$2,1000) RETURNING version_id`, [scenario, hash,old?2:1]))[0];
+  const reservation = await one('SELECT erafield_private.reserve_publication($1,$2,$3,$4,$5) AS reservation',
+    [author, uuid(), scenario, version,old?.versionId??null]);
+  await query(`INSERT INTO erafield_private.scenario_admissions(
+    scenario_id,version_id,validation_receipt_sha256,policy_receipt_sha256,storage_receipt_sha256)
+    VALUES($1,$2,$3,$3,$3)`, [scenario, version, hash]);
+  await query(`INSERT INTO erafield_private.scenario_dependency_assets(
+    asset_sha256,asset_kind,asset_bytes,technical_sha256,policy_sha256,storage_sha256)
+    VALUES($1,'tiled-map',1000,$2,$2,$2) ON CONFLICT DO NOTHING`, [asset, hash]);
+  await query(`INSERT INTO erafield_private.scenario_dependency_bindings(scenario_id,version_id,owner_id,
+    profile_sha256,package_sha256,package_bytes,plan_sha256,plan_json,asset_digests)
+    VALUES($1,$2,$3,$4,$5,1000,$6,$7,ARRAY[$8]::text[])`,
+    [scenario, version, author, sha(profile), hash, sha('{}'), '{}', asset]);
+  await query('SELECT erafield_private.finalize_publication($1,$2)', [author, reservation]);
+  return {kind:'scenario',scenarioId:scenario,versionId:version};
+ }
+ const author=await one("INSERT INTO erafield_private.accounts(username) VALUES('OtherCreator') RETURNING account_id");
+ const worlds=[];
+ for(let i=0;i<5;i++)worlds.push(await publish(await one(
+  'INSERT INTO erafield_private.accounts(username) VALUES($1) RETURNING account_id',['Author_'+i])));
+ worlds.push(await publish(author));
+ const command=(operation,target,expectedId=null)=>({operation,target,expectedId,requestId:uuid(),reason:'Editorial review'});
+ const act=async(p,assured=true,who=actor,rev=revision)=>{
+  const input={operation:'community',payload:p};
+  actionInput(input);
+  assert.equal(mutation(input),!!p.requestId);
+  const result=await one('SELECT erafield_private.community_dispatch($1,$2,$3,false,$4::jsonb)',[who,rev,assured,p]);
+  return actionProjection(result,input);
+ };
+ const list=()=>query('SELECT scenario_id,version_id,featured_slot,is_verified FROM erafield_private.workshop_distributable_featured ORDER BY featured_slot');
+ const first=worlds[0],placement=command('feature',first);
+ await assert.rejects(act(placement,false),/FORBIDDEN/);
+ await assert.rejects(act(placement,true,author,'0'),/STAFF|FORBIDDEN/);
+ await assert.rejects(act(command('verify',await publish(actor))),/CONFLICT_OF_INTEREST/);
+ for(const bad of [{...placement,role:'administrator'},{...placement,expectedId:uuid()},{...placement,reason:''},
+  {...placement,operation:'unfeature'},{...placement,target:{kind:'flag',flagId:uuid()}}]){
+  assert.throws(()=>actionInput({operation:'community',payload:bad}));
+ }
+ await db.exec('RESET ROLE; BEGIN; SET LOCAL SESSION AUTHORIZATION erafield_community_login;');
+ const initial=await one('SELECT erafield_community_bridge.perform_action($1,$2,$3,$4,$5,$6,$7,$8)',
+  [issuer,subject,session,actor,revision,true,Math.floor(Date.now()/1000)+180,placement]);
+ await db.exec('COMMIT; SET ROLE erafield_migration_owner;');
+ assert.deepEqual(await act(placement),initial);
+ await assert.rejects(act({...placement,reason:'other'}),/IDEMPOTENCY_CONFLICT/);
+ for(const w of worlds.slice(1,5))await act(command('feature',w));
+ await assert.rejects(act(command('feature',worlds[5])),/FEATURED_CONFLICT/);
+ assert.deepEqual((await list()).map(r=>r.featured_slot),[1,2,3,4,5]);
+ const {eventId}=await act(command('verify',first));
+ const info=await act({operation:'editorial',target:first});
+ assert.equal(info.featuredId,initial.eventId);
+ assert.equal(info.verifiedId,eventId);
+ assert.equal((await list())[0].is_verified,true);
+ await assert.rejects(act(command('unverify',first,uuid())),/STALE_VERIFICATION/);
+ await act(command('unverify',first,eventId));
+ assert.equal((await list())[0].is_verified,false);
+ await act(command('verify',first));
+ await act(command('verify',worlds[5]));
+ await assert.rejects(act(command('unfeature',first,uuid())),/STALE_FEATURE/);
+ await act(command('unfeature',first,initial.eventId));
+ await act(command('feature',worlds[5]));
+ assert.equal((await list())[0].scenario_id,worlds[5].scenarioId);
+ assert.equal((await list())[0].is_verified,true);
+ assert.equal((await list()).length,5);
+ assert.equal((await act({operation:'audit'})).items.length,11);
+ assert.equal(await one("SELECT has_table_privilege('erafield_catalogue_login','erafield_private.scenario_verification_events','SELECT')"),false);
+ await db.exec('RESET ROLE; SET ROLE erafield_catalogue_reader;');
+ const readPublic=createCommunityReadService(createPostgresPublicCatalogueReadRepository(db,{ordinaryWorkshop:true}));
+ for(const path of ['/v1/workshop','/v1/workshop/featured','/v1/workshop/creator?scenarioId='+first.scenarioId+'&versionId='+first.versionId]){
+  const url='https://example.invalid'+path;
+  const legacy=await (await readPublic(new Request(url))).json();
+  assert.ok(legacy.items.length>0);
+  assert.ok(legacy.items.every(r=>!('isFeatured' in r)&&!('isVerified' in r)));
+  const response=await readPublic(new Request(url+(path.includes('?')?'&':'?')+'editorial=1'));
+  assert.equal(response.status,200,path);
+  const {items}=await response.json();
+  assert.equal(items.length,legacy.items.length);
+  assert.ok(items.every(r=>typeof r.isVerified==='boolean'&&typeof r.isFeatured==='boolean'&&!('actorId' in r)));
+  assert.equal(items.filter(r=>r.isVerified).length,path==='/v1/workshop'?2:1);
+  if(path.endsWith('/featured'))assert.ok(items.every(r=>r.isFeatured));
+  assert.equal((await readPublic(new Request(url+(path.includes('?')?'&':'?')+'editorial=2'))).status,400);
+ }
+ const rows=await query("SELECT scenario_id,is_featured,is_verified FROM erafield_private.search_distributable_workshop('new')");
+ assert.equal(rows.find(r=>r.scenario_id===first.scenarioId).is_featured,false);
+ assert.equal(rows.find(r=>r.scenario_id===first.scenarioId).is_verified,true);
+ await db.exec('RESET ROLE; SET ROLE erafield_migration_owner;');
+ const updated=await publish(author,worlds[5]);
+ assert.equal((await list())[0].version_id,updated.versionId);
+ assert.equal((await list())[0].is_verified,false);
+ await assert.rejects(act(command('verify',worlds[5])),/STALE_SCENARIO/);
 });

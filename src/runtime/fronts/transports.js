@@ -37,6 +37,8 @@
 //
 // Pure: the engine carries the troops off and puts them down (engine.js).
 
+import { fittingUntilDate } from "../naval/fleetRegistry.js";
+import { wingTrainingUntil } from "./airReadiness.js";
 import { hashSeed } from "../unitMotion.js";
 import { AIR_REACH_KM } from "./air.js";
 import { AIR_FIND, INTERCEPTORS_MOST } from "./airStrike.js";
@@ -418,7 +420,7 @@ export const transportChance = (seed, id, day, what) => (hashSeed([seed, "transp
 //   grid, holderOf   the sheet, for the shores near it
 // Returns { chance, by, with, threats }: `by` is whoever is likeliest to have
 // done it, and `with` the formation it would have been done with ("" for a shore).
-export const interceptionOf = (transport, at, { units = [], enemy = () => false, ally = () => false, grid = null, holderOf = () => "", flat = false, scale } = {}) => {
+export const interceptionOf = (transport, at, { date, units = [], enemy = () => false, ally = () => false, grid = null, holderOf = () => "", flat = false, scale } = {}) => {
   const medium = transport.medium;
   const far = (lng, lat) => kmBetween(at[0], at[1], lng, lat, { flat, scale });
   const threats = [];
@@ -430,7 +432,9 @@ export const interceptionOf = (transport, at, { units = [], enemy = () => false,
     const owner = clean(unit?.ownerCode);
     const lng = Number(unit?.lng);
     const lat = Number(unit?.lat);
-    if (!type || !owner || !Number.isFinite(lng) || !Number.isFinite(lat) || clean(unit.committedTo)) continue;
+    if (!type || !owner || !Number.isFinite(lng) || !Number.isFinite(lat) || clean(unit.committedTo)
+        || unit.pending || fold(unit.status) === "pending" || fold(unit.status) === "defeated"
+        || unit.storyVessel || fittingUntilDate(unit, date) || wingTrainingUntil(unit, date)) continue;
     const strength = clamp((Number(unit.strength) || 0) / 100, 0, 1.5);
     if (!(strength > 0)) continue;
     const distance = far(lng, lat);
@@ -546,7 +550,7 @@ export const stretchOf = (way, fromKm, toKm, options = {}) => {
 // name; `found`, [{ by, with, at }]: who found it, with which unit ("" for an
 // air arm), and where ([lng, lat]). One that flew over none of its enemies'
 // ground is found by nobody.
-export const airliftIntercepts = (transport, { over = [], holderAt = () => "", enemy = () => false, units = [], era = 3, worthOf = () => 1, roll = () => 1, flat = false, scale } = {}) => {
+export const airliftIntercepts = (transport, { date, over = [], holderAt = () => "", enemy = () => false, units = [], era = 3, worthOf = () => 1, roll = () => 1, flat = false, scale } = {}) => {
   const hostile = [];
   const holders = [];
   for (const point of list(over)) {
@@ -567,6 +571,7 @@ export const airliftIntercepts = (transport, { over = [], holderAt = () => "", e
     const lat = Number(unit?.lat);
     if (fold(unit?.type) !== "air" || !owner || fold(unit?.status) === "pending" || !Number.isFinite(lng) || !Number.isFinite(lat)) continue;
     flying.add(fold(owner));
+    if (wingTrainingUntil(unit, date)) continue;
     if (!(reach > 0) || !enemy(owner) || !((Number(unit.strength) || 0) >= 1) || !(worth(owner) > 0)) continue;
     let nearest = null;
     for (const entry of hostile) {

@@ -79,29 +79,32 @@ test("supply reads the friendly side only, marks gaps and preserves visible enem
   assert.ok(!kinds(supplyShading({ ...patch, brief: { supply: encodeMask([2]) } }, 0).data).includes("supplied"));
 });
 
-test("air marks both sides of one region without joining across walls or leaking wing data", () => {
-  const air = { holds: 1, superiority: 0.25, secret: "private wing" };
-  const b = { ...patch, brief: { air } };
-  const data = airShading(b, 0);
-  assert.deepEqual(kinds(data), ["enemy", "enemy", "rim"]);
-  assert.deepEqual(kinds(airShading(b, 1)), ["friendly", "friendly", "rim"]);
+test("only local dated air control crosses coasts, no grid fallback or wing identities", () => {
+  const z = { lng:179.9, lat:59, radius:90, holds:1, superiority:.25, secret:"private wing" };
+  const b = { ...patch, asOf:"2026-01-02", brief:{ air:{ zones:[z, {...z, lng:-179.8}] } } };
+  const data = airShading(b, 0, b.asOf);
+  assert.deepEqual(kinds(data), ["enemy", "rim"]);
+  assert.deepEqual(kinds(airShading(b, 1)), ["friendly", "rim"]);
   assert.deepEqual(kinds(airShading(b, -1)), []);
-  assert.deepEqual(kinds(airShading({ ...patch, home: true }, 0)), [], "neutral neighbours are not a home air region");
-  assert.deepEqual(kinds(airShading(patch, 0)), ["unknown", "unknown", "rim"]);
+  assert.deepEqual(kinds(airShading(b, 0, "2026-01-03")), []);
+  assert.deepEqual(kinds(airShading({ ...b, home:true }, 0)), []);
+  assert.deepEqual(kinds(airShading(patch, 0)), []);
   assert.ok(!JSON.stringify(data).includes("private wing"));
-  const [ring] = data.features.at(-1).geometry.coordinates;
-  assert.deepEqual(ring[0], ring.at(-1));
-  assert.equal(ring.length, 7);
-  for (const [superiority, kind] of [[0, "contested"], [0.1, "contested"], [0.11, "enemy"], [NaN, "unknown"], [1.01, "unknown"]]) {
-    const report = { ...patch, brief: { air: { ...air, superiority } } };
-    assert.equal(kinds(airShading(report, 0))[0], kind);
-  }
+  const rings = data.features.at(-1).geometry.coordinates;
+  assert.equal(rings.length, 1);
+  assert.deepEqual(rings[0][0], rings[0].at(-1));
+  assert.ok(rings[0].length > 40 && rings[0].every(([x]) => x > 177 && x < 183));
+  const split = airShading({ brief:{ air:{ zones:[z, {...z, lng:179, superiority:.05}] } } }, 0);
+  assert.deepEqual(kinds(split), ["enemy","rim","contested","rim"]);
+  const ext = split.features.filter(f => f.properties.kind === "rim").map(f =>
+    f.geometry.coordinates.flat().map(p => p[0]));
+  assert.ok(Math.min(...ext[0]) > 179.4 && Math.max(...ext[1]) < 179.5);
 });
 
-test("air perimeter closes coastal islands and inner holes independently", () => {
+test("supply perimeter closes coastal islands and inner holes independently", () => {
   const b = { ...patch, frame: { ...patch.frame, cols: 5, rows: 3 },
-    field: { mask: encodeMask([0,0,1,2,1, 0,2,1,2,2, 0,0,1,2,2]) } };
-  const rings = airShading(b, 0).features.at(-1).geometry.coordinates;
+    field: { mask: encodeMask([0,0,0,2,0, 0,2,0,2,2, 0,0,0,2,2]) } };
+  const rings = supplyShading(b, 0).data.features.at(-1).geometry.coordinates;
   assert.equal(rings.length, 3);
   for (const ring of rings) assert.deepEqual(ring.at(-1), ring[0]);
 });

@@ -5,13 +5,13 @@ import { TROOP_ATTACK, TROOP_DEFENCE, MAX_COMMANDS, REINFORCE_MOST } from "./con
 import { decodeTroops } from "./codec.js";
 
 export function formationPlan({ base, specialty, support } = {}) {
-  const kind = ["infantry", "armor"].indexOf(base);
+  const kind = base === "garrison" ? 0 : ["infantry", "armor", "artillery"].indexOf(base);
   if (kind < 0 || !["line", "breakthrough"].includes(specialty) || !["none", "engineers"].includes(support)) return null;
   const heavy = specialty === "breakthrough";
   const engineers = support === "engineers";
-  const reserve = 8 + 14 * kind + (heavy ? 12 : 0) + (engineers ? 5 : 0);
-  const monthly = 3 + 6 * kind + (heavy ? 6 : 0) + (engineers ? 3 : 0);
-  const days = 7 + 10 * kind + (heavy ? 7 : 0) + (engineers ? 4 : 0);
+  const reserve = [8,22,15][kind] + (heavy ? 12 : 0) + (engineers ? 5 : 0);
+  const monthly = [3,9,6][kind] + (heavy ? 6 : 0) + (engineers ? 3 : 0);
+  const days = [7,17,12][kind] + (heavy ? 7 : 0) + (engineers ? 4 : 0);
   const attack = heavy ? 1.35 : 1;
   const defence = (heavy ? 0.8 : 1) + (engineers ? 0.3 : 0);
   return { kind, reserve, monthly, days, attack, defence,
@@ -121,7 +121,7 @@ export function serviceCosts(records) {
     for (const side of [0, 1]) {
       decodeTroops(record.troops[side]).forEach((troop, index) => {
         const recruit = recruitOf(rows[side]?.[index], troop.kind);
-        const owner = record.sides[side]?.[troop.owner];
+        const owner = record.named?.find(e=>e.s===side && e.i===index)?.sender || record.sides[side]?.[troop.owner];
         if (!recruit || !owner || troop.strength <= 0) return;
         const key = owner.toLowerCase();
         costs.set(key, { country: owner, monthly: (costs.get(key)?.monthly ?? 0) + formationPlan(recruit).monthly });

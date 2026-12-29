@@ -301,10 +301,10 @@ import { compactFeedVariables, feedHistoryOptions, isVoxFeed } from "./voxFeed.j
 import { placeRostraLines, readSkipPollResults, readSkipPosts, rostraRefreshRules, socialFeedPromptBlock, withSkipPosts } from "../../runtime/socialFeed.js";
 import { knownPolityNames } from "../../runtime/countryInfoPanel.js";
 import { airOn, frontsOn, naviesOn, transportMediaOn, warPartsOffBlock } from "./frontsGate.js";
-import { placeStrikes } from "./frontTurn.js";
+import { placeStrikes, frontWorldReaders } from "./frontTurn.js";
 import { foreseeFronts } from "./foreseenFronts.js";
 import { offPageAvailable } from "./frontWorkerClient.js";
-import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, recruitAtHome, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
+import { applyTurnFronts, citiesFollowCountries, withAirStrikes, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, prepareHomeFormations, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, recruitAtHome, warRoomChartFor, warRoomIntelText, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
 import { airStrikeVisuals } from "../../runtime/fronts/airStrike.js";
 import { answerPeaceProposal, offerPeace, playerDiplomacy, turnDays, turnWarAndPeace } from "./warAndPeace.js";
@@ -312,6 +312,7 @@ import { breakAgreement, settleAgreementEnds, settleAgreementStarts, turnAgreeme
 import { GROUP_DIPLOMACY_RULE, describeGroupLeaderBrief, describeGroupStanding } from "./groupDealTalk.js";
 import { TREATIES_FIELD, describeTableTreaties, readTreaty, treatyAgreement } from "./treatyTalk.js";
 import { tableTreatiesWorld, uniqueAgreementId } from "./tableTreaties.js";
+import { DEFENCE_TYPES, defenceError, treatyReplyState } from "../../runtime/defenceAgreements.js";
 import { answerTreaty, recordDraftedTreaty } from "../../runtime/treatyOffers.js";
 import { AGREEMENT_EFFECTS_FORMAT, canonicalizeAgreementEffects } from "../../runtime/agreementEffects.js";
 import { groupPartyKey, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
@@ -322,6 +323,8 @@ import { chatMessageTags } from "./chatTags.js";
 import { PEACE_BLOCK_HEADING, buildPeaceBlock } from "./peacePrompt.js";
 import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from "./warFiguresPrompt.js";
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
+import { shippingBrief, afterMaritimeTurn } from "../../runtime/naval/maritimeRules.js";
+import { advanceForeignForces } from "../../runtime/foreignForces.js";
 import { captureWarHistory } from "../../runtime/warArchive.js";
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
 import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
@@ -3131,6 +3134,7 @@ const buildJumpStaticRules = async (variables = {}) => {
     `${WHAT_CHATS_BIND_HEADING}\n${WHAT_CHATS_BIND} A thread's standing memory comes with its latest words below.`,
     // (Telling only the transports the Wars feature has on: FRONT_ORDER_LINES_BLOCK with all of them.)
     frontsOn() ? frontOrderLinesBlock(transportMediaOn()) : "",
+    frontsOn() ? FORMATION_RULE : "",
     espionage && spiedOn ? whoSpiesBlock(humanCountriesOf(game)) : "",
     espionage ? buildSpyOrdersDirective(playerName) : "",
   ].filter(Boolean).join("\n\n");
@@ -3440,6 +3444,8 @@ ${briefs[0]}`);
   // What its wars are fought without (the Wars feature): "" when the scenario has air units and navies.
   const warParts = warPartsOffBlock();
   if (warParts) blocks.push(warParts);
+  const traffic = shippingBrief(variables.frontsForecast?.sea?.trafficDays?.length ? {maritimeTraffic:variables.frontsForecast.sea.trafficDays.at(-1).report} : world);
+  if(traffic)blocks.push(traffic);
   // What the game itself does about alliances, weariness, peace and reparations (peacePrompt.js): "" in a world with none of them.
   const peace = buildPeaceBlock({ world, game, players: humanCountriesOf(game) });
   if (peace) blocks.push(peace);
@@ -6353,6 +6359,11 @@ const IMPLICIT_WHOLE_COUNTRY_LIMIT = 3;
 // it two or three times: once per resolver call (transfers, then control ops
 // through the same resolver) and again for the placement gazetteer.
 // validateGeneratedWorldChanges shares one reader across all three.
+const intakeChart = (events, world, game, campaignId) =>
+  frontsOn() && (events.some(event=>event.impacts?.unitOps?.length) || world.units?.some(unit=>unit.status==="pending" || unit.frontService?.post) || world.agreements?.some(a=>a?.status==="active" && (a.effects?.defence?.posting || a.effects?.defence?.volunteers)))
+    ? warRoomChartFor({world,game,campaignId,loadRegions:createRenderedRegionsReader()})
+    : null;
+
 const createRenderedRegionsReader = () => {
   let read = null;
   const reader = () => {
@@ -9757,9 +9768,15 @@ const applySimulationResult = async ({
   const projectTurn = ["jump", "auto"].includes(result.mode) && diffGameDays(baseGame.gameDate, nextGame.gameDate) > 0
     ? prepareProjectTurn({ baseWorld, fromDate: baseGame.gameDate, toDate: nextGame.gameDate, host: projectsHost(baseGame), round: nextGame.round })
     : null;
+  const formationChart=await intakeChart(freshEvents,baseWorld,baseGame,campaignId);
   const impactMerge = applyEventImpactsToWorld({
     colors: baseColors,
     events: freshEvents,
+    formationContext: {
+      chart: formationChart,
+      readers:frontWorldReaders(baseWorld),date:nextGame.gameDate,
+      protectedOwners:humanCountriesOf(baseGame),fromDate:baseGame.gameDate,toDate:nextGame.gameDate,
+    },
     requirePoliticalActorOps: ["jump", "auto"].includes(result.mode),
     scriptedPoliticalOutcomes: authoredNativeOutcomes,
     projectTurn,
@@ -9855,6 +9872,13 @@ const applySimulationResult = async ({
       ].slice(0, 12),
     },
   });
+  // Receipts, replay and movement budgets must describe admitted operations only.
+  for (const decision of [...(impactMerge.formationDecisions??[])].reverse()) {
+    if (decision.accepted) continue;
+    const event=freshEvents.find(row=>row.id===decision.eventId);
+    if (event) event.impacts.unitOps.splice(decision.index,1);
+    noteReceipt(receipt,"dropped","Formation order declined. "+decision.reason);
+  }
   // `let`: a Project the board pass completes can recolour a polity too.
   let nextColors = impactMerge.colors;
   let impactedWorld = applyNativeCapitalOutcomes(authoredNativeOutcomes, impactMerge.world);
@@ -9897,6 +9921,8 @@ const applySimulationResult = async ({
   // And what a blockade cost the country it was laid on, off its economy
   // (runtime/naval/blockade.js): "make blockades affect the economy".
   impactedWorld = withBlockadeEconomy(impactedWorld, turnFronts, applyCountryStatPatchToWorld);
+  const traffic = turnFronts?.sea?.trafficDays?.at(-1)?.report;
+  if (traffic || impactedWorld.maritimeTraffic) impactedWorld={...impactedWorld,maritimeTraffic:traffic??null};
   // And what the war room's air strikes did (runtime/fronts/airStrike.js): kept for the war room, the war stats and
   // the map, a structure struck damaged or destroyed, a city struck its people killed and its country's economy hurt.
   impactedWorld = withAirStrikes(impactedWorld, turnFronts, { round: nextGame.round, date: baseGame.gameDate, patch: applyCountryStatPatchToWorld });
@@ -9973,10 +9999,15 @@ const applySimulationResult = async ({
         toDate: nextGame.gameDate,
         round: nextGame.round,
         movedAt: movedThisTurn,
+        skipUnitIds: turnFronts?.sea?.maritimeUnits ?? [],
         // (Reading the map for it took about a second of every turn, most of them with no patrol to ask it.)
         onWater: standingOrdersAskWater(impactedWorld) ? await waterTestFor(impactedWorld) : null,
       },
-    ), result.clearActions ? plannedActionSnapshot : [], { queuedActions: result.clearActions ? plannedActionSnapshot : null }),
+    ), result.clearActions ? plannedActionSnapshot : [], {
+      queuedActions: result.clearActions ? plannedActionSnapshot : null,
+      formationContext:{chart:formationChart,date:nextGame.gameDate,readers:frontWorldReaders(impactedWorld)},
+      onRefused:(unit,reason)=>noteReceipt(receipt,"dropped","Deployment declined for "+unit.name+". "+reason),
+    }),
     { playerCode: baseGame.country, playerCodes: humanCountriesOf(baseGame) },
   );
 
@@ -10000,6 +10031,9 @@ const applySimulationResult = async ({
     limit: Infinity,
   });
   worldWithImpacts = warMerge.world;
+  if (frontsOn() && formationChart) {
+    worldWithImpacts = advanceForeignForces(worldWithImpacts, nextGame.gameDate, formationChart?.landingMap ? { ...formationChart, landingMap:{ ...formationChart.landingMap, holderOf: id => Object.hasOwn(worldWithImpacts.regionOwnershipOverrides ?? {}, id) ? worldWithImpacts.regionOwnershipOverrides[id] : formationChart.landingMap.holderOf(id) } } : formationChart, { players: humanCountriesOf(baseGame), readers: frontWorldReaders(worldWithImpacts) });
+  }
 
   // Resolve the final day and any explicit missions once, after standing orders
   // and war updates. Earlier reports are already in the world that received the events.
@@ -10715,6 +10749,10 @@ const applySimulationResult = async ({
   // (frontApply.js citiesFollowCountries): no request, and the map's shapes are
   // read only on a turn when some country is due.
   nextWorld = await citiesFollowCountries({ world: nextWorld, baseWorld, game: nextGame, campaignId, loadRegions: createRenderedRegionsReader() });
+  // Pick up troops that completed a journey this turn. Opening the War Room
+  // or watching a replay never writes.
+  const takeHome = await prepareHomeFormations({ world: nextWorld, game: nextGame, campaignId, loadRegions: createRenderedRegionsReader() });
+  nextWorld = takeHome(nextWorld);
   // And a country the player has come into conflict with is asked for its sheet, so that the war has its people and its economy to go by.
   requestConflictSheets(nextWorld, nextGame);
 
@@ -10784,7 +10822,9 @@ const applySimulationResult = async ({
   }
 
   // Record only the committed run. Forecasts and rehearsals never write.
+  nextWorld = afterMaritimeTurn(nextWorld,nextGame.gameDate);
   nextWorld = captureWarHistory(nextWorld, {
+    maritimeFromDate:baseGame.gameDate, trafficDays:turnFronts?.sea?.trafficDays, blockadeDays:turnFronts?.sea?.blockadeDays,
     before: baseWorld, fromDate: baseGame.gameDate, date: nextGame.gameDate, joins: turnFronts?.joins,
   });
 
@@ -13619,10 +13659,27 @@ export const maybeOpenScenarioFronts = async () => {
     const bundle = await readGameStateBundle({ force: true });
     if (!sameGame()) return null;
     const world = normalizeWorldState(bundle.world);
-    if (!scenarioFrontsPending(world)) return null;
-    const built = await openScenarioFronts({ world, game: bundle.game, campaignId, loadRegions: createRenderedRegionsReader() });
+    const loadRegions = createRenderedRegionsReader();
+    const actor = campaignId && bundle.game?.country && !bundle.game.humanCountries?.length
+      ? { ...playerWriteOptions(bundle.game, campaignId), strictRead: true, matchWorld: true } : {};
+    if (!scenarioFrontsPending(world)) {
+      // Also run on entering a peacetime scenario, resuming an existing
+      // campaign or taking a different country. Never edit the source scenario.
+      const takeHome = await prepareHomeFormations({ world, game: bundle.game, campaignId, loadRegions });
+      if (!sameGame()) return null;
+      let adopted = false;
+      await mutateWorldState(current => {
+        if (!sameGame() || scenarioFrontsPending(current)) return null;
+        const next = takeHome(current);
+        adopted = next !== current;
+        return adopted ? next : null;
+      }, actor);
+      return adopted ? true : null;
+    }
+    const built = await openScenarioFronts({ world, game: bundle.game, campaignId, loadRegions });
     if (!built) return null;
     if (!built.battlefields) return "later";
+    const takeHome = await prepareHomeFormations({ world, game: bundle.game, campaignId, loadRegions });
     if (!sameGame()) return null;
     let written = false;
     await mutateWorldState((current) => {
@@ -13636,9 +13693,9 @@ export const maybeOpenScenarioFronts = async () => {
         battlefields: [...(Array.isArray(current.battlefields) ? current.battlefields : []).filter((record) => !open.has(String(record?.name ?? "").toLowerCase())), ...built.battlefields],
         scenarioFronts: [],
       }, built);
-      return prepareInstitutionAgenda({ world: opened, events: bundle.events, date: bundle.game.gameDate,
+      return prepareInstitutionAgenda({ world: takeHome(opened), events: bundle.events, date: bundle.game.gameDate,
         playerCountry: bundle.game.country, humanCountries: humanCountriesOf(bundle.game) }).world;
-    });
+    }, actor);
     if (written) {
       logDebugEvent("turn", `Fronts: ${built.battlefields.length} battlefield${built.battlefields.length === 1 ? "" : "s"} built from the scenario's fronts.`, {
         battlefields: built.battlefields.map((record) => record.name),
@@ -13728,6 +13785,16 @@ export const warRoomTransportWays = ({ world, game } = {}) =>
 // (frontApply.js warRoomChartFor): where the sea is, and whose the ground is.
 // Read from the map, with no request made; of the world as it stands when none
 // is handed over. (A shared game's host reads its own: multiplayer/host/engineMain.js.)
+// A requested reassignment of an existing unit, never a request to recruit.
+// The caller commits the returned world only if that identity was accepted.
+export const absorbMapUnits = async (world, game, unitId) => {
+  if (typeof unitId !== "string" || !unitId.trim() || !frontsOn()) return world;
+  const takeHome = await prepareHomeFormations({
+    world, game, onlyUnitId: unitId, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader(),
+  });
+  return takeHome(world);
+};
+
 export const raiseDivision = (world, game, choice) => recruitAtHome({
   world, game, choice, campaignId: activeCampaignId(), loadRegions: createRenderedRegionsReader(), patch: applyCountryStatPatchToWorld,
 });
@@ -13769,7 +13836,7 @@ export const generateWarRoomReply = async ({ battlefield, message, signal, planO
   ]);
   const { payload } = await runJsonTask("warRoom", {
     signal,
-    userMessage: warRoomRequest(said) + (record.home ? "\nThis is a peacetime home command. Adjacent countries are neighbors. No current enemy, battle or active hostilities. Only advise on readiness or propose plans." : "") + (planOnly ? "\nStaff proposal only. Suggest a single objective using a listed city and army in orders. Explain the plan in future or conditional terms. Nothing is issued or executed, and no hostilities begin." : ""),
+    userMessage: warRoomRequest(said) + (record.home && world.wars?.some(w=>w.status==="active" && [...(w.sideA||[]),...(w.sideB||[])].includes(player)) ? "\nThis is the home roster. The country also has active hostilities. Do not invent a land front or assume peace. Report only known orders, deployments and results. "+shippingBrief(world) : record.home ? "\nThis is a peacetime home command. Adjacent countries are neighbors. No current enemy, battle or active hostilities. Only advise on readiness or propose plans." : "") + (planOnly ? "\nStaff proposal only. Suggest a single objective using a listed city and army in orders. Explain the plan in future or conditional terms. Nothing is issued or executed, and no hostilities begin." : ""),
     variables: {
       ...variables,
       ...warRoomVariables({ record, side, player, cities, intel: warRoomIntelText({ world, game: bundle.game, record, side, cities }) }),
@@ -17525,10 +17592,16 @@ const hasAreaEffect = (effects) => Boolean(effects && JSON.stringify(effects).in
 //   break     an agreement in force between the two, by its exact title, broken by the leader
 // `proposal`: the player's words, where the line answers a proposal. No request.
 // Resolves { outcome, reason }: outcome "signed" | "countered" | "refused" | "broken" | "".
-export const answerTreatyInChat = async ({ speaker = "", line = "", player = "", chatId = "", proposal = "" } = {}) => {
-  const game = await readGameData();
+export const answerTreatyInChat = async ({ speaker = "", line = "", player = "", chatId = "", proposal = "", requested = null, replyActor, expectedGameId, expectedTerms } = {}) => {
+  const game = await readGameData({ force: true });
+  try {
+    assertActorStamp(replyActor, game);
+  } catch {
+    return { outcome: "", reason: "stale-actor" };
+  }
+  if (!expectedGameId || activeCampaignId() !== expectedGameId || hostingSharedGame()) return { outcome: "", reason: "stale-actor" };
   const rawPerson = normalizeString(player) || normalizeString(game?.country);
-  const treaty = readTreaty(line);
+  const treaty = readTreaty(line, { requested: requested && { ...requested, terms: proposal } });
   if (!treaty) return { outcome: "", reason: "unread" };
   const date = normalizeString(game?.gameDate || game?.startDate);
   const round = game?.round;
@@ -17553,11 +17626,17 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
     const leader = resolve(speaker);
     const person = resolve(rawPerson);
     resolvedPerson = person;
+    if (!samePartyName(resolve(game.country), person) || samePartyName(leader, person)
+      || treatyReplyState(world, leader, person) !== expectedTerms) {
+      answer = { outcome: "", reason: "stale-offer" };
+      return null;
+    }
     if (treaty.verdict === "break") {
-      const found = normalizeArray(world?.agreements).find((agreement) => samePartyName(agreement?.title, treaty.title)
+      const candidates = normalizeArray(world?.agreements).filter((agreement) => samePartyName(agreement?.title, treaty.title)
         && ["active", "suspended"].includes(normalizeString(agreement?.status || "active"))
         && normalizeArray(agreement?.parties).some((party) => samePartyName(party, leader))
         && normalizeArray(agreement?.parties).some((party) => samePartyName(party, person)));
+      const found = candidates.length === 1 ? candidates[0] : null;
       if (!found) {
         answer = { outcome: "", reason: "none-in-force" };
         return null;
@@ -17567,7 +17646,13 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
       return result.agreement ? result.world : null;
     }
     if (treaty.verdict === "refuse") {
-      const draftedParties = treaty.parties.map(resolve);
+      const draftedParties = normalizeArray(treaty.parties).map(resolve);
+      if (draftedParties.length && (!draftedParties.some(p => samePartyName(p, person)) ||
+          !draftedParties.some(p => samePartyName(p, leader)) ||
+          !draftedParties.every(p => samePartyName(p, person) || samePartyName(p, leader)))) {
+        answer = { outcome: "", reason: "parties" };
+        return null;
+      }
       const drafted = treaty.type
         ? {
           ...treaty,
@@ -17590,9 +17675,26 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
     }
     const effects = treaty.effects ? canonicalizeAgreementEffects(treaty.effects, resolve, { resolveGroup, parties }) : null;
     const drafted = { ...treaty, parties, ...(effects ? { effects } : {}) };
-    if (treaty.verdict === "counter") {
+    const military = frontsOn() && DEFENCE_TYPES.includes(treaty.type) && !groupPartyKey(world, leader) && !groupPartyKey(world, person);
+    if (military || treaty.effects?.defence) {
+      const valid = military && treaty.parties.length === 2 && effects?.defence
+        && (!effects.defence.air || airOn()) && (!(effects.defence.naval || effects.defence.liftBlockade || effects.defence.passage) || naviesOn());
+      const problem = valid ? defenceError(world, drafted) : "defence-invalid";
+      if (problem) {
+        answer = { outcome: "", reason: problem };
+        return null;
+      }
+    }
+    // A leader can offer its own consent, never the player's. Every military
+    // grant is reviewable, even an acceptance of a formal player proposal.
+    if (military || treaty.verdict === "counter" || !proposal) {
+      const record = recordDraftedTreaty(world, { from: leader, to: person, status: "open", treaty: drafted, proposal, chatId, date, round });
+      if (!record.offer) {
+        answer = { outcome: "", reason: "unread" };
+        return null;
+      }
       answer = { outcome: "countered", reason: "" };
-      return recordDraftedTreaty(world, { from: leader, to: person, status: "open", treaty: drafted, proposal, chatId, date, round }).world;
+      return record.world;
     }
     const priorAgreements = normalizeArray(world?.agreements);
     const id = uniqueAgreementId(priorAgreements, `treaty:${person.toLowerCase()}:${leader.toLowerCase()}:${Math.max(0, Math.trunc(Number(round) || 0))}`, priorAgreements.length);
@@ -17604,7 +17706,7 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
     const signed = settleAgreementStarts({ ...world, agreements: [agreement, ...priorAgreements] }, { date, round, regions }).world;
     answer = { outcome: "signed", reason: "" };
     return recordDraftedTreaty(signed, { from: person, to: leader, status: "signed", treaty: drafted, proposal, chatId, agreementId: id, date, round }).world;
-  });
+  }, { strictRead: true, matchWorld: true, expectedGameId, expectedActor: replyActor });
   logDebugEvent("diplomacy", answer.outcome
     ? `${speaker} on a treaty with ${resolvedPerson}: ${treaty.verdict} (${answer.outcome}).`
     : `${speaker}'s treaty line with ${resolvedPerson} was not carried out: ${answer.reason}.`, treaty, { verbose: true });
@@ -17616,8 +17718,10 @@ export const answerTreatyInChat = async ({ speaker = "", line = "", player = "",
 //      "withdraw"           their own open offer
 //      "end"                break an agreement in force they are a party to (ref: the agreement's id)
 // Resolves { ok, reason }.
-export const playerTreaty = async ({ op = "", ref = "" } = {}) => {
-  const game = await readGameData();
+export const playerTreaty = async ({ op = "", ref = "", expectedGameId = activeCampaignId(), expectedCountry = "" } = {}) => {
+  const game = await readGameData({ force: true });
+  if (hostingSharedGame() || !expectedGameId || activeCampaignId() !== expectedGameId ||
+    (expectedCountry && !samePartyName(toCountryName(game.country), toCountryName(expectedCountry)))) return { ok: false, reason: "stale-actor" };
   const rawPerson = normalizeString(game?.country);
   const date = normalizeString(game?.gameDate || game?.startDate);
   const round = game?.round;
@@ -17628,6 +17732,15 @@ export const playerTreaty = async ({ op = "", ref = "" } = {}) => {
     const person = resolveTreatyParty(world)(rawPerson);
     resolvedPerson = person;
     if (op === "sign" || op === "decline" || op === "withdraw") {
+      const offer = normalizeArray(world.treatyOffers).find(x => x.id === ref);
+      if (op === "sign" && offer?.effects?.defence && (!frontsOn() ||
+        (offer.effects.defence.air && !airOn()) ||
+        ((offer.effects.defence.naval || offer.effects.defence.passage || offer.effects.defence.liftBlockade) && !naviesOn()) ||
+        ![offer.from, offer.to].every(name =>
+        hasChatDiplomaticAuthority(world, name) && !groupPartyKey(world, name)))) {
+        outcome = { ok: false, reason: "defence-invalid" };
+        return null;
+      }
       const result = answerTreaty(world, { op, ref, country: person, date, round });
       outcome = { ok: !result.error, reason: result.error };
       if (result.error) return null;
@@ -17639,7 +17752,7 @@ export const playerTreaty = async ({ op = "", ref = "" } = {}) => {
       return result.agreement ? result.world : null;
     }
     return null;
-  });
+  }, { strictRead: true, matchWorld: true, expectedGameId, expectedActor: actorStamp(game) });
   logDebugEvent("diplomacy", outcome.ok ? `${resolvedPerson}: treaty ${op}.` : `${resolvedPerson}: treaty ${op} was not done: ${outcome.reason}.`);
   return outcome;
 };
@@ -19604,6 +19717,7 @@ const reportJumpRequests = (requests) => {
 //   board              an event concerns an entry (boardPassReasons).
 // No reason from any of them means no request. When there IS a reason, every
 // check with something to look at rides along — it is the same request either way.
+const FORMATION_RULE = "War Fronts manages combat and losses. Request a named formation once, on controlled ground or water off its own coast. Recruitment takes time and equipment. Use front orders for fighting formations. Do not invent strength changes or duplicate an existing mobilisation.";
 const UNIT_DIRECTOR_INSTRUCTION =
   "Reconcile EVERY supplied military event against the existing persistent units. When an event clearly changes an identifiable supplied formation's location, posture, strength or existence, emit the matching unit operation; do not leave that event untouched. "
   // Said here as well as in the rules: a live run wrote "HMS Dauntless
@@ -19651,7 +19765,7 @@ const combatantPlacesOf = (event, gazetteer, world) => eventPlacesOnMap(event, g
 // spawns and kept by the same rules. In place, on the answer this skip uses.
 // `events`: the events the director was given, which the candidates number.
 const raiseMissingCombatants = async (answer, input, bundle, events = []) => {
-  if (!answer) return;
+  if (!answer || frontsOn()) return;
   // Less the powers a battlefield already fields: their troops are the front
   // engine's to raise (frontApply.js).
   const missing = withoutFrontPowers(missingCombatantSpawns(input, answer.payload), bundle?.world);
@@ -19925,7 +20039,7 @@ const runSceneReview = async ({ context, merged, signal, state, agentKind = "", 
   const typeRulesOnce = async () => (typeRules ??= await regionTypeRulesFor(bundle.world));
   if (unitInput) {
     reasons.push(`${unitInput.candidates.length} military event(s) may move units`);
-    await addJob({ key: "units", taskKey: "unitDirector", title: "move the units", instruction: UNIT_DIRECTOR_INSTRUCTION },
+    await addJob({ key: "units", taskKey: "unitDirector", title: "move the units", instruction: frontsOn()? FORMATION_RULE : UNIT_DIRECTOR_INSTRUCTION },
       unitDirectorVariables(unitInput, bundle.game, await typeRulesOnce()));
   }
 
@@ -21887,7 +22001,12 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       statDefinition: events.some(event => projectOpsContainPlan(event?.impacts?.projectOps)) ? await loadStatSheetDefinition() : null,
       round: bundle.game.round || 0,
       world: liveWorld,
+      formationContext:{chart:await intakeChart(events,liveWorld,bundle.game,activeCampaignId()),
+        readers:frontWorldReaders(liveWorld),date:bundle.game.gameDate,fromDate:bundle.game.gameDate,toDate:bundle.game.gameDate,
+        approved:true},
     });
+    const refusal=impactMerge.formationDecisions?.find(row=>!row.accepted);
+    if (refusal) throw new Error("Formation order declined. "+refusal.reason+" Nothing was applied.");
     let nextWorld = impactMerge.world;
     const nextColors = impactMerge.colors;
     // A rename in the transaction (or a record whose display name still differed
@@ -22652,6 +22771,7 @@ const compileScenarioPrehistoryFacts = ({ facts, world, eventIdsByRef, startDate
     let compilation;
     try {
       compilation = compilePregameBootstrapCandidate({
+        authored: true,
         candidate: buildPregameSemanticCandidate({ canonicalUpdates: candidateFacts }),
         world,
         eventIdsByRef,
@@ -23481,17 +23601,20 @@ const idlePulseBackoff = createIdlePulseBackoff();
 // the player deployed a unit, while the model was thinking, and a world built on
 // the stale snapshot would undo it. The caller passes the world as it stands
 // inside the write queue (mutateWorldState).
-const applyIdlePulseUnitOps = (freshWorld, bundle, unitOps, { onWater = null } = {}) => {
+export const applyIdlePulseUnitOps = (freshWorld, bundle, unitOps, { onWater = null, chart = null, decisions = [] } = {}) => {
   const tick = (Number(freshWorld.idlePulseTick) || 0) + 1;
   const gameDate = normalizeString(bundle.game?.gameDate);
   const round = Number(bundle.game?.round) || 0;
 
-  const { world: impacted } = applyEventImpactsToWorld({
+  const { world: impacted, formationDecisions=[] } = applyEventImpactsToWorld({
     colors: {},
     events: [idlePulseEvent(gameDate, unitOps)],
+    formationContext:{chart,readers:frontWorldReaders(freshWorld),date:gameDate,fromDate:gameDate,toDate:gameDate,
+      protectedOwners:humanCountriesOf(bundle.game)},
     world: freshWorld,
     motion: { originDate: gameDate, round, tick },
   });
+  decisions.push(...formationDecisions);
   // fromDate === toDate, so no unit travels: the pulse only re-posts standing
   // orders and drifts patrols, which is right when no game time has passed.
   const drifted = advanceStandingOrders(keepDetectedEvents(freshWorld, impacted), {
@@ -23619,6 +23742,7 @@ export const maybeSendIdleDiplomacy = async () => {
         + conversationContext
         + (politicalDecisionContext ? `\n\n${politicalDecisionContext}` : "")
         + (idleGround ? `\n\n${idleGround}` : "")
+        + (frontsOn() ? "\n"+FORMATION_RULE : "")
         + (idleWarStats ? `\n\n${idleWarStats}` : "")
         + "\n\nReturn JSON only.",
       validatePayload: async (candidate, { finalAttempt } = {}) => {
@@ -23680,11 +23804,14 @@ export const maybeSendIdleDiplomacy = async () => {
       }
       try {
         const onWater = await waterTestFor(bundle.world);
+        const chart=await intakeChart([idlePulseEvent(bundle.game.gameDate,unitOps)],bundle.world,bundle.game,campaign);
         if(!pulseCurrent())return null;
         await mutateCanonicalTurnState(({world:latest,events}) => {
           if (!pulseCurrent()) return null;
           if (idlePulseUnitOps(latest, unitOps, humanCountriesOf(bundle.game), { actor: idleActor }).length !== unitOps.length) return null;
-          const world=applyIdlePulseUnitOps(latest, bundle, unitOps, { onWater });
+          const decisions=[];
+          const world=applyIdlePulseUnitOps(latest, bundle, unitOps, { onWater, chart, decisions });
+          if (decisions.some(row=>!row.accepted)) return {world,events};
           // Sighting and the movement it reports are one accepted generation.
           return {world,events:unitOps.length===proposedUnitOps.length&&payload.sighting?normalizeEvents([...events,sightingEvent(bundle.game?.gameDate,payload.sighting,unitOps)]):events};
         },{expectedGameId:campaign,expectedIdleActor});

@@ -1,5 +1,6 @@
 /*! erafield explicit administrative formation creation. AGPL-3.0-or-later. */
 import { applyUnitOpBatch, enforceUnitVolume, normalizeUnitEntry, UNIT_TYPES } from "./gameState.js";
+import { postingFor, validPersonnel } from "./formationRoster.js";
 import { actorOwnerResolver } from "./playerControlOwnership.js";
 import { ownerIdentityKey, isDissolvedPolity } from "./ownerNames.js";
 import { normalizeUnitTypes, mayFieldUnitType } from "./unitTypes.js";
@@ -82,11 +83,16 @@ export function prepareAdminFormation({world,game,rows,wars,draft,id,at}) {
   if(before.some(unit=>unit.id===id||(ownerIdentityKey(resolve(unit.ownerCode))===ownerKey&&folded(unit.name)===folded(name)))||
     (world.gmChanges??[]).some(change=>change.id===id))
     reject("A formation with this identity or owner and name already exists.");
+  if(draft.personnel!=null && (!validPersonnel(draft.personnel)||type==="air"||type==="naval"))
+    reject("Personnel must be a whole number between 1 and 1,000,000 for a ground formation.");
   const proposed=normalizeUnitEntry({id,name,ownerCode:owner,type,unitType:own,strength:draft.strength,
+    ...(draft.personnel!=null?{personnel:draft.personnel}:{}),
     lng:draft.lng,lat:draft.lat,regionId:position.regionId,status:"idle",posture:"holding",
     composition,note,source:"admin",createdAt:at,updatedAt:at});
   if(!proposed)reject("The native formation record is invalid.");
-  const applied=applyUnitOpBatch(before,orders,[{op:"spawn",unit:proposed}],{
+  // Explicit GM placement is an authored force, not a narrated purchase.
+  const applied=wars.battlefields ? {units:[...before, {...proposed,frontService:postingFor(proposed,position.controller,game.gameDate)}],orders}
+    : applyUnitOpBatch(before,orders,[{op:"spawn",unit:proposed}],{
     markers:world.markers,unitTypes:world.unitTypes,gameDate:game.gameDate,round:game.round,era:eraSettingOf(world),
   });
   const result=applied.units.find(unit=>unit.id===id);
@@ -98,7 +104,7 @@ export function prepareAdminFormation({world,game,rows,wars,draft,id,at}) {
     reject("Native spawn would alter existing formations or standing orders. Repair the registry first.");
   // The native spawn is normally model-authored and stamps ai. This explicit
   // administrative path preserves provenance without claiming player intent.
-  const unit={...result,source:"admin"};
+  const unit={...result,source:"admin",...(draft.personnel!=null?{personnel:draft.personnel}:{})};
   const next={...world,units:[...before,unit]};
   const capped=enforceUnitVolume(next,{playerCode:resolve(game.country)});
   if(!same(capped.units,next.units)||!same(capped.pendingUnitOrders,next.pendingUnitOrders))

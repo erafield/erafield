@@ -79,7 +79,10 @@ export function preparePatrols(run, get) {
 export function assignPatrol(run, nation, wing, day) {
   if (!nation.patrolLeft || !wing.ready || !wing.stock || run.patrolUnavailable.has(wing.id)) return;
   const region = run.input.airRegions?.get(pointKey(wing));
-  if (!region || fold(run.controllerOf(region)) !== fold(wing.owner)) return;
+  const controller = region ? run.controllerOf(region) : run.airChart?.controllerOf?.(wing.lng, wing.lat);
+  // Base assignments already checked the live hull or agreement and
+  // controller for this day. Unbased legacy wings still require dry land.
+  if (!wing.fleetId && (!controller || fold(controller) !== fold(wing.host ?? wing.owner))) return;
   const forced = run.steer?.weather;
   const station = "patrol:" + pointKey(wing);
   const state = run.mech.weather ? (Object.hasOwn(WEATHER, forced) ? forced : weatherOn({
@@ -87,6 +90,10 @@ export function assignPatrol(run, nation, wing, day) {
   }).state) : "clear";
   wing.mission = "patrol";
   wing.station = station;
+  if (wing.baseId) {
+    wing.targetLng = wing.patrol?.lng ?? wing.lng;
+    wing.targetLat = wing.patrol?.lat ?? wing.lat;
+  }
   wing.assigned = Math.min(wing.ready, nation.patrolLeft);
   nation.patrolLeft -= wing.assigned;
   if (!WEATHER[state].air) {

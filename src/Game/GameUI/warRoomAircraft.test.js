@@ -129,6 +129,19 @@ test("before the first daily report only known friendly aircraft can be inspecte
   assert.equal(picture.away[0].targetLng, undefined);
 });
 
+test("a paid wing appears as training after the daily report without adding national aircraft",()=>{
+  const date="2026-01-03", country="A", record={name:"East",asOf:date};
+  const wing={type:"air",name:"New wing",id:"unit-9",ownerCode:country,lng:21,lat:56,strength:100,
+    frontService:{kind:"wing",readyOn:"2026-01-10"}};
+  const campaign={asOf:date,wings:[{owner:"A",id:"flying",aircraft:8,ready:5,battlefield:"East"}]};
+  const result=airPicture({campaign,record,country,side:0,units:[wing,wing,{...wing,id:"secret",covert:true},{...wing,id:"foreign",ownerCode:"B"}]});
+  assert.equal(result.local.length,1);
+  assert.equal(result.away.length,1);
+  assert.equal(result.away[0].trainingUntil,"2026-01-10");
+  assert.equal(result.away[0].aircraft,undefined);
+  assert.equal(airPicture({campaign,record,country,side:0,units:[wing],date:"2026-01-10"}).away[0].trainingUntil,null);
+});
+
 test("only successful own reconnaissance can reveal a current movement on this front", () => {
   const date = "2030-07-14";
   const wing = { owner: "A", battlefield: "North", mission: "recon", sorties: 2 };
@@ -153,10 +166,10 @@ test("only successful own reconnaissance can reveal a current movement on this f
 
 test("an order that never flew has no sortie report, a turned-back wing has no ground effects", () => {
   const wing = { id: "bombers", type: "air", ownerCode: "Aland", lng: 21, lat: 51, airRole: "bomber", strength: 20 };
-  const order = { id: "s1", unit: wing.id, owner: wing.ownerCode, kind: "structure", marker: "m", lng: 23, lat: 51 };
+  const order = { id: "s1", unit: wing.id, owner: wing.ownerCode, country: "Borduria", kind: "structure", marker: "m", lng: 23, lat: 51 };
   const result = (units, target = order) => resolveAirStrikes({
     seed: "campaign|2|2024-03-01", wars: [{ sideA: ["Aland"], sideB: ["Borduria"] }],
-    units, orders: [target], markers: [{ id: "m", status: "damaged" }],
+    units, orders: [target], markers: [{ id: "m", ownerCode: "Borduria", lng: target.lng, lat: target.lat, status: "damaged" }],
   }).strikes[0];
   const gone = result([]);
   const far = result([wing], { ...order, lng: -100 });

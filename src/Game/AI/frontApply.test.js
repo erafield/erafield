@@ -20,7 +20,7 @@ import { createApplicationReceipt } from "../../runtime/applicationReceipt.js";
 import { enlarge, syntheticMap } from "../../runtime/fronts/syntheticMap.js";
 import { setActiveFeatures } from "../../runtime/gameFeatures.js";
 import { normalizeEvents } from "../../runtime/gameState.js";
-import { applyTurnFronts, forecastTurnFronts, frontPowers, frontRegionTest, frontsLiveBlock, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
+import { prepareHomeFormations, applyTurnFronts, forecastTurnFronts, frontPowers, frontRegionTest, frontsLiveBlock, withFrontUnits, withoutFrontPowers } from "./frontApply.js";
 import { airOn, frontsOn, frontsPace, naviesOn, unitsOffBattlefields } from "./frontsGate.js";
 import { FRONT_MARK } from "./frontTurn.js";
 
@@ -78,6 +78,38 @@ const quietly = async (work) => {
     console.info = info;
   }
 };
+
+test("a campaign imports existing player units just once and only after checking current ownership and orders", async () => {
+  const local = { ...game, country: "Aland" };
+  const troop = { ownerCode:"Aland", type:"infantry", status:"idle", source:"scenario", strength:65, lng:20.55, lat:51.55 };
+  const before = world({ wars:[], units:[
+    { ...troop, id:"reserve", name:"Watch", type:"garrison" },
+    { ...troop, id:"field", name:"Field" },
+    { ...troop, id:"abroad", name:"Abroad", lng:22.3 },
+    { ...troop, id:"other", name:"Other", lng:22.3, ownerCode:"Borduria" },
+  ] });
+  const params = { world:before, game:local, campaignId:"roster", loadRegions:async()=>geojson };
+  const assign = await quietly(() => prepareHomeFormations({ ...params, onlyUnitId:"reserve" }));
+  const withOrder = { ...before, pendingUnitOrders:[{unitId:"reserve"}] };
+  assert.equal(assign(withOrder),withOrder);
+  const lostGround = { ...before, regionOwnershipOverrides:{} };
+  assert.equal(assign(lostGround),lostGround);
+  const first = assign(before);
+  assert.deepEqual(first.battlefields[0]?.named.map(entry=>entry.unitId),["reserve"]);
+  assert.deepEqual(first.units.filter(unit=>unit.committedTo).map(unit=>unit.id),["reserve"]);
+  assert.equal(assign(first),first);
+  const commit = await quietly(() => prepareHomeFormations(params));
+  const resumed = commit(JSON.parse(JSON.stringify(first)));
+  assert.deepEqual(resumed.battlefields[0].named.map(entry=>entry.unitId),["reserve","field"]);
+  assert.equal(commit(resumed),resumed);
+  assert.equal(resumed.units[2].committedTo,undefined);
+  assert.equal(resumed.units[3].committedTo,undefined);
+  assert.equal(before.units[0].committedTo,undefined);
+  assert.deepEqual(before.battlefields,[]);
+  assert.deepEqual(resumed.countryStats,before.countryStats);
+  assert.match(gameplay,/export const absorbMapUnits = async \(world, game, unitId\) =>/);
+  assert.match(read("gameplayLazy.js"),/\.absorbMapUnits\(\.\.\.args\)/);
+});
 
 test("the Wars feature is listed, always on, with Fronts, Air units and Navies switches and a pace from 25 to 300", () => {
   const definition = FEATURE_DEFINITIONS.find((entry) => entry.key === "fronts");
@@ -158,35 +190,38 @@ test("with fronts off nothing runs, nothing is read and nothing is said", async 
 });
 
 test("with fronts on a turn's land war goes through the engine, and what it could not do is on the receipt", async () => {
-  const args = applyArgs();
+  // Fleets fitting out no longer draw air cover from land battles. Allow enough
+  // time for a control change before testing its attribution and replay.
+  const advance = extra => applyArgs({ nextGame: { ...game, gameDate: "2024-03-22", round: 2 }, ...extra });
+  const args = advance();
   const run = await quietly(() => applyTurnFronts(args));
   assert.deepEqual(run.battlefields.map((record) => [record.name, record.status, record.sides]), [["The Border", "active", [["Aland"], ["Borduria"]]]]);
   assert.ok(run.flips.length > 0);
   assert.equal(run.events.flatMap((entry) => entry.impacts.regionControlOps).every((op) => op.by === FRONT_MARK), true);
-  assert.equal(run.stats.days, 15);
+  assert.equal(run.stats.days, 21);
   assert.deepEqual(args.receipt.notes.map((note) => note.kind), ["dropped"]);
   assert.match(args.receipt.notes[0].text, /^Front orders named a battlefield that does not exist \(The Somme\)\./);
   assert.equal(args.events.every((entry) => entry.impacts.regionControlOps.length === 0), true, "the events handed in are not written to");
 
   // The same turn again is the same turn (a held turn retried on the same arguments).
-  const again = await quietly(() => applyTurnFronts(applyArgs({ events: args.events })));
+  const again = await quietly(() => applyTurnFronts(advance({ events: args.events })));
   assert.equal(JSON.stringify(again), JSON.stringify(run));
   // And again from the events as they were applied, the first run's operations on them.
-  const replayed = await quietly(() => applyTurnFronts(applyArgs({ events: run.events })));
+  const replayed = await quietly(() => applyTurnFronts(advance({ events: run.events })));
   assert.equal(JSON.stringify(replayed), JSON.stringify(run));
 
   // The map could not be read at all: the turn goes on, and the battlefields stand.
-  const blind = await quietly(() => applyTurnFronts(applyArgs({ loadRegions: async () => null })));
+  const blind = await quietly(() => applyTurnFronts(advance({ loadRegions: async () => null })));
   assert.equal(blind.battlefields, null);
   assert.deepEqual(blind.flips, []);
   // The engine failing is not the turn failing.
-  const broken = await quietly(() => applyTurnFronts(applyArgs({ loadRegions: async () => { throw new Error("the file is damaged"); } })));
+  const broken = await quietly(() => applyTurnFronts(advance({ loadRegions: async () => { throw new Error("the file is damaged"); } })));
   assert.equal(broken.battlefields, null);
   assert.equal(broken.events.length, 2);
   // The player's Cancel is.
   const cancelled = new AbortController();
   cancelled.abort(new DOMException("Timeline jump cancelled.", "AbortError"));
-  await assert.rejects(quietly(() => applyTurnFronts(applyArgs({ nextGame: { ...game, gameDate: "2024-05-30", round: 2 }, signal: cancelled.signal }))), { name: "AbortError" });
+  await assert.rejects(quietly(() => applyTurnFronts(advance({ nextGame: { ...game, gameDate: "2024-05-30", round: 2 }, signal: cancelled.signal }))), { name: "AbortError" });
 });
 
 test("the period is fought before its story is asked for: what is foreseen is what is then applied, and it is worked out once", async () => {

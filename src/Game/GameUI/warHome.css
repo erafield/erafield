@@ -1,5 +1,10 @@
 .ewa-home { color:var(--paper,#e9e1d2); font:inherit; line-height:1.4; }
 .ewa-home:empty { display:none }
+.ewa-home.ef-independent fieldset { display:grid; overflow-wrap:anywhere; gap:.3em; padding:.65em 0; border-top:1px solid var(--line,#385356); scroll-margin-block:1.5em }
+.ewa-home.ef-independent fieldset small, .ewa-home.ef-independent fieldset p { margin:0 }
+.ewa-home.ef-independent fieldset button { margin:0; justify-content:center; gap:.4em }
+.ewa-home.ef-independent fieldset button:first-child { flex-wrap:nowrap; text-align:left; padding-left:0; color:var(--paper,#e9e1d2); background:transparent; border-color:transparent; justify-content:flex-start; font-weight:600 }
+.ewa-home.ef-independent fieldset:focus-within { border-top-color:var(--gold,#e2c680) }
 .ewa-home details { padding:.64em 0; border-bottom:1px solid var(--line,#385356); margin-bottom:.62em }
 .ewa-home summary { font-weight:600; cursor:pointer; padding:.32em 0; color:var(--gold,#e2c680) }
 .ewa-home label, .ewa-home button { display:flex; flex-wrap:wrap; gap:.3em; justify-content:space-between; align-items:center; margin:.42em 0 }

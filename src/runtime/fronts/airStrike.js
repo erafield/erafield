@@ -87,6 +87,8 @@
 //
 // Only + - * / and comparisons (sqrt for a distance).
 
+import { markerFamilyOf } from "../markerFamily.js";
+import { wingTrainingUntil } from "./airReadiness.js";
 import { takeLoss } from "./casualties.js";
 import { hashSeed } from "../unitMotion.js";
 import { ORDINARY, unitFigures } from "../unitTypes.js";
@@ -204,6 +206,7 @@ export const normalizeAirStrikeOrder = (raw) => {
     country: clean(raw.country),
     battlefield: clean(raw.battlefield),
     marker: clean(raw.marker, 160),
+    ...(clean(raw.departure, 200) ? { departure: clean(raw.departure, 200) } : {}),
     people: whole(raw.people),
     date: clean(raw.date, 40),
     round: whole(raw.round),
@@ -330,7 +333,7 @@ export const enemiesIn = (wars, name) => {
 //                 which the engine reports (bombTroops) and withTroopHits puts on
 //   moments       [{ type: "airstrike", day: 0, ref, owner, lng, lat, km, hit, at }] for the engine
 //   unitChanges   [{ unitId, strength } | { unitId, remove: true }] for the air units that flew or rose
-export const resolveAirStrikes = ({ orders = [], units = [], wars = [], seed = "", era = 3, flat = false, scale = undefined, measure = null, militaryOf = null, markers = [], peopleOf = null, date = "", round = 0, unitTypes = [] } = {}) => {
+export const resolveAirStrikes = ({ orders = [], units = [], ranges = null, flights = null, wars = [], seed = "", era = 3, flat = false, scale = undefined, measure = null, militaryOf = null, markers = [], peopleOf = null, date = "", round = 0, unitTypes = [] } = {}) => {
   const waiting = normalizeAirStrikeOrders(orders);
   if (waiting.length === 0) return { strikes: [], moments: [], unitChanges: [] };
   const reach = AIR_REACH_KM[era] ?? 0;
@@ -349,7 +352,7 @@ export const resolveAirStrikes = ({ orders = [], units = [], wars = [], seed = "
   // The air units as the strikes leave them, by id: their strength, and what their type makes of them (unitTypes.js).
   const air = new Map();
   for (const unit of list(units)) {
-    if (fold(unit?.type) !== "air" || !clean(unit?.id) || !finite(unit.lng) || !finite(unit.lat) || fold(unit.status) === "pending") continue;
+    if (fold(unit?.type) !== "air" || !clean(unit?.id) || !finite(unit.lng) || !finite(unit.lat) || fold(unit.status) === "pending" || wingTrainingUntil(unit, date)) continue;
     const figures = unitFigures(unitTypes, unit);
     air.set(clean(unit.id), {
       unit,
@@ -364,11 +367,19 @@ export const resolveAirStrikes = ({ orders = [], units = [], wars = [], seed = "
   const standing = new Map(list(markers).filter((marker) => clean(marker?.id)).map((marker) => [clean(marker.id), fold(marker.status) || "active"]));
   const strikes = [];
   const moments = [];
+  const committed = new Set(waiting.map(o => o.unit));
   for (const order of waiting) {
     // A wing transferred since the order was issued is gone to the sender.
     // Keep the receipt with that sender, without the new wing's name or base.
     const current = air.get(order.unit);
-    const flier = current && fold(current.unit.ownerCode) === fold(order.owner) ? current : null;
+    const enemies = enemiesIn(wars, order.owner);
+    const site = order.kind === "structure" ? list(markers).find(m => m?.id === order.marker) : null;
+    const valid = enemies.has(fold(order.country)) && (order.kind !== "structure" ||
+      (site && (!order.unit.startsWith(AIR_ARM_UNIT + "wing/") || markerFamilyOf(site) === "military")
+      && fold(site.ownerCode) === fold(order.country) && round4(site.lng) === order.lng && round4(site.lat) === order.lat &&
+      !["destroyed", "abandoned", "removed"].includes(standing.get(order.marker))));
+    const flier = valid && current && !current.unit.defensiveOnly && (!order.departure || current.unit.basedAt === order.departure)
+      && fold(current.unit.ownerCode) === fold(order.owner) ? current : null;
     const owner = clean(flier?.unit?.ownerCode) || order.owner;
     const told = {
       id: `air:${order.id}`,
@@ -399,17 +410,20 @@ export const resolveAirStrikes = ({ orders = [], units = [], wars = [], seed = "
       continue;
     }
     const a = flier.strength;
-    told.sorties = Math.max(1, Math.round(a / 10));
-    if (!(reach > 0) || far(flier.unit.lng, flier.unit.lat, order.lng, order.lat) > reach) {
+    const available = flier.unit.assignedAircraft;
+    told.sorties = available ?? Math.max(1, Math.round(a / 10));
+    if (!(reach > 0) || far(flier.unit.lng, flier.unit.lat, order.lng, order.lat) > (ranges?.get(order.unit) ?? reach)) {
       strikes.push({ ...told, outcome: "out of reach" });
       continue;
     }
     // 1. Who rises against it, and finds it.
-    const enemies = enemiesIn(wars, owner);
     const rising = [...air.values()]
       .filter((entry) => entry !== flier && entry.strength >= 1 && enemies.has(fold(entry.unit.ownerCode)) && worthOfEntry(entry) > 0)
-      .map((entry) => ({ entry, km: far(entry.unit.lng, entry.unit.lat, order.lng, order.lat), fighters: entry.strength * fightersShareOf(entry.unit) }))
-      .filter((item) => item.km <= reach && item.fighters > 0)
+      .filter(({unit}) => (unit.assignedAircraft == null || !committed.has(unit.id)) && (!unit.patrol ||
+        far(unit.patrol.lng, unit.patrol.lat, order.lng, order.lat) <= unit.patrol.radius))
+      .map((entry) => ({ entry, km: far(entry.unit.lng, entry.unit.lat, order.lng, order.lat),
+        fighters: entry.strength * fightersShareOf(entry.unit) * Math.min(1, (entry.unit.assignedAircraft ?? 12) / 12) }))
+      .filter((item) => item.km <= (ranges?.get(item.entry.unit.id) ?? reach) && item.fighters > 0)
       .sort((x, y) => x.km - y.km || (clean(x.entry.unit.id) < clean(y.entry.unit.id) ? -1 : 1))
       .filter((item) => roll(order.id, "find", clean(item.entry.unit.id)) < find)
       .slice(0, INTERCEPTORS_MOST)
@@ -445,13 +459,16 @@ export const resolveAirStrikes = ({ orders = [], units = [], wars = [], seed = "
     const shot = reached ? Math.min(fighters + bombers, ((AIR_FLAK[order.kind] ?? 0) * flak) / flier.toughness) : 0;
     const lost = (fighters0 - fighters) + (bombers0 - bombers) + shot;
     flier.strength = Math.max(0, a - lost);
+    flights?.set(order.unit, { loss:lost, struck:true });
     rising.forEach((item, at) => {
+      if (item.entry.unit.assignedAircraft != null) committed.add(item.entry.unit.id);
       const cut = guard0[at] - item.fighters;
       item.entry.strength = Math.max(0, item.entry.strength - cut);
+      flights?.set(item.entry.unit.id, { loss:cut, struck:false });
       told.intercepted.push({ name: clean(item.entry.unit.name) || "an air unit", owner: clean(item.entry.unit.ownerCode), lost: Math.round(cut) });
     });
     // 5. The bombs: P as delivered, and P c as they fall on the strike radius's circle. (Its type's attack times the weight.)
-    const power = reached ? load * wA * flier.attack : 0;
+    const power = reached ? load * wA * flier.attack * Math.min(1, (available ?? 12) / 12) : 0;
     const falls = power * radiusConcentration(order.radius);
     told.outcome = outcome;
     told.lost = Math.round(lost);

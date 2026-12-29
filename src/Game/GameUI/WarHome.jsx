@@ -111,7 +111,7 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
   const ready = addGameDays(game.gameDate, plan.days);
   const manpower = settings.menPerCounter || menPerFormation(era);
   const offline = !fallbackListAnswersGameCalls();
-  const arm = base === "infantry" ? "Infantry" : mobileArm;
+  const arm = base === "artillery" ? "Artillery" : base === "garrison" ? "Garrison" : base === "infantry" ? "Infantry" : mobileArm;
   const localNames = () => Array.from({length: count}, (_, i) =>
     (slots + i + 1) + ". " + (specialty === "breakthrough" ? "Breakthrough " : "") + arm + " Division");
   const disabled = locked || shared || naming;
@@ -188,7 +188,7 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
         <fieldset disabled={disabled}>
           <div className="ewa-home-stat"><span>War resources</span><strong>{Number(reserves.toFixed(1))} / 100</strong></div>
           <label>Template<select value={base} onChange={event => {setBase(event.target.value); setNames([]);}}>
-            <option value="infantry">Infantry</option><option value="armor">{mobileArm}</option>
+            <option value="infantry">Infantry</option><option value="armor">{mobileArm}</option><option value="artillery">Artillery</option><option value="garrison">Garrison</option>
           </select></label>
           <label>Specialization<select value={specialty} onChange={event => {setSpecialty(event.target.value);setNames([]);}}>
             <option value="line">Line</option><option value="breakthrough">Breakthrough</option>

@@ -10,7 +10,7 @@
 // on the fleets under the fleets' own counters (mapLayerOrder.js).
 
 import React, { useEffect, useMemo, useRef } from "react";
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { AirMapPick, AirReading } from "./AirMapPick.jsx";
 import { Layer, Marker, Source, useMap } from "react-map-gl/maplibre";
 import { fleetsOf } from "../../runtime/naval/fleetOps.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -108,31 +108,19 @@ const WarRoomMarks = () => {
 
   if (!open) return null;
   if (reviewDay != null) return null;
-  const operation = aircraft && !draft && airspace?.owner === country && airspace?.front === front
-    && airspace?.centre?.every(Number.isFinite) && diffGameDays(airspace.operation?.date, date) === 0
-    ? airspace.operation : null;
-  const disrupted = diffGameDays(date, operation?.repairs) > 0;
-  const launched = diffGameDays(date, operation?.strikeDate) === 0;
   return (
     <>
       <NavalRegionLayers />
-      {homeKey && airData.features.some(f => f.properties.what === "base") && (
+      {aircraft && !draft && airspace?.owner === country && airspace.front === front && !airspace.pick && airspace.zones?.length > 0 &&
+        <AirReading map={mapRef?.getMap?.() ?? mapRef} view={airspace} />}
+      {aircraft && !draft && airspace?.owner === country && airspace.front === front && airspace.pick &&
+        <AirMapPick key={airspace.pick} map={mapRef?.getMap?.() ?? mapRef} view={airspace} />}
+      {(homeKey || (aircraft && !draft && airspace?.label)) && airData.features.some(f => f.properties.what === "base") && (
         <Marker longitude={airspace.lng} latitude={airspace.lat} anchor="bottom" offset={[0, -9]} style={{ pointerEvents: "none" }}>
           <div className="ef-patrol-map" data-patrol={airspace.ordered ? "on" : "off"}>
             <WarIcon name="air" size="1.24em" color={airspace.ordered ? "#9bddce" : "#e2c680"} />
             <span data-no-translate>{airspace.label}</span>
             {airspace.assigned > 0 && <b>{airspace.assigned} assigned</b>}
-          </div>
-        </Marker>
-      )}
-      {operation && (operation.drones > 0 || disrupted || launched) && (
-        <Marker longitude={airspace.centre[0]} latitude={airspace.centre[1]} anchor="bottom" offset={[0, -18]}
-          style={{ pointerEvents: "none" }}>
-          <div style={{ color: "#fbf5e7", background: "#132327", border: "1px solid #64847f",
-            borderRadius: 3, padding: "3px 6px", font: "600 12px/1.35 Montserrat, sans-serif" }}>
-            {operation.drones > 0 && <div>Drone scouting +{Math.round(operation.recon * 1000) / 10}%</div>}
-            {disrupted ? <div>Enemy movement −{Math.round(operation.disruption * 1000) / 10}%</div>
-              : launched && <div>Missiles intercepted</div>}
           </div>
         </Marker>
       )}
@@ -206,7 +194,7 @@ const WarRoomMarks = () => {
         <Layer
           id="warroom-air-coverage"
           type="fill"
-          filter={IS("range")}
+          filter={["any", IS("coverage"), IS("patrol"), ...(airspace?.ranges ? [] : [IS("range")])]}
           paint={{ "fill-color": ["get", "colour"], "fill-opacity": airspace?.home ? 0.16 : 0.075 }}
         />
         <Layer
@@ -218,15 +206,15 @@ const WarRoomMarks = () => {
         <Layer
           id="warroom-air-assignment"
           type="line"
-          filter={IS("assignment")}
+          filter={["any", IS("assignment"), IS("patrol")]}
           paint={{ "line-color": ["get", "colour"], "line-width": 2.4, "line-dasharray": [2, 1.5] }}
         />
         <Layer
           id="warroom-air-stations"
           type="circle"
-          filter={["any", IS("base"), IS("station"), IS("control")]}
+          filter={["any", IS("field"), IS("base"), IS("station"), IS("control")]}
           paint={{
-            "circle-radius": ["case", IS("control"), 13, IS("base"), 6, 4],
+            "circle-radius": ["case", IS("control"), 13, IS("base"), 6, IS("field"), 3, 4],
             "circle-color": ["get", "colour"],
             "circle-opacity": ["case", IS("control"), 0, 1],
             "circle-stroke-color": ["case", IS("control"), ["get", "colour"], "#101d20"],

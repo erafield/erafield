@@ -42,6 +42,9 @@
 // Only the asker's own fleets, and the asker is the country that asked,
 // whatever the op says. Pure, and runs in bare node.
 
+import { defenceRights } from "../defenceAgreements.js";
+import { maritimeOrders, missionWar } from "./maritimeRules.js";
+import { fleetRegistry, pendingFleet, fittingUntilDate } from "./fleetRegistry.js";
 import { normalizeTransports } from "../fronts/transports.js";
 import { placeAlong, wayKm } from "../fronts/worldGrid.js";
 import { REFIT_DAYS } from "./engine.js";
@@ -101,13 +104,12 @@ const orderOf = (entry) => {
 // The asker's fleets, as the war room lists them:
 //   [{ id, name, strength, posture, status, lng, lat, composition, pending, committed, order }]
 // `order` is its standing order ({ kind, toLng, toLat, radiusKm, targetLabel }) or null.
-export const fleetsOf = (world, player) => {
+export const fleetsOf = (world, player, date = "") => {
   const wanted = fold(player);
   if (!wanted) return [];
   const orders = new Map(list(world?.pendingUnitOrders).filter((entry) => entry && typeof entry === "object").map((entry) => [clean(entry.unitId), entry]));
-  return list(world?.units)
-    .filter((unit) => unit && fold(unit.type) === "naval" && fold(unit.ownerCode) === wanted && clean(unit.id) && Number(unit.strength) > 0
-      && finite(unit.lng) && finite(unit.lat) && fold(unit.status) !== "defeated")
+  return fleetRegistry(world?.units, { includePending: true, includeCommitted: true })
+    .filter(unit => fold(unit.ownerCode) === wanted)
     .map((unit) => ({
       id: clean(unit.id),
       name: clean(unit.name) || "Fleet",
@@ -117,7 +119,8 @@ export const fleetsOf = (world, player) => {
       lng: Number(unit.lng),
       lat: Number(unit.lat),
       composition: clean(unit.composition),
-      pending: fold(unit.status) === "pending",
+      pending: pendingFleet(unit),
+      ...(fittingUntilDate(unit,date) ? {fittingUntil:fittingUntilDate(unit,date)} : {}),
       committed: Boolean(clean(unit.committedTo)),
       order: orderOf(orders.get(clean(unit.id))),
     }));
@@ -182,7 +185,9 @@ export const applyFleetOp = (world, op, { player = "", date = "", round = 0, cha
   const index = wanted ? units.findIndex((unit) => unit && clean(unit.id) === wanted) : -1;
   const unit = index >= 0 ? units[index] : null;
   if (!unit || fold(unit.type) !== "naval" || fold(unit.ownerCode) !== fold(owner)) return { error: REFUSED.fleet };
-  if (fold(unit.status) === "pending") return { error: REFUSED.pending };
+  if (pendingFleet(unit)) return { error: REFUSED.pending };
+  if (fittingUntilDate(unit,date)) return {error:"This fleet is still fitting out."};
+  if (!fleetRegistry([unit], { includeCommitted: true }).length) return { error: REFUSED.fleet };
   if (clean(unit.committedTo)) return { error: REFUSED.committed };
   const id = clean(unit.id);
   if (op.op !== "stand" && withdrawingForRefit(world?.navalRefits, id, unit.ownerCode, date)) return { error: REFUSED.refit };
@@ -196,7 +201,7 @@ export const applyFleetOp = (world, op, { player = "", date = "", round = 0, cha
   const moveTo = (to, label = "") => ({ id: `warroom-${id}`, unitId: id, kind: "move", toLng: to[0], toLat: to[1], radiusKm: 0, untilRound: 0, targetLabel: clean(label, 160), ...issued });
   const patrolAt = (to) => ({ id: `warroom-${id}`, unitId: id, kind: "patrol", toLng: to[0], toLat: to[1], radiusKm: FLEET_PATROL_KM, untilRound: 0, targetLabel: "", ...issued });
   // The fleet under `posture` with `order` (undefined: the one it has; null: none).
-  const written = (posture, order) => {
+  const written = (posture, order, task = null) => {
     const kept = orders.filter((entry) => clean(entry.unitId) !== id);
     const before = orders.find((entry) => clean(entry.unitId) === id);
     const next = order === undefined ? (before ? [...kept, before] : kept) : order ? [...kept, order] : kept;
@@ -206,7 +211,10 @@ export const applyFleetOp = (world, op, { player = "", date = "", round = 0, cha
     const fleet = { ...unit, posture, status, updatedAt: stamp };
     const nextUnits = units.slice();
     nextUnits[index] = fleet;
-    return { world: { ...world, units: nextUnits, pendingUnitOrders: next }, unit: fleet, order: now ? orderOf(now) : null };
+    const missions=maritimeOrders(world?.maritimeOrders,units).filter(m=>m.unit!==id);
+    if (task) missions.push({...task, unit:id, owner, date});
+    return { world: { ...world, units: nextUnits, pendingUnitOrders: next,
+      ...(task || world?.maritimeOrders ? {maritimeOrders:missions}:{} ) }, unit: fleet, order: now ? orderOf(now) : null };
   };
   // A place to send it: at sea, and in the water it is in.
   const seaRefusal = (to) => {
@@ -227,7 +235,7 @@ export const applyFleetOp = (world, op, { player = "", date = "", round = 0, cha
 
   if (op.op === "stand") {
     // (A fleet patrolling nothing holds where it is.)
-    const posture = fold(unit.posture) === "patrol" ? "holding" : fold(unit.posture);
+    const posture = fold(unit.posture) === "patrol" || world?.maritimeOrders?.some(o=>o.unit===id) ? "holding" : fold(unit.posture);
     return written(posture, null);
   }
 
@@ -236,6 +244,14 @@ export const applyFleetOp = (world, op, { player = "", date = "", round = 0, cha
     if (!to) return { error: REFUSED.place };
     const refusal = seaRefusal(to);
     if (refusal) return { error: refusal };
+    if (op.order === "screen" || op.order === "restrict") {
+      const deny = op.order === "restrict";
+      if (world.warSettings?.maritime?.trade===false || !isCanonicalGameDate(date)) return {error:"Commercial missions are unavailable."};
+      const war=deny ? missionWar(world.wars,owner,"",op.warId) : null;
+      if (deny && (!war || !op.warId)) return {error:"Select a current war before restricting international traffic."};
+      return written("transit",moveTo(to,deny?"restrict international shipping":"protect commercial shipping"),
+        {mission:op.order,warId:war?.id??"",country:"",lng:to[0],lat:to[1]});
+    }
     if (op.order === "patrol") {
       const far = kmOnMap(from[1], from[0], to[1], to[0]);
       return written("patrol", far <= FLEET_PATROL_KM ? patrolAt(to) : moveTo(to, "a patrol station at sea"));
@@ -247,10 +263,13 @@ export const applyFleetOp = (world, op, { player = "", date = "", round = 0, cha
   if (op.op === "blockade") {
     const enemy = enemiesOf(world, owner).find((name) => fold(name) === fold(op.country));
     if (!enemy) return { error: REFUSED.peace };
+    if (defenceRights(world,owner,enemy,date).liftBlockade) return {error:"Your agreement suspends this blockade."};
     if (!chart || typeof chart.coastOff !== "function") return { error: REFUSED.chart };
     const station = blockadeStationFor(chart, enemy, from);
     if (!station) return { error: REFUSED.coast };
-    return written("blockade", moveTo(station, `a blockade station off ${enemy}`));
+    const war=missionWar(world.wars,owner,enemy);
+    return written("blockade", moveTo(station, `a blockade station off ${enemy}`),
+      war && isCanonicalGameDate(date) ? {mission:"ports",country:enemy,warId:war.id,lng:station[0],lat:station[1]} : null);
   }
 
   // escort
@@ -271,7 +290,8 @@ export const cleanFleetOp = (op) => {
   if (op.op === "station") {
     const to = pointOf(op.to);
     if (to) sent.to = to;
-    sent.order = op.order === "patrol" ? "patrol" : "move";
+    sent.order = ["patrol","screen","restrict"].includes(op.order) ? op.order : "move";
+    if(sent.order==="restrict") sent.warId=clean(op.warId,160);
   }
   if (op.op === "blockade") sent.country = clean(op.country, 120);
   if (op.op === "escort") sent.transport = clean(op.transport, 24);

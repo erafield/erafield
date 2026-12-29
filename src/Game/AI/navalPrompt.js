@@ -12,7 +12,9 @@
 // Pure, and loads in plain Node.
 
 import { BLOCKADE_BITES_DAYS, normalizeBlockades } from "../../runtime/naval/blockade.js";
+import { fittingUntilDate } from "../../runtime/naval/fleetRegistry.js";
 import { NAVAL_REACH_KM } from "../../runtime/naval/engine.js";
+import { addGameDays } from "../../runtime/gameDates.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 
 export const SEAS_BLOCK_HEADING = "[Seas]";
@@ -52,14 +54,16 @@ export const describeBlockade = (blockade, days) => {
 
 // The fleets of the countries at war, from the world's formations: for a turn
 // with no period fought beforehand.
-const fleetsAtWar = (units, wars) => {
+const fleetsAtWar = (units, wars, date) => {
   const fighting = new Set();
   for (const war of list(wars)) {
     if (fold(war?.status || "active") !== "active") continue;
     for (const name of [...list(war.sideA), ...list(war.sideB)]) fighting.add(fold(name));
   }
   return list(units)
-    .filter((unit) => unit && fold(unit.type) === "naval" && !clean(unit.committedTo) && Number(unit.strength) > 0 && fighting.has(fold(unit.ownerCode)))
+    .filter((unit) => unit && fold(unit.type) === "naval" && !clean(unit.committedTo) && Number(unit.strength) > 0
+      && !unit.storyVessel && !fittingUntilDate(unit, date)
+      && !unit.pending && !["pending", "defeated"].includes(fold(unit.status)) && fighting.has(fold(unit.ownerCode)))
     .map((unit) => ({ name: clean(unit.name), owner: clean(unit.ownerCode), strength: Math.round(Number(unit.strength)), posture: fold(unit.posture) || "patrol", place: "" }));
 };
 
@@ -73,7 +77,10 @@ const fleetsAtWar = (units, wars) => {
 //   era         the era the scenario set (runtime/warSettings.js), or null to read it off the date
 export const buildSeasBlock = ({ sea = null, units = [], wars = [], players = [], date = "", blockades = [], max = SEAS_BLOCK_MAX, era = null } = {}) => {
   const fought = Boolean(sea);
-  const fleets = fought ? list(sea.fleets) : fleetsAtWar(units, wars);
+  const end = fought && sea.days ? addGameDays(sea.fromDate || date, sea.days) : date;
+  const fitting = new Map([...list(units), ...list(sea?.commissioned)]
+    .filter(unit => unit?.type === "naval" && unit.id).map(unit => [unit.id, fittingUntilDate(unit, end)]));
+  const fleets = fought ? list(sea.fleets).filter(fleet => !fitting.get(fleet.id)) : fleetsAtWar(units, wars, date);
   const battles = fought ? list(sea.battles) : [];
   // The blockades to tell of: the period's own where it was fought, each with
   // the days it stood before; else those standing as the turn begins.
@@ -85,12 +92,12 @@ export const buildSeasBlock = ({ sea = null, units = [], wars = [], players = []
     : fought
     ? list(sea.blockades).filter((entry) => clean(entry?.country)).map((entry) => ({ entry, days: (before.get(fold(entry.country)) ?? 0) + (Number(entry.days) || 0) }))
     : standing.map((entry) => ({ entry, days: entry.days }));
-  if (fleets.length === 0 && battles.length === 0 && laid.length === 0) return "";
+  if (fleets.length === 0 && battles.length === 0 && laid.length === 0 && !list(sea?.commissioned).length) return "";
   const human = list(players).map(clean).filter(Boolean);
   const reach = NAVAL_REACH_KM[eraOf(date, era)];
   const rules = [
     SEAS_BLOCK_HEADING,
-    "War at sea is decided by the game, as war on land is. A fleet is a formation of type naval: you move it with unitOps as before, and where it is and the posture it keeps are its orders. "
+    "War at sea is decided by the game, as war on land is. A fleet is a formation of type naval. Only ready fleets can sail or fight. The game checks control of the coast, costs and fitting out before a new fleet can serve. "
     + "assaulting: it seeks battle, and closes with the nearest hostile fleet it can reach. blockade: it closes an enemy's coast and fights whoever comes. patrol: it fights what it meets. holding: it keeps to its own waters, where it is seldom brought to battle. withdrawing: it avoids battle and makes for its own coast. "
     + `Fleets of countries at war that come within about ${reach} km of each other fight, and the game works out the battle: what each lost, which were destroyed, which broke off. A country at war that has a coast and no fleet is given one by the game; a navy that is destroyed is not replaced for years.`,
     `A fleet in the blockade posture within about ${reach} km of a coast of a country it is at war with blockades it. The game works out how much of that country's trade is cut (by how much of its coast is closed, how strong the fleets are, and how much it can still trade over land), takes the cost off its economy itself, and leaves its armies short: slower to recover, with fewer reserves, the more so the longer it stands. It is lifted by driving the blockading fleets off. Tell what a blockade does to the people who live under it (shortages, prices, unrest) and move that country's other figures as the story warrants; do not change that country's GDP for it yourself.`,
@@ -121,7 +128,8 @@ export const buildSeasBlock = ({ sea = null, units = [], wars = [], players = []
     }
   }
   for (const fleet of list(sea?.commissioned)) {
-    const line = `- ${clean(fleet.ownerCode)} had no fleet and the game commissioned ${clean(fleet.name)} in its home waters.`;
+    const until = fitting.get(fleet.id);
+    const line = `- ${clean(fleet.ownerCode)} had no fleet and the game commissioned ${clean(fleet.name)} in its home waters.${until ? " Fitting out until " + until + "." : ""}`;
     if (line.length + 1 <= room()) lines.push(line);
   }
   if (fleets.length > 0 && room() > 120) {

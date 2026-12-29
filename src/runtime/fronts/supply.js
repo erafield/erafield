@@ -389,9 +389,9 @@ export const settlePockets = (battle, date) => {
       let at = 0;
       for (const troop of battle.troops[1 - pocket.s]) {
         if (!isLive(troop) || !troop.order || troop.order.done || troop.order.kind !== "reduce") continue;
-        if ((troop.x - pocket.cx) * (troop.x - pocket.cx) + (troop.y - pocket.cy) * (troop.y - pocket.cy) <= within * within) at += troop.strength;
+        if ((troop.x - pocket.cx) * (troop.x - pocket.cx) + (troop.y - pocket.cy) * (troop.y - pocket.cy) <= within * within) at += troop.strength * (troop.counterWeight ?? 1);
       }
-      overrun = at >= OVERRUN_ODDS * held.reduce((sum, troop) => sum + troop.strength, 0);
+      overrun = at >= OVERRUN_ODDS * held.reduce((sum, troop) => sum + troop.strength * (troop.counterWeight ?? 1), 0);
     }
     if (overrun) {
       for (const troop of held) {

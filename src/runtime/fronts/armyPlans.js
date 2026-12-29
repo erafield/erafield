@@ -66,7 +66,13 @@ export function previewArmyPlan(record,side,player,op) {
   if (kind === "clear" && prior) return { plan:null };
   if (record.brief?.carry?.reserveCommands?.[side] === command
     || !generalsOf(record,side,{member:by}).some(g => g.command === command && g.troops.length)) return noarmy;
-  const area = planningArea(record,side);
+  return planOnGround(record, planningArea(record,side), by, op, prior);
+}
+
+// A world designer and the player must pass the same terrain checks, including
+// the rounded version of every leg, before either can start an attack.
+export function planOnGround(record,area,by,op,prior) {
+  const {command,kind} = op;
   if (["front","fallback"].includes(kind) || attackKind(kind)) {
     if (!validWay(op.way,10000)) return { error:"Choose the line or target on the map." };
     const way = thinRoute(op.way,128).map(p => savedWaypoint(...p));

@@ -255,7 +255,8 @@ export const generalsOf = (record, side, { member = "" } = {}) => {
   const troops = [decodeTroops(record.troops[0]), decodeTroops(record.troops[1])];
   const wanted = clean(member, 120).toLowerCase();
   const owner = wanted ? (record.sides?.[side] ?? []).findIndex((name) => clean(name, 120).toLowerCase() === wanted) : -1;
-  const commands = commandsIn(record, troops)[side].map((command, index) => (owner >= 0 && troops[side][index].owner !== owner ? -1 : command));
+  const foreign = new Set((record.named ?? []).filter(e=>e.s===side && e.sender).map(e=>e.i));
+  const commands = commandsIn(record, troops)[side].map((command, index) => (foreign.has(index) || (owner >= 0 && troops[side][index].owner !== owner) ? -1 : command));
   const names = readGenerals(carryOf(record).generals)[side];
   const armies = readGenerals(carryOf(record).armies)[side];
   const told = Array.isArray(record.brief?.commands?.[side]) ? record.brief.commands[side] : [];
@@ -401,6 +402,7 @@ export const orderTroops = (record, { side, troops, order, objective = "", way =
   if (!FRONT_ORDERS.includes(word) || word === "land" || word === "assault") return record;
   const decoded = [decodeTroops(record.troops[0]), decodeTroops(record.troops[1])];
   const wanted = new Set((Array.isArray(troops) ? troops : []).filter((index) => Number.isInteger(index) && index >= 0 && index < decoded[side].length && live(decoded[side][index])));
+  for (const entry of record.named ?? []) if (entry.s===side && entry.sender) wanted.delete(entry.i);
   if (wanted.size === 0) return record;
   const route = [];
   for (const point of Array.isArray(way) ? way : []) {
@@ -515,8 +517,9 @@ export const ownTroopsOf = (record, side, member) => {
   const wanted = clean(member, 120).toLowerCase();
   const owner = (record.sides?.[side] ?? []).findIndex((name) => clean(name, 120).toLowerCase() === wanted);
   const found = [];
+  const foreign = new Set((record.named ?? []).filter(e=>e.s===side && e.sender).map(e=>e.i));
   decodeTroops(record.troops[side]).forEach((troop, index) => {
-    if (live(troop) && (owner < 0 || troop.owner === owner)) found.push(index);
+    if (!foreign.has(index) && live(troop) && (owner < 0 || troop.owner === owner)) found.push(index);
   });
   return found;
 };

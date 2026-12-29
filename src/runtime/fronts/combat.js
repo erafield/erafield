@@ -93,12 +93,12 @@ const terrainDefence = (speed) => 1 + Math.min(0.8, Math.max(0, 1 - speed)) * TE
 // (And what the day makes of it, dawn.js: 1 with no newer mechanic on.)
 // (Its works: battle.works, the stronger ones of Wars and Fronts Pt.2 where dawn.js set them.)
 const defensivePower = (battle, side, troop, front = true) =>
-  troop.strength * TROOP_DEFENCE[troop.kind] * (!front ? 1 : troop.dug ? (battle.works ? battle.works.defence : DUG_IN_DEFENCE) : 1 + troop.dig)
+  troop.strength * (troop.counterWeight ?? 1) * TROOP_DEFENCE[troop.kind] * (!front ? 1 : troop.dug ? (battle.works ? battle.works.defence : DUG_IN_DEFENCE) : 1 + troop.dig)
   * battle.quality[side] * battle.edge[side].power * troop.supply * (troop.pocket ? POCKET_DEFENCE : 1) * troop.guard
   * formationPower(troop, false) * equipmentFactor(battle, side, troop, false) * groundReadiness(battle, side, troop);
 // And in attack.
 const offensivePower = (battle, side, troop) =>
-  troop.strength * TROOP_ATTACK[troop.kind] * battle.quality[side] * battle.edge[side].power * troop.supply * (troop.pocket ? POCKET_ATTACK : 1) * troop.punch
+  troop.strength * (troop.counterWeight ?? 1) * TROOP_ATTACK[troop.kind] * battle.quality[side] * battle.edge[side].power * troop.supply * (troop.pocket ? POCKET_ATTACK : 1) * troop.punch
   * formationPower(troop, true) * equipmentFactor(battle, side, troop, true) * groundReadiness(battle, side, troop);
 
 // ---- who is near whom ----------------------------------------------------------
@@ -448,13 +448,13 @@ export const closeDay = (battle, contacts = null) => {
         eachNear(standing[1 - side], troop.x, troop.y, (enemy) => {
           const dx = enemy.x - troop.x;
           const dy = enemy.y - troop.y;
-          theirs += enemy.strength * kernel(Math.sqrt(dx * dx + dy * dy), reach);
+          theirs += enemy.strength * (enemy.counterWeight ?? 1) * kernel(Math.sqrt(dx * dx + dy * dy), reach);
         });
         if (theirs > 0) {
           eachNear(standing[side], troop.x, troop.y, (friend) => {
             const dx = friend.x - troop.x;
             const dy = friend.y - troop.y;
-            ours += friend.strength * kernel(Math.sqrt(dx * dx + dy * dy), reach);
+            ours += friend.strength * (friend.counterWeight ?? 1) * kernel(Math.sqrt(dx * dx + dy * dy), reach);
           });
           troop.loss += troop.strength * (attrition / 100) * quiet * clampRatio(theirs / ours);
         }
@@ -473,7 +473,7 @@ export const closeDay = (battle, contacts = null) => {
       // Being cut off and the weather are its attrition, counted: dawn.js.)
       const weathered = battle.sky ? weatherLoss(battle.sky, troop, battle.exposure ? battle.exposure[side] : null, battle.sustainedCombat) : 0;
       const wasted = wasting + weathered;
-      if (battle.lostBy && wasted > 0) battle.lostBy[side].set(troop.owner, (battle.lostBy[side].get(troop.owner) ?? 0) + (wasted < troop.strength ? wasted : troop.strength));
+      if (battle.lostBy && wasted > 0) battle.lostBy[side].set(troop.owner, (battle.lostBy[side].get(troop.owner) ?? 0) + Math.min(wasted, troop.strength) * (troop.counterWeight ?? 1));
       const exposure = troop.dug ? (battle.works ? battle.works.loss : DUG_IN_LOSS) : 1;
       const remaining = troop.strength - (troop.loss * exposure + wasted);
       // What is left of a cut-off troop, with the other side upon it, gives up.

@@ -15,6 +15,16 @@ import {
   takeTool,
 } from "./warRoomStore.js";
 
+test("campaign unit navigation is cleared when leaving the War Room",()=>{
+  closeWarRoom();
+  openWarRoom("",-1);
+  setWarRoom({independent:"corps",wing:"wing",fleet:"fleet"});
+  assert.equal(getWarRoom().independent,"corps");
+  assert.equal(getWarRoom().wing,"wing");
+  closeWarRoom();
+  for(const key of ["independent","wing","fleet"])assert.equal(getWarRoom()[key],"");
+});
+
 const watching = () => {
   let told = 0;
   const stop = subscribeWarRoom(() => { told += 1; });

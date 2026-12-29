@@ -1,4 +1,5 @@
 /*! Native starting military records: scoped authoring, no independent map state. */
+import {validateStartingArmies} from "../../runtime/startingArmies.js";
 import {formDiffers} from "../../runtime/editorForm.js";
 import {collectScenarioPoliticalPolities} from "../../runtime/scenarioPolities.js";
 import {normalizeScenarioFronts,MAX_SCENARIO_FRONTS,SCENARIO_STANCES} from "../../runtime/fronts/scenarioFronts.js";
@@ -17,7 +18,7 @@ export function startingMilitaryCountries(world,territoryOnly=false){
  return collectScenarioPoliticalPolities(world).filter(p=>p.active!==false&&(!territoryOnly||p.hasTerritory)).map(p=>({code:p.polityKey,name:String(world?.polityOverrides?.[p.polityKey]?.name||p.polityKey)})).sort((a,b)=>a.name.localeCompare(b.name));
 }
 export const eligibleStartingUnit=(unit,members)=>Boolean(unit&&typeof unit.id==="string"&&unit.id.length<=120&&unit.id.trim()&&unit.id===unit.id.replace(/\s+/g," ").trim()&&!unit.committedTo&&
- ["infantry","armor","artillery"].includes(unit.type)&&members.some(name=>fold(name)===fold(unit.ownerCode??unit.owner))&&
+ ["infantry","armor","artillery","garrison"].includes(unit.type)&&members.some(name=>fold(name)===fold(unit.ownerCode??unit.owner))&&
  Number.isFinite(unit.lng)&&Number.isFinite(unit.lat)&&startingUnitPoint(unit.lng,unit.lat));
 
 function deploymentIssue(fronts,units){
@@ -66,7 +67,8 @@ export function frontDraftIssue(rows,world){
   if(front.forms&&(!Array.isArray(front.forms)||front.forms.length!==2||front.forms.some(f=>f!==""&&!DEPLOY_FORMS.includes(f))))return "Review the deployment form for each side.";
   if(!Array.isArray(front.generals)||front.generals.length!==2||front.generals.some(g=>!Array.isArray(g)||g.length>MAX_COMMANDS||g.some(n=>typeof n!=="string"||n.length>GENERAL_NAME_MAX)))return "Review the commander names.";
  }
- return deploymentIssue(rows,militaryList(world,"units"));
+ const units=militaryList(world,"units");
+ return deploymentIssue(rows,units)||rows.map(row=>validateStartingArmies(row,units)).find(Boolean)||"";
 }
 export function peaceTransition(front,acceptOrderChange=false){
  if(front.sides.some(side=>side.length>1))return {error:"Remove extra allies before changing this war to a fortified border."};
@@ -138,7 +140,8 @@ export function planDeploymentSave(world,baseline,draft,placements=[]){
   for(const key of ["name","composition","note"])if(Object.hasOwn(patch,key))edited.unit[key]=String(edited.unit[key]??"").trim();
   result.push(edited.unit);
  }
- const issue=deploymentIssue(militaryList(world,"scenarioFronts"),result);
+ const fronts=militaryList(world,"scenarioFronts");
+ const issue=deploymentIssue(fronts,result)||fronts.map(f=>validateStartingArmies(f,result)).find(Boolean);
  if(issue)return {error:issue};
  return {worldPatch:{units:result}};
 }

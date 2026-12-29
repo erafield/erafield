@@ -283,7 +283,7 @@ const assault = (battle, run, order, today) => {
   for (const enemy of battle.troops[1 - side]) {
     const dx = enemy.x - target.x;
     const dy = enemy.y - target.y;
-    if (isLive(enemy) && Math.sqrt(dx * dx + dy * dy) * km < ASSAULT_DEFENDERS_KM) held += enemy.strength;
+    if (isLive(enemy) && Math.sqrt(dx * dx + dy * dy) * km < ASSAULT_DEFENDERS_KM) held += enemy.strength * (enemy.counterWeight ?? 1);
   }
   const needed = Math.max(ASSAULT_LEAST, Math.min(ASSAULT_MOST, ASSAULT_BASE + Math.ceil((2 * held) / ASSAULT_PER_STRENGTH)));
   const near = [];

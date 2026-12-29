@@ -63,13 +63,13 @@ function Crossing({ world, game, record, side, selected, locked, act, year, enem
       else choose(nearest);
       return;
     }
-    const route = previewLanding(map, { owner, units: world.units, from: port,
+    const route = previewLanding(map, { owner, units: world.units, from: port, date:game.gameDate || game.startDate,
       target: pick.point, hostile: name => enemy.some(other => fold(other) === fold(name)), year });
     if (!route.error && chart.holds(route.holder, ...route.to) !== true) route.error = "no-shore";
     setWarning(route.error || "");
     setTrip(route.error ? null : route);
     setWarRoom({ landingPreview: route.error ? null : [[port.lng, port.lat], ...route.way, route.to] });
-  }, [pick, map, ports, chart, port, locked, record.name, owner, world.units, year, enemy]);
+  }, [pick, map, ports, chart, port, locked, record.name, owner, world.units, year, enemy, game.gameDate, game.startDate]);
 
   const days = trip ? Math.max(1, Math.ceil(trip.km / carrierFor("sea", year).speed)) : 0;
   const confirm = async () => {

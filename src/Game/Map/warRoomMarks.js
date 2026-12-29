@@ -16,6 +16,7 @@
 //
 // Pure: it takes the world's records and gives GeoJSON, so it is tested without a map.
 
+import clip from "polygon-clipping";
 import { AIR_TINT, airControl } from "../GameUI/warAirMission.js";
 import { addGameDays, compareGameDates } from "../../runtime/gameDates.js";
 import { mapRing } from "../../../server/mapDistance.js";
@@ -110,6 +111,41 @@ export const airFeatures = (view, country, battlefield) => {
   const { centre, margin } = view;
   if (!view.home && Array.isArray(centre) && valid(...centre) && Number.isFinite(margin)) {
     add("control", "Point", centre, AIR_TINT[airControl(margin)]);
+  }
+  // The range envelope is a union, never stacked fills. Co-located wings
+  // contribute only the largest serviceable radius. Keep the selected wing
+  // as a separate narrow outline so that shorter ranges remain legible.
+  const wrap = (x, ref) => currentMapMeasure().flat ? x : x + 360 * Math.round((ref - x) / 360);
+  const circle = (p, ref) => {
+    const points = ringAround(p.lng, p.lat, p.reach, 144).map(([x,y]) => [wrap(x, p.lng), y]);
+    if (points.length < 4 || points.some(([x,y],i) => !valid(x,y) || (i && Math.abs(x-points[i-1][0]) >= 180))) return null;
+    const shift = wrap(p.lng, ref) - p.lng;
+    return [points.map(([x, y]) => [x+shift, y])];
+  };
+  if (Array.isArray(view.ranges)) {
+    const largest = new Map();
+    for (const p of view.ranges) {
+      if (!valid(p?.lng, p?.lat) || !Number.isFinite(p.reach) || p.reach <= 0) continue;
+      const key = p.lng + "," + p.lat;
+      if ((largest.get(key)?.reach ?? 0) < p.reach) largest.set(key, p);
+    }
+    const ref = lng ?? largest.values().next().value?.lng;
+    const rings = [...largest.values()].map(p => circle(p, ref)).filter(Boolean);
+    if (rings.length) {
+      let outlines;
+      try { outlines = clip.union(...rings); } catch { outlines = rings; }
+      add("coverage", "MultiPolygon", outlines, AIR_COLOURS.range);
+    }
+  }
+  for (const p of view.bases ?? []) {
+    if (valid(p.lng,p.lat) && (p.lng !== lng || p.lat !== lat))
+      add("field", "Point", [p.lng,p.lat], p.available ? "#a3c6c2" : "#b98176");
+  }
+  const pin = view.preview ?? view.patrol;
+  if (valid(pin?.lng, pin?.lat)) {
+    const c = pin.radius > 0 && circle({ ...pin, reach:pin.radius }, lng ?? pin.lng);
+    if (c) add("patrol", "Polygon", c, AIR_COLOURS.mission);
+    add("station","Point",[pin.lng,pin.lat],AIR_COLOURS.mission);
   }
   if (!valid(lng, lat) || !Number.isFinite(reach) || reach <= 0) return data;
   const base = [lng, lat];

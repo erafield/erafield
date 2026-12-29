@@ -4,7 +4,7 @@ let pixels;
 
 // Draw once at 3x. A compact broadside, a brass waterline and a second
 // hull astern keep this legible at the same zoom as the ground counters.
-// The normal flag layer draws a small round ensign on the starboard end.
+// The normal flag layer draws a small rectangular ensign on the starboard end.
 function fleetPixels() {
   const canvas = document.createElement("canvas");
   canvas.width = 180;

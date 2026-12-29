@@ -28,6 +28,8 @@ import { clearAirTally } from "./materiel.js";
 import { beginGroundDay, endGroundDay, groundSnapshot, takeGroundCargoLoss } from "./groundEquipment.js";
 import { attritionReport } from "./attrition.js";
 import { addGameDays, compareGameDates, diffGameDays, gameDateYear } from "../gameDates.js";
+import { dutyOnFront } from "../foreignForcesPolicy.js";
+import { guaranteedDefenders } from "../defenceAgreements.js";
 import { MAX_WAR_SIDE_MEMBERS, mintWarId } from "../warRecord.js";
 import { waterTypeIds } from "../regionTypes.js";
 import { ADVANCE_KM_PER_DAY, OVERLAND_KM_PER_DAY, eraOf, yearInEra } from "../unitMotion.js";
@@ -45,7 +47,7 @@ import { campaignSnapshot } from "./airCampaign.js";
 import { bombTroops } from "./airStrike.js";
 import { MILITARY_NEUTRAL, airWorth, landWorth, mixOf, readMilitary, seaWorth } from "./military.js";
 import { knownPlans, withWatch, WATCH_MARK } from "./plans.js";
-import { watchRecord, absorbUnit, holderOf, isLandFormation, keepStart, lineLength, loadBattle, memberIndex, memberWeights, openBattle, paintGround, raiseTroops, readRegion, reconcile, releaseNamed, releaseStalledOrders, saveBattle, setHandicap, setRadii, sideOfName } from "./battle.js";
+import { callStanding, readyOnFront, watchRecord, absorbUnit, holderOf, isLandFormation, keepStart, lineLength, loadBattle, memberIndex, memberWeights, openBattle, paintGround, raiseTroops, readRegion, reconcile, releaseNamed, releaseStalledOrders, saveBattle, setHandicap, setRadii, sideOfName } from "./battle.js";
 import { resumeMotion } from "./motion.js";
 import { buildBrief } from "./brief.js";
 import { assignCommands } from "./command.js";
@@ -99,9 +101,11 @@ import { cellAt, downhill, measure } from "./ground.js";
 import { createFrame, pointInFrame, projectorOf } from "./frame.js";
 import { landWithin } from "./invade.js";
 import { activeRoute, routeOnLand } from "./routeAccess.js";
-import { draw, formationsLeft, keepRecruitment, manpowerReport, menOf, menPerFormation, partLeft, readRecruitment, sendHome } from "./manpower.js";
+import { isPostedFormation, readyForLandDuty } from "./formationPersonnel.js";
+import { draw, remainingMen, formationsLeft, keepRecruitment, manpowerReport, menOf, menPerFormation, partLeft, readRecruitment, sendHome } from "./manpower.js";
 import { applyOrder, assignOrder, fallBackOverland, giveWay, landCarried, putAshore, readSieges, setStandingOrder, standingOf } from "./orders.js";
 import { foldBattlefieldName, isWarIdName, normalizeBattlefields, uniqueBattlefieldName } from "./record.js";
+import { assembleOpeningArmies, orderOpeningArmies } from "./openingArmies.js";
 import { authoredDeployment, authoredName } from "./scenarioFronts.js";
 import { DELEGATED_MARK } from "./warHandover.js";
 import { breakthroughAnswer, callUpNeed, sideIsPlayed, staffDecision, staffMayOrder, staffStanding } from "./staff.js";
@@ -192,6 +196,7 @@ const createRun = (input) => {
     unitChanges: [],
     notes: [],
     taken: new Set(),
+    unavailableUnits: new Set((Array.isArray(input?.pendingUnitOrders) ? input.pendingUnitOrders : []).map(order=>order?.unitId)),
     cursor: 0,
     flipsLeft: Number.isFinite(input?.flipAllowance) ? Math.max(0, Math.floor(input.flipAllowance)) : Infinity,
     braked: false,
@@ -265,6 +270,21 @@ const createRun = (input) => {
     if (!id || run.wars.has(id)) continue;
     // (When it began, for whether its levies must muster: muster.js.)
     run.wars.set(id, { id, title: clean(war.title), status: ["active", "ceasefire", "ended"].includes(war.status) ? war.status : "active", sides: [memberList(war.sideA), memberList(war.sideB)], began: clean(war.startedDate) });
+  }
+  // A long time jump must admit newly trained troops on the same morning
+  // as daily turns. Keep only the days on which a cohort becomes available.
+  run.readyLand = new Map();
+  const ids = new Set();
+  for (const unit of Array.isArray(input?.units) ? input.units : []) {
+    if (ids.has(unit?.id)) run.unavailableUnits.add(unit?.id);
+    ids.add(unit?.id);
+    const admission = unit?.frontService?.post?.arrive || unit?.frontService?.readyOn;
+    if (!admission || !isLandFormation(unit) || unit.committedTo) continue;
+    const day = diffGameDays(fromDate, admission);
+    if (day > 0 && day <= days) {
+      if (!run.readyLand.has(day)) run.readyLand.set(day, []);
+      run.readyLand.get(day).push(unit);
+    }
   }
   run.moments = (Array.isArray(input?.moments) ? input.moments : [])
     .filter((moment) => moment && typeof moment === "object")
@@ -376,6 +396,8 @@ const prepareDeployment = (battle, run) => {
   const plans = authoredDeployment(fronts, battle.sides);
   const claimed = new Set(fronts.flatMap(front => (front.deployment ?? []).flatMap(plan => plan?.ids ?? [])));
   battle.openingDeployment = plans;
+  const armies = authoredDeployment(fronts, battle.sides, "armies");
+  if (armies) battle.openingArmiesById = armies.map(rows => new Set(rows.flatMap(army=>army.ids)));
   battle.mapReserves = new Set();
   for (const unit of Array.isArray(run.input.units) ? run.input.units : []) {
     const id = clean(unit?.id);
@@ -388,19 +410,23 @@ const prepareDeployment = (battle, run) => {
       run.taken.add(id);
     } else battle.mapReserves.add(id);
   }
+  assembleOpeningArmies(battle, armies);
 };
 
 // Formations of the world's that stand on a battle and belong to its sides are
 // taken into it.
-const absorbUnits = (battle, run) => {
-  for (const unit of Array.isArray(run.input?.units) ? run.input.units : []) {
+const absorbUnits = (battle, run, opening = false, units = run.input?.units, day = Math.max(run.day,battle.openedDay)) => {
+  for (const unit of Array.isArray(units) ? units : []) {
+    // A volunteer is additional to the host's opening force. Never use a
+    // foreign contingent as a substitute for the host's own mobilization.
+    if (opening && (!isPostedFormation(unit) || unit.frontService?.post?.kind==="volunteers")) continue;
     const id = clean(unit?.id);
     if (!id || clean(unit.committedTo) || run.taken.has(id)) continue;
     // One that withdrew from here is left where it went, and a side that is away takes nobody in.
     if (battle.sentHome.has(id) || battle.mapReserves?.has(id)) continue;
     const side = sideOfName(battle, unit?.ownerCode ?? unit?.owner);
     if (side >= 0 && battle.away[side]) continue;
-    if (absorbUnit(battle, run, unit)) run.taken.add(id);
+    if (absorbUnit(battle, run, unit, { day })) run.taken.add(id);
   }
 };
 
@@ -412,6 +438,9 @@ const startBattle = (run, battle, day, landed = null) => {
   run.battles.push(battle);
   // (Forces at home near it join it first, and fewer are raised for it: home.js.)
   prepareDeployment(battle, run);
+  // On a legacy opening the scenario's existing formations are part of its
+  // force budget. Admit them before calculating the automatic top-up.
+  if (!landed) absorbUnits(battle, run, true);
   const handed = bringHome(run, battle, day);
   raiseTroops(battle, run, landed ? 1 - landed.side : -1);
   if (landed) {
@@ -499,7 +528,9 @@ const landWhereTroopsStand = (run, war, day) => {
     const region = clean(unit?.regionId);
     const lng = Number(unit?.lng);
     const lat = Number(unit?.lat);
-    if (side < 0 || !region || unit?.covert === true || clean(unit?.committedTo) || !isLandFormation(unit) || !Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+    if (side < 0 || !region || unit?.covert === true || clean(unit?.committedTo) || !isLandFormation(unit)
+      || isPostedFormation(unit) || !readyForLandDuty(unit,run.dateOf(day)) || run.unavailableUnits.has(unit.id)
+      || unit.status === "pending" || unit.status === "defeated" || unit.strength === 0 || !Number.isFinite(lng) || !Number.isFinite(lat)) continue;
     // A formation held in reserve cannot open a landing of its own.
     if (plans?.[side] && !plans[side].ids.includes(clean(unit.id))) continue;
     if (warSide(war, holderIn(run, war, region)) !== 1 - side) continue;
@@ -569,7 +600,7 @@ const raiseFor = (battle, run, side, owner) => {
   if (military && landWorth(run.militaryOf(member)) === 0) return;
   const wanted = Math.round(TROOPS_PER_STRENGTH * run.troops * memberWeights(battle, run, side)[owner] * EFFORT_FACTORS[battle.effort[side]]);
   const room = Math.min(MAX_TROOPS_PER_SIDE - battle.troops[side].length, troopsCap(battle.lineKm, run.troops) - liveCount(battle.troops[side]));
-  const whole = formationsLeft(run, member);
+  const whole = formationsLeft(run, member) + readyOnFront(battle,run,member);
   const part = military ? partLeft(run, member) : 0;
   const count = Math.max(0, Math.min(room, Math.max(2, wanted), whole + (part > 0 ? 1 : 0)));
   const contour = traceContour(battle.field);
@@ -595,9 +626,9 @@ const raiseFor = (battle, run, side, owner) => {
     // (Its last men, fewer than a counter's: a counter at part strength.)
     const strength = military && index === count - 1 && count > whole ? Math.round(100 * part) : 100;
     battle.troops[side].push(createTroop({ x: (cell % battle.field.cols) + 0.5, y: Math.floor(cell / battle.field.cols) + 0.5, owner, strength, ...(kinds ? { kind: kinds[index] } : {}) }));
-    men += (strength / 100) * menOf(run, member);
+    if (!callStanding(battle,run,side,battle.troops[side].at(-1))) men += military ? (strength / 100) * menOf(run, member) : run.menEach;
   }
-  draw(run, member, military ? men : count * run.menEach);
+  draw(run, member, men);
   battle.pool[side] += count * POOL_PER_TROOP * battle.edge[side].reserves;
   // (Where they come as a swarm they stand as one: swarms.js.)
   gatherNewcomers(battle, side, owner, first, run.warfare);
@@ -649,7 +680,7 @@ const musterDay = (run, battle, day) => {
       const days = diffGameDays(entry.f, run.dateOf(day));
       const share = days === null ? 1 : musterShare(run, member, days, entry.d);
       const military = run.mech.military;
-      const whole = formationsLeft(run, member);
+      const whole = formationsLeft(run, member) + readyOnFront(battle,run,member);
       const part = military ? partLeft(run, member) : 0;
       const due = Math.min(Math.min(entry.t, Math.floor(entry.t * share)) - entry.r, MAX_TROOPS_PER_SIDE - battle.troops[side].length, whole + (part > 0 ? 1 : 0));
       if (due <= 0) continue;
@@ -676,7 +707,7 @@ const musterDay = (run, battle, day) => {
         const cell = cells[Math.min(cells.length - 1, Math.floor(((index + 0.5) * cells.length) / due))];
         const strength = military && index === due - 1 && due > whole ? Math.round(100 * part) : 100;
         battle.troops[side].push(createTroop({ x: (cell % battle.field.cols) + 0.5, y: Math.floor(cell / battle.field.cols) + 0.5, kind: kinds[index], owner: entry.o, strength }));
-        men += (strength / 100) * menOf(run, member);
+        if (!callStanding(battle,run,side,battle.troops[side].at(-1))) men += (strength / 100) * menOf(run, member);
       }
       draw(run, member, men);
       battle.pool[side] += due * POOL_PER_TROOP * battle.edge[side].reserves;
@@ -891,7 +922,12 @@ const attackOpensWar = (run, attacker, defender, day, serious = true) => {
   // and the attack opened nothing.
   if (run.wars.has(id) && run.wars.get(id).status !== "ended") return run.wars.get(id).status === "active" ? run.wars.get(id) : null;
   if (run.wars.has(id)) id = mintWarId(id, new Set(run.wars.keys()));
-  run.wars.set(id, { id, title: "", status: "active", sides: [[clean(attacker)], [clean(defender)]], began: date });
+  const aggressors = [clean(attacker)];
+  const defended = guaranteedDefenders({
+    agreements: run.input.agreements,
+    wars: [...run.wars.values()].map(w => ({ status: w.status, sideA: w.sides[0], sideB: w.sides[1] })),
+  }, aggressors, [clean(defender)], date);
+  run.wars.set(id, { id, title: "", status: "active", sides: [aggressors, defended], began: date });
   run.starts.push({ day, date, warId: id, attacker: clean(attacker), defender: clean(defender) });
   examineWar(run, run.wars.get(id), day);
   return run.wars.get(id);
@@ -1196,7 +1232,7 @@ const reinforceOnFront = (run, battle, moment, day) => {
   const military = run.mech.military;
   const drafted = battle.sides[side][owner];
   const noArmy = military && landWorth(run.militaryOf(drafted)) === 0;
-  const fullCounters = noArmy ? 0 : formationsLeft(run, drafted);
+  const fullCounters = noArmy ? 0 : formationsLeft(run, drafted) + (moment.recruitCells ? 0 : readyOnFront(battle,run,drafted));
   const lastPart = military && !noArmy ? partLeft(run, drafted) : 0;
   const men = fullCounters + (lastPart > 0 ? 1 : 0);
   const asked = specified ? Math.min(REINFORCE_MOST, Math.round(said)) : Math.max(2, Math.round(usual * REINFORCE_USUAL_SHARE));
@@ -1241,9 +1277,11 @@ const reinforceOnFront = (run, battle, moment, day) => {
     const cell = cells[Math.min(cells.length - 1, Math.floor(((index + 0.5) * cells.length) / count))];
     const strength = military && index === count - 1 && count > fullCounters ? Math.round(100 * lastPart) : 100;
     battle.troops[side].push(createTroop({ x: (cell % cols) + 0.5, y: Math.floor(cell / cols) + 0.5, kind, owner, strength }));
-    called += (strength / 100) * menOf(run, drafted);
+    if (moment.recruitCells || !callStanding(battle,run,side,battle.troops[side].at(-1))) {
+      called += military ? (strength / 100) * menOf(run, drafted) : run.menEach;
+    }
   });
-  draw(run, drafted, military ? called : count * run.menEach);
+  draw(run, drafted, called);
   battle.pool[side] += count * POOL_PER_TROOP * battle.edge[side].reserves;
   // (Where they come as a swarm they stand as one first: swarms.js.)
   const swarmed = moment.recruitCells ? 0 : gatherNewcomers(battle, side, owner, first, run.warfare);
@@ -1554,13 +1592,103 @@ const callUpAtHome = (run, battle, moment, day) => {
   battle.calledOn = date;
 };
 
+// Check for idle formations before requesting the map. This also runs again
+// against the current world when writing the roster. A model-created unit is
+// never a way to recruit a free division for the player.
+export function homeCandidates(input, country) {
+  if (!clean(country) || !Array.isArray(input.units) || !input.units.length) return [];
+  const some = list => Array.isArray(list) ? list : [];
+  const reserved = new Set(some(input.pendingUnitOrders).map(order=>order?.unitId));
+  for (const front of some(input.scenarioFronts)) {
+    for (const slot of some(front?.deployment)) for (const id of some(slot?.ids)) reserved.add(id);
+  }
+  for (const record of some(input.battlefields)) {
+    if (!record || record.status === "closed") continue;
+    for (const entry of some(record.named)) reserved.add(entry?.unitId);
+    // A front can leave named units in reserve at home. bringHome checks
+    // mapReserves before handing one to that front, even after a reload.
+  }
+  const seen = new Set();
+  for (const unit of input.units) {
+    if (seen.has(unit?.id)) reserved.add(unit?.id);
+    seen.add(unit?.id);
+  }
+  return input.units.filter(unit=>unit?.id && (!input.onlyUnitId || input.onlyUnitId === unit.id)
+    && readyForLandDuty(unit, input.fromDate) && clean(unit.id,120) === unit.id && !reserved.has(unit.id)
+    && isLandFormation(unit) && fold(unit.ownerCode ?? unit.owner) === fold(country)
+    && !clean(unit.committedTo) && !unit.frontService?.post && !unit.covert && !unit.raisedForWar && (!unit.status || unit.status === "idle")
+    && Number.isFinite(unit.lng) && Math.abs(unit.lng) <= 180 && Number.isFinite(unit.lat) && Math.abs(unit.lat) <= 90
+    && (unit.strength == null || (Number.isFinite(unit.strength) && unit.strength > 0)));
+}
+
+// Admit formations that already exist in the world. Nothing is recruited,
+// charged or simulated. Idle map units outside friendly land, reserves and
+// troops awaiting orders keep their existing identity and status.
+export function absorbHomeFormations(input, country) {
+  const unchanged = { battlefields: input.battlefields ?? [], unitChanges: [] };
+  if (!clean(country) || !Array.isArray(input.units) || !input.units.length || !input.map?.regions?.length) return unchanged;
+  const records = normalizeBattlefields(input.battlefields);
+  const open = records.filter(record => record.status !== "closed");
+  const home = open.find(record => record.home && fold(record.sides[0][0]) === fold(country));
+  if (home && (home.status !== "standing" || home.asOf !== input.fromDate || !home.field)) return unchanged;
+  if (!home && (open.filter(record => record.home).length >= MAX_HOME_FORCES
+    || open.some(record => fold(record.name) === fold(homeName(country))))) return unchanged;
+  const candidates = homeCandidates(input, country);
+  if (!candidates.length) return unchanged;
+  const run = createRun({ ...input, days:0, wars:[], moments:[], players:[country] });
+  const locate = regionLocatorOf(input.map.regions,{ water:waterTypeIds(input.regionTypes),flat:input.map.flat === true });
+  const arena = home && arenaFor(run.cache,input.map,home.frame,input.regionTypes);
+  if (home && !arena) return unchanged;
+  const battle = home ? loadBattle(run,home,arena) : openHome(run,country,0);
+  if (!battle) return unchanged;
+  if (home) {
+    run.battles.push(battle);
+    reconcile(battle,run);
+    setRadii(battle);
+    paintGround(battle,run);
+    keepStart(battle);
+    readSieges(battle);
+    findPockets(battle);
+    startRecorder(battle,run,0);
+    assignStanding(run,battle);
+  }
+  const owns = ownGroundOf(battle,run,0,country);
+  for (const unit of candidates) {
+    const id = locate(unit.lng,unit.lat);
+    if (!id || fold(run.groupOf(id) || run.controllerOf(id)) !== fold(country)) continue;
+    const cell = cellAt(battle.field,...battle.place.toCell(unit.lng,unit.lat));
+    if (cell >= 0 && owns(cell)) absorbUnit(battle,run,unit,{anyDistance:true});
+  }
+  if (!run.unitChanges.length) return unchanged;
+  assignCommands(battle);
+  setRadii(battle);
+  const saved = saveBattle(battle,run,0,[],buildBrief(battle,input.fromDate));
+  if (home?.brief?.carry?.recruitment) saved.brief.carry.recruitment = home.brief.carry.recruitment;
+  const updated = refreshArmyPlans(saved,0,country,input.fromDate);
+  const battlefields = records.filter(record=>record!==home && fold(record.name)!==fold(updated.name));
+  battlefields.push(updated);
+  return { battlefields, unitChanges:run.unitChanges.map(({unitId})=>({unitId,committedTo:updated.name})) };
+}
+
+// The same national ceiling for the campaign roster, including active
+// fronts. No geometry, staff or time simulation is needed for this query.
+export function availableReserveMen(input, country) {
+  if (!clean(country)) return 0;
+  const run = createRun({ ...input, days: 0, wars: [], moments: [], authored: undefined });
+  if (run.mech.military && landWorth(run.militaryOf(country)) === 0) return 0;
+  const records = normalizeBattlefields(input.battlefields).filter(b => b.status !== "closed");
+  run.priorRecruitment = readRecruitment(run, records);
+  run.battles = records.map(b => ({ sides: b.sides, named: b.named, troops: b.troops.map(decodeTroops) }));
+  return remainingMen(run, country);
+}
+
 // Resolve the paid, parallel training queue atomically against the current map. Other
 // fronts contribute manpower only. Never run their orders, combat or clocks.
 export const raiseHomeDivision = (input, country, choice) => {
   const plan = formationPlan(choice);
   const recruit = plan && recruitOf({ ...choice, raised: input.fromDate }, plan.kind);
   if (!recruit || !country) throw new Error("Choose a division and a campaign date.");
-  const run = createRun({ ...input, days: 0, wars: [], moments: [], units: [], players: [country] });
+  const run = createRun({ ...input, days: 0, wars: [], moments: [], players: [country] });
   const records = normalizeBattlefields(input.battlefields);
   const open = records.filter(record => record.status !== "closed");
   const home = open.find(record => record.home && fold(record.sides[0][0]) === fold(country));
@@ -1746,15 +1874,19 @@ const bringHome = (run, battle, day) => {
     const moved = new Map();
     const transferred = new Map();
     const occupied = new Set(battle.troops[side].map(t => t.command));
+    const named = new Map(home.named.filter(entry => entry.s === 0 && !entry.reported).map(entry => [entry.i,entry]));
     home.troops[HOLDER_SIDE_A].forEach((troop, at) => {
       if (!isLive(troop) || !trainedForDuty(troop, run.dateOf(day)) || battle.troops[side].length >= MAX_TROOPS_PER_SIDE) return;
+      const entry = named.get(at);
+      if (entry && (battle.sentHome.has(entry.unitId) || battle.mapReserves?.has(entry.unitId)
+        || battle.named.some(row=>row.unitId === entry.unitId))) return;
       const [lng, lat] = home.place.toLngLat(troop.x, troop.y);
       let [x, y] = battle.place.toCell(lng, lat);
       let cell = cellAt(battle.field, x, y);
       // The centre of a home border cell can round across the line on
       // the war's offset grid. Reproject a stationed recruit onto the
       // nearest touching friendly cell. Never cross a wall or a gap.
-      if (cell >= 0 && troop.recruit && battle.field.holders[cell] === 1-side
+      if (cell >= 0 && (troop.recruit || entry) && battle.field.holders[cell] === 1-side
         && home.armyPlans?.[0]?.some(p => !p.suspended && p.command === troop.command && p.kind === "front"
           && battle.sides[1-side].some(member => fold(member) === fold(p.neighbor)))) {
         let best = 2.25;
@@ -1771,10 +1903,19 @@ const bringHome = (run, battle, day) => {
         y = Math.floor(cell / battle.frame.cols) + .5;
       }
       if (cell < 0 || battle.field.holders[cell] !== side || (toOther[cell] / 3) * battle.frame.km > HOME_JOIN_KM) return;
-      const joined = createTroop({ x, y, kind: troop.kind, owner, strength: troop.strength });
+      const joined = createTroop({ x, y, kind: troop.kind, owner, strength: troop.strength, named:Boolean(entry) });
+      if (entry) {
+        // Move the existing ID, never a copy. The vacant home slot is not a casualty.
+        battle.named.push({ ...entry, s:side, i:battle.troops[side].length });
+        run.taken.add(entry.unitId);
+        run.unitChanges.push({unitId:entry.unitId, committedTo:battle});
+        for (const key of ["typeAttack","typeToughness","typeSpeed","punch","guard","legs","personnel","counterWeight"]) if (troop[key] != null) joined[key] = troop[key];
+      }
       if (troop.recruit) {
         joined.recruit = troop.recruit;
         trainFormation(joined, run.dateOf(day), run.shortageOf(country));
+      }
+      if (entry || troop.recruit) {
         // A command number is local to its side. Never rename an unrelated army.
         if (troop.command >= 0 && !transferred.has(troop.command)) {
           for (let slot = 0; slot < MAX_COMMANDS; slot++) {
@@ -1794,6 +1935,7 @@ const bringHome = (run, battle, day) => {
       troop.strength = 0;
     });
     if (moved.size === 0) continue;
+    home.named = home.named.filter(entry=>entry.s!==0 || !moved.has(entry.i));
     handOverPlans(home, battle, side, country, transferred);
     for (const order of home.orders) {
       if (!order.chosen || order.mark?.startsWith("army:")) continue;
@@ -1922,13 +2064,17 @@ const applyWarMoment = (run, moment, day) => {
 };
 
 // A land formation raised or sent to a battlefield during the run.
-const applyReinforce = (run, moment) => {
+const applyReinforce = (run, moment, day) => {
   const kind = typeof moment.kind === "number" ? TROOP_KINDS[moment.kind] : String(moment.kind ?? "infantry");
-  const unit = { id: clean(moment.unitId), name: clean(moment.name), type: kind, ownerCode: moment.owner, strength: moment.strength, lng: moment.lng, lat: moment.lat };
+  const id = clean(moment.unitId);
+  const existing = id && run.input.units?.find?.(row => row?.id === id);
+  if (existing && (existing.committedTo || fold(existing.ownerCode ?? existing.owner) !== fold(moment.owner))) return;
+  // A dated story cannot replace a real formation's posting, readiness or type.
+  const unit = existing || { id, name: clean(moment.name), type: kind, ownerCode: moment.owner, strength: moment.strength, lng: moment.lng, lat: moment.lat };
   for (const battle of run.battles) {
     if (battle.status !== "active" || sideOfName(battle, moment.owner) < 0 || !pointInFrame(battle.frame, Number(moment.lng), Number(moment.lat))) continue;
     if (unit.id) {
-      if (run.taken.has(unit.id) || !absorbUnit(battle, run, unit, { anyDistance: true })) continue;
+      if (run.taken.has(unit.id) || !absorbUnit(battle, run, unit, { anyDistance: !isPostedFormation(unit), day })) continue;
       run.taken.add(unit.id);
     } else {
       const side = sideOfName(battle, moment.owner);
@@ -2070,7 +2216,7 @@ const applyMoments = (run, day) => {
     run.cursor += 1;
     if (moment.type === "order") applyOrderMoment(run, moment, day);
     else if (moment.type === "war") applyWarMoment(run, moment, day);
-    else if (moment.type === "reinforce") applyReinforce(run, moment);
+    else if (moment.type === "reinforce") applyReinforce(run, moment, day);
     // An air strike the war room ordered, flown before the period (airStrike.js): its bombs on whoever stands there.
     else if (moment.type === "airstrike") bombTroops(run, moment, day);
     else if (moment.type === "control") {
@@ -2213,6 +2359,7 @@ const handOver = (run, battle, order, other, day) => {
   let latSum = 0;
   for (const at of underOrder(battle, order)) {
     const troop = battle.troops[side][at];
+    if (troop.sender) continue;
     const member = battle.sides[side][troop.owner] ?? senderOf(battle, order);
     const theirSide = sideOfName(other, member);
     if (theirSide < 0 || other.troops[theirSide].length >= MAX_TROOPS_PER_SIDE) continue;
@@ -2527,7 +2674,7 @@ const departTransport = (run, index, day) => {
   const holder = holderAtPoint(run, grid, war, out.landing[0], out.landing[1]);
   if (transport.invasion) {
     if (!hostile(holder) || !crossingAt(grid, out.from, out.to, out)) return refuse("no-sea-way");
-    if (!supportingFleet(grid, run.input.units, transport.owner, out.from, out.way[0])) return refuse("no-navy");
+    if (!supportingFleet(grid, run.input.units, transport.owner, out.from, out.way[0], date)) return refuse("no-navy");
     out.marines = boarding.picked.map(at => {
       const troop = boarding.battle.troops[boarding.side][at];
       return { recruit: recruitOf(troop.recruit, troop.kind), command: troop.command ?? -1 };
@@ -2660,6 +2807,7 @@ const beginTransports = (run) => {
 const airliftDay = (run, index, before, moved, war, mine, day, options) => {
   const grid = worldGridOf(run);
   const seen = airliftIntercepts(moved, {
+    date: run.dateOf(day),
     over: stretchOf(moved.way, before.gone, moved.gone, options),
     holderAt: (lng, lat) => (grid ? holderAtPoint(run, grid, war, lng, lat) : ""),
     // (Nobody rises against what nobody is at war with.)
@@ -2715,6 +2863,7 @@ const moveTransports = (run, day) => {
     const middle = placeAlong(moved.way, (before.gone + moved.gone) / 2, options);
     const grid = worldGridOf(run);
     const risk = interceptionOf(moved, middle ? [middle.lng, middle.lat] : moved.at, {
+      date,
       units: run.input.units,
       // (Nobody hunts what nobody is at war with.)
       enemy: (name) => war.peace !== true && warSide(war, name) === 1 - mine,
@@ -2776,7 +2925,9 @@ const begin = (run) => {
     if (record.status === "closed" || !record.field) continue;
     const arena = arenaFor(run.cache, map, record.frame, input.regionTypes);
     if (!arena) throw REGIONS_NEEDED;
-    run.battles.push(loadBattle(run, record, arena));
+    const restored = loadBattle(run, record, arena);
+    for (const entry of restored.named) run.taken.add(entry.unitId);
+    run.battles.push(restored);
   }
   for (const battle of run.battles) {
     syncWithWar(run, battle);
@@ -2805,7 +2956,7 @@ const begin = (run) => {
   // that does not know it, is given back to the world.
   for (const unit of Array.isArray(input.units) ? input.units : []) {
     const committed = clean(unit?.committedTo);
-    if (!committed || !clean(unit.id)) continue;
+    if (!committed || !clean(unit.id) || run.taken.has(clean(unit.id))) continue;
     const battle = run.battles.find((entry) => foldBattlefieldName(entry.name) === foldBattlefieldName(committed));
     if (!battle || !battle.named.some((entry) => entry.unitId === clean(unit.id))) run.unitChanges.push({ unitId: clean(unit.id), committedTo: "" });
   }
@@ -2833,7 +2984,10 @@ const begin = (run) => {
     if (battle.touched && battle.status !== "closed" && battle.recorded === 0) recordDay(battle, 0, run.days === 0);
   }
   // Every troop is under one of its side's generals from the first day.
-  for (const battle of run.battles) if (battle.status !== "closed") assignCommands(battle);
+  for (const battle of run.battles) if (battle.status !== "closed") {
+    orderOpeningArmies(run, battle);
+    assignCommands(battle);
+  }
 };
 
 // Puts each standing order of a battle that was carried over to the troops it
@@ -3210,6 +3364,57 @@ const planLines = (run, day) => {
   for (const battle of run.battles) battle.wallsFor = null;
 };
 
+// A named foreign force never changes the belligerent ledger. Permission
+// is checked each morning, before replacements, gear and any combat losses.
+// Revocation releases a survivor at its real position and strength.
+function postedOrders(run,battle,day,issue) {
+  if (!battle.named.length) return;
+  const posts=run.postings ??= new Map((run.input.units??[]).filter(u=>u?.frontService?.post).map(u=>[u.id,u]));
+  if (!posts.size && !battle.named.some(n=>n.sender)) return;
+  const released=new Set();
+  for (const entry of battle.named) {
+    const unit=posts.get(entry.unitId);
+    const mark="contingent:"+hashKey([entry.unitId]);
+    if ((!unit && !entry.sender) || entry.reported) continue;
+    const side=entry.s, troop=battle.troops[side][entry.i];
+    if (!troop || !isLive(troop)) continue;
+    if (!issue) {
+      const duty=unit && dutyOnFront(run,battle,unit,day);
+      if (duty && duty.side===side && fold(duty.member)===fold(battle.sides[side][troop.owner]) &&
+          (duty.volunteer ? fold(entry.sender)===fold(unit.ownerCode) : !entry.sender)) continue;
+      const [lng,lat]=battle.place.toLngLat(troop.x,troop.y);
+      if (unit) run.unitChanges.push({unitId:entry.unitId,committedTo:"",lng,lat,strength:Math.round(troop.strength)});
+      entry.reported=true;
+      released.add(entry);
+      battle.orders=battle.orders.filter(o=>o.mark!==mark);
+      battle.ordersChanged++;
+      troop.strength=0;
+      battle.planKey="";
+      battle.touched=true;
+      continue;
+    }
+    if (!entry.sender || !unit) continue;
+    const order=unit.frontService.post.order;
+    troop.manual=true;
+    // The host may not spend a volunteer's orders or transfer it to a
+    // different front. Sender posture is re-applied after staff planning.
+    const existing=battle.orders.find(o=>o.mark===mark);
+    if (existing && existing.order===order) {
+      if (order==="hold" && troop.heldOrder===existing && !troop.order) continue;
+      if (order==="advance" && troop.order?.standing===existing && !troop.order.done) continue;
+    }
+    if (existing) battle.orders=battle.orders.filter(o=>o!==existing);
+    battle.ordersChanged++;
+    if (order==="dig in" && troop.dug && !troop.order) continue;
+    const standing={s:side,sector:"all",order,since:run.dateOf(day),chosen:true,by:entry.sender,age:0,mark};
+    // Movement requires a live standing order, scoped to this one division.
+    if (order!=="dig in") battle.orders.push(standing);
+    troop.heldOrder=null;
+    assignOrder(battle,run,standing,{...prepare(battle,day),date:run.dateOf(day),run},{picked:[entry.i]});
+  }
+  if (released.size) battle.named=battle.named.filter(entry=>!released.has(entry));
+}
+
 function* stepDay(run) {
   const day = run.day + 1;
   // A dated change to an existing truce governs this morning's fighting.
@@ -3226,6 +3431,16 @@ function* stepDay(run) {
     .map((war) => ({ sideA: [...war.sides[0]], sideB: [...war.sides[1]] })) : null;
   for (const battle of run.battles) {
     clearAirTally(battle);
+    const ready = run.readyLand.get(day);
+    if (ready && battle.status === "active" && !battle.closing) {
+      const before = run.taken.size;
+      absorbUnits(battle, run, false, ready, day);
+      if (run.taken.size > before) {
+        setRadii(battle);
+        assignCommands(battle);
+      }
+    }
+    if (battle.status === "active" || battle.status === "frozen") postedOrders(run,battle,day,false);
     if (battle.status !== "closed") beginReplacements(battle,run);
   }
   beginGroundDay(run,day);
@@ -3241,7 +3456,7 @@ function* stepDay(run) {
       // The levies owed come in (muster.js), and the morning: what the day makes of every troop, before its staff looks (dawn.js).
       musterDay(run, battle, day);
       for (const side of [0, 1]) for (const troop of battle.troops[side]) {
-        if (troop.recruit) trainFormation(troop, run.dateOf(day), run.shortageOf(battle.sides[side][troop.owner]));
+        if (troop.recruit) trainFormation(troop, run.dateOf(day), run.shortageOf(troop.sender ?? battle.sides[side][troop.owner]));
       }
       dawn(run, battle, day);
       // The staff looks every STAFF_REVIEW_DAYS; a staff of a run's own that looks more often
@@ -3255,6 +3470,7 @@ function* stepDay(run) {
       const handover = battle.delegation?.some(entries => entries.some(entry => entry.pending));
       if (regular || handover || run.input?.staffPolicy?.often === true || anyMechanic(run.mech)) yield* reviewStaff(run, battle, day, regular, reviewDay);
       followArmyPlans(run, battle, day);
+      postedOrders(run,battle,day,true);
       run.steps += simulateDay(battle, run, day, true);
       finishHandOrders(run, battle, day);
       // Whoever was told to withdraw and has got clear is gone from the battlefield.
@@ -3313,7 +3529,7 @@ const snapshot = (run) => {
   const day = run.day;
   // (With what became of the air wings that flew over the battlefields: air.js.)
   const changes = [...run.unitChanges, ...wingChanges(run)].map(({ committedTo, ...change }) => ({ ...change, committedTo: typeof committedTo === "string" ? committedTo : committedTo.name }));
-  const records = run.battles.map((battle) => saveBattle(battle, run, day, changes, buildBrief(battle, battle.openedDay > 0 ? battle.openedDate : run.dateOf(0))));
+  const records = run.battles.map((battle) => saveBattle(battle, run, day, changes, buildBrief(battle, battle.openedDay > 0 ? battle.openedDate : run.dateOf(0), run.airChart)));
   const open = records.filter((record) => record.status !== "closed").slice(0, MAX_BATTLEFIELDS);
   const closed = records.filter((record) => record.status === "closed").slice(-MAX_CLOSED_BATTLEFIELDS);
   const manpower = run.dailyTotals ? [...run.dailyTotals.values()].map(({ name, wholeDrawn, wholeReturned }) =>
@@ -3408,7 +3624,9 @@ export const rehearsal = (run, battle) => {
     manpower: structuredClone(run.manpower),
     effort: new Map(),
     mendLeft: run.mendLeft ? new Map(run.mendLeft) : run.mendLeft,
-    wings: run.wings ? new Map([...run.wings].map(([id, wing]) => [id, { ...wing }])) : run.wings,
+    // The local rehearsal must not spend any of the real aircraft or missiles.
+    ...structuredClone({ wings: run.wings, airStocks: run.airStocks }),
+    airChart: null,
     airReport: run.airReport ? new Map() : undefined,
     airOver: new Map(),
     airDay: -1,
@@ -3500,7 +3718,7 @@ export const rehearseDay = (rehearsed, day, { morning = true } = {}) => {
 const PLACE_MARK = "\u0000place";
 const RUN_MARK = "\u0000run";
 // (Never sent: what every copy is given afresh (rehearsal above), the arenas kept, the map's shapes.)
-const RUN_LEFT_OUT = new Set(["input", "battles", "cache", "landRegions", "airOver", "flips", "notes", "joins", "starts", "unitChanges"]);
+const RUN_LEFT_OUT = new Set(["input", "battles", "cache", "landRegions", "airOver", "airChart", "flips", "notes", "joins", "starts", "unitChanges"]);
 const INPUT_LEFT_OUT = new Set(["arenas", "battlefields", "staffPolicy", "watch", "rehearsers", "engineerDay", "onAirDay", "airStationsForDay"]);
 const BATTLE_LEFT_OUT = new Set(["recorder", "watch", "mendOf"]);
 // The readers asked of a region (by its id); every other is asked of a country (by its name).
@@ -3518,6 +3736,10 @@ export const rehearsalPacket = (run, battle) => {
   }
   // Every region of the battle's, and every country it could ask about.
   const ids = battle.arena.ids.filter((id) => typeof id === "string" && id);
+  if (run.airFieldRegions?.size) {
+    const known = new Set(ids);
+    for (const id of run.airFieldRegions.values()) if (id && !known.has(id)) { known.add(id); ids.push(id); }
+  }
   const names = new Set();
   const add = (name) => {
     const text = clean(name);

@@ -29,5 +29,5 @@ test("both notification paths enforce actor ownership, membership and campaign g
 test("conversational polls and agreement disclosures stay in their independent P3 presentation routes", () => {
   const chat = read();
   assert.match(chat, /pollPlacement\.byMessage\.get\(String\(msg\.id/);
-  assert.match(chat, /data-diplomacy-deals-drawer="true"/);
+  assert.match(chat, /data-diplomacy-agreements="true"/);
 });

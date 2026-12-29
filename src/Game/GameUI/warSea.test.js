@@ -4,9 +4,39 @@ import test from "node:test";
 import { addGameDays } from "../../runtime/gameDates.js";
 import { withTurnBlockades } from "../../runtime/naval/blockade.js";
 import { REFIT_DAYS, runNaval } from "../../runtime/naval/engine.js";
-import { fleetsOf } from "../../runtime/naval/fleetOps.js";
+import { applyFleetOp, fleetsOf } from "../../runtime/naval/fleetOps.js";
 import { withTurnSeaBattles } from "../../runtime/naval/record.js";
-import { fleetRefits, seaReports } from "./warSea.js";
+import { fleetAssignments, fleetRefits, seaReports, shippingReport } from "./warSea.js";
+
+test("commercial assignments outlive movement and Call off works after arrival", () => {
+  const date="2024-01-03", country="East";
+  const ship={id:"fleet",ownerCode:country,type:"naval",status:"idle",strength:80,lng:20,lat:50};
+  const world={units:[ship],pendingUnitOrders:[],wars:[]};
+  const options={player:country,date,chart:{sea:()=>true,joins:()=>true}};
+  const op={op:"station",order:"screen",to:[21,50],unit:ship.id};
+  const assigned=applyFleetOp(world,op,options);
+  assert.equal(assigned.error,undefined);
+  const arrived={...assigned.world,units:[{...ship,lng:21}],pendingUnitOrders:[]};
+  assert.equal(fleetsOf(arrived,country,date)[0].order,null);
+  assert.equal(fleetAssignments({...arrived,country}).get(ship.id).mission,"screen");
+  assert.equal(fleetAssignments({...arrived,country:"West"}).size,0);
+  const stop=applyFleetOp(arrived,{op:"stand",unit:ship.id},options);
+  assert.equal(fleetAssignments({...stop.world,country}).size,0);
+  assert.ok(applyFleetOp(world,{...op,order:"restrict",warId:"w"},options).error);
+  const wars=[{id:"w",status:"active",sideA:["East"],sideB:["West"]}];
+  const combat=applyFleetOp({...world,wars},{...op,order:"restrict",warId:"w"},options);
+  assert.equal(fleetAssignments({...combat.world,country}).get(ship.id).mission,"restrict");
+});
+
+test("traffic reports count distinct markets, reject malformed lanes and hide future results", () => {
+  const lane={name:"Sea",lng:21,lat:55,flow:65,diverted:25,countries:["West","Neutral"]};
+  const traffic={date:"2024-01-03",lanes:[lane,{...lane,name:"Gulf",countries:["West"]},{...lane,flow:99}]};
+  const r=shippingReport(traffic,traffic.date);
+  assert.equal(r.lanes.length,2);
+  assert.equal(r.interrupted,2);
+  assert.equal(r.affected,2);
+  assert.equal(shippingReport(traffic,"2024-01-02"),null);
+});
 
 const date = "1914-08-31";
 const country = "Albion";

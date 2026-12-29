@@ -1,5 +1,6 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import {borderStyle,borderPaint} from "../../runtime/borderStyle.js";
+import { cycleUnitHit } from "./campaignUnitCounters.js";
 import { consumeFeaturePick } from "./featurePick.js";
 import { CartographyContext } from "./useCartography.js";
 import { MIDNIGHT_PRESENTATION } from "./physicalAtlas.js";
@@ -1172,11 +1173,25 @@ const WorldMap = ({ isGlobe = false, midnight = false }) => {
     if (unitHits.length) {
       dismissRegionPopup();
       dismissFeaturePopup();
-      onUnitSelected({ id: unitHits[0].properties.id, lngLat: event.lngLat });
+      onUnitSelected({ id: unitHits.length === 1 ? unitHits[0].properties.id : cycleUnitHit(map, unitHits), lngLat: event.lngLat });
       return;
     }
 
     dismissUnitPopup();
+
+    // The battle layer owns committed formations. Let the live campaign HUD
+    // accept clicks only on counters the current player can actually command.
+    if (mode.kind === "idle" && !diplomaticViewRef.current) {
+      const layers = ["fronts-formation-counters", "fronts-campaign-standards"].filter(id => map.getLayer(id));
+      if (layers.length) {
+        const hit = map.queryRenderedFeatures(event.point, { layers })[0]?.properties;
+        if (hit && !window.dispatchEvent(new CustomEvent("oh:open-campaign-front", { detail: hit, cancelable: true }))) {
+          dismissRegionPopup();
+          dismissFeaturePopup();
+          return;
+        }
+      }
+    }
 
     const featureHit = featureAt();
     if (featureHit) {

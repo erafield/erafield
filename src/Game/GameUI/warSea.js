@@ -1,10 +1,30 @@
 /*! erafield - the player's naval reports and refit dates. AGPL-3.0-or-later. */
 import { addGameDays, compareGameDatesNewestFirst, diffGameDays, isCanonicalGameDate } from "../../runtime/gameDates.js";
+import { maritimeOrders, readTraffic } from "../../runtime/naval/maritimeRules.js";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
 import { REFIT_DAYS } from "../../runtime/naval/engine.js";
 import { normalizeSeaBattles } from "../../runtime/naval/record.js";
 
 const fold = (name) => String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+// Travel orders end on arrival. The assignment remains until called off.
+export function fleetAssignments({ maritimeOrders: orders, units, country }) {
+  const viewer = fold(country);
+  const own = maritimeOrders(orders, units).filter(order => fold(order.owner) === viewer);
+  return new Map(own.map(order => [order.unit, order]));
+}
+
+// A passage reports its own normal flow. Percentages for different passages
+// have different denominators, so total the affected markets and lanes only.
+export function shippingReport(raw, date) {
+  const report = readTraffic(raw);
+  if (!report?.lanes.length || (diffGameDays(report.date, date) ?? -1) < 0) return null;
+  const affected = new Set();
+  for (const lane of report.lanes) {
+    for (const country of lane.countries) affected.add(fold(country));
+  }
+  return { ...report, affected: affected.size, interrupted: report.lanes.filter(lane => lane.flow < 100).length };
+}
 
 // The retained battle ledger has names, not hull IDs. Keep even a lost fleet in
 // its dated report, never attaching the losses to a current namesake. The map

@@ -50,6 +50,7 @@ import { applyProjectOpsToWorld, normalizeProjects } from "../../runtime/gameSta
 import { opsPlaceStructures, seatProjectOps } from "./seatProjects.js";
 import { projectOpsContainPlan } from "../../runtime/projectEngine.js";
 import { deployFor, disbandFor, revertOrderFor } from "./forces.js";
+import { frontWorldReaders } from "../../Game/AI/frontTurn.js";
 import { orderCapRefusal } from "./orderCap.js";
 import { rewordAction } from "../../runtime/actionEdit.js";
 import { huntSeenBy, opaqueId, withFleetOrdered, withLineGivenUp, withOrdersSeen, withRenamed } from "./onlyOrdered.js";
@@ -1454,8 +1455,9 @@ export const createGameHost = ({
       // Its place is held to the host's own map (host/forces.js deployPlaceRefusal).
       const chart = await hold(Promise.resolve().then(readChart).catch(() => null));
       let refusal = "";
-      await store.updateForces(({ world, actions }) => {
+      await store.updateForces(({ world, actions, game }) => {
         const result = deployFor({ world, actions }, seat.country, request, {
+          wars:warsOf(features ?? getActiveFeatures()),date:game?.gameDate,readers:frontWorldReaders(world),
           orderId: mintId("order", now),
           unitId: mintId("unit", now),
           at: new Date(now()).toISOString(),
@@ -1476,6 +1478,7 @@ export const createGameHost = ({
       let refusal = "";
       await store.updateForces(({ world, actions }) => {
         const result = disbandFor({ world, actions }, seat.country, unit, {
+          wars:warsOf(features ?? getActiveFeatures()),
           orderId: mintId("order", now),
           at: new Date(now()).toISOString(),
           maxOrders: MAX_ORDERS_PER_ROUND,

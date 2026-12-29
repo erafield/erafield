@@ -33,7 +33,9 @@
 // them. normalizeWorldState runs on every read of the world, so this is shape
 // and length only.
 
+import { readAirZones } from "./airLocal.js";
 import { readMateriel } from "./materiel.js";
+import { validPersonnel } from "./formationPersonnel.js";
 import { readPersonnel } from "./casualties.js";
 import { readAssaults } from "./frontage.js";
 import { PACKED_TEXT, decodeMask, decodeTroops, savedWaypoint, troopLayoutOf } from "./codec.js";
@@ -203,7 +205,7 @@ const normalizeNamed = (value) => {
     const i = Number(raw.i);
     const unitId = clean(raw.unitId, NAME_MAX);
     if (s < 0 || !Number.isInteger(i) || i < 0 || i >= MAX_TROOPS_PER_SIDE || !unitId) continue;
-    kept.push({ s, i, name: clean(raw.name, NAME_MAX), unitId });
+    kept.push({ s, i, name: clean(raw.name, NAME_MAX), unitId, ...(clean(raw.sender,NAME_MAX) ? {sender:clean(raw.sender,NAME_MAX)} : {}), ...(validPersonnel(raw.personnel) ? {personnel:raw.personnel} : {}) });
     if (kept.length >= MAX_NAMED_TROOPS) break;
   }
   return kept;
@@ -247,7 +249,9 @@ export const normalizeBattlefield = (raw) => {
   const frame = normalizeFrame(raw.frame);
   if (!name || !frame || sides[0].length === 0 || sides[1].length === 0) return null;
   const status = BATTLEFIELD_STATUSES.includes(raw.status) ? raw.status : "active";
-  const { orders, brief } = normalizeOrders(raw.orders, isRecord(raw.brief) ? raw.brief : {});
+  const source = isRecord(raw.brief) ? raw.brief : {};
+  const { orders, brief } = normalizeOrders(raw.orders, isRecord(source.air) && Object.hasOwn(source.air, "zones")
+    ? { ...source, air: { ...source.air, zones: readAirZones(source.air.zones) } } : source);
   // Old active-front arrows could declare war by movement alone. Clear the
   // obsolete warning before the first render or briefing, even during a truce.
   if (!raw.home && (status === "active" || status === "frozen")) {

@@ -219,6 +219,9 @@ export const callsForTurn = ({ world = {}, wars = [], began = [], calls = [], pl
     const inWar = new Set([...attackers, ...defenders].map(fold));
     let room = WAR_SIDE_MOST - defenders.length;
     const candidates = defendersOf(world, defender)
+      // Explicitly automatic commitments were already checked on the date of
+      // the attack. No later voluntary call for denied or expired rights.
+      .filter(entry => !agreementForCallReference(world.agreements, entry.via)?.effects?.defence?.guarantee)
       .filter((entry) => !inWar.has(fold(entry.ally)))
       // (Bound to the other side as well: it stands aside, and breaks nothing.)
       .filter((entry) => !attackers.some((attacker) => isBoundToDefend(world, entry.ally, attacker)))

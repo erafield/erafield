@@ -127,3 +127,42 @@ test("quiet days at sea remain watchable, long histories retain opening and late
   assert.equal(history[1].seaBattles[0].id, sea.id);
   assert.equal(history.at(-1).date, day(215));
 });
+
+test("a sea and air campaign without a front keeps dated reports, with no land figures or private staging data", () => {
+  const lane = { name: "Strait", lng: 24, lat: 57, flow: 60, diverted: 15, warIds: [war.id],
+    restricted: true, countries: ["Coastal market"] };
+  const launch = { id: "flight", date: day(2), owner: "Aland", country: "Borduria",
+    kind: "structure", lng: 25, lat: 58, outcome: "through", sorties: 4, down: 1, unitId: "private-base", from: [24,57] };
+  const airStrikes = [launch, { ...launch, id: "miss", outcome: "out of reach" }, { ...launch, id: "other", country:"C" }];
+  const active = captureWarHistory({ wars:[war], airStrikes }, {
+    fromDate:start, date:day(2), maritimeFromDate:start,
+    trafficDays:[{report:{date:day(1), lanes:[lane, {...lane,name:"Other",warIds:["other"]}, {...lane,flow:110}]}}],
+    blockadeDays:[[{country:"Borduria",by:["Aland"],pressure:.23}, {country:"Borduria",by:["Other"],pressure:.1}],[]],
+  });
+  const frames = warTimeline(restore(active),war,{viewer:"Aland"});
+  assert.deepEqual(frames.map(f=>f.date), [start,day(1),day(2)]);
+  assert.equal(frames[1].lanes.length,1);
+  assert.equal(frames[1].lanes[0].flow,60);
+  assert.equal(frames[1].blockades.length,1);
+  assert.equal(frames[1].blockades[0].pressure,.23);
+  assert.equal(frames[2].strikes.length,1);
+  assert.equal(frames[2].strikes[0].down,1);
+  assert.equal(frames[2].sides[0].current,null);
+  assert.equal(frames[2].sides[0].casualties,null);
+  assert.equal(frames[2].fronts.length,0);
+  assert.equal(JSON.stringify(frames).includes("private-base"),false);
+  assert.ok(warTimeline(active,war,{viewer:"Other"}).every(f=>!f.lanes?.length && !f.strikes?.length && !f.blockades?.length));
+  assert.ok(warTimeline(active,war,{viewer:"Aland",date:day(1)}).every(f=>!f.strikes?.length));
+  const ended={...war,status:"ended",endedDate:day(2)};
+  const closed=captureWarHistory({...active,wars:[ended],airStrikes:[]},{date:day(2)});
+  const saved=warTimeline(restore(closed),ended);
+  assert.equal(saved[1].lanes[0].diverted,15);
+  assert.equal(saved.at(-1).strikes[0].sorties,4);
+  assert.equal(saved.at(-1).status,"ended");
+});
+
+test("a strike is never claimed by two simultaneous wars between the same countries", () => {
+  const strike={ id:"s",date:day(1),owner:"Aland",country:"Borduria",lng:24,lat:57,kind:"city",outcome:"unopposed",sorties:1 };
+  const state=capture({wars:[war,{...war,id:"other"}],airStrikes:[strike]});
+  assert.equal(state.warArchive,undefined);
+});

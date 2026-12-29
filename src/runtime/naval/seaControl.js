@@ -2,6 +2,7 @@
 // Stable campaign coordinates keep regions the same across fleet movement,
 // zoom, save/load and player changes. The renderer cuts these bounds back to
 // navigable water using the campaign chart. Display names never pick a side.
+import { fleetRegistry, fittingUntilDate } from "./fleetRegistry.js";
 const clean = value => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = value => clean(value).toLowerCase();
 const list = value => Array.isArray(value) ? value : [];
@@ -41,7 +42,7 @@ function belligerents(wars, player, warId) {
   return { own, foes };
 }
 
-export function warRegions({ wars, warId, units, country, battles = [] }) {
+export function warRegions({ wars, warId, units, country, date, battles = [] }) {
   const player = fold(country);
   const { own, foes } = belligerents(wars, player, warId);
   if (!own.size) return [];
@@ -54,10 +55,10 @@ export function warRegions({ wars, warId, units, country, battles = [] }) {
     }
     return sectors.get(bounds.id);
   }
-  for (const unit of list(units)) {
+  for (const unit of fleetRegistry(units, { includeCommitted: true })) {
+    if (fittingUntilDate(unit,date)) continue;
     const owner = fold(unit?.ownerCode);
-    if (unit?.type !== "naval" || !(unit.strength > 0) || unit.status === "pending" || unit.pending
-        || !owner || own.has(owner) === foes.has(owner)) continue;
+    if (own.has(owner) === foes.has(owner)) continue;
     const sector = include(unit);
     if (!sector) continue;
     const side = own.has(owner) ? "friendly" : "enemy";

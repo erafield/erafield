@@ -2568,7 +2568,7 @@ const createGame = ({
     writeJsonFile(freshGamePath, initializeScriptedDates({ round: 1, ...freshGame }, sourceScenario.features, features));
     const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
     const openingWorld = seedScenarioStatBaselines(withoutLegacyLedgers(freshWorld), readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
-    const growthSeed = seedCustomStatGrowth(openingWorld, statsDefinition);
+    const growthSeed = { ...seedCustomStatGrowth(openingWorld, statsDefinition), rosterPending: true };
     if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
   }
 

@@ -80,7 +80,8 @@ test("domestic map wings share one finite inventory, no extra national arm or fo
   const result = await turn(world);
   const snap = view({ ...world, airCampaign: result.airCampaign }, "2026-03-04");
   assert.equal(result.airCampaign.wings.length, 2);
-  assert.deepEqual([snap.total, snap.ready, snap.grounded, snap.flown], [24, 6, 18, 2]);
+  assert.deepEqual([snap.total, snap.ready, snap.grounded, snap.flown], [24, 12, 12, 2]);
+  assert.equal(result.airCampaign.wings.find(w => w.id === "a2").aircraft, 0, "a placement request does not reserve aircraft");
   const foreign = { ...world, units: [{ ...unit, lng: 24 }] };
   const grounded = await turn(foreign, { baseOwners: new Map([...map.controller].map(([id]) => [id, "Borduria"])) });
   assert.ok(grounded.airCampaign.wings.every(w => !w.flown && !w.assigned));

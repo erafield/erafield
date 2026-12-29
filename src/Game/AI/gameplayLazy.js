@@ -346,5 +346,6 @@ export const warRoomTransportWays = async (...args) => (await gameplay()).warRoo
 // The war room: what its fortified lines and fleets are held to on the map
 // (where the sea is, whose the ground). Read from the map, with no request made
 // and nothing written.
+export const absorbMapUnits = async (...args) => (await gameplay()).absorbMapUnits(...args);
 export const raiseDivision = async (...args) => (await gameplay()).raiseDivision(...args);
 export const warRoomChart = async (...args) => (await gameplay()).warRoomChart(...args);

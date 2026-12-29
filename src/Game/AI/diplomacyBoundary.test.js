@@ -112,6 +112,7 @@ test("an idle private request cannot relay its completion into Council",async()=
     messages:[{role:"user",speaker:P,code:P,id:"letter",time:earlier,text:"PRIVATE-CABLE"}]}]);
   assert.ok(shared.resolveIdleInstitutionRoute(bundle.world,{institutionId:"council",playerCountry:P,speaker:S}));
   const args={...shared,bundle,idleActor:S,openChats:bundle.chats,nextTask:noop,
+    frontsOn:()=>true, FORMATION_RULE:"Use only authorized formation orders.",
     idleMessageAllowed:(await api("idlePulse")).idleMessageAllowed,round:bundle.game.round,messageLimit:()=>1,
     buildTemplateVariables:(b,opts)=>buildPromptContext(b,{...opts,mapSource,requiredKeys:["worldSummary","recentEvents","chatSummary"]}),
     buildTaskLookups:()=>null,pulseCurrent:()=>true,BACKGROUND_REQUEST:"test",noteVoiceText:blank,

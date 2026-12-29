@@ -1,5 +1,8 @@
 /*! erafield | The naval chart and its key. AGPL-3.0-or-later. */
 import React, { useEffect, useMemo, useState } from "react";
+import { missionWar } from "../../runtime/naval/maritimeRules.js";
+import { formatGameDateShort } from "../../runtime/gameDates.js";
+import { shippingReport } from "./warSea.js";
 import { warRegions } from "../../runtime/naval/seaControl.js";
 import { warRoomChart } from "../AI/gameplayLazy.js";
 import { seasForMap } from "../AI/placement.js";
@@ -31,10 +34,28 @@ function Sector({ region, seas, active }) {
   );
 }
 
-export function NavalControl({ units, country, wars, warId, seas, picked, reports }) {
+function Shipping({ traffic, date }) {
+  const report = shippingReport(traffic, date);
+  if (!report) return null;
+  return <details data-ef-shipping="">
+    <summary>Commercial traffic · {report.interrupted} of {report.lanes.length} lanes disrupted</summary>
+    <p><span data-no-translate>{formatGameDateShort(report.date)}</span> · Affected markets {report.affected}</p>
+    {report.lanes.map((lane, i) => <button key={i} type="button" className="ef-sea-area"
+      style={{ "--sea": lane.flow < 100 ? AIR_TINT.contested : AIR_TINT.friendly }}
+      title="Show on map" onClick={() => focusWarPoint(lane.lng, lane.lat)}>
+      <span className="ef-sea-line"><strong data-no-translate>{lane.name}</strong><WarIcon name="loc" size="1.1em" /></span>
+      <span className="ef-sea-line"><b>{lane.flow}% passing</b><span>{lane.diverted}% diverted</span></span>
+      {lane.restricted && <span>Restrictions in force. </span>}
+      {lane.protected && <span>Escort on station. </span>}
+      {lane.countries.length > 0 && <span data-no-translate>{lane.countries.join(", ")}</span>}
+    </button>)}
+  </details>;
+}
+
+export function NavalControl({ units, country, wars, warId, seas, picked, reports, date, maritimeTraffic, tradeEnabled }) {
   const [chart, setChart] = useState(undefined);
-  const sectors = useMemo(() => warRegions({ wars, warId, units, country,
-    battles: reports.filter(r => r.kind === "battle").map(r => r.battle) }), [wars, warId, units, country, reports]);
+  const sectors = useMemo(() => warRegions({ wars, warId, units, country, date,
+    battles: reports.filter(r => r.kind === "battle").map(r => r.battle) }), [wars, warId, units, country, reports, date]);
   useEffect(() => {
     let live = true;
     setChart(undefined);
@@ -49,19 +70,22 @@ export function NavalControl({ units, country, wars, warId, seas, picked, report
     return () => { cancelAnimationFrame(frame); setWarRoom({ seaRegions: null }); };
   }, [chart, sectors]);
 
+  const atWar = Boolean(missionWar(wars, country, "", warId));
   const selected = sectors.find(s => s.fleets.some(f => f.id === picked)) ?? sectors[0];
   const row = s => <Sector region={s} seas={names} active={selected === s} key={s.id}/>;
   return (
     <div className="ef-sea-control" data-ef-sea-control="">
-      <div className="ef-sea-key">
+      {atWar && <div className="ef-sea-key">
         {Object.keys(AIR_TINT).map(state => <span key={state}><i style={{ background: AIR_TINT[state] }}/><Status state={state} /></span>)}
-      </div>
-      {selected ? row(selected) : <p>No fleets on station in this war.</p>}
+      </div>}
+      {selected ? row(selected) : atWar ? <p>No fleets on station in this war.</p> :
+        <p>Peacetime patrols are available. Sea control is reported during war.</p>}
       {sectors.length > 1 && <details>
         <summary>Other sea regions ({sectors.length - 1})</summary>
         {sectors.filter(s => s !== selected).map(row)}
       </details>}
-      <p>Fleet strength sets control. At 45–55% the region is contested. Control limits blockades.</p>
+      {atWar && <p>Fleet strength sets control. At 45–55% the region is contested. Control limits blockades.</p>}
+      {tradeEnabled !== false && <Shipping traffic={maritimeTraffic} date={date} />}
       {chart === undefined && <p role="status">Reading the sea chart…</p>}
       {chart === null && <p role="status">Sea chart unavailable.</p>}
     </div>

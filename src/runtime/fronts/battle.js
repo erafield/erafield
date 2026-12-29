@@ -18,6 +18,7 @@
 // is held: a region taken in name is drawn as its old holder's, with the
 // taker's ground painted over it, until the last of it has changed hands.
 
+import { availableSlots, rosterOf, slotId, standingUnit } from "../nationalRoster.js";
 import { beginReplacements, saveReplacements } from "./replacement.js";
 import { recruitOf, savedRecruits, trainFormation, recruitDraft } from "./recruitment.js";
 import { beginPersonnel, savePersonnel, takeLoss } from "./casualties.js";
@@ -38,6 +39,7 @@ import {
   THAW_REACH_CELLS,
   MAX_CONTESTED_REGIONS,
   MAX_LOG_ENTRIES,
+  MAX_AUTO_NAMED_TROOPS,
   MAX_NAMED_TROOPS,
   MAX_TROOPS_PER_SIDE,
   NAMED_WITHIN_KM,
@@ -65,6 +67,8 @@ import { hasDeploy, readDeploy } from "./deploy.js";
 import { marchKept, marchesFor, readMarch, sendInland } from "./march.js";
 import { authoredForms, authoredTroops } from "./scenarioFronts.js";
 import { SWARM_FORM, raiseSwarms, readSwarms, swarmsKept } from "./swarms.js";
+import { dutyOnFront } from "../foreignForcesPolicy.js";
+import { isPostedFormation, personnelOfFormation, readyForLandDuty, validPersonnel } from "./formationPersonnel.js";
 import { ORDINARY, unitFigures } from "../unitTypes.js";
 import { projectorOf } from "./frame.js";
 import { saveEngagements } from "./frontEngagement.js";
@@ -524,7 +528,7 @@ export const raiseTroops = (battle, run, only = -1) => {
     // each member only what it has itself, its last men as a counter at part strength, and a member with
     // no army nothing: military.js.)
     const military = run.mech?.military === true;
-    const wholes = battle.sides[side].map((member, at) => (battle.gone[side].has(at) || (military && landWorth(run.militaryOf(member)) === 0) ? 0 : formationsLeft(run, member)));
+    const wholes = battle.sides[side].map((member, at) => (battle.gone[side].has(at) || (military && landWorth(run.militaryOf(member)) === 0) ? 0 : formationsLeft(run, member) + readyOnFront(battle, run, member)));
     const parts = military ? battle.sides[side].map((member, at) => (battle.gone[side].has(at) || landWorth(run.militaryOf(member)) === 0 ? 0 : partLeft(run, member))) : null;
     const caps = military ? wholes.map((whole, at) => whole + (parts[at] > 0 ? 1 : 0)) : wholes;
     const room = Math.max(0, Math.min(counts[side], MAX_TROOPS_PER_SIDE - battle.troops[side].length, military ? caps.reduce((sum, cap) => sum + cap, 0) : sideFormationsLeft(run, battle, side)));
@@ -550,7 +554,7 @@ export const raiseTroops = (battle, run, only = -1) => {
     });
     planLanes(battle, side, line);
     // Keep an author's coordinates when generated formations join the line.
-    if (battle.openingDeployment?.[side]) {
+    if (battle.openingDeployment?.[side] || first > 0) {
       const troops = battle.troops.slice();
       troops[side] = raised;
       standAtPlaces({ ...battle, troops }, side);
@@ -634,14 +638,14 @@ export const raiseTroops = (battle, run, only = -1) => {
     // And they are called up inside their country, and march there (march.js).
     if (marchesFor(run, battle, war)) sendInland(battle, run, side, present);
     // Each is drawn from the people of the country it is.
-    for (const troop of present) draw(run, battle.sides[side][troop.owner], military ? (troop.strength / 100) * menOf(run, battle.sides[side][troop.owner]) : run.menEach);
+    for (const troop of present) if (!callStanding(battle,run,side,troop)) draw(run, battle.sides[side][troop.owner], military ? (troop.strength / 100) * menOf(run, battle.sides[side][troop.owner]) : run.menEach);
   }
   battle.planKey = "";
 };
 
 // ---- named formations ----------------------------------------------------------
 
-const KIND_OF_TYPE = { infantry: KIND_INFANTRY, armor: KIND_ARMOUR, artillery: KIND_ARTILLERY };
+const KIND_OF_TYPE = { __proto__:null, infantry: KIND_INFANTRY, garrison: KIND_INFANTRY, armor: KIND_ARMOUR, artillery: KIND_ARTILLERY };
 export const isLandFormation = (unit) => KIND_OF_TYPE[String(unit?.type ?? "")] !== undefined;
 
 // A named troop of one of the scenario's own unit types (runtime/unitTypes.js: a formation whose unitType is one of
@@ -658,51 +662,119 @@ export const stampUnitType = (troop, figures) => {
   troop.legs = figures.speed;
 };
 
-// The named troops of a battlefield read back from its record: each is its formation's, by the formation's id, and
-// fights by its type's figures again.
-const stampNamedTypes = (battle, run) => {
+// Strength remains a percentage of the formation itself. A detachment at
+// 100% has its own full complement, not a division's men, kit or firepower.
+// The same cursor is shared by all fronts. run.taken also survives an
+// engine continuation. The saved world advances only on applying the result.
+function nextStanding(battle, run, member) {
+  if (!run.input?.nationalRosters?.length || battle.home || battle.named.length >= MAX_NAMED_TROOPS) return null;
+  const row = rosterOf(run.input,member);
+  if (!row) return null;
+  const cursor = {...row};
+  while (cursor.used < cursor.count && run.taken.has(slotId(cursor))) cursor.used++;
+  if (!availableSlots(cursor,run.dateOf(run.day)) || run.input.units?.some(u=>u.id===slotId(cursor))) return null;
+  return cursor;
+}
+export function readyOnFront(battle, run, member) {
+  const row = nextStanding(battle,run,member);
+  return row ? Math.min(MAX_NAMED_TROOPS - battle.named.length, availableSlots(row,run.dateOf(run.day))) : 0;
+}
+export function callStanding(battle,run,side,troop) {
+  if (troop.strength !== 100) return false;
+  const owner = battle.sides[side][troop.owner];
+  const row = nextStanding(battle,run,owner);
+  if (!row) return false;
+  const [lng,lat] = battle.place.toLngLat(troop.x,troop.y);
+  const unit = standingUnit(row,lng,lat);
+  troop.kind = 0;
+  troop.named = true;
+  stampPersonnel(troop,run,owner,row.personnel);
+  battle.named.push({s:side,i:battle.troops[side].indexOf(troop),name:unit.name,unitId:unit.id,personnel:row.personnel});
+  run.taken.add(unit.id);
+  run.unitChanges.push({unitId:unit.id,committedTo:battle,standing:{country:owner,date:run.dateOf(run.day),lng,lat}});
+  return true;
+}
+
+function stampPersonnel(troop, run, name, personnel) {
+  if (!validPersonnel(personnel)) return;
+  troop.personnel = personnel;
+  troop.counterWeight = personnel / menOf(run, name);
+}
+
+// Recover the original complement before restoring replacements or charging
+// losses on thawed ground. Existing saves may only have the backing unit.
+function stampNamedTypes(battle, run, read, named) {
+  const units = run.input?.units;
   const types = run.input?.unitTypes;
-  if (!Array.isArray(types) || types.length === 0 || battle.named.length === 0) return;
-  const units = Array.isArray(run.input?.units) ? run.input.units : [];
-  for (const entry of battle.named) {
-    const troop = battle.troops[entry.s]?.[entry.i];
-    const unit = troop ? units.find((candidate) => String(candidate?.id ?? "").trim() === entry.unitId) : null;
-    if (unit) stampUnitType(troop, unitFigures(types, unit));
+  if (!named.length) return;
+  const byId = new Map((Array.isArray(units) ? units : []).map(unit => [unit?.id, unit]));
+  for (const entry of named) {
+    const troop = read[entry.s]?.[entry.i];
+    if (!troop?.named) continue;
+    const unit = byId.get(entry.unitId);
+    if (entry.sender) {
+      troop.sender=entry.sender;
+      troop.manual=true;
+    }
+    if (unit && Array.isArray(types) && types.length) stampUnitType(troop, unitFigures(types, unit));
+    const personnel = entry.personnel ?? personnelOfFormation(unit);
+    stampPersonnel(troop, run, troop.sender || battle.sides[entry.s][troop.owner], personnel);
   }
-};
+}
 
 // Takes a formation of the world's into a battle as a named troop, at its own
 // place and strength. false when it does not belong here: not a land
 // formation, not a member's, off the frame, too far from the line, or no room.
-export const absorbUnit = (battle, run, unit, { anyDistance = false } = {}) => {
+export const absorbUnit = (battle, run, unit, { anyDistance = false, day = Math.max(run.day, battle.openedDay) } = {}) => {
   const kind = KIND_OF_TYPE[String(unit?.type ?? "")];
   const unitId = String(unit?.id ?? "").trim();
-  const side = sideOfName(battle, unit?.ownerCode ?? unit?.owner);
-  if (kind === undefined || !unitId || side < 0) return false;
+  const post=unit?.frontService?.post;
+  const duty=post && dutyOnFront(run,battle,unit,day);
+  if (post && !duty) return false;
+  const serving=duty?.member || unit?.ownerCode || unit?.owner;
+  const side = sideOfName(battle,serving);
+  if (kind === undefined || !unitId || side < 0 || unit.covert || unit.status === "pending" || unit.status === "defeated" || unit.strength === 0) return false;
   // (Weighing countries' own military figures, one with no army fields none: military.js.)
   if (run.mech?.military && landWorth(run.militaryOf(unit?.ownerCode ?? unit?.owner)) === 0) return false;
   if (battle.named.some((entry) => entry.unitId === unitId)) return false;
-  if (battle.troops[side].length >= MAX_TROOPS_PER_SIDE || battle.named.length >= MAX_NAMED_TROOPS) return false;
-  const lng = Number(unit.lng);
-  const lat = Number(unit.lat);
+  if (!readyForLandDuty(unit, run.dateOf?.(day)) || run.unavailableUnits?.has(unitId)) return false;
+  if (isPostedFormation(unit) && unit.status && unit.status !== "idle" && !(post?.arrive && unit.status==="moving")) return false;
+  if (unit.frontService?.kind==="garrison" && !anyDistance) return false;
+  if (battle.troops[side].length >= MAX_TROOPS_PER_SIDE || battle.named.length >= (anyDistance || isPostedFormation(unit) ? MAX_NAMED_TROOPS : MAX_AUTO_NAMED_TROOPS)) return false;
+  const [lng,lat]=post?.arrive ? post.to : [Number(unit.lng),Number(unit.lat)];
+  if (post?.arrive && fold(run.controllerOf(post.region)) !== fold(post.host)) return false;
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
   const [x, y] = battle.place.toCell(lng, lat);
   if (!(x >= 0) || !(y >= 0) || x >= battle.field.cols || y >= battle.field.rows) return false;
+  // A foreign posting confers no right to fight across a border. Only a
+  // friendly holder on this front can receive troops from the reserve.
+  if ((isPostedFormation(unit) || (anyDistance && battle.openingArmiesById?.[side]?.has(unitId)))
+      && battle.field.holders[cellAt(battle.field,x,y)] !== side) return false;
   if (!anyDistance) {
     const contour = traceContour(battle.field);
     const reach = NAMED_WITHIN_KM / battle.place.kmAt(y);
     const near = reach <= REDISTANCE_REACH_CELLS ? nearestOnContour(battle.field, contour, x, y, reach) : nearestVertexDistance(contour, x, y);
     if (!(near <= reach)) return false;
   }
-  const owner = battle.sides[side].findIndex((member) => fold(member) === fold(unit.ownerCode ?? unit.owner));
+  const owner = battle.sides[side].findIndex((member) => fold(member) === fold(serving));
   const strength = Math.min(100, Math.max(1, Number(unit.strength) || 100));
   const troop = createTroop({ x, y, strength, kind, owner, named: true });
   // (A formation of one of the scenario's own unit types fights by its type's figures.)
   stampUnitType(troop, unitFigures(run.input?.unitTypes, unit));
+  const recruit=recruitOf(unit.frontService?.division,kind);
+  if (recruit) {
+    troop.recruit=recruit;
+    trainFormation(troop,run.dateOf(day),run.shortageOf(unit.ownerCode));
+  }
+  if (duty?.volunteer) {
+    troop.sender=unit.ownerCode;
+    troop.manual=true;
+  }
+  stampPersonnel(troop, run, unit.ownerCode ?? serving, personnelOfFormation(unit)??duty?.standard);
   battle.troops[side].push(troop);
-  battle.named.push({ s: side, i: battle.troops[side].length - 1, name: String(unit.name ?? "").trim(), unitId });
+  battle.named.push({ s: side, i: battle.troops[side].length - 1, ...(troop.sender ? {sender:troop.sender}:{}), name: String(unit.name ?? "").trim(), unitId, ...(troop.personnel ? {personnel:troop.personnel} : {}) });
   // The battle itself, not its name: a battlefield may still be named by its first order.
-  run.unitChanges.push({ unitId, committedTo: battle });
+  run.unitChanges.push({ unitId, committedTo: battle, ...(post?.arrive ? {lng,lat} : {}) });
   battle.planKey = "";
   return true;
 };
@@ -838,6 +910,7 @@ export const loadBattle = (run, record, arena) => {
   if (run.input?.landSeed && (record.status === "active" || record.status === "frozen") && record.asOf === run.input.fromDate) {
     loadMotion(battle, record, read);
   }
+  stampNamedTypes(battle, run, read, record.named);
   beginReplacements(battle, run, record, read);
   // Troops left on ice that has thawed since (climate.js) get off it as they can: to the nearest ground of
   // their side, at a cost; one with none within reach is lost with it.
@@ -857,8 +930,6 @@ export const loadBattle = (run, record, arena) => {
   const kept = dropTheDead(read, record.named);
   battle.troops = kept.troops;
   battle.named = kept.named;
-  // (A named troop of one of the scenario's own unit types fights by its type's figures again.)
-  stampNamedTypes(battle, run);
   battle.pool = record.pool.slice();
   battle.base = record.base.slice();
   battle.quality = record.quality.slice();
@@ -1144,7 +1215,10 @@ export const saveBattle = (battle, run, day, changes, brief) => {
     asOf: closed ? battle.closedDate : run.dateOf(day),
     frame: battle.frame,
     troops,
-    named: battle.named.map(({ s, i, name, unitId }) => ({ s, i, name, unitId })),
+    named: battle.named.map(({ s, i, name, unitId, sender }) => {
+      const personnel = battle.troops[s]?.[i]?.personnel;
+      return { s, i, name, unitId, ...(sender ? {sender} : {}), ...(personnel ? { personnel } : {}) };
+    }),
     pool: battle.pool.map(round3),
     base: battle.base.slice(),
     quality: battle.quality.slice(),

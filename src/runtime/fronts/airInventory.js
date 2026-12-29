@@ -78,7 +78,9 @@ export function wingCounts(wing) {
 export function allocateAircraft(nation) {
   const { stock, rule, wings } = nation;
   let left = stock ? Math.max(0, rule.aircraft - stock.lost) : 0;
-  let slots = wings.filter(w => !w.delivery && w.strength > 0).length;
+  // A deployment request has no crews or aircraft until confirmed. The existing
+  // wings retain their shares even while the player has a placement pending.
+  let slots = wings.filter(w => !w.delivery && !w.pending && w.strength > 0).length;
   for (const wing of wings) {
     wing.effect = rule.airEffect;
     if (!wing.delivery && rule.aircraft == null) {
@@ -91,7 +93,7 @@ export function allocateAircraft(nation) {
     }
     wing.stock = stock;
     const aircraft = wing.delivery ? Math.max(0, (stock?.delivered ?? 0) - (stock?.aidLost ?? 0))
-      : wing.strength > 0 ? Math.ceil(left / slots--) : 0;
+      : !wing.pending && wing.strength > 0 ? Math.ceil(left / slots--) : 0;
     if (!wing.delivery) left -= aircraft;
     wing.aircraft = aircraft;
     wing.assigned = wing.flown = 0;

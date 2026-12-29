@@ -26,7 +26,8 @@ import { focusWarPoint, WarIcon } from "./WarAtlasKit.jsx";
 import { besideRailStyle } from "./warRoomFortify.jsx";
 import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomTheme.js";
 import { withdrawingForRefit } from "../../runtime/naval/fleetOps.js";
-import { fleetRefits, seaReports } from "./warSea.js";
+import { missionWar } from "../../runtime/naval/maritimeRules.js";
+import { fleetAssignments, fleetRefits, seaReports } from "./warSea.js";
 import { NavalControl } from "./NavalControl.jsx";
 import { SeaEngagement } from "./SeaEngagement.jsx";
 import "./warSea.css";
@@ -46,11 +47,17 @@ const PostureKey = ({ posture }) => {
   return <>Escort</>;
 };
 
-const FleetStatus = ({ fleet, refit }) => {
+const Assignment = ({ task }) => task.mission === "screen" ? <>Protect shipping</>
+  : task.mission === "restrict" ? <>Restrict traffic</>
+  : <>Blockade <span data-no-translate>{task.country}</span></>;
+
+const FleetStatus = ({ fleet, refit, task }) => {
+  if (fleet.fittingUntil) return <>Fitting out</>;
   if (fleet.pending) return <>Pending</>;
   if (fleet.committed) return <>In battle</>;
   if (refit) return <>Refitting</>;
   if (fleet.status === "moving") return <>Under way</>;
+  if (task) return <Assignment task={task}/>;
   if (fleet.posture === "massing") return <>Massing</>;
   if (fleet.posture === "exercise") return <>On exercise</>;
   if (POSTURE_KEYS.includes(fleet.posture)) return <PostureKey posture={fleet.posture} />;
@@ -59,10 +66,18 @@ const FleetStatus = ({ fleet, refit }) => {
 
 // Only report the order and the actual distance. An order for a blockade
 // station or convoy rendezvous is not evidence that it has taken effect.
-const OrderLine = ({ fleet }) => {
+const OrderLine = ({ fleet, task }) => {
   const order = fleet.order;
-  if (fleet.pending) return <>Takes orders when time next passes.</>;
+  if (fleet.fittingUntil) return <>Ready on <span data-no-translate>{formatGameDateShort(fleet.fittingUntil)}</span></>;
+  if (fleet.pending) return <>Awaiting confirmation when time advances. Until then this fleet cannot sail or fight.</>;
   if (fleet.committed) return <>Under battlefield command.</>;
+  if (task) {
+    const km = Math.round(kmOnMap(fleet.lat, fleet.lng, task.lat, task.lng));
+    return <><Assignment task={task}/> · {km} km from station
+      <button type="button" className="ef-sea-locate oh-tap" aria-label="Show station on map" title="Show station on map"
+        onClick={() => focusWarPoint(task.lng, task.lat)}><WarIcon name="loc" size="1.25em" /></button>
+    </>;
+  }
   if (!order) {
     if (fleet.posture === "assaulting") return <>Seek out nearby enemy fleets.</>;
     if (fleet.posture === "withdrawing") return <>Withdraw toward home waters.</>;
@@ -131,10 +146,11 @@ function SeaReports({ reports }) {
   </div>;
 }
 
-function useSeaBrief({ country, date, battles, blockades, refits, fleets }) {
+function useSeaBrief({ country, date, battles, blockades, refits, fleets, maritimeOrders, units }) {
+  const tasks = useMemo(() => fleetAssignments({ maritimeOrders, units, country }), [maritimeOrders, units, country]);
   const reports = useMemo(() => seaReports({ battles, blockades, country, date }), [battles, blockades, country, date]);
   const dates = useMemo(() => fleetRefits({ fleets, refits, country, date }), [fleets, refits, country, date]);
-  return { reports, dates };
+  return { reports, dates, tasks };
 }
 
 // A heading stencilled on the plate, ruled off to the right (as the drawer's own are).
@@ -152,7 +168,7 @@ const Heading = ({ children, style = null }) => (
 //   onPick(id), onOrder(op), onPlace("move" | "patrol"), onClose()
 export const FleetsPlate = (props) => {
   const { isMobile, fleets, picked, enemies, convoys, locked, tool, station, onPick, onOrder, onPlace, onClose } = props;
-  const { reports, dates } = useSeaBrief(props);
+  const { reports, dates, tasks } = useSeaBrief(props);
   const rail = useWarRoom((state) => state.rail);
   const fleet = fleets.find((entry) => entry.id === picked) ?? null;
   // The first is picked out while none is (and when the one picked is gone).
@@ -162,10 +178,15 @@ export const FleetsPlate = (props) => {
   const [enemy, setEnemy] = useState("");
   const [convoy, setConvoy] = useState("");
   const target = enemies.includes(enemy) ? enemy : enemies[0] ?? "";
+  const task = tasks.get(fleet?.id);
+  const trade = props.tradeEnabled !== false;
+  const war = target && missionWar(props.wars, props.country, target);
+  const restrict = war ? "restrict|" + war.id : "";
   const covered = convoys.some((entry) => entry.id === convoy) ? convoy : convoys[0]?.id ?? "";
-  const held = !fleet || fleet.pending || fleet.committed;
+  const held = !fleet || fleet.pending || !!fleet.fittingUntil || fleet.committed;
   const withdrawing = withdrawingForRefit(props.refits, fleet?.id, props.country, props.date);
   const off = locked || held || withdrawing;
+  const stopDisabled = locked || held || !(fleet?.order || task);
   const placing = (kind) => tool === "fleet" && (station || "move") === kind;
   return (
     <div role="dialog" aria-label="Fleets" data-oh-war-room-fleets="" className="ef-naval-panel" style={besideRailStyle(rail, isMobile)}>
@@ -173,6 +194,7 @@ export const FleetsPlate = (props) => {
         <div className="ef-sea-head"><WarIcon name="navy" size="1.1em" />Naval control</div>
         <button type="button" onClick={onClose} style={linkStyle}>Close</button>
       </div>
+      {props.notice && <div role="alert" style={{ ...softText, color: "#ffb4a8" }}>{props.notice}</div>}
       <NavalControl {...props} reports={reports} />
       {reports.length > 0 && <SeaReports reports={reports} />}
       <Heading>Fleets</Heading>
@@ -190,7 +212,7 @@ export const FleetsPlate = (props) => {
             style={{ ...trayStyle(entry.id === picked), alignItems: "baseline", color: BONE, cursor: "pointer", display: "flex", gap: "0.45rem", padding: "0.3rem 0.45rem", textAlign: "left" }}
           >
             <span data-no-translate style={{ flex: 1, fontSize: "0.78rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.name}</span>
-            <span style={{ ...softText, maxWidth: "60%" }}>{entry.strength}% · <FleetStatus fleet={entry} refit={dates.get(entry.id)} /></span>
+            <span style={{ ...softText, maxWidth: "60%" }}>{entry.strength}% · <FleetStatus fleet={entry} refit={dates.get(entry.id)} task={tasks.get(entry.id)} /></span>
           </button>
         ))}
       </div>
@@ -204,20 +226,23 @@ export const FleetsPlate = (props) => {
             </div>
             <RefitLine date={dates.get(fleet.id)} />
             {withdrawing ? <span data-ef-refit-locked="">Withdrawing for refit. New orders are unavailable.</span> : !off && placing("move") ? <>Pick a destination at sea on the map.</> :
-              !off && placing("patrol") ? <>Pick a patrol station at sea on the map.</> : <OrderLine fleet={fleet} />}
+              !off && placing("patrol") ? <>Pick a patrol station at sea on the map.</> :
+              !off && placing("screen") ? <>Pick a place at sea to protect commercial shipping.</> :
+              !off && restrict && placing(restrict) ? <>Pick a place at sea to restrict all shipping, including neutral vessels.</> :
+              <OrderLine fleet={fleet} task={task} />}
           </div>
           <Heading>Posture</Heading>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
-            {POSTURE_KEYS.map((posture) => (
+            {POSTURE_KEYS.filter(posture => posture !== "blockade" && posture !== "transit").map((posture) => (
               <button
                 key={posture}
                 type="button"
                 className="oh-tap"
-                aria-pressed={fleet.posture === posture}
+                aria-pressed={(!task || task.mission === "ports") && fleet.posture === posture}
                 data-oh-war-room-posture={posture}
                 disabled={off}
                 onClick={() => onOrder({ op: "posture", unit: fleet.id, posture })}
-                style={smallKey(fleet.posture === posture, off)}
+                style={smallKey((!task || task.mission === "ports") && fleet.posture === posture, off)}
               ><PostureKey posture={posture} /></button>
             ))}
           </div>
@@ -225,18 +250,28 @@ export const FleetsPlate = (props) => {
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
             <button type="button" className="oh-tap" aria-pressed={placing("move")} disabled={off} onClick={() => onPlace("move")} title="Sail to a place at sea: click it on the map" style={smallKey(placing("move"), off)}>Sail to</button>
             <button type="button" className="oh-tap" aria-pressed={placing("patrol")} disabled={off} onClick={() => onPlace("patrol")} title="Patrol a place at sea: click it on the map" style={smallKey(placing("patrol"), off)}>Patrol at</button>
-            <button type="button" className="oh-tap" disabled={locked || held || !fleet.order} onClick={() => onOrder({ op: "stand", unit: fleet.id })} style={smallKey(false, locked || held || !fleet.order)}>Call off</button>
+            {trade && <button type="button" className="oh-tap" aria-pressed={placing("screen")} disabled={off}
+              onClick={() => onPlace("screen")} style={smallKey(placing("screen"), off)}>Protect shipping</button>}
+            <button type="button" className="oh-tap" disabled={stopDisabled} onClick={() => onOrder({ op: "stand", unit: fleet.id })} style={smallKey(false, stopDisabled)}>Call off</button>
           </div>
+          {trade && <div style={softText}>Protect shipping at sea to reduce trade disruption, even in peacetime.</div>}
           {enemies.length > 0 && (
             <>
-              <Heading style={{ marginTop: "0.2rem" }}>Blockade a country</Heading>
+              <Heading style={{ marginTop: "0.2rem" }}>Trade restrictions</Heading>
               <div style={{ display: "flex", gap: "0.35rem" }}>
-                <select data-no-translate value={target} disabled={off} onChange={(event) => setEnemy(event.target.value)} aria-label="The country to blockade" style={selectStyle}>
+                <select data-no-translate value={target} disabled={off || Boolean(restrict && placing(restrict))} onChange={(event) => setEnemy(event.target.value)} aria-label="Opposing country" style={selectStyle}>
                   {enemies.map((name) => <option key={name} value={name}>{name}</option>)}
                 </select>
                 <button type="button" className="oh-tap" disabled={off || !target} onClick={() => onOrder({ op: "blockade", unit: fleet.id, country: target })} style={smallKey(false, off || !target)}>Blockade</button>
               </div>
-              <div style={softText}>Sail to the nearest reachable coast to disrupt trade.</div>
+              <div style={softText}>Blockade the nearest reachable coast of this country.</div>
+              {trade && restrict && <>
+                <div role="note" style={{ ...softText, color: "#e2c680" }}>Restricting a sea lane disrupts trade for every country using it, including neutrals.</div>
+                <button type="button" className="oh-tap" aria-pressed={placing(restrict)} disabled={off}
+                  onClick={() => onPlace(restrict)} style={smallKey(placing(restrict), off)}>
+                  {placing(restrict) ? <>Cancel placement</> : <>Restrict international traffic</>}
+                </button>
+              </>}
             </>
           )}
           {convoys.length > 0 && (
@@ -260,7 +295,7 @@ export const FleetsPlate = (props) => {
 //   onPick(id)   the fleet is picked out on the plate beside the rail
 export const FleetsList = (props) => {
   const { fleets, picked, onPick } = props;
-  const { reports, dates } = useSeaBrief(props);
+  const { reports, dates, tasks } = useSeaBrief(props);
   if (!fleets.length && !reports.length) return null;
   return (
     <>
@@ -271,9 +306,9 @@ export const FleetsList = (props) => {
         <div key={fleet.id} data-oh-war-room-fleet={fleet.id} style={{ ...trayStyle(fleet.id === picked), display: "flex", gap: "0.55rem", marginTop: "0.3rem", padding: "0.4rem 0.5rem" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div data-no-translate style={{ fontSize: "0.8rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fleet.name}</div>
-            <div style={softText}>{fleet.strength}% strength · <FleetStatus fleet={fleet} refit={dates.get(fleet.id)} /></div>
+            <div style={softText}>{fleet.strength}% strength · <FleetStatus fleet={fleet} refit={dates.get(fleet.id)} task={tasks.get(fleet.id)} /></div>
             <RefitLine date={dates.get(fleet.id)} />
-            <div style={softText}><OrderLine fleet={fleet} /></div>
+            <div style={softText}><OrderLine fleet={fleet} task={tasks.get(fleet.id)} /></div>
           </div>
           <button type="button" className="oh-tap" onClick={() => onPick(fleet.id)} title="Pick out this fleet" style={{ ...linkStyle, alignSelf: "center", flex: "0 0 auto" }}>Pick</button>
         </div>

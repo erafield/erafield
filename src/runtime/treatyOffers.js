@@ -21,6 +21,7 @@
 // two at a time. Until it is signed an offer is the two's own business
 // (multiplayer/host/projection.js). Pure, and loads in plain Node.
 
+import { defenceError, normalizeDefence } from "./defenceAgreements.js";
 import { warBetween } from "./peaceTerms.js";
 import { GROUP_DEAL_TYPES, isGroupDealType } from "./groupParties.js";
 import { normalizeAgreementEffects } from "./agreementEffects.js";
@@ -60,6 +61,9 @@ const normalizeTreatyOffer = (raw) => {
   const to = clean(raw?.to);
   // (A treaty a leader drafted in a chat, Game/AI/treatyTalk.js, may be of any of the world's types.)
   const drafted = raw?.drafted === true;
+  if (raw?.effects?.defence !== undefined && (!drafted || list(raw.parties).length !== 2 ||
+      ![from, to].every(name => raw.parties.some(p => typeof p === "string" && fold(name) === fold(p))) ||
+      !TREATY_STATUSES.includes(raw.status) || !normalizeDefence(raw.effects.defence))) return null;
   const type = TREATY_TYPES.includes(raw?.type) || (drafted && DRAFTED_TYPES.includes(raw?.type)) ? raw.type : "";
   if (!id || !from || !to || fold(from) === fold(to) || !type) return null;
   const status = TREATY_STATUSES.includes(raw?.status) ? raw.status : "open";
@@ -103,6 +107,7 @@ export const normalizeTreatyOffers = (value) => {
 };
 
 const uniqueId = (existing, prefix, start = 0) => {
+  prefix = prefix.slice(0, 130);
   const taken = new Set(list(existing).map((entry) => clean(entry?.id, 160)));
   let index = Math.max(0, Math.trunc(Number(start) || 0));
   while (taken.has(`${prefix}:${index}`)) index += 1;
@@ -222,6 +227,12 @@ export const answerTreaty = (world, { op = "", ref = "", country = "", date = ""
   const day = clean(date, 40);
   const priorAgreements = list(world?.agreements);
   const parties = offer.parties?.length >= 2 ? offer.parties : [offer.from, offer.to];
+  if (offer.effects?.defence) {
+    if (parties.length !== 2 || ![offer.from, offer.to].every(name => parties.some(p => fold(p) === fold(name)))) return nothing("defence-invalid");
+    if (turn < offer.round || turn - offer.round >= TREATY_OFFER_STANDS_ROUNDS) return nothing("not-open");
+    const error = defenceError(world, { type: offer.type, parties, effects: offer.effects });
+    if (error) return nothing(error);
+  }
   const agreement = {
     id: uniqueId(priorAgreements, `treaty:${fold(offer.from)}:${fold(offer.to)}:${turn}`, priorAgreements.length),
     title: offer.title,
@@ -230,6 +241,8 @@ export const answerTreaty = (world, { op = "", ref = "", country = "", date = ""
     // A drafted treaty's parties as drafted (the one who gives first); a person's treaty its two.
     parties,
     ...(offer.effects ? { effects: offer.effects } : {}),
+    ...(offer.effects?.defence && offer.type === "military_access" ? { grantor: parties[1], grantee: parties[0] } : {}),
+    ...(offer.type === "guarantee" ? { guarantor: parties[0], beneficiary: parties[1] } : {}),
     startedDate: day,
     lastUpdatedDate: day,
     terms: offer.terms,
@@ -257,6 +270,7 @@ export const withTurnTreatyOffers = (offers, { wars = [], round = 0 } = {}) => {
     const stale = turn - whole(offer.round) >= TREATY_OFFER_STANDS_ROUNDS;
     // (A deal with a group is made in a war as well as out of one.)
     const atWar = !offer.drafted && !isGroupDealType(offer.type) && warBetween(wars, offer.from, offer.to);
+    if (offer.effects?.defence && defenceError({ wars }, offer)) return { ...offer, status: "lapsed", answeredRound: turn };
     return stale || atWar ? { ...offer, status: "lapsed", answeredRound: turn } : offer;
   }));
 };

@@ -1,5 +1,6 @@
 /*! erafield - War Room air orders and mission reports. AGPL-3.0-or-later (see LICENSE). */
 import { diffGameDays } from "../../runtime/gameDates.js";
+import { wingTrainingUntil } from "../../runtime/fronts/airReadiness.js";
 import { AIR_PRIORITIES } from "../../runtime/fronts/airCampaign.js";
 import { projectorOf } from "../../runtime/fronts/frame.js";
 import { foldBattlefieldName } from "../../runtime/fronts/record.js";
@@ -31,7 +32,7 @@ export function airObservedMovement(campaign, record, side, country, date) {
     && !wing.reason && wing.sorties > 0);
 }
 
-// Only the side-wide report controls the map. A priority or a wing's
+// Interpret a front overview or an individual sample. A wing's
 // range is not evidence that either side has control of the air.
 export function airMargin(record, side) {
   const air = record?.brief?.air;
@@ -53,7 +54,7 @@ export const AIR_TINT = Object.freeze({
 
 // The front's public observation is side-wide. Individual wings, standing
 // orders and the full turn ledger belong to a country, even in a coalition.
-export function airPicture({ campaign, country, record, side, units }) {
+export function airPicture({ campaign, country, record, side, units, date=record?.asOf || campaign?.asOf }) {
   const owner = fold(country);
   const own = (row) => Boolean(owner) && fold(row?.owner) === owner;
   const front = foldBattlefieldName(record?.name);
@@ -72,21 +73,22 @@ export function airPicture({ campaign, country, record, side, units }) {
     aircraft: points(row.aircraft), ready: points(row.ready), assigned: points(row.assigned),
     flown: points(row.flown), delivery: row.delivery === true,
     number: i + 1,
-    id: row.id, name: names.get(row.id), arm: row.arm, strength: points(row.strength),
+    id: row.id, name: row.name || names.get(row.id), arm: row.arm, strength: points(row.strength),
     mission: row.mission, reason: row.reason, battlefield: row.battlefield, station: row.station,
     lng: row.lng, lat: row.lat, targetLng: row.targetLng, targetLat: row.targetLat,
   }));
-  // Before the first assignment only existing map units are known. Do not
-  // create a fictional full-strength national arm from each front.
-  if (!campaign?.asOf && !wings.length) {
-    for (const unit of aircraft) {
-      if (!unit.id || !(unit.strength > 0) || fold(unit.status) === "defeated"
-        || !Number.isFinite(unit.lng) || !Number.isFinite(unit.lat)) continue;
-      wings.push({
-        id: unit.id, name: unit.name, number: wings.length + 1, mission: "pending",
-        strength: points(unit.strength), lng: unit.lng, lat: unit.lat,
-      });
-    }
+  // Include new wings even if today's flight report predates their creation.
+  // Never add to national totals or duplicate a reported wing.
+  const beforeFirst=!campaign?.asOf && !wings.length;
+  const reported=new Set(wings.map(row=>row.id));
+  for (const unit of aircraft) {
+    if (!unit.id || reported.has(unit.id) || unit.covert || !(unit.strength>0) || fold(unit.status)==="defeated"
+      || !Number.isFinite(unit.lng) || !Number.isFinite(unit.lat)) continue;
+    const trainingUntil=wingTrainingUntil(unit,date);
+    if (!beforeFirst && !trainingUntil && unit.frontService?.kind!=="wing") continue;
+    reported.add(unit.id);
+    wings.push({id:unit.id,name:unit.name,number:wings.length+1,mission:"pending",trainingUntil,
+      strength:points(unit.strength),lng:unit.lng,lat:unit.lat});
   }
   const frame = record?.frame;
   const centre = (margin != null || operation) && frame ? projectorOf(frame).toLngLat(frame.cols / 2, frame.rows / 2) : null;

@@ -1,5 +1,6 @@
 /*! Open Historia — a player's forces in a shared game © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// A player's own pieces on the map. In single player the screen places and
+// With War Fronts the host checks the seat, chart, resources and readiness.
+// With fronts disabled, the legacy rules below apply. In single player the screen places and
 // removes them itself and queues the order that tells the time skip
 // (Game/Map/unitsController.js). In a shared game the host does both halves for
 // the player who asked, and holds each to the game's rules: the scenario's unit
@@ -12,6 +13,8 @@
 //
 // Plain data in, plain data out: { world, actions } or { error }.
 
+import { activeWars } from "../../runtime/gameFeatures.js";
+import { recruitForces } from "../../runtime/formationIntake.js";
 import { normalizeUnitEntry } from "../../runtime/gameState.js";
 // Orders carried over unanswered are not this round's, but they wait (host/orderCap.js).
 import { orderCapRefusal } from "./orderCap.js";
@@ -76,7 +79,7 @@ export const deployPlaceRefusal = (owner, lng, lat, chart) => {
 // Raise a formation: it stands on the map as pending, with the Deploy request
 // that asks the time skip to confirm it, move it or turn it down. `chart`: the
 // host's map, which the place is held to (deployPlaceRefusal).
-export const deployFor = ({ world, actions }, seat, request, { orderId, unitId, at, maxOrders = Infinity, chart = null } = {}) => {
+export const deployFor = ({ world, actions }, seat, request, { orderId, unitId, at, maxOrders = Infinity, chart = null, wars = activeWars(), date, readers } = {}) => {
   const owner = clean(seat);
   const type = clean(request?.type).toLowerCase();
   if (!owner) return { error: "Take a country first." };
@@ -103,6 +106,12 @@ export const deployFor = ({ world, actions }, seat, request, { orderId, unitId, 
     updatedAt: at,
   });
   if (!unit || unit.type !== type) return { error: "That is not a place on the map, or not a kind of unit." };
+  if (wars?.battlefields !== false) {
+    try {
+      const updated=recruitForces({...world,units:list(world?.units)},unit,{country:owner,source:"player",date,chart,wars,readers});
+      return {world:updated,actions};
+    } catch (error) {return {error:error.message};}
+  }
   const misplaced = deployPlaceRefusal(owner, unit.lng, unit.lat, chart);
   if (misplaced) return { error: misplaced };
   // i18n-ignore: the order as the model reads it.
@@ -122,11 +131,12 @@ export const deployFor = ({ world, actions }, seat, request, { orderId, unitId, 
 // it goes, and its Deploy request with it. Any other leaves the map now, and a
 // Disband order rides with the next skip so the world hears of it; the order
 // carries the formation as it was, so withdrawing the order brings it back.
-export const disbandFor = ({ world, actions }, seat, unitId, { orderId, at, maxOrders = Infinity } = {}) => {
+export const disbandFor = ({ world, actions }, seat, unitId, { orderId, at, wars = activeWars(), maxOrders = Infinity } = {}) => {
   const owner = clean(seat);
   const id = clean(unitId);
   const unit = list(world?.units).find((entry) => clean(entry?.id) === id);
   if (!unit || !same(unit.ownerCode, owner)) return { error: "That is not one of your formations." };
+  if (wars?.battlefields !== false && unit.status !== "pending") return {error:"Stand down formations through the War Room."};
   const units = list(world.units).filter((entry) => entry !== unit);
   const orders = list(world.pendingUnitOrders).filter((order) => clean(order?.unitId) !== id);
   const nextWorld = { ...world, units, ...(Array.isArray(world.pendingUnitOrders) ? { pendingUnitOrders: orders } : {}) };

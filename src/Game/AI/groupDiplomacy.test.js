@@ -292,16 +292,19 @@ test("the Relations view draws each group by its standing with the focus, and co
   assert.deepEqual(groupAreaColorExpression(null), ["get", "color"], "the political map keeps each group's own colour");
 });
 
-test("Propose deal is a parchment beside the message box in every one-on-one chat, themed, without gradients", () => {
+test("Only Agreements opens the proposal dialog, with a separate review before dispatch", () => {
   const ui = read("../GameUI/treatyCards.jsx");
-  assert.match(ui, /aria-label="Propose deal"/);
-  assert.match(ui, /title="Propose deal"/);
-  assert.match(ui, /--oh-ui-accent/);
-  assert.match(ui, /height: "2\.75rem"/, "touch-sized");
-  assert.doesNotMatch(ui, /gradient/i);
+  assert.match(ui, /showModal\(\)/);
+  assert.match(ui, /Review proposal/);
+  assert.match(ui, /data-proposal-send/);
+  assert.doesNotMatch(ui, /gradient|Tartus|ParchmentIcon/i);
   const chat = read("../GameUI/chat.jsx");
   assert.match(chat, /const treatyCounterpart = peaceCounterpart && !peaceWithPerson && !inSharedGame\(\)/);
-  assert.match(chat, /<ProposeDealButton[^\n]*\/>\}\n\s*<textarea\n\s*ref=\{composerRef\}/, "left of the text box");
+  assert.doesNotMatch(chat, /ProposeDealButton|Conversation alone grants/);
+  assert.equal(chat.split("<ProposalBox ").length, 2);
+  assert.equal(chat.split(">Propose a deal<").length, 2);
+  const book = chat.split('className="ef-agreement-book"')[1].split("</section>")[0];
+  assert.match(book, /aria-haspopup="dialog"[\s\S]*<ProposalBox /);
   assert.match(chat, /answerTreatyInChat\(\{ speaker: country\.name, line: treaty/);
   assert.match(chat, /groups=\{pickableGroups\}/);
   assert.match(read("../GameUI/stats.jsx"), /<EffectList compact effects=\{agreement\.effects\} \/>/, "the dossier shows each agreement's effects");

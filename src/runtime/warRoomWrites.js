@@ -24,6 +24,7 @@ import { JSON_URLS, readJson } from "./assets.js";
 import { frontCitiesOf } from "./frontCities.js";
 import { equipFormation, formationPlan, recruitDraft, renameRecruit } from "./fronts/recruitment.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "./fronts/airStrikeOps.js";
+import { applyBasingOrder } from "./fronts/airBases.js";
 import { applyHomeAir } from "./fronts/homeAir.js";
 import { applyAirPriority } from "./fronts/airPriority.js";
 import { applyFortifyOp, cleanFortifyOp } from "./fronts/fortifyOps.js";
@@ -38,6 +39,23 @@ import { applyFleetOp, cleanFleetOp } from "./naval/fleetOps.js";
 import { eraSettingOf } from "./warSettings.js";
 
 export const TURN_RUNNING_REFUSAL = "A turn is being resolved: the generals take orders once it has landed.";
+
+export async function sendCommission(choice, {turnRunning, expectedActor, expectedGameId, expectedDate, readChart, strengthOf}) {
+  if (!expectedActor || !expectedGameId || inSharedGame()) throw new Error("Open a local campaign to commission a service unit.");
+  if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);
+  const {commissionService}=await import("./serviceIntake.js");
+  await mutateWorldState(async world => {
+    const game = await readGameData({force:true,strict:true});
+    assertActorStamp(expectedActor,game);
+    const wars=activeWars();
+    if (!wars.battlefields || !(choice?.type==="air" ? wars.air : wars.navies) || expectedDate!==(game.gameDate||game.startDate))
+      throw new Error("Refresh the War Room before commissioning a service unit.");
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    const chart = await readChart({world,game});
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    return commissionService(world,game,{type:"naval",...choice,source:"player"},chart,strengthOf(world,game.country));
+  },{strictRead:true,matchWorld:true,expectedActor,expectedGameId});
+}
 
 // Campaign-local home recruitment. The map reader is injected by the page
 // so ordinary War Room writes stay independent of the gameplay bundle.
@@ -54,6 +72,8 @@ export async function sendRecruitment(choice, { turnRunning, expectedActor, expe
     if (expectedHome !== undefined && JSON.stringify(home ? normalizeBattlefield(home) : null) !== JSON.stringify(expectedHome ? normalizeBattlefield(expectedHome) : null)) {
       throw new Error("The home roster changed. Check the army and try again.");
     }
+    if (world.allowedUnitTypes?.length && !world.allowedUnitTypes.includes(choice.base))
+      throw new Error("This formation type is unavailable in this scenario.");
     const warResources = equipFormation(world.warResources, game.country, plan, choice.count);
     const next = await raise(world, game, choice);
     if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
@@ -182,9 +202,15 @@ export const sendFortifyOp = async (op, { turnRunning = () => false, readChart =
 };
 
 // An order for one of the player's fleets.
-export const sendFleetOp = async (op, { turnRunning = () => false, readChart = async () => null } = {}) => {
+export const sendFleetOp = async (op, { turnRunning = () => false, readChart = async () => null, expectedActor, expectedGameId } = {}) => {
   const sent = cleanFleetOp(op);
   if (!sent) throw new Error("Nothing was asked.");
+  if(!inSharedGame() && expectedActor && expectedGameId) {
+    return sendAirChange(sent,{turnRunning,expectedActor,expectedGameId,readChart},(world,order,ctx)=>{
+      if(ctx.naval===false)throw new Error("Naval operations are disabled.");
+      return applyFleetOp(world,order,ctx);
+    });
+  }
   await sendHeldToMap(sent, { request: "fleet", apply: applyFleetOp, needsChart: ["station", "blockade", "escort"].includes(sent.op) }, { turnRunning, readChart });
 };
 
@@ -197,25 +223,33 @@ export const sendAirStrikeOp = async (op, { turnRunning = () => false, readChart
   const apply = (world, given, context) => applyAirStrikeOp(world, given, { ...context, air: activeWars().air });
   if (!inSharedGame() && sent.op === "unairstrike" && (expectedActor || expectedGameId))
     return sendAirChange(sent, { turnRunning, expectedActor, expectedGameId }, apply);
+  if (!inSharedGame() && sent.kind === "structure" && (expectedActor || expectedGameId))
+    return sendAirChange(sent, { turnRunning, expectedActor, expectedGameId, readChart }, apply);
   const city = sent.op === "airstrike" && sent.kind === "city";
   await sendHeldToMap(sent, { request: "airstrike", apply, needsChart: city, needsCities: city }, { turnRunning, readChart });
 };
 
 // Commit the priority against the same actor and campaign as the visible front.
 // Never post a new, unsupported command to older multiplayer hosts.
-const sendAirChange = async (op, { turnRunning = () => false, expectedActor, expectedGameId }, apply) => {
+const sendAirChange = async (op, { turnRunning = () => false, expectedActor, expectedGameId, readChart }, apply) => {
   if (inSharedGame() || !expectedGameId || !expectedActor) throw new Error("Open a local campaign to direct aircraft.");
   if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);
   await mutateWorldState(async (world) => {
     const game = await readGameData({ force: true, strict: true });
     assertActorStamp(expectedActor, game);
     if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
-    const result = apply(world, op, { player: game.country, date: game.gameDate || game.startDate, enabled: activeWars().air });
+    const needsChart = ["airbase","airstrike","station","blockade","escort"].includes(op?.op);
+    const chart = needsChart ? await readChart?.({ world, game }) : null;
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    if (needsChart && !chart) throw new Error("Wait for the map to finish loading and try again.");
+    const result = apply(world, op, { player: game.country, date: game.gameDate || game.startDate,
+      round: game.round, enabled: activeWars().air, naval: activeWars().navies, chart });
     if (result.error) throw new Error(result.error);
     return result.world;
   }, { strictRead: true, matchWorld: true, expectedActor, expectedGameId });
 };
 
+export const sendAirbaseOp = (op, options = {}) => sendAirChange({ ...op }, options, applyBasingOrder);
 export const sendHomeAirOp = (op, options = {}) => sendAirChange({ ...op }, options, applyHomeAir);
 export const sendAirPriorityOp = (op, options = {}) => sendAirChange({ ...op }, options, applyAirPriority);
 

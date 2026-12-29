@@ -161,3 +161,19 @@
 .ef-patrol-map svg { color: #e2c680; width: 1.24em; height: 1.24em }
 .ef-patrol-map[data-patrol="on"] { border-color: #87c6bd }
 .ef-patrol-map[data-patrol="on"] :is(svg,b) { color: #9bddce }
+
+.ef-basing :is(.ef-basing-fields, .ef-basing-draft) { display:grid; grid-template-columns:minmax(0, 1fr); gap:.4rem }
+.ef-basing .ef-basing-draft { border-left:2px solid var(--air-gold); padding:.25rem .5rem; background:#1b3035 }
+.ef-basing .ef-air-actions { display:flex; flex-wrap:wrap; gap:.3rem }
+.ef-basing .ef-air-actions button { flex:1 1 auto }
+.ef-basing .ef-air-note { color:var(--air-sub); font-size:.95em }
+.ef-basing .ef-air-row :is(b,span) { overflow-wrap:anywhere }
+.ef-basing input { min-width:0; max-width:100%; box-sizing:border-box; color:var(--air-ink); background:#102126; border:1px solid var(--air-rule); padding:.36rem; font:inherit }
+.ef-basing input[type=number] { width:6rem }
+.ef-basing .ef-air-row button { display:inline-flex; align-items:center; min-height:1.55rem }
+
+.ef-air-buttons { display:flex; flex-wrap:wrap; gap:.3rem }
+.ef-air-plate .ef-air-buttons button { padding-inline:.36rem }
+.ef-air-plate .ef-basing:focus-visible { outline:1px solid var(--air-gold); outline-offset:3px }
+.ef-air-plate .ef-basing:focus:not(:focus-visible) { outline:none }
+.ef-patrol-map[data-ef-air-reading] { white-space:nowrap; gap:.6rem }

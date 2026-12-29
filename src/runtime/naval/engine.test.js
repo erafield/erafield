@@ -281,6 +281,7 @@ test("reopening preserves fitting out until the same day for combat and blockade
   assert.deepEqual(waiting.blockades, []);
   assert.deepEqual(waiting.commissioned, []);
   assert.ok(again("1914-08-11", 1).blockades.length);
-  const old = units.map((u) => ({ ...u, id: "veteran-" + u.id }));
+  assert.equal(units[0].frontService.readyOn,"1914-08-11");
+  const old = units.map((u) => ({ ...u, id: "veteran-" + u.id, commissionedOn: undefined, frontService: undefined }));
   assert.ok(again("1914-08-02", 1, old).blockades.length, "unrelated ships remain operational");
 });

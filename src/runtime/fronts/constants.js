@@ -28,7 +28,9 @@ export const BATTLEFIELD_NAME_MAX = 80;
 export const MAX_SIDE_MEMBERS = 64;
 // Hundreds a side: a front is to be thick with troops, close together.
 export const MAX_TROOPS_PER_SIDE = 400;
-export const MAX_NAMED_TROOPS = 64;
+// Manual placements can fill both sides. Proximity alone retains its old budget.
+export const MAX_AUTO_NAMED_TROOPS = 64;
+export const MAX_NAMED_TROOPS = MAX_TROOPS_PER_SIDE * 2;
 // (A side a person plays has an order for each of its generals and one for
 // every route drawn for a body of troops, besides what its sectors were told.)
 // Keep the original cap on sector-wide orders. Personal orders are bounded

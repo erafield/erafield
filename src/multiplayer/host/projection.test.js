@@ -569,6 +569,7 @@ test("a player's advisor brings them their government's secrets, in a thread of 
 // only the keys every world has. Names read off something else called "world"
 // are listed here, each with what it is.
 const NOT_THE_WORLD = new Map([
+  ["startDate", "World Editor draft date used for startingArmiesPreview, not the campaign world"],
   // runtime/fronts/syntheticMap.js and testKit.js: a test map's own helpers.
   ["controller", "fronts test map"], ["controllerOf", "fronts test map"], ["sovereignOf", "fronts test map"],
   ["frame", "fronts test map"], ["map", "fronts test map, the Editor's search results"], ["regions", "fronts test map"],
@@ -830,4 +831,17 @@ test("scenario-only opening statistics never leave the host, even on an old or m
  const docs=state();
  docs.world.startingStatBaselines={[RUSSIA]:{customStats:{prestige:4242}}};
  for(const viewer of [RUSSIA,LATVIA,ESTONIA])assert.equal(projectForViewer(docs,viewer).world.startingStatBaselines,undefined);
+});
+
+test("private airfield capacities, patrols and planned wing names never enter shared documents", () => {
+  const docs = state();
+  const id = "private-air-order";
+  docs.world.warSettings = { mechanics:{ air:true }, airBases:{ countries:[{country:LATVIA, wings:[{name:id}]}] } };
+  docs.world.airCampaign = { basing:{orders:[{owner:LATVIA, wingId:id}]} };
+  for (const seat of [RUSSIA, LATVIA]) {
+    const view = projectForViewer(docs, seat);
+    assert.ok(!JSON.stringify(view).includes(id));
+    assert.equal(view.world.warSettings.mechanics.air, true);
+  }
+  assert.equal(docs.world.warSettings.airBases.countries[0].wings[0].name, id);
 });

@@ -34,7 +34,7 @@ export function changeEffort(battle, run, side, effort) {
   const next = EFFORT_FACTORS[effort];
   if (current === next || !next || !current) return;
   const counts = battle.sides[side].map(() => 0);
-  for (const troop of battle.troops[side]) if (troop.strength > 0) counts[troop.owner]++;
+  for (const troop of battle.troops[side]) if (!troop.sender && troop.strength > 0) counts[troop.owner] += troop.counterWeight ?? 1;
   battle.sides[side].forEach((name, owner) => {
     if (!counts[owner]) return;
     const prior = run.fundedEffort?.get(key(name));
@@ -83,7 +83,7 @@ export function beginReplacements(battle, run, record = null, troops = battle.tr
           !Number.isFinite(pair[1]) || pair[1] < 0 || pair[1] >= ARRIVAL) return false;
         total += pair[0];
         return true;
-      }) || total > battle.replacementRates[side][troop.owner]) continue;
+      }) || total > (troop.personnel ?? battle.replacementRates[side][troop.owner])) continue;
       troop.replacements = { ready, credit, batches: batches.map(pair => pair.slice()) };
       battle.replacementTotals[side].waiting += total;
     }
@@ -125,19 +125,25 @@ function progress(q, needed, supply) {
 
 export function deliverReplacements(battle, side, troop, dailyCap) {
   troop.replaced = 0;
+  // A volunteer detachment cannot consume its host's replacement pool.
+  if (troop.sender) return;
+  // Pools and national allowance use standard counter points. The restored
+  // percentage and the training queue use this formation's own complement.
+  const weight = troop.counterWeight ?? 1;
   // Standard scenarios retain daily reserve delivery. Only sustained
   // campaigns accrue requests for training and travel. Both record receipts.
   if (!battle.sustainedCombat) {
     if (troop.pocket || !(troop.strength > 0 && troop.strength < 100 && battle.pool[side] > 0)) return;
     const budget = battle.mendOf?.(side, troop.owner);
-    const sent = Math.min(dailyCap, 100 - troop.strength, battle.pool[side], budget?.left() ?? Infinity);
+    const sent = Math.min(dailyCap, 100 - troop.strength, battle.pool[side] / weight, (budget?.left() ?? Infinity) / weight);
     if (!(sent > 0)) return;
-    budget?.spend(sent);
+    const cost = sent * weight;
+    budget?.spend(cost);
     troop.strength += sent;
-    battle.pool[side] -= sent;
+    battle.pool[side] = Math.max(0, battle.pool[side] - cost);
     const counts = battle.mendedBy[side];
-    counts[troop.owner] = (counts[troop.owner] ?? 0) + sent;
-    const rate = battle.replacementRates?.[side]?.[troop.owner];
+    counts[troop.owner] = (counts[troop.owner] ?? 0) + cost;
+    const rate = troop.personnel ?? battle.replacementRates?.[side]?.[troop.owner];
     if (rate) {
       troop.replaced = Math.round(sent * rate / 100);
       (battle.replacementTotals ??= empty())[side].delivered += troop.replaced;
@@ -147,7 +153,8 @@ export function deliverReplacements(battle, side, troop, dailyCap) {
   const run = runs.get(battle);
   const name = battle.sides[side][troop.owner];
   const rate = battle.replacementRates?.[side]?.[troop.owner] ?? (run && menOf(run, name));
-  const scale = rate / 100;
+  const poolScale = rate / 100;
+  const scale = (troop.personnel ?? rate) / 100;
   const needed = Math.floor((100 - troop.strength) * scale + EPS);
   if (!(troop.strength > 0 && needed > 0)) {
     delete troop.replacements;
@@ -165,15 +172,15 @@ export function deliverReplacements(battle, side, troop, dailyCap) {
   const capacity = dailyCap * scale + q.credit;
   const whole = Math.floor(capacity + EPS);
   q.credit = Math.max(0, capacity - whole);
-  const sent = Math.min(whole, q.ready, Math.floor(battle.pool[side] * scale + EPS),
-    Math.floor((budget?.left() ?? Infinity) * scale + EPS));
+  const sent = Math.min(whole, q.ready, Math.floor(battle.pool[side] * poolScale + EPS),
+    Math.floor((budget?.left() ?? Infinity) * poolScale + EPS));
   if (!(sent > 0)) return;
-  const points = sent / scale;
+  const points = sent / poolScale;
   budget?.spend(points);
   battle.pool[side] = Math.max(0, battle.pool[side] - points);
   const counts = battle.mendedBy[side];
   counts[troop.owner] = (counts[troop.owner] ?? 0) + points;
-  troop.strength = Math.min(100, troop.strength + points);
+  troop.strength = Math.min(100, troop.strength + sent / scale);
   troop.replaced = sent;
   q.ready -= sent;
   if (sent === needed) delete troop.replacements;

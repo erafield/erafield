@@ -5336,7 +5336,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             // Follow it only if the corresponding shared draft was untouched.
             const before=editorDetails?.data?.world?.startingStatBaselines??{};
             const after=nextDetails?.data?.world?.startingStatBaselines??{};
-            return {...current,...(!formDiffers(current.startingStatBaselines??{},before)?{startingStatBaselines:after}:{})};
+            // Follow a scoped War Room save without overwriting an unrelated shared draft.
+            const oldWorld=editorDetails?.data?.world??{},newWorld=nextDetails?.data?.world??{};
+            const aligned={};
+            if(!formDiffers(current.unitTypes,formUnitTypes(oldWorld))) aligned.unitTypes=formUnitTypes(newWorld);
+            if(!formDiffers(current.warSettings,compactWarSettings(oldWorld.warSettings))) aligned.warSettings=compactWarSettings(newWorld.warSettings);
+            return {...current,...aligned,...(!formDiffers(current.startingStatBaselines??{},before)?{startingStatBaselines:after}:{})};
           });
         }}
         onOpenMapEditor={(intent) => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {

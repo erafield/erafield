@@ -133,7 +133,7 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   "actionSuggestions", "chargedRefusals", "chatKnowledgeCursors", "consolidatedHistory",
   "gmAudit", "gmChanges", "historyDocument", "idlePulseTick", "lastJumpSummary", "naviesRaised", "navalRefits", "notes",
   // Internal force records and correspondence are never sent as raw ledgers.
-  "warArchive", "airCampaign", "militaryAid", "forces", "forcesWarLog", "formerUnits",
+  "warArchive", "maritimeOrders", "maritimeTraffic", "airCampaign", "militaryAid", "forces", "forcesWarLog", "formerUnits",
   "cancelledPublicDrafts", "pendingEventOutreach", "politicalSimulation", "seatBoards", "seatSeals", "seenFleetPostures",
   // A beta save's record of the work its older lending put on the game's
   // board (runtime/seatBoards.js settleBoards reads it, and drops it).
@@ -300,9 +300,13 @@ const FILTERED_WORLD_KEYS = Object.freeze({
 
   // Opening stores and the running inventory are national. Only the host
   // needs the complete ledger to compute the next day's allocations.
+  rosterPending: () => undefined,
+  nationalRosters: (world, viewer) => list(world.nationalRosters).filter(row => same(row?.country, viewer)),
   warSettings: (world, viewer) => {
-    const rules = world.warSettings;
-    if (!rules?.groundEquipment) return rules;
+    // Do not publish the editor's starting patrols, base capacity or roster.
+    if (!isRecord(world.warSettings)) return world.warSettings;
+    const { airBases: _privateBasing, standingForces: _privateRoster, ...rules } = world.warSettings;
+    if (!rules.groundEquipment) return rules;
     return { ...rules, groundEquipment: list(rules.groundEquipment).filter(row => same(row?.owner, viewer)) };
   },
   groundEquipment: (world, viewer) => {

@@ -366,7 +366,7 @@ const historyCriteria = (value) => {
   return criteria ? { criteria } : {};
 };
 
-const normalizeScriptedTrigger = (value) => {
+export const normalizeScriptedTrigger = (value) => {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const mode = String(source.mode ?? "always").trim().toLowerCase();
 

@@ -1,5 +1,5 @@
 /*! erafield - scripted event type selection. AGPL-3.0-or-later (see LICENSE). */
-import React, { useId, useLayoutEffect, useRef } from "react";
+import React, { useId, useLayoutEffect, useRef, useState } from "react";
 
 // A fixed milestone or several possible routes through the same map.
 function Route({ history }) {
@@ -84,22 +84,80 @@ export function EventTypes({ current, onChoose, headingId, inline = false }) {
   </div>;
 }
 
-export function EventTypeDialog({ current, onChoose, onDismiss }) {
+function EventDialog({ title, children, className = "", onDismiss }) {
   const ref = useRef(null);
-  const title = useId();
   useLayoutEffect(() => {
     const dialog = ref.current;
     dialog.showModal();
-    (dialog.querySelector('[aria-current=true]') || dialog.querySelector('.se-type-card'))?.focus({ preventScroll:true });
+    (dialog.querySelector('[aria-current=true]') || dialog.querySelector('[data-initial-focus], .se-type-card'))?.focus({ preventScroll:true });
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} className="se-type-dialog" aria-labelledby={title}
+  return <dialog ref={ref} className={"se-type-dialog " + className} aria-labelledby={title}
     onKeyDown={e => e.stopPropagation()}
     onCancel={e => { e.preventDefault(); onDismiss(); }}
     onClick={e => { if (e.target === e.currentTarget) onDismiss(); }}>
-    <EventTypes current={current} onChoose={onChoose} headingId={title}/>
-    <button type="button" aria-label="Cancel" className="se-type-close" onClick={onDismiss}>
+    {children}
+    <button type="button" aria-label="Close" className="se-type-close" onClick={onDismiss}>
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" strokeWidth="1.6"><path d="M4 4l12 12M4 16L16 4"/></svg>
     </button>
   </dialog>;
+}
+
+export function EventTypeDialog({ current, onChoose, onDismiss }) {
+  const title = useId();
+  return <EventDialog title={title} onDismiss={onDismiss}>
+    <EventTypes current={current} onChoose={onChoose} headingId={title}/>
+  </EventDialog>;
+}
+
+export function HistoryConversionDialog({ rows, filtered, stale, onConvert, onDismiss }) {
+  const title = useId();
+  const [checked, setChecked] = useState(() => new Set());
+  const selected = rows.filter(row => checked.has(row.index));
+  const all = selected.length === rows.length;
+  const toggle = index => setChecked(previous => {
+    const next = new Set(previous);
+    if (next.has(index)) next.delete(index);
+    else next.add(index);
+    return next;
+  });
+
+  return <EventDialog title={title} className="se-convert-dialog" onDismiss={onDismiss}>
+    <div className="se-conversion">
+      <div className="se-convert-head">
+        <h2 id={title}>Convert standard events</h2>
+        <p>Make these events history-dependent. The AI checks their existing text and possible outcomes against earlier campaign history. You can add requirements later.</p>
+      </div>
+      <div className="se-convert-tools">
+        <button type="button" className="se-review-link" data-initial-focus
+          onClick={() => setChecked(all ? new Set() : new Set(rows.map(row => row.index)))}>
+          {all ? "Clear selection" : filtered ? "Select all matches" : "Select all"}
+        </button>
+        <small role="status">{selected.length} of {rows.length} selected</small>
+      </div>
+      <div className="se-convert-list">
+        {rows.map(({ event, index, name, summary, review }) =>
+          <label key={index} data-checked={checked.has(index)}>
+            <input type="checkbox" checked={checked.has(index)} onChange={() => toggle(index)}/>
+            <span>
+              <strong data-no-translate>{name}</strong>
+              <small>{event.date || "No date"}{event.endDate && " - " + event.endDate} &middot; {summary}</small>
+            </span>
+            {review && <em>Check officeholder</em>}
+          </label>)}
+      </div>
+      <div className="se-convert-foot">
+        {stale ? <div role="alert" className="se-warning">The timeline changed. Close this window and select the events again.</div> :
+          selected.some(row => row.review) && <div role="status" className="se-warning">Name the expected officeholder for each flagged vacancy before saving. Find them with the Needs review filter.</div>}
+        <small>Your dates, rules, weights and impacts stay intact. History checks are single-player only and can add AI requests.</small>
+        <div className="se-actions">
+          <button type="button" className="se-button" onClick={onDismiss}>Cancel</button>
+          <button type="button" className="se-button se-primary" disabled={stale || !selected.length}
+            onClick={() => onConvert(selected)}>
+            {selected.length === 1 ? "Convert 1 event" : <>Convert {selected.length} events</>}
+          </button>
+        </div>
+      </div>
+    </div>
+  </EventDialog>;
 }

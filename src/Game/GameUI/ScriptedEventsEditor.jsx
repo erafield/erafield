@@ -1,8 +1,8 @@
 /*! Open Historia — structured scenario scripted-event authoring © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./scriptedEvents.css";
 import { HistoryPreview, HistoryCriteria } from "./ScriptedHistory.jsx";
-import { EventTypes, EventTypeDialog, EventTypeMark, typeName } from "./ScriptedEventType.jsx";
+import { EventTypes, EventTypeDialog, EventTypeMark, HistoryConversionDialog, typeName } from "./ScriptedEventType.jsx";
 import { createPortal } from "react-dom";
 import { invalidScriptedRange } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
@@ -11,6 +11,9 @@ import ScriptedImpactsEditor from "./ScriptedImpactsEditor.jsx";
 import { INSTITUTION_MEMBER_STATUSES } from "../../runtime/institutions.js";
 import { PUPPET_KINDS, puppetKindLabel } from "../../runtime/puppets.js";
 import {
+  convertScriptedEventsToHistory,
+  historyReviewPanel,
+  historyTriggerFor,
   matchesScriptedEvent,
   scriptedEventIssues,
   insertAtCursor,
@@ -222,6 +225,15 @@ const ScriptedEventsEditor = ({
   const [requestedPanel,setPanel] = useState("event");
   const [typeChoice, setTypeChoice] = useState(null);
   const titleField = useRef(null);
+  const typeButton = useRef(null);
+  const focusAfterConversion = useRef(false);
+  useLayoutEffect(() => {
+    // Converting the last standard event removes the opener. Keep keyboard
+    // shortcuts, including Undo, routed through the designer after dismissal.
+    if (!focusAfterConversion.current) return;
+    focusAfterConversion.current = false;
+    typeButton.current?.focus({ preventScroll: true });
+  }, [events]);
   const [confirmRemove,setConfirmRemove] = useState(false);
   const labels = useMemo(()=>new Map(polityOptions.map(item=>[item.id,item.label])),[polityOptions]);
   const [query, setQuery] = useState("");
@@ -258,6 +270,7 @@ const ScriptedEventsEditor = ({
 
   const datedEvents = useMemo(()=>events.map((event,index)=>({
     event, index, key:eventKey(event,index), issues:scriptedEventIssues(event,world),
+    convertible: Boolean(historyTriggerFor(event)),
   })),[events,world]);
   if (isGame && !overridden) {
     return (
@@ -389,7 +402,8 @@ const ScriptedEventsEditor = ({
 
 
   const sortedEvents = sortTimelineRows(datedEvents,row=>row.event?.date,sortDirection==="desc");
-  const visibleEvents = sortedEvents.filter(({event,issues})=>{
+  const visibleEvents = sortedEvents.filter(({event,issues,convertible})=>{
+    if (filterMode === "standard" && !convertible) return false;
     const rules = rulesFromTrigger(event?.trigger);
     const conditions = array(rules.conditions);
     if (filterMode === "history" && rules.mode !== "history") return false;
@@ -404,11 +418,33 @@ const ScriptedEventsEditor = ({
   const hidden = selected && !visibleEvents.includes(selected);
   const isHistorical = selected?.event.trigger?.mode === "history";
   const panel = requestedPanel === "preview" && !isHistorical ? "event" : requestedPanel;
+  const convertibleRows = visibleEvents.filter(row => row.convertible);
+  const openConversion = () => setTypeChoice({
+    action: "convert",
+    rows: convertibleRows.map(row => ({
+      ...row, name: eventTitle(row.event), summary: eventRuleSummary(row.event),
+      review: historyReviewPanel({ ...row.event, trigger: { mode: "history" } }),
+    })),
+  });
+  const convertToHistory = rows => {
+    const next = convertScriptedEventsToHistory(events, rows);
+    if (next === events) return;
+    const review = rows.find(row => historyReviewPanel(next[row.index]));
+    const target = review ?? rows.find(row => row.index === selected?.index) ?? rows[0];
+    setTypeChoice(null);
+    if (filterMode === "standard" || filterMode === "unconditional") setFilterMode("all");
+    focusAfterConversion.current = true;
+    setExpandedKey(target.key);
+    showPanel(historyReviewPanel(next[target.index]) || "event");
+    // One features edit lets the designer undo the entire batch in one step.
+    onChange(next);
+  };
   const chooseType = mode => {
     setTypeChoice(null);
     if (typeChoice?.action === "change") {
       // A stale dialog must never change a different event after a refresh.
       if (!selected || selected.key !== typeChoice.key || isHistorical === (mode === "history")) return;
+      if (mode === "history") return convertToHistory([selected]);
       patchRules(selected.index, { mode });
       showPanel("event");
       return;
@@ -584,6 +620,18 @@ const ScriptedEventsEditor = ({
         </div>}
         </div>}
         {panel==="conditions" && <>
+          {(isHistorical || selected.convertible) && <div className="se-history-option">
+            <div>
+              <strong>Campaign history</strong>
+              <small>{isHistorical
+                ? "History must support this event and its outcome, even if the other conditions pass."
+                : "The AI can check your existing text against earlier events before the chance roll. Single-player only."}</small>
+            </div>
+            <button type="button" className="se-button"
+              onClick={() => isHistorical ? showPanel("event") : convertToHistory([selected])}>
+              {isHistorical ? "Edit requirement" : "Require campaign history"}
+            </button>
+          </div>}
           {renderChance(event,index)}
         <section style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", minWidth: 0, padding: "0.65rem" }}>
           <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", minWidth: 0 }}>
@@ -820,6 +868,7 @@ const ScriptedEventsEditor = ({
         <select aria-label="Filter scripted events" value={filterMode} onChange={e=>{setFilterMode(e.target.value); choose("");}}>
           <option style={optionStyle} value="all">All events</option>
           <option style={optionStyle} value="review">Needs review</option>
+          <option style={optionStyle} value="standard">Standard events</option>
           <option style={optionStyle} value="history">History-dependent events</option>
           <option style={optionStyle} value="war">Wars</option>
           <option style={optionStyle} value="unconditional">No conditions</option>
@@ -830,6 +879,10 @@ const ScriptedEventsEditor = ({
           <option style={optionStyle} value="asc">Oldest first</option>
           <option style={optionStyle} value="desc">Newest first</option>
         </select>
+        {convertibleRows.length > 0 && <button type="button" className="se-button se-convert-open"
+          aria-haspopup="dialog" onClick={openConversion}>
+          <EventTypeMark history/> Convert standard events
+        </button>}
       </div>
       <div ref={timelineList} className="se-list">
         {groupTimelineRows(visibleEvents,row=>row.event?.date).map((group,i)=><div key={group.label+i}>
@@ -857,9 +910,11 @@ const ScriptedEventsEditor = ({
       {selected ? <React.Fragment key={selected.key}>
         <header className="se-row">
           <div className="se-heading">
-            <button type="button" className="se-mode" aria-haspopup="dialog" aria-label={"Change event type, " + typeName(isHistorical)}
+            <button ref={typeButton} type="button" className="se-mode" aria-haspopup="dialog"
+              disabled={!isHistorical && !selected.convertible}
+              aria-label={"Change event type, " + typeName(isHistorical)}
               onClick={()=>setTypeChoice({action:"change",key:selected.key})}>
-              <EventTypeMark history={isHistorical}/>{typeName(isHistorical)}
+              <EventTypeMark history={isHistorical}/>{isHistorical || selected.convertible ? typeName(isHistorical) : "Unsupported trigger"}
               <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5"/></svg>
             </button>
             <h2 data-no-translate>{eventTitle(selected.event)}</h2>
@@ -894,7 +949,11 @@ const ScriptedEventsEditor = ({
       </div>}
     </section>
     {picker}
-    {typeChoice && <EventTypeDialog current={typeChoice.action==="change" ? (isHistorical ? "history" : "rules") : null}
+    {typeChoice?.action === "convert" ? <HistoryConversionDialog
+      rows={typeChoice.rows} filtered={Boolean(clean(query)) || !["all","standard"].includes(filterMode)}
+      stale={typeChoice.rows.some(row => events[row.index] !== row.event)}
+      onDismiss={()=>setTypeChoice(null)} onConvert={convertToHistory}/>
+      : typeChoice && <EventTypeDialog current={typeChoice.action==="change" ? (isHistorical ? "history" : "rules") : null}
       onDismiss={()=>setTypeChoice(null)} onChoose={chooseType}/>}
   </div>;
 

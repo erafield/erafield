@@ -3,7 +3,7 @@ import { getPoliticalProfile, normalizeOfficeholder } from "../../runtime/politi
 import { resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
-import { invalidScriptedRange, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+import { invalidScriptedRange, normalizeFeatureSettings, normalizeScriptedTrigger } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
 import { isScriptedWarImpact, impactRowProblems, scriptedImpactProblems, scriptedWarSides, scriptedImpactType, SCRIPTED_WAR_LIMIT, warLayoutProblems } from "../../../server/scriptedImpacts.js";
 import { historyEvidencePreview, isPublicHistoryRecord } from "../AI/scriptedHistoryEvidence.js";
@@ -301,6 +301,36 @@ const vacancyIssue = (event, rows) => event?.trigger?.mode === "history" &&
     (!text(row.polity) || !["headOfState", "headOfGovernment"].includes(row.office) ||
      typeof row.expectedIncumbent !== "string" || !text(row.expectedIncumbent) || text(row.expectedIncumbent).length > 160))
     ? "Choose a country, office and expected incumbent for each vacancy." : "";
+
+// An existing rules draft may contain unfinished edits. Change only its mode.
+// Older trigger shapes need the same defaults and rejection rules as a save.
+export function historyTriggerFor(event) {
+  const trigger = event?.trigger;
+  if (!event || trigger?.mode === "history") return null;
+  if (trigger?.mode === "rules") return { ...trigger, mode: "history" };
+  const normalized = normalizeScriptedTrigger(trigger);
+  return normalized.mode === "rules" ? { ...normalized, mode: "history" } : null;
+}
+
+// Rows refer to the original draft, even when displayed in a different order.
+// Reject a stale selection as a unit rather than applying a partial conversion.
+export function convertScriptedEventsToHistory(events, rows) {
+  if (!rows.length) return events;
+  const next = events.slice();
+  for (const { index, event } of rows) {
+    if (next[index] !== event) return events;
+    const trigger = historyTriggerFor(event);
+    if (!trigger) return events;
+    next[index] = { ...event, trigger };
+  }
+  return next;
+}
+
+export function historyReviewPanel(event) {
+  if (vacancyIssue(event, array(event.impactRows))) return "impacts";
+  if (array(event.outcomes).some(outcome => vacancyIssue(event, array(outcome.impactRows)))) return "outcomes";
+  return "";
+}
 
 export function scriptedEventIssues(event, world, blockingOnly = false) {
   const issues = {};

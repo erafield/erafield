@@ -56,3 +56,12 @@ test("preview requests a date, shows a single ending once and disables incomplet
   assert.equal((many.match(/<input[^>]*disabled/g) || []).length, 2);
   assert.match(many, /No AI call or saved decision/);
 });
+
+test("conversion is offered for existing standard rows and excludes history-only or unsupported timelines", () => {
+  const old = { ...event, id: "classic", trigger: { mode: "chance", percent: 55 } };
+  const html = editor([old, event]);
+  assert.match(html, /aria-haspopup="dialog"[^>]*>[^]*Convert standard events/);
+  assert.match(html, /<option[^>]*value="standard"[^>]*>Standard events/);
+  assert.doesNotMatch(editor([event]), /Convert standard events/);
+  assert.doesNotMatch(editor([{ ...old, trigger: { mode: "invalid" } }]), /Convert standard events/);
+});

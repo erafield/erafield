@@ -1,8 +1,9 @@
 /*! erafield - history authoring and rehearsal tests. AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { planHistoryEvents } from "../AI/scriptedHistoryPlan.js";
 import { SCRIPTED_EVENT_TRIGGER_MODES, initializeScriptedDates, normalizeFeatureSettings, normalizeScriptedEvents, resolveFeatures } from "../../../server/gameFeatures.js";
-import { previewOutcomeShares, rehearseHistory, scriptedIncumbent, scriptedSaveIssue, matchesScriptedEvent, patchScenarioFeatureDraft } from "./scriptedEventAuthoring.js";
+import { convertScriptedEventsToHistory, historyTriggerFor, historyReviewPanel, previewOutcomeShares, rehearseHistory, scriptedIncumbent, scriptedSaveIssue, matchesScriptedEvent, patchScenarioFeatureDraft } from "./scriptedEventAuthoring.js";
 
 const vacancy = { type: "vacate_office", polity: "LVA", office: "headOfGovernment", expectedIncumbent: "pm-1" };
 const event = {
@@ -99,4 +100,86 @@ test("preview redistributes odds only among selected endings without editing the
   assert.deepEqual(odds([0, 1]), [70.6, 29.4, 0, 0]);
   assert.deepEqual(odds([2]), [0, 0, 100, 0]);
   assert.deepEqual(odds([0, 1, 2, 3]), [60, 25, 15, 0]);
+});
+
+test("conversion changes only the selected triggers in the original order and survives save and reload", () => {
+  const ordinary = normalizeScriptedEvents(Array.from({ length: 60 }, (_, i) => ({
+    ...event, id: "ordinary-" + i, trigger: { ...event.trigger, mode: "rules", percent: i },
+  })));
+  const draft = Object.freeze([...ordinary, event, { id: "unfinished", date: "", text: "" }]);
+  const before = structuredClone(draft);
+  const picked = ordinary.map((event, index) => ({ index, event })).filter(row => row.index % 2).reverse();
+  const next = convertScriptedEventsToHistory(draft, picked);
+  assert.deepEqual(draft, before);
+  for (const [index, original] of draft.entries()) {
+    if (index >= ordinary.length || !(index % 2)) assert.equal(next[index], original);
+    else {
+      assert.deepEqual(next[index], { ...original, trigger: { ...original.trigger, mode: "history" } });
+      assert.equal(next[index].outcomes, original.outcomes);
+    }
+  }
+  const changed = next.slice(0, ordinary.length);
+  const features = patchScenarioFeatureDraft({}, "worldDirection", { enabled: true, scriptedEvents: changed });
+  const restored = resolveFeatures(JSON.parse(JSON.stringify(normalizeFeatureSettings(features))), {}).worldDirection;
+  assert.deepEqual(restored.scriptedEvents, changed);
+  assert.equal(scriptedSaveIssue(changed, world), "");
+});
+
+test("old triggers keep their native defaults and thresholds, and conversion fails closed as a unit", () => {
+  for (const trigger of [undefined, { mode: "always" }, { mode: "chance" }, { mode: "chance", percent: 0 },
+    { mode: "conditional", operator: "at_least", minimum: 2, conditions: [
+      { type: "polity_exists", polityId: "LVA" }, { type: "polity_exists", polityId: "EST" },
+    ] }]) {
+    const source = { ...event, trigger };
+    const [saved] = normalizeScriptedEvents([source]);
+    assert.deepEqual(historyTriggerFor(source), { ...saved.trigger, mode: "history" });
+  }
+  const standard = { ...event, trigger: { mode: "rules", percent: 33 } };
+  const first = { event: standard, index: 0 };
+  for (const blocked of [event, { trigger: { mode: "unknown" } }, { trigger: { mode: "conditional", conditions: [] } }]) {
+    const draft = [standard, blocked];
+    assert.equal(historyTriggerFor(blocked), null);
+    assert.equal(convertScriptedEventsToHistory(draft, [first, { index: 1, event: blocked }]), draft);
+  }
+  const draft = [standard, { ...standard, id: "new" }];
+  assert.equal(convertScriptedEventsToHistory(draft, [first, { index: 1, event: standard }]), draft);
+  assert.equal(convertScriptedEventsToHistory(draft, [first, first]), draft);
+  assert.equal(convertScriptedEventsToHistory(draft, []), draft);
+});
+
+test("conversion flags incomplete event and outcome vacancies without assuming the current officeholder", () => {
+  const impactRows = [{ ...vacancy, expectedIncumbent: undefined }];
+  const regular = { ...event, trigger: { mode: "rules" } };
+  assert.equal(historyReviewPanel(event), "");
+  for (const [panel, source] of [
+    ["impacts", { ...regular, impactRows }],
+    ["outcomes", { ...regular, outcomes: [{ ...regular.outcomes[0], impactRows }] }],
+  ]) {
+    const [converted] = convertScriptedEventsToHistory([source], [{ index: 0, event: source }]);
+    assert.equal(historyReviewPanel(converted), panel);
+    assert.match(scriptedSaveIssue([converted], world), /expected incumbent/);
+    assert.equal(impactRows[0].expectedIncumbent, undefined);
+  }
+});
+
+test("conversion requires history even when an any-condition group passes at 100%, and can exclude one ending", async () => {
+  const [standard] = normalizeScriptedEvents([{
+    id: "vote", date: event.date, text: "Parliament holds a vote.", trigger: {
+      mode: "rules", operator: "any", percent: 100,
+      conditions: [{ type: "polity_exists", polityId: "LVA" }, { type: "polity_exists", polityId: "EST" }],
+    },
+    outcomes: [{ id: "loss", weight: 99, text: "The cabinet falls." }, { id: "win", weight: 1, text: "The cabinet survives." }],
+  }]);
+  const converted = normalizeScriptedEvents(convertScriptedEventsToHistory([standard], [{ index: 0, event: standard }]));
+  const decision = verdict => ({ verdict, refs: ["event:prior"] });
+  const judge = result => async () => ({ vote: { ...decision(result),
+    outcomes: { loss: decision("contradicted"), win: decision("justified") } } });
+  const ordinary = await planHistoryEvents([standard], { world, judge: assert.fail, random: () => 0 });
+  assert.equal(ordinary.eligible[0].selectedOutcomeId, "loss");
+  const denied = await planHistoryEvents(converted, { world, judge: judge("contradicted"), random: assert.fail });
+  assert.equal(denied.pendingState.vote.history.disposition, "contradicted");
+  assert.equal(denied.eligible.length, 0);
+  const supported = await planHistoryEvents(converted, { world, judge: judge("justified"), random: () => 0 });
+  assert.equal(supported.eligible[0].selectedOutcomeId, "win");
+  assert.deepEqual(supported.pendingState.vote.effectiveWeights, { win: 1 });
 });

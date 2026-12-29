@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.ref == 'refs/heads/main'
+    if: (github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true && github.ref == 'refs/heads/main' && github.repository_id == '1481630439'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

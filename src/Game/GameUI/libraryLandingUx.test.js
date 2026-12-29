@@ -312,7 +312,7 @@ test("private inspection is a dedicated detail route, not a split library",()=>{
 test("cloud entry clears detail inspection and keeps the private desktop separate from QA",()=>{
  assert.match(source,/const openCabinetCloud=\(gameId=null\)=>\{setGameInspectId\(null\);setScenarioInspectId\(null\);setCabinetCloud\(\{gameId\}\);\};/);
  assert.match(source,/onCloud=\{cloudController\|\|portableCloud\?openCabinetCloud:undefined\}/);
- assert.match(source,/const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!globalThis.erafieldBackups&&isErafieldAccountController\(accountController\)/);
+ assert.match(source,/const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!\(globalThis\.erafieldBackups \|\| browserFor\(accountController\)\?\.backups\)&&isErafieldAccountController\(accountController\)/);
  assert.match(source,/portableCloud && cabinetCloud \?\s*<PortableSaves controller=\{accountController\} games=\{games\} initialGameId=\{cabinetCloud.gameId\}/);
  assert.match(source,/cloudController && cabinetCloud \? <ErafieldCommunityWorkbench/);
 });

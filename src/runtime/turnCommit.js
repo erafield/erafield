@@ -102,7 +102,7 @@ export const RESTORE_POINT_NOT_SAVED_NOTE = "This turn was saved, but its restor
 // turns ago (a turn in between saved none, so restoring it would take back
 // more turns than the player asked), it was captured in another campaign, or it
 // is the start of a shared game's round (SHARED_ROUND_NOTE).
-export const restorePointProblem = (snapshots, { round, campaignId = "", index = 0, game = null } = {}) => {
+const individualRestorePointProblem = (snapshots, { round, campaignId = "", index = 0, game = null } = {}) => {
   const snapshot = Array.isArray(snapshots) ? snapshots[index] : null;
   if (!snapshot) return NO_RESTORE_POINT_NOTE;
   if (snapshot.shared === true) return SHARED_ROUND_NOTE;
@@ -119,6 +119,19 @@ export const restorePointProblem = (snapshots, { round, campaignId = "", index =
   if (current !== null && at !== null && at !== (current || 1) - 1 - index) return NO_RESTORE_POINT_NOTE;
   return "";
 };
+
+// Every intervening restore point must remain valid, including the independent
+// player-control epoch fence. Never jump past a shared round or a missing point.
+export const restorePointProblem = (snapshots, options = {}) => {
+  const index = options.index ?? 0;
+  if (!Number.isSafeInteger(index) || index < 0 || !Array.isArray(snapshots) || !snapshots[index]) return NO_RESTORE_POINT_NOTE;
+  for (let i = 0; i <= index; i += 1) {
+    const problem = individualRestorePointProblem(snapshots, { ...options, index: i });
+    if (problem) return problem;
+  }
+  return "";
+};
+
 
 // How many turns can be undone one after another from where the game stands:
 // the unbroken run of restore points from the last turn back. Counts the index

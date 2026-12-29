@@ -341,3 +341,21 @@ test("a rename carries a country's force with it: the group is its force under t
   assert.deepEqual(next.groups.Cartel, world.groups.Cartel);
   assert.deepEqual(next.groupAreas, world.groupAreas);
 });
+
+test("airfield identity and wing orders survive country renames", () => {
+  const owner = "Aland", id = "city:20,40";
+  const world = {
+    warSettings: { airBases:{ countries:[{country:owner}], bases:[{id, owner}] } },
+    airCampaign: { basing:{ fields:[{owner, id}], orders:[
+      { owner, baseId:id, wingId:"national-air|aland|0" },
+      { owner, baseId:id, wingId:"map-1" },
+      { owner:"Borea", baseId:"airport", wingId:"national-air|borea|0" },
+    ] } },
+  };
+  const { world:next } = renamePolityInWorld(world, owner, "New Aland");
+  assert.equal(next.warSettings.airBases.countries[0].country, "New Aland");
+  assert.deepEqual(next.warSettings.airBases.bases, [{id, owner:"New Aland"}]);
+  assert.deepEqual(next.airCampaign.basing.fields, [{id, owner:"New Aland"}]);
+  assert.deepEqual(next.airCampaign.basing.orders.map(o => o.wingId),
+    ["national-air|new aland|0","map-1","national-air|borea|0"]);
+});

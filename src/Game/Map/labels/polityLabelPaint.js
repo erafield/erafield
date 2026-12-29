@@ -84,6 +84,7 @@ export const buildCountryTextOpacity = (
   correctForGlobe = false,
   scaleProperty = "areaScale",
   cutoff = POLITY_LABEL_DEFAULT_MAX_ZOOM,
+  opacity = 1,
 ) => {
   const visibility = polityLabelVisibilityFor(cutoff);
   const { maxZoom, fadeOutStartZoom } = visibility;
@@ -105,7 +106,7 @@ export const buildCountryTextOpacity = (
   ];
   return [
     "interpolate", ["linear"], ["zoom"],
-    ...zooms.flatMap((zoom) => [zoom, ["*", Number((rampValueAt(ramp, zoom) * gateAt(zoom)).toFixed(4)), fadeAt(zoom)]]),
+    ...zooms.flatMap((zoom) => [zoom, ["*", Number((rampValueAt(ramp, zoom) * gateAt(zoom) * opacity).toFixed(4)), fadeAt(zoom)]]),
   ];
 };
 

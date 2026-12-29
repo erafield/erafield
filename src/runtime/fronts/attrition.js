@@ -36,6 +36,8 @@ export const attritionReport = (run, days) => {
     name: entry.name,
     lost: Math.round(entry.lost * 10) / 10,
     men: Math.round((entry.lost / 100) * menOf(run, entry.name)),
+    // Preserve the fraction only on the campaign path. Never count a second loss.
+    ...(run.input?.landSeed ? { exactMen: (entry.lost / 100) * menOf(run, entry.name) } : {}),
     troopDays: entry.troopDays,
     harshDays: entry.harshDays,
     days,

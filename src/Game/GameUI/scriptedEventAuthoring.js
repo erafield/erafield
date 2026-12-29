@@ -3,7 +3,9 @@ import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import { resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
-import { normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+import { invalidScriptedRange, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+import { gameDateDayNumber } from "../../runtime/gameDates.js";
+import { impactRowProblems, scriptedImpactProblems, scriptedWarSides, scriptedImpactType, SCRIPTED_WAR_LIMIT, warLayoutProblems } from "../../../server/scriptedImpacts.js";
 
 // The scenario form may contain a partially typed event that cannot yet be
 // normalized. Preserve it when editing another feature or its enable switch.
@@ -188,3 +190,88 @@ export const insertAtCursor = (value, insertion, start, end = start) => {
   const next = `${before}${lead}${words}${trail}${after}`;
   return { value: next, cursor: before.length + lead.length + words.length };
 };
+
+export function removeWarSide(sides, rivalries, index) {
+  return {
+    sides:sides.filter((_,i)=>i!==index),
+    rivalries:rivalries.filter(pair=>!pair.includes(index)).map(pair=>pair.map(i=>i>index ? i-1 : i)),
+  };
+}
+
+// An explicit editor operation only. A shared enemy alone does not establish
+// an alliance, so never infer one on load or when processing a campaign turn.
+export function combineWarRows(rows) {
+  const wars = rows.filter(row => row.type === "start_war");
+  if (wars.length < 2 || wars.some(row => row.sides || row.rivalries || impactRowProblems(row).length)) return null;
+  if (new Set(wars.map(row => text(row.warTitle))).size !== 1) return null;
+  const ids = [...new Set(wars.flatMap(row=>[row.actor,row.opponent]))];
+  const merged = {
+    type:"start_war", warTitle:text(wars[0].warTitle), sides:ids.map(id=>[id]),
+    rivalries:wars.map(row=>[ids.indexOf(row.actor),ids.indexOf(row.opponent)]),
+  };
+  if (warLayoutProblems(merged).length) return null;
+  return rows.flatMap(row => row === wars[0] ? [merged] : row.type === "start_war" ? [] : [row]);
+}
+
+export function warRowIssue(rows, world) {
+  const wars = array(rows).filter(row => row.type === "start_war");
+  if (!wars.length) return "";
+  if (wars.length > 1) return "Only one war can start per event. Combine compatible declarations or move each independent war to a separate event.";
+  const row = wars[0];
+  const sides = scriptedWarSides(row);
+  const problems = warLayoutProblems(row);
+  if (problems.includes("limit")) return "A scripted war supports up to " + SCRIPTED_WAR_LIMIT + " countries.";
+  if (problems.includes("countries")) return "Choose at least one country on each side.";
+  const keys = sides.flat().map(id => resolveScriptedPolityIdentity(world, id) || text(id));
+  if (new Set(keys).size !== keys.length) return "Each country can appear only once in a war.";
+  if (problems.includes("rivalries")) return "Choose at least one rivalry for each side. Each pair can fight once.";
+  return "";
+}
+
+export function scriptedEventIssues(event, world, blockingOnly = false) {
+  const issues = {};
+  if (!text(event?.date) || gameDateDayNumber(text(event.date)) == null || invalidScriptedRange(event))
+    issues.event = "Enter a valid event date or range.";
+  else if (!text(event.text)) issues.event = "Add event text before saving.";
+  const base = array(event?.impactRows);
+  const war = warRowIssue(base, world);
+  if (war) issues.impacts = war;
+  else if (!blockingOnly && scriptedImpactProblems(base).some(p => p.missing.length || p.repeated.length))
+    issues.impacts = "Review incomplete or conflicting impacts.";
+  for (const [i, outcome] of array(event?.outcomes).entries()) {
+    const rows = array(outcome.impactRows);
+    const issue = !text(outcome.text) ? "Add outcome text before saving."
+      : warRowIssue([...base.filter(row=>row.type==="start_war"), ...rows], world)
+        || (!blockingOnly && scriptedImpactProblems(rows).some(p => p.missing.length || p.repeated.length)
+          ? "Review incomplete or conflicting impacts." : "");
+    if (issue) { issues.outcomes = "Outcome " + (i + 1) + " · " + issue; break; }
+  }
+  return issues;
+}
+
+// Empty text and invalid dates are discarded by the store. Catch them while
+// authors can still fix them. Unfinished non-war impacts remain editable drafts.
+export function scriptedSaveIssue(events, world) {
+  for (const [index, event] of array(events).entries()) {
+    const [error] = Object.values(scriptedEventIssues(event, world, true));
+    if (error) return "Scripted event " + (text(event?.title) || text(event?.text).slice(0,42) || (index+1)) + " · " + error;
+  }
+  return "";
+}
+
+export function matchesScriptedEvent(event, query, labels) {
+  const fields = [event.date, event.endDate, event.title, event.text];
+  for (const item of [event, ...array(event.outcomes)]) {
+    fields.push(item.title, item.text);
+    for (const row of array(item.impactRows)) {
+      fields.push(scriptedImpactType(row.type)?.label);
+      for (const value of Object.values(row).flat(2)) {
+        if (typeof value === "string") fields.push(value, labels.get(value));
+        else if (value?.name) fields.push(value.name);
+      }
+    }
+  }
+  for (const condition of array(event.trigger?.conditions))
+    for (const value of Object.values(condition)) fields.push(value, labels.get(value));
+  return folded(fields.join(" ")).includes(folded(query));
+}

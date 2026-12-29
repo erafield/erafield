@@ -97,8 +97,8 @@ test("the war's figures are in every prompt where a country at war speaks or dec
   const gameplay = read("gameplay.js");
   // A group chat's turn, for every AI participant.
   const batch = gameplay.slice(gameplay.indexOf("export const runChatActionBatch = async ("), gameplay.indexOf("// Once a completed turn lands, formal ballots"));
-  assert.ok(batch.includes("buildWarStatsBlock({ world: bundle.world, countries: aiParticipants, max: 2400 }),"));
-  assert.ok(batch.includes("describePeaceTalk({ world: bundle.world, speaker, player, form: \"field\" })"));
+  assert.ok(batch.includes("buildWarStatsBlock({ world: tableWorld, countries: aiParticipants, max: 2400 }),"));
+  assert.ok(batch.includes("describePeaceTalk({ world: tableWorld, speaker, player, form: \"field\" })"));
   assert.ok(batch.includes("payload?.[PEACE_ANSWERS_FIELD]"));
   // The pulse between rounds: the player's enemies and those beside it.
   const idle = gameplay.slice(gameplay.indexOf("export const maybeSendIdleDiplomacy = async () => {"));
@@ -127,8 +127,8 @@ test("a leader at war with the player is told what is on the table, and how to s
   const accepted = answerPeaceProposal(put, { from: "Borduria", to: "Aland", verdict: { verdict: "accept" }, players: ["Aland"], date: "1915-01-12", round: 8 });
   assert.equal(accepted.world.wars[0].status, "ended");
   const chat = read("../GameUI/chat.jsx");
-  assert.ok(chat.includes("const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage("));
-  assert.ok(chat.includes("void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })"));
+  assert.ok(chat.includes("const { reply, reaction, memorySummary, peace, treaty, replyKey, replyActor } = await sendDiplomaticMessage("));
+  assert.ok(chat.includes("void answerPeaceInChat({ speaker: country.name, line: peace, replyKey, replyActor, expectedGameId, chatId: chat.id, messageId: leaderMessage.id })"));
 });
 
 // "accepte" from a leader writing in French made no peace: the verdict was read

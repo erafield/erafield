@@ -61,7 +61,7 @@ test("typed reasoning blocks are never flattened into visible content", () => {
 test("the reasoning goes back beside an empty answer, under its own name", () => {
   assert.match(main, /const reasoningText = tool && !text \? extractOpenAIReasoning\(data\) : "";/);
   assert.match(main, /const thoughtOnly = reasoningText \? \{ reasoningText \} : \{\};/);
-  assert.match(main, /return \{ rawText: text, toolInput: null, \.\.\.thoughtOnly \};/);
+  assert.match(main, /return \{ rawText: text, toolInput: null, \.\.\.thoughtOnly, \.\.\.feedMode \};/);
   // Both names a provider uses for it, and a think block left in the content.
   const reader = main.slice(main.indexOf("function extractOpenAIReasoning"), main.indexOf("function extractOpenAIToolInput"));
   assert.match(reader, /message\?\.reasoning, message\?\.reasoning_content/);

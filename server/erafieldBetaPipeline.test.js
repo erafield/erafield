@@ -32,9 +32,10 @@ test("every builder returns a matching receipt, run, architecture and installer"
  fs.appendFileSync(file,"tampered");
  await assert.rejects(load(),/signed builder receipt/);
 });
+import {privateRepository} from "../scripts/erafield-private-repository.mjs";
 test("private release stays unpublished on stale source, incomplete uploads or changed head",()=>{
  const rows=[{path:installerName(version,"win32-x64"),bytes:35,sha256:"e".repeat(64)}],files=["test.exe"];
- for(const fault of ["none","partial","moved","public","duplicate","existing-tag","wrong-head"]){
+ for(const fault of ["none","partial","moved","public","wrong-id","duplicate","existing-tag","wrong-head"]){
   let draft=false,published=false;
   const release=()=>({draft:!published,prerelease:true,target_commitish:commit,id:42,html_url:"ok",tag_name:"beta-v"+version,
    assets:fault==="partial"?[]:[{state:"uploaded",size:35,digest:"sha256:"+rows[0].sha256,name:rows[0].path}]});
@@ -46,8 +47,8 @@ test("private release stays unpublished on stale source, incomplete uploads or c
    if(call.includes("matching-refs"))return JSON.stringify(fault==="existing-tag"?[{ref:"refs/tags/beta-v"+version}]:[]);
    if(call.endsWith("/releases/42"))return JSON.stringify(release());
    if(call.endsWith("?per_page=100"))return JSON.stringify([draft||fault==="duplicate"?[release()]:[]]);
-   assert.equal(call,"repos/erafield/erafield");
-   return JSON.stringify({private:fault!=="public",full_name:"erafield/erafield",archived:false});
+   assert.equal(call,"repos/"+privateRepository());
+   return JSON.stringify({id:fault==="wrong-id"?1:1481630439,private:fault!=="public",full_name:privateRepository(),archived:false});
   };
   const publish=()=>publishVerified({version,commit},{rows,files},run);
   if(fault==="none")assert.equal(publish(),"ok");

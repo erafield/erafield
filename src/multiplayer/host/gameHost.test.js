@@ -583,7 +583,7 @@ test("each player keeps a Projects board of its own, changed only by the game's 
 
 test("a player's forces: raised and stood down by the host, for the player who asked, and undone with the order", async () => {
   // The host's map: Russia's ground east of 27°E, Latvia's west of it.
-  const s = setup({ readChart: async () => ({ holds: (country, lng) => country === (lng >= 27 ? RUSSIA : LATVIA), sea: () => false }) });
+  const s = setup({ features: resolveFeatures({ fronts: { battlefields:false } },null), readChart: async () => ({ holds: (country, lng) => country === (lng >= 27 ? RUSSIA : LATVIA), sea: () => false }) });
   s.host.join(s.hostPlayer);
   s.host.join(s.guest);
   await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
@@ -2489,6 +2489,7 @@ test("a country annexed whole is gone: its player watches it, and may take any f
 // read them among the live orders; a formation it was raising stood on the map for nobody.
 test("a country gone takes its player's queued orders with it, and what they raised on the map is undone", async () => {
   const s = setup({
+    features: resolveFeatures({ fronts: { battlefields:false } },null),
     world: mapWorld(),
     countriesOf: gameCountries,
     roundWrites: (docs) => {
@@ -2894,7 +2895,7 @@ test("a fleet ordered, in the lobby or in a round, and a line given up are seen 
   assert.equal(s.ack(s.guest, id(3)).ok, true);
   await s.request(s.hostPlayer, { t: "order", id: id(4), text: "Watch the coast" });
   const hostSees = () => s.shown(s.hostPlayer).world;
-  assert.equal(hostSees().units.find((unit) => unit.id === "ru-fleet").posture, "patrol", "the host sees the fleet as it stood");
+  assert.equal(hostSees().units.find((unit) => unit.name === "Baltic Fleet" && unit.id.startsWith("observed-fleet-")).posture, "patrol", "the host sees the fleet as it stood");
   assert.deepEqual(hostSees().fortifications.map((line) => line.id), ["built-1"], "and the line it had seen being built");
   assert.deepEqual(s.shown(s.guest).world.fortifications, [], "its owner gave it up");
   assert.equal(s.store.docs.world.fortifications.length, 0, "gone from the world at once, as in single player");
@@ -2902,7 +2903,7 @@ test("a fleet ordered, in the lobby or in a round, and a line given up are seen 
   s.host.control.resolveNow();
   await s.clock.flush();
   await s.request(s.hostPlayer, { t: "order", id: id(5), text: "Watch the coast again" });
-  assert.equal(hostSees().units.find((unit) => unit.id === "ru-fleet").posture, "holding");
+  assert.equal(hostSees().units.find((unit) => unit.name === "Baltic Fleet" && unit.id.startsWith("observed-fleet-")).posture, "holding");
   assert.deepEqual(hostSees().fortifications, []);
   assert.deepEqual([s.store.docs.world.seenFleetPostures, s.store.docs.world.linesGivenUp], [{}, []], "nothing kept once seen");
 });

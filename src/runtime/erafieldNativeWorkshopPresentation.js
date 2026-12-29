@@ -20,6 +20,13 @@ const valid=s=>s?.phase==='verified'&&s.assurance?.emailVerified===true&&s.assur
 export const getNativeWorkshopPresentation=c=>isErafieldAccountController(c)?controllers.get(c)??null:null;
 export function registerNativeWorkshopPresentation({controller,desktop=false,currentOrigin,workshop=null,staff=null}={}){
  if(!desktop||currentOrigin!=='http://127.0.0.1:4180'||!isErafieldAccountController(controller)||!(exact(workshop,['action','reviews'])||exact(workshop,['action','reviews','savedScenarios']))||staff!==null&&!exact(staff,['run'])||controllers.has(controller))return null;
+ return bindWorkshop(controller,workshop,staff,currentOrigin);
+}
+export function registerBrowserWorkshopPresentation(controller,services) {
+ if (!isErafieldAccountController(controller) || !services?.workshop || controllers.has(controller)) return null;
+ return bindWorkshop(controller,services.workshop,null);
+}
+function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.location?.origin) {
  const savedScenariosEnabled=exact(workshop,['action','reviews','savedScenarios']);
  let disposed=false,busy=false,pending=null,notice=null,prior=getWorkshopAccountScope(controller),view=Object.freeze({busy:false,pending:null,notice:null,revision:0}),generation=0,revision=0;
  // The detail page automatically requests reviews, rating and own review.
@@ -122,7 +129,7 @@ export function registerNativeWorkshopPresentation({controller,desktop=false,cur
   else if(i.operation==='reportReview'){k='reviews';v={scenarioId:i.scenarioId,versionId:i.versionId,afterId:null,limit:24};}
   else if(i.operation==='editListing')v={operation:'ownListing',scenarioId:i.scenarioId,versionId:i.versionId};
   else if(i.operation==='withdraw')v={operation:'ownPublications',afterId:null,limit:25};
-  else if(i.operation==='removeBookmark'){if(!savedScenariosEnabled){notice='Reload your saved scenarios to reconcile this removal. No automatic retry is available.';emit();return result('unavailable');}v={operation:'savedScenarios',afterId:null,limit:25};}
+  else if(i.operation==='removeBookmark'){if(!savedScenariosEnabled){notice='Reload your saved worlds to reconcile this removal. No automatic retry is available.';emit();return result('unavailable');}v={operation:'savedScenarios',afterId:null,limit:25};}
   else v={operation:'state',scenarioId:i.scenarioId,versionId:i.versionId};
   const r=await call(k,v,{recheck:true});
   const targetUnavailable=r.phase==='rejected'&&['SCENARIO_VERSION_NOT_PUBLIC','SCENARIO_NOT_PUBLIC','REVIEW_VERSION_UNAVAILABLE','REVIEW_NOT_PUBLIC','OWN_PUBLICATION_NOT_FOUND'].includes(r.code);

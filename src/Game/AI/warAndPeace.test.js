@@ -738,3 +738,81 @@ test("same-day separate peaces with one payer preserve both reparation obligatio
   assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(second))).reparations,second.reparations);
   assert.deepEqual(state,before);
 });
+
+test("explicit peace deadlines follow the date across skips and cannot be bypassed on acceptance", () => {
+  const send = (expiresBefore) => offerPeace(world(), {
+    from: "Borduria", to: "Aland", terms: { territory: TERRITORY_AS_HELD },
+    players: ["Aland"], date: "1915-02-01", round: 9, expiresBefore,
+  });
+  const sent = send("1915-02-09");
+  const advance = (date, round, state = sent.world) => turn(state, { date, round, days: 1 }).peaceOffers[0].status;
+  assert.equal(advance("1915-02-08", 16), "open");
+  assert.equal(advance("1915-02-09", 10), "lapsed");
+  assert.equal(advance("1915-02-03", 13, send(undefined).world), "lapsed");
+  for (const bad of ["1915-02-01", "1915-01-31", "1915-02-30", "bad"]) assert.equal(send(bad).offer, null);
+  const accept = (date) => acceptPeaceOffer(sent.world, sent.offer.id, { date, round: 10, players: ["Aland"] });
+  for (const date of ["1915-01-31", "1915-02-09", ""]) assert.equal(accept(date), sent.world);
+  assert.equal(war(accept("1915-02-08")).status, "ended");
+});
+
+test("a final truce cannot erase the days already fought", () => {
+  const state = world();
+  const stopped = { ...state, wars: state.wars.map((entry) => ({ ...entry, status: "ceasefire" })) };
+  const active = { wars: state.wars, manpower: [{ name: "Aland", drawn: 100000, returned: 0 }] };
+  const first = turn(state, { days: 1, fronts: active });
+  const last = turn({ ...stopped, warWeariness: first.warWeariness }, { days: 1 });
+  const both = turn(stopped, { days: 2, fronts: { combatDays: [active, { wars: [] }] } });
+  assert.ok(last.warWeariness.length > 0);
+  assert.deepEqual(both.warWeariness, last.warWeariness);
+});
+
+test("a bilateral ceasefire freezes only the signed front without a peace settlement", async () => {
+  const { peaceReplyKey, readPeaceVerdict } = await import("../../runtime/peaceTerms.js");
+  const players = ["Aland"];
+  const date = "1915-01-10";
+  const terms = { ceasefire: true };
+  const proposal = { op: "propose", ref: WAR.id, country: "Aland", to: "Borduria", players, date, round: 8, terms };
+  const active = { ...world(), battlefields: [{ warId: WAR.id, status: "active" }, { warId: "other", status: "active" }],
+    blockades: [{ country: "Borduria", by: ["Aland"] }, { country: "Cisland", by: ["Dorland"] }] };
+  const asked = playerDiplomacy(active, proposal);
+  assert.equal(asked.error, "");
+  assert.equal(war(asked.world).status, "active");
+  const replyKey = peaceReplyKey(asked.world.peaceOffers, "Aland", "Borduria");
+  const answer = (state, key) => answerPeaceProposal(state, {
+    from: "Borduria", to: "Aland", verdict: readPeaceVerdict("accept"), players, date, round: 8, replyKey: key,
+  });
+  assert.equal(answer(asked.world).world, asked.world);
+  const signed = answer(asked.world, replyKey);
+  assert.equal(signed.outcome, "ceasefire");
+  assert.equal(war(signed.world).status, "ceasefire");
+  assert.deepEqual(signed.world.battlefields.map((f) => f.status), ["frozen", "active"]);
+  assert.deepEqual(signed.world.blockades, [active.blockades[1]]);
+  for (const key of ["peaceTreaties", "reparations", "regionOwnershipOverrides", "regionControlOverrides"]) assert.deepEqual(signed.world[key], active[key]);
+  assert.equal(answer(signed.world, replyKey).world, signed.world);
+  const changed = playerDiplomacy(asked.world, { ...proposal, terms: { territory: TERRITORY_AS_HELD } });
+  assert.notEqual(changed.offerId, asked.offerId);
+  assert.equal(answer(changed.world, replyKey).world, changed.world);
+  assert.equal(answer(asked.world, peaceReplyKey(changed.world.peaceOffers, "Aland", "Borduria")).world, asked.world);
+  const coalition = { ...asked.world, wars: [{ ...WAR, sideA: ["Aland", "Cisland"] }] };
+  assert.equal(answer(coalition, replyKey).world, coalition);
+  assert.equal(playerDiplomacy(coalition, proposal).error, "not-bilateral");
+  assert.equal(playerDiplomacy(active, { ...proposal, terms: { ...terms, territory: TERRITORY_AS_HELD } }).error, "not-bilateral");
+  assert.equal(readPeaceVerdict("offer ceasefire; annex"), null);
+  const skipped = turn(asked.world, { treaties: [{ from: "Borduria", to: "Aland", terms: {} }] });
+  assert.equal(war(skipped).status, "active");
+});
+
+test("lapsed terms cannot be signed or declined between sweeps", () => {
+  const issue = (expiresBefore) => offerPeace(world(), { from: "Borduria", to: "Aland", terms: { ceasefire: true },
+    players: ["Aland"], date: "1915-01-10", round: 8, expiresBefore });
+  for (const [deadline, round] of [[undefined, 12], ["1915-01-12", 9]]) {
+    const sent = issue(deadline);
+    for (const op of ["accept", "decline"]) {
+      const result = playerDiplomacy(sent.world, { op, ref: sent.offer.id, country: "Aland", players: ["Aland"], date: "1915-01-12", round });
+      assert.equal(result.error, "not-open");
+      assert.equal(result.world, sent.world);
+    }
+    const accepted = playerDiplomacy(sent.world, { op: "accept", ref: sent.offer.id, country: "Aland", players: ["Aland"], date: "1915-01-11", round: 9 });
+    assert.equal(war(accepted.world).status, "ceasefire");
+  }
+});

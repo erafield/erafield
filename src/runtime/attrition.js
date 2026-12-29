@@ -35,7 +35,11 @@ export const normalizeAttrition = (value) => {
     const country = clean(raw?.country);
     if (!country || kept.has(fold(country))) continue;
     const lastFormations = Math.round(Math.max(0, Number(raw?.lastFormations) || 0) * 10) / 10;
-    kept.set(fold(country), { country, lastMen: count(raw?.lastMen), lastFormations, warMen: count(raw?.warMen) });
+    const remainder = raw?.remainder;
+    kept.set(fold(country), {
+      country, lastMen: count(raw?.lastMen), lastFormations, warMen: count(raw?.warMen),
+      ...(Number.isFinite(remainder) && remainder !== 0 && Math.abs(remainder) <= 0.5 ? { remainder } : {}),
+    });
   }
   return [...kept.values()].slice(0, ATTRITION_KEPT_MOST);
 };
@@ -55,13 +59,20 @@ export const withTurnAttrition = (kept, { attrition = [], wars = [] } = {}) => {
   for (const [key, name] of fighting) {
     const had = before.get(key);
     const now = turn.get(key);
-    const lastMen = count(now?.men);
+    // Round the running loss once. A stop at midnight must not add or
+    // erase a casualty. Old reports without a fraction remain whole.
+    const exact = Number.isFinite(now?.exactMen) && now.exactMen >= 0 && Math.round(now.exactMen) === now.men
+      ? now.exactMen : count(now?.men);
+    const total = exact + (had?.remainder ?? 0);
+    const lastMen = count(total);
+    const remainder = total - lastMen;
     if (!had && !now) continue;
     next.push({
       country: had?.country ?? name,
       lastMen,
       lastFormations: Math.round(Math.max(0, Number(now?.lost) || 0) / 10) / 10,
       warMen: (had?.warMen ?? 0) + lastMen,
+      ...(remainder ? { remainder } : {}),
     });
   }
   return normalizeAttrition(next);

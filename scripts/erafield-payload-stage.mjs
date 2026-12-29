@@ -14,6 +14,7 @@ import { verifyDesktopGeography } from "../electron/erafieldDesktopGeography.mjs
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const hashPattern = /^[a-f0-9]{64}$/;
 const MAX_FILE = 256 * 1024 * 1024;
+const MAX_INSTALLED_ASAR = 384 * 1024 * 1024;
 const MAX_TOTAL = 2 * 1024 * 1024 * 1024;
 const reserved = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i;
 const blank = v => typeof v !== "string" || !v.trim();
@@ -208,13 +209,23 @@ function allowedInput(relative, packages) {
 }
 
 export function validateInventory(entries) {
+  return validateRows(entries, false);
+}
+
+// Only the installed container gets extra space. Members use validateInventory.
+export function validateInstallImageInventory(entries) {
+  return validateRows(entries, true);
+}
+
+function validateRows(entries, installImage) {
   if (!Array.isArray(entries) || !entries.length || entries.length > 50000) throw new Error("Invalid payload inventory.");
   const folded = new Map();
   const files = new Set();
   let total = 0;
   for (const e of entries) {
     const relative = safeRelative(e?.path);
-    if (!Number.isSafeInteger(e.bytes) || e.bytes < 0 || e.bytes > MAX_FILE || !hashPattern.test(e.sha256)) {
+    const limit = installImage && relative === "resources/app.asar" ? MAX_INSTALLED_ASAR : MAX_FILE;
+    if (!Number.isSafeInteger(e.bytes) || e.bytes < 0 || e.bytes > limit || !hashPattern.test(e.sha256)) {
       throw new Error("Invalid payload entry: " + relative);
     }
     total += e.bytes;

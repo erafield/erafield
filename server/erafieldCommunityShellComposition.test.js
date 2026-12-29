@@ -9,7 +9,7 @@ test("trusted desktop shell forwards the same optional QA controller to the nati
   const main = source("src/Game/GameUI/main.jsx");
   const library = source("src/Game/GameUI/libraryBar.jsx");
   assert.match(app, /function App\(\{ qaCommunityController = null, accountController = null \} = \{\}\)/);
-  assert.match(app, /<GameApp qaCommunityController=\{PRIVATE_DESKTOP_BUILD && !accountController \? qaCommunityController : null\} accountController=\{PRIVATE_DESKTOP_BUILD && !qaCommunityController \? accountController : null\} \/>/);
+  assert.match(app, /<GameApp qaCommunityController=\{PRIVATE_DESKTOP_BUILD && !accountController \? qaCommunityController : null\} accountController=\{\(PRIVATE_DESKTOP_BUILD \|\| CONNECTED_WEB\) && !qaCommunityController \? accountController : null\} \/>/);
   assert.match(app, /function GameApp\(\{ qaCommunityController = null, accountController = null \}\)/);
   assert.match(app, /<UI\b[\s\S]*?qaCommunityController=\{qaCommunityController\}[\s\S]*?\/>/);
   assert.match(main, /qaCommunityController = null,/);
@@ -35,9 +35,11 @@ test("native account status follows the separate trusted path and is mutually ex
   assert.doesNotMatch(panel, /<AccountStatus controller=/);
 });
 
-test("ordinary entry admits only optional native assurance presentation; no QA or account transport", () => {
+test("entry separates native assurance and opt-in browser presentation without exposing credentials", () => {
   const entry = source("src/main.jsx");
-  assert.match(entry, /PRIVATE_DESKTOP_BUILD \? createNativeAccountPresentation\([\s\S]*?bridge: window\.erafieldAccountStatus,[\s\S]*?\}\) : null/);
+  assert.match(entry, /PRIVATE_DESKTOP_BUILD \? createNativeAccountPresentation\([\s\S]*?bridge: window\.erafieldAccountStatus,[\s\S]*?\}\) : connectBrowser\(\)/);
+  assert.match(source("src/runtime/web/browserServices.js"), /if \(!CONNECTED_WEB\) return null;/);
+  assert.match(source("src/runtime/privateBuild.js"), /VITE_ERAFIELD_CONNECTED_PREVIEW === true &&\s*PRIVATE_BUILD && !PRIVATE_DESKTOP_BUILD/);
   assert.match(entry, /<App accountController=\{accountController\} \/>/);
   assert.match(entry, /pagehide[\s\S]*?accountController\.dispose\(\)/);
   assert.doesNotMatch(entry, /qaCommunityController|createQaCommunityPortal|createCommunityWorkbench|createErafieldAccountController|createAccountSessionClient|access_token|refresh_token/);

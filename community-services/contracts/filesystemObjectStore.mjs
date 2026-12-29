@@ -5,7 +5,8 @@ import {open,lstat,realpath,opendir,link,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {inspectFlagPng} from '../validation/flagPng.mjs';
-import {inspectPortableSave,inspectScenarioPackageJsonContent,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
+import {inspectPortableUpload} from '../validation/portableUpload.mjs';
+import {inspectScenarioPackageJsonContent,inspectCloudSavePackage} from '../validation/zipEnvelope.mjs';
 import {inspectOrdinaryWorkshopFile} from '../validation/ordinaryWorkshopFile.mjs';
 import {assertCloudReservationMatches} from '../validation/cloudSaveManifest.mjs';
 import {openDurableObjectDirectory} from './durableObjectDirectory.mjs';
@@ -129,7 +130,7 @@ export async function createFilesystemObjectStore({root,kind,maxBytes=500_000_00
    const reservation={...m},e=revision(reservation),b=snapshot(input,e);
    return exclusive(async()=>{
     currentExpiry(reservation);
-    const verified=await inspectPortableSave(b);
+    const verified=await inspectPortableUpload(b);
     check(verified.sha256===e.sha256&&verified.bytes===e.bytes&&verified.manifest.campaignId===reservation.campaignId&&
       verified.manifest.baseRevisionId===reservation.baseRevisionId,'CLOUD_RESERVATION_MISMATCH');
     currentExpiry(reservation);

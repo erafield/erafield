@@ -480,6 +480,7 @@ const FINGERPRINTS = [
   "1xjqj9kac8t",
   "1xjwr4gbw81",
   "1xjyujj9ojz",
+  "1xou116ic3y",
   "1xqh8u5hpog",
   "1xwtflm3h2h",
   "1xxe8iqm8qu",

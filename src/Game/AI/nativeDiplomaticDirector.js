@@ -1330,6 +1330,9 @@ export const applyAgreementUpdates = ({ world, updates, events = [], stopDate = 
   for (const update of decoded) {
     const causalEvents = linkedEvents(update, events);
     const prior = map.get(update.id) || null;
+    // A skip, including one quoting a diplomatic letter, has no bilateral
+    // consent receipt. It may never grant, rewrite or revive these permissions.
+    if (update.effects?.defence || prior?.effects?.defence) continue;
     const date = causalEvents.length || !allowUnboundBaseline ? updateDate(update, events, stopDate) : "";
     const observedDate = date || parseIsoDate(stopDate);
     const eventIds = unique([

@@ -78,20 +78,28 @@ test("a realm too small for a whole counter raises one at part strength, of men 
   const aland = troopsOf(result, sideOf(result, "Aland"));
   assert.equal(aland.length, 1, JSON.stringify(aland));
   assert.ok(Math.abs(aland[0].strength - 30) < 2, String(aland[0].strength));
-  // Charged the men it raised, and what its reserves sent to make good its losses: never mended past the men it has.
+  // Its entire eligible population was raised at deployment, leaving nobody to replace losses.
   const charged = result.manpower.find((entry) => entry.name === "Aland");
-  assert.ok(charged.drawn >= 600 && charged.drawn <= 650, String(charged.drawn));
+  assert.equal(charged.drawn, 600);
   const month = runFronts(war({ ...small, days: 30 }));
+  assert.equal(month.manpower.find((entry) => entry.name === "Aland").drawn, 600);
   const held = troopsOf(month, sideOf(month, "Aland"));
   assert.ok(held.every((troop) => troop.strength <= 31), JSON.stringify(held.map((troop) => troop.strength)));
   // Without the mechanic, at twelve in a hundred, it had none at all: it was held to whole counters.
   const before = runFronts(war({ ...small, mechanics: {} }));
   assert.equal(troopsOf(before, sideOf(before, "Aland")).length, 0);
   // Its own men a counter: at 500 a counter, one whole and one at a fifth.
-  const fivehundred = runFronts(war({ ...small, militaryOf: (name) => (name === "Aland" ? { manpowerShare: 60, menPerCounter: 500 } : null) }));
-  const strengths = troopsOf(fivehundred, sideOf(fivehundred, "Aland")).map((troop) => Math.round(troop.strength)).sort((a, b) => a - b);
+  const fivehundred = { ...small, militaryOf: (name) => (name === "Aland" ? { manpowerShare: 60, menPerCounter: 500 } : null) };
+  const strengthsOf = (run) => troopsOf(run, sideOf(run, "Aland")).map((troop) => Math.round(troop.strength)).sort((a, b) => a - b);
+  const deployed = runFronts(war({ ...fivehundred, days: 0 }));
+  const strengths = strengthsOf(deployed);
   assert.equal(strengths.length, 2);
   assert.ok(Math.abs(strengths[0] - 20) < 2 && strengths[1] === 100, JSON.stringify(strengths));
+  const fought = runFronts(war(fivehundred));
+  assert.equal(fought.manpower.find((entry) => entry.name === "Aland").drawn, 600);
+  const remaining = strengthsOf(fought);
+  assert.equal(remaining.length, 2);
+  assert.ok(Math.abs(remaining[0] - 20) < 2 && remaining[1] >= 95 && remaining[1] < strengths[1], JSON.stringify(remaining));
 });
 
 test("a country's own unit mix, and a country with no army raises none", () => {

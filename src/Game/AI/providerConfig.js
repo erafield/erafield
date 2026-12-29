@@ -269,9 +269,9 @@ export const AI_TASK_ROUTING = [
     { key: "idleDiplomacy", label: "Idle diplomacy", hint: "Small/mid-tier model", group: "Player" },
     { key: "countryStatSheet", label: "Stat sheet", hint: "Mid-tier model", group: "Player" },
     { key: "countryBriefing", label: "Advisor Report", hint: "Mid-tier: a short briefing on one country", group: "Player" },
-    { key: "rostraFeed", label: "Rostra Refresh", hint: "Small/mid-tier: short posts by public figures", group: "Player" },
+    { key: "rostraFeed", label: PRIVATE_BUILD ? "Vox refresh" : "Rostra Refresh", hint: "Small/mid-tier: short posts by public figures", group: "Player" },
     { key: "projectPlan", label: "Project plans", hint: "Mid-tier: the plan for a project the player names", group: "Player" },
-    { key: "placeFeed", label: "Rostra Search", hint: "Small/mid-tier: short posts in everyday voices", group: "Player" },
+    { key: "placeFeed", label: PRIVATE_BUILD ? "Vox search" : "Rostra Search", hint: "Small/mid-tier: short posts in everyday voices", group: "Player" },
     { key: "warRoom", label: "War room", hint: "Mid-tier: the generals' answers and the orders they take", group: "Player" },
     { key: "politicalLandscape", label: "Political parties", hint: "Mid-tier model", group: "Player" },
     { key: "goalProgress", label: "Goal progress", hint: "Mid-tier model", group: "Player" },
@@ -790,6 +790,75 @@ const connectionName = (id) => {
     const connection = getConnections().find((candidate) => candidate.id === id);
     return connection ? connectionDisplayName(connection) : "(removed)";
 };
+
+// Append a reviewed, allowlisted set of models. Imported ids are meaningful
+// only within this batch. Never reuse a local connection by name or provider.
+export function importFallbackConnections({ source, connections, entries, picks }) {
+    const prefix = source === "main" ? "OH Main / " : source === "beta" ? "OH Beta / " : "";
+    if (!prefix) throw new Error("Unknown import source");
+    const saved = new Map([CONNECTIONS_KEY, FALLBACK_LIST_KEY, TASK_PICKS_KEY, DEFAULT_CHAIN_KEY,
+        GEMINI_RESET_KEY, GEMINI_RESET_BACKUP_KEY, GEMINI_RESET_PICKS_BACKUP_KEY]
+        .map(key => [key, localStorage.getItem(key)]));
+    for (const key of [CONNECTIONS_KEY, FALLBACK_LIST_KEY, TASK_PICKS_KEY]) {
+        if (saved.get(key) === null) continue;
+        const value = JSON.parse(saved.get(key));
+        if (key === TASK_PICKS_KEY ? !value || typeof value !== "object" || Array.isArray(value) :
+            !Array.isArray(value) || value.some(row => !row || typeof row.id !== "string")) {
+            throw new Error("Invalid local AI settings");
+        }
+    }
+    if ((saved.get(CONNECTIONS_KEY) === null) !== (saved.get(FALLBACK_LIST_KEY) === null)) {
+        throw new Error("Incomplete local AI settings");
+    }
+    try {
+        ensureMigrated();
+        const current = readJsonSetting(CONNECTIONS_KEY, []);
+        const list = readJsonSetting(FALLBACK_LIST_KEY, []);
+        const routes = readJsonSetting(TASK_PICKS_KEY, {});
+        const names = new Set(current.map(c => c.name));
+        const added = new Map(), models = new Map();
+        for (const c of connections) {
+            if (!isSupportedProvider(c.provider) || c.provider === AGENT_PROVIDER ||
+                (PLAY_BROWSER && !playEndpointAllowed(c.provider, c.endpoint))) throw new Error("Unsupported provider");
+            const name = prefix + c.name;
+            if (names.has(name)) continue;
+            const connection = normalizeConnection({
+                provider: c.provider, name, apiKey: c.apiKey,
+                endpoint: c.provider.endsWith("-compatible") ? c.endpoint : "", toolStrict: c.strict,
+                playKeyRequired: PLAY_BROWSER && playNeedsKey(c.provider, c.endpoint),
+            });
+            names.add(name);
+            added.set(c.id, connection.id);
+            current.push(connection);
+        }
+        if (!added.size) return 0;
+        for (const entry of entries) {
+            const connectionId = added.get(entry.connectionId);
+            if (!connectionId) continue;
+            const model = normalizeEntry({ connectionId, model: entry.model, structuredMode: entry.structuredMode });
+            models.set(entry.id, model.id);
+            list.push(model);
+        }
+        for (const { key, entryId } of picks) {
+            if (models.has(entryId) && AI_TASK_ROUTING.some(task => task.key === key) && !readUnderTaskKey(routes, key)) {
+                routes[key] = models.get(entryId);
+            }
+        }
+        // Persist credentials last through the same tab-only web vault as the
+        // normal editor. Notify observers only after the entire import succeeds.
+        localStorage.setItem(TASK_PICKS_KEY, JSON.stringify(routes));
+        localStorage.setItem(FALLBACK_LIST_KEY, JSON.stringify(list));
+        writeJsonSetting(CONNECTIONS_KEY, current);
+        notifyFallbackChange();
+        return added.size;
+    } catch (error) {
+        for (const [key, raw] of [...saved].reverse()) {
+            if (raw === null) localStorage.removeItem(key);
+            else if (localStorage.getItem(key) !== raw) localStorage.setItem(key, raw);
+        }
+        throw error;
+    }
+}
 
 export function addConnection(fields) {
     const connection = normalizeConnection({ ...fields, id: undefined });

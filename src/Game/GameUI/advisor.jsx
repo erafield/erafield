@@ -11,6 +11,10 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { chatLanguageDiffersFromUi, chatTextDirection } from "../../runtime/i18n.js";
+import { FLEET_RESERVE, FITTING_OUT_DAYS } from "../../runtime/naval/fleetRegistry.js";
+import { formationPlan } from "../../runtime/fronts/recruitment.js";
+import { activeWars as deploymentWars } from "../../runtime/gameFeatures.js";
+import { WING_RESERVE, WING_TRAINING_DAYS } from "../../runtime/fronts/airReadiness.js";
 import { uiString } from "../../runtime/translator.js";
 import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { applyProjectOpsToWorld, mutatePlayerActionsState, mutatePlayerAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readPlayerAdvisorMessages as readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
@@ -463,9 +467,12 @@ const AdvisorDraftSend = ({ draft, onDraft }) => {
 
 // One recommended deployment, placed with a click. Deliberately routed through
 // the SAME deployUnit the Forces panel calls, so a unit the advisor places and
-// one the player places by hand are indistinguishable to the engine: both land
-// as a translucent pending unit with a queued order for the AI to adjudicate.
+// one placed by hand use the same recruitment and confirmation rules.
 const AdvisorDeployPlace = ({ deployment, placed, onPlace }) => {
+    const wars=deploymentWars(), type=String(deployment.type).trim().toLowerCase();
+    const fleet = wars.battlefields && wars.navies && type==="naval";
+    const wing = wars.battlefields && wars.air && type==="air";
+    const plan = wars.battlefields && formationPlan({base:type,specialty:"line",support:"none"});
     const [status, setStatus] = useState(placed ? "placed" : "idle");
     const [error, setError] = useState("");
 
@@ -498,10 +505,13 @@ const AdvisorDeployPlace = ({ deployment, placed, onPlace }) => {
             fontFamily: "sans-serif", fontSize: "0.76rem", fontWeight: 600, padding: "0.35rem 0.65rem",
         }}>
         {status === "placed"
-            ? `✓ ${deployment.name} placed`
+            ? uiString("{{name}} ordered",{name:deployment.name})
             : status === "placing"
-                ? `Placing ${deployment.name}…`
-                : `📍 Place ${deployment.name} here`}
+                ? uiString("Placing {{name}}...",{name:deployment.name})
+                : wing ? uiString("Train {{name}} · {{cost}} war resources · {{days}} days",{name:deployment.name,cost:WING_RESERVE,days:WING_TRAINING_DAYS})
+                : fleet ? uiString("Commission {{name}} · {{cost}} war resources · {{days}} days",{name:deployment.name,cost:FLEET_RESERVE,days:FITTING_OUT_DAYS})
+                : plan ? uiString("Train {{name}} · {{cost}} war resources · {{days}} days",{name:deployment.name,cost:plan.reserve,days:plan.days})
+                : uiString("Request deployment of {{name}}",{name:deployment.name})}
         </button>
         {error && <span role="alert" style={{ color: "#fca5a5", fontSize: "0.7rem", lineHeight: 1.35 }}>{error}</span>}
         </div>
@@ -2243,8 +2253,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     }, [updateMessages]);
 
     // Places one deployment the advisor recommended, through the very same
-    // deployUnit the Forces panel uses — so it lands as a pending unit with a
-    // queued order for the AI to adjudicate, exactly like a hand-placed one, and
+    // deployUnit the Forces panel uses, with the same checks and costs. It
     // then flies the map there so the player sees it. Marked on the ADVISOR
     // message (not local state) so the button stays "✓ placed" across a reload.
     // Stable reference, for the same memoization reason as handleDraftMessage.

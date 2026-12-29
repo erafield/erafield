@@ -31,11 +31,13 @@
 // asker is the country that asked, whatever the op says. Pure, and runs in bare node.
 
 import { eraOf, hashSeed } from "../unitMotion.js";
-import { eraSettingOf, warSettingsOf } from "../warSettings.js";
+import { eraSettingOf, warSettingsOf, warCapabilitiesOf } from "../warSettings.js";
+import { markerFamilyOf } from "../markerFamily.js";
 import { militaryLookup } from "../militaryStats.js";
 import { decodeTroops } from "./codec.js";
 import { airWorth, readMilitary } from "./military.js";
-import { AIR_REACH_KM } from "./air.js";
+import { wingTrainingUntil } from "./airReadiness.js";
+import { AIR_REACH_KM, airBasePlan } from "./airBases.js";
 import { AIR_ARM_UNIT, AIR_BLAST_KM, AIR_STRIKE_KINDS, AIR_STRIKE_ORDERS_MOST, AIR_STRIKE_RADIUS_DEFAULT, airArmId, enemiesIn, fightersShareOf, normalizeAirStrikeOrders, strikeRadiusOf } from "./airStrike.js";
 import { pointInFrame, projectorOf } from "./frame.js";
 import { foldBattlefieldName, isOpenBattlefield, normalizeBattlefields } from "./record.js";
@@ -126,14 +128,83 @@ export const airArmsOf = (world, player) => {
 // The air arms the strikes waiting to fly were ordered for (airArmsOf), as units the strikes fly with
 // (airStrike.js resolveAirStrikes): none where no strike names one.
 export const airArmsForOrders = (world, orders = world?.airStrikeOrders) => {
-  const owners = [...new Set(normalizeAirStrikeOrders(orders).filter((order) => order.unit.startsWith(AIR_ARM_UNIT)).map((order) => order.owner))];
-  return owners.flatMap((owner) => airArmsOf(world, owner));
+  const legacy = normalizeAirStrikeOrders(orders).filter(order => order.unit.startsWith(AIR_ARM_UNIT)
+    && !order.unit.startsWith(AIR_ARM_UNIT + "wing/"));
+  const ids = new Set(legacy.map(order => order.unit));
+  return [...new Set(legacy.map(order => order.owner))].flatMap(owner => airArmsOf(world, owner)).filter(u => ids.has(u.id));
 };
+
+// A national wing stays in the campaign's only aircraft pool. The order id
+// is stable across save/load and does not create a second map unit.
+export const missionId = wing => wing.arm
+  ? airArmId("wing/" + hashSeed(wing.id).toString(36), wing.owner) : wing.id;
+export const militarySites = (world, owner) => {
+  const enemies = enemiesIn(world?.wars, owner);
+  return list(world?.markers).filter(marker => marker?.id && finite(marker.lng) && finite(marker.lat)
+    && enemies.has(fold(marker.ownerCode)) && STANDING.has(fold(marker.status) || "active")
+    && markerFamilyOf(marker) === "military");
+};
+
+function campaignAircraft(wing, world) {
+  const saved = list(world.airCampaign?.wings).find(w => w?.id === wing.id && fold(w.owner) === fold(wing.owner));
+  return { id: missionId(wing), type: "air", ownerCode: wing.owner, name: wing.name, strength: saved?.strength ?? 100,
+    lng: wing.lng, lat: wing.lat, airRole: wing.role, campaignWing: wing.id };
+}
+
+// Old saves can contain ordered air raids. A front's old synthetic arm
+// borrows a real available slot exactly once. Map units use the same local
+// basing constraints. Unit data cannot set the authoritative maximum reach.
+export function basedRaidUnits(world, units, { date, chart, map, reach, naval = true, missions = false } = {}) {
+  const ranges = new Map(), booked = new Map(), plans = new Map(), kept = [];
+  const wingsFor = owner => {
+    const key = fold(owner);
+    if (!plans.has(key)) {
+      const plan = airBasePlan(world, { player: owner, chart, date, map, reach, naval });
+      const enabled = warCapabilitiesOf(world, date, owner).airEffect > 0;
+      plans.set(key, !enabled ? [] : plan.legacy ? null : plan.wings.filter(w => w.ready > 0 && w.baseId && !w.blocked));
+    }
+    return plans.get(key);
+  };
+  if (missions) {
+    // The defender's own national arm must be able to intercept, even if
+    // neither side has ever had a land front. Borrow each real slot once.
+    const involved = new Set();
+    for (const order of normalizeAirStrikeOrders(world?.airStrikeOrders)) {
+      if (enemiesIn(world.wars, order.owner).has(fold(order.country))) {
+        involved.add(order.owner);
+        involved.add(order.country);
+      }
+    }
+    const national = [];
+    for (const owner of involved) for (const wing of wingsFor(owner) ?? []) {
+      if (wing.arm && wing.aircraft && !units.some(u => u.id === missionId(wing))) national.push(campaignAircraft(wing, world));
+    }
+    units = [...units, ...national];
+  }
+  for (const unit of units) {
+    if (fold(unit?.type) !== "air") continue;
+    const owner = clean(unit.ownerCode), id = clean(unit.id);
+    if (!owner || !id) continue;
+    const available = wingsFor(owner);
+    if (!available) { kept.push(unit); continue; }
+    const arm = id.startsWith(AIR_ARM_UNIT);
+    const slot = available.findIndex(w => arm ? w.arm && (!unit.campaignWing || w.id === unit.campaignWing) : w.id === id);
+    if (slot < 0) continue;
+    const [wing] = available.splice(slot, 1);
+    if (arm || (missions && wing.aircraft != null)) booked.set(id, wing.id);
+    const prior = arm && list(world.airCampaign?.wings).find(w => w?.id === wing.id && fold(w.owner) === fold(owner));
+    kept.push({ ...unit, lng: wing.lng, lat: wing.lat, strength: prior ? prior.strength : unit.strength,
+      defensiveOnly: wing.defensiveOnly === true, basedAt: wing.baseId, patrol: wing.patrol,
+      ...(wing.aircraft != null ? { assignedAircraft: wing.ready } : {}) });
+    ranges.set(id, wing.reach);
+  }
+  return { units: kept, ranges, booked };
+}
 
 // The asker's air units, as the war room lists them, its fronts' air arms among them (airArmsOf):
 //   [{ id, name, strength, lng, lat, composition, fighters, pending, order }]
 // `fighters` is the share of it that is fighters (airStrike.js fightersShareOf); `order`, the strike it waits to fly, or null.
-export const airUnitsOf = (world, player) => {
+export const airUnitsOf = (world, player, date = world?.airCampaign?.asOf) => {
   const wanted = fold(player);
   if (!wanted) return [];
   const orders = new Map(normalizeAirStrikeOrders(world?.airStrikeOrders).map((order) => [order.unit, order]));
@@ -148,7 +219,7 @@ export const airUnitsOf = (world, player) => {
       lat: Number(unit.lat),
       composition: clean(unit.composition),
       fighters: fightersShareOf(unit),
-      pending: fold(unit.status) === "pending",
+      pending: fold(unit.status) === "pending" || !!wingTrainingUntil(unit, date),
       order: orders.get(clean(unit.id)) ?? null,
     }));
 };
@@ -172,13 +243,27 @@ export const strikableStructures = (world, player) => {
 //   cities   the map's cities as this world has them (runtime/frontCities.js frontCitiesOf), read by whoever applies the
 //            op, null where they could not be read: a city struck is then the place and name asked, its people unknown
 //   air      false in a scenario without air units (the Wars feature)
-export const applyAirStrikeOp = (world, op, { player = "", date = "", round = 0, chart = null, cities = null, air = true } = {}) => {
+export const applyAirStrikeOp = (world, op, { player = "", date = "", round = 0, chart = null, cities = null, air = true, naval = true } = {}) => {
   if (!op || !AIR_STRIKE_OPS.includes(op.op)) return { error: REFUSED.nothing };
   if (air === false) return { error: REFUSED.off };
   const owner = clean(player, 120);
   if (!owner) return { error: REFUSED.nobody };
   const wanted = clean(op.unit, 160);
-  const unit = wanted ? list(world?.units).find((entry) => entry && clean(entry.id) === wanted) ?? airArmsOf(world, owner).find((entry) => entry.id === wanted) ?? null : null;
+  // A queued order from an earlier version still belongs to the issuing
+  // country, even when its wing was transferred, destroyed or stood down.
+  if (op.op === "unairstrike" && wanted) {
+    const queued = normalizeAirStrikeOrders(world?.airStrikeOrders);
+    const kept = queued.filter((order) => order.unit !== wanted || fold(order.owner) !== fold(owner));
+    if (kept.length !== queued.length) return { world: { ...world, airStrikeOrders: kept }, order: null };
+    if (queued.some((order) => order.unit === wanted)) return { error: REFUSED.unit };
+  }
+  const geometry = cities?.length && chart ? { ...chart, cities } : chart;
+  let unit = wanted ? list(world?.units).find((entry) => entry && clean(entry.id) === wanted) ?? airArmsOf(world, owner).find((entry) => entry.id === wanted) ?? null : null;
+  if (!unit && wanted.startsWith(AIR_ARM_UNIT + "wing/") && op.kind === "structure") {
+    const wing = airBasePlan(world, { player: owner, chart: geometry, date, naval }).wings.find(w =>
+      w.arm && w.ready && w.aircraft && !w.blocked && w.baseId && missionId(w) === wanted);
+    if (wing && militarySites(world, owner).some(m => m.id === op.marker)) unit = campaignAircraft(wing, world);
+  }
   if (!unit || fold(unit.type) !== "air" || fold(unit.ownerCode) !== fold(owner)) return { error: REFUSED.unit };
   const id = clean(unit.id);
   const orders = normalizeAirStrikeOrders(world?.airStrikeOrders);
@@ -186,8 +271,9 @@ export const applyAirStrikeOp = (world, op, { player = "", date = "", round = 0,
   if (op.op === "unairstrike") return { world: { ...world, airStrikeOrders: others }, order: null };
 
   if (fold(unit.status) === "pending") return { error: REFUSED.pending };
+  if (wingTrainingUntil(unit, date)) return { error: "This wing is still in training." };
   if (!(Number(unit.strength) >= 1)) return { error: REFUSED.spent };
-  const { reach } = airReachOf(world, date);
+  let { reach } = airReachOf(world, date);
   if (!(reach > 0)) return { error: REFUSED.era };
   const enemies = enemiesIn(world?.wars, owner);
   if (enemies.size === 0) return { error: REFUSED.peace };
@@ -236,7 +322,13 @@ export const applyAirStrikeOp = (world, op, { player = "", date = "", round = 0,
       if (chart && typeof chart.holds === "function" && chart.holds(country, to[0], to[1]) === false) return { error: REFUSED.held };
     }
   }
-  const far = kmBetween(Number(unit.lng), Number(unit.lat), to[0], to[1], measure);
+  const raid = basedRaidUnits(world, [unit], { date, chart: geometry, reach, naval });
+  const origin = raid.units[0];
+  if (!origin) return { error: "No serviceable wing can fly from this airfield." };
+  if (origin.defensiveOnly) return { error: "Your host has not authorised strikes from this airfield." };
+  if (!enemies.has(fold(country))) return { error: REFUSED.peace };
+  reach = raid.ranges.get(id) ?? reach;
+  const far = kmBetween(Number(origin.lng), Number(origin.lat), to[0], to[1], measure);
   if (!(far <= reach)) return { error: `That is beyond ${clean(unit.name) || "the air unit"}'s reach: ${Math.round(far).toLocaleString("en-US")} km, and it reaches ${reach.toLocaleString("en-US")} km.` };
   if (others.filter((order) => fold(order.owner) === fold(owner)).length >= AIR_STRIKE_ORDERS_MOST) return { error: REFUSED.many };
   const radius = strikeRadiusOf(op.radius);
@@ -253,6 +345,7 @@ export const applyAirStrikeOp = (world, op, { player = "", date = "", round = 0,
     country,
     battlefield,
     marker,
+    ...(origin.basedAt ? { departure: origin.basedAt } : {}),
     people,
     date: clean(date, 40),
     round: Math.max(0, Math.trunc(Number(round) || 0)),

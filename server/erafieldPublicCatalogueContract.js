@@ -2,7 +2,7 @@
 // No simulated receipts, private account data, delivery URL or capability grant.
 export const PUBLIC_CATALOGUE_PATHS=Object.freeze(["/v1/flags","/v1/workshop","/v1/workshop/featured","/v1/workshop/creator","/v1/workshop/cover","/v1/workshop/covers"]);
 export const CATALOGUE_SERVICE_ORIGIN="https://api.erafield.net";
-export const CATALOGUE_WEB_ORIGINS=Object.freeze(["https://erafield.net","https://staging.erafield.net"]);
+export const CATALOGUE_WEB_ORIGINS=Object.freeze(["https://erafield.net","https://staging.erafield.net",...(import.meta.env?.VITE_ERAFIELD_CONNECTED_PREVIEW===true?["http://127.0.0.1:4179"]:[])]);
 export const CATALOGUE_DESKTOP_ORIGIN="http://127.0.0.1:4180";
 const exact=(v,k)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
 const int=(v,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(v)&&v>=min&&v<=max;

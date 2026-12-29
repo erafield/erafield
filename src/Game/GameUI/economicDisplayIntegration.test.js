@@ -41,7 +41,8 @@ test("New Game, scenario editor and campaign Settings persist one independent cu
 
 test("existing custom-sheet GDP uses the selected currency in Country, Ranking and Advanced Statistics", () => {
   const stats = read("./stats.jsx");
-  assert.match(stats, /const CustomStatsSheet = \(\{ definition, sheet, hiddenKeys = \[\], displayCurrency, growthRules = \[\], target, own, shared, intelligence, historicalSamples, date, round, monetary = true, ratedIntelligence = null, world = null, onReviewSource = null \}\)/);
+  assert.match(stats, /const CustomStatsSheet = \(\{[^}]*\bdisplayCurrency\b[^}]*\}\)/);
+  assert.match(stats, /<CustomStatsSheet\b(?:(?!\/>)[\s\S])*?displayCurrency=\{displayCurrency\}/);
   // Legacy custom GDP keeps its existing independently authored numeric value
   // and currency path; explicit native GDP instead reads its canonical backend.
   assert.match(stats, /value=\{reading \? reading\.value : values\[stat\.key\]\} displayCurrency=\{displayCurrency\}/);

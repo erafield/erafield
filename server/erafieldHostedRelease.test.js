@@ -16,9 +16,14 @@ const workflow=game+"/.github/workflows/erafield-beta-release.yml@"+ref;
 const bytes=Buffer.from(JSON.stringify({schema:"erafield-desktop/1",channel:"beta",version:"0.1.4",repository:game,commit:sha,
  installers:{"linux-x64":{},"darwin-arm64":{},"win32-x64":{}}}));
 test("GitHub authorizes dispatchers. Wrong repository, stale source, fork, PR or retry fails",()=>{
- const env={GITHUB_REPOSITORY:game,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_WORKFLOW_REF:workflow,GITHUB_REF:ref,
+ const env={GITHUB_REPOSITORY:game,GITHUB_REPOSITORY_ID:"1481630439",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_WORKFLOW_REF:workflow,GITHUB_REF:ref,
   GITHUB_RUN_ATTEMPT:"1",RUNNER_ENVIRONMENT:"github-hosted",GITHUB_SHA:sha};
  const repo={id:1481630439,full_name:game,private:true,archived:false};
+ const renamed="erafield/erafield-internal";
+ const changed={...env,GITHUB_REPOSITORY:renamed,GITHUB_WORKFLOW_REF:workflow.replace(game,renamed)};
+ gate(changed,{...repo,full_name:renamed},sha);
+ assert.throws(()=>gate(changed,repo,sha));
+ assert.throws(()=>gate({...changed,GITHUB_WORKFLOW_REF:workflow},{...repo,full_name:renamed},sha));
  for(const actor of ["owner","other-admin","maintainer"])gate({...env,GITHUB_ACTOR:actor},repo,sha);
  for(const key of Object.keys(env))assert.throws(()=>gate({...env,[key]:"wrong"},repo,sha),key);
  for(const change of [{private:false},{archived:true},{id:1},{full_name:"test"}])assert.throws(()=>gate(env,{...repo,...change},sha));
@@ -36,6 +41,10 @@ test("the signer accepts one exact document from an authenticated beta job and r
   return msg+"."+sign("sha256",Buffer.from(msg),privateKey).toString("base64url");
  }
  await authorize(jwt(),bytes,k,1000);
+ const repository="erafield/erafield-internal",workflow_ref=workflow.replace(game,repository);
+ await authorize(jwt({repository,workflow_ref}),bytes,k,1000);
+ for(const bad of [{repository},{workflow_ref},{repository,workflow_ref,repository_visibility:"public"},
+   {repository,workflow_ref,repository_id:"1"}])await assert.rejects(authorize(jwt(bad),bytes,k,1000));
  // Exercise the same admission digest as the reviewed desktop plan. The
  // separately deployed signer deliberately keeps its own independent pin.
  const approved=workshopPlan({image:[],archiveInventory:[]}).admissionSha256;

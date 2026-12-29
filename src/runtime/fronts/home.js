@@ -16,8 +16,8 @@
 // men, supplies, war weariness and mustering allow (engine.js callUpSize),
 // once a day at most, the rest as they muster. In the War Room they go where
 // routes are drawn for them over its own land, at the march's pace (march.js);
-// the story stations them on a border (borderCells). A route into another
-// country's land is the war with it beginning (engine.js attackFromStanding).
+// the story stations them on a border (borderCells). A route alone cannot
+// declare a war. The engine rechecks saved routes against the current border.
 // When a battlefield of a war of the country's is open, those of them within
 // HOME_JOIN_KM of its line join it where they stand, with what they were told
 // (engine.js bringHome); the rest stay at home.
@@ -172,3 +172,23 @@ export const wayInto = (battle, side, way, holderAt) => {
   }
   return "";
 };
+
+// The clicked cell must itself be usable. Never snap a request across a border.
+// Fill neighbouring friendly cells before stacking units at the muster point.
+export function musterCells(battle, mine, point, count) {
+  const { field, place } = battle;
+  const [col, row] = place.toCell(point[0], point[1]).map(Math.floor);
+  const centre = row * field.cols + col;
+  if (!(col >= 0 && row >= 0 && col < field.cols && row < field.rows && mine(centre))) {
+    throw new Error("Choose a training site on your own land.");
+  }
+  const cells = [centre];
+  for (const [dx, dy] of blockSteps(count * 4)) {
+    if (cells.length >= count) break;
+    const x = col + dx, y = row + dy;
+    const cell = y * field.cols + x;
+    if (x >= 0 && x < field.cols && y >= 0 && y < field.rows && cell !== centre && mine(cell)) cells.push(cell);
+  }
+  while (cells.length < count) cells.push(centre);
+  return cells;
+}

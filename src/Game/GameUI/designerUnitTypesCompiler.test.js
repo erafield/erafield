@@ -87,3 +87,21 @@ test("compiled starting military workspaces render authored records", () => {
   assert.match(renderMilitary(StartingFronts,world),/Test front/);
   assert.match(renderMilitary(Deployment,world),/Test formation/);
 });
+test("compiled starting fronts show assigned and reserve formations with their custom marks",()=>{
+  const world={
+    ownerCodes:["A","B"],
+    unitTypes:normalizeUnitTypes([{id:"guard",name:"Guards",base:"infantry",icon:"GG"}]),
+    scenarioFronts:[{name:"Test front",war:true,sides:[["A"],["B"]],troops:[1,20],stance:["hold","hold"],generals:[[],[]],deployment:[{mode:"placed",ids:["u1"]},null]}],
+    units:["u1","u2"].map(id=>({id,name:"Formation "+id,ownerCode:"A",type:"infantry",unitType:"guard",strength:100,lng:1,lat:2})),
+  };
+  const rendered=renderMilitary(StartingFronts,world);
+  for(const label of ["Placed only","Fill to total","GG","Formation u1","Formation u2","Selected","Reserve","Locate"])assert.ok(rendered.includes(label),label);
+  assert.match(renderMilitary(Deployment,world),/Assigned starting front/);
+});
+
+test("compiled equipment editor shows preset, dated national override and effective counts",()=>{
+  const Capabilities=loadComponent("./DesignerCapabilities.jsx").default;
+  const settings={capabilities:[{country:"",year:null,preset:"date"},{country:"Aland",year:2025,aircraft:30}]};
+  const html=renderToStaticMarkup(h(Capabilities,{settings,gameDate:"2022-01-01",patch(){},countries:[],flags:()=>null,busy:false}));
+  for(const label of ["Widespread drones","Networked warfare","Aland","2025","Equipment by era","Air defence (%)"])assert.ok(html.includes(label),label);
+});

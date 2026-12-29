@@ -10,9 +10,11 @@ import ReactDOM from "react-dom";
 import {useAnchoredWorkspace,AnchoredWorkspaceHandles} from "./AnchoredWorkspaceResize.jsx";
 import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } from "../AI/main.jsx";
 import { SharedGameRefusal, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
-import { AgreementsInForce, ProposalBox, ProposeDealButton, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
+import { treatyReplyState } from "../../runtime/defenceAgreements.js";
+import { AgreementHistory, AgreementsInForce, ProposalBox, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
 import { groupBannerDataUrl, pickableGroupsOf } from "./groupBanner.js";
-import { dealsBetween, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
+import { frontsOn } from "../AI/frontsGate.js";
+import { dealsBetween, hasChatDiplomaticAuthority, isGroupParty } from "../../runtime/groupParties.js";
 import { findGroupKey } from "../../runtime/groups.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
@@ -22,6 +24,7 @@ import { placeChatPolls } from "./chatPollPlacement.js";
 import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
 import { openDemandOf, placeDemandCards, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { describeChatCutIn, planChatReveal, randomChatRevealPauseMs } from "../AI/chatActions.js";
+import { DiplomaticAid } from "./MilitaryAid.jsx";
 import "./institutionAtlas.css";
 import { ballotGroups, councilPresentation, councilSteps, logForNextStep, startChatReveal } from "./chatReveal.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
@@ -372,7 +375,7 @@ const useCountryFlagUrl = ({ code, name } = {}) => {
 };
 
 const NoticeFlag = ({country}) => {
-    const url=useCountryFlagUrl(country);
+    const url=useCountryFlagUrl(typeof country === "string" ? {name:country} : country);
     return <FlagImg fallback key={url} url={url} alt="" width="2.55rem" height="1.72rem"/>;
 };
 
@@ -1550,22 +1553,32 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const [treatyFormOpen, setTreatyFormOpen] = useState(false);
     // TREATIES (treatyCards.jsx), in the one-on-one chat with a country or a group the AI plays, in single
     // player: the treaties drafted in this thread at its foot, the agreements in force between the two with
-    // their effects, and the parchment left of the message box that opens a proposal.
+    // their effects, and the proposal window in Agreements.
     const groupsOnHere = useActiveFeatures().groups?.enabled !== false;
     const treatyCounterpart = peaceCounterpart && !peaceWithPerson && !inSharedGame() && hasChatDiplomaticAuthority(world, peaceCounterpart.name) && hasChatDiplomaticAuthority(world, playerCountry) ? String(peaceCounterpart.name ?? "").trim() : "";
-    const threadTreatyDrafts = useMemo(() => {
+    const bilateralDrafts = useMemo(() => {
         if (!treatyCounterpart) return [];
         const pair = [String(playerCountry ?? "").trim().toLowerCase(), treatyCounterpart.toLowerCase()].sort().join("|");
         return (Array.isArray(treatyOffersAll) ? treatyOffersAll : [])
             .filter((offer) => offer?.drafted)
             .filter((offer) => [String(offer?.from ?? "").trim().toLowerCase(), String(offer?.to ?? "").trim().toLowerCase()].sort().join("|") === pair)
-            .filter((offer) => offer.status === "open" || String(offer.chatId ?? "") === String(chat?.id ?? ""))
-            .slice(-3);
+            .filter((offer) => offer.status === "open" || String(offer.chatId ?? "") === String(chat?.id ?? ""));
     }, [treatyCounterpart, treatyOffersAll, playerCountry, chat?.id]);
     const agreementsInForce = useMemo(() => (treatyCounterpart ? dealsBetween(world, playerCountry, treatyCounterpart) : []), [treatyCounterpart, world, playerCountry]);
-    const [proposalOpen, setProposalOpen] = useState(false);
-    // The proposals the player sent from the box, by their words: the reply to one is asked as a proposal's.
-    const proposalsRef = useRef(new Set());
+    const [bookFor,setBookFor] = useState("");
+    const bookKey = JSON.stringify([chat?.id,playerCountry,treatyCounterpart]);
+    const showBook = !!treatyCounterpart && !isInstitutional && !isGroup;
+    const bookOpen = showBook && bookFor === bookKey;
+    const pendingDrafts = bilateralDrafts.filter(offer=>offer.status==="open");
+    const threadTreatyDrafts = bilateralDrafts.filter(offer=>offer.status!=="open").slice(-3);
+    const pendingPeace = threadOffers.filter(offer=>offer.status==="open");
+    const pendingDeals = pendingDrafts.length + pendingPeace.length;
+    const allDeals = bookOpen ? dealsBetween(world, playerCountry, treatyCounterpart, {all:true}) : [];
+    const historical = allDeals.filter(record=>!agreementsInForce.includes(record));
+    const pastDrafts = bilateralDrafts.filter(offer=>offer.status!=="open" && !allDeals.some(a=>a.id===offer.agreementId));
+    const pastPeace = threadOffers.filter(offer=>offer.status!=="open");
+    const [proposalFor, setProposalFor] = useState("");
+    useEffect(() => { if (!bookOpen) setProposalFor(""); }, [bookOpen, bookKey]);
     const [demandBusy, setDemandBusy] = useState(false);
     const newThreadId = (prefix) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -1908,7 +1921,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
         const isPlayerCountry = (country) => countryMatchesIdentity(country, playerCountry);
 
-        const fetchLeaderResponse = async (country, playerMessage) => {
+        const fetchLeaderResponse = async (country, playerMessage, proposal = false) => {
             if (isPlayerCountry(country)) {
                 return;
             }
@@ -1926,8 +1939,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             const asked = [...messagesRef.current].reverse().find((msg) => msg.role === "user" && msg.text === playerMessage);
             const repliedOn = asked?.time || gameDate;
             try {
-                const proposal = proposalsRef.current.has(playerMessage);
-                const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, messageTime: repliedOn });
+                const expectedGameId = activeCampaignNow();
+                const expectedTerms = treatyReplyState(world, country.name, playerCountry);
+                const { reply, reaction, memorySummary, peace, treaty, replyKey, replyActor } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, messageTime: repliedOn });
+
                 // The thread's rolling durable memory rides on the reply that
                 // produced it, so a reopened thread, the advisor's one-off sends
                 // and the world director read the same continuity. Its id is set
@@ -1972,15 +1987,20 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 // hidden PEACE line: carried out by the game, its offer shown on
                 // this reply. No request: the line came with the reply.
                 if (peace && !isGroup) {
-                    void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })
+                    void answerPeaceInChat({ speaker: country.name, line: peace, replyKey, replyActor, expectedGameId, chatId: chat.id, messageId: leaderMessage.id })
                         .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on peace could not be carried out.`, error));
                 }
-                if (proposal) proposalsRef.current.delete(playerMessage);
                 // What the leader decided of a treaty, its hidden TREATY line (AI/treatyTalk.js): the treaty
                 // written as the game models it, signed, put as a counter-offer, refused or broken. No request.
-                if (treaty && !isGroup) {
-                    void answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id, proposal: proposal ? playerMessage : "" })
-                        .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on a treaty could not be carried out.`, error));
+                if ((treaty || proposal) && !isGroup && treatyCounterpart && !isInstitutional) {
+                    const written = treaty ? await answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id,
+                        replyActor, expectedGameId, expectedTerms, requested: proposal?.effects?.defence ? proposal : null, proposal: proposal ? playerMessage : "" })
+                        .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on a treaty could not be carried out.`, error))
+                        : null;
+                    if (!written?.outcome && expectedGameId === activeCampaignNow() && chatRef.current?.id === chat.id) {
+                        pushMessages([...messagesRef.current, { role: "error", speaker: "System",
+                            text: treatyReasonText(written?.reason || "unread"), time: repliedOn }]);
+                    }
                 }
             } catch (err) {
                 pushMessages([...messagesRef.current, {
@@ -1990,6 +2010,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     retry: {
                         country: { name: country.name, code: country.code ?? "" },
                         playerMessage,
+                        ...(proposal ? { proposal } : {}),
                     },
                 }]);
             } finally {
@@ -2421,25 +2442,28 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             const put = await sendPeaceAnswer("propose", peaceWar.id, terms, { chatId: chat.id, messageId, to: peaceCounterpart?.name });
             if (!put.ok) return put.error || "That could not be done.";
             setPeaceFormOpen(false);
-            await submitPlayerText(uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(terms) }), { id: messageId });
+            await submitPlayerText(terms.ceasefire ? uiString("We propose an immediate ceasefire. Neither side gives up land.") : uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(terms) }), { id: messageId });
             return "";
         };
 
         // A deal the player writes out (ProposalBox): said in the thread as their own message, and answered as
         // a proposal: the leader's one request answers it and writes the treaty (AI/treatyTalk.js).
-        const sendProposal = async (text) => {
-            if (!treatyCounterpart || isLoading) return treatyReasonText("not-open");
-            proposalsRef.current.add(text);
-            setProposalOpen(false);
-            await submitPlayerText(text);
-            return "";
+        const sendProposal = async (text, requested) => {
+            if (!bookOpen || proposalFor !== bookKey || isLoading || writingOwnReply) return treatyReasonText("not-open");
+            let submitted = false;
+            await submitPlayerText(text, { proposal: requested || true, onSent: () => {
+                submitted = true;
+                setProposalFor("");
+                setBookFor("");
+            } });
+            return submitted ? "" : treatyReasonText("not-open");
         };
         const answerTreatyHere = async (op, offer) => {
-            const done = await playerTreaty({ op, ref: offer.id });
+            const done = await playerTreaty({ op, ref: offer.id, expectedCountry: playerCountry });
             return done?.ok ? "" : treatyReasonText(done?.reason);
         };
         const endAgreementHere = async (agreement) => {
-            const done = await playerTreaty({ op: "end", ref: agreement.id });
+            const done = await playerTreaty({ op: "end", ref: agreement.id, expectedCountry: playerCountry });
             return done?.ok ? "" : treatyReasonText(done?.reason);
         };
 
@@ -2499,7 +2523,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // player's terms of peace, kept with the war, name it).
         // `fromDraft`: the id of the advisor's drafted letter the line was sent from.
         // `demand`: in a shared game, the demand the line makes or answers, which the host enters with it.
-        const submitPlayerText = async (text, { onSent = null, id = "", fromDraft = "", demand = null, poll = null } = {}) => {
+        const submitPlayerText = async (text, { onSent = null, id = "", fromDraft = "", demand = null, poll = null, proposal = false } = {}) => {
             if (!text || isLoading || writingOwnReply) return;
             // Speaking while the table is still talking cuts it off.
             cutIn();
@@ -2576,7 +2600,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             logDebugEvent("diplomacy",
                 `Player sent in chat #${chat.id}; one-on-one counterpart: ${counterpart.name}.`,
                 undefined, { verbose: true });
-            await fetchLeaderResponse(counterpart, text);
+            await fetchLeaderResponse(counterpart, text, proposal);
         };
 
         const handleLifecycleContinue = async () => {
@@ -2651,7 +2675,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             }
             logDebugEvent("diplomacy", `Retrying ${retry.country?.name || "a leader"}'s reply in chat #${chat.id}.`, undefined, { verbose: true });
             pushMessages(messagesRef.current.filter((_, i) => i !== index));
-            await fetchLeaderResponse(retry.country, retry.playerMessage);
+            await fetchLeaderResponse(retry.country, retry.playerMessage, retry.proposal);
         };
 
         // One-request lifecycle turns ask every unresolved government at the table
@@ -2696,7 +2720,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             drawnIds: visibleEntries.map(({ msg }) => String(msg?.id ?? "")),
             waitingIds: presentedMessages.filter((msg) => unseen.has(String(msg?.eventId ?? ""))).map((msg) => String(msg?.id ?? "")),
         });
-        const renderPeaceCard = (offer) => <PeaceOfferCard key={offer.id} offer={offer} viewer={playerCountry} />;
+        const renderPeaceCard = (offer) => <PeaceOfferCard key={offer.id} offer={offer} viewer={playerCountry} Flag={NoticeFlag} />;
+        const documentProps = {viewer:playerCountry,world,date:gameDate,Flag:NoticeFlag};
+        const renderDraft = offer => <TreatyCard key={offer.id} offer={offer} {...documentProps} onAnswer={answerTreatyHere}/>;
         const renderDemandCard = (demand) => (
             <DemandCard
                 key={demand.id}
@@ -2718,7 +2744,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         return (
             <>
             {isInstitutionCouncil ? null : (
-                <div data-diplomacy-header="modern" style={{ display: "flex", alignItems: "center",
+                <div data-diplomacy-header="modern" data-bilateral={showBook || undefined} style={{ display: "flex", alignItems: "center",
                     // On touch the gaps close up too: four thumb-sized buttons
                     // .72rem apart left a phone's thread title under 60px.
                     gap: isTouch ? ".35rem" : ".72rem", padding: isTouch ? ".35rem 1rem" : ".72rem 1rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,.07))", background: "var(--oh-ui-header, rgba(15,15,18,.26))", flexShrink: 0 }}>
@@ -2787,7 +2813,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.12)"; e.currentTarget.style.color = "white"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; e.currentTarget.style.color = "rgba(255,255,255,0.85)"; }}
                     >
-                        <PlusIcon /> Add Country
+                        <PlusIcon /> <span>Add Country</span>
                     </button>
                 )}
                 <button className="oh-tap" onClick={() => onToggleRead?.()} title={unread ? "Mark as read" : "Mark as unread"} aria-label={unread ? "Mark as read" : "Mark as unread"} style={{ display: "flex", alignItems: "center", background: "none", border: "1px solid transparent", cursor: "pointer", color: "rgba(96,165,250,.7)", padding: ".3rem", borderRadius: 7, lineHeight: 1 }}><EnvelopeIcon filled={unread} /></button>
@@ -2796,9 +2822,32 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 </div>
             )}
 
-            {treatyCounterpart && agreementsInForce.length > 0 && <div data-diplomacy-deals-drawer="true"
-                style={{ flexShrink: 0, padding: ".25rem 1rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,.08))" }}>
-                <AgreementsInForce key={treatyCounterpart} agreements={agreementsInForce} onEnd={endAgreementHere} />
+            {showBook && <nav className="ef-deal-switch" aria-label="Bilateral diplomacy" data-diplomacy-agreements="true">
+                <button type="button" aria-pressed={!bookOpen} onClick={()=>setBookFor("")}>Conversation</button>
+                <button type="button" aria-pressed={bookOpen} onClick={()=>setBookFor(bookKey)}>
+                    Agreements{pendingDeals>0 && <span> · {pendingDeals} pending</span>}
+                </button>
+            </nav>}
+            {bookOpen ? <section className="ef-agreement-book" aria-label="Agreements">
+                <header><h2>Agreements</h2><button type="button" disabled={isLoading || writingOwnReply}
+                    aria-haspopup="dialog" onClick={() => setProposalFor(bookKey)}>Propose a deal</button></header>
+                {proposalFor === bookKey && <ProposalBox key={bookKey} counterpart={treatyCounterpart} player={playerCountry}
+                    world={world} date={gameDate} Flag={NoticeFlag} busy={isLoading || writingOwnReply}
+                    military={frontsOn() && !isGroupParty(world,treatyCounterpart) && !isGroupParty(world,playerCountry)}
+                    onSend={sendProposal} onCancel={() => setProposalFor("")} />}
+                {pendingDeals>0 && <><h4>Pending · {pendingDeals}</h4>
+                    {pendingDrafts.map(renderDraft)}{pendingPeace.map(renderPeaceCard)}</>}
+                <h4>In force · {agreementsInForce.length}</h4>
+                {!agreementsInForce.length && <p>No agreements in force with {treatyCounterpart}.</p>}
+                <AgreementsInForce key={treatyCounterpart} agreements={agreementsInForce} onEnd={endAgreementHere} {...documentProps}/>
+                <details><summary>History · {historical.length+pastDrafts.length+pastPeace.length}</summary>
+                    {historical.slice().reverse().map(record=><AgreementHistory key={record.id} record={record} {...documentProps}/>)}
+                    {pastDrafts.slice().reverse().map(renderDraft)}
+                    {pastPeace.slice().reverse().map(renderPeaceCard)}
+                </details>
+            </section> : <>
+            {pendingDrafts.length>0 && <div style={{maxHeight:"45vh",overflowY:"auto",paddingInline:".85rem",flexShrink:0}}>
+                {pendingDrafts.map(renderDraft)}
             </div>}
             {unansweredOlderPolls.length > 0 && hiddenMessageCount > 0 && <button type="button"
                 className="oh-tap-row" data-diplomacy-older-votes="true"
@@ -2827,7 +2876,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     {strandedDemands.map(renderDemandCard)}
                     {strandedPeace.map(renderPeaceCard)}
                     {threadTreaties.map((offer) => <TreatyOfferCard key={offer.id} offer={offer} viewer={playerCountry} />)}
-                    {threadTreatyDrafts.map((offer) => <TreatyCard key={offer.id} offer={offer} viewer={playerCountry} onAnswer={answerTreatyHere} />)}
+                    {threadTreatyDrafts.map(renderDraft)}
                     {threadCalls.stranded.map((call) => <CallToArmsCard key={call.id} call={call} viewer={playerCountry} />)}
                 </div>
             </details>}
@@ -2962,6 +3011,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         <button type="button" className="oh-tap-row" disabled={isLoading} onClick={() => handlePlayerLifecycleDecision("reject")} style={{ border: "1px solid rgba(239,68,68,.2)", borderRadius: 8, background: "rgba(239,68,68,.07)", color: "#fca5a5", padding: ".3rem .46rem", fontSize: ".54rem", cursor: isLoading ? "wait" : "pointer" }}>Reject</button>
                     </div> : isInstitutional && !lifecycleTerminal ? <button type="button" className="oh-tap-row" disabled={isLoading} onClick={handleLifecycleContinue} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".3rem .48rem", fontSize: ".55rem", fontWeight: 760, cursor: isLoading ? "wait" : "pointer", whiteSpace: "nowrap" }}>Continue hearing →</button> : lifecycleCanRequestResponse ? <button type="button" className="oh-tap-row" disabled={isLoading} onClick={handleLifecycleContinue} style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, background: "var(--oh-grey-raised)", color: "var(--oh-grey-text)", padding: ".3rem .48rem", fontSize: ".55rem", fontWeight: 760, cursor: isLoading ? "wait" : "pointer", whiteSpace: "nowrap" }}>Request response →</button> : null}
                 </div>}
+                {!isLifecycleConversation && (isInstitutionCouncil || counterparts.length === 1) &&
+                  <DiplomaticAid world={world} player={playerCountry} locked={isLoading}
+                    counterpart={isInstitutionCouncil ? "" : (counterparts[0]?.name || counterparts[0]?.code)}/>}
                 {canCallChatVote && pollComposerOpen && <div data-player-chat-poll-composer="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)" }}>
                     <div style={{ fontSize: ".56rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>Call a conversational vote</div>
                     <div style={{ marginTop: ".12rem", fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>Recorded in this diplomatic thread. This does not create institutional law or a formal institution ballot.</div>
@@ -2997,9 +3049,8 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
-                {canProposePeace && peaceFormOpen && <PeaceTermsForm viewer={playerCountry} enemy={peaceCounterpart?.name} person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />}
+                {canProposePeace && peaceFormOpen && <PeaceTermsForm allowCeasefire={peaceWar.status === "active" && peaceWar.sideA?.length === 1 && peaceWar.sideB?.length === 1} viewer={playerCountry} enemy={peaceCounterpart?.name} person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />}
                 {canProposeTreaty && treatyFormOpen && <TreatyForm busy={isLoading} onSend={proposeTreatyHere} onCancel={() => setTreatyFormOpen(false)} />}
-                {treatyCounterpart && proposalOpen && <ProposalBox counterpart={treatyCounterpart} busy={isLoading} onSend={sendProposal} onCancel={() => setProposalOpen(false)} />}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     {canProposePeace && (
                         <button type="button" className="oh-tap" onClick={() => setPeaceFormOpen((open) => !open)} aria-pressed={peaceFormOpen} title={`Propose peace to ${peaceCounterpart?.name}`} style={{ background: peaceFormOpen ? "rgba(43,193,243,.16)" : "rgba(255,255,255,0.05)", border: `1px solid ${peaceFormOpen ? "rgba(43,193,243,.6)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: peaceFormOpen ? "#2bc1f3" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: ".68rem", fontWeight: 760, height: "2.5rem", padding: "0 .62rem" }}>Peace</button>
@@ -3020,7 +3071,6 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         style={{ background: makeDemand ? "rgba(234,179,8,0.22)" : "rgba(255,255,255,0.05)", border: `1px solid ${makeDemand ? "rgba(234,179,8,0.7)" : "rgba(255,255,255,0.15)"}`, borderRadius: "10px", color: makeDemand ? "rgb(250,204,21)" : "rgba(255,255,255,0.7)", cursor: "pointer", flexShrink: 0, fontFamily: "sans-serif", fontSize: "0.72rem", fontWeight: 700, height: "2.5rem", padding: "0 0.6rem" }}
                         >{makeDemand ? "⚑ Demand" : "⚑"}</button>
                     )}
-                    {treatyCounterpart && <ProposeDealButton open={proposalOpen} disabled={isLoading} onToggle={() => setProposalOpen((open) => !open)} />}
                     <textarea
                     ref={composerRef}
                     aria-label={embeddedInstitution ? "Council message" : letterAvailable ? "Diplomatic message" : undefined}
@@ -3052,6 +3102,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 </div>
             ) : null}
 
+            </>}
             <Presence open={showAddMemberModal}>
                 <CountrySelectorModal
                     countries={availableCountries.filter((c) => !countries.some((existing) => (existing?.name || "").toLowerCase() === (c?.name || "").toLowerCase()))}

@@ -123,10 +123,10 @@ test("a later order for the same troops takes the earlier one's place, and troop
   record = releaseTroops(record, { side: 0, troops: centre.troops });
   assert.deepEqual(chosenOrdersOf(record, 0).map((entry) => entry.order), ["fall back"]);
   assert.equal(releaseTroops(record, { side: 0, troops: centre.troops }), record, "nothing to let go");
-  // There is room for an order a general and a handful of routes, and no more than the record keeps.
+  // Every formation can keep its own instruction beyond the old sector limit.
   let full = opened;
   for (let index = 0; index < MAX_ORDERS_PER_SIDE + 4; index += 1) full = orderTroops(full, { side: 0, troops: [index], order: "dig in" });
-  assert.equal(full.orders.length, MAX_ORDERS_PER_SIDE);
+  assert.equal(full.orders.filter((order) => order.chosen).length, MAX_ORDERS_PER_SIDE + 4);
   assert.deepEqual(normalizeBattlefield(full).orders, full.orders);
 });
 
@@ -260,4 +260,18 @@ test("the record keeps a route as it was drawn and nothing that is not one", () 
   assert.deepEqual(kept.orders[0], { s: 0, sector: "all", order: "advance", since: "2024-03-01", chosen: true, way: [[21.1235, 50.5], [22.5, 50.25]] });
   assert.deepEqual(kept.orders[1], { s: 0, sector: "north", order: "dig in", since: "2024-03-01" });
   assert.equal(kept.orders[2].way.length, MAX_WAY_POINTS);
+});
+
+test("a chosen Hold survives an advancing line and can rejoin it after reload", () => {
+  const world = plain();
+  const start = run(world, battlefieldOn(world, { troops: [row(20.9, 49.1, 50.9, 45), row(21.1, 49.1, 50.9, 9)], orders: [standing(0, "advance")] }), 0);
+  const picked = generalsOf(start, 0)[1].troops;
+  const given = orderTroops(start, { side: 0, troops: picked, order: "hold", by: "Aland", since: "2024-03-01" });
+  const held = normalizeBattlefield(JSON.parse(JSON.stringify(run(world, given, 1))));
+  assert.deepEqual(chosenOrdersOf(held, 0).map((o) => o.troops), [picked]);
+  const released = releaseTroops(held, { side: 0, troops: [picked[0]] });
+  assert.equal(released.brief.carry.under[0][picked[0]], 0);
+  const later = run(world, released, 3, { fromDate: held.asOf });
+  assert.deepEqual(chosenOrdersOf(later, 0).map((o) => o.troops), [picked.slice(1)]);
+  assert.ok(decodeTroops(later.troops[0])[picked[0]].x > decodeTroops(held.troops[0])[picked[0]].x);
 });

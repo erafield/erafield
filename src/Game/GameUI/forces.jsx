@@ -14,6 +14,8 @@ import {
   unitAdminTargetCurrent,
   reloadUnitAdminView,
   pendingPlayerFormation,
+  warRoomManaged,
+  unitReadyOn,
   getAllowedUnitTypes,
   getInteractionMode,
   setInteractionMode,
@@ -26,6 +28,10 @@ import {
 import { UNIT_STATUSES, UNIT_TYPES } from "../../runtime/gameState.js";
 import { OWN_TYPE, projectForceRegistry, forceOwners, formationDraft, formationDraftDirty, formationTypeChoices, prepareFormationRepair } from "./forceRegistry.js";
 import { uiString } from "../../runtime/translator.js";
+import { activeWars } from "../../runtime/gameFeatures.js";
+import { WING_RESERVE, WING_TRAINING_DAYS } from "../../runtime/fronts/airReadiness.js";
+import { formationPlan } from "../../runtime/fronts/recruitment.js";
+import { FLEET_RESERVE, FITTING_OUT_DAYS } from "../../runtime/naval/fleetRegistry.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import WorldForceManager from "./WorldForceManager.jsx";
 import AdminFormationPanel from "./AdminFormationPanel.jsx";
@@ -111,7 +117,11 @@ const surface = {
 // The label is the player's word for it, not the schema's token — "Holding
 // position", not "holding" — matching the unit popup, which reads POSTURE_LABEL
 // from here.
-const unitActivity = (unit) => POSTURE_LABEL[unit.posture] || unit.posture || STATUS_LABEL[unit.status] || unit.status;
+const unitActivity = (unit) => {
+  const ready=unitReadyOn(unit);
+  if (ready) return uiString("Ready on {{date}}",{date:ready});
+  return POSTURE_LABEL[unit.posture] || unit.posture || STATUS_LABEL[unit.status] || unit.status;
+};
 
 // What the row and the unit card call a unit's kind, and the mark they show it with: one of the scenario's own unit
 // types by its name and icon (runtime/unitTypes.js), every other unit by its kind. Shared with the unit popup
@@ -179,7 +189,7 @@ const smallButtonStyle = {
 // The editor is a draft over the selected canonical unit. Native repairs
 // retain the same existing fields and the same authoritative mutation seam.
 const UnitEditor = ({ unit, draft, setDraft, allowedTypes, disabled, stale, saving, dirty, savedNotice, error, onSave, onPlace, onReload, onClose }) => {
-  const choices=formationTypeChoices(unit,getUnitTypes(),allowedTypes,getUnitOwnerCode(unit));
+  const choices=formationTypeChoices(unit,getUnitTypes(),allowedTypes,getUnitOwnerCode(unit),activeWars().battlefields);
   const field=(key,value)=>setDraft({...draft,[key]:value});
   return (
     <div className="ef-force-editor">
@@ -221,6 +231,9 @@ const FormationDetails = ({ unit, mine, onFocus }) => {
     <dl className="ef-force-details">
       {row("Ownership",mine?uiString("Your unit"):uiString("Other force"))}
       {row("Unit status",STATUS_LABEL[unit.status]??unit.status)}
+      {activeWars().battlefields && unit.committedTo && row("Command",unit.committedTo,true)}
+      {activeWars().battlefields && unit.frontService?.personnel && row("Personnel at full strength",unit.frontService.personnel.toLocaleString())}
+      {unitReadyOn(unit) && row("Ready on",unitReadyOn(unit))}
       {row("Posture",unit.posture?POSTURE_LABEL[unit.posture]??unit.posture:"")}
       {row("Composition",unit.composition,true)}
       {row("Standing order",standing?.kind,true)}
@@ -316,10 +329,14 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
     [mapRef],
   );
 
+  const automatic=activeWars().battlefields;
+  const recruit=automatic && formationPlan({base:selectedDeployType,specialty:"line",support:"none"});
+  const commission=automatic && selectedDeployType==="naval";
+  const wing=automatic && selectedDeployType==="air";
   const startDeploy = () => {
     if (turnRunning||isSimulationBusy()||readOnly||savingRef.current||!selectedDeployType) return;
-    const strength=Number(deployStrength);
-    if(!String(deployStrength).trim()||!Number.isInteger(strength)||strength<1||strength>100){setDeployError("Enter a whole strength percentage from 1 to 100.");return;}
+    const strength=automatic?100:Number(deployStrength);
+    if(!automatic&&(!String(deployStrength).trim()||!Number.isInteger(strength)||strength<1||strength>100)){setDeployError("Enter a whole strength percentage from 1 to 100.");return;}
     setDeployError("");
     const name=deployName.trim()||TYPE_LABEL[selectedDeployType]+" "+(myUnits.length+1);
     setInteractionMode({kind: "deploy",params:{type:selectedDeployType,strength,name,composition:deployComposition.trim()}});
@@ -365,7 +382,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
   };
   const deployment=(
     <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
-            <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", marginBottom: "6px" }}>{PRIVATE_BUILD ? "Request a deployment" : "Deploy a unit"}</div>
+            <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", marginBottom: "6px" }}>{automatic ? "Recruit and deploy" : PRIVATE_BUILD ? "Request a deployment" : "Deploy a unit"}</div>
             <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
               <select
                 className="oh-tap-row"
@@ -381,7 +398,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
                   </option>
                 ))}
               </select>
-              <input
+              {!automatic&&<input
                 type="number"
                 className="oh-tap-row"
                 min={1}
@@ -392,7 +409,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
                 onChange={(e) => setDeployStrength(e.target.value)}
                 title="Strength, as a percentage of the formation's established strength"
                 style={{ width: "4rem", background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px" }}
-              />
+              />}
             </div>
             <input
               type="text"
@@ -406,7 +423,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
             />
             {/* What the formation actually IS. A counter that only says "Naval, 78%"
                 tells the player nothing; "1 aircraft carrier, 2 frigates" does. */}
-            <input
+            {!recruit&&!wing&&<input
               type="text"
               className="oh-tap-row"
               value={deployComposition}
@@ -415,7 +432,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
               placeholder="Composition, e.g. 2 frigates (optional)"
               onChange={(e) => setDeployComposition(e.target.value)}
               style={{ width: "100%", boxSizing: "border-box", background: "var(--oh-ui-overlay-strong, rgba(0,0,0,0.3))", color: "var(--oh-ui-text, white)", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", padding: "4px", fontSize: "12px", marginBottom: "6px" }}
-            />
+            />}
             <button
               className="oh-tap-row"
               onClick={startDeploy}
@@ -424,7 +441,10 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
             >
               Place on map →
             </button>
-            {PRIVATE_BUILD && <p className="ef-worldwright-deploy-note">Creates a pending player formation and order. The next time advance can confirm, reposition, or reject it.</p>}
+            {recruit ? <p className="ef-force-hint">{uiString("Choose your own land. Training takes {{days}} days and costs {{cost}} war resources.",{days:recruit.days,cost:recruit.reserve})}</p>
+              : wing ? <p className="ef-force-hint">{uiString("Choose your own land. A wing at the nearest available airfield draws from national aircraft. Training takes {{days}} days and costs {{cost}} war resources.",{days:WING_TRAINING_DAYS,cost:WING_RESERVE})}</p>
+              : commission ? <p className="ef-force-hint">{uiString("Choose water off your coast. Fitting out takes {{days}} days and costs {{cost}} war resources.",{days:FITTING_OUT_DAYS,cost:FLEET_RESERVE})}</p>
+              : PRIVATE_BUILD && <p className="ef-worldwright-deploy-note">Creates a pending player formation and order. The next time advance can confirm, reposition, or reject it.</p>}
             {deployError&&<p role="alert" className="ef-force-error">{deployError}</p>}
             {!availableTypes.length&&<p className="ef-force-hint">No formation types are available for deployment in this scenario.</p>}
             {turnRunning && (
@@ -512,7 +532,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
                 {!selected?<p className="ef-force-hint">Select a formation to inspect its identity, composition, posture and repair fields.</p>:!live?<><p role="alert">The selected formation disappeared or is ambiguous.</p><button type="button" onClick={closeSelection} style={smallButtonStyle}>Close</button></>:<>
                   <FormationDetails unit={live} mine={myUnits.some(row=>row===live)} onFocus={()=>flyTo(live)}/>
                   {mode.adminPlacementReceipt?.target===selected.target && mode.adminPlacementReceipt?.unitId===live.id && <p role="status" className="ef-force-hint">Relocation saved. Reload the inspector before making further repairs.</p>}
-                  {readOnly||pendingPlayerFormation(live)||!selected.target?<><p className="ef-force-hint">{readOnly?"Formation repair is unavailable in this read-only view.":pendingPlayerFormation(live)?"This formation is a pending deployment. Its queued player order must be resolved or withdrawn through the native order flow.":"Reload the inspector to establish a valid formation identity."}</p>{!readOnly&&!pendingPlayerFormation(live)&&<button type="button" onClick={reloadSelection} disabled={turnRunning||saving} style={smallButtonStyle}>Reload inspector</button>}<button type="button" onClick={closeSelection} disabled={saving} style={smallButtonStyle}>Close</button>{error&&<p role="alert" className="ef-force-error">{error}</p>}</>:
+                  {readOnly||pendingPlayerFormation(live)||!selected.target?<><p className="ef-force-hint">{readOnly?"Formation repair is unavailable in this read-only view.":warRoomManaged(live)?"Manage this formation in the War Room.":pendingPlayerFormation(live)?"This formation is a pending deployment. Its queued player order must be resolved or withdrawn through the native order flow.":"Reload the inspector to establish a valid formation identity."}</p>{!readOnly&&!warRoomManaged(live)&&!pendingPlayerFormation(live)&&<button type="button" onClick={reloadSelection} disabled={turnRunning||saving} style={smallButtonStyle}>Reload inspector</button>}<button type="button" onClick={closeSelection} disabled={saving} style={smallButtonStyle}>Close</button>{error&&<p role="alert" className="ef-force-error">{error}</p>}</>:
                     <UnitEditor unit={selected.unit} draft={selected.draft} setDraft={changeDraft} allowedTypes={allowedTypes} disabled={turnRunning||readOnly} stale={stale} saving={saving} dirty={dirty} savedNotice={savedNotice} error={error} onSave={saveSelection} onPlace={relocate} onReload={reloadSelection} onClose={closeSelection}/>}
                 </>}
                 {!selected&&error&&<p role="alert" className="ef-force-error">{error}</p>}

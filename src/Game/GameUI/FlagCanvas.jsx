@@ -1,12 +1,13 @@
-import React,{useMemo,useRef,useState} from "react";
-import {flagSvg} from "./flagArt.js";
+import React,{useLayoutEffect,useRef,useState} from "react";
+import {editorDrawing} from "./flagArt.js";
 import {bounds,selection,transformDrag} from "./flagOperations.js";
 import {worldPoint,clamp,round} from "./flagVector.js";
 import {boardWidth} from "../../../server/flagDesign.js";
 export default function FlagCanvas({design,ids,select,tool,choose,view,zoom,pan,change,finish,draw,pen,setPen,space}){
  const {layers,ratio}=design,w=boardWidth(ratio),{scale,x,y,snap,grid,rulers}=view;
  const stage=useRef(),drag=useRef(),[lines,guide]=useState([]),[marquee,frame]=useState(null);
- const svg=useMemo(()=>({__html:flagSvg(design,true)}),[design]);
+ const drawing=useRef();
+ useLayoutEffect(()=>{drawing.current.replaceChildren(editorDrawing(design));},[design]);
  const chosen=layers.filter(l=>ids.includes(l.id)&&!l.locked&&!l.hidden),primary=chosen.at(-1);
  const box=chosen.length===1?primary:chosen.length?{...bounds(chosen),angle:0}:null;
  const unit=Math.max(w/900,1)/scale;
@@ -68,7 +69,7 @@ export default function FlagCanvas({design,ids,select,tool,choose,view,zoom,pan,
   onPointerDown={begin} onPointerMove={move} onPointerUp={e=>end(e)} onPointerCancel={e=>end(e,true)}
   onLostPointerCapture={e=>end(e,true)} onWheel={e=>{if(e.ctrlKey||e.altKey)zoom(scale*(e.deltaY>0?.85:1.15));}}>
   <div className="fv-sheet" ref={stage} style={{width:"min(86cqw, "+(74*w/600)+"cqh)",aspectRatio:w/600,transform:"translate("+x+"px,"+y+"px) scale("+scale+")"}}>
-   <div className="fv-drawing" dangerouslySetInnerHTML={svg}/>
+   <div className="fv-drawing" ref={drawing}/>
    <svg className="fv-overlay" viewBox={"0 0 "+w+" 600"} strokeWidth={unit*1.6} stroke="#85def2" fill="none">
     {grid&&<><defs><pattern id="fv-grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" stroke="#99aab6" strokeWidth={unit}/></pattern></defs><rect width={w} height="600" fill="url(#fv-grid)"/></>}
     {rulers&&<g fontSize={13*unit} stroke="none" fill="#b5cac9">{ticks(w).map(n=><text key={n} x={n} y={-13*unit}>{n}</text>)}{ticks(600).map(n=><text key={n} x={-10*unit} y={n} textAnchor="end">{n}</text>)}</g>}

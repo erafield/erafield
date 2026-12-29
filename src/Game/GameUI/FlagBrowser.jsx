@@ -1,4 +1,5 @@
 import PublishFlag from "./PublishFlag.jsx";
+import { flagActions } from "../../runtime/web/browserServices.js";
 import React,{useEffect,useRef,useState} from "react";
 import {parsePublicCatalogueTarget,readPublicCatalogueResponse} from "../../../server/erafieldPublicCatalogueContract.js";
 import {communityFlagImages} from "../../runtime/communityFlagImages.js";
@@ -53,7 +54,7 @@ export default function FlagBrowser({onSave,onPick,verified,disabled,username}) 
     }catch{if(!current.signal.aborted){setFailedSearch(true);message("Community flags are unavailable. My flags and the designer work offline.");}}
   }
   useEffect(()=>{search({});return()=>controller.current?.abort();},[]);
-  const activity=verified&&!basic&&window.erafieldFlags?.activity;
+  const activity=verified&&!basic&&flagActions()?.activity;
   async function vote(row,stars){
     if(rating)return;
     const request=controller.current;
@@ -102,7 +103,7 @@ export default function FlagBrowser({onSave,onPick,verified,disabled,username}) 
     {failedSearch&&<button type="button" onClick={()=>search(applied,page)}>Retry search</button>}
     <div className="fs-gallery fs-community">{rows.filter(row=>!selected||selected===row.flagId).map(row=>{
       return <FlagCard key={row.flagId+"."+row.assetSha256} item={row}
-        owner={!!(verified&&username===row.creatorUsername&&!onPick&&window.erafieldFlags?.publish)} refresh={refresh}
+        owner={!!(verified&&username===row.creatorUsername&&!onPick&&flagActions()?.publish)} refresh={refresh}
         {...{selected,show,message,basic,refine,activity,rating,disabled,vote,save,onPick}}/>;
     })}</div>
     {!selected&&!basic&&(page>0||rows.length===12)&&<div className="fs-actions">
@@ -119,7 +120,7 @@ function FlagCard({item,owner,refresh,selected,show,message,basic,refine,activit
     if(removing||editing||disabled)return;
     remove(true);
     try{
-      const result=await window.erafieldFlags.publish({action:"withdraw",flagId:item.flagId});
+      const result=await flagActions().publish({action:"withdraw",flagId:item.flagId});
       if(result?.phase==="committed")refresh();
       else if(result?.phase!=="cancelled")message("Could not unpublish. Check the listing and try again.");
     }catch{message("Could not confirm removal. Refresh the listing.");}

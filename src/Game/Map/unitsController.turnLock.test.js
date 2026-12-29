@@ -6,6 +6,7 @@
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { setRuntimeAssetEndpoints } from "../../runtime/assets.js";
+import { setActiveFeatures } from "../../runtime/gameFeatures.js";
 import { refreshLibraryCatalog } from "../../runtime/library.js";
 import { applyUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
 import { beginSimulation, endSimulation } from "../AI/simulationStatus.js";
@@ -62,8 +63,9 @@ test("while a turn runs, placing, disbanding and moving a unit write nothing", a
   assert.deepEqual(writes, []);
 });
 
-test("with no turn running, a unit is placed and its deploy order queued", async () => {
+test("with no turn running and battlefields off, a unit and order are queued", async () => {
   await reset();
+  setActiveFeatures({ fronts:{battlefields:false} },{});
   const saved = await deployUnit({ type: "infantry", strength: 100, name: "2nd Army", lng: 3, lat: 48 });
   assert.deepEqual(saved, { ok: true });
   assert.ok(writes.includes("world"));

@@ -5,13 +5,14 @@
 // with the scenario's world as `scenarioFronts`:
 //
 //   { name, sides: [[names], [names]], war, troops: [n, n], stance: [word, word],
-//     generals: [[names], [names]], forms?: [form, form] }
+//     generals: [[names], [names]], forms?: [form, form], deployment?: [plan, plan], armies?: [[army], [army]] }
 //
 //   war       true: the two sides are at war there from the first day (a war
 //             between them is written into the ledger if there is none);
 //             false: a border the two have fortified, at peace
 //   troops    how many formations each side begins with; 0 leaves it to the
 //             game, which counts them by the sides' size and the line's length
+//   deployment  null for proximity, or { mode: "placed" | "fill", ids: [unitId] } per side
 //   stance    what each side's troops are told from the first day
 //   generals  what each side's generals are called, in the order of their
 //             commands (the northernmost or westernmost body first)
@@ -28,6 +29,7 @@
 //
 // Pure, and runs in bare node.
 
+import { readStartingArmies } from "../startingArmies.js";
 import { nameGenerals } from "./command.js";
 import { mintWarId } from "../warRecord.js";
 import { DEPLOY_FORMS } from "./swarms.js";
@@ -37,6 +39,7 @@ import {
   HOLDER_SIDE_A,
   HOLDER_SIDE_B,
   MAX_COMMANDS,
+  MAX_NAMED_TROOPS,
   MAX_SIDE_MEMBERS,
   MAX_TROOPS_PER_SIDE,
   SCENARIO_MARK,
@@ -52,6 +55,38 @@ const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").tr
 const fold = (value) => clean(value).toLowerCase();
 const list = (value) => (Array.isArray(value) ? value : []);
 const SIDES = [HOLDER_SIDE_A, HOLDER_SIDE_B];
+
+// An absent plan retains the legacy combination of generation and proximity.
+// Unit ids are case sensitive. Reserve a map formation for at most one side.
+const readDeployment = (raw, claimed) => {
+  let remaining = MAX_NAMED_TROOPS;
+  return SIDES.map(side => {
+    const plan = raw?.[side];
+    if (!["placed", "fill"].includes(plan?.mode)) return null;
+    const ids = [];
+    for (const id of list(plan.ids)) {
+      if (!remaining || ids.length >= MAX_TROOPS_PER_SIDE) break;
+      if (typeof id !== "string" || !id || clean(id, 120) !== id || claimed.has(id)) continue;
+      claimed.add(id);
+      ids.push(id);
+      remaining--;
+    }
+    return { mode: plan.mode, ids };
+  });
+};
+
+export const authoredDeployment = (fronts, sides, field = "deployment") => {
+  const members = sides.map(side => side.map(fold));
+  for (const front of list(fronts)) {
+    if (!front.deployment) continue;
+    for (const first of SIDES) {
+      if (SIDES.every(side => front.sides[side].some(name => members[side ^ first].includes(fold(name))))) {
+        return front[field] ? [front[field][first], front[field][1 - first]] : null;
+      }
+    }
+  }
+  return null;
+};
 
 const members = (value, taken) => {
   const names = [];
@@ -95,9 +130,16 @@ const normalizeFront = (raw, { draft = false } = {}) => {
 
 export const normalizeScenarioFronts = (value, options) => {
   const fronts = [];
+  const claimed = new Set();
   for (const raw of list(value)) {
     const front = normalizeFront(raw, options);
-    if (front) fronts.push(front);
+    if (front) {
+      const deployment = readDeployment(raw.deployment, claimed);
+      if (deployment.some(Boolean)) front.deployment = deployment;
+      const armies = readStartingArmies(raw.armies,front);
+      if (armies) front.armies = armies;
+      fronts.push(front);
+    }
     if (fronts.length >= MAX_SCENARIO_FRONTS) break;
   }
   return fronts;

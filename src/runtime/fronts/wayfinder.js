@@ -135,6 +135,25 @@ const booksOf = (grid) => {
 // stand; or { error } with one of: "off-map", "no-coast" (no sea near where it
 // starts), "no-shore" (none near where it is sent), "no-sea-way", "no-ground"
 // (a train with no land of its side's to start on), "too-far" (the search gave up).
+// Both the fleet pathfinder and civilian shipping use these dated crossings.
+export function shippingCanals(grid, year) {
+  const { land, full } = grid;
+  const cuts = new Map();
+  if (!grid.flat && Number.isFinite(year)) {
+    for (const canal of CANALS) {
+      if (year < canal.since) continue;
+      const ends = [canal.a, canal.b].map(([lng, lat]) => nearestCell(grid, grid.cellOf(lng, lat), 2, (next) => land[next] < full));
+      const middle = grid.cellOf((canal.a[0] + canal.b[0]) / 2, (canal.a[1] + canal.b[1]) / 2);
+      if (ends[0] < 0 || ends[1] < 0 || middle < 0 || land[middle] === 0) continue;
+      const here = ([lng, lat], wanted) => nearestCell(grid, grid.cellOf(lng, lat), 1, (next) => (wanted ? land[next] > 0 : land[next] < full)) >= 0;
+      if (!canal.sea.every((point) => here(point, false)) || !canal.land.every((point) => here(point, true))) continue;
+      cuts.set(ends[0], ends[1]);
+      cuts.set(ends[1], ends[0]);
+    }
+  }
+  return cuts;
+}
+
 export const findWay = (grid, { medium = "sea", from, to, holderOf = () => "", friendly = () => false, hostile = () => false, year = null } = {}) => {
   if (!grid || !MEDIA.includes(medium) || !Array.isArray(from) || !Array.isArray(to)) return { error: "off-map" };
   const { cols, rows, land, region, ids, full, wrap, step } = grid;
@@ -224,20 +243,7 @@ export const findWay = (grid, { medium = "sea", from, to, holderOf = () => "", f
   }
 
   // The canals open this year, as pairs of cells a ship may go between.
-  const cuts = new Map();
-  if (medium === "sea" && !grid.flat && Number.isFinite(year)) {
-    for (const canal of CANALS) {
-      if (year < canal.since) continue;
-      const ends = [canal.a, canal.b].map(([lng, lat]) => nearestCell(grid, grid.cellOf(lng, lat), 2, (next) => land[next] < full));
-      const middle = grid.cellOf((canal.a[0] + canal.b[0]) / 2, (canal.a[1] + canal.b[1]) / 2);
-      if (ends[0] < 0 || ends[1] < 0 || middle < 0 || land[middle] === 0) continue;
-      // Is this the Earth, here? Every place that is sea there is sea, and every place that is land is land.
-      const here = ([lng, lat], wanted) => nearestCell(grid, grid.cellOf(lng, lat), 1, (next) => (wanted ? land[next] > 0 : land[next] < full)) >= 0;
-      if (!canal.sea.every((point) => here(point, false)) || !canal.land.every((point) => here(point, true))) continue;
-      cuts.set(ends[0], ends[1]);
-      cuts.set(ends[1], ends[0]);
-    }
-  }
+  const cuts = medium === "sea" ? shippingCanals(grid, year) : new Map();
 
   const costOf = (cell) => {
     let cost = 1;

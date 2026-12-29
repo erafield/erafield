@@ -1792,6 +1792,27 @@ test("G5M hosted import retains explicit monthly binding and invalid projection 
  assert.ok(reply.status>=400);assert.equal((await library()).scenarios.length,count);
 });
 
+test("a Workshop rename preserves starting readings through web save, reopen and play",async()=>{
+ await reset();
+ const {scenarioAfterWorkshopRenames}=await import("../../Editor/playerCountryAfterSave.js");
+ const bundle=scenarioBundle("Renamed country QA");
+ const readings={native:{totalPopulation:1800000,budgetBalance:0}};
+ bundle.data.world.startingStatBaselines={Testland:readings};
+ const id=ok(await scenarios("POST","import",bundle)).scenario.id;
+ const {world,game}=ok(await scenarios("GET",id)).data;
+ const renamed=scenarioAfterWorkshopRenames(world,game,[{from:"Testland",to:"Newland"}]);
+ const saved={...renamed.world,polityOverrides:{Newland:{name:"Newland"}},ownerCodes:["Newland"]};
+ ok(await scenarios("PUT",id,{world:saved,game:renamed.game}));
+ const reopened=ok(await scenarios("GET",id)).data;
+ assert.equal(reopened.game.country,"Newland");
+ assert.deepEqual(reopened.world.startingStatBaselines,{Newland:readings});
+ const opening=ok(await games("POST","",{scenarioId:id})).game.id;
+ const stats=ok(await games("GET",opening)).data.world.countryStats;
+ assert.equal(stats.Newland.population.total,1800000);
+ assert.equal(stats.Newland.economy.budgetBalance,0);
+ assert.equal(stats.Testland,undefined);
+});
+
 test("web scenario opening readings seed only fresh games",async()=>{
  await reset();
  const {defaultCustomStatSheetDefinition,serializeStatSheet}=await import("../statIndexDefinitions.js");
@@ -2169,6 +2190,34 @@ test("web idle actor commit rejects ABA, wrong clock and wrong campaign before w
  await seedActorGame(id,game);const baseline=structuredClone(db.get("games").get(id));const stamp={country:game.country,revision:2,round:2,gameDate:date},intended={expectedGameId:id,expectedIdleActor:stamp,game};
  for(const p of [{...intended,expectedIdleActor:{...stamp,revision:0}},{...intended,expectedIdleActor:{...stamp,round:1}},{...intended,expectedGameId:"missing"},{...intended,expectedIdleActor:null},{...intended,game:{...game,round:3}},{...intended,expectedTurnActor:stamp}]){assert.ok((await turnCommit(date,p)).status>=400);assert.deepEqual(db.get("games").get(id),baseline);}
  ok(await turnCommit(date,intended));assert.deepEqual(ok(await runtime("GET","game")),game);
+});
+
+test("web route writes reject a changed world or clock within the same actor revision", async () => {
+  await reset();
+  const id = await newGame("Local map orders");
+  const date = "2016-09-01";
+  const game = { country: "Testland", gameDate: date, round: 2, playerControl: { version: 1, revision: 2, formerCountries: ["Otherland"] } };
+  await seedActorGame(id, game);
+  const { worldWriteBasis } = await import("../../../server/runtimeWorldWriteGuard.js");
+  const stamp = { country: "Testland", revision: 2, round: 2, gameDate: date };
+  const initial = ok(await runtime("GET", "world"));
+  const query = new URLSearchParams({ expectedGameId: id, expectedActor: JSON.stringify(stamp), expectedWorld: worldWriteBasis(initial) });
+  const put = (search, body) => store.handleRuntimeJson({ method: "PUT", segments: ["json", "world"], body, query: search });
+  const duplicate = new URLSearchParams(query);
+  duplicate.append("expectedWorld", query.get("expectedWorld"));
+  const stale = new URLSearchParams(query);
+  stale.set("expectedActor", JSON.stringify({ ...stamp, round: 1 }));
+  const invalid = new URLSearchParams(query);
+  invalid.set("expectedWorld", "");
+  for (const bad of [duplicate, stale, invalid]) {
+    assert.ok((await put(bad, { ...initial, testWrite: "rejected" })).status >= 400);
+    assert.deepEqual(ok(await runtime("GET", "world")), initial);
+  }
+  const changed = { ...initial, testWrite: "newer" };
+  const answer = await put(query, changed);
+  assert.equal(answer.status, 200, await answer.text());
+  assert.ok((await put(query, initial)).status >= 400);
+  assert.deepEqual(ok(await runtime("GET", "world")), changed);
 });
 
 test("earlier default uses its own pinned geometry and retries after a corrupt response", async t => {

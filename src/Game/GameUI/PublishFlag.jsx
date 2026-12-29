@@ -3,6 +3,7 @@ import {acceptFor} from "../../runtime/fileAccept.js";
 import {publicationIssues} from "./flagPublication.js";
 import FlagCountryPicker,{Options} from "./FlagCountryPicker.jsx";
 import {classifications,governments,uses,ideologies,label} from "./flagCountries.js";
+import { flagActions } from "../../runtime/web/browserServices.js";
 import React,{useState,useRef,useId} from "react";
 import {chipValues,editChips,emptyChips,validFlagAlias,validFlagTag} from "./flagChips.js";
 
@@ -123,7 +124,7 @@ export default function PublishFlag({row,image,disabled,username,post=null,onPub
       setPublicTitle(data.title);
       const fingerprint=JSON.stringify(data);
       if(pending.current?.fingerprint!==fingerprint)pending.current={fingerprint,requestId:crypto.randomUUID()};
-      const result=await window.erafieldFlags.publish({...data,requestId:pending.current.requestId});
+      const result=await flagActions().publish({...data,requestId:pending.current.requestId});
       if(result?.phase==="committed")onPublished?.();
       setStatus(result?.phase||"outcome_unknown");
     }catch{setStatus("outcome_unknown");}

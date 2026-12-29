@@ -19,6 +19,7 @@ import {
 } from "../../runtime/assets.js";
 import { loadNativeGeography } from "../../runtime/nativeGeography.js";
 import { undoableTurns } from "../../runtime/turnCommit.js";
+import { LAND_UNIT_TYPES } from "../../runtime/unitTypes.js";
 import { applyParkedTurn, canInterveneInLastTurn, declineInteractiveOffer, discardKeptTurn, heldSkipToRerun, interveneAfterEvent, loadParkedTurn, maybeGeneratePregameHistory, maybeOpenScenarioFronts, retryHeldPlayerEvents, retryPendingJumpSegment, retryPendingProjectsJump, retryPendingChecksJump, rollBackToSnapshot, simulateAutoJump, simulateTimelineJump } from "../AI/gameplayLazy.js";
 import { HELD_TURN, PARKED_TURN_STALE_NOTE, discardHeldTurn, discardParkedTurn, getHeldTurn, getParkedTurn, isResponseBodyNote } from "../AI/simulationStatus.js";
 import { checksHeldError } from "../AI/turnChecks.js";
@@ -2880,26 +2881,30 @@ const DateWidget = ({
     // The list is cleared from the world once built, which is what stops this.
     const scenarioFrontsAttemptedRef = React.useRef(false);
     useEffect(() => {
-        if (scenarioFrontsAttemptedRef.current || !gameData || !worldState) {
-            return;
-        }
-        if (!Array.isArray(worldState.scenarioFronts) || worldState.scenarioFronts.length === 0) {
+        const entering = JSON.stringify([flagGameId, gameData?.country, gameData?.playerControl?.revision]);
+        if (scenarioFrontsAttemptedRef.current === entering || !gameData || !worldState) {
             return;
         }
         const fresh =
             (Number(gameData.round) || 1) === 1 &&
             (events?.length ?? 0) === 0 &&
             (worldState.simulationHistory?.length ?? 0) === 0;
+        const openingUnits = Array.isArray(worldState.units) && worldState.units.some(unit =>
+            LAND_UNIT_TYPES.includes(unit?.type) && !unit.committedTo && unit.ownerCode === gameData.country
+            && !unit.covert && unit.source !== "ai" && (!unit.status || unit.status === "idle"));
+        if (!openingUnits && (!Array.isArray(worldState.scenarioFronts) || worldState.scenarioFronts.length === 0)) {
+            return;
+        }
         if ((fresh && prehistoryHasContent(worldState.prehistory)) || isMainMenuOpen()) {
             return;
         }
-        scenarioFrontsAttemptedRef.current = true;
+        scenarioFrontsAttemptedRef.current = entering;
         maybeOpenScenarioFronts()
             .then((outcome) => {
                 if (outcome === "later") scenarioFrontsAttemptedRef.current = false;
             })
             .catch(() => {});
-    }, [gameData, worldState, events, mainMenuOpen]);
+    }, [gameData, worldState, events, mainMenuOpen, flagGameId]);
 
     function setPanel(panelName) {
         // Where the player was looking, in detailed mode. On its own a panel

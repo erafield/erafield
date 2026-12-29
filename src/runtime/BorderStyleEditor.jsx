@@ -1,4 +1,5 @@
 import React from "react";
+import ColorPicker from "./ColorPicker.jsx";
 import {borderPresets,borderStyle,styles} from "./borderStyle.js";
 import "./borderStyle.css";
 
@@ -32,7 +33,7 @@ export default function BorderStyleEditor({value,scenario,onChange,player=false}
         {styles.map((v,i)=><option key={v} value={v}>{labels[i]}</option>)}
       </select></label>
       {style!=="hidden"&&<>
-        {!national&&<label>Colour<input type="color" value={colour} onChange={e=>patch({colour:e.target.value})}/></label>}
+        {!national&&<label>Colour<ColorPicker aria-label="Border colour" value={colour} onChange={colour=>patch({colour})}/></label>}
         <label>Width {width}x<input type="range" min=".25" max="5" step=".05" value={width} onChange={e=>patch({width:Number(e.target.value)})}/></label>
         <label>Opacity {opacity}%<input type="range" min="0" max="100" value={opacity} onChange={e=>patch({opacity:Number(e.target.value)})}/></label>
       </>}

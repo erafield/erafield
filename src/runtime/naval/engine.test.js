@@ -99,6 +99,52 @@ test("every fleet of the two sides in reach joins, and a fleet beaten down to no
   assert.ok(BREAKS_UNDER > SUNK_UNDER);
 });
 
+const headland = (west, east, north, south) => buildWorldGrid([{
+  id: "land", geometry: { type: "Polygon", coordinates: [[
+    [west, south], [east, south], [east, north], [west, north], [west, south],
+  ]] },
+}], { step: 0.25 });
+
+test("a sea report moves off a headland without changing the engagement or its reinforcements", () => {
+  const grid = headland(21, 24, 57.25, 55.5);
+  const input = {
+    fromDate: "2026-03-22", days: 1, seed: "probe 8", wars: [war()],
+    units: [
+      fleet("u1", "Northern", "Albion", 23.375, 57.375),
+      fleet("u2", "Southern", "Teutonia", 21.125, 55.375),
+      // In range of the original muster point but not the corrected report.
+      fleet("u3", "Reserve", "Teutonia", 36.5, 56.375),
+    ],
+    seas: [{ name: "Midpoint", lng: 22.25, lat: 56.375 }, { name: "Baltic", lng: 20.875, lat: 56.375 }],
+  };
+  const plain = runNaval(input);
+  const [before] = plain.battles;
+  assert.deepEqual([before.lng, before.lat, before.place], [22.25, 56.375, "in Midpoint"]);
+  assert.equal(grid.land[grid.cellOf(before.lng, before.lat)], grid.full);
+  const result = runNaval({ ...input, grid });
+  const [after] = result.battles;
+  assert.equal(grid.land[grid.cellOf(after.lng, after.lat)], 0);
+  assert.deepEqual(after.fleets[1].map(f => f.id), ["u2", "u3"]);
+  assert.deepEqual(result, { ...plain, battles: [{ ...before, lng: 20.875, lat: 56.375, place: "in Baltic" }] });
+  assert.deepEqual(runNaval({ ...input, grid }), result);
+});
+
+test("a report at the date line stays there, keeping the wrapped midpoint without a chart", () => {
+  const grid = headland(179.25, -179.25, 1, -1);
+  const input = {
+    fromDate: "2026-03-22", days: 1, seed: "probe 8", wars: [war()],
+    units: [fleet("u1", "East", "Albion", 179, 0), fleet("u2", "West", "Teutonia", -179, 0)],
+  };
+  const [before] = runNaval(input).battles;
+  assert.deepEqual([before.lng, before.lat], [-180, 0]);
+  assert.equal(grid.land[grid.cellOf(before.lng, before.lat)], grid.full);
+  const [after] = runNaval({ ...input, grid }).battles;
+  assert.ok(Math.abs(after.lng) >= 179 && Math.abs(after.lng) <= 180);
+  assert.equal(grid.land[grid.cellOf(after.lng, after.lat)], 0);
+  assert.deepEqual(after, { ...before, lng: after.lng, lat: after.lat });
+  assert.deepEqual(runNaval({ ...input, grid: headland(179.25, -179.25, 2, 1) }).battles, [before]);
+});
+
 // A sheet with two countries, each with a coast on the sea between them.
 const coastal = () => {
   const world = syntheticMap({ layout: ["AAA~~~~BBB", "ALA~~~~BBB", "AAA~~~~BBB", "AAA~~~~BBB"], legend: { A: "Albion", B: "Teutonia", L: "Landlockia", "~": null }, west: 0, north: 54, step: 1, key: "the narrow sea" });
@@ -222,4 +268,20 @@ test("the world keeps the battles of the last turns for the map to mark, and let
   assert.equal(withTurnSeaBattles(kept, [], 4 + SEA_BATTLE_ROUNDS_KEPT - 1).length, 1);
   assert.equal(withTurnSeaBattles(kept, [], 4 + SEA_BATTLE_ROUNDS_KEPT).length, 0);
   assert.deepEqual(normalizeSeaBattles([{ id: "x" }, null, "y"]), []);
+});
+
+test("reopening preserves fitting out until the same day for combat and blockade", () => {
+  const { world, grid } = coastal();
+  const input = { seed: "fit", wars: [war()], strengthOf: () => 13, controllerOf: world.controllerOf, grid };
+  const first = runNaval({ ...input, fromDate: "1914-08-01", days: 1 });
+  const units = first.commissioned.map((unit) => ({ ...unit, posture: "blockade" }));
+  const again = (fromDate, days, fleets = units) => runNaval({ ...input, fromDate, days, units: fleets, raised: first.raised });
+  const waiting = again("1914-08-02", FITTING_OUT_DAYS - 1);
+  assert.deepEqual(waiting.battles, []);
+  assert.deepEqual(waiting.blockades, []);
+  assert.deepEqual(waiting.commissioned, []);
+  assert.ok(again("1914-08-11", 1).blockades.length);
+  assert.equal(units[0].frontService.readyOn,"1914-08-11");
+  const old = units.map((u) => ({ ...u, id: "veteran-" + u.id, commissionedOn: undefined, frontService: undefined }));
+  assert.ok(again("1914-08-02", 1, old).blockades.length, "unrelated ships remain operational");
 });

@@ -40,7 +40,28 @@ const COUNCIL_CHROME = Object.freeze({
   skip: { color: "#d1dfd9" },
 });
 
+const DISPATCH_CHROME = Object.freeze({
+      button: { background: "#f6ca74", color: "#152128", borderRadius: "3px", fontWeight: 800 },
+      arrow: { background: "#16272d", color: "#ffe2a9", border: "1px solid #63797b", borderRadius: "3px" },
+      dot: { on: "#f6ca74", off: "#607579", radius: "1px" }, skip: { color: "#e5ded2" },
+});
+
+const BROWSER_CHROME = Object.freeze({
+  button: { background: "#d4b46a", color: "#162c32", borderRadius: "4px", fontWeight: 700 },
+  arrow: { background: "#183438", color: "#e9e1d2", border: "1px solid #68867e", borderRadius: "4px" },
+  dot: { on: "#d4b46a", off: "#68867e", radius: "2px" },
+  skip: { color: "#d1dfd9" },
+});
+
+const DEPLOYMENT_CHROME=Object.freeze({
+  button:{background:"#e1c47e",color:"#142a30",borderRadius:"3px"},
+  arrow:{background:"#1b383b",color:"#edd8a3",border:"1px solid #496566"},
+  dot:{on:"#e2c482",off:"#465e5e",radius:"1px"},skip:{color:"#c8dcd8"},
+});
 export const THEMES = Object.freeze({
+  deployment: { Page: lazy(() => import("./Deployment.jsx")), chrome: DEPLOYMENT_CHROME },
+  warDispatch: { Page: lazy(() => import("./WarDispatch.jsx")), chrome: DISPATCH_CHROME },
+  browser: { Page: lazy(() => import("./Browser.jsx")), chrome: BROWSER_CHROME },
   council: { Page: lazy(() => import("./Council.jsx")), chrome: COUNCIL_CHROME },
   mapEditorV2: { Page: lazy(() => import("./MapEditorV2.jsx")), chrome: MAP_EDITOR_V2_CHROME },
   campaignRecords: { Page: lazy(() => import("./CampaignRecords.jsx")), chrome: CAMPAIGN_RECORDS_CHROME },

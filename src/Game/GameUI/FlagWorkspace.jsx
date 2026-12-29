@@ -1,4 +1,5 @@
 import {bundledFlagUrl} from "../../runtime/countryFlags.js";
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React,{useEffect,useRef,useState} from "react";
 import {vectorDesign,boardWidth,ratios,emblems,shapes,fonts} from "../../../server/flagDesign.js";
 import {templates,starters,layerId,makeLayer} from "./flagTemplates.js";
@@ -22,7 +23,7 @@ function NumberBox({name,value,onChange,min=-12000,max=12000}){
   onBlur={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))onChange(clamp(n,min,max));else e.target.value=round(value);}}/></label>;
 }
 const menu=(choices,fn,disabled=false)=>choices.map(name=><button type="button" key={name} onClick={()=>fn(name)} disabled={disabled}>{name}</button>);
-const colourLabel=(name,value,apply)=><label>{name}<input type="color" value={value} onChange={e=>apply(e.target.value)}/></label>;
+const colourLabel=(name,value,apply)=><label>{name}<ColorPicker aria-label={name} value={value} onChange={apply}/></label>;
 
 export default function FlagWorkspace({draft,setDraft,onSave,onUse,onCancel,busy,exports}){
  const {design,name}=draft,{ratio,layers}=design,width=boardWidth(ratio);
@@ -156,7 +157,7 @@ export default function FlagWorkspace({draft,setDraft,onSave,onUse,onCancel,busy
   }else return;
   e.preventDefault();e.stopPropagation();
  }
- const icon=(type,props)=>previewFlag(vectorDesign({ratio:"1:1",layers:[makeLayer(type,300,300,460,460,"#e8c67d",{id:"icon",...props})]}));
+ const icon=(type,props)=>bundledFlagUrl(previewFlag(vectorDesign({ratio:"1:1",layers:[makeLayer(type,300,300,460,460,"#e8c67d",{id:"icon",...props})]})));
  const tools=["Select","Nodes","Pen","Pencil","Pan"];
  return <div className="fv-workspace" ref={container} tabIndex={0} onKeyDown={keys}>
   <header className="fv-bar">
@@ -176,7 +177,7 @@ export default function FlagWorkspace({draft,setDraft,onSave,onUse,onCancel,busy
    <aside>
     <div className="fv-tabs">{["Start","Shapes","Symbols","Text","Import"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
     {tab==="Start"&&<><h4>Field layouts</h4><small>Replaces all layers. Undo to restore.</small>
-     <div className="fv-patterns">{starters.map(t=><button key={t.name} onClick={()=>pattern(t)}><img alt="" src={previewFlag(t.design)}/>{t.name}</button>)}</div></>}
+     <div className="fv-patterns">{starters.map(t=><button key={t.name} onClick={()=>pattern(t)}><img alt="" src={bundledFlagUrl(previewFlag(t.design))}/>{t.name}</button>)}</div></>}
     {tab==="Shapes"&&<div className="fv-icons">{shapes.map(type=><button key={type} onClick={()=>create(type)}><img alt="" src={icon(type)}/>{title(type)}</button>)}</div>}
     {tab==="Symbols"&&<>
      <h4>Emblems</h4><div className="fv-icons">{emblems.map(symbol=><button key={symbol} onClick={()=>create("symbol",{symbol})}><img alt="" src={icon("symbol",{symbol})}/>{title(symbol)}</button>)}</div>
@@ -234,7 +235,7 @@ export default function FlagWorkspace({draft,setDraft,onSave,onUse,onCancel,busy
      </>}
      {one&&l.type==="device"?<>
       <h4>Artwork colours</h4>
-      <div className="fv-paints">{paintsOf(l.device).map(k=><input key={k} aria-label={k} type="color" value={l.paints[k]||k} onChange={e=>update({paints:{...l.paints,[k]:e.target.value}},"paints")}/>)}</div>
+      <div className="fv-paints">{paintsOf(l.device).map(k=><ColorPicker key={k} aria-label={k} style={{minWidth:0,padding:2}} value={l.paints[k]||k} onChange={hex=>update({paints:{...l.paints,[k]:hex}},"paints")}/>)}</div>
      </>:l.type!=="image"&&<>
       <h4>Fill</h4>
       <div className="fv-swatches">{[...presets,...palette].map((c,i)=><button key={i} style={{background:c}} title={c} aria-label={c} onClick={()=>colour(c)}/>)}</div>

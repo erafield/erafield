@@ -16,20 +16,28 @@ const keyDigest=key=>sha(key.export({type:"spki",format:"der"}));
 function validPath(p){
  return typeof p==="string"&&p.length<=400&&!p.includes("\\")&&p.split("/").every(s=>s.length>0&&s.length<=160&&/^[A-Za-z0-9_][A-Za-z0-9_. @()+-]*$/.test(s)&&!/[. ]$/.test(s)&&!/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(s));
 }
-function validateRows(rows){
+const runtimeScope="trusted-runtime-stage/node_modules/@supabase";
+function admissionPath(p){
+ // Only this scope directory may start with @. All descendants still use
+ // the normal path rules, and the original names are compared and hashed.
+ return validPath(p)||(typeof p==="string"&&p.startsWith(runtimeScope+"/")&&
+   validPath("trusted-runtime-stage/node_modules/_supabase"+p.slice(runtimeScope.length)));
+}
+function validateRows(rows,allowed=validPath){
  need(Array.isArray(rows)&&rows.length>0&&rows.length<=20000,"Invalid inventory");
  const seen=new Set(),dirs=new Set(),prefixes=new Map();let last="";
  for(const r of rows){
-  need(keys(r,["path","bytes","sha256"])&&validPath(r.path)&&Number.isSafeInteger(r.bytes)&&r.bytes>=0&&hex(r.sha256,64),"Invalid inventory row");
+  need(keys(r,["path","bytes","sha256"])&&allowed(r.path)&&Number.isSafeInteger(r.bytes)&&r.bytes>=0&&hex(r.sha256,64),"Invalid inventory row");
   const p=r.path.toLowerCase();need(r.path>last&&!seen.has(p)&&!dirs.has(p),"Duplicate, collision or unordered inventory");seen.add(p);last=r.path;
   const parts=r.path.split("/");for(let j=1;j<=parts.length;j++){const real=parts.slice(0,j).join("/"),fold=real.toLowerCase();need(!prefixes.has(fold)||prefixes.get(fold)===real,"Case-colliding directory");prefixes.set(fold,real);if(j<parts.length){need(!seen.has(fold),"File/directory collision");dirs.add(fold);}}
  }
 }
-function walk(root,rel="",rows=[]){
+function walk(root,rel="",rows=[],admission=false){
  directory(path.join(root,rel));
  for(const item of fs.readdirSync(path.join(root,rel),{withFileTypes:true})){
-  const p=rel?rel+"/"+item.name:item.name;need(validPath(p),"Unsafe input path: "+p);
-  if(item.isDirectory()&&!item.isSymbolicLink())walk(root,p,rows);
+  const p=rel?rel+"/"+item.name:item.name;
+  need(admission?(admissionPath(p)||(p===runtimeScope&&item.isDirectory())):validPath(p),"Unsafe input path: "+p);
+  if(item.isDirectory()&&!item.isSymbolicLink())walk(root,p,rows,admission);
   else{regular(path.join(root,p));rows.push(p);}
  }
  return rows.sort();
@@ -40,7 +48,14 @@ export async function checkFile(file,r){
  need(size===r.bytes&&h.digest("hex")===r.sha256,"Hash mismatch: "+r.path);
 }
 export async function checkTree(root,rows){
- validateRows(rows);need(JSON.stringify(walk(root))===JSON.stringify(rows.map(r=>r.path)),"Unexpected or missing bundle files");
+ return checkInventory(root,rows,false);
+}
+export async function checkAdmissionTree(root,rows){
+ return checkInventory(root,rows,true);
+}
+async function checkInventory(root,rows,admission){
+ validateRows(rows,admission?admissionPath:validPath);
+ need(JSON.stringify(walk(root,"",[],admission))===JSON.stringify(rows.map(r=>r.path)),"Unexpected or missing bundle files");
  for(const r of rows)await checkFile(path.join(root,r.path),r);
 }
 export function identity(raw,expected,platform){
@@ -165,19 +180,35 @@ export async function describeStableWeb(site,expected){
  return web;
 }
 
+export const windows100Warning="The Windows 1.0.0 installer is unsigned. Windows may show an unknown publisher or a SmartScreen warning.";
 export function verifySignedReleaseManifest({manifestBytes,signature,publicKey,expectedKeySha256,expected}){
  need(Buffer.isBuffer(manifestBytes)&&manifestBytes.length>0&&manifestBytes.length<=8*1024*1024,"Invalid manifest size");
  const key=createPublicKey(publicKey);need(key.asymmetricKeyType==="ed25519"&&hex(expectedKeySha256,64)&&keyDigest(key)===expectedKeySha256,"Release authority mismatch");
  need(Buffer.isBuffer(signature)&&signature.length===64&&verify(null,manifestBytes,key,signature),"Invalid release signature");
  const m=JSON.parse(manifestBytes.toString("utf8")),v=parseGameVersion(expected?.gameVersion,expected?.channel);
  need(v&&v.stage!=="development"&&v.channel===expected.channel&&hex(expected.sourceCommit,40),"Invalid release expectation");
- need(keys(m,["schema","channel","gameVersion","sourceCommit","desktop","web","evidence"])&&(m.schema==="erafield-release-delivery/1"||m.schema==="erafield-release-delivery/2"&&m.channel==="beta")&&m.channel===expected.channel&&m.gameVersion===expected.gameVersion&&m.sourceCommit===expected.sourceCommit,"Release manifest identity mismatch");
+ const allDesktop=m?.schema==="erafield-release-delivery/3"&&m.channel==="stable";
+ need(keys(m,["schema","channel","gameVersion","sourceCommit","desktop","web","evidence"])&&(m.schema==="erafield-release-delivery/1"||m.schema==="erafield-release-delivery/2"&&m.channel==="beta"||allDesktop)&&m.channel===expected.channel&&m.gameVersion===expected.gameVersion&&m.sourceCommit===expected.sourceCommit,"Release manifest identity mismatch");
  const stable=m.channel==="stable";
- need(keys(m.evidence,["runtimeSha256","packagingSha256","geographyRightsSha256","installerSignatureSha256","webAcceptanceSha256"]),"Incomplete signed acceptance references");
- for(const k of ["runtimeSha256","packagingSha256","geographyRightsSha256","installerSignatureSha256"])need(hex(m.evidence[k],64),"Missing acceptance reference: "+k);
+ const unsigned=allDesktop&&m.gameVersion==="1.0.0"&&m.evidence?.windowsPublisher==="unsigned";
+ const installerEvidence=unsigned?"installerReviewSha256":"installerSignatureSha256";
+ need(keys(m.evidence,["runtimeSha256","packagingSha256","geographyRightsSha256",installerEvidence,"webAcceptanceSha256",...(unsigned?["windowsPublisher"]:[])]),"Incomplete signed acceptance references");
+ for(const k of ["runtimeSha256","packagingSha256","geographyRightsSha256",installerEvidence])need(hex(m.evidence[k],64),"Missing acceptance reference: "+k);
+ if(unsigned)need(m.evidence.installerReviewSha256===m.evidence.webAcceptanceSha256,"Unsigned installer review mismatch");
  need(stable?hex(m.evidence.webAcceptanceSha256,64):m.evidence.webAcceptanceSha256===null,"Web acceptance scope mismatch");
  const withMaps=m.schema==="erafield-release-delivery/2";
- need(keys(m.desktop,withMaps?["identity","installer","geography"]:["identity","installer"]),"Invalid desktop delivery");
+ need(keys(m.desktop,["identity","installer",...(withMaps?["geography"]:allDesktop?["platforms"]:[])]),"Invalid desktop delivery");
+ if(allDesktop){
+  const targets={"darwin-arm64":"command","linux-x64":"run"};
+  need(keys(m.desktop.platforms,Object.keys(targets)),"Incomplete stable desktop targets");
+  for(const [target,ext] of Object.entries(targets)){
+   const entry=m.desktop.platforms[target];
+   need(keys(entry,["installer","receiptSha256"])&&hex(entry.receiptSha256,64),"Missing platform receipt");
+   const row=entry.installer;
+   validateRows([row]);
+   need(row.path==="erafield-stable-"+m.gameVersion+"-setup."+ext&&row.bytes>=64&&row.bytes<2**31,"Wrong stable platform installer");
+  }
+ }
  if(withMaps)validateGeography(m.desktop.geography);
  identity(m.desktop.identity,expected,"desktop");
  const i=m.desktop.installer,name="erafield-"+m.channel+"-"+m.gameVersion+"-setup.exe";

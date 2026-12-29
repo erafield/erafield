@@ -6,7 +6,7 @@ import {browserPublishedCoverStore} from "../../runtime/erafieldPublishedCoverSt
 function Catalogue({controller,accountController,onOpenScenarios}){
  const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
  if(state.phase==="idle")return <div className="ef-atlas-empty">
-  <span className="ef-landing-kicker">Workshop discovery</span><h2 className="ef-heading">Explore a different history</h2><p>Browse scenarios. No account needed.</p>
+  <span className="ef-landing-kicker">Workshop discovery</span><h2 className="ef-heading">Explore a different history</h2><p>Browse worlds. No account needed.</p>
   <button type="button" className="ef-button" data-variant="primary" onClick={()=>void controller.search()}>Browse Workshop</button>
  </div>;
  return <>
@@ -23,5 +23,5 @@ export default function ErafieldPublicCatalogue({accountController=null,onOpenSc
   void c.search();
   return ()=>c.dispose();
  },[]);
- return controller?<Catalogue controller={controller} accountController={accountController} onOpenScenarios={onOpenScenarios}/>:<section className="ef-atlas-empty" aria-label="Workshop unavailable"><span className="ef-landing-kicker">Workshop discovery</span><h2 className="ef-heading">Explore a different history</h2><p>Online scenarios aren't available.</p><p className="ef-caption">Your local scenarios remain available.</p></section>;
+ return controller?<Catalogue controller={controller} accountController={accountController} onOpenScenarios={onOpenScenarios}/>:<section className="ef-atlas-empty" aria-label="Workshop unavailable"><span className="ef-landing-kicker">Workshop discovery</span><h2 className="ef-heading">Explore a different history</h2><p>Online worlds aren't available.</p><p className="ef-caption">Your local worlds remain available.</p></section>;
 }

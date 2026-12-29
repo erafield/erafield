@@ -22,6 +22,9 @@
 // Every one of them does nothing, and reads nothing, in a game whose fronts are
 // switched off (frontsGate.js).
 
+import { callUp, seedRosters } from "../../runtime/nationalRoster.js";
+import { postingLimit } from "../../runtime/foreignForces.js";
+import { normalizeGroundEquipment } from "../../runtime/fronts/groundEquipment.js";
 import { noteReceipt } from "../../runtime/applicationReceipt.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { citiesFollowing, cityPopulationKey, cityPopulationOverridesByTileName, countryPopulationMoves, effectiveCityPopulation } from "../../runtime/cityPopulation.js";
@@ -33,12 +36,15 @@ import { arenaFor } from "../../runtime/fronts/arena.js";
 import { decodeTroops } from "../../runtime/fronts/codec.js";
 import { projectorOf } from "../../runtime/fronts/frame.js";
 import { othersOnWay } from "../../runtime/fronts/invade.js";
+import { activeRoute } from "../../runtime/fronts/routeAccess.js";
 import { gameDateYear } from "../../runtime/gameDates.js";
 import { yearInEra } from "../../runtime/unitMotion.js";
 import { eraSettingOf, warSettingsOf, warfareOf } from "../../runtime/warSettings.js";
 import { normalizeBattlefields } from "../../runtime/fronts/record.js";
 import { homeName } from "../../runtime/fronts/home.js";
 import { EMBARK_PORTS_MOST, TRANSPORT_START_FAILS, departuresFor, isUnderWay, normalizeTransports } from "../../runtime/fronts/transports.js";
+import { registerForces } from "../../runtime/formationRoster.js";
+import { normalizeAirCampaign } from "../../runtime/fronts/airCampaign.js";
 import { AIR_CITY_GDP, airStrikesBlock, normalizeAirStrikes, withTurnAirStrikes } from "../../runtime/fronts/airStrike.js";
 import { findWay } from "../../runtime/fronts/wayfinder.js";
 import { buildWorldGrid, measureOptions, worldSheetKey } from "../../runtime/fronts/worldGrid.js";
@@ -46,12 +52,12 @@ import { regionLocatorOf } from "../../runtime/regionLocator.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { chartOf } from "../../runtime/warRoomChart.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
-import { createFrontRun } from "../../runtime/fronts/engine.js";
+import { absorbHomeFormations, homeCandidates, raiseHomeDivision, createFrontRun } from "../../runtime/fronts/engine.js";
 import { getActiveWorldDirection, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { normalizeDifficulty } from "../../runtime/difficulty.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { engineMapOf, worldMeasureOf } from "../../../server/mapDistance.js";
-import { stolenPlansBlock, turnPlanned, warRoomIntel } from "./frontPlans.js";
+import { boardsOf, stolenPlansBlock, turnPlanned, warRoomIntel } from "./frontPlans.js";
 import { battlefieldPowers, buildFrontsBlock } from "./frontPrompt.js";
 import { buildScenarioFronts, scenarioFrontsPending } from "./frontScenario.js";
 import { airOn, frontsOn, frontsPace, naviesOn, strategyNetOn, transportMediaOn } from "./frontsGate.js";
@@ -147,11 +153,11 @@ const readFrontMap = async (world, game, campaignId) => {
 // record: what tells the engine on which day a war began, was joined, froze or
 // ended. The ledger's own merge, a record at a time, so a record it refuses
 // moves nothing here either. It reads only the wars, so they are all it is given.
-const warStagesOf = ({ wars, updates, events, stopDate, round }) => {
+const warStagesOf = ({ wars, agreements, updates, events, stopDate, round }) => {
   const stages = [asArray(wars)];
   for (const update of asArray(updates)) {
     try {
-      stages.push(applyWarUpdates({ world: { wars: stages.at(-1) }, updates: [update], events, stopDate, round, limit: Infinity }).wars);
+      stages.push(applyWarUpdates({ world: { wars: stages.at(-1), agreements }, updates: [update], events, stopDate, round, limit: Infinity }).wars);
     } catch (error) {
       console.warn("[fronts] a war record could not be read for the battlefields; they follow the wars as they stood.", error);
     }
@@ -191,7 +197,14 @@ export const regionHoldingsOf = async (world, game, campaignId) => {
 // (A transporter under way is fighting to come: where it lands a battlefield opens.)
 const onBattlefields = (world) => asArray(world?.battlefields).some((row) => row?.status === "active");
 // (Or an air strike the war room ordered waits to be flown: runtime/fronts/airStrike.js.)
-const fighting = (world) => onBattlefields(world) || asArray(world?.transports).some(isUnderWay) || (airOn() && asArray(world?.airStrikeOrders).length > 0);
+const atSea = world => {
+  if (!naviesOn()) return false;
+  if (asArray(world?.maritimeOrders).length) return true;
+  const fleets = new Set(asArray(world?.units).filter(u=>u?.type==="naval").map(u=>u.ownerCode));
+  return fleets.size>0 && asArray(world?.wars).some(w=>w?.status==="active" &&
+    [...asArray(w.sideA),...asArray(w.sideB)].some(owner=>fleets.has(owner)));
+};
+const fighting = (world) => onBattlefields(world) || asArray(world?.transports).some(isUnderWay) || (airOn() && asArray(world?.airStrikeOrders).length > 0) || atSea(world);
 const plannedWorld = async (world, game) => {
   if (!onBattlefields(world)) return world;
   try {
@@ -215,6 +228,7 @@ const turnRunInput = ({ world, game, campaignId, loadRegions, signal, round, fro
   const direction = getActiveWorldDirection();
   return {
     createFrontRun,
+    engineering: strategyNetOn(),
     regionTypes: asArray(world?.regionTypes),
     groups: isActiveFeatureEnabled("groups"),
     readMap: async () => {
@@ -291,6 +305,10 @@ const runFrontsWhere = async (args, signal = null) => {
 // and group's military figures.
 const warGroundOf = (world) => [
   world?.warSettings ?? null,
+  world?.militaryAid ?? null,
+  world?.groundEquipment ?? null,
+  world?.warResources ?? null,
+  world?.nationalRosters ?? null,
   world?.terrainAreas ?? null,
   world?.fortifications ?? null,
   world?.climateZones ?? null,
@@ -327,7 +345,7 @@ const foreseen = new globalThis.Map();
 // when there is nothing to tell (fronts off, no battlefield being fought, no
 // whole day to run, or the map could not be read). Then the turn is asked for
 // as it always was and the engine runs after it.
-export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, loadRegions = null, signal = null, given = [] } = {}) => {
+export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, loadRegions = null, signal = null, given = [], foreignReports = null } = {}) => {
   if (!frontsOn() || !fighting(world)) return null;
   const fromDate = clean(game?.gameDate);
   const target = clean(toDate) || fromDate;
@@ -341,8 +359,10 @@ export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "
       hashOf(JSON.stringify(asArray(world?.transports))),
       hashOf(JSON.stringify(asArray(world?.units).map((unit) => [unit?.id, unit?.type, unit?.committedTo, unit?.lng, unit?.lat, unit?.strength]))),
       hashOf(JSON.stringify(asArray(given))),
+      hashOf(JSON.stringify([foreignReports, world?.naviesRaised, world?.navalRefits, world?.blockades, world?.maritimeOrders, world?.warSettings?.maritime, world?.agreements?.filter(a=>a?.effects?.defence), asArray(world?.units).map((u) => u?.posture)])),
       // And the air strikes waiting to be flown as it begins.
       hashOf(JSON.stringify(asArray(world?.airStrikeOrders))),
+      hashOf(JSON.stringify(world?.airCampaign ?? null)),
       // How the scenario's wars are fought, the ground and the weather they are
       // fought in, and each country's military figures (Wars and Fronts Pt.2).
       hashOf(JSON.stringify(warGroundOf(world))),
@@ -357,6 +377,8 @@ export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "
     const run = await runFrontsWhere({
       ...turnRunInput({ world, game, campaignId, loadRegions, signal, round, fromDate }),
       world: planned,
+      foreignReports,
+      watchProjects: foreignReports ? boardsOf(world, game) : [],
       events: [],
       frontOrders: asArray(given),
       warStages: [asArray(world?.wars)],
@@ -408,6 +430,7 @@ export const applyTurnFronts = async ({
   foretold = false,
   frontOrders = [],
   givenOrders = [],
+  foreignReports = null,
   loadRegions = null,
   nextGame = {},
   receipt = null,
@@ -429,9 +452,11 @@ export const applyTurnFronts = async ({
       // With the turn's plans on its battlefields (frontPlans.js): the Board's
       // operations sent, and a side warned by its agents dug in.
       world: await plannedWorld(baseWorld, baseGame),
+      foreignReports,
+      watchProjects: foreignReports ? boardsOf(baseWorld, baseGame) : [],
       events,
       frontOrders: [...asArray(givenOrders).filter((order) => order?.now === true), ...asArray(frontOrders)],
-      warStages: warStagesOf({ wars: baseWorld?.wars, updates: warUpdates, events, stopDate: toDate, round }),
+      warStages: warStagesOf({ wars: baseWorld?.wars, agreements: baseWorld?.agreements, updates: warUpdates, events, stopDate: toDate, round }),
       fromDate,
       toDate,
       requestedDays,
@@ -561,6 +586,19 @@ export const withFrontManpower = (world, fronts, patch) => {
 // same world when nobody was blockaded.
 //   patch   (world, name, { economy: { gdp, budgetBalance } }) => writes it (gameState.js applyCountryStatPatchToWorld)
 export const withBlockadeEconomy = (world, fronts, patch) => {
+  // Apply the native rounding and patch rules on the day pressure was felt,
+  // even when a blockade was lifted before the end of the skip.
+  if (Array.isArray(fronts?.sea?.blockadeDays)) {
+    return fronts.sea.blockadeDays.reduce((next, direct, index) => {
+      // The same cargo cannot be lost twice at the port and at the strait.
+      const cost=new Map();
+      for(const row of [...direct,...(fronts.sea.trafficDays?.[index]?.pressure||[])]){
+        const id=clean(row.country).toLowerCase();
+        if((cost.get(id)?.pressure||0)<row.pressure)cost.set(id,row);
+      }
+      return cost.size?withBlockadeEconomy(next,{sea:{days:1,blockades:[...cost.values()]}},patch):next;
+    },world);
+  }
   const days = Number(fronts?.sea?.days);
   const laid = asArray(fronts?.sea?.blockades).filter((entry) => clean(entry?.country) && Number(entry.pressure) > 0);
   if (laid.length === 0 || !(days > 0) || typeof patch !== "function" || !world || typeof world.countryStats !== "object" || !world.countryStats) return world;
@@ -596,8 +634,18 @@ export const withBlockadeEconomy = (world, fronts, patch) => {
 //   patch         (world, name, { population } | { economy }) => writes it (gameState.js applyCountryStatPatchToWorld)
 export const withAirStrikes = (world, fronts, { round = 0, date = "", patch = null } = {}) => {
   if (!world || !Array.isArray(fronts?.airStrikes)) return world;
+  // A new wing's base was chosen after the simulated period. Keep its
+  // assignment when merging the period report, without replaying old orders.
+  let airCampaign = fronts.airCampaign;
+  if (airCampaign && world.airCampaign?.basing?.orders?.length) {
+    const known = new Set((airCampaign.basing?.orders ?? []).map(order=>order.wingId));
+    const newWings = new Set(asArray(world.units).filter(unit=>unit.type==="air" && unit.commissionedOn && unit.commissionedOn>=date).map(unit=>unit.id));
+    const extra = world.airCampaign.basing.orders.filter(order=>newWings.has(order.wingId) && !known.has(order.wingId));
+    if (extra.length) airCampaign={...airCampaign,basing:{...airCampaign.basing,orders:[...(airCampaign.basing?.orders??[]),...extra]}};
+  }
   const flown = normalizeAirStrikes(fronts.airStrikes).map((strike) => ({ ...strike, round, date: clean(date) || strike.date }));
-  let next = { ...world, airStrikeOrders: [], airStrikes: withTurnAirStrikes(world.airStrikes, flown, round) };
+  let next = { ...world, ...(fronts.groundEquipment ? { groundEquipment: normalizeGroundEquipment(fronts.groundEquipment) } : {}),
+    ...(airCampaign ? { airCampaign: normalizeAirCampaign(airCampaign) } : {}), airStrikeOrders: [], airStrikes: withTurnAirStrikes(world.airStrikes, flown, round) };
   const struck = new Map(flown.filter((strike) => strike.kind === "structure" && strike.marker && strike.status).map((strike) => [strike.marker, strike.status]));
   if (struck.size > 0) {
     next.markers = asArray(next.markers).map((marker) => (struck.has(clean(marker?.id)) && clean(marker?.status) !== struck.get(clean(marker.id))
@@ -628,7 +676,7 @@ export const withAirStrikes = (world, fronts, { round = 0, date = "", patch = nu
 // The world's blockades after a turn (runtime/naval/blockade.js withTurnBlockades):
 // those the period pressed, each with the days it has now stood. [] when the
 // sea was not fought.
-export const turnBlockades = (world, fronts) => withTurnBlockades(world?.blockades, fronts?.sea?.blockades, fronts?.sea?.fromDate);
+export const turnBlockades = (world, fronts) => fronts?.sea?.standing ?? withTurnBlockades(world?.blockades, fronts?.sea?.blockades, fronts?.sea?.fromDate);
 
 // ---- a country troops were sent into --------------------------------------------------
 
@@ -667,6 +715,55 @@ export const frontWarStarts = (fronts) => asArray(fronts?.starts)
     note: `${clean(start.attacker)} attacked ${clean(start.defender)}, with which it had been at peace`,
   }));
 
+// Perform expensive reads outside the save transaction, then recheck the
+// current units and orders inside it. A missing map leaves legacy units alone.
+export const prepareHomeFormations = async ({ world, game, campaignId, loadRegions, onlyUnitId = "" }) => {
+  const identity = current => {
+    if (onlyUnitId || !current?.rosterPending || !frontsOn()) return current;
+    const readers = frontWorldReaders(current), rules = warSettingsOf(current);
+    return seedRosters(current, game?.gameDate, readers, rules,
+      country => postingLimit(current, country, game?.gameDate, rules, readers.militaryOf));
+  };
+  if (!frontsOn() || !world?.units?.length || !game?.gameDate || typeof loadRegions !== "function") return identity;
+  const seats = humanCountriesOf(game);
+  const players = seats.filter(country => homeCandidates({ ...world, onlyUnitId, fromDate:game.gameDate }, country).length);
+  // An AI country needs a persistent order of battle, not a local player's
+  // full home arena. All posts share this single map lookup.
+  const unassigned = unit => !unit.committedTo && !unit.storyVessel && !unit.covert && unit.status!=="pending";
+  if (!players.length && !world.units.some(unassigned)) return identity;
+  let front, regions;
+  try {
+    front = await readFrontMap(world, game, campaignId);
+    regions = engineRegionsOf(await loadRegions(), { nameOf: id => front.names.get(id) });
+  } catch (error) {
+    logDebugEvent("turn", "The map was unavailable. Existing formations stay where they were.", error, { problem: true });
+    return identity;
+  }
+  if (!regions.length) return identity;
+  const locate = regionLocatorOf(regions,{water:waterTypeIds(world.regionTypes),flat:front.map.flat===true});
+  return current => {
+    const settings = warSettingsOf(current);
+    const readers = frontWorldReaders(current, { baseOwners: front.baseOwners, groups: isActiveFeatureEnabled("groups") });
+    let updated = onlyUnitId ? current : registerForces(current,game.gameDate,(x,y) => {
+      const region = locate(x,y);
+      return region ? readers.groupAreas?.[region] || readers.controllerOf(region) : "";
+    });
+    for (const country of seats) {
+      if (!homeCandidates({...updated,onlyUnitId,fromDate:game.gameDate},country).length) continue;
+      const result = absorbHomeFormations({
+        ...readers, map: { ...front.map, regions }, regionTypes: asArray(current.regionTypes),
+        fromDate: game.gameDate, landSeed: campaignId, battlefields: updated.battlefields,
+        era: settings.era, mechanics: settings.mechanics, manpowerShare: settings.manpowerShare,
+        menEach: settings.menPerCounter, warfare: warfareOf(current, game.gameDate),
+        units: updated.units, onlyUnitId, fortifications: asArray(current.fortifications),
+        unitTypes: current.unitTypes, pendingUnitOrders: current.pendingUnitOrders, scenarioFronts: current.scenarioFronts,
+      }, country);
+      if (result.unitChanges.length) updated = withFrontUnits({ ...updated, battlefields: result.battlefields }, result);
+    }
+    return identity(updated);
+  };
+};
+
 // What sending troops along the routes drawn on a battlefield would attack:
 // for each order that is a route, the countries outside the war it goes well
 // into, read from the same ground the engine reads them from. The war room
@@ -675,13 +772,34 @@ export const frontWarStarts = (fronts) => asArray(fronts?.starts)
 // empty when no route attacks anybody, or the ground could not be read.
 //   loadRegions   reads the map's regions file, should the ground of this
 //                 battlefield not have been drawn yet in this sitting
+export const recruitAtHome = async ({ world, game, campaignId, loadRegions, choice, patch }) => {
+  const front = await readFrontMap(world, game, campaignId);
+  const regions = engineRegionsOf(await loadRegions(), { nameOf: id => front.names.get(id) });
+  const readers = frontWorldReaders(world, { baseOwners: front.baseOwners, groups: isActiveFeatureEnabled("groups") });
+  const settings = warSettingsOf(world);
+  if (choice?.point) {
+    const locate = regionLocatorOf(regions,{water:waterTypeIds(world?.regionTypes),flat:front.map.flat===true});
+    const id = locate(...choice.point);
+    if (!id || clean(readers.controllerOf(id)).toLowerCase()!==clean(game.country).toLowerCase())
+      throw new Error("Choose a training site on your own land.");
+  }
+  const result = raiseHomeDivision({
+    ...readers, map: { ...front.map, regions }, regionTypes: asArray(world.regionTypes),
+    fromDate: game.gameDate || game.startDate, landSeed: campaignId, battlefields: world.battlefields,
+    units: world.units, pendingUnitOrders: world.pendingUnitOrders,
+    era: settings.era, mechanics: settings.mechanics, manpowerShare: settings.manpowerShare,
+    menEach: settings.menPerCounter, warfare: warfareOf(world, game.gameDate),
+  }, game.country, choice);
+  return withFrontManpower({ ...world, battlefields: result.battlefields }, result, patch);
+};
+
 export const routesIntoOthers = async ({ world = {}, game = {}, campaignId = "", record = null, loadRegions = null } = {}) => {
   const found = new globalThis.Map();
   // The routes whose orders do not say yet: what the engine has read is on the
   // order already, and the plan carries it. (A route under way with nothing on
   // its order is read too: it may have been drawn before the engine read routes.)
   const routes = asArray(record?.orders).map((order, index) => ({ order, index }))
-    .filter(({ order }) => order?.chosen === true && asArray(order.way).length > 0 && asArray(order.attacks).length === 0);
+    .filter(({ order }) => order?.chosen === true && asArray(order.way).length > 0 && !activeRoute(record, order) && asArray(order.attacks).length === 0);
   if (!frontsOn() || !record?.frame || routes.length === 0) return found;
   try {
     const front = await readFrontMap(world, game, campaignId);
@@ -807,9 +925,9 @@ export const transportWaysFor = async ({ world = {}, game = {}, campaignId = "",
       });
       // From where they stand, or as the engine sends them where no way begins there: overland to a city of
       // their country's that one does begin from (runtime/fronts/transports.js departuresFor).
-      let from = near;
-      let way = wayFrom(near);
-      if (TRANSPORT_START_FAILS.includes(way.error)) {
+      let from = transport.invasion && transport.from ? [transport.from.lng, transport.from.lat] : near;
+      let way = wayFrom(from);
+      if (!transport.invasion && TRANSPORT_START_FAILS.includes(way.error)) {
         const holderAt = (at, of) => {
           const cell = grid.cellOf(at, of);
           const mark = cell >= 0 ? grid.region[cell] : 0;
@@ -849,7 +967,7 @@ export const warRoomChartFor = async ({ world = {}, game = {}, campaignId = "", 
     const water = waterTypeIds(world?.regionTypes);
     const sheet = worldSheetKey(front.map.key, water);
     let grid = kept.get(sheet) ?? null;
-    let locate = grid ? locators.get(grid) ?? null : null;
+    let {locate, shapesByRegion} = (grid && locators.get(grid)) || {};
     if (!grid || !locate) {
       const shapes = typeof loadRegions === "function" ? await loadRegions() : null;
       const regions = shapes ? engineRegionsOf(shapes, { nameOf: (id) => front.names.get(id) }) : null;
@@ -860,10 +978,13 @@ export const warRoomChartFor = async ({ world = {}, game = {}, campaignId = "", 
       }
       if (!grid) return null;
       locate = regionLocatorOf(regions, { water, flat: front.map.flat === true });
-      locators.set(grid, locate);
+      shapesByRegion = regions.filter(r=>!water.has(r.typeId));
+      locators.set(grid, {locate, shapesByRegion});
     }
     const readers = frontWorldReaders(world, { baseOwners: front.baseOwners, groups: isActiveFeatureEnabled("groups") });
-    return chartOf({ grid, controllerOf: readers.controllerOf, groupOf: (id) => clean(readers.groupAreas?.[id]), locate });
+    return { ...chartOf({ grid, controllerOf: readers.controllerOf, groupOf: (id) => clean(readers.groupAreas?.[id]), locate }), landingMap: { grid, cities: front.map.cities, holderOf: readers.controllerOf, locate },
+      homeShapes: owner=>shapesByRegion.filter(r=>clean(readers.controllerOf(r.id)).toLowerCase()===clean(owner).toLowerCase())
+        .flatMap(r=>r.geometry.type==="Polygon" ? [r.geometry.coordinates] : r.geometry.coordinates) };
   } catch (error) {
     console.warn("[fronts] the war room could not read the map for its fortified lines and fleets; they wait until it can.", error);
     return null;
@@ -905,6 +1026,9 @@ export { scenarioFrontsPending };
 // stood, and a formation on a battlefield keeps no standing order of its own,
 // since the engine is what moves it now.
 export const withFrontUnits = (world, fronts) => {
+  for (const {unitId, standing} of asArray(fronts?.unitChanges)) if (standing) {
+    world = callUp(world, standing.country, standing.date, unitId, standing.lng, standing.lat) ?? world;
+  }
   // (A fleet the war at sea commissioned for a country that had none is one of the world's formations from now.)
   const commissioned = asArray(fronts?.sea?.commissioned).filter((unit) => clean(unit?.id) && !asArray(world?.units).some((entry) => clean(entry?.id) === clean(unit.id)));
   if (!fronts || (asArray(fronts.unitChanges).length === 0 && commissioned.length === 0)) return world;

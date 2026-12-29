@@ -25,6 +25,7 @@ import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
 import { switchLanguage } from "../../runtime/translator.js";
 import { uiThemeChoices, selectUiTheme, useUiTheme } from "../../runtime/uiTheme.js";
 import "./firstSetup.css";
+import OpenHistoriaImport from "./OpenHistoriaImport.jsx";
 
 const GREETING_MS = 4400;
 
@@ -88,6 +89,10 @@ const LanguagePage = ({ onChosen }) => {
     <div className="oh-setup-page">
       <Greeting still={still} />
       <h1 className="oh-setup-title">Choose your language</h1>
+      <OpenHistoriaImport onboarding onDone={hasLanguage => {
+        if (hasLanguage) onChosen();
+        else setCurrent(getStoredLanguage());
+      }} />
       <div className="oh-setup-languages" role="group" aria-label="Language">
         {options.map((option) => (
           <button

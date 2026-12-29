@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { refreshLibraryCatalog } from "../../runtime/library.js";
+import { browserFor } from "../../runtime/web/browserServices.js";
 import "./portableSaves.css";
 
 const feedback = {
@@ -28,7 +29,7 @@ const size = n => (n / 1000000).toFixed(2) + " MB";
 
 export default function PortableSaves({controller,games,initialGameId,onBack}) {
   const account=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
-  const api=window.erafieldBackups;
+  const api=browserFor(controller)?.backups ?? window.erafieldBackups;
   const [selected,choose]=useState(initialGameId??"");
   const [data,setData]=useState(null);
   const [automatic,setAutomatic]=useState(null);

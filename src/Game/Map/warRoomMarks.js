@@ -9,23 +9,22 @@
 //            of the level picked for it
 //   fleets   the player's fleets: a ring round each, brighter round the one
 //            picked out; the ring of the station each is told to patrol; and
-//            an arrow to where each is told to sail
+//            a course ending at a navigation mark
 //
 // The colours are flat, one a level: brass for a palisade, deepening through
 // amber and rust to red, and bone for a line nobody passes.
 //
 // Pure: it takes the world's records and gives GeoJSON, so it is tested without a map.
 
+import clip from "polygon-clipping";
+import { AIR_TINT, airControl } from "../GameUI/warAirMission.js";
 import { addGameDays, compareGameDates } from "../../runtime/gameDates.js";
-import { arrowHead } from "./warRoomGeometry.js";
 import { mapRing } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
-import { strikeRadiusOf } from "../../runtime/fronts/airStrike.js";
 
 export const LINE_COLOURS = Object.freeze({ 3: "#d8c27a", 4: "#d9ad4f", 5: "#e09440", 6: "#e07a36", 7: "#d95f30", 8: "#c9452c", 9: "#b02d2a", 10: "#f4f7fb" });
-export const FLEET_COLOURS = Object.freeze({ fleet: "#c9a54c", picked: "#e9b949", course: "#f4f7fb" });
-// An air strike waiting is the accent's; one flown, by what came of it.
-export const AIR_COLOURS = Object.freeze({ waiting: "#2bc1f3", reach: "#2bc1f3", hit: "#e0454d", partly: "#e09440", missed: "#9aa3ad" });
+export const FLEET_COLOURS = Object.freeze({ fleet: "#c9a54c", picked: "#e9b949", course: "#91c7d7" });
+export const AIR_COLOURS = Object.freeze({ range: "#87c6bd", mission: "#e2c680" });
 const RING_POINTS = 48;
 const EARTH_KM = 6371;
 const RAD = Math.PI / 180;
@@ -94,35 +93,91 @@ export const ringAround = (lng, lat, km, points = RING_POINTS) => {
   return ring;
 };
 
-// The air strikes as the war room marks them, as one GeoJSON collection: how far the air unit picked out reaches
-// from its base, every strike of the player's waiting (where its bombs will fall), and what the player's strikes of
-// the last turn came to.
-//   wing      the air unit picked out ({ lng, lat }), or null; reach, how far it reaches, in km
-//   orders    the player's strikes waiting (runtime/fronts/airStrike.js normalizeAirStrikeOrders)
-//   flown     the player's strikes of the last turn (normalizeAirStrikes)
-//   blast     how far the bombs of one fall at the default strike radius, in km: each is ringed as far as its own
-//             strike radius takes them (runtime/fronts/airStrike.js strikeRadiusOf)
-//   sizing    { lng, lat, radius } while the strike radius is being set on the aircraft's slider with no strike
-//             waiting to show it: a circle of that radius there, with no target in it (its size is told by nothing
-//             else: GameUI/warRoomAircraft.jsx), or null
-export const airFeatures = ({ wing = null, reach = 0, orders = [], flown = [], blast = 0, sizing = null } = {}) => {
+// Only the selected player's wing is passed in. The dashed axis connects
+// known endpoints of the latest assignment, without claiming a flight path.
+// Keep operational identities out of the GeoJSON.
+export const airFeatures = (view, country, battlefield) => {
   const features = [];
-  const base = wing ? placeOf([wing.lng, wing.lat]) : null;
-  if (base && reach > 0) features.push({ type: "Feature", geometry: { type: "LineString", coordinates: ringAround(base[0], base[1], reach) }, properties: { what: "reach", colour: AIR_COLOURS.reach } });
-  const ring = (entry, what, colour, at = true) => {
-    const km = blast * strikeRadiusOf(entry.radius);
-    if (km > 0) features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [ringAround(entry.lng, entry.lat, km)] }, properties: { what, colour } });
-    if (at) features.push({ type: "Feature", geometry: { type: "Point", coordinates: [entry.lng, entry.lat] }, properties: { what: `${what}-at`, colour } });
-  };
-  if (sizing && placeOf([sizing.lng, sizing.lat])) ring(sizing, "sizing", AIR_COLOURS.waiting, false);
-  for (const order of list(orders)) if (placeOf([order?.lng, order?.lat])) ring(order, "aim", AIR_COLOURS.waiting);
-  for (const strike of list(flown)) {
-    if (!placeOf([strike?.lng, strike?.lat]) || strike.outcome === "gone" || strike.outcome === "out of reach") continue;
-    const colour = strike.outcome === "turned back" ? AIR_COLOURS.missed : strike.outcome === "partly" ? AIR_COLOURS.partly : AIR_COLOURS.hit;
-    ring(strike, "struck", colour);
+  const data = { type: "FeatureCollection", features };
+  if (!view || !fold(country) || fold(view.owner) !== fold(country)
+    || (!view.home && !fold(battlefield)) || fold(view.front) !== fold(battlefield)) return data;
+  const { lng, lat, reach, targetLng, targetLat } = view;
+  const valid = (x, y) => Number.isFinite(x) && Number.isFinite(y) && Math.abs(y) <= 90;
+  const add = (what, type, coordinates, colour) => features.push({
+    type: "Feature", geometry: { type, coordinates }, properties: { what, colour },
+  });
+  // A published side-wide observation can exist even if no wing of ours
+  // flew. The control ring stays on the front, independently of selection.
+  const { centre, margin } = view;
+  if (!view.home && Array.isArray(centre) && valid(...centre) && Number.isFinite(margin)) {
+    add("control", "Point", centre, AIR_TINT[airControl(margin)]);
   }
-  return { type: "FeatureCollection", features };
+  // The range envelope is a union, never stacked fills. Co-located wings
+  // contribute only the largest serviceable radius. Keep the selected wing
+  // as a separate narrow outline so that shorter ranges remain legible.
+  const wrap = (x, ref) => currentMapMeasure().flat ? x : x + 360 * Math.round((ref - x) / 360);
+  const circle = (p, ref) => {
+    const points = ringAround(p.lng, p.lat, p.reach, 144).map(([x,y]) => [wrap(x, p.lng), y]);
+    if (points.length < 4 || points.some(([x,y],i) => !valid(x,y) || (i && Math.abs(x-points[i-1][0]) >= 180))) return null;
+    const shift = wrap(p.lng, ref) - p.lng;
+    return [points.map(([x, y]) => [x+shift, y])];
+  };
+  if (Array.isArray(view.ranges)) {
+    const largest = new Map();
+    for (const p of view.ranges) {
+      if (!valid(p?.lng, p?.lat) || !Number.isFinite(p.reach) || p.reach <= 0) continue;
+      const key = p.lng + "," + p.lat;
+      if ((largest.get(key)?.reach ?? 0) < p.reach) largest.set(key, p);
+    }
+    const ref = lng ?? largest.values().next().value?.lng;
+    const rings = [...largest.values()].map(p => circle(p, ref)).filter(Boolean);
+    if (rings.length) {
+      let outlines;
+      try { outlines = clip.union(...rings); } catch { outlines = rings; }
+      add("coverage", "MultiPolygon", outlines, AIR_COLOURS.range);
+    }
+  }
+  for (const p of view.bases ?? []) {
+    if (valid(p.lng,p.lat) && (p.lng !== lng || p.lat !== lat))
+      add("field", "Point", [p.lng,p.lat], p.available ? "#a3c6c2" : "#b98176");
+  }
+  const pin = view.preview ?? view.patrol;
+  if (valid(pin?.lng, pin?.lat)) {
+    const c = pin.radius > 0 && circle({ ...pin, reach:pin.radius }, lng ?? pin.lng);
+    if (c) add("patrol", "Polygon", c, AIR_COLOURS.mission);
+    add("station","Point",[pin.lng,pin.lat],AIR_COLOURS.mission);
+  }
+  if (!valid(lng, lat) || !Number.isFinite(reach) || reach <= 0) return data;
+  const base = [lng, lat];
+  const ring = ringAround(lng, lat, reach, 144);
+  // A range that crosses a pole is not a simple Mercator polygon. Avoid a
+  // fill spanning the entire map if the projected perimeter jumps a turn.
+  if (ring.length >= 4 && ring.every(([x, y], i) => valid(x, y) && (!i || Math.abs(x - ring[i - 1][0]) < 180))) {
+    add("range", "Polygon", [ring], AIR_COLOURS.range);
+  }
+  add("base", "Point", base, AIR_COLOURS.range);
+  if (view.home) return data;
+  if (valid(targetLng, targetLat)) {
+    const end = [targetLng + 360 * Math.round((lng - targetLng) / 360), targetLat];
+    if (lng !== end[0] || lat !== end[1]) {
+      add("assignment", "LineString", [base, end], AIR_COLOURS.mission);
+      add("station", "Point", end, AIR_COLOURS.mission);
+    }
+  }
+  return data;
 };
+
+// Fit a selected wing's reach in a single unwrapped copy of the map.
+export function rangeBounds(data) {
+  const ring = data?.features?.find(f => f.properties.what === "range")?.geometry.coordinates[0];
+  if (!ring?.length) return null;
+  let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+  for (const [lng, lat] of ring) {
+    west = Math.min(west, lng); east = Math.max(east, lng);
+    south = Math.min(south, lat); north = Math.max(north, lat);
+  }
+  return east > west && north > south ? [[west, south], [east, north]] : null;
+}
 
 // The player's fleets, their stations and their courses, as one GeoJSON collection.
 //   fleets   as runtime/naval/fleetOps.js fleetsOf lists them
@@ -146,8 +201,7 @@ export const fleetFeatures = ({ fleets = [], picked = "" } = {}) => {
     const to = [order.toLng + 360 * Math.round((at[0] - order.toLng) / 360), order.toLat];
     const way = [at, to];
     features.push({ type: "Feature", geometry: { type: "LineString", coordinates: way }, properties: { what: "course", fleet: fleet.id, lit, colour: FLEET_COLOURS.course } });
-    const head = arrowHead(way);
-    if (head) features.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [head] }, properties: { what: "head", fleet: fleet.id, lit, colour: FLEET_COLOURS.course } });
+    if (to[0] !== at[0] || to[1] !== at[1]) features.push({ type: "Feature", geometry: { type: "Point", coordinates: to }, properties: { what: "head", fleet: fleet.id, lit, colour: FLEET_COLOURS.course } });
   }
   return { type: "FeatureCollection", features };
 };

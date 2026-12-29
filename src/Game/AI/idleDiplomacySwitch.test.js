@@ -103,13 +103,18 @@ test("the Logging file names the switch in its AI requests block", () => {
     assert.match(settingsLog, /\["Countries write to me between time skips", onOff\(getMapSettingDefaultOn\(MAP_SETTING_KEYS\.idleDiplomacy\)\)\]/);
 });
 
-test("the cap gates the paid attempt and both delivery routes recheck it in the write queue", () => {
+test("the cap gates the paid attempt, blocks stale delivery and cannot be bypassed via Council", () => {
     const pulse = idlePulseSource();
     const gate = pulse.indexOf("!idleMessageAllowed(bundle.world, round, messageLimit())");
     assert.ok(gate >= 0 && gate < pulse.indexOf("buildTemplateVariables("));
     assert.ok(gate < pulse.indexOf('runJsonTask("idleDiplomacy"'));
-    const council = pulse.slice(pulse.indexOf("commitInstitutionalDiplomaticReply("), pulse.indexOf('let outcome = ""'));
-    assert.ok(council.includes("prepareIdleWorld: world => withIdleMessage(world, round, messageLimit())"));
+    const recheck = pulse.lastIndexOf("!idleMessageAllowed(bundle.world, round, messageLimit())");
+    assert.ok(recheck > gate && recheck < pulse.indexOf('runJsonTask("idleDiplomacy"'));
+    // Private idle context may never be rerouted into a Council request.
+    const guard = pulse.indexOf("if (normalizeString(payload.chatInstitutionId))");
+    assert.ok(guard > recheck && guard < pulse.indexOf("await buildGeneratedChat("));
+    assert.match(pulse.slice(guard, pulse.indexOf("await buildGeneratedChat(")), /return null;/);
+    assert.doesNotMatch(pulse, /commitInstitutionalDiplomaticReply/);
     const direct = pulse.slice(pulse.lastIndexOf("mutateCanonicalTurnState("));
     assert.ok(direct.includes("const nextWorld = withIdleMessage(world, round, messageLimit())"));
     assert.ok(direct.includes("if (!nextWorld) return null;"));

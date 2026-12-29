@@ -400,6 +400,10 @@ test("a treaty or terms of peace a person put are taken only while that person p
   };
   assert.equal(answerTreaty(world, { op: "sign", ref: "tr-1", country: "England", players: ["England"] }).error, "maker-gone");
   assert.equal(answerTreaty(world, { op: "decline", ref: "tr-1", country: "England", players: ["England"] }).error, "", "declining is always the answerer's");
-  assert.equal(playerDiplomacy(world, { op: "accept", ref: "pe-1", country: "England", players: ["England"] }).error, "maker-gone");
-  assert.equal(playerDiplomacy(world, { op: "decline", ref: "pe-1", country: "England", players: ["England"] }).error, "");
+  const answer = { ref: "pe-1", country: "England", players: ["England"], round: 3 };
+  assert.equal(playerDiplomacy(world, { ...answer, op: "accept" }).error, "maker-gone");
+  assert.equal(playerDiplomacy(world, { ...answer, op: "decline", round: 2 }).error, "not-open");
+  const declined = playerDiplomacy(world, { ...answer, op: "decline" });
+  assert.equal(declined.error, "");
+  assert.equal(declined.world.peaceOffers[0].status, "declined");
 });

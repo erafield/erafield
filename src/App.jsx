@@ -1,7 +1,7 @@
 /*! Open Historia — portions (standalone map-editor mode) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import UI from "./Game/GameUI/main.jsx";
-import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
+import { CONNECTED_WEB, PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "./runtime/privateBuild.js";
 import { useDiscordPresence } from "./runtime/discordPresence.js";
 import { enterActiveGameFromOutside } from "./Game/GameUI/libraryBar.jsx";
 
@@ -56,7 +56,7 @@ import { holdMusicBehindDoor } from "./runtime/ambientMusic.js";
 import { vaultDoorAlways } from "./runtime/mapSettings.js";
 import { decideVaultDoor, rememberVaultDoorBuild } from "./runtime/vaultDoorDue.js";
 import { isWebsiteBuild } from "./runtime/websiteBuild.js";
-import { buildShowsUpdateNotices, desktopEdition, pendingUpdates, previewedUpdates, rememberUpdate } from "./Game/GameUI/updates/updateNotices.js";
+import { browserEdition, buildShowsUpdateNotices, desktopEdition, pendingUpdates, previewedUpdates, rememberUpdate } from "./Game/GameUI/updates/updateNotices.js";
 import { firstSetupDue } from "./runtime/firstSetupDue.js";
 import { appBuildId } from "./runtime/buildId.js";
 import { announceMapRerender } from "./runtime/mapReadiness.js";
@@ -161,11 +161,13 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
   }, [door]);
   // What the update brings (Game/GameUI/updates/notes.js): each new update once a device, behind the door, so
   // the door opens onto it; shown as the leaves part (or at once, with the door off). ?updateNotice=<id> shows
-  // one whatever was seen, and keeps nothing. The website shows none (buildShowsUpdateNotices).
+  // one whatever was seen, and keeps nothing. Private editions remember what they presented.
   const [notice, setNotice] = useState(() => {
-    if (PRIVATE_DESKTOP_BUILD) return desktopEdition(typeof window === "undefined" ? "" : window.location.search);
+    const search = typeof window === "undefined" ? "" : window.location.search;
+    if (PRIVATE_DESKTOP_BUILD) return desktopEdition(search);
+    if (CONNECTED_WEB) return browserEdition(search);
     if (PRIVATE_BUILD) return { updates: [], preview: false };
-    const asked = typeof window === "undefined" ? null : previewedUpdates(window.location.search);
+    const asked = previewedUpdates(search);
     if (asked) return { updates: asked, preview: true };
     return { updates: buildShowsUpdateNotices(import.meta.env) ? pendingUpdates() : [], preview: false };
   });
@@ -233,6 +235,15 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
   useEffect(() => {
     try { localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled)); } catch { /* ignore */ }
   }, [isTerrainEnabled]);
+
+  useEffect(() => {
+    const refreshProjection = ({ detail }) => {
+      if (detail?.imported?.includes("Globe")) setGlobeEnabled(localStorage.getItem("Globe") === "true");
+      if (detail?.imported?.includes("Terrain")) setIsTerrainEnabled(localStorage.getItem("Terrain") === "true");
+    };
+    window.addEventListener("mapSettings:updated", refreshProjection);
+    return () => window.removeEventListener("mapSettings:updated", refreshProjection);
+  }, [setGlobeEnabled]);
 
   // The startup screen ends when the main menu has what it needs, which is the
   // list of games and scenarios and nothing else. It used to wait for the
@@ -381,7 +392,7 @@ function App({ qaCommunityController = null, accountController = null } = {}) {
     <>
       <AppUpdateBanner />
       <ErrorBoundary>
-        <GameApp qaCommunityController={PRIVATE_DESKTOP_BUILD && !accountController ? qaCommunityController : null} accountController={PRIVATE_DESKTOP_BUILD && !qaCommunityController ? accountController : null} />
+        <GameApp qaCommunityController={PRIVATE_DESKTOP_BUILD && !accountController ? qaCommunityController : null} accountController={(PRIVATE_DESKTOP_BUILD || CONNECTED_WEB) && !qaCommunityController ? accountController : null} />
       </ErrorBoundary>
       {!PRIVATE_BUILD && <Suspense fallback={null}>
         <SharedGameOverlay />

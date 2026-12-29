@@ -133,6 +133,20 @@ test("a strike out of reach, or of an air unit gone, is not flown", () => {
   assert.equal(airStrikesBlock([...far.strikes, ...gone.strikes]), "", "neither is told");
 });
 
+test("a transferred wing leaves the no-flight receipt with the country that ordered it", () => {
+  const transferred = air("bombers", "Borduria", { name: "New wing", lng: 27 });
+  const cancelled = fly([transferred]);
+  // The new owner's name, wing name and base must never be attached to the old order.
+  assert.deepEqual(cancelled, fly([]));
+  const [receipt] = normalizeAirStrikes(cancelled.strikes);
+  assert.equal(receipt.owner, "Aland");
+  assert.equal(receipt.unit, "");
+  assert.equal(receipt.from, null);
+  assert.equal(receipt.outcome, "gone");
+  const [same] = fly([air("bombers", "ALAND")]).strikes;
+  assert.equal(same.outcome, "unopposed", "country matching remains case-insensitive");
+});
+
 test("a structure struck is damaged, and destroyed by a second strike or a heavy one; a second strike in a turn finds what the first left", () => {
   assert.equal(structureAfter("active", 10), "active");
   assert.equal(structureAfter("active", 40), "damaged");
@@ -394,7 +408,12 @@ test("strikes measure by the map's projection, as the rest of the engine does", 
   assert.match(read("../../Game/AI/frontTurn.js"), /measure: measureOptions\(map\),/);
   assert.match(read("./airStrike.js"), /const measure = measureOptions\(run\.input\?\.map\);/);
   assert.match(read("./airStrikeOps.js"), /measureOptions\(engineMapOf\(worldMeasureOf\(world\)\)\)/);
-  assert.match(read("../../Game/GameUI/warRoom.jsx"), /measureOptions\(engineMapOf\(currentMapMeasure\(\)\)\)/);
+  // Range rings and the daily allocator now replace the point-target picker.
+  const overlays = read("../../Game/Map/warRoomMarks.js");
+  assert.match(overlays, /const measure = currentMapMeasure\(\);/);
+  assert.match(overlays, /if \(!measure\.plain\) return mapRing\(measure, lng, lat,/);
+  assert.match(overlays, /const ring = ringAround\(lng, lat, reach, 144\);/);
+  assert.match(read("./airCampaign.js"), /measureOptions\(run\.input\.map\)/);
 });
 
 // "why is the aircraft button greyed out" ... "then why do I see planes flying around" (the owner, 2026-11-03): a

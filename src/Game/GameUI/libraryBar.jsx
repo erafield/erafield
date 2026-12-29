@@ -70,6 +70,7 @@ import { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
 import { normalizeScenarioLanguages } from "../../../server/scenarioLanguages.js";
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
+import { scriptedSaveIssue } from "./scriptedEventAuthoring.js";
 import { invalidScriptedRange, initializeScriptedDates } from "../../../server/gameFeatures.js";
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
@@ -105,7 +106,7 @@ import { playerCountryAfterSave, scenarioAfterWorkshopRenames } from "../../Edit
 import { warGeographyOf, warGeographyWorldPatch } from "../../Editor/warGeographyDoc.js";
 import { downloadHubScenario, fetchHubPosts, fetchPostComments, hubUpdateReason, readScenarioBundleBytes, refreshPublishedRecord } from "../../runtime/hubPosts.js";
 import { isBlockedContributor, missingBasemapOfBundle, scenarioCopyOfHubFile, withContributorBlocked } from "../../../server/hubProvenance.js";
-import { reconcileMapPolityAuthoringOps } from "../../../server/polityRename.js";
+import { reconcileMapPolityAuthoringOps, withRenamedStartingStatBaselines } from "../../../server/polityRename.js";
 import { readSuggestionFile } from "../../runtime/scenarioSuggestion.js";
 import {
   ScenarioCommunityCard,
@@ -410,7 +411,10 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
 // The main menu's pages, in the order the rail shows them (the owner,
 // 2026-10-14: "restyle this ui so the tabs that are currently on top appear as
 // semi square buttons on a menu on the left side of the screen").
-import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
+import { browserFor } from "../../runtime/web/browserServices.js";
+import BrowserAccount from "./BrowserAccount.jsx";
+import BrowserSource from "./BrowserSource.jsx";
+import { PRIVATE_BUILD, PRIVATE_DESKTOP_BUILD } from "../../runtime/privateBuild.js";
 import AtlasIcon from "./AtlasIcon.jsx";
 import { AtlasCollection, AtlasLibraryDossier } from "./AtlasLibrary.jsx";
 import AtlasCover from "./AtlasCover.jsx";
@@ -535,6 +539,7 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
     )}
     {PRIVATE_BUILD&&<DesktopUpdateCheck/>}
     {PRIVATE_BUILD&&<ErafieldVersionStamp placement="rail"/>}
+    {PRIVATE_BUILD&&!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="rail"/>}
   </nav>
 );
 
@@ -2099,7 +2104,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // Explicit disposable preview composition only. No ambient service, token or fetch.
   const [cabinetCloud,setCabinetCloud] = useState(null);
   const cloudController=PRIVATE_BUILD&&!accountController?qaCommunityController:null;
-  const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!globalThis.erafieldBackups&&isErafieldAccountController(accountController);
+  const portableCloud=PRIVATE_BUILD&&!qaCommunityController&&!!(globalThis.erafieldBackups || browserFor(accountController)?.backups)&&isErafieldAccountController(accountController);
   const openCabinetCloud=(gameId=null)=>{setGameInspectId(null);setScenarioInspectId(null);setCabinetCloud({gameId});};
   const backToLocalCampaigns=()=>setCabinetCloud(null);
   const selectLibraryTab=tab=>{setGameInspectId(null);setScenarioInspectId(null);if(tab==="games")setCabinetCloud(null);setActiveTab(tab);};
@@ -3185,6 +3190,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       setEditorError("Check scripted event date ranges before saving.");
       return false;
     }
+    const eventIssue = scriptedSaveIssue(authoredEvents, editorDetails?.data?.world ?? {});
+    if (eventIssue) {
+      setEditorError(eventIssue);
+      return false;
+    }
     // Never written over the limit: serializing would drop the passage.
     if (promptsOverLimit(editorState.prompts)) {
       setEditorError(PROMPT_TOO_LONG_TEXT);
@@ -3794,7 +3804,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     // World profile among them, follow each rename (playerCountryAfterSave.js
     // scenarioAfterWorkshopRenames). A rename is replayed once, there: a second
     // replay is refused as a clash with the name the first one made.
-    const { world: reconciledWorld, game: currentGame } = scenarioAfterWorkshopRenames(
+    const { world: reconciledWorld, game: currentGame, appliedRenames } = scenarioAfterWorkshopRenames(
       reconcileMapPolityAuthoringOps(currentWorld, seed.polityAuthoringOps),
       details?.data?.game ?? {},
       renames,
@@ -3920,6 +3930,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       // (And the countries its unit types name follow the Workshop's renames, as the world's did.)
       setEditorState((current) => {
         const followed = followSavedFields(current, drawerGame, savedScenarioDetails?.data?.game, ["country", "gameDate"]);
+        // Keep unsaved readings in the drawer under the same keys as the saved map.
+        if (followed && appliedRenames.length) {
+          followed.startingStatBaselines = withRenamedStartingStatBaselines(followed.startingStatBaselines, appliedRenames);
+        }
         return followed && Array.isArray(renames) && renames.length > 0 && Array.isArray(followed.unitTypes)
           ? { ...followed, unitTypes: withRenamedUnitTypeOwners(followed.unitTypes, renames) }
           : followed;
@@ -4292,7 +4306,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const landingAccount = PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
+  const landingAccount = browserFor(accountController) ? <BrowserAccount controller={accountController}/> : PRIVATE_BUILD ? (!qaCommunityController&&isErafieldAccountController(accountController)?<AccountStatus controller={accountController}/> : <span className="ef-caption">Account access unavailable</span>) : null;
   const duplicates = useMemo(()=>{
     const seen=new Set(), repeated=new Set();
     for(const entry of scenarios){
@@ -5091,7 +5105,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             </div>
           )}
 
-          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity"><span className="ef-landing-signature">A living world across time.</span>{landingAccount}</div>}
+          {PRIVATE_BUILD&&isMobile&&<div className="ef-landing-identity">
+            <span className="ef-landing-signature">A living world across time.</span>
+            {!PRIVATE_DESKTOP_BUILD&&<BrowserSource placement="mobile"/>}
+            {landingAccount}
+          </div>}
           <div className="oh-main-menu-scroll" style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}
@@ -5145,14 +5163,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   <img alt="" src={GAME_BRAND.logoUrl} style={{ height: "5rem", marginBottom: "1.2rem", opacity: 0.9, width: "5rem" }} />
                   <div style={{ fontSize: "1.5rem", fontWeight: 800, letterSpacing: "-0.02em" }}>No games yet</div>
                   <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.95rem", lineHeight: 1.6, margin: "0.6rem 0 1.6rem", maxWidth: "26rem" }}>
-                    Start a new game from one of your scenarios, or grab new scenarios from the community first.
+                    {PRIVATE_BUILD ? "Start a game from your library or find a new world in the community." : "Start a new game from one of your scenarios, or grab new scenarios from the community first."}
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.7rem", justifyContent: "center" }}>
                     <button type="button" style={{ ...themeButtonStyle, background: "rgba(255,255,255,0.15)", borderColor: "rgba(255,255,255,0.28)", minHeight: "2.8rem", padding: "0 1.4rem" }} onClick={() => setActiveTab("scenarios")}>
-                      Start from a scenario
+                      {PRIVATE_BUILD ? "Start from a world" : "Start from a scenario"}
                     </button>
                     <button type="button" style={{ ...themeButtonStyle, minHeight: "2.8rem", padding: "0 1.4rem" }} onClick={() => setActiveTab("community")}>
-                      Browse community scenarios
+                      {PRIVATE_BUILD ? "Browse community worlds" : "Browse community scenarios"}
                     </button>
                   </div>
                 </div>
@@ -5324,7 +5342,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             // Follow it only if the corresponding shared draft was untouched.
             const before=editorDetails?.data?.world?.startingStatBaselines??{};
             const after=nextDetails?.data?.world?.startingStatBaselines??{};
-            return {...current,...(!formDiffers(current.startingStatBaselines??{},before)?{startingStatBaselines:after}:{})};
+            // Follow a scoped War Room save without overwriting an unrelated shared draft.
+            const oldWorld=editorDetails?.data?.world??{},newWorld=nextDetails?.data?.world??{};
+            const aligned={};
+            if(!formDiffers(current.unitTypes,formUnitTypes(oldWorld))) aligned.unitTypes=formUnitTypes(newWorld);
+            if(!formDiffers(current.warSettings,compactWarSettings(oldWorld.warSettings))) aligned.warSettings=compactWarSettings(newWorld.warSettings);
+            return {...current,...aligned,...(!formDiffers(current.startingStatBaselines??{},before)?{startingStatBaselines:after}:{})};
           });
         }}
         onOpenMapEditor={(intent) => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {

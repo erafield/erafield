@@ -22,6 +22,8 @@
 // The verdict is one of a closed set, the shape is JSON: nothing is read from
 // the words of the reply or the terms.
 
+import { normalizeDefence } from "../../runtime/defenceAgreements.js";
+import { frontsOn } from "./frontsGate.js";
 import { AGREEMENT_TYPE_VALUES } from "./nativeDiplomaticDirector.js";
 import { AGREEMENT_EFFECTS_FORMAT, canonicalizeAgreementEffects, normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
 import { dealsBetween, groupPartyKey, hasChatDiplomaticAuthority, isGroupParty, relationBetween } from "../../runtime/groupParties.js";
@@ -47,7 +49,7 @@ const termsText = (value) => String(value ?? "").replace(/\r\n?/g, "\n").split("
 // A treaty as a chat or a group chat wrote it, read: { verdict, type, parties, title, terms, effects },
 // { verdict: "break", title } or null. The type and verdict from their closed sets as written (case aside);
 // the parties as written (the caller resolves them against the world).
-export const readTreaty = (value, { verdict: given = "" } = {}) => {
+export const readTreaty = (value, { verdict: given = "", requested = null } = {}) => {
   let raw = value;
   if (typeof raw === "string") {
     const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
@@ -60,6 +62,19 @@ export const readTreaty = (value, { verdict: given = "" } = {}) => {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const verdict = fold(given || raw.answer || raw.verdict);
   if (!TREATY_VERDICTS.includes(verdict)) return null;
+  if (requested) {
+    // When the player configured concrete rights, the only valid bare
+    // acceptance is a yes to that exact request. Never merge returned fields.
+    if (verdict === "accept" && Object.keys(raw).length === 1 && (raw.answer || raw.verdict)) {
+      return readTreaty({ ...requested, answer: "accept" });
+    }
+    if (!["refuse", "counter"].includes(verdict) || (verdict === "counter" && !raw.effects?.defence)) return null;
+  }
+  if (raw.effects?.defence !== undefined && (!normalizeDefence(raw.effects.defence)
+    || Object.keys(raw.effects).some(k => !["defence", "months", "onSign", "perYear", "onBreak", "onEnd"].includes(k))
+    || ["onSign", "perYear", "onBreak", "onEnd"].some(k => raw.effects[k] !== undefined && (!Array.isArray(raw.effects[k]) || raw.effects[k].length))
+    || list(raw.parties).length !== 2 || !list(raw.parties).every(p => typeof p === "string")
+    || (raw.effects.months !== undefined && (!Number.isSafeInteger(raw.effects.months) || raw.effects.months < 0 || raw.effects.months > 600)))) return null;
   const title = clean(raw.title, TREATY_TITLE_MOST);
   if (verdict === "break") return title ? { verdict, title } : null;
   const type = fold(raw.type).replace(/[ -]+/g, "_");
@@ -122,7 +137,22 @@ export const describeTreatyContext = (world, a, b, { speakerIsGroup = null, play
 };
 
 // The deals in force between two, a line each, by their exact titles.
-const inForceLines = (world, a, b) => dealsBetween(world, a, b).map((agreement) => `- "${clean(agreement.title)}" (${agreement.type})`);
+const inForceLines = (world, a, b) => dealsBetween(world, a, b).map((agreement) =>
+  `- "${clean(agreement.title)}" (${agreement.type})` + (agreement.effects?.defence
+    ? ` ${agreement.status}: ${agreement.parties.join(" -> ")} ${JSON.stringify(agreement.effects.defence)}` : ""));
+
+// Only the two parties see their offers. No roster or unrelated war appears.
+export function describeDefenceTerms(world, speaker, player) {
+  const relevant = list(world?.wars).filter(w => w.status === "active" &&
+    [...list(w.sideA), ...list(w.sideB)].some(p => [fold(speaker), fold(player)].includes(fold(p))));
+  return [
+    "When you offer, counter or agree to military rights, even in ordinary conversation, put a reviewable draft on the final hidden line. Do not claim a treaty is active until signed. Discussion alone grants nothing.",
+    'TREATY:{"answer":"counter","type":"military_cooperation","parties":["sender","host"],"title":"...","terms":"...","effects":{"months":0,"defence":{"posting":2,"guarantee":true}}}',
+    "Use the two exact names in order, sending or protecting country first, host or beneficiary second. Replace the example with ONLY agreed rights. posting = maximum stationed formations (1-64). guarantee = automatically defend the host on a future attack. volunteers = 1-3 from the sender under its own command for one ongoing war, requires warId. No personnel or resource changes. No troops are automatically raised.",
+    "Other optional true permissions in defence: transit, air (defensive basing), strikes (only with air and explicit permission), naval (naval basing), passage (sender protects host shipping), liftBlockade (sender suspends blockade of host). Months 0 means no end date. No invisible restrictions, extra powers or invented wars.",
+    ...(relevant.length ? ["Eligible war references: " + relevant.slice(0, 12).map(w => clean(w.id) + " (" + clean(w.title) + ")").join(", ")] : []),
+  ].join("\n");
+}
 
 // What a leader in a one-on-one chat is told of treaties with the player.
 //   proposal   true when the player's last message is a treaty proposal (the Propose deal box)
@@ -134,17 +164,34 @@ export const describeTreatyTalk = ({ world = {}, speaker = "", player = "", prop
   }
   const inForce = inForceLines(world, speaker, player);
   const breakLine = `To break one of them, end the reply with the hidden line ${TREATY_LINE}:{"answer":"break","title":"<its exact title>"}.`;
-  if (!proposal) return inForce.length ? ["[Treaties]", `In force between ${speaker} and ${player}:`, ...inForce, breakLine].join("\n") : "";
+
   const types = AGREEMENT_TYPE_VALUES.join(", ");
   const asGroup = (speakerIsGroup !== false && isGroupParty(world, speaker)) || (playerIsGroup !== false && isGroupParty(world, player));
+  const defence = !asGroup && frontsOn() ? describeDefenceTerms(world, speaker, player) : "";
+  if (defence && proposal?.effects?.defence) {
+    return [
+      "[Treaty Proposal]",
+      "The player attached these exact military permissions to the message. Order of parties is sender then beneficiary.",
+      JSON.stringify(proposal),
+      ...(inForce.length ? ["Already in force:", ...inForce] : []),
+      describeTreatyContext(world, speaker, player, { speakerIsGroup, playerIsGroup }),
+      defence,
+      'For this attached offer use exactly TREATY:{"answer":"accept"} to accept, or TREATY:{"answer":"refuse"} to decline. Only a counter can send changed terms in full. Do not copy the example.',
+    ].join("\n");
+  }
+  if (!proposal) return [
+    ...(inForce.length ? ["[Treaties]", `In force between ${speaker} and ${player}:`, ...inForce, breakLine] : []),
+    defence,
+  ].filter(Boolean).join("\n");
   return [
     "[Treaty Proposal]",
     `${player}'s last message is a formal treaty proposal, in its own words. ${speaker} answers it in its reply as its own interests, means and nature say: it accepts, counters with its own version, or refuses.`,
     `Then end the reply with one hidden line: ${TREATY_LINE}:{"answer":"accept|counter|refuse","type":T,"parties":[...],"title":"","terms":"","effects":{...}} — the treaty as the game models it: T one of ${types}${asGroup ? " (truce … crackdown are for a group)" : ""}; parties their exact names, the one who gives first where a type has a direction; terms what each side does and by when, written out; effects what it does. accept writes the proposal as proposed; counter writes ${speaker}'s version; refuse may leave effects empty.`,
     AGREEMENT_EFFECTS_FORMAT,
+    ...(defence ? [defence] : []),
     describeTreatyContext(world, speaker, player, { speakerIsGroup, playerIsGroup }),
     ...(inForce.length ? [`In force between them already:`, ...inForce, breakLine] : []),
-    "The reply and the line must agree: the game signs, puts or drops the treaty from the line alone.",
+    "Match the offer to the line. A military grant awaits the player’s signature.",
   ].join("\n");
 };
 

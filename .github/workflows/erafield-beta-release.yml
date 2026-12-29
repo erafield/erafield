@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   test:
-    if: github.repository == 'erafield/erafield' && github.event.repository.private == true && github.event_name == 'workflow_dispatch'
+    if: (github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && github.ref == 'refs/heads/beta'
     runs-on: windows-latest
     timeout-minutes: 35
     outputs:

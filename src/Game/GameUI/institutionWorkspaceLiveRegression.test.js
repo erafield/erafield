@@ -42,8 +42,11 @@ test("institution council remains on Beta one-request diplomacy with native form
   assert.match(gameplay, /const formalInstitutionPrompt = stored\.institutionId/);
   assert.match(gameplay, /partitionInstitutionChatActions/);
   assert.match(gameplay, /commitInstitutionalChatGovernanceBatch/);
-  assert.match(gameplay, /PRIVATE GOVERNMENT DOCUMENTS - COMPARTMENTALIZED/);
-  assert.match(gameplay, /Never reveal another participant's private papers/);
+  // A combined request receives only reports that every participant may see.
+  assert.match(gameplay, /const readers = table\.map\(\(name\) => viewerAudience\(\[name\]\)\)/);
+  assert.match(gameplay, /readers\.every\(\(reader\) => audienceSeesReport\(reader, report\) && !audienceStoleReport\(reader, report\)\)/);
+  assert.match(gameplay, /\[SHARED GOVERNMENT DOCUMENTS\]/);
+  assert.doesNotMatch(gameplay, /PRIVATE GOVERNMENT DOCUMENTS - COMPARTMENTALIZED/);
   assert.match(gameplay, /Do not use add_member\/remove_member in this channel/);
 });
 

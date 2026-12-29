@@ -11,7 +11,8 @@ import {betaVersion,exactAssets,releaseTag,small,verifySignedReleaseManifest} fr
 import {versionOrder} from "../src/runtime/erafieldVersion.js";
 import {inspectGameSource,readGameVersion} from "./erafield-version.mjs";
 
-const repo="erafield/erafield",api="repos/"+repo,platform="win32-x64";
+import {privateRepository,approvedName,clientRepository,repositoryId} from "./erafield-private-repository.mjs";
+const repo=privateRepository(),api="repos/"+repo,platform="win32-x64";
 const limits={"release-manifest.json":8*1024*1024,"release-manifest.sig":64,"desktop-index.json":256*1024,"desktop-index.sig":64};
 const trust=publicKey=>({publicKey,expectedKeySha256:sha(createPublicKey(publicKey).export({format:"der",type:"spki"}))});
 const metadata=(data,expected,key)=>verifySignedReleaseManifest({...trust(key),expected,
@@ -53,7 +54,7 @@ export function windowsDraft({expected,map,mode,files,setupHash},run=gh,key=auth
  const get=route=>JSON.parse(run(["api",api+route]));
  const guard=()=>{
   const info=get("");
-  check(info.private===true&&info.full_name===repo&&info.archived===false&&get("/branches/beta").commit.sha===commit,
+  check(info.id===repositoryId&&info.private===true&&info.full_name===repo&&info.archived===false&&get("/branches/beta").commit.sha===commit,
    "Private beta head or repository changed");
   const refs=get("/git/matching-refs/tags/"+tag);
   check(Array.isArray(refs)&&!refs.some(r=>r.ref==="refs/tags/"+tag),"Tag already exists");
@@ -134,7 +135,7 @@ async function local(mode,args,expected,map){
   check(read("electron/erafield-connected-launch.json").admissionSha256===plan.admissionSha256,"Admission mismatch");
   const win=await describeInstaller(verified.installer,from);
   check(win.name===item.path&&win.bytes===item.bytes&&win.sha256===item.sha256,"Installer changed");
-  const index={schema:"erafield-windows/1",channel:"beta",repository:repo,commit:expected.sourceCommit,version:expected.gameVersion,
+  const index={schema:"erafield-windows/1",channel:"beta",repository:clientRepository,commit:expected.sourceCommit,version:expected.gameVersion,
    geography:delivery.desktop.geography,installers:{[platform]:win}};
   const bytes=Buffer.from(JSON.stringify(index)+"\n");
   fs.mkdirSync(out);
@@ -150,9 +151,9 @@ async function local(mode,args,expected,map){
 }
 
 export function dispatchMode(env,event,commit){
- check(env.GITHUB_ACTIONS==="true"&&env.GITHUB_SHA===commit&&env.GITHUB_REPOSITORY===repo&&
+ check(env.GITHUB_ACTIONS==="true"&&env.GITHUB_SHA===commit&&approvedName(env.GITHUB_REPOSITORY)&&env.GITHUB_REPOSITORY_ID===String(repositoryId)&&
   env.GITHUB_REF==="refs/heads/beta"&&env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GH_TOKEN,"Invalid dispatch");
- check(event.repository?.private===true&&event.repository.full_name===repo&&event.inputs?.route==="windows-draft"&&
+ check(event.repository?.private===true&&event.repository.id===repositoryId&&event.repository.full_name===env.GITHUB_REPOSITORY&&event.inputs?.route==="windows-draft"&&
   ["true","false"].includes(env.ERAFIELD_PUBLISH)&&event.inputs.publish===env.ERAFIELD_PUBLISH,"Inconsistent dispatch inputs");
  return env.ERAFIELD_PUBLISH==="true"?"publish":"verify";
 }

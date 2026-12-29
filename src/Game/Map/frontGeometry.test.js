@@ -495,3 +495,24 @@ test("an arrow's colour is its side's hue made strong, so it shows on ground pai
     assert.ok(frontArrowRgb(colour).every((part) => Number.isInteger(part) && part >= 0 && part <= 255));
   }
 });
+
+test("a compressed final step lands on the saved cell only after the full replay", () => {
+  const view = frontViewOf(runOf());
+  const standing = view.troops[0][0];
+  const shifted = { ...standing, x: standing.x + 1 / 16, y: standing.y - 1 / 16 };
+  const make = (troop, window = null) => stageOf({
+    ...view, window, troops: [[troop, view.troops[0][1]], view.troops[1]],
+  });
+  const position = (stage, day) => {
+    const { x, y } = frontAt(stage, day).troops[0][0];
+    return [x, y];
+  };
+  const original = [standing.x, standing.y];
+  const stage = make(shifted);
+  assert.deepEqual(position(stage, 9.5), original);
+  assert.deepEqual(position(stage, 10), [shifted.x, shifted.y]);
+  assert.deepEqual(position(stage, 9.5), original, "playback can rewind");
+  assert.deepEqual(position(make(shifted, { from: 0, until: 9 }), 10), original);
+  assert.deepEqual(position(make({ ...standing, x: standing.x + 1 }), 10), original);
+  assert.equal(frontAt(stage, 10).troops[1][0], null);
+});

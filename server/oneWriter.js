@@ -39,13 +39,16 @@ const matches = (offered, credential) => {
 //   target   what the write touches: { gameId?, scenarioId?, key? }
 //   offered  the credential the request carried
 export const hostedWriteRefusal = ({ engine, hosted, target = {}, offered = "" }) => {
-  if (!engine?.status?.().open) return "";
+  if (!engine?.status?.().open) return offered ? HOSTED_GAME_WRITE_REFUSED : "";
+  const credential = typeof engine.credential === "function" ? engine.credential() : "";
+  // A retired engine must not become an ordinary writer, or borrow the
+  // next engine's lifetime even when its request targets another campaign.
+  if(offered && !matches(offered,credential)) return HOSTED_GAME_WRITE_REFUSED;
   const gameId = String(target.gameId || "");
   const scenarioId = String(target.scenarioId || "");
   const touches = (gameId && gameId === String(hosted?.gameId || ""))
     || (scenarioId && scenarioId === String(hosted?.scenarioId || ""));
   if (!touches) return "";
   if (target.key && SCREEN_OWN_DOCUMENTS.has(String(target.key))) return "";
-  const credential = typeof engine.credential === "function" ? engine.credential() : "";
   return matches(offered, credential) ? "" : HOSTED_GAME_WRITE_REFUSED;
 };

@@ -138,7 +138,7 @@ export const lineGeography = (battle, sectors) => {
   return { along, holds };
 };
 
-export const buildBrief = (battle, since) => {
+export const buildBrief = (battle, since, airChart = null) => {
   const { field, arena, place } = battle;
   const { kmAt, rowKm } = place;
   const contour = traceContour(field);
@@ -263,6 +263,7 @@ export const buildBrief = (battle, since) => {
     });
   });
 
+  const air = skyHeld(battle, airChart);
   return {
     km: Math.round(line.total),
     axis: sectors.axis,
@@ -278,7 +279,7 @@ export const buildBrief = (battle, since) => {
     pockets,
     since,
     // Who held the sky over it today, with how many wings a side (air.js).
-    ...(skyHeld(battle) ? { air: skyHeld(battle) } : {}),
+    ...(air ? { air } : {}),
     // The water frozen hard enough to cross there this turn (climate.js), by name.
     ...(frozenNames(battle).length > 0 ? { frozen: frozenNames(battle) } : {}),
     // What the weather and being cut off took from each side this run, in formations' worth (attrition.js).

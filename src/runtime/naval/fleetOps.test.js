@@ -222,3 +222,16 @@ test("an op is cut to its own fields and sizes before it crosses the wire", () =
   assert.deepEqual(cleanFleetOp({ op: "escort", unit: "u1", transport: "t1", posture: "patrol" }), { op: "escort", unit: "u1", transport: "t1" });
   assert.deepEqual(cleanFleetOp({ op: "stand", unit: "u1" }), { op: "stand", unit: "u1" });
 });
+
+test("a broken fleet cannot accept a posture that forced withdrawal will overwrite on the next day", () => {
+  const op = { op: "posture", unit: "u1", posture: "holding" };
+  const entry = { id: "u1", owner: "Aland", date: DATE, broke: true };
+  const take = (date, order = op, refit = entry) => command(order, "Aland", { date }, world({ navalRefits: [refit] }));
+  for (const order of [op, { op: "station", unit: "u1", to: SEA }, { op: "blockade", unit: "u1", country: "Borduria" },
+    { op: "escort", unit: "u1", transport: "t1" }]) assert.match(take("1914-08-20", order).error, /withdraw/);
+  assert.equal(take("1914-08-05", { op: "stand", unit: "u1" }).error, undefined);
+  for (const d of ["1914-07-31", "1914-08-21", "1914-08-22"]) assert.equal(unitOf(take(d)).posture, "holding");
+  for (const patch of [{ owner: "Borduria" }, { id: "u5" }, { broke: false }]) {
+    assert.equal(unitOf(take(DATE, op, { ...entry, ...patch })).posture, "holding");
+  }
+});

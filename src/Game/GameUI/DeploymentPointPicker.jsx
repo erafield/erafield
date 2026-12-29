@@ -11,7 +11,7 @@ import {BASE_LABELS} from "./ScenarioUnitTypes.jsx";
 import {CountryPicker,NumericControl} from "./DesignerMilitaryControls.jsx";
 
 const noCountries=[];
-const loadDeploymentMap=async(id,world)=>{
+export const loadDeploymentMap=async(id,world)=>{
  const descriptor=world.background;
  const kind=descriptor?.kind;
  const [regions,colors,backgroundData]=await Promise.all([

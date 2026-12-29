@@ -1,5 +1,5 @@
 /*! Open Historia — unit counter flag icons © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// Turns a unit's owner into a round flag icon sitting inside its counter.
+// Turns a unit's owner into a rectangular flag sitting inside its counter.
 //
 // MapLibre can only draw an icon that is already in the style's image atlas, so
 // every flag has to be fetched, rasterised and handed to map.addImage() before a
@@ -19,9 +19,7 @@ import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { buildPolityIdentityIndex } from "../../runtime/polityIdentity.js";
 
-// Rasterised at 64px and scaled down by icon-size. Comfortably above the largest
-// counter (16px radius => a ~26px disc at z12), so the flag stays supersampled
-// rather than blurring at close zoom.
+// Rasterise at higher resolution so small national marks survive zoom.
 const FLAG_ICON_PX = 64;
 
 const iconIdFor = (ownerCode) => `unit-flag:${ownerCode}`;
@@ -138,30 +136,15 @@ const installFlagPixels = (map, ownerCode, url, pixels) => {
   }
 };
 
-// Crop to a circle so the flag sits inside the round counter instead of poking
-// out of it as a rectangle. Cover-fit, so a 3:2 flag fills the disc rather than
-// letterboxing into it.
-const toCircularImageData = (image) => {
+// The entire flag, including the hoist and the fly, fits the inset on a counter.
+const toFlagImageData = (image) => {
   const canvas = document.createElement("canvas");
   canvas.width = FLAG_ICON_PX;
-  canvas.height = FLAG_ICON_PX;
+  canvas.height = 42;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-
-  const half = FLAG_ICON_PX / 2;
-  ctx.beginPath();
-  ctx.arc(half, half, half, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.clip();
-
-  const width = image.naturalWidth || image.width || 3;
-  const height = image.naturalHeight || image.height || 2;
-  const scale = Math.max(FLAG_ICON_PX / width, FLAG_ICON_PX / height);
-  const drawWidth = width * scale;
-  const drawHeight = height * scale;
-  ctx.drawImage(image, (FLAG_ICON_PX - drawWidth) / 2, (FLAG_ICON_PX - drawHeight) / 2, drawWidth, drawHeight);
-
-  return ctx.getImageData(0, 0, FLAG_ICON_PX, FLAG_ICON_PX);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
 };
 
 const loadFlagPixels = (url) =>
@@ -171,7 +154,7 @@ const loadFlagPixels = (url) =>
     // that sends no CORS headers fails the load outright instead — a clean miss
     // that falls back to the type glyph, rather than an exception mid-render.
     image.crossOrigin = "anonymous";
-    image.onload = () => resolve(toCircularImageData(image));
+    image.onload = () => resolve(toFlagImageData(image));
     image.onerror = () => reject(new Error(`flag image failed: ${url}`));
     // The copy that shipped with the game, as a PNG: a canvas cannot size an SVG
     // that has no width (countryFlags.js bundledFlagUrl).

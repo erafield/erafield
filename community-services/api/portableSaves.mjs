@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {authorize} from '../contracts/authorization.mjs';
-import {inspectPortableSave} from '../validation/zipEnvelope.mjs';
+import {inspectPortableUpload} from '../validation/portableUpload.mjs';
 import {contentReadRoute} from './contentReadRoutes.mjs';
 import {check,uuid} from './contentWriterContracts.mjs';
 
@@ -56,7 +56,7 @@ export function createPortableSaves({sessionAuthority,reader,writer,store}) {
     return error(400,'INVALID_REQUEST');
    const body=Buffer.from(await req.arrayBuffer());
    if(body.length!==size)return error(400,'INVALID_REQUEST');
-   const inspected=await inspectPortableSave(body).catch(()=>null);
+   const inspected=await inspectPortableUpload(body).catch(()=>null);
    if(!inspected)return error(400,'INVALID_CLOUD_PACKAGE');
    const {manifest,sha256,bytes,presentation}=inspected;
    await current();

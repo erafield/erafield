@@ -47,12 +47,112 @@
 //              button? }                                (on the last banner: closes)
 // `icon` is one of updateKit.jsx ICONS.
 
+import { CONNECTED_WEB } from "../../../runtime/privateBuild.js";
 import { PAST_UPDATES } from "./notesPast.js";
 import { RELEASES } from "./notesReleases.js";
+
+export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  ...(CONNECTED_WEB ? [{
+    id: BROWSER_NOTICE_ID,
+    kind: "major",
+    date: "2026-12-26",
+    edition: { label: "Browser play" },
+    banners: [{
+      theme: "browser",
+      title: "erafield in your browser",
+      lead: "Open the game library in your browser and choose a world to play.",
+      sections: [
+        {
+          heading: "Your browser library", icon: "star", symbol: "charter",
+          summary: "Start a campaign or return to a save in this browser.",
+          items: [
+            "Campaigns are stored in this browser. Export a copy to keep it outside this browser.",
+            "Update notices now use your chosen theme.",
+          ],
+        },
+        {
+          heading: "Cloud saves and community", icon: "people", symbol: "people",
+          summary: "Sign in to back up campaigns, restore a separate copy or share flags.",
+          items: ["Use Cloud saves in Games to back up a campaign or restore a separate copy to this browser."],
+        },
+        {
+          heading: "Source code", icon: "star", symbol: "letter",
+          summary: "Open the AGPL-licensed source from the game library.",
+          items: ["Use Source code to visit the erafield repository. Source for this build opens the matching revision when available."],
+        },
+      ],
+    }],
+  }] : []),
+  {
+    id: "2026-12-warfare-beta-030",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    edition: { label: "Private beta", number: "0.3.0" },
+    banners: [{
+      theme:"deployment",
+      title:"Beyond the front line",
+      lead:"A neighbour asks for help. Will you send volunteers, station troops before a crisis or promise to defend them if attacked?",
+      sections:[
+        {heading:"Agreements",icon:"people",symbol:"letter",summary:"Negotiate access, send volunteers or guarantee another country’s independence.",items:[
+          "Ask your host for permission to station troops, use bases or cross its territory. A guarantee brings you into the war if the country you protect is attacked.",
+          "Send up to three volunteer divisions across all hosts without joining the war. The same limit applies to their combined personnel.",
+          "Ask for volunteers in Diplomacy. Your ally sends available units first and can train more if it has enough people and equipment.",
+          "Open Agreements in a diplomatic chat to draft a deal in its own window, review the terms before sending and track deployments.",
+          "In new campaigns, check the national roster in War Room orders. Call up standing infantry at home or send it abroad under an agreement.",
+          "Your advisor can train divisions and commission fleets in home waters. Find existing scenario formations in the War Room.",
+        ]},
+        {heading:"Air and sea",icon:"map",symbol:"people",summary:"Base wings on a carrier and protect shipping even in peacetime.",items:[
+          "In Air, open Manage airfields to commission a carrier in home waters. Rebase a wing to move its range with the fleet.",
+          "Get the host’s permission before launching strikes from a foreign airfield. Review air and naval action even when there is no land front.",
+          "Protect a shipping route or restrict traffic at sea. Restrictions also disrupt trade for neutral countries using the route.",
+        ]},
+        {heading:"World Editor",icon:"star",symbol:"charter",summary:"Set up forces and sea passages before the first turn.",items:[
+          "In Military, open War Room to choose a border or draw a front. Deploy a whole army, choose a commander and mark an offensive objective.",
+          "Create unit types and icons, place airfields, set aircraft numbers and station fleets. Give a fleet carrier capacity and assign its wings in Air.",
+          "Define sea passages for your scenario to shape where shipping can be disrupted.",
+        ]},
+      ],
+    }],
+  },
+  {
+    id: "2026-12-world-designer-and-settings",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "World Designer and settings",
+      items: [
+        "In Political World, describe each party's ideology and political position directly. The ideology family dropdown is gone.",
+        "Script a war with several sides, choose allies and set which sides fight each other.",
+        "Hold Shift when clicking Save or Save & Exit in the map editor to skip gap fixing for that save.",
+        "Import settings from OpenHistoria Main or Beta during setup or from General settings.",
+        "Fixed a National Statistics error when Gemini via OpenRouter returned only the Other category for a population breakdown.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-languages-and-editing",
+    kind: "minor",
+    date: "2026-12-26",
+    channel: "stable",
+    banners: [{
+      title: "Languages and editing tools",
+      items: [
+        "More menus, buttons and messages now appear in your chosen language.",
+        "Use the same colour picker for flag designs and map borders. Preview a colour before applying it.",
+        "Search for money in World Tools to find the country editor.",
+        "Renaming a country in the map editor keeps its starting statistics.",
+        "A scripted event can now create a country and declare war with it in the same event.",
+        "Institution emblems are available offline.",
+        "Community listings now use Worlds. The editor calls the social feed Vox and no longer shows the unused Music tab.",
+      ],
+    }],
+  },
   {
     id: "2026-12-diplomacy-and-flag-packs",
     kind: "minor",
@@ -180,6 +280,315 @@ const NEW_UPDATES = [
         "Give a country its own membership conditions in World Designer. Players can read them in the member list.",
         "Add guidance to the charter for joining, leaving, expulsion and dissolution. AI delegates consider it alongside the voting rules.",
         "All 38 institutions in new Modern Day 2026 worlds start with a political identity and geographic scope.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-airfields",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "34" },
+    banners: [{
+      title: "Airfields and patrols",
+      items: [
+        "Open Air in the War Room to see how far your wings can fly over land and sea. Coloured areas show local reports of air control.",
+        "Move a wing to another airfield or draw its patrol area. Leave the other wings under automatic command.",
+        "Build, expand and repair airfields to keep aircraft in service.",
+        "In the World Editor, choose how airfields appear, place your own and set up each country's wings and operating ranges.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-field-strength",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "33" },
+    banners: [{
+      title: "Replacements and equipment",
+      items: [
+        "With sustained combat enabled, replacements train before travelling to their units. Poor supply delays their arrival and encirclement blocks it.",
+        "Check Intelligence for equipment in service, in reserve and under repair when your scenario tracks it.",
+        "Read battle reports and replay a war to compare casualties, replacements and equipment losses.",
+        "Set starting equipment and choose sustained combat in the World Editor to slow advances on defended ground.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-home-patrols",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "32" },
+    banners: [{
+      title: "Patrol your skies and plan ahead",
+      items: [
+        "Open Air in peacetime to set a standing patrol, check readiness and see how far aircraft can fly over land and sea.",
+        "Preview a border as you draw. If part of an order falls outside the planning area, adjust it without selecting the tool again.",
+        "Prepare objectives farther across a border. Your army still needs a separate order to attack during a war.",
+        "Check whether divisions are training, moving into position or holding their line.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-army-planning",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "31" },
+    banners: [{
+      title: "Plan an army from the map",
+      items: [
+        "Raise several divisions together, choose a training location and name or rename your units.",
+        "Select divisions and Ctrl-click another army to transfer them. Click a border or drag along part of it to assign a frontline.",
+        "Draw fallback lines, prepare offensives and spearheads, or ask your generals for a proposal with Plan only. Execution is separate.",
+        "Plan a naval landing by picking a port and a landing site for eligible troops.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-military-assistance",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "30" },
+    banners: [{
+      title: "Prepare your forces in peacetime",
+      items: [
+        "Open the War Room before a war to raise specialist formations and station them at home.",
+        "Fund equipment shipments in diplomacy or the War Room. Check arrival dates and see when crews are ready.",
+        "Inspect your aircraft and the results of drone and missile missions in Air operations.",
+        "In the World Editor, choose an era, configure military capabilities and assign placed units to a front.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-war-orders",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "28" },
+    banners: [{
+      title: "Read the front at a glance",
+      items: [
+        "Follow slimmer counters as you zoom. Choose Classic counters under Layers for the previous design.",
+        "Formations moving together share an arrow. Hold Alt to trace individual routes at any zoom.",
+        "Check the path before you march. Routes that cross neutral ground are flagged before you issue them.",
+        "Your first conversation with the generals can name both the armies and their commanders. Find both names under Your armies.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-war-overview",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "27" },
+    banners: [{
+      title: "Follow the war from start to finish",
+      items: [
+        "Open War overview to compare belligerents, troops, casualties and territory. After peace, use the crossed swords to replay the war.",
+        "Select Naval to see fleets and sea control, review a battle or order a blockade.",
+        "Launch with Play-With-AI.cmd to use your model. Add it to the Fallback list in Settings under Connections.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-front-command",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "26" },
+    banners: [{
+      title: "Give your generals command",
+      items: [
+        "Choose Full AI in Orders to hand over the front. Choose Hybrid to keep your personal orders while the generals direct the rest.",
+        "Open Generals to read the conversation and see which orders your commanders accepted.",
+        "Without a connected model, local staff can report on your armies, supply and command. Use the map to give orders.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-war-room-scale",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "25" },
+    banners: [{
+      title: "A clearer view of the front",
+      items: [
+        "Open the War Room with the gold crossed swords beside Search. Smaller controls leave more room for the map.",
+        "Zoom out to follow whole armies. Zoom back in to see individual formations and numbered routes.",
+        "Pan to another front to see its troops in the same style, with only the information available to you.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-front-maps",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "24" },
+    banners: [{
+      title: "Read the battlefield",
+      items: [
+        "Open Air to see the front outlined in green for friendly control, yellow for contested skies or red for enemy control. Grey means there is no report.",
+        "Open Supply to see where your troops are supplied in cyan, stretched in blue or cut off in deep navy.",
+        "Return to Land to see all your movement arrows again.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-air-operations",
+    kind: "major",
+    date: "2026-12-27",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "23" },
+    banners: [{
+      theme: "warDispatch",
+      title: "Above the front",
+      lead: "Your air force flies on its own. Give it a priority or leave the daily decisions to your commanders.",
+      sections: [
+        { heading: "Read the line", icon: "swords", symbol: "charter",
+          summary: "Find a war on the campaign map, then zoom in to see the armies facing each other.",
+          items: ["Follow the front from national flags down to individual formations.", "Look for signs of fighting as the turn unfolds."] },
+        { heading: "Air operations", icon: "people", symbol: "people",
+          summary: "Open Air in the War Room to see who controls the sky and where your wings flew.",
+          items: ["Each wing can fly one mission a day. Aircraft losses carry into the next turn.", "The same aircraft compete for duties over the front, at home and at sea."] },
+        { heading: "Standing orders", icon: "star", symbol: "letter",
+          summary: "Set a priority for the selected front. Your order stays in force until you change it.",
+          items: ["Choose ground support for a push or conserve aircraft when your wings need a break.", "Return to Automatic at any time."] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-line-of-attack",
+    kind: "major",
+    date: "2026-12-27",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "22" },
+    banners: [{
+      theme: "warDispatch",
+      title: "Along the front",
+      lead: "Give an army a line to reach. Follow its progress from first contact to the last report of the turn.",
+      sections: [
+        { heading: "Frontal assault", icon: "swords", symbol: "charter",
+          summary: "Select an army and hold Ctrl while dragging a line with the left mouse button.",
+          items: ["Each formation advances to its own position and switches to Hold on arrival.", "The turn report shows how many reached the line, stalled or still have orders to advance."] },
+        { heading: "First contact", icon: "people", symbol: "people",
+          summary: "See who attacked, where they met resistance and how far they advanced.",
+          items: ["Follow the flashes between fighting formations. Click a battle to pause and inspect both sides.", "Step through the turn or use Next battle to skip quiet days."] },
+        { heading: "Air and naval operations", icon: "star", symbol: "letter",
+          summary: "Check the range of an air unit or locate a fleet at sea.",
+          items: ["Review strike results, interceptions and friendly hits.", "Check naval engagements, blockade effects and refit dates."] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-war-room-atlas",
+    kind: "major",
+    date: "2026-12-27",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "20" },
+    banners: [{
+      theme: "warDispatch",
+      title: "The War Room",
+      lead: "Plan the next turn on the map, then follow each engagement day by day.",
+      sections: [
+        { heading: "Choose an army", icon: "people", symbol: "people",
+          summary: "Select an army in Orders or click a formation on the map.",
+          items: ["Shift-click to change your selection. Ctrl-click to cycle through a stack.", "Use the command bar beneath the map for individual orders."] },
+        { heading: "Rehearse a march", icon: "star", symbol: "letter",
+          summary: "Check where your routes might take you in seven days.",
+          items: ["Right-click for a destination or drag with the right button to draw a march.", "Review your numbered routes, then issue them together. Movement starts when time advances."] },
+        { heading: "Read the reports", icon: "swords", symbol: "charter",
+          summary: "Pick a battle marker to see who fought and what changed.",
+          items: ["In Reports, replay the last turn or step through the engagements.", "Return to Orders to give new instructions."] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-steady-front",
+    kind: "minor",
+    date: "2026-12-27",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "19" },
+    banners: [{
+      title: "Keep your bearings",
+      items: [
+        "Pan or zoom in the War Room and your counters stay with their formations.",
+        "When you finish zooming, crowded stacks open or close to fit the map.",
+        "Click during that change to pick the counter under your pointer.",
+        "Nearby battle markers move apart as you zoom so you can inspect each report.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-command-the-front",
+    kind: "major",
+    date: "2026-12-27",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "18" },
+    banners: [{
+      theme: "warDispatch",
+      title: "Command the front",
+      lead: "Follow your divisions from the first order to the last engagement of the turn.",
+      sections: [
+        { heading: "Select troops", icon: "people", symbol: "people",
+          summary: "Click a division or drag a box. Ctrl-click a stack to pick one formation.",
+          items: [
+            "Select a stack to see its members. Choose a formation by name or cycle through them with Ctrl-click.",
+            "Pan with the middle button or hold Space and drag.",
+            "Use the wheel to zoom in and separate crowded counters.",
+          ] },
+        { heading: "Give orders", icon: "star", symbol: "letter",
+          summary: "Right-click a destination or right-drag a route. Choose Issue routes to confirm.",
+          items: [
+          "Click a counter, Shift-click to add troops or drag a box around them.",
+          "Right-click a destination or draw a route with the right button. Issue routes when your plan is ready.",
+          "Give individual divisions separate routes without displacing other orders.",
+        ] },
+        { heading: "Read the battle", icon: "swords", symbol: "charter",
+          summary: "Advance time, then reopen the War Room. Select crossed swords for a battle report.",
+          items: [
+          "Flags, army numbers and strength bars identify formations along the front.",
+          "Watch the last turn in the War Room. Pause on a day or jump to the next battle.",
+          "Inspect a combat report to see who fought, how their strength changed and whether the attackers gained ground.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-war-room-routes",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "beta",
+    banners: [{
+      title: "Plan routes",
+      items: [
+        "Select a formation to see who controls it. After a personal route or Dig In ends, use Release to hand it back.",
+        "In a local War Room, choose Select and drag a box around your troops. Right-click a destination or right-drag to draw a route.",
+        "Review the dashed lines together. Redraw any group, discard the plan or choose Issue routes before advancing time.",
+        "Moving the map cancels an unfinished selection or route. Completed previews stay in place.",
+        "Redirect one formation while the others keep their progress along the route. Hold stays assigned until you release or redirect that formation.",
+        "Defenders can react to spy reports during a time skip. Fleets keep their preparation and refit times across saves. Propose a ceasefire in chat without giving up land. Defensive lines start on the same day however far you skip.",
+      ],
+    }, {
+      title: "Fighting on the front",
+      items: [
+        "Attacking dug-in troops from behind now avoids the extra losses of a frontal assault.",
+        "Replacements and new formations draw from the same pool of available recruits.",
+        "The War Room warns you when your side runs low on reserves.",
+        "Resuming a campaign preserves time spent stranded behind enemy lines and orders to close a pocket.",
+      ],
+    }, {
+      title: "Resuming a campaign",
+      items: [
+        "Formations below 1% strength now stay in your army when you save and resume.",
+        "Loading your saved map style as the campaign opens no longer causes a map startup error.",
+        "A formation in training waits if its type becomes unavailable. It keeps its place without using personnel.",
+        "Newcomers to a diplomatic conversation no longer receive earlier private messages in a shared briefing.",
       ],
     }],
   },

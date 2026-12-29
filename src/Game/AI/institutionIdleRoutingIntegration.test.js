@@ -21,12 +21,18 @@ test("idle diplomacy schema carries an optional shared-institution route", () =>
   assert.equal(normalized.chatInstitutionId, "baltic-union");
 });
 
-test("idle diplomacy runtime prefers a valid Council route without giving speech legal authority", () => {
+test("private idle notes cannot be republished to Council or silently rerouted into Contacts", () => {
   const gameplay = read("./gameplay.js");
-  assert.match(gameplay, /buildIdleInstitutionRoutingContext\(scopedBundle\.world, bundle\.game\.country\)/);
-  assert.match(gameplay, /resolveIdleInstitutionRoute/);
-  assert.match(gameplay, /commitInstitutionalDiplomaticReply/);
-  assert.match(gameplay, /Idle diplomacy routed .* Council instead of Contacts/);
+  const start = gameplay.indexOf("export const maybeSendIdleDiplomacy =");
+  assert.ok(start > 0);
+  const pulse = gameplay.slice(start, gameplay.indexOf("\n};", start));
+  assert.doesNotMatch(pulse, /buildIdleInstitutionRoutingContext|commitInstitutionalDiplomaticReply/);
+  const guard = pulse.indexOf("if (normalizeString(payload.chatInstitutionId))");
+  assert.ok(guard > 0 && guard < pulse.indexOf("await buildGeneratedChat("));
+  assert.match(pulse.slice(guard, pulse.indexOf("await buildGeneratedChat(")), /return null;/);
+  // Collective speech still has its own native scheduler and commit path.
+  assert.match(gameplay, /selectInstitutionCouncilWork\(/);
+  assert.match(gameplay, /await commitInstitutionalChatGovernanceBatch\(/);
   const routing = read("./institutionIdleRouting.js");
   assert.match(routing, /This only routes conversation; it creates NO proposal, ballot, membership change, or legal outcome/i);
 });

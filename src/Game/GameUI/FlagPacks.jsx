@@ -6,6 +6,7 @@ import {saveTextToDisk} from "../../runtime/saveFile.js";
 import {FLAG_ACCEPT,fileToFlagDataUrl} from "../../Editor/flagImage.js";
 import {acceptFor} from "../../runtime/fileAccept.js";
 import {templates,previewFlag,renderFlag} from "./flagArt.js";
+import {bundledFlagUrl} from "../../runtime/countryFlags.js";
 
 const key=flag=>flag.name+"\n"+flag.dataUrl;
 const matches=(name,query)=>name.toLowerCase().includes(query.trim().toLowerCase());
@@ -109,7 +110,7 @@ export default function FlagPacks({onPick,disabled=false,manage=false,username})
    <h3>National templates</h3>
    <div className="fs-pack-grid">{national.map(f=><button type="button" key={f.name} disabled={blocked||members.length>=packLimit}
      onClick={()=>run(async()=>add(packMember({name:f.name,dataUrl:await renderFlag(f.design)})))}>
-     <img loading="lazy" src={previewFlag(f.design)} alt=""/><span>{f.name}</span>
+     <img loading="lazy" src={bundledFlagUrl(previewFlag(f.design))} alt=""/><span>{f.name}</span>
    </button>)}</div>
   </section>;
  }

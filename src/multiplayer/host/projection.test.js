@@ -184,6 +184,17 @@ test("every world key is public, filtered for the viewer, or the host's alone, a
   assert.deepEqual(missing, [], "classify these world keys in projection.js");
 });
 
+test("fleet refits and raw campaign ledgers stay off every projected map", () => {
+  const docs = state();
+  for (const key of ["navalRefits", "forces", "forcesWarLog", "formerUnits", "institutionCorrespondence"]) {
+    assert.ok(HOST_ONLY_WORLD_KEYS.includes(key));
+    docs.world[key] = [{ id: "private-fleet-clock" }];
+  }
+  for (const viewer of [RUSSIA, LATVIA, ESTONIA]) {
+    assert.equal(JSON.stringify(projectForViewer(docs, viewer)).includes("private-fleet-clock"), false);
+  }
+});
+
 test("private institutional correspondence is never sent with the public institution or to another member", () => {
   assert.ok(HOST_ONLY_WORLD_KEYS.includes("institutionCorrespondence"));
   const docs = state();
@@ -558,6 +569,7 @@ test("a player's advisor brings them their government's secrets, in a thread of 
 // only the keys every world has. Names read off something else called "world"
 // are listed here, each with what it is.
 const NOT_THE_WORLD = new Map([
+  ["startDate", "World Editor draft date used for startingArmiesPreview, not the campaign world"],
   // runtime/fronts/syntheticMap.js and testKit.js: a test map's own helpers.
   ["controller", "fronts test map"], ["controllerOf", "fronts test map"], ["sovereignOf", "fronts test map"],
   ["frame", "fronts test map"], ["map", "fronts test map, the Editor's search results"], ["regions", "fronts test map"],
@@ -572,13 +584,18 @@ const NOT_THE_WORLD = new Map([
 test("every key of the world the game's code reads is public, filtered for the viewer, or the host's alone", () => {
   const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const read = new Set();
+  // Only the synthetic forces fixture gives its map these helper methods.
+  const helpers = new Set(["army", "begin", "fleet", "id", "input", "order", "place", "region", "run", "stand"]);
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name !== "node_modules") walk(full);
       } else if (/\.(?:js|jsx)$/.test(entry.name) && !/\.test\.(?:js|jsx)$/.test(entry.name)) {
-        for (const match of fs.readFileSync(full, "utf8").matchAll(/\bworld\??\.([A-Za-z_]\w*)/g)) read.add(match[1]);
+        for (const match of fs.readFileSync(full, "utf8").matchAll(/\bworld\??\.([A-Za-z_]\w*)/g)) {
+          if (full === path.join(SRC, "runtime", "forces", "testKit.js") && helpers.has(match[1])) continue;
+          read.add(match[1]);
+        }
       }
     }
   };
@@ -645,7 +662,12 @@ test("a fleet's new posture is seen by others only as it stood before it was ord
   docs.world.units = [unit("ru-fleet", RUSSIA, { type: "naval", posture: "blockade", status: "idle" })];
   // Ordered on the game's date (host/onlyOrdered.js withFleetOrdered).
   docs.world.seenFleetPostures = { "ru-fleet": { posture: "patrol", status: "idle", since: "2014-04-01", ordered: { posture: "blockade", status: "idle" } } };
-  assert.equal(projectForViewer(docs, LATVIA).world.units[0].posture, "patrol");
+  const seen = projectForViewer(docs, LATVIA).world.units[0];
+  assert.equal(seen.posture, "patrol");
+  assert.notEqual(seen.id, "ru-fleet");
+  assert.equal(seen.id, projectForViewer(docs, LATVIA).world.units[0].id);
+  assert.notEqual(seen.id, projectForViewer(docs, ESTONIA).world.units[0].id);
+  assert.equal(projectForViewer(docs, RUSSIA).world.units[0].id, "ru-fleet");
   assert.equal(projectForViewer(docs, RUSSIA).world.units[0].posture, "blockade", "its own as ordered");
   assert.equal("seenFleetPostures" in projectForViewer(docs, LATVIA).world, false, "the host's bookkeeping");
 });
@@ -809,4 +831,17 @@ test("scenario-only opening statistics never leave the host, even on an old or m
  const docs=state();
  docs.world.startingStatBaselines={[RUSSIA]:{customStats:{prestige:4242}}};
  for(const viewer of [RUSSIA,LATVIA,ESTONIA])assert.equal(projectForViewer(docs,viewer).world.startingStatBaselines,undefined);
+});
+
+test("private airfield capacities, patrols and planned wing names never enter shared documents", () => {
+  const docs = state();
+  const id = "private-air-order";
+  docs.world.warSettings = { mechanics:{ air:true }, airBases:{ countries:[{country:LATVIA, wings:[{name:id}]}] } };
+  docs.world.airCampaign = { basing:{orders:[{owner:LATVIA, wingId:id}]} };
+  for (const seat of [RUSSIA, LATVIA]) {
+    const view = projectForViewer(docs, seat);
+    assert.ok(!JSON.stringify(view).includes(id));
+    assert.equal(view.world.warSettings.mechanics.air, true);
+  }
+  assert.equal(docs.world.warSettings.airBases.countries[0].wings[0].name, id);
 });

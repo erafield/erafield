@@ -12,7 +12,7 @@
 
 import { useSyncExternalStore } from "react";
 
-// The tools of the war room's map. "pan" is the map as it always is.
+// "pan" is the default hand. Mouse selection is direct, and touch drags still move the map.
 //   select     drag a box round troops to pick them out
 //   route      draw the way the troops picked out are to take
 //   diversion  draw a movement to be stolen and never made
@@ -22,17 +22,34 @@ import { useSyncExternalStore } from "react";
 //   fleet      click where the fleet picked out (`fleet`) is to sail, or to patrol (`station`)
 //   deploy     draw the line the player's new troops on the battlefield are to come in on (runtime/fronts/deploy.js),
 //              or, with `deployForm` "swarm", click the place they are to gather at as a swarm (runtime/fronts/swarms.js)
-//   aircraft   click what the air unit picked out (`wing`) is to strike: troops, a structure or a city (`strikeKind`)
-export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft"]);
+export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "armyPlan", "muster", "invasion", "post"]);
 
+const clearPlanning = Object.freeze({planTool:null, planPreview:null, planFailure:null, landingPick:null, landingPreview:null, musterPoint:null, postPick:null});
 const CLOSED = Object.freeze({
+  ...clearPlanning,
   open: false,
+  atlasCities: Object.freeze([]),
+  individualRoutes: false, classicCounters: false,
+  showOrders: true, showBattles: true, showFront: true, showMarkers: true,
   // The battlefield shown, by name, and which side of it is the player's.
   battlefield: "",
   side: -1,
   tool: "pan",
   // The player's troops picked out, by their places in the record's list.
   selected: Object.freeze([]),
+  // Only live, owned members of the last counter clicked. A box or other
+  // selection replaces that context, as does entering a review.
+  stack: Object.freeze([]),
+  routeDrafts: Object.freeze([]),
+  canPlanRoutes: false,
+  routeBinding: null,
+  issuingRoutes: false,
+  commandsLocked: true,
+  reviewDay: null,
+  reviewPlaying: false,
+  reviewDuration: 0,
+  focusedBattle: "",
+  routeWarning: "",
   // The general whose troops are lit (his command), or -1.
   highlight: -1,
   // The Board operation whose arrow is being redrawn, by its id.
@@ -53,23 +70,13 @@ const CLOSED = Object.freeze({
   // it (its id), and what a click on the map orders for that fleet while the
   // fleet tool is in hand ("move" or "patrol"): GameUI/warRoomFleets.jsx.
   fleets: false,
+  seaRegions: null, // Clipped control map for the current naval view only.
   fleet: "",
-  station: "",
-  // Whether the aircraft's plate is out beside the rail (Deploy Aircraft), the
-  // air unit picked out on it (its id), what a click on the map is to strike
-  // with it ("troops", "structure" or "city"), the strike radius set for it (a
-  // share of the era's blast: runtime/fronts/airStrike.js strikeRadiusOf, set
-  // on the plate's slider), whether that slider is being set (pointed at or
-  // held: the map then shows a circle of that radius, the only way its size is
-  // told), and how far the bombs of one strike fall at that radius, in km, for
-  // the ring drawn where the pointer is (GameUI/warRoomAircraft.jsx;
-  // runtime/fronts/airStrike.js).
-  aircraft: false,
   wing: "",
-  strikeKind: "troops",
-  strikeRadius: 1,
-  sizing: false,
-  blast: 0,
+  independent: "",
+  station: "",
+  aircraft: false,
+  airspace: null, // One friendly wing, only while its air operations panel is visible.
   // The ways found for the player's transporters that have not set out, by
   // their ids: { way, km, days, from } or { error, from } (AI/frontApply.js transportWaysFor).
   transportWays: null,
@@ -86,11 +93,11 @@ const CLOSED = Object.freeze({
   rail: 0,
   // Raised whenever the panel wants the battlefield fitted on the map again.
   fit: 0,
-  // The ground shaded on the map (warRoomCells.js): whether its supply is shown (the rail's Supply key) and what of
-  // it is shaded, and what a rehearsal of the days ahead would gain and lose (GameUI/warRoomRehearsal.jsx).
+  // The current front's Air or Supply layer, or a separate rehearsal
+  // of what a future advance would gain and lose.
   // GeoJSON, or null.
   supply: false,
-  supplyShade: null,
+  fieldShade: null,
   rehearsalShade: null,
 });
 
@@ -111,9 +118,57 @@ const sameList = (a, b) => a === b || (a.length === b.length && a.every((value, 
 // Changes what is shared. A value equal to the one there changes nothing, so a
 // caller may set what it has on every render.
 export const setWarRoom = (patch) => {
+  // In replay a counter belongs to a past day. No selection from the
+  // drawer, map or keyboard may become a present-day troop command.
+  if (patch?.reviewDay != null && (!state.open || !Number.isInteger(patch.reviewDay) || patch.reviewDay < 0)) return;
+  if (patch?.reviewDay != null && state.reviewDay == null) {
+    if (state.issuingRoutes || state.routeDrafts.length) return;
+    patch = { ...patch, ...clearPlanning, selected: [], tool: "pan", highlight: -1, pointed: "", rehearsalShade: null, aircraft: false, airspace: null };
+  }
+  if (patch && Object.hasOwn(patch, "reviewDay")) {
+    if (patch.reviewDay == null) patch = { ...patch, reviewPlaying: false, reviewDuration: 0, focusedBattle: "" };
+    else if (patch.reviewDay !== state.reviewDay) patch = { focusedBattle: "", ...patch };
+  }
+  // Air and logistics both colour the ground. Keep a single readable
+  // legend, and never leak a live field report into a historical replay.
+  if (patch?.reviewDay != null || patch?.rehearsalShade) {
+    patch = { ...patch, supply: false, aircraft: false, airspace: null, fieldShade: null };
+  } else if (patch?.supply) {
+    patch = { ...patch, aircraft: false, fleets: false, airspace: null, rehearsalShade: null };
+  } else if (patch?.aircraft || patch?.fleets) {
+    patch = { ...patch, supply: false, rehearsalShade: null };
+  }
+  if ((patch?.battlefield != null && patch.battlefield !== state.battlefield)
+    || (patch?.side != null && patch.side !== state.side)) {
+    patch = { ...patch, ...clearPlanning, fieldShade: null, airspace: null };
+  }
+  if (patch?.fleets === false || patch?.reviewDay != null || patch?.aircraft || patch?.draft
+    || (patch?.battlefield != null && patch.battlefield !== state.battlefield)) {
+    patch = { ...patch, seaRegions: null };
+  }
+  // A declined stroke belongs to one command, tool and map. Clear its
+  // feedback on the next attempt, camera-independent of pointer capture.
+  if (state.tool === "armyPlan" && (
+    (patch?.tool && patch.tool !== "armyPlan") || patch?.planTool === null ||
+    patch?.aircraft || patch?.supply || patch?.fleets || patch?.rehearsalShade
+  )) {
+    patch = { ...patch, tool:patch.tool && patch.tool !== "armyPlan" ? patch.tool : "pan",
+      planTool:null, planFailure:null };
+  } else if (patch?.planTool && patch.planTool !== state.planTool) {
+    patch = { ...patch, planFailure:null, routeWarning:"" };
+  }
+  if (state.stack.length && Array.isArray(patch?.selected) && (!patch.selected.length || !patch.stack)) {
+    patch = { ...patch, stack: [] };
+  }
   let next = state;
   for (const [key, value] of Object.entries(patch ?? {})) {
     if (!(key in CLOSED)) continue;
+    if (state.reviewDay != null && (key === "selected" || key === "stack" || key === "routeDrafts") && value?.length) continue;
+    if (key === "focusedBattle" && (typeof value !== "string" || (!state.open && value))) continue;
+    if (key === "reviewPlaying" || key === "reviewDuration") {
+      if (key === "reviewPlaying" ? typeof value !== "boolean" : !Number.isFinite(value) || value < 0) continue;
+      if (value && state.reviewDay == null && patch.reviewDay == null) continue;
+    }
     const before = next[key];
     if (before === value || (Array.isArray(before) && Array.isArray(value) && sameList(before, value))) continue;
     if (next === state) next = { ...state };
@@ -124,22 +179,35 @@ export const setWarRoom = (patch) => {
   emit();
 };
 
-export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
+export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, battlefield, side, tool: "pan", selected: [], routeDrafts: [], routeWarning: "", reviewDay: null, highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
 export const closeWarRoom = () => {
   if (state === CLOSED) return;
   state = CLOSED;
   emit();
 };
 
+// Every deliberate exit uses this gate, including the back button outside
+// the panel. Keep pending routes editable until explicitly issued or discarded.
+export const mayLeaveWarRoom = () => {
+  if (state.reviewDay != null) {
+    setWarRoom({ reviewDay: null });
+    return false;
+  }
+  if (state.issuingRoutes) return false;
+  if (!state.routeDrafts.length) return true;
+  setWarRoom({ routeWarning: "Issue or discard your draft routes first." });
+  return false;
+};
+
 // Which battlefield is shown: what was picked out on the last one is put down.
 export const showBattlefield = (battlefield, side) => {
   if (state.battlefield === battlefield && state.side === side) return;
-  setWarRoom({ battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", plans: [], known: [], rehearsalShade: null, fit: state.fit + 1 });
+  setWarRoom({ battlefield, side, tool: "pan", selected: [], routeDrafts: [], routeWarning: "", reviewDay: null, highlight: -1, replan: "", pointed: "", plans: [], known: [], rehearsalShade: null, fit: state.fit + 1 });
 };
 
 // The tool in hand. Taking up the one already in hand puts it down.
 export const takeTool = (tool, { replan = "", medium = "", station = "" } = {}) => {
-  if (!WAR_ROOM_TOOLS.includes(tool)) return;
+  if (!WAR_ROOM_TOOLS.includes(tool) || state.reviewDay != null || state.issuingRoutes) return;
   const same = state.tool === tool && (tool !== "replan" || state.replan === replan) && (tool !== "transport" || state.medium === medium) && (tool !== "fleet" || state.station === station);
   setWarRoom({
     tool: same ? "pan" : tool,

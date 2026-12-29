@@ -1,8 +1,9 @@
 /*! Native starting military records: scoped authoring, no independent map state. */
+import {validateStartingArmies} from "../../runtime/startingArmies.js";
 import {formDiffers} from "../../runtime/editorForm.js";
 import {collectScenarioPoliticalPolities} from "../../runtime/scenarioPolities.js";
 import {normalizeScenarioFronts,MAX_SCENARIO_FRONTS,SCENARIO_STANCES} from "../../runtime/fronts/scenarioFronts.js";
-import {MAX_SIDE_MEMBERS,MAX_TROOPS_PER_SIDE,MAX_COMMANDS,BATTLEFIELD_NAME_MAX,GENERAL_NAME_MAX} from "../../runtime/fronts/constants.js";
+import {MAX_SIDE_MEMBERS,MAX_NAMED_TROOPS,MAX_TROOPS_PER_SIDE,MAX_COMMANDS,BATTLEFIELD_NAME_MAX,GENERAL_NAME_MAX} from "../../runtime/fronts/constants.js";
 import {DEPLOY_FORMS} from "../../runtime/fronts/swarms.js";
 import {normalizeUnitTypes} from "../../runtime/unitTypes.js";
 import {startingUnitEdit,startingUnitPoint,createStartingUnit} from "../../runtime/startingUnitAuthoring.js";
@@ -15,6 +16,41 @@ export const planDeploymentDraftSave=(world,baseline,draft)=>planDeploymentSave(
 const fold=value=>String(value??"").trim().toLowerCase();
 export function startingMilitaryCountries(world,territoryOnly=false){
  return collectScenarioPoliticalPolities(world).filter(p=>p.active!==false&&(!territoryOnly||p.hasTerritory)).map(p=>({code:p.polityKey,name:String(world?.polityOverrides?.[p.polityKey]?.name||p.polityKey)})).sort((a,b)=>a.name.localeCompare(b.name));
+}
+export const eligibleStartingUnit=(unit,members)=>Boolean(unit&&typeof unit.id==="string"&&unit.id.length<=120&&unit.id.trim()&&unit.id===unit.id.replace(/\s+/g," ").trim()&&!unit.committedTo&&
+ ["infantry","armor","artillery","garrison"].includes(unit.type)&&members.some(name=>fold(name)===fold(unit.ownerCode??unit.owner))&&
+ Number.isFinite(unit.lng)&&Number.isFinite(unit.lat)&&startingUnitPoint(unit.lng,unit.lat));
+
+function deploymentIssue(fronts,units){
+ const claimed=new Set(),byId=new Map(),duplicates=new Set();
+ for(const unit of units){
+  if(byId.has(unit?.id))duplicates.add(unit?.id);
+  byId.set(unit?.id,unit);
+ }
+ for(const front of fronts){
+  if(!front?.deployment)continue;
+  if(!Array.isArray(front.deployment)||front.deployment.length!==2||!Array.isArray(front.troops)||!Array.isArray(front.sides)||front.sides.length!==2||!front.sides.every(Array.isArray))return "Review the formation assignments.";
+  // The engine addresses a starting front by its opposing polities. Two
+  // authored plans on the same border cannot be resolved independently.
+  const overlaps=(left,right)=>Array.isArray(right)&&left.some(name=>right.some(other=>fold(name)===fold(other)));
+  if(fronts.some(other=>other!==front&&[0,1].some(side=>overlaps(front.sides[0],other?.sides?.[side])&&overlaps(front.sides[1],other?.sides?.[1-side]))))return "Use one starting front for each pair of opposing polities when assigning formations.";
+  let total=0;
+  for(const [side,plan] of front.deployment.entries()){
+   if(!plan)continue;
+   if(!["placed","fill"].includes(plan.mode)||!Array.isArray(plan.ids))return "Review the formation assignments.";
+   if(plan.mode==="placed"&&!plan.ids.length)return "Select at least one formation for placed units only.";
+   if(plan.mode==="fill"&&(!front.troops[side]||plan.ids.length>front.troops[side]))return "Set a formation total at least as large as the selected force.";
+   total+=plan.ids.length;
+   if(total>MAX_NAMED_TROOPS)return "This front has too many named formations.";
+   for(const id of plan.ids){
+    if(duplicates.has(id))return "Starting unit identities are invalid.";
+    if(claimed.has(id))return "A formation can start on only one front.";
+    if(!eligibleStartingUnit(byId.get(id),front.sides[side]))return "A starting front needs this formation. Check its owner, land type and map position or remove its assignment.";
+    claimed.add(id);
+   }
+  }
+ }
+ return "";
 }
 export function frontDraftIssue(rows,world){
  if(rows.length>MAX_SCENARIO_FRONTS)return "The starting front limit has been reached.";
@@ -31,7 +67,8 @@ export function frontDraftIssue(rows,world){
   if(front.forms&&(!Array.isArray(front.forms)||front.forms.length!==2||front.forms.some(f=>f!==""&&!DEPLOY_FORMS.includes(f))))return "Review the deployment form for each side.";
   if(!Array.isArray(front.generals)||front.generals.length!==2||front.generals.some(g=>!Array.isArray(g)||g.length>MAX_COMMANDS||g.some(n=>typeof n!=="string"||n.length>GENERAL_NAME_MAX)))return "Review the commander names.";
  }
- return "";
+ const units=militaryList(world,"units");
+ return deploymentIssue(rows,units)||rows.map(row=>validateStartingArmies(row,units)).find(Boolean)||"";
 }
 export function peaceTransition(front,acceptOrderChange=false){
  if(front.sides.some(side=>side.length>1))return {error:"Remove extra allies before changing this war to a fortified border."};
@@ -40,7 +77,8 @@ export function peaceTransition(front,acceptOrderChange=false){
 }
 export function planStartingFrontSave(world,baseline,draft){
  if(formDiffers(militaryList(world,"scenarioFronts"),baseline))return {error:"Starting fronts changed outside this editor. Discard and reopen before saving."};
- if(world?.scenarioFronts!=null&&!Array.isArray(world.scenarioFronts)||startingFrontsDraft(baseline).length!==baseline.length)return {error:"Existing starting front data contains unsupported records. No records were replaced."};
+ const original=startingFrontsDraft(baseline);
+ if(world?.scenarioFronts!=null&&!Array.isArray(world.scenarioFronts)||original.length!==baseline.length||baseline.some((f,i)=>f.deployment&&formDiffers(f.deployment,original[i].deployment)))return {error:"Existing starting front data contains unsupported records. No records were replaced."};
  const error=frontDraftIssue(draft,world);
  if(error)return {error};
  const fronts=normalizeScenarioFronts(draft);
@@ -102,5 +140,8 @@ export function planDeploymentSave(world,baseline,draft,placements=[]){
   for(const key of ["name","composition","note"])if(Object.hasOwn(patch,key))edited.unit[key]=String(edited.unit[key]??"").trim();
   result.push(edited.unit);
  }
+ const fronts=militaryList(world,"scenarioFronts");
+ const issue=deploymentIssue(fronts,result)||fronts.map(f=>validateStartingArmies(f,result)).find(Boolean);
+ if(issue)return {error:issue};
  return {worldPatch:{units:result}};
 }

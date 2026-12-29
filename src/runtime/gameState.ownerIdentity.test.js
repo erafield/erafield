@@ -173,6 +173,7 @@ test("a later change addressed to the display name updates the same polity", () 
 test("a battalion raised under the new name flies the right country's flag", () => {
   const { world } = applyEventImpactsToWorld({
     world: { polityOverrides: RENAMED },
+    formationContext: {chart:{landingMap:{locate:()=>"berlin",holderOf:()=>"Third Reich"}}},
     events: [event({
       unitOps: [{
         op: "spawn",

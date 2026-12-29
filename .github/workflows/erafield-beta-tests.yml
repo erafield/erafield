@@ -1,32 +1,44 @@
-name: Desktop beta tests
+# Keep the existing workflow path so the Actions history stays together.
+name: Pull Request Tests
 on:
   pull_request:
-    branches: [beta]
+
 permissions:
   contents: read
+
 concurrency:
-  group: erafield-beta-pr-${{ github.event.pull_request.number }}
+  group: erafield-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
+
 jobs:
   test:
+    name: PR tests and renderer builds
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check out the proposed merge and its parents
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 2
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 22
+          node-version: 22.22.0
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
-      - run: npm run test:beta -- ${{ github.event.pull_request.base.sha }}
+      - name: Run core, browser and changed-file regressions
+        run: npm run test:beta -- "$env:PR_BASE_SHA"
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-      - run: node scripts/erafield-compile-desktop.mjs
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Compile desktop renderer
+        run: node scripts/erafield-compile-desktop.mjs
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Compile browser renderer and verify update metadata
+        run: node scripts/erafield-compile-web.mjs
         env:
           NODE_OPTIONS: --max-old-space-size=4096

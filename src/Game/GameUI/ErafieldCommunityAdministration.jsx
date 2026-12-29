@@ -264,7 +264,8 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
 
 export function ScenarioCuration({row,onChanged}) {
   const access = useContext(Access);
-  if (!access?.staff || !validId(row.creatorId) || row.creatorId===access.self?.accountId) return null;
+  if (!access?.staff || !validId(row.creatorId)) return null;
+  if (row.creatorId===access.self.accountId && access.self.role!=="administrator") return null;
   return <EditorialActions row={row} onChanged={onChanged} access={access}/>;
 }
 function EditorialActions({row,access,onChanged}) {

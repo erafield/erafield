@@ -19,7 +19,7 @@ import "./src/erafieldFoundations.css";
 import "./src/Game/GameUI/erafieldCommunity.css";
 import FlagBrowser from "./src/Game/GameUI/FlagBrowser.jsx";
 import PublicFlagPacks from "./src/Game/GameUI/PublicFlagPacks.jsx";
-import {CommunityAccess,CommunityLinks,CommunityDesk,CommunityIndicators,PublicationActions}
+import {CommunityAccess,CommunityLinks,CommunityDesk,CommunityIndicators,PublicationActions,ScenarioCuration}
   from "./src/Game/GameUI/ErafieldCommunityAdministration.jsx";
 
 const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -41,6 +41,7 @@ const controller={
       self:{accountId,role,badges:[badge,"developer","verified_designer"],displayed,badgeRevision:"5",notices:[],sanctions:role ? [] : [
         {eventId:id(16),revision:"8",action:"restrict_publishing",current:true,reason:"Attribution",until:"2027-01-02T00:00:00Z",appealId:null,outcome:null,reviewReason:null}]},
       indicators:{items:p.scenarioIds?[{scenarioId,displayed,staffRole:displayed.length?"moderator":null}]:p.revisionIds?[{revisionId,displayed:[badge],staffRole:null}]:[]},
+      editorial:{featuredId:null,featuredUntil:null,verifiedId:null},
       queue:{nextId:null,items:[{reportId:id(7),...record}]},
       notices:{nextId:null,items:[notice]},appeals:{nextId:null,items:[{...notice,appealId:id(9),explanation:"Map credits are in the appendix."}]},
       account:{accountId:id(10),role:"player",username:"RiverPilot",status:"active",until:null,revision:"9",badges:["verified_designer"],badgeRevision:"2"},
@@ -61,6 +62,8 @@ function App(){
       <CommunityLinks section={section} select={select}/></nav>
     {section==="discover"?<>
       <CommunityIndicators row={row}/>
+      <div id="own"><ScenarioCuration row={{...row,creatorId:accountId,ordinal:1}}/></div>
+      <div id="other"><ScenarioCuration row={{...row,ordinal:1}}/></div>
       <PublicationActions row={row}/>
       <PublicationActions row={{flagId:id(11)}}/>
       <PublicationActions row={{packId:id(12)}}/>
@@ -92,6 +95,7 @@ async function exercise(){
   view.render(<App/>);
   await wait(()=>button("Report this version"));
   check(!button("Staff")&&!button("Remove from Community")&&!document.querySelector(".ef-com-marker"),"spoof or privileged controls");
+  check(!button("Manage scenario tags"),"no player curation");
   await click("Report this version");
   await fill("textarea","Missing attribution");
   await click("Submit report");
@@ -131,6 +135,9 @@ async function exercise(){
   await click("Refresh account");
   await wait(()=>button("Refresh account"));
   check(!button("Staff"),"role without assurance");
+  await click("Discover");
+  check(!button("Manage scenario tags"),"no curation without MFA");
+  await click("Notices & badges");
   controller.assurance.mfaSatisfied=true;
   await click("Refresh account");
   await click("Staff");
@@ -175,6 +182,7 @@ async function exercise(){
   await click("Discover");
   await wait(()=>document.querySelectorAll(".ef-com-marker").length===4);
   check(document.querySelectorAll(".ef-com-marker[data-staff]").length===1,"staff and cosmetics kept separate");
+  check(!document.querySelector("#own .ef-editorial-actions")&&document.querySelector("#other .ef-editorial-actions"),"moderator cannot curate own scenario");
   check(document.querySelector("[data-staff]").textContent==="Moderator","server indicator");
   await click("Remove from Community");
   await fill("input","Attribution");
@@ -185,6 +193,20 @@ async function exercise(){
   role="administrator";
   await click("Notices & badges");
   await click("Refresh account");
+  await click("Discover");
+  await wait(()=>document.querySelector("#own .ef-editorial-actions"));
+  check(document.querySelector("#other .ef-editorial-actions"),"administrator can also curate other scenarios");
+  await click("Manage scenario tags");
+  await wait(()=>button("Feature for 30 days"));
+  check(button("Verify this version")&&document.querySelector("#own .ef-editorial-actions").contains(button("Verify this version")),"administrator controls on own scenario");
+  for(const [label,op] of [["Feature for 30 days","feature"],["Verify this version","verify"]]){
+    await click(label);
+    await fill("textarea","Scenario checked.");
+    await click("Review action");
+    check(!last(op),"no change before confirmation");
+    await click("Confirm");
+    await wait(()=>last(op)?.target.versionId===versionId);
+  }
   await click("Staff");
   await click("Accounts");
   await fill("input",id(10));
@@ -213,6 +235,7 @@ async function exercise(){
   await wait(()=>!button("Staff")&&!button("Review report"));
   await click("Discover");
   await wait(()=>document.querySelector(".ef-com-marker"));
+  check(!button("Manage scenario tags"),"no curation after revocation");
   displayed=[];
   window.dispatchEvent(new Event("focus"));
   await wait(()=>!document.querySelector(".ef-com-marker")&&button("Notices & badges"));
@@ -309,6 +332,8 @@ for(const width of [1100,390])test("players, staff, retry, appeal and cosmetic c
       assert.doesNotThrow(()=>actionInput(action),p.operation+" request");
       assert.doesNotThrow(()=>actionProjection(value,action),p.operation+" reply");
     }
-    assert.equal(new Set(records.map(({p})=>p.operation)).size,18);
+    const operations=new Set(records.map(({p})=>p.operation));
+    for (const op of ["editorial","feature","verify"]) assert.ok(operations.has(op),op);
+    assert.equal(operations.size,21);
   } finally {rmSync(dir,{recursive:true,force:true,maxRetries:3});}
 });

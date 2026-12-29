@@ -1,15 +1,17 @@
 /*! Open Historia — a scripted event's impacts, written as rows instead of prose © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import ScriptedWarEditor from "./ScriptedWarEditor.jsx";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, {useEffect,useState} from "react";
 import { downloadScenarioJsonAsset } from "../../runtime/library.js";
 import { capitalCityOptions } from "../../runtime/capitalSeats.js";
 import {
+  SCRIPTED_IMPACT_LIMIT,
   SCRIPTED_IMPACT_TYPES,
   scriptedImpactProblems,
   scriptedImpactType,
   isNativeScriptedImpact,
 } from "../../../server/scriptedImpacts.js";
-import { regionNameList, scriptedEventPartyOptions, scriptedEventPickerLabel, scriptedEventPickerValue } from "./scriptedEventAuthoring.js";
+import { combineWarRows, warRowIssue, regionNameList, scriptedEventPartyOptions, scriptedEventPickerLabel, scriptedEventPickerValue } from "./scriptedEventAuthoring.js";
 
 const array = (value) => (Array.isArray(value) ? value : []);
 const optionStyle = { backgroundColor: "#1a1b1f", color: "#f8fafc" };
@@ -37,6 +39,13 @@ const TYPE_LABELS = {
   start_war: "Start a war",
   install_puppet: "Make a polity subordinate",
 };
+
+const categories = [
+  ["Territory", ["transfer","independence","control","contest","clear_contest","claim","drop_claim","clear_country_claims"]],
+  ["Countries", ["create","rename","annex","dissolve","relocate_capital"]],
+  ["War and diplomacy", ["start_war","install_puppet"]],
+  ["Government", ["leader","appoint_officeholder","vacate_office","set_party_seats","set_party_support","dissolve_party"]],
+];
 
 const fieldLabel = (type, field) => {
   if (field === "regions") return "Regions";
@@ -122,7 +131,7 @@ const CapitalCityInput = ({ value, cityName, options, loading, failed, styles, o
   );
 };
 
-const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
+const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false, polityOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
   const rows = array(rowsInput);
   const needsCities = rows.some((row) => row.type === "relocate_capital");
   const { scenarioId = "", renames } = citySource;
@@ -145,6 +154,16 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
     return () => { cancelled = true; };
   }, [needsCities, scenarioId, renames]);
   const problems = scriptedImpactProblems(rows);
+  const hasWar = rows.some(row=>row.type==="start_war");
+  const warTaken = inheritedWar || hasWar;
+  const combined = combineWarRows(rows);
+  const warIssue = inheritedWar && hasWar ? "The event already starts a war. Remove one of the declarations." : warRowIssue(rows, world);
+  const options = current => categories.map(([group, types]) => (
+    <optgroup key={group} label={group}>
+      {types.map(type=><option key={type} value={type} style={optionStyle}
+        disabled={type==="start_war" && current!==type && warTaken}>{TYPE_LABELS[type]}</option>)}
+    </optgroup>
+  ));
   const listId = `${idPrefix}-impact-polities`;
   const patchRow = (index, patch) => onChange(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
   const setType = (index, type) => {
@@ -156,17 +175,35 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
       if (field === "regions") next.regions = array(current.regions);
       else if (current[field] !== undefined) next[field] = current[field];
     }
+    if (type === "start_war") Object.assign(next, {sides:[[],[]], rivalries:[[0,1]]});
     if (type === "install_puppet") {
       next.kind ||= "client";
       next.loyalty ||= "50";
       next.secrecy ||= "open";
     }
-    onChange(rows.map((row, at) => (at === index ? next : row)));
+    onChange(index === rows.length ? [...rows, next] : rows.map((row, at) => (at === index ? next : row)));
   };
   const buttonStyle = { ...styles.actionButtonStyle, minHeight: "2rem", padding: "0 0.65rem" };
 
   return (
-    <div style={{ display: "grid", gap: "0.42rem", marginTop: "0.45rem", minWidth: 0 }}>
+    <div className="se-impacts">
+      <div className="se-add-impact">
+        <select aria-label="Add impact" value="" disabled={rows.length >= SCRIPTED_IMPACT_LIMIT}
+          onChange={event=>setType(rows.length, event.target.value)}>
+          <option value="" disabled style={optionStyle}>+ Add impact</option>
+          {options("")}
+        </select>
+        {!warTaken && rows.length < SCRIPTED_IMPACT_LIMIT && <button className="se-button" type="button"
+          onClick={()=>setType(rows.length,"start_war")}>+ Start a war</button>}
+        {rows.length >= SCRIPTED_IMPACT_LIMIT && <small>Impact limit reached</small>}
+      </div>
+      {warIssue && <div role="status" className="se-warning">
+        {warIssue}
+        {combined && !inheritedWar && <div>
+          Each country stays independent. Only the listed pairs fight.
+          <button type="button" className="se-button" onClick={()=>onChange(combined)}>Combine into one war</button>
+        </div>}
+      </div>}
       <datalist id={listId}>
         {polityOptions.map((option) => <option key={option.id} label={option.id} value={option.label} />)}
       </datalist>
@@ -175,11 +212,18 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
         const { missing, repeated } = problems[index] || { missing: [], repeated: [] };
         const needed = missing.map((field) => fieldLabel(definition.type, field)).join(", ");
         return (
-          <div key={`${idPrefix}-impact-${index}`} data-scripted-impact-row="true" style={{ background: "rgba(0,0,0,0.14)", border: "1px solid rgba(255,255,255,0.055)", borderRadius: "9px", minWidth: 0, padding: "0.48rem" }}>
-            <div style={{ alignItems: "flex-end", display: "flex", flexWrap: "wrap", gap: "0.38rem", minWidth: 0 }}>
-              <select aria-label="Impact type" style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", flex: "1.2 1 13rem", minWidth: 0 }} value={definition.type} onChange={(event) => setType(index, event.target.value)}>
-                {SCRIPTED_IMPACT_TYPES.map((entry) => <option key={entry.type} style={optionStyle} value={entry.type}>{TYPE_LABELS[entry.type]}</option>)}
+          <div key={idPrefix+"-impact-"+index+"-"+definition.type} data-scripted-impact-row="true" className="se-impact">
+            <div className="se-impact-header">
+              <select aria-label="Impact type" value={definition.type} onChange={(event) => setType(index, event.target.value)}>
+                {options(definition.type)}
               </select>
+              <button type="button" className="se-button se-remove" onClick={() => onChange(rows.filter((_, at) => at !== index))}>
+                Remove
+              </button>
+            </div>
+            {definition.type === "start_war" ? (
+              <ScriptedWarEditor row={row} options={polityOptions} onChange={patch=>patchRow(index,patch)}/>
+            ) : <div className="se-impact-fields">
               {definition.fields.map((field) => {
                 const label = fieldLabel(definition.type, field);
                 if (field === "regions") {
@@ -253,11 +297,8 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                   </div>
                 );
               })}
-              <button type="button" className="oh-tap-row" style={{ ...buttonStyle, color: "#fecaca", flex: "0 0 auto" }} onClick={() => onChange(rows.filter((_, at) => at !== index))}>
-                Remove
-              </button>
-            </div>
-            {missing.length > 0 && (
+            </div>}
+            {missing.length > 0 && definition.type !== "start_war" && (
               <div style={{ color: "#fbbf24", fontSize: "0.62rem", lineHeight: 1.35, marginTop: "0.25rem" }}>
                 {isNativeScriptedImpact(definition.type)
                   ? <>Required or invalid: {needed}. An incomplete native outcome blocks the scripted event's turn.</>
@@ -267,11 +308,6 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
             {definition.type === "relocate_capital" && (
               <div style={{ color: "var(--oh-grey-muted, rgba(255,255,255,0.62))", fontSize: "0.67rem", marginTop: "0.25rem" }}>
                 Moves the canonical capital and its map marker, not territory. The city must be held by the selected country when the event fires.
-              </div>
-            )}
-            {definition.type === "start_war" && (
-              <div style={{ color: "var(--oh-grey-muted, rgba(255,255,255,0.62))", fontSize: "0.67rem", marginTop: "0.25rem" }}>
-                Creates an actual war between these two countries. No allies or territory changes are added by this impact. Use player-control conditions to protect player choices.
               </div>
             )}
             {definition.type === "install_puppet" && (
@@ -287,11 +323,6 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
           </div>
         );
       })}
-      <div>
-        <button type="button" className="oh-tap-row" style={buttonStyle} onClick={() => onChange([...rows, { type: "transfer", regions: [], to: "", from: "" }])}>
-          + Add impact
-        </button>
-      </div>
     </div>
   );
 };

@@ -102,9 +102,49 @@ test("the real Apply & Play still calls the native game bridge and now uses them
   assert.match(map,/border: primary \? "1px solid var\(--oh-ui-accent, #2bc1f3\)"/);
   assert.match(map,/color: primary \? "var\(--oh-ui-bg, #fff\)"/);
   assert.match(map,/onClick=\{\(\) => persistScenario\(\{ play: true \}\)\}/);
-  assert.match(map,/onClick=\{\(\) => persistScenario\(\{ play: false, closeAfter: false \}\)\}/);
+  assert.match(map,/onClick=\{saveScenarioClick\}/);
+  assert.match(map,/const saveScenarioClick = \(event\) => persistScenario\(\{ skipCleanup: event\.shiftKey \}\)/);
+  assert.match(map,/onClick=\{\(event\) => \{\s+setExitAsk\(false\);\s+persistScenario\(\{ closeAfter: true, skipCleanup: event\.shiftKey \}\)/);
   assert.match(src("./EditorSidebar.jsx"),/Working map saved/);
   assert.match(src("./EditorWorkspaceNav.jsx"),/working map and the playable scenario are saved separately/i);
+});
+
+test("Shift saves once without a cleanup, while ordinary saves still ask and can be cancelled", async () => {
+  // Exercise the Workshop's actual routing without loading a map or writing a player scenario.
+  const source = src("./MapEditor.jsx");
+  const handlers = source.slice(source.indexOf("const persistScenario = async"), source.indexOf("const writeScenario = async"));
+  const events = [];
+  let choice = "quick";
+  const editor = {
+    api: {}, onApplyToScenario() {}, scenarioMode: true, hydrated: true,
+    scenarioAction: "", cleanAnswerRef: { current: null },
+    chooseClean: () => { events.push("ask"); return choice; },
+    cleanBorders: ({ mode }) => { events.push(mode); return ["checked"]; },
+    setScenarioAction: action => events.push(action),
+    setBorderCleanup: state => events.push(state.phase, state.skipped),
+    yieldToBrowser() {},
+    writeScenario: ({ closeAfter, play }, note) => {
+      events.push(play ? "play after write" : closeAfter ? "exit after write" : "stay", ...note);
+      return true;
+    },
+  };
+  const makeHandlers = new Function(...Object.keys(editor), handlers + "\nreturn { saveScenarioClick, persistScenario };");
+  const { saveScenarioClick, persistScenario } = makeHandlers(...Object.values(editor));
+  assert.equal(await saveScenarioClick({ shiftKey: true }), true);
+  assert.deepEqual(events.splice(0), ["save", "save", true, "stay"]);
+  assert.equal(await persistScenario({ closeAfter: true, skipCleanup: true }), true);
+  assert.deepEqual(events.splice(0), ["save-exit", "save", true, "exit after write"]);
+  assert.equal(await saveScenarioClick({ shiftKey: false }), true);
+  assert.deepEqual(events.splice(0), ["ask", "save", "quick", "stay", "checked"]);
+  choice = "deep";
+  await persistScenario({ play: true, skipCleanup: true });
+  assert.deepEqual(events.splice(0), ["ask", "play", "deep", "play after write", "checked"]);
+  choice = null;
+  assert.equal(await persistScenario({ closeAfter: true }), false);
+  assert.deepEqual(events.splice(0), ["ask"]);
+  editor.cleanAnswerRef.current = () => {};
+  assert.equal(await saveScenarioClick({ shiftKey: true }), false);
+  assert.deepEqual(events, []);
 });
 
 test("Region Types use the native region-change epoch and never delete referenced type IDs", () => {
@@ -135,7 +175,8 @@ test("Review & Save routes buttons to the native save and apply actions", () => 
   const map = src("./MapEditor.jsx");
   const sidebar = src("./EditorSidebar.jsx");
   const nav = src("./EditorWorkspaceNav.jsx");
-  assert.match(map, /onReviewSave=\{scenarioMode \? \(\) => persistScenario/);
+  assert.match(map, /onReviewSave=\{scenarioMode \? saveScenarioClick : \(\) => \{ void saveNow\(\); \}\}/);
+  assert.match(nav, /reviewScenarioMode && " Shift-click Save/);
   assert.match(map, /onReviewPlay=\{scenarioMode \? \(\) => persistScenario/);
   assert.match(map, /reviewBusy=\{scenarioMode \? \(Boolean\(scenarioAction\) \|\| !hydrated\) : !api\}/);
   assert.match(sidebar, /onReviewSave=\{onReviewSave\}/);

@@ -73,12 +73,58 @@ const regionList = (value) => {
   return out;
 };
 
+// A legacy pair stays a pair. New rows group countries by side, with a list
+// of explicit pairs of side indexes. An omitted or malformed edge must never
+// turn into a declaration. Limits mirror the event and war-update ledgers.
+export const SCRIPTED_WAR_LIMIT = 64;
+const warMember = value => typeof value === "string" && value.trim().length <= 160 ? value.trim() : "";
+const structuredWar = row => Object.hasOwn(row,"sides") || Object.hasOwn(row,"rivalries");
+export const scriptedWarSides = row => structuredWar(row) ? array(row.sides).map(array) : [[row.actor], [row.opponent]];
+export const scriptedWarRivalries = row => structuredWar(row) ? array(row.rivalries) : [[0, 1]];
+
+function normalizeWar(source) {
+  const warTitle = text(source.warTitle, 160);
+  if (!structuredWar(source)) return {type:"start_war", actor:warMember(source.actor), opponent:warMember(source.opponent), warTitle};
+  // Keep bad rows visibly incomplete. Do not truncate a side into a valid
+  // subset or promote a member when an invalid ID is encountered.
+  const sides = array(source.sides);
+  const rivalries = array(source.rivalries);
+  return {
+    type:"start_war", warTitle,
+    sides: sides.length <= SCRIPTED_WAR_LIMIT ? Array.from(sides, side =>
+      Array.isArray(side) && side.length <= SCRIPTED_WAR_LIMIT ? Array.from(side,warMember) : []) : [],
+    rivalries: rivalries.length <= SCRIPTED_WAR_LIMIT ? Array.from(rivalries, pair =>
+      Array.isArray(pair) && pair.length === 2 && pair.every(Number.isInteger) ? [...pair] : []) : [],
+  };
+}
+
+export function warLayoutProblems(row) {
+  const sides = scriptedWarSides(row);
+  const members = sides.flat().map(warMember);
+  const faults = [];
+  if (sides.length < 2 || sides.some(side=>!side.length) || members.some(value=>!value)) faults.push("countries");
+  if (members.length > SCRIPTED_WAR_LIMIT) faults.push("limit");
+  if (members.length !== new Set(members).size) faults.push("duplicate");
+  const edges = new Set(), involved = new Set();
+  for (const pair of scriptedWarRivalries(row)) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(n=>Number.isInteger(n) && n>=0 && n<sides.length)
+      || pair[0] === pair[1]) return [...faults, "rivalries"];
+    const key = [...pair].sort((a,b)=>a-b).join("-");
+    if (edges.has(key)) return [...faults, "rivalries"];
+    edges.add(key);
+    pair.forEach(n=>involved.add(n));
+  }
+  if (!edges.size || edges.size > SCRIPTED_WAR_LIMIT || involved.size !== sides.length) faults.push("rivalries");
+  return faults;
+}
+
 const hexColor = (value) => (/^#[0-9a-f]{6}$/i.test(text(value)) ? text(value).toLowerCase() : "");
 
 export const normalizeImpactRow = (input) => {
   const source = record(input);
   const definition = scriptedImpactType(source.type);
   if (!definition) return null;
+  if (definition.type === "start_war") return normalizeWar(source);
   const row = { type: definition.type };
   for (const field of definition.fields) {
     if (field === "regions") row.regions = regionList(source.regions);
@@ -187,6 +233,7 @@ export const impactRowProblems = (rowInput) => {
   const row = record(rowInput);
   const definition = scriptedImpactType(row.type);
   if (!definition) return ["type"];
+  if (row.type === "start_war" && structuredWar(row)) return warLayoutProblems(row);
   const missing = definition.required.filter((field) => (field === "regions" ? !array(row.regions).length : !text(row[field])));
   if (row.type === "leader" && !text(row.leader) && !text(row.government)) missing.push("leader");
   if (isScriptedPoliticalImpact(row.type)) {
@@ -200,7 +247,10 @@ export const impactRowProblems = (rowInput) => {
   if (row.type === "set_party_support" && (!/^(0|[1-9][0-9]{0,2})(\.[0-9])?$/.test(row.percent) || Number(row.percent) > 100)) missing.push("percent");
   if (row.type === "annex" && text(row.polity) && text(row.polity) === text(row.to)) missing.push("to");
   if (row.type === "relocate_capital" && !text(row.cityId).startsWith("city:")) missing.push("cityId");
-  if (row.type === "start_war" && text(row.actor) && text(row.actor) === text(row.opponent)) missing.push("opponent");
+  if (row.type === "start_war") {
+    if (!warMember(row.actor)) missing.push("actor");
+    if (!warMember(row.opponent) || warMember(row.actor) === warMember(row.opponent)) missing.push("opponent");
+  }
   if (row.type === "install_puppet") {
     if (text(row.polity) && text(row.polity) === text(row.overlord)) missing.push("overlord");
     if (!["protectorate", "satellite", "client"].includes(row.kind)) missing.push("kind");

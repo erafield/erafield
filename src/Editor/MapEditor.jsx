@@ -974,7 +974,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     resolve?.(mode || null);
   };
 
-  // Every save first runs the border repair over the WHOLE map, at the width
+  // A normal scenario save runs border repair over the WHOLE map, at the width
   // of the clean the author chose — enclosed cracks filled, thin overlaps
   // trimmed, one undo step — behind the "Cleaning up the borders" screen,
   // which is painted before the work starts and updated between its chunks.
@@ -1011,7 +1011,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
 
   // Persist the Workshop map into the scenario without forcing a new game.
   // Playing is now an explicit third action instead of the only way to save.
-  const persistScenario = async ({ play = false, closeAfter = false, destination = "current", newScenarioName = "" } = {}) => {
+  const persistScenario = async ({ play = false, closeAfter = false, skipCleanup = false, destination = "current", newScenarioName = "" } = {}) => {
     if (!api || !onApplyToScenario || scenarioAction || cleanAnswerRef.current) return false;
     if (destination === "new" && !generatedWorldReplacementId(d.doc)) {
       await alertDialog("Generate a world before creating a separate scenario from it.");
@@ -1026,12 +1026,27 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       console.warn("[editor] scenario save requested before its map loaded — ignored.");
       return false;
     }
+    const request = { play, closeAfter, destination, newScenarioName };
+    // Shift applies to this click only. Keep the editor covered during the write,
+    // without asking for a clean, remembering an answer or editing any borders.
+    if (skipCleanup && !play && destination === "current") {
+      setScenarioAction(closeAfter ? "save-exit" : "save");
+      setBorderCleanup({ phase: "save", skipped: true, startedAt: Date.now() });
+      await yieldToBrowser();
+      return writeScenario(request, []);
+    }
     // Quick or deep, before anything is read. Backed out of, the save is off.
     const mode = await chooseClean();
     if (!mode) return false;
     const action = destination === "new" ? "new-scenario" : play ? "play" : closeAfter ? "save-exit" : "save";
     setScenarioAction(action);
     const note = await cleanBorders({ mode });
+    return writeScenario(request, note);
+  };
+
+  const saveScenarioClick = (event) => persistScenario({ skipCleanup: event.shiftKey });
+
+  const writeScenario = async ({ play, closeAfter, destination, newScenarioName }, note) => {
     let canonicalSaved = false;
     try {
       const d = dRef.current;
@@ -1813,12 +1828,12 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       </div>
       {onApplyToScenario && (
         <button
-          onClick={() => {
+          onClick={(event) => {
             setExitAsk(false);
-            persistScenario({ play: false, closeAfter: true });
+            persistScenario({ closeAfter: true, skipCleanup: event.shiftKey });
           }}
           disabled={Boolean(scenarioAction) || !hydrated}
-          title={!hydrated ? "The scenario’s map is still loading" : `Save this map into ${scenarioName || "the scenario"} and leave the Workshop`}
+          title={!hydrated ? "The scenario’s map is still loading" : `Save this map into ${scenarioName || "the scenario"} and leave the Workshop. Shift-click to save without border cleanup.`}
           style={scenarioButton(true)}
         >
           Save & Exit
@@ -1843,9 +1858,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const scenarioActions = exitQuestion || (onApplyToScenario ? (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
       <button
-        onClick={() => persistScenario({ play: false, closeAfter: false })}
+        onClick={saveScenarioClick}
         disabled={Boolean(scenarioAction) || !hydrated}
-        title={!hydrated ? "The scenario’s map is still loading" : `Save this map into ${scenarioName || "the scenario"} and keep editing`}
+        title={!hydrated ? "The scenario’s map is still loading" : `Save this map into ${scenarioName || "the scenario"} and keep editing. Shift-click to save without border cleanup.`}
         style={{ ...scenarioButton(false), gridColumn: exitButton ? undefined : "1 / -1" }}
       >
         {!hydrated ? "Loading map…" : scenarioAction === "save" ? "Saving…" : "💾 Save"}
@@ -2563,7 +2578,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         }}
         scenarioDirty={scenarioMode ? scenarioDirty : false}
         actions={scenarioActions}
-        onReviewSave={scenarioMode ? () => persistScenario({ play: false, closeAfter: false }) : () => { void saveNow(); }}
+        onReviewSave={scenarioMode ? saveScenarioClick : () => { void saveNow(); }}
         onReviewPlay={scenarioMode ? () => persistScenario({ play: true }) : null}
         reviewBusy={scenarioMode ? (Boolean(scenarioAction) || !hydrated) : !api}
         reviewScenarioMode={scenarioMode}

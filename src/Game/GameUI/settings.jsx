@@ -1,3 +1,4 @@
+import OpenHistoriaImport from "./OpenHistoriaImport.jsx";
 import BorderStyleEditor from "../../runtime/BorderStyleEditor.jsx";
 import { GAME_BRAND } from "../../runtime/erafieldVersion.js";
 import { useBackdropDismiss } from "../../runtime/useBackdropDismiss.js";
@@ -3221,7 +3222,7 @@ const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
 };
 
 const CONTROL_SECTIONS = [
- {key:"general",label:"General",description:"Language, display, currency",search:"interface chat language fullscreen window currency"},
+ {key:"general",label:"General",description:"Language, display, currency",search:"interface chat language fullscreen window currency import openhistoria main beta"},
  {key:"appearance",label:"Appearance",description:"Themes and colours",search:"custom theme colors palette contrast"},
  {key:"map",label:"Map & camera",description:"Basemap, labels, terrain, weather",search:"globe rotation camera performance font detailed maps"},
  {key:"sound",label:"Sound",description:"Sound effects",search:"audio volume"},
@@ -3468,6 +3469,7 @@ const SettingsWorkspace = ({
 
             {activeSection === "general" && (
                 <>
+                {!forGame && <OpenHistoriaImport onDone={onClose} />}
                 <SettingsSection title="Language" description="Interface language affects the UI. Chat language steers advisor and diplomatic replies.">
                     <LanguageSelector />
                     <ChatLanguageSelector />
@@ -3889,7 +3891,7 @@ const SettingsMenu = ({
     // Relief tiles or the painted vector map, for scenarios that ship both.
     const scenarioTerrain = useMapSettingValue(MAP_SETTING_KEYS.scenarioTerrain) === SCENARIO_TERRAIN_PAINTED ? SCENARIO_TERRAIN_PAINTED : "";
 
-    const [mapSettings, setMapSettingsState] = useState(() => ({
+    const readMapPreferences = () => ({
         hideCountryLabels: getMapSetting(MAP_SETTING_KEYS.hideCountryLabels),
         disableIdleRotation: getMapSetting(MAP_SETTING_KEYS.disableIdleRotation),
         disableEventCamera: getMapSetting(MAP_SETTING_KEYS.disableEventCamera),
@@ -3914,7 +3916,15 @@ const SettingsMenu = ({
         // and the weather's patterns among them.
         seasonsWeather: getMapSettingDefaultOn(MAP_SETTING_KEYS.seasonsWeather),
         weatherEffects: getMapSettingDefaultOn(MAP_SETTING_KEYS.weatherEffects),
-    }));
+    });
+    const [mapSettings, setMapSettingsState] = useState(readMapPreferences);
+    useEffect(() => {
+        const refresh = event => {
+            if (event.detail?.imported) setMapSettingsState(readMapPreferences());
+        };
+        window.addEventListener("mapSettings:updated", refresh);
+        return () => window.removeEventListener("mapSettings:updated", refresh);
+    }, []);
 
     const updateMapSetting = (stateKey, settingKey, value) => {
         setMapSetting(settingKey, value);

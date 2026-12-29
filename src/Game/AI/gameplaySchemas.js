@@ -5,6 +5,7 @@ import { STATS_BACKEND_BOUNDS, STATS_BACKEND_FIELD, STATS_BACKEND_KEYS } from ".
 import { CUSTOM_NATIVE_ADDITIONAL_METRIC_KEYS, NATIONAL_NATIVE_METRICS, nativeStatOwnerMetric, compositionValueSchema, readCompositionValue, illustrativeComposition, compositionContractDescription } from "../../runtime/statIndexDefinitions.js";
 import { MAX_STAT_METRIC_EVIDENCE } from "../../runtime/statAssessmentReceipts.js";
 import { decodeFlatCustomAssessment } from "./statAssessmentTransport.js";
+import { decodeGeminiCompositions } from "./geminiSchema.js";
 import { BUDGET_BALANCE_DEFINITION, PUBLIC_DEBT_DEFINITION } from "../../runtime/statsDoctrine.js";
 import { EVENT_TAG_ENUM, MAX_EVENT_TAGS } from "../../runtime/eventTags.js";
 import { PROCESS_STORYLINE_KINDS, STORYLINE_KINDS } from "../../runtime/storylineKinds.js";
@@ -5712,7 +5713,7 @@ const normalizePlaceFeedShape = (value) => {
 // lossless if it names that exact target or directly contains the scoped
 // assessment sections, with no competing fields. Preserve optional sibling
 // evidence only if the wrapper does not contain another copy of it.
-export const prepareScopedCountryAssessment = (value, { targets = [], allowIntelligence = false, customAssessment = null } = {}) => {
+export const prepareScopedCountryAssessment = (value, { targets = [], allowIntelligence = false, customAssessment = null, compositionSchema = null } = {}) => {
   let payload = value, unwrapped = false, intelligenceOmitted = false;
   if (isPlainRecord(value) && isPlainRecord(value.countryStatSheet)) {
     const inner = value.countryStatSheet;
@@ -5731,7 +5732,10 @@ export const prepareScopedCountryAssessment = (value, { targets = [], allowIntel
   }
   const normalized = decodeFlatCustomAssessment(payload, customAssessment, { allowIntelligence });
   const customFlattened = normalized !== payload;
-  payload = normalized;
+  // Tool calls and JSON fallback answers meet here, after any target wrapper
+  // has been checked. Use the original schema, then validate the native map
+  // as usual. A partial reply containing only Other is still invalid.
+  payload = decodeGeminiCompositions(normalized, compositionSchema);
   // A separately owned optional intelligence rating is not a custom metric.
   // Never invent a rationale for a malformed independent scalar.
   if (allowIntelligence && isPlainRecord(payload) && Object.hasOwn(payload, "intelligenceService")

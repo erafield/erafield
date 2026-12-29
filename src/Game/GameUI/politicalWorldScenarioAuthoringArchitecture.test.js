@@ -33,7 +33,7 @@ test("Scenario Political World authoring exposes full legislature and party deta
   assert.match(source, /Native abbreviation/);
   assert.match(source, /\["Ideology", "ideology"\]/);
   assert.match(source, /\["Political position", "politicalPosition"\]/);
-  assert.match(source, /<label style=\{labelStyle\}>Ideology family/);
+  assert.doesNotMatch(source, /Ideology family/);
   assert.doesNotMatch(source, /<label style=\{labelStyle\}>Subideology/);
   assert.match(source, /Party role/);
   assert.match(source, /Seats held/);
@@ -140,10 +140,13 @@ test("Both delete confirmations must precede any save or removal, and deletion u
   assert.match(handler.slice(second, busy), /Are you ABSOLUTELY SURE\? This cannot be undone\. There is no Ctrl\+Z in geopolitics\."\)\)\) return;/);
 });
 
-test("N055: both authoring surfaces offer the canonical ideology family registry",()=>{
+test("World Designer hides the family selector while preserving existing party data in draft review",()=>{
  const panel=read("./PoliticalWorldAuthoringPanel.jsx"),profile=read("./DesignerPoliticalProfile.jsx"),adapter=read("./detachedPoliticalEditor.js"),review=read("../AI/politicalWorldV3/authorReviewDraft.js");
- assert.match(panel,/editParty\(index, "ideologyFamily", event.target.value\)/);
- assert.match(profile,/\["Ideology family","ideologyFamily","select",IDEOLOGIES\.map/);
+ for (const source of [panel, profile]) {
+   assert.doesNotMatch(source, /Ideology family|IDEOLOGIES|\beditParty\(index, "ideologyFamily"/);
+   assert.match(source, /\["Ideology",\s*"ideology"/);
+   assert.match(source, /\["Political position",\s*"politicalPosition"\]/);
+ }
  assert.match(adapter,/ideologyFamily:\["ideologyFamily",text\]/);
  assert.match(review,/ideologyFamily:enumeration\("Ideology family",IDEOLOGIES\.map/);
 });

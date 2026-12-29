@@ -120,7 +120,7 @@ import { isEnabledThinkingRefusal, thinkingFor, thinksAdaptive } from "./anthrop
 import { nativeHttpAvailable, nativeHttpFetch } from "../../runtime/native/http.js";
 import { createRelayOnlyOrigins } from "./relayOrigins.js";
 import { createFirstByteTimer, createStreamUsage, normalizeUsage, sumUsage } from "./usageStats.js";
-import { toGeminiSchema } from "./geminiSchema.js";
+import { geminiCompatibleStatRequest, toGeminiSchema } from "./geminiSchema.js";
 import { askGeminiAnswer, geminiAnswersAsText, geminiRequestSettings } from "./geminiAnswer.js";
 import { geminiPoliticalPacer, geminiPoliticalPacingSettings, isGeminiPoliticalPacedTask } from "./geminiPoliticalPacing.js";
 import {
@@ -2119,8 +2119,6 @@ async function callOpenAICompatible(systemPrompt, history, opts = {}) {
         endpoint,
         headers,
         model,
-        systemPrompt,
-        history,
         providerLabel: "OpenAI Compatible",
         customParams: parseCustomParams(settings.customParams, "OpenAI Compatible"),
         toolStrict: settings.toolStrict === true,
@@ -2129,6 +2127,7 @@ async function callOpenAICompatible(systemPrompt, history, opts = {}) {
         observerKey: settings.id,
         tokenLimitField: "max_tokens",
         ...rest,
+        ...geminiCompatibleStatRequest(model, rest.tool, systemPrompt, history),
     });
 }
 

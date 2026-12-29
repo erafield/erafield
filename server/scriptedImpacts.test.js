@@ -5,6 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   SCRIPTED_IMPACT_TYPES,
+  normalizeImpactRow,
+  warLayoutProblems,
   clearCountryClaimsEntry,
   compileImpactRows,
   normalizeScriptedImpacts,
@@ -121,4 +123,24 @@ test("impacts written by hand keep only the four families and their own fields",
     regionTransfers: [{ regionId: "MDA.1_1", toCode: "Romania", bogus: true }, { regionId: "MDA.2_1" }],
     unitOps: [{ op: "spawn" }],
   }), { regionTransfers: [{ regionId: "MDA.1_1", toCode: "Romania" }] });
+});
+
+test("bilateral authored declarations stay bilateral and only explicit rivalries survive a round trip",()=>{
+  const legacy = {type:"start_war",actor:"A",opponent:"B",warTitle:"Civil war"};
+  assert.deepEqual(normalizeImpactRow(legacy),legacy);
+  const row = {type:"start_war",warTitle:legacy.warTitle,sides:[["A","D"],["B"],["C"]],rivalries:[[0,1],[2,1]]};
+  const event = {id:"war",date:"1936-07-17",text:"A conflict.",impactRows:[row]};
+  const roundTrip = normalizeScriptedEvents(JSON.parse(JSON.stringify(normalizeScriptedEvents([event]))));
+  assert.deepEqual(roundTrip[0].impactRows,[row]);
+  assert.deepEqual(warLayoutProblems(row),[]);
+  for (const bad of [
+    {sides:[["A"],[],["C"]]}, {sides:[["A","B"],["B"],["C"]]},
+    {sides:[Array.from({length:64},(_,i)=>String(i)),["B"],["C"]]},
+    {rivalries:[[0,1]]}, {rivalries:[[0,1],[0,2],[0,1]]}, {rivalries:undefined},
+    {rivalries:[[0,1],[0,2],["1","2"]]}, {rivalries:[[0,2],[1,3]]}, {sides:null},
+  ]) {
+    const normalized = normalizeImpactRow({...legacy,...row,...bad});
+    assert.ok(warLayoutProblems(normalized).length);
+    assert.ok(scriptedImpactProblems([normalized])[0].missing.length);
+  }
 });

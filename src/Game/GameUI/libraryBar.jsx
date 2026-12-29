@@ -70,6 +70,7 @@ import { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
 import { normalizeScenarioLanguages } from "../../../server/scenarioLanguages.js";
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
+import { scriptedSaveIssue } from "./scriptedEventAuthoring.js";
 import { invalidScriptedRange, initializeScriptedDates } from "../../../server/gameFeatures.js";
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
@@ -3187,6 +3188,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     const authoredEvents = editorState.features?.worldDirection?.scriptedEvents;
     if (Array.isArray(authoredEvents) && authoredEvents.some(invalidScriptedRange)) {
       setEditorError("Check scripted event date ranges before saving.");
+      return false;
+    }
+    const eventIssue = scriptedSaveIssue(authoredEvents, editorDetails?.data?.world ?? {});
+    if (eventIssue) {
+      setEditorError(eventIssue);
       return false;
     }
     // Never written over the limit: serializing would drop the passage.

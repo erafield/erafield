@@ -13,6 +13,7 @@ const { createElement } = require("react");
 const entry = [
   'export * from "./src/Game/GameUI/warReportLosses.jsx";',
   'export {default as Inventory} from "./src/Game/GameUI/WarInventory.jsx";',
+  'export {default as Military} from "./src/Game/GameUI/CountryMilitary.jsx";',
   'export * from "./src/Game/GameUI/WarOverview.jsx";',
   'export {default as Panel} from "./src/Game/GameUI/warReportPanel.jsx";',
 ].join("\n");
@@ -77,6 +78,12 @@ test("live equipment shows only the player's dated national stocks and suppresse
   const game = { country: " ALAND ", gameDate: end, startDate: start, round: 2 };
   const html = render(Inventory, { world, game });
   assert.match(html, /Armour.*?264 \/ 321.*?>100<.*?>4<.*?>32</s);
+  const view = { world, date: end, startDate: start, round: 2, viewer: "Aland", country: "Aland" };
+  const panel = render(mod.exports.Military, view);
+  assert.match(panel, /Issued \/ needed.*?Spare.*?264 \/ 321.*?>100<.*?Shortfall.*?>57<.*?>4<.*?>32</s);
+  assert.doesNotMatch(panel, /Borduria|347 \/ 321/);
+  assert.doesNotMatch(render(mod.exports.Military, { ...view, date: start }), /264 \/ 321/);
+  assert.doesNotMatch(render(mod.exports.Military, { ...view, viewer: "Borduria" }), /Issued \/ needed|264|Spare/);
   assert.doesNotMatch(html, /Borduria|347|Artillery|Transport|Air defence/);
   assert.match(render(Inventory, { world, game: { ...game, country: "Borduria" } }), /347 \/ 321/);
   assert.equal(render(Inventory, { world, game: { ...game, country: "Observer" } }), "");
@@ -93,8 +100,28 @@ test("opening view uses only configured stock totals before issue, never as curr
   const html = render(Inventory, { game, world });
   assert.match(html, /Opening stock.*?Artillery.*?>0<.*?Transport.*?9,922/s);
   assert.doesNotMatch(html, /Armour|Issued|Written off|Reserve/);
+  const view = { world, date: start, startDate: start, round: 1, viewer: "Aland", country: "Aland" };
+  assert.match(render(mod.exports.Military, view), /Opening stock.*?Artillery.*?>0<.*?Transport.*?9\D?922/s);
+  assert.doesNotMatch(render(mod.exports.Military, { ...view, round: 3 }), /9\D?922/);
+  assert.match(render(mod.exports.Military, { ...view, world: { units: [] } }), /does not track ground equipment/);
   assert.equal(render(Inventory, { world, game: { ...game, round: 2 } }), "");
   assert.equal(render(Inventory, { world: {}, game }), "");
+});
+
+test("only the owner's current instance shows its reform progress", () => {
+  const modifier = { id: "officers", owner: "Aland", name: "Corrupt Officers", remedy: "Audit promotions", effects: { quality: -15 } };
+  const reform = { owner: "Aland", instance: "officers@" + start };
+  const project = { name: "Independent Inspectorate", militaryReform: reform, ownerCode: "Aland", status: "active", progress: 35 };
+  const panel = (p, viewer = "Aland") => render(mod.exports.Military, {
+    country: "Aland", viewer, date: end, startDate: start,
+    world: { warSettings: { militaryModifiers: [modifier] }, projects: [p] },
+  });
+  assert.match(panel(project), /Reform in progress.*?Independent Inspectorate.*?35%/s);
+  assert.match(panel({ ...project, status: "paused" }), /Reform paused/);
+  assert.match(panel({ ...project, status: "stalled" }), /Reform stalled/);
+  assert.match(panel({ ...project, status: "cancelled" }), /New project.*?Audit promotions/s);
+  assert.match(panel({ ...project, militaryReform: { ...reform, instance: "officers@" + end } }), /New project/);
+  assert.doesNotMatch(panel(project, "Borduria"), /Independent Inspectorate|Corrupt Officers|Audit promotions/);
 });
 
 test("daily view orders actual movements by player side, with cumulative available only at front close", async () => {

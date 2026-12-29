@@ -93,7 +93,7 @@ const CounterDetails = ({ hit, record, reviewing }) => {
       <strong style={{ color: own ? "#8ed0d8" : friendly ? "#a1d1ae" : "#f39b87" }}>
         <span data-no-translate>{owner}</span> · {own ? <>Your forces</> : friendly ? <>Ally</> : <>Opponent</>}
       </strong>
-      {command >= 0 && <div data-no-translate>{army || commandTitle(command)}</div>}
+      {command >= 0 && <div data-no-translate>{own && !reviewing && hit.badge && <span style={{color:hit.badge.colour}}>{hit.badge.insignia} </span>}{army || commandTitle(command)}</div>}
       {name && <div data-no-translate>{name}</div>}
       <div style={{ color: "#e2c680", marginBlock: 3 }}>Strength {strength}% · ×{members.length}</div>
       {members.slice(0, 5).map((row) => (
@@ -155,6 +155,7 @@ const WarCounters = () => {
     const { toLngLat } = projectorOf(record.frame);
     const events = frontEngagements(record, country, day, date);
     return {
+      armyStyles: day == null ? record.brief?.carry?.armyStyles : null,
       rows: warFormations(view, side, country, day, toLngLat),
       lines: contactLines(view, side, day, toLngLat),
       events: reportsForMap(events, day),

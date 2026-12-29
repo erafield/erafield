@@ -1,4 +1,6 @@
 /*! erafield | Counted ground equipment. AGPL-3.0-or-later (see LICENSE). */
+import { groundDeliveryAmount } from "../militaryModifiers.js";
+import { kitScale } from "./divisionDesigns.js";
 import { decodeTroops } from "./codec.js";
 import { addGameDays, diffGameDays, isCanonicalGameDate } from "../gameDates.js";
 import { aidSchedule, normalizeMilitaryAid } from "../militaryAid.js";
@@ -170,7 +172,7 @@ function independentDemand(units, battles, nations, rosters) {
   for (const unit of list(units)) {
     if (!supplied(unit) || attached.has(unit.id) || unit.status === "defeated") continue;
     const type = unit.type === "armor" ? 1 : BASE.indexOf(unit.type);
-    countTemplate(nations.get(fold(unit.ownerCode)), type, unit.strength);
+    countTemplate(nations.get(fold(unit.ownerCode)), type, unit.strength, kitScale(unit.frontService?.division));
   }
 }
 
@@ -189,7 +191,7 @@ export function issueVolunteerKit(world, owner) {
     const named = new Map(list(field.named).filter(n => n.s === s).map(n => [n.i, n]));
     decodeTroops(field.troops[s]).forEach((troop, i) => {
       const sender = named.get(i)?.sender ?? field.sides[s][troop.owner];
-      if (fold(sender) === fold(owner)) countTemplate(nation, troop.kind, troop.strength);
+      if (fold(sender) === fold(owner)) countTemplate(nation, troop.kind, troop.strength, kitScale(field.brief?.carry?.recruits?.[s]?.[i]));
     });
   }
   for (const [kind, cost] of Object.entries(rule.templates.infantry)) {
@@ -230,14 +232,14 @@ function muster(run, ledger, morning) {
           nation.places.push({ battle, side });
         }
       }
-      for (const t of battle.troops[side] ?? []) countTemplate(t.sender ? ledger.nations.get(fold(t.sender)) : owners[side][t.owner], t.kind, t.strength, t.counterWeight);
+      for (const t of battle.troops[side] ?? []) countTemplate(t.sender ? ledger.nations.get(fold(t.sender)) : owners[side][t.owner], t.kind, t.strength, (t.counterWeight ?? 1) * kitScale(t.recruit));
     }
     if (morning) days.set(battle, { ledger, owners, report });
   }
   independentDemand(run.input.units, run.battles ?? [], ledger.nations,run.input.nationalRosters);
   for (const trip of run.transports ?? []) if (trip.status === "moving") {
     const nation = ledger.nations.get(fold(trip.owner));
-    for (const [strength, type] of trip.load) countTemplate(nation, type, strength);
+    trip.load.forEach(([strength, type],i) => countTemplate(nation, type, strength, kitScale(trip.marines?.[i]?.recruit)));
   }
   for (const n of ledger.nations.values()) {
     for (const row of Object.values(n.rows)) row.required = Math.ceil(n.demand[row.kind] - 1e-8) || 0;
@@ -267,7 +269,8 @@ export function beginGroundDay(run, day) {
       });
     }
   }
-  for (const { country, order, kind, amount } of ledger.deliveries.get(date) ?? []) {
+  for (const { country, order, kind, amount: base } of ledger.deliveries.get(date) ?? []) {
+    const amount = groundDeliveryAmount(base, run.modifiersOf?.(country.owner));
     const row = country.rows[kind];
     row.received += amount;
     row.stock += amount;
@@ -380,7 +383,7 @@ function resolve(ledger, nation, place, type, before, remaining, capture, cargo 
 export function takeGroundLoss(battle, side, troop, before, remaining, captured = false) {
   const data = days.get(battle);
   if (!data || !battle.warId || battle.status !== "active" || battle.home) return;
-  return resolve(data.ledger, troop.sender ? data.ledger.nations.get(fold(troop.sender)) : data.owners[side]?.[troop.owner], { battle, side }, troop.kind, before, remaining, captured, false, troop.counterWeight);
+  return resolve(data.ledger, troop.sender ? data.ledger.nations.get(fold(troop.sender)) : data.owners[side]?.[troop.owner], { battle, side }, troop.kind, before, remaining, captured, false, (troop.counterWeight ?? 1) * kitScale(troop.recruit));
 }
 
 // struck() discards the tail of the load. Count that cargo once, not the
@@ -393,8 +396,9 @@ export function takeGroundCargoLoss(run, transport, lost) {
   const place = nation.places.find(({ battle }) =>
     battle.warId === transport.warId && fold(battle.name) === fold(front)) ||
     { battle: { warId: transport.warId, name: front }, side: 0 };
-  for (const [strength, type] of transport.load.slice(-lost)) {
-    resolve(ledger, nation, place, type, strength, 0, false, true);
+  for (let i = transport.load.length - lost; i < transport.load.length; i++) {
+    const [strength, type] = transport.load[i];
+    resolve(ledger, nation, place, type, strength, 0, false, true, kitScale(transport.marines?.[i]?.recruit));
   }
 }
 

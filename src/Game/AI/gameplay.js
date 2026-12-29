@@ -191,7 +191,7 @@ import {
 import { readEventRange, eventWritingReminder, checkEventLengths } from "./eventLength.js";
 import { collapseRepeatedWorldContext, collapseRepeatsInsideJob, templateAlreadySays } from "./promptDedupe.js";
 import {
-  PROJECT_EFFECTS_RULE,
+  projectEffectsRule,
   buildJumpProjectsDirective,
   buildJumpProjectsRules,
   JUMP_PROJECTS_RULES_HEADING,
@@ -206,6 +206,7 @@ import {
   describeOutcomes,
   projectStatTargetIssue,
   describeProjectStatTargets,
+  militaryProjectTargets,
   projectOpsContainPlan,
   ownerMeans,
   projectFundingMode,
@@ -215,7 +216,8 @@ import {
   worldProjectGate,
 } from "../../runtime/projectEngine.js";
 import { publicProjectOutcomes } from "../../runtime/projectDisclosure.js";
-import { buildProjectPlanRequest, reviewProjectPlanCandidate } from "./projectPlanReview.js";
+import { buildProjectPlanRequest, reviewProjectPlanCandidate, militaryReformBrief, proposedMilitaryReform } from "./projectPlanReview.js";
+import { availableMilitaryReforms, reviewedMilitaryReform } from "../../runtime/militaryReform.js";
 import { settleProjectTerritoryWorld } from "../../runtime/projectTerritorySettlement.js";
 import { filterBoundLedgerUpdatesToKeptEvents, keepWarRecordsBeyondEvents } from "./ledgerEventBinding.js";
 import { screenBoundLedgerProvenance } from "./ledgerProvenance.js";
@@ -727,6 +729,8 @@ import {
   prepareNativeScriptedOutcomes,
   bindNativeScriptedOutcomes,
   verifyNativeScriptedRecords,
+  applyScriptedMilitaryModifiers,
+  scriptedMilitaryBattleWorld,
   verifyNativeScriptedCoverage,
   remapNativeScriptedOutcomes,
   verifyNativeScriptedOutcomes,
@@ -1784,7 +1788,9 @@ const buildTemplateVariables = async (bundle, options = {}) => {
   }
   // The player's and its enemies' military figures, which a turn moves (runtime/militaryStanding.js).
   if (wants("playerPolityMilitaryContext")) {
-    variables.playerPolityMilitaryContext = describeMilitaryStanding(bundle.world && typeof bundle.world === "object" ? bundle.world : {}, normalizeString(bundle.game.country), { people });
+    variables.playerPolityMilitaryContext = describeMilitaryStanding(bundle.world && typeof bundle.world === "object" ? bundle.world : {}, normalizeString(bundle.game.country), {
+      people, date: bundle.game.gameDate, startDate: bundle.game.startDate,
+    });
   }
   // A time skip states the doctrine once, among its standing rules.
   if (wants("unitsSummary") && !JUMP_TASK_KEYS.has(taskKey)) {
@@ -2115,6 +2121,8 @@ function lazyLookupContext(bundle, { audience = SIMULATION_AUDIENCE, renderedReg
           events: bundle?.events,
           chats: bundle?.chats,
           units: normalizeArray(world.units),
+          gameDate: bundle?.game?.gameDate,
+          startDate: bundle?.game?.startDate,
           player: normalizeString(bundle?.game?.country),
           audience,
           groups: isActiveFeatureEnabled("groups"),
@@ -4529,6 +4537,7 @@ const runJsonTask = async (taskKey, {
           signal: controller.signal,
           tool,
           allowFastTurn,
+          preferTurnJson: allowFastTurn && outputAttempt === 1,
           ...(feedRetryMode ? { feedRetryMode } : {}),
           // Lookup rounds re-evaluate the prompt, so each one restarts the long
           // first-byte window rather than being timed as a stalled answer. The
@@ -9687,7 +9696,7 @@ const applySimulationResult = async ({
   const turnFronts = await applyTurnFronts({
     foreignReports: watch?.changes,
     baseGame,
-    baseWorld,
+    baseWorld: scriptedMilitaryBattleWorld(authoredNativeOutcomes, baseWorld, freshEvents, baseGame, nextGame.gameDate),
     campaignId,
     events: freshEvents,
     // The skip was asked for with its period already fought and told.
@@ -9887,6 +9896,7 @@ const applySimulationResult = async ({
   // `let`: a Project the board pass completes can recolour a polity too.
   let nextColors = impactMerge.colors;
   let impactedWorld = applyNativeCapitalOutcomes(authoredNativeOutcomes, impactMerge.world);
+  impactedWorld = applyScriptedMilitaryModifiers(authoredNativeOutcomes, impactedWorld, baseGame.startDate, impactMerge.renamedPolities);
   // A polity renamed this turn — by an event's polityChanges, or a record whose
   // display name still differed from its key — is re-keyed everywhere the world
   // state does not carry: the game's own polity, the queued orders, the chats
@@ -9937,7 +9947,7 @@ const applySimulationResult = async ({
   if (turnFronts) impactedWorld = withoutBattlefieldDisputes(impactedWorld);
   // And a contest on a battlefield's ground that nothing holds up any more is cleared: its side is nowhere near
   // (frontTurn.js checkContests). A contest of Brest stood for good deep in the Soviet Union (2026-11-10).
-  if (turnFronts?.expiredContests?.length) impactedWorld = withoutClaimants(impactedWorld, turnFronts.expiredContests);
+  if (turnFronts?.expiredContests?.length) impactedWorld = withoutClaimants(impactedWorld, turnFronts.expiredContests, { contestsOnly: true });
 
   // Live institution lifecycle effects ride the SAME events that narrate them.
   // Geography/unit/report reducers remain in gameState; membership needs chats
@@ -10183,6 +10193,8 @@ const applySimulationResult = async ({
     world: worldWithImpacts,
     baseWorld,
     days: turnDays(baseGame, nextGame),
+    startDate: baseGame.startDate,
+    host: baseGame.country,
     date: nextGame.gameDate,
     round: nextGame.round,
     players: humanCountriesOf(nextGame),
@@ -13536,8 +13548,7 @@ const refreshRostra = async (campaign, signal) => {
 // project budget (projectEngine.js), how fast it can work, the figures a plan
 // may move (as their stat paths, with their values now), and the unit types it
 // knows of.
-const projectMeansText = (world, owner, statDefinition) => {
-  const sheet = projectStatSheetOf(world, owner) ?? {};
+const projectMeansText = (world, owner, statDefinition, sheet) => {
   const means = ownerMeans(world, owner, world.projects, owner);
   const lines = [`${owner}.`];
   const gdp = Number(sheet?.economy?.gdp);
@@ -13554,7 +13565,7 @@ const projectMeansText = (world, owner, statDefinition) => {
   const figures = [];
   if (Number.isFinite(Number(sheet?.stability))) figures.push(`stability ${sheet.stability}`);
   for (const [key, value] of Object.entries(sheet?.indices ?? {})) figures.push(`indices.${key} ${value}`);
-  for (const [key, value] of Object.entries(sheet?.military ?? {})) if (["quality", "technology", "land", "sea", "air", "spending", "readiness"].includes(key)) figures.push(`military.${key} ${value}`);
+  for (const key of militaryProjectTargets(sheet)) figures.push("military." + key + " " + sheet.military[key]);
   for (const key of ["gdpGrowth", "inflation", "unemployment", "budgetBalance", "publicDebt"]) {
     if (Number.isFinite(Number(sheet?.economy?.[key]))) figures.push(`economy.${key} ${sheet.economy[key]}`);
   }
@@ -13562,7 +13573,7 @@ const projectMeansText = (world, owner, statDefinition) => {
   for (const [key, value] of Object.entries(sheet?.customStats ?? {})) {
     if (typeof value==="number" && (!independent || independent.has(key))) figures.push(`customStats.${key} ${value}`);
   }
-  const targets = describeProjectStatTargets(statDefinition);
+  const targets = describeProjectStatTargets(statDefinition, sheet);
   if (targets) lines.push(`Scenario Project metric targets: ${targets}. Native bindings are one canonical source, not additional custom effects.`);
   lines.push(figures.length ? `Its figures now: ${figures.join(", ")}.` : "Its sheet has no figures yet: a stat effect on it changes nothing.");
   const types = normalizeArray(world.unitTypes).map((type) => normalizeString(type?.name)).filter(Boolean);
@@ -13570,12 +13581,12 @@ const projectMeansText = (world, owner, statDefinition) => {
   return lines.join("\n");
 };
 
-const PROJECT_PLAN_RULES = [
+const projectPlanRulesFor = sheet => [
   `durationDays: the days of work at normal funding (${DURATION_LEAST} to ${DURATION_MOST}), as long as this would really take in this era and this country. The engine runs it every day; the player may fund it low (half the cost, half the speed), high (one and a half of each) or not at all.`,
   "monthlyCost: what a monetary Project costs a month at normal funding, in constant 2026 USD, not the country's domestic currency or the player's selected display currency. Match the owner's canonical Project budget; insufficient funds slow work. In non-monetary scenarios set monthlyCost to 0; that mode records no cash payments.",
   "milestones: two to five checkpoints on the way, each at the share of the work (atProgress, 1-99) when it is reached.",
   "effects: what it does to the world, once, when done. Set ongoing true for a programme that runs on once set up (a standing patrol, an intelligence service, a subsidy), and give it yields: small stat or relation changes it makes every month it is paid for.",
-  PROJECT_EFFECTS_RULE,
+  projectEffectsRule(militaryProjectTargets(sheet)),
   "New plans use the size-priced benefit contract. Propose plausible outcomes; the engine sets minimum time and cost from their magnitude. Do not promise a statistical benefit without an assessed target baseline. Never plan an internal act the government simply decides (a rename, a flag, a reshuffle): plan the effort, not a decree.",
 ].join("\n");
 
@@ -13583,7 +13594,7 @@ const PROJECT_PLAN_RULES = [
 // The plan for a project the player has named: { name, summary, kind, secrecy,
 // tags, focus, plan, owner } with `plan` bounded to the country's means
 // (projectEngine.js boundPlanForOwner). Throws when no usable plan came back.
-export const planProject = async ({ name = "", goal = "", previousDraft = null, revision = "", monthlyCeilingMinor: requestedCeiling, signal = null } = {}) => {
+export const planProject = async ({ name = "", goal = "", previousDraft = null, revision = "", monthlyCeilingMinor: requestedCeiling, signal = null, allowReforms = false, selectedReform = null } = {}) => {
   const monthlyCeilingMinor = requestedCeiling === null ? undefined : requestedCeiling ?? previousDraft?.plan?.monthlyCeilingMinor;
   const wanted = normalizeString(name);
   if (!wanted) throw new Error("Give the project a name.");
@@ -13597,7 +13608,11 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
   assertScope();
   const world = normalizeWorldState(bundle.world);
   const owner = projectsHost(bundle.game);
+  const selected = selectedReform && reviewedMilitaryReform(world, owner, bundle.game.gameDate, bundle.game.startDate, selectedReform);
+  const reforms = selected ? [selected] : allowReforms
+    ? availableMilitaryReforms(world, owner, bundle.game.gameDate, bundle.game.startDate).slice(0, 12) : [];
   const statDefinition = await loadStatSheetDefinition();
+  const sheet = projectStatSheetOf(world, owner) ?? {};
   const variables = await buildTemplateVariables(bundle, { taskKey: "projectPlan" });
   assertScope();
   const { payload } = await runJsonTask("projectPlan", {
@@ -13606,13 +13621,14 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
     systemPromptSuffix: "Prioritize the government's requested objective and the relevant assessed scenario metrics. Do not pad the plan with unrelated gains. Describe the undertaking and any unmet objective honestly; the effect rows, not numerical promises in prose, specify the mechanical benefits. If an exact target is unrealistic or unsupported, explain the limitation instead of promising it. Use annual GDP growth points for native growth, not a duplicate monthly display (annual rate = ((1 + monthly rate/100)^12 - 1) * 100). On revision preserve unaffected objectives and follow the newest requested change.",
     variables: {
       ...variables,
-      projectPlanRules: PROJECT_PLAN_RULES,
-      projectMeans: projectMeansText(world, owner, statDefinition),
+      projectPlanRules: [projectPlanRulesFor(sheet), militaryReformBrief(reforms, selected)].filter(Boolean).join("\n"),
+      projectMeans: projectMeansText(world, owner, statDefinition, sheet),
       projectsSummary: buildProjectsSummaryText(world, bundle.game, { compact: true }),
     },
     validatePayload: (candidate) => {
       try {
-        reviewProjectPlanCandidate(candidate, { world, owner, statDefinition, monthlyCeilingMinor });
+        const militaryReform = proposedMilitaryReform(candidate, reforms, selected);
+        reviewProjectPlanCandidate(candidate, { world, owner, statDefinition, monthlyCeilingMinor, militaryReform });
         return "";
       } catch (error) {
         return normalizeString(error?.message || error);
@@ -13627,7 +13643,9 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
     || Number(current.game?.round) !== Number(bundle.game?.round)) {
     throw new Error("The campaign advanced while planning. Review a new plan before starting.");
   }
-  const plan = reviewProjectPlanCandidate(payload, { world, owner, statDefinition, monthlyCeilingMinor });
+  const militaryReform = proposedMilitaryReform(payload, reforms, selected);
+  if (militaryReform) reviewedMilitaryReform(current.world, owner, current.game.gameDate, current.game.startDate, militaryReform);
+  const plan = reviewProjectPlanCandidate(payload, { world, owner, statDefinition, monthlyCeilingMinor, militaryReform });
   const focus = payload?.focus && Number.isFinite(Number(payload.focus.lng)) && Number.isFinite(Number(payload.focus.lat))
     ? { lng: Number(payload.focus.lng), lat: Number(payload.focus.lat) }
     : null;
@@ -13641,6 +13659,7 @@ export const planProject = async ({ name = "", goal = "", previousDraft = null, 
     plan: { ...plan, plannedAt: normalizeString(bundle.game?.gameDate) },
     owner,
     plannedRound: Number(bundle.game?.round) || 0,
+    ...(militaryReform ? { militaryReform } : {}),
   };
 };
 
@@ -18712,6 +18731,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         for (let pass = 0; pass < maxPasses; pass += 1) {
           await ensureScriptedCityContext(workingPlan.eligible);
           const partitioned = partitionPreparedNativeScriptedOutcomes(workingPlan.eligible, ledgerWorld, {
+            startDate: bundle.game.startDate,
             regionCatalog: scriptedRegionCatalog,
             cityContext: scriptedCityContext,
             priorRequirements: priorSegmentNativeOutcomes,
@@ -19019,7 +19039,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           targetDate,
           segmentTargetDate: segmentTarget,
           priorEvents: state.generatedSoFar,
-        }), buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats), scriptedPoliticalInstruction,
+        }), buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats, ledgerWorld), scriptedPoliticalInstruction,
           institutionEventContext({ ...segmentBundle, scriptedBeats, people: humanCountriesOf(bundle.game) }),
           institutionalAgendaJumpDirective(agendaForSegment),
           agendaForSegment && councilDecisionPolitics?.text
@@ -19143,6 +19163,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
                 // candidate.events without their native effects, and defer state
                 // mutation until after this segment is accepted.
                 const partitioned = partitionPreparedNativeScriptedOutcomes(candidateDue, ledgerWorld, {
+                  startDate: bundle.game.startDate,
                   regionCatalog: scriptedRegionCatalog,
                   cityContext: scriptedCityContext,
                   priorRequirements: priorSegmentNativeOutcomes,
@@ -19174,7 +19195,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               execute:async({systemPrompt,userMessage})=>{
                 const response=await callRepairAI({
                   systemPrompt,userMessage,taskKey:"politicalClaimRepair",
-                  tool:correctionTool,signal,hardLimitMs:60000,
+                  // A bounded repair of fixed events does not need another full
+                  // reasoning pass. Keep the same validation, budget and deadline.
+                  tool:correctionTool,signal,reasoningEnabled:false,hardLimitMs:60000,
                   onRequest:jumpTaskOptions(state.requests,"jumpRetry").onRequest,
                 });
                 const rawText=typeof response==="string"?response:normalizeString(response?.rawText);
@@ -19195,7 +19218,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
               noteReceipt(draft,"adjusted",adjustment.event+": "+adjustment.reason);
             giveSegmentEventIds(candidate.events,segmentIndex);
             for(const beat of scripted.inserted)
-              noteReceipt(draft,"adjusted",scriptedBeatWrittenNote(beat),
+              noteReceipt(draft,"adjusted",scriptedBeatWrittenNote(beat, { world: ledgerWorld }),
                 receiptPlayerNote("scriptedBeatWritten",{title:beat.title,date:readableReceiptDate(beat.date)}));
             const bindingError=validateScriptedEventBindings(candidate.events,due);
             if(bindingError){state.scriptedBindingFailure=bindingError;return bindingError;}
@@ -19433,7 +19456,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           giveSegmentEventIds(payload.events, segmentIndex);
           sortTimelineEventsChronologically(payload);
           for (const beat of fallbackScripted.inserted) {
-            noteReceipt(state.receipt, "adjusted", scriptedBeatWrittenNote(beat, { fallback: true }),
+            noteReceipt(state.receipt, "adjusted", scriptedBeatWrittenNote(beat, { fallback: true, world: ledgerWorld }),
               receiptPlayerNote("scriptedBeatWritten", { title: beat.title, date: readableReceiptDate(beat.date) }));
           }
         }
@@ -19522,7 +19545,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         state.attentionStorylines,
         worldInitiative.analysis?.attentionStorylines,
       );
-      state.ledgerWorld = nextLedgerWorld;
+      state.ledgerWorld = applyScriptedMilitaryModifiers(segmentNativeOutcomes, nextLedgerWorld, bundle.game.startDate);
       const lengths = checkEventLengths(normalizeArray(payload?.events), eventRange);
       if (lengths) logDebugEvent("turn", "Time skip event descriptions measured against the scenario word range.",
         { segmentIndex, ...lengths }, { verbose: !lengths.outside, problem: Boolean(lengths.outside) });

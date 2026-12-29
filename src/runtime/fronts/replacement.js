@@ -127,6 +127,11 @@ export function deliverReplacements(battle, side, troop, dailyCap) {
   troop.replaced = 0;
   // A volunteer detachment cannot consume its host's replacement pool.
   if (troop.sender) return;
+  const run = runs.get(battle);
+  if (run?.modifiersOf) {
+    const bonus = run.modifiersOf(battle.sides[side][troop.owner]).reinforcement;
+    if (bonus) dailyCap *= 1 + bonus / 100;
+  }
   // Pools and national allowance use standard counter points. The restored
   // percentage and the training queue use this formation's own complement.
   const weight = troop.counterWeight ?? 1;
@@ -150,7 +155,6 @@ export function deliverReplacements(battle, side, troop, dailyCap) {
     }
     return;
   }
-  const run = runs.get(battle);
   const name = battle.sides[side][troop.owner];
   const rate = battle.replacementRates?.[side]?.[troop.owner] ?? (run && menOf(run, name));
   const poolScale = rate / 100;

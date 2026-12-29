@@ -11,6 +11,9 @@ import {scenarioMilitaryRoster} from "./scenarioMilitary.js";
 import {militaryEntryId,militaryProfileBaseline,militaryProfileDraft,militaryProfilePatch,militaryFieldLimits,readMilitaryProfileDraft} from "./designerMilitaryDraft.js";
 import {PoliticsFlag,PoliticsMeter,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import {DesignerDraftNavigationDialog,useDesignerDraftNavigation} from "./useDesignerDraftNavigation.jsx";
+import DesignerMilitaryModifiers from "./DesignerMilitaryModifiers.jsx";
+import {modifierDraft,modifierDraftDirty,modifierPatch} from "./designerModifierDraft.js";
+import {compactWarSettings} from "./scenarioWarSettings.js";
 import "./designerMilitaryForces.css";
 
 const emptyWorld={};
@@ -62,26 +65,38 @@ export default function DesignerMilitaryForces({details,form,definition,onDetail
  const [baseline,setBaseline]=useState(()=>entry?militaryProfileBaseline(world,entry):null);
  const [draft,setDraft]=useState(()=>militaryProfileDraft(baseline));
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[query,setQuery]=useState(""),[kind,setKind]=useState("all"),[rating,setRating]=useState("all");
- const dirty=JSON.stringify(draft)!==JSON.stringify(militaryProfileDraft(baseline));
+ const [modifiers,setModifiers]=useState(()=>modifierDraft(world,entry?.key));
+ const profileDirty=JSON.stringify(draft)!==JSON.stringify(militaryProfileDraft(baseline));
+ const modifiersDirty=modifierDraftDirty(modifiers);
+ const dirty=profileDirty||modifiersDirty;
+ const rulesChanged=Object.hasOwn(form,"warSettings")&&JSON.stringify(compactWarSettings(form.warSettings))!==JSON.stringify(compactWarSettings(world.warSettings));
+ const modifierIssue=modifiersDirty&&rulesChanged?"Save warfare rules before editing modifiers.":modifierPatch(modifiers,world,form.features).error;
  const parsed=readMilitaryProfileDraft(draft);
+ const issue=parsed.error||modifierIssue;
  const blocked=busy||parentBusy;
  usePoliticsDomain(onDomainState,busy,dirty);
  const flags=useDesignerScenarioFlags(details,true);
  const effectiveRules=Object.hasOwn(form,"warSettings")?form.warSettings:world.warSettings;
  const defaults=militaryDefaultsFor(effectiveRules,form.gameDate);
- const reset=(row,source=world)=>{const base=row?militaryProfileBaseline(source,row):null;setBaseline(base);setDraft(militaryProfileDraft(base));setMessage("");};
+ const reset=(row,source=world)=>{
+  const base=row?militaryProfileBaseline(source,row):null;
+  setBaseline(base);setDraft(militaryProfileDraft(base));setMessage("");
+  setModifiers(modifierDraft(source,row?.key));
+ };
  useEffect(()=>{if(!entry&&!dirty&&rows.length){setSelected(militaryEntryId(rows[0]));}},[entry,dirty,rows]);
- useEffect(()=>{if(!dirty&&!busy){const base=entry?militaryProfileBaseline(world,entry):null;setBaseline(base);setDraft(militaryProfileDraft(base));}},[world,entry,dirty,busy]);
+ useEffect(()=>{if(!dirty&&!busy){const base=entry?militaryProfileBaseline(world,entry):null;setBaseline(base);setDraft(militaryProfileDraft(base));setModifiers(modifierDraft(world,entry?.key));}},[world,entry,dirty,busy]);
  const discard=()=>reset(entry);
  const save=async()=>{
   if(blocked||!dirty||!entry)return false;
-  if(parsed.error){setMessage(parsed.error);return false;}
+  if(issue){setMessage(issue);return false;}
   setBusy(true);setMessage("");
   try{
    const fresh=await loadScenarioDetails(details.scenario.id);
    const patch=militaryProfilePatch(fresh.data.world,entry,baseline,draft);
    if(patch.error)throw Error(patch.error);
-   const next=await saveScenario(details.scenario.id,{worldPatch:patch.worldPatch});
+   const changes=modifierPatch(modifiers,fresh.data.world,fresh.scenario?.features);
+   if(changes.error)throw Error(changes.error);
+   const next=await saveScenario(details.scenario.id,{worldPatch:{...(profileDirty?patch.worldPatch:{}),...changes}});
    onDetailsChange(next);reset(entry,next.data.world);return true;
   }catch(error){setMessage(String(error?.message??error));return false;}
   finally{setBusy(false);}
@@ -101,7 +116,10 @@ export default function DesignerMilitaryForces({details,form,definition,onDetail
    <div className="oh-politics-roster-scroll">{filtered.map(row=><button type="button" className="oh-politics-roster-row" key={militaryEntryId(row)} aria-pressed={selected===militaryEntryId(row)} disabled={blocked} onClick={()=>select(row)}><PoliticsFlag url={row.group?null:flags(row.key)}/><span><strong data-no-translate>{row.name}</strong><small>{row.group?"Group":"Country"}</small></span><i className="oh-military-rating-dot" data-rated={!needsRating(row)||undefined} title={uiString(needsRating(row)?"Missing ratings":"Rated")}/></button>)}{!filtered.length&&<p>No results.</p>}</div>
    <div className="oh-military-roster-footer"><small>{readinessBindingEnabled(definition)?"Required field coverage":"Comparative rating coverage"}</small><div className="oh-military-track"><i style={{width:100*count/Math.max(1,rows.length)+"%"}}/></div></div>
   </aside>
-  <div className="oh-politics-main oh-military-main">{entry?<Profile key={selected} {...{entry,draft,change,defaults,flag,blocked}}/>:<p>No military profiles available.</p>}</div>
+  <div className="oh-politics-main oh-military-main">{entry?<><Profile key={selected} {...{entry,draft,change,defaults,flag,blocked}}/>
+   {!entry.group&&modifiers.owner===entry.key&&<DesignerMilitaryModifiers key={"mods-"+selected} draft={modifiers} blocked={blocked} rulesChanged={rulesChanged}
+    onChange={next=>{setModifiers(next);setMessage("");}}/>}
+  </>:<p>No military profiles available.</p>}</div>
   <aside className="oh-politics-inspector"><header className="oh-politics-pane-header"><strong>Military inspector</strong></header>
    <div className="oh-politics-inspector-scroll">{entry&&<><div className="oh-politics-identity"><PoliticsFlag url={flag} large/><strong data-no-translate>{entry.name}</strong><small>Military profile</small></div>
      <PoliticsMeter label="Comparative rating coverage" value={ratedCount(parsed.error?entry.military:parsed.military)} max={MILITARY_RATED_FIELDS.length}/>
@@ -111,8 +129,8 @@ export default function DesignerMilitaryForces({details,form,definition,onDetail
      <section className="oh-politics-block"><strong>Scenario defaults</strong><PoliticsFacts items={[["Men per counter",fmt(defaults.menPerCounter)],["Manpower (%)",fmt(defaults.manpowerShare)+"%"],["Mobilisation",defaults.muster.map(p=>fmt(p[1])).join(" / ")+" d"]]}/></section>
      <section className="oh-politics-block">{[["rules","Warfare rules"],["deployment","Deployment"],["generation","Generation"]].map(([key,label])=><button key={key} type="button" disabled={blocked} onClick={()=>onTab(key)}>{label} →</button>)}<button type="button" disabled={blocked} onClick={onMap}>Open Map Editor →</button></section>
    </>}</div>
-   <div className="oh-politics-save oh-military-save">{(message||parsed.error)&&<p role="alert">{message||parsed.error}</p>}<strong className={dirty?"oh-military-dirty":""}>{dirty?"Unsaved changes":"No unsaved changes"}</strong><button className="oh-military-primary" type="button" disabled={blocked||!dirty||Boolean(parsed.error)} onClick={save}>{busy?"Saving...":"Save military profile"}</button><button type="button" disabled={blocked||!dirty} onClick={discard}>Discard</button></div>
+   <div className="oh-politics-save oh-military-save">{(message||issue)&&<p role="alert">{message||issue}</p>}<strong className={dirty?"oh-military-dirty":""}>{dirty?"Unsaved changes":"No unsaved changes"}</strong><button className="oh-military-primary" type="button" disabled={blocked||!dirty||Boolean(issue)} onClick={save}>{busy?"Saving...":"Save military profile"}</button><button type="button" disabled={blocked||!dirty} onClick={discard}>Discard</button></div>
   </aside>
-  <DesignerDraftNavigationDialog navigation={navigation} blocked={blocked} name={entry?.name} message={message||parsed.error} description="Save your changes before leaving this military profile?"/>
+  <DesignerDraftNavigationDialog navigation={navigation} blocked={blocked} name={entry?.name} message={message||issue} description="Save your changes before leaving this military profile?"/>
  </div>;
 }

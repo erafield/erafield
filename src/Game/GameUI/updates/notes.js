@@ -70,6 +70,30 @@ const NEW_UPDATES = [
       ],
     }],
   },
+  {
+    id: "2026-12-division-designer", kind: "minor", channel: "beta", date: "2026-12-29",
+    banners: [{
+      title: "Design your divisions",
+      items: [
+        "Save a division design in the War Room and compare equipment, training time and upkeep before recruiting.",
+        "Give an army a colour and insignia to recognise it on the map.",
+        "Army lines stay in place as you zoom. If a drag strays off the front or crosses water, you can review the longest valid section.",
+        "Without a drawn front, an attack uses the army's current sector. Its arrow starts near the objective.",
+        "Turns with several wars resolve faster, especially when fleets and aircraft are involved.",
+        "Open Military in a country's panel to see readiness, military potential and service ratings. Your own panel also lists troops, reserves and equipment.",
+        "Scenario designers can give countries military bonuses and penalties at the start or through scripted events. Open Military to see their effects, expiry dates and available reforms.",
+        "Military and the War Room show opening stocks before the first issue. After that, compare the equipment in service with what formations need, then check spares, repairs and losses.",
+        "Switching countries in World Tools keeps one Diplomacy button and one Institutions button.",
+        "Territorial claims survive when fighting moves away from a region.",
+        "Hold WASD or the arrow keys to pan the map. You can also turn on edge scrolling in Map & camera.",
+        "Scenario creators can set starting readiness and choose which division designs players can recruit.",
+        "Scripted wars now open with the countries named in the declaration. Choose Join an existing war to bring another country into the fighting on a later date.",
+        "If military readiness has no starting rating, the advisor can leave a new project in Planning for you to review before spending anything.",
+        "Day and night follow the globe as you move the War Room map. Turn off Day/night cycle in Map & camera to keep the globe lit.",
+        "The Institutions tabs now show the number of delegations and organisations in parentheses."
+      ]
+    }]
+  },
   ...(CONNECTED_WEB ? [{
     id: BROWSER_NOTICE_ID,
     kind: "major",

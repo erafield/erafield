@@ -49,7 +49,7 @@ const carryFor = (carry, orders, side) => {
   // (And what its members are still owed of their levies, muster.js: a side's own, as its reserves are; and
   // where its new troops come in, deploy.js.)
   // (And what its own staff means to do, mind/planner.js: the other side's agents may find that out, not its map.)
-  for (const key of ["generals", "armies", "armyPlans", "recruits", "talk", "plans", "levy", "deploy", "staff", "manual", "delegation"]) {
+  for (const key of ["generals", "armies", "armyStyles", "armyPlans", "recruits", "talk", "plans", "levy", "deploy", "staff", "manual", "delegation"]) {
     if (Array.isArray(carry[key])) seen[key] = [0, 1].map((index) => (index === side ? pair(carry[key][index]) : []));
   }
   // Where a side waits in a halt, and for how long, is its own too.

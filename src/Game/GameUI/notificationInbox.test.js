@@ -58,7 +58,9 @@ test("actual dock, panel routing and read-state subscription use the projection"
  assert.match(src,/onOpenNotifications=\{\(\)=>onSetPanel\("notifications"\)\}/);
  assert.match(src,/unreadNotificationItems\(sortChatsByRecency\(open\), seen, gameKey\)/);
  assert.match(src,/withoutUnseenChats\(filterChatsVisibleToPolity\(playerChatsFor\(stored,game,world\),world,game\?\.country\), unseenEventIdsFor/);
+ // A shared sibling key leaves the old Diplomacy and Institutions buttons behind on switch.
  assert.match(toolbar,/<Chat key=\{actorEpoch\}/);
+ assert.ok(toolbar.includes('<Social key={PRIVATE_BUILD ? `social:${actorEpoch}` : undefined}'));
  assert.match(src,/window\.addEventListener\("oh:diplomacy-read-state", onExternalChatUpdate\)/);
  assert.match(main,/onSetPanel=\{setActiveBottomPanel\}/);
  assert.doesNotMatch(src,/setNotificationCenterOpen/);

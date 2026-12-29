@@ -46,6 +46,10 @@ export function airCharts(run) {
     }
     run.airChart = chart;
   }
+  // A staff rehearsal has its own territory overlay. Only its setController
+  // can change ownership during the trial, so reuse the grouping until then.
+  // Live days and external callers still consult the current map every day.
+  if (run.airCityIndex !== undefined) return run.airCityIndex ??= indexAirCities(run.airChart);
   return indexAirCities(run.airChart);
 }
 

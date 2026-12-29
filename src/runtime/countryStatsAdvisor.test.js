@@ -112,15 +112,25 @@ test("authored native aliases and annual/monthly projections use dashboard readi
   assert.doesNotMatch(conflicting,/Food resilience 999/);
 });
 
+test("the advisor sees assessed readiness once, including zero and custom labels", () => {
+  const stat = { key: "prepared", label: "Preparedness", kind: "index", nativeMetric: "militaryReadiness" };
+  const definition = { custom: true, sections: [{ label: "Military", stats: [stat] }] };
+  assert.match(describeCountryStatsForAdvisor(ROC, { militaryReadiness: 0 }), /Military readiness: 0\/100/);
+  assert.doesNotMatch(describeCountryStatsForAdvisor(ROC, { militaryReadiness: null }), /Military readiness:/);
+  const custom = describeCountryStatsForAdvisor(ROC, { definition, militaryReadiness: 77 });
+  assert.match(custom, /Preparedness 77\/100/);
+  assert.doesNotMatch(custom, /Military readiness:/);
+});
+
 test("advisors receive calculated military power without a custom power widget, including explicit zero and unknown",()=>{
  const definition={custom:true,sections:[{label:"Realm",stats:[{key:"grain",label:"Grain",kind:"index"}]}]};
  for(const options of [{},{definition}]){
-  assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:1234.5}),/Military power: 1,234.5 \(equivalent thousands of ordinary soldiers\)/);
+  assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:1234.5}),/Military power: 1,234.5 \(national potential score, distinct from troop count\)/);
   assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:0}),/Military power: 0/);
   assert.match(describeCountryStatsForAdvisor(ROC,{...options,militaryPower:null}),/Military power: not assessed; do not invent a rating/);
  }
  const bound={custom:true,sections:[{label:"Military",stats:[{key:"power",label:"Combat power",kind:"number",nativeMetric:"militaryPower",decimals:1}]}]};
  const text=describeCountryStatsForAdvisor(ROC,{definition:bound,militaryPower:1234.5});
- assert.match(text,/Combat power 1,234.5 \(equivalent thousands of ordinary soldiers\)/);
+ assert.match(text,/Combat power 1,234.5 \(national potential score, distinct from troop count\)/);
  assert.doesNotMatch(text,/Military power:/);
 });

@@ -25,6 +25,8 @@
 .ewa-roster .ewa-actions>* {flex:1 1 auto}
 .ewa-plan-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.38em;margin:.55em 0}
 .ewa-roster .ewa-standing {color:#9ed0c8}
+.ewa-names select {font:inherit;background:#102329;color:inherit;padding:.45em;border-radius:4px;border:1px solid #446064;min-width:50%}
+.ewa-names select[name=armyInsignia] {font-size:1.3em;padding:.2em}
 .ewa-names label {margin:.46em 0}
 .ewa-roster .ewa-names input {flex:1 1 50%;background:#102329;cursor:text}
 .ewa-preview {border-left:2px solid currentColor;padding:.25em .6em;background:#1a3033}

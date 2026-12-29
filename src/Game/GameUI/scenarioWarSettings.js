@@ -28,8 +28,12 @@ export const compactWarSettings = (value) => {
   const kept = normalizeWarSettings(value);
   if (!kept) return null;
   const mechanics = Object.fromEntries(Object.entries(kept.mechanics).filter(([, on]) => on === false));
-  const compact = { mechanics, ...(kept.standingForces ? {standingForces:kept.standingForces} : {}), ...(kept.maritime ? {maritime:kept.maritime} : {}), ...(kept.sustainedCombat ? { sustainedCombat: true } : {}), ...(kept.groundEquipment ? { groundEquipment: kept.groundEquipment } : {}), ...(kept.capabilities ? { capabilities: kept.capabilities } : {}), ...(kept.airBases ? { airBases: kept.airBases } : {}), era: kept.era, menPerCounter: kept.menPerCounter, manpowerShare: kept.manpowerShare, technologyWeight: kept.technologyWeight, muster: kept.muster, ...(kept.readinessMuster === true ? { readinessMuster: true } : {}), ...(kept.outcomes ? { outcomes: kept.outcomes } : {}), ...(kept.warfare ? { warfare: kept.warfare } : {}) };
-  const empty = Object.keys(mechanics).length === 0 && ["era", "menPerCounter", "manpowerShare", "technologyWeight", "muster"].every((key) => compact[key] === null) && !compact.outcomes && !compact.warfare && !compact.readinessMuster && !compact.capabilities && !compact.airBases && !compact.maritime && !compact.groundEquipment && !compact.sustainedCombat && !compact.standingForces;
+  const compact = { mechanics,
+    ...(kept.militaryModifiers?.length ? { militaryModifiers: kept.militaryModifiers } : {}),
+    ...(kept.divisionPatterns ? { divisionPatterns:kept.divisionPatterns } : {}),
+    ...(kept.presetDivisionsOnly ? { presetDivisionsOnly:true } : {}),
+    ...(kept.standingForces ? {standingForces:kept.standingForces} : {}), ...(kept.maritime ? {maritime:kept.maritime} : {}), ...(kept.sustainedCombat ? { sustainedCombat: true } : {}), ...(kept.groundEquipment ? { groundEquipment: kept.groundEquipment } : {}), ...(kept.capabilities ? { capabilities: kept.capabilities } : {}), ...(kept.airBases ? { airBases: kept.airBases } : {}), era: kept.era, menPerCounter: kept.menPerCounter, manpowerShare: kept.manpowerShare, technologyWeight: kept.technologyWeight, muster: kept.muster, ...(kept.readinessMuster === true ? { readinessMuster: true } : {}), ...(kept.outcomes ? { outcomes: kept.outcomes } : {}), ...(kept.warfare ? { warfare: kept.warfare } : {}) };
+  const empty = Object.keys(mechanics).length === 0 && ["era", "menPerCounter", "manpowerShare", "technologyWeight", "muster"].every((key) => compact[key] === null) && !compact.outcomes && !compact.warfare && !compact.readinessMuster && !compact.capabilities && !compact.airBases && !compact.maritime && !compact.groundEquipment && !compact.sustainedCombat && !compact.standingForces && !compact.divisionPatterns && !compact.presetDivisionsOnly && !compact.militaryModifiers;
   return empty ? null : compact;
 };
 

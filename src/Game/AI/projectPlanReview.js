@@ -1,4 +1,5 @@
 /*! Open Historia - review boundary for the player-requested Project planner. */
+import { checkMilitaryReformPlan } from "../../runtime/militaryReform.js";
 import { acceptProjectPlanInWorld, normalizeProjectEffect, normalizeProjectPlan, PROJECT_BENEFIT_VERSION } from "../../runtime/projectEngine.js";
 
 const clean = (value, max) => String(value ?? "").trim().slice(0, max);
@@ -27,6 +28,30 @@ export const buildProjectPlanRequest = ({ name, goal, previousDraft, revision, m
   return `Revise this uncommitted Project draft; it has not started. Return a complete replacement proposal for review.\n${original}\nPrevious preview (context only): ${JSON.stringify(previous)}\nPlayer's requested change (takes precedence over conflicting earlier details): ${change}`;
 };
 
+// The proposal tool can nominate an available condition. It cannot change
+// the reviewed instance or insert an effect into a time skip's project ops.
+export function militaryReformBrief(available, selected) {
+  if (!available.length) return "";
+  const options = (selected ? [selected] : available).map(({ id, name, remedy }) => ({ id, name, remedy }));
+  // i18n-ignore: planner data and structured output instructions.
+  return [
+    selected ? "Plan this selected reform." : "Only propose a reform if the government explicitly requests the matching remedy. Otherwise omit reformId.",
+    "For a reform return its exact reformId, realistic cost, duration and milestones. Return ongoing false and empty effects and yields. Completion solely removes that condition. The player must approve first.",
+    JSON.stringify(options),
+  ].join("\n");
+}
+
+export function proposedMilitaryReform(candidate, available, selected) {
+  const id = clean(candidate?.reformId, 120);
+  if (!id && !selected) return null;
+  const item = available.find(row => row.id === (id || selected.id));
+  if (!item || (selected && item.instance !== selected.instance)) {
+    throw new Error("Choose only the requested military reform from the available list.");
+  }
+  checkMilitaryReformPlan(candidate);
+  return item;
+}
+
 const sameAmount = (a, b) => typeof a === "number" && Number.isFinite(a)
   && Math.abs(a - b) <= Math.max(1e-12, Number.EPSILON * Math.abs(a) * 2);
 
@@ -34,7 +59,7 @@ const sameAmount = (a, b) => typeof a === "number" && Number.isFinite(a)
 // before review. A promised effect is different: silently clipping or dropping
 // it would make the proposal's own claims misleading. Use the existing native
 // engine as the authority and reject mismatched proposals via its normal retry.
-export const reviewProjectPlanCandidate = (candidate, { world, owner, statDefinition, monthlyCeilingMinor } = {}) => {
+export const reviewProjectPlanCandidate = (candidate, { world, owner, statDefinition, monthlyCeilingMinor, militaryReform } = {}) => {
   // Budget authority comes from the caller, never the generated candidate.
   const { monthlyCeilingMinor: _untrustedCeiling, budgetRevision: _untrustedRevision, ...proposal } = candidate;
   if (monthlyCeilingMinor !== undefined && Number(candidate.monthlyCost) > monthlyCeilingMinor / 100) {
@@ -42,7 +67,7 @@ export const reviewProjectPlanCandidate = (candidate, { world, owner, statDefini
   }
   const plan = acceptProjectPlanInWorld({ ...proposal, benefitVersion: PROJECT_BENEFIT_VERSION,
     ...(monthlyCeilingMinor !== undefined ? { monthlyCeilingMinor } : {}),
-  }, world, owner, statDefinition);
+  }, world, owner, statDefinition, { militaryReform: Boolean(militaryReform) });
   if (!plan) throw new Error("durationDays and monthlyCost are required.");
   if (!plan.ongoing && list(candidate.yields).length) throw new Error("Monthly benefits require an ongoing programme.");
   const check = (raw, accepted, scale) => {

@@ -38,6 +38,7 @@ import { patrolGeography, readPatrols } from "../../runtime/fronts/airPatrol.js"
 import { normalizeAirCampaign } from "../../runtime/fronts/airCampaign.js";
 import { airArmsForOrders, basedRaidUnits } from "../../runtime/fronts/airStrikeOps.js";
 import { AIR_REACH_KM } from "../../runtime/fronts/airBasesConfig.js";
+import { militaryCalendar, applyMilitaryRatingEffects } from "../../runtime/militaryModifiers.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
 import { DEFAULT_MUSTER, musterTable } from "../../runtime/mustering.js";
 import { readinessMusterDuration, MUSTER_DURATION_NEUTRAL } from "../../runtime/fronts/muster.js";
@@ -1483,6 +1484,10 @@ export const runTurnFronts = async ({
   const arenas = read?.arenas ?? givenArenas;
   const { days, dayOf } = frontRunSpan({ fromDate, toDate, requestedDays, events: list });
   const readers = frontWorldReaders(world, { baseOwners, groups });
+  const calendar = world?.warSettings?.militaryModifiers?.length
+    ? militaryCalendar(world, gameBegan || world?.militaryModifierStartDate) : null;
+  const militaryAt = calendar && ((name, date) =>
+    applyMilitaryRatingEffects(readers.militaryOf(name), calendar.effects(name, date)));
   // The strikes the answer wrote, each with its places where they can be
   // found: among the places of the event that tells of it, the map's cities,
   // the world's structures and its formations, and then as the game finds any
@@ -1534,7 +1539,7 @@ export const runTurnFronts = async ({
       seed,
       era: airEra,
       measure: measureOptions(map),
-      militaryOf: mechanics?.military === true ? readers.militaryOf : null,
+      militaryOf: mechanics?.military === true ? (militaryAt ? name => militaryAt(name, fromDate) : readers.militaryOf) : null,
       markers: asArray(world?.markers),
       peopleOf: readers.peopleOf,
       date: fromDate,
@@ -1733,7 +1738,7 @@ export const runTurnFronts = async ({
         raised: asArray(world?.naviesRaised),
         ...(unitTypes.length > 0 ? { unitTypes } : {}),
         era: Number.isInteger(era) ? era : null,
-        ...(mechanics?.military === true ? { militaryOf: readers.militaryOf } : {}),
+        ...(mechanics?.military === true ? { militaryOf: readers.militaryOf, militaryAt } : {}),
         ...(mechanics?.weather === true && clean(climateSeed) ? { weatherSeed: clean(climateSeed) } : {}),
         ...(frozen.length > 0 ? { iced: frozen.map((entry) => entry.box) } : {}),
       };
@@ -1810,6 +1815,8 @@ export const runTurnFronts = async ({
       nationalRosters: world?.nationalRosters,
       agreements: asArray(world?.agreements),
       warSettings: world?.warSettings,
+      ...(calendar ? { militaryModifierStartDate: world.militaryModifierStartDate || gameBegan,
+        militaryModifierChanges: world.militaryModifierChanges } : {}),
       ...(world?.groundEquipment ? { groundEquipment: world.groundEquipment } : {}),
       ...(militaryAid.length ? {
         militaryAid,
@@ -2048,7 +2055,9 @@ export const runTurnFronts = async ({
     const shape = asArray(regions).find((region) => region?.id === clean(id));
     return shape && shape.name !== shape.id ? clean(shape.name) : "";
   };
-  const contestInput = { events: carried, claimants: world?.regionClaimants, holderOf: holderNow, sovereignOf: readers.sovereignOf, sidesOf, fieldOf, regionName };
+  // A territorial claim can stand far behind the line. Only fighting recorded
+  // as a temporary contest depends on continued access to the region.
+  const contestInput = { events: carried, claimants: world?.regionContests, holderOf: holderNow, sovereignOf: readers.sovereignOf, sidesOf, fieldOf, regionName };
   const { wanted: contested } = contestRegions(contestInput);
   let neighbours = new Map();
   if (contested.size > 0) {

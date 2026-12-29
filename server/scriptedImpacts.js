@@ -35,7 +35,9 @@ export const SCRIPTED_IMPACT_TYPES = [
   { type: "set_party_support", label: "Set party support", fields: ["polity", "partyId", "percent"], required: ["polity", "partyId", "percent"] },
   { type: "dissolve_party", label: "Dissolve party", fields: ["polity", "partyId"], required: ["polity", "partyId"] },
   { type: "relocate_capital", label: "Change a polity capital", fields: ["polity", "cityId"], required: ["polity", "cityId"] },
+  { type: "military_modifier", label: "Change a military modifier", fields: ["polity", "modifierId", "operation"], required: ["polity", "modifierId", "operation"] },
   { type: "start_war", label: "Start a war", fields: ["actor", "opponent", "warTitle"], required: ["actor", "opponent"] },
+  { type: "join_war", label: "Join an existing war", fields: ["actor", "ally", "opponent"], required: ["actor", "ally", "opponent"] },
   { type: "install_puppet", label: "Make a polity subordinate", fields: ["polity", "overlord", "kind", "loyalty", "secrecy"], required: ["polity", "overlord", "kind", "loyalty", "secrecy"] },
 ];
 
@@ -53,7 +55,8 @@ export const scriptedPoliticalRowsConflict = (left, right) => {
     && left.partyId === right.partyId
     && (left.type === right.type || left.type === "dissolve_party" || right.type === "dissolve_party");
 };
-export const isNativeScriptedImpact = (type) => isScriptedPoliticalImpact(type) || ["start_war", "install_puppet", "relocate_capital"].includes(type);
+export const isScriptedWarImpact = type => type === "start_war" || type === "join_war";
+export const isNativeScriptedImpact = (type) => isScriptedPoliticalImpact(type) || isScriptedWarImpact(type) || ["install_puppet", "relocate_capital", "military_modifier"].includes(type);
 export const nativeScriptedImpactRows = (beat) => [
   ...normalizeImpactRows(beat?.impactRows).map((row, index) => ({row, key: "event-" + index})),
   ...normalizeImpactRows(array(beat?.outcomes).find(entry => entry?.id === beat?.selectedOutcomeId)?.impactRows)
@@ -127,9 +130,10 @@ export const normalizeImpactRow = (input) => {
   if (definition.type === "start_war") return normalizeWar(source);
   const row = { type: definition.type };
   for (const field of definition.fields) {
-    if (field === "regions") row.regions = regionList(source.regions);
+    if (row.type === "join_war") row[field] = warMember(source[field]);
+    else if (field === "regions") row.regions = regionList(source.regions);
     else if (field === "color") { const color = hexColor(source.color); if (color) row.color = color; }
-    else if (isScriptedPartyImpact(row.type) && ["partyId", "seats", "percent"].includes(field)) {
+    else if (row.type === "military_modifier" || (isScriptedPartyImpact(row.type) && ["partyId", "seats", "percent"].includes(field))) {
       // Never truncate an identity or a number into another valid value.
       row[field] = typeof source[field] === "string" && source[field].length <= 160 ? source[field].trim() : "";
     } else row[field] = isScriptedPoliticalImpact(row.type) && typeof source[field] !== "string" ? "" : text(source[field], 160);
@@ -218,8 +222,10 @@ export const compileImpactRows = (rowsInput) => {
     }
     // These rows remain in impactRows and are bound to native ledgers by the
     // time skip, not copied into a second writable set of impacts.
+    case "military_modifier":
     case "relocate_capital":
     case "start_war":
+    case "join_war":
     case "install_puppet":
     default:
       break;
@@ -246,7 +252,20 @@ export const impactRowProblems = (rowInput) => {
   if (row.type === "set_party_seats" && (!/^(0|[1-9][0-9]*)$/.test(row.seats) || !Number.isSafeInteger(Number(row.seats)))) missing.push("seats");
   if (row.type === "set_party_support" && (!/^(0|[1-9][0-9]{0,2})(\.[0-9])?$/.test(row.percent) || Number(row.percent) > 100)) missing.push("percent");
   if (row.type === "annex" && text(row.polity) && text(row.polity) === text(row.to)) missing.push("to");
+  if (row.type === "military_modifier") {
+    if (!warMember(row.polity) || row.polity !== row.polity.trim()) missing.push("polity");
+    if (typeof row.modifierId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(row.modifierId)) missing.push("modifierId");
+    if (!["activate", "remove"].includes(row.operation)) missing.push("operation");
+  }
   if (row.type === "relocate_capital" && !text(row.cityId).startsWith("city:")) missing.push("cityId");
+  if (row.type === "join_war") {
+    const seen = new Set();
+    for (const field of definition.required) {
+      const member = warMember(row[field]);
+      if (!member || seen.has(member)) missing.push(field);
+      seen.add(member);
+    }
+  }
   if (row.type === "start_war") {
     if (!warMember(row.actor)) missing.push("actor");
     if (!warMember(row.opponent) || warMember(row.actor) === warMember(row.opponent)) missing.push("opponent");
@@ -280,6 +299,10 @@ export const scriptedImpactProblems = (rowsInput) => {
     const missing = impactRowProblems(row);
     const family = REGION_FAMILY[text(row?.type)];
     const repeated = [];
+    if (row?.type === "military_modifier" && !missing.length
+        && rows.slice(0, index).some(other => other?.type === row.type && other.modifierId === row.modifierId)) {
+      repeated.push(row.polity);
+    }
     if (isScriptedPoliticalImpact(row?.type) && !missing.length) {
       if (rows.slice(0, index).some(other => text(other?.polity) === text(row.polity) && scriptedPoliticalRowsConflict(other || {}, row))) {
         repeated.push(text(row.polity) + " / " + (row.office || row.partyId));

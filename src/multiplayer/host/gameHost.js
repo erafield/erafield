@@ -1939,7 +1939,13 @@ export const createGameHost = ({
     // host kept it: a page could write any entry's progress, or a plan that
     // took another player's land, and a board saved while a round resolved
     // replaced the progress the round had made (the gap audit of 2026-11-18).
-    projectOps: async (connection, { ops }, seat, { store, hold }) => {
+    projectOps: async (connection, { ops, by }, seat, { store, hold }) => {
+      // Only a dedicated, reviewed panel request can select a remedy. The
+      // host still validates the seat, owner, live instance, plan and price.
+      const approvedReform = list(ops).find(op => op?.approvedReform)?.approvedReform;
+      if (approvedReform && (by !== "panel" || ops.length !== 1 || ops[0].op !== "create")) {
+        return "Approve a military reform through New project.";
+      }
       const docs = await store.read();
       const date = clean(docs?.game?.gameDate);
       const turn = Number(docs?.game?.round) || 0;
@@ -1967,15 +1973,25 @@ export const createGameHost = ({
           refusal = door.refusal;
           return null;
         }
-        const { refusedProjectIds, world: next } = applyProjectOpsToWorld({
-          actor: "player",
-          date,
-          ops: door.ops,
-          playerCountry: seat.country,
-          round: turn,
-          world: { ...world, projects: board },
-          statDefinition,
-        });
+        let accepted;
+        try {
+          accepted = applyProjectOpsToWorld({
+            actor: "player",
+            date,
+            ops: door.ops,
+            playerCountry: seat.country,
+            round: turn,
+            world: { ...world, projects: board },
+            statDefinition,
+            reviewedPlan: Boolean(approvedReform),
+            approvedReform,
+            startDate: docs.game?.startDate,
+          });
+        } catch (failure) {
+          refusal = clean(failure?.message || failure).slice(0, 280) || "Project change refused.";
+          return null;
+        }
+        const { refusedProjectIds, world: next } = accepted;
         const changed = JSON.stringify(next.projects) !== JSON.stringify(normalizeProjects(board));
         if (!changed) {
           refusal = refusedProjectIds.length ? "That is not one of your own programmes." : door.refusal;

@@ -5,6 +5,7 @@ import { projectMovement } from "./warCounters.js";
 import { stableCounterLayout } from "./warCounterMotion.js";
 import { layoutBattlePins } from "./warBattlePins.js";
 import { battleContacts, impactProgress, paintBattleLinks, paintBattlePins } from "./warInkBattles.js";
+import { armyStyle } from "../../runtime/fronts/divisionDesigns.js";
 import { warArmyColor } from "./warInkPalette.js";
 import { paintGraticule } from "./warInkGrid.js";
 import { paintTowns } from "./warInkTowns.js";
@@ -17,7 +18,7 @@ const GOLD = "#ffd572";
 const COLD = warArmyColor(0);
 const HOT = "#f39b87";
 const FONT = '"Montserrat", "Segoe UI", Arial, sans-serif';
-const accent = (row) => row.own ? warArmyColor(row.command) : row.friendly ? "#c3dfcf" : HOT;
+const accent = (row) => row.own ? row.badge?.colour ?? warArmyColor(row.command) : row.friendly ? "#c3dfcf" : HOT;
 
 // Trace only edges shared by opposing cells, with the player consistently
 // on one side. No synthetic fronts across the sea or through neutral ground.
@@ -401,7 +402,7 @@ const slimCounter = (ctx, group, flag, role) => {
   if (flag) ctx.drawImage(flag, 3, 3, 16, 11);
   else text(ctx, owner.slice(0, 3).toUpperCase(), 11, 9, 10, BONE, 16);
   if (!national) {
-    if (face === "army" && command >= 0) text(ctx, "A" + (command + 1), 29, 9, 11, tint, 15);
+    if (face === "army" && command >= 0) text(ctx, group.badge?.insignia ?? "A" + (command + 1), 29, 9, 11, group.badge?.colour ?? tint, 15);
     else {
       ctx.save();
       ctx.translate(-1.5, 0);
@@ -453,7 +454,7 @@ const counter = (ctx, group, flag, role) => {
   if (national || group.face === "army") {
     if (flag) ctx.drawImage(flag, 5, 8, 24, 17);
     else text(ctx, owner.slice(0, 3).toUpperCase(), 17, 17, 13, BONE, 24);
-    if (!national && command >= 0) text(ctx, "A" + (command + 1), 40, 17, 14, color, 17);
+    if (!national && command >= 0) text(ctx, group.badge?.insignia ?? "A" + (command + 1), 40, 17, 14, group.badge?.colour ?? color, 17);
     text(ctx, count, national ? 49 : 59, 17, national ? 18 : 15, BONE, national ? 34 : 21);
   } else {
     if (flag) {
@@ -465,7 +466,7 @@ const counter = (ctx, group, flag, role) => {
     } else text(ctx, owner.slice(0, 3).toUpperCase(), 15, 11, 11, BONE, 21);
     typeGlyph(ctx, kind);
     text(ctx, count, 60, 12, 13, BONE, 20);
-    text(ctx, command >= 0 ? "A" + (command + 1) : "—", 14, 27, 12, color, 18);
+    text(ctx, group.badge?.insignia ?? (command >= 0 ? "A" + (command + 1) : "—"), 14, 27, 12, group.badge?.colour ?? color, 18);
     stanceGlyph(ctx, group.state, picked);
     text(ctx, strength + "%", 52, 27, 12, BONE, 34);
   }
@@ -630,8 +631,23 @@ export const paintWarRoom = (ctx, map, model, width, height, flags, motion = {},
       ctx.save();
       ctx.globalAlpha = (muted ? model.focus ? 0.46 : 0.72 : 1) * (group.reveal ?? 1);
     }
+    if (group.own && group.command >= 0 && model.reviewDay == null) {
+      const badge = armyStyle(model.armyStyles?.[group.side]?.[group.command]);
+      if (badge) group.badge = badge;
+    }
     const paint = slim ? slimCounter : counter;
     paint(ctx, group, flags.get(group.owner), roles.get(group));
+    // A slim division still needs the branch symbol. Put its badge on the
+    // top edge, leaving flag, count, selection and strength unobstructed.
+    if (slim && group.badge && group.face !== "army") {
+      const px = Math.max(10, Math.min(15,group.height*0.68));
+      const x = group.x - group.width/2 + px/2, y = group.y - group.height/2 - px/3;
+      ctx.save();
+      ctx.fillStyle = INK;
+      ctx.fillRect(x-px/2,y-px/2,px,px);
+      text(ctx,group.badge.insignia,x,y,px*0.88,group.badge.colour,px-1);
+      ctx.restore();
+    }
     if (muted || group.reveal != null) ctx.restore();
   }
   paintBattlePins(ctx, contacts);

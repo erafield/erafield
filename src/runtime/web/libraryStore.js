@@ -31,7 +31,7 @@ import {
   GAME_BUNDLE_SCHEMA, ACCEPTED_GAME_BUNDLE_SCHEMAS, GAME_BUNDLE_DATA_KEYS,
   OPTIONAL_GAME_BUNDLE_KEYS, BUILT_IN_SCENARIO_IDS, missingBasemapField, scenarioMusicField, scenarioLanguagesField,
 } from "./models.js";
-import { initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
+import { initializeMilitaryConditions, initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
 import { withoutLegacyLedgers } from "../../../server/legacyEconomy.js";
@@ -1608,7 +1608,7 @@ const createGame = async (body = {}) => {
     record.json.game = initializeScriptedDates({ round: 1, ...record.json.game }, sourceScenarioSummary.features, body.features);
     const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
     record.json.world=seedScenarioStatBaselines(withoutLegacyLedgers(record.json.world),sourceBaselineWorld,statsDefinition??null);
-    record.json.world = { ...seedCustomStatGrowth(record.json.world, statsDefinition), rosterPending:true };
+    record.json.world = initializeMilitaryConditions({ ...seedCustomStatGrowth(record.json.world, statsDefinition), rosterPending:true }, record.json.game);
   }
 
   // Meta cascade + seed inheritance, byte-faithful to server createGame (:1343).

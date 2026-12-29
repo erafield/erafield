@@ -60,7 +60,7 @@ test("explicit review archives only the actual conflicting value, rechecks nativ
  assert.deepEqual(normalizeCountryStatSheet(JSON.parse(JSON.stringify(next.countryStats.A))),next.countryStats.A);
  assert.deepEqual(world,before);
  const advisor=describeCountryStatsForAdvisor(next.countryStats.A,{definition,militaryPower:militaryPower(next,"A")});
- assert.match(advisor,/Military power .*equivalent thousands of ordinary soldiers/);
+ assert.match(advisor,/Military power .*national potential score, distinct from troop count/);
  assert.match(advisor,/Military readiness 62\/100/);
  const form=countryCustomStatFormFromSheet({sheet,definition});
  assert.equal(Object.hasOwn(form,"powerCard"),false);

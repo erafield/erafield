@@ -5,7 +5,7 @@ import { prepareLandArchive, verifyLandArchive } from "./landTurnArchive.js";
 import { tmpdir } from "node:os";
 import { writeFileAtomic } from "./fsAtomic.js";
 import { scenarioFilesFingerprint } from "./scenarioFingerprint.js";
-import { initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
+import { initializeMilitaryConditions, initializeScriptedDates, normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "./scenarioDiplomacyReview.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
@@ -2568,7 +2568,7 @@ const createGame = ({
     writeJsonFile(freshGamePath, initializeScriptedDates({ round: 1, ...freshGame }, sourceScenario.features, features));
     const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
     const openingWorld = seedScenarioStatBaselines(withoutLegacyLedgers(freshWorld), readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
-    const growthSeed = { ...seedCustomStatGrowth(openingWorld, statsDefinition), rosterPending: true };
+    const growthSeed = initializeMilitaryConditions({ ...seedCustomStatGrowth(openingWorld, statsDefinition), rosterPending: true }, freshGame);
     if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
   }
 

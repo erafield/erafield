@@ -17,7 +17,8 @@ import { loadNatGeoDarkStyle } from "./natGeoDarkStyle.js";
 import { isMapPerfVerbose, recordMapFreeze, recordMapTrace } from "../../runtime/mapPerfTrace.js";
 import { attachMapInstrumentation } from "./mapInstrumentation.js";
 import { attachMapGestures } from "./mapGestures.js";
-import { reduceMotionEnabled, MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
+import { attachMapNavigation } from "./mapNavigation.js";
+import { getMapSetting, reduceMotionEnabled, MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
 import { scenarioAppearance } from "../../runtime/scenarioAtlases.js";
 import { buildPhysicalAtlasStyle, normalizeMapRenderQuality, mapRenderPixelRatio, physicalAppearanceKey, usesMidnightPresentation } from "./physicalAtlas.js";
 import { mapArchiveUrl } from "../../runtime/worldFiles.js";
@@ -1175,7 +1176,12 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         frame = requestAnimationFrame(attach);
         return;
       }
-      detach = attachMapGestures(mapInstance, { still: reduceMotionEnabled });
+      const stopGestures = attachMapGestures(mapInstance, { still: reduceMotionEnabled });
+      const stopNavigation = attachMapNavigation(mapInstance, () => getMapSetting(MAP_SETTING_KEYS.edgeScrolling));
+      detach = () => {
+        stopNavigation();
+        stopGestures();
+      };
     };
     attach();
     return () => {

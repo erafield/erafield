@@ -12,7 +12,12 @@ import { menPerFormation } from "../../runtime/fronts/manpower.js";
 import { resourcesOf } from "../../runtime/warResources.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { eraOf } from "../../runtime/unitMotion.js";
-import { sendRecruitment, sendDivisionName, saveRecruitDraft } from "../../runtime/warRoomWrites.js";
+import { militaryEffects, divisionUpkeep } from "../../runtime/militaryModifiers.js";
+import { nationalEquipment } from "../../runtime/nationalEquipment.js";
+import DivisionDesigner, { defaultDivision, designSummary, divisionEquipment } from "./DivisionDesigner.jsx";
+import { availableDesign, pattern } from "../../runtime/fronts/divisionDesigns.js";
+import { unitFigures } from "../../runtime/unitTypes.js";
+import { saveFormationDesign, sendRecruitment, sendDivisionName, saveRecruitDraft } from "../../runtime/warRoomWrites.js";
 import { fallbackListAnswersGameCalls } from "../AI/providerConfig.js";
 import { suggestDivisions } from "../AI/recruitNaming.js";
 import { raiseDivision } from "../AI/gameplayLazy.js";
@@ -79,9 +84,11 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
   musterPoint, pickingMuster, onMusterPick, onMusterClear }) {
   const home = world.battlefields?.find(row => row.home && row.status === "standing" && row.sides[0][0] === game.country);
   const pending = recruitDraft(home?.brief?.carry?.recruitDraft);
-  const [base, setBase] = useState(pending?.base ?? "infantry");
-  const [specialty, setSpecialty] = useState(pending?.specialty ?? "line");
-  const [support, setSupport] = useState(pending?.support ?? "none");
+  const [design,setDesign] = useState(()=>pattern(pending) ?? defaultDivision(world,game.country));
+  const [designing,openDesigner] = useState(false);
+  const {base,specialty,support} = design;
+  const usable = availableDesign(world,design,game.country);
+  const figures = unitFigures(world.unitTypes,design);
   const [name, setName] = useState(pending?.name ?? "");
   const [names, setNames] = useState(pending?.names ?? []);
   const [number, setNumber] = useState(String(pending?.count ?? 1));
@@ -98,7 +105,7 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
   const armies = generalsOf(home, 0, { member: game.country })
     .filter(row => row.command !== home.brief?.carry?.reserveCommands?.[0]);
   const selected = armies.find(row => String(row.command) === army) ?? armies[0];
-  const choice = { base, specialty, support, name, ...(point ? { point } : {}), ...(selected ? { command: selected.command } : {}) };
+  const choice = { ...design, name, ...(point ? { point } : {}), ...(selected ? { command: selected.command } : {}) };
   const plan = formationPlan(choice);
   const settings = warSettingsOf(world);
   const era = eraOf(game.gameDate, settings.era);
@@ -106,7 +113,10 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
   const reserves = resourcesOf(world.warResources, game.country);
   const slots = home ? decodeTroops(home.troops[0]).length : 0;
   const possible = Math.min(MAX_TROOPS_PER_SIDE - slots, Math.floor(reserves / plan.reserve));
-  const funded = valid ? Math.min(count, Math.max(0, possible)) : 0;
+  const funded = valid && usable ? Math.min(count, Math.max(0, possible)) : 0;
+  const effects = militaryEffects(world, game.country, game.gameDate, game.startDate);
+  const kit = valid ? divisionEquipment(settings, game.country, choice, plan, count) : [];
+  const inventory = kit.length ? nationalEquipment(world, {country: game.country, date: game.gameDate, startDate: game.startDate, round: game.round}) : null;
   const remaining = valid ? count - funded : 0;
   const ready = addGameDays(game.gameDate, plan.days);
   const manpower = settings.menPerCounter || menPerFormation(era);
@@ -187,15 +197,14 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
         <summary>Recruit &amp; deploy{pending && <> · Draft {pending.count}</>}</summary>
         <fieldset disabled={disabled}>
           <div className="ewa-home-stat"><span>War resources</span><strong>{Number(reserves.toFixed(1))} / 100</strong></div>
-          <label>Template<select value={base} onChange={event => {setBase(event.target.value); setNames([]);}}>
-            <option value="infantry">Infantry</option><option value="armor">{mobileArm}</option><option value="artillery">Artillery</option><option value="garrison">Garrison</option>
-          </select></label>
-          <label>Specialization<select value={specialty} onChange={event => {setSpecialty(event.target.value);setNames([]);}}>
-            <option value="line">Line</option><option value="breakthrough">Breakthrough</option>
-          </select></label>
-          <label>Support<select value={support} onChange={event => {setSupport(event.target.value); setNames([]);}}>
-            <option value="none">None</option><option value="engineers">Engineers</option>
-          </select></label>
+          <button type="button" className="efd-launch" aria-label="Division designer" onClick={()=>openDesigner(true)}>
+            <span><strong data-no-translate={design.design ? "" : undefined}>{design.design || "Division designer"}</strong>
+              <small>{usable ? designSummary(design,mobileArm,world.unitTypes) : "Choose another design"}</small></span>
+            <b aria-hidden="true">›</b>
+          </button>
+          {designing && <DivisionDesigner {...{world,settings,mobileArm,effects}} locked={disabled} owner={game.country}
+            initial={design} close={()=>openDesigner(false)} apply={row=>{setDesign(row);setNames([]);setMessage("");setStatus("");}}
+            save={(original,row,items)=>saveFormationDesign(original,row,items,context(game,home))}/>}
           {armies.length > 0 && <label>Army<select value={String(selected.command)} onChange={e => setArmy(e.target.value)}>
             {armies.map(row => <option data-no-translate key={row.command} value={row.command}>{row.army || commandTitle(row.command)}</option>)}
           </select></label>}
@@ -216,19 +225,31 @@ export function HomeRecruitment({ world, game, record, locked, shared, setBusy, 
             {point && !pickingMuster && <button type="button" onClick={clearPoint}>Reset</button>}
           </div>
           {pickingMuster && <p>Choose a training site on your land. Green shading shows home territory.</p>}
-          {valid ? <div className="ewa-home-forecast">
+          {!usable ? <p>This design is unavailable in this scenario.</p> : valid ? <div className="ewa-home-forecast">
             <div><strong>Training</strong><span>{plan.days} days · {format(ready)}</span></div>
             <div><span>Personnel estimate</span><span>{(count * manpower).toLocaleString()}</span></div>
-            <div><span>Equipment</span><span>{count * plan.reserve} war resources</span></div>
-            {settings.mechanics.supply && <div><span>Upkeep</span><span>{count * plan.monthly} per 30 days</span></div>}
-            <div><span>Trained strength</span><span>Attack {plan.attackRating} · Defence {plan.defenceRating}</span></div>
-            {!!remaining && <p>Can equip {funded} now. {remaining} will remain in draft until you fund them.</p>}
+            <div><span>Recruitment cost</span><span>{count * plan.reserve} war resources</span></div>
+            {settings.mechanics.supply && <div><span>Current upkeep</span><span>{Number(divisionUpkeep(count * plan.monthly, effects).toFixed(2))} per 30 days</span></div>}
+            {kit.length > 0 && <>
+              <div><strong>Equipment needed</strong><span>At full strength</span></div>
+              {kit.map(({kind, label, quantity}) => {
+                const row = inventory?.rows.find(r => r.kind === kind);
+                const spares = row?.stock;
+                return <div key={kind}><span>{label}</span><span>{quantity.toLocaleString()}
+                  {spares != null && <> · {spares.toLocaleString()} spare</>}</span></div>;
+              })}
+              {inventory?.stage === "opening" && <p>Opening stocks include equipment for existing troops. Spares are counted after issue.</p>}
+              {kit.some(({kind, quantity}) => inventory?.rows.find(r=>r.kind===kind)?.stock < quantity) &&
+                <p>Spare equipment falls short. You can start training, but shortages reduce combat effectiveness.</p>}
+            </>}
+            <div><span>Trained strength</span><span>Attack {Math.round(plan.attackRating*figures.attack)} · Defence {Math.round(plan.defenceRating*figures.toughness)}</span></div>
+            {!!remaining && <p>Can fund {funded} now. {remaining} will remain in draft until you fund them.</p>}
           </div> : <p>Choose between 1 and 60 divisions.</p>}
           <button type="button" className="ewa-raise" disabled={!funded || pickingMuster} onClick={()=>commit("raise")}>
             {funded === 1 ? <>Raise division</> : <>Raise {funded} divisions</>}
           </button>
           {home && <div className="ewa-home-drafts">
-            <button type="button" disabled={!valid || pickingMuster} onClick={()=>commit("save")}>Save draft</button>
+            <button type="button" disabled={!valid || !usable || pickingMuster} onClick={()=>commit("save")}>Save draft</button>
             {pending && <button type="button" onClick={()=>commit("clear")}>Discard draft</button>}
           </div>}
         </fieldset>

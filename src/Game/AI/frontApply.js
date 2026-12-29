@@ -24,6 +24,7 @@
 
 import { callUp, seedRosters } from "../../runtime/nationalRoster.js";
 import { postingLimit } from "../../runtime/foreignForces.js";
+import { militaryProjectForecast } from "../../runtime/militaryReform.js";
 import { normalizeGroundEquipment } from "../../runtime/fronts/groundEquipment.js";
 import { noteReceipt } from "../../runtime/applicationReceipt.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
@@ -205,6 +206,11 @@ const atSea = world => {
     [...asArray(w.sideA),...asArray(w.sideB)].some(owner=>fleets.has(owner)));
 };
 const fighting = (world) => onBattlefields(world) || asArray(world?.transports).some(isUnderWay) || (airOn() && asArray(world?.airStrikeOrders).length > 0) || atSea(world);
+const datedMilitaryWorld = (world, game, toDate, round) => {
+  if (!world?.warSettings?.militaryModifiers?.length) return world;
+  return militaryProjectForecast({ ...world, militaryModifierStartDate: world.militaryModifierStartDate || game.startDate },
+    { fromDate: game.gameDate, toDate, host: game.country, round });
+};
 const plannedWorld = async (world, game) => {
   if (!onBattlefields(world)) return world;
   try {
@@ -305,6 +311,8 @@ const runFrontsWhere = async (args, signal = null) => {
 // and group's military figures.
 const warGroundOf = (world) => [
   world?.warSettings ?? null,
+  world?.militaryModifierStartDate ?? null,
+  world?.militaryModifierChanges ?? null,
   world?.militaryAid ?? null,
   world?.groundEquipment ?? null,
   world?.warResources ?? null,
@@ -351,7 +359,7 @@ export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "
   const target = clean(toDate) || fromDate;
   const round = (Number(game?.round) || 1) + 1;
   try {
-    const planned = await plannedWorld(world, game);
+    const planned = datedMilitaryWorld(await plannedWorld(world, game), game, target, round);
     const key = [
       clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, frontsPace(),
       hashOf(JSON.stringify(asArray(planned?.battlefields))),
@@ -365,7 +373,7 @@ export const forecastTurnFronts = async ({ world = {}, game = {}, campaignId = "
       hashOf(JSON.stringify(world?.airCampaign ?? null)),
       // How the scenario's wars are fought, the ground and the weather they are
       // fought in, and each country's military figures (Wars and Fronts Pt.2).
-      hashOf(JSON.stringify(warGroundOf(world))),
+      hashOf(JSON.stringify(warGroundOf(planned))),
     ].join("|");
     if (foreseen.has(key)) {
       const value = foreseen.get(key);
@@ -451,7 +459,7 @@ export const applyTurnFronts = async ({
       ...turnRunInput({ world: baseWorld, game: baseGame, campaignId, loadRegions, signal, round, fromDate }),
       // With the turn's plans on its battlefields (frontPlans.js): the Board's
       // operations sent, and a side warned by its agents dug in.
-      world: await plannedWorld(baseWorld, baseGame),
+      world: datedMilitaryWorld(await plannedWorld(baseWorld, baseGame), baseGame, toDate, round),
       foreignReports,
       watchProjects: foreignReports ? boardsOf(baseWorld, baseGame) : [],
       events,
@@ -787,6 +795,7 @@ export const recruitAtHome = async ({ world, game, campaignId, loadRegions, choi
     ...readers, map: { ...front.map, regions }, regionTypes: asArray(world.regionTypes),
     fromDate: game.gameDate || game.startDate, landSeed: campaignId, battlefields: world.battlefields,
     units: world.units, pendingUnitOrders: world.pendingUnitOrders,
+    unitTypes: world.unitTypes, allowedUnitTypes: world.allowedUnitTypes, warSettings: settings,
     era: settings.era, mechanics: settings.mechanics, manpowerShare: settings.manpowerShare,
     menEach: settings.menPerCounter, warfare: warfareOf(world, game.gameDate),
   }, game.country, choice);

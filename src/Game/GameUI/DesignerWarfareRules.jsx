@@ -1,3 +1,4 @@
+import DivisionDesigner from "./DivisionDesigner.jsx";
 import DesignerCapabilities from "./DesignerCapabilities.jsx";
 import "./maritime.css";
 import GroundEquipmentEditor from "./GroundEquipmentEditor.jsx";
@@ -74,12 +75,15 @@ function Shipping({settings,busy,patch}){
 }
 function StandingForces({settings,patch,countries,flags,busy}) {
  const [country,select]=useState(""), [count,setCount]=useState(0);
+ const [readiness,setReadiness]=useState(null);
  const standing=settings.standingForces??{automatic:true,overrides:[]};
  const update=fields=>patch({standingForces:{...standing,...fields}});
  const without=key=>standing.overrides.filter(row=>row.country.toLowerCase()!==key.toLowerCase());
  const pick=key=>{
   select(key);
-  setCount(standing.overrides.find(r=>r.country.toLowerCase()===key.toLowerCase())?.count??0);
+  const row=standing.overrides.find(r=>r.country.toLowerCase()===key.toLowerCase());
+  setCount(row?.count??0);
+  setReadiness(row?.readiness??null);
  };
  return <RuleCard title="Peacetime land forces">
   <Toggle label="Estimate standing armies" description="In new campaigns, use population, land strength and spending to estimate the size of each army. Readiness determines how many formations can move immediately."
@@ -87,13 +91,15 @@ function StandingForces({settings,patch,countries,flags,busy}) {
   <p>Set a country target to override the estimate. Zero prevents automatic formation creation. Existing formations count toward the target. Opening conflicts, manpower and equipment still apply.</p>
   <div className="oh-war-outcome-list">{standing.overrides.map(row=>
     <div key={row.country} className="oh-war-outcome-row">
-      <strong data-no-translate>{row.country}</strong><small>Formations</small><strong>{row.count}</strong>
+      <strong data-no-translate>{row.country}</strong><small>Formations</small><strong>{row.count}{row.readiness!=null && <> · {row.readiness}% ready</>}</strong>
       <button type="button" disabled={busy} onClick={()=>update({overrides:without(row.country)})}>Remove</button>
     </div>)}</div>
   <CountryPicker label="Choose a country" value={country} onChange={pick} countries={countries} flags={flags} disabled={busy} allowCustom={false}/>
   <NumericControl label="Standing formations" description="Target at campaign start" value={count} min={0} max={64} step={1} unit="" slider={false} disabled={busy||!country} onChange={setCount}/>
+  <Toggle label="Set starting readiness" description="Override the country's military readiness for this opening roster." on={readiness!=null} disabled={busy||!country} onChange={on=>setReadiness(on?50:null)}/>
+  {readiness!=null && <NumericControl label="Ready on day one" description="Share of new formations available immediately" value={readiness} min={0} max={100} step={1} unit="%" disabled={busy||!country} onChange={setReadiness}/>}
   <button type="button" className="oh-ad-primary" disabled={busy||!country} onClick={()=>{
-    update({overrides:[...without(country),{country,count}]});pick("");
+    update({overrides:[...without(country),{country,count,...(readiness!=null?{readiness}:{})}]});pick("");
   }}>Set target</button>
  </RuleCard>;
 }
@@ -107,7 +113,8 @@ function Outcomes({value,settings,onChange,countries,flags,busy}){
  <small data-no-translate>{rules.length} / {WAR_OUTCOMES_MOST}</small>
  </details>;
 }
-export default function DesignerWarfareRules({value,gameDate,onChange,countries=[],details,busy,dirty,saveDisabled,onSave}){
+export default function DesignerWarfareRules({value,gameDate,unitTypes,allowedUnitTypes,onChange,countries=[],details,busy,dirty,saveDisabled,onSave}){
+ const [designing,openDesigner]=useState(false);
  const flags=useDesignerScenarioFlags(details,true);
  const settings=warSettingsOf({warSettings:value}),dateEra=eraOf(gameDate,null),era=settings.era??dateEra;
  const autoWarfare=warfareOf({warSettings:{...settings,warfare:null}},gameDate),warfare=warfareOf({warSettings:value},gameDate);
@@ -139,7 +146,14 @@ export default function DesignerWarfareRules({value,gameDate,onChange,countries=
      <div className="oh-war-forms" role="group" aria-label="Warfare">{warfareModes.map(([key,label,description])=><button type="button" key={key} disabled={busy} aria-pressed={(settings.warfare??"")===key} onClick={()=>patch({warfare:key||null})}><WarfareGlyph kind={key}/><div><strong>{label}</strong><small>{description}{key===""?" · "+uiString(autoWarfare==="front"?"Fronts":"Swarms"):""}</small></div></button>)}</div>
      <small className="oh-war-muted">{uiString("Automatic warfare uses swarms before {{year}} and fronts thereafter. Players can still deploy either way in the war room.",{year:FRONTS_FROM_YEAR})}</small>
     </RuleCard>
-    <StandingForces {...{settings,patch,countries,flags,busy}}/>
+    <RuleCard title="Division designs" description="Offer templates for War Room recruitment. Country restrictions on custom unit types still apply.">
+    <button type="button" className="oh-ad-primary" disabled={busy} onClick={()=>openDesigner(true)}>Division designer ({settings.divisionPatterns?.length??0})</button>
+    <Toggle label="Only allow these designs" description="Countries without an eligible design cannot recruit a division in the War Room."
+      on={!!settings.presetDivisionsOnly} disabled={busy||(!settings.divisionPatterns?.length&&!settings.presetDivisionsOnly)} onChange={on=>patch({presetDivisionsOnly:on})}/>
+    {designing && <DivisionDesigner editor locked={busy} world={{unitTypes,allowedUnitTypes}} settings={settings} mobileArm={era>=2?"Armour":"Cavalry"}
+      close={()=>openDesigner(false)} save={(_original,_row,_items,next)=>patch({divisionPatterns:next,presetDivisionsOnly:!!next.length&&!!settings.presetDivisionsOnly})}/>}
+  </RuleCard>
+  <StandingForces {...{settings,patch,countries,flags,busy}}/>
     <DesignerCapabilities {...{settings,gameDate,patch,countries,flags,busy}}/>
     <GroundEquipmentEditor {...{settings,patch,countries,flags,busy}}/>
     <RuleCard title="Force scale and military power">

@@ -36,13 +36,14 @@ import { relationBetween } from "../../runtime/groupParties.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { relationBandForScore } from "../../runtime/diplomaticStance.js";
 import { RELATION_CATEGORY_LABELS } from "../../runtime/diplomaticViews.js";
-import { assessPoliticalLandscape, ensureCountryAssessed, ensureIntelligenceRated, ensureMilitaryFigures, generateCountryStatSheet, pendingCountryStatSheet, readOpenedIntercepts } from "../AI/gameplayLazy.js";
-import { wantsRating } from "../AI/militaryRating.js";
-import { militaryLookup, militaryReadinessOf } from "../../runtime/militaryStats.js";
+import { assessPoliticalLandscape, ensureCountryAssessed, ensureIntelligenceRated, generateCountryStatSheet, pendingCountryStatSheet, readOpenedIntercepts } from "../AI/gameplayLazy.js";
+import AtlasIcon from "./AtlasIcon.jsx";
+import CountryMilitary from "./CountryMilitary.jsx";
 import PoliticalOverview from "./PoliticalOverview.jsx";
 import { projectFundingMode } from "../../runtime/projectEngine.js";
 import { statsSectionLimit } from "../../runtime/statIndexDefinitions.js";
 import { conditionalStatColor } from "./statColorPresentation.js";
+import { campaignStatDisplay } from "./campaignStatDisplay.js";
 import { StatsWidgetGrid, StatsWidgetReading } from "./StatsWidgetGrid.jsx";
 import StatsCompositionReading from "./StatsCompositionReading.jsx";
 import { advancedHistoryDomain, advancedCompositionHistory, advancedCompositionComparison, advancedCompositionSummary } from "./advancedStatisticsPresentation.js";
@@ -53,13 +54,9 @@ import StatAssessmentHistory from "./StatAssessmentHistory.jsx";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
-import { buildRanking, openingMetric, rankingMetricsFor } from "./countryRanking.js";
+import { buildRanking, formatMilitaryPotential, openingMetric, rankingMetricsFor } from "./countryRanking.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
 import { filteredRankRows } from "./councilDirectory.js";
-import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
-import { RESOURCES_SHORT_FROM } from "../../runtime/warResources.js";
-import { attritionOf } from "../../runtime/attrition.js";
-import { warSettingsOf } from "../../runtime/warSettings.js";
 import { PeaceControls, ReparationsNote } from "./warAndPeace.jsx";
 import { WarReportsList } from "./afterAction.jsx";
 import { institutionPortfolioForPolity } from "../../runtime/institutionLifecycleCore.js";
@@ -377,7 +374,8 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
 };
 
 // `hiddenKeys`: stat keys not to draw. A section left with nothing is skipped.
-const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency, growthRules = [], target, own, shared, intelligence, historicalSamples, date, round, ratedIntelligence = null, world = null, onReviewSource = null }) => {
+const NO_HIDDEN_STATS = [];
+const CustomStatsSheet = ({ definition, sheet, hiddenKeys = NO_HIDDEN_STATS, displayCurrency, growthRules = [], own, shared, intelligence, historicalSamples, date, round, ratedIntelligence = null, onReviewSource = null }) => {
     const unseen=useUnseenEventIds();
     // Read-only display: use accepted persistent history plus the visible current
     // sheet, never the snapshot backfill writer or a new provider assessment.
@@ -392,18 +390,11 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const historyScope={date,round};
     const values = sheet?.customStats || {};
     const rows = new Map(definition.sections.flatMap(section => section.stats).map(stat => [stat.key, stat]));
-    const sections = definition.sections
-        .map((section) => ({ ...section, stats: section.stats.filter((stat) => !hiddenKeys.includes(stat.key)) }))
-        .filter((section) => section.stats.length > 0);
-
-    const visibleKeys = new Set(sections.flatMap(section => section.stats).map(stat => stat.key));
-    const widgets = definition.layout?.widgets.filter(widget => visibleKeys.has(widget.metricKey)||(widget.system==="assessmentHistory"&&own&&!shared&&!unseen.size));
-    const powerVisible = sections.some(section => section.stats.some(stat =>
-        stat.nativeMetric === "militaryPower" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
-    const readinessVisible = sections.some(section => section.stats.some(stat =>
-        stat.nativeMetric === "militaryReadiness" && (!definition.layout || widgets.some(widget => widget.metricKey === stat.key))));
-    const nativeMilitaryProfile = useMilitaryProfile(powerVisible || readinessVisible ? world : null, target, readinessVisible);
-    const nativeMilitaryReadiness = readinessVisible ? militaryReadinessOf(world, target) : null;
+    const showHistory = own && !shared && !unseen.size;
+    const { sections, widgets } = useMemo(
+        () => campaignStatDisplay(definition, { hiddenKeys, showHistory }),
+        [definition, hiddenKeys, showHistory],
+    );
     const sourceStateNote = status => status === "review-required"
         ? onReviewSource
             ? <button type="button" className="oh-stat-source-review-link" onClick={onReviewSource}>Review statistic source</button>
@@ -411,7 +402,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
         : status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding.";
     const renderStat = (stat, widget = null, sectionKey) => {
         if(stat.kind==="composition")return <StatsWidgetReading key={stat.key} stat={stat} value={values[stat.key]} appearance={widget?.appearance??"donut"} options={widget?.options} denominator={resolveCompositionDenominator(stat,[...rows.values()],sheet)} displayCurrency={displayCurrency}/>;
-        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence, militaryPower: nativeMilitaryProfile?.power ?? null, militaryReadiness: nativeMilitaryReadiness }) : null;
+        const reading = stat.nativeMetric ? resolveNationalStatReading(stat, sheet, { intelligence: ratedIntelligence }) : null;
         // Keep the existing live intelligence alias at its authored
         // position rather than injecting a second compulsory card.
         if (!stat.nativeMetric && stat.key === "intelligenceService" && stat.kind === "index" && intelligence !== null && intelligence !== undefined)
@@ -440,7 +431,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
             history={history} historyScope={historyScope} growthRule={growthRule} growthDriver={rows.get(growthRule?.rateKey)} driverValue={growthRule ? values[growthRule.rateKey] : undefined} />;
     };
     if (definition.layout) return <>
-        {definition.sections.filter(section => widgets.some(widget => widget.sectionKey === section.key)).map((section, sectionIndex) => (
+        {sections.map((section, sectionIndex) => (
             <React.Fragment key={section.key}>
                 <div className="oh-country-stat-category" data-first={sectionIndex === 0 ? "true" : undefined} style={{ ...sectionTitleStyle, margin: undefined }}>{section.icon} {section.label}</div>
                 <StatsWidgetGrid section={section} widgets={widgets} maxPerRow={statsSectionLimit(definition.layout,section.key)} renderWidget={widget => widget.system==="assessmentHistory"?<StatAssessmentHistory sheet={sheet} own={own} shared={shared} definition={definition} hiddenKeys={intelligence!=null?[...hiddenKeys,"intelligenceService"]:hiddenKeys} displayCurrency={displayCurrency} layoutWidget/>:renderStat(rows.get(widget.metricKey), widget, section.key)} />
@@ -477,109 +468,6 @@ const IntelligenceServiceCard = ({ value, style }) => (
         <Bar value={value} color="#38bdf8" />
     </div>
 );
-
-// ---- the Military card ---------------------------------------------------------------
-// "All 4 of these backend stats (quality, technology, manpower share,
-// weariness) should decide what the country's overall frontend military power
-// is", and land, sea and air are "ANOTHER set of stats that affect the overall
-// front end military strength". The card shows the power (runtime/
-// militaryPower.js, the figure the Ranking tab ranks by) and the figures it is
-// read from, each as a bar with a mark where every country stands: a figure
-// of the country's own (its scenario's author's, its sheet's) in the accent,
-// one it shares with every country in grey, and any weariness in amber.
-
-const MILITARY_FIGURE_LABELS = Object.freeze({
-    quality: "Troop quality",
-    technology: "Technology",
-    manpowerShare: "Manpower share",
-    weariness: "War weariness",
-    resources: "War resources",
-    land: "Land",
-    sea: "Naval",
-    air: "Air",
-    spending: "Spending",
-});
-const MILITARY_FIGURE_ORDER = Object.freeze(["quality", "technology", "spending", "manpowerShare", "weariness", "resources", "land", "sea", "air"]);
-const MILITARY_OWN_COLOR = "#2bc1f3";
-const MILITARY_SHARED_COLOR = "rgba(255,255,255,0.32)";
-const MILITARY_WEARY_COLOR = "#f59e0b";
-
-// Where every country stands on each figure, for the hairline on its bar (none
-// for weariness: every country begins a war at none).
-// For war resources, where running low begins to tell (runtime/warResources.js).
-const MILITARY_FIGURE_MARKS = Object.freeze({ quality: 50, technology: 50, spending: 50, manpowerShare: MANPOWER_PERCENT, resources: RESOURCES_SHORT_FROM, land: 50, sea: 50, air: 50 });
-
-// A figure's bar, 0 to 100, and a hairline where every country stands.
-const MilitaryBar = ({ value, mark, color }) => (
-    <div style={{ backgroundColor: "rgba(255,255,255,0.1)", borderRadius: "999px", height: "6px", overflow: "hidden", position: "relative" }}>
-    <div style={{ backgroundColor: color, borderRadius: "999px", height: "100%", width: `${clamp01(value)}%` }} />
-    {mark !== undefined && <div style={{ backgroundColor: "rgba(255,255,255,0.55)", height: "100%", left: `${clamp01(mark)}%`, position: "absolute", top: 0, width: "1px" }} />}
-    </div>
-);
-
-const useMilitaryProfile = (world, country, includeReadiness = false) => {
-    const profile = useMemo(() => {
-        if (!world || !country) return null;
-        return militaryProfile(world, country);
-    }, [world, country]);
-    // A country with no people known, or figures never rated, is rated against the others now that it is looked at
-    // (militaryRating.js): "if it is not pregenerated, it should just generate it whenever it is needed for the game
-    // for a country" (the owner, 2026-10-16). Background AI, once a sitting.
-    const unrated = Boolean(profile) && (profile.power === null || (profile.counted && wantsRating(militaryLookup(world)(country)))
-        || (includeReadiness && militaryReadinessOf(world, country) === null));
-    useEffect(() => {
-        if (unrated) void ensureMilitaryFigures([country], { reason: "its Military card" });
-    }, [unrated, country]);
-    return profile;
-};
-const MilitaryCard = ({ world, country, style }) => {
-    const profile = useMilitaryProfile(world, country);
-    if (!profile) return null;
-    const { figures, own } = profile;
-    // What attrition has cost it in its war (runtime/attrition.js), where the scenario counts it.
-    const worn = warSettingsOf(world).mechanics.attrition ? attritionOf(world?.attrition, country) : null;
-    const power = formatMilitaryPower(profile.power);
-    return (
-        <div className="oh-as-military-card" style={{ ...cardStyle, ...style }}>
-            <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
-                <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                    Military power
-                </span>
-                <span data-no-translate style={{ fontSize: "1.05rem", fontWeight: 800 }}>{power}</span>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.45rem" }}>
-                {MILITARY_FIGURE_ORDER.filter((key) => key !== "resources" || profile.supplied).map((key) => {
-                    const value = figures[key];
-                    const low = (key === "weariness" && value > 0) || (key === "resources" && value < RESOURCES_SHORT_FROM);
-                    const color = low ? MILITARY_WEARY_COLOR : own[key] ? MILITARY_OWN_COLOR : MILITARY_SHARED_COLOR;
-                    const text = key === "manpowerShare" ? `${Math.round(value * 10) / 10}%` : `${Math.round(value)}/100`;
-                    return (
-                        <div key={key} style={{ alignItems: "center", display: "grid", gap: "0.5rem", gridTemplateColumns: "6.4rem minmax(0, 1fr) 3.2rem" }}>
-                            <span style={{ color: own[key] ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.6)", fontSize: "0.72rem" }}>{MILITARY_FIGURE_LABELS[key]}</span>
-                            <MilitaryBar value={value} mark={MILITARY_FIGURE_MARKS[key]} color={color} />
-                            <span data-no-translate style={{ fontSize: "0.72rem", fontVariantNumeric: "tabular-nums", fontWeight: 800, textAlign: "right" }}>{text}</span>
-                        </div>
-                    );
-                })}
-            </div>
-            <div style={{ color: "rgba(255,255,255,0.38)", fontSize: "0.62rem", lineHeight: 1.4, marginTop: "0.55rem" }}>
-                {profile.counted
-                    ? "In colour: its own figures. In grey: what every country has. The mark on a bar is where every country stands."
-                    : "This scenario does not count countries' own military figures: every country fights with the same."}
-            </div>
-            {worn && (
-                <div data-oh-attrition="" style={{ color: "rgba(255,255,255,0.38)", fontSize: "0.62rem", lineHeight: 1.4, marginTop: "0.3rem" }}>
-                    {`Lost to attrition, the weather and being cut off: ${worn.lastMen.toLocaleString()} men last turn, ${worn.warMen.toLocaleString()} in this war.`}
-                </div>
-            )}
-            {profile.supplied && profile.refill !== null && (
-                <div data-oh-war-resources-refill="" style={{ color: "rgba(255,255,255,0.38)", fontSize: "0.62rem", lineHeight: 1.4, marginTop: "0.3rem" }}>
-                    {`Its economy refills its war resources by about ${profile.refill} a month, less under a blockade.`}
-                </div>
-            )}
-        </div>
-    );
-};
 
 const stabilityColor = (value) => (value < 40 ? "#ef4444" : value < 70 ? "#f59e0b" : "#22c55e");
 
@@ -1633,12 +1521,23 @@ const formatRankingValue = (metric, value, displayCurrency) => {
     if (metric.kind === "money") return formatDollarTotal(value);
     if (metric.kind === "money each") return formatDollarPerCapita(value);
     if (metric.kind === "index") return String(Math.round(value));
-    if (metric.kind === "weight") return formatMilitaryPower(value);
+    if (metric.kind === "weight") return formatMilitaryPotential(value);
     return formatCompactNumber(value);
 };
 
-const RankingSection = ({ world, definition, index, playerCode, targetCountry, onPick, flags, touch, displayCurrency }) => {
-    const [metricKey, setMetricKey] = useState("");
+const useRankingCountries = (world, playerCode, targetCountry, index) =>
+    useMemo(
+        () => buildHistoricalTrackingCandidateRows({ world: world ?? {}, playerCountry: playerCode, currentCountry: targetCountry, index, stockNames: STOCK_COUNTRY_NAMES }).rows,
+        [world, playerCode, targetCountry, index],
+    );
+
+const MilitarySection = ({ world, playerCode, targetCountry, index, date, startDate, round }) => {
+    const countries = useRankingCountries(world, playerCode, targetCountry, index);
+    return <CountryMilitary world={world} countries={countries} country={targetCountry} viewer={playerCode} date={date} startDate={startDate} round={round} />;
+};
+
+const RankingSection = ({ world, definition, index, playerCode, targetCountry, onPick, flags, touch, displayCurrency, initialMetric, date, startDate }) => {
+    const [metricKey, setMetricKey] = useState(initialMetric);
     const [showAll, setShowAll] = useState(false);
     const [rankQuery, setRankQuery] = useState("");
     const selectedRowRef = useRef(null);
@@ -1647,14 +1546,11 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
         () => rankingMetricsFor({ definition, rows: definition?.custom ? flattenStatSheetRows(definition) : [], world }),
         [definition, world],
     );
-    const countries = useMemo(
-        () => buildHistoricalTrackingCandidateRows({ world: world ?? {}, playerCountry: playerCode, currentCountry: targetCountry, index, stockNames: STOCK_COUNTRY_NAMES }).rows,
-        [world, playerCode, targetCountry, index],
-    );
+    const countries = useRankingCountries(world, playerCode, targetCountry, index);
     // (Until one is picked: the first figure a few countries have, so the tab does not open on an empty list.)
     const opening = useMemo(
-        () => openingMetric({ world: world ?? {}, countries, metrics, catalog: getPrimedScenarioRegionCatalog() ?? [] }),
-        [world, countries, metrics],
+        () => openingMetric({ world: world ?? {}, countries, metrics, date, startDate, catalog: getPrimedScenarioRegionCatalog() ?? [] }),
+        [world, countries, metrics, date, startDate],
     );
     const metric = metrics.find((entry) => entry.key === metricKey) ?? opening;
     const jumpToSelected = () => {
@@ -1670,31 +1566,9 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
     // (One index of who is who for every row's flag: building it reads every region's owner.)
     const flagIdentityIndex = useMemo(() => (world ? buildPolityIdentityIndex(world) : null), [world]);
     const ranking = useMemo(
-        () => (metric ? buildRanking({ world: world ?? {}, countries, metric, catalog: getPrimedScenarioRegionCatalog() ?? [] }) : null),
-        [world, countries, metric],
+        () => (metric ? buildRanking({ world: world ?? {}, countries, metric, date, startDate, catalog: getPrimedScenarioRegionCatalog() ?? [] }) : null),
+        [world, countries, metric, date, startDate],
     );
-    // Ranked by military power: the countries it has no figure for (nobody knows their people) or whose figures were
-    // never rated are rated against the others, twenty to a request, as background AI (militaryRating.js): "if it is
-    // not pregenerated, it should just generate it whenever it is needed for the game for a country" (the owner,
-    // 2026-10-16). Nobody's sheet is assessed.
-    const unrated = useMemo(() => {
-        if ((metric?.key !== "military" && !["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric)) || !ranking) return [];
-        const ranked = new Set(ranking.rows.map((row) => row.key));
-        const lookup = warSettingsOf(world ?? {}).mechanics.military ? militaryLookup(world ?? {}) : null;
-        return countries.map((country) => country.key).filter((key) => !ranked.has(key) || (lookup !== null && wantsRating(lookup(key))));
-    }, [metric?.key, metric?.stat?.nativeMetric, ranking, countries, world]);
-    const unratedKey = unrated.join("|");
-    // What a shared game's host said it did not rate, and why (gameplayLazy.js ratingsFromHost): the ranking stayed
-    // part empty with nothing to say for it (the review of 2026-11-18, wars 9).
-    const [ratingRefused, setRatingRefused] = useState("");
-    useEffect(() => {
-        if (unrated.length > 0) {
-            void ensureMilitaryFigures(unrated, { reason: "the military ranking" })
-                .then((outcome) => setRatingRefused(String(outcome?.refused ?? "")), () => {});
-        }
-        // (Asked again only when the list changes.)
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [unratedKey]);
     if (!metric || !ranking) return null;
     const shown = showAll ? ranking.rows : ranking.rows.slice(0, RANKING_ROWS_FIRST);
     const searching = PRIVATE_BUILD && Boolean(rankQuery.trim());
@@ -1778,13 +1652,10 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                     {metric.sheet
                         ? "Countries that have not been assessed are left out. Open a country's sheet, or track it, to add it here."
                         : metric.key === "military"
-                            ? "Countries whose military has not been rated yet are left out until the AI rates them against the others."
+                            ? "Only countries with a known population and military spending rating are ranked."
                             : "Countries the game has no figure for are left out."}
                     {" "}<span data-no-translate>({ranking.rows.length}/{ranking.total})</span>
                 </p>
-            )}
-            {metric.key === "military" && ratingRefused && unrated.length > 0 && (
-                <p role="status" style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.7rem", lineHeight: 1.45, marginTop: "0.5rem" }}>{ratingRefused}</p>
             )}
         </div>
     );
@@ -1821,7 +1692,19 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         selectionRef.current=scope;
         return ()=>{selectionRef.current=null;statsLoadRef.current.sequence+=1;statsLoadRef.current.controller?.abort?.();};
     },[player.gameKey,targetCountry,libraryToken]);
-    const [statsView, setStatsView] = useState("politics");
+    const [statsView, showView] = useState("politics");
+    const [rankingStart, setRankingStart] = useState("");
+    const drawerScroll = useRef(null);
+    const setStatsView = view => {
+        if (view === statsView) return;
+        if (view === "ranking") setRankingStart(statsView === "military" ? "military" : "");
+        showView(view);
+    };
+    // A long sheet or leaderboard can leave the next view halfway down.
+    const militaryTarget = statsView === "military" ? targetCountry : null;
+    useLayoutEffect(() => {
+        if (active && drawerScroll.current) drawerScroll.current.scrollTop = 0;
+    }, [active, statsView, militaryTarget]);
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [sourceReviewFocus, setSourceReviewFocus] = useState(null);
     const sourceReviewRegion = useRef(null);
@@ -2342,6 +2225,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 if (cancelled) return;
                 await ensureIntelligenceRated(targetCountry, { reason: "stats pane" }).catch(() => {});
             });
+        } else if (statsView === "military") {
+            // Military reads the live campaign, including any gaps in its records.
+            return undefined;
         } else if (statsView === "ranking") {
             // (Going down a ranking is not asking for each country it lists to be assessed: no request is made.)
             void loadSheet({ generate: false });
@@ -2648,7 +2534,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
     return (
         <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-        <div className="oh-country-dossier-scroll" style={{ flex: 1, overflowY: "auto", padding: "0 1rem 1.25rem", scrollbarWidth: "thin" }}>
+        <div className="oh-country-dossier-scroll" ref={drawerScroll} style={{ flex: 1, overflowY: "auto", padding: "0 1rem 1.25rem", scrollbarWidth: "thin" }}>
 
         {!targetCountry && (
             <p style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.85rem" }}>
@@ -2704,6 +2590,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     {powerTierLabel && (
                         <span
                             data-power-tier={powerTier}
+                            title="Geopolitical standing"
                             style={{ background: "rgba(59,130,246,0.16)", border: "1px solid rgba(96,165,250,0.38)", borderRadius: "999px", color: "#bfdbfe", fontSize: "0.61rem", fontWeight: 700, padding: "0.1rem 0.38rem" }}
                         >
                             {powerTierLabel}
@@ -2793,25 +2680,31 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             aria-pressed={statsView === "politics"}
             onClick={() => setStatsView("politics")}
             style={statsSubtabStyle(statsView === "politics", touch)}
-            >🏛 Politics</button>
+            ><AtlasIcon name="institutions" />Politics</button>
             <button
             type="button"
             aria-pressed={statsView === "diplomacy"}
             onClick={() => setStatsView("diplomacy")}
             style={statsSubtabStyle(statsView === "diplomacy", touch)}
-            >🤝 Diplomacy</button>
+            ><AtlasIcon name="globe" />Diplomacy</button>
             <button
             type="button"
             aria-pressed={statsView === "economy"}
             onClick={() => setStatsView("economy")}
             style={statsSubtabStyle(statsView === "economy", touch)}
-            >{statSheetDefinition.custom ? "📊 National" : "📈 Economy"}</button>
+            ><AtlasIcon name="stats" />Stats</button>
+            <button
+            type="button"
+            aria-pressed={statsView === "military"}
+            onClick={() => setStatsView("military")}
+            style={statsSubtabStyle(statsView === "military", touch)}
+            ><AtlasIcon name="military" />Military</button>
             <button
             type="button"
             aria-pressed={statsView === "ranking"}
             onClick={() => setStatsView("ranking")}
             style={statsSubtabStyle(statsView === "ranking", touch)}
-            >🏆 Ranking</button>
+            ><AtlasIcon name="rankings" />Rankings</button>
             </div>
 
             </div>
@@ -2891,13 +2784,29 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 <DiplomacySection key={targetCountry} world={worldSnapshot} identity={polityIndex} targetCountry={targetCountry} viewerPolity={player.code} onPick={setTargetCountry} />
             )}
 
+            {active && statsView === "military" && worldSnapshot && (
+                <MilitarySection
+                    key={resolvedTargetKey || targetCountry}
+                    world={worldSnapshot}
+                    index={polityIndex}
+                    playerCode={player.code}
+                    targetCountry={resolvedTargetKey || targetCountry}
+                    date={player.date}
+                    startDate={player.startDate}
+                    round={player.round}
+                />
+            )}
+
             {statsView === "ranking" && (
                 <RankingSection
+                    initialMetric={rankingStart}
+                    date={player.date}
+                    startDate={player.startDate}
                     world={worldSnapshot}
                     definition={statSheetDefinition}
                     index={polityIndex}
                     playerCode={player.code}
-                    targetCountry={targetCountry}
+                    targetCountry={resolvedTargetKey || targetCountry}
                     onPick={setTargetCountry}
                     flags={customFlags}
                     touch={touch}
@@ -2907,7 +2816,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
             {statsView !== "economy" && !worldSnapshot && (
                 <p style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.76rem", marginTop: "1rem" }}>
-                Loading diplomatic state…
+                Loading country…
                 </p>
             )}
 
@@ -2923,13 +2832,11 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     historicalSamples={worldSnapshot?.countryStatsHistory?.[resolvedTargetKey || targetCountry] ?? worldSnapshot?.countryStatsHistory?.[targetCountry]}
                     date={player.date}
                     round={player.round}
-                    target={resolvedTargetKey || targetCountry}
                     own={isPlayer}
                     shared={sharedGame}
                     intelligence={intelligence}
                     ratedIntelligence={ratedIntelligenceOf(worldSnapshot, targetCountry)}
                     onReviewSource={sourceReview && state.status === "ready" ? openSourceReview : null}
-                    world={worldSnapshot}
                     displayCurrency={displayCurrency}
                     />
                     </>
@@ -3027,14 +2934,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     </>
                 )}
 
-                {/* Standard layout retains its military overview; custom
-                    layouts can inspect the native figures in Advanced. */}
-                {!statSheetDefinition.custom && worldSnapshot && (
-                    <>
-                    <div className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>⚔ Military</div>
-                    <MilitaryCard world={worldSnapshot} country={resolvedTargetKey || targetCountry} />
-                    </>
-                )}
 
                 <button
                 type="button"
@@ -3054,9 +2953,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </>
             )}
 
-            <p style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.7rem", marginTop: "1rem" }}>
+            {statsView !== "military" && <p style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.7rem", marginTop: "1rem" }}>
             Click any country on the map to inspect it, or open its card and choose Stats.
-            </p>
+            </p>}
             </div>
             </>
         )}
@@ -3168,7 +3067,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     )}
 
             {statSheetDefinition.custom && intelligence !== null && <IntelligenceServiceCard value={intelligence} style={{ marginTop: "0.6rem" }} />}
-            {statSheetDefinition.custom && worldSnapshot && <MilitaryCard world={worldSnapshot} country={resolvedTargetKey || targetCountry} />}
             </div>}
             />
         )}

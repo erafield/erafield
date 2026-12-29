@@ -64,14 +64,40 @@ export function previewArmyPlan(record,side,player,op) {
   if (!by || !commandSlot(command)) return noarmy;
   const prior = armyPlansOf(record,side,by).find(p => p.command === command);
   if (kind === "clear" && prior) return { plan:null };
-  if (record.brief?.carry?.reserveCommands?.[side] === command
-    || !generalsOf(record,side,{member:by}).some(g => g.command === command && g.troops.length)) return noarmy;
-  return planOnGround(record, planningArea(record,side), by, op, prior);
+  if (record.brief?.carry?.reserveCommands?.[side] === command) return noarmy;
+  const army = generalsOf(record,side,{member:by}).find(g => g.command === command && g.troops.length);
+  if (!army) return noarmy;
+  return planOnGround(record, planningArea(record,side), by, op, prior, army);
+}
+
+// An objective with no explicit front needs a staging line. Use the span
+// actually covered by this command on that continuous border. Assigning the
+// whole theatre here sends divisions to distant sectors before Execute.
+function armySector(area,record,line,army) {
+  if (!line || !army || !deployed(record)) return line;
+  const troops = decodeTroops(record.troops[area.side]);
+  const cells = line.way.map(p => area.place.toCell(...p));
+  let first = cells.length, last = -1;
+  for (const index of army.troops) {
+    const {x,y} = troops[index];
+    let best = Infinity, at = -1;
+    for (let i=0; i<cells.length; i++) {
+      const dx = cells[i][0]-x, dy = cells[i][1]-y;
+      const d = dx*dx+dy*dy;
+      if (d < best) { best=d; at=i; }
+    }
+    if (at >= 0) {
+      first = Math.min(first,at);
+      last = Math.max(last,at);
+    }
+  }
+  if (last < first || (first === 0 && last === cells.length-1)) return line;
+  return { ...line, full:false, way:line.way.slice(first,last+1) };
 }
 
 // A world designer and the player must pass the same terrain checks, including
 // the rounded version of every leg, before either can start an attack.
-export function planOnGround(record,area,by,op,prior) {
+export function planOnGround(record,area,by,op,prior,army) {
   const {command,kind} = op;
   if (["front","fallback"].includes(kind) || attackKind(kind)) {
     if (!validWay(op.way,10000)) return { error:"Choose the line or target on the map." };
@@ -96,7 +122,7 @@ export function planOnGround(record,area,by,op,prior) {
     if (saved.error) return saved;
     const country = saved.country;
     const line = prior?.kind === "front" && (!record.home || prior.neighbor === country)
-      ? prior : snapFront(area,way,country,true);
+      ? prior : armySector(area,record,snapFront(area,way,country,true),army);
     if (!line) return { error:"Choose an objective across a shared land border.", invalid:[way[0]] };
     return { plan:{ ...base, ...line, way:thinRoute(line.way,512), attack:{kind,way}, executing:false, suspended:false } };
   }

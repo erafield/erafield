@@ -4,16 +4,21 @@ import { normalizeWarResources, resourcesOf } from "../warResources.js";
 import { TROOP_ATTACK, TROOP_DEFENCE, MAX_COMMANDS, REINFORCE_MOST } from "./constants.js";
 import { decodeTroops } from "./codec.js";
 
-export function formationPlan({ base, specialty, support } = {}) {
+import { validPattern, pattern, kitScale } from "./divisionDesigns.js";
+
+export function formationPlan(raw = {}) {
+  if (!validPattern(raw)) return null;
+  const { base, specialty, support } = raw;
   const kind = base === "garrison" ? 0 : ["infantry", "armor", "artillery"].indexOf(base);
-  if (kind < 0 || !["line", "breakthrough"].includes(specialty) || !["none", "engineers"].includes(support)) return null;
-  const heavy = specialty === "breakthrough";
-  const engineers = support === "engineers";
-  const reserve = [8,22,15][kind] + (heavy ? 12 : 0) + (engineers ? 5 : 0);
-  const monthly = [3,9,6][kind] + (heavy ? 6 : 0) + (engineers ? 3 : 0);
-  const days = [7,17,12][kind] + (heavy ? 7 : 0) + (engineers ? 4 : 0);
-  const attack = heavy ? 1.35 : 1;
-  const defence = (heavy ? 0.8 : 1) + (engineers ? 0.3 : 0);
+  const heavy = specialty === "breakthrough", guard = specialty === "defensive";
+  const engineers = support === "engineers", recon = support === "recon";
+  const scale = kitScale(raw);
+  const reserve = Math.ceil(([8,22,15][kind] + (heavy ? 12 : guard ? 3 : 0) + (engineers ? 5 : recon ? 4 : 0)) * scale);
+  const monthly = Math.ceil(([3,9,6][kind] + (heavy ? 6 : guard ? 1 : 0) + (engineers ? 3 : recon ? 2 : 0)) * scale);
+  const days = Math.ceil(([7,17,12][kind] + (heavy ? 7 : guard ? 2 : 0) + (engineers ? 4 : recon ? 3 : 0)) * scale);
+  const power = scale < 1 ? 0.8 : scale > 1 ? 1.15 : 1;
+  const attack = ((heavy ? 1.35 : guard ? 0.8 : 1) + (recon ? 0.15 : 0)) * power;
+  const defence = ((heavy ? 0.8 : guard ? 1.25 : 1) + (engineers ? 0.3 : 0)) * power;
   return { kind, reserve, monthly, days, attack, defence,
     attackRating: Math.round(100 * attack * TROOP_ATTACK[kind]),
     defenceRating: Math.round(100 * defence * TROOP_DEFENCE[kind]) };
@@ -23,7 +28,7 @@ export function recruitOf(raw, kind) {
   const plan = raw && formationPlan(raw);
   if (!plan || plan.kind !== kind || !isCanonicalGameDate(raw.raised)) return null;
   const name = divisionName(raw.name);
-  return { base: raw.base, specialty: raw.specialty, support: raw.support, raised: raw.raised, ...(name ? { name } : {}) };
+  return { ...pattern(raw), raised: raw.raised, ...(name ? { name } : {}) };
 }
 
 export const DIVISION_NAME_MAX = 68;
@@ -51,9 +56,9 @@ export function batchSize(count = 1) {
 
 export function recruitDraft(raw) {
   if (!raw || !formationPlan(raw) || !Number.isInteger(raw.count) || raw.count < 1 || raw.count > RECRUIT_BATCH_MAX) return null;
-  const { base, specialty, support, count, command, point } = raw;
+  const { count, command, point } = raw;
   const names = Array.isArray(raw.names) && raw.names.length === count ? raw.names.map(divisionName) : [];
-  return { base, specialty, support, count, name: divisionName(raw.name),
+  return { ...pattern(raw), count, name: divisionName(raw.name),
     ...(names.length && names.every(Boolean) ? { names } : {}),
     ...(Number.isInteger(command) && command >= 0 && command < MAX_COMMANDS ? { command } : {}),
     ...(Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)

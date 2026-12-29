@@ -3224,7 +3224,7 @@ const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
 const CONTROL_SECTIONS = [
  {key:"general",label:"General",description:"Language, display, currency",search:"interface chat language fullscreen window currency import openhistoria main beta"},
  {key:"appearance",label:"Appearance",description:"Themes and colours",search:"custom theme colors palette contrast"},
- {key:"map",label:"Map & camera",description:"Basemap, labels, terrain, weather",search:"globe rotation camera performance font detailed maps"},
+ {key:"map",label:"Map & camera",description:"Basemap, labels, terrain, weather",search:"globe day/night cycle lighting rotation camera performance font detailed maps wasd arrows keys edge scrolling movement panning"},
  {key:"sound",label:"Sound",description:"Sound effects",search:"audio volume"},
  {key:"accessibility",label:"Accessibility",description:"Reduced motion",search:"animation system camera"},
  {key:"privacy",label:"Privacy",description:"Consent and local privacy",search:"telemetry presence visits"},
@@ -3384,6 +3384,8 @@ const SettingsWorkspace = ({
     const matchingSections=sectionList.filter(s=>!query||query.split(/\s+/).every(word=>[s.label,s.description,s.search].join(" ").toLowerCase().includes(word)));
     const controlGroups=[["Application",["general","appearance","map","sound","accessibility","privacy","network"]],["Model Workbench",["ai","connections","routing","generation","usage"]],["Support",["advanced","about"]]];
     const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
+    const edgeScrolling = useMapSetting(MAP_SETTING_KEYS.edgeScrolling);
+    const dayNightCycle = useMapSettingDefaultOn(MAP_SETTING_KEYS.dayNightCycle);
     const updateMapMode = (value) => setMapSettingValue(MAP_SETTING_KEYS.mapMode, value);
     // The system asks for reduced motion: the motion switches are on whatever
     // is stored, so they show on and stay put (mapSettings.js).
@@ -3615,10 +3617,12 @@ const SettingsWorkspace = ({
                 <SettingsSection title="3D map" description="Globe and terrain rendering are presentation features; they do not change world state.">
                     <ExperimentalPill />
                     <GlobeToggle enabled={isGlobeEnabled} onToggle={onToggleGlobe} />
+                    <Toggle label="Day/night cycle" enabled={dayNightCycle} onToggle={() => setMapSetting(MAP_SETTING_KEYS.dayNightCycle, !dayNightCycle)} />
                     <Toggle label="3D Terrain" enabled={!PRIVATE_BUILD && isTerrainEnabled} disabled={PRIVATE_BUILD} onToggle={onToggleTerrain} />
                     {PRIVATE_BUILD && <div style={settingsHelper}>Private mode uses bundled offline relief. Remote 3D terrain is unavailable.</div>}
                 </SettingsSection>
-                <SettingsSection title="Camera behavior" description="Fine-grained controls for automatic map movement.">
+                <SettingsSection title="Camera behavior" description="Hold WASD or the arrow keys to pan the map. With edge scrolling on, move the mouse to the edge of the map to pan.">
+                    <Toggle label="Edge scrolling" enabled={edgeScrolling} onToggle={() => setMapSetting(MAP_SETTING_KEYS.edgeScrolling, !edgeScrolling)} />
                     <Toggle label="Disable idle globe rotation" enabled={systemReducedMotion || mapSettings.disableIdleRotation} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, !mapSettings.disableIdleRotation)} />
                     <Toggle label="Disable camera movement during events" enabled={systemReducedMotion || mapSettings.disableEventCamera} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableEventCamera", MAP_SETTING_KEYS.disableEventCamera, !mapSettings.disableEventCamera)} />
                     {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}

@@ -57,6 +57,17 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-discord-presence", kind: "minor", channel: "beta", date: "2026-12-30",
+    banners: [{
+      title: "Discord Rich Presence",
+      items: [
+        "On desktop, open Settings and choose Privacy to share your activity on Discord.",
+        "Friends can see your country, scenario, in-game date and elapsed time. Editors keep draft names private.",
+        "Sharing is off by default. Switch it off at any time to clear your status.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-featured-scenarios", kind: "minor", channel: "beta", date: "2026-12-30",
     banners: [{
       title: "Featured scenarios",

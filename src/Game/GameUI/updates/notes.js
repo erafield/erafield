@@ -56,6 +56,20 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
+  {
+    id: "2026-12-community-reports",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Community reports and badges",
+      items: [
+        "Report a scenario, flag, flag pack or review from its Community listing.",
+        "If a moderator removes your work, read the reason and appeal the decision in Community.",
+        "Choose which of your earned badges appear beside your name.",
+      ],
+    }],
+  },
   ...(CONNECTED_WEB ? [{
     id: BROWSER_NOTICE_ID,
     kind: "major",

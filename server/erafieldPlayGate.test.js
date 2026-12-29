@@ -4,7 +4,7 @@ import os from "node:os";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
-import gate from "../scripts/erafield-play-gate.mjs";
+import gate, {createPlayGate} from "../scripts/erafield-play-gate.mjs";
 import {probe,checkPagesPolicy,checkGameDelivery} from "../scripts/erafield-play-probe.mjs";
 
 const origin="https://erafield.net",password=randomBytes(24).toString("base64url");
@@ -19,6 +19,55 @@ function setup(secret=password){
   const get=(route,headers={},method="GET")=>gate.fetch(new Request(new URL(route,origin),{method,headers}),env);
   return {calls,get,env};
 }
+
+test("authenticator continuation permits only one strict session rotation on the exact protected POST",async()=>{
+  const epoch="9".repeat(32), old="__Host-ef-session="+"b".repeat(64);
+  const next="__Host-ef-session="+"c".repeat(64)+"; Max-Age=28800; Path=/; HttpOnly; Secure; SameSite=Strict";
+  const config={ERAFIELD_PLAY_PROVIDERS:"restricted",ERAFIELD_PLAY_PASSWORD:password,
+    ERAFIELD_BROWSER_BRIDGE_SECRET:"a".repeat(64),ASSETS:{async fetch(){
+      return Response.json({channel:"stable",stage:"stable",platform:"web",sourceState:"clean",
+        sourceCommit:"d".repeat(40),baseCommit:"d".repeat(40),gameVersion:"0.2.3"});
+    }}};
+  let cookies=[next],status=200;
+  const sent=[];
+  const gateway=createPlayGate(async (url,options)=>{
+    sent.push({url,options});
+    const headers=new Headers();
+    for(const value of cookies)headers.append("Set-Cookie",value);
+    return Response.json({phase:"complete"},{status,headers});
+  });
+  const call=(route="verify-authenticator",extra={},method="POST")=>gateway.fetch(
+    new Request(origin+"/play-services/"+route,{method,headers:{...auth(),origin,"x-erafield-web":"1",
+      "x-erafield-epoch":epoch,cookie:"other=irrelevant; "+old,"content-type":"application/json",...extra},
+      ...(method==="POST"?{body:JSON.stringify({code:"000000"})}:{})}),config);
+  assert.equal((await call(undefined,{Authorization:""})).status,401);
+  assert.equal((await call(undefined,{origin:"https://other.invalid"})).status,403);
+  assert.equal((await call(undefined,{},"GET")).status,405);
+  assert.equal((await call("verify-authenticator?unexpected=1")).status,404);
+  assert.equal((await call("verify-authenticator/other")).status,404);
+  assert.equal(sent.length,0);
+  const rotated=await call();
+  assert.equal(rotated.status,200);
+  assert.deepEqual(rotated.headers.getSetCookie(),[next]);
+  assert.equal(rotated.headers.get("cache-control"),"no-store");
+  assert.equal(sent[0].url,"https://browser-gateway.erafield.net/play-services/verify-authenticator");
+  const {headers,cache}=sent[0].options;
+  assert.equal(cache,"no-store");
+  assert.equal(headers.get("cookie"),old);
+  assert.equal(headers.get("x-erafield-epoch"),epoch);
+  assert.equal(headers.has("authorization"),false);
+  assert.equal((await call("session")).status,502);
+  status=400;
+  assert.equal((await call()).status,502);
+  status=200;
+  for(cookies of [[],[next,next],[next.replace("HttpOnly; ","")],[next.replace("Strict","Lax")],
+    [next.replace("28800","28801")],[next.replace("Secure; ","")],
+    ["__Host-ef-login="+"a".repeat(64)+"; Max-Age=300; Path=/; HttpOnly; Secure; SameSite=Lax"]]){
+    const rejected=await call();
+    assert.equal(rejected.status,502);
+    assert.equal(rejected.headers.has("set-cookie"),false);
+  }
+});
 
 test("by default only the homepage is public, including on alternate hostnames",async()=>{
   const {get,calls}=setup();

@@ -1,3 +1,4 @@
+import {CommunityIndicators,PublicationActions} from "./ErafieldCommunityAdministration.jsx";
 import {useEffect,useRef,useState} from "react";
 import {PublishedCover} from "./ErafieldPublishedCover.jsx";
 import ErafieldWorkshopReviews from "./ErafieldWorkshopReviews.jsx";
@@ -30,7 +31,7 @@ function Rating({row}){
  return <span className="ef-discovery-rating">{row.ratingCount>0&&row.averageRating!==null?<><span aria-hidden="true">★ </span>{row.averageRating.toFixed(1)} <span className="ef-caption">({row.ratingCount.toLocaleString("en-US")} {row.ratingCount===1?"rating":"ratings"})</span></>:"Not yet rated"}</span>;
 }
 function Meta({row}){
- return <div className="ef-discovery-meta"><span>by <bdi data-no-translate>{row.creatorUsername}</bdi></span><Rating row={row}/></div>;
+ return <div className="ef-discovery-meta"><span>by <bdi data-no-translate>{row.creatorUsername}</bdi><CommunityIndicators row={row}/></span><Rating row={row}/></div>;
 }
 const libraryCopy={linked:"In your library","different-version":"Another version in your library","not-linked":"Not in your library"};
 function LibraryStatus({state,row}){
@@ -83,7 +84,7 @@ function Detail({row,locked,controller,onBack,onRefresh,onCreator,backLabel,stat
  useEffect(()=>heading.current?.focus({preventScroll:true}),[]);
  return <section className="ef-discovery-detail" aria-label="World details">
   <button type="button" className="ef-button ef-detail-back" onClick={()=>onBack(delivered.current)}>← {backLabel}</button>
-  <header><h2 className="ef-heading" tabIndex={-1} ref={heading}>{row.title}</h2><p className="ef-caption">by <bdi data-no-translate>{row.creatorUsername}</bdi> · {row.categories.map(categoryName).join(" / ")||"World"}</p></header>
+  <header><h2 className="ef-heading" tabIndex={-1} ref={heading}>{row.title}</h2><p className="ef-caption">by <bdi data-no-translate>{row.creatorUsername}</bdi><CommunityIndicators row={row}/> · {row.categories.map(categoryName).join(" / ")||"World"}</p></header>
   <div className="ef-discovery-detail-grid">
    <div className="ef-panel ef-discovery-detail-cover"><Cover row={row}/></div>
    <aside className="ef-panel ef-discovery-overview">
@@ -101,7 +102,8 @@ function Detail({row,locked,controller,onBack,onRefresh,onCreator,backLabel,stat
     {state.socialEnabled&&<ScenarioSocial key={key(row)} row={row} state={state} controller={controller}/>}</>}
    </aside>
   </div>
-  <div className="ef-discovery-about"><section><h3 className="ef-section-title">About this world</h3><p>{row.categories.map(categoryName).join(" / ")||"World"}</p>{row.tags.length>0&&<p className="ef-caption">{row.tags.join(" · ")}</p>}{(row.description||row.presentation?.description)?<p className="ef-discovery-description">{row.description||row.presentation.description}</p>:<p className="ef-caption">No description provided.</p>}</section><section><h3 className="ef-section-title">Creator</h3><p data-no-translate>{row.creatorUsername}</p>{(catalogueOnly||state.socialEnabled)&&<button type="button" className="ef-button" disabled={!!state.busy||!!state.intent} onClick={()=>onCreator(row)}>View creator profile</button>}{row.presentation?.cover&&<div className="ef-discovery-credits"><h3 className="ef-section-title">Cover credits</h3><p>{row.presentation.cover.attribution}</p><p className="ef-caption">{row.presentation.cover.source}</p><p className="ef-caption">{row.presentation.cover.license}</p></div>}</section></div>
+  <div className="ef-discovery-about"><section><h3 className="ef-section-title">About this world</h3><p>{row.categories.map(categoryName).join(" / ")||"World"}</p>{row.tags.length>0&&<p className="ef-caption">{row.tags.join(" · ")}</p>}{(row.description||row.presentation?.description)?<p className="ef-discovery-description">{row.description||row.presentation.description}</p>:<p className="ef-caption">No description provided.</p>}</section><section><h3 className="ef-section-title">Creator</h3><p data-no-translate>{row.creatorUsername}</p><CommunityIndicators row={row}/>{(catalogueOnly||state.socialEnabled)&&<button type="button" className="ef-button" disabled={!!state.busy||!!state.intent} onClick={()=>onCreator(row)}>View creator profile</button>}{row.presentation?.cover&&<div className="ef-discovery-credits"><h3 className="ef-section-title">Cover credits</h3><p>{row.presentation.cover.attribution}</p><p className="ef-caption">{row.presentation.cover.source}</p><p className="ef-caption">{row.presentation.cover.license}</p></div>}</section></div>
+  {catalogueOnly&&<PublicationActions key={"report/"+key(row)} row={row} onRemoved={onRefresh}/>}
   {catalogueOnly&&<WorkshopVersionActivity key={key(row)} row={row} controller={accountController}/>}
   {!catalogueOnly&&state.writtenReviewsEnabled&&<ErafieldWorkshopReviews key={key(row)} row={row} state={state} controller={controller}/>}
  </section>;
@@ -129,7 +131,7 @@ export default function ErafieldCommunityDiscovery({state,controller,shellHosted
   const profile=state.creatorProfile;
   return <section className="ef-social-profile" aria-label="Creator profile">
    <div className="ef-social-actions"><button className="ef-button" type="button" onClick={back}>Back to Community</button>{profile?.items.length>0&&<button className="ef-button" type="button" disabled={!!state.busy||!!state.intent} onClick={()=>void controller.loadCreator(profile.items[0].scenarioId,profile.items[0].versionId)}>Refresh creator</button>}</div>
-   {state.busy==="creator-profile"?<p role="status">Loading creator profile...</p>:profile?<><header className="ef-panel ef-social-profile-header"><div className="ef-social-profile-icon" aria-hidden="true">{profile.creatorUsername.slice(0,2).toUpperCase()}</div><div><span className="ef-caption ef-discovery-kicker">Workshop creator</span><h2 className="ef-heading" data-no-translate>{profile.creatorUsername}</h2><p className="ef-caption">Public world collection</p></div></header>
+   {state.busy==="creator-profile"?<p role="status">Loading creator profile...</p>:profile?<><header className="ef-panel ef-social-profile-header"><div className="ef-social-profile-icon" aria-hidden="true">{profile.creatorUsername.slice(0,2).toUpperCase()}</div><div><span className="ef-caption ef-discovery-kicker">Workshop creator</span><h2 className="ef-heading" data-no-translate>{profile.creatorUsername}</h2><CommunityIndicators row={profile.items[0]}/><p className="ef-caption">Public world collection</p></div></header>
    {profile.stale?<p role="status">Engagement totals have changed. Refresh the creator profile for current figures.</p>:<div className="ef-panel ef-social-profile-metrics"><div><strong>{profile.scenarioCount.toLocaleString("en-US")}</strong><span className="ef-caption">Published worlds</span></div><div><strong>{profile.ratingCount.toLocaleString("en-US")}</strong><span className="ef-caption">Ratings received</span></div><div><strong>{profile.scenarioDownloadSignals.toLocaleString("en-US")}</strong><span className="ef-caption">Downloads</span></div></div>}
    <div className="ef-discovery-shelf-heading"><h3 className="ef-heading">Worlds</h3><span className="ef-caption">{profile.items.length} of {profile.scenarioCount} shown</span></div><div className="ef-discovery-gallery">{profile.items.map(x=><Card shellHosted={shellHosted} editorial={catalogueOnly} key={key(x)} row={x} state={state} onSelect={select}/>)}</div></>:<p>No current creator profile is available.</p>}
    {state.socialError&&<p role="alert">{communityMessage(state.socialError)}</p>}

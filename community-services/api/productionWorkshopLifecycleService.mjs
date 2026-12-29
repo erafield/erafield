@@ -1,5 +1,6 @@
 // Mounted only in reviewed community-read/full production modes. Reuses the
 // existing social login/transaction guard, version-aware SQL and review ledger.
+import {validateCommunityRestore} from './communityRestore.mjs';
 import {createHash} from 'node:crypto';
 import {normalizeWorkshopCover} from './ordinaryWorkshopCover.mjs';
 import {strictJson} from '../validation/scenarioManifest.mjs';
@@ -51,7 +52,7 @@ export function createDownloadVerifier(repository,store){
    return createHash('sha256').update(['workshop-download-v1',accountId,scenarioId,versionId,requestId].join('/')).update(bytes).digest('hex')===proof;
   });
 }
-export function createProductionWorkshopLifecycleService({origin,fallback,sessionAuthority,pool,savedScenarios=false,ordinaryWorkshop=false,verifyDownload=null}={}){
+export function createProductionWorkshopLifecycleService({origin,fallback,sessionAuthority,pool,community=null,publicStore=null,savedScenarios=false,ordinaryWorkshop=false,verifyDownload=null}={}){
  check(typeof ordinaryWorkshop==='boolean'&&typeof savedScenarios==='boolean'&&origin==='https://api.erafield.net'&&typeof fallback==='function'&&['resolve','currentWriteContext','isCurrent'].every(k=>typeof sessionAuthority?.[k]==='function'),'INVALID_WORKSHOP_SERVICE');
  const bridge=createProductionBridge(pool,ordinaryWorkshop?(savedScenarios?'workshopSavedOrdinary':'workshopOrdinary'):(savedScenarios?'workshopSaved':'workshop'));
  async function handle(r){
@@ -92,15 +93,42 @@ export function createProductionWorkshopLifecycleService({origin,fallback,sessio
     cover=await normalizeWorkshopCover(bytes);if(!cover)return err('INVALID_COVER',400);
    }
    const prefix=contextArgs(c);
+   const admin=p===actionPath&&input.operation==='community';
+   if(admin&&(!ordinaryWorkshop||!community))return err('COMMUNITY_NOT_ENABLED',404);
    let ran=false;
    const current=async()=>!r.signal.aborted&&await sessionAuthority.isCurrent(token,snapshot)===true&&!r.signal.aborted;
    const mut=p==='/v1/reports'||p===actionPath&&mutation(input);
+   let payload=admin?input.payload:null;
+   const runCommunity=async(tx,command)=>{
+    const {rows}=await tx.query('SELECT erafield_community_bridge.perform_action('+args(types.concat('jsonb'))+') AS result',prefix.concat(JSON.stringify(command)));
+    check(rows.length===1&&exact(rows[0],['result']),'INVALID_WORKSHOP_RESULT');
+    return rows[0].result;
+   };
+   // Never hold database locks during artifact I/O. Only this service can
+   // prepare the evidence. The final transaction checks the actor and target
+   // again, and records the evidence and ruling together.
+   if(admin&&payload.operation==='reviewAppeal'&&payload.outcome==='restore'){
+    const target=await community.transaction(tx=>runCommunity(tx,{operation:'prepareRestore',appealId:payload.appealId}));
+    if(!await current())return err('SESSION_INVALID',401);
+    if(target!==null){
+     if(!publicStore||target.actorId!==c.accountId||target.appealId!==payload.appealId)return err('COMMUNITY_REVALIDATION_REQUIRED',409);
+     try{
+      const evidence=await validateCommunityRestore({store:publicStore,target,reason:payload.reason});
+      if(!evidence)return err('COMMUNITY_REVALIDATION_REQUIRED',409);
+      payload={...payload,restoreEvidence:evidence};
+     }catch{return err('COMMUNITY_REVALIDATION_REQUIRED',409);}
+     if(!await current())return err('SESSION_INVALID',401);
+    }
+   }
    let result;
-   try{result=await bridge.transaction(async tx=>{
+   try{result=await (admin?community:bridge).transaction(async tx=>{
     let v;
     if(p===actionPath){
      let raw;
-     if(input.operation==='ownListing')raw=await scalar(tx,'own_listing',types.concat(['uuid','uuid']),prefix.concat([input.scenarioId,input.versionId]));
+     if(admin){
+      raw=await runCommunity(tx,payload);
+      if(input.payload.operation==='self')check(raw?.accountId===c.accountId,'INVALID_WORKSHOP_RESULT');
+     }else if(input.operation==='ownListing')raw=await scalar(tx,'own_listing',types.concat(['uuid','uuid']),prefix.concat([input.scenarioId,input.versionId]));
      else if(input.operation==='editListing'){
       const {coverBase64,...meta}=input;
       raw=await scalar(tx,'edit_listing',types.concat(['jsonb','jsonb','text']),prefix.concat([JSON.stringify(meta),JSON.stringify(cover),createHash('sha256').update(JSON.stringify(input)).digest('hex')]));
@@ -120,7 +148,17 @@ export function createProductionWorkshopLifecycleService({origin,fallback,sessio
    });}catch(e){if(mut&&ran)return err('WRITE_RECONCILIATION_REQUIRED',503);throw e;}
    try{if(!await current())return err(mut?'WRITE_RECONCILIATION_REQUIRED':'SESSION_INVALID',mut?503:401);}catch(e){if(mut)return err('WRITE_RECONCILIATION_REQUIRED',503);throw e;}
    return json(result);
-  }catch(e){if(e.code==='23514'&&Object.hasOwn(knownErrors,e.message))return err(e.message,knownErrors[e.message]);return err('COMMUNITY_UNAVAILABLE',503);}
+  }catch(e){if(e.code==='23514'&&Object.hasOwn(knownErrors,e.message))return err(e.message,knownErrors[e.message]);
+   if(input?.operation==='community'&&e.code==='23514'){
+    const code=/CONFLICT_OF_INTEREST/.test(e.message)?'COMMUNITY_FORBIDDEN':
+     /^(?:STALE_|.*_STALE$)/.test(e.message)?'COMMUNITY_STALE':
+     /(?:ATTEST|VALIDATION|REVALID|EVIDENCE|RESTORE_CHECK)/.test(e.message)?'COMMUNITY_REVALIDATION_REQUIRED':
+     /(?:CONFLICT|ALREADY|DUPLICATE)/.test(e.message)?'COMMUNITY_CONFLICT':
+     /^(?:INVALID_|MISSING_)/.test(e.message)?'COMMUNITY_INVALID':'COMMUNITY_FORBIDDEN';
+    return err(code,knownErrors[code]);
+   }
+   if(input?.operation==='community'&&e.code==='23505')return err('COMMUNITY_CONFLICT',409);
+   return err('COMMUNITY_UNAVAILABLE',503);}
  }
  return Object.freeze({handle,probe:bridge.probe});
 }

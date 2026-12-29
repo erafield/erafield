@@ -23,10 +23,28 @@ export default function BrowserAccount({controller}) {
       setBusy(false);
     }
   }
-  return <details className="ef-browser-account">
-    <summary className="ef-button">{account.assurance?.username || (signedIn ? "Account" : offline ? "Check account" : "Sign in")}</summary>
+  const challenge = account.phase === "session_invalid" && api.authenticatorRequired();
+  return <details className="ef-browser-account" open={challenge || undefined}>
+    <summary className="ef-button">{account.assurance?.username || (signedIn ? "Account" : challenge ? "Verify sign-in" : offline ? "Check account" : "Sign in")}</summary>
     <div className="ef-panel">
-      {offline && <button className="ef-button" disabled={busy} onClick={() => run(() => controller.verify())}>Retry connection</button>}
+      {challenge && <form onSubmit={event => {
+        event.preventDefault();
+        const field = event.currentTarget.elements.authenticator;
+        const code = field.value;
+        field.value = "";
+        run(async () => {
+          const result = await api.verifyAuthenticator(code);
+          if (result.phase === "rejected") setFailure("That code was not accepted. Try the next code.");
+          else if (result.phase !== "complete") setFailure("Verification expired. Sign in again.");
+        });
+      }}>
+        <p>Sign-in needs your authenticator code.</p>
+        <label>Authenticator code<input name="authenticator" type="text" inputMode="numeric"
+          autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required disabled={busy}/></label>
+        <button className="ef-button" disabled={busy}>Verify sign-in</button>
+        <button className="ef-button" type="button" disabled={busy} onClick={() => run(() => api.cancelAuthenticator())}>Cancel sign-in</button>
+      </form>}
+      {offline && !challenge && <button className="ef-button" disabled={busy} onClick={() => run(() => controller.verify())}>Retry connection</button>}
       {signedIn && !account.assurance.emailVerified && <p>Verify your email with your sign-in provider, then sign in again.</p>}
       {signedIn && account.assurance.emailVerified && !account.assurance.profileComplete && <form onSubmit={event => {
         event.preventDefault();
@@ -37,7 +55,7 @@ export default function BrowserAccount({controller}) {
         <button className="ef-button" disabled={busy}>Create profile</button>
       </form>}
       {signedIn ? <button className="ef-button" disabled={busy} onClick={() => run(() => api.change("logout"))}>Sign out</button> :
-        ["Discord","Google"].map(name => <button key={name} className="ef-button" disabled={busy || account.phase==="checking"} onClick={() => run(() => api.login(name.toLowerCase()))}>Continue with {name}</button>)}
+        !challenge && ["Discord","Google"].map(name => <button key={name} className="ef-button" disabled={busy || account.phase==="checking"} onClick={() => run(() => api.login(name.toLowerCase()))}>Continue with {name}</button>)}
       {failure && <p role="alert">{failure}</p>}
     </div>
   </details>;

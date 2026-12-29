@@ -16,7 +16,95 @@ const page=v=>int(v,1,25);
 const target=v=>uuid(v.scenarioId)&&uuid(v.versionId);
 const base64=v=>typeof v==='string'&&v.length>=4&&v.length<=85336&&v.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(v);
 export const coverProjection=v=>v===null||exact(v,['mediaType','sha256','width','height','base64'])&&v.mediaType==='image/jpeg'&&typeof v.sha256==='string'&&/^[a-f0-9]{64}$/.test(v.sha256)&&int(v.width,1,640)&&int(v.height,1,480)&&base64(v.base64);
+
+// The operation is nested to keep existing Workshop actions and request
+// identities unambiguous. Neither account authority nor attestations travel
+// in a client command. Staff and player operations share no role cache.
+const communityWrites=new Set(['report','appeal','decide','direct','reviewAppeal','selectBadges','badge','govern','sanctionAppeal','sanctionReview']);
+const indicatorFields=['accountIds','scenarioIds','flagIds','packIds','revisionIds'];
+const cosmeticBadge=v=>v==='closed_beta_tester'||v==='developer'||v==='verified_designer';
+const badgeList=v=>Array.isArray(v)&&v.length<=3&&new Set(v).size===v.length&&Array.from(v).every(cosmeticBadge);
+const oneOf=(v,...a)=>a.includes(v);
+const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const only=(v,keys)=>object(v)&&Object.keys(v).every(k=>keys.includes(k));
+function communityTarget(v){
+ if(!object(v))return false;
+ const ids={scenario:['scenarioId','versionId'],flag:['flagId'],pack:['packId'],review:['scenarioId','versionId','revisionId']};
+ return Object.hasOwn(ids,v.kind)&&exact(v,['kind',...ids[v.kind]])&&ids[v.kind].every(k=>uuid(v[k]));
+}
+function communityCommand(v){
+ if(!object(v)||typeof v.operation!=='string')return false;
+ const write=communityWrites.has(v.operation);
+ if(write&&!uuid(v.requestId))return false;
+ const keys=(...fields)=>exact(v,['operation',...(write?['requestId']:[]),...fields]);
+ const reason=clean(v.reason,1000);
+ switch(v.operation){
+ case 'receipt':return keys('originalId')&&uuid(v.originalId);
+ case 'self':case 'audit':case 'sanctionQueue':return keys();
+ case 'queue':case 'appeals':case 'notices':return keys()||keys('afterId')&&nullableId(v.afterId);
+ case 'indicators':return indicatorFields.some(k=>keys(k)&&Array.isArray(v[k])&&int(v[k].length,1,100)&&v[k].every(uuid)&&new Set(v[k]).size===v[k].length);
+ case 'report':return keys('target','category','explanation')&&communityTarget(v.target)&&clean(v.explanation,1000)&&
+  (v.target.kind==='review'?oneOf(v.category,'harassment','spam','content','other'):oneOf(v.category,'rights','metadata','content','other'));
+ case 'direct':return keys('target','rule','reason')&&communityTarget(v.target)&&clean(v.rule,80)&&reason;
+ case 'decide':return keys('reportId','outcome','rule','reason')&&uuid(v.reportId)&&oneOf(v.outcome,'dismiss','remove')&&clean(v.rule,80)&&reason;
+ case 'appeal':return keys('decisionId','explanation')&&uuid(v.decisionId)&&clean(v.explanation,1000);
+ case 'reviewAppeal':case 'sanctionReview':return keys('appealId','outcome','reason')&&uuid(v.appealId)&&reason&&oneOf(v.outcome,'uphold',v.operation==='reviewAppeal'?'restore':'reverse');
+ case 'account':return keys('accountId')&&uuid(v.accountId);
+ case 'govern':return keys('accountId','revision','action','reason',...(v.action==='restrict_publishing'?['days']:[]))&&uuid(v.accountId)&&rev(v.revision)&&reason&&
+  (v.action==='restrict_publishing'?int(v.days,1,30):oneOf(v.action,'appoint_moderator','revoke_moderator','lift_publishing','ban'));
+ case 'sanctionAppeal':return keys('eventId','revision','reason')&&uuid(v.eventId)&&rev(v.revision)&&reason;
+ case 'badge':return keys('accountId','revision','badge','action','reason')&&uuid(v.accountId)&&rev(v.revision)&&reason&&cosmeticBadge(v.badge)&&oneOf(v.action,'award','revoke');
+ case 'selectBadges':return keys('revision','badges')&&rev(v.revision)&&badgeList(v.badges);
+ default:return false;
+ }
+}
+const nullableTime=v=>v===null||time(v);
+const staffRole=r=>r===null||oneOf(r,'moderator','administrator');
+function communityReply(v,p){
+ if(!object(v))return false;
+ const op=p.operation;
+ if(communityWrites.has(op)){
+  if(op==='reviewAppeal')return exact(v,['appealId','outcome'])&&v.appealId===p.appealId&&v.outcome===p.outcome;
+  const key=op==='report'?'reportId':op==='appeal'?'appealId':oneOf(op,'direct','decide')?'decisionId':'eventId';
+  return exact(v,[key])&&uuid(v[key]);
+ }
+ const list=(items,fn)=>Array.isArray(items)&&items.length<=100&&items.every(fn);
+ switch(op){
+ case 'receipt':return exact(v,['recorded'])&&typeof v.recorded==='boolean';
+ case 'account':return exact(v,['accountId','username','role','status','revision','until','badgeRevision','badges'])&&v.accountId===p.accountId&&username(v.username)&&
+  oneOf(v.role,'player','moderator','administrator')&&oneOf(v.status,'active','disabled','banned')&&rev(v.revision)&&rev(v.badgeRevision)&&nullableTime(v.until)&&badgeList(v.badges);
+ case 'self':return exact(v,['accountId','role','badges','displayed','badgeRevision','notices','sanctions'])&&uuid(v.accountId)&&staffRole(v.role)&&badgeList(v.badges)&&badgeList(v.displayed)&&v.displayed.every(b=>v.badges.includes(b))&&rev(v.badgeRevision)&&
+  list(v.notices,x=>exact(x,['eventId','action','reason','recordedAt','until'])&&uuid(x.eventId)&&clean(x.action,64)&&clean(x.reason,1000)&&nullableTime(x.until)&&time(x.recordedAt))&&
+  list(v.sanctions,x=>exact(x,['eventId','revision','action','reason','until','current','appealId','outcome','reviewReason'])&&uuid(x.eventId)&&rev(x.revision)&&clean(x.reason,1000)&&clean(x.action,64)&&nullableTime(x.until)&&typeof x.current==='boolean'&&nullableId(x.appealId)&&oneOf(x.outcome,null,'uphold','reverse')&&(x.reviewReason===null||clean(x.reviewReason,1000)));
+ case 'indicators':{
+  const field=indicatorFields.find(k=>Object.hasOwn(p,k)),key=field.slice(0,-1);
+  return exact(v,['items'])&&list(v.items,x=>exact(x,[key,'staffRole','displayed'])&&p[field].includes(x[key])&&staffRole(x.staffRole)&&badgeList(x.displayed))&&new Set(v.items.map(x=>x[key])).size===v.items.length;
+ }
+ case 'audit':return exact(v,['items'])&&list(v.items,x=>exact(x,['actorId','operation','requestId','createdAt','targetId','reason'])&&uuid(x.actorId)&&uuid(x.requestId)&&nullableId(x.targetId)&&time(x.createdAt)&&oneOf(x.operation,'decide','direct','govern','badge','sanctionReview','reviewAppeal')&&clean(x.reason,1000));
+ case 'sanctionQueue':return exact(v,['items'])&&list(v.items,x=>exact(x,['appealId','accountId','action','reason','explanation','until'])&&uuid(x.appealId)&&uuid(x.accountId)&&clean(x.action,64)&&clean(x.reason,1000)&&clean(x.explanation,2000)&&nullableTime(x.until));
+ case 'queue':case 'appeals':case 'notices':return exact(v,['items','nextId'])&&nullableId(v.nextId)&&list(v.items,x=>{
+  if(!object(x)||!time(x.createdAt))return false;
+  if(op==='queue'){
+   if(!exact(x,['reportId','target','category','explanation','createdAt'])||!uuid(x.reportId)||!clean(x.category,64)||!clean(x.explanation,1000))return false;
+  }else{
+   if(!only(x,['decisionId','appealId','target','explanation','createdAt','rule','reason','outcome','reviewReason','direct'])||
+    !uuid(x.decisionId)||!clean(x.rule,80)||!clean(x.reason,1000)||typeof x.direct!=='boolean')return false;
+   if(op==='appeals'||Object.hasOwn(x,'appealId')||Object.hasOwn(x,'explanation')){
+    if(!uuid(x.appealId)||!clean(x.explanation,2000))return false;
+   }
+   if((Object.hasOwn(x,'outcome')||Object.hasOwn(x,'reviewReason'))&&
+    (!uuid(x.appealId)||!oneOf(x.outcome,'uphold','restore')||!clean(x.reviewReason,1000)))return false;
+  }
+  if(!object(x.target))return false;
+  const {title,preview,version,...ids}=x.target;
+  return communityTarget(ids)&&clean(title,512,true)&&(preview==null||typeof preview==='string'&&preview.length<=4096)&&(version==null||int(version,1,2147483647));
+ });
+ default:return false;
+ }
+}
+
 const fields=Object.freeze({
+ community:['payload'],
  ownListing:['scenarioId','versionId'],
  editListing:['requestId','scenarioId','versionId','visibilityRevision','metadataRevision','title','description','categories','tags','coverMode','coverBase64','rightsAcknowledged'],
  state:['scenarioId','versionId'],
@@ -36,6 +124,7 @@ export function actionInput(v){
  check(v&&Object.hasOwn(fields,v.operation)&&exact(v,['operation',...fields[v.operation]]),'INVALID_BODY');
  let ok=false;
  switch(v.operation){
+ case 'community':ok=communityCommand(v.payload);break;
  case 'ownListing':case 'state':ok=target(v);break;
  case 'rate':ok=target(v)&&rating(v.stars);break;
  case 'download':ok=target(v)&&uuid(v.requestId)&&typeof v.proof==='string'&&v.proof.length===64&&/^[a-f0-9]+$/.test(v.proof);break;
@@ -83,6 +172,7 @@ export function savedScenarioPage(rows,input){
 }
 export function actionProjection(v,input){
  switch(input.operation){
+ case 'community':check(communityReply(v,input.payload),invalid);return v;
  case 'state':case 'rate':case 'bookmark':return state(v,input);
  case 'download':check(v===true,invalid);return true;
  case 'removeBookmark':check(v===false,invalid);return {enabled:false};
@@ -98,8 +188,9 @@ export function actionProjection(v,input){
  default:throw Error(invalid);
  }
 }
-export const mutation=v=>['download','rate','bookmark','removeBookmark','writeReview','reportReview','withdraw','editListing'].includes(v.operation);
+export const mutation=v=>v.operation==='community'?communityWrites.has(v.payload.operation):['download','rate','bookmark','removeBookmark','writeReview','reportReview','withdraw','editListing'].includes(v.operation);
 export const knownErrors=Object.freeze({
+ COMMUNITY_NOT_ENABLED:404,COMMUNITY_FORBIDDEN:403,COMMUNITY_INVALID:400,COMMUNITY_STALE:409,COMMUNITY_CONFLICT:409,COMMUNITY_REVALIDATION_REQUIRED:409,RECOVERY_REAUTH_REQUIRED:403,
  SELF_DOWNLOAD_SIGNAL_DENIED:403,INVALID_DOWNLOAD:400,SESSION_INVALID:401,SAVED_COLLECTION_NOT_ADMITTED:404,SELF_RATING_DENIED:403,SELF_REVIEW_DENIED:403,SELF_REPORT_DENIED:403,REVIEW_MODERATION_HOLD:403,
  SCENARIO_VERSION_NOT_PUBLIC:404,SCENARIO_NOT_PUBLIC:404,REVIEW_VERSION_UNAVAILABLE:404,REVIEW_NOT_PUBLIC:404,OWN_PUBLICATION_NOT_FOUND:404,REPORT_TARGET_NOT_PUBLIC:404,
  STALE_PUBLICATION_POINTER:409,STALE_REVIEW_HEAD:409,IDEMPOTENCY_CONFLICT:409,REVIEW_ALREADY_REPORTED:409,

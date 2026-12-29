@@ -13,8 +13,9 @@ export function getWorkshopAccountScope(controller){
  const scope=Object.freeze({phase:snapshot.phase,assurance:snapshot.assurance,presentationEpoch:snapshot.presentationEpoch,securityEpoch:snapshot.securityEpoch});scopes.set(controller,scope);return scope;
 }
 const exact=(v,k)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===k.length&&k.every(x=>typeof v[x]==='function');
-const readActions=new Set(['state','ownReview','ownPublications','ownVersions','ownListing','savedScenarios']);
+const readActions=new Set(['community','state','ownReview','ownPublications','ownVersions','ownListing','savedScenarios']);
 const writeActions=new Set(['rate','bookmark','removeBookmark','writeReview','reportReview','withdraw','editListing']);
+const requestId=i=>i?.operation==='community'?i.payload?.requestId:i?.requestId;
 const result=phase=>Object.freeze({phase});
 const valid=s=>s?.phase==='verified'&&s.assurance?.emailVerified===true&&s.assurance?.profileComplete===true;
 export const getNativeWorkshopPresentation=c=>isErafieldAccountController(c)?controllers.get(c)??null:null;
@@ -75,7 +76,7 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
   flights.set(afterId,p);return p;
  }
  const emit=()=>{
-  view=Object.freeze({busy:busy||transfer,pending:pending?Object.freeze({operation:pending.input?.operation??'previous session',requestId:pending.input?.requestId??null,canReplay:!!pending.input?.requestId&&pending.checked,canCheck:!!pending.input}):null,notice,revision});
+  view=Object.freeze({busy:busy||transfer,pending:pending?Object.freeze({operation:pending.input?.operation??'previous session',requestId:requestId(pending.input)??null,canReplay:!!requestId(pending.input)&&pending.checked,canCheck:!!pending.input}):null,notice,revision});
   for(const f of [...listeners])try{f();}catch{/* Notify remaining activity subscribers. */}
  };
  const unsubscribe=controller.subscribe(()=>{
@@ -84,7 +85,7 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
   emit();
  });
  const route=(kind,input)=>kind==='reviews'?workshop.reviews(input):kind==='staff'?staff.run(input):input.operation==='savedScenarios'?workshop.savedScenarios(input):workshop.action(input);
- const isMutation=(kind,i)=>kind==='action'?writeActions.has(i?.operation):kind==='staff'&&i?.operation==='decide';
+ const isMutation=(kind,i)=>kind==='action'?(i?.operation==='community'?!!requestId(i):writeActions.has(i?.operation)):kind==='staff'&&i?.operation==='decide';
  function checkedInput(kind,input){
   if(!input||typeof input!=='object'||Array.isArray(input))return null;
   if(kind==='action'&&!readActions.has(input.operation)&&!writeActions.has(input.operation)||kind==='staff'&&(!staff||!['page','decide'].includes(input.operation))||!['reviews','action','staff'].includes(kind))return null;
@@ -125,6 +126,7 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
   if(!pending?.input||getWorkshopAccountScope(controller)!==pending.snapshot)return result('session_changed');
   const p=pending,i=p.input;let k='action',v;
   if(p.kind==='staff'){k='staff';v={operation:'page',kind:i.kind,afterId:null,limit:25};}
+  else if(i.operation==='community')v={operation:'community',payload:{operation:'receipt',originalId:requestId(i)}};
   else if(i.operation==='writeReview')v={operation:'ownReview',scenarioId:i.scenarioId};
   else if(i.operation==='reportReview'){k='reviews';v={scenarioId:i.scenarioId,versionId:i.versionId,afterId:null,limit:24};}
   else if(i.operation==='editListing')v={operation:'ownListing',scenarioId:i.scenarioId,versionId:i.versionId};
@@ -133,20 +135,45 @@ function bindWorkshop(controller,workshop,staff,currentOrigin=globalThis.locatio
   else v={operation:'state',scenarioId:i.scenarioId,versionId:i.versionId};
   const r=await call(k,v,{recheck:true});
   const targetUnavailable=r.phase==='rejected'&&['SCENARIO_VERSION_NOT_PUBLIC','SCENARIO_NOT_PUBLIC','REVIEW_VERSION_UNAVAILABLE','REVIEW_NOT_PUBLIC','OWN_PUBLICATION_NOT_FOUND'].includes(r.code);
-  if(pending===p&&targetUnavailable&&!i.requestId){pending=null;revision++;notice='The original version is no longer available. Its earlier operation remains unconfirmed; no change was applied to another version. Reload the current listing.';emit();}
-  else if(pending===p&&(r.phase==='accepted'||targetUnavailable&&i.requestId)){
-   if(!i.requestId){pending=null;revision++;notice=i.operation==='removeBookmark'?'Current collection page read. The original removal outcome is not established; reload your collection before choosing another change.':'Current version state verified. Reload the displayed activity before choosing another change.';}
+  if(pending===p&&targetUnavailable&&!requestId(i)){pending=null;revision++;notice='The original version is no longer available. Its earlier operation remains unconfirmed; no change was applied to another version. Reload the current listing.';emit();}
+  else if(pending===p&&(r.phase==='accepted'||targetUnavailable&&requestId(i))){
+   if(i.operation==='community'&&r.value?.recorded===true){pending=null;revision++;notice='The original change was recorded. Refresh Community to see the current result.';}
+   else if(!requestId(i)){pending=null;revision++;notice=i.operation==='removeBookmark'?'Current collection page read. The original removal outcome is not established; reload your collection before choosing another change.':'Current version state verified. Reload the displayed activity before choosing another change.';}
    else if(i.operation==='writeReview'&&r.value?.review?.revisionId===i.requestId){pending=null;revision++;notice='The original review revision was verified as the current head. Reload your review.';}
    else{p.checked=true;notice='Current state checked; the original outcome is not established. You may explicitly replay the identical request, without creating a new request ID.';}
    emit();
   }
   return r;
  }
+ // Reads yield to an active Workshop transfer or foreground action. Queued
+ // commands never follow a change of account, assurance or presentation.
+ let communityTail=Promise.resolve();
+ function community(payload){
+  const scope=getWorkshopAccountScope(controller),mine=generation;
+  if(!valid(scope)||disposed)return Promise.resolve({ok:false,code:'sign_in_required'});
+  let input;
+  try{input=structuredClone({operation:'community',payload});}catch{return Promise.resolve({ok:false,code:'invalid_input'});}
+  const run=async()=>{
+   if(busy||transfer)await new Promise(resolve=>{
+    const finish=()=>{clearTimeout(timer);listeners.delete(check);resolve();};
+    const check=()=>{if(!busy&&!transfer||mine!==generation)finish();};
+    const timer=setTimeout(finish,5000);
+    listeners.add(check);
+   });
+   if(disposed||scope!==getWorkshopAccountScope(controller)||mine!==generation)return {ok:false,code:'session_changed'};
+   const r=await call('action',input);
+   return r.phase==='accepted'?{ok:true,value:r.value}:{ok:false,code:r.code??r.phase};
+  };
+  const next=communityTail.then(run,run);
+  communityTail=next.catch(()=>{});
+  return next;
+ }
  const api=Object.freeze({
+  community,
   withTransfer,savedScenariosEnabled,staffEnabled:!!staff,getSnapshot:()=>view,subscribe(f){if(disposed||typeof f!=='function')return ()=>{};listeners.add(f);return()=>listeners.delete(f);},
   getPublicationSnapshot:()=>getWorkshopAccountScope(controller)===prior?publications:emptyPublications,subscribePublications(f){if(disposed||typeof f!=='function')return ()=>{};publicationListeners.add(f);return()=>publicationListeners.delete(f);},readOwnPublications,invalidatePublications,
   action:v=>call('action',v),reviews:v=>call('reviews',v),staff:v=>call('staff',v),recheck,
-  replay(){const p=pending;return p?.input?.requestId&&p.checked&&p.snapshot===getWorkshopAccountScope(controller)?call(p.kind,p.input,{replay:true}):Promise.resolve(result('unavailable'));},
+  replay(){const p=pending;return requestId(p?.input)&&p.checked&&p.snapshot===getWorkshopAccountScope(controller)?call(p.kind,p.input,{replay:true}):Promise.resolve(result('unavailable'));},
   dispose(){if(disposed)return;disposed=true;generation++;pending=null;notice=null;unsubscribe();listeners.clear();invalidatePublications();publicationListeners.clear();controllers.delete(controller);}
  });
  controllers.set(controller,api);return api;

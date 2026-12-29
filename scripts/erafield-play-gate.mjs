@@ -81,7 +81,7 @@ export async function playCommandCode(request, send=fetch) {
 // credentials or OAuth query strings. The game browser never sees its secret.
 const bridgeOrigin = "https://browser-gateway.erafield.net";
 const gameOrigin = "https://erafield.net";
-const privatePost = /^\/play-services\/(?:login|session|profile|logout|reviews|workshop|flag|history|restore|backup\/[a-f0-9-]{36})$/;
+const privatePost = /^\/play-services\/(?:login|session|profile|logout|verify-authenticator|reviews|workshop|flag|history|restore|backup\/[a-f0-9-]{36})$/;
 const sessionCookie = /^__Host-ef-(?:login|session)=[0-9a-f]{64}$/;
 const replyCookie = /^__Host-ef-(?:login=(?:[a-f0-9]{64}; Max-Age=300|; Max-Age=0); Path=\/; HttpOnly; Secure; SameSite=Lax|session=[a-f0-9]{64}; Max-Age=28800; Path=\/; HttpOnly; Secure; SameSite=Strict)$/;
 
@@ -133,10 +133,14 @@ async function browserService(request, url, env, send) {
       for (const key of ["Content-Type","Content-Length","X-Content-SHA256","X-Erafield-Inspected","Retry-After"])
         if (upstream.headers.has(key)) output.set(key,upstream.headers.get(key));
     }
+    if (url.pathname==="/play-services/verify-authenticator" && upstream.status===200 &&
+        !upstream.headers.has("set-cookie")) return reject();
     if (upstream.headers.has("set-cookie")) {
       const cookies = upstream.headers.getSetCookie?.() ?? upstream.headers.getAll("Set-Cookie");
       for (const c of cookies) {
-        if (!replyCookie.test(c) || !(callback || url.pathname==="/play-services/login" && c.startsWith("__Host-ef-login="))) return reject();
+        const rotation = url.pathname==="/play-services/verify-authenticator" && upstream.status===200 &&
+          cookies.length===1 && c.startsWith("__Host-ef-session=");
+        if (!replyCookie.test(c) || !(callback || rotation || url.pathname==="/play-services/login" && c.startsWith("__Host-ef-login="))) return reject();
         output.append("Set-Cookie",c);
       }
     }

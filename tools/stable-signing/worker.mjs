@@ -4,7 +4,7 @@ const repository = "erafield/erafield";
 const branch = "refs/heads/main";
 const workflow = repository + "/.github/workflows/erafield-stable-release.yml@" + branch;
 const environment = "erafield-stable-release";
-const admission = "461c7ec5573a705c1fb452825dac7bbe5070968e72d0af7d471b9e6465ff5332";
+const admission = "80bac51292225a02d144fdeea165bba711d5ee3dddae435f85563e91ca04b6a5";
 const compiler = "2dc1461b1a6e95be9c1beceb4b263141b7bb90e704029344a0c2d1a5693d9007";
 const sha256 = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 const id = value => typeof value === "string" && /^[1-9]\d{0,19}$/.test(value);
@@ -69,8 +69,10 @@ export function checkDocument(doc, sha) {
     requireClaim([e?.runtimeSha256,e?.packagingSha256,e?.geographyRightsSha256,e?.webAcceptanceSha256]
       .every(sha256), "evidence");
     requireClaim(e.windowsPublisher === "unsigned" ?
-      version === "1.0.0" && e.installerReviewSha256 === e.webAcceptanceSha256 :
-      e.windowsPublisher === undefined && sha256(e.installerSignatureSha256), "publisher");
+      !version.startsWith("0.") && !Object.hasOwn(e,"installerSignatureSha256") &&
+      e.installerReviewSha256 === e.webAcceptanceSha256 :
+      e.windowsPublisher === undefined && !Object.hasOwn(e,"installerReviewSha256") &&
+      sha256(e.installerSignatureSha256), "publisher");
   }
   return {kind:plan ? "plan" : "manifest", build:desktop.build};
 }

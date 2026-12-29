@@ -5,7 +5,7 @@ import {workshopPlan} from "./workshop-pins.mjs";
 import {hostedCscHash} from "./compiler.mjs";
 export const foundation="801bbd197d2e7916c231a487a87e8daabb2ce4345978675167902e77f460dec3";
 export const basePlan="0533c56ab73b6cef67907880082d0850103b2124db047957cd5185d3b904a164";
-import {clientRepository,approvedName,repositoryId} from "../erafield-private-repository.mjs";
+import {clientRepository,approvedName,repositoryId,betaRepositoryMatches} from "../erafield-private-repository.mjs";
 export const game=clientRepository;
 export const hash=b=>createHash("sha256").update(b).digest("hex");
 export const encode=o=>Buffer.from(JSON.stringify(o)+"\n");
@@ -17,8 +17,7 @@ export function gate(env,repo,head){
  assert.equal(env.GITHUB_WORKFLOW_REF,name+"/.github/workflows/erafield-beta-release.yml@refs/heads/beta");
  assert.equal(env.GITHUB_RUN_ATTEMPT,"1");
  assert.equal(env.RUNNER_ENVIRONMENT,"github-hosted");
- assert.equal(repo.full_name,name);assert.equal(repo.id,repositoryId);
- assert(repo.private===true&&!repo.archived);
+ assert(betaRepositoryMatches(repo,name,env.ERAFIELD_BETA_VISIBILITY),"Unexpected beta repository or visibility");
  assert.match(head,/^[0-9a-f]{40}$/);
  assert.equal(env.GITHUB_SHA,head);
 }

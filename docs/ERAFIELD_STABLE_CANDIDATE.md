@@ -7,15 +7,15 @@ The first stable version is 1.0.0. Use **Actions > erafield Stable Release** fro
 - Compare the reviewed candidate with both main and beta before integration. Keep the weekly job on main targeting beta and the beta installer job restricted to beta. Keep the website and stable delivery workflows together. The coordinated website workflow replaces the standalone landing upload. Plan the transition around the first approved stable site.
 - Check the root package, both lockfile versions and all three stable setup URLs together. For a first stable release, confirm no predecessor exists and use a null predecessor in the reviewed Windows plan. Recheck that the intended tag is unused.
 - Run the full game suite, the release workflow tests and the independent renderer compilation. Review failures against the same tests on the published beta source. Check the actual release checkout with the locked dependencies installed in place. Linked dependency directories can fail the offline tool audit.
-- Confirm the approved runtime, signed build plan, admitted application archive, toolchain and [release evidence](ERAFIELD_RELEASE_DELIVERY.md) correspond to the same clean source. Verify independent Windows signing and the matching macOS and Linux receipts. Use the same signed plan for all three installers.
+- Confirm the approved runtime, signed build plan, admitted application archive, toolchain and [release evidence](ERAFIELD_RELEASE_DELIVERY.md) correspond to the same clean source. Verify the Windows publisher status and the matching macOS and Linux receipts. Use the same signed plan for all three installers.
 
 ## Verify desktop delivery
 
-For the first stable 1.0.0 installer only, the owner permits a Windows build without Authenticode. The workflow selects the unsigned exception only for this initial version and checks the exact compiler output. Keep the signed build plan and signed release manifest. Check that Windows reports NotSigned. The independent review must set `windowsPublisher` to `unsigned`, leave `signerCertificateSha256` null and include the exact warning below as `unsignedWarning`. Display it on the download page and in the release notes.
+Until SignPath Foundation signing is approved and integrated, stable Windows installers may ship without Authenticode on every version. Require Windows to report NotSigned and compare the installer with the exact compiler receipt. The approved review must declare windowsPublisher as unsigned, set signerCertificateSha256 to null and include the exact warning in unsignedWarning. Use the actual release version on the download page and in release notes. The first release reads as follows.
 
 > The Windows 1.0.0 installer is unsigned. Windows may show an unknown publisher or a SmartScreen warning.
 
-Other releases retain the pinned Authenticode check. A failed signature never selects unsigned mode. Do not instruct users to disable security checks.
+Later releases still require the previous signed manifest, verified upgrade inventory and upgrade tests. A failed signature never selects unsigned mode. Do not instruct users to disable security checks.
 
 For each stable setup, use the matching geography cache or put all nine map parts beside the installer before starting it. Keep the original file names. The current website links the exact parts from beta-v0.2.3. Eight map paths share seven distinct file hashes. The largest file spans three parts.
 

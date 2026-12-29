@@ -432,14 +432,15 @@ test("one signed beta plan admits both historical versions with separate exact i
 import {makeStableManifest} from "../scripts/erafield-prepare-stable.mjs";
 import {prepareWebCandidate} from "../scripts/erafield-website-delivery.mjs";
 import {sourceOffer} from "../scripts/erafield-web-release.mjs";
-import {verifySignedReleaseManifest,windows100Warning} from "../electron/erafieldReleaseVerification.mjs";
+import {verifySignedReleaseManifest,windows100Warning,windowsUnsignedWarning} from "../electron/erafieldReleaseVerification.mjs";
 import {stampPrivateRendererHtml} from "../electron/erafieldRendererIdentity.mjs";
 
-for(const unsigned of [false,true])test("stable release binds plan, Windows output and browser inventory with "+(unsigned?"explicit unsigned review":"publisher signature"),async t=>{
+for(const [version,unsigned,previous] of [["0.2.0",false,null],["1.0.0",true,null],["1.0.1",true,"1.0.0"],["1.2.0",true,"1.0.1"]])test("stable "+version+" binds plan, Windows output and browser inventory with "+(unsigned?"explicit unsigned review":"publisher signature"),async t=>{
  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),"ef-stable-plan-")));
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const file=(rel,b)=>{const f=path.join(root,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,b);return f;};
- const f=fixture(false),version=unsigned?"1.0.0":"0.2.0",desktop=id(version),expected={channel:"stable",gameVersion:version,sourceCommit:commit};
+ const f=fixture(!!previous),desktop=id(version),expected={channel:"stable",gameVersion:version,sourceCommit:commit};
+ if(previous)f.p.predecessor.identity=id(previous,prev);
  f.p.identity=desktop;
  const planOptions={...f.options(),expected};
  const name="erafield-stable-"+version+"-setup.exe";
@@ -447,14 +448,14 @@ for(const unsigned of [false,true])test("stable release binds plan, Windows outp
  const unsignedInstaller=file("compiled/"+name,bytes),signedInstaller=file("signed/"+name,final);
  const receiptBytes=enc({schema:"erafield-windows-builder-receipt/1",status:"unsigned-installer-compiled",identity:desktop,
    planSha256:h(planOptions.bytes),sourceTree:tree,admissionSha256:d,installer:{path:name,bytes:bytes.length,sha256:h(bytes)}});
- const landingBytes=Buffer.from('<html><a href="https://github.com/erafield/erafield">Source code</a>'+(unsigned?windows100Warning:"")+'</html>'),site=path.join(root,"site");
+ const landingBytes=Buffer.from('<html><a href="https://github.com/erafield/erafield">Source code</a>'+(unsigned?windowsUnsignedWarning(version):"")+'</html>'),site=path.join(root,"site");
  file("site/index.html",landingBytes);
  file("site/play/index.html",stampPrivateRendererHtml("<html><head>"+sourceOffer(commit)+"</head><body></body></html>","web",version,"stable"));
  file("site/play/assets/erafield-build.json",enc({...desktop,platform:"web",build:"456"}));
  const {web}=await prepareWebCandidate({site,expected,desktopIdentity:desktop,landingBytes});
  const review={schema:"erafield-stable-review/1",status:"approved",reviewedBy:"fixture",
    signerCertificateSha256:d,receiptSha256:h(receiptBytes),installerSha256:h(final),freshInstall:true,
-   geographyProvisioned:true,webAccepted:true,webSha256:h(JSON.stringify(web)+"\n"),predecessor:null};
+   geographyProvisioned:true,webAccepted:true,webSha256:h(JSON.stringify(web)+"\n"),predecessor:previous,upgrade:!!previous};
  review.platforms={};
  for(const [target,ext] of [["darwin-arm64","command"],["linux-x64","run"]]){
    const pathName="erafield-stable-"+version+"-setup."+ext;
@@ -465,9 +466,9 @@ for(const unsigned of [false,true])test("stable release binds plan, Windows outp
     planSha256:h(planOptions.bytes),archiveSha256:f.p.image.find(row=>row.path==="resources/app.asar").sha256,installer});
    file("signed/"+target+".json",platformReceipt);
    review.platforms[target]={installerSha256:installer.sha256,receiptSha256:h(platformReceipt),
-    freshInstall:true,geographyProvisioned:true,campaignReopened:true,betaProfilePreserved:true};
+    freshInstall:true,geographyProvisioned:true,campaignReopened:true,betaProfilePreserved:true,upgrade:!!previous};
  }
- if(unsigned)Object.assign(review,{signerCertificateSha256:null,windowsPublisher:"unsigned",unsignedWarning:windows100Warning});
+ if(unsigned)Object.assign(review,{signerCertificateSha256:null,windowsPublisher:"unsigned",unsignedWarning:windowsUnsignedWarning(version)});
  const args={planOptions,receiptBytes,unsignedInstaller,signedInstaller,site,landingBytes,certificate:unsigned?null:d,reviewBytes:enc(review),platformDir:path.dirname(signedInstaller)};
  const m=await makeStableManifest(args);
  assert.equal(m.web.identity.build,"456");
@@ -502,11 +503,20 @@ for(const unsigned of [false,true])test("stable release binds plan, Windows outp
    await assert.rejects(makeStableManifest({...args,reviewBytes:enc({...review,installerSha256:h(altered)})}),/compiler output/);
    fs.writeFileSync(signedInstaller,final);
    assert.throws(()=>verifySignedReleaseManifest({...planOptions,manifestBytes,signature:Buffer.alloc(64)}),/signature/);
-   const next=enc({...m,gameVersion:"1.0.1"});
-   assert.throws(()=>verifySignedReleaseManifest({...planOptions,expected:{...expected,gameVersion:"1.0.1"},manifestBytes:next,signature:sign(null,next,privateKey)}),/acceptance references/);
+   const mixed=enc({...m,evidence:{...m.evidence,installerSignatureSha256:d}});
+   assert.throws(()=>verifySignedReleaseManifest({...planOptions,manifestBytes:mixed,signature:sign(null,mixed,privateKey)}),/acceptance references/);
+   const wrong=enc({...m,evidence:{...m.evidence,installerReviewSha256:d}});
+   assert.throws(()=>verifySignedReleaseManifest({...planOptions,manifestBytes:wrong,signature:sign(null,wrong,privateKey)}),/review mismatch/);
+   if(previous){
+     await assert.rejects(makeStableManifest({...args,reviewBytes:enc({...review,upgrade:false})}),/acceptance/);
+     await assert.rejects(makeStableManifest({...args,reviewBytes:enc({...review,unsignedWarning:windows100Warning})}),/warning/);
+     const bad=structuredClone(review);
+     bad.platforms["linux-x64"].upgrade=false;
+     await assert.rejects(makeStableManifest({...args,reviewBytes:enc(bad)}),/native acceptance/);
+   }
  }else{
    await assert.rejects(makeStableManifest({...args,signedInstaller:unsignedInstaller}),/signed installer/);
-   await assert.rejects(makeStableManifest({...args,certificate:null,reviewBytes:enc({...review,windowsPublisher:"unsigned",unsignedWarning:windows100Warning,signerCertificateSha256:null})}),/1.0.0/);
+   await assert.rejects(makeStableManifest({...args,certificate:null,reviewBytes:enc({...review,windowsPublisher:"unsigned",unsignedWarning:windows100Warning,signerCertificateSha256:null})}),/Invalid unsigned stable version/);
  }
  await assert.rejects(makeStableManifest({...args,planOptions:{...planOptions,signature:Buffer.alloc(64)}}),/signature/);
  fs.writeFileSync(path.join(site,"play/new.js"),"changed");

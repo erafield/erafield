@@ -158,7 +158,7 @@ The soundtrack by [Scott Buckley](https://www.scottbuckley.com.au/) includes "Pa
 
 ## Code signing policy
 
-The private erafield beta signs release metadata. Its 0.2.3 Windows installer is unsigned. Stable Windows releases require a signed installer. The inherited [Open Historia signing guide](docs/code-signing.md) describes that project's SignPath setup.
+Windows installers for stable and beta are unsigned until SignPath Foundation signing is approved and integrated. Windows may show an unknown publisher warning. Both channels still require signed release metadata and verified installer hashes. See [release channels](docs/release-channels.md) for the current process. The [Open Historia signing guide](docs/code-signing.md) describes the inherited project.
 
 ## Privacy
 

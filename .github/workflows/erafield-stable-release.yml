@@ -20,6 +20,8 @@ concurrency:
 env:
   ERAFIELD_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
   NODE_OPTIONS: --max-old-space-size=6144
+  # Deliberate policy until SignPath is approved and integrated. No fallback on signing failure.
+  ERAFIELD_WINDOWS_PUBLISHER: unsigned
 
 jobs:
   validate:
@@ -54,7 +56,7 @@ jobs:
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
       - name: Validate release, signing and delivery safeguards
-        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js server/erafieldWindowsReleaseBuilder.test.js server/erafieldWebPreview.test.js server/erafieldStableDispatch.test.js server/erafieldStableUnix.test.js server/erafieldHostedStableBuild.test.js server/erafieldHostedStableBrowser.test.js server/erafieldStableSmoke.test.js server/erafieldStableSigner.test.js server/erafieldStablePipeline.test.js
+        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js server/erafieldWindowsReleaseBuilder.test.js server/erafieldWebPreview.test.js server/erafieldStableDispatch.test.js server/erafieldStableUnix.test.js server/erafieldHostedStableBuild.test.js server/erafieldHostedStableBrowser.test.js server/erafieldStableSmoke.test.js server/erafieldStableSigner.test.js server/erafieldStablePipeline.test.js server/erafieldPromotion.test.js
       - run: node --test server/erafieldBrowserRelease.test.js community-services/browser/release.test.mjs src/Game/GameUI/browserSource.test.js
       - name: Check the independent renderer in memory
         env:
@@ -72,6 +74,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       fingerprint: ${{ steps.policy.outputs.fingerprint }}
+      play_access: ${{ steps.policy.outputs.play_access }}
     steps:
       - *checkout
       - *node
@@ -87,10 +90,12 @@ jobs:
           ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
         run: |
           set -euo pipefail
+          node scripts/stable/site-access.mjs preflight
           [[ "$ERAFIELD_PLAY_ACCESS" == public || "$ERAFIELD_PLAY_PASSWORD" =~ ^[A-Za-z0-9_-]{32}$ ]]
           node --input-type=module -e 'import {verifyAuthority} from "./scripts/stable/sign.mjs"; verifyAuthority(process.env.ERAFIELD_RELEASE_PUBLIC_KEY,process.env.ERAFIELD_RELEASE_KEY_SHA256)'
           node scripts/erafield-play-probe.mjs --policy
           echo "fingerprint=$ERAFIELD_RELEASE_KEY_SHA256" >> "$GITHUB_OUTPUT"
+          echo "play_access=$ERAFIELD_PLAY_ACCESS" >> "$GITHUB_OUTPUT"
 
   resolve:
     needs: validate
@@ -100,7 +105,6 @@ jobs:
     outputs:
       version: ${{ steps.prior.outputs.version }}
       fingerprint: ${{ steps.prior.outputs.fingerprint }}
-      certificate: ${{ steps.prior.outputs.certificate }}
     steps:
       - *checkout
       - *node
@@ -255,7 +259,6 @@ jobs:
       - env: &build
           ERAFIELD_STABLE_BUILD: ${{ needs.web.outputs.build }}
           ERAFIELD_RELEASE_KEY_SHA256: ${{ needs.resolve.outputs.fingerprint }}
-          ERAFIELD_STABLE_CERT_SHA256: ${{ needs.resolve.outputs.certificate }}
         run: node scripts/stable/build.mjs build
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
@@ -265,22 +268,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # No installer runs in this job. 1.0.0 alone carries the reviewed publisher warning.
+  # This job only inspects the verified compiler output. Update signing stays isolated.
   windows:
     needs: [build, resolve]
     runs-on: windows-2022
     timeout-minutes: 20
-    environment: erafield-stable-release
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: compiled-win32-x64
           path: ${{ runner.temp }}/product
-      - if: needs.resolve.outputs.version != '1.0.0'
-        name: Preserve compiler output and verify the exact installer path
+      - name: Require the reviewed unsigned Windows installer
         env:
           VERSION: ${{ needs.resolve.outputs.version }}
         run: |
@@ -288,24 +288,9 @@ jobs:
           $exe = Join-Path $dir "erafield-stable-$env:VERSION-setup.exe"
           $receipt = Get-Content -Raw (Join-Path $dir 'windows-builder-receipt.json') | ConvertFrom-Json
           if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $receipt.installer.sha256) { throw 'Setup changed' }
-          New-Item -ItemType Directory -Path "$dir/unsigned" | Out-Null
-          Copy-Item -LiteralPath $exe -Destination "$dir/unsigned"
-      - if: needs.resolve.outputs.version != '1.0.0'
-        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - if: needs.resolve.outputs.version != '1.0.0'
-        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82
-        with:
-          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
-          files: ${{ runner.temp }}/product/erafield-stable-${{ needs.resolve.outputs.version }}-setup.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
+          if ($env:ERAFIELD_WINDOWS_PUBLISHER -cne 'unsigned') { throw 'Unexpected Windows publisher policy' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $exe
+          if ($signature.Status -ne 'NotSigned' -or $signature.SignerCertificate) { throw 'Expected unsigned setup' }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: windows
@@ -481,6 +466,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           MANIFEST_SHA256: ${{ needs.pack.outputs.manifest_sha256 }}
           SITE_KEY: ${{ needs.site_preflight.outputs.fingerprint }}
+          SITE_PLAY_ACCESS: ${{ needs.site_preflight.outputs.play_access }}
           ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_STABLE_PUBLIC_KEY }}
           ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_STABLE_KEY_SHA256 }}
         run: node scripts/stable/delivery.mjs publish

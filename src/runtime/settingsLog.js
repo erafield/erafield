@@ -38,7 +38,7 @@ import { requestDay, requestSettings } from "../Game/AI/requestBudget.js";
 import { fastFlashXTurnsEnabled } from "../Game/AI/flashX.js";
 import { readAdvisorGroupSettings } from "../Game/AI/advisorGroupSettings.js";
 import { deviceProfileForLog } from "./deviceProfile.js";
-import { presenceAllowed, presenceAvailable } from "./discordPresence.js";
+import { presenceAllowed, discordStatusAvailable } from "./discordPresence.js";
 import { describeVisitConsent, readVisitConsent } from "./visitConsent.js";
 import { musicEnabled, musicVolume } from "./ambientMusic.js";
 import { GAME_BASEMAP_PICK_PREFIX } from "./basemapPick.js";
@@ -84,7 +84,7 @@ registerSettingsSnapshot("Display", () => [
 // so there the file says the switch does nothing.
 const discordPresenceState = () => {
     const state = onOff(presenceAllowed());
-    return presenceAvailable() ? state : `${state} (inactive: this build cannot reach Discord)`;
+    return discordStatusAvailable() ? state : `${state} (inactive: this build cannot reach Discord)`;
 };
 
 registerSettingsSnapshot("Sound", () => [

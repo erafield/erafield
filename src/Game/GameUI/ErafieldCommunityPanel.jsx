@@ -157,6 +157,9 @@ function ClosedCommunityPanel({onOpenScenarios,onOpenGames,onCreateScenario,crea
 
 // The ordinary menu passes no private-operation controller. Only the explicit disposable test
 // composition can exercise the interactive view; the normal server stays closed.
+import { useEditorPresence } from "../../runtime/discordPresence.js";
+
 export default function ErafieldCommunityPanel({qaController=null,accountController=null,onOpenScenarios,onOpenGames,onCreateScenario,createDisabled=false,initialTab,shellHosted=false,headingProvided=false,localScenarios=[],localGames=[]}) {
+  useEditorPresence("community");
   return qaController&&!accountController ? <ErafieldCommunityWorkbench controller={qaController} {...{onOpenScenarios,onOpenGames,initialTab,shellHosted,headingProvided,localScenarios}} /> : <ClosedCommunityPanel {...{onOpenScenarios,onOpenGames,onCreateScenario,createDisabled,localScenarios,localGames,headingProvided}} accountController={qaController?null:accountController} />;
 }

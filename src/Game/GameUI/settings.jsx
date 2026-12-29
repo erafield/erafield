@@ -140,7 +140,7 @@ import { formatBytes, subscribeTiledBasemaps } from "../../runtime/tiledBasemaps
 import { detailedMapOffers, detailedMapsDownloadLine, lookUpDetailedMaps } from "../Map/detailedMapOffers.js";
 import DetailedMapsInstallOffer from "../Map/DetailedMapsInstallOffer.jsx";
 import { getDeviceProfileOverride, isConstrainedDevice, setDeviceProfileOverride } from "../../runtime/deviceProfile.js";
-import { presenceAvailable } from "../../runtime/discordPresence.js";
+import { discordStatusAvailable, presenceAllowed } from "../../runtime/discordPresence.js";
 import { MUSIC_CREDIT, MUSIC_TRACKS, getNowPlaying, musicVolumeOf, subscribeNowPlaying } from "../../runtime/ambientMusic.js";
 import { creditSiteOf } from "../../runtime/scenarioMusic.js";
 import { clearKeptMusic, keptMusicUsage } from "../../runtime/keptMusic.js";
@@ -3188,7 +3188,7 @@ const PrivacyPolicyLink = () => {
 
 const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
     const visits = useVisitConsent();
-    const discord = presenceAvailable();
+    const discord = discordStatusAvailable();
     // On only after a yes: unanswered, and a no, both read off.
     const counted = visits?.choice === "yes";
     const toggleVisits = () => {
@@ -3204,7 +3204,7 @@ const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
             {discord && (
                 <>
                 <Toggle label="Show what I am playing on Discord" enabled={discordPresenceOn} onToggle={onToggleDiscordPresence} />
-                <div style={visits ? settingsHelper : lastHelper}>{"Discord shows the country you play, the scenario and the in-game date to people who can see your activity. Desktop app only."}</div>
+                <div style={visits ? settingsHelper : lastHelper}>{"Share your current activity, country, scenario, in-game date and elapsed time with people who can see your Discord activity. Desktop only."}</div>
                 </>
             )}
             {visits && (
@@ -3227,7 +3227,7 @@ const CONTROL_SECTIONS = [
  {key:"map",label:"Map & camera",description:"Basemap, labels, terrain, weather",search:"globe day/night cycle lighting rotation camera performance font detailed maps wasd arrows keys edge scrolling movement panning"},
  {key:"sound",label:"Sound",description:"Sound effects",search:"audio volume"},
  {key:"accessibility",label:"Accessibility",description:"Reduced motion",search:"animation system camera"},
- {key:"privacy",label:"Privacy",description:"Consent and local privacy",search:"telemetry presence visits"},
+ {key:"privacy",label:"Privacy",description:"Consent and local privacy",search:"telemetry discord rich presence visits"},
  {key:"network",label:"Network & storage",description:"Local server and cache",search:"sharing download cache disk"},
  {key:"ai",label:"Models",description:"Model Workbench · fallback priority",search:"AI configuration model priority backup reorder fill structured output"},
  {key:"connections",label:"Connections",description:"Providers and credentials",search:"AI key endpoint provider API connection"},
@@ -3908,7 +3908,7 @@ const SettingsMenu = ({
         stopOnPlayerFailures: getMapSetting(MAP_SETTING_KEYS.stopOnPlayerFailures),
         batchBackgroundTasks: getMapSetting(MAP_SETTING_KEYS.batchBackgroundTasks),
         // Ships ON as well: Discord's "Playing Open Historia" (General → Privacy).
-        discordPresence: getMapSettingDefaultOn(MAP_SETTING_KEYS.discordPresence),
+        discordPresence: presenceAllowed(),
         // And the music (General → Sound).
         ambientMusic: getMapSettingDefaultOn(MAP_SETTING_KEYS.ambientMusic),
         // And the sound effects (the vault door's; General → Sound).

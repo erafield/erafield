@@ -1,6 +1,11 @@
 /*! Open Historia — portions (briefing dossiers + timeout/fallback hardening) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { membershipGuidanceLine } from "../../runtime/institutionMembershipContext.js";
 import { isPolityLandless } from "../../runtime/gameState.js";
+import { resolveTaskFallbackEntries } from "./providerConfig.js";
+import { autoReachedStop, checkHistoryWindow, confirmHistoryReceipts, historyAutoInstruction, isHistoryEvent, planHistoryJump } from "./historyJump.js";
+import { forgetHistoryRecovery, historyScope } from "./historyRecovery.js";
+import { HISTORY_SPENDER, askForHistory, prepareHistoryPlan } from "./historyAdjudication.js";
+import { historyProjectionProof, projectHistoryWorld, verifyHistoryProjection } from "./historyProjection.js";
 import { nextTask } from "../../runtime/nextTask.js";
 import { primeRuntimeCountryStats, getRuntimeValue } from "../../runtime/runtimeStore.js";
 import { statsPublicationScope, sameStatsPublicationScope } from "../../runtime/statsPublicationScope.js";
@@ -613,7 +618,7 @@ import { restoredAlone } from "../../runtime/seatsLeftBehind.js";
 import { getLibraryState, readGameParkedTurn, removeGameParkedTurn, writeGameParkedTurn } from "../../runtime/library.js";
 import { replaceActorRecords } from "../../runtime/playerControlTransition.js";
 import { getActiveFeatures, getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
-import { describeIntervention, journalTurn, truncateTurn } from "./intervene.js";
+import { describeIntervention, journalTurn, remapIntervenedHistory, truncateTurn } from "./intervene.js";
 import { applyChatActionBatch, describeChatActionFeedback, normalizeChatAction } from "./chatActions.js";
 import { checkCouncilProposals, partitionInstitutionChatActions } from "./institutionChatActions.js";
 import { parseInstitutionLifecycleResponsesJson, partitionInstitutionLifecycleChatActions } from "./institutionLifecycleChatActions.js";
@@ -6018,7 +6023,7 @@ const segmentHeldError = ({ cause, completedSegments, segmentCount, segmentIndex
       + `${completedSegments === 1 ? "is" : "are"} still here`;
   const error = new Error(
     `Segment ${segmentIndex + 1} of ${segmentCount} of this jump failed, so nothing has been saved: `
-    + `${cause?.message || "the AI returned no usable answer"}. ${kept}. `
+    + `${(cause?.message || "the AI returned no usable answer").replace(/\.+$/, "")}. ${kept}. `
     + "Retry that segment to carry on from where it stopped, or discard the turn — the game stays on "
     + "its current date either way.",
   );
@@ -8884,6 +8889,7 @@ export const rollBackToSnapshot = async (index = 0, {expectedSnapshotId}={}) => 
       expectedGameId: campaignId,
       ...(hasActorControl(game)?{expectedRestoreActor:actorStamp(game)}:{}),
     });
+    forgetHistoryRecovery(campaignId);
     // The agents' file as it stood before the turn — the traffic and the stolen
     // copies the turn filed go with it. Either way, a copy of a document the
     // restored file no longer holds as stolen is taken out (reportDelivery.js).
@@ -9360,6 +9366,7 @@ const applySimulationResult = async ({
   // impacts, or land in this turn's record (also see the [New Developments Only]
   // directive in buildTemplateVariables).
   const priorEvents = normalizeEvents(baseEvents);
+  const intervenedSources = result.intervenedHistory ? structuredClone([...priorEvents, ...normalizeArray(result.events)]) : null;
   // The events the player watched arrive but that will not be on the timeline,
   // kept as cards so they do not simply vanish (runtime/filedEvents.js): the
   // segments' screen first, then the repeats and the curator below.
@@ -10935,6 +10942,22 @@ const applySimulationResult = async ({
   }
 
   const canonicalNextEvents = dedupeEventLog(normalizeEvents(nextEvents));
+  if (intervenedSources) {
+    nextGame.scriptedEventState = await remapIntervenedHistory({
+      state: nextGame.scriptedEventState, base: baseGame.scriptedEventState,
+      before: intervenedSources, kept: intervenedSources.slice(priorEvents.length),
+      after: canonicalNextEvents, idMap: canonicalEventIdentity.idMap, campaignId,
+    });
+  }
+  if (result.historyBindings) {
+    await verifyHistoryProjection(result.historyProjection, canonicalNextEvents, canonicalEventIdentity.idMap,
+      { warUpdates, puppetUpdates });
+    nextGame.scriptedEventState = confirmHistoryReceipts({
+      state: nextGame.scriptedEventState, base: baseGame.scriptedEventState,
+      before: [...priorEvents, ...normalizeArray(result.historySources)], after: canonicalNextEvents,
+      idMap: canonicalEventIdentity.idMap, campaignId, bindings: result.historyBindings,
+    });
+  }
   verifyNativeScriptedOutcomes(authoredNativeOutcomes, nextWorld, canonicalNextEvents, {
     appliedPoliticalOutcomes: impactMerge.appliedScriptedPoliticalOutcomes,
   });
@@ -11026,6 +11049,15 @@ const applySimulationResult = async ({
   // six domains behind a recovery journal; web mode updates its single game
   // record transactionally. Client caches switch generation before listeners
   // are notified, so no observer can see a hybrid turn.
+  if (result.historyBindings) {
+    assertCampaignUnchanged(campaignId, activeCampaignId());
+    const live = await readGameStateBundle({ force: true, strictHistory: true });
+    const key = await historyScope({
+      ...live, campaignId, direction: getActiveWorldDirection(),
+      date: live.game.gameDate, resolvedState: live.game.scriptedEventState,
+    });
+    if (key !== result.historyBaseKey) throw new Error("Campaign history changed. Start the jump again.");
+  }
   await writeCanonicalTurnState({
     actions: actionsToWrite,
     chats: chatsToWrite,
@@ -11038,6 +11070,7 @@ const applySimulationResult = async ({
     ...(hasActorControl(baseGame) ? {expectedTurnActor:actorStamp(baseGame)} : {}),
   });
 
+  if (result.historyBindings) forgetHistoryRecovery(campaignId);
   // From here on every write goes to whichever campaign is open, and the steps
   // below take a while (a spy's report is a request of its own). One that finds
   // another campaign open stops, rather than filing this campaign's flags,
@@ -18457,6 +18490,27 @@ const foldedTurnReview = ({ context, merged, state }) => {
 // (frontOrderFunction.js withFrontOrderFunction); {} where it is not offered.
 // The period is fought again with the orders and the skip's own forecast
 // becomes that run: the turn is then applied as the period the model was told.
+const historyForecast = async (context, target, signal, given = context.variables.frontsForecast?.given) => {
+  const { bundle, campaignId, originDate } = context;
+  const forecast = context.variables.frontsForecast && target !== originDate
+    ? await forecastTurnFronts({
+        world: bundle.world, game: bundle.game, campaignId, toDate: target,
+        requestedDays: diffGameDays(originDate, target),
+        foreignReports: watchForFronts(bundle.world, bundle.game, target)?.changes,
+        loadRegions: createRenderedRegionsReader(), signal, ...(given?.length ? { given } : {}),
+      }) : null;
+  return {
+    frontsForecast: forecast ? { ...forecast, ...(given?.length ? { given } : {}), orderFunction: context.plannedActionCount > 0 } : null,
+    projectsForecast: projectsForecastText(projectsPeriod(bundle, target).outcomes, bundle.world, projectsHost(bundle.game)),
+  };
+};
+
+const refreshHistoryOrders = async (context, given, signal) => {
+  const revised = await historyForecast(context, context.targetDate, signal, given);
+  if (!revised.frontsForecast) throw new Error("Cannot verify military orders for this turn.");
+  context.variables.frontsForecast = revised.frontsForecast;
+};
+
 const frontOrderCall = (context) => {
   const forecast = context?.variables?.frontsForecast;
   if (!forecast || forecast.orderFunction !== true) return {};
@@ -18484,6 +18538,7 @@ const frontOrderCall = (context) => {
 };
 
 const runJumpSegments = async ({ context, onEvents, onProgress, signal, state }) => {
+  const historical = context.historyPlan?.active && !context.amend;
   const {
     bundle,
     dateStep,
@@ -18507,7 +18562,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
   // The whole round so far for the panel: the committed segments, which are
   // validated, plus the raw events the running segment has written. Preview
   // only; nothing here reaches the world.
-  const showEvents = typeof onEvents === "function"
+  const showEvents = !historical && typeof onEvents === "function"
     ? (partial) => {
       // Ordered as the validator will order it (timelineOrder.js), not as the
       // model wrote it. Sorting is the first thing validatePayload does, so a
@@ -18608,8 +18663,15 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
 
   // Starts at 0 on a fresh jump, and at the failed segment on a retry.
   let segmentIndex = state.nextSegment;
+  let checkpoint = null;
   try {
     for (; segmentIndex < segmentCount; segmentIndex += 1) {
+      // A refused projection must leave no hidden rows, receipt notes or
+      // agenda answers behind. Retain the request counter and checked rolls.
+      if (historical) {
+        assertCampaignUnchanged(context.campaignId, activeCampaignId());
+        checkpoint = { ...snapshotHeldState(state), receipt: structuredClone(state.receipt) };
+      }
       const isFinalSegment = segmentIndex === segmentCount - 1;
       // A held final segment may be regenerated after a failed attempt.
       // Never replay a decision from a previous accepted answer.
@@ -18631,7 +18693,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         : (addIsoDays(state.segmentOrigin, spanDays) || targetDate);
       // The scenario author's settings (worldDirection.js): the pace scales what
       // the period is asked for here, and the world's share is counted below.
-      const direction = getActiveWorldDirection();
+      const direction = historical ? context.historyDirection : getActiveWorldDirection();
       // Conditional scripted events are decided by native canonical state at the
       // start of the segment. The plan is ephemeral until the segment is accepted:
       // retries reuse it (so Chance never rerolls), while an auto jump that stops
@@ -18651,8 +18713,56 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       );
       // A retry of the player's failed events (retryHeldPlayerEvents) writes no
       // scripted beat: the period's were decided by the answer it adds to.
+      const needsHistory = !context.amend && authoredScriptedBeats.some(beat =>
+        isHistoryEvent(beat) && !Object.hasOwn(state.scriptedEventState, beat.id));
+      if (needsHistory && !historical) throw new Error("Campaign history settings changed during the jump.");
+      const priorSegmentNativeOutcomes = normalizeArray(state.segmentPayloads)
+        .flatMap((entry) => normalizeArray(entry?.scriptedNativeOutcomes));
+      let scriptedCityContext = null;
+      let scriptedRegionCatalog = null;
+      const prepareCatalog = async () => {
+        if (!scriptedRegionCatalog) scriptedRegionCatalog = filterToRenderedRegions(
+          await loadRegionCatalog().catch(() => []), ledgerWorld);
+        return scriptedRegionCatalog;
+      };
+      const ensureScriptedCityContext = async (beats) => {
+        if (!scriptedCityContext && hasNativeCapitalOutcomes(beats)) {
+          scriptedCityContext = await lazyLookupContext({ ...bundle, world: ledgerWorld })();
+        }
+        return scriptedCityContext;
+      };
+      if (needsHistory) {
+        state.historyThrough = authoredScriptedBeats.find(isHistoryEvent).date;
+        state.historyProjection = await historyProjectionProof(state.generatedSoFar, state.segmentPayloads);
+        // Keep the text actually offered as evidence. Later review may
+        // change a title, merge records or remove their source altogether.
+        state.historySources = state.generatedSoFar.map(({ impacts, ...event }) => structuredClone(event));
+      }
+      const historyPlanner = needsHistory ? await prepareHistoryPlan(authoredScriptedBeats, {
+        campaignId: context.campaignId, direction, game: bundle.game, world: ledgerWorld, state,
+        events: [...normalizeArray(bundle.events), ...state.generatedSoFar],
+        resolvedState: state.scriptedEventState, playerPolities: humanCountriesOf(bundle.game),
+        validate: async beats => hasNativeScriptedOutcomes(beats)
+          ? partitionPreparedNativeScriptedOutcomes(beats, ledgerWorld, {
+              startDate: bundle.game.startDate, regionCatalog: await prepareCatalog(),
+              cityContext: await ensureScriptedCityContext(beats), priorRequirements: priorSegmentNativeOutcomes,
+            })
+          : { skippedBeats: [] },
+        ask: question => {
+          assertCampaignUnchanged(context.campaignId, activeCampaignId());
+          if (inSharedGame() || hostingSharedGame() || roundCarried())
+            throw new Error("Campaign history checks require a single-player game.");
+          state.phases.enter("reading", { label: "Checking campaign history" });
+          return askForHistory(question, {
+            signal, call: callAIWithTaskLimit, requests: state.requests,
+            routing: resolveTaskFallbackEntries(mode === "auto" ? "autoJumpForward" : "jumpForward"),
+            onRequest: jumpTaskOptions(state.requests, HISTORY_SPENDER).onRequest,
+          });
+        },
+      }) : null;
       let scriptedPlan = context.amend
         ? { eligible: [], pendingState: state.scriptedEventPending }
+        : historyPlanner ? await historyPlanner.plan()
         : planScriptedEvents(authoredScriptedBeats, {
           world: ledgerWorld,
           playerPolities: humanCountriesOf(bundle.game),
@@ -18671,15 +18781,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // beat and its author's impacts with it.
       const initialScriptedBeats = scriptedPlan.eligible;
       const initialNativeOutcomes = hasNativeScriptedOutcomes(initialScriptedBeats);
-      const scriptedRegionCatalog = initialNativeOutcomes
-        ? filterToRenderedRegions(await loadRegionCatalog().catch(() => []), ledgerWorld) : [];
-      let scriptedCityContext = null;
-      const ensureScriptedCityContext = async (beats) => {
-        if (!scriptedCityContext && hasNativeCapitalOutcomes(beats)) {
-          scriptedCityContext = await lazyLookupContext({ ...bundle, world: ledgerWorld })();
-        }
-        return scriptedCityContext;
-      };
+      if (initialNativeOutcomes) await prepareCatalog();
       await ensureScriptedCityContext(initialScriptedBeats);
       const markInapplicableScriptedBeats = (skippedEntries, { throughDate = "" } = {}) => {
         const throughKey = throughDate ? dateKey(throughDate) : null;
@@ -18716,8 +18818,6 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // Include native outcomes already committed in earlier segments of this
       // multi-segment jump so per-turn limits (e.g. one capital relocation per
       // polity per turn) are enforced before prompting instead of crashing commit.
-      const priorSegmentNativeOutcomes = normalizeArray(state.segmentPayloads)
-        .flatMap((entry) => normalizeArray(entry?.scriptedNativeOutcomes));
       if (initialNativeOutcomes) {
         // Run a bounded fixpoint over partitionPreparedNativeScriptedOutcomes and
         // replanAfterSkippedScriptedBeats in BOTH jump and auto modes so:
@@ -18745,7 +18845,8 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             preSkippedNativeBeats.push(entry);
           }
           if (context.amend) break;
-          workingPlan = replanAfterSkippedScriptedBeats(
+          workingPlan = historyPlanner ? await historyPlanner.replan(workingPlan, newlySkipped)
+            : replanAfterSkippedScriptedBeats(
             authoredScriptedBeats,
             workingPlan,
             newlySkipped,
@@ -18846,8 +18947,13 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         ...fixedNativeRequirements.map(requirement => requirement.authoredPolity),
         ...collectWorldInitiativePoliticalActors(worldInitiative.analysis, influencePeople, politicalCapsuleBound(influencePeople)),
       ], {lookups:skipRules().lookups});
+      // Do not leak a future project completion, naval report or battle
+      // into a preceding generation. The final turn is still applied once.
+      const sliceForecast = historical && !isFinalSegment
+        ? await historyForecast(context, segmentTarget, signal) : null;
       const segmentVariables = {
         ...variables,
+        ...sliceForecast,
         electionObligationsContext: describeElectionAttention(electionAttention),
         covertOperations: segmentIndex === 0 ? covertBrief : "",
         covertHiddenTargets,
@@ -18896,8 +19002,12 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // agents' reports only where agents are due. The last segment's choice is
       // the one remembered for the next skip.
       const skipTaskKey = mode === "auto" ? "autoJumpForward" : "jumpForward";
+      const segmentOrders = sliceForecast
+        ? { ...context, variables: segmentVariables, targetDate: segmentTarget, safeDays: diffGameDays(originDate, segmentTarget) }
+        : context;
       const spending = skipRules();
-      const baseSegmentLookups = withFrontOrderFunction(buildTaskLookups(segmentBundle, { enabled: spending.lookups }), frontOrderCall(context));
+      const baseSegmentLookups = withFrontOrderFunction(buildTaskLookups(segmentBundle, { enabled: spending.lookups }),
+        historical && segmentIndex > 0 ? {} : frontOrderCall(segmentOrders));
       const richSegmentLookups = withPoliticalWorldLookups(baseSegmentLookups, {
         world: ledgerWorld, audience: SIMULATION_AUDIENCE, enabled: spending.lookups,
         originDate: state.segmentOrigin, targetDate: segmentTarget,
@@ -19027,7 +19137,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // (playerTurnFailures.js): the whole skip again, or only those events.
           normalizeString(context.retryDirective),
           context.amend ? buildPlayerEventRetryDirective(context.amend.failures, { originDate, targetDate }) : "",
-          buildSegmentInstruction({
+          historical && mode === "auto" ? historyAutoInstruction({
+            origin: state.segmentOrigin, through: segmentTarget, final: isFinalSegment, previous: state.generatedSoFar,
+          }) : buildSegmentInstruction({
           mode,
           segmentIndex,
           segmentCount,
@@ -19039,7 +19151,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           targetDate,
           segmentTargetDate: segmentTarget,
           priorEvents: state.generatedSoFar,
-        }), buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats, ledgerWorld), scriptedPoliticalInstruction,
+        }), historical && !includeOriginScripted && spanDays > 0
+          ? "The opening day is already complete. Date all new events from " + addIsoDays(state.segmentOrigin, 1) + " through " + segmentTarget + "."
+          : "", buildScriptedEventsInstruction(scriptedBeats, { language: scriptedLanguage }), buildScriptedImpactsInstruction(scriptedBeats, ledgerWorld), scriptedPoliticalInstruction,
           institutionEventContext({ ...segmentBundle, scriptedBeats, people: humanCountriesOf(bundle.game) }),
           institutionalAgendaJumpDirective(agendaForSegment),
           agendaForSegment && councilDecisionPolitics?.text
@@ -19131,13 +19245,13 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           // end of the whole round.
           const dateError = validateTimelineDates({
             candidate,
-            mode,
+            mode: historical && !spanDays ? "jump" : mode,
             originDate: state.segmentOrigin,
             targetDate: segmentTarget,
-            requireAdvance: dateStep >= 1,
+            requireAdvance: historical ? spanDays >= 1 : dateStep >= 1,
           });
           if (dateError) {
-            if (strict) return dateError;
+            if (strict || historical) return dateError;
             clampTimelineDates(candidate, { mode, originDate: state.segmentOrigin, targetDate: segmentTarget });
             noteReceipt(
               draft,
@@ -19380,7 +19494,10 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       if (state.folded && riders.board) state.foldedBoardCarried = true;
       if (isFinalSegment) state.foldedHistoryCarried = state.folded && Boolean(historyJob);
       const { generation: segmentGeneration, payload, removed: removedFromSegment } = answer;
-      if (authoredNativeOutcomes && segmentGeneration?.source === "fallback") {
+      if (historical) {
+        checkHistoryWindow({ origin: state.segmentOrigin, target: segmentTarget, payload, mode, firstDay: includeOriginScripted });
+      }
+      if ((historical || authoredNativeOutcomes) && segmentGeneration?.source === "fallback") {
         throw new Error("A scripted native outcome cannot be resolved by a canned turn.");
       }
       // This metadata is constructed by the accepted native validator alone.
@@ -19422,6 +19539,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             && skippedThroughStop.every((entry, idx) => entry?.beat?.id === preSkippedNativeBeats[idx]?.beat?.id);
           scriptedPlan = sameAsPreSkipped
             ? reconciledPrePlan
+            : historyPlanner ? await historyPlanner.replan(scriptedPlan, skippedThroughStop)
             : replanAfterSkippedScriptedBeats(
               authoredScriptedBeats,
               scriptedPlan,
@@ -19503,6 +19621,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         // may answer only the orders it was asked about.
         state.breadthRepairContexts.pop();
         payload.events = restrictToRetriedOrders(payload.events, context.amend.orderIds);
+        if (state.historyThrough && payload.events.some(event =>
+          !parseGameDate(event.date) || compareGameDates(event.date, state.historyThrough) < 0))
+          throw new Error("An amended order would change a completed history check. Restart the jump.");
         payload.summary = "";
         payload.stopDate = context.amend.stopDate;
         payload.clearActions = context.amend.clearActions;
@@ -19535,6 +19656,27 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         stopDate: normalizeString(payload?.stopDate) || segmentTarget,
         round: (bundle.game.round || 1) + 1,
       });
+      let projected = nextLedgerWorld;
+      const stopEarly = historical && mode === "auto" && segmentTarget !== originDate && autoReachedStop(payload, segmentTarget);
+      if (historical && !isFinalSegment && !stopEarly) {
+        const territory = payload.events.some(event =>
+          ["regionTransfers", "regionControlOps", "regionClaims"].some(key => event.impacts?.[key]?.length));
+        projected = projectHistoryWorld({ world: ledgerWorld, ledgerWorld: nextLedgerWorld, payload,
+          colors: context.baseColors, regionCatalog: territory ? await prepareCatalog() : [] });
+      }
+      if (historical && sliceForecast?.frontsForecast?.given?.length) {
+        // Retain a queued military order from segment one for the full native run.
+        await refreshHistoryOrders(context, sliceForecast.frontsForecast.given, signal);
+      }
+      if (historical) {
+        const bindings = scriptedCommit.fired.filter(isHistoryEvent).map(beat => {
+          const matching = payload.events.filter(event => event.scriptedBeat === beat.id);
+          if (matching.length !== 1 || !matching[0].id || matching[0].date !== beat.date)
+            throw new Error("A history-checked event was lost during timeline review.");
+          return { id: beat.id, eventId: matching[0].id };
+        });
+        state.historyBindings = [...(state.historyBindings || []), ...bindings];
+      }
       state.segmentPayloads.push(payload);
       state.scriptedEventState = scriptedCommit.state;
       state.scriptedEventPending={};
@@ -19545,7 +19687,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         state.attentionStorylines,
         worldInitiative.analysis?.attentionStorylines,
       );
-      state.ledgerWorld = applyScriptedMilitaryModifiers(segmentNativeOutcomes, nextLedgerWorld, bundle.game.startDate);
+      state.ledgerWorld = applyScriptedMilitaryModifiers(segmentNativeOutcomes, projected, bundle.game.startDate);
       const lengths = checkEventLengths(normalizeArray(payload?.events), eventRange);
       if (lengths) logDebugEvent("turn", "Time skip event descriptions measured against the scenario word range.",
         { segmentIndex, ...lengths }, { verbose: !lengths.outside, problem: Boolean(lengths.outside) });
@@ -19559,8 +19701,18 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       // Committed only once the segment is safely in hand, so a retry re-runs the
       // segment that failed and never the one before it.
       state.nextSegment = segmentIndex + 1;
+      if (stopEarly) {
+        state.nextSegment = segmentCount;
+        state.requests.budget.release("jump");
+        break;
+      }
     }
   } catch (error) {
+    if (checkpoint) {
+      const pending = state.scriptedEventPending;
+      restoreHeldState(state, checkpoint);
+      state.scriptedEventPending = pending;
+    }
     // A deliberate cancel must still cancel.
     if (signal?.aborted || error?.name === "AbortError") throw error;
     const reason = normalizeString(error?.message) || `AI task "jumpForward" failed.`;
@@ -19573,7 +19725,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     // The request fits no model the player has (contextWindow.js): canned events
     // would hide that, skip after skip. The turn refuses instead, with the
     // message that says which model to pick. Nothing was written.
-    if (error?.providerFailure?.kind === "tooBig" && segmentCount <= 1) {
+    if (!historical && error?.providerFailure?.kind === "tooBig" && segmentCount <= 1) {
       logDebugEvent("warn", "[turn] The jump was refused: the request fits no model in the Fallback list. Nothing was written.", { reason });
       throw error;
     }
@@ -19582,15 +19734,18 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
     // generation: deterministic filler cannot make the missing government,
     // coalition or leader mutation true. Hold even a one-segment jump so Retry
     // can ask the AI again while the campaign date/state remain untouched.
-    if (shouldPreventDeterministicFallback(error) || state.scriptedBindingFailure) {
+    if (historical || shouldPreventDeterministicFallback(error) || state.scriptedBindingFailure) {
       const heldError = segmentHeldError({
         cause: error,
         completedSegments: state.segmentPayloads.length,
         segmentCount,
         segmentIndex,
       });
+      if (historical && state.nextSegment > 0) {
+        heldError.message += " The last verified segment ends on " + state.segmentOrigin + ".";
+      }
       holdTurn(HELD_TURN.segment, { context, state, message: heldError.message });
-      const failureDomain = state.scriptedBindingFailure ? "Scripted event binding" : error?.canonicalIntegrity === "timeline-transaction" ? "Timeline transaction" : "Political World repair";
+      const failureDomain = historical ? "Campaign history" : state.scriptedBindingFailure ? "Scripted event binding" : error?.canonicalIntegrity === "timeline-transaction" ? "Timeline transaction" : "Political World repair";
       console.warn(`[ai] ${failureDomain} failed (${reason}) — the turn is held, not canned.`);
       logDebugEvent("warn", `[turn] ${failureDomain} failed; the turn is HELD and nothing was written.`, {
         completedSegments: state.segmentPayloads.length,
@@ -19676,18 +19831,23 @@ const institutionPostTurnWorkDue = (bundle) => {
   ).length > 0;
 };
 
-const createJumpRequests = ({ segments = 1, reserveInstitutionBallot = false } = {}) => {
+const createJumpRequests = ({ segments = 1, reserveInstitutionBallot = false, historyChecks = 0 } = {}) => {
   // By the settings of whoever's key pays for the skip (skipRules).
   const { unlimited } = skipRules();
   const saving = !unlimited;
   // No request limit: up to eight, for six rounds of lookups (requestBudget.js).
   const pieces = Math.max(1, Math.round(Number(segments) || 1));
-  const budget = createJumpBudget({ cap: jumpRequestCap({ segments: pieces, unlimited }), only: SKIP_SPENDERS });
+  const budget = createJumpBudget({
+    cap: jumpRequestCap({ segments: pieces, unlimited }) + historyChecks,
+    only: historyChecks ? [...SKIP_SPENDERS, HISTORY_SPENDER] : SKIP_SPENDERS,
+  });
+  if (historyChecks) budget.reserve(HISTORY_SPENDER, historyChecks);
   budget.reserve("jump", pieces);
   if (reserveInstitutionBallot) budget.reserve("institutionBallots", 1);
   return {
     saving,
     budget,
+    historyLeft: historyChecks,
     used: 0,
     refused: 0,
   };
@@ -20384,6 +20544,10 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     receipt: state.receipt,
     covertOperations: normalizeString(state.generation?.source) === "fallback" ? [] : normalizeArray(state.covertOperations),
     scriptedEventState: state.scriptedEventState,
+    ...(state.historyBindings ? {
+      historyBindings: state.historyBindings, historyBaseKey: context.historyBaseKey,
+      historySources: state.historySources, historyProjection: state.historyProjection,
+    } : {}),
     scriptedNativeOutcomes: state.segmentPayloads.flatMap(payload => normalizeArray(payload.scriptedNativeOutcomes)),
     electionAttention: state.segmentPayloads.flatMap(payload => normalizeArray(payload.electionAttention)),
     // A canned turn is never held: the fallback page already says the model is
@@ -20481,7 +20645,10 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   // With every other player's own open work lent to the game's board, in this
   // copy only, for the skip to move it as it moves the host's; it goes home in
   // the turn's commit (runtime/seatBoards.js).
-  const bundle = withBoardsLent(await readGameStateBundle({ force: true }));
+  const jumpCampaignId = activeCampaignId();
+  const historyDirection = getActiveWorldDirection();
+  const strictHistory = normalizeArray(historyDirection?.scriptedEvents).some(isHistoryEvent);
+  const bundle = withBoardsLent(await readGameStateBundle({ force: true, strictHistory }));
   const baseColors = await readJson(JSON_URLS.colors, { defaultValue: {}, force: true });
   // Fractional days are allowed so sub-day skips (e.g. 6h = 0.25) work; the game
   // date only advances in whole days, so a sub-day skip keeps the same date.
@@ -20548,7 +20715,9 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   });
   phases.enter("reading");
   // (For the map, which plays it at each event while the story is written: foreseenFronts.js.)
-  foreseeFronts(foughtBefore);
+  if (!strictHistory) {
+    foreseeFronts(foughtBefore);
+  }
   const frontsForecast = foughtBefore ? { ...foughtBefore } : null;
   // The Projects of the period are run BEFORE its story too (projectEngine.js):
   // what the engine decides — checkpoints, completions and their effects, stalls
@@ -20560,16 +20729,27 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
   const plannedActionCount = normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)).filter((action) => action.status === "planned").length;
 
   // Long skips are generated in SEGMENTS and merged into the one round the player
-  // asked for — see jumpSegments.js for why, and for the merge rules. Auto jumps
-  // never split: they stop at the next notable moment, so there is no span to
-  // divide up front. Short enough, or the setting off (the default), is a single call worded and
-  // validated exactly as it always was.
+  // asked for. Ordinary auto jumps stay whole. An opted-in history date
+  // can further split either mode before its first applicable day.
   // (A segment is a request: by whoever pays for the skip, skipRules.)
-  const segmentDays = (skipRules().segmented
+  const original = (skipRules().segmented
     && mode !== "auto"
     && dateStep >= SEGMENTED_JUMP_MIN_DAYS)
     ? planJumpSegments(dateStep)
     : [dateStep];
+  const historyPlan = planHistoryJump({ game: bundle.game, direction: historyDirection,
+    mode, days: safeDays, original });
+  if (historyPlan.tooMany) throw new Error("History checks require a shorter jump.");
+  if (historyPlan.active && (inSharedGame() || hostingSharedGame() || roundCarried())) {
+    throw new Error("Campaign history checks require a single-player game.");
+  }
+  if (historyPlan.active) assertCampaignUnchanged(jumpCampaignId, activeCampaignId());
+  const historyBaseKey = historyPlan.active ? await historyScope({
+    ...bundle, campaignId: jumpCampaignId, direction: historyDirection,
+    date: originDate, resolvedState: bundle.game.scriptedEventState,
+  }) : null;
+  if (strictHistory && !historyPlan.active) foreseeFronts(foughtBefore);
+  const segmentDays = historyPlan.spans;
   const segmentCount = segmentDays.length;
   const plannedActionShare = Math.ceil(plannedActionCount / segmentCount);
   // The function is offered where there is an order it could be for: a period
@@ -20591,8 +20771,10 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     baseColors,
     bundle,
     // Stamped here, at the read, not at the write minutes later.
-    campaignId: activeCampaignId(),
-    cannedTurn: cannedTurn !== false,
+    campaignId: jumpCampaignId,
+    historyPlan, historyBaseKey,
+    historyDirection: historyPlan.active ? historyDirection : null,
+    cannedTurn: !historyPlan.active && cannedTurn !== false,
     dateStep,
     mode,
     originDate,
@@ -20646,6 +20828,7 @@ export const simulateTimelineJump = async ({ days, mode = "jump", onEvents, onPr
     // being saved.
     requests: createJumpRequests({
       segments: segmentCount,
+      historyChecks: historyPlan.checks,
       reserveInstitutionBallot: institutionPostTurnWorkDue(bundle),
     }),
     phases,
@@ -20668,6 +20851,15 @@ export const retryPendingJumpSegment = async ({ onEvents, onProgress, signal } =
   const heldSegment = getHeldTurn(HELD_TURN.segment);
   if (!heldSegment) throw new Error("There is no jump waiting on a failed segment.");
   const { context, state } = heldSegment;
+  if (context.historyBaseKey) {
+    const current = await readGameStateBundle({force: true, strictHistory: true});
+    const key = await historyScope({ ...current, campaignId: activeCampaignId(), direction: getActiveWorldDirection(),
+      date: current.game.gameDate, resolvedState: current.game.scriptedEventState });
+    if (key !== context.historyBaseKey) {
+      discardPendingJumpSegment();
+      throw new Error(HELD_TURN_STALE_NOTE);
+    }
+  }
   if (await heldTurnIsStale(context.bundle?.game)) {
     discardPendingJumpSegment();
     throw new Error(HELD_TURN_STALE_NOTE);
@@ -20681,6 +20873,7 @@ export const retryPendingJumpSegment = async ({ onEvents, onProgress, signal } =
     state.requests = {
       ...createJumpRequests({
         segments: Math.max(1, context.segmentDays.length - state.nextSegment),
+        historyChecks: context.historyPlan?.checks || 0,
         reserveInstitutionBallot: institutionPostTurnWorkDue(context.bundle),
       }),
       used: spentSoFar.used,

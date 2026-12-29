@@ -3896,6 +3896,20 @@ export const normalizeEventEntry = (entry, index = 0) => {
   // The places the event said it is about, as the engine found them on the
   // map (runtime/eventPlaces.js): what its card links to.
   const places = normalizeEventPlaces(entry.places);
+
+  // Some import and draft flags are intentionally absent from a timeline
+  // card. Preserve their exclusion from scripted history across save/reload.
+  // A generated event can still be waiting for its permanent event ID.
+  const campaignId = typeof entry.campaignId === "string" && entry.campaignId.length <= 240
+    && entry.campaignId === entry.campaignId.trim() ? entry.campaignId : "";
+  const historyEvidenceExcluded = entry.historyEvidenceExcluded
+    || (entry.campaignId != null && !campaignId)
+    || (entry.visibility != null && entry.visibility !== "public")
+    || (entry.audience != null && (!Array.isArray(entry.audience) || (entry.audience.length && !audience.length)))
+    || entry.hidden || entry.private || entry.secret || entry.classified || entry.public === false
+    || entry.draft || entry.accepted === false || entry.trigger || entry.outcomes
+    || ["draft", "proposed", "rejected"].includes(normalizeOptionalString(entry.status).toLowerCase());
+
   const digest = normalizeEventDigest(entry.digest);
   // The polities the event says it is about (runtime/eventConcerns.js), read
   // as its combatants are.
@@ -3915,6 +3929,8 @@ export const normalizeEventEntry = (entry, index = 0) => {
     // Only when present, so an event without one saves exactly as before.
     ...(npcReaction ? { npcReaction } : {}),
     ...(audience.length ? { audience } : {}),
+    ...(historyEvidenceExcluded ? { historyEvidenceExcluded: true } : {}),
+    ...(campaignId ? { campaignId } : {}),
     ...(places.length ? { places } : {}),
     id: normalizeOptionalString(entry.id) || generateId(`event-${index}`),
     impacts: normalizeEventImpacts(entry.impacts, entry),
@@ -5787,13 +5803,13 @@ export const readStrictCanonicalBundle = async () => {
   return {bundle,colors:cloneValue(basis.colors),basis};
 };
 
-export const readGameStateBundle = async ({ force = false } = {}) => {
+export const readGameStateBundle = async ({ force = false, strictHistory = false } = {}) => {
   const [actions, chats, events, game, world] = await Promise.all([
     readActionsState({ force }),
     readChatsState({ force }),
-    readEventsState({ force }),
-    readGameData({ force }),
-    readWorldState({ force }),
+    readEventsState({ force, strict: strictHistory }),
+    readGameData({ force, strict: strictHistory }),
+    readWorldState({ force, strict: strictHistory }),
   ]);
 
   return {

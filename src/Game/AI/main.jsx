@@ -209,7 +209,8 @@ import { describeLeaderStanding, describeOurFigures, describeTerritoryForConvers
 import { peaceReplyKey } from "../../runtime/peaceTerms.js";
 import { OWN_WARS_HEADING, buildWarStatsBlock, describePeaceTalk } from "./warStatsPrompt.js";
 import { beginAiRequestScope } from "./aiRequestControl.js";
-import { answerOf, carriedCall, failureOf, payProfileOf, payerCallOf } from "./roundCarrier.js";
+import { answerOf, carriedCall, failureOf, payProfileOf, payerCallOf, roundCarried } from "./roundCarrier.js";
+import { HISTORY_TASK, historySendGuard } from "./scriptHistoryTransport.js";
 
 // A time skip the player's Agent was answering is over once the game stops
 // simulating, so the Agent's `/skip` stops too (ADR 0008).
@@ -706,6 +707,8 @@ async function providerFetch(url, options = {}) {
     try {
         return await send("direct", () => directFetch(url, options));
     } catch (error) {
+        // A failed direct POST may already have reached the provider.
+        if (options.taskKey === HISTORY_TASK) throw error;
         const aborted = options.signal?.aborted || error?.name === "AbortError";
         if (PAGE_IS_LOCAL && !aborted && error instanceof TypeError) {
             return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
@@ -1217,6 +1220,7 @@ async function callGemini(systemPrompt, history, {
             headers: { ...init.headers, "x-goog-api-key": apiKey },
             payload: JSON.parse(init.body),
             signal: init.signal,
+            taskKey,
             onTransport: observer,
             streamRequested,
         });
@@ -1597,6 +1601,7 @@ async function callOpenAIStyleChatCompletions({
         onSend?.();
         const response = await providerFetch(`${normalizeEndpoint(endpoint)}/chat/completions`, {
             headers: sessionHeaders(`${normalizeEndpoint(endpoint)}/chat/completions`, headers),
+            taskKey,
             signal,
             onTransport,
             payload: {
@@ -2380,7 +2385,7 @@ async function callAnthropicTransport(systemPrompt, history, {
         onSend?.();
         let response;
         if (compatible) {
-            response = await providerFetch(`${endpoint}/messages`, { headers: sessionHeaders(`${endpoint}/messages`, headers), payload: body, signal, onTransport });
+            response = await providerFetch(`${endpoint}/messages`, { headers: sessionHeaders(`${endpoint}/messages`, headers), payload: body, signal, onTransport, taskKey });
         } else {
             onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
             response = await fetchAI(`${endpoint}/messages`, {
@@ -2887,6 +2892,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // contract (roundCarrier.js CALL_CONTRACT: lookup rounds counted and kept,
     // the output limit, the failure's kind). No key leaves any device, and none
     // of this one's providers is asked.
+    const checkHistorySend = historySendGuard(providerOpts, () => isSharedMultiplayerSession() || roundCarried());
     const carried = carriedCall({ systemPrompt, history, opts: providerOpts, lookups, spender, onRequest: observeRequest, debugSink });
     if (carried) {
         logDebugEvent("ai-call", `${logLabel || "AI call"}: carried to the device of the player who pays this round.`, { promptChars: systemPrompt.length }, { verbose: true });
@@ -2904,7 +2910,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // answer, model, usage, latency — in memory and, while recording is on, in
     // IndexedDB. A task-runner call is judged by its validator afterwards, so
     // it stays "pending" until that outcome lands through the sink.
-    const record = isTelemetryEnabled()
+    // The eligibility packet can reveal unaired outcomes and model explanations.
+    const record = !checkHistorySend && isTelemetryEnabled()
         ? startAiRecord({
             ...(debugMeta && typeof debugMeta === "object" ? debugMeta : {}),
             taskKey: debugMeta?.taskKey ?? providerOpts.taskKey ?? (logLabel || "direct"),
@@ -3099,7 +3106,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                         koboldCpp,
                         onActivity: timer.note,
                         onTransport: noteTransport,
-                        onSend: live?.sent,
+                        onSend: checkHistorySend ? () => { checkHistorySend(); live?.sent(); } : live?.sent,
                         onReceived: live?.received,
                         onAgentWait: live?.agentWaiting,
                         spender,

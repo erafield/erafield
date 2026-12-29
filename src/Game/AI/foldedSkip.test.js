@@ -192,7 +192,7 @@ test("a refused folded skip no longer turns folding off for the session", () => 
   // skip is asked with, where Gemini is asked for a call of the function (a
   // player's log, 2026-11-10: refused at 28,894 with 25 of them beside it).
   // Whose Gemini it is, and whether the lookups are on, are whoever pays for the skip's (skipRules).
-  assert.match(body, /const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\), frontOrderCall\(context\)\);/);
+  assert.match(body, /const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\),\s*historical && segmentIndex > 0 \? \{\} : frontOrderCall\(segmentOrders\)\);/);
   assert.match(body, /const declaresLookupsBeside = spending\.declares \?\? geminiDeclaresTaskFunction\(skipTaskKey, \{ watched: Boolean\(showEvents\) \}\);/);
   assert.match(body, /const declaredBeside = declaresLookupsBeside \? normalizeArray\(segmentLookups\?\.tools\) : \[\];/);
   assert.match(body, /measure: \(tools\) => skipDeclaredChars\(agendaTool\(foldJumpTool\(baseTool, baselineFit\.riders\)\), tools\),/);
@@ -515,7 +515,8 @@ test("nothing after a skip is a request of its own: no director, no agent, no at
   // What a skip may spend on is one list (requestBudget.js), and no budget is
   // without a cap: nothing in the game can ask for one.
   const requests = functionBody("createJumpRequests");
-  assert.match(requests, /createJumpBudget\(\{ cap: jumpRequestCap\(\{ segments: pieces, unlimited \}\), only: SKIP_SPENDERS \}\);/);
+  assert.match(requests, /if \(historyChecks\) budget\.reserve\(HISTORY_SPENDER, historyChecks\);/);
+  assert.match(requests, /createJumpBudget\(\{\s*cap: jumpRequestCap\(\{ segments: pieces, unlimited \}\) \+ historyChecks,\s*only: historyChecks \? \[\.\.\.SKIP_SPENDERS, HISTORY_SPENDER\] : SKIP_SPENDERS,\s*\}\);/);
   // Unlimited requests raises the cap (requestBudget.js); it never takes it away.
   // By whoever's key pays for the skip (skipRules): this device's switch, or a shared round's payer's.
   assert.match(requests, /const \{ unlimited \} = skipRules\(\);/);

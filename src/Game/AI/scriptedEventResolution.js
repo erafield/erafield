@@ -1,19 +1,13 @@
 /*! Open Historia — native eligibility and exactly-once resolution for scenario scripted events © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 
 import { resolvePolityIdentity, resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
+import { gameDateDayNumber as dateKey } from "../../runtime/gameDates.js";
 export { resolveScriptedPolityIdentity };
 
 const text = (value) => String(value ?? "").trim();
 const lower = (value) => text(value).toLowerCase();
 const array = (value) => Array.isArray(value) ? value : [];
 const record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
-
-const dateKey = (iso) => {
-  const match = /^(-?)(\d{1,4})-(\d{2})-(\d{2})$/.exec(text(iso));
-  if (!match) return null;
-  const value = Number(match[2]) * 10000 + Number(match[3]) * 100 + Number(match[4]);
-  return match[1] ? -value : value;
-};
 
 const activePolityExists = (world, id) => {
   const key = text(id);
@@ -112,6 +106,19 @@ const resolvedScriptedState = (resolvedState, pendingState) => ({
   ...record(pendingState),
 });
 
+// Keep only the bounded verification record. Never copy model prose, the
+// evidence packet or the held turn's cache into a permanent resolution.
+const verdictRecord = entry => ["justified", "contradicted", "insufficient"].includes(entry?.verdict)
+  ? { verdict: entry.verdict, refs: array(entry.refs).slice(0, 8).map(ref => text(ref).slice(0, 240)) }
+  : {};
+export const historyRecord = entry => ({
+  key: text(entry?.key).slice(0, 80),
+  disposition: text(entry?.disposition).slice(0, 32),
+  ...verdictRecord(entry),
+  outcomes: Object.fromEntries(Object.entries(record(entry?.outcomes)).slice(0, 24)
+    .map(([id, value]) => [id.slice(0, 160), verdictRecord(value)])),
+});
+
 export const normalizeScriptedEventState = (value) => {
   const source = record(value);
   const out = {};
@@ -133,6 +140,7 @@ export const normalizeScriptedEventState = (value) => {
     if (entry.effectiveWeights && typeof entry.effectiveWeights === "object" && !Array.isArray(entry.effectiveWeights)) {
       normalized.effectiveWeights = Object.fromEntries(Object.entries(entry.effectiveWeights).slice(0, 24).map(([key, value]) => [text(key).slice(0, 160), Math.max(0, Number(value) || 0)]));
     }
+    if (normalized.mode === "history" && entry.history) normalized.history = historyRecord(entry.history);
     out[id] = normalized;
   }
   return out;
@@ -382,7 +390,7 @@ const resolutionFor = (event, world, random, scriptedEventState = {}, playerPoli
   };
 };
 
-const selectWeightedOutcome = (event, random) => {
+export const selectWeightedOutcome = (event, random) => {
   const outcomes = array(event?.outcomes)
     .map((entry) => ({ ...entry, weight: Math.max(0, Number(entry?.weight) || 0) }))
     .filter((entry) => text(entry?.id) && text(entry?.text) && entry.weight > 0);
@@ -401,7 +409,7 @@ const selectWeightedOutcome = (event, random) => {
   return { selected, roll, weights };
 };
 
-const eventWithSelectedOutcome = (event, resolution) => {
+export const eventWithSelectedOutcome = (event, resolution) => {
   const selectedId = text(resolution?.selectedOutcomeId);
   if (!selectedId) return event;
   const selected = array(event?.outcomes).find((entry) => text(entry?.id) === selectedId);
@@ -481,7 +489,7 @@ const SCRIPTED_DEPENDENCY_TYPES = new Set([
   "scripted_outcome_not_selected",
 ]);
 
-const referencedScriptedEventIds = (event) => {
+export const referencedScriptedEventIds = (event) => {
   const conditions = array(event?.trigger?.conditions);
   const refs = [];
   for (const cond of conditions) {
@@ -606,10 +614,11 @@ export const commitScriptedEventPlan = (resolvedState, plan, { throughDate = "" 
       ...(Number.isFinite(resolution.outcomeRoll) ? { outcomeRoll: resolution.outcomeRoll } : {}),
       ...(resolution.effectiveWeights ? { effectiveWeights: resolution.effectiveWeights } : {}),
     };
+    if (persisted.mode === "history" && resolution.history) persisted.history = historyRecord(resolution.history);
     state[id] = persisted;
     if (persisted.outcome === "fired") fired.push(eventWithSelectedOutcome(event, resolution));
     else skipped.push(event);
   }
 
-  return { state, fired, skipped };
+  return { state: Object.keys(state).length > 4096 ? normalizeScriptedEventState(state) : state, fired, skipped };
 };

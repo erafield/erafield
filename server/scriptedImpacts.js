@@ -138,6 +138,10 @@ export const normalizeImpactRow = (input) => {
       row[field] = typeof source[field] === "string" && source[field].length <= 160 ? source[field].trim() : "";
     } else row[field] = isScriptedPoliticalImpact(row.type) && typeof source[field] !== "string" ? "" : text(source[field], 160);
   }
+  if (row.type === "vacate_office" && typeof source.expectedIncumbent === "string"
+    && source.expectedIncumbent.length <= 160 && source.expectedIncumbent.trim()) {
+    row.expectedIncumbent = source.expectedIncumbent.trim();
+  }
   if(row.type==="relocate_capital") row.cityName=text(source.cityName,160);
   return row;
 };

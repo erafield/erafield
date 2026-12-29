@@ -368,6 +368,9 @@ test("every other place that applies events is one the engine has no part in", (
     // projectTerritorySettlement boundary. The event writer is injected into
     // that adapter, so gameplay has one fewer DIRECT invocation.
     "Game/AI/gameplay.js:3",
+    // The historical boundary only projects accepted map and lifecycle
+    // operations onto a detached ledger. No combat time passes in this call.
+    "Game/AI/historyProjection.js:1",
     // A peace made on terms (makePeace): the ground the two sides hold of each
     // other's is ceded or handed back. No time passes; the war it ends is
     // closed on its battlefields by the engine at its next run.

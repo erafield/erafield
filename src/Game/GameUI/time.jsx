@@ -33,7 +33,8 @@ import { describeJumpCost, requestDay, savingRequests, unlimitedRequests } from 
 import { REQUEST_AGENT, describeRequestActivity, formatElapsedClock, requestActivity } from "../AI/requestActivity.js";
 import { agentClient, openAgentFolder } from "../AI/agentConnection.js";
 import { AGENT_BUTTON_STYLE } from "./agentWaitingNotice.jsx";
-import { getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { planHistoryJump } from "../AI/historyJump.js";
+import { getActiveWorldDirection, getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
@@ -74,7 +75,7 @@ import { replayStrikes, showStrikesOfEvent } from "../Map/strikeStore.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { primeRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { MAP_SETTING_KEYS, getMapSettingDefaultOn, useMapSetting, useMapSettingValue, useMotionSetting } from "../../runtime/mapSettings.js";
+import { MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn, useMapSetting, useMapSettingValue, useMotionSetting } from "../../runtime/mapSettings.js";
 import { formatGameDateReadable, isGameDate, normalizeGameDate } from "../../runtime/gameDates.js";
 import { jumpDayStep, jumpTargetDate } from "../../runtime/jumpDates.js";
 import {
@@ -1503,6 +1504,7 @@ const useRestorePointReading = (read, initial, deps) => {
 };
 
 const TimelineSkipPanel = ({
+    historyGame,
     canUndo,
     currentDate,
     error,
@@ -1696,6 +1698,8 @@ const TimelineSkipPanel = ({
             {isOpen && <HorizonChooser key={selectionKey} options={jumpOptions} validDate={validDate}
                 blocked={blocked || isApplyingParked || !validDate} customValue={customValue} customUnit={customUnit}
                 onValue={setCustomValue} onUnit={setCustomUnit}
+                historyEstimate={choice => planHistoryJump({ game: historyGame, direction: getActiveWorldDirection(),
+                    ...choice, shared: inSharedGame(), segmented: getMapSetting(MAP_SETTING_KEYS.chunkLongJumps) })}
                 landingLabel={days => jumpLandingLabel(currentDate, days)} onJump={onJump} onAutoJump={onAutoJump} />}
             <RequestsTodayCaption />
             </>
@@ -4103,6 +4107,7 @@ const DateWidget = ({
     return (
         <>
         <TimelineSkipPanel
+        historyGame={gameData}
         canUndo={undoCount > 0}
         currentDate={currentDate}
         error={error}

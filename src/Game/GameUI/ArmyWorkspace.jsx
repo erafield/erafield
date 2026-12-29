@@ -1,5 +1,6 @@
 /*! erafield | Army roster and plan review. AGPL-3.0-or-later (see LICENSE). */
 import React,{useMemo,useState} from "react";
+import {COLOURS,INSIGNIA,armyStyle} from "../../runtime/fronts/divisionDesigns.js";
 import {ArmyList} from "./WarAtlas.jsx";
 import {DivisionRename} from "./WarHome.jsx";
 import {decodeTroops} from "../../runtime/fronts/codec.js";
@@ -27,13 +28,23 @@ export const planHint = kind=>({
 export function startArmyLine(g,kind){
   setWarRoom({selected:g.troops,tool:"armyPlan",planTool:{kind,command:g.command},planPreview:null,aircraft:false,fleets:false,supply:false,showOrders:true,rehearsalShade:null});
 }
-function Names({g,save,locked,close}) {
+const colours=["Gold","Coral","Lilac","Blue","Teal","Green","Ivory"];
+function Names({g,save,locked,close,current}) {
+  const [style,setStyle]=useState(current);
+  const mark=style?.insignia??INSIGNIA[0];
   const [army,setArmy]=useState(g?.army||"");
   const [general,setGeneral]=useState(g?.name||"");
-  return <form className="ewa-names" onSubmit={event=>{event.preventDefault();if(!locked)save({army,general});}}>
+  return <form className="ewa-names" onSubmit={event=>{event.preventDefault();if(!locked)save({army,general,style});}}>
     <label>Army name<input name="armyName" value={army} placeholder="Automatic" maxLength={GENERAL_NAME_MAX} onChange={e=>setArmy(e.target.value)}/></label>
     <label>General<input name="generalName" value={general} placeholder="Automatic" maxLength={GENERAL_NAME_MAX} onChange={e=>setGeneral(e.target.value)}/></label>
-    <div><button type="submit" className="main" disabled={locked}>{g?"Save names":"Create army"}</button>
+    <label>Map colour<select name="armyColour" value={style?.colour??""} onChange={e=>setStyle(e.target.value?{colour:e.target.value,insignia:mark}:null)}>
+      <option value="">Automatic</option>
+      {COLOURS.map((colour,i)=><option key={colour} value={colour}>{colours[i]}</option>)}
+    </select></label>
+    {style && <label>Insignia<select name="armyInsignia" style={{color:style.colour}} value={mark} onChange={e=>setStyle({...style,insignia:e.target.value})}>
+      {INSIGNIA.map(icon=><option key={icon} value={icon}>{icon}</option>)}
+    </select></label>}
+    <div><button type="submit" className="main" disabled={locked}>{g?"Save command":"Create army"}</button>
     <button type="button" onClick={close}>Cancel</button></div>
   </form>;
 }
@@ -85,12 +96,13 @@ export function ArmyWorkspace(props){
   const focus=!!(g && g.command!==reserve);
   const preview=draft?.plan;
   const transfer=generals.filter(a=>a.command!==reserve && selected.some(id=>!a.troops.includes(id)));
+  const badge=armyStyle(record?.brief?.carry?.armyStyles?.[side]?.[g?.command]);
   const stop=(kind,text)=> <button type="button" disabled={locked} onClick={()=>change(kind)}>{text}</button>;
   return <>
-    <ArmyList {...{generals,selected,commandsLocked,ownTroops}} onPick={pick}/>
+    <ArmyList {...{generals,selected,commandsLocked,ownTroops}} styles={record.brief?.carry?.armyStyles?.[side]} onPick={pick}/>
     {!shared && (g || selected.length>0) && (!draft || g) && <section className="ewa-roster" aria-label="Army orders">
       <div className="ewa-roster-top">
-        <strong data-no-translate>{g?title(g):selected.length+" selected"}</strong>
+        <strong data-no-translate>{badge && <span style={{color:badge.colour}}>{badge.insignia} </span>}{g?title(g):selected.length+" selected"}</strong>
         {focus && !drawing && !draft && <button type="button" disabled={locked} onClick={()=>edit("rename")}>Edit command</button>}
       </div>
       {drawing && <div role="status"><strong>{kinds[drawing.kind]}</strong>
@@ -105,6 +117,7 @@ export function ArmyWorkspace(props){
         <strong>{draft.staff?"Staff proposal":"Review plan"} · {kinds[draft.op.kind]}</strong>
         <p data-no-translate>{draft.location || preview.neighbor || title(g)}</p>
         <p>{status.assigned.length} assigned{trainingCount>0 && <> · {trainingCount} in training</>}{excluded.length>0 && <> · {excluded.length} on personal orders</>}</p>
+        {draft.trimmed && <p>Only the longest valid section of your line is shown. Check it before approving.</p>}
         <p>{preview.attack ? "Approval assigns the line. The attack waits for Execute." : "Ready divisions take up positions when time advances."}</p>
         {trainingCount>0 && <p>Divisions in training join the line when ready.</p>}
         <div><button type="button" disabled={locked || draft.basis!==record} className="main" onClick={()=>change(null,draft.op)}>Approve plan</button>
@@ -112,7 +125,7 @@ export function ArmyWorkspace(props){
         <button type="button" onClick={cancel}>Discard</button></div>
       </div>}
       {!drawing && !draft && <>
-      {editing && (editing==="create" || g) && <Names key={editing+g?.command} g={editing==="rename"?g:null} locked={locked || (editing==="create" && !selected.length)}
+      {editing && (editing==="create" || g) && <Names current={editing==="rename"?badge:null} key={editing+g?.command} g={editing==="rename"?g:null} locked={locked || (editing==="create" && !selected.length)}
         save={values=>roster(editing,g?.command??-1,values)} close={()=>edit(null)}/>}
       {focus && !editing && <>
         {plan && <div className="ewa-plan-status">
@@ -148,6 +161,7 @@ export function ArmyWorkspace(props){
           return <div key={index}><label>
             <input type="checkbox" checked={checked} disabled={locked} onChange={()=>setWarRoom({selected:checked?selected.filter(i=>i!==index):[...selected,index]})}/>
             <span><span data-no-translate>{recruit?.name || ((["Infantry","Armour","Artillery"][unit.kind] || "Division")+" "+(index+1))}</span>
+            {recruit?.design && <small data-no-translate>{recruit.design}</small>}
             <small>{Math.round(unit.strength)}% · {training?.days ? <>Training until {formatGameDateReadable(training.ready,"D MMM YYYY")}</> : manual.has(index) ? "Personal orders" : status.holding.includes(index) ? "In position" :
               status.moving.includes(index) ? "Ordered to move" : plan && !plan.suspended ? "Assigned" : "Ready"}</small></span>
           </label>

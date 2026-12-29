@@ -24,6 +24,25 @@ const input = (units, { world, grid }, extra = {}) => ({
   raised: [{ country: "Albion", date: "1914-07-01" }, { country: "Teutonia", date: "1914-07-01" }], ...extra,
 });
 
+test("only the admiral's trials skip naming fleets and battles", () => {
+  const units = [fleet("f1", "Grand Fleet", "Albion", 5, 52.5), fleet("f2", "Second Fleet", "Teutonia", 5.1, 52.5)];
+  let reads = 0;
+  const request = input(units, narrowSea(), {
+    seas: [{ lng: 5, lat: 52.5, get name() { reads++; return "Narrow Sea"; } }],
+  });
+  const fast = chooseFleetPostures(request);
+  assert.equal(reads, 0);
+  const full = chooseFleetPostures(request, { run: trial => runNaval({ ...trial, namePlaces: true }) });
+  assert.ok(reads > 0);
+  assert.deepEqual(fast, full);
+  const result = runNaval(request);
+  assert.ok(result.battles.some(b => b.place === "in Narrow Sea"));
+  assert.ok(result.fleets.some(f => f.place === "in Narrow Sea"));
+  const withoutNames = runNaval({ ...request, namePlaces: false });
+  for (const row of [...result.battles, ...result.fleets]) row.place = "";
+  assert.deepEqual(withoutNames, result);
+});
+
 test("an admiral blockades a coast nobody defends, and leaves a person's fleets and those the story ordered alone", () => {
   const sheet = narrowSea();
   const units = [fleet("f1", "Grand Fleet", "Albion", 6.2, 52.5)];

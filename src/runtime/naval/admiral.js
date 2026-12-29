@@ -54,7 +54,7 @@ export const chooseFleetPostures = (input, { players = [], kept = new Set(), run
     const foes = enemies.get(key) ?? new Set();
     const mine = units.filter((unit) => decides(unit) && fold(unit.ownerCode) === key);
     const weigh = () => {
-      const result = run({ ...input, units });
+      const result = run({ ...input, units, namePlaces: false });
       let value = 0;
       for (const fleet of list(result?.fleets)) {
         const whose = fold(fleet.owner);

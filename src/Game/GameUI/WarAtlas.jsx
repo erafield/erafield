@@ -4,6 +4,7 @@ import WarAtlasContact from "./WarAtlasContact.jsx";
 import globe from "../../../branding/Logo-V3/erafield_globe_transparent_2048.svg";
 import { getWarRoom, mayLeaveWarRoom, setWarRoom, showBattlefield, useWarRoom } from "../Map/warRoomStore.js";
 import { commandTitle } from "../../runtime/fronts/command.js";
+import { armyStyle } from "../../runtime/fronts/divisionDesigns.js";
 import { warArmyColor } from "../Map/warInkPalette.js";
 import { formationCount } from "./warRoomOrders.js";
 import { placeName } from "./warRoomData.js";
@@ -171,7 +172,7 @@ export function FrontHeader({ record, fronts, tab, choose, reviewing, count }) {
   </>;
 }
 
-export function ArmyList({ generals, selected, commandsLocked, ownTroops, onPick }) {
+export function ArmyList({ generals, selected, commandsLocked, ownTroops, onPick, styles }) {
   return <section onPointerLeave={() => setWarRoom({ highlight: -1 })}>
     <div className="ewa-title"><h2>Your armies</h2>
       <button type="button" onClick={() => { fit(); setWarRoom({ highlight: -1 }); }}><WarIcon name="target" size="1.2em"/>Show all</button>
@@ -182,12 +183,12 @@ export function ArmyList({ generals, selected, commandsLocked, ownTroops, onPick
       onFocus={() => setWarRoom({ highlight: g.command })} onBlur={() => setWarRoom({ highlight: -1 })}
       onPointerEnter={() => setWarRoom({ highlight: g.command })}
       onClick={event => onPick ? onPick(g,event) : setWarRoom({ selected: g.troops, highlight: g.command })}>
-      <WarBadge number={g.command+1} size="2.28em"/>
+      <WarBadge badge={armyStyle(styles?.[g.command])} number={g.command+1} size="2.28em"/>
       <span><strong data-no-translate>{g.army || commandTitle(g.command)}</strong>
         {g.name && <span className="ewa-commander" data-no-translate>{g.name}</span>}
         <small>{g.n} {g.n === 1 ? "formation" : "formations"}{g.at && <> · <span data-no-translate>{placeName(g.at)}</span></>}
           {g.cut > 0 && <> · {g.cut} cut off</>}</small></span>
-      <span style={{ color: warArmyColor(g.command) }}>{g.pct}%<i><b style={{width: `${Math.max(0,Math.min(100,g.pct))}%`}}/></i></span>
+      <span style={{ color: armyStyle(styles?.[g.command])?.colour ?? warArmyColor(g.command) }}>{g.pct}%<i><b style={{width: `${Math.max(0,Math.min(100,g.pct))}%`}}/></i></span>
       <WarIcon name="chevron" size="1em"/>
     </button>)}
   </section>;

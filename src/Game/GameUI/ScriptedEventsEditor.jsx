@@ -4,7 +4,7 @@ import "./scriptedEvents.css";
 import { createPortal } from "react-dom";
 import { invalidScriptedRange } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
-import { compileImpactRows } from "../../../server/scriptedImpacts.js";
+import { compileImpactRows, isScriptedWarImpact } from "../../../server/scriptedImpacts.js";
 import ScriptedImpactsEditor from "./ScriptedImpactsEditor.jsx";
 import { INSTITUTION_MEMBER_STATUSES } from "../../runtime/institutions.js";
 import { PUPPET_KINDS, puppetKindLabel } from "../../runtime/puppets.js";
@@ -152,7 +152,7 @@ const eventRuleSummary = event => {
     rules.percent + "%", textModeOf(event)==="exact" && "Exact wording"].filter(Boolean).join(" \u00b7 ");
 };
 
-const hasWar = event => [event,...array(event?.outcomes)].some(item=>array(item?.impactRows).some(row=>row.type==="start_war"));
+const hasWar = event => [event,...array(event?.outcomes)].some(item=>array(item?.impactRows).some(row=>isScriptedWarImpact(row.type)));
 
 const outcomeWeight = (value) => {
   const number = Number(value);
@@ -730,7 +730,7 @@ const ScriptedEventsEditor = ({
                     <ScriptedImpactsEditor
                       idPrefix={`scripted-${event?.id || index}-${outcome.id || outcomeIndex}`}
                       rows={outcome?.impactRows}
-                      inheritedWar={array(event.impactRows).some(row=>row.type==="start_war")}
+                      inheritedWar={array(event.impactRows).some(row=>isScriptedWarImpact(row.type))}
                       polityOptions={polityOptions}
                       world={world}
                       citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
@@ -829,7 +829,7 @@ const ScriptedEventsEditor = ({
           </button>)}
         </nav>
         <div ref={authoringPane} className="se-body">
-          {selected.issues[panel] && (panel!=="impacts" || !array(selected.event.impactRows).some(row=>row.type==="start_war")) && <div className="se-warning" role="status">{selected.issues[panel]}</div>}
+          {selected.issues[panel] && (panel!=="impacts" || !array(selected.event.impactRows).some(row=>isScriptedWarImpact(row.type))) && <div className="se-warning" role="status">{selected.issues[panel]}</div>}
           {renderEventEditor(selected.event,selected.index)}
         </div>
       </React.Fragment> : <div className="se-empty">

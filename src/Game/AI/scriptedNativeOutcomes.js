@@ -1,7 +1,7 @@
 /*! Open Historia - authoritative authored native ledger outcomes. AGPL-3.0-or-later. */
 // Authored rows are scenario data, not additional writable event-impact families.
 // Receipts are ephemeral until the ordinary atomic turn commit succeeds.
-import { scriptedWarRivalries, scriptedWarSides, impactRowProblems, isScriptedOfficeImpact, isScriptedPartyImpact, isScriptedPoliticalImpact, nativeScriptedImpactRows, scriptedPoliticalRowsConflict } from "../../../server/scriptedImpacts.js";
+import { isScriptedWarImpact, scriptedWarRivalries, scriptedWarSides, impactRowProblems, isScriptedOfficeImpact, isScriptedPartyImpact, isScriptedPoliticalImpact, nativeScriptedImpactRows, scriptedPoliticalRowsConflict } from "../../../server/scriptedImpacts.js";
 import { applyPoliticalActorOperation, validatePoliticalActorOperationShape } from "../../runtime/politicalActorOps.js";
 import { getPoliticalProfile, resolvePoliticalParty } from "../../runtime/politicalActors.js";
 import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
@@ -9,7 +9,7 @@ import { settleGeneratedPoliticalEvent } from "./politicalClaimRepair.js";
 import { exactScriptedParty, scriptedPoliticalOperation, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, sameScriptedPoliticalReceipt } from "../../runtime/scriptedPoliticalOutcomes.js";
 import { resolveScriptedPolityIdentity } from "./scriptedEventResolution.js";
 import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
-import { beatIsWritten } from "./worldDirection.js";
+import { beatIsWritten, firstSkipIncludesScriptedOrigin } from "./worldDirection.js";
 import { applyWarUpdates, decodeWarUpdates } from "./nativeWarLedger.js";
 import { applyPuppetUpdates, decodePuppetUpdates, landedPolityCheck } from "./nativeDiplomaticDirector.js";
 import { contentWarId, warPolityName } from "../../runtime/warRecord.js";
@@ -20,7 +20,8 @@ import {
   applyNativeCapitalOutcomes,
   verifyCapitalRelocation,
 } from "./scriptedCapitalRelocation.js";
-import { compareGameDates } from "../../runtime/gameDates.js";
+import { activeMilitaryModifiers, normalizeMilitaryModifierChanges, normalizeMilitaryModifiers, withMilitaryModifier } from "../../runtime/militaryModifiers.js";
+import { compareGameDates, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { sortTimelineEventsChronologically } from "../../runtime/timelineOrder.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -87,6 +88,9 @@ export const verifyNativeScriptedCoverage = (beats, requirements) => {
   for (const { beat, key, type, row } of expected) {
     if (actual.filter((req) => req.beatId === beat.id && req.key === key && req.type === type && req.date === beat.date
       && (type !== "start_war" || coversWar(row,req))
+      && (type !== "join_war" || (req.warId && ["join-a", "join-b"].includes(req.op)
+        && sameLayout(req.authoredMembers, [row.actor, row.ally, row.opponent])))
+      && (type !== "military_modifier" || (req.authoredPolity === row.polity && req.modifierId === row.modifierId && req.operation === row.operation))
       && (!isScriptedPoliticalImpact(type) || (req.office === row.office && req.authoredPolity === row.polity
         && req.leader === (type === "appoint_officeholder" ? row.leader : undefined)
         && req.partyId === row.partyId
@@ -109,7 +113,7 @@ export const hasNativeScriptedOutcomes = (beats) => list(beats).some(
 );
 
 // Description from authored rows only. No request spent to interpret a row.
-export const describeNativeScriptedOutcomes = (beat) => nativeScriptedImpactRows(beat).map(({ row }) => {
+export const describeNativeScriptedOutcomes = (beat, world) => nativeScriptedImpactRows(beat).map(({ row }) => {
   if (isScriptedPartyImpact(row.type)) {
     const subject = `${row.polity}'s party (ID: ${row.partyId})`;
     if (row.type === "set_party_seats") return `${subject} receives ${row.seats} legislative seats`;
@@ -120,11 +124,19 @@ export const describeNativeScriptedOutcomes = (beat) => nativeScriptedImpactRows
     const office = row.office === "headOfState" ? "head of state" : "head of government";
     return row.type === "appoint_officeholder" ? `${row.leader} becomes ${row.polity}'s ${office}` : `${row.polity}'s ${office} office becomes vacant`;
   }
+  if (row.type === "join_war") return `${row.actor} joins ${row.ally} in the war against ${row.opponent}`;
   if (row.type === "start_war") {
     if (impactRowProblems(row).length) return "Incomplete war declaration";
     const sides = scriptedWarSides(row);
     return scriptedWarRivalries(row).map(([a,b]) => sides[a].join(", ")
       + (sides[a].length > 1 ? " declare war on " : " declares war on ") + sides[b].join(", ")).join("; ");
+  }
+  if (row.type === "military_modifier") {
+    const owner = (world && identity(world, row.polity)) || row.polity;
+    const definition = normalizeMilitaryModifiers(world?.warSettings?.militaryModifiers)
+      .find(item => item.owner === owner && item.id === row.modifierId);
+    return owner + (row.operation === "remove" ? " loses " : " gains ")
+      + (definition ? 'the military modifier "' + definition.name + '"' : "a military modifier");
   }
   if (row.type === "relocate_capital") {
     return `${row.polity || "(missing country)"} moves its capital to ${row.cityName || row.cityId}`;
@@ -141,6 +153,79 @@ const warRecord = (req, eventId) => ({
   eventIndexes: [],
   note: req.warTitle ? `Title: ${req.warTitle}; Authored scenario declaration.` : "Authored scenario declaration.",
 });
+
+// Match a live conflict by two opposing participants. Names in the story and
+// editable war titles are never instructions to choose or merge a conflict.
+function prepareWarEntry(req, row, world, beat) {
+  req.authoredMembers = [row.actor, row.ally, row.opponent];
+  req.ally = identity(world, row.ally);
+  const matches = list(world.wars).filter(war => war.status === "active"
+    && compareGameDates(war.startedDate, req.date) <= 0
+    && opposingInWar(world, war, [[req.ally], [req.b]]));
+  if (matches.length !== 1) fail(beat, "The selected countries must oppose each other in exactly one active war.");
+  const war = matches[0];
+  const joinsA = containsSide(world, war.sideA, [req.ally]);
+  if (containsSide(world, [...war.sideA, ...war.sideB], [req.a])) fail(beat, "The joining country is already in this war.");
+  req.warId = war.id;
+  req.op = joinsA ? "join-a" : "join-b";
+  req.actors = [warNameFor(world, req.a)];
+  req.opponents = [...(joinsA ? war.sideB : war.sideA)];
+  req.sides = [[req.a], req.opponents.map(name => identity(world, name))];
+  if (!samePolity(world, req.actors[0], req.a) || req.sides[1].some(key => !key)) {
+    fail(beat, "The participants in this war could not be identified.");
+  }
+  if (list(world.wars).some(other => other.status !== "ended" && opposingInWar(world, other, req.sides))) {
+    fail(beat, "The joining country is already fighting one of these opponents.");
+  }
+}
+
+const entryRecord = (req, eventId) => ({
+  id: req.warId, op: req.op, actors: [...req.actors], opponents: [...req.opponents],
+  eventIds: [eventId], eventIndexes: [], note: "",
+});
+
+// A generated join can put a country at war on the wrong day even after
+// duplicate declarations have been removed. Compare actual opponents, including
+// coalition partners. Keep unrelated wars and unrelated actors on mixed rows.
+function reconcileWarEntries(world, bound, generated, events) {
+  const starts = bound.filter(req => req.type === "start_war").flatMap(req =>
+    req.conflicts.map(pair => ({ ...pair, eventId: req.eventId })));
+  const entries = bound.filter(req => req.type === "join_war");
+  const reserved = [...starts, ...entries];
+  const rosters = new Map(list(world.wars).map(war => [war.id, [war.sideA, war.sideB]]));
+  for (const start of [...generated.filter(row => row.op === "start"), ...starts]) {
+    rosters.set(start.warId || start.id, [start.actors, start.opponents]);
+  }
+  const cards = new Map(events.map(event => [event.id, event.warId]));
+  return generated.flatMap(row => {
+    if (!["join-a", "join-b", "join"].includes(row.op)) return [row];
+    const linked = row.eventIds.map(id => cards.get(id)).find(id => rosters.has(id));
+    const id = rosters.has(row.id) ? row.id : linked;
+    // Even when the next event is in another turn, the declaration itself
+    // can enlist only its authored sides. A separate report can still add an
+    // ally. A second war sharing the same date retains its own participants.
+    const opening = starts.find(start => start.warId === id);
+    if (opening && row.eventIds.every(eventId => eventId === opening.eventId)) return [];
+    const [a, b] = (rosters.get(id) || [[], []]).map(side => list(side).map(name => identity(world, name)).filter(Boolean));
+    const named = row.opponents.map(name => identity(world, name)).filter(Boolean);
+    // Mirror the native ledger. Named opponents on just one side take
+    // precedence over the letter, even when the answer got it backwards.
+    const againstA = named.some(key => a.includes(key));
+    const againstB = named.some(key => b.includes(key));
+    const enemy = againstA !== againstB ? (againstA ? a : b)
+      : row.op === "join-a" ? b : row.op === "join-b" ? a : [];
+    const actors = row.actors.filter(name => {
+      const key = identity(world, name);
+      if (!key) return true;
+      if (entries.some(req => req.warId === id && req.a === key)) return false;
+      const targets = enemy.length ? enemy : named;
+      return !reserved.some(({ sides: [left, right] }) =>
+        (left.includes(key) && right.some(target => targets.includes(target)))
+        || (right.includes(key) && left.some(target => targets.includes(target))));
+    });
+    return actors.length ? [{ ...row, actors }] : [];
+  });
+}
 
 const puppetRecord = (req, eventId) => ({
   id: `scripted-puppet:${req.beatId}:${req.key}`,
@@ -187,11 +272,52 @@ const validateAuthoredPoliticalRows = (beat, rows, world, priorLifecycle = []) =
   }
 };
 
-const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regionCatalog = [], cityContext = null, priorLifecycle = [] } = {}) => {
+const militaryRef = req => "scripted:" + req.beatId + ":" + req.key + ":" + req.date;
+
+// Bind the authored operation to its dated beat, not to the generated title
+// or a temporary event ID that will be remapped at the end of the turn.
+export function applyScriptedMilitaryModifiers(requirements, world, startDate, renames = []) {
+  let next = world;
+  for (const req of list(requirements)) {
+    if (req.type !== "military_modifier") continue;
+    const owner = list(renames).reduce((key, rename) => rename.from === key ? rename.to : key, req.a);
+    const changed = withMilitaryModifier(next, {
+      owner, id: req.modifierId, op: req.operation, date: req.date,
+      startDate: startDate || req.startDate, ref: militaryRef(req), instance: req.instance,
+    });
+    if (changed === next) fail(req, "The military modifier is missing, already in that state or has changed.");
+    next = changed;
+  }
+  return next;
+}
+
+// Final combat runs before event impacts settle. Use only the exact scripted
+// carriers retained in this turn, including a start-day event on the first
+// skip. A rehearsal, a dropped segment or a different stop date cannot supply
+// a receipt. The committed world is still rebuilt independently after renames.
+export function scriptedMilitaryBattleWorld(requirements, world, events, game, throughDate) {
+  const changes = list(requirements).filter(req => req.type === "military_modifier");
+  if (!changes.length) return world;
+  const from = game.gameDate;
+  const includeStart = firstSkipIncludesScriptedOrigin({ game, originDate: from });
+  for (const change of changes) {
+    const matches = list(events).filter(event => event.id === change.eventId);
+    if (!clean(change.eventId) || matches.length !== 1 || matches[0].date !== change.date
+        || (matches[0].scriptedBeat && !beatIsWritten({ id: change.beatId }, matches))
+        || ![from, throughDate, change.date].every(date => isCanonicalGameDate(date))
+        || compareGameDates(change.date, from) < 0 || (!includeStart && change.date === from)
+        || compareGameDates(change.date, throughDate) > 0) {
+      fail(change, "The military modifier has no matching event in this turn.");
+    }
+  }
+  return applyScriptedMilitaryModifiers(changes, world, game.startDate);
+}
+
+const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regionCatalog = [], cityContext = null, priorLifecycle = [], startDate } = {}) => {
   const rows = nativeScriptedImpactRows(beat);
   validateAuthoredPoliticalRows(beat, rows, startPreview, priorLifecycle);
-  if (rows.filter(({ row }) => row.type === "start_war").length > 1) {
-    fail(beat, "Only one war declaration may be attached to one event.");
+  if (rows.filter(({ row }) => isScriptedWarImpact(row.type)).length > 1) {
+    fail(beat, "Only one war declaration or entry may be attached to one event.");
   }
   const beatRequirements = [];
   let preview = startPreview;
@@ -222,6 +348,25 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
       continue;
     }
 
+    if (row.type === "military_modifier") {
+      const a = identity(preview, row.polity);
+      if (!a || !normalizeMilitaryModifiers(preview.warSettings?.militaryModifiers)
+        .some(item => item.owner === a && item.id === row.modifierId)) {
+        fail(beat, "The selected military modifier does not belong to an active country.");
+      }
+      if (beatRequirements.some(req => req.type === row.type && req.modifierId === row.modifierId)) {
+        fail(beat, "Only one change per military modifier is allowed in an event.");
+      }
+      const req = { type: row.type, beatId: beat.id, title: beat.title, date: beat.date, key, a, startDate,
+        authoredPolity: row.polity, modifierId: row.modifierId, operation: row.operation };
+      if (row.operation === "remove") {
+        req.instance = activeMilitaryModifiers(preview, a, beat.date, startDate).find(item => item.id === row.modifierId)?.instance;
+      }
+      preview = applyScriptedMilitaryModifiers([req], preview, startDate);
+      beatRequirements.push(req);
+      continue;
+    }
+
     if (row.type === "relocate_capital") {
       const req = prepareCapitalRelocation(
         { type: row.type, beatId: beat.id, title: beat.title, date: beat.date, key },
@@ -238,7 +383,8 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
     }
 
     const declaring = row.type === "start_war";
-    const authoredSides = declaring ? scriptedWarSides(row) : [[row.overlord], [row.polity]];
+    const authoredSides = declaring ? scriptedWarSides(row)
+      : row.type === "join_war" ? [[row.actor, row.ally], [row.opponent]] : [[row.overlord], [row.polity]];
     const parties = declaring ? warIdentityPreview(preview, authoredLifecycle(beat), authoredSides.flat()) : preview;
     const sides = authoredSides.map(side => side.map(member => identity(parties, member)));
     const members = sides.flat();
@@ -260,7 +406,13 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
     const eventId = `scripted-preview:${beat.id}:${key}`;
     const event = { id: eventId, date: beat.date, title: beat.title, description: beat.text };
 
-    if (row.type === "start_war") {
+    if (row.type === "join_war") {
+      prepareWarEntry(req, row, preview, beat);
+      const merge = applyWarUpdates({ world: preview, updates: [entryRecord(req, eventId)], events: [event], stopDate: beat.date });
+      if (merge.appliedIds[0] !== req.warId) fail(beat, "The country could not enter this war.");
+      verifyNativeScriptedOutcomes([{ ...req, eventId }], merge.world, [event], { checkEventWar: false });
+      preview = merge.world;
+    } else if (row.type === "start_war") {
       req.authoredSides = authoredSides;
       req.sides = sides;
       req.rivalries = scriptedWarRivalries(row);
@@ -471,31 +623,34 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
     // Date is a native authoring contract for this outcome, even in generated text mode.
     event.date = req.date;
 
-    if (isScriptedPoliticalImpact(req.type)) {
+    if (isScriptedPoliticalImpact(req.type) || req.type === "military_modifier") {
       bound.push({...req, eventId});
       continue;
     }
-    if (req.type === "start_war") {
+    if (isScriptedWarImpact(req.type)) {
+      const joining = req.type === "join_war";
+      const conflicts = joining ? [req] : req.conflicts;
       const parties = warIdentityPreview(world, authoredLifecycle(beat), req.sides.flat());
       const replaced = new Map();
       wars = wars.filter(war => {
         if (war.op !== "start") return true;
-        const matches = req.conflicts.filter(pair => opposingInWar(parties, war, pair.sides));
+        const matches = conflicts.filter(pair => opposingInWar(parties, war, pair.sides));
         if (matches.length === 1) replaced.set(war.id, matches[0].warId);
         return !matches.length && !list(war.eventIds).includes(eventId);
       }).map(war => replaced.has(war.id) ? {...war,id:replaced.get(war.id)} : war);
       for (const other of events) {
         if (other !== event && replaced.has(other.warId)) {
-          if (compareGameDates(other.date, req.date) < 0) fail(req, "A generated war event precedes the authored declaration.");
+          if (!joining && compareGameDates(other.date, req.date) < 0) fail(req, "A generated war event precedes the authored declaration.");
           other.warId = replaced.get(other.warId);
         }
       }
       // A timeline card has one primary tag. Every rivalry keeps the same
       // source event ID in the ledger, without cloning the event or its impacts.
       event.warId = req.warId;
-      const first = req.conflicts[0];
-      event.combatants = [...first.actors, ...first.opponents];
-      authoredWars.push(...req.conflicts.map(pair => warRecord(pair, eventId)));
+      const first = conflicts[0];
+      event.combatants = joining ? [...first.actors, warNameFor(world, req.ally), ...first.opponents] : [...first.actors, ...first.opponents];
+      if (joining) authoredWars.push(entryRecord(req, eventId));
+      else authoredWars.push(...conflicts.map(pair => warRecord(pair, eventId)));
     } else if (req.type === "relocate_capital") {
       bindCapitalRelocation(event, req, world);
     } else {
@@ -540,7 +695,7 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
     }
   }
 
-  if (bound.some((req) => req.type === "start_war")) candidate.warUpdates = [...authoredWars, ...wars];
+  if (authoredWars.length) candidate.warUpdates = [...authoredWars, ...reconcileWarEntries(world, bound, wars, events)];
   if (bound.some((req) => req.type === "install_puppet")) candidate.puppetUpdates = [...authoredPuppets, ...puppets];
   return bound;
 };
@@ -548,14 +703,23 @@ export const bindNativeScriptedOutcomes = (candidate, beats, requirements, world
 // Prove the author row survived the ordinary ledger settlement/limits, before
 // segment acceptance. Do not trust a count of applied records alone.
 export const verifyNativeScriptedRecords = (requirements, candidate, world) => {
+  applyScriptedMilitaryModifiers(requirements, world);
   if (list(requirements).some(req => isScriptedPoliticalImpact(req.type))) {
     advancePoliticalActorPreview(world, candidate.events, {scriptedNativeOutcomes: requirements});
   }
   for (const req of list(requirements)) {
     const events = list(candidate.events).filter((event) => event.id === req.eventId && event.date === req.date);
     if (events.length !== 1) fail(req, "The authored source event was removed or changed.");
+    if (req.type === "military_modifier") continue;
     if (isScriptedPoliticalImpact(req.type)) {
       verifyScriptedPoliticalRecord(req, events[0]);
+    } else if (req.type === "join_war") {
+      const records = list(candidate.warUpdates).filter(row => row.id === req.warId && list(row.eventIds).includes(req.eventId)
+        && ["join-a", "join-b"].includes(row.op) && containsSide(world, row.actors, [req.a]));
+      const [record] = records;
+      if (records.length !== 1 || events[0].warId !== req.warId || record.op !== req.op || record.eventIds.length !== 1
+        || record.actors.length !== 1 || record.opponents.length !== req.sides[1].length
+        || !containsSide(world, record.opponents, req.sides[1])) fail(req, "The authored entry into the war was changed.");
     } else if (req.type === "start_war") {
       // Re-read the actual event. A discarded or changed founding must not
       // pass settlement based on the earlier scenario preview.
@@ -597,10 +761,27 @@ export const verifyNativeScriptedOutcomes = (requirements, world, events, { chec
   for (const req of list(requirements)) {
     const matching = list(events).filter((event) => event.id === req.eventId && event.date === req.date);
     if (matching.length !== 1) fail(req, "The authored event is missing from the canonical timeline.");
+    if (req.type === "military_modifier") {
+      const definition = normalizeMilitaryModifiers(world.warSettings?.militaryModifiers).find(item => item.id === req.modifierId);
+      const receipts = normalizeMilitaryModifierChanges(world.militaryModifierChanges);
+      if (!definition || !receipts.some(change => change.owner === definition.owner && change.id === req.modifierId
+          && change.date === req.date && change.op === req.operation && change.ref === militaryRef(req))) {
+        fail(req, "The authored military modifier has no matching change in the campaign.");
+      }
+      continue;
+    }
     if (isScriptedPoliticalImpact(req.type)) {
       verifyScriptedPoliticalRecord(req, matching[0]);
       if (list(appliedPoliticalOutcomes).filter(receipt => sameScriptedPoliticalReceipt(receipt, req)).length !== 1) {
         fail(req, "The authored political outcome lacks an exact applied receipt.");
+      }
+    } else if (req.type === "join_war") {
+      const war = list(world.wars).find(entry => entry.id === req.warId);
+      const own = req.op === "join-a" ? war?.sideA : war?.sideB;
+      const other = req.op === "join-a" ? war?.sideB : war?.sideA;
+      if (!war || (checkEventWar && matching[0].warId !== req.warId) || !hasSourceEvent(war, req.eventId)
+        || !containsSide(world, own, [req.a, req.ally]) || !containsSide(world, other, [req.b])) {
+        fail(req, "The country did not join the selected side of the war.");
       }
     } else if (req.type === "start_war") {
       if ((checkEventWar && matching[0].warId !== req.warId) || req.conflicts.some(pair => {

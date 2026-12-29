@@ -76,7 +76,10 @@ test("authored widget canvas and National view use the same geometry and reading
  assert.match(canvas,/StatsWidgetReading stat=\{row\}/);
  assert.match(player,/if \(definition.layout\) return/);
  assert.match(player,/<StatsWidgetGrid section=\{section\} widgets=\{widgets\}/);
- assert.match(player,/visibleKeys.has\(widget.metricKey\)/);
+ assert.match(player,/campaignStatDisplay\(definition, \{ hiddenKeys, showHistory \}\)/);
+ const projection=read("./campaignStatDisplay.js");
+ assert.match(projection,/!isNativeMilitaryStat\(stat\) && !hiddenKeys.includes\(stat.key\)/);
+ assert.match(projection,/visible.has\(w.metricKey\)/);
  assert.doesNotMatch(player,/NationalTreasuryCard|STATS_FINANCE_WIDGET/);
  assert.match(grid,/gridStyle|statsWidgetGridStyle/);
  assert.match(basic,/layout: structuredClone\(definition.layout\)/);

@@ -53,6 +53,9 @@ test("the model is shown the player's figures and its enemies', with the rule fo
   assert.equal(describeMilitaryStanding(world, ""), "");
   assert.match(MILITARY_CHANGE_RULE, /military: \{ quality, technology, spending, manpower, land, sea, air \}/);
   assert.match(MILITARY_CHANGE_RULE, /a decade of determined rearmament twenty or more/);
+  assert.match(MILITARY_CHANGE_RULE, /Use force records for troop counts/);
+  assert.match(MILITARY_CHANGE_RULE, /Never count recruitment, deployment, casualties or new equipment twice/);
+  assert.doesNotMatch(MILITARY_CHANGE_RULE, /mobilisation or a larger standing army raise manpower/);
 });
 
 // Rule 9 of a shared game (the review of 2026-11-18, simulation 4): the host's figures and its enemies' alone were

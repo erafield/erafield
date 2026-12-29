@@ -1,4 +1,5 @@
 /*! erafield | Military assistance. AGPL-3.0-or-later (see LICENSE). */
+import { militaryEffects, groundDeliveryAmount } from "../../runtime/militaryModifiers.js";
 import { hasGroundRules } from "../../runtime/fronts/groundEquipment.js";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -51,6 +52,8 @@ function AidDialog({ game, world, locked, options, orders, close, campaignId }) 
   const recipient = picked ? options.find(o => JSON.stringify(o) === picked) : options[0];
   const order = {...recipient,donor:game.country,date:game.gameDate,kit};
   const schedule = aidSchedule(order);
+  const delivery = counted(order) ? groundDeliveryAmount(kit === "vehicles" ? 12 : 4,
+    militaryEffects(world, order.recipient, schedule.ready, game.startDate)) : null;
   const resources = resourcesOf(world.warResources,game.country);
   const funded = orders.some(o => o.date === order.date && o.recipient === order.recipient && o.donor === order.donor);
   const cost = AID_KITS[kit].cost;
@@ -92,9 +95,9 @@ function AidDialog({ game, world, locked, options, orders, close, campaignId }) 
               <small>{AID_KITS[id].cost}</small>
             </button>)}</div>
           <div className="ef-aid-forecast">
-            <p>{counted(order)
-              ? (kit === "vehicles" ? "12 armoured vehicles" : "4 air defence systems") + " join the recipient's national inventory when crews are ready."
-              : <>{effects[kit]} {!["airDefence","aircraft"].includes(kit) && <>Isolated formations receive no bonus.</>}</>}</p>
+            <p>{delivery != null
+              ? <>Expected delivery of <strong>{delivery} {kit === "vehicles" ? "armoured vehicles" : "air defence systems"}</strong> to national stocks when crews are ready.</>
+              : <>{effects[kit]} {["vehicles","airDefence"].includes(kit) && <>This country receives a temporary bonus because it does not track this equipment.</>} {!["airDefence","aircraft"].includes(kit) && <>Isolated formations receive no bonus.</>}</>}</p>
             <div><span>Arrival <b>{format(schedule.arrival)}</b></span><span>Ready <b>{format(schedule.ready)}</b></span></div>
           </div>
           <div className="ef-aid-heading"><span>Contributing equipment does not enter you into the war.</span>

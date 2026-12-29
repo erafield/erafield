@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import { canAdvisorApplyProjectOps, applyAdvisorProjectProposal } from "./advisorProjectRouting.js";
 import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD } from "../../runtime/advisorThreads.js";
 
+import { advanceProjectsInWorld, applyProjectOpsToWorld, normalizeWorldState } from "../../runtime/gameState.js";
+import {
+  militaryProjectTargets, describeProjectStatTargets, projectStatSheetOf,
+} from "../../runtime/projectEngine.js";
+import { projectEffectsRule } from "../AI/projectsDirective.js";
+import { reviewProjectPlanCandidate } from "../AI/projectPlanReview.js";
+
 const minister = { id: "advisor-contact-1", role: "advisor-contact", name: "Marina", title: "Prime Minister", recipientType: ADVISOR_RECIPIENT_TYPES.MINISTER, archived: false };
 const project = (id, name, updatedAt = "old", status = "active") => ({ id, name, updatedAt, status });
 
@@ -164,4 +171,110 @@ test("over-capacity advisor replacement fails before distinct-name partition or 
   await assert.rejects(applyAdvisorGroupProjectBatch({entries:[{speakerId:"a",proposal:[proposal[0]]},{speakerId:"b",proposal:[proposal[1]]}],...h,mutateWorldState:h.mutateWorldState}), /completion effects.*8/i);
   assert.equal(h.writes,0);
   assert.deepEqual(h.world,before);
+});
+
+const owner = "France", date = "2026-01-01";
+const readiness = { type: "stat", stat: "military.readiness", change: 2 };
+const quality = { ...readiness, stat: "military.quality" };
+const programme = (name, effect = readiness) => ({
+  op: "create", name, summary: "Train the reserve", kind: "project", secrecy: "restricted",
+  plan: { durationDays: 180, monthlyCost: 1e6, effects: [effect] },
+});
+const domestic = (military = {}) => normalizeWorldState({
+  polityOverrides: { France: { name: owner, status: "active", military } },
+  countryStats: { France: { military: { quality: 40 }, population: { total: 1e6 }, economy: { gdp: 1.2e12 } } },
+});
+const route = (h, proposal, refused = []) => applyAdvisorProjectProposal({
+  proposal, playerCountry: owner, gameDate: date, round: 1, mutateWorldState: h.mutateWorldState,
+  applyProjectOpsToWorld, onPlanRefused: issue => refused.push(issue),
+});
+
+test("an unassessed readiness benefit defers the entire plan, preserving the goal and independent work", async () => {
+  const h = makeHarness(domestic());
+  const first = programme("Reserve");
+  first.plan.effects.push({ type: "relation", country: "Spain", change: 1 });
+  const proposal = [first, programme("Academy", quality)];
+  const snapshot = structuredClone(proposal), refused = [];
+  const result = await route(h, proposal, refused);
+  assert.deepEqual(proposal, snapshot);
+  assert.deepEqual(result, [
+    { change: "opened", title: "Reserve", readinessDeferred: true },
+    { change: "opened", title: "Academy" },
+  ]);
+  assert.deepEqual(refused, []);
+  assert.equal(h.writes, 1);
+  const loaded = normalizeWorldState(JSON.parse(JSON.stringify(h.world)));
+  const [goal, funded] = loaded.projects;
+  assert.equal(goal.status, "planning");
+  assert.equal(goal.summary, first.summary);
+  assert.equal(goal.secrecy, "restricted");
+  assert.ok(!goal.plan);
+  assert.equal(funded.status, "active");
+  const tick = advanceProjectsInWorld({ baseWorld: loaded, world: loaded, fromDate: date, toDate: "2026-02-01", host: owner, round: 2 });
+  const waiting = tick.world.projects.find(project => project.id === goal.id);
+  assert.equal(waiting.spent, 0);
+  assert.equal(waiting.progress, 0);
+  assert.ok(tick.world.projects.find(project => project.id === funded.id).spent > 0);
+  const context = { world: loaded, owner };
+  assert.throws(() => reviewProjectPlanCandidate(first.plan, context), /assessed target baseline/);
+  const plan = reviewProjectPlanCandidate(programme("Reserve", quality).plan, context);
+  const approved = applyProjectOpsToWorld({
+    actor: "player", date, playerCountry: owner, world: loaded, reviewedPlan: true,
+    ops: [{ op: "update", projectId: goal.id, patch: { plan: { ...plan, plannedAt: date } } }],
+  });
+  assert.equal(approved.world.projects.length, 2);
+  assert.equal(approved.world.projects[0].id, goal.id);
+  assert.equal(approved.world.projects[0].status, "active");
+  assert.deepEqual(approved.world.projects[0].plan.effects, [quality]);
+  assert.equal(projectStatSheetOf(approved.world, owner).military.readiness, undefined);
+});
+
+test("military project targets admit native and inherited zero without inventing an unknown rating", async () => {
+  const definition = { version: 2, sections: [{ key: "national", label: "National", stats: [
+    { key: "forces", label: "Readiness", kind: "index", nativeMetric: "militaryReadiness" },
+  ] }] };
+  const missing = projectStatSheetOf(domestic(), owner);
+  assert.deepEqual(militaryProjectTargets(missing), ["quality"]);
+  assert.match(projectEffectsRule(militaryProjectTargets(missing)), /military\.<quality>/);
+  assert.match(projectEffectsRule(militaryProjectTargets(missing)), /Military readiness is unassessed/);
+  assert.doesNotMatch(projectEffectsRule(militaryProjectTargets(null)), /military\.</);
+  assert.match(describeProjectStatTargets(definition, missing), /unassessed/);
+  for (const inherited of [true, false]) {
+    const world = domestic({ readiness: inherited ? 0 : 80 });
+    if (!inherited) world.countryStats.France.military.readiness = 0;
+    const h = makeHarness(world);
+    const sheet = projectStatSheetOf(world, owner);
+    assert.equal(sheet.military.readiness, 0);
+    assert.match(projectEffectsRule(militaryProjectTargets(sheet)), /military\.<quality\|readiness>/);
+    assert.match(describeProjectStatTargets(definition, sheet), /Readiness: military\.readiness/);
+    assert.deepEqual(await route(h, [programme("Assess")]), [{ change: "opened", title: "Assess" }]);
+    assert.deepEqual(h.world.projects[0].plan.effects, [readiness]);
+  }
+});
+
+test("deferment respects foreign targets, ongoing yields, active work, and dependent batches", async () => {
+  const world = domestic({ readiness: 55 });
+  const h = makeHarness(world);
+  const recurring = programme("Recurring", quality);
+  Object.assign(recurring.plan, { ongoing: true, yields: [{ ...readiness, country: "Spain", change: 0.1 }] });
+  await route(h, [recurring]);
+  assert.equal(h.world.projects[0].status, "planning");
+  assert.ok(!h.world.projects[0].plan);
+  const pending = makeHarness(domestic());
+  await route(pending, [programme("School", quality)]);
+  const before = structuredClone(pending.world);
+  for (const op of [
+    { op: "cancel", name: "School" }, { op: "update", name: "School", funding: "low" },
+    { op: "update", name: "reserve", lastUpdate: "Linked" }, { op: "update", id: "p", name: "School" },
+  ]) await assert.rejects(route(pending, [op, programme("Reserve")]), /assessed target baseline/);
+  const refused = [];
+  assert.equal(await route(pending, [programme("School")], refused), null);
+  const reviewed = programme("Planned");
+  reviewed.plan.plannedAt = date;
+  assert.equal(await route(pending, [reviewed], refused), null);
+  const spoofed = { ...programme("Spoofed"), ownerCode: "Spain" };
+  assert.equal(await route(pending, [spoofed], refused), null);
+  assert.equal(refused.length, 3);
+  assert.deepEqual(pending.world, before);
+  assert.equal(pending.writes, 1);
 });

@@ -29,6 +29,13 @@ test("Living Institutions command center is truly mounted in current Beta worksp
   assert.match(workspace, /<InstitutionQueue topics=\{topics\}/);
   assert.match(workspace,/onOpenVote=\{openVotingAttention\}/);
 });
+test("institution navigation separates totals from translated labels and keeps zero visible", () => {
+  const atlas = read("./InstitutionAtlas.jsx");
+  assert.ok(command.includes('["briefing", "Briefing", null]'));
+  assert.ok(command.includes('{label}{count !== null && <span className="oh-ic-nav-count">&nbsp;({count})</span>}'));
+  assert.ok(atlas.includes("World directory<small> ({allRows.length})</small>"));
+  assert.ok(atlas.includes('"My delegations"}<small> ({world?allRows.length:rows.length})</small>'));
+});
 test("existing Diplomacy ChatPanel state, live Council, multiplayer turn guards and navigation are preserved", () => {
   assert.match(shell,/currentView === "institutions"/);
   assert.match(shell,/currentView==="chats" && activeChat && !isPrivateCouncilChat/);

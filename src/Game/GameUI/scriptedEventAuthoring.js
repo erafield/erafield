@@ -5,7 +5,8 @@ import { toCountryName } from "../../runtime/ownerNames.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
 import { invalidScriptedRange, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
-import { impactRowProblems, scriptedImpactProblems, scriptedWarSides, scriptedImpactType, SCRIPTED_WAR_LIMIT, warLayoutProblems } from "../../../server/scriptedImpacts.js";
+import { isScriptedWarImpact, impactRowProblems, scriptedImpactProblems, scriptedWarSides, scriptedImpactType, SCRIPTED_WAR_LIMIT, warLayoutProblems } from "../../../server/scriptedImpacts.js";
+import { normalizeMilitaryModifiers } from "../../runtime/militaryModifiers.js";
 
 // The scenario form may contain a partially typed event that cannot yet be
 // normalized. Preserve it when editing another feature or its enable switch.
@@ -214,7 +215,14 @@ export function combineWarRows(rows) {
 }
 
 export function warRowIssue(rows, world) {
-  const wars = array(rows).filter(row => row.type === "start_war");
+  const wars = array(rows).filter(row => isScriptedWarImpact(row.type));
+  const joining = wars.find(row => row.type === "join_war");
+  if (joining) {
+    if (wars.length > 1) return "Use a separate event for each declaration or entry into a war.";
+    const keys = [joining.actor, joining.ally, joining.opponent].map(id => resolveScriptedPolityIdentity(world, id) || text(id));
+    return impactRowProblems(joining).length || new Set(keys).size !== 3
+      ? "Choose three different countries to join, support and oppose." : "";
+  }
   if (!wars.length) return "";
   if (wars.length > 1) return "Only one war can start per event. Combine compatible declarations or move each independent war to a separate event.";
   const row = wars[0];
@@ -228,20 +236,41 @@ export function warRowIssue(rows, world) {
   return "";
 }
 
+export function scriptedMilitaryModifier(row, world, definitions) {
+  const owner = resolveScriptedPolityIdentity(world, row.polity);
+  return definitions.find(item => item.id === row.modifierId && item.owner === owner);
+}
+
+function modifierRowIssue(rows, world) {
+  const changes = rows.filter(row => row?.type === "military_modifier");
+  if (!changes.length) return "";
+  const available = normalizeMilitaryModifiers(world?.warSettings?.militaryModifiers);
+  const changed = new Set();
+  for (const row of changes) {
+    if (impactRowProblems(row).length || !scriptedMilitaryModifier(row, world, available)) {
+      return "Select a saved military modifier and an action.";
+    }
+    if (changed.has(row.modifierId)) return "Change a military modifier only once per event and outcome.";
+    changed.add(row.modifierId);
+  }
+  return "";
+}
+
 export function scriptedEventIssues(event, world, blockingOnly = false) {
   const issues = {};
   if (!text(event?.date) || gameDateDayNumber(text(event.date)) == null || invalidScriptedRange(event))
     issues.event = "Enter a valid event date or range.";
   else if (!text(event.text)) issues.event = "Add event text before saving.";
   const base = array(event?.impactRows);
-  const war = warRowIssue(base, world);
-  if (war) issues.impacts = war;
+  const impacts = warRowIssue(base, world) || modifierRowIssue(base, world);
+  if (impacts) issues.impacts = impacts;
   else if (!blockingOnly && scriptedImpactProblems(base).some(p => p.missing.length || p.repeated.length))
     issues.impacts = "Review incomplete or conflicting impacts.";
   for (const [i, outcome] of array(event?.outcomes).entries()) {
     const rows = array(outcome.impactRows);
     const issue = !text(outcome.text) ? "Add outcome text before saving."
-      : warRowIssue([...base.filter(row=>row.type==="start_war"), ...rows], world)
+      : warRowIssue([...base.filter(row=>isScriptedWarImpact(row.type)), ...rows], world)
+        || modifierRowIssue([...base, ...rows], world)
         || (!blockingOnly && scriptedImpactProblems(rows).some(p => p.missing.length || p.repeated.length)
           ? "Review incomplete or conflicting impacts." : "");
     if (issue) { issues.outcomes = "Outcome " + (i + 1) + " · " + issue; break; }

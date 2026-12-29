@@ -39,9 +39,11 @@
 //
 // A country may say otherwise for itself: its military stats (militaryStats.js).
 
+import { designList } from "./fronts/divisionDesigns.js";
 import { standingSettings } from "./nationalRoster.js";
 import { maritimeRules } from "./naval/maritimeRules.js";
 import { normalizeAirBases } from "./fronts/airBasesConfig.js";
+import { normalizeMilitaryModifiers } from "./militaryModifiers.js";
 import { normalizeGroundRules } from "./fronts/groundEquipment.js";
 import { nameKey } from "../../server/nameKey.js";
 import { gameDateYear } from "./gameDates.js";
@@ -96,18 +98,23 @@ export const normalizeWarSettings = (value) => {
   const weight = numberIn(value.technologyWeight, 0, TECHNOLOGY_WEIGHT_MOST);
   const outcomes = normalizeWarOutcomes(value.outcomes);
   const capabilities = normalizeCapabilities(value.capabilities);
+  const divisionPatterns = designList(value.divisionPatterns);
   const standingForces = standingSettings(value.standingForces);
   const airBases = normalizeAirBases(value.airBases);
   const maritime = maritimeRules(value.maritime);
   const groundEquipment = normalizeGroundRules(value.groundEquipment);
+  const militaryModifiers = normalizeMilitaryModifiers(value.militaryModifiers);
   return {
     mechanics,
     ...(airBases ? { airBases } : {}),
     ...(maritime ? { maritime } : {}),
     ...(capabilities.length ? { capabilities } : {}),
+    ...(divisionPatterns.length ? { divisionPatterns } : {}),
+    ...(value.presetDivisionsOnly === true ? { presetDivisionsOnly:true } : {}),
     ...(standingForces ? { standingForces } : {}),
     ...(value.sustainedCombat === true ? { sustainedCombat: true } : {}),
     ...(groundEquipment.length ? { groundEquipment } : {}),
+    ...(militaryModifiers.length ? { militaryModifiers } : {}),
     era: normalizeEra(value.era),
     menPerCounter: men === null ? null : Math.round(men),
     manpowerShare: share === null ? null : Math.round(share * 10) / 10,

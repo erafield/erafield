@@ -201,6 +201,11 @@ const AdvisorProjectsCard = ({ items, onOpenProjects }) => {
         {items.map((item, index) => (
             <li key={index} data-no-translate style={{ fontSize: "0.75rem", color: "rgba(255,255,255,0.75)", lineHeight: 1.5 }}>
             {verb[item.change] || "Changed: "}{item.title}
+            {item.readinessDeferred && (
+                <div style={{ marginTop: "0.2rem", lineHeight: 1.5 }}>
+                    {uiString("Military readiness has no starting rating. This project is in Planning and has spent nothing. Open Projects and choose Plan it to review a different plan.")}
+                </div>
+            )}
             </li>
         ))}
         </ul>
@@ -219,9 +224,17 @@ const AdvisorProjectsCard = ({ items, onOpenProjects }) => {
 // historical backfill when one block was malformed.
 const RETRY_PROJECTS_TEXT = "Recover only the specific Project operations missing from your immediately previous reply. Its Projects block was malformed or incomplete; this is not a request to backfill history or open new programmes. Skip entries already on the board, and do not turn old reviews, agreements or frameworks into new active projects. Send at most ten concise entries. If you cannot identify exactly what was missed, tell me and add nothing.";
 
+const RETRY_READINESS_TEXT = "Recover only the missing Project entries from your last reply. Skip entries already on the board. Use only assessed benefits. If military readiness is still unknown, keep the goal in Planning without a plan. Do not start a different programme.";
+
 const AdvisorProjectsProblem = ({ kind, detail, excerpt, onRetry }) => {
     const [showExcerpt, setShowExcerpt] = useState(false);
-    const message = kind === "truncated"
+    // Older campaign transcripts store the original admission diagnostic.
+    // Explain the same recovery there without replaying any past operations.
+    const readinessIssue = "Project benefit military.readiness requires an assessed target baseline.";
+    const missingReadiness = typeof detail === "string" && detail.includes(readinessIssue);
+    const message = missingReadiness
+        ? uiString("Military readiness has no starting rating for the target country. Ask for a plan using assessed benefits or keep the goal in Planning.")
+        : kind === "truncated"
         ? "That reply was cut off partway through, so only the entries that arrived complete were added. Ask for the rest to continue the board."
         : kind === "truncated-empty"
             ? "That reply was cut off before a single entry finished, so nothing could be added. Ask again for a shorter batch — around ten at a time works."
@@ -235,14 +248,14 @@ const AdvisorProjectsProblem = ({ kind, detail, excerpt, onRetry }) => {
         <div style={{ marginTop: "0.75rem", background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.35)", borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
         <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "rgba(253,230,138,0.95)" }}>⚠ Board not fully updated</div>
         <p style={{ margin: "0.3rem 0 0", fontSize: "0.75rem", lineHeight: 1.5, color: "rgba(255,255,255,0.75)" }}>{message}</p>
-        {detail && (
+        {detail && detail !== readinessIssue && (
             <p data-no-translate style={{ margin: "0.3rem 0 0", fontSize: "0.68rem", lineHeight: 1.45, color: "rgba(255,255,255,0.4)" }}>
-            {detail}
+            {missingReadiness ? detail.replaceAll(readinessIssue, uiString("Readiness unassessed")) : detail}
             </p>
         )}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.5rem" }}>
         {onRetry && (
-            <button type="button" onClick={onRetry} style={{ background: "none", border: "1px solid rgba(245,158,11,0.5)", borderRadius: "6px", color: "rgba(253,230,138,0.95)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
+            <button type="button" onClick={() => onRetry(missingReadiness)} style={{ background: "none", border: "1px solid rgba(245,158,11,0.5)", borderRadius: "6px", color: "rgba(253,230,138,0.95)", cursor: "pointer", fontSize: "0.7rem", fontWeight: 600, padding: "0.2rem 0.5rem" }}>
             Retry missing entries
             </button>
         )}
@@ -2014,9 +2027,10 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // Puts the follow-up in the composer rather than sending it: the player may
     // want to narrow what they are asking for, and this file has never auto-sent
     // anything on the player's behalf (see the requestedPrompt effect above).
-    const handleRetryProjects = React.useCallback(() => {
+    const handleRetryProjects = React.useCallback((missingReadiness = false) => {
         setRequestMode("chat");
-        setInput(uiString(RETRY_PROJECTS_TEXT));
+        if (missingReadiness) setInput(uiString(RETRY_READINESS_TEXT));
+        else setInput(uiString(RETRY_PROJECTS_TEXT));
         inputRef.current?.focus();
     }, []);
 

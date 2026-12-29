@@ -34,6 +34,7 @@
 // Pure, and runs in bare node.
 
 import { DELEGATED_MARK, reservePersonal, reviewAfterRelease, setDelegation } from "./warHandover.js";
+import { armyStyle } from "./divisionDesigns.js";
 import { editArmyRoster } from "./armyRoster.js";
 import { editArmyPlan, refreshArmyPlans, suspendArmyPlans } from "./armyPlans.js";
 import { warSideOf } from "../warRecord.js";
@@ -417,6 +418,10 @@ export const cleanWarRoomOp = (op, { local = false } = {}) => {
       if (op.troops !== undefined && (!Array.isArray(op.troops) || op.troops.length > MAX_TROOPS_PER_SIDE
         || !op.troops.every(i => Number.isInteger(i) && i >= 0 && i < MAX_TROOPS_PER_SIDE))) return null;
       sent.troops = troopIndexes(op.troops);
+      if (op.style !== undefined) {
+        if (op.style !== null && !armyStyle(op.style)) return null;
+        sent.style = armyStyle(op.style);
+      }
       sent.army = clean(op.army,80);
       sent.general = clean(op.general,80);
     } else if (op.way !== undefined) {

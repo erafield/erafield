@@ -1,6 +1,8 @@
 /*! erafield | Airfield and placement invariants. AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { airCharts } from "./campaignBases.js";
+import { rehearsal } from "./engine.js";
 import { normalizeWarSettings } from "../warSettings.js";
 import {
   airBasePlan, applyBasingOrder, damageAirBase, indexAirCities, normalizeAirBases, normalizeBasing,
@@ -11,6 +13,26 @@ const capital = { capital: true, name: "Capital", lng: 1, lat: 50, capitalOwner:
 const city = { population: 120000, name: "Port", lng: 3, lat: 50 };
 const cities = [city, capital, { name: "Village", lng: 2, lat: 50, population: 100 }];
 const chart = { cities, controllerOf: (lng, lat) => lat < 49 ? "" : lng > 4 ? "Borduria" : player };
+test("only rehearsals reuse city lists, until local control changes", () => {
+  const town = { ...capital };
+  const input = { map: { cities: [town] }, airRegions: [["1,50", "r"]] };
+  let owner = player;
+  const live = { input, controllerOf: () => owner, taken: new Set() };
+  const battle = { field: {} };
+  const trial = rehearsal(live, battle).run;
+  const other = rehearsal(live, battle).run;
+  const index = airCharts(trial);
+  assert.deepEqual(index(player).cities, [town]);
+  assert.equal(airCharts(trial), index);
+  trial.setController("r", "Borduria");
+  assert.deepEqual(airCharts(trial)(player).cities, []);
+  assert.deepEqual(airCharts(trial)("Borduria").cities, [town]);
+  assert.deepEqual(airCharts(other)(player).cities, [town]);
+  assert.deepEqual(airCharts(live)(player).cities, [town]);
+  owner = "Borduria";
+  assert.deepEqual(airCharts(live)(player).cities, []);
+});
+
 const placed = { id: "A", owner: player, name: "North", lng: 2, lat: 51, capacity: 40, condition: 50 };
 const marker = { kind: "airfield", id: "runway", ownerCode: player, lng: 2, lat: 52, name: "Station" };
 const scenario = (airBases, aircraft = 40) => ({

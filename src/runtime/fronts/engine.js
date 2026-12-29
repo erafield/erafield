@@ -36,7 +36,8 @@ import { ADVANCE_KM_PER_DAY, OVERLAND_KM_PER_DAY, eraOf, yearInEra } from "../un
 import { arenaFor } from "./arena.js";
 import { dawn } from "./dawn.js";
 import { anyMechanic, readMechanics } from "./mechanics.js";
-import { levyOwed, musterDurationOf, musterElapsedDay, MUSTER_DURATION_NEUTRAL, musterShare } from "./muster.js";
+import { applyMilitaryRatingEffects, militaryCalendar } from "../militaryModifiers.js";
+import { levyOwed, readinessMusterDuration, musterDurationOf, musterElapsedDay, MUSTER_DURATION_NEUTRAL, musterShare } from "./muster.js";
 import { DEPLOY_USUAL, DEPLOY_WHY, deployCells } from "./deploy.js";
 import { CALL_UP_FULL_DAYS, marchKmOf, marchOn, marchesFor, sendInland, walkRoute } from "./march.js";
 import { liveOrder } from "./closing.js";
@@ -47,7 +48,8 @@ import { campaignSnapshot } from "./airCampaign.js";
 import { bombTroops } from "./airStrike.js";
 import { MILITARY_NEUTRAL, airWorth, landWorth, mixOf, readMilitary, seaWorth } from "./military.js";
 import { knownPlans, withWatch, WATCH_MARK } from "./plans.js";
-import { callStanding, readyOnFront, watchRecord, absorbUnit, holderOf, isLandFormation, keepStart, lineLength, loadBattle, memberIndex, memberWeights, openBattle, paintGround, raiseTroops, readRegion, reconcile, releaseNamed, releaseStalledOrders, saveBattle, setHandicap, setRadii, sideOfName } from "./battle.js";
+import { availableDesign } from "./divisionDesigns.js";
+import { stampRecruitType, callStanding, readyOnFront, watchRecord, absorbUnit, holderOf, isLandFormation, keepStart, lineLength, loadBattle, memberIndex, memberWeights, openBattle, paintGround, raiseTroops, readRegion, reconcile, releaseNamed, releaseStalledOrders, saveBattle, setHandicap, setRadii, sideOfName } from "./battle.js";
 import { resumeMotion } from "./motion.js";
 import { buildBrief } from "./brief.js";
 import { assignCommands } from "./command.js";
@@ -141,6 +143,41 @@ const memberList = (value, limit = MAX_WAR_SIDE_MEMBERS) => {
 };
 
 // ---- the run's own books -------------------------------------------------------
+
+// A staff may explore a later date while the real army is still on the
+// current morning. Share only immutable baselines and the dated calendar.
+const attachMilitaryClock = (run, calendar, raw, muster) => {
+  const modifiers = new Map(), adjusted = new Map(), adjustedCurves = new Map();
+  let date = run.input.fromDate;
+  run.beginMilitaryDay = day => {
+    date = run.dateOf(day);
+    modifiers.clear();
+    adjusted.clear();
+    adjustedCurves.clear();
+  };
+  run.modifiersOf = name => {
+    if (!modifiers.has(name)) modifiers.set(name, calendar.effects(name, date));
+    return modifiers.get(name);
+  };
+  if (run.mech.military) {
+    run.militaryOf = name => {
+      if (!adjusted.has(name)) adjusted.set(name, applyMilitaryRatingEffects(raw(name), run.modifiersOf(name)));
+      return adjusted.get(name);
+    };
+    if (run.mech.muster && run.input.warSettings.readinessMuster === true) {
+      run.musterOf = name => {
+        const base = muster(name), effects = run.modifiersOf(name);
+        if (!base || !effects.readiness) return base;
+        if (!adjustedCurves.has(name)) {
+          const stats = applyMilitaryRatingEffects(run.input.militaryOf?.(name), effects);
+          adjustedCurves.set(name, { ...base, readinessDuration: readinessMusterDuration(stats?.readiness) });
+        }
+        return adjustedCurves.get(name);
+      };
+    }
+  }
+  run.forkMilitaryClock = other => attachMilitaryClock(other, calendar, raw, muster);
+};
 
 const createRun = (input) => {
   const days = Math.max(0, Math.floor(Number(input?.days) || 0));
@@ -244,6 +281,12 @@ const createRun = (input) => {
     }
     return curves.get(key);
   };
+  // Base lookups stay untouched, including in the packet sent to staff
+  // workers. Only this morning's effective ratings are cached here.
+  if (input?.warSettings?.militaryModifiers?.length) {
+    const calendar = militaryCalendar(input, input.gameBegan || input.militaryModifierStartDate);
+    attachMilitaryClock(run, calendar, run.militaryOf, run.musterOf);
+  }
   // (What the run has itself been told or worked out of the world, kept where a copy of it fought on another core
   // can be given it: rehearsalPacket below. Not among its own keys.)
   Object.defineProperty(run, "lookups", { value: { controller, group, figures, curves, forces } });
@@ -1687,7 +1730,7 @@ export function availableReserveMen(input, country) {
 export const raiseHomeDivision = (input, country, choice) => {
   const plan = formationPlan(choice);
   const recruit = plan && recruitOf({ ...choice, raised: input.fromDate }, plan.kind);
-  if (!recruit || !country) throw new Error("Choose a division and a campaign date.");
+  if (!recruit || !country || !availableDesign(input,choice,country)) throw new Error("Choose a division and a campaign date.");
   const run = createRun({ ...input, days: 0, wars: [], moments: [], players: [country] });
   const records = normalizeBattlefields(input.battlefields);
   const open = records.filter(record => record.status !== "closed");
@@ -1738,6 +1781,7 @@ export const raiseHomeDivision = (input, country, choice) => {
     troop.kind = plan.kind;
     troop.recruit = { ...recruit, ...(names[i] ? { name: names[i] } : {}) };
     troop.command = command;
+    stampRecruitType(troop,input.unitTypes,country);
     trainFormation(troop, input.fromDate);
   }
   // Old automatic mobilisation is still limited, independent of paid call-ups.
@@ -1913,6 +1957,7 @@ const bringHome = (run, battle, day) => {
       }
       if (troop.recruit) {
         joined.recruit = troop.recruit;
+        stampRecruitType(joined,run.input?.unitTypes,country);
         trainFormation(joined, run.dateOf(day), run.shortageOf(country));
       }
       if (entry || troop.recruit) {
@@ -1924,6 +1969,7 @@ const bringHome = (run, battle, day) => {
             transferred.set(troop.command, slot);
             battle.generals[side][slot] = home.generals[0][troop.command] ?? "";
             battle.armies[side][slot] = home.armies[0][troop.command] ?? "";
+            battle.armyStyles[side][slot] = home.armyStyles[0][troop.command] ?? null;
             break;
           }
         }
@@ -2781,6 +2827,7 @@ const landTransport = (run, index, day) => {
       if (transport.battlefield === battle.name) troop.command = row.command;
       if (row.recruit && row.recruit.raised) {
         troop.recruit = row.recruit;
+        stampRecruitType(troop,run.input?.unitTypes,transport.owner);
         trainFormation(troop, date, run.shortageOf(transport.owner));
       }
     }
@@ -3417,6 +3464,7 @@ function postedOrders(run,battle,day,issue) {
 
 function* stepDay(run) {
   const day = run.day + 1;
+  run.beginMilitaryDay?.(day);
   // A dated change to an existing truce governs this morning's fighting.
   // Leave orders, new wars and event consequences on their original clock.
   for (let at = run.cursor; at < run.moments.length && run.moments[at].day === day;) {
@@ -3627,6 +3675,7 @@ export const rehearsal = (run, battle) => {
     // The local rehearsal must not spend any of the real aircraft or missiles.
     ...structuredClone({ wings: run.wings, airStocks: run.airStocks }),
     airChart: null,
+    airCityIndex: null,
     airReport: run.airReport ? new Map() : undefined,
     airOver: new Map(),
     airDay: -1,
@@ -3635,7 +3684,10 @@ export const rehearsal = (run, battle) => {
     braked: false,
     flipsLeft: Infinity,
     controllerOf: (id) => (controllers.has(id) ? controllers.get(id) : run.controllerOf(id)),
-    setController: (id, who) => { controllers.set(id, who); },
+    setController: (id, who) => {
+      controllers.set(id, who);
+      stub.airCityIndex = null;
+    },
     groupOf: (id) => (groups.has(id) ? groups.get(id) : run.groupOf(id)),
     setGroup: (id, who) => { groups.set(id, who); },
     // (A force it founds is its own too.)
@@ -3650,6 +3702,11 @@ export const rehearsal = (run, battle) => {
   // begins after the morning that sets them, and it wore and broke the real walls. Found 2026-10-15, when a skip's
   // second run, its staff's looks had again rather than rehearsed, came out otherwise than the first.
   if (copy.wallRun) copy.wallRun = stub;
+  if (run.forkMilitaryClock) {
+    run.forkMilitaryClock(stub);
+    stub.beginMilitaryDay(run.day + 1);
+    beginReplacements(copy, stub);
+  }
   return { run: stub, battle: copy };
 };
 
@@ -3689,6 +3746,7 @@ export const rehearseOrders = (rehearsed, side, bodies, day, { air = null } = {}
 export const rehearseDay = (rehearsed, day, { morning = true } = {}) => {
   const { run, battle } = rehearsed;
   if (battle.status !== "active" || battle.closing) return false;
+  run.beginMilitaryDay?.(day);
   if (morning) {
     musterDay(run, battle, day);
     beginAirDay(run, day);
@@ -3788,6 +3846,7 @@ export const rehearsalBase = (packet) => {
   const run = createRun(input);
   for (const [key, entries] of Object.entries(packet.lookups ?? {})) for (const [asked, value] of entries) run.lookups[key]?.set(asked, value);
   Object.assign(run, packet.books);
+  run.beginMilitaryDay?.(run.day);
   const battle = packet.battle;
   const place = projectorOf(battle.frame);
   for (const key of Object.keys(battle)) {

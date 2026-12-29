@@ -1,6 +1,7 @@
 /*! erafield | Standing land forces in new campaigns. AGPL-3.0-or-later. */
 import { MAX_TROOPS_PER_SIDE } from "./fronts/constants.js";
 import { addGameDays, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
+import { applyMilitaryRatingEffects, militaryCalendar } from "./militaryModifiers.js";
 import { hashKey } from "./fronts/codec.js";
 
 const rows = value => Array.isArray(value) ? value : [];
@@ -9,10 +10,10 @@ const validCount = n => Number.isInteger(n) && n >= 0 && n <= 64;
 
 export function standingSettings(value) {
   const seen = new Set(), overrides = [];
-  for (const {country,count} of rows(value?.overrides).filter(Boolean)) {
+  for (const {country,count,readiness} of rows(value?.overrides).filter(Boolean)) {
     const key = fold(country);
     if (!key || seen.has(key) || !validCount(count)) continue;
-    overrides.push({country:country.trim(),count});
+    overrides.push({country:country.trim(),count,...(Number.isInteger(readiness) && readiness >= 0 && readiness <= 100 ? {readiness} : {})});
     seen.add(key);
   }
   return value?.automatic === false || overrides.length ? {automatic:value?.automatic !== false, overrides} : null;
@@ -42,7 +43,9 @@ export function seedRosters(world, date, readers, rules, sizeOf) {
   delete next.rosterPending;
   if (Array.isArray(world.nationalRosters)) return next;
   const settings = standingSettings(rules.standingForces);
-  const overrides = new Map(rows(settings?.overrides).map(r => [fold(r.country),r.count]));
+  const calendar = rules.mechanics.military && rules.militaryModifiers?.length
+    ? militaryCalendar(world, world.militaryModifierStartDate || date) : null;
+  const overrides = new Map(rows(settings?.overrides).map(r => [fold(r.country),r]));
   const engaged = new Set();
   for (const f of rows(world.battlefields)) if (!f.home && f.status !== "closed") {
     for (const name of rows(f.sides).flat()) engaged.add(fold(name));
@@ -57,13 +60,14 @@ export function seedRosters(world, date, readers, rules, sizeOf) {
     if (!key || seen.has(key) || engaged.has(key) || ["dissolved","dormant"].includes(record?.status) ||
         readers.isGroup?.(country)) continue;
     seen.add(key);
-    const stats = readers.militaryOf(country) ?? {}, population = readers.peopleOf(country);
-    const standard = sizeOf(country), override = overrides.get(key);
+    const raw = readers.militaryOf(country) ?? {}, population = readers.peopleOf(country);
+    const stats = calendar ? applyMilitaryRatingEffects(raw, calendar.effects(country, date)) : raw;
+    const standard = sizeOf(country), override = overrides.get(key)?.count;
     if (!(population > 0) || !Number.isFinite(population) || stats.land === 0 || !standard) continue;
     // A balance estimate, not historical headcounts. Readiness affects timing
     // only. Missing land data cannot create a force without an author's count.
     if (override == null && (settings?.automatic === false || !rules.mechanics.military ||
-        !stats.land || stats.spending === 0)) continue;
+        !raw.land || stats.spending === 0)) continue;
     const estimate = population * 0.004 * (stats.land / 60) * (0.5 + (stats.spending ?? 60) / 120);
     // Below a division, field one smaller formation when a battalion is
     // supportable. Combat scales by its actual personnel, not the counter.
@@ -78,7 +82,7 @@ export function seedRosters(world, date, readers, rules, sizeOf) {
       if (cost > 0) count = Math.min(count, Math.floor((kit.stock?.[kind] ?? 0) / cost) - existing);
     }
     if (!(count > 0)) continue;
-    const readiness = stats.readiness ?? 50;
+    const readiness = overrides.get(key)?.readiness ?? stats.readiness ?? 50;
     result.push({country,key:String(hashKey(["standing",key,date])),count,personnel,used:0,
       ready:Math.round(count * readiness / 100),
       readyOn:addGameDays(date, 7 + Math.round(21 * (100-readiness) / 100))});

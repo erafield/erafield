@@ -81,6 +81,7 @@ export const CALL_CONTRACT = Object.freeze({
     spender: "decides only that the call is carried: on the paying device no Agent entry answers it",
     agentKind: "nothing a player started on the host's screen is carried",
     feedRetryMode: "Vox refreshes have no round spender. The format is local to the provider that answered the feed.",
+    preferTurnJson: "Only the first attempt at a local skip without queued orders uses the Gemma response format.",
     allowFastTurn: "Shared rounds always use the full turn budget. Only a local, single-segment skip without orders may opt in.",
     onToolStream: "no screen watches a shared round as it is written",
   }),

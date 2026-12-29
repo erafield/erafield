@@ -71,7 +71,7 @@ import {
   parseDiplomaticEnvelope,
 } from "../../runtime/diplomaticEnvelope.js";
 import { chatLanguageDirective, languageDirective } from "../../runtime/i18n.js";
-import { PROJECT_EFFECTS_RULE } from "./projectsDirective.js";
+import { projectEffectsRule } from "./projectsDirective.js";
 import { withDifficultyPriority } from "../../runtime/difficulty.js";
 import { guardPromptTemplate, normalizePromptPack } from "./gameplayPrompts.js";
 import {
@@ -113,7 +113,7 @@ import {
 import { ANSWER_SENTINEL_DIRECTIVE } from "./jsonSalvage.js";
 import { unmarkedEndVerdict } from "./toolResponsePayload.js";
 import { feedFormatRejected, isVoxFeed } from "./voxFeed.js";
-import { createModeObserver, nextStructuredMode, startingStructuredMode } from "./structuredMode.js";
+import { createModeObserver, nextStructuredMode, startingStructuredMode, shouldUseGemmaTurnJson } from "./structuredMode.js";
 import { createTemperatureMemory, temperatureBody, temperatureRefusalKey } from "./sampling.js";
 import { isForcedToolChoiceRefusal, refusesForcedToolChoice, structuredToolChoice, toolCallReminder, withToolCallReminder } from "./anthropicToolChoice.js";
 import { isEnabledThinkingRefusal, thinkingFor, thinksAdaptive } from "./anthropicThinking.js";
@@ -174,12 +174,11 @@ import { collapseRepeatedWorldContext } from "./promptDedupe.js";
 import { promptVariableDemand } from "./contextDiagnostics.js";
 import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
 import { foreignAgentBrief, ratedIntelligenceOf } from "../../runtime/spycraft.js";
-import { militaryPower } from "../../runtime/militaryPower.js";
-import { militaryReadinessOf } from "../../runtime/militaryStats.js";
+import { militaryOverview } from "../../runtime/militaryOverview.js";
 import { describeCountryStatsForAdvisor, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
 import { describeWorldLedgersForAdvisor, polityEntry } from "./advisorLedgers.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
-import { EFFECTS_MOST, YIELDS_MOST, describeProjectStatTargets } from "../../runtime/projectEngine.js";
+import { EFFECTS_MOST, YIELDS_MOST, describeProjectStatTargets, militaryProjectTargets, projectStatSheetOf } from "../../runtime/projectEngine.js";
 import { renderReminders } from "../../runtime/gmChanges.js";
 import { describeGoalForAdvisor, playerGoalOf } from "../../runtime/playerGoal.js";
 import { describeReportsForPrompt, normalizeReports } from "../../runtime/reports.js";
@@ -1463,6 +1462,7 @@ async function callOpenAIStyleChatCompletions({
     politicalFactPreferJsonSchema = false,
     feedRetryMode,
     allowFastTurn = false,
+    preferTurnJson = false,
     onTransport,
     observerKey = "",
     maxTokens,
@@ -1504,7 +1504,12 @@ async function callOpenAIStyleChatCompletions({
         configured: configuredStructuredMode, compatible: allowJsonSchemaFallback,
         toolName: tool?.name, preferJsonSchema: politicalFactPreferJsonSchema,
     }));
-    let structuredMode = tool ? startedStructuredMode : "text";
+    let jsonTurn = shouldUseGemmaTurnJson({
+        eligible: preferTurnJson, compatible: allowJsonSchemaFallback, taskKey, tool, model,
+        configured: configuredStructuredMode, strict: toolStrict, customParams,
+    });
+    let structuredMode = jsonTurn ? "text_json" : tool ? startedStructuredMode : "text";
+    if (jsonTurn) logDebugEvent("ai-call", "Gemma turn using JSON output with optional lookups.", undefined, { verbose: true });
     // How much this request carries, for the context-window message below:
     // the number the player needs to compare against the model's limit.
     const requestChars = String(systemPrompt ?? "").length + (Array.isArray(history) ? history : []).reduce((total, message) => {
@@ -1551,7 +1556,8 @@ async function callOpenAIStyleChatCompletions({
         // Declared while the model may still ask; left out on the round that
         // must answer, since the chat-completions API takes the earlier calls in
         // the history without the tools declared.
-        const chatTools = requireOutputTool ? [] : chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
+        const chatTools = requireOutputTool ? [] : jsonTurn ? lookupDeclarations
+            : chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
         if (disableToolReasoning) {
             delete requestCustomParams.reasoning;
         }
@@ -1562,9 +1568,12 @@ async function callOpenAIStyleChatCompletions({
         const baseSystemPrompt = structuredMode === "text_json" || structuredMode === "json_object"
             ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
             : systemPrompt;
-        const requestSystemPrompt = insistedOnToolCall && structuredMode === "tool"
-            ? `${baseSystemPrompt}${TOOL_CALL_INSISTENCE}`
-            : baseSystemPrompt;
+        // i18n-ignore: instruction for the response format sent to the model.
+        const requestSystemPrompt = jsonTurn
+            ? baseSystemPrompt + "\nFor the final answer write the submit_jump_result arguments directly as compact JSON. Use functions only for available lookups."
+            : insistedOnToolCall && structuredMode === "tool"
+                ? `${baseSystemPrompt}${TOOL_CALL_INSISTENCE}`
+                : baseSystemPrompt;
         const streamLocalEndpoint = isLocalEndpoint(normalizeEndpoint(endpoint));
         const outputLimit = outputLimitFor({ maxTokens, customParams: requestCustomParams, koboldCpp });
         const koboldCppLimit = outputLimit.source === "koboldcpp" ? outputLimit.tokens : 0;
@@ -1733,6 +1742,14 @@ async function callOpenAIStyleChatCompletions({
                 continue;
             }
 
+            // A gateway rejecting the optional lookup format gets its normal
+            // tool contract back. Never loop on this concession.
+            if (jsonTurn && !signal?.aborted && canRetryBeforeDeadline(deadline, 0)) {
+                jsonTurn = false;
+                structuredMode = startedStructuredMode;
+                logDebugEvent("ai-call", "The gateway refused the JSON turn request. Returning to the normal tool format.", undefined, { verbose: true });
+                continue;
+            }
             if (structuredMode === "tool") {
                 // OpenAI names the refused parameter; a gateway relaying only
                 // its message ("Function tools with reasoning_effort are not
@@ -1889,7 +1906,7 @@ async function callOpenAIStyleChatCompletions({
                 return { rawText: text, toolInput, ...feedMode };
             }
             // Not the answer but a question: the model called lookup functions.
-            if (structuredMode === "tool" && lookupDeclarations.length) {
+            if ((jsonTurn && chatTools.length) || (structuredMode === "tool" && lookupDeclarations.length)) {
                 const lookupCalls = lookupCallsFromOpenAI(data, tool.name);
                 if (lookupCalls.length) return { rawText: text, toolInput: null, lookupCalls, ...(keepDeclared ? { askedOnFinalRound: true } : {}) };
             }
@@ -1955,7 +1972,7 @@ async function callOpenAIStyleChatCompletions({
             // tool arguments just because the provider also supplied reasoning.
             // A genuinely empty answer returns to the native scheduler, which
             // may choose a different channel on its next budgeted attempt.
-            if ((!politicalFactTask || Boolean(text.trim() && !extractOpenAIToolRaw(data,tool))) && isProseWithoutPayload(text || reasoningText) && canRetryBeforeDeadline(deadline, 0)) {
+            if (!jsonTurn && (!politicalFactTask || Boolean(text.trim() && !extractOpenAIToolRaw(data,tool))) && isProseWithoutPayload(text || reasoningText) && canRetryBeforeDeadline(deadline, 0)) {
                 // The rung order lives in structuredMode.js, with the tests that
                 // pin it. Native OpenAI enforces tool_choice, so it never steps
                 // down out of tool mode - a deliberating model there is a
@@ -1986,7 +2003,7 @@ async function callOpenAIStyleChatCompletions({
             // with content is the endpoint telling us which method it honours —
             // recorded so the player can be offered it after a second sighting
             // rather than the game re-learning it on every call.
-            if (text) noteStructuredModeLanding(observerKey, startedStructuredMode, structuredMode, configuredStructuredMode);
+            if (text && !jsonTurn) noteStructuredModeLanding(observerKey, startedStructuredMode, structuredMode, configuredStructuredMode);
             if (structuredMode === "json_schema" && text) return { rawText: text, toolInput: null, ...feedMode };
             return { rawText: text, toolInput: null, ...thoughtOnly, ...feedMode };
         }
@@ -2911,7 +2928,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
         tool: providerOpts.tool?.name || "(none — raw JSON expected)",
         lookupTools: Array.isArray(lookups?.tools) ? lookups.tools.length : 0,
         maxTokens: providerOpts.maxTokens ?? "(provider maximum)",
-        reasoning: getReasoningEnabled(),
+        reasoning: providerOpts.reasoningEnabled ?? getReasoningEnabled(),
     };
 
     // What the call actually cost, and how long it sat before answering.
@@ -3419,8 +3436,9 @@ Example:
 // that count is, it answered "Germany holds 16 regions" when asked how strong
 // Germany is (a real-key test, 2026-10-28). Said here, at call time, and not in
 // the shipped template, so an author's own advisor text is not overruled.
+// i18n-ignore: advisory prompt data only.
 const ADVISOR_MILITARY_STRENGTH_DIRECTIVE = `[Military Strength]
-How many regions a power holds says how much land it has, never how strong it is: never measure, rank or compare military power by regions, and never give a region count as a sign of strength. Judge it from the forces on the map, the figures you are given, the record of its wars and what is known of its armed forces, and say when it is an estimate.`;
+Regions measure territory. Never use them as a sign of strength and never measure, rank or compare military power by regions. Military power measures national potential. Map markers cover only part of the forces and may overlap formation totals. Use recorded totals for counts, readiness for preparedness and war reports for performance. Identify estimates and unknowns.`;
 
 // Lets the advisor turn "put two divisions on the eastern frontier" into a real
 // button that places the unit, instead of the player reading coordinates off the
@@ -3489,7 +3507,7 @@ Example of a table that earns its place:
 // that if the advisor never opens one, nothing will — hence the instruction to
 // open one whenever a sustained effort is actually settled on, rather than
 // waiting to be asked.
-const buildAdvisorProjectsDirective = (projectsSummary, statDefinition) => `[Projects & Operations]
+const buildAdvisorProjectsDirective = (projectsSummary, statDefinition, projectSheet) => `[Projects & Operations]
 The player has a Projects & Operations board: their long-term efforts — research and industrial programmes, construction projects, military and covert operations, sustained political campaigns — and the projects of other countries their services know of. The engine runs every project by itself: each day its owner's budget pays its monthly cost, and the work moves at the pace its plan, its funding and the country's economy and stability allow. Its checkpoints, its completion and what it then does to the world (its effects) are the engine's. The player starts their own projects from the Projects tab (a name and a goal, then a plan they accept or discard), sets each one's funding — none, low, normal or high: what it costs a month and how fast it goes — and may call one off. Neither you nor they move a project's progress or its dates.
 
 You can change the board directly from this conversation, with no separate confirmation step, in a fenced \`\`\`projects block:
@@ -3500,8 +3518,8 @@ You can change the board directly from this conversation, with no separate confi
 That is all you can do to the board. You never move a project's progress, complete it, or set it back: the engine runs it, and only the world's events set a project back. You never open another country's project: the world opens those, in its time skips. Proactively RECOMMEND projects in prose during strategy discussions; a recommendation is not a board change. Never reopen an abandoned effort unless the player explicitly asks.
 
 [How a Plan Is Written]
-durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. At most ${EFFECTS_MOST} distinct completion effects and ${YIELDS_MOST} monthly yields per plan. ${PROJECT_EFFECTS_RULE}
-Scenario metric targets: ${describeProjectStatTargets(statDefinition) || "[]"} Use only listed independent customStats keys; if a valid measurable benefit is uncertain, open a planning entry without a plan for review.
+durationDays: the days of work at normal funding (14 to 3650), as long as it would really take in this era and this country. monthlyCost: for monetary Projects, what it costs a month at normal funding in constant 2026 USD accounting units, never domestic currency (e.g. lev) or the player's display currency; the country's Project allowance is about 2% of canonical GDP a year (adjusted for deficit and debt), and one Project may cost at most half of it per month at creation. In non-monetary scenarios set monthlyCost to 0; no cash is recorded. milestones: two to five checkpoints, each at the share of the work when it is reached (atProgress, 1-99). effects: what it does to the world once, when done. At most ${EFFECTS_MOST} distinct completion effects and ${YIELDS_MOST} monthly yields per plan. ${projectEffectsRule(militaryProjectTargets(projectSheet))}
+Scenario metric targets: ${describeProjectStatTargets(statDefinition, projectSheet) || "[]"} Use only listed independent customStats keys; if a valid measurable benefit is uncertain, open a planning entry without a plan for review.
 
 [Whose project it is]
 A project the board marks with another country's name is THEIRS: the player only watches it. If they tell you to cancel, fund or otherwise steer another government's programme, REFUSE in one sentence — nobody here holds that lever — and send no op for it. Offer instead what they can do: their OWN effort against it (sabotage, a covert operation, diplomatic pressure, an embargo, outbuilding them), which is a project of theirs you may open once they settle on it. Their programme runs on until the world's events stop it.
@@ -3641,17 +3659,17 @@ ${lines.join("\n")}${more > 0 ? `\n…and ${more} more.` : ""}`;
 // country), with the scenario's own labels when it defines a custom sheet, and
 // the recorded samples its Advanced statistics chart. A definition that fails
 // to load still leaves the standard figures.
-async function describePlayerStatsForAdvisor(worldData, country, displayCurrency, definition) {
+async function describePlayerStatsForAdvisor(worldData, country, displayCurrency, definition, military) {
     const name = String(country || "").trim();
-    const sheet = polityEntry(worldData?.countryStats, name);
+    const sheet = polityEntry(worldData?.countryStats, military.country) ?? polityEntry(worldData?.countryStats, name);
     if (!sheet) return "";
     return describeCountryStatsForAdvisor(sheet, {
         name,
         definition,
         displayCurrency,
         intelligence: ratedIntelligenceOf(worldData, name),
-        militaryReadiness: definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryReadiness")) ? militaryReadinessOf(worldData, name) : null,
-        militaryPower: militaryPower(worldData, name),
+        militaryReadiness: military.readiness,
+        militaryPower: military.profile.power,
         history: polityEntry(normalizeCountryStatsHistory(worldData?.countryStatsHistory), name),
     });
 }
@@ -3735,7 +3753,15 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     };
     const helperValues = resolveHelperValues(promptPack.helpers, variables);
     const statDefinition = await loadStatSheetDefinition().catch(() => null);
-    const officialStats = await describePlayerStatsForAdvisor(worldData, gameData?.country || "", gameData?.economicDisplayCurrency, statDefinition);
+    const country = gameData?.country || "";
+    const military = militaryOverview(worldData, country, {
+        date: gameData?.gameDate, startDate: gameData?.startDate, round: gameData?.round,
+        viewer: hasActorControl(gameData) ? "" : country,
+    });
+    const officialStats = await describePlayerStatsForAdvisor(worldData, country, gameData?.economicDisplayCurrency, statDefinition, military);
+    const { forces } = military;
+    const plansAllowed = typed ? requestMode === "project" : !discussionOnly;
+    const projectSheet = plansAllowed ? projectStatSheetOf(worldData, military.country || country) : null;
 
     // The briefing and the rules also ride inside the world summary; keep one
     // copy of each, as runJsonTask does for the gameplay tasks.
@@ -3776,8 +3802,28 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // extrapolate statistics from history; without the real sheet it
         // contradicted the panel the player was looking at. A country with no
         // sheet yet is told to estimate, and to say so.
-        describeOurFigures(worldData, gameData?.country || "", { statistics: officialStats }),
+        describeOurFigures(worldData, country, { statistics: officialStats }),
         ADVISOR_MILITARY_STRENGTH_DIRECTIVE,
+        // i18n-ignore: bounded structured observations for the national adviser.
+        military.modifiers?.length && "Current military conditions (ratings already adjusted). Changes require a valid event or a completed approved reform. " + JSON.stringify({
+            effects: military.effects,
+            conditions: military.modifiers.slice(0, 12).map(({ name, effects, until, remedy }) => ({ name, effects, until, reformAvailable: !!remedy })),
+        }),
+        // i18n-ignore: own country figures for the national adviser.
+        forces?.equipment?.rows?.length && "National equipment. Opening values are totals. Stock is spare equipment. Serviceable is issued. " + JSON.stringify(forces.equipment),
+        forces?.formations != null && [
+            // i18n-ignore: advisory prompt data only.
+            "Our mobilised land formations (including those on the map): " + forces.formations,
+            forces.trainingFormations != null && "in training " + forces.trainingFormations,
+            // i18n-ignore: advisory prompt data only.
+            forces.personnel != null && "estimated mobilised personnel " + forces.personnel,
+            // i18n-ignore: advisory prompt data only.
+            forces.reserveMen != null && "available manpower " + forces.reserveMen,
+            // i18n-ignore: advisory prompt data only.
+            forces.standingRemaining > 0 && "additional standing formations " + forces.standingRemaining,
+            // i18n-ignore: advisory prompt data only.
+            forces.standingRemaining > 0 && forces.standingReady != null && "ready for call-up " + forces.standingReady,
+        ].filter(Boolean).join(", "),
         // The country's wars and their fronts, as its general staff knows them
         // (advisorWars.js): "the advisor should know everything thats going on
         // with conflicts and wars" (the owner, 2026-11-03). From the world as
@@ -3803,8 +3849,8 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         typed || discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
         typed ? [
             "[Current Projects & Operations]", variables.projectsSummary,
-            requestMode === "project" ? PROJECT_EFFECTS_RULE + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition) || "[]") : "",
-        ].filter(Boolean).join("\n") : discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
+            requestMode === "project" ? projectEffectsRule(militaryProjectTargets(projectSheet)) + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition, projectSheet) || "[]") : "",
+        ].filter(Boolean).join("\n") : discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition, projectSheet),
         // Subordinations as the PLAYER knows them (runtime/puppets.js). worldData
         // is already the world as the player has been shown it (viewAsSeen), so a
         // subordination a still-unrevealed event installed is not on it yet —

@@ -28,6 +28,8 @@ const PATHS = Object.freeze({
   chevron: "m9 6 6 6-6 6",
   check: "m5 12 4 4 10-10",
   settlement: "M3 21h18M5 21V10l7-6 7 6v11M9 21v-6h6v6M9 11h6",
+  stats: "M3 20h18M6 16v-5m6 5V4m6 12V8",
+  rankings: "M7 4h10v5a5 5 0 0 1-10 0ZM7 6H3v2a4 4 0 0 0 5 4m9-6h4v2a4 4 0 0 1-5 4m-4 2v5m-4 1h8",
   military: "M12 3 4 6v6c0 5 5 8 8 9 3-1 8-4 8-9V6Z M9 12l2 2 4-4",
   resource: "M3 18h18M5 18l7-14 7 14M8 12h8",
   infrastructure: "M3 19h18M3 15h18M5 15V7m14 8V7M5 8q7 8 14 0M9 15v4m6-4v4",

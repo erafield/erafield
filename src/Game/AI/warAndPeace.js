@@ -76,6 +76,9 @@ import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { normalizeWarWeariness, wearinessGoingIn, wearinessOf, withTurnWeariness } from "../../runtime/warWeariness.js";
 import { wearinessFromStrikes } from "../../runtime/fronts/airStrike.js";
 import { serviceCosts } from "../../runtime/fronts/recruitment.js";
+import { militaryCalendar } from "../../runtime/militaryModifiers.js";
+import { militaryProjectForecast } from "../../runtime/militaryReform.js";
+import { addGameDays } from "../../runtime/gameDates.js";
 import { nationalServiceCosts } from "../../runtime/formationIntake.js";
 import { activeWars } from "../../runtime/gameFeatures.js";
 import { economyRate, withTurnResources } from "../../runtime/warResources.js";
@@ -535,7 +538,7 @@ const withReparationsPaid = (world, days) => {
 //               [{ from, to, terms }] (peaceTerms.js readTreatyLines), each
 //               checked before it is made
 //   onRefused   (treaty with its `reason`) => anything, for each one refused
-export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [] } = {}) => {
+export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, startDate = "", host = "", players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [] } = {}) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const turn = Math.max(0, Math.round(figure(round)));
   let next = withReparationsPaid(world, days);
@@ -626,11 +629,15 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
     const middle = middleFundingPerHead(sheets);
     const sheetOf = (name) => sheets[Object.keys(sheets).find((key) => fold(key) === fold(name)) ?? ""] ?? null;
     const pressed = new Map(list(fronts?.sea?.blockades).map((entry) => [fold(entry?.country), Number(entry?.pressure) || 0]));
+    const upkeep = baseWorld.warSettings?.militaryModifiers?.some?.(row => row?.effects?.supplyUse)
+      ? militaryCalendar(militaryProjectForecast(baseWorld, { fromDate: addGameDays(date, -days), toDate: date, host, round }), startDate)
+      : null;
     next = {
       ...next,
       warResources: withTurnResources(activeWars().battlefields ? next.warResources ?? baseWorld?.warResources : baseWorld?.warResources, {
         days,
         toDate: date,
+        upkeep,
         costs: activeWars().battlefields ? nationalServiceCosts(baseWorld) : serviceCosts(baseWorld.battlefields),
         effort: fronts?.effort,
         fortifications: next.fortifications,

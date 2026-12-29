@@ -52,6 +52,7 @@
 // Pure, and loads in plain Node.
 
 import { addGameDays, diffGameDays } from "./gameDates.js";
+import { divisionUpkeep } from "./militaryModifiers.js";
 import { fundingPerHead, budgetFactor } from "./militaryFunding.js";
 
 export const RESOURCES_FULL = 100;
@@ -169,7 +170,7 @@ export const resourcesAfter = ({ before = RESOURCES_FULL, days = 0, advanced = 0
 //   fortifications   world.fortifications as the turn ends
 //   rateOf           (name) => how fast its economy refills them (economyRate); 1 where it is not given
 //   attrition        what attrition counted (fronts/attrition.js): its armies' days in harsh weather
-export const withTurnResources = (kept, { days = 0, toDate = "", effort = [], fortifications = [], rateOf = null, attrition = [], costs = new Map() } = {}) => {
+export const withTurnResources = (kept, { days = 0, toDate = "", effort = [], fortifications = [], rateOf = null, attrition = [], costs = new Map(), upkeep = null } = {}) => {
   const before = normalizeWarResources(kept);
   const names = new Map(before.map((entry) => [fold(entry.country), entry.country]));
   for (const [key, row] of costs) if (!names.has(key)) names.set(key, row.country);
@@ -197,7 +198,7 @@ export const withTurnResources = (kept, { days = 0, toDate = "", effort = [], fo
   for (const [key, country] of names) {
     const done = effortOf.get(key);
     const troopDays = figure(done?.troopDays);
-    const value = resourcesAfter({
+    const period = {
       before: resourcesOf(before, country),
       days: span,
       maintenance: costs.get(key)?.monthly,
@@ -206,7 +207,24 @@ export const withTurnResources = (kept, { days = 0, toDate = "", effort = [], fo
       fortifying: building.get(key) ?? 0,
       harsh: harshOf.get(key) ?? 0,
       rate: typeof rateOf === "function" && Number.isFinite(Number(rateOf(country))) ? Number(rateOf(country)) : 1,
-    });
+    };
+    let value = resourcesAfter(period);
+    // Forecasts, skips and single-day turns use the same end-of-day
+    // settlement precision for divisions with dated upkeep adjustments.
+    if (upkeep && from && period.maintenance > 0 && span > 0) {
+      const periods = upkeep.upkeepPeriods(country, from, span);
+      if (periods.length) value = period.before;
+      for (const interval of periods) {
+        const oneDay = { ...period, days: 1,
+          maintenance: divisionUpkeep(period.maintenance, interval.effects),
+          fortifying: period.fortifying / span, warDays: period.warDays / span };
+        for (let day = 0; day < interval.days; day++) {
+          const after = Math.round(10 * resourcesAfter({ ...oneDay, before:value })) / 10;
+          if (after === value) break;
+          value = after;
+        }
+      }
+    }
     if (value < RESOURCES_FULL) next.push({ country, value });
   }
   return normalizeWarResources(next);

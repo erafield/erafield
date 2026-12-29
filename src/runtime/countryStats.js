@@ -1764,8 +1764,10 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
   if (finite(sheet.stability)) lines.push(`National stability: ${Math.round(sheet.stability)}/100`);
   const hasExplicitIntelligence = definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "intelligenceService"));
   if (!hasExplicitIntelligence && intelligence != null && finite(intelligence)) lines.push(`Intelligence service: ${Math.round(Number(intelligence))}/100`);
+  const hasExplicitReadiness = definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryReadiness"));
+  if (!hasExplicitReadiness && Number.isFinite(militaryReadiness)) lines.push(`Military readiness: ${Math.round(militaryReadiness)}/100`);
   const hasExplicitPower = definition?.custom && definition.sections?.some(section => section.stats?.some(stat => stat.nativeMetric === "militaryPower"));
-  if (!hasExplicitPower && militaryPower !== undefined) lines.push("Military power: " + (typeof militaryPower === "number" && Number.isFinite(militaryPower) && militaryPower >= 0 ? formatStatFigure(militaryPower,{decimals:1}) + " (equivalent thousands of ordinary soldiers)" : "not assessed; do not invent a rating"));
+  if (!hasExplicitPower && militaryPower !== undefined) lines.push("Military power: " + (typeof militaryPower === "number" && Number.isFinite(militaryPower) && militaryPower >= 0 ? formatStatFigure(militaryPower,{decimals:1}) + " (national potential score, distinct from troop count)" : "not assessed; do not invent a rating"));
 
   if (definition?.custom && Array.isArray(definition.sections)) {
     const allRows=definition.sections.flatMap(section=>section.stats??[]);
@@ -1785,7 +1787,7 @@ export const describeCountryStatsForAdvisor = (value, { name = "", definition = 
           }
           const figure = formatStatFigure(resolved.value, { decimals: stat.decimals ?? 0 });
           const nativeGdp=stat.nativeMetric==="gdp"||stat.nativeMetric==="gdpPerCapita";
-          const shown = stat.nativeMetric === "militaryPower" ? figure+" (equivalent thousands of ordinary soldiers)"
+          const shown = stat.nativeMetric === "militaryPower" ? figure+" (national potential score, distinct from troop count)"
             : stat.kind === "index" ? figure+"/100"
             : stat.kind === "percentage" ? figure+"%"+(stat.nativeMetric==="gdpGrowthMonthly"?"/month (effective)": ["gdpGrowth","annualPopulationGrowth"].includes(stat.nativeMetric)?"/year":"")
               : nativeGdp ? "$"+figure+" (2026 USD)" : (stat.prefix||"")+figure+(stat.suffix?" "+stat.suffix:"");

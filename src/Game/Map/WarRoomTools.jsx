@@ -332,7 +332,7 @@ const WarRoomTools = () => {
             room.issuingRoutes || room.reviewDay != null || room.battlefield !== name) return;
         const dragging = held && !held.pan && held.planTool === planner && held.binding === room.routeBinding;
         if (!dragging && (!hover || planner.kind !== "front")) return;
-        const way = (dragging ? held.way : [hover]).map(p=>inFrame(map.unproject(p)));
+        const way = dragging ? held.planWay.slice() : [inFrame(map.unproject(hover))];
         if (way.length < 2 && planner.kind === "fallback") return;
         const stroke = checkArmyStroke(record,side,country,planner,way);
         setLive(!dragging && stroke.error ? null : {planner,stroke});
@@ -381,7 +381,7 @@ const WarRoomTools = () => {
       if (!pan && !direct && event.button !== undefined && event.button !== 0 && !(tool === "armyPlan" && event.button === 2)) return;
       if (!pan && !selecting && (room.commandsLocked || room.issuingRoutes)) return;
       event.preventDefault();
-      // Stop an unfinished fit or wheel ease before capturing pixel coordinates.
+      // Stop an unfinished fit or wheel ease before taking the first sample.
       map.stop?.();
       try { sheet.setPointerCapture(event.pointerId); } catch { /* optional */ }
       const point = at(event);
@@ -396,6 +396,9 @@ const WarRoomTools = () => {
         held.selection = room.selected;
       }
       if (tool === "armyPlan") {
+        // Keep geographic points from the camera that saw each pointer event.
+        // Screen distances still determine click/drag and sample spacing.
+        held.planWay = [inFrame(map.unproject(point))];
         setWarRoom({planFailure:null});
         resetTrace();
         planAt();
@@ -455,8 +458,10 @@ const WarRoomTools = () => {
       const last = held.way[held.way.length - 1];
       if ((point[0] - last[0]) * (point[0] - last[0]) + (point[1] - last[1]) * (point[1] - last[1]) < WAY_STEP_PX * WAY_STEP_PX) return;
       held.way.push(point);
-      if (tool === "armyPlan") planAt();
-      else setDraft(held.way.slice());
+      if (tool === "armyPlan") {
+        held.planWay.push(inFrame(map.unproject(point)));
+        planAt();
+      } else setDraft(held.way.slice());
     };
     const up = (event) => {
       if (!held || event.pointerId !== held.id) return;
@@ -530,7 +535,10 @@ const WarRoomTools = () => {
         reportWarRoomWay("fleet", [[unwrapLng(place.lng, 0), place.lat]], { fleet, station });
         return;
       }
-      if (done.way.at(-1)[0] !== point[0] || done.way.at(-1)[1] !== point[1]) done.way.push(point);
+      if (done.way.at(-1)[0] !== point[0] || done.way.at(-1)[1] !== point[1]) {
+        done.way.push(point);
+        if (done.planWay) done.planWay.push(inFrame(map.unproject(point)));
+      }
       let length = 0;
       for (let index = 1; index < done.way.length; index += 1) {
         const dx = done.way[index][0] - done.way[index - 1][0];
@@ -539,8 +547,8 @@ const WarRoomTools = () => {
       }
       if (tool === "armyPlan") {
         if (!done.planTool || done.planTool !== room.planTool || !currentDrag(room,done,name)) return;
-        const path = length < CLICK_PX ? [point] : done.way;
-        reportWarRoomWay("armyPlan",path.map(xy=>inFrame(map.unproject(xy))),{...done.planTool,binding:done.binding});
+        const path = length < CLICK_PX ? [done.planWay.at(-1)] : done.planWay;
+        reportWarRoomWay("armyPlan",path,{...done.planTool,binding:done.binding});
         return;
       }
       if (length < WAY_LEAST_PX) return;
@@ -571,9 +579,10 @@ const WarRoomTools = () => {
     };
     // The browser's menu is kept off the sheet, as MapLibre keeps it off the map.
     const menu = (event) => event.preventDefault();
-    // Pixel coordinates from before a camera move no longer name the same
-    // ground. Keep completed geographic paths, discard the unfinished gesture.
+    // Only army strokes already have geographic coordinates. Pixel-only
+    // gestures must still be cancelled when their camera changes.
     const cameraMoved = () => {
+      if (held?.planWay) return;
       if (held && !held.pan && !placing) drop();
       else if (tool === "armyPlan") resetTrace();
     };

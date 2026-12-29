@@ -1,0 +1,23 @@
+/*! erafield | Scenario military profile. AGPL-3.0-or-later (see LICENSE). */
+.oh-mod-editor { container-type:inline-size }
+.oh-mod-editor article { border-top:1px solid var(--oh-grey-border); padding-top:.45rem; font-size:.78rem }
+.oh-mod-editor .oh-mod-summary { display:flex; gap:.65rem; width:100%; align-items:center; background:none; border:none; text-align:left }
+.oh-mod-summary svg { width:1.55rem; height:1.55rem; flex-shrink:0; color:var(--ef-accent,var(--oh-ui-accent)) }
+.oh-mod-summary > span:first-of-type { flex:1; overflow-wrap:anywhere; min-width:0 }
+.oh-mod-summary small { display:block; margin-top:.15rem }
+.oh-mod-chips { display:flex; flex-wrap:wrap; gap:.45rem .9rem; padding:.35rem .45rem }
+.oh-mod-editor fieldset { display:grid; border:0; gap:.6rem; padding:.4rem; margin:0; min-width:0 }
+.oh-mod-editor label { display:grid; gap:.22rem; min-width:0 }
+.oh-mod-editor input, .oh-mod-editor select, .oh-mod-editor textarea { width:100%; min-width:0 }
+.oh-mod-editor textarea { box-sizing:border-box; resize:vertical; border:1px solid var(--oh-grey-border); padding:.45rem; font:inherit; background:var(--oh-grey-bg); color:inherit }
+.oh-mod-editor small { font-size:.7rem; color:var(--oh-grey-muted); line-height:1.4 }
+.oh-mod-pair { display:grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap:.5rem }
+.oh-mod-effects { display:grid; gap:.4rem }
+.oh-mod-effects > div { display:grid; align-items:center; gap:.4rem; grid-template-columns:minmax(0,1fr) 5rem 4rem 2rem }
+.oh-mod-effects > button { justify-self:start }
+.oh-mod-editor fieldset > button { justify-self:end }
+@container (max-width: 24rem) {
+  .oh-mod-pair { grid-template-columns:minmax(0,1fr) }
+  .oh-mod-effects > div { grid-template-columns:minmax(0,1fr) auto 2rem }
+  .oh-mod-effects select { grid-column:1 / -1 }
+}

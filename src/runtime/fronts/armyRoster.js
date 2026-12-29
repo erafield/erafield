@@ -1,4 +1,5 @@
 /*! erafield | Reorganising the units already in the field. AGPL-3.0-or-later (see LICENSE). */
+import { armyStyle, readStyles } from "./divisionDesigns.js";
 import { decodeTroops } from "./codec.js";
 import { MAX_COMMANDS, GENERAL_NAME_MAX } from "./constants.js";
 import { armyName, commandOfTroops, generalsOf, readGenerals, releaseTroops, orderTroops } from "./command.js";
@@ -19,6 +20,7 @@ export function editArmyRoster(record,side,player,op,date) {
   const commands = commandOfTroops(record,side);
   const own = i => Number.isInteger(i) && units[i]?.strength > 0 && (units[i].owner ?? 0) === owner;
   const exclusive = n => !commands.some((value,i) => value === n && !own(i));
+  const styles = readStyles(carry.armyStyles,MAX_COMMANDS);
   const names = readGenerals(carry.generals);
   const armies = readGenerals(carry.armies);
   const selected = [...new Set(Array.isArray(op.troops) ? op.troops : [])];
@@ -38,6 +40,10 @@ export function editArmyRoster(record,side,player,op,date) {
     if (!roster.some(r=>r.command === target) || !exclusive(target) || (!reserve && target === slots[side])) return invalid;
   }
   if (renaming || creating) {
+    if (creating || op.style !== undefined) {
+      if (!reserve && op.style != null && !armyStyle(op.style)) return invalid;
+      styles[side][target] = reserve ? null : armyStyle(op.style);
+    }
     const army = reserve ? "Reserve" : armyName(op.army);
     const general = reserve ? "" : label(op.general);
     if (!reserve && label(op.army) && !army && label(op.army) !== armies[side][target]) return {error:"Give this army a distinctive name or leave the name blank."};
@@ -60,12 +66,15 @@ export function editArmyRoster(record,side,player,op,date) {
   for (const i of moving) commands[i] = target;
   const emptied = [...old].filter(n=>n>=0 && !commands.includes(n));
   for (const n of emptied) {
+    if (n < styles[side].length) styles[side][n] = null;
     if (n === slots[side]) slots[side] = -1;
     if (n < armies[side].length) armies[side][n] = "";
     if (n < names[side].length) names[side][n] = "";
   }
   const updated = {...next.brief.carry, generals:names, armies,
     command:[0,1].map(s=>s===side ? commands : commandOfTroops(record,s))};
+  if (styles.some(row=>row.some(Boolean))) updated.armyStyles=styles;
+  else delete updated.armyStyles;
   if (slots.some(n=>n>=0)) updated.reserveCommands=slots;
   else delete updated.reserveCommands;
   if (updated.armyPlans && emptied.length) updated.armyPlans=updated.armyPlans.map((row,s)=>s===side ? row.filter(plan=>!emptied.includes(plan.command)) : row);

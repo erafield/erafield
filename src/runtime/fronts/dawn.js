@@ -16,6 +16,7 @@
 //
 // Only + - * / and comparisons.
 
+import { landWorth } from "./military.js";
 import { hasGroundRules } from "./groundEquipment.js";
 import { STILL_EDGE, STRONG_WORKS } from "./constants.js";
 import { guardLeft, legsLeft, punchLeft, tireDay } from "./fatigue.js";
@@ -38,7 +39,7 @@ const steered = (run, key, side) => {
 };
 
 // Whether the mornings of a run have anything to do.
-export const dawnsOn = (run) => anyMechanic(run.mech) || Boolean(run.steer?.readiness);
+export const dawnsOn = (run) => anyMechanic(run.mech) || Boolean(run.steer?.readiness || run.modifiersOf);
 
 
 export const dawn = (run, battle, day) => {
@@ -72,6 +73,11 @@ export const dawn = (run, battle, day) => {
   }
   battle.exposure = counting ? [{ short: battle.short?.[0] ?? 0 }, { short: battle.short?.[1] ?? 0 }] : null;
   for (const side of [0, 1]) {
+    // A front can outlive a bonus. Recalculate from each country's raw
+    // rating, never from yesterday's adjusted combat multiplier.
+    if (battle.worth && run.modifiersOf) {
+      battle.worth[side] = battle.sides[side].map(name => landWorth(run.militaryOf(name)));
+    }
     const punch = steered(run, "punch", side);
     const guard = steered(run, "guard", side);
     const legs = steered(run, "legs", side);
@@ -95,6 +101,11 @@ export const dawn = (run, battle, day) => {
       const air = skies?.atTroop ? skies.atTroop(troop) : skies;
       troop.punch = (tired ? punch * punchLeft(troop.fatigue) : punch) * worth * blows * (air ? air.punch[side] : 1) * (local ? local.attack : 1) * still * (troop.typeAttack ?? 1);
       troop.guard = (tired ? guard * guardLeft(troop.fatigue) : guard) * worth * (air ? air.guard[side] : 1) * still * (troop.typeToughness ?? 1);
+      if (run.modifiersOf) {
+        const effects = run.modifiersOf(troop.sender || battle.sides[side][troop.owner]);
+        if (effects.attack) troop.punch *= 1 + effects.attack / 100;
+        if (effects.defence) troop.guard *= 1 + effects.defence / 100;
+      }
       troop.legs = (tired ? legs * legsLeft(troop.fatigue) : legs) * pace * (air ? air.legs[side] : 1) * (local ? local.pace : 1) * (troop.typeSpeed ?? 1);
     }
   }

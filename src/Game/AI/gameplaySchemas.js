@@ -829,6 +829,7 @@ export const PROJECT_PLAN_SCHEMA = {
     secrecy: projectSecrecySchema,
     tags: stringArraySchema("Short lowercase categories: military, naval, economic, research, infrastructure."),
     ...projectPlanSchema.properties,
+    reformId: textSchema("Optional military reform ID from the offered list for this project. Omit for ordinary projects."),
     focus: projectOpSchema.properties.focus,
   },
   required: ["name", "summary", "durationDays", "monthlyCost", "milestones", "effects"],

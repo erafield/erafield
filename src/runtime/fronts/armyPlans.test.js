@@ -190,3 +190,26 @@ test("interior water and neutral cells invalidate a deep stroke even when both e
     assert.ok(invalid.invalid.every(p => p[0] >= 32.8 && p[0] < 34.2));
   }
 });
+
+test("an attack without a drawn line stages only on its army's sector, explicit assignments win",()=>{
+  const world = sheet();
+  const row = lng => Array.from({length:6},(_,i) => ({lng,lat:50.4+i*.1}));
+  const r = runFronts(frontInput(world,{battlefields:[battlefieldOn(world,{troops:[row(23.7),row(24.3)]})], days:0})).battlefields[0];
+  const whole = issue(r,"front",anchor);
+  const sector = issue(r,"front",[[24,51.4],[24,51.9]]);
+  for (const kind of ["offensive","spearhead"]) {
+    const target=[[24.4,50.7]];
+    const auto=issue(r,kind,target);
+    const span = order => Math.abs(plan(order).way.at(-1)[1]-plan(order).way[0][1]);
+    assert.ok(span(auto)>0 && span(auto)<span(whole));
+    assert.ok(plan(auto).way.every(([,lat])=>lat<51.2));
+    assert.equal(plan(auto).full,false);
+    assert.equal(plan(auto).executing,false);
+    assert.deepEqual(plan(auto).way,previewArmyPlan(r,0,"Aland",op(r,kind,target)).plan.way);
+    for(const assigned of [whole,sector]){
+      const chosen=plan(issue(assigned,kind,target));
+      assert.deepEqual(chosen.way,plan(assigned).way);
+      assert.equal(chosen.full,plan(assigned).full);
+    }
+  }
+});

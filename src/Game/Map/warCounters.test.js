@@ -50,6 +50,21 @@ test("overlapping forces never share a counter across armies, sides or countries
   assert.equal(warBattleAt(map, "Front", 230, 202), null);
 });
 
+test("custom army insignia stay on the current player's live counters at both scales", () => {
+  const rows = warFormations(view, 0, "A", null, point).slice(0, 2);
+  const map = { getCenter: () => ({ lng: 180 }), getZoom: () => 7, project };
+  const badge = { colour: "#64ddce", insignia: "◆" };
+  for (const classicCounters of [false,true]) for (const mode of ["live","review","foreign"]) {
+    const labels = [];
+    const ctx = new Proxy({ fillText(label) { labels.push(label); } }, { get:(obj,key)=>obj[key]??(()=>{}) });
+    const model = { rows:rows.map(r=>({...r,own:mode!=="foreign"})),selected:new Set(),orders:[],lines:[],events:[],
+      classicCounters, reviewDay:mode==="review"?0:null, armyStyles:[[badge],[]] };
+    const { counters } = paintWarRoom(ctx,map,model,1440,900,new Map());
+    assert.equal(labels.includes(badge.insignia),mode==="live");
+    assert.equal(counters[0].badge?.colour,mode==="live"?badge.colour:undefined);
+  }
+});
+
 test("the slim strip keeps the flag, type, partial count and true strength, and classic can be restored in place", () => {
   const rows = warFormations(view, 0, "A", null, point).slice(0, 2);
   const flag = {};

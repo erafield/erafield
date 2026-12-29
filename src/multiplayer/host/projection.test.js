@@ -833,6 +833,34 @@ test("scenario-only opening statistics never leave the host, even on an old or m
  for(const viewer of [RUSSIA,LATVIA,ESTONIA])assert.equal(projectForViewer(docs,viewer).world.startingStatBaselines,undefined);
 });
 
+test("Military reforms show only a seat's own revealed conditions and net public ratings for everyone else", () => {
+  const docs = state();
+  docs.game.gameDate = "2026-03-01";
+  docs.world.militaryModifierStartDate = "2026-01-01";
+  const own = { owner: RUSSIA, id: "own", name: "Current problem", effects: { attack: -10 }, remedy: "Train officers" };
+  docs.world.warSettings = {
+    militaryModifiers: [own, { ...own, id: "recent", activation: "event" },
+      { ...own, id: "surprise", name: "Secret crisis", activation: "event" },
+      { ...own, id: "elsewhere", owner: LATVIA, name: "Private issue", effects: { attack: -4, land: 3 } },
+      { ...own, id: "second", owner: LATVIA, effects: { readiness: -7, land: -2 } }],
+    projectedMilitaryEffects: { [LATVIA]: { land: 30 } },
+  };
+  docs.world.militaryModifierChanges = [
+    { owner: RUSSIA, id: "recent", date: "2026-02-01", op: "activate", ref: "triggered" },
+    { owner: RUSSIA, id: "surprise", date: "2026-04-01", op: "activate", ref: "secret-future" },
+    { owner: LATVIA, id: "second", date: "2026-02-01", op: "activate", ref: "secret-foreign" },
+  ];
+  docs.world.projects = [{ id: "p", name: "Programme", ownerCode: LATVIA, secrecy: "public", status: "active",
+    militaryReform: { ...own, id: "elsewhere", owner: LATVIA, instance: "elsewhere@2026-01-01", startDate: "2026-01-01" } }];
+  const view = projectForViewer(docs, RUSSIA).world;
+  assert.deepEqual(view.warSettings.militaryModifiers.map(row => row.id), ["own", "recent"]);
+  assert.deepEqual(view.militaryModifierChanges.map(row => row.ref), ["triggered"]);
+  assert.deepEqual(view.warSettings.projectedMilitaryEffects, { [LATVIA]: { land: 1, readiness: -7 } });
+  assert.equal(view.warSettings.projectedMilitaryEffectsDate, docs.game.gameDate);
+  assert.doesNotMatch(JSON.stringify(view), /Private issue|Secret crisis|elsewhere|secret-(foreign|future)/);
+  assert.equal(docs.world.warSettings.militaryModifiers.length, 5);
+});
+
 test("private airfield capacities, patrols and planned wing names never enter shared documents", () => {
   const docs = state();
   const id = "private-air-order";

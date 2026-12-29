@@ -20,6 +20,7 @@
 
 import { availableSlots, rosterOf, slotId, standingUnit } from "../nationalRoster.js";
 import { beginReplacements, saveReplacements } from "./replacement.js";
+import { readStyles, typeForDesign } from "./divisionDesigns.js";
 import { recruitOf, savedRecruits, trainFormation, recruitDraft } from "./recruitment.js";
 import { beginPersonnel, savePersonnel, takeLoss } from "./casualties.js";
 import { addGameDays, diffGameDays } from "../gameDates.js";
@@ -309,6 +310,7 @@ const createBattle = (run, { name, warId, sides, frame, arena, openedDate, opene
   // What its generals are called, a list a side in the order of their commands (command.js).
   generals: [[], []],
   armies: [[], []],
+    armyStyles: [[], []],
   // Which of its generals' commands are swarms (swarms.js), a set a side.
   swarms: [new Set(), new Set()],
   // What was said in each side's war room: kept with the battlefield, and nothing here reads it.
@@ -662,6 +664,10 @@ export const stampUnitType = (troop, figures) => {
   troop.legs = figures.speed;
 };
 
+export function stampRecruitType(troop, types, owner) {
+  if (typeForDesign(types,troop.recruit,owner)) stampUnitType(troop, unitFigures(types,troop.recruit));
+}
+
 // Strength remains a percentage of the formation itself. A detachment at
 // 100% has its own full complement, not a division's men, kit or firepower.
 // The same cursor is shared by all fronts. run.taken also survives an
@@ -764,6 +770,7 @@ export const absorbUnit = (battle, run, unit, { anyDistance = false, day = Math.
   const recruit=recruitOf(unit.frontService?.division,kind);
   if (recruit) {
     troop.recruit=recruit;
+    stampRecruitType(troop,run.input?.unitTypes,unit.ownerCode);
     trainFormation(troop,run.dateOf(day),run.shortageOf(unit.ownerCode));
   }
   if (duty?.volunteer) {
@@ -862,6 +869,7 @@ export const loadBattle = (run, record, arena) => {
     const recruit = recruitOf(carry.recruits?.[side]?.[index], troop.kind);
     if (recruit && troop.strength > 0) {
       troop.recruit = recruit;
+      stampRecruitType(troop,run.input?.unitTypes,troop.sender ?? battle.sides[side][troop.owner]);
       trainFormation(troop, run.dateOf(0), run.shortageOf(battle.sides[side][troop.owner]));
     }
     const command = Array.isArray(carry.command) && Array.isArray(carry.command[side]) ? carry.command[side][index] : -1;
@@ -888,6 +896,7 @@ export const loadBattle = (run, record, arena) => {
   }
   battle.generals = readGenerals(carry.generals);
   battle.armies = readGenerals(carry.armies);
+  battle.armyStyles = readStyles(carry.armyStyles,MAX_COMMANDS);
   battle.talk = readTalk(carry.talk);
   battle.delegation = readDelegation(carry.delegation, battle.sides);
   // Which generals' troops are swarms (swarms.js).
@@ -1261,7 +1270,8 @@ export const saveBattle = (battle, run, day, changes, brief) => {
         ...(battle.troops.some((list) => list.some((troop) => troop.manual && isLive(troop)))
           ? { manual: battle.troops.map((list) => list.map((troop) => troop.manual === true && isLive(troop))) } : {}),
         ...(battle.generals.some((names) => names.some(Boolean)) ? { generals: battle.generals } : {}),
-        ...(battle.armies.some((names) => names.some(Boolean)) ? { armies: battle.armies } : {}),
+        ...(battle.armyStyles?.some(row => row.some(Boolean)) ? { armyStyles:battle.armyStyles } : {}),
+    ...(battle.armies.some((names) => names.some(Boolean)) ? { armies: battle.armies } : {}),
         // Which generals' troops are swarms (swarms.js): those with troops left.
         ...(swarms.some((list) => list.length > 0) ? { swarms } : {}),
         // What each member is still owed of its levy (muster.js), by its place in the side's list as saved.

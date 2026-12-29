@@ -324,8 +324,11 @@ const placeOf = ({ lng, lat, seas, cities, km }) => {
 //   blockades   [{ country, by: [names], pressure, covered, days }]: each country a fleet
 //               pressed on in the period (blockade.js): the mean of its days, the share
 //               of its coast reached, and how many of the period's days it stood
-export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units = [], strengthOf = null, controllerOf = null, grid = null, cities = [], seas = [], flat = false, scale = undefined, factor = 1, metric = null, caps = {}, raised = [], refitting = null, campaignCoasts = null, era: setEra = null, militaryOf = null, weatherSeed = null, iced = [], unitTypes = [], airCover = null, mayBlockade = null, guestCoasts = null } = {}) => {
+export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units = [], strengthOf = null, controllerOf = null, grid = null, cities = [], seas = [], flat = false, scale = undefined, factor = 1, metric = null, caps = {}, raised = [], refitting = null, campaignCoasts = null, era: setEra = null, militaryOf = null, militaryAt = null, weatherSeed = null, iced = [], unitTypes = [], airCover = null, mayBlockade = null, guestCoasts = null, namePlaces = true } = {}) => {
   const era = eraOf(fromDate, setEra);
+  // Scoring hypothetical postures never reads place names. Still use the
+  // full city list when selecting a home port for a newly raised fleet.
+  const label = (lng, lat) => namePlaces ? placeOf({ lng, lat, seas, cities, km }) : "";
   // Weighing the weather (fronts/weather.js): a storm keeps fleets apart and weakens a blockade. Fleets in the same
   // stretch of sea (five degrees by five) have the same weather; none without a seed.
   // A full wing can add up to twelve percent to a fleet's fighting
@@ -345,10 +348,11 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
   // Weighing countries' own military figures (fronts/military.js): what a country's navy is against
   // what every country's was, and 0 for one that has none, which neither fights nor is given a fleet.
   const navies = new Map();
+  let navalDate = fromDate;
   const seaOf = (name) => {
     if (typeof militaryOf !== "function") return 1;
     const key = fold(name);
-    if (!navies.has(key)) navies.set(key, seaWorth(readMilitary(militaryOf(name))));
+    if (!navies.has(key)) navies.set(key, seaWorth(readMilitary(militaryAt ? militaryAt(name, navalDate) : militaryOf(name))));
     return navies.get(key);
   };
   const reach = NAVAL_REACH_KM[era];
@@ -458,7 +462,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
     }
   }
   // (One fleet is enough to go on with: a blockade needs nobody to fight.)
-  if (fleets.length === 0 || days <= 0) return { ...empty, commissioned, raised: clockNow(), fleets: fleets.map(({ id, name, owner, strength, posture, lng, lat }) => ({ id, name, owner, strength: Math.round(strength), posture, lng, lat, place: placeOf({ lng, lat, seas, cities, km }) })) };
+  if (fleets.length === 0 || days <= 0) return { ...empty, commissioned, raised: clockNow(), fleets: fleets.map(({ id, name, owner, strength, posture, lng, lat }) => ({ id, name, owner, strength: Math.round(strength), posture, lng, lat, place: label(lng, lat) })) };
 
   // The water under each fleet's own coast nearest where it is as the period begins.
   for (const fleet of fleets) {
@@ -479,6 +483,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
   const battles = [];
   const live = (fleet) => !fleet.sunk && !fleet.broke;
   for (let day = 1; day <= days; day += 1) {
+    if (militaryAt) { navalDate = dateOf(day); navies.clear(); }
     // ---- closing, and retiring -------------------------------------------------------
     if (grid) {
       for (const fleet of fleets) {
@@ -570,7 +575,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
         id: `sea:${dateOf(day)}:${battles.length}`,
         day,
         date: dateOf(day),
-        place: placeOf({ lng: reportLng, lat: reportLat, seas, cities, km }),
+        place: label(reportLng, reportLat),
         lng: reportLng,
         lat: reportLat,
         warId: warOf.get(`${one.key}|${two.key}`) ?? "",
@@ -665,6 +670,6 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
     commissioned,
     raised: clockNow(),
     blockades,
-    fleets: fleets.filter((fleet) => !fleet.sunk).map(({ id, name, owner, strength, posture, lng, lat }) => ({ id, name, owner, strength: Math.round(strength), posture, lng, lat, place: placeOf({ lng, lat, seas, cities, km }) })),
+    fleets: fleets.filter((fleet) => !fleet.sunk).map(({ id, name, owner, strength, posture, lng, lat }) => ({ id, name, owner, strength: Math.round(strength), posture, lng, lat, place: label(lng, lat) })),
   };
 };

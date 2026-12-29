@@ -434,6 +434,20 @@ export function invalidScriptedRange(event) {
     || scriptedEventDateKey(event.date) == null || scriptedEventDateKey(event.endDate) == null;
 }
 
+// A scenario may be based on an exported campaign. Arm the opening conditions
+// on the new calendar, without inheriting that campaign's removals or timers.
+// Save imports and clones keep both their original dates and their history.
+export function initializeMilitaryConditions(world, game) {
+  const hasModifiers = Boolean(world?.warSettings?.militaryModifiers?.length);
+  if (!hasModifiers && !world?.militaryModifierChanges && !world?.militaryModifierStartDate) return world;
+  const fresh = { ...world };
+  delete fresh.militaryModifierChanges;
+  delete fresh.militaryModifierStartDate;
+  const start = game?.startDate || game?.gameDate;
+  if (hasModifiers && gameDateDayNumber(start) != null) fresh.militaryModifierStartDate = start;
+  return fresh;
+}
+
 // Called only on creation from a scenario. Clones copy the saved dates.
 // Keep both bounds so editing a scenario cannot repurpose an old roll.
 export function initializeScriptedDates(game, scenario, overrides, random = Math.random, previous = []) {

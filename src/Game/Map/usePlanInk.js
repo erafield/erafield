@@ -3,6 +3,7 @@ import {useEffect,useState} from "react";
 import {warRoomChart} from "../AI/gameplayLazy.js";
 import {unwrapLng} from "../../runtime/fronts/frame.js";
 import {armyPlansOf,armyPlanArea} from "../../runtime/fronts/armyPlans.js";
+import {attackConnector} from "./armySketch.js";
 import {warArmyColor} from "./warInkPalette.js";
 import {useWarRoom} from "./warRoomStore.js";
 
@@ -35,7 +36,10 @@ export function usePlanInk(map,open,country,record,side) {
   useEffect(()=>{
     if(!map || !open || !draft?.plan) return;
     const {clientWidth:w,clientHeight:h}=map.getContainer();
-    const points=[...draft.plan.way,...(draft.plan.attack?.way ?? [])];
+    // Keep an attack review near the target even if the automatic front
+    // spans the whole theatre. The assigned line is still drawn in full.
+    const {way,attack}=draft.plan;
+    const points=attack ? [...attackConnector(way,attack.way),...attack.way] : way;
     if(points.length<2) return;
     const lng=map.getCenter().lng;
     const xs=points.map(p=>unwrapLng(p[0],lng)),ys=points.map(p=>p[1]);
@@ -111,15 +115,17 @@ export function usePlanInk(map,open,country,record,side) {
         }
       }
       function army(plan,preview){
-        const points=plan.way.map(project), base=mid(points);
+        const points=plan.way.map(project);
+        const connector=attackConnector(plan.way,plan.attack?.way ?? []).map(project);
+        const base=connector[0] ?? mid(points);
         if (!base) return;
         const color=preview?"#ffdb7f":warArmyColor(plan.command);
         ctx.globalAlpha=preview?1:plan.suspended ? .48 : focus>=0 && focus!==plan.command ? .55 : .95;
         draw(points,color,3,plan.kind==="fallback"?[8,5]:[],false,true);
         if (plan.attack?.way?.length){
-          const end=plan.attack.way.map(project),target=mid(end);
+          const end=plan.attack.way.map(project);
           const narrow=plan.attack.kind==="spearhead";
-          draw([base,target],color,narrow?2.5:5,plan.executing?[]:[7,6],true);
+          draw(connector,color,narrow?2.5:5,plan.executing?[]:[7,6],true);
           draw(end,color,narrow?2:4,[7,4]);
         }
         badge(base,color,String(plan.command+1));

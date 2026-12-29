@@ -61,9 +61,9 @@ function roman(n) {
   return "X".repeat(Math.floor(n / 10)) + ["","I","II","III","IV","V","VI","VII","VIII","IX"][n % 10];
 }
 
-export function WarBadge({ number, size = 48 }) {
-  const label = String(roman(number));
-  return <svg viewBox="0 0 56 64" aria-hidden="true" style={{ width: size, flexShrink: 0, color: warArmyColor(number - 1) }}>
+export function WarBadge({ number, size = 48, badge }) {
+  const label = badge?.insignia ?? String(roman(number));
+  return <svg viewBox="0 0 56 64" aria-hidden="true" style={{ width: size, flexShrink: 0, color: badge?.colour ?? warArmyColor(number - 1) }}>
     <path d="M2 2H54V35Q54 49 28 62Q2 49 2 35Z" fill="#162C32" stroke="currentColor" strokeWidth="2"/>
     <path d="M7 7H49V34Q49 46 28 56Q7 46 7 34Z" fill="currentColor" fillOpacity=".08" stroke="currentColor" />
     <path d="M8 36Q28 56 48 36Q44 47 28 55Q13 48 8 36" fill="currentColor" opacity=".48"/>

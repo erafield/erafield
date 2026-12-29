@@ -257,6 +257,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("regionSovereigntyOverrides", mapValues(world?.regionSovereigntyOverrides, fromKey, to));
   put("nativeStatsUnallocatedComponents", mapRows(world?.nativeStatsUnallocatedComponents, row=>({...row,sourceOwner:one(row.sourceOwner)})));
   put("regionClaimants", mapValues(world?.regionClaimants, fromKey, to));
+  put("regionContests", mapValues(world?.regionContests, fromKey, to));
   put("units", mapRows(world?.units, (unit) => {
     const row={...unit,ownerCode:one(unit.ownerCode)};
     const service=unit.frontService;
@@ -273,8 +274,12 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
   put("spies", mapRows(world?.spies, (spy) => ({ ...spy, owner: one(spy.owner), target: one(spy.target) })));
   put("wars", mapRows(world?.wars, (war) => ({ ...war, sideA: mapList(war.sideA, fromKey, to), sideB: mapList(war.sideB, fromKey, to) })));
-  if (world?.warSettings?.standingForces || Array.isArray(world?.warSettings?.capabilities) || isRecord(world?.warSettings?.airBases)) {
+  const rekeyOwners = rows => mapRows(rows, row => ({ ...row, owner: one(row.owner) }));
+  if (world?.warSettings?.standingForces || Array.isArray(world?.warSettings?.capabilities) || isRecord(world?.warSettings?.airBases)
+      || Array.isArray(world?.warSettings?.militaryModifiers) || Array.isArray(world?.warSettings?.groundEquipment)) {
     const rules = { ...world.warSettings };
+    if (rules.militaryModifiers) rules.militaryModifiers = rekeyOwners(rules.militaryModifiers);
+    if (rules.groundEquipment) rules.groundEquipment = rekeyOwners(rules.groundEquipment);
     if (Array.isArray(rules.capabilities))
       rules.capabilities = mapRows(rules.capabilities, row => row.country ? { ...row, country: one(row.country) } : row);
     if (isRecord(rules.airBases)) {
@@ -319,6 +324,13 @@ export const renamePolityInWorld = (world, fromName, toName) => {
     }
     put("airCampaign", air);
   }
+  put("militaryModifierChanges", rekeyOwners(world?.militaryModifierChanges));
+  if (isRecord(world?.groundEquipment)) {
+    const kit = { ...world.groundEquipment };
+    if (kit.stocks) kit.stocks = rekeyOwners(kit.stocks);
+    if (kit.losses) kit.losses = rekeyOwners(kit.losses);
+    put("groundEquipment", kit);
+  }
   put("militaryAid", mapRows(world?.militaryAid, row => ({ ...row, donor: one(row.donor), recipient: one(row.recipient) })));
   put("scenarioFronts",mapRows(world?.scenarioFronts,front=>Array.isArray(front.sides)?{...front,sides:front.sides.map(side=>mapList(side,fromKey,to))}:front));
   // Keep the current obligation parties canonical without rewriting the
@@ -353,13 +365,17 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   })));
   put("storylines", mapRows(world?.storylines, (storyline) => ({ ...storyline, participants: mapList(storyline.participants, fromKey, to) })));
   put("puppets", mapRows(world?.puppets, (row) => renamePuppetRow(row, fromKey, to)));
-  put("projects", mapRows(world?.projects, (project) => ({ ...project, ownerCode: one(project.ownerCode) })));
+  put("projects", mapRows(world?.projects, project => ({
+    ...project, ownerCode: one(project.ownerCode),
+    ...(isRecord(project.militaryReform) ? { militaryReform: { ...project.militaryReform, owner: one(project.militaryReform.owner) } } : {}),
+  })));
   // The fortified lines it holds (runtime/warGeography.js): a wall keeps its owner.
   put("fortifications", mapRows(world?.fortifications, (line) => ({ ...line, owner: one(line.owner) })));
   // The scenario's own unit types it may field (runtime/unitTypes.js).
   put("unitTypes", mapRows(world?.unitTypes, (type) => (Array.isArray(type.owners) ? { ...type, owners: mapList(type.owners, fromKey, to) } : type)));
   // How weary of war it is, and what it has left to fight with (runtime/warWeariness.js, warResources.js).
   put("warWeariness", mapRows(world?.warWeariness, (row) => ({ ...row, country: one(row.country) })));
+  put("formationDesigns", mapRows(world?.formationDesigns, row => ({...row,owner:one(row.owner)})));
   put("nationalRosters", mapRows(world?.nationalRosters, row => ({...row,country:one(row.country)})));
   put("warResources", mapRows(world?.warResources, (row) => ({ ...row, country: one(row.country) })));
   put("attrition", mapRows(world?.attrition, (row) => ({ ...row, country: one(row.country) })));

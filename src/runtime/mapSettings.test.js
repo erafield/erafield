@@ -7,6 +7,8 @@ import {
     SITTING_ONLY_SETTINGS,
     SYSTEM_REDUCED_MOTION_QUERY,
     getMapSettingValue,
+    getMapSettingDefaultOn,
+    setMapSetting,
     getPolityLabelMaxZoom,
     setPolityLabelMaxZoom,
     reduceMotionEnabled,
@@ -150,4 +152,21 @@ test("N029: polity label cutoff is a validated persistent, live, local setting",
         if (oldStorage) Object.defineProperty(globalThis, "localStorage", oldStorage);
         else delete globalThis.localStorage;
     }
+});
+
+test("day/night shading defaults on, persists and stays separate from camera motion", () => {
+    const key = MAP_SETTING_KEYS.dayNightCycle;
+    const stored = { [MAP_SETTING_KEYS.disableIdleRotation]: "1" };
+    const events = [];
+    assert.equal(key, "map_day_night_cycle");
+    withBrowser({ stored, systemReduced: true }, () => {
+        localStorage.setItem = (name, value) => { stored[name] = value; };
+        window.dispatchEvent = (event) => events.push(event.type);
+        assert.equal(getMapSettingDefaultOn(key), true);
+        setMapSetting(key, false);
+        assert.equal(stored[key], "0");
+        assert.ok(events.includes("mapSettings:updated"));
+        assert.equal(stored[MAP_SETTING_KEYS.disableIdleRotation], "1");
+    });
+    withBrowser({ stored }, () => assert.equal(getMapSettingDefaultOn(key), false));
 });

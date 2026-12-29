@@ -1,5 +1,6 @@
 /*! Open Historia — globe lighting: who shades which frame, and the reused buffer © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
+import { EventEmitter } from "node:events";
 import assert from "node:assert/strict";
 
 import { buildGlobeLightingWorkerSource } from "./globeLightingPixels.js";
@@ -29,7 +30,7 @@ globalThis.ImageData = class {
   }
 };
 
-const { drawGlobeLighting, releaseGlobeLighting } = await import("./globeCanvasLighting.js");
+const { drawGlobeLighting, releaseGlobeLighting, watchGlobeFrames } = await import("./globeCanvasLighting.js");
 
 const makeCanvas = () => {
   const canvas = { width: 1, height: 1, painted: [] };
@@ -135,4 +136,56 @@ test("the worker shades into the buffer it was handed", () => {
 
   self.onmessage({ data: request });
   assert.equal(posted[2].message.pixels.byteLength, 40 * 30 * 4);
+});
+
+test("War Room pans finish before the frame, paint once on render and refine after motion", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const map = new EventEmitter();
+  const frames = [];
+  let spinning = false;
+  const stop = watchGlobeFrames(map, (options = {}) => frames.push(options), () => spinning);
+  map.emit("moveend");
+  map.emit("moveend");
+  assert.equal(frames.length, 0, "pointer steps wait for the displayed camera");
+  map.emit("render");
+  assert.deepEqual(frames, [{ moved: true }]);
+  t.mock.timers.tick(80);
+  map.emit("moveend");
+  map.emit("render");
+  t.mock.timers.tick(80);
+  assert.deepEqual(frames, [{ moved: true }, { moved: true }], "no stale refinement while panning");
+  t.mock.timers.tick(100);
+  assert.deepEqual(frames.pop(), { forceLighting: true });
+  spinning = true;
+  map.emit("moveend");
+  map.emit("render");
+  assert.deepEqual(frames.pop(), {}, "idle spin keeps its throttled worker");
+  spinning = false;
+  map.emit("moveend");
+  map.emit("render");
+  stop();
+  t.mock.timers.tick(500);
+  assert.equal(frames.length, 3, "no delayed paint after unmount");
+  assert.equal(map.listenerCount("moveend") + map.listenerCount("render"), 0);
+});
+
+test("late worker replies cannot cover an immediate pan or revive disabled shading", () => {
+  const canvas = makeCanvas();
+  const worker = workerFor(canvas, () => drawGlobeLighting(frame(canvas)));
+  const reply = (index) => {
+    const { pixelWidth, pixelHeight, requestId } = worker.posted[index].message;
+    worker.onmessage({ data: {
+      pixels: new ArrayBuffer(pixelWidth * pixelHeight * 4),
+      width: pixelWidth, height: pixelHeight, requestId,
+    } });
+  };
+  drawGlobeLighting(frame(canvas, { immediate: true }));
+  reply(0);
+  assert.equal(canvas.painted.length, 1);
+  drawGlobeLighting(frame(canvas));
+  releaseGlobeLighting(canvas);
+  reply(1);
+  assert.equal(canvas.painted.length, 1);
+  assert.equal(worker.terminated, true);
+  assert.equal(canvas.width, 1);
 });

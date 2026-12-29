@@ -22,6 +22,7 @@
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
 import { JSON_URLS, readJson } from "./assets.js";
 import { frontCitiesOf } from "./frontCities.js";
+import { availableDesign, changeLibrary } from "./fronts/divisionDesigns.js";
 import { equipFormation, formationPlan, recruitDraft, renameRecruit } from "./fronts/recruitment.js";
 import { applyAirStrikeOp, cleanAirStrikeOp } from "./fronts/airStrikeOps.js";
 import { applyBasingOrder } from "./fronts/airBases.js";
@@ -57,6 +58,19 @@ export async function sendCommission(choice, {turnRunning, expectedActor, expect
   },{strictRead:true,matchWorld:true,expectedActor,expectedGameId});
 }
 
+export async function saveFormationDesign(original, choice, expected, { turnRunning, expectedActor, expectedGameId, expectedDate }) {
+  if (!expectedActor || !expectedGameId || inSharedGame()) throw new Error("Open a local campaign to edit designs.");
+  if (turnRunning()) throw new Error(TURN_RUNNING_REFUSAL);
+  await mutateWorldState(async world => {
+    const game = await readGameData({ force: true, strict: true });
+    assertActorStamp(expectedActor, game);
+    if (!activeWars().battlefields || expectedDate !== (game.gameDate || game.startDate))
+      throw new Error("Refresh the War Room before editing designs.");
+    if (turnRunning() || inSharedGame()) throw new Error(TURN_RUNNING_REFUSAL);
+    return changeLibrary(world, game.country, expected, original, choice);
+  }, { strictRead: true, matchWorld: true, expectedActor, expectedGameId });
+}
+
 // Campaign-local home recruitment. The map reader is injected by the page
 // so ordinary War Room writes stay independent of the gameplay bundle.
 export async function sendRecruitment(choice, { turnRunning, expectedActor, expectedGameId, expectedDate, raise, expectedHome }) {
@@ -72,7 +86,7 @@ export async function sendRecruitment(choice, { turnRunning, expectedActor, expe
     if (expectedHome !== undefined && JSON.stringify(home ? normalizeBattlefield(home) : null) !== JSON.stringify(expectedHome ? normalizeBattlefield(expectedHome) : null)) {
       throw new Error("The home roster changed. Check the army and try again.");
     }
-    if (world.allowedUnitTypes?.length && !world.allowedUnitTypes.includes(choice.base))
+    if (!availableDesign(world,choice,game.country))
       throw new Error("This formation type is unavailable in this scenario.");
     const warResources = equipFormation(world.warResources, game.country, plan, choice.count);
     const next = await raise(world, game, choice);
@@ -101,7 +115,7 @@ async function editRecruitment(op, { turnRunning, expectedActor, expectedGameId,
       if (!record.home || record.status !== "standing" || record.sides[0][0] !== game.country) throw new Error("Choose your home army.");
       const carry = { ...record.brief.carry };
       const draft = recruitDraft(op);
-      if (draft) carry.recruitDraft = draft;
+      if (draft && availableDesign(world,draft,game.country)) carry.recruitDraft = draft;
       else if (op === null) delete carry.recruitDraft;
       else throw new Error("Check your recruitment plan.");
       next = { ...record, brief: { ...record.brief, carry } };

@@ -7,7 +7,7 @@ import test from "node:test";
 import {fileURLToPath} from "node:url";
 import yaml from "js-yaml";
 import {stampPrivateRendererHtml} from "../electron/erafieldRendererIdentity.mjs";
-import {selectPrTests} from "../scripts/erafield-beta-tests.mjs";
+import {groupPrTests,selectPrTests} from "../scripts/erafield-beta-tests.mjs";
 import {checkWebCompile} from "../scripts/erafield-compile-web.mjs";
 
 test("PRs to every branch test the merge on a read-only hosted runner",()=>{
@@ -53,6 +53,28 @@ test("PR coverage always includes the browser and adds changed and companion tes
     "server/erafieldPayloadStage.test.js","src/gone.test.js"
   ]);
   assert.deepEqual(selected,new Set([...fixed,...extra]));
+});
+
+test("additional PR suites keep every selected path exactly once, including unfamiliar paths",()=>{
+  const selected=new Set([...selectPrTests([]),
+    "src/Game/AI/geminiCompatibleStats.test.js","src/Game/Map/units.test.js",
+    "src/Editor/editor.test.js","src/runtime/fronts/front.test.js","src/runtime/naval/sea.test.js",
+    "src/runtime/forces/recruit.test.js","src/runtime/warDiplomacy/offer.test.js",
+    "src/runtime/gameState.test.js","src/multiplayer/host/projection.test.js",
+    "electron/update.test.mjs","scripts/build.test.mjs","server/agentConnection.test.js",
+    "new-area/future.test.mjs"
+  ]);
+  const suites=groupPrTests(selected);
+  const all=Array.from(suites.values(),files=>[...files]).flat();
+  assert.equal(all.length,selected.size);
+  assert.deepEqual(new Set(all),selected);
+  assert.equal(suites.size,5);
+  assert.equal(suites.get("Forces and combat").size,4);
+  assert(suites.get("AI and turns").has("src/Game/AI/geminiCompatibleStats.test.js"));
+  assert(suites.get("Interface and map").has("src/Game/GameUI/browserSource.test.js"));
+  assert(suites.get("Runtime and multiplayer").has("src/multiplayer/host/projection.test.js"));
+  assert(suites.get("Services and tooling").has("new-area/future.test.mjs"));
+  assert.equal(groupPrTests(new Set()).size,0);
 });
 
 test("a missing or invalid PR base cannot silently reduce coverage to beta only",()=>{

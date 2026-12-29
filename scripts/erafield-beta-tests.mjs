@@ -67,6 +67,23 @@ export function selectPrTests(changed) {
  return additional;
 }
 
+// Partition the already deduplicated selection. No directory is excluded and
+// every non-empty suite uses the same test-count and failure checks as core.
+export function groupPrTests(selected) {
+ const groups=new Map();
+ for(const file of selected){
+  let suite;
+  if(file.startsWith("src/Game/AI/"))suite="AI and turns";
+  else if(file.startsWith("src/Game/")||file.startsWith("src/Editor/"))suite="Interface and map";
+  else if(/^src\/runtime\/(forces|fronts|naval|warDiplomacy)\//.test(file))suite="Forces and combat";
+  else if(file.startsWith("src/"))suite="Runtime and multiplayer";
+  else suite="Services and tooling";
+  if(!groups.has(suite))groups.set(suite,new Set());
+  groups.get(suite).add(file);
+ }
+ return groups;
+}
+
 function changedFiles(base){
  if(!/^[a-f0-9]{40}$/.test(base))throw Error("Invalid PR base");
  // Treat renames as delete + add so surviving tests for the old path still run.
@@ -97,6 +114,6 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
  if(additional){
   // The portable save and editor tests import the browser defaults on a clean checkout.
   execFileSync(process.execPath,["scripts/seed-web-defaults.mjs"],{cwd:root,stdio:"inherit"});
-  runSuite("Additional PR checks",additional);
+  for(const [suite,checks] of groupPrTests(additional))runSuite("PR "+suite,checks);
  }
 }

@@ -30,7 +30,7 @@ test("N031 native outcomes and receipts survive atomic desktop commit, export/im
  const catalog=Object.entries(world.regionOwnershipOverrides).map(([id,country],i)=>{const [x,y]=coords[i];return {id,country,geometry:{type:"Polygon",coordinates:[[[x-.4,y-.4],[x+.4,y-.4],[x+.4,y+.4],[x-.4,y+.4],[x-.4,y-.4]]]}}});
  const context=buildLookupContext({world,regions:catalog,cities:[{name:"Berlin",coordinates:coords[0],capital:"primary"},{name:"Munich",coordinates:coords[1]}]});
  const beats=normalizeScriptedEvents([
-  {id:"war",date,text:"War declared.",impactRows:[{type:"start_war",actor:"Germany",opponent:"Denmark"}]},
+  {id:"war",date,text:"War declared.",impactRows:[{type:"start_war",sides:[["Germany","France"],["Denmark"],["Belgium"]],rivalries:[[0,1],[0,2]]}]},
   {id:"puppet",date,text:"Protectorate established.",impactRows:[{type:"install_puppet",overlord:"France",polity:"Belgium",kind:"protectorate",loyalty:"45",secrecy:"open"}]},
   {id:"capital",date,text:"Capital relocated.",impactRows:[{type:"relocate_capital",polity:"Germany",cityId:capitalCityId("Munich",coords[1]),cityName:"Munich"}]},
  ]);
@@ -53,6 +53,10 @@ test("N031 native outcomes and receipts survive atomic desktop commit, export/im
  const imported=store.importGameBundle(JSON.parse(JSON.stringify(exported))).game.id;
  const check=data=>{
   verifyNativeScriptedOutcomes(bound,normalizeWorldState(data.world),normalizeEvents(data.events));
+  assert.equal(data.world.wars.length,2);
+  for(const war of data.world.wars) assert.deepEqual(war.sideA,["Germany","France"]);
+  assert.deepEqual(data.world.wars.map(war=>war.sideB).sort(),[["Belgium"],["Denmark"]]);
+  assert.deepEqual(data.world.wars[0].sourceEventIds,data.world.wars[1].sourceEventIds);
   assert.equal(Object.keys(data.game.scriptedEventState).length,3);
   assert.equal(planScriptedEvents(beats,{world:data.world,resolvedState:data.game.scriptedEventState}).eligible.length,0);
  };

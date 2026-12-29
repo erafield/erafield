@@ -142,7 +142,8 @@ export default function EditorWorkspaceNav({
                 </div>
                 {scenarioDirty && <p style={{ color: "#fbbf24", fontSize: 11 }}>Changes have not yet been applied to the scenario.</p>}
                 <p style={{ color: "var(--oh-ui-muted, #b4c4d0)", fontSize: 11, lineHeight: 1.6, margin: "6px 0" }}>
-                  The working map and the playable scenario are saved separately. These buttons use the existing native Save and Apply paths.
+                  The working map and the playable scenario are saved separately.
+                  {reviewScenarioMode && " Shift-click Save to skip border cleanup for this save."}
                 </p>
                 <div style={{ display: "grid", gap: 6 }}>
                   <button type="button" disabled={reviewBusy || !onReviewSave} onClick={onReviewSave}

@@ -236,6 +236,15 @@ function GameApp({ qaCommunityController = null, accountController = null }) {
     try { localStorage.setItem("Terrain", JSON.stringify(isTerrainEnabled)); } catch { /* ignore */ }
   }, [isTerrainEnabled]);
 
+  useEffect(() => {
+    const refreshProjection = ({ detail }) => {
+      if (detail?.imported?.includes("Globe")) setGlobeEnabled(localStorage.getItem("Globe") === "true");
+      if (detail?.imported?.includes("Terrain")) setIsTerrainEnabled(localStorage.getItem("Terrain") === "true");
+    };
+    window.addEventListener("mapSettings:updated", refreshProjection);
+    return () => window.removeEventListener("mapSettings:updated", refreshProjection);
+  }, [setGlobeEnabled]);
+
   // The startup screen ends when the main menu has what it needs, which is the
   // list of games and scenarios and nothing else. It used to wait for the
   // active game's warm-ups and for its world to be drawn as well; no world is

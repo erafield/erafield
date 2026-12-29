@@ -278,6 +278,14 @@ export function setMapSettingValue(key, value) {
     }));
 }
 
+// Drop only changed overrides. An unrelated session-only map mode must survive.
+export function refreshImportedMapSettings(keys) {
+    for (const key of keys) valueSettingMemory.delete(key);
+    if (typeof window !== "undefined" && keys.length) {
+        window.dispatchEvent(new CustomEvent("mapSettings:updated", { detail: { imported: keys } }));
+    }
+}
+
 export function useMapSetting(key) {
     const [value, setValue] = useState(() => getMapSetting(key));
 

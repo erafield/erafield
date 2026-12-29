@@ -673,7 +673,13 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
         const tag = normalizeString(events[at]?.warId);
         return tag && tag !== update.id;
       });
-      if (elsewhere && own.length === 1) {
+      // Several authored rivalries may start on a single scripted event.
+      // Its one visible warId belongs to the primary pair. A later report
+      // tagged with a different pair must not move that pair's start.
+      const sharedStart = elsewhere && own.length === 1 && update.op === "start"
+        && linked.some(at => events[at]?.scriptedBeat && records.some(other =>
+          other.op === "start" && other.id === events[at].warId && indexesOf(other).includes(at)));
+      if (elsewhere && own.length === 1 && !sharedStart) {
         update.eventIndexes = own;
         update.eventIds = [];
       }

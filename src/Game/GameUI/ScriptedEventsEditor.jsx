@@ -1,5 +1,6 @@
 /*! Open Historia — structured scenario scripted-event authoring © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import "./scriptedEvents.css";
 import { createPortal } from "react-dom";
 import { invalidScriptedRange } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
@@ -8,6 +9,8 @@ import ScriptedImpactsEditor from "./ScriptedImpactsEditor.jsx";
 import { INSTITUTION_MEMBER_STATUSES } from "../../runtime/institutions.js";
 import { PUPPET_KINDS, puppetKindLabel } from "../../runtime/puppets.js";
 import {
+  matchesScriptedEvent,
+  scriptedEventIssues,
   insertAtCursor,
   regionNameList,
   scriptedEventInstitutionOptions,
@@ -18,7 +21,6 @@ import {
 
 import {groupTimelineRows,sortTimelineRows,timelineDateRange} from "./worldTimeline.js";
 
-const EventSection=({inline,title,count,children})=>inline?<details className="oh-world-fold"><summary>{title} <small>{count}</small></summary>{children}</details>:children;
 const ScriptedRegionPicker = lazy(() => import("./ScriptedRegionPicker.jsx"));
 
 const clean = (value) => String(value ?? "").trim();
@@ -137,25 +139,20 @@ const eventKey = (event, index) => clean(event?.id) || `scripted-row-${index}`;
 const textModeOf = (event) => clean(event?.textMode).toLowerCase() === "exact" ? "exact" : "generated";
 
 const eventTitle = (event) => {
-  const text = clean(event?.text);
+  const text = clean(event?.title) || clean(event?.text);
   if (!text) return "Untitled scripted event";
   const firstLine = text.split(/\r?\n/)[0].trim();
   return firstLine.length > 92 ? `${firstLine.slice(0, 89)}...` : firstLine;
 };
 
-const eventRuleSummary = (event) => {
+const eventRuleSummary = event => {
   const rules = rulesFromTrigger(event?.trigger);
-  const conditions = array(rules.conditions);
-  const percent = Math.max(0, Math.min(100, Number(rules.percent) || 0));
-  const wording = textModeOf(event) === "exact" ? " · EXACT WORDING" : "";
-  if (!conditions.length) return `NO CONDITIONS · ${percent}%${wording}`;
-  if (rules.operator === "any") return `ANY · ${conditions.length} CONDITION${conditions.length === 1 ? "" : "S"} · ${percent}%${wording}`;
-  if (rules.operator === "at_least") {
-    const required = Math.max(1, Math.min(conditions.length, Number(rules.requiredCount) || 1));
-    return `AT LEAST ${required}/${conditions.length} · ${percent}%${wording}`;
-  }
-  return `ALL · ${conditions.length} CONDITION${conditions.length === 1 ? "" : "S"} · ${percent}%${wording}`;
+  const count = array(rules.conditions).length;
+  return [count ? count + (count===1 ? " condition" : " conditions") : "No conditions",
+    rules.percent + "%", textModeOf(event)==="exact" && "Exact wording"].filter(Boolean).join(" \u00b7 ");
 };
+
+const hasWar = event => [event,...array(event?.outcomes)].some(item=>array(item?.impactRows).some(row=>row.type==="start_war"));
 
 const outcomeWeight = (value) => {
   const number = Number(value);
@@ -219,6 +216,9 @@ const ScriptedEventsEditor = ({
   const [managerOpen, setManagerOpen] = useState(false);
   useEffect(()=>()=>onManagerOpenChange?.(false),[onManagerOpenChange]);
   const [expandedKey, setExpandedKey] = useState("");
+  const [panel,setPanel] = useState("event");
+  const [confirmRemove,setConfirmRemove] = useState(false);
+  const labels = useMemo(()=>new Map(polityOptions.map(item=>[item.id,item.label])),[polityOptions]);
   const [query, setQuery] = useState("");
   const [sortDirection, setSortDirection] = useState("asc");
   const [filterMode, setFilterMode] = useState("all");
@@ -228,13 +228,14 @@ const ScriptedEventsEditor = ({
   const authoringPane = useRef(null);
   const timelineList = useRef(null);
   useEffect(()=>{
-    if(!inline)return;
+    if (!inline && !managerOpen) return;
     const list=timelineList.current;
     const item=list?.querySelector('button[aria-pressed="true"]');
     if(!item)return;
     const view=list.getBoundingClientRect(),row=item.getBoundingClientRect();
+    if(row.left<view.left||row.right>view.right)list.scrollLeft+=row.left-view.left-(view.width-row.width)/2;
     if(row.top<view.top||row.bottom>view.bottom)list.scrollTop+=row.top-view.top-(view.height-row.height)/2;
-  },[inline,expandedKey,value,query,sortDirection,filterMode]);
+  },[inline,managerOpen,expandedKey,query,sortDirection,filterMode]);
   const pickerSource = useMemo(() => ({
     scenarioId: clean(scenarioId),
     customRegions: Boolean(world?.customRegions),
@@ -242,14 +243,17 @@ const ScriptedEventsEditor = ({
   }), [scenarioId, world]);
 
   useEffect(() => {
-    if (!managerOpen) return undefined;
+    if (!managerOpen || regionPicker) return undefined;
     const onKeyDown = (event) => {
       if (event.key === "Escape") setManagerOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [managerOpen]);
+  }, [managerOpen,regionPicker]);
 
+  const datedEvents = useMemo(()=>events.map((event,index)=>({
+    event, index, key:eventKey(event,index), issues:scriptedEventIssues(event,world),
+  })),[events,world]);
   if (isGame && !overridden) {
     return (
       <div data-no-translate style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "10px", padding: "0.65rem" }}>
@@ -300,19 +304,21 @@ const ScriptedEventsEditor = ({
     setFilterMode("all");
     setSortDirection("asc");
     onChange([...events, next]);
-    setExpandedKey(next.id);
+    choose(next.id);
   };
   const duplicateEvent = (index) => {
+    setFilterMode("all");
+    setQuery("");
     const next = cloneScriptedEvent(events[index]);
     const copy = [...events];
     copy.splice(index + 1, 0, next);
     onChange(copy);
-    setExpandedKey(next.id);
+    choose(next.id);
   };
   const removeEvent = (index) => {
     const key = eventKey(events[index], index);
     onChange(events.filter((_, row) => row !== index));
-    if (expandedKey === key) setExpandedKey("");
+    choose(visibleEvents.find(row=>row.key!==key)?.key || "");
   };
   const patchOutcome = (eventIndex, outcomeIndex, patch) => {
     const rows = [...array(events[eventIndex]?.outcomes)];
@@ -375,19 +381,29 @@ const ScriptedEventsEditor = ({
     </button>
   );
 
-  const datedEvents = events.map((event, index) => ({ event, index, key: eventKey(event, index) }));
+
   const sortedEvents = sortTimelineRows(datedEvents,row=>row.event?.date,sortDirection==="desc");
-  const normalizedQuery = clean(query).toLocaleLowerCase();
-  const visibleEvents = sortedEvents.filter(({ event }) => {
+  const visibleEvents = sortedEvents.filter(({event,issues})=>{
     const rules = rulesFromTrigger(event?.trigger);
     const conditions = array(rules.conditions);
     if (filterMode === "unconditional" && conditions.length) return false;
     if (filterMode === "conditional" && !conditions.length) return false;
     if (filterMode === "chance" && Number(rules.percent) >= 100) return false;
-    if (!normalizedQuery) return true;
-    return `${event?.date || ""} ${event?.endDate || ""} ${event?.text || ""} ${eventRuleSummary(event)}`.toLocaleLowerCase().includes(normalizedQuery);
+    if (filterMode === "war" && !hasWar(event)) return false;
+    if (filterMode === "review" && !Object.keys(issues).length) return false;
+    return !clean(query) || matchesScriptedEvent(event,query,labels);
   });
-
+  const selected = datedEvents.find(row=>row.key===expandedKey) ?? visibleEvents[0];
+  const hidden = selected && !visibleEvents.includes(selected);
+  const showPanel = key => {
+    setPanel(key);
+    setConfirmRemove(false);
+    if (authoringPane.current) authoringPane.current.scrollTop = 0;
+  };
+  const choose = key => {
+    setExpandedKey(key);
+    showPanel("event");
+  };
   const validDates = timelineDateRange(events.flatMap(event=>[event?.date,event?.endDate]),clean);
   const rangeText = validDates.length === 0
     ? "No dates set"
@@ -398,11 +414,12 @@ const ScriptedEventsEditor = ({
   const renderChance = (event,index) => {
     const rules=rulesFromTrigger(event?.trigger);
     return (
-        <section className={inline?"oh-world-chance":undefined} style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", padding: "0.65rem" }}>
-          <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
+
+        <section className="se-chance">
+          <div className="se-row">
             <div>
-              {!inline&&<div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Chance after conditions pass</div>}
-              <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.66rem", marginTop: "0.16rem" }}>Rolled once when due, then persisted. No save/reload rerolls.</div>
+              <strong>Chance after conditions pass</strong>
+              <div className="se-help">Rolled once when due. Reloading keeps the result.</div>
             </div>
             <div style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>
               <input
@@ -433,8 +450,7 @@ const ScriptedEventsEditor = ({
   };
 
   const renderImpacts = (event,index) => (
-        <section data-scripted-event-impacts="true" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", minWidth: 0, padding: "0.65rem" }}>
-          <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Impacts</div>
+    <section data-scripted-event-impacts="true">
           <ScriptedImpactsEditor
             idPrefix={`scripted-${event?.id || index}`}
             rows={event?.impactRows}
@@ -457,7 +473,12 @@ const ScriptedEventsEditor = ({
     const conditionMode = conditions.length ? rules.operator : "none";
 
     return (
-      <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", padding: "0.8rem" }}>
+      <>
+        {panel==="event" && <div className="se-overview">
+          <label>Event title
+            <input maxLength={140} aria-label="Event title" value={event.title || ""} placeholder="Generate from event text"
+              onChange={e=>patchEvent(index,{title:e.target.value})}/>
+          </label>
         <div style={{ alignItems: "stretch", display: "flex", flexWrap: "wrap", gap: "0.45rem", minWidth: 0 }}>
           <div style={{ flex: "0 1 15rem", minWidth: "10rem" }}>
             <label style={styles.fieldLabelStyle}>{event.endDate == null ? "Date" : "Earliest date"}</label>
@@ -483,16 +504,7 @@ const ScriptedEventsEditor = ({
                 : "Each new campaign picks one day, including either endpoint. Reloading keeps that date."}
             </div>}
           </div>
-          {!inline&&<div style={{ display: "flex", flex: "1 1 auto", flexWrap: "wrap", gap: "0.4rem", justifyContent: "flex-end", marginLeft: "auto" }}>
-            <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => duplicateEvent(index)}>
-              Duplicate
-            </button>
-            <button type="button" className="oh-tap-row" style={buttonStyle(styles, { color: "#fecaca" })} onClick={() => removeEvent(index)}>
-              Remove
-            </button>
-          </div>}
         </div>
-
         <div style={{ marginTop: "0.55rem" }}>
           <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
             <label style={styles.fieldLabelStyle}>Event instruction</label>
@@ -502,7 +514,7 @@ const ScriptedEventsEditor = ({
             ref={(node) => { textAreas.current[`event-${index}`] = node; }}
             data-no-translate
             aria-label="Scripted event text"
-            rows={4}
+            rows={6}
             maxLength={4000}
             placeholder="What happens on this date?"
             style={{ ...styles.inputStyle, boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.45, minHeight: "5.5rem", minWidth: 0, resize: "vertical", width: "100%" }}
@@ -522,16 +534,15 @@ const ScriptedEventsEditor = ({
             <option style={optionStyle} value="generated">Let the AI write it</option>
             <option style={optionStyle} value="exact">Use my exact wording</option>
           </select>
-          <div style={{ color: "rgba(255,255,255,0.43)", fontSize: "0.7rem", lineHeight: 1.45, marginTop: "0.4rem" }}>
+          <div style={{ color: "var(--se-muted)", fontSize: "0.7rem", lineHeight: 1.45, marginTop: "0.4rem" }}>
             {textModeOf(event) === "exact"
               ? "The timeline body uses these exact words. The AI can still supply canonical consequences such as Political World, map, institution, unit or Stats changes."
               : "This text tells the simulation what must happen. The AI writes the final timeline event in the campaign's context."}
           </div>
         </section>
-
-
-
-        {!inline&&renderImpacts(event,index)}
+        </div>}
+        {panel==="conditions" && <>
+          {renderChance(event,index)}
         <section style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", minWidth: 0, padding: "0.65rem" }}>
           <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", minWidth: 0 }}>
             <span style={{ color: "rgba(255,255,255,0.64)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Conditions</span>
@@ -572,20 +583,18 @@ const ScriptedEventsEditor = ({
                 <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.72rem" }}>of {conditions.length}</span>
               </>
             )}
-            {conditionMode !== "none" && (
-              <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => patchRules(index, { conditions: [...conditions, makeCondition()] })}>
-                + Add condition
-              </button>
-            )}
+            <button type="button" className="oh-tap-row" style={buttonStyle(styles)} disabled={conditions.length>=24} onClick={() => patchRules(index, { conditions: [...conditions, makeCondition()] })}>
+              + Add condition
+            </button>
           </div>
 
-          <div style={{ color: "rgba(255,255,255,0.43)", fontSize: "0.72rem", lineHeight: 1.45, marginTop: "0.45rem" }}>
-            Conditions are checked once when this date is reached. If they do not match, this event is skipped permanently rather than waiting for them to become true later.
+          <div style={{ color: "var(--se-muted)", fontSize: "0.72rem", lineHeight: 1.45, marginTop: "0.45rem" }}>
+            Conditions are checked once when this date is reached. If they fail, this event is skipped permanently.
           </div>
 
           {conditionMode === "none" ? (
-            <div style={{ color: "rgba(255,255,255,0.43)", fontSize: "0.72rem", lineHeight: 1.45, marginTop: "0.35rem" }}>
-              No conditions - this event becomes eligible as soon as its date is reached. Chance is still rolled once below.
+            <div style={{ color: "var(--se-muted)", fontSize: "0.72rem", lineHeight: 1.45, marginTop: "0.35rem" }}>
+              With no conditions and a 100% chance, the event always fires.
             </div>
           ) : (
             <div style={{ display: "grid", gap: "0.42rem", marginTop: "0.5rem", minWidth: 0 }}>
@@ -618,7 +627,7 @@ const ScriptedEventsEditor = ({
                             </button>
                           </div>
                           {clean(condition?.regionName) && (
-                            <div data-no-translate style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.66rem", lineHeight: 1.35, marginTop: "0.18rem" }}>{condition.regionName}</div>
+                            <div data-no-translate style={{ color: "rgba(255,255,255,0.6)", fontSize: ".76rem", lineHeight: 1.35, marginTop: "0.18rem" }}>{condition.regionName}</div>
                           )}
                         </div>
                       )}
@@ -674,51 +683,54 @@ const ScriptedEventsEditor = ({
             </div>
           )}
         </section>
-
-        {inline&&<details className="oh-world-fold"><summary>Impacts <small>{array(event?.impactRows).length}</small></summary>{renderImpacts(event,index)}</details>}
-        <EventSection inline={inline} title="Possible outcomes - choose one" count={array(event?.outcomes).length}><section data-scripted-event-outcomes="true" style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", padding: "0.65rem" }}>
-          <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
-            <div style={{ maxWidth: "48rem" }}>
-              <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, textTransform: "uppercase" }}>Possible outcomes - choose one</div>
-              <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.66rem", lineHeight: 1.45, marginTop: "0.16rem" }}>
-                Optional. If this event fires, the game picks exactly one outcome and remembers it permanently. Outcomes inherit the event wording mode above. <strong>Weight is relative, not a percentage:</strong> 3 / 1 / 1 means 60% / 20% / 20%.
+        </>}
+        {panel==="impacts" && renderImpacts(event,index)}
+        {panel==="outcomes" && <section data-scripted-event-outcomes="true">
+          <div className="se-row">
+            <div style={{flex:"1 1 22rem"}}>
+              <strong>Possible outcomes - choose one</strong>
+              <div className="se-help">
+                If you add outcomes, the game selects one when this event fires. Outcomes inherit the event wording mode. <strong>Weights set the odds.</strong> 3 / 1 / 1 means 60% / 20% / 20%.
               </div>
             </div>
-            <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => patchEvent(index, { outcomes: [...array(event?.outcomes), makeOutcome()] })}>+ Add outcome</button>
+            <button type="button" className="oh-tap-row" style={buttonStyle(styles)} disabled={array(event.outcomes).length>=24} onClick={() => patchEvent(index, { outcomes: [...array(event?.outcomes), makeOutcome()] })}>+ Add outcome</button>
           </div>
           {array(event?.outcomes).length ? <div style={{ display: "grid", gap: "0.55rem", marginTop: "0.55rem" }}>
             {!array(event.outcomes).some((outcome) => outcomeWeight(outcome?.weight) > 0) && (
-              <div style={{ color: "#fbbf24", fontSize: "0.64rem", lineHeight: 1.4 }}>At least one outcome needs a weight above 0. If every weight is 0, this event will be skipped.</div>
+              <div style={{ color: "#fbbf24", fontSize: ".76rem", lineHeight: 1.4 }}>At least one outcome needs a weight above 0. If every weight is 0, this event will be skipped.</div>
             )}
             {array(event.outcomes).map((outcome, outcomeIndex) => {
               const chance = outcomeChanceText(event.outcomes, outcomeIndex);
               const hasText = Boolean(clean(outcome?.text));
               return (
-                <div key={outcome.id || outcomeIndex} style={{ border: "1px solid rgba(255,255,255,0.06)", borderRadius: "9px", padding: "0.55rem" }}>
-                  <div style={{ display: "grid", gap: "0.45rem", gridTemplateColumns: "minmax(10rem, 1fr) minmax(7rem, 0.45fr) auto", alignItems: "end" }}>
-                    <div>
-                      <label style={styles.fieldLabelStyle}>Outcome ID <span style={{ color: "rgba(255,255,255,0.35)", fontWeight: 500 }}>(advanced)</span></label>
-                      <input aria-label="Outcome id" style={styles.inputStyle} value={outcome.id || ""} onChange={(e) => { const rows=[...array(event.outcomes)]; rows[outcomeIndex]={...outcome,id:e.target.value}; patchEvent(index,{outcomes:rows}); }} placeholder="outcome-id" />
-                    </div>
-                    <div>
-                      <label style={styles.fieldLabelStyle}>Weight <span style={{ color: "rgba(255,255,255,0.35)", fontWeight: 500 }}>({chance} chance)</span></label>
-                      <input aria-label="Outcome weight" title="Relative chance compared with the other outcomes. 0 means this outcome can never be selected." type="number" min="0" step="0.1" style={styles.inputStyle} value={outcome.weight ?? 1} onChange={(e) => { const rows=[...array(event.outcomes)]; rows[outcomeIndex]={...outcome,weight:Number(e.target.value)}; patchEvent(index,{outcomes:rows}); }} />
-                    </div>
-                    <button type="button" className="oh-tap-row" style={buttonStyle(styles,{color:"#fecaca"})} onClick={() => patchEvent(index,{outcomes:array(event.outcomes).filter((_,row)=>row!==outcomeIndex)})}>Remove</button>
+                <div key={outcomeIndex} className="se-outcome">
+                  <div className="se-row">
+                    <strong>Outcome {outcomeIndex+1} <span>{chance}</span></strong>
+                    <label>Weight <input aria-label="Outcome weight" title="Relative chance compared with the other outcomes. 0 means this outcome can never be selected."
+                      type="number" min="0" step="0.1" value={outcome.weight ?? 1}
+                      onChange={e=>patchOutcome(index,outcomeIndex,{weight:Number(e.target.value)})}/></label>
+                    <button type="button" className="se-button se-remove"
+                      onClick={()=>patchEvent(index,{outcomes:event.outcomes.filter((_,row)=>row!==outcomeIndex)})}>Remove</button>
                   </div>
+                  <details>
+                    <summary>Outcome ID</summary>
+                    <input aria-label="Outcome id" value={outcome.id || ""} maxLength={160}
+                      onChange={e=>patchOutcome(index,outcomeIndex,{id:e.target.value})} placeholder="outcome-id"/>
+                  </details>
                   <div style={{ marginTop: "0.45rem" }}>
                     <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
                       <label style={styles.fieldLabelStyle}>What happens</label>
                       {pickRegionsButton(() => openTextPicker(index, outcomeIndex))}
                     </div>
-                    <textarea ref={(node) => { textAreas.current[`outcome-${index}-${outcomeIndex}`] = node; }} aria-label="Outcome text" rows={3} style={{...styles.inputStyle,resize:"vertical",width:"100%"}} value={outcome.text || ""} onChange={(e) => { const rows=[...array(event.outcomes)]; rows[outcomeIndex]={...outcome,text:e.target.value}; patchEvent(index,{outcomes:rows}); }} placeholder="What happens if this outcome is selected?" />
+                    <textarea ref={(node) => { textAreas.current[`outcome-${index}-${outcomeIndex}`] = node; }} aria-label="Outcome text" rows={3} style={{...styles.inputStyle,resize:"vertical",width:"100%"}} value={outcome.text || ""} onChange={e=>patchOutcome(index,outcomeIndex,{text:e.target.value})} placeholder="What happens if this outcome is selected?" />
                   </div>
-                  {!hasText && <div style={{ color: "#fbbf24", fontSize: "0.62rem", lineHeight: 1.35, marginTop: "0.25rem" }}>Add outcome text before saving. Blank outcomes are discarded.</div>}
+                  {!hasText && <small>Blank outcomes are discarded.</small>}
                   <div style={{ marginTop: "0.45rem" }}>
                     <label style={styles.fieldLabelStyle}>Impacts of this outcome</label>
                     <ScriptedImpactsEditor
                       idPrefix={`scripted-${event?.id || index}-${outcome.id || outcomeIndex}`}
                       rows={outcome?.impactRows}
+                      inheritedWar={array(event.impactRows).some(row=>row.type==="start_war")}
                       polityOptions={polityOptions}
                       world={world}
                       citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
@@ -731,11 +743,8 @@ const ScriptedEventsEditor = ({
               );
             })}
           </div> : null}
-        </section>
-
-        </EventSection>
-        {!inline&&renderChance(event,index)}
-      </div>
+        </section>}
+      </>
     );
   };
 
@@ -745,122 +754,106 @@ const ScriptedEventsEditor = ({
         single={regionPicker.kind === "condition"} onDone={finishRegionPicker} onClose={()=>setRegionPicker(null)}/>
     </Suspense>
   );
-  if(inline){
-    const selected=datedEvents.find(row=>row.key===expandedKey)??visibleEvents[0];
-    const rules=selected?rulesFromTrigger(selected.event?.trigger):null;
-    const choose=key=>{setExpandedKey(key);if(authoringPane.current)authoringPane.current.scrollTop=0;};
-    const hidden=selected&&!visibleEvents.some(row=>row.key===selected.key);
-    return <div className="oh-ad-scripted oh-world-timeline" data-no-translate>
-      <aside className="oh-ad-event-list oh-world-timeline-list">
-        <header><div><h2>Event timeline</h2><small>{events.length} scripted events</small></div><button type="button" className="oh-ad-primary" onClick={()=>{addEvent();if(authoringPane.current)authoringPane.current.scrollTop=0;}}>+ Add event</button></header>
-        <div className="oh-ad-event-filters">
-          <input aria-label="Search scripted events" placeholder="Search date or event text..." value={query} onChange={e=>setQuery(e.target.value)}/>
-          <select aria-label="Filter scripted events" value={filterMode} onChange={e=>setFilterMode(e.target.value)}>
-            <option style={optionStyle} value="all">All events</option><option style={optionStyle} value="unconditional">No conditions</option><option style={optionStyle} value="conditional">Has conditions</option><option style={optionStyle} value="chance">Chance below 100%</option>
-          </select>
-          <select aria-label="Sort scripted events" value={sortDirection} onChange={e=>setSortDirection(e.target.value)}>
-            <option style={optionStyle} value="asc">Date ascending</option><option style={optionStyle} value="desc">Date descending</option>
-          </select>
-        </div>
-        <div ref={timelineList} className="oh-ad-event-rows">
-          {groupTimelineRows(visibleEvents,row=>row.event?.date).map((group,i)=><div className="oh-world-month" key={group.label+":"+i}><h3>{group.label}</h3>{group.rows.map(({event,key})=><button type="button" key={key} aria-pressed={selected?.key===key} onClick={()=>choose(key)}><small>{clean(event.date)||"No date"}{event?.endDate && " - "+event.endDate}</small><strong>{eventTitle(event)}</strong><span>{eventRuleSummary(event)}</span></button>)}</div>)}
-          {!visibleEvents.length&&<p>{events.length?"No scripted events match this view.":"No scripted events yet."}</p>}
-        </div>
-        <footer><small>{rangeText}</small><small>{visibleEvents.length}/{events.length}</small></footer>
-      </aside>
-      <section ref={authoringPane} className="oh-ad-event-inspector oh-world-event-centre">
-        {selected?<React.Fragment key={selected.key}><header><div><h2>{eventTitle(selected.event)}</h2><p>{eventRuleSummary(selected.event)}</p>{hidden&&<p role="status">Selected event is outside the current filter.</p>}</div></header>{renderEventEditor(selected.event,selected.index)}</React.Fragment>:<div className="oh-ad-event-empty"><h2>Scripted events</h2><p>Select an event or add a new one.</p></div>}
-      </section>
-      <aside className="oh-world-event-details">
-        <header><strong>Event details</strong></header>
-        {selected&&<><div className="oh-world-chance-summary"><small>Chance after conditions pass</small><strong>{rules.percent}%</strong><span className="oh-ad-meter"><i style={{width:rules.percent+"%",background:"var(--oh-ui-accent)"}}/></span></div>{renderChance(selected.event,selected.index)}
-          <dl><dt>Conditions</dt><dd>{array(rules.conditions).length?rules.operator==="at_least"?`At least ${Math.max(1,Math.min(array(rules.conditions).length,rules.requiredCount))}/${array(rules.conditions).length}`:`${rules.operator==="any"?"Any":"All"} of ${array(rules.conditions).length}`:"No conditions"}</dd><dt>Possible outcomes</dt><dd>{array(selected.event.outcomes).length}</dd><dt>Impacts</dt><dd>{array(selected.event.impactRows).length}</dd></dl></>}
-        <section className="oh-world-tools"><strong>World direction</strong><p>World direction must be enabled for scripted events to run.</p><div className="oh-ad-world-toggle"><button type="button" aria-pressed={worldDirectionEnabled} onClick={()=>onWorldDirectionChange?.(true)}>On</button><button type="button" aria-pressed={!worldDirectionEnabled} onClick={()=>onWorldDirectionChange?.(false)}>Off</button></div></section>
-        {selected&&<section className="oh-world-tools"><strong>Event tools</strong>{pickRegionsButton(()=>openTextPicker(selected.index))}<button type="button" className="oh-ad-back" onClick={()=>{duplicateEvent(selected.index);if(authoringPane.current)authoringPane.current.scrollTop=0;}}>Duplicate</button><button type="button" className="oh-ad-back oh-ad-danger" onClick={()=>removeEvent(selected.index)}>Remove</button></section>}
-      </aside>
-      {picker}
-    </div>;
-  }
-  const manager = managerOpen && typeof document !== "undefined" ? createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Scripted Events manager"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) setManagerOpen(false);
-      }}
-      style={{ alignItems: "center", background: "rgba(6,6,7,0.78)", backdropFilter: "blur(14px)", display: "flex", inset: 0, justifyContent: "center", padding: "clamp(0.55rem, 2vw, 1.25rem)", position: "fixed", zIndex: 2147483200 }}
-    >
-      <div style={{ background: "rgba(24,24,27,0.98)", border: "1px solid rgba(255,255,255,0.11)", borderRadius: "20px", boxShadow: "0 24px 70px rgba(0,0,0,0.5)", color: "#fff", display: "flex", flexDirection: "column", fontFamily: "sans-serif", maxHeight: "calc(100vh - 1.5rem)", minHeight: "min(42rem, calc(100vh - 1.5rem))", overflow: "hidden", width: "min(76rem, calc(100vw - 1.1rem))" }}>
-        <header style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", gap: "0.8rem", justifyContent: "space-between", padding: "0.9rem 1rem" }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ color: "rgba(255,255,255,0.48)", fontSize: "0.65rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase" }}>Scenario authoring</div>
-            <div style={{ fontSize: "1.15rem", fontWeight: 850, letterSpacing: "-0.025em", marginTop: "0.12rem" }}>Scripted Events</div>
-            <div style={{ color: "rgba(255,255,255,0.48)", fontSize: "0.7rem", marginTop: "0.16rem" }}>{events.length} event{events.length === 1 ? "" : "s"} · {rangeText}</div>
-          </div>
-          <button aria-label="Close scripted events manager" type="button" className="oh-tap" style={buttonStyle(styles, { background: "rgba(255,255,255,0.04)", fontSize: "1rem", minWidth: "2.35rem", padding: 0 })} onClick={() => setManagerOpen(false)}>×</button>
-        </header>
 
-        <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexWrap: "wrap", gap: "0.5rem", padding: "0.7rem 1rem" }}>
-          <input aria-label="Search scripted events" placeholder="Search date or event text..." style={{ ...styles.inputStyle, boxSizing: "border-box", flex: "2 1 18rem", minWidth: "12rem" }} value={query} onChange={(event) => setQuery(event.target.value)} />
-          <select aria-label="Filter scripted events" style={selectStyle(styles, { flex: "0 1 11rem", width: "auto" })} value={filterMode} onChange={(event) => setFilterMode(event.target.value)}>
-            <option style={optionStyle} value="all">All events</option>
-            <option style={optionStyle} value="unconditional">No conditions</option>
-            <option style={optionStyle} value="conditional">Has conditions</option>
-            <option style={optionStyle} value="chance">Chance below 100%</option>
-          </select>
-          <select aria-label="Sort scripted events" style={selectStyle(styles, { flex: "0 1 11rem", width: "auto" })} value={sortDirection} onChange={(event) => setSortDirection(event.target.value)}>
-            <option style={optionStyle} value="asc">Date ↑</option>
-            <option style={optionStyle} value="desc">Date ↓</option>
-          </select>
-          <button type="button" className="oh-tap-row" style={buttonStyle(styles, { background: "rgba(255,255,255,0.09)" })} onClick={addEvent}>+ Add event</button>
-        </div>
-
-        <div style={{ flex: 1, overflowY: "auto", padding: "0.75rem 1rem 1rem" }}>
-          <div style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", color: "rgba(255,255,255,0.52)", fontSize: "0.7rem", lineHeight: 1.45, marginBottom: "0.65rem", padding: "0.55rem 0.65rem" }}>
-            Conditions are checked once when an event becomes due. If they pass, chance is rolled once and persisted. No conditions + 100% is the old Always behavior.
-          </div>
-
-          {visibleEvents.length === 0 ? (
-            <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.78rem", padding: "2rem 0", textAlign: "center" }}>
-              {events.length ? "No scripted events match this view." : "No scripted events yet."}
-            </div>
-          ) : (
-            <div style={{ display: "grid", gap: "0.5rem" }}>
-              {visibleEvents.map(({ event, index, key }) => {
-                const expanded = expandedKey === key;
-                return (
-                  <article key={key} style={{ background: expanded ? "rgba(255,255,255,0.045)" : "rgba(255,255,255,0.025)", border: `1px solid ${expanded ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.075)"}`, borderRadius: "13px", overflow: "hidden" }}>
-                    <button
-                      type="button"
-                      className="oh-tap-row"
-                      aria-expanded={expanded}
-                      onClick={() => setExpandedKey(expanded ? "" : key)}
-                      style={{ alignItems: "center", background: "transparent", border: 0, color: "#fff", cursor: "pointer", display: "grid", gap: "0.65rem", gridTemplateColumns: "auto minmax(0, 1fr) auto", padding: "0.7rem 0.8rem", textAlign: "left", width: "100%" }}
-                    >
-                      <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.46)", fontSize: "0.75rem", transform: expanded ? "rotate(90deg)" : "none", transition: "transform 120ms ease" }}>▶</span>
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-                          <span style={{ color: "rgba(255,255,255,0.78)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "0.68rem", fontWeight: 800 }}>{clean(event?.date) || "No date"}{event?.endDate && " - "+event.endDate}</span>
-                          <span style={{ fontSize: "0.79rem", fontWeight: 750, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{eventTitle(event)}</span>
-                        </span>
-                        <span style={{ color: "rgba(255,255,255,0.42)", display: "block", fontSize: "0.61rem", fontWeight: 800, letterSpacing: "0.045em", marginTop: "0.22rem" }}>{eventRuleSummary(event)}</span>
-                      </span>
-                      <span style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.66rem", fontWeight: 700 }}>{expanded ? "Collapse" : "Edit"}</span>
-                    </button>
-                    {expanded && renderEventEditor(event, index)}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
+  const tabs = [
+    ["event","Event"],
+    ["conditions","Conditions",array(selected?.event.trigger?.conditions).length],
+    ["impacts","Impacts",array(selected?.event.impactRows).length],
+    ["outcomes","Outcomes",array(selected?.event.outcomes).length],
+  ];
+  const workspace = (inline || managerOpen) && <div className="se-workspace">
+    <aside className="se-timeline">
+      <header className="se-row">
+        <h2>Event timeline</h2>
+        <button type="button" className="se-button se-primary" onClick={addEvent}>+ Add event</button>
+      </header>
+      <div className="se-filters">
+        <input type="search" aria-label="Search scripted events" placeholder="Date, event or country"
+          value={query} onChange={e=>{setQuery(e.target.value); choose("");}}/>
+        <select aria-label="Filter scripted events" value={filterMode} onChange={e=>{setFilterMode(e.target.value); choose("");}}>
+          <option style={optionStyle} value="all">All events</option>
+          <option style={optionStyle} value="review">Needs review</option>
+          <option style={optionStyle} value="war">Wars</option>
+          <option style={optionStyle} value="unconditional">No conditions</option>
+          <option style={optionStyle} value="conditional">Has conditions</option>
+          <option style={optionStyle} value="chance">Chance below 100%</option>
+        </select>
+        <select aria-label="Sort scripted events" value={sortDirection} onChange={e=>setSortDirection(e.target.value)}>
+          <option style={optionStyle} value="asc">Oldest first</option>
+          <option style={optionStyle} value="desc">Newest first</option>
+        </select>
       </div>
-      {picker}
-    </div>,
-    document.body,
-  ) : null;
+      <div ref={timelineList} className="se-list">
+        {groupTimelineRows(visibleEvents,row=>row.event?.date).map((group,i)=><div key={group.label+i}>
+          <h3>{group.label}</h3>
+          {group.rows.map(({event,key,issues})=><button type="button" key={key} aria-pressed={selected?.key===key} onClick={()=>choose(key)}>
+            <small>{clean(event.date)||"No date"}{event.endDate && " - "+event.endDate}
+              {Object.keys(issues).length>0 && <em>Needs review</em>}
+            </small>
+            <strong data-no-translate>{eventTitle(event)}</strong>
+            <span>{hasWar(event) && <b>War</b>}{eventRuleSummary(event)}</span>
+          </button>)}
+        </div>)}
+        {!visibleEvents.length && <p>{events.length?"No scripted events match this view.":"No scripted events yet."}</p>}
+      </div>
+      <footer>
+        {inline && onWorldDirectionChange && <label title="World direction must be enabled for scripted events to run.">
+          <input type="checkbox" checked={worldDirectionEnabled} onChange={e=>onWorldDirectionChange(e.target.checked)}/> World direction
+        </label>}
+        <small>{visibleEvents.length} / {events.length}</small>
+      </footer>
+    </aside>
+    <section className="se-inspector" onFocusCapture={()=>{if(selected) setExpandedKey(selected.key);}}>
+      {inline && !worldDirectionEnabled && <div className="se-warning">World direction must be enabled for scripted events to run.</div>}
+      {selected ? <React.Fragment key={selected.key}>
+        <header className="se-row">
+          <div className="se-heading">
+            <h2 data-no-translate>{eventTitle(selected.event)}</h2>
+            <small>{clean(selected.event.date)||"No date"} &middot; {eventRuleSummary(selected.event)}</small>
+            {hidden && <div role="status">Selected event is outside the current filter.</div>}
+          </div>
+          <div className="se-actions">
+            {confirmRemove ? <>
+              <button type="button" className="se-button" onClick={()=>setConfirmRemove(false)}>Cancel</button>
+              <button type="button" className="se-button se-remove" onClick={()=>removeEvent(selected.index)}>Confirm removal</button>
+            </> : <>
+              <button type="button" className="se-button" onClick={()=>duplicateEvent(selected.index)}>Duplicate</button>
+              <button type="button" className="se-button se-remove" onClick={()=>setConfirmRemove(true)}>Remove</button>
+            </>}
+          </div>
+        </header>
+        <nav className="se-tabs" aria-label="Event sections">
+          {tabs.map(([key,label,count])=><button type="button" key={key} aria-pressed={panel===key}
+            onClick={()=>showPanel(key)} title={selected.issues[key]}>
+            {label}{count!=null && <small>{count}</small>}{selected.issues[key] && <em aria-label="Needs review">!</em>}
+          </button>)}
+        </nav>
+        <div ref={authoringPane} className="se-body">
+          {selected.issues[panel] && (panel!=="impacts" || !array(selected.event.impactRows).some(row=>row.type==="start_war")) && <div className="se-warning" role="status">{selected.issues[panel]}</div>}
+          {renderEventEditor(selected.event,selected.index)}
+        </div>
+      </React.Fragment> : <div className="se-empty">
+        <h2>Scripted events</h2>
+        <p>{events.length ? "No scripted events match this view." : "Select an event or add a new one."}</p>
+        {events.length>0 && <button className="se-button" type="button" onClick={()=>{setFilterMode("all");setQuery("");}}>Clear filters</button>}
+      </div>}
+    </section>
+    {picker}
+  </div>;
 
+  if (inline) return workspace;
+  const manager = managerOpen && typeof document !== "undefined" ? createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Scripted Events manager" className="se-overlay"
+      onMouseDown={e=>{if(e.currentTarget===e.target && !regionPicker) setManagerOpen(false);}}>
+      <div className="se-manager">
+        <header className="se-row">
+          <h2>Scripted Events</h2>
+          <button type="button" className="se-button" onClick={()=>setManagerOpen(false)}>Done</button>
+        </header>
+        {workspace}
+      </div>
+    </div>, document.body
+  ) : null;
   return (
     <div data-no-translate style={{ minWidth: 0 }}>
       <div style={{ alignItems: "center", background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "12px", display: "flex", flexWrap: "wrap", gap: "0.7rem", justifyContent: "space-between", padding: "0.72rem 0.75rem" }}>

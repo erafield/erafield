@@ -121,7 +121,11 @@ test("normal native and web application entry use the same public view without e
  assert.ok(server.indexOf("app.use(erafieldNetworkPolicy.middleware)")<server.indexOf('app.use("/v1", createPublicCatalogueGateway'));
  assert.ok(server.indexOf('app.use("/v1", createPublicCatalogueGateway')<server.indexOf("app.use(express.static(distDir))"));
  assert.match(server,/app\.use\(COMMUNITY_ROOT, closedCommunityMiddleware\)/);
- assert.match(panel,/<ErafieldPublicCatalogue accountController=\{accountController\} onOpenScenarios=\{onOpenScenarios\}\/>/);assert.match(view,/function ErafieldPublicCatalogue\(\{accountController=null,onOpenScenarios\}\)/);assert.match(view,/shellHosted catalogueOnly accountController=\{accountController\}/);
+ assert.match(panel,/useState\("discover"\)/);
+ assert.match(panel,/\["discover","Featured"\],\["browse","Browse"\]/);
+ assert.match(panel,/<ErafieldPublicCatalogue key=\{section\} showFeatured=\{section==="discover"\} accountController=\{accountController\} onOpenScenarios=\{onOpenScenarios\}\/>/);
+ assert.match(view,/function ErafieldPublicCatalogue\(\{accountController=null,onOpenScenarios,showFeatured=true\}\)/);
+ assert.match(view,/shellHosted catalogueOnly showFeatured=\{showFeatured\} accountController=\{accountController\}/);
  assert.match(view,/VITE_ERAFIELD_PRIVATE_DESKTOP/);assert.match(view,/VITE_ERAFIELD_PRIVATE_WEB/);
  assert.match(discovery,/catalogueOnly\?<><span[^>]*>World details/);assert.match(discovery,/!hasNativeLibraryContent\(\)&&<p className="ef-caption">World installation isn't available\.<\/p>/);
  assert.match(discovery,/catalogueOnly\?<><span[\s\S]*?<WorkshopArchiveDownload key=\{key\(row\)\+"\/"\+row\.sha256\} row=\{row\} accountController=\{accountController\} onRefresh=\{onRefresh\} onDelivered=\{\(\)=>\{delivered\.current=true;\}\} onOpenScenarios=\{onOpenScenarios\}\/>\{!hasNativeLibraryContent\(\)&&<p[^>]*>World installation isn't available/);
@@ -215,4 +219,49 @@ test("approved catalogue exposes bounded flag reads only and rejects mismatched 
  assert.deepEqual(Buffer.from(await readFlagImage(image(),path,flag)),png);
  await assert.rejects(readFlagImage(image(),path,{...flag,assetSha256:"a".repeat(64)}));
  await assert.rejects(readFlagImage(image(),path,{...flag,widthPx:2}));
+});
+
+test("editorial markers use exact public projections, independent of user-supplied tags",async()=>{
+ const labels={isFeatured:true,isVerified:true};
+ const shelf=parsePublicCatalogueTarget("/v1/workshop/featured?editorial=1");
+ const approved={...featured,...labels};
+ assert.equal(projectPublicCatalogue(list([approved]),shelf).items[0].isVerified,true);
+ for(const malformed of [featured,{...approved,isVerified:1},{...approved,isFeatured:false},{...approved,actorId:id}]){
+  assert.throws(()=>projectPublicCatalogue(list([malformed]),shelf));
+ }
+ for(const path of ["/v1/workshop/featured?editorial=0","/v1/workshop?editorial=1&editorial=1","/v1/workshop?verified=true"]){
+  assert.throws(()=>parsePublicCatalogueTarget(path));
+ }
+ assert.throws(()=>projectPublicCatalogue(list([approved]),parsePublicCatalogueTarget("/v1/workshop/featured")));
+ const visits=[];
+ const controller=createPublicCatalogueController({origin,desktop:true,editorial:true,request:async req=>{
+  const u=new URL(req.url);
+  visits.push(u.pathname);
+  assert.equal(u.searchParams.get("editorial"),"1");
+  return json(u.pathname.endsWith("/featured")?list([approved]):u.pathname.endsWith("/creator")
+   ? {...profile,items:[{...row,...labels}]}:list([{...row,...labels}]));
+ }});
+ await controller.search();
+ assert.equal(controller.getSnapshot().featured[0].isVerified,true);
+ assert.equal(controller.getSnapshot().featuredPending,false);
+ await controller.loadCreator(id,versionId);
+ assert.equal(controller.getSnapshot().creatorProfile.items[0].isFeatured,true);
+ await controller.search({q:"new"});
+ assert.equal(controller.getSnapshot().featured.length,0);
+ assert.equal(visits.filter(p=>p.endsWith("/featured")).length,1);
+ controller.dispose();
+});
+test("Browse omits the shelf request and a legacy response cannot manufacture verification",async()=>{
+ const requests=[];
+ const c=createPublicCatalogueController({origin,desktop:true,showFeatured:false,editorial:true,request:async req=>{
+  requests.push(req.url);
+  if(new URL(req.url).searchParams.has("editorial"))return json({error:{code:"INVALID_QUERY"}},400);
+  return json(list([{...row,tags:["verified","featured"]}]));
+ }});
+ await c.search();
+ assert.equal(c.getSnapshot().workshop[0].isVerified,undefined);
+ assert.equal(c.getSnapshot().featured.length,0);
+ assert.equal(requests.length,2);
+ assert.ok(requests.every(url=>new URL(url).pathname==="/v1/workshop"));
+ c.dispose();
 });

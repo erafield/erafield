@@ -20,7 +20,7 @@ export const coverProjection=v=>v===null||exact(v,['mediaType','sha256','width',
 // The operation is nested to keep existing Workshop actions and request
 // identities unambiguous. Neither account authority nor attestations travel
 // in a client command. Staff and player operations share no role cache.
-const communityWrites=new Set(['report','appeal','decide','direct','reviewAppeal','selectBadges','badge','govern','sanctionAppeal','sanctionReview']);
+const communityWrites=new Set(['report','appeal','decide','direct','reviewAppeal','selectBadges','badge','govern','sanctionAppeal','sanctionReview','feature','unfeature','verify','unverify']);
 const indicatorFields=['accountIds','scenarioIds','flagIds','packIds','revisionIds'];
 const cosmeticBadge=v=>v==='closed_beta_tester'||v==='developer'||v==='verified_designer';
 const badgeList=v=>Array.isArray(v)&&v.length<=3&&new Set(v).size===v.length&&Array.from(v).every(cosmeticBadge);
@@ -43,6 +43,10 @@ function communityCommand(v){
  case 'self':case 'audit':case 'sanctionQueue':return keys();
  case 'queue':case 'appeals':case 'notices':return keys()||keys('afterId')&&nullableId(v.afterId);
  case 'indicators':return indicatorFields.some(k=>keys(k)&&Array.isArray(v[k])&&int(v[k].length,1,100)&&v[k].every(uuid)&&new Set(v[k]).size===v[k].length);
+ case 'editorial':return keys('target')&&communityTarget(v.target)&&v.target.kind==='scenario';
+ case 'feature':case 'unfeature':case 'verify':case 'unverify':
+  return keys('target','reason','expectedId')&&communityTarget(v.target)&&v.target.kind==='scenario'&&reason&&
+   (oneOf(v.operation,'feature','verify')?v.expectedId===null:uuid(v.expectedId));
  case 'report':return keys('target','category','explanation')&&communityTarget(v.target)&&clean(v.explanation,1000)&&
   (v.target.kind==='review'?oneOf(v.category,'harassment','spam','content','other'):oneOf(v.category,'rights','metadata','content','other'));
  case 'direct':return keys('target','rule','reason')&&communityTarget(v.target)&&clean(v.rule,80)&&reason;
@@ -70,6 +74,8 @@ function communityReply(v,p){
  }
  const list=(items,fn)=>Array.isArray(items)&&items.length<=100&&items.every(fn);
  switch(op){
+ case 'editorial':return exact(v,['featuredId','featuredUntil','verifiedId'])&&nullableId(v.featuredId)&&
+  nullableId(v.verifiedId)&&nullableTime(v.featuredUntil)&&(v.featuredId===null)===(v.featuredUntil===null);
  case 'receipt':return exact(v,['recorded'])&&typeof v.recorded==='boolean';
  case 'account':return exact(v,['accountId','username','role','status','revision','until','badgeRevision','badges'])&&v.accountId===p.accountId&&username(v.username)&&
   oneOf(v.role,'player','moderator','administrator')&&oneOf(v.status,'active','disabled','banned')&&rev(v.revision)&&rev(v.badgeRevision)&&nullableTime(v.until)&&badgeList(v.badges);
@@ -80,7 +86,7 @@ function communityReply(v,p){
   const field=indicatorFields.find(k=>Object.hasOwn(p,k)),key=field.slice(0,-1);
   return exact(v,['items'])&&list(v.items,x=>exact(x,[key,'staffRole','displayed'])&&p[field].includes(x[key])&&staffRole(x.staffRole)&&badgeList(x.displayed))&&new Set(v.items.map(x=>x[key])).size===v.items.length;
  }
- case 'audit':return exact(v,['items'])&&list(v.items,x=>exact(x,['actorId','operation','requestId','createdAt','targetId','reason'])&&uuid(x.actorId)&&uuid(x.requestId)&&nullableId(x.targetId)&&time(x.createdAt)&&oneOf(x.operation,'decide','direct','govern','badge','sanctionReview','reviewAppeal')&&clean(x.reason,1000));
+ case 'audit':return exact(v,['items'])&&list(v.items,x=>exact(x,['actorId','operation','requestId','createdAt','targetId','reason'])&&uuid(x.actorId)&&uuid(x.requestId)&&nullableId(x.targetId)&&time(x.createdAt)&&oneOf(x.operation,'decide','direct','govern','badge','sanctionReview','reviewAppeal','feature','unfeature','verify','unverify')&&clean(x.reason,1000));
  case 'sanctionQueue':return exact(v,['items'])&&list(v.items,x=>exact(x,['appealId','accountId','action','reason','explanation','until'])&&uuid(x.appealId)&&uuid(x.accountId)&&clean(x.action,64)&&clean(x.reason,1000)&&clean(x.explanation,2000)&&nullableTime(x.until));
  case 'queue':case 'appeals':case 'notices':return exact(v,['items','nextId'])&&nullableId(v.nextId)&&list(v.items,x=>{
   if(!object(x)||!time(x.createdAt))return false;

@@ -31,6 +31,7 @@ const actionNames = {
   remove:"Remove from Community", dismiss:"Dismiss report", restore:"Restore publication",
   uphold:"Uphold decision", reverse:"Reverse restriction", report:"Report", direct:"Direct removal",
   decide:"Report decision", reviewAppeal:"Appeal decision", sanctionReview:"Account appeal decision",
+  feature:"Feature for 30 days", unfeature:"Remove from Featured", verify:"Verify this version", unverify:"Remove verification",
   badge:"Badge change", govern:"Account change", appeal:"Appeal", sanctionAppeal:"Account appeal"
 };
 const noticeNames = {
@@ -251,6 +252,7 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
         onChange={e => setText(e.target.value.replace(/[\p{Cc}]+/gu," "))}/>
     </label>
     {review && <p role="status">Confirm this action? <strong>{label}{badgeAccount && " "+badgeNames[badge]}</strong></p>}
+    {operation==="feature"&&<p>A placement needs a free slot for the full 30 days. Remove an existing pick first if all five slots are in use.</p>}
     {feedback}
     <div className="ef-community-actions">
       <Button type="submit" data-variant="primary" disabled={!valid || busy}>{review ? "Confirm" : report || appeal ? confirm : "Review action"}</Button>
@@ -260,6 +262,38 @@ function ActionForm({operation,base,options,confirm,onCancel,onDone,badgeAccount
   </form>;
 }
 
+export function ScenarioCuration({row,onChanged}) {
+  const access = useContext(Access);
+  if (!access?.staff || !validId(row.creatorId) || row.creatorId===access.self?.accountId) return null;
+  return <EditorialActions row={row} onChanged={onChanged} access={access}/>;
+}
+function EditorialActions({row,access,onChanged}) {
+  const {scenarioId,versionId}=row;
+  const target={kind:"scenario",scenarioId,versionId};
+  const [open,setOpen]=useState(false);
+  const [draft,setDraft]=useState(null);
+  const read=useRead(access.call,open ? {operation:"editorial",target} : undefined);
+  const current=read.value;
+  const action=draft?.scope===access.scope && draft.record===current ? draft.action : null;
+  return <section className="ef-com-actions ef-editorial-actions" aria-label="Scenario curation">
+    {!open ? <Button onClick={()=>setOpen(true)}>Manage scenario tags</Button> : <>
+      <Title>Scenario tags</Title>
+      <ReadState read={read}/>
+      {current&&<>
+        <p>{current.featuredId ? "Featured until "+day(current.featuredUntil)+"." : "Up to five scenarios can be featured at once."}
+          {" "}Verification applies only to version {row.ordinal}.</p>
+        {action ? <ActionForm key={action} operation={action} confirm={actionNames[action]}
+          base={{target,expectedId:action==="unfeature"?current.featuredId:action==="unverify"?current.verifiedId:null}}
+          onCancel={()=>{setDraft(null);read.reload();}} onDone={()=>{setDraft(null);read.reload();onChanged?.();}}/>
+          : <div className="ef-community-actions">
+            {[current.featuredId?"unfeature":"feature",current.verifiedId?"unverify":"verify"].map(a=>
+              <Button key={a} onClick={()=>setDraft({action:a,scope:access.scope,record:current})}>{actionNames[a]}</Button>)}
+          </div>}
+      </>}
+      {!action&&<Button onClick={()=>{setOpen(false);read.reload();}}>Close</Button>}
+    </>}
+  </section>;
+}
 export function PublicationActions({row,revisionId,own=false,onRemoved,legacy=null}) {
   const access = useContext(Access);
   const [state,setState] = useState(null);

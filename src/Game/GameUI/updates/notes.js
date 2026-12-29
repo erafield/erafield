@@ -57,6 +57,17 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-featured-scenarios", kind: "minor", channel: "beta", date: "2026-12-30",
+    banners: [{
+      title: "Featured scenarios",
+      items: [
+        "Community opens with up to five scenarios picked by the erafield team.",
+        "Each launch gives one pick the large cover. Open Browse to jump straight to all scenarios.",
+        "A Verified shield means staff reviewed that version. A new version needs a fresh review.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-campaign-history", kind: "major", date: "2026-12-29",
     banners: [{
       theme: "campaignHistory",

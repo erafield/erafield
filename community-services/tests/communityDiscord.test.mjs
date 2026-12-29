@@ -431,8 +431,7 @@ test('redacted flag, pack, review, sanction and appeal records remain independen
 });
 
 
-test('direct moderation of an ordinary scenario, private appeal and independent restoration',async t=>{
- await transactionTest(t,0);
+async function ordinaryFixture(){
  const creator=alice.accountId,staff=mod.accountId,hash='b'.repeat(64);
  const write=(query,params=[])=>actAs(owner,()=>value(query,params));
  const scenario=await write("INSERT INTO erafield_private.scenarios(owner_id) VALUES($1) RETURNING scenario_id",[creator]);
@@ -440,6 +439,45 @@ test('direct moderation of an ordinary scenario, private appeal and independent 
  const reservation=await write('SELECT erafield_private.reserve_publication($1,$2,$3,$4,null)',[creator,uuid(),scenario,version]);
  await write("INSERT INTO erafield_private.scenario_admissions(scenario_id,version_id,storage_receipt_sha256,admission_kind) VALUES($1,$2,$3,'ordinary-file') RETURNING version_id",[scenario,version,hash]);
  await write('SELECT erafield_private.finalize_publication($1,$2)',[creator,reservation]);
+ return {creator,staff,hash,write,scenario,version};
+}
+
+test('editorial changes log once to private decisions without exposing reasons or account IDs',async t=>{
+ await transactionTest(t,0);
+ const migration=await read('../database/access/community_discord_editorial.sql');
+ await assert.rejects(db.exec(migration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ for(const name of ['community_badge_catalog','community_discord_badges','community_editorial']){
+  await db.exec(await read('../database/access/'+name+'.sql'));
+ }
+ await db.exec(migration);
+ await assert.rejects(db.exec(migration),/predecessor/);
+ await db.exec('ROLLBACK;');
+ const {staff,creator,write,scenario,version}=await ordinaryFixture();
+ const target={kind:'scenario',scenarioId:scenario,versionId:version};
+ const change=async(operation,expectedId=null)=>{
+  const payload={operation,target,requestId:uuid(),reason:privateText,expectedId};
+  const apply=()=>write('SELECT erafield_private.community_dispatch(account_id,governance_revision,true,false,$2::jsonb) FROM erafield_private.accounts WHERE account_id=$1',[staff,payload]);
+  const receipt=await apply();
+  assert.deepEqual(await apply(),receipt);
+  return receipt.eventId;
+ };
+ const feature=await change('feature'),verification=await change('verify');
+ await change('unfeature',feature);
+ await change('unverify',verification);
+ const rows=await getFeed();
+ assert.deepEqual(rows.map(x=>x.type),['feature','verify','unfeature','unverify']);
+ for(const row of rows){
+  checkLabels(row,'PlayerQA','StaffQA');
+  assert.equal(row.category,'scenario');
+  assert.equal(row.caseId,version);
+ }
+ for(const secret of [privateText,creator,staff,alice.discordId,mod.discordId])assert.ok(!JSON.stringify(rows).includes(secret));
+});
+
+test('direct moderation of an ordinary scenario, private appeal and independent restoration',async t=>{
+ await transactionTest(t,0);
+ const {creator,staff,hash,write,scenario,version}=await ordinaryFixture();
  const action=(actor,payload)=>write('SELECT erafield_private.community_content($1,$2)',[actor,{...payload,requestId:uuid()}]);
  const response=await action(staff,{operation:'direct',target:{kind:'scenario',scenarioId:scenario,versionId:version},rule:'Rule 1',reason:privateText});
  const appeal=await action(creator,{operation:'appeal',decisionId:response.decisionId,explanation:privateText});

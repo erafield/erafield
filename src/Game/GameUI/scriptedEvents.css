@@ -169,17 +169,14 @@
 .se-type-layout {
   margin:auto; max-width:52rem; width:100%; text-align:center;
   padding:clamp(1.25rem,4cqi,2.25rem); overflow-wrap:anywhere;
-  background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--se-well) 58%,transparent),transparent 66%);
 }
-.se-type-empty .se-type-layout { background:none; }
 .se-type-kicker {
   display:flex; align-items:center; justify-content:center; gap:.9rem; color:var(--se-gold);
   font-size:.66rem; font-weight:700; letter-spacing:.19em; text-transform:uppercase;
 }
 .se-type-kicker::before, .se-type-kicker::after {
-  content:""; width:3.2rem; height:1px; background:linear-gradient(90deg,transparent,currentColor);
+  content:""; width:3.2rem; height:1px; background:currentColor; opacity:.5;
 }
-.se-type-kicker::after { transform:scaleX(-1); }
 .se-workspace .se-type-layout h2 {
   font:600 clamp(1.7rem,5cqi,2.35rem)/1.1 "Crimson Text",Georgia,serif;
   margin:.55rem 0 1.45rem; color:var(--ef-text,var(--se-ink));
@@ -199,7 +196,7 @@
 .se-workspace .se-type-card:focus-visible { outline:2px solid var(--route); outline-offset:3px; }
 .se-route {
   color:var(--route); width:100%; display:block;
-  background:radial-gradient(ellipse at 50% 50%,color-mix(in srgb,currentColor 13%,var(--se-bg)),var(--se-bg));
+  background:color-mix(in srgb,currentColor 5%,var(--se-bg));
   border-bottom:1px solid var(--se-line);
 }
 .se-type-copy, .se-example, .se-type-action { margin-inline:1.2rem; }

@@ -53,7 +53,13 @@ const BROWSER_CHROME = Object.freeze({
   skip: { color: "#d1dfd9" },
 });
 
+const DEPLOYMENT_CHROME=Object.freeze({
+  button:{background:"#e1c47e",color:"#142a30",borderRadius:"3px"},
+  arrow:{background:"#1b383b",color:"#edd8a3",border:"1px solid #496566"},
+  dot:{on:"#e2c482",off:"#465e5e",radius:"1px"},skip:{color:"#c8dcd8"},
+});
 export const THEMES = Object.freeze({
+  deployment: { Page: lazy(() => import("./Deployment.jsx")), chrome: DEPLOYMENT_CHROME },
   warDispatch: { Page: lazy(() => import("./WarDispatch.jsx")), chrome: DISPATCH_CHROME },
   browser: { Page: lazy(() => import("./Browser.jsx")), chrome: BROWSER_CHROME },
   council: { Page: lazy(() => import("./Council.jsx")), chrome: COUNCIL_CHROME },

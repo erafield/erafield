@@ -2,6 +2,8 @@
 import { addGameDays, compareGameDates, diffGameDays } from "./gameDates.js";
 import { cleanWarId, warDate, warMembers, warPolityKey, WAR_STATUSES } from "./warRecord.js";
 import { normalizeSeaBattle } from "./naval/record.js";
+import { readTraffic } from "./naval/maritimeRules.js";
+import { normalizeAirStrike } from "./fronts/airStrike.js";
 import { foldBattlefieldName, normalizeBattlefields } from "./fronts/record.js";
 import { cleanMateriel } from "./fronts/materiel.js";
 import { archiveMap, MAX_GROUND, MAX_LINES, MAX_MARKERS, MAX_VERTICES } from "./warArchiveMap.js";
@@ -56,6 +58,70 @@ function readFront(raw) {
 
 // On normal commits old frames are reused as-is. Revalidate every field on
 // deserialization, but avoid repeatedly copying years of unchanged maps.
+// Keep only the public outcome of an operation. Neither a staging base,
+// a fleet path nor a unit identifier belongs in the history of the war.
+const opposing = (sides, a, b) => sides.some((s, i) =>
+  s.members.some(n => warPolityKey(n) === warPolityKey(a)) &&
+  sides[1 - i].members.some(n => warPolityKey(n) === warPolityKey(b)));
+function operations(raw, sides, warId, date) {
+  const ops = {};
+  const lanes = readTraffic({ date, lanes: raw?.lanes })?.lanes ?? [];
+  const relevant = lanes.filter(lane => lane.warIds.includes(warId)).slice(0, 12).map(lane => ({
+    name: lane.name, lng: lane.lng, lat: lane.lat, flow: lane.flow, diverted: lane.diverted,
+    restricted: lane.restricted, protected: lane.protected, warIds: [warId],
+  }));
+  if (relevant.length) ops.lanes = relevant;
+  const blockades = [];
+  for (const b of list(raw?.blockades).slice(0, 64)) {
+    const country = text(b?.country);
+    if (!country || !Number.isFinite(b.pressure) || !(b.pressure > 0 && b.pressure <= 1)) continue;
+    const by = warMembers(b.by).filter(n => opposing(sides, country, n));
+    if (by.length) blockades.push({ country, by, pressure: b.pressure });
+  }
+  if (blockades.length) ops.blockades = blockades;
+  const strikes = [];
+  for (const rawStrike of list(raw?.strikes).slice(0, 40)) {
+    const s = normalizeAirStrike(rawStrike);
+    if (!s || s.date !== date || !opposing(sides, s.owner, s.country) ||
+        ["out of reach", "gone"].includes(s.outcome) || !point([s.lng, s.lat])) continue;
+    strikes.push({ id: s.id, date, owner: s.owner, country: s.country, kind: s.kind, outcome: s.outcome,
+      lng: s.lng, lat: s.lat, sorties: count(rawStrike.sorties), down: count(rawStrike.down) });
+  }
+  if (strikes.length) ops.strikes = strikes;
+  return ops;
+}
+
+// Match only a unique war on the day of a strike. National sortie totals
+// are not war-specific. Blockade pressure is also a national observation.
+function operationDays(world, { trafficDays, blockadeDays, maritimeFromDate, fromDate }) {
+  const days = new Map(), index = day => {
+    if (!days.has(day)) days.set(day, { lanes: [], blockades: [], strikes: [] });
+    return days.get(day);
+  };
+  for (const row of [...list(trafficDays), { report: world.maritimeTraffic }]) {
+    const report = readTraffic(row?.report);
+    if (report) index(report.date).lanes = report.lanes;
+  }
+  const start = warDate(maritimeFromDate) || warDate(fromDate);
+  if (start) list(blockadeDays).forEach((rows, i) => { index(addGameDays(start, i + 1)).blockades = list(rows); });
+  for (const strike of list(world.airStrikes).slice(-40)) {
+    if (!warDate(strike?.date)) continue;
+    const matches = list(world.wars).filter(w => w?.id && (!w.startedDate || !earlier(strike.date, w.startedDate))
+      && (!w.endedDate || !earlier(w.endedDate, strike.date))
+      && opposing([{ members: list(w.sideA) }, { members: list(w.sideB) }], strike.owner, strike.country));
+    if (matches.length === 1) index(strike.date).strikes.push({ ...strike, warId: matches[0].id });
+  }
+  return (war) => {
+    const result = new Map();
+    const sides = [{ members: war.sideA }, { members: war.sideB }];
+    for (const [date, raw] of days) {
+      const row = operations({ ...raw, strikes: raw.strikes.filter(s => s.warId === war.id) }, sides, war.id, date);
+      if (Object.keys(row).length) result.set(date, row);
+    }
+    return result;
+  };
+}
+
 const validated = new WeakSet();
 function readFrame(raw, warId) {
   if (validated.has(raw)) return raw.warId === warId ? raw : null;
@@ -69,7 +135,7 @@ function readFrame(raw, warId) {
   if (sides.some(s => !s.members.length)) return null;
   const seaBattles = list(raw.seaBattles).slice(0, 24).map(normalizeSeaBattle)
     .filter(b => b && b.warId === warId && b.date === date);
-  const frame = { warId, date, status: raw.status, sides,
+  const frame = { warId, date, status: raw.status, sides, ...operations(raw, sides, warId, date),
     fronts: list(raw.fronts).slice(0, MOST_FRONTS).map(readFront).filter(Boolean), seaBattles };
   validated.add(frame);
   return frame;
@@ -85,7 +151,8 @@ function bounded(frames) {
       let eligible = 0;
       const reduced = frames.filter((frame, i) => {
         if (i === 0 || i >= middle) return true;
-        const rank = frame.seaBattles.length ? 2 : frame.fronts.some(f => f.battles.length) ? 1 : 0;
+        const rank = frame.seaBattles.length || frame.strikes?.length ? 2 :
+          frame.lanes?.length || frame.blockades?.length || frame.fronts.some(f => f.battles.length) ? 1 : 0;
         return rank !== priority || ++eligible % 2 === 0;
       });
       if (reduced.length < frames.length) {
@@ -187,7 +254,7 @@ function numbersAt(rows, previous, i) {
   };
 }
 
-function timelineDates(records, sea, from, to) {
+function timelineDates(records, sea, from, to, reports) {
   const dates = new Set([to]);
   const include = date => {
     if (date && !earlier(date, from) && !earlier(to, date)) dates.add(date);
@@ -202,6 +269,7 @@ function timelineDates(records, sea, from, to) {
     for (const row of list(r.engagements)) include(addGameDays(r.replay?.d, row[0]));
   }
   for (const b of sea) include(b.date);
+  for (const date of reports.keys()) include(date);
   return [...dates].sort(compareGameDates);
 }
 
@@ -215,24 +283,24 @@ function membersOn(i, war, prior, joins, date, until) {
   return warMembers([...before, ...changes.filter(j => !earlier(date, j.date)).map(j => j.name)]);
 }
 
-function appendWar(war, records, sea, saved, { fromDate, date, joins, prior }) {
+function appendWar(war, records, sea, saved, { fromDate, date, joins, prior, reports = new Map() }) {
   const end = war.status === "ended" ? warDate(war.endedDate) || date : date;
   if (!end || (war.startedDate && earlier(end, war.startedDate))) return saved;
   const frames = saved.filter(f => !earlier(end, f.date));
   const tail = frames.at(-1);
   if (tail?.date === end) {
     // A treaty can be signed without advancing the day.
-    frames[frames.length - 1] = { ...tail, status: war.status, sides: pair(i =>
+    frames[frames.length - 1] = { ...tail, ...reports.get(end), status: war.status, sides: pair(i =>
       ({ ...tail.sides[i], members: i ? war.sideB : war.sideA })) };
     return frames;
   }
-  if (!records.length && !sea.length && !tail) return frames;
-  const dates = records.map(r => warDate(r.replay?.d) || warDate(r.asOf)).concat(sea.map(b => b.date)).filter(Boolean);
+  if (!records.length && !sea.length && !tail && !reports.size) return frames;
+  const dates = records.map(r => warDate(r.replay?.d) || warDate(r.asOf)).concat(sea.map(b => b.date), [...reports.keys()]).filter(Boolean);
   let from = tail?.date || warDate(fromDate) || dates.sort(compareGameDates)[0] || end;
   if (war.startedDate && earlier(from, war.startedDate)) from = war.startedDate;
   if (earlier(end, from)) from = end;
   const readers = records.map(r => archiveMap(r, reversed(r, war), from));
-  for (const day of timelineDates(records, sea, from, end)) {
+  for (const day of timelineDates(records, sea, from, end, reports)) {
     if (tail && !earlier(tail.date, day)) continue;
     const previous = frames.at(-1);
     const rows = readers.map(read => read(day)).filter(Boolean);
@@ -245,7 +313,7 @@ function appendWar(war, records, sea, saved, { fromDate, date, joins, prior }) {
     const status = day === end ? war.status : prior?.status === "ceasefire" ? "ceasefire" : "active";
     const fronts = rows.length ? rows.map(row => row.front) :
       list(previous?.fronts).map(f => ({ ...f, battles: [] }));
-    frames.push({ warId: war.id, date: day, status, sides, fronts, seaBattles });
+    frames.push({ warId: war.id, date: day, status, sides, fronts, seaBattles, ...reports.get(day) });
   }
   return bounded(frames);
 }
@@ -253,7 +321,7 @@ function appendWar(war, records, sea, saved, { fromDate, date, joins, prior }) {
 // Called only on a real turn commit or treaty, never on a forecast. The
 // previous world's archive, rather than a partially-applied result, is the
 // input when the turn also settled a peace offer.
-export function captureWarHistory(world, { before = world, fromDate = "", date = "", joins = [], only = null } = {}) {
+export function captureWarHistory(world, { before = world, fromDate = "", date = "", joins = [], only = null, trafficDays, blockadeDays, maritimeFromDate } = {}) {
   const to = warDate(date);
   if (!to || !list(world?.wars).length) return world;
   const past = new Map(normalizeWarArchive(before?.warArchive).map(item => [item.id, item.frames]));
@@ -261,6 +329,7 @@ export function captureWarHistory(world, { before = world, fromDate = "", date =
   const land = normalizeBattlefields(world.battlefields).filter(b => !b.home && b.warId);
   const old = before === world ? [] : normalizeBattlefields(before?.battlefields);
   const battles = list(world.seaBattles).map(normalizeSeaBattle).filter(b => b && warDate(b.date));
+  const reports = operationDays(world, { trafficDays, blockadeDays, maritimeFromDate, fromDate });
   const warArchive = [];
   for (const war of world.wars) {
     if (!war?.id || !war.sideA?.length || !war.sideB?.length) continue;
@@ -271,7 +340,7 @@ export function captureWarHistory(world, { before = world, fromDate = "", date =
       let records = land.filter(b => b.warId === war.id);
       if (!records.length && war.status === "ended") records = old.filter(b => !b.home && b.warId === war.id);
       const sea = battles.filter(b => b.warId === war.id);
-      frames = appendWar(war, records, sea, saved, { fromDate, date: to, joins: list(joins), prior });
+      frames = appendWar(war, records, sea, saved, { fromDate, date: to, joins: list(joins), prior, reports: reports(war) });
     }
     if (frames.length) warArchive.push({ id: war.id, frames });
     if (warArchive.length === WAR_LIMIT) break;
@@ -287,10 +356,11 @@ export function warTimeline(world, war, { date = "", viewer = "" } = {}) {
   const saved = normalizeWarArchive(world?.warArchive).find(item => item.id === war.id)?.frames ?? [];
   const records = normalizeBattlefields(world?.battlefields).filter(b => !b.home && b.warId === war.id);
   const sea = list(world?.seaBattles).map(normalizeSeaBattle).filter(b => b && b.warId === war.id && warDate(b.date));
-  const latest = [war.endedDate, war.lastUpdatedDate, ...records.map(r => r.asOf), ...sea.map(b => b.date)]
+  const reports = operationDays(world, {})(war);
+  const latest = [war.endedDate, war.lastUpdatedDate, ...records.map(r => r.asOf), ...sea.map(b => b.date), ...reports.keys(), saved.at(-1)?.date]
     .map(warDate).filter(Boolean).sort(compareGameDates).at(-1);
   const frames = saved.length && war.status !== "ended" ? saved :
-    appendWar(war, records, sea, saved, { date: latest, joins: [] });
+    appendWar(war, records, sea, saved, { date: latest, joins: [], reports });
   // Partial turn views can contain the final save's archive. The visible
   // replay window is an upper bound even without a date from the caller.
   let until = warDate(date);
@@ -306,6 +376,7 @@ export function warTimeline(world, war, { date = "", viewer = "" } = {}) {
     const member = frame.sides.some(s => s.members.some(n => warPolityKey(n) === who));
     return {
       ...frame,
+      ...(member ? {} : { lanes: [], blockades: [], strikes: [] }),
       fronts: member ? frame.fronts : frame.fronts.map(f => ({ ...f, battles: [] })),
       seaBattles: frame.seaBattles.filter(b => b.sides.some(side => side.some(n => warPolityKey(n) === who))),
     };

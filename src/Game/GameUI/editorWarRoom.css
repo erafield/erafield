@@ -1,0 +1,75 @@
+/*! erafield | World Editor deployment workspace. */
+.ef-eb{--eb-bg:var(--oh-ui-header,#102226);--eb-edge:var(--oh-grey-border,#304446);--eb-gold:var(--oh-ui-accent,#dfc380);--eb-dim:var(--oh-grey-muted,#b0c1c2);--eb-panel:var(--oh-grey-surface,#172e32);display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;background:var(--eb-bg);color:var(--oh-grey-text);font-size:.8rem;line-height:1.42;container-type:inline-size}
+.ef-eb[data-focus]{position:fixed;inset:0;z-index:20}
+.ef-eb :is(h2,h3,p){margin:0}
+.ef-eb :is(h2,h3){font-family:var(--oh-font-serif,"Crimson Text",Georgia,serif);font-weight:600;line-height:1.1}
+.ef-eb h2{font-size:1.35rem;margin:0 .6rem 0 .1rem;white-space:nowrap}
+.ef-eb h3{font-size:1.2rem}
+.ef-eb :is(small,p){color:var(--eb-dim);font-size:.74rem;line-height:1.48}
+.ef-eb button,.ef-eb select,.ef-eb input:not([type=checkbox]){background:var(--oh-grey-raised,#1c3539);color:inherit;border:1px solid var(--eb-edge);padding:.38rem .55rem;border-radius:var(--ef-native-control,4px);min-height:2rem;font:inherit;max-width:100%;min-width:0}
+.ef-eb :is(input:not([type=checkbox]),select){width:100%;background:var(--eb-panel)}
+.ef-eb button{font-weight:600;font-size:.76rem;line-height:1.25}
+.ef-eb button:hover:enabled,.ef-eb button[aria-pressed=true]{border-color:var(--eb-gold);color:var(--eb-gold);background:var(--oh-ui-active,#274043)}
+.ef-eb button.ef-eb-primary:not(:disabled){background:var(--eb-gold);color:#182424;border-color:var(--eb-gold);font-weight:700}
+.ef-eb button.ef-eb-primary:hover:enabled{filter:brightness(1.09)}
+.ef-eb label:not(.ef-eb-check){display:flex;align-items:center;justify-content:space-between;gap:.45rem;min-width:0;font-size:.76rem}
+.ef-eb label:not(.ef-eb-check)>:is(input,select,.oh-war-number-input){width:60%;min-width:0;max-width:60%}
+.ef-eb .oh-war-country-picker{position:relative;min-width:0}
+.ef-eb .oh-war-country-launch{width:100%;justify-content:space-between}
+.ef-eb .oh-war-country-menu{position:relative;inset:auto;max-height:14rem;overflow:auto;background:var(--eb-bg);border:1px solid var(--eb-edge);width:100%}
+.ef-eb-toolbar,.ef-eb>footer,.ef-eb-tabs,.ef-eb-tip,.ef-eb-head,.ef-eb-command,.ef-eb-check{display:flex;gap:.45rem;align-items:center}
+.ef-eb-toolbar,.ef-eb>footer{padding:.5rem .75rem;flex-wrap:wrap;border-bottom:1px solid var(--eb-edge)}
+.ef-eb-toolbar select{max-width:min(23rem,30%);text-overflow:ellipsis}
+.ef-eb-toolbar button:has(svg){display:grid;place-items:center}
+.ef-eb-space,.ef-eb>footer>span,.ef-eb-head>span:not(.oh-politics-flag),.ef-eb-command>div,.ef-eb-check span{flex:1;min-width:0}
+.ef-eb-body{flex:1;display:grid;grid-template-columns:minmax(0,1fr) clamp(326px,27%,396px);min-height:0}
+.ef-eb .ef-eb-stage .ef-deployment-map .ol-zoom.ol-control{inset:auto 12px 12px auto!important}
+.ef-eb .ef-eb-rail .oh-editor-service label{align-items:stretch;width:100%;text-align:left}
+.ef-eb .ef-eb-rail .oh-editor-service label>input,.ef-eb .ef-eb-rail .oh-editor-service label>select{width:100%;max-width:none}
+.ef-eb-stage{position:relative;min-height:0;background:#112629}
+.ef-eb-tabs,.ef-eb-tip{position:absolute;left:.85rem;border:1px solid var(--eb-edge);background:var(--eb-bg);padding:.22rem;gap:.16rem;box-shadow:0 3px 14px #0003;border-radius:4px;max-width:calc(100% - 1.7rem);z-index:3;flex-wrap:wrap}
+.ef-eb-tabs{top:.85rem}
+.ef-eb-tip{bottom:3.85rem;padding:.45rem .65rem;gap:.65rem;max-width:calc(100% - 5.5rem)}
+.ef-eb-tip span{flex:1}
+.ef-eb-tabs button{border-color:transparent;background:transparent}
+.ef-eb-rail{overflow-y:auto;overflow-x:hidden;min-height:0;scrollbar-width:thin;padding:.8rem .9rem 1rem;border-left:1px solid var(--eb-edge);overscroll-behavior:contain}
+.ef-eb-fields{border:0;min-width:0;padding:0;margin:0}
+.ef-eb-fields,.ef-eb-section:not(details),.ef-eb-opening{display:flex;flex-direction:column;gap:.58rem}
+.ef-eb-section+.ef-eb-section,.ef-eb-section+details,.ef-eb-opening{border-top:1px solid var(--eb-edge);padding-top:.75rem;margin-top:.18rem}
+.ef-eb-sides,.ef-eb-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}
+.ef-eb-sides{margin-bottom:.75rem}
+.ef-eb-sides button{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:.1rem .35rem;padding:.45rem;text-align:left}
+.ef-eb-sides button>span:not(.oh-politics-flag){overflow-wrap:anywhere;line-height:1.3}
+.ef-eb-sides small{grid-column:2}
+.ef-eb-sides button:first-child{border-bottom:2px solid #87d3cd}
+.ef-eb-sides button:last-child{border-bottom:2px solid #e39181}
+.ef-eb .ef-eb-pair>label{flex-direction:column;align-items:flex-start;gap:.2rem}
+.ef-eb .ef-eb-pair>label>:is(input,select,.oh-war-number-input){width:100%;max-width:100%}
+.ef-eb-head{justify-content:space-between;overflow-wrap:anywhere}
+.ef-eb-command{width:100%;text-align:left}
+.ef-eb-command>span{display:grid;place-items:center;border:1px solid currentColor;width:1.65rem;aspect-ratio:1;border-radius:2px 2px 44% 44%}
+.ef-eb-command small,.ef-eb-head small{display:block;font-weight:400;margin-top:.16rem}
+.ef-eb-command b,.ef-eb-head b{overflow-wrap:anywhere}
+.ef-eb-rail details>summary{color:var(--eb-gold);font-weight:650;cursor:pointer}
+.ef-eb-rail details[open]>*{margin-bottom:.45rem}
+.ef-eb-check{cursor:pointer;overflow-wrap:anywhere}
+.ef-eb-list{display:grid;gap:.22rem;max-height:13rem;overflow:auto}
+.ef-eb-list label{border-bottom:1px solid var(--eb-edge);padding:.25rem .1rem}
+.ef-eb button.ef-eb-delete,.ef-eb [role=alert]{color:#e59d8e}
+.ef-eb>footer{border-block:1px solid var(--eb-edge);font-size:.75rem}
+.ef-eb>footer>span{margin:0 .38rem;color:var(--eb-dim);overflow-wrap:anywhere}
+@container(max-width:900px){
+ .ef-eb-body{grid-template-columns:minmax(0,1fr) 303px}
+ .ef-eb-toolbar{gap:.3rem}
+ .ef-eb-toolbar h2{display:none}
+ .ef-eb-tabs{left:.35rem;top:.35rem;gap:0;max-width:calc(100% - .7rem)}
+ .ef-eb-tabs button{padding:.36rem}
+}
+@container(max-width:670px){
+ .ef-eb-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(210px,46%) minmax(165px,1fr);overflow:auto}
+ .ef-eb-rail{border-left:0;border-top:1px solid var(--eb-edge)}
+ .ef-eb-toolbar select{max-width:100%;flex:1 0 42%}
+ .ef-eb-toolbar,.ef-eb>footer{padding:.3rem}
+ .ef-eb>footer>span{order:1;flex-basis:100%}
+ .ef-eb button{font-size:.72rem}
+}

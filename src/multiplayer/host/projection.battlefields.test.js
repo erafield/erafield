@@ -90,13 +90,18 @@ test("opening inventories, repairs and losses stay with their owner", () => {
     owner, kind: "armour", warId: "w1", front: "East", openedDate: "2014-03-01",
     destroyed: 3, captured: 0, damaged: 2, repaired: 0, delivered: 0,
   }));
-  snapshot.world.warSettings = { sustainedCombat: true, groundEquipment: opening };
+  snapshot.world.rosterPending = true;
+  snapshot.world.nationalRosters = owners.map((country,i)=>({country,key:"r"+i,count:6,used:1,ready:4,personnel:10000,readyOn:"2014-04-04"}));
+  snapshot.world.warSettings = { sustainedCombat: true, groundEquipment: opening, standingForces:{overrides:[{country:RUSSIA,count:3}]} };
   snapshot.world.groundEquipment = { asOf: "2014-04-01", stocks, losses, partial: true };
   for (const viewer of [RUSSIA, ESTONIA, LATVIA]) {
     const { world } = projectForViewer(snapshot, viewer);
     const own = rows => rows.filter(row => row.owner === viewer);
     assert.equal(world.warSettings.sustainedCombat, true);
     assert.deepEqual(world.warSettings.groundEquipment ?? [], own(opening));
+    assert.equal(world.warSettings.standingForces,undefined);
+    assert.equal(world.rosterPending,undefined);
+    assert.deepEqual(world.nationalRosters??[],snapshot.world.nationalRosters.filter(r=>r.country===viewer));
     assert.deepEqual(world.groundEquipment, {
       asOf: "2014-04-01", stocks: own(stocks), losses: own(losses), partial: true,
     });

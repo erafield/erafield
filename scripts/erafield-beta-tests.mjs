@@ -16,7 +16,22 @@ const core=[
 // Source-only runners do not have licensed, untracked geography. Run these
 // integration contracts separately on the provisioned packaging checkout.
 const provisioned=["erafieldModernDay2016Seed.test.js","erafieldPayloadStage.test.js"];
-const files=new Set([...core,
+// Keep campaign creation, consent, deployments and turn persistence in every release run.
+const warfare=[
+ "src/Game/AI/frontApply.test.js","src/Game/AI/frontTurn.test.js",
+ "src/Game/AI/frontTurnApply.test.js","src/Game/AI/warAndPeace.test.js",
+ "src/runtime/startingArmies.test.js","src/runtime/nationalRoster.test.js",
+ "src/runtime/formationIntake.test.js","src/runtime/serviceIntake.test.js",
+ "src/runtime/unassignedForces.test.js","src/runtime/warSettings.test.js",
+ "src/runtime/treatyOffers.test.js","src/runtime/defenceAgreements.test.js",
+ "src/runtime/foreignForces.test.js","src/runtime/foreignVolunteerMobilization.test.js",
+ "src/runtime/fronts/manpower.test.js","src/runtime/fronts/groundEquipment.test.js",
+ "src/runtime/fronts/airBases.test.js","src/runtime/fronts/airCampaign.test.js",
+ "src/runtime/fronts/airLocal.test.js","src/runtime/naval/fleetRegistry.test.js",
+ "src/runtime/naval/maritimeTraffic.test.js","src/runtime/naval/seaControl.test.js",
+ "src/runtime/warArchive.test.js","src/runtime/warRoomWrites.test.js",
+];
+const files=new Set([...core,...warfare,
  "electron/erafieldConnectedAdmission.test.mjs","electron/erafieldCommunityShutdown.test.mjs",
  "electron/erafieldAccountOnlyNetworkAdmission.test.mjs","electron/erafieldAuthLaneCustody.test.mjs",
  "electron/erafieldAsyncRememberedSessionVault.test.mjs","electron/erafieldOrdinaryWorkshopBoundaries.test.mjs",

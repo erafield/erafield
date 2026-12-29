@@ -85,7 +85,7 @@ const chanceOf = (text) => {
 // What one troop is worth in attack, as the fight weighs it: its strength,
 // kind and supply, and what the day makes of it (dawn.js). Before its side's
 // quality and edge, which are the same for all of a side's troops.
-export const troopWorth = (troop) => troop.strength * TROOP_ATTACK[troop.kind] * troop.supply * troop.punch;
+export const troopWorth = (troop) => troop.strength * (troop.counterWeight ?? 1) * TROOP_ATTACK[troop.kind] * troop.supply * troop.punch;
 
 const worthOf = (battle, side, within = null) => {
   let worth = 0;

@@ -22,9 +22,9 @@ import { useSyncExternalStore } from "react";
 //   fleet      click where the fleet picked out (`fleet`) is to sail, or to patrol (`station`)
 //   deploy     draw the line the player's new troops on the battlefield are to come in on (runtime/fronts/deploy.js),
 //              or, with `deployForm` "swarm", click the place they are to gather at as a swarm (runtime/fronts/swarms.js)
-export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "armyPlan", "muster", "invasion"]);
+export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "armyPlan", "muster", "invasion", "post"]);
 
-const clearPlanning = Object.freeze({planTool:null, planPreview:null, planFailure:null, landingPick:null, landingPreview:null, musterPoint:null});
+const clearPlanning = Object.freeze({planTool:null, planPreview:null, planFailure:null, landingPick:null, landingPreview:null, musterPoint:null, postPick:null});
 const CLOSED = Object.freeze({
   ...clearPlanning,
   open: false,
@@ -72,6 +72,8 @@ const CLOSED = Object.freeze({
   fleets: false,
   seaRegions: null, // Clipped control map for the current naval view only.
   fleet: "",
+  wing: "",
+  independent: "",
   station: "",
   aircraft: false,
   airspace: null, // One friendly wing, only while its air operations panel is visible.

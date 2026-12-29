@@ -19,11 +19,12 @@
 // The engine keeps a ledger for the run (drawn, returned, in men) and reports
 // it; the turn takes it off the countries' populations (Game/AI/frontApply.js
 // withFrontManpower). Formations of the world's own that a battlefield took in
-// (named ones) were not raised by it and are not counted either way.
+// (named ones) reserve capacity once, without a second population debit or refund.
 //
 // Only + - * / and whole-number steps: the same input gives the same ledger
 // on every machine.
 
+import { personnelOfFormation } from "./formationPersonnel.js";
 import { isCanonicalGameDate } from "../gameDates.js";
 import { POPULATION_FIGURE_MOST } from "../populationFigure.js";
 import { HOLDER_SIDE_A, HOLDER_SIDE_B, MANPOWER_SHARE, MEN_PER_FORMATION_BY_ERA, PART_COUNTER_LEAST } from "./constants.js";
@@ -176,14 +177,52 @@ export const keepRecruitment = (run, open, manpower) => {
 
 // Men currently committed or already lost during this run: never less than the
 // net men drawn plus reserves spent mending so far.
+// A standing force is represented by one map ID, including while the front
+// owns it. Its original complement already exists in the population. Never
+// recruit or refund it a second time on admission, transfer, or disband.
+const standingOf = (run, name) => {
+  if (!run.standingMen) {
+    const totals = new Map(), counted = new Set();
+    for (const unit of Array.isArray(run.input?.units) ? run.input.units : []) {
+      if (!unit?.id || counted.has(unit.id) || unit.status === "defeated" || unit.covert
+          || !["infantry", "garrison", "armor", "artillery"].includes(unit.type)) continue;
+      const owner = unit.ownerCode ?? unit.owner;
+      const country = fold(owner);
+      if (!country) continue;
+      const personnel = personnelOfFormation(unit);
+      if (!unit.frontService && !personnel) continue;
+      const strength = unit.strength ?? 100;
+      if (!Number.isFinite(strength) || strength <= 0) continue;
+      counted.add(unit.id);
+      // A paid division sent out of the home arena already belongs to its
+      // country's dated recruitment ledger. Keep that debit exactly once.
+      if (unit.frontService?.division && run.priorRecruitment?.has(country)) continue;
+      const n = (personnel ?? menOf(run, owner)) * Math.min(100, strength) / 100;
+      totals.set(country, (totals.get(country) ?? 0) + n);
+    }
+    for (const row of run.input?.nationalRosters ?? []) {
+      const key = fold(row.country);
+      totals.set(key, (totals.get(key) ?? 0) + (row.count - row.used) * row.personnel);
+    }
+    run.standingMen = totals;
+  }
+  return run.standingMen.get(fold(name)) ?? 0;
+};
+
 const committedOf = (run, name) => {
   const entry = run.manpower?.get(fold(name));
   const delta = entry ? entry.drawn - entry.returned : 0;
   const prior = run.priorRecruitment?.get(fold(name))?.committed ?? 0;
   // A carry can only constrain today's ordinary allowance. A genuine
   // return can release a previous draw, but never create extra recruits.
-  return Math.max(servingOf(run, name), Math.max(0, prior + delta) + mendedOf(run, name));
+  return standingOf(run, name) + Math.max(servingOf(run, name), Math.max(0, prior + delta) + mendedOf(run, name));
 };
+
+export function remainingMen(run, name) {
+  const people = levies(run) ? peopleOf(run, name) : 0;
+  if (!people) return Infinity;
+  return Math.max(0, Math.floor(shareOf(run, name) * people - committedOf(run, name)));
+}
 
 // How many formations a country can still raise: Infinity where nothing holds it.
 export const formationsLeft = (run, name) => {

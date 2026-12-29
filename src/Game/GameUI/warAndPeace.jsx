@@ -31,6 +31,7 @@
 // An answer is the player's own country's and nobody else's. On a page that
 // is playing a shared game it goes to the host as a request.
 
+import { AgreementDocument, TerritoryPreview } from "./AgreementDocument.jsx";
 import React, { useState } from "react";
 import { TERRITORY_AS_HELD, TERRITORY_RESTORED, cessionsByReceiver, normalizeReparations, describeReparation } from "../../runtime/peaceTerms.js";
 import { puppetKindLabel } from "../../runtime/puppets.js";
@@ -170,7 +171,7 @@ const OFFER_STATUS_TEXT = Object.freeze({
 // terms: waiting for an answer, or what became of them.
 //   offer     a world.peaceOffers entry
 //   viewer    the player's country
-export const PeaceOfferCard = ({ offer, viewer }) => {
+export const PeaceOfferCard = ({ offer, viewer, Flag }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mine = fold(offer?.from) === fold(viewer);
@@ -187,19 +188,20 @@ export const PeaceOfferCard = ({ offer, viewer }) => {
   const truce = offer?.terms?.ceasefire;
   const state = truce && offer.status === "accepted" ? "Ceasefire agreed" : open ? (mine ? "Waiting for their answer" : "") : OFFER_STATUS_TEXT[offer?.status] ?? "";
   return (
-    <div role="group" data-peace-offer={offer?.id} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${open && toMe ? "rgba(43,193,243,0.55)" : "rgba(255,255,255,0.14)"}`, borderRadius: "12px", color: "#e7e9ea", display: "flex", flexDirection: "column", gap: "0.4rem", fontSize: "0.78rem", lineHeight: 1.4, margin: "0.35rem 0", opacity: open ? 1 : 0.72, padding: "0.7rem 0.85rem" }}>
-      <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-        {truce ? <>Ceasefire with <span data-no-translate>{mine ? offer.to : offer.from}</span></> : mine ? <>Your terms of peace · <span data-no-translate>{offer?.to}</span></> : <>Peace offered · <span data-no-translate>{offer?.from}</span></>}
-        {state ? <> · {state}</> : null}
-      </span>
-      <div style={{ color: "rgba(255,255,255,0.85)" }}><TermsText terms={offer?.terms} /></div>
+    <div role="group" data-peace-offer={offer?.id}>
+      <AgreementDocument record={offer} viewer={viewer} Flag={Flag} peace state={state || "Pending acceptance"} actions={<>
       {error ? <div role="alert" style={{ color: "#fca5a5" }}>{error}</div> : null}
       {open && toMe ? (
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("accept")} style={buttonStyle(true)}>Accept</button>
+          <button type="button" className="oh-tap ef-sign" disabled={busy} onClick={() => act("accept")} style={buttonStyle(true)}>Accept</button>
           <button type="button" className="oh-tap" disabled={busy} onClick={() => act("decline")} style={buttonStyle(false)}>Decline</button>
         </div>
       ) : null}
+        </>}>
+        <TermsText terms={offer?.terms}/>
+        <TerritoryPreview regions={cessionsByReceiver(offer?.terms?.cessions).flatMap(r=>r.regions)}/>
+        {open && offer.expiresBefore && <small>Respond before {offer.expiresBefore}</small>}
+      </AgreementDocument>
     </div>
   );
 };

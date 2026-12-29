@@ -5,7 +5,7 @@
 // with the scenario's world as `scenarioFronts`:
 //
 //   { name, sides: [[names], [names]], war, troops: [n, n], stance: [word, word],
-//     generals: [[names], [names]], forms?: [form, form], deployment?: [plan, plan] }
+//     generals: [[names], [names]], forms?: [form, form], deployment?: [plan, plan], armies?: [[army], [army]] }
 //
 //   war       true: the two sides are at war there from the first day (a war
 //             between them is written into the ledger if there is none);
@@ -29,6 +29,7 @@
 //
 // Pure, and runs in bare node.
 
+import { readStartingArmies } from "../startingArmies.js";
 import { nameGenerals } from "./command.js";
 import { mintWarId } from "../warRecord.js";
 import { DEPLOY_FORMS } from "./swarms.js";
@@ -64,7 +65,7 @@ const readDeployment = (raw, claimed) => {
     if (!["placed", "fill"].includes(plan?.mode)) return null;
     const ids = [];
     for (const id of list(plan.ids)) {
-      if (!remaining) break;
+      if (!remaining || ids.length >= MAX_TROOPS_PER_SIDE) break;
       if (typeof id !== "string" || !id || clean(id, 120) !== id || claimed.has(id)) continue;
       claimed.add(id);
       ids.push(id);
@@ -74,13 +75,13 @@ const readDeployment = (raw, claimed) => {
   });
 };
 
-export const authoredDeployment = (fronts, sides) => {
+export const authoredDeployment = (fronts, sides, field = "deployment") => {
   const members = sides.map(side => side.map(fold));
   for (const front of list(fronts)) {
     if (!front.deployment) continue;
     for (const first of SIDES) {
       if (SIDES.every(side => front.sides[side].some(name => members[side ^ first].includes(fold(name))))) {
-        return [front.deployment[first], front.deployment[1 - first]];
+        return front[field] ? [front[field][first], front[field][1 - first]] : null;
       }
     }
   }
@@ -135,6 +136,8 @@ export const normalizeScenarioFronts = (value, options) => {
     if (front) {
       const deployment = readDeployment(raw.deployment, claimed);
       if (deployment.some(Boolean)) front.deployment = deployment;
+      const armies = readStartingArmies(raw.armies,front);
+      if (armies) front.armies = armies;
       fronts.push(front);
     }
     if (fronts.length >= MAX_SCENARIO_FRONTS) break;

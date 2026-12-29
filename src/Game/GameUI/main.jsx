@@ -16,6 +16,8 @@ import { holdSeatsLeftBehind } from "../../runtime/seatsLeftBehind.js";
 import { useActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import "./warLaunch.css";
+import { getUnitById, getUnitOwnerCode } from "../Map/unitsController.js";
+import { campaignTarget } from "../Map/campaignUnitCounters.js";
 import { fightingIn, playerFrontsKey } from "./warRoomData.js";
 import { presenceFor, useDiscordPresence } from "../../runtime/discordPresence.js";
 import { musicSceneOf, noteGameDrawn, reopensDrawnGame, setMusicScene } from "../../runtime/ambientMusic.js";
@@ -359,6 +361,8 @@ const Main = ({
   const [isCountryOpen, setIsCountryOpen] = useState(false);
   const [warWidth, setWarWidth] = useState(null);
   const [isWarRoomOpen, setIsWarRoomOpen] = useState(false);
+  const dispatchUnit = useRef(null);
+  useEffect(() => { if (!isWarRoomOpen) dispatchUnit.current = null; }, [isWarRoomOpen]);
   const dispatchReport = useRef(null);
   useEffect(() => { if (!isWarRoomOpen) dispatchReport.current = null; }, [isWarRoomOpen]);
   const [shouldLoadWarRoom, setShouldLoadWarRoom] = useState(false);
@@ -791,6 +795,32 @@ const Main = ({
     setIsCountryOpen(false);
     setIsWarRoomOpen((open) => !open);
   };
+  useEffect(() => {
+    if (!activeGame?.id || !canOpenWarRoom || isWarRoomOpen || showGameLoading || mainMenuOpen
+      || isSettingsOpen || hasNoGames || !liveGameDate || playedCountry !== playerCountry) return;
+    const inspect = event => {
+      const unit = getUnitById(event.detail?.id);
+      if (!unit || getUnitOwnerCode(unit) !== playedCountry || unit.covert || unit.status === "defeated") return;
+      event.preventDefault();
+      dispatchUnit.current = { id:unit.id, gameId:activeGame.id, epoch:playerActorEpoch, country:playedCountry, date:liveGameDate };
+      toggleWarRoom();
+    };
+    window.addEventListener("oh:open-service-unit", inspect);
+    return () => window.removeEventListener("oh:open-service-unit", inspect);
+  });
+  useEffect(() => {
+    if (!activeGame?.id || !hasFronts || !canOpenWarRoom || isWarRoomOpen || showGameLoading || mainMenuOpen
+      || isSettingsOpen || hasNoGames || !liveGameDate || playedCountry !== playerCountry) return;
+    const inspect = event => {
+      const name = campaignTarget(event.detail, warFronts, playedCountry);
+      if (!name) return;
+      event.preventDefault();
+      dispatchReport.current = { name, gameId: activeGame.id, epoch: playerActorEpoch, country: playedCountry, date: liveGameDate };
+      toggleWarRoom();
+    };
+    window.addEventListener("oh:open-campaign-front", inspect);
+    return () => window.removeEventListener("oh:open-campaign-front", inspect);
+  });
   const advisorDockStyle = useMemo(() => (isMobile
     ? { right: `calc(0.5rem + ${SAFE_RIGHT})`, transform: "none", transition: `transform ${ADVISOR_SLIDE}` }
     : {
@@ -956,6 +986,7 @@ const Main = ({
         {shouldLoadWarRoom && (
           <LazyWarRoomPanel
             dispatchReport={dispatchReport}
+            dispatchUnit={dispatchUnit}
             open={warRoomShown}
             onClose={closeWarRoomPanel}
             onAdvance={() => {

@@ -76,10 +76,13 @@ import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { normalizeWarWeariness, wearinessGoingIn, wearinessOf, withTurnWeariness } from "../../runtime/warWeariness.js";
 import { wearinessFromStrikes } from "../../runtime/fronts/airStrike.js";
 import { serviceCosts } from "../../runtime/fronts/recruitment.js";
+import { nationalServiceCosts } from "../../runtime/formationIntake.js";
+import { activeWars } from "../../runtime/gameFeatures.js";
 import { economyRate, withTurnResources } from "../../runtime/warResources.js";
 import { withTurnAttrition } from "../../runtime/attrition.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
+import { afterMaritimeTurn } from "../../runtime/naval/maritimeRules.js";
 import { captureWarHistory } from "../../runtime/warArchive.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
 import { applyAgreementEffectList } from "./agreementEngine.js";
@@ -477,7 +480,7 @@ export const makePeace = (world, { warId = "", from = "", to = "", terms = null,
   const answered = (entry, ...names) => ended.has(clean(entry?.warId)) && entry.status === "open" && (!leaving || names.some((name) => leavers.has(fold(name))));
   // A peace between skips still closes the historical timeline.
   return {
-    ...captureWarHistory(next, { before: world, date, only: ended }),
+    ...captureWarHistory(afterMaritimeTurn(next, date), { before: world, date, only: ended }),
     reparations: normalizeReparations([...list(next.reparations), ...reparationsOf(read, { warId: war.id, date })]),
     peaceTreaties: normalizePeaceTreaties([...list(next.peaceTreaties).filter((entry) => entry?.id !== treaty.id), treaty]),
     peaceOffers: normalizePeaceOffers(list(next.peaceOffers).map((offer) => (answered(offer, offer.from, offer.to) ? { ...offer, status: "lapsed", answeredRound: turn } : offer))),
@@ -625,10 +628,10 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
     const pressed = new Map(list(fronts?.sea?.blockades).map((entry) => [fold(entry?.country), Number(entry?.pressure) || 0]));
     next = {
       ...next,
-      warResources: withTurnResources(baseWorld?.warResources, {
+      warResources: withTurnResources(activeWars().battlefields ? next.warResources ?? baseWorld?.warResources : baseWorld?.warResources, {
         days,
         toDate: date,
-        costs: serviceCosts(baseWorld.battlefields),
+        costs: activeWars().battlefields ? nationalServiceCosts(baseWorld) : serviceCosts(baseWorld.battlefields),
         effort: fronts?.effort,
         fortifications: next.fortifications,
         attrition: fronts?.attrition,
@@ -775,7 +778,7 @@ const signCeasefire = (world, offer, date, round) => {
     && [offer.from, offer.to].map(fold).includes(fold(b)) && fold(a) !== fold(b)
     && !list(next.wars).some((other) => active(other) && sidesOf(other).every((side) => side.some((name) => [fold(a), fold(b)].includes(fold(name)))));
   return {
-    ...next,
+    ...afterMaritimeTurn(next, date),
     battlefields: list(world.battlefields).map((front) => front.warId === war.id && front.status === "active" ? { ...front, status: "frozen" } : front),
     blockades: list(world.blockades).flatMap((record) => {
       const by = list(record.by).filter((other) => !released(record.country, other));

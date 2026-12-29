@@ -20,6 +20,10 @@
 //
 // Pure, and loads in plain Node.
 
+import clip from "polygon-clipping";
+import { mapKm } from "../../../server/mapDistance.js";
+import { currentMapMeasure } from "../../runtime/mapMeasure.js";
+import { ringAround } from "./warRoomMarks.js";
 import { airControl, airMargin, AIR_TINT } from "../GameUI/warAirMission.js";
 import { decodeFourMask, decodeMask } from "../../runtime/fronts/codec.js";
 import { HOLDER_SIDE_A, HOLDER_SIDE_B } from "../../runtime/fronts/constants.js";
@@ -119,21 +123,105 @@ function perimeter(frame, inside, colour) {
   return { type: "Feature", properties: { kind: "rim", colour }, geometry: { type: "MultiLineString", coordinates } };
 }
 
-// Bound the view by the native battlefield, including both sides but
-// excluding water, unrelated countries and holes. Never infer control
-// from the political map or from a base's range circle.
-export function airShading(record, side) {
-  // At home the grid includes neutral neighbours and ends at an arbitrary
-  // padding distance. Only a wing's actual range belongs on this map.
-  if (record?.home) return EMPTY;
-  const frame = record?.frame;
-  if (!frame || !record.field?.mask || ![HOLDER_SIDE_A, HOLDER_SIDE_B].includes(side)) return EMPTY;
-  const holders = decodeMask(record.field.mask, frame.cols * frame.rows);
-  const inside = (i) => holders[i] === HOLDER_SIDE_A || holders[i] === HOLDER_SIDE_B;
-  const control = airControl(airMargin(record, side));
-  const features = cellRuns(frame, (i) => inside(i) ? control : "");
-  if (features.length) features.push(perimeter(frame, inside, AIR_TINT[control]));
-  return { type: "FeatureCollection", features };
+// Local reports are discs in the campaign's map measure, independent of the
+// ground frame. In an overlap, only the closest reported sample applies.
+// Calculate the equidistant edge on each intersecting ring before dissolving
+// like-coloured cells. A short-range report cannot cut a hole outside its disc.
+function nearer(ring, a, b, distance) {
+  const offset = p => distance(p, a) - distance(p, b);
+  const out = [];
+  let prev = ring[0], d = offset(prev);
+  for (const point of ring.slice(1)) {
+    const next = offset(point);
+    if ((d > 0) !== (next > 0)) {
+      const t = d / (d - next);
+      out.push(prev.map((n, i) => n + (point[i] - n) * t));
+    }
+    if (next <= 0) out.push(point);
+    prev = point;
+    d = next;
+  }
+  if (out.length < 3) return null;
+  out.push(out[0]);
+  return [out];
+}
+
+// Smooth only the display contour. The radius of one public sample sets
+// the scale, so zooming or resizing the window never changes the boundary.
+// Equally spaced vertices keep dense arcs from pulling the curve off course.
+function reportContour(ring, span) {
+  if (ring.length < 10 || !(span > 0)) return ring;
+  const latitude = ring[0][1] * Math.PI / 180;
+  const dx = Math.max(.02, Math.cos(latitude));
+  const lengths = [0];
+  for (let i=1; i<ring.length; i++) {
+    lengths.push(lengths[i-1] + Math.hypot((ring[i][0]-ring[i-1][0])*dx,ring[i][1]-ring[i-1][1]));
+  }
+  const total = lengths.at(-1);
+  if (!(total > span * 9)) return ring;
+  const n = Math.min(2048, Math.max(48, Math.ceil(total * 5 / span)));
+  const pts = [];
+  let i = 1;
+  for (let k=0; k<n; k++) {
+    const d = k * total/n;
+    while (i < ring.length-1 && lengths[i] < d) i++;
+    const t = (d-lengths[i-1]) / (lengths[i]-lengths[i-1] || 1);
+    pts.push(ring[i-1].map((x,j) => x + (ring[i][j]-x)*t));
+  }
+  const smooth = pts.map((p,k) => p.map((x,j) => {
+    let v = x * 5;
+    for (let r=1;r<=4;r++) v += (5-r)*(pts[(k+r)%n][j]+pts[(k+n-r)%n][j]);
+    return v / 25;
+  }));
+  smooth.push(smooth[0]);
+  return smooth;
+}
+
+export function airShading(record, side, date) {
+  const zones = record?.brief?.air?.zones;
+  if (record?.home || (date && date !== record?.asOf) || !Array.isArray(zones)
+      || ![HOLDER_SIDE_A, HOLDER_SIDE_B].includes(side)) return EMPTY;
+  const measure = currentMapMeasure();
+  const distance = ([x, y], p) => mapKm(measure, x, y, p.lng, p.lat);
+  const samples = [];
+  for (const z of zones.slice(0, 256)) {
+    const kind = airControl(airMargin({ brief: { air: z } }, side));
+    if (kind === "unknown" || ![z?.lng, z?.lat, z?.radius].every(Number.isFinite)
+      || Math.abs(z.lat) > 90 || !(z.radius > 0 && z.radius <= 10000)) continue;
+    const origin = samples[0]?.lng ?? z.lng;
+    const lng = measure.flat ? z.lng : z.lng + 360 * Math.round((origin - z.lng) / 360);
+    const ring = ringAround(z.lng, z.lat, z.radius, 48).map(([x,y]) =>
+      [measure.flat ? x : x + 360 * Math.round((lng - x) / 360), y]);
+    if (ring.some(([x,y], i) => !Number.isFinite(x+y) || (i && Math.abs(x-ring[i-1][0]) >= 180))) continue;
+    samples.push({ lng, lat:z.lat, radius:z.radius, kind, ring });
+  }
+  const groups = new Map();
+  for (const a of samples) {
+    const cuts = [];
+    for (const b of samples) {
+      if (a.kind === b.kind || distance([a.lng, a.lat], b) >= a.radius + b.radius) continue;
+      const cut = nearer(b.ring, b, a, distance);
+      if (cut) cuts.push(cut);
+    }
+    let area = [[a.ring]];
+    try { if (cuts.length) area = clip.difference([a.ring], ...cuts); }
+    catch { continue; } // A malformed sample must never blank the rest of the map.
+    if (!area.length) continue;
+    if (!groups.has(a.kind)) groups.set(a.kind, []);
+    groups.get(a.kind).push(...area);
+  }
+  const features = [];
+  const span = Math.min(...samples.map(s => Math.abs(s.ring[0][1] - s.lat)));
+  for (const [kind, polys] of groups) {
+    let coordinates;
+    try { coordinates = clip.union(...polys); }
+    catch { coordinates = polys; }
+    coordinates = coordinates.map(poly => poly.map(ring => reportContour(ring, span)));
+    features.push({ type: "Feature", properties: { kind }, geometry: { type: "MultiPolygon", coordinates } });
+    features.push({ type: "Feature", properties: { kind:"rim", colour:AIR_TINT[kind] },
+      geometry: { type:"MultiLineString", coordinates:coordinates.flat() } });
+  }
+  return { type:"FeatureCollection", features };
 }
 
 export const SUPPLY_TINT = Object.freeze({

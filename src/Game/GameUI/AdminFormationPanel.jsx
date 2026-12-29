@@ -3,16 +3,18 @@ import React,{useEffect,useRef,useState} from "react";
 import {loadAdminFormationContext,reviewAdminFormation,applyAdminFormation} from "../../runtime/adminFormationService.js";
 import {unitAdminContextKey,unitAdminReadOnly,getInteractionMode,setInteractionMode} from "../Map/unitsController.js";
 import {isSimulationBusy} from "../AI/simulationStatus.js";
+import { LAND_UNIT_TYPES } from "../../runtime/unitTypes.js";
+import { activeWars } from "../../runtime/gameFeatures.js";
 import {uiString} from "../../runtime/translator.js";
 
-const empty=()=>({owner:"",typeChoice:"",name:"",strength:"100",composition:"",note:"",lng:"",lat:""});
+const empty=()=>({owner:"",typeChoice:"",name:"",strength:"100",personnel:"",composition:"",note:"",lng:"",lat:""});
 const TYPE_NAMES={infantry:"Infantry",armor:"Armor",air:"Air",naval:"Naval",artillery:"Artillery",garrison:"Garrison"};
 
 export default function AdminFormationPanel({disabled,onFocus,template=null}) {
   const [context,setContext]=useState(null);
   const [draft,setDraft]=useState(()=>template?{
     ...empty(),owner:template.ownerCode,typeChoice:template.unitType?"own:"+template.unitType:template.type,
-    composition:template.composition??"",strength:String(template.strength),note:template.note??"",
+    composition:template.composition??"",personnel:String(template.personnel??template.frontService?.personnel??""),strength:String(template.strength),note:template.note??"",
   }:empty());
   const [review,setReview]=useState(null);
   const [receipt,setReceipt]=useState(null);
@@ -27,6 +29,8 @@ export default function AdminFormationPanel({disabled,onFocus,template=null}) {
   const locked=disabled||working;
   const stale=Boolean(context&&context.context.view!==unitAdminContextKey());
   const choices=context?.owners.find(row=>row.owner===draft.owner);
+  const custom=draft.typeChoice.startsWith("own:")?choices?.custom.find(row=>"own:"+row.id===draft.typeChoice):null;
+  const land=activeWars().battlefields&&LAND_UNIT_TYPES.includes(custom?.base??draft.typeChoice);
   const change=(key,value)=>{
     setDraft(old=>({...old,[key]:value,...(key==="owner"?{typeChoice:""}:{})}));
     setReview(null);setReceipt(null);setError("");setUncertain(false);
@@ -59,10 +63,9 @@ export default function AdminFormationPanel({disabled,onFocus,template=null}) {
   };
   const makeReview=()=>run(async valid=>{
     setReview(null);setReceipt(null);setUncertain(false);
-    const custom=draft.typeChoice.startsWith("own:")?choices?.custom.find(row=>"own:"+row.id===draft.typeChoice):null;
     const lng=draft.lng.trim()?Number(draft.lng):NaN,lat=draft.lat.trim()?Number(draft.lat):NaN;
     const next=await reviewAdminFormation(context?.context,{owner:draft.owner,type:custom?.base??draft.typeChoice,unitType:custom?.id??"",name:draft.name,
-      strength:draft.strength.trim()?Number(draft.strength):NaN,composition:draft.composition,note:draft.note,lng,lat});
+      strength:draft.strength.trim()?Number(draft.strength):NaN,...(land&&draft.personnel.trim()?{personnel:Number(draft.personnel)}:{}),composition:draft.composition,note:draft.note,lng,lat});
     if(valid())setReview(next);
   });
   const apply=()=>run(async valid=>{
@@ -78,7 +81,7 @@ export default function AdminFormationPanel({disabled,onFocus,template=null}) {
   const canEdit=Boolean(context&&!stale&&!locked&&!uncertain);
   return <section className="ef-admin-formation">
     {template&&<p>Template · {template.name}. Choose a new name and position. Orders and combat status are not copied.</p>}
-    <p className="ef-force-hint">Creates an immediate authored map formation for an existing polity, not a pending deployment. No player order, recruitment cost, or time advance is generated.</p>
+    <p className="ef-force-hint">Creates a formation immediately for an existing country. This administrative action skips player recruitment costs and training.</p>
     <button className="ef-button" type="button" disabled={locked} onClick={load}>{context?"Reload eligible countries":"Load countries and map"}</button>
     {stale&&<p role="alert" className="ef-force-error">Campaign context changed. Reload before creating a formation.</p>}
     {context&&<>
@@ -89,6 +92,7 @@ export default function AdminFormationPanel({disabled,onFocus,template=null}) {
           <label>Formation name<input aria-label="Administrative formation name" maxLength={80} value={draft.name} onChange={event=>change("name",event.target.value)}/></label>
           <label>Strength (%)<input aria-label="Administrative formation strength" type="number" min={1} max={100} step={1} value={draft.strength} onChange={event=>change("strength",event.target.value)}/></label>
         </div>
+        {land&&<label>Personnel at full strength<input aria-label="Administrative formation personnel" type="number" min={1} max={1000000} step={1} placeholder={uiString("Scenario default")} value={draft.personnel} onChange={event=>change("personnel",event.target.value)}/></label>}
         <label>Composition<input aria-label="Administrative formation composition" maxLength={200} value={draft.composition} onChange={event=>change("composition",event.target.value)}/></label>
         <label>Note<textarea aria-label="Administrative formation note" maxLength={200} rows={2} value={draft.note} onChange={event=>change("note",event.target.value)}/></label>
         <div className="ef-force-field-grid">
@@ -100,6 +104,7 @@ export default function AdminFormationPanel({disabled,onFocus,template=null}) {
       </fieldset>
       {review&&<section className="ef-admin-formation-review" aria-label="Administrative formation review">
         <h3>Review new formation</h3>
+        {review.unit.personnel&&<p>{uiString("Personnel at full strength")}: {review.unit.personnel.toLocaleString()}</p>}
         <div>{review.unit.composition}</div><div>{review.unit.note}</div>
         <p data-no-translate="">{review.unit.name} · {review.unit.ownerCode} · {review.unit.strength}% · {review.unit.unitType||review.unit.type}</p>
         <p data-no-translate="">{review.position.medium} · {review.position.regionName||"—"} · {review.unit.lng}, {review.unit.lat}</p>

@@ -3,10 +3,11 @@ import React,{useEffect,useRef,useState} from "react";
 import {getNationFlags,JSON_URLS,readJson} from "../../runtime/assets.js";
 import {readWorldState,UNIT_STATUSES,UNIT_POSTURES,UNIT_TYPES} from "../../runtime/gameState.js";
 import {resolvePolityFlag} from "../../runtime/polityFlags.js";
+import {activeWars} from "../../runtime/gameFeatures.js";
 import {adminFormationMap} from "../../runtime/adminFormation.js";
 import {loadAdminFormationContext,reviewFormationChange,applyFormationChange} from "../../runtime/adminFormationService.js";
 import {captureUnitAdminTarget,unitAdminTargetCurrent,unitAdminContextKey,getUnitTypes,getUnitOwnerCode,
-    getUnitOrder,setInteractionMode,getInteractionMode,reloadUnitAdminView} from "../Map/unitsController.js";
+    getUnitOrder,unitReadyOn,warRoomManaged,setInteractionMode,getInteractionMode,reloadUnitAdminView} from "../Map/unitsController.js";
 import {isSimulationBusy} from "../AI/simulationStatus.js";
 import {formationDraft,formationDraftDirty,formationTypeChoices,prepareFormationRepair,OWN_TYPE} from "./forceRegistry.js";
 import {ToolFlag} from "./TerritoryTools.jsx";
@@ -197,7 +198,7 @@ export default function WorldForceManager({context,registry,owners,labels,filter
         if(!groups.has(key))groups.set(key,[]);
         groups.get(key).push(u);
     }
-    const types=unit?formationTypeChoices(unit,getUnitTypes(),allowedTypes,getUnitOwnerCode(unit)):null;
+    const types=unit?formationTypeChoices(unit,getUnitTypes(),allowedTypes,getUnitOwnerCode(unit),activeWars().battlefields):null;
     const standing=unit&&getUnitOrder(unit.id);
     const locked=disabled||working;
     const unavailable=unit&&(!selected.target||unit.committedTo||unit.status==="pending");
@@ -267,7 +268,9 @@ export default function WorldForceManager({context,registry,owners,labels,filter
                         <div className="ef-c-line"><button type="button" onClick={()=>start("roster")}>Back to roster</button>
                             <button type="button" disabled={locked||!!unavailable||stale} onClick={()=>start("create",{...unit,ownerCode:getUnitOwnerCode(unit)})}>Use as template</button></div>
                         <div className="ef-c-flag">{flag(unit)}<div><h3 data-no-translate="">{unit.name}</h3><small>{labels.owner(unit)} · {labels.kind(unit)}</small></div></div>
-                        {unavailable||stale?<><p role="alert">{unit.committedTo?"This formation is controlled by a battlefield.":unit.status==="pending"?"Resolve the pending deployment in your orders first.":"This formation changed or is read-only. Reopen it from the roster."}</p>
+                        {!!unit.frontService?.personnel&&<small>Personnel at full strength · {unit.frontService.personnel.toLocaleString()}</small>}
+                        {unitReadyOn(unit)&&<small>Ready on {unitReadyOn(unit)}</small>}
+                        {unavailable||stale?<><p role="alert">{warRoomManaged(unit)?"This formation is managed in the War Room.":unit.committedTo?"This formation is controlled by a battlefield.":unit.status==="pending"?"Resolve the pending deployment in your orders first.":"This formation changed or is read-only. Reopen it from the roster."}</p>
                             <p>{unit.composition} · {unit.note}</p><small>{coords(unit)} · {standing?.kind}</small>
                             <button type="button" onClick={()=>focus(unit)}>View on map</button>
                             <button type="button" disabled={locked} onClick={()=>run(async()=>{if(await reloadUnitAdminView())reset();else throw Error("Could not reload the roster.");})}>Reload roster</button></>:

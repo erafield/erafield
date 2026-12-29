@@ -405,7 +405,7 @@ test("formations taken onto a battlefield leave the caps and the moves an event 
   const map = sheet();
   const stamp = "2024-01-01T00:00:00.000Z";
   const land = Array.from({ length: 20 }, (_, index) => ({
-    id: `land-${index}`, name: `${index + 1}th Rifle Division`, type: "infantry", ownerCode: "Aland", source: "ai", strength: 60,
+    id: `land-${index}`, name: `${index + 1}th Rifle Division`, type: "infantry", ownerCode: "Aland", source: "ai", strength: 60, frontService: {kind:"home"},
     lng: 21.2, lat: 50.2 + index * 0.08, createdAt: stamp, updatedAt: stamp,
   }));
   const fleet = Array.from({ length: MAX_UNITS_PER_POLITY + 3 }, (_, index) => ({

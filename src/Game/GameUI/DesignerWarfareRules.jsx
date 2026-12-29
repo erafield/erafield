@@ -1,4 +1,5 @@
 import DesignerCapabilities from "./DesignerCapabilities.jsx";
+import "./maritime.css";
 import GroundEquipmentEditor from "./GroundEquipmentEditor.jsx";
 import DisclosureChevron from "./DisclosureChevron.jsx";
 /*! Scenario-wide warfare rules; all edits belong to the shared scenario form. */
@@ -51,6 +52,51 @@ function RuleCard({title,description,children}){
 function Toggle({label,description,on,disabled,onChange,children,hint}){
  return <div className="oh-war-toggle" title={hint?uiString(hint):undefined}><div><strong>{label}</strong><small>{description}</small>{children}</div><button type="button" className="oh-war-switch" role="switch" aria-label={uiString(label)} aria-checked={on} disabled={disabled} onClick={()=>onChange(!on)}><i/></button></div>;
 }
+function Shipping({settings,busy,patch}){
+ const options=settings.maritime??{}, list=options.passages??[];
+ const empty={name:"",lng:"",lat:"",radius:"100"};
+ const [draft,setDraft]=useState(empty);
+ const row={name:draft.name.trim(),lng:Number(draft.lng),lat:Number(draft.lat),radius:Number(draft.radius)};
+ const ok=row.name.length>0&&list.length<32&&!list.some(p=>p.name.toLowerCase()===row.name.toLowerCase())&&
+   draft.lng!==""&&draft.lat!==""&&Math.abs(row.lng)<=180&&Math.abs(row.lat)<=90&&Number.isInteger(row.radius)&&row.radius>=25&&row.radius<=500;
+ const save=part=>patch({maritime:{...options,...part}});
+ return <details className="oh-military-card oh-war-outcomes"><summary><span><strong>Maritime trade</strong>
+  <small>Ports and coastal cities determine shipping routes. Add a passage to override its local name and radius.</small></span><DisclosureChevron className="oh-war-disclosure"/></summary>
+  <Toggle label="Commercial shipping" description="Fleets can protect or restrict trade. Disruption can affect neutral economies." on={options.trade!==false} disabled={busy} onChange={trade=>save({trade})}/>
+  {options.trade!==false&&<>
+  <div className="oh-war-outcome-list">{list.map(p=><div key={p.name} className="oh-war-outcome-row"><strong data-no-translate>{p.name}</strong><small>{p.lat}, {p.lng}</small><strong>{p.radius} km</strong><button type="button" disabled={busy} onClick={()=>save({passages:list.filter(q=>q!==p)})}>Remove</button></div>)}</div>
+  <div className="ef-passage-inputs">{[["name","Passage"],["lat","Latitude",-90,90],["lng","Longitude",-180,180],["radius","Radius (km)",25,500]].map(([k,label,min,max])=><label key={k}>{uiString(label)}
+   <input type={k==="name"?"text":"number"} min={min} max={max} maxLength={100} step={k==="radius"?1:"any"} disabled={busy} value={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.value})}/></label>)}
+   <button type="button" disabled={!ok||busy} onClick={()=>{save({passages:[...list,row]});setDraft(empty);}}>Add passage</button></div>
+  <small>Use a point at sea and a radius of 25 to 500 km.</small>
+  </>}
+ </details>;
+}
+function StandingForces({settings,patch,countries,flags,busy}) {
+ const [country,select]=useState(""), [count,setCount]=useState(0);
+ const standing=settings.standingForces??{automatic:true,overrides:[]};
+ const update=fields=>patch({standingForces:{...standing,...fields}});
+ const without=key=>standing.overrides.filter(row=>row.country.toLowerCase()!==key.toLowerCase());
+ const pick=key=>{
+  select(key);
+  setCount(standing.overrides.find(r=>r.country.toLowerCase()===key.toLowerCase())?.count??0);
+ };
+ return <RuleCard title="Peacetime land forces">
+  <Toggle label="Estimate standing armies" description="In new campaigns, use population, land strength and spending to estimate the size of each army. Readiness determines how many formations can move immediately."
+    on={standing.automatic} disabled={busy} onChange={automatic=>update({automatic})}/>
+  <p>Set a country target to override the estimate. Zero prevents automatic formation creation. Existing formations count toward the target. Opening conflicts, manpower and equipment still apply.</p>
+  <div className="oh-war-outcome-list">{standing.overrides.map(row=>
+    <div key={row.country} className="oh-war-outcome-row">
+      <strong data-no-translate>{row.country}</strong><small>Formations</small><strong>{row.count}</strong>
+      <button type="button" disabled={busy} onClick={()=>update({overrides:without(row.country)})}>Remove</button>
+    </div>)}</div>
+  <CountryPicker label="Choose a country" value={country} onChange={pick} countries={countries} flags={flags} disabled={busy} allowCustom={false}/>
+  <NumericControl label="Standing formations" description="Target at campaign start" value={count} min={0} max={64} step={1} unit="" slider={false} disabled={busy||!country} onChange={setCount}/>
+  <button type="button" className="oh-ad-primary" disabled={busy||!country} onClick={()=>{
+    update({overrides:[...without(country),{country,count}]});pick("");
+  }}>Set target</button>
+ </RuleCard>;
+}
 function Outcomes({value,settings,onChange,countries,flags,busy}){
  const [winner,setWinner]=useState(""),[loser,setLoser]=useState("");
  const rules=settings.outcomes??[],next=appendDesignerWarOutcome(value,winner,loser);
@@ -93,6 +139,7 @@ export default function DesignerWarfareRules({value,gameDate,onChange,countries=
      <div className="oh-war-forms" role="group" aria-label="Warfare">{warfareModes.map(([key,label,description])=><button type="button" key={key} disabled={busy} aria-pressed={(settings.warfare??"")===key} onClick={()=>patch({warfare:key||null})}><WarfareGlyph kind={key}/><div><strong>{label}</strong><small>{description}{key===""?" · "+uiString(autoWarfare==="front"?"Fronts":"Swarms"):""}</small></div></button>)}</div>
      <small className="oh-war-muted">{uiString("Automatic warfare uses swarms before {{year}} and fronts thereafter. Players can still deploy either way in the war room.",{year:FRONTS_FROM_YEAR})}</small>
     </RuleCard>
+    <StandingForces {...{settings,patch,countries,flags,busy}}/>
     <DesignerCapabilities {...{settings,gameDate,patch,countries,flags,busy}}/>
     <GroundEquipmentEditor {...{settings,patch,countries,flags,busy}}/>
     <RuleCard title="Force scale and military power">
@@ -109,6 +156,7 @@ export default function DesignerWarfareRules({value,gameDate,onChange,countries=
     <RuleCard title="Simulation mechanics" description="All ten native systems are on by default. Choose which apply to this scenario.">
      {groups.map(([label,keys])=><div key={label} className="oh-war-mechanic-group"><h3>{label}</h3>{keys.map(key=><Toggle key={key} label={MECHANIC_LABELS[key]} description={uiString(compactHints[key])} hint={MECHANIC_HINTS[key]} on={settings.mechanics[key]} disabled={busy} onChange={on=>onChange(withWarMechanic(value,key,on))}/>)}</div>)}
     </RuleCard>
+    <Shipping {...{settings,busy,patch}}/>
     <Outcomes {...{value,settings,onChange,countries,flags,busy}}/>
    </div>
   </div>

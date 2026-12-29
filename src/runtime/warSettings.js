@@ -39,6 +39,9 @@
 //
 // A country may say otherwise for itself: its military stats (militaryStats.js).
 
+import { standingSettings } from "./nationalRoster.js";
+import { maritimeRules } from "./naval/maritimeRules.js";
+import { normalizeAirBases } from "./fronts/airBasesConfig.js";
 import { normalizeGroundRules } from "./fronts/groundEquipment.js";
 import { nameKey } from "../../server/nameKey.js";
 import { gameDateYear } from "./gameDates.js";
@@ -93,10 +96,16 @@ export const normalizeWarSettings = (value) => {
   const weight = numberIn(value.technologyWeight, 0, TECHNOLOGY_WEIGHT_MOST);
   const outcomes = normalizeWarOutcomes(value.outcomes);
   const capabilities = normalizeCapabilities(value.capabilities);
+  const standingForces = standingSettings(value.standingForces);
+  const airBases = normalizeAirBases(value.airBases);
+  const maritime = maritimeRules(value.maritime);
   const groundEquipment = normalizeGroundRules(value.groundEquipment);
   return {
     mechanics,
+    ...(airBases ? { airBases } : {}),
+    ...(maritime ? { maritime } : {}),
     ...(capabilities.length ? { capabilities } : {}),
+    ...(standingForces ? { standingForces } : {}),
     ...(value.sustainedCombat === true ? { sustainedCombat: true } : {}),
     ...(groundEquipment.length ? { groundEquipment } : {}),
     era: normalizeEra(value.era),

@@ -32,7 +32,7 @@ function StartingRoster({front,index,update,blocked,world,draft,onTab,details}){
  const units=Array.isArray(world.units)?world.units:[],types=normalizeUnitTypes(world.unitTypes);
  const claimed=new Set(draft.flatMap(row=>(row.deployment??[]).flatMap(other=>other&&other!==plan?other.ids:[])));
  const eligible=units.filter(u=>eligibleStartingUnit(u,front.sides[index]));
- const invalid=units.filter(u=>["infantry","armor","artillery"].includes(u?.type)&&front.sides[index].includes(u.ownerCode??u.owner)&&!eligible.includes(u));
+ const invalid=units.filter(u=>["infantry","armor","artillery","garrison"].includes(u?.type)&&front.sides[index].includes(u.ownerCode??u.owner)&&!eligible.includes(u));
  const reserve=eligible.filter(u=>!ids.includes(u.id)&&!claimed.has(u.id));
  const setPlan=(mode,nextIds=ids)=>{
   if(!mode&&!plan)return;
@@ -123,6 +123,7 @@ export default function DesignerStartingFronts({details,onDetailsChange,parentBu
   <div className="oh-politics-workbench oh-front-workbench">
    <aside className="oh-politics-roster"><header className="oh-politics-pane-header"><strong>Starting fronts</strong><small data-no-translate>{draft.length} / {MAX_SCENARIO_FRONTS}</small></header>
     <button className="oh-ad-primary" type="button" disabled={blocked||draft.length>=MAX_SCENARIO_FRONTS} onClick={create}>+ Create front</button>
+    <button type="button" disabled={blocked} onClick={()=>onTab("room")}>Open War Room</button>
     {draft.length>=MAX_SCENARIO_FRONTS&&<small className="oh-war-muted">Scenario front limit reached</small>}
     <input type="search" aria-label="Search fronts" placeholder={uiString("Search...")} value={query} onChange={e=>setQuery(e.target.value)}/>
     <div className="oh-starting-filters">{[["all","All",draft.length],["war","At war",countWar],["peace","Border",draft.length-countWar]].map(([key,label,n])=><button type="button" key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label} <span data-no-translate>{n}</span></button>)}</div>

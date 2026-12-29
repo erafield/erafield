@@ -15,14 +15,16 @@ test("the source renders votes at canonical event anchors, not at the chat foote
   assert.match(chat, /aria-expanded=\{expanded\}/);
 });
 
-test("active deals are a header disclosure, not a permanent bottom-of-chat panel", () => {
-  const top = chat.indexOf('data-diplomacy-deals-drawer="true"');
+test("bilateral agreements have a dedicated view, with open drafts also visible above the transcript", () => {
+  const top = chat.indexOf('data-diplomacy-agreements="true"');
   const scroll = chat.indexOf("data-institution-council-scroll={isInstitutionCouncil");
   const transcript = chat.indexOf("visibleEntries.map", scroll);
   assert.ok(top > 0 && top < scroll && scroll < transcript);
   assert.equal(chat.match(/<AgreementsInForce /g)?.length, 1);
-  assert.match(treaty, /Deals in force/);
-  assert.match(treaty, /onClick=\{\(\) => setExpanded\(\(open\) => !open\)\}/);
+  assert.match(chat,/aria-pressed=\{bookOpen\}/);
+  assert.match(chat,/showBook = !!treatyCounterpart && !isInstitutional && !isGroup/);
+  assert.equal(chat.match(/pendingDrafts.map\(renderDraft\)/g)?.length,2);
+  assert.match(chat,/historical.slice\(\).reverse\(\)/);
   assert.match(treaty, /onEnd\?\.\(agreement\)/);
 });
 

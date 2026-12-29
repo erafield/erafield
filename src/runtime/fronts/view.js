@@ -70,9 +70,15 @@ export const battlefieldForViewer = (battlefield, viewer) => {
     orders: orders.filter((order) => order?.s === side),
     pool: [0, 1].map((index) => (index === side ? Number(battlefield.pool?.[index]) || 0 : 0)),
   };
+  // The participant's exact headcount belongs to its own command.
+  if (Array.isArray(battlefield.named)) view.named = battlefield.named.map(entry => {
+    if (entry?.s === side || !entry?.personnel) return entry;
+    const {personnel: _personnel, ...name} = entry;
+    return name;
+  });
   if (side < 0) {
     delete view.personnel;
-  delete view.materiel;
+    delete view.materiel;
     delete view.engagements;
   }
   const ownAssaults = side < 0 ? [] : readAssaults(assaults, battlefield, viewer);

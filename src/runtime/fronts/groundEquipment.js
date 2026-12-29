@@ -1,4 +1,5 @@
 /*! erafield | Counted ground equipment. AGPL-3.0-or-later (see LICENSE). */
+import { decodeTroops } from "./codec.js";
 import { addGameDays, diffGameDays, isCanonicalGameDate } from "../gameDates.js";
 import { aidSchedule, normalizeMilitaryAid } from "../militaryAid.js";
 
@@ -148,10 +149,65 @@ function reportFront(country, war, name, opened = "") {
     fold(battle.name) === fold(name) && (!opened || battle.openedDate === opened));
 }
 
-function countTemplate(country, type, strength) {
+function countTemplate(country, type, strength, weight = 1) {
   const values = country?.templates[BASE[type]];
   if (!values || !(strength > 0)) return;
-  for (const k of GROUND_KINDS) if (values[k]) country.demand[k] += values[k] * Math.min(100, strength) / 100;
+  for (const k of GROUND_KINDS) if (values[k]) country.demand[k] += values[k] * Math.min(100, strength) * weight / 100;
+}
+
+// Count the national kit assigned during training and transit. Once a front
+// receives a volunteer, its troop supplies the demand instead of the map unit.
+function independentDemand(units, battles, nations, rosters) {
+  // A called-up standing unit holds its kit even when waiting at home.
+  const keys = new Map(list(rosters).map(row => [fold(row.country), "standing-" + row.key + "-"]));
+  const supplied = u => u?.frontService?.post?.kind === "volunteers" ||
+    (keys.has(fold(u?.ownerCode)) && u?.id?.startsWith(keys.get(fold(u.ownerCode))));
+  if (!list(units).some(supplied)) return;
+  const attached = new Set();
+  for (const battle of battles) if (battle.status !== "closed") {
+    for (const entry of list(battle.named)) attached.add(entry.unitId);
+  }
+  for (const unit of list(units)) {
+    if (!supplied(unit) || attached.has(unit.id) || unit.status === "defeated") continue;
+    const type = unit.type === "armor" ? 1 : BASE.indexOf(unit.type);
+    countTemplate(nations.get(fold(unit.ownerCode)), type, unit.strength);
+  }
+}
+
+// Called on a provisional world with a newly funded line formation. Reserve
+// only its infantry kit. Untracked classes use the ordinary war resource cost.
+// A failed check discards the entire proposal, including its personnel charge.
+export function issueVolunteerKit(world, owner) {
+  const rule = normalizeGroundRules(world.warSettings?.groundEquipment).find(r => fold(r.owner) === fold(owner));
+  if (!rule?.templates.infantry) return world;
+  const saved = normalizeGroundEquipment(world.groundEquipment);
+  const nation = { ...rule, demand: counts() };
+  const fields = list(world.battlefields).filter(b => b.status !== "closed");
+  independentDemand(world.units, fields, new Map([[fold(owner), nation]]),world.nationalRosters);
+  // An authored army may be present before the first equipment report.
+  for (const field of fields) for (const s of [0, 1]) {
+    const named = new Map(list(field.named).filter(n => n.s === s).map(n => [n.i, n]));
+    decodeTroops(field.troops[s]).forEach((troop, i) => {
+      const sender = named.get(i)?.sender ?? field.sides[s][troop.owner];
+      if (fold(sender) === fold(owner)) countTemplate(nation, troop.kind, troop.strength);
+    });
+  }
+  for (const [kind, cost] of Object.entries(rule.templates.infantry)) {
+    const match = row => fold(row?.owner) === fold(owner) && row.kind === kind;
+    let row = saved.stocks.find(match);
+    if (!row) {
+      if (list(world.groundEquipment?.stocks).some(match) || saved.stocks.length >= LIMIT * GROUND_KINDS.length) return null;
+      row = stockOf(rule.owner, kind, rule.stock[kind]);
+      saved.stocks.push(row);
+    }
+    const required = Math.max(row.required + cost, Math.ceil(nation.demand[kind] - 1e-8));
+    if (row.stock < cost || row.stock + row.serviceable < required) return null;
+    row.required = required;
+    row.stock -= cost;
+    row.serviceable += cost;
+    row.issued += cost;
+  }
+  return { ...world, groundEquipment: saved };
 }
 
 function muster(run, ledger, morning) {
@@ -165,7 +221,8 @@ function muster(run, ledger, morning) {
     for (const side of [0, 1]) {
       owners[side] = (battle.sides[side] ?? []).map(name => ledger.nations.get(fold(name)));
       if (morning && battle.status === "active" && !battle.home && battle.warId) {
-        for (const nation of owners[side]) if (nation) {
+        const attached = battle.troops[side].filter(t=>t.sender && t.strength>0).map(t=>ledger.nations.get(fold(t.sender)));
+        for (const nation of new Set([...owners[side],...attached])) if (nation) {
           const known = report[side] ??= sideReport();
           for (const section of Object.values(known)) {
             for (const kind of Object.keys(nation.rows)) section[kind] = 0;
@@ -173,10 +230,11 @@ function muster(run, ledger, morning) {
           nation.places.push({ battle, side });
         }
       }
-      for (const t of battle.troops[side] ?? []) countTemplate(owners[side][t.owner], t.kind, t.strength);
+      for (const t of battle.troops[side] ?? []) countTemplate(t.sender ? ledger.nations.get(fold(t.sender)) : owners[side][t.owner], t.kind, t.strength, t.counterWeight);
     }
     if (morning) days.set(battle, { ledger, owners, report });
   }
+  independentDemand(run.input.units, run.battles ?? [], ledger.nations,run.input.nationalRosters);
   for (const trip of run.transports ?? []) if (trip.status === "moving") {
     const nation = ledger.nations.get(fold(trip.owner));
     for (const [strength, type] of trip.load) countTemplate(nation, type, strength);
@@ -252,7 +310,8 @@ export function endGroundDay(run, day) {
 // Combat strength already scales by personnel. Apply only the additional
 // shortfall in equipment per staffed slot. The air screen is counted apart.
 export function groundReadiness(battle, side, troop) {
-  const nation = days.get(battle)?.owners[side]?.[troop.owner];
+  const data = days.get(battle);
+  const nation = troop.sender ? data?.ledger.nations.get(fold(troop.sender)) : data?.owners[side]?.[troop.owner];
   const template = nation?.templates[BASE[troop.kind]];
   if (!template) return 1;
   let sum = 0, roles = 0;
@@ -271,7 +330,7 @@ export function groundDefence(run, owner) {
 // A hit consumes the affected share of the kit actually issued. Fractional
 // exposure and the 2-in-5 recoverable split carry through every save. The
 // daily snapshot is for reports only, never a second write to stocks.
-function resolve(ledger, nation, place, type, before, remaining, capture, cargo = false) {
+function resolve(ledger, nation, place, type, before, remaining, capture, cargo = false, weight = 1) {
   if (!ledger?.open || !nation || !(before > 0) || !(remaining < before)
       || !Number.isFinite(before) || !Number.isFinite(remaining)) return;
   const template = nation.templates[BASE[type]];
@@ -284,7 +343,7 @@ function resolve(ledger, nation, place, type, before, remaining, capture, cargo 
     if (!template[kind]) continue;
     const row = nation.rows[kind];
     if (!row.serviceable) continue;
-    const rate = template[kind] * nation.cover[kind] / 100;
+    const rate = template[kind] * nation.cover[kind] * weight / 100;
     const risk = row.exposure + (points - seized) * rate;
     const take = row.seizure + seized * rate;
     row.exposure = risk - Math.floor(risk);
@@ -321,7 +380,7 @@ function resolve(ledger, nation, place, type, before, remaining, capture, cargo 
 export function takeGroundLoss(battle, side, troop, before, remaining, captured = false) {
   const data = days.get(battle);
   if (!data || !battle.warId || battle.status !== "active" || battle.home) return;
-  return resolve(data.ledger, data.owners[side]?.[troop.owner], { battle, side }, troop.kind, before, remaining, captured);
+  return resolve(data.ledger, troop.sender ? data.ledger.nations.get(fold(troop.sender)) : data.owners[side]?.[troop.owner], { battle, side }, troop.kind, before, remaining, captured, false, troop.counterWeight);
 }
 
 // struck() discards the tail of the load. Count that cargo once, not the

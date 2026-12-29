@@ -14,7 +14,8 @@ import { menOf } from "./manpower.js";
 const ledgers = new WeakMap();
 const MAX_ROWS = 732;
 const count = n => Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER;
-const points = (ledger, name) => {
+const points = (ledger, name, troop) => {
+  if (troop.personnel) return troop.personnel / 100;
   if (!ledger.rates.has(name)) ledger.rates.set(name, menOf(ledger.run, name) / 100);
   return ledger.rates.get(name);
 };
@@ -42,7 +43,7 @@ export function takeLoss(battle, side, troop, remaining, capture = false) {
   const ledger = ledgers.get(battle);
   if (!ledger || !(before > 0) || !(remaining < before) || !battle.warId || battle.status !== "active") return;
   const name = battle.sides[side][troop.owner];
-  ledger.lost[side] += (before - Math.max(0, remaining)) * points(ledger, name);
+  ledger.lost[side] += (before - Math.max(0, remaining)) * points(ledger, name, troop);
   return gear;
 }
 
@@ -55,7 +56,7 @@ export function recordPersonnel(battle, day) {
   const current = battle.troops.map((troops, side) => {
     let n = 0;
     for (const troop of troops) {
-      if (troop.strength > 0) n += troop.strength * points(ledger, battle.sides[side][troop.owner]);
+      if (troop.strength > 0) n += troop.strength * points(ledger, battle.sides[side][troop.owner], troop);
     }
     return Math.round(n);
   });

@@ -82,7 +82,7 @@ export const engagementDay = (battle, day, players, run) => {
       const people = new Set((Array.isArray(players) ? players : []).map(fold));
       battle.troops.forEach((list, side) => list.forEach((troop, index) => {
         const owner = battle.sides[side][troop.owner];
-        const perPoint = run ? menOf(run, owner) / 100 : NaN;
+        const perPoint = run ? (troop.personnel ?? menOf(run, owner)) / 100 : NaN;
         ranks.set(troop, { index, player: people.has(fold(owner)), cost: (factors.get(troop) ?? 0) * perPoint });
       }));
       // Prioritise a player's contacts on a busy front. Prefer larger fights,

@@ -133,7 +133,7 @@ const WarCounters = () => {
   const individualRoutes = useWarRoom((room) => room.individualRoutes);
   const drafts = useWarRoom((room) => room.routeDrafts);
   const pointed = useWarRoom((room) => room.pointed);
-  const focus = useWarRoom((room) => Boolean(room.fieldShade?.features.length || room.seaRegions?.features.length));
+  const focus = useWarRoom((room) => Boolean((room.aircraft && !room.draft && room.reviewDay == null) || room.fieldShade?.features.length || room.seaRegions?.features.length));
   const showOrders = useWarRoom((room) => room.showOrders);
   const showBattles = useWarRoom((room) => room.showBattles);
   const showFront = useWarRoom((room) => room.showFront);

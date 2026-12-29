@@ -15,10 +15,14 @@ export function startingUnitStrength(raw){
  const n=Number(raw);
  return Number.isFinite(n)&&n>=1&&n<=100?Math.round(n):null;
 }
-const editableUnitFields=new Set(["name","ownerCode","type","unitType","strength","composition","note"]);
+const editableUnitFields=new Set(["name","ownerCode","type","unitType","strength","personnel","composition","note"]);
 export function startingUnitEdit(unit,patch,types,countries){
  if(!unit||Object.keys(patch).some(k=>!editableUnitFields.has(k)))return {error:"Only non-spatial formation fields can be edited here."};
  const next={...unit,...patch};
+ if(Object.hasOwn(patch,"personnel")){
+  if(next.personnel==null)delete next.personnel;
+  else if(!Number.isSafeInteger(next.personnel)||next.personnel<1||next.personnel>1000000)return {error:"Personnel must be a whole number between 1 and 1,000,000."};
+ }
  if(Object.hasOwn(patch,"ownerCode")&&!countries.some(c=>c.code===next.ownerCode))return {error:"Choose an active scenario polity."};
  if(Object.hasOwn(patch,"strength")&&(!Number.isInteger(next.strength)||startingUnitStrength(next.strength)!==next.strength))return {error:"Initial strength must be a whole percentage from 1 to 100."};
  if(Object.hasOwn(patch,"type")||Object.hasOwn(patch,"unitType")||Object.hasOwn(patch,"ownerCode")){
@@ -57,7 +61,7 @@ export function createStartingUnit(id,fields,point,types,countries){
  if(typeof fields?.name!=="string"||!fields.name.trim())return {error:"Give the formation a name before saving."};
  const checked=startingUnitEdit({},{
   name:fields.name.trim(),ownerCode:fields.ownerCode,type:fields.type,unitType:fields.unitType||"",
-  strength:fields.strength,composition:String(fields.composition??"").trim(),note:String(fields.note??"").trim()
+  strength:fields.strength,...(fields.personnel!=null?{personnel:fields.personnel}:{}),composition:String(fields.composition??"").trim(),note:String(fields.note??"").trim()
  },types,countries);
  if(checked.error)return checked;
  return {unit:{id,...checked.unit,...position,status:"idle",source:"scenario"}};

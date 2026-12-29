@@ -5,6 +5,8 @@ import { warCapabilitiesOf, warSettingsOf } from "../warSettings.js";
 import { warSideOf } from "../warRecord.js";
 import { normalizeAirCampaign } from "./airCampaign.js";
 import { homeStations } from "./airPatrol.js";
+import { wingTrainingUntil } from "./airReadiness.js";
+import { airBasePlan } from "./airBases.js";
 import { airReachOf } from "./airStrikeOps.js";
 
 const fold = name => String(name || "").trim().toLowerCase();
@@ -16,7 +18,7 @@ const fighting = (world, owner) => list(world?.wars).some(w => w?.status !== "en
 
 // This read never raises an arm, repairs a wing, books a delivery or
 // advances a day. Missing reports are unknown even with a known inventory.
-export function homeAirView(world, { player, date, chart, enabled = true } = {}) {
+export function homeAirView(world, { player, date, chart, enabled = true, naval = true } = {}) {
   const key = fold(player);
   const campaign = normalizeAirCampaign(world?.airCampaign);
   const mine = row => fold(row.owner) === key;
@@ -32,16 +34,22 @@ export function homeAirView(world, { player, date, chart, enabled = true } = {})
   const unavailable = !key || !enabled || !isCanonicalGameDate(date) || !warSettingsOf(world).mechanics.air || !(reach > 0);
   const atWar = fighting(world, player);
   const current = !unavailable && !atWar && campaign.asOf === date;
-  const wings = campaign.wings.filter(mine);
-  const units = list(world?.units).filter(u => u?.id && fold(u.type) === "air" && fold(u.ownerCode ?? u.owner) === key);
+  const roster = list(world?.units).filter(u => u?.id && fold(u.type) === "air" && fold(u.status) !== "pending" && fold(u.ownerCode ?? u.owner) === key);
+  const training = new Set(roster.filter(u => wingTrainingUntil(u, date)).map(u => u.id));
+  const wings = campaign.wings.filter(w => mine(w) && !training.has(w.id));
+  const units = roster.filter(u => !training.has(u.id));
   const byId = new Map(units.map(u => [u.id, u]));
   const map = chart?.landingMap;
   const seat = map && homeStations(map.cities, map.grid, map.holderOf, {
     locate: map.locate, domestic: true, owners: new Set([key]),
   })[0];
   const bases = new Map();
-  const baseAt = (point, name) => {
-    if (!position(point) || (chart?.holds && chart.holds(player, point.lng, point.lat) !== true)) return null;
+  const external = !!chart && (campaign.basing?.orders?.some(o => mine(o) && o.host) ||
+    wings.some(w => w.baseId?.startsWith("carrier:")));
+  const stations = new Map(external ? airBasePlan(world, { player, date, chart, naval }).bases
+    .filter(b => b.host || b.source === "carrier").map(b => [b.id, b]) : []);
+  const baseAt = (point, name, station) => {
+    if (!position(point) || (!station && chart?.holds && chart.holds(player, point.lng, point.lat) !== true)) return null;
     const id = "base:" + key + ":" + point.lng + "," + point.lat;
     if (!bases.has(id)) bases.set(id, { id, lng: point.lng, lat: point.lat, reach, name: name || "",
       ready: null, assigned: 0, flown: 0 });
@@ -56,12 +64,13 @@ export function homeAirView(world, { player, date, chart, enabled = true } = {})
   for (const wing of wings) {
     const unit = !wing.arm ? byId.get(wing.id) : null;
     if (!wing.arm && (!unit || unit.status === "defeated" || !(unit.strength > 0))) continue;
-    const point = unit || wing;
+    const point = typeof wing.baseId === "string" ? (wing.baseId ? wing : null) : unit || wing;
     const name = unit?.name || (seat && seat.lng === wing.lng && seat.lat === wing.lat ? seat.name : "");
-    const base = wing.strength > 0 ? baseAt(point, name) : null;
+    const station = stations.get(wing.baseId);
+    const base = wing.strength > 0 ? baseAt(station ?? point, station?.name || name, station) : null;
     if (!current || wing.aircraft == null || wing.ready == null || (!wing.delivery && rule.aircraft == null)) continue;
-    if (unit && (unit.lng !== wing.lng || unit.lat !== wing.lat || Math.round(wing.strength) !== unit.strength)) continue;
-    const available = wing.strength > 0 && unit?.status !== "pending" && wing.reason !== "grounded" ? wing.ready : 0;
+    if (unit && ((!wing.baseId && (unit.lng !== wing.lng || unit.lat !== wing.lat)) || Math.round(wing.strength) !== unit.strength)) continue;
+    const available = wing.strength > 0 && unit?.status !== "pending" && wing.reason !== "grounded" && wing.baseId !== "" ? wing.ready : 0;
     reported += wing.aircraft;
     counted += available;
     if (base) base.ready = (base.ready ?? 0) + available;

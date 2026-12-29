@@ -56,6 +56,7 @@ import { MilitaryAid } from "./MilitaryAid.jsx";
 import { WarOverview } from "./WarOverview.jsx";
 import { playerWars } from "./warHistory.js";
 import { GeneralsChat } from "./GeneralsChat.jsx";
+import UnassignedForces from "./UnassignedForces.jsx";
 import { HomeRecruitment } from "./WarHome.jsx";
 import { WarCommand } from "./WarCommand.jsx";
 import { fallbackListAnswersGameCalls } from "../AI/providerConfig.js";
@@ -83,7 +84,7 @@ import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 import { convoysOf, enemiesOf, fleetsOf } from "../../runtime/naval/fleetOps.js";
 import { actorStamp } from "../../../server/runtimeActorTransition.js";
 import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
-import { sendHomeAirOp, sendAirPriorityOp, sendAirStrikeOp, sendFleetOp, sendFortifyOp, sendWarRoomOp, sendRouteDrafts, sendImmediateRoute } from "../../runtime/warRoomWrites.js";
+import { sendAirbaseOp, sendHomeAirOp, sendAirPriorityOp, sendAirStrikeOp, sendFleetOp, sendFortifyOp, sendWarRoomOp, sendRouteDrafts, sendImmediateRoute } from "../../runtime/warRoomWrites.js";
 import { eraSettingOf, warSettingsOf, warfareOf, warCapabilitiesOf } from "../../runtime/warSettings.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { placeName, playerFronts } from "./warRoomData.js";
@@ -233,7 +234,7 @@ const Tag = ({ number, lit }) => (
 
 const softText = { color: BONE_SOFT, fontSize: "var(--war-caption-size, 0.72rem)", lineHeight: 1.4 };
 
-const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResize, onResizeEnd }) => {
+const WarRoomPanel = ({ open, dispatchReport, dispatchUnit, onClose, onAdvance, width, onResize, onResizeEnd }) => {
   const isMobile = useIsMobile();
   // (Read through the hook so that a switch thrown in the game's settings is seen.)
   useActiveFeatures();
@@ -400,9 +401,9 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
   const fieldShade = useMemo(() => {
     if (!open || reviewing || !record) return null;
     if (supplyOn) return supplyShading(record, side);
-    if (aircraftOut && !draft) return { data: airShading(record, side) };
+    if (aircraftOut && !draft) return { data: airShading(record, side, game.gameDate) };
     return null;
-  }, [open, reviewing, record, side, supplyOn, aircraftOut, draft]);
+  }, [open, reviewing, record, side, supplyOn, aircraftOut, draft, game.gameDate]);
   useLayoutEffect(() => {
     if (open) setWarRoom({ fieldShade: fieldShade?.data ?? null });
   }, [open, fieldShade]);
@@ -503,15 +504,15 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
   const canFortify = useMemo(() => warSettingsOf({ warSettings: world?.warSettings }).mechanics.walls === true, [world?.warSettings]);
   // The player's fleets, the countries they may blockade, and the convoys they may cover (runtime/naval/fleetOps.js).
   // None in a scenario without navies.
-  const fleets = useMemo(() => (navies ? fleetsOf({ units: world?.units, pendingUnitOrders: world?.pendingUnitOrders }, game.country) : []), [navies, world?.units, world?.pendingUnitOrders, game.country]);
+  const fleets = useMemo(() => (navies ? fleetsOf({ units: world?.units, pendingUnitOrders: world?.pendingUnitOrders }, game.country, game.gameDate) : []), [navies, world?.units, world?.pendingUnitOrders, game.country, game.gameDate]);
   const sea = navies ? {
     units: world?.units, wars: world?.wars, warId: record?.warId, seas: world?.seas,
+    maritimeOrders:world?.maritimeOrders, maritimeTraffic:world?.maritimeTraffic,tradeEnabled:!inSharedGame() && world?.warSettings?.maritime?.trade!==false,
     country: game.country, date: game.gameDate, battles: world?.seaBattles,
     blockades: world?.blockades, refits: world?.navalRefits,
   } : {};
   const enemies = useMemo(() => enemiesOf({ wars: world?.wars }, game.country), [world?.wars, game.country]);
-  // Old saves may still have a direct strike waiting. Nothing here creates
-  // a new strike. Read the player's legacy records only while Air is open.
+  // Read the player’s queued missions and latest reports only while Air is open.
   const legacyAir = useMemo(() => {
     if (!aircraft || !aircraftOut || !game.country) return null;
     const mine = (entry) => entry.owner.trim().toLowerCase() === game.country.trim().toLowerCase();
@@ -587,7 +588,7 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
     setBusy(true);
     setNotice("");
     try {
-      await send(op, { turnRunning: isSimulationBusy, readChart: () => warRoomChart(), expectedActor: actorStamp(game), expectedGameId: activeGame?.id });
+      await send(op, { turnRunning: isSimulationBusy, readChart: (basis) => warRoomChart(basis), expectedActor: actorStamp(game), expectedGameId: activeGame?.id });
       return true;
     } catch (error) {
       setNotice(String(error?.message || error));
@@ -680,8 +681,10 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
     deployContextRef.current = { battlefields: world?.battlefields ?? [], country: game.country, fronts };
   });
   useEffect(() => {
-    if (!open || !name) return undefined;
+    if (!open || (!name && !navies)) return undefined;
     return onWarRoomWay(async (drawn, way, extra) => {
+      if (!name && drawn !== "fleet") return;
+      if (drawn === "fleet" && (!navies || !getWarRoom().fleets)) return;
       const current = getWarRoom();
       if (current.reviewDay != null || current.commandsLocked || current.issuingRoutes) return;
       if (drawn !== "draftRoute" && !mayLeaveWarRoom()) return;
@@ -757,10 +760,10 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
         setWarRoom({ draft: way });
       } else if (drawn === "fleet" && extra?.fleet && way[0]) {
         // The place clicked at sea: the fleet picked out sails there, or patrols it.
-        await orderWith(sendFleetOp, { op: "station", unit: extra.fleet, to: way[0], order: extra.station === "patrol" ? "patrol" : "move" });
+        await orderWith(sendFleetOp, { op: "station", unit: extra.fleet, to: way[0], order: String(extra.station||"move").split("|")[0], warId:String(extra.station||"").split("|").slice(1).join("|") });
       }
     });
-  }, [open, name, act, orderWith, record, game.country, game.gameDate, world?.wars, routeBinding]);
+  }, [open, name, act, orderWith, record, game.country, game.gameDate, world?.wars, routeBinding, navies]);
 
   // A line drawn is built at the level picked for it, under the name given it, once confirmed.
   const buildLine = async (title) => {
@@ -957,15 +960,39 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
     setWarRoom({ fleet: id, fleets: true, aircraft: false });
     if (isMobile) setFolded(true);
   }, [isMobile]);
+  const independent = useWarRoom(state => state.independent);
+  // A map card opens the owning service once. Verify the actor again after
+  // lazy loading, without retaining any private details in the navigation event.
+  useEffect(() => {
+    const target=open && dispatchUnit?.current;
+    if (!target || !world) return;
+    dispatchUnit.current=null;
+    if (target.gameId !== activeGame?.id || target.country !== game.country || target.date !== game.gameDate ||
+      target.epoch !== (game.playerControl?.revision ?? 0)) return;
+    const unit=world.units?.find(u => u.id===target.id);
+    if (!unit || unit.covert || unit.status==="defeated") return;
+    if (unit.type==="naval") {
+      if (navies && fleets.some(f=>f.id===unit.id)) pickFleet(unit.id);
+    } else if (unit.type==="air") {
+      if (aircraft) { setWarRoom({ aircraft:true, wing:unit.id, fleets:false }); if (isMobile) setFolded(true); }
+    } else {
+      const own=fronts.find(f=>f.name===unit.committedTo);
+      if (own) showBattlefield(own.name,own.side);
+      else setWarRoom({ independent:unit.id });
+      if (isMobile) setFolded(false);
+    }
+  },[open,dispatchUnit,world,activeGame?.id,game.country,game.gameDate,game.playerControl?.revision,navies,fleets,pickFleet,aircraft,isMobile,fronts]);
   const nameOf =(command) => generals.find((general) => general.command === command)?.name || "";
   const locked = turnRunning || busy || reviewing || Boolean(sending) || routes.length > 0 || issuingRoutes;
   const inventory = open && !turnRunning && !reviewing && <WarInventory world={world} game={game} />;
-  const homePanel = open && !reviewing && world && <HomeRecruitment
+  const homePanel = open && !reviewing && world && <>
+    <UnassignedForces {...{world,game,locked,activeGame,setBusy,shared,independent}}/>
+    <HomeRecruitment
     key={JSON.stringify([activeGame?.id, game.country, game.playerControl?.revision, name])}
     musterPoint={musterPoint} pickingMuster={tool==="muster"} onMusterPick={()=>takeTool("muster")}
     onMusterClear={()=>setWarRoom({musterPoint:null,tool:"pan"})}
     {...{ world, record, side, locked, shared, selected, setBusy }} game={{ ...game, id: activeGame?.id }}
-    aid={(!record || record.home) && <MilitaryAid world={world} game={{ ...game, id: activeGame?.id }} locked={locked}/>}/>;
+    aid={(!record || record.home) && <MilitaryAid world={world} game={{ ...game, id: activeGame?.id }} locked={locked}/>}/></>;
   const draftActions = {
     routes, issuingRoutes, canIssue: canPlanRoutes && !issuingRoutes,
     onIssueRoutes: issueRoutes, onDiscardRoutes: () => editDrafts(false),
@@ -1065,6 +1092,11 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
   const railShown = open && !reviewing && Boolean(record) && (!isMobile || foldedNow);
   const atHome = !record || record.home;
   const homeAir = open && !reviewing && atHome && aircraft && !shared && world && activeGame?.id;
+  const homeNavy = open && !reviewing && !record && navies && world && activeGame?.id;
+  const toggleHomeNavy = () => {
+    if (getWarRoom().tool !== "pan") takeTool("pan");
+    setWarRoom({ fleets: !getWarRoom().fleets, aircraft: false });
+  };
   const toggleHomeAir = () => {
     if (getWarRoom().tool !== "pan") takeTool("pan");
     setWarRoom({ aircraft: !getWarRoom().aircraft, fleets: false });
@@ -1166,8 +1198,9 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
           onCancel={() => setWarRoom({ draft: null })}
         />
       )}
-      {railShown && !draft && fleetsOut && (
+      {(railShown || (homeNavy && (!isMobile || foldedNow))) && !draft && fleetsOut && navies && (
         <FleetsPlate
+          notice={notice}
           {...sea}
           isMobile={isMobile}
           fleets={fleets}
@@ -1183,23 +1216,30 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
           onClose={() => setWarRoom({ fleets: false })}
         />
       )}
-      {homeAir && !record && atlas && (
+      {(homeAir || homeNavy) && !record && atlas && (
         <div className="ef-war-dock" data-oh-no-motion="" style={{ right: panelWidth }}>
           <Branches {...{ tool, aircraftOut, layersOpen, onLayers }} drafted={Boolean(draft)}
-            navies={false} onTool={takeTool} onAircraft={toggleHomeAir} />
+            navies={navies} fleets={fleets.length} fleetsOut={fleetsOut} onFleets={toggleHomeNavy}
+            aircraft={Boolean(homeAir)} onTool={takeTool} onAircraft={toggleHomeAir} />
         </div>
       )}
       {homeAir && aircraftOut && !draft && !fleetsOut && (!isMobile || foldedNow) && (
         <HomeAircraftPlate key={JSON.stringify([activeGame.id, game.country, name])}
           {...{ isMobile, world, game, notice, locked, name }}
+          onBasing={op => orderWith(sendAirbaseOp, op)}
+          legacy={legacyAir} navies={navies}
+          onRaid={op => orderWith(sendAirStrikeOp, op)}
           onPatrol={(patrol) => orderWith(sendHomeAirOp, { op: "homeair", patrol })}
           onClose={() => setWarRoom({ aircraft: false })} />
       )}
       {railShown && !atHome && !draft && !fleetsOut && aircraft && aircraftOut && (
         <AircraftPlate
           key={JSON.stringify([activeGame?.id, game.country, name])}
-          {...{ isMobile, record, side, shared, notice }}
+          {...{ isMobile, record, side, shared, notice, world, game }}
+          onBasing={op => orderWith(sendAirbaseOp, op)}
           country={game.country}
+          navies={navies}
+          onRaid={shared ? undefined : op => orderWith(sendAirStrikeOp, op)}
           campaign={world?.airCampaign}
           capabilities={warCapabilitiesOf(world, game.gameDate, game.country)}
           onDelegation={(priority, changes) => orderWith(sendAirPriorityOp, { op: "airpriority", battlefield: record.name, priority, ...changes })}
@@ -1277,7 +1317,9 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
           {histories.length > 0 && <button type="button" aria-label="War overview" className="oh-tap" onClick={() => setOverview(true)} style={keyStyle(false, false)}>Overview</button>}
           {homeAir && !record && <button type="button" style={keyStyle(aircraftOut, false)}
             aria-pressed={aircraftOut} onClick={() => { toggleHomeAir(); setFolded(!aircraftOut); }}>Air</button>}
-          {isMobile && (record || homeAir) && (
+          {homeNavy && <button type="button" style={keyStyle(fleetsOut, false)}
+            aria-pressed={fleetsOut} onClick={() => { toggleHomeNavy(); setFolded(!fleetsOut); }}>Naval</button>}
+          {isMobile && (record || homeAir || homeNavy) && (
             <button type="button" className="oh-tap" onClick={() => setFolded((value) => !value)} style={keyStyle(false, false)}>
               {foldedNow ? <>Generals</> : <>Map</>}
             </button>
@@ -1316,6 +1358,7 @@ const WarRoomPanel = ({ open, dispatchReport, onClose, onAdvance, width, onResiz
           <div style={{ padding: "1rem", overflowY: "auto" }}>
             <Heading>Forces at home</Heading>
             {inventory}
+            {homeNavy && <FleetsList {...sea} fleets={fleets} picked={pickedFleet} onPick={pickFleet} />}
             {homePanel}
           </div>
         )}

@@ -245,7 +245,7 @@ const WarRoomTools = () => {
     if (!open || reviewing || !map || (!sheet && !nativeTouch)) return undefined;
     const selecting = directHand(tool);
     // The tools that name a place with a click, and move the map with a drag.
-    const placing = tool === "muster" || tool === "invasion" || tool === "transport" || tool === "fleet" || (tool === "deploy" && deployForm === "swarm");
+    const placing = tool === "post" || tool === "muster" || tool === "invasion" || tool === "transport" || tool === "fleet" || (tool === "deploy" && deployForm === "swarm");
     let held = null;
     const at = (event) => {
       const box = sheet.getBoundingClientRect();
@@ -499,11 +499,11 @@ const WarRoomTools = () => {
         reportWarRoomWay("draftRoute", way, { troops: done.troops, binding: done.binding, direct });
         return;
       }
-      if (tool === "muster" || tool === "invasion") {
+      if (tool === "post" || tool === "muster" || tool === "invasion") {
         if ((done.moved ?? 0) >= CLICK_PX) return;
         const place = map.unproject(point);
         const location = [unwrapLng(place.lng,0),place.lat];
-        setWarRoom(tool === "muster" ? {musterPoint:location,tool:"pan"} : {landingPick:{point:location,battlefield:name}});
+        setWarRoom(tool === "post" ? {postPick:location,tool:"pan"} : tool === "muster" ? {musterPoint:location,tool:"pan"} : {landingPick:{point:location,battlefield:name}});
         return;
       }
       if (tool === "transport") {

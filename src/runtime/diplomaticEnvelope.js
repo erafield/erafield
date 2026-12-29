@@ -127,6 +127,12 @@ export const parseDiplomaticEnvelope = (raw, identity = {}) => {
     }
   }
   if (chosenTreaty) {
+    // Contradictory control lines are not consent. Do not select one, leak
+    // either into the conversation, or execute a bundled peace action.
+    const directives = treatyMatches.filter(m => /^\s*(?:\x60{3}(?:json)?\s*)?\{/i.test(text.slice(m.index + m[0].length)));
+    if (directives.length > 1 || (directives.length && peace)) {
+      throw new Error("Conflicting diplomatic instructions. Ask for a single offer. Nothing was signed.");
+    }
     treaty = chosenTreaty.value;
     text = `${text.slice(0, chosenTreaty.index)}${text.slice(chosenTreaty.stop)}`.replace(/\n{3,}/g, "\n\n").trim();
   }

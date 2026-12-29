@@ -56,7 +56,7 @@ export const dawn = (run, battle, day) => {
   const pace = sky ? sky.effects.pace : 1;
   const blows = sky ? sky.effects.attack : 1;
   // Who holds the sky over it, and what that does to each side (air.js).
-  const air = run.mech.air ? skyOfWings(run, battle, day) : null;
+  const skies = run.mech.air ? skyOfWings(run, battle, day) : null;
   // With the fatigue mechanic, troops dig in deeper and faster and their works hold better (constants.js STRONG_WORKS).
   battle.works = run.mech.fatigue ? STRONG_WORKS : null;
   // With the supply mechanic, supply carried down a corridor the other side's ground lies close along is carried
@@ -92,6 +92,7 @@ export const dawn = (run, battle, day) => {
       const still = run.mech.fatigue && troop.still === true ? 1 + STILL_EDGE : 1;
       // And one of the scenario's own unit types is its type's figures over all of it (battle.js stampUnitType):
       // exactly 1 for every other troop.
+      const air = skies?.atTroop ? skies.atTroop(troop) : skies;
       troop.punch = (tired ? punch * punchLeft(troop.fatigue) : punch) * worth * blows * (air ? air.punch[side] : 1) * (local ? local.attack : 1) * still * (troop.typeAttack ?? 1);
       troop.guard = (tired ? guard * guardLeft(troop.fatigue) : guard) * worth * (air ? air.guard[side] : 1) * still * (troop.typeToughness ?? 1);
       troop.legs = (tired ? legs * legsLeft(troop.fatigue) : legs) * pace * (air ? air.legs[side] : 1) * (local ? local.pace : 1) * (troop.typeSpeed ?? 1);

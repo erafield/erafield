@@ -68,7 +68,37 @@ function TheatreMap({ frames, frame, frontName }) {
   </svg>;
 }
 
-function RecordTable({sides}){
+function ReportList({reports,country,air}){
+  const visible=reports.filter(f=>air ? f.strikes?.length : f.lanes?.length||f.blockades?.length||f.seaBattles?.length);
+  if(!visible.length)return <div className="ewh-empty">No reports recorded by this date.</div>;
+  return <div className="ewh-sea">{visible.map(f=>
+    <section key={f.date} className="ewh-operation">
+      <strong>{format(f.date)}</strong>
+      {air ? f.strikes.map((s,i)=><div key={s.id+i}>
+        <span data-no-translate>{s.owner} &rarr; {s.country}</span>
+        <span>{s.kind} &middot; {s.outcome}</span>
+        <span>Sorties {measure(s.sorties)} &middot; Aircraft lost {measure(s.down)}</span>
+      </div>) : <>
+        {f.lanes?.map((l,i)=><div key={i}>
+          <span data-no-translate>{l.name}</span>
+          <span>{l.flow}% passing &middot; {l.diverted}% diverted</span>
+          <span>{l.restricted && <>Restricted </>}{l.protected && <>Protected</>}</span>
+        </div>)}
+        {f.blockades?.map((b,i)=><div key={i}>
+          <span data-no-translate>{b.country}</span>
+          <span>National blockade pressure {measure(100*b.pressure)}%</span>
+          <span data-no-translate>{b.by.join(", ")}</span>
+        </div>)}
+        {f.seaBattles?.map(b=><SeaEngagement key={b.id} battle={b} country={country}/>)}
+      </>}
+    </section>
+  )}</div>;
+}
+
+function RecordTable({sides,ground,reports}){
+  const seaBattles=reports.flatMap(f=>f.seaBattles||[]);
+  const strikes=reports.flatMap(f=>f.strikes||[]);
+  const lanes=reports.find(f=>f.lanes?.length);
   const groups=materielGroups(sides.map(s=>s.materiel));
   return <section className="ewh-ledger">
     <h3>Belligerents</h3>
@@ -78,6 +108,13 @@ function RecordTable({sides}){
         {s.members.map(m=><div key={m} data-no-translate><WarFlag name={m} width="1.8em"/>{m}</div>)}
       </div>)}
     </div>
+    {!ground?<div data-ef-operations-only="">
+      <h3>Recorded operations</h3>
+      {seaBattles.length>0&&<p>Naval battles &middot; {measure(seaBattles.length)}</p>}
+      {strikes.length>0&&<p>Air strikes &middot; {measure(strikes.length)}</p>}
+      {lanes&&<p>Shipping report &middot; {format(lanes.date)}</p>}
+      <p>No land front recorded by this date.</p>
+    </div>:<>
     <table aria-label="War totals" data-ef-war-totals="">
       <thead><tr><th>Personnel</th><th>Side A</th><th>Side B</th></tr></thead>
       <tbody>
@@ -92,7 +129,7 @@ function RecordTable({sides}){
     </table>
     <p>Personnel covers ground forces. {groups.length>0&&<>Totals cover all fronts through this date. </>}
       {groups.some(g=>g.id==="destroyed")&&<>Ground equipment losses include captures. </>}
-      Territory is approximate and counts recaptures. A dash means no figure was recorded.</p>
+      Territory is approximate and counts recaptures. A dash means no figure was recorded.</p></>}
   </section>;
 }
 
@@ -127,7 +164,7 @@ function LossChart({frames,index}){
 
 function Campaign({war,world,date,country}){
   const frames=useMemo(()=>warTimeline(world,war,{date,viewer:country}),[world,war,date,country]);
-  const [view,setView]=useState("map");
+  const [tab,setView]=useState("");
   const [front,setFront]=useState("");
   const [index,setIndex]=useState(null);
   const [running,play]=useState(false);
@@ -136,12 +173,12 @@ function Campaign({war,world,date,country}){
   const frame=frames[position]??{date:war.endedDate||war.lastUpdatedDate||war.startedDate,status:war.status,
     sides:[{members:war.sideA},{members:war.sideB}],fronts:[]};
   const names=useMemo(()=>Array.from(new Set(frames.flatMap(f=>f.fronts.map(b=>b.name)))),[frames]);
-  const hasSea=frames.some(f=>f.seaBattles?.length);
-  const atSea=useMemo(()=>{
-    const seen=new Map();
-    for(const f of frames.slice(0,position+1))for(const b of f.seaBattles??[])if(!seen.has(b.id))seen.set(b.id,b);
-    return [...seen.values()].reverse();
-  },[frames,position]);
+  const reports=useMemo(()=>frames.slice(0,position+1).reverse(),[frames,position]);
+  const hasSea=frames.some(f=>f.seaBattles?.length||f.lanes?.length||f.blockades?.length);
+  const hasAir=frames.some(f=>f.strikes?.length);
+  const ground=frame.fronts.length>0;
+  const fallback=ground?"map":hasSea?"sea":hasAir?"air":"empty";
+  const view=(tab==="map"||tab==="loss")&&!ground?fallback:tab||fallback;
   useEffect(()=>{
     if(!running)return;
     if(position>=last){play(false);return;}
@@ -158,25 +195,27 @@ function Campaign({war,world,date,country}){
     <div className="ewh-main">
       <section className="ewh-plot">
         <div className="ewh-tabs">
-          <button type="button" aria-pressed={view==="map"} onClick={()=>setView("map")}><WarIcon name="loc" size="1.1em"/>Fronts</button>
-          <button type="button" aria-pressed={view==="loss"} onClick={()=>setView("loss")}><WarIcon name="line" size="1.15em"/>Casualties</button>
+          {ground&&<button type="button" aria-pressed={view==="map"} onClick={()=>setView("map")}><WarIcon name="loc" size="1.1em"/>Fronts</button>}
+          {ground&&<button type="button" aria-pressed={view==="loss"} onClick={()=>setView("loss")}><WarIcon name="line" size="1.15em"/>Casualties</button>}
+          {hasAir&&<button type="button" aria-pressed={view==="air"} onClick={()=>setView("air")}><WarIcon name="air" size="1em"/>Air</button>}
           {hasSea&&<button type="button" aria-pressed={view==="sea"} onClick={()=>setView("sea")}><WarIcon name="navy" size="1em"/>Naval</button>}
           {view==="map" && names.length>1&&<select aria-label="Map focus" value={front} onChange={e=>setFront(e.target.value)}>
             <option value="">All fronts</option>{names.map(n=><option key={n} value={n}>{n}</option>)}
           </select>}
         </div>
         <div className="ewh-canvas">
-          {!frames.length?<div className="ewh-empty">No dated reports were saved for this war.</div>
+          {!frames.length||view==="empty"?<div className="ewh-empty">No dated operations were recorded by this date.</div>
             :view==="map"?<TheatreMap {...{frames,frame}} frontName={front}/>
             :view==="loss"?<LossChart frames={frames} index={position}/>
-            :<div className="ewh-sea">{atSea.length?atSea.map(b=><SeaEngagement key={b.id} battle={b} country={country}/>):<>No sea battles recorded by this date.</>}</div>}
+            :<ReportList reports={reports} country={country} air={view==="air"}/>}
         </div>
         <div className="ewh-key">
-          <span><i/>Side A</span><span><i/>Side B</span>
+          {view==="map"||view==="loss"?<><span><i/>Side A</span><span><i/>Side B</span></>:
+            view==="sea"?<>Commercial flow relative to normal traffic</>:view==="air"?<>Confirmed missions between belligerents</>:null}
           {view==="map" && <><span><i/>Front line</span><span><b>×</b>Battle</span></>}
         </div>
       </section>
-      <RecordTable sides={frame.sides}/>
+      <RecordTable sides={frame.sides} reports={reports} ground={ground}/>
     </div>
     <div className="ewh-controls">
       <div className="ewh-when"><small>War replay</small><strong data-ef-history-date="">{format(frame.date)}</strong></div>

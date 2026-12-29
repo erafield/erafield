@@ -111,7 +111,7 @@ const extraOf = (battle, side, troop) => {
   const out = new Float64Array(EXTRA_NAMES.length);
   out[0] = nearest ? within(best / FAR_KM, 0, 1) : 1;
   out[1] = nearest && nearest.dug ? 1 : 0;
-  out[2] = nearest ? within(nearest.strength / 100, 0, 1.5) : 0;
+  out[2] = nearest ? within(nearest.strength * (nearest.counterWeight ?? 1) / 100, 0, 1.5) : 0;
   out[3] = nearest && nearest.order && !nearest.order.done ? 1 : 0;
   out[4] = nearest && nearest.pocket ? 1 : 0;
   // How many of eight points SURROUND_KM round it the other side holds.
@@ -312,8 +312,8 @@ export const standing = (battle, side) => {
     for (const troop of battle.troops[who]) {
       if (!isLive(troop)) continue;
       live += 1;
-      strength += troop.strength / 100;
-      if (troop.pocket) cut += troop.strength / 100;
+      strength += troop.strength * (troop.counterWeight ?? 1) / 100;
+      if (troop.pocket) cut += troop.strength * (troop.counterWeight ?? 1) / 100;
       worn += Number(troop.fatigue) || 0;
       fed += troop.supply === undefined ? 1 : troop.supply;
       if (troop.dug) dug += 1;
@@ -342,7 +342,7 @@ const nearlySurrounded = (battle, side) => {
       const y = Math.floor(troop.y + cy * reach);
       if (x >= 0 && y >= 0 && x < field.cols && y < field.rows && field.holders[y * field.cols + x] === 1 - side) theirs += 1;
     }
-    if (theirs > 4) sum += (troop.strength / 100) * ((theirs - 4) / 4);
+    if (theirs > 4) sum += (troop.strength * (troop.counterWeight ?? 1) / 100) * ((theirs - 4) / 4);
   }
   return sum;
 };
@@ -407,6 +407,7 @@ export const battlePrint = (battle) => {
       hash = stir(stir(stir(stir(hash, troop.x), troop.y), troop.strength), troop.dig);
       hash = stir(stir(stir(stir(hash, troop.state), troop.hx), troop.hy), troop.fatigue);
       hash = stir(stir(hash, troop.dug ? 1 : 0), troop.serves);
+      if (troop.counterWeight != null) hash = stir(hash, troop.counterWeight);
       const order = troop.order;
       hash = order && !order.done ? stir(stir(stirWord(stirWord(hash, order.kind), order.word), order.leg), order.since) : stir(hash, -1);
     }

@@ -1608,7 +1608,7 @@ const createGame = async (body = {}) => {
     record.json.game = initializeScriptedDates({ round: 1, ...record.json.game }, sourceScenarioSummary.features, body.features);
     const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
     record.json.world=seedScenarioStatBaselines(withoutLegacyLedgers(record.json.world),sourceBaselineWorld,statsDefinition??null);
-    record.json.world = seedCustomStatGrowth(record.json.world, statsDefinition);
+    record.json.world = { ...seedCustomStatGrowth(record.json.world, statsDefinition), rosterPending:true };
   }
 
   // Meta cascade + seed inheritance, byte-faithful to server createGame (:1343).

@@ -15,6 +15,8 @@ import {
   getUnitById,
   getUnitOrder,
   getPlayerCode,
+  getUnitOwnerCode,
+  unitReadyOn,
   disbandUnit,
   requestUnitOrders,
   unitOrderRoom,
@@ -33,6 +35,7 @@ import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "../GameUI/useTurnRunning.js";
 import { useCardScreenPos } from "./mapCards.js";
+import { activeWars, useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 
 let _setSelection = null;
@@ -275,6 +278,7 @@ const UnitPopup = () => {
 
   // Full owner name, never the code (called before the early return —
   // hook order must not depend on the selection).
+  useActiveFeatures();
   const ownerName = useCountryDisplayName(unit?.ownerCode || "");
 
   // On a phone the card and a bottom panel would share one spot at the
@@ -290,7 +294,17 @@ const UnitPopup = () => {
   if (!selection || !unit || (!asSheet && !screenPos)) return null;
 
   const POPUP_WIDTH = 240;
-  const isOwn = unit.ownerCode === getPlayerCode();
+  const isOwn = getUnitOwnerCode(unit) === getPlayerCode();
+  const wars = activeWars();
+  const useRoom = wars.battlefields && isOwn && !unit.covert && unit.status!=="defeated"
+    && (unit.type==="air" ? wars.air : unit.type==="naval" ? wars.navies : true);
+  const until = useRoom ? unitReadyOn(unit) : null;
+  const headcount = useRoom ? unit.frontService?.personnel ?? unit.personnel : null;
+  const command = () => {
+    const event=new CustomEvent("oh:open-service-unit",{cancelable:true,detail:{id:unit.id}});
+    if (!window.dispatchEvent(event)) setDismissing(true);
+    else setOrderError("Open the War Room from the campaign map to manage this formation.");
+  };
   // Strength is a percentage of established strength, so the bar is the value.
   const strengthPct = Math.max(2, Math.min(100, unit.strength));
   const orderText = describeOrder(unit, order);
@@ -462,7 +476,15 @@ const UnitPopup = () => {
             </InfoRow>
           )}
 
-          {isOwn && (
+          {useRoom && <>
+            {headcount!=null && <InfoRow label="Full complement">{headcount.toLocaleString()}</InfoRow>}
+            {until && <InfoRow label="Ready on">{formatGameDateReadable(until) || until}</InfoRow>}
+            <div style={{display:"flex",marginTop:"7px"}}>
+              <ActionButton label="Open in War Room" onClick={command} tone="primary"/>
+            </div>
+            {orderError && <p role="alert">{orderError}</p>}
+          </>}
+          {isOwn && !wars.battlefields && (
             <>
               {/* Intent, not control: this queues an action for the AI to weigh on
                   the next jump. Nothing on the map moves now. */}

@@ -257,33 +257,65 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("regionSovereigntyOverrides", mapValues(world?.regionSovereigntyOverrides, fromKey, to));
   put("nativeStatsUnallocatedComponents", mapRows(world?.nativeStatsUnallocatedComponents, row=>({...row,sourceOwner:one(row.sourceOwner)})));
   put("regionClaimants", mapValues(world?.regionClaimants, fromKey, to));
-  put("units", mapRows(world?.units, (unit) => ({ ...unit, ownerCode: one(unit.ownerCode) })));
+  put("units", mapRows(world?.units, (unit) => {
+    const row={...unit,ownerCode:one(unit.ownerCode)};
+    const service=unit.frontService;
+    if(service?.post || service?.stationedIn){
+      row.frontService={...service};
+      if(service.stationedIn)row.frontService.stationedIn=one(service.stationedIn);
+      if(service.post)row.frontService.post={...service.post,host:one(service.post.host),
+        ...(Array.isArray(service.post.via)?{via:mapList(service.post.via,fromKey,to)}:{})};
+    }
+    return row;
+  }));
+  put("maritimeOrders", mapRows(world?.maritimeOrders, row=>({...row,owner:one(row.owner),country:one(row.country)})));
+  if(Array.isArray(world?.maritimeTraffic?.lanes)) put("maritimeTraffic",{...world.maritimeTraffic,lanes:mapRows(world.maritimeTraffic.lanes,row=>({...row,countries:mapList(row.countries,fromKey,to)}))});
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
   put("spies", mapRows(world?.spies, (spy) => ({ ...spy, owner: one(spy.owner), target: one(spy.target) })));
   put("wars", mapRows(world?.wars, (war) => ({ ...war, sideA: mapList(war.sideA, fromKey, to), sideB: mapList(war.sideB, fromKey, to) })));
-  if (Array.isArray(world?.warSettings?.capabilities)) {
-    put("warSettings", { ...world.warSettings, capabilities: mapRows(world.warSettings.capabilities,
-      row => row.country ? { ...row, country: one(row.country) } : row) });
+  if (world?.warSettings?.standingForces || Array.isArray(world?.warSettings?.capabilities) || isRecord(world?.warSettings?.airBases)) {
+    const rules = { ...world.warSettings };
+    if (Array.isArray(rules.capabilities))
+      rules.capabilities = mapRows(rules.capabilities, row => row.country ? { ...row, country: one(row.country) } : row);
+    if (isRecord(rules.airBases)) {
+      const cfg = { ...rules.airBases };
+      if (Array.isArray(cfg.countries)) cfg.countries = mapRows(cfg.countries, row => ({ ...row, country: one(row.country) }));
+      if (Array.isArray(cfg.bases)) cfg.bases = mapRows(cfg.bases, row => ({ ...row, owner: one(row.owner) }));
+      if (Array.isArray(cfg.carriers)) cfg.carriers = mapRows(cfg.carriers, row => ({ ...row, owner: one(row.owner) }));
+      rules.airBases = cfg;
+    }
+    if (rules.standingForces) rules.standingForces = {...rules.standingForces,
+      overrides:mapRows(rules.standingForces.overrides, row => ({...row,country:one(row.country)}))};
+    put("warSettings", rules);
   }
   if (isRecord(world?.airCampaign)) {
     const air = { ...world.airCampaign };
+    const generated = (id, owner) => {
+      const old = str(owner).replace(/\s+/g," ").toLowerCase(), key = to.replace(/\s+/g," ").toLowerCase();
+      if (id === "delivered-air|" + old) return "delivered-air|" + key;
+      const prefix = "national-air|" + old + "|";
+      return typeof id === "string" && id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length))
+        ? "national-air|" + key + "|" + id.slice(prefix.length) : id;
+    };
     for (const field of ["stocks","priorities","report","operations","wings","patrols"]) {
       if (!Array.isArray(air[field])) continue;
       air[field] = mapRows(air[field], row => {
         if (!samePolityName(row.owner, fromKey)) return row;
         const next = { ...row, owner: to };
-        // Map-wing identities are authored ids. Only generated arms derive
-        // their identity from their owner and must follow the rename.
-        if (field === "wings" && row.arm === true) {
-          const old = str(row.owner).toLowerCase(), key = to.toLowerCase();
-          if (row.id === "delivered-air|" + old) next.id = "delivered-air|" + key;
-          const prefix = "national-air|" + old + "|";
-          if (typeof row.id === "string" && row.id.startsWith(prefix) && /^\d+$/.test(row.id.slice(prefix.length))) {
-            next.id = "national-air|" + key + "|" + row.id.slice(prefix.length);
-          }
-        }
+        if (field === "wings" && row.arm === true) next.id = generated(row.id, row.owner);
         return next;
       });
+    }
+    if (isRecord(air.basing)) {
+      air.basing = { ...air.basing };
+      for (const field of ["fields", "orders", "carriers"]) if (Array.isArray(air.basing[field])) {
+        air.basing[field] = mapRows(air.basing[field], row => {
+          if (!samePolityName(row.owner, fromKey)) return row;
+          const next = { ...row, owner: to };
+          if (field === "orders") next.wingId = generated(row.wingId, row.owner);
+          return next;
+        });
+      }
     }
     put("airCampaign", air);
   }
@@ -314,6 +346,8 @@ export const renamePolityInWorld = (world, fromName, toName) => {
     parties: mapList(agreement.parties, fromKey, to),
     ...(agreement.brokenBy ? { brokenBy: one(agreement.brokenBy) } : {}),
     ...(agreement.effects ? { effects: renamePaymentEffects(agreement.effects) } : {}),
+    ...(agreement.grantee ? { grantee: one(agreement.grantee) } : {}),
+    ...(agreement.grantor ? { grantor: one(agreement.grantor) } : {}),
     ...(agreement.guarantor ? { guarantor: one(agreement.guarantor) } : {}),
     ...(agreement.beneficiary ? { beneficiary: one(agreement.beneficiary) } : {}),
   })));
@@ -326,6 +360,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("unitTypes", mapRows(world?.unitTypes, (type) => (Array.isArray(type.owners) ? { ...type, owners: mapList(type.owners, fromKey, to) } : type)));
   // How weary of war it is, and what it has left to fight with (runtime/warWeariness.js, warResources.js).
   put("warWeariness", mapRows(world?.warWeariness, (row) => ({ ...row, country: one(row.country) })));
+  put("nationalRosters", mapRows(world?.nationalRosters, row => ({...row,country:one(row.country)})));
   put("warResources", mapRows(world?.warResources, (row) => ({ ...row, country: one(row.country) })));
   put("attrition", mapRows(world?.attrition, (row) => ({ ...row, country: one(row.country) })));
   put("startingStatBaselines", withRenamedStartingStatBaselines(world?.startingStatBaselines, [{ from: fromKey, to }]));

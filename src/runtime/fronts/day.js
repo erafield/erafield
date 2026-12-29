@@ -164,7 +164,7 @@ const captorOf = (battle, run, region, side) => {
     if (!isLive(troop) || battle.gone[side].has(troop.owner)) continue;
     const dx = troop.x - arena.centreX[region];
     const dy = troop.y - arena.centreY[region];
-    if (Math.sqrt(dx * dx + dy * dy) * place.kmAt(troop.y) <= CAPTOR_WITHIN_KM) near[troop.owner] += troop.strength;
+    if (Math.sqrt(dx * dx + dy * dy) * place.kmAt(troop.y) <= CAPTOR_WITHIN_KM) near[troop.owner] += troop.strength * (troop.counterWeight ?? 1);
   }
   let best = -1;
   for (let index = 0; index < near.length; index += 1) {

@@ -1,0 +1,33 @@
+/* Military workspace controls, spacing and colours follow Warfare rules. */
+.oh-air-editor .oh-war-heading .oh-war-country-picker{width:min(100%,21rem);position:relative;z-index:3;align-self:center}
+.oh-air-editor .oh-war-heading .oh-war-country-picker>div{position:absolute;top:100%;left:0;right:0;border:1px solid var(--oh-grey-border);padding:.55rem;border-radius:var(--ef-native-card,7px);background:var(--oh-grey-surface)}
+.oh-air-editor .oh-war-heading .oh-war-country-picker .oh-war-country-options{max-height:min(42vh,18rem)}
+.oh-air-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(22rem,1fr);align-items:start;gap:.75rem}
+.oh-air-chart{position:sticky;top:.35rem}
+.oh-air-preview{display:flex;height:clamp(240px,44vh,600px);position:relative;min-width:0;isolation:isolate}
+.oh-air-preview.is-placing .ol-viewport{cursor:crosshair!important}
+.oh-air-editor .oh-air-preview .ol-control button{font-size:1.15rem;font-weight:bold;line-height:1;padding:0;display:grid;place-items:center}
+.oh-air-tabs,.oh-air-actions,.oh-air-legend{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.oh-air-editor .oh-air-tabs button{font-size:.77rem;flex:1 1 auto;padding:.45rem .55rem;font-weight:650}
+.oh-air-editor .oh-air-actions button,.oh-air-editor .oh-air-legend button{font-size:.73rem;padding:.38rem .6rem}
+.oh-air-legend{gap:.65rem;font-size:.73rem;color:var(--oh-grey-muted)}
+.oh-air-legend span{display:inline-flex;align-items:center;gap:.35rem}
+.oh-air-legend span::before{content:"";width:1rem;border-top:2px solid #8cddd6}
+.oh-air-legend span:nth-child(2)::before{border-color:#f4d28a}
+.oh-air-legend span:nth-child(3)::before{border-top:2px dashed #f4d28a}
+.oh-air-legend button{margin-left:auto}
+.oh-air-editor .oh-war-column .oh-air-form{display:flex;flex-direction:column;gap:.6rem;min-width:0}
+.oh-air-editor .oh-air-form label{display:flex;flex-direction:column;gap:.25rem;font-size:.73rem;line-height:1.4;color:var(--oh-grey-muted);font-weight:600;min-width:0}
+.oh-air-editor .oh-air-form input,.oh-air-editor .oh-air-form select{width:100%;font-size:.8rem}
+.oh-air-form .oh-war-metric-footer{margin:0;flex-wrap:wrap}
+.oh-air-form small,.oh-air-chart small{font-size:.73rem;overflow-wrap:anywhere;color:var(--oh-grey-muted)}
+.oh-air-form p,.oh-air-editor [role=alert]{margin:0;line-height:1.45;font-size:.78rem}
+.oh-air-form summary{cursor:pointer;font-size:.78rem;font-weight:650}
+.oh-air-editor [role=alert]{color:var(--oh-ui-accent)}
+.oh-air-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));gap:.5rem}
+.oh-air-conflicts{margin:0;max-height:7rem;overflow:auto;line-height:1.45;font-size:.76rem;padding-left:1rem}
+@media(max-width:980px){
+ .oh-air-layout{grid-template-columns:minmax(0,1fr)}
+ .oh-air-chart{position:static}
+ .oh-air-preview{height:clamp(230px,36vh,390px)}
+}

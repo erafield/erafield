@@ -1,10 +1,14 @@
 /*! erafield - the national air roster, daily assignments and sortie ledger. AGPL-3.0-or-later (see LICENSE). */
 // The front engine owns the roster. A battlefield only borrows a wing for one
 // day. In particular a frozen, renamed or newly split line cannot raise wings.
+import { airCharts, assignAirfields, wingBasing } from "./campaignBases.js";
+import { airBaseRule, normalizeBasing } from "./airBasesConfig.js";
+import { assignSector, flightObjective, flightRadius } from "./airLocal.js";
 import { airTally } from "./materiel.js";
 import { allocateAircraft, count, flyAircraft, nationalInventory, readStocks, wingCounts } from "./airInventory.js";
 import { assignPatrol, preparePatrols, readPatrols } from "./airPatrol.js";
 import { planModern, readOperations } from "./airModern.js";
+import { wingTrainingUntil } from "./airReadiness.js";
 import { diffGameDays } from "../gameDates.js";
 import { ORDINARY, unitFigures } from "../unitTypes.js";
 import { AIR_ROLE_FIGHTER_SHARE, BATTLEFIELD_NAME_MAX, MAX_BATTLEFIELDS, MAX_SIDE_MEMBERS, OPERATION_APPROACHES } from "./constants.js";
@@ -16,7 +20,7 @@ import { kmBetween, measureOptions } from "./worldGrid.js";
 
 export const AIR_PRIORITIES = Object.freeze(["auto", "superiority", "support", "defense", "conserve"]);
 const MISSIONS = ["support", "interdiction", "recon", "intercept", "strike", "naval", "defense"];
-const REASONS = ["maintenance", "crews", "empty", "weather", "range", "depleted", "reserve", "no-target", "grounded", "conserve"];
+const REASONS = ["unbased", "maintenance", "crews", "empty", "weather", "range", "depleted", "reserve", "no-target", "grounded", "conserve"];
 const WINGS_MAX = 4096;
 const NATIONAL_MAX = 8;
 const PLAN_MAX = MAX_BATTLEFIELDS * MAX_SIDE_MEMBERS * 2;
@@ -52,7 +56,7 @@ export const normalizeAirCampaign = (raw) => {
     ids.add(id);
     wings.push({
       id, owner, lng: w.lng, lat: w.lat, arm: w.arm === true, strength: w.strength,
-      ...wingCounts(w), ...(delivery ? { delivery: true } : {}), ...figuresOf(w),
+      ...wingCounts(w), ...wingBasing(w), ...(delivery ? { delivery: true } : {}), ...figuresOf(w),
       ...(w.mission === "patrol" && !w.battlefield && clean(w.station).startsWith("patrol:") ? { mission: "patrol" } : {}),
       loss: between(w.loss, 100) && w.loss > 0 ? w.loss : 0,
       reason: REASONS.includes(w.reason) ? w.reason : "",
@@ -80,13 +84,15 @@ export const normalizeAirCampaign = (raw) => {
   const stocks = [...readStocks(raw?.stocks).values()];
   const patrols = [...readPatrols(raw?.patrols).values()];
   const operations = [...readOperations(raw?.operations).values()];
-  return { wings, priorities, report, ...(stocks.length ? { stocks } : {}),
+  const basing = normalizeBasing(raw?.basing);
+  return { wings, priorities, report, ...(basing.orders.length || basing.fields.length || basing.carriers?.length ? { basing } : {}), ...(stocks.length ? { stocks } : {}),
     ...(patrols.length ? { patrols } : {}),
     ...(operations.length ? { operations } : {}), asOf: clean(raw?.asOf, 40) };
 };
 
 const startCampaign = (run) => {
   const saved = normalizeAirCampaign(run.input.airCampaign);
+  run.airBasing = saved.basing;
   run.airStocks = readStocks(saved.stocks);
   run.airPatrols = readPatrols(saved.patrols);
   run.patrolUnavailable = new Set(list(run.input.units).filter(u => u?.committedTo || u?.posture === "withdrawing").map(u => u.id));
@@ -112,10 +118,11 @@ const startCampaign = (run) => {
     const type = unitFigures(run.input.unitTypes, unit);
     const role = fold(unit.airRole);
     run.wings.set(id, {
-      ...(prior && fold(prior.owner) === fold(owner) ? wingCounts(prior) : {}),
+      ...(prior && fold(prior.owner) === fold(owner) ? { ...wingCounts(prior), ...wingBasing(prior) } : {}),
       id, owner, lng: unit.lng, lat: unit.lat, arm: false, sorties: 0, loss: 0,
       strength: fold(unit.status) === "defeated" || destroyed.has(id) ? 0 : strength,
       pending: fold(unit.status) === "pending",
+      ...(unit.commissionedOn || unit.frontService?.readyOn ? { commissioning: unit } : {}),
       fighters: Object.hasOwn(AIR_ROLE_FIGHTER_SHARE, role) ? AIR_ROLE_FIGHTER_SHARE[role] : AIR_ROLE_FIGHTER_SHARE.mixed,
       ...(type !== ORDINARY ? { own: true, attack: type.attack, toughness: type.toughness } : {}),
     });
@@ -136,18 +143,20 @@ const startCampaign = (run) => {
 };
 
 export const campaignSnapshot = (run) => run.airReport ? normalizeAirCampaign({
-  asOf: run.dateOf(run.day), wings: [...run.wings.values()],
+  asOf: run.dateOf(run.day), basing: run.airBasing, wings: [...run.wings.values()],
   stocks: [...run.airStocks.values()], operations: [...run.airOps.values()],
   priorities: [...run.airPlans.values()], patrols: [...run.airPatrols.values()],
   report: [...run.airReport.keys()].sort().map((key) => run.airReport.get(key)),
 }) : normalizeAirCampaign(run.input.airCampaign);
 
-export const recordSortie = (run, wing, wear) => {
+export const recordSortie = (run, wing, wear, resolved = false) => {
   const began = wing.strength;
-  wing.strength = Math.max(0, began - wear * (wing.stock ? run.airRules?.get(fold(wing.owner))?.airWear ?? 1 : 1) / (wing.toughness ?? 1));
+  wing.strength = Math.max(0, began - wear * (wing.stock ? run.airRules?.get(fold(wing.owner))?.airWear ?? 1 : 1) / (resolved ? 1 : wing.toughness ?? 1));
   if (wing.strength < 1) wing.strength = 0;
   const loss = began - wing.strength;
+  const ready = wing.ready;
   const lost = flyAircraft(wing, loss);
+  if (wing.stock && wing.baseId) wing.ready = Math.min(ready, wing.ready);
   wing.changed = true;
   wing.loss += loss;
   wing.sorties += 1;
@@ -167,7 +176,7 @@ const objectives = (run, day, stations) => {
   const countries = new Map();
   const get = (owner) => {
     const key = fold(owner);
-    if (!countries.has(key)) countries.set(key, { owner, fronts: [], stations: [], wings: [] });
+    if (!countries.has(key)) countries.set(key, { owner, fronts: [], stations: [], wings: [], allowed: new Set([key]) });
     return countries.get(key);
   };
   const active = new Set();
@@ -177,6 +186,7 @@ const objectives = (run, day, stations) => {
   for (const battle of run.battles) {
     battle.wings = null;
     battle.airDefense = [0, 0];
+    battle.airScreens = [[], []];
     battle.screen = [0, 0];
     battle.modern = [0, 1].map(() => ({ recon: 0, disruption: 0 }));
     if (battle.status !== "active" || battle.closing) continue;
@@ -200,11 +210,19 @@ const objectives = (run, day, stations) => {
       const pressured = orders.some((o) => o.s !== side) || moved[1 - side] > live[1 - side].length / 2;
       const score = (troops.length + Math.min(live[1 - side].length, troops.length * 2) + moved[side])
         * (orders.length ? 1.5 : 1) * (pressured ? 1.25 : 1) * (priority === "auto" ? 1 : priority === "conserve" ? 0.6 : 1.5);
+      for (const members of battle.sides) for (const member of members) get(owner).allowed.add(fold(member));
       get(owner).fronts.push({
         battle, side, at, troops, score, policy, priority, pressured, lng, lat, count: 0,
         weather: sky?.effects.air ?? 1, mission: battle.airMission?.[side],
       });
     });
+  }
+  // A deck or a booked raid can be the only theatre. Do not require a land
+  // battle or a capital city before accounting for these aircraft.
+  for (const deck of run.airDecks ?? []) if (active.has(fold(deck.owner))) get(deck.owner);
+  if (day === 1) for (const debit of list(run.input.airArmDebits)) get(debit.owner).departure = debit;
+  for (const order of list(run.airBasing?.orders)) {
+    if (active.has(fold(order.owner))) get(order.owner).requested = true;
   }
   for (const station of list(stations)) {
     const owner = clean(station?.owner), id = clean(station?.id, 200);
@@ -216,7 +234,18 @@ const objectives = (run, day, stations) => {
     get(owner).stations.push({ ...station, id, weather: WEATHER[state].air });
   }
   if (run.airPatrols.size || run.input.airHomes?.length) preparePatrols(run, get);
-  for (const wing of run.wings.values()) get(wing.owner).wings.push(wing);
+  for (const wing of run.wings.values()) {
+    if (wing.commissioning) wing.pending = fold(wing.commissioning.status) === "pending" || !!wingTrainingUntil(wing.commissioning, run.dateOf(day));
+    get(wing.owner).wings.push(wing);
+  }
+  for (const war of run.wars.values()) if (war.status === "active") {
+    const members = war.sides.flat().map(fold);
+    for (const key of members) if (countries.has(key)) {
+      const nation = countries.get(key);
+      nation.fighting = true;
+      for (const ally of members) nation.allowed.add(ally);
+    }
+  }
   return [...countries.values()].sort((a, b) => compare(fold(a.owner), fold(b.owner)));
 };
 
@@ -226,17 +255,24 @@ const raiseArm = (run, nation) => {
   const { owner, fronts, stations, wings } = nation;
   const stats = run.militaryOf(owner);
   const { rule, stock } = nation;
-  const raise = !wings.some(w => !w.delivery) && !run.airMapOwners.has(fold(owner)) && run.input.airArms
+  // A requested map placement must not withhold the existing counted pool.
+  // Uncounted legacy arms retain their original migration and loss rules.
+  const pendingOnly = rule.aircraft != null && wings.some(w => w.pending) && wings.every(w => w.pending || w.delivery);
+  const raise = (pendingOnly || (!wings.some(w => !w.delivery) && !run.airMapOwners.has(fold(owner)))) && run.input.airArms
     && (rule.aircraft == null ? stats.air : rule.aircraft > 0);
   const deliveryId = `delivered-air|${fold(owner)}`;
   const deliver = stock && stock.delivered > stock.aidLost && !run.wings.has(deliveryId);
   if (!raise && !deliver) return;
-  const home = stations.find((station) => station.type === "defense") ?? nation.home;
-  if (!home && !fronts.length) return;
+  const home = stations.find((station) => station.type === "defense") ?? nation.home
+    ?? run.airDecks?.find(d => fold(d.owner) === fold(owner)) ?? nation.departure;
+  // A foreign posting may be the only available runway. The provisional
+  // origin cannot launch a sortie. assignAirfields verifies it again daily.
+  if (!home && !fronts.length && nation.patrolLeft == null && !nation.requested) return;
   const prior = fronts.flatMap(({ battle, side, at }) => battle.armStrength?.[side]?.[at] ?? []);
-  const count = raise && (!nation.home || rule.aircraft != null) ? Math.min(NATIONAL_MAX, prior.length || Math.max(1, Math.ceil(stats.air * NATIONAL_MAX / 100))) : 0;
+  const slots = airBaseRule(run.input, owner).wings.length;
+  const count = raise && (!nation.home || rule.aircraft != null) ? Math.min(NATIONAL_MAX, prior.length || slots || Math.max(1, Math.ceil(stats.air * NATIONAL_MAX / 100))) : 0;
   const first = fronts[0];
-  const [lng, lat] = home ? [home.lng, home.lat] : first.battle.place.toLngLat(
+  const [lng, lat] = home ? [home.lng, home.lat] : !first ? [0, 0] : first.battle.place.toLngLat(
     first.troops.reduce((sum, t) => sum + t.x, 0) / first.troops.length,
     first.troops.reduce((sum, t) => sum + t.y, 0) / first.troops.length,
   );
@@ -259,6 +295,9 @@ const missionOf = (front, wing, date) => {
   if (front.mission === "strike") return "strike";
   if (front.priority === "superiority" || front.priority === "defense") return "intercept";
   if (front.priority === "support") return "support";
+  if (wing.role === "fighter") return "intercept";
+  if (wing.role === "bomber") return "strike";
+  if (wing.role === "recon" || wing.role === "support") return wing.role;
   const slot = front.count;
   if (slot === 0 && wing.fighters < 0.3) return "interdiction";
   if (slot === 0 && wing.fighters > 0.7) return "intercept";
@@ -272,11 +311,20 @@ export const planAirDay = (run, day, reach, ownReach) => {
   run.airDay = day;
   run.airOver = new Map();
   const stations = run.input.airStationsForDay?.(day) ?? run.input.airStations;
+  run.airDecks = run.input.airDeckClock ? list(stations).filter(s => s?.type === "deck") : undefined;
   const measure = measureOptions(run.input.map);
   const date = Math.abs(diffGameDays("2000-01-01", run.dateOf(day)) ?? day);
   const committed = new Set(day === 1 ? list(run.input.airCommitted) : []);
   const usedArms = new Set(day === 1 ? list(run.input.airCommittedCountries).map(fold) : []);
+  const debits = new Map();
+  for (const row of day === 1 ? list(run.input.airArmDebits) : []) {
+    usedArms.delete(fold(row.owner));
+    committed.add(row.wingId);
+    debits.set(row.wingId, row);
+  }
   const nations = objectives(run, day, stations);
+  run.airWars = [...run.wars.values()].map(w => ({ id: w.id, status: w.status, sideA: w.sides[0], sideB: w.sides[1] }));
+  const charts = nations.length ? airCharts(run) : null;
   for (const nation of nations) {
     nationalInventory(run, nation, day);
     const { owner, wings, fronts, stations: bases } = nation;
@@ -296,28 +344,44 @@ export const planAirDay = (run, day, reach, ownReach) => {
     if (reach > 0) raiseArm(run, nation);
     wings.sort((a, b) => compare(a.id, b.id));
     allocateAircraft(nation);
+    assignAirfields(run, nation, day, charts(owner), reach, ownReach);
     const available = wings.filter((w) => w.strength > 0 && !w.pending && w.ready !== 0 && !committed.has(w.id));
     const active = available.length - (usedArms.has(fold(owner)) && available.some((w) => w.arm) ? 1 : 0);
     const conserving = fronts.length && fronts.every((f) => f.priority === "conserve");
     const worth = airWorth(run.militaryOf(owner));
     const covered = new Set();
     let dispatched = 0;
-    wings.sort((a, b) => b.strength - a.strength || compare(a.id, b.id));
+    wings.sort((a, b) => Number(!!b.patrol) - Number(!!a.patrol) || b.strength - a.strength || compare(a.id, b.id));
     for (const wing of wings) {
-      const radius = wing.own ? ownReach : reach;
+      const radius = wing.reach ?? (wing.own ? ownReach : reach);
       Object.assign(wing, { mission: "reserve", reason: "", battlefield: "", station: "" });
       delete wing.targetLng;
       delete wing.targetLat;
       if (!(wing.strength > 0)) { wing.reason = "depleted"; continue; }
-      if (wing.aircraft != null && !wing.ready) { wing.reason = wing.pending ? "crews" : wing.aircraft ? "maintenance" : "empty"; continue; }
-      if (!wing.effect || wing.pending || !(radius > 0) || (!wing.own && !worth && wing.aircraft == null) || (wing.arm && !run.input.airArms)) { wing.reason = "grounded"; continue; }
-      if (wing.arm ? usedArms.delete(fold(owner)) : committed.has(wing.id)) {
+      if (wing.pending) { wing.reason = wing.aircraft != null ? "crews" : "grounded"; continue; }
+      // Raids leave before the daily damage and movement passes. Use actual
+      // launch strength, even if the runway was disabled later that day.
+      const debit = debits.get(wing.id);
+      if (debit?.unitId && fold(debit.owner) === fold(owner)) {
+        const ready = wing.ready;
+        wing.station = debit.unitId;
+        wing.mission = debit.struck ? "strike" : "intercept";
+        if (wing.stock) wing.assigned = wing.ready = Math.min(wing.aircraft, debit.ready ?? ready);
+        recordSortie(run, wing, Math.max(0, debit.loss), true);
+        if (wing.stock) wing.ready = Math.min(wing.ready, ready);
+        continue;
+      }
+      if (wing.baseId === "") { wing.reason = "unbased"; continue; }
+      if (wing.blocked) { wing.reason = "range"; continue; }
+      if (wing.aircraft != null && !wing.ready) { wing.reason = wing.aircraft ? "maintenance" : "empty"; continue; }
+      if (!wing.effect || !(radius > 0) || (!wing.own && !worth && wing.aircraft == null) || (wing.arm && !run.input.airArms)) { wing.reason = "grounded"; continue; }
+      if (committed.has(wing.id) || (wing.arm && usedArms.delete(fold(owner)))) {
         if (wing.arm) {
           const cost = list(run.input.airCommittedLosses).find((v) => fold(v?.owner) === fold(owner))?.loss;
           if (Number.isFinite(cost) && cost > 0) {
             wing.strength = Math.max(0, wing.strength - cost);
             if (wing.stock) {
-              wing.ready = Math.ceil(wing.aircraft * wing.strength / 100);
+              wing.ready = Math.min(wing.ready, Math.ceil(wing.aircraft * wing.strength / 100));
               if (!wing.strength) {
                 wing.stock[wing.delivery ? "aidLost" : "lost"] += wing.aircraft;
                 wing.aircraft = 0;
@@ -335,26 +399,52 @@ export const planAirDay = (run, day, reach, ownReach) => {
       }
       if (conserving && (wing.strength < 30 || dispatched >= Math.ceil(active / 2))) { wing.reason = "conserve"; continue; }
       const distance = (point) => kmBetween(wing.lng, wing.lat, point.lng, point.lat, measure);
-      let chosen = null, best = 0, reason = "no-target";
+      let chosen = null, target = null, best = 0, reason = "no-target";
+      let patrolFront = null, nearest = Infinity;
       for (const f of fronts) {
-        const km = distance(f);
-        if (!(km <= radius)) { if (reason === "no-target") reason = "range"; continue; }
+        if (wing.defensiveOnly) continue;
         if (f.mission === "grounded") { reason = "grounded"; continue; }
         if (!(f.weather > 0)) { reason = "weather"; continue; }
         if (f.priority === "conserve" && (wing.strength < 30 || f.count >= Math.ceil(active / 2))) { reason = "conserve"; continue; }
+        const point = flightObjective(wing, f, measure);
+        if (!point && wing.patrol) {
+          const span = kmBetween(wing.patrol.lng, wing.patrol.lat, f.lng, f.lat, measure);
+          if (span < nearest) { nearest = span; patrolFront = f; }
+        }
+        const km = point ? distance(point) : Infinity;
+        if (!(km <= radius)) { if (reason === "no-target") reason = "range"; continue; }
         const score = f.score * f.weather / ((1 + km / radius) * (1 + f.count));
-        if (score > best) { chosen = f; best = score; }
+        if (score > best) { chosen = f; target = point; best = score; }
       }
       // At most one patrol of each kind. Keep a wing for the line unless
       // defense has been explicitly prioritized, or no front can be reached.
-      const station = bases.find((base) => !covered.has(base.type)
+      let station = bases.find((base) => !covered.has(base.type)
+        && (!wing.defensiveOnly || base.type === "defense")
         && (base.type === "naval" || base.threat || defend)
         // Honour the player's front priority before routine fleet patrols.
         // On automatic keep one wing for the line even under conservation.
         && (!chosen || base.type !== "naval" || (chosen.priority === "auto"
           && (!conserving || dispatched + 1 < Math.ceil(active / 2))))
         && (!chosen || active - dispatched > 1 || (defend && base.type === "defense"))
-        && base.weather > 0 && distance(base) <= radius);
+        && base.weather > 0 && distance(base) <= radius
+        && (!wing.patrol || kmBetween(wing.patrol.lng, wing.patrol.lat, base.lng, base.lat, measure) <= wing.patrol.radius));
+      // A deliberate patrol can stand alone over home waters or a consenting
+      // host. No land battle or hostile encounter is invented for the flight.
+      if (!station && !chosen && !patrolFront && nation.fighting && (wing.patrol || wing.host)) {
+        const point = wing.patrol ?? wing;
+        const id = "screen:" + wing.id;
+        const forced = run.steer?.weather;
+        const state = run.mech.weather ? (Object.hasOwn(WEATHER, forced) ? forced : weatherOn({
+          seed: run.input.climateSeed ?? run.seed, date: run.dateOf(day), place: id, lat: point.lat,
+        }).state) : "clear";
+        const weather = WEATHER[state].air;
+        if (weather > 0) station = { type: "defense", id, lng:point.lng, lat:point.lat, weather };
+        else reason = "weather";
+      }
+      // A detached patrol over water or the rear belongs to a single front.
+      // It screens its own area without inventing combat on the ground.
+      const detached = !station && !chosen && patrolFront;
+      if (detached) { chosen = patrolFront; target = wing.patrol; }
       if ((station || chosen) && wing.stock) wing.assigned = wing.ready;
       if (station) {
         Object.assign(wing, { mission: station.type, station: station.id, targetLng: station.lng, targetLat: station.lat });
@@ -362,15 +452,20 @@ export const planAirDay = (run, day, reach, ownReach) => {
         // A defensive patrol screens the approaches to its station, never
         // the country's entire border. Its sortie is booked at the station.
         if (station.type === "defense") {
-          let closest = null, radiusLeft = Math.min(300, radius / 2);
+          let closest = null, radiusLeft = wing.baseId ? flightRadius(wing) : Math.min(300, radius / 2);
           for (const front of fronts) {
-            const km = kmBetween(station.lng, station.lat, front.lng, front.lat, measure);
-            if (km <= radiusLeft && distance(front) <= radius && front.weather > 0) {
+            const points = wing.baseId ? front.points ?? [] : [front];
+            const km = points.reduce((d, p) => distance(p) <= radius ? Math.min(d, kmBetween(station.lng, station.lat, p.lng, p.lat, measure)) : d, Infinity);
+            if (km <= radiusLeft && front.weather > 0) {
               closest = front;
               radiusLeft = km;
             }
           }
-          if (closest) closest.battle.airDefense[closest.side] += wing.strength * wing.effect * (worth || 1) * (wing.fighters ?? 0.5) * station.weather;
+          if (closest) {
+            const weight = wing.strength * wing.effect * (worth || 1) * (wing.fighters ?? 0.5) * station.weather;
+            if (wing.baseId) closest.battle.airScreens[closest.side].push({ wing, weight });
+            else closest.battle.airDefense[closest.side] += weight;
+          }
         }
         const before = wing.aircraft;
         recordSortie(run, wing, (station.threat ? 0.45 : 0.15) / station.weather);
@@ -379,8 +474,10 @@ export const planAirDay = (run, day, reach, ownReach) => {
         const report = fronts.length === 1 ? fronts[0] : null;
         if (report && wing.stock) airTally(report.battle,report.side,"destroyed","aircraft",before - wing.aircraft);
       } else if (chosen) {
-        const { battle, side, lng, lat } = chosen;
-        Object.assign(wing, { battlefield: battle.name, mission: missionOf(chosen, wing, date), targetLng: lng, targetLat: lat });
+        const { battle, side } = chosen;
+        const { lng, lat } = target;
+        Object.assign(wing, { battlefield: battle.name, mission: detached ? "intercept" : missionOf(chosen, wing, date), targetLng: lng, targetLat: lat });
+        assignSector(wing, chosen, measure);
         chosen.count++;
         if (!run.airOver.has(battle)) run.airOver.set(battle, [[], []]);
         run.airOver.get(battle)[side].push(wing);

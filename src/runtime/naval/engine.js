@@ -52,6 +52,7 @@
 // from the run's seed), and it loads in plain Node.
 
 import { addGameDays, diffGameDays } from "../gameDates.js";
+import { fleetRegistry, FITTING_OUT_DAYS } from "./fleetRegistry.js";
 import { blockadeControl } from "./seaControl.js";
 import { BLOCKADE_LEAST, dayPressure, seaShareOf, stationsOf } from "./blockade.js";
 import { readMilitary, seaWorth } from "../fronts/military.js";
@@ -102,7 +103,9 @@ export const COMMISSIONS_MOST = 6;
 // The days a fleet just commissioned is fitting out and fights nobody, and the
 // days before a country that was given a navy, or lost the last of one, is
 // given another: a navy takes years to build.
-export const FITTING_OUT_DAYS = 10;
+export { FITTING_OUT_DAYS };
+export const commissionStrength = weight => Math.max(COMMISSION_LEAST, Math.min(100,
+  Math.round(COMMISSION_LEAST + COMMISSION_PER_WEIGHT * (Number.isFinite(weight)&&weight>0?weight:1))));
 export const NAVY_REBUILD_DAYS = 1095;
 export const NAVIES_KEPT_MOST = 120;
 export const FLEET_KINDS_BY_ERA = Object.freeze([
@@ -321,7 +324,7 @@ const placeOf = ({ lng, lat, seas, cities, km }) => {
 //   blockades   [{ country, by: [names], pressure, covered, days }]: each country a fleet
 //               pressed on in the period (blockade.js): the mean of its days, the share
 //               of its coast reached, and how many of the period's days it stood
-export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units = [], strengthOf = null, controllerOf = null, grid = null, cities = [], seas = [], flat = false, scale = undefined, factor = 1, metric = null, caps = {}, raised = [], refitting = null, campaignCoasts = null, era: setEra = null, militaryOf = null, weatherSeed = null, iced = [], unitTypes = [], airCover = null } = {}) => {
+export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units = [], strengthOf = null, controllerOf = null, grid = null, cities = [], seas = [], flat = false, scale = undefined, factor = 1, metric = null, caps = {}, raised = [], refitting = null, campaignCoasts = null, era: setEra = null, militaryOf = null, weatherSeed = null, iced = [], unitTypes = [], airCover = null, mayBlockade = null, guestCoasts = null } = {}) => {
   const era = eraOf(fromDate, setEra);
   // Weighing the weather (fronts/weather.js): a storm keeps fleets apart and weakens a blockade. Fleets in the same
   // stretch of sea (five degrees by five) have the same weather; none without a seed.
@@ -364,8 +367,12 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
   // A country's last loss also updates its clock. Match the exact hull first.
   const fittingUntil = (unit) => {
     const key = fold(unit.ownerCode);
-    const date = clock.get(key)?.date;
-    if (!date || clean(unit.id) !== commissionedId(key, date)) return 0;
+    if (unit.frontService?.readyOn) {
+      const remaining = diffGameDays(fromDate, unit.frontService.readyOn);
+      return remaining == null ? Infinity : Math.max(0, remaining + 1);
+    }
+    const date = unit.commissionedOn || clock.get(key)?.date;
+    if (!date || (!unit.commissionedOn && clean(unit.id) !== commissionedId(key, date))) return 0;
     const age = diffGameDays(date, fromDate);
     return Number.isInteger(age) && age >= 0 ? Math.max(0, FITTING_OUT_DAYS - age + 1) : 0;
   };
@@ -374,8 +381,8 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
   if (enemies.size === 0) return empty;
 
   const all = list(units);
-  const fleets = all
-    .filter((unit) => unit && fold(unit.type) === "naval" && !clean(unit.committedTo) && clean(unit.id) && finite(unit.lng) && finite(unit.lat) && Number(unit.strength) > 0 && enemies.has(fold(unit.ownerCode)) && seaOf(unit.ownerCode) > 0)
+  const fleets = fleetRegistry(all)
+    .filter(unit => enemies.has(fold(unit.ownerCode)) && seaOf(unit.ownerCode) > 0)
     .map((unit) => ({
       id: clean(unit.id),
       name: clean(unit.name) || "a fleet",
@@ -404,8 +411,10 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
   const names = new Map();
   for (const war of list(wars)) for (const name of [...list(war?.sideA), ...list(war?.sideB)]) if (clean(name) && !names.has(fold(name))) names.set(fold(name), clean(name));
   if (grid && days >= 0) {
-    const sailors = new Set(all.filter((unit) => fold(unit?.type) === "naval").map((unit) => fold(unit.ownerCode)));
-    const atSea = (name) => sailors.has(name) || (coasts.get(name)?.length ?? 0) > 0;
+    // A pending request reserves its slot but cannot fight until adjudicated.
+    const sailors = new Set(fleetRegistry(all, { includePending: true, includeCommitted: true }).map(unit => fold(unit.ownerCode)));
+    const active = new Set(fleetRegistry(all, { includeCommitted: true }).map(unit => fold(unit.ownerCode)));
+    const atSea = (name) => active.has(name) || (coasts.get(name)?.length ?? 0) > 0;
     const perCountry = new Map();
     for (const unit of all) perCountry.set(fold(unit?.ownerCode), (perCountry.get(fold(unit?.ownerCode)) ?? 0) + 1);
     let total = all.length;
@@ -426,7 +435,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
       });
       const home = homeWater(grid, coasts.get(key), capital ? { lng: Number(capital.lng), lat: Number(capital.lat) } : null);
       if (!home) continue;
-      const strength = Math.max(COMMISSION_LEAST, Math.min(100, Math.round(COMMISSION_LEAST + COMMISSION_PER_WEIGHT * weightOf(owner))));
+      const strength = commissionStrength(weightOf(owner));
       const unit = {
         id: commissionedId(key, clean(fromDate)),
         name: `${owner} Home Fleet`,
@@ -439,6 +448,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
         posture: "patrol",
         composition: FLEET_KINDS_BY_ERA[era],
         source: "ai",
+        commissionedOn: fromDate, frontService: { kind: "fleet", readyOn: addGameDays(fromDate, FITTING_OUT_DAYS) },
       };
       commissioned.push(unit);
       total += 1;
@@ -452,7 +462,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
 
   // The water under each fleet's own coast nearest where it is as the period begins.
   for (const fleet of fleets) {
-    const cells = coasts.get(fleet.key) ?? [];
+    const cells = (coasts.get(fleet.key) ?? []).concat(guestCoasts?.(fleet.owner)??[]);
     fleet.home = grid && cells.length > 0 ? homeWater(grid, cells, { lng: fleet.lng, lat: fleet.lat }) : null;
   }
   const shelterOf = (fleet) => ((fleet.posture === "withdrawing" || fleet.posture === "holding") && fleet.home && km(fleet.lng, fleet.lat, fleet.home[0], fleet.home[1]) <= HOME_WATERS_KM ? SHELTERED : 1);
@@ -579,6 +589,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
       const blockaders = [];
       for (const fleet of fleets) {
         if (!live(fleet) || fleet.fitting > day || fleet.posture !== "blockade" || !hostile(fleet.key, key) || frozenIn(fleet)) continue;
+        if (mayBlockade && !mayBlockade(fleet, names.get(key) ?? key, dateOf(day))) continue;
         if (!post.stations.some(([lng, lat]) => km(lng, lat, fleet.lng, fleet.lat) <= reach)) continue;
         // What it can put into the blockade: what it is, less what the fleets of its enemies in reach of it tie down.
         const mine = fleet.strength * navyFactor(weightOf(fleet.owner)) * seaOf(fleet.owner) * support(fleet, day) * (stormy(fleet, day) ? STORM_BLOCKADE : 1) * (fleet.attack ?? 1);
@@ -639,7 +650,7 @@ export const runNaval = ({ fromDate = "", days = 0, seed = "", wars = [], units 
     });
   }
   // A country whose last fleet went down has no navy from that day: its years of building begin then.
-  const afloat = new Set(all.filter((unit) => fold(unit?.type) === "naval" && clean(unit?.id) && !fleets.some((fleet) => fleet.id === clean(unit.id) && fleet.sunk)).map((unit) => fold(unit.ownerCode)));
+  const afloat = new Set(fleetRegistry(all, { includeCommitted: true }).filter((unit) => !fleets.some((fleet) => fleet.id === clean(unit.id) && fleet.sunk)).map((unit) => fold(unit.ownerCode)));
   for (const fleet of fleets) if (!fleet.sunk) afloat.add(fleet.key);
   for (const fleet of fleets) {
     if (!fleet.sunk || afloat.has(fleet.key)) continue;

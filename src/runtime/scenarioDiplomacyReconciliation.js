@@ -13,6 +13,7 @@ const clean = value => String(value ?? "").trim().replace(/\s+/gu, " ");
 const isDiplomacy = fact => ["relation", "agreement"].includes(fact?.kind);
 const refused = reason => ({ ok: false, reason, patch: null });
 const compile = (world, facts, eventIdsByRef, startDate) => compilePregameBootstrapCandidate({
+  authored: true,
   candidate: { contractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION, facts },
   world, eventIdsByRef, startDate, round: 1,
 });

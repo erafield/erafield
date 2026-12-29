@@ -51,7 +51,8 @@ const WarRoomLayers = () => {
   }), [plans, known, pointed]);
   const shade = rehearsalShade ?? fieldShade ?? EMPTY;
   const atSea = useWarRoom((state) => Boolean(state.seaRegions?.features.length));
-  const focus = Boolean((fieldShade?.features.length || atSea) && !rehearsalShade);
+  const air = useWarRoom(state => state.aircraft && !state.draft && state.reviewDay == null);
+  const focus = Boolean((air || fieldShade?.features.length || atSea) && !rehearsalShade);
 
   // The layers come and go with the war room; the map's own order is put back
   // each time they come.
@@ -72,9 +73,9 @@ const WarRoomLayers = () => {
     <Source id={SHADE_SOURCE} type="geojson" data={shade} tolerance={0.1}>
       <Layer id="warroom-shade-fill" type="fill" paint={{ "fill-color": SHADE_COLOURS, "fill-opacity": SHADE_OPACITY, "fill-antialias": false }} />
       <Layer id="warroom-shade-glow" type="line" filter={RIM} layout={{ "line-join": "round" }}
-        paint={{ "line-color": ["get", "colour"], "line-width": ["interpolate", ["linear"], ["zoom"], 3, 9, 7, 22], "line-blur": 8, "line-opacity": 0.73 }} />
+        paint={{ "line-color": ["get", "colour"], "line-width": ["interpolate", ["linear"], ["zoom"], 3, 9, 7, 22], "line-blur": 8, "line-opacity": air ? 0.36 : 0.73 }} />
       <Layer id="warroom-shade-edge" type="line" filter={RIM} layout={{ "line-join": "round" }}
-        paint={{ "line-color": ["get", "colour"], "line-width": 2.2 }} />
+        paint={{ "line-color": ["get", "colour"], "line-width": air ? 1.4 : 2.2, "line-opacity": air ? 0.75 : 1 }} />
     </Source>
     <Source id={SOURCE} type="geojson" data={showOrders ? data : EMPTY}>
       <Layer

@@ -11,6 +11,8 @@
 //   (settleWarLedger)
 // - suitable for the Stats -> Current Conflicts panel
 
+import { guaranteedDefenders } from "../../runtime/defenceAgreements.js";
+import { frontsOn } from "./frontsGate.js";
 import { normalizeEvents, normalizeWorldState, normalizeWorldWars } from "../../runtime/gameState.js";
 import { compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
 import {
@@ -1148,10 +1150,18 @@ export const applyWarUpdates = ({ world, updates, events = [], stopDate = "", ro
     // that one transport, gameplay.js carries the canonical transition date as
     // baselineDate. Normal-turn records never have it and remain event-dated.
     const date = firstLinkedDate(update, events) || sortDate(update?.baselineDate) || sortDate(stopDate);
+    const before = map.size;
     const result = applyUpdateToWarMap({ map, update, date, round, linkedEvents });
     if (result.error) {
       console.warn(`[OH war ledger] dropped invalid ${update.op} for ${update.id}: ${result.error}`);
       continue;
+    }
+    // Signed guarantees are a commitment to join on the day of attack.
+    // The projected war stages used in combat go through the same admission.
+    if (map.size > before && nextWorld.agreements?.some(a => a.effects?.defence?.guarantee) && frontsOn()) {
+      const war = result.war;
+      const sideB = guaranteedDefenders({ agreements: nextWorld.agreements, wars: [...map.values()] }, war.sideA, war.sideB, date);
+      if (sideB !== war.sideB) map.set(war.id, { ...war, sideB });
     }
     // (The war it changed: a renewal's own id where it opened one.)
     appliedIds.push(result.war.id);

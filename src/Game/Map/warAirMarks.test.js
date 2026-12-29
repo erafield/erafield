@@ -44,3 +44,17 @@ test("published air advantage stays on the selected front even without a friendl
     assert.deepEqual(features[0].properties, { what: "control", colour: AIR_TINT[tone] });
   }
 });
+
+test("the operational envelope dissolves co-located and overlapping ranges without publishing base or wing records", () => {
+  const small = { lng:179, lat:50, reach:140, name:"secret" };
+  const ranges = [small, { ...small, reach:300 }, { ...small, lng:-179 }];
+  const view = { ...selected, ranges, bases:[{ ...small, lng:178 }], patrol:{...small,radius:50} };
+  const data = airFeatures(view, "A", "North");
+  const area = data.features.find(f => f.properties.what === "coverage");
+  assert.equal(area.geometry.coordinates.length, 1);
+  assert.ok(area.geometry.coordinates[0][0].every(([x]) => x > 170 && x < 190));
+  assert.equal(data.features.filter(f => f.properties.what === "range").length, 1);
+  assert.ok(data.features.some(f => f.properties.what === "patrol"));
+  assert.ok(!JSON.stringify(data).includes("secret"));
+  assert.deepEqual(airFeatures(view, "B", "North").features, []);
+});

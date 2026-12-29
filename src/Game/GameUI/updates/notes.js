@@ -88,6 +88,38 @@ const NEW_UPDATES = [
     }],
   }] : []),
   {
+    id: "2026-12-warfare-qa-40",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    edition: { label: "Warfare QA", number: "40" },
+    banners: [{
+      theme:"deployment",
+      title:"Beyond the front line",
+      lead:"A neighbour asks for help. Will you send volunteers, station troops before a crisis or promise to defend them if attacked?",
+      sections:[
+        {heading:"Agreements",icon:"people",symbol:"letter",summary:"Negotiate access, send volunteers or guarantee another country’s independence.",items:[
+          "Ask your host for permission to station troops, use bases or cross its territory. A guarantee brings you into the war if the country you protect is attacked.",
+          "Send up to three volunteer divisions across all hosts without joining the war. The same limit applies to their combined personnel.",
+          "Ask for volunteers in Diplomacy. Your ally sends available units first and can train more if it has enough people and equipment.",
+          "Open Agreements in a diplomatic chat to draft a deal in its own window, review the terms before sending and track deployments.",
+          "In new campaigns, check the national roster in War Room orders. Call up standing infantry at home or send it abroad under an agreement.",
+          "Your advisor can train divisions and commission fleets in home waters. Find existing scenario formations in the War Room.",
+        ]},
+        {heading:"Air and sea",icon:"map",symbol:"people",summary:"Base wings on a carrier and protect shipping even in peacetime.",items:[
+          "In Air, open Manage airfields to commission a carrier in home waters. Rebase a wing to move its range with the fleet.",
+          "Get the host’s permission before launching strikes from a foreign airfield. Review air and naval action even when there is no land front.",
+          "Protect a shipping route or restrict traffic at sea. Restrictions also disrupt trade for neutral countries using the route.",
+        ]},
+        {heading:"World Editor",icon:"star",symbol:"charter",summary:"Set up forces and sea passages before the first turn.",items:[
+          "In Military, open War Room to choose a border or draw a front. Deploy a whole army, choose a commander and mark an offensive objective.",
+          "Create unit types and icons, place airfields, set aircraft numbers and station fleets. Give a fleet carrier capacity and assign its wings in Air.",
+          "Define sea passages for your scenario to shape where shipping can be disrupted.",
+        ]},
+      ],
+    }],
+  },
+  {
     id: "2026-12-languages-and-editing",
     kind: "minor",
     date: "2026-12-26",
@@ -232,6 +264,22 @@ const NEW_UPDATES = [
         "Give a country its own membership conditions in World Designer. Players can read them in the member list.",
         "Add guidance to the charter for joining, leaving, expulsion and dissolution. AI delegates consider it alongside the voting rules.",
         "All 38 institutions in new Modern Day 2026 worlds start with a political identity and geographic scope.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-airfields",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    edition: { label: "Warfare playtest", number: "34" },
+    banners: [{
+      title: "Airfields and patrols",
+      items: [
+        "Open Air in the War Room to see how far your wings can fly over land and sea. Coloured areas show local reports of air control.",
+        "Move a wing to another airfield or draw its patrol area. Leave the other wings under automatic command.",
+        "Build, expand and repair airfields to keep aircraft in service.",
+        "In the World Editor, choose how airfields appear, place your own and set up each country's wings and operating ranges.",
       ],
     }],
   },

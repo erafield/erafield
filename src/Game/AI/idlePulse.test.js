@@ -11,6 +11,12 @@
 // was detected with (keepDetectedEvents).
 
 import test from "node:test";
+import { setActiveFeatures } from "../../runtime/gameFeatures.js";
+
+// Exercise the optional story-driven map rules. Enabled campaigns are
+// covered separately by formationIntake.test.js.
+test.before(() => setActiveFeatures({fronts:{battlefields:false}},null));
+test.after(() => setActiveFeatures(null,null));
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { applyEventImpactsToWorld, normalizeEventEntry, normalizeWorldState } from "../../runtime/gameState.js";

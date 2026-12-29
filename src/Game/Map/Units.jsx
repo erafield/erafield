@@ -16,14 +16,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors, getNationFlags } from "../../runtime/assets.js";
-import { subscribeUnits, getUnits, getPendingUnitOrders, startUnitsSync } from "./unitsController.js";
+import { getUnitTypeOf, subscribeUnits, getUnits, getPendingUnitOrders, startUnitsSync } from "./unitsController.js";
 import { isAtTheFront, startFrontsSync, subscribeFronts } from "./frontsController.js";
 import { shortUnitLabel } from "./unitLabels.js";
 import { resolveUnitFlagUrl, syncUnitFlagIcons, unitFlagIdentityIndex } from "./unitFlagIcons.js";
 import { useWorldState } from "./useWorldState.js";
 import { mapRing } from "../../../server/mapDistance.js";
 import { currentMapMeasure } from "../../runtime/mapMeasure.js";
-import { FLEET_SYMBOL, installFleetSymbol } from "./fleetSymbol.js";
+import { dimensions, opacity, flagScale, flagOffset, installCampaignCounters } from "./campaignUnitCounters.js";
 import { createOwnerRgbResolver, ownerDisplayCss } from "./ownerColors.js";
 
 export { shortUnitLabel };
@@ -37,54 +37,7 @@ const SNAP_DISTANCE_DEG = 40;
 const STATION_RING_POINTS = 48;
 const EARTH_RADIUS_KM = 6371;
 
-// Counter radius in px, as [zoom, normal, covert]. The flag icon derives its
-// size from these too, so a change here moves the disc and the flag together
-// instead of letting one drift outside the other.
-const COUNTER_RADIUS_STOPS = [
-  [2, 7, 5.25],
-  [6, 11, 8.25],
-  [12, 16, 12],
-];
-// The flag is rasterised at this size by unitFlagIcons.js; icon-size scales it
-// down. Sits just inside the disc so the coloured rim and the status ring — which
-// are what carry owner and state — still read around it.
-const FLAG_ICON_PX = 64;
-const FLAG_DISC_RATIO = 0.82;
-
-// MapLibre rejects an interpolate nested inside a case outright, and drops the
-// whole layer with it, so the zoom interpolation stays OUTERMOST in both of these
-// and the covert branch goes inside each stop.
-const COUNTER_RADIUS = [
-  "interpolate", ["linear"], ["zoom"],
-  ...COUNTER_RADIUS_STOPS.flatMap(([zoom, normal, covert]) => [
-    zoom,
-    ["case", ["get", "covert"], covert, normal],
-  ]),
-];
 const IS_FLEET = ["==", ["get", "type"], "naval"];
-const FLAG_ICON_SIZE = [
-  "interpolate", ["linear"], ["zoom"],
-  ...COUNTER_RADIUS_STOPS.flatMap(([zoom, normal, covert]) => [
-    zoom,
-    [
-      "case", IS_FLEET, normal * 1.13 / FLAG_ICON_PX,
-      ["get", "covert"],
-      (2 * covert * FLAG_DISC_RATIO) / FLAG_ICON_PX,
-      (2 * normal * FLAG_DISC_RATIO) / FLAG_ICON_PX,
-    ],
-  ]),
-];
-
-// On-map glyph per unit type (rendered via the same font stack as the city
-// symbols, so they appear wherever those do).
-const TYPE_GLYPH = {
-  infantry: "I",
-  armor: "A",
-  air: "F",
-  naval: "N",
-  artillery: "G",
-  garrison: "C",
-};
 
 // A counter takes its owner's colour exactly as the territory shows it
 // (ownerColors.js); a unit with no owner is grey.
@@ -148,6 +101,7 @@ const Units = () => {
   const startedRef = useRef(0);
   // ownerCode -> flag icon id, for owners whose flag is on the map right now.
   const flagIconsRef = useRef({});
+  const countersRef = useRef(new Map());
   // Where flags come from. Held in a ref rather than effect deps so a flag
   // arriving cannot tear down and restart the tween mid-glide.
   const flagSourcesRef = useRef({ customFlags: {}, polities: {} });
@@ -277,10 +231,7 @@ const Units = () => {
               strength: unit.strength,
               status: unit.status,
               covert: unit.covert === true,
-              glyph: TYPE_GLYPH[unit.type] ?? "I",
-              // "" is how MapLibre spells "no icon" (ResolvedImage.fromString
-              // returns null for it), so an owner whose flag has not loaded —
-              // or has no flag at all — falls back to the type glyph.
+              counter: countersRef.current.get(unit.id) ?? "",
               flagIcon: flagIconsRef.current[unit.ownerCode] ?? "",
               label: shortUnitLabel(unit.name),
               rgb: ownerDisplayCss(ownerRgbRef.current, unit.ownerCode, UNOWNED_UNIT_COLOR),
@@ -326,7 +277,9 @@ const Units = () => {
     // dropped icon from cached pixels without a second network request.
     const refreshFlagIcons = () => {
       const mapInstance = map?.getMap?.() ?? map;
-      if (unitsRef.current.some(unit => unit.type === "naval")) installFleetSymbol(mapInstance);
+      const icons = installCampaignCounters(mapInstance, unitsRef.current, getUnitTypeOf, unit =>
+        ownerDisplayCss(ownerRgbRef.current, unit.ownerCode, UNOWNED_UNIT_COLOR));
+      if (icons) countersRef.current = icons;
       const { customFlags, polities } = flagSourcesRef.current;
       const owners = [...new Set(unitsRef.current.map((unit) => unit.ownerCode).filter(Boolean))];
       // (One index of the polities for every owner: this runs again as each flag arrives.)
@@ -501,91 +454,29 @@ const Units = () => {
       <Source id="units-source" type="geojson" data={EMPTY_FEATURE_COLLECTION}>
         <Layer
           id="units-fill"
-          type="circle"
-          paint={{
-            // An unconfirmed contact draws smaller as well as fainter — it reads
-            // as a report rather than an established presence. Built from
-            // COUNTER_RADIUS_STOPS so the flag icon scales with the disc.
-            "circle-radius": COUNTER_RADIUS,
-            "circle-color": ["get", "rgb"],
-            // Pending (player-requested, not yet AI-resolved) units are translucent;
-            // so is a force detected with no known line of support.
-            "circle-opacity": [
-              "case", IS_FLEET, 0,
-              ["==", ["get", "status"], "pending"], 0.32,
-              ["get", "covert"], 0.42,
-              0.92,
-            ],
-            "circle-stroke-width": ["case", ["==", ["get", "status"], "pending"], 1.5, 2],
-            "circle-stroke-color": [
-              "case",
-              ["==", ["get", "status"], "pending"], "#93c5fd",
-              ["get", "covert"], "#e4e4e7",
-              ["==", ["get", "status"], "moving"], "#ffd24a",
-              ["==", ["get", "status"], "engaged"], "#ff6b6b",
-              "#ffffff",
-            ],
-            "circle-stroke-opacity": [
-              "case", IS_FLEET, 0,
-              ["==", ["get", "status"], "pending"], 0.55,
-              ["get", "covert"], 0.7,
-              1,
-            ],
-            "circle-pitch-alignment": "map",
-          }}
-        />
-        <Layer
-          id="units-hulls"
           type="symbol"
-          filter={IS_FLEET}
           layout={{
-            "icon-image": FLEET_SYMBOL,
-            "icon-size": ["interpolate", ["linear"], ["zoom"], 2, .5, 6, .79, 12, 1.15],
+            "symbol-sort-key": ["-", ["get", "strength"]],
+            "icon-image": ["get", "counter"],
+            "icon-size": dimensions(),
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
+            "icon-padding": 1,
           }}
-          paint={{ "icon-opacity": ["case", ["==", ["get", "status"], "pending"], .55, ["get", "covert"], .65, 1] }}
+          paint={{ "icon-opacity": opacity }}
         />
         <Layer
           id="units-icons"
           type="symbol"
           layout={{
             "symbol-sort-key": ["-", ["get", "strength"]],
-            // The owner's flag, cropped round to sit inside the counter. Empty
-            // until unitFlagIcons.js has it on the map, and empty forever for an
-            // owner with no flag to resolve — hence the glyph fallback below,
-            // which is also the only place the unit TYPE still shows on the map.
             "icon-image": ["get", "flagIcon"],
-            "icon-size": FLAG_ICON_SIZE,
-            "icon-offset": ["case", IS_FLEET, ["literal", [76, 0]], ["literal", [0, 0]]],
+            "icon-size": dimensions(flagScale),
+            "icon-offset": flagOffset,
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
-            "text-field": ["case", IS_FLEET, "", ["==", ["get", "flagIcon"], ""], ["get", "glyph"], ""],
-            "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
-            "text-allow-overlap": true,
-            "text-ignore-placement": true,
-            "text-size": ["interpolate", ["linear"], ["zoom"], 2, 10, 6, 13, 12, 18],
           }}
-          paint={{
-            "text-color": "#ffffff",
-            "text-halo-color": "rgba(0,0,0,0.65)",
-            "text-halo-width": 1,
-            // A pending or covert counter fades as a whole, so the flag has to
-            // fade with the glyph it replaced rather than staying solid over a
-            // ghosted disc.
-            "icon-opacity": [
-              "case",
-              ["==", ["get", "status"], "pending"], 0.5,
-              ["get", "covert"], 0.6,
-              1,
-            ],
-            "text-opacity": [
-              "case",
-              ["==", ["get", "status"], "pending"], 0.5,
-              ["get", "covert"], 0.6,
-              1,
-            ],
-          }}
+          paint={{ "icon-opacity": opacity }}
         />
         <Layer
           id="units-name"

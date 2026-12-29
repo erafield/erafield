@@ -548,7 +548,7 @@ const WarRoomTools = () => {
       if (tool === "armyPlan") {
         if (!done.planTool || done.planTool !== room.planTool || !currentDrag(room,done,name)) return;
         const path = length < CLICK_PX ? [done.planWay.at(-1)] : done.planWay;
-        reportWarRoomWay("armyPlan",path,{...done.planTool,binding:done.binding});
+        reportWarRoomWay("armyPlan",path,{planTool:done.planTool,binding:done.binding});
         return;
       }
       if (length < WAY_LEAST_PX) return;

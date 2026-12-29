@@ -44,9 +44,10 @@ import WarInventory from "./WarInventory.jsx";
 import { ArmyWorkspace, startArmyLine, planHint, planKind } from "./ArmyWorkspace.jsx";
 import { armyStrokeResult, checkArmyStroke } from "../Map/armySketch.js";
 import { previewArmyPlan, armyPlansOf } from "../../runtime/fronts/armyPlans.js";
+import { personalTroopsOf } from "../../runtime/fronts/warHandover.js";
 import { trainedForDuty } from "../../runtime/fronts/recruitment.js";
 import { reserveOf } from "../../runtime/fronts/armyRoster.js";
-import { requestsProposal, staffPlan } from "./staffPlan.js";
+import { requestsProposal, shortcutPlanChoice, staffPlan } from "./staffPlan.js";
 import { WarLanding } from "./WarLanding.jsx";
 import { DraftList, FrontHeader, WarChrome } from "./WarAtlas.jsx";
 import { WarBadge, WarFlags } from "./WarAtlasKit.jsx";
@@ -690,8 +691,8 @@ const WarRoomPanel = ({ open, dispatchReport, dispatchUnit, onClose, onAdvance, 
       if (drawn !== "draftRoute" && !mayLeaveWarRoom()) return;
       if (drawn === "armyPlan") {
         if (!routeBinding || routeBinding !== extra.binding || routeBinding !== current.routeBinding || inSharedGame()) return;
-        if (current.tool !== "armyPlan" || !current.planTool || current.planTool.command !== extra.command || current.planTool.kind !== extra.kind) return;
-        const stroke=checkArmyStroke(record,side,game.country,extra,way);
+        if (current.tool !== "armyPlan" || !current.planTool || current.planTool !== extra.planTool) return;
+        const stroke=checkArmyStroke(record,side,game.country,current.planTool,way);
         setNotice("");
         setWarRoom(armyStrokeResult(stroke));
         if (stroke.plan) choose("orders");
@@ -852,7 +853,7 @@ const WarRoomPanel = ({ open, dispatchReport, dispatchUnit, onClose, onAdvance, 
   useLayoutEffect(()=>{
     setProposal(null);
     const tool=getWarRoom().tool;
-    setWarRoom({planPreview:null,planTool:null,landingPick:null,landingPreview:null,musterPoint:null,
+    setWarRoom({planCommand:null,planSlot:null,planPreview:null,planTool:null,landingPick:null,landingPreview:null,musterPoint:null,
       ...(["invasion","muster","armyPlan"].includes(tool)?{tool:"pan"}:{})});
   },[threadKey,game.gameDate,game.round,reviewing]);
   useLayoutEffect(()=>{
@@ -862,7 +863,7 @@ const WarRoomPanel = ({ open, dispatchReport, dispatchUnit, onClose, onAdvance, 
     const {plan,error}=previewArmyPlan(record,side,game.country,proposal.op);
     const army=generals.find(g=>g.command===proposal.op.command);
     if(plan && army) {
-      setWarRoom({planPreview:{...proposal,plan,basis:record},tool:"pan",selected:army.troops,showOrders:true,aircraft:false,supply:false,fleets:false,rehearsalShade:null});
+      setWarRoom({planPreview:{...proposal,plan,basis:record},tool:"pan",selected:proposal.op.troops ?? army.troops,showOrders:true,aircraft:false,supply:false,fleets:false,rehearsalShade:null});
       showTalk(false);
       rootRef.current?.querySelector(".ewa-scroll[data-view=orders]")?.scrollTo(0,0);
     } else setNotice(error || "Select an army again.");
@@ -872,6 +873,12 @@ const WarRoomPanel = ({ open, dispatchReport, dispatchUnit, onClose, onAdvance, 
     const said = String(text ?? "").trim();
     if (!said || !name || !open || locked || abortRef.current || record?.status === "frozen"
         || getWarRoom().reviewDay != null || !mayLeaveWarRoom()) return;
+    const planOnly=proposalOnly || requestsProposal(said);
+    const {planCommand,planSlot,planTool,planPreview}=getWarRoom();
+    if (planOnly && (planTool || planPreview)) {
+      setNotice("Finish or cancel the current plan first.");
+      return;
+    }
     showTalk(true);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -882,12 +889,11 @@ const WarRoomPanel = ({ open, dispatchReport, dispatchUnit, onClose, onAdvance, 
     setInput("");
     try {
       if (isSimulationBusy()) throw new Error("A turn is being resolved: the generals answer once it has landed.");
-      const planOnly=proposalOnly || requestsProposal(said);
       const answer = await generateWarRoomReply({ battlefield: name, message: said, signal: controller.signal, planOnly });
       // The game was changed while they were answering: it is not this game's answer.
       if (controller.signal.aborted || (answer.campaignId && gameIdRef.current && answer.campaignId !== gameIdRef.current)) return;
       if (getWarRoom().reviewDay != null || !mayLeaveWarRoom()) throw new Error("Return to current orders before sending a message.");
-      const suggested=planOnly && !shared && atlas && staffPlan({record,side,player:game.country,generals,selected,said,cities,orders:answer.orders});
+      const suggested=planOnly && !shared && atlas && staffPlan({record,side,player:game.country,generals,selected,planCommand,planSlot,said,cities,orders:answer.orders});
       const lines=planOnly && !fallbackListAnswersGameCalls() ? [{who:suggested?.who ?? generals[0].command,
         text:suggested?.plan ? "I have prepared a proposal for "+suggested.location+". Awaiting your approval." : suggested?.error || "No orders issued."}] : answer.lines;
       const orders=planOnly || record.home ? [] : answer.orders;
@@ -1135,10 +1141,17 @@ const WarRoomPanel = ({ open, dispatchReport, dispatchUnit, onClose, onAdvance, 
         onFrontline={!shared && atlas && record && generals.length ? ()=>{
           if(tool==="armyPlan"){takeTool("pan");return;}
           const available=generals.filter(g=>g.command!==reserveOf(record,side));
-          const g=selected.length ? available.find(a=>selected.every(id=>a.troops.includes(id))) : available.length===1 ? available[0] : null;
+          const {planPreview,planCommand,planSlot}=getWarRoom();
+          const g=selected.length ? available.find(a=>selected.every(id=>a.troops.includes(id)))
+            : available.length===1 ? available[0] : available.find(a=>a.command===planCommand);
           choose("orders");
           setNotice(g?"":"Select one army in Your armies, then choose Frontline.");
-          if(g) startArmyLine(g,"front");
+          if (!g) return;
+          if (planPreview) { setNotice("Approve or cancel the current plan first."); return; }
+          const personal=new Set(personalTroopsOf(record,side,game.country));
+          const choice=shortcutPlanChoice(assignedPlans,g,selected,personal,planCommand===g.command ? planSlot : null);
+          if (choice.error) { setNotice(choice.error); return; }
+          startArmyLine(g,"front",choice.options);
         } : null}
         onTool={takeTool}
         onOrder={orderPicked}

@@ -34,7 +34,11 @@ function usableRun(record,side,kind,way) {
 // Keep the stroke geographic, including the first rejected stretch. A map
 // move after release must not leave the warning pinned to its old pixel.
 export function checkArmyStroke(record, side, country, tool, way) {
-  const op = {op:"armyPlan",battlefield:record.name,kind:tool.kind,command:tool.command,way};
+  // Legacy tools without a slot must pass the same ambiguity check as
+  // any other order. Only an explicit selection can edit one of many.
+  const {kind,command,slot,create,troops} = tool;
+  const op = {op:"armyPlan",battlefield:record.name,kind,command,slot,way,
+    ...(create ? {create:true,troops} : {})};
   const {plan,error,invalid} = previewArmyPlan(record,side,country,op);
   if (plan) return {plan,op,basis:record};
   if (invalid?.length && ["front","fallback","offensive","spearhead"].includes(tool.kind)) {
@@ -69,6 +73,36 @@ export function attackConnector(front,path) {
     if (distance<best) { best=distance; start=point; }
   }
   return [start,target];
+}
+
+// A review shadows only its own slot. Compute connectors and stable map
+// labels once per change of orders, outside the camera repaint loop.
+export function armyPlanLayers(plans, proposal) {
+  const visible = proposal ? plans.filter(p => p.command !== proposal.command ||
+    (p.slot ?? 0) !== (proposal.slot ?? 0)).concat(proposal) : plans;
+  return visible.map(plan => {
+    const {command,slot=0}=plan;
+    const label=[command+1,slot+1].join(".");
+    const connector=attackConnector(plan.way,plan.attack?.way ?? []);
+    return {plan,connector,label,preview:plan===proposal};
+  });
+}
+
+// Prefer a free point along the arrow. Coincident lines at low zoom
+// still need separate labels, even if both targets project to one pixel.
+export function armyBadgePosition(base,target,half,placed,counters=[]) {
+  const free=(x,y)=>!placed.some(b=>Math.abs(y-b.y)<21 && Math.abs(x-b.x)<half+b.half+3)
+    && !counters.some(b=>Math.abs(y-b.y)<12+b.height/2 && Math.abs(x-b.x)<half+b.width/2+3);
+  if (target) {
+    for (const fraction of [.65,.4,.8,.2]) {
+      const x=base.x+(target.x-base.x)*fraction, y=base.y+(target.y-base.y)*fraction;
+      if (free(x,y)) return {x,y,half};
+    }
+  }
+  for (const dy of [0,-22,22,-44,44]) {
+    if (free(base.x,base.y+dy)) return {x:base.x,y:base.y+dy,half};
+  }
+  return {x:base.x,y:base.y,half};
 }
 
 export function armyStrokePaths(stroke) {

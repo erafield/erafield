@@ -6,7 +6,7 @@ import { raiseHomeDivision } from "../../runtime/fronts/engine.js";
 import { applyWarRoomOp } from "../../runtime/fronts/warRoomOps.js";
 import { armyPlanArea } from "../../runtime/fronts/armyPlans.js";
 import { armyLineStatus } from "../GameUI/armyLineStatus.js";
-import { armyStrokePaths, bindArmyTrace, armyStrokeResult, armyTipPosition, checkArmyStroke, projectArmyStroke } from "./armySketch.js";
+import { armyBadgePosition, armyPlanLayers, armyStrokePaths, bindArmyTrace, armyStrokeResult, armyTipPosition, checkArmyStroke, projectArmyStroke } from "./armySketch.js";
 import { closeWarRoom, getWarRoom, openWarRoom, setWarRoom, takeTool } from "./warRoomStore.js";
 
 const sheet = syntheticMap({layout:Array(6).fill("AAAABBBB"),legend:{A:"Aland",B:"Borduria"},
@@ -181,6 +181,73 @@ test("a rejected crossing separates runs even without a pointer sample on the wa
     assert.ok(applyWarRoomOp([record],{...clipped.op,way:points},{player:"Aland",date:record.asOf}).error);
     assert.ok(trial(record,attack,[points[0],points.at(-1)]).error);
   }
+});
+
+test("a trimmed second objective keeps its divisions through redraw, review and approval",()=>{
+  const approve=(basis,op)=>{
+    const saved=applyWarRoomOp([basis],op,{player:"Aland",date:home.asOf});
+    assert.ifError(saved.error);
+    return saved.record;
+  };
+  const initial=trial(home,attack,[[24.8,51.6]]);
+  const one=approve(home,initial.op);
+  const tool={command:0,kind:"spearhead",slot:1,create:true,troops:[2]};
+  const clipped=trial(one,tool,[[23,51],[24.35,51],[24.6,51],[24.8,51],[23,51]]);
+  assert.ok(clipped.trimmed,clipped.error);
+  assert.deepEqual(clipped.op,{op:"armyPlan",battlefield:home.name,...tool,way:[[24.35,51],[24.6,51],[24.8,51]]});
+  const redrawn=trial(one,clipped.op,[[25,51]]);
+  assert.deepEqual(redrawn.op,{...clipped.op,way:[[25,51]]});
+  const two=approve(one,redrawn.op);
+  const plans=two.brief.carry.armyPlans[0];
+  const layers=armyPlanLayers(plans,null);
+  assert.deepEqual(layers.map(l=>l.label),["1.1","1.2"]);
+  assert.deepEqual(layers.map(l=>l.connector.at(-1)),[[24.8,51.6],[25,51]]);
+  assert.deepEqual(layers[1].plan.troops,[2]);
+  assert.ok(trial(two,attack,[[25.5,50.75]]).error,"an unspecified slot cannot replace the first of two plans");
+  const edit=trial(two,{...attack,slot:1},[[25.5,50.75]]);
+  assert.ok(edit.plan,edit.error);
+  assert.equal(edit.op.create,undefined);
+  assert.equal(edit.op.troops,undefined);
+  const review=armyPlanLayers(plans,edit.plan);
+  assert.deepEqual(review[0],layers[0]);
+  assert.equal(review[1].preview,true);
+  assert.equal(review[1].label,"1.2");
+  assert.deepEqual(review[1].connector.at(-1),[25.5,50.75]);
+  assert.deepEqual(armyPlanLayers(plans,initial.plan).map(l=>l.label),["1.2","1.1"]);
+  assert.equal(armyPlanLayers([plans[0]],null)[0].label,"1.1");
+  assert.equal(armyPlanLayers([plans[1]],null)[0].label,"1.2");
+});
+
+test("nearby arrows and coincident lines keep independent number badges",()=>{
+  const base={x:100,y:100},target={x:300,y:100};
+  const first=armyBadgePosition(base,target,18,[]);
+  const second=armyBadgePosition(base,target,18,[first]);
+  assert.ok(Math.abs(first.x-second.x)>36);
+  const counter={x:first.x,y:first.y,width:52,height:20};
+  assert.deepEqual(armyBadgePosition(base,target,18,[],[counter]),second);
+  const a=armyBadgePosition(base,null,18,[]);
+  const b=armyBadgePosition(base,null,18,[a]);
+  assert.ok(Math.abs(a.y-b.y)>18);
+});
+
+test("changing slot discards an unfinished stroke or review, changing fronts clears its identity",()=>{
+  closeWarRoom();
+  openWarRoom(home.name,0);
+  const tool={...attack,slot:1,create:true,troops:[2]};
+  setWarRoom({tool:"armyPlan",planTool:tool});
+  assert.equal(getWarRoom().planCommand,0);
+  assert.equal(getWarRoom().planSlot,1);
+  setWarRoom({planSlot:0});
+  assert.equal(getWarRoom().tool,"pan");
+  assert.equal(getWarRoom().planTool,null);
+  setWarRoom(armyStrokeResult(trial(home,attack,[[24.8,51.6]])));
+  assert.ok(getWarRoom().planPreview);
+  setWarRoom({planSlot:1});
+  assert.equal(getWarRoom().planPreview,null);
+  setWarRoom({battlefield:"Elsewhere"});
+  assert.equal(getWarRoom().planSlot,null);
+  assert.equal(getWarRoom().planCommand,null);
+  closeWarRoom();
 });
 
 test("attack arrows originate on the closest assigned sector and use the same objective as the army",()=>{

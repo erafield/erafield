@@ -54,7 +54,7 @@ import { resumeMotion } from "./motion.js";
 import { buildBrief } from "./brief.js";
 import { assignCommands } from "./command.js";
 import { recruitOf, formationPlan, trainFormation, trainedForDuty, batchSize, batchNames, recruitDraft } from "./recruitment.js";
-import { followArmyPlans, finishArmyHandover, handOverPlans, refreshArmyPlans } from "./armyPlans.js";
+import { armyPlanTroops, followArmyPlans, finishArmyHandover, handOverPlans, refreshArmyPlans } from "./armyPlans.js";
 import { hashKey, decodeTroops } from "./codec.js";
 import {
   BATTLEFIELD_NAME_MAX,
@@ -1932,7 +1932,8 @@ const bringHome = (run, battle, day) => {
       // nearest touching friendly cell. Never cross a wall or a gap.
       if (cell >= 0 && (troop.recruit || entry) && battle.field.holders[cell] === 1-side
         && home.armyPlans?.[0]?.some(p => !p.suspended && p.command === troop.command && p.kind === "front"
-          && battle.sides[1-side].some(member => fold(member) === fold(p.neighbor)))) {
+          && battle.sides[1-side].some(member => fold(member) === fold(p.neighbor))
+          && armyPlanTroops(home.armyPlans[0],p,[at]).length)) {
         let best = 2.25;
         const u = Math.floor(x)+.5, v = Math.floor(y)+.5;
         for (const [a,b] of [[u-1,v],[u+1,v],[u,v-1],[u,v+1]]) {
@@ -1982,7 +1983,7 @@ const bringHome = (run, battle, day) => {
     });
     if (moved.size === 0) continue;
     home.named = home.named.filter(entry=>entry.s!==0 || !moved.has(entry.i));
-    handOverPlans(home, battle, side, country, transferred);
+    handOverPlans(home, battle, side, country, transferred, moved);
     for (const order of home.orders) {
       if (!order.chosen || order.mark?.startsWith("army:")) continue;
       const picked = [...moved.values()].filter((entry) => entry.order === order).map((entry) => entry.index);

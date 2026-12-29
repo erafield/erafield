@@ -63,6 +63,7 @@ import { saveAssault, watchAssault } from "./frontage.js";
 import { draw, formationsLeft, menOf, partLeft, sideFormationsLeft } from "./manpower.js";
 import { landWorth, mixOf } from "./military.js";
 import { headStartOf, levyOwed, levyPending, musterDurationOf, MUSTER_DURATION_NEUTRAL, musterShare, mustersFor, readLevy, spreadPick } from "./muster.js";
+import { remapPlanTroops } from "./armyPlanAssignments.js";
 import { readArmyPlans, savedArmyPlans } from "./armyPlans.js";
 import { hasDeploy, readDeploy } from "./deploy.js";
 import { marchKept, marchesFor, readMarch, sendInland } from "./march.js";
@@ -904,7 +905,6 @@ export const loadBattle = (run, record, arena) => {
   // The plans a side keeps (plans.js) are not the engine's: it hands them on.
   battle.plans = Array.isArray(carry.plans) ? carry.plans : null;
   // Where a side's countries' new troops come in (deploy.js): drawn in the war room, handed on.
-  battle.armyPlans = readArmyPlans(carry.armyPlans, battle.sides);
   battle.reserveCommands = [0,1].map(s => {
     const n = carry.reserveCommands?.[s];
     return Number.isInteger(n) && n >= 0 && n < MAX_COMMANDS ? n : -1;
@@ -938,6 +938,11 @@ export const loadBattle = (run, record, arena) => {
   }));
   const kept = dropTheDead(read, record.named);
   battle.troops = kept.troops;
+  battle.armyPlans = readArmyPlans(carry.armyPlans, battle.sides).map((plans,side) =>
+    remapPlanTroops(plans,(i,plan) => {
+      const t = read[side][i];
+      if (t?.command === plan.command && battle.sides[side][t.owner] === plan.by) return kept.moved[side].get(i);
+    }));
   battle.named = kept.named;
   battle.pool = record.pool.slice();
   battle.base = record.base.slice();

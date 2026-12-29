@@ -3,6 +3,7 @@ import { armyStyle, readStyles } from "./divisionDesigns.js";
 import { decodeTroops } from "./codec.js";
 import { MAX_COMMANDS, GENERAL_NAME_MAX } from "./constants.js";
 import { armyName, commandOfTroops, generalsOf, readGenerals, releaseTroops, orderTroops } from "./command.js";
+import { remapPlanTroops } from "./armyPlanAssignments.js";
 import { refreshArmyPlans } from "./armyPlans.js";
 
 const label = value => typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, GENERAL_NAME_MAX) : "";
@@ -77,7 +78,11 @@ export function editArmyRoster(record,side,player,op,date) {
   else delete updated.armyStyles;
   if (slots.some(n=>n>=0)) updated.reserveCommands=slots;
   else delete updated.reserveCommands;
-  if (updated.armyPlans && emptied.length) updated.armyPlans=updated.armyPlans.map((row,s)=>s===side ? row.filter(plan=>!emptied.includes(plan.command)) : row);
+  if (updated.armyPlans && moving.length) {
+    updated.armyPlans = updated.armyPlans.map((row,s) => s !== side ? row :
+      remapPlanTroops(row.filter(p => !emptied.includes(p.command)),i => moving.includes(i) ? undefined : i));
+    if (!updated.armyPlans.some(row => row.length)) delete updated.armyPlans;
+  }
   next = {...next,brief:{...next.brief,carry:updated}};
   if (reserve && available.length) next = orderTroops(next,{side,troops:available,order:"hold",by:player,since:date,mark:"reserve:"+target});
   return {record:renaming ? next : refreshArmyPlans(next,side,player,date)};

@@ -36,6 +36,7 @@
 import { DELEGATED_MARK, reservePersonal, reviewAfterRelease, setDelegation } from "./warHandover.js";
 import { armyStyle } from "./divisionDesigns.js";
 import { editArmyRoster } from "./armyRoster.js";
+import { planIndex, validDivisionList } from "./armyPlanAssignments.js";
 import { editArmyPlan, refreshArmyPlans, suspendArmyPlans } from "./armyPlans.js";
 import { warSideOf } from "../warRecord.js";
 import { gameDateYear } from "../gameDates.js";
@@ -424,7 +425,18 @@ export const cleanWarRoomOp = (op, { local = false } = {}) => {
       }
       sent.army = clean(op.army,80);
       sent.general = clean(op.general,80);
-    } else if (op.way !== undefined) {
+    } else {
+      if (op.slot !== undefined) {
+        if (!planIndex(op.slot)) return null;
+        sent.slot = op.slot;
+      }
+      if (op.create !== undefined && typeof op.create !== "boolean") return null;
+      if (op.create) sent.create = true;
+      if (op.troops !== undefined) {
+        if (!op.create || !validDivisionList(op.troops)) return null;
+        sent.troops = [...op.troops];
+      }
+      if (op.way === undefined) return sent;
       if (!Array.isArray(op.way) || op.way.length > WAR_ROOM_WAY_MOST * 25
         || !op.way.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) return null;
       sent.way = op.way.map(p => savedWaypoint(...p));

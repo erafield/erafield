@@ -209,5 +209,5 @@ if(mode==="resolve"){
  fs.mkdirSync(file("check"));
  download(game,inputs,stateName,file("check"));
  assert.equal(hash(read(file("check",stateName))),m.evidence.packagingSha256);
- console.log(publishVerified({commit,version,privateCertificate:false},{rows,files}));
+ console.log(publishVerified({commit,version,privateCertificate:false,visibility:env.ERAFIELD_BETA_VISIBILITY},{rows,files}));
 }else throw Error("Unknown release operation");

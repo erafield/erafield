@@ -4,7 +4,7 @@ const repository = "erafield/erafield";
 const branch = "refs/heads/main";
 const workflow = repository + "/.github/workflows/erafield-stable-release.yml@" + branch;
 const environment = "erafield-stable-release";
-const admission = "461c7ec5573a705c1fb452825dac7bbe5070968e72d0af7d471b9e6465ff5332";
+const admission = "35950e378229dbed4f3fa44c26c921c50cc2b6e5acf117b084f1c141075e5bf0";
 const compiler = "2dc1461b1a6e95be9c1beceb4b263141b7bb90e704029344a0c2d1a5693d9007";
 const sha256 = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 const id = value => typeof value === "string" && /^[1-9]\d{0,19}$/.test(value);

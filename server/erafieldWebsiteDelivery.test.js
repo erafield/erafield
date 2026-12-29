@@ -43,10 +43,12 @@ test("the separate desktop picker exposes all stable and beta installers and the
   for(let i=0;i*1073741824<bytes;i++)parts.add("erafield-geo-"+sha256+"-"+String(i).padStart(4,"0")+".part");
  }
  assert.equal(parts.size,9);
- const base="https://github.com/erafield/erafield/releases",beta="0.2.3";
+ const base="https://github.com/erafield/erafield/releases";
+ const beta=dialog.match(/<h3>Beta (\d+\.\d+\.\d+)<\/h3>/)?.[1];
+ assert.ok(beta,"Expected the published beta version in the download heading");
  const expected=[
   ...["exe","command","run"].map(ext=>base+"/download/v"+version+"/erafield-stable-"+version+"-setup."+ext),
-  ...[...parts].map(p=>base+"/download/beta-v"+beta+"/"+p),
+  ...[...parts].map(p=>base+"/download/beta-v0.2.3/"+p),
   ...["exe","command","run"].map(ext=>base+"/download/beta-v"+beta+"/erafield-beta-"+beta+"-setup."+ext),
   base+"/tag/v"+version,base+"/tag/beta-v"+beta
  ];

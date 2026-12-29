@@ -22,7 +22,8 @@ export async function authorize(jwt,bytes,loadKeys,now=Math.floor(Date.now()/100
  permitted(claims.iss===issuer,"issuer");
  permitted(claims.repository===repo||claims.repository==="erafield/erafield-internal","repository");
  permitted(claims.repository_id==="1481630439","repository-id");
- permitted(claims.repository_visibility==="private","visibility");
+ permitted(claims.repository_visibility==="private"||
+  (claims.repository===repo&&claims.repository_visibility==="public"),"visibility");
  permitted(claims.ref===ref,"branch");
  permitted(claims.event_name==="workflow_dispatch","event");
  permitted(claims.runner_environment==="github-hosted","runner");

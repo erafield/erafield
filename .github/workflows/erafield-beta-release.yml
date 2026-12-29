@@ -12,18 +12,28 @@ on:
         required: true
       publish:
         type: boolean
-        description: Publish verified private beta (leave clear for tests and artifacts only)
+        description: Publish the verified beta to this repository (leave clear for tests and artifacts only)
         default: false
         required: true
 permissions:
   contents: read
+env:
+  ERAFIELD_BETA_VISIBILITY: ${{ github.event.repository.visibility }}
 concurrency:
   group: erafield-beta-release
   cancel-in-progress: false
 
 jobs:
   test:
-    if: (github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') && github.event.repository.private == true && github.event_name == 'workflow_dispatch' && github.repository_id == '1481630439' && github.ref == 'refs/heads/beta'
+    # Only the three-platform route is available publicly. A private alias
+    # must keep the original repository ID, even during a rename.
+    if: >-
+      (((github.repository == 'erafield/erafield' || github.repository == 'erafield/erafield-internal') &&
+      github.event.repository.private == true && github.event.repository.visibility == 'private') ||
+      (github.repository == 'erafield/erafield' && github.event.repository.private == false &&
+      github.event.repository.visibility == 'public' && inputs.route == 'all-platforms')) &&
+      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      github.repository_id == '1481630439' && github.ref == 'refs/heads/beta'
     runs-on: windows-latest
     timeout-minutes: 35
     outputs:
@@ -260,7 +270,7 @@ jobs:
 
   publish:
     needs: [test, verify]
-    if: inputs.publish && github.ref == 'refs/heads/beta' && github.event.repository.private == true && inputs.route == 'all-platforms'
+    if: inputs.publish && github.ref == 'refs/heads/beta' && inputs.route == 'all-platforms' && needs.verify.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

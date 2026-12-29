@@ -179,7 +179,12 @@ test("a public beta downloads and verifies its signed installer without credenti
  const saved={client,access:"ghu_example012345",refresh:"ghr_example123456",expires:3600000};
  const sessions=[];
  const routes=new Map([
-  [api+"?per_page=100&page=1",()=>Response.json([release])],
+  [api+"?per_page=100&page=1",()=>Response.json([
+   {tag_name:"v1.0.0",draft:false,prerelease:false,assets:[]},
+   {tag_name:"beta-v0.5.0",draft:true,prerelease:true,assets:[]},
+   {tag_name:"beta-v0.4.0",draft:false,prerelease:false,assets:[]},
+   release
+  ])],
   [api+"/assets/"+metadata.id,()=>new Response(bytes)],
   [api+"/assets/"+seal.id,()=>new Response(signature)],
   [api+"/assets/"+installer.id,()=>new Response(null,{status:302,headers:{location:storage}})],

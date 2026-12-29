@@ -12,6 +12,7 @@ import {makeStableManifest} from "../erafield-prepare-stable.mjs";
 import {packStableAssets,fileRow,github,reviewDraft,verifyHead} from "../erafield-stable-release.mjs";
 import {hash,encode} from "../desktop/policy.mjs";
 import {dispatch,priorState,checkLanding} from "./inputs.mjs";
+import {requireStableAccess} from "./site-access.mjs";
 
 const env=process.env;
 const targets={"win32-x64":"exe","darwin-arm64":"command","linux-x64":"run"};
@@ -90,6 +91,7 @@ export function checkLegacyDraft(releases,version){
 async function publish({at,expected,expectedPrivate,landingBytes,expectedKeySha256,publicKey}){
   assert.equal(env.PUBLISH,"true");
   assert.equal(env.SITE_KEY,expectedKeySha256);
+  requireStableAccess(expectedPrivate?"private":"public",env.SITE_PLAY_ACCESS);
   const api=github(env.GITHUB_REPOSITORY,expectedPrivate);
   const tag="v"+expected.gameVersion;
   const state=api.state(tag);

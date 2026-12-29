@@ -21,8 +21,8 @@ const stamp=Math.floor(Date.now()/1000);
 const beta=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8")).erafieldChannel==="beta";
 const currentAdmission=workshopPins.find(r=>r.path.endsWith("/admission.json"));
 const admission=beta ? {
-  path:"resources/erafield-connected-admission/admission.json",bytes:1564,
-  sha256:"461c7ec5573a705c1fb452825dac7bbe5070968e72d0af7d471b9e6465ff5332"
+  path:"resources/erafield-connected-admission/admission.json",bytes:1550,
+  sha256:"35950e378229dbed4f3fa44c26c921c50cc2b6e5acf117b084f1c141075e5bf0"
 } : currentAdmission;
 const row=(path,sha256="2".repeat(64))=>({path,bytes:1024,sha256});
 const desktop={schemaVersion:1,gameVersion:"1.0.0",channel:"stable",stage:"stable",platform:"desktop",
@@ -85,6 +85,12 @@ test("stable signing denies other repositories, workflows, ref types, runners, a
   await assert.rejects(authorize(assertion(b,{},other.privateKey),b,actor,keys,stamp));
   for (const swapped of [Buffer.concat([b,Buffer.of(10)]),metadata(manifest),metadata({...plan,identity:{...desktop,build:"1798400000001"}})])
     await assert.rejects(authorize(token,swapped,actor,keys,stamp));
+});
+
+test("the stable authority rejects the superseded admission even if the image repeats it",()=>{
+  const retired={...admission,bytes:1564,sha256:"461c7ec5573a705c1fb452825dac7bbe5070968e72d0af7d471b9e6465ff5332"};
+  const stale={...plan,admissionSha256:retired.sha256,image:[retired,row("resources/app.asar")]};
+  assert.throws(()=>checkDocument(stale,commit),e=>e.message==="foundation");
 });
 
 test("the stable authority rejects beta schemas, changed pins and partial desktop or web evidence",()=>{

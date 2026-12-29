@@ -54,7 +54,7 @@ jobs:
       - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm ci --prefix community-services --no-audit --no-fund --ignore-scripts
       - name: Validate release, signing and delivery safeguards
-        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js server/erafieldWindowsReleaseBuilder.test.js server/erafieldWebPreview.test.js server/erafieldStableDispatch.test.js server/erafieldStableUnix.test.js server/erafieldHostedStableBuild.test.js server/erafieldHostedStableBrowser.test.js server/erafieldStableSmoke.test.js server/erafieldStableSigner.test.js server/erafieldStablePipeline.test.js
+        run: node --test server/erafieldRelease.test.js server/erafieldPackagePreparation.test.js server/erafieldReleaseDelivery.test.js server/erafieldWebsiteDelivery.test.js server/erafieldPlayGate.test.js server/erafieldPlayProviders.test.js server/erafieldWindowsReleaseBuilder.test.js server/erafieldWebPreview.test.js server/erafieldStableDispatch.test.js server/erafieldStableUnix.test.js server/erafieldHostedStableBuild.test.js server/erafieldHostedStableBrowser.test.js server/erafieldStableSmoke.test.js server/erafieldStableSigner.test.js server/erafieldStablePipeline.test.js server/erafieldPromotion.test.js
       - run: node --test server/erafieldBrowserRelease.test.js community-services/browser/release.test.mjs src/Game/GameUI/browserSource.test.js
       - name: Check the independent renderer in memory
         env:
@@ -72,6 +72,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       fingerprint: ${{ steps.policy.outputs.fingerprint }}
+      play_access: ${{ steps.policy.outputs.play_access }}
     steps:
       - *checkout
       - *node
@@ -87,10 +88,12 @@ jobs:
           ERAFIELD_PLAY_PASSWORD: ${{ secrets.ERAFIELD_PLAY_PASSWORD }}
         run: |
           set -euo pipefail
+          node scripts/stable/site-access.mjs preflight
           [[ "$ERAFIELD_PLAY_ACCESS" == public || "$ERAFIELD_PLAY_PASSWORD" =~ ^[A-Za-z0-9_-]{32}$ ]]
           node --input-type=module -e 'import {verifyAuthority} from "./scripts/stable/sign.mjs"; verifyAuthority(process.env.ERAFIELD_RELEASE_PUBLIC_KEY,process.env.ERAFIELD_RELEASE_KEY_SHA256)'
           node scripts/erafield-play-probe.mjs --policy
           echo "fingerprint=$ERAFIELD_RELEASE_KEY_SHA256" >> "$GITHUB_OUTPUT"
+          echo "play_access=$ERAFIELD_PLAY_ACCESS" >> "$GITHUB_OUTPUT"
 
   resolve:
     needs: validate
@@ -481,6 +484,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           MANIFEST_SHA256: ${{ needs.pack.outputs.manifest_sha256 }}
           SITE_KEY: ${{ needs.site_preflight.outputs.fingerprint }}
+          SITE_PLAY_ACCESS: ${{ needs.site_preflight.outputs.play_access }}
           ERAFIELD_RELEASE_PUBLIC_KEY: ${{ vars.ERAFIELD_STABLE_PUBLIC_KEY }}
           ERAFIELD_RELEASE_KEY_SHA256: ${{ vars.ERAFIELD_STABLE_KEY_SHA256 }}
         run: node scripts/stable/delivery.mjs publish

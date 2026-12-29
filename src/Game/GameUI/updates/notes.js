@@ -64,9 +64,9 @@ const NEW_UPDATES = [
       lead: "A border incident could cost the prime minister a coalition partner. Keep the peace and the cabinet might survive September.",
       sections: [
         { heading: "Set the cause", icon: "book", items: [
-          "In World, open Scripted events and turn on Check campaign history for one event.",
+          "In World, open Scripted events, click Add event and choose History-dependent event.",
           "Describe why the coalition must break up. The AI checks earlier campaign records before the game rolls the chance.",
-          "History checks can add AI requests. Existing events keep their rules unless you turn this on.",
+          "History checks can add AI requests in single-player. Click the event type above an existing title to switch it.",
         ] },
         { heading: "Write the endings", icon: "people", items: [
           "Give each outcome its own requirements. Only outcomes that fit the campaign share the odds.",

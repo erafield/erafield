@@ -1,7 +1,8 @@
 /*! Open Historia — structured scenario scripted-event authoring © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import "./scriptedEvents.css";
-import { ScriptedHistory, HistoryCriteria } from "./ScriptedHistory.jsx";
+import { HistoryPreview, HistoryCriteria } from "./ScriptedHistory.jsx";
+import { EventTypes, EventTypeDialog, EventTypeMark, typeName } from "./ScriptedEventType.jsx";
 import { createPortal } from "react-dom";
 import { invalidScriptedRange } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
@@ -52,12 +53,12 @@ const CONDITION_DEFINITIONS = [
 const CONDITION_BY_TYPE = Object.fromEntries(CONDITION_DEFINITIONS.map((entry) => [entry.type, entry]));
 
 const makeId = () => `scripted-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-const makeEvent = () => ({
+const makeEvent = (mode) => ({
   id: makeId(),
   date: "",
   text: "",
   textMode: "generated",
-  trigger: { mode: "rules", operator: "all", conditions: [], percent: 100 },
+  trigger: { mode, operator: "all", conditions: [], percent: 100 },
 });
 const makeCondition = () => ({ type: "polity_exists", polityId: "" });
 const makeOutcome = () => ({ id: `outcome-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, text: "", weight: 1 });
@@ -151,7 +152,7 @@ const eventRuleSummary = event => {
   const rules = rulesFromTrigger(event?.trigger);
   const count = array(rules.conditions).length;
   return [count ? count + (count===1 ? " condition" : " conditions") : "No conditions",
-    rules.percent + "%", rules.mode === "history" && "History check", textModeOf(event)==="exact" && "Exact wording"].filter(Boolean).join(" \u00b7 ");
+    rules.percent + "%", textModeOf(event)==="exact" && "Exact wording"].filter(Boolean).join(" \u00b7 ");
 };
 
 const hasWar = event => [event,...array(event?.outcomes)].some(item=>array(item?.impactRows).some(row=>isScriptedWarImpact(row.type)));
@@ -218,7 +219,9 @@ const ScriptedEventsEditor = ({
   const [managerOpen, setManagerOpen] = useState(false);
   useEffect(()=>()=>onManagerOpenChange?.(false),[onManagerOpenChange]);
   const [expandedKey, setExpandedKey] = useState("");
-  const [panel,setPanel] = useState("event");
+  const [requestedPanel,setPanel] = useState("event");
+  const [typeChoice, setTypeChoice] = useState(null);
+  const titleField = useRef(null);
   const [confirmRemove,setConfirmRemove] = useState(false);
   const labels = useMemo(()=>new Map(polityOptions.map(item=>[item.id,item.label])),[polityOptions]);
   const [query, setQuery] = useState("");
@@ -245,13 +248,13 @@ const ScriptedEventsEditor = ({
   }), [scenarioId, world]);
 
   useEffect(() => {
-    if (!managerOpen || regionPicker) return undefined;
+    if (!managerOpen || regionPicker || typeChoice) return undefined;
     const onKeyDown = (event) => {
       if (event.key === "Escape") setManagerOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [managerOpen,regionPicker]);
+  }, [managerOpen,regionPicker,typeChoice]);
 
   const datedEvents = useMemo(()=>events.map((event,index)=>({
     event, index, key:eventKey(event,index), issues:scriptedEventIssues(event,world),
@@ -300,13 +303,14 @@ const ScriptedEventsEditor = ({
     conditions[conditionIndex] = next;
     patchRules(eventIndex, { conditions });
   };
-  const addEvent = () => {
-    const next = makeEvent();
+  const addEvent = (mode) => {
+    const next = makeEvent(mode);
     setQuery("");
     setFilterMode("all");
     setSortDirection("asc");
     onChange([...events, next]);
     choose(next.id);
+    requestAnimationFrame(() => titleField.current?.focus({ preventScroll:true }));
   };
   const duplicateEvent = (index) => {
     setFilterMode("all");
@@ -398,6 +402,19 @@ const ScriptedEventsEditor = ({
   });
   const selected = datedEvents.find(row=>row.key===expandedKey) ?? visibleEvents[0];
   const hidden = selected && !visibleEvents.includes(selected);
+  const isHistorical = selected?.event.trigger?.mode === "history";
+  const panel = requestedPanel === "preview" && !isHistorical ? "event" : requestedPanel;
+  const chooseType = mode => {
+    setTypeChoice(null);
+    if (typeChoice?.action === "change") {
+      // A stale dialog must never change a different event after a refresh.
+      if (!selected || selected.key !== typeChoice.key || isHistorical === (mode === "history")) return;
+      patchRules(selected.index, { mode });
+      showPanel("event");
+      return;
+    }
+    addEvent(mode);
+  };
   const showPanel = key => {
     setPanel(key);
     setConfirmRemove(false);
@@ -478,14 +495,15 @@ const ScriptedEventsEditor = ({
 
     return (
       <>
+        {panel==="preview" && <HistoryPreview key={eventKey(event,index)} event={event} world={world} onEdit={showPanel}/>}
         {panel==="event" && <div className="se-overview">
+          <div className="se-basics" data-range={event.endDate != null}>
           <label>Event title
-            <input maxLength={140} aria-label="Event title" value={event.title || ""} placeholder="Generate from event text"
+            <input ref={titleField} maxLength={140} aria-label="Event title" value={event.title || ""}
+              placeholder={isHistorical ? "Cabinet resignation" : "Generate from event text"}
               onChange={e=>patchEvent(index,{title:e.target.value})}/>
           </label>
-        <div style={{ alignItems: "stretch", display: "flex", flexWrap: "wrap", gap: "0.45rem", minWidth: 0 }}>
-          <div style={{ flex: "0 1 15rem", minWidth: "10rem" }}>
-            <label style={styles.fieldLabelStyle}>{event.endDate == null ? "Date" : "Earliest date"}</label>
+          <label>{event.endDate == null ? "Date" : "Earliest date"}
             <input
               aria-label="Event date"
               placeholder="YYYY-MM-DD"
@@ -493,14 +511,13 @@ const ScriptedEventsEditor = ({
               value={event?.date || ""}
               onChange={(e) => patchEvent(index, { date: e.target.value })}
             />
-          </div>
-          {event.endDate != null && <div style={{flex:"0 1 15rem"}}>
-            <label style={styles.fieldLabelStyle}>Latest date</label>
+          </label>
+          {event.endDate != null && <label>Latest date
             <input aria-label="Latest date" placeholder="YYYY-MM-DD" value={event.endDate}
               aria-invalid={invalidScriptedRange(event)} style={{...flexibleInputStyle(styles),width:"100%"}}
               onChange={e=>patchEvent(index,{endDate:e.target.value})} />
-          </div>}
-          <div style={{flex:"1 1 16rem",alignSelf:"center"}}>
+          </label>}
+          <div className="se-date-choice">
             <label><input type="checkbox" checked={event.endDate != null}
               onChange={e=>patchEvent(index,{endDate:e.target.checked ? event.date || "" : undefined})} /> Random date within a range</label>
             {event.endDate != null && <div style={{fontSize:"0.8rem",marginTop:4}}>
@@ -509,26 +526,29 @@ const ScriptedEventsEditor = ({
             </div>}
           </div>
         </div>
-        <div style={{ marginTop: "0.55rem" }}>
-          <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
-            <label style={styles.fieldLabelStyle}>Event instruction</label>
+        <div className="se-narrative">
+          {isHistorical && <HistoryCriteria value={rules.criteria} onChange={criteria=>patchRules(index,{criteria})}/>}
+          <div className="se-story">
+          <div className="se-row">
+            <label>{isHistorical ? "What happens if the history fits?" : "Event instruction"}</label>
             {pickRegionsButton(() => openTextPicker(index))}
           </div>
           <textarea
             ref={(node) => { textAreas.current[`event-${index}`] = node; }}
             data-no-translate
             aria-label="Scripted event text"
-            rows={6}
+            rows={isHistorical ? 4 : 6}
             maxLength={4000}
-            placeholder="What happens on this date?"
+            placeholder={isHistorical ? "The prime minister resigns and calls for a new government." : "What happens on this date?"}
             style={{ ...styles.inputStyle, boxSizing: "border-box", fontFamily: "inherit", lineHeight: 1.45, minHeight: "5.5rem", minWidth: 0, resize: "vertical", width: "100%" }}
             value={event?.text || ""}
             onChange={(e) => patchEvent(index, { text: e.target.value })}
           />
         </div>
 
-        <section style={{ background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "12px", marginTop: "0.65rem", minWidth: 0, padding: "0.65rem" }}>
-          <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>Event wording</div>
+        </div>
+        <section className="se-wording">
+          <label>Event wording
           <select
             aria-label="Event wording mode"
             style={{ ...selectStyle(styles), marginTop: "0.45rem", width: "min(100%, 24rem)" }}
@@ -538,15 +558,30 @@ const ScriptedEventsEditor = ({
             <option style={optionStyle} value="generated">Let the AI write it</option>
             <option style={optionStyle} value="exact">Use my exact wording</option>
           </select>
-          <div style={{ color: "var(--se-muted)", fontSize: "0.7rem", lineHeight: 1.45, marginTop: "0.4rem" }}>
+          </label>
+          <small>
             {textModeOf(event) === "exact"
               ? "The timeline body uses these exact words. The AI can still supply canonical consequences such as Political World, map, institution, unit or Stats changes."
               : rules.mode === "history" ? "If history supports this event and the roll succeeds, the AI writes it in the campaign's context."
               : "This text tells the simulation what must happen. The AI writes the final timeline event in the campaign's context."}
-          </div>
+          </small>
         </section>
-        <ScriptedHistory key={index} event={event} world={world} rules={rules}
-          onChange={patch => patchRules(index, patch)} />
+        {isHistorical && <div className="se-check-flow">
+          <strong>How this event is decided</strong>
+          <div className="se-steps">
+            <button type="button" onClick={()=>showPanel("conditions")}><b>1</b>
+              <span>Check conditions<small>{conditions.length ? "Review the rules you set." : "Add exact rules if needed."}</small></span></button>
+            <button type="button" onClick={()=>showPanel("preview")}><b>2</b>
+              <span>Check history<small>AI looks for evidence before the event date.</small></span></button>
+            <button type="button" onClick={()=>showPanel("conditions")}><b>3</b>
+              <span>Event chance<small>{rules.percent}% chance if the checks pass.</small></span></button>
+          </div>
+          <div className="se-row">
+            <small>Single-player only. History checks can add AI requests.</small>
+            <button className="se-button se-primary" type="button" onClick={()=>showPanel("preview")}>Test against history</button>
+          </div>
+          <small>Older versions skip these events and can erase their rules when saving.</small>
+        </div>}
         </div>}
         {panel==="conditions" && <>
           {renderChance(event,index)}
@@ -695,9 +730,9 @@ const ScriptedEventsEditor = ({
         {panel==="outcomes" && <section data-scripted-event-outcomes="true">
           <div className="se-row">
             <div style={{flex:"1 1 22rem"}}>
-              <strong>Possible outcomes - choose one</strong>
+              <strong>{isHistorical ? "Possible outcomes" : "Possible outcomes - choose one"}</strong>
               <div className="se-help">
-                {rules.mode === "history" ? "Only supported outcomes share the odds. If none qualify, the event is skipped." :
+                {rules.mode === "history" ? "Describe what each outcome needs. The game picks one eligible outcome by weight. If none qualify, the event is skipped." :
                   <>If you add outcomes, the game selects one when this event fires. Outcomes inherit the event wording mode. <strong>Weights set the odds.</strong> 3 / 1 / 1 means 60% / 20% / 20%.</>}
               </div>
             </div>
@@ -771,12 +806,13 @@ const ScriptedEventsEditor = ({
     ["conditions","Conditions",array(selected?.event.trigger?.conditions).length],
     ["impacts","Impacts",array(selected?.event.impactRows).length],
     ["outcomes","Outcomes",array(selected?.event.outcomes).length],
+    ...(isHistorical ? [["preview","Preview"]] : []),
   ];
   const workspace = (inline || managerOpen) && <div className="se-workspace">
-    <aside className="se-timeline">
+    <aside className="se-timeline" data-empty={!events.length}>
       <header className="se-row">
         <h2>Event timeline</h2>
-        <button type="button" className="se-button se-primary" onClick={addEvent}>+ Add event</button>
+        <button type="button" className="se-button se-primary" aria-haspopup="dialog" onClick={()=>setTypeChoice({action:"new"})}>+ Add event</button>
       </header>
       <div className="se-filters">
         <input type="search" aria-label="Search scripted events" placeholder="Date, event or country"
@@ -784,7 +820,7 @@ const ScriptedEventsEditor = ({
         <select aria-label="Filter scripted events" value={filterMode} onChange={e=>{setFilterMode(e.target.value); choose("");}}>
           <option style={optionStyle} value="all">All events</option>
           <option style={optionStyle} value="review">Needs review</option>
-          <option style={optionStyle} value="history">History check</option>
+          <option style={optionStyle} value="history">History-dependent events</option>
           <option style={optionStyle} value="war">Wars</option>
           <option style={optionStyle} value="unconditional">No conditions</option>
           <option style={optionStyle} value="conditional">Has conditions</option>
@@ -804,6 +840,7 @@ const ScriptedEventsEditor = ({
             </small>
             <strong data-no-translate>{eventTitle(event)}</strong>
             <span>{hasWar(event) && <b>War</b>}{eventRuleSummary(event)}</span>
+            {event.trigger?.mode==="history" && <span className="se-timeline-mode"><EventTypeMark history/> History-dependent</span>}
           </button>)}
         </div>)}
         {!visibleEvents.length && <p>{events.length?"No scripted events match this view.":"No scripted events yet."}</p>}
@@ -820,6 +857,11 @@ const ScriptedEventsEditor = ({
       {selected ? <React.Fragment key={selected.key}>
         <header className="se-row">
           <div className="se-heading">
+            <button type="button" className="se-mode" aria-haspopup="dialog" aria-label={"Change event type, " + typeName(isHistorical)}
+              onClick={()=>setTypeChoice({action:"change",key:selected.key})}>
+              <EventTypeMark history={isHistorical}/>{typeName(isHistorical)}
+              <svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5"/></svg>
+            </button>
             <h2 data-no-translate>{eventTitle(selected.event)}</h2>
             <small>{clean(selected.event.date)||"No date"} &middot; {eventRuleSummary(selected.event)}</small>
             {hidden && <div role="status">Selected event is outside the current filter.</div>}
@@ -836,21 +878,24 @@ const ScriptedEventsEditor = ({
         </header>
         <nav className="se-tabs" aria-label="Event sections">
           {tabs.map(([key,label,count])=><button type="button" key={key} aria-pressed={panel===key}
+            className={key==="preview" ? "se-preview-tab" : undefined}
             onClick={()=>showPanel(key)} title={selected.issues[key]}>
             {label}{count!=null && <small>{count}</small>}{selected.issues[key] && <em aria-label="Needs review">!</em>}
           </button>)}
         </nav>
         <div ref={authoringPane} className="se-body">
-          {selected.issues[panel] && (panel!=="impacts" || !array(selected.event.impactRows).some(row=>isScriptedWarImpact(row.type))) && <div className="se-warning" role="status">{selected.issues[panel]}</div>}
+          {selected.issues[panel] && (panel!=="event" || selected.event.date || selected.event.text) && (panel!=="impacts" || !array(selected.event.impactRows).some(row=>isScriptedWarImpact(row.type))) && <div className="se-warning" role="status">{selected.issues[panel]}</div>}
           {renderEventEditor(selected.event,selected.index)}
         </div>
-      </React.Fragment> : <div className="se-empty">
+      </React.Fragment> : !events.length ? <div className="se-type-empty"><EventTypes inline onChoose={chooseType}/></div> : <div className="se-empty">
         <h2>Scripted events</h2>
-        <p>{events.length ? "No scripted events match this view." : "Select an event or add a new one."}</p>
+        <p>No scripted events match this view.</p>
         {events.length>0 && <button className="se-button" type="button" onClick={()=>{setFilterMode("all");setQuery("");}}>Clear filters</button>}
       </div>}
     </section>
     {picker}
+    {typeChoice && <EventTypeDialog current={typeChoice.action==="change" ? (isHistorical ? "history" : "rules") : null}
+      onDismiss={()=>setTypeChoice(null)} onChoose={chooseType}/>}
   </div>;
 
   if (inline) return workspace;

@@ -272,23 +272,27 @@ export function scriptedIncumbent(world, row) {
 
 // Only use the saved scenario timeline. The author marks hypothetical endings
 // for comparison here, never in the feature settings or the resolution ledger.
+export function previewOutcomeShares(entries, selected = []) {
+  const outcomes = array(entries).map(entry => ({
+    entry,
+    weight: Number.isFinite(Number(entry.weight)) ? Math.max(0, Math.min(1000000, Number(entry.weight))) : 1,
+  }));
+  const total = outcomes.reduce((sum, row, i) => sum + (selected.includes(i) ? row.weight : 0), 0);
+  return outcomes.map((row, i) => ({
+    ...row, share: total && selected.includes(i) ? Math.round(row.weight / total * 1000) / 10 : 0,
+  }));
+}
+
 export function rehearseHistory(event, world, selected = []) {
   if (event?.trigger?.mode !== "history" || gameDateDayNumber(event.date) == null || invalidScriptedRange(event))
     return null;
   const evidence = historyEvidencePreview(event, {
     world, date: event.date, events: array(world?.prehistory?.events),
   });
-  const outcomes = array(event.outcomes).map(entry => ({
-    entry,
-    weight: Number.isFinite(Number(entry.weight)) ? Math.max(0, Math.min(1000000, Number(entry.weight))) : 1,
-  }));
-  const total = outcomes.reduce((sum, row, i) => sum + (selected.includes(i) ? row.weight : 0), 0);
   return {
     ...evidence,
     conditions: evaluateScriptedEventConditions(event.trigger, world),
-    outcomes: outcomes.map((row, i) => ({
-      ...row, share: total && selected.includes(i) ? Math.round(row.weight / total * 1000) / 10 : 0,
-    })),
+    outcomes: previewOutcomeShares(event.outcomes, selected),
   };
 }
 

@@ -1,16 +1,23 @@
 /*! erafield - scripted event history rehearsal. AGPL-3.0-or-later (see LICENSE). */
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { scriptedImpactType } from "../../../server/scriptedImpacts.js";
-import { scriptedIncumbent, rehearseHistory } from "./scriptedEventAuthoring.js";
+import { scriptedIncumbent, rehearseHistory, previewOutcomeShares } from "./scriptedEventAuthoring.js";
 
 export function HistoryCriteria({ outcome = false, value, onChange }) {
-  return <label className="se-criteria">
-    {outcome ? "What else must be true for this outcome? (optional)" : "What must already be true? (optional)"}
-    <textarea rows={3} maxLength={1000} value={value || ""}
+  return <label className={"se-criteria" + (outcome ? " se-outcome-rule" : "")}>
+    <span className="se-criteria-title">
+      {outcome ? "What does this outcome require?" : "What must have happened first?"}
+      <small>Optional</small>
+    </span>
+    <textarea rows={outcome ? 2 : 4} maxLength={1000} value={value || ""}
+      aria-label={outcome ? "Outcome history requirement" : "Event history requirement"}
       placeholder={outcome ? "An opposition party has enough votes to form a government." :
-        "The coalition withdrew its support because of the border incident."}
+        "A coalition partner withdrew support because of a border incident."}
       onChange={e => onChange(e.target.value)} />
-    <small>{value?.length || 0} / 1000</small>
+    <span className="se-criteria-foot">
+      <small>{outcome ? "This applies only to this outcome." : "Describe the cause. Leave blank to use the event text alone."}</small>
+      <small>{value?.length || 0} / 1000</small>
+    </span>
   </label>;
 }
 
@@ -39,16 +46,11 @@ function Vacancy({ row, world }) {
   </>;
 }
 
-function Episode({ entry, world }) {
-  return <div className="se-episode">
-    <strong data-no-translate>{entry.title || entry.text}</strong>
-    {entry.title && <div data-no-translate>{entry.text}</div>}
-    {(entry.trigger?.criteria || entry.criteria) && <p data-no-translate>{entry.trigger?.criteria || entry.criteria}</p>}
-    {entry.impactRows?.map((row, i) => <div key={i}>
-      {scriptedImpactType(row.type)?.label} · {row.polity || row.actor || row.to}
-      {row.type === "vacate_office" && <Vacancy row={row} world={world} />}
-    </div>)}
-  </div>;
+function Effects({ entry, world }) {
+  return entry.impactRows?.map((row, i) => <div className="se-effect" key={i}>
+    {scriptedImpactType(row.type)?.label} &middot; <span data-no-translate>{row.polity || row.actor || row.to}</span>
+    {row.type === "vacate_office" && <Vacancy row={row} world={world} />}
+  </div>);
 }
 
 // The evidence packet retains native field names for the model. Translate the
@@ -61,66 +63,103 @@ function EvidenceTitle({ record }) {
     {" · "}{office === "headOfGovernment" ? "Head of government" : "Head of state"}</>;
 }
 
-// Mount only on request. Closing the rehearsal discards every temporary
-// selection. It has no reference to the editor's patch or save callbacks.
-function Rehearsal({ event, world }) {
+// Preview selections are local to this event. Closing the preview clears them.
+// Toggling eligible endings reuses the starting evidence and never calls AI.
+export function HistoryPreview({ event, world, onEdit }) {
+  const snapshot = useMemo(() => rehearseHistory(event, world), [event, world]);
   const [selected, setSelected] = useState([]);
-  const preview = rehearseHistory(event, world, selected);
-  if (!preview) return <p>Enter a valid event date or range.</p>;
-  const { records, warnings, conditions, outcomes } = preview;
-  return <div className="se-rehearsal">
-    <strong>Before {event.date} · {event.trigger.percent ?? 100}% if eligible</strong>
-    {event.endDate && <small>The preview uses the earliest possible date.</small>}
-    <small>Only saved starting history and the current world are shown. Future events, player choices and earlier scripted decisions may change the result.</small>
-    <small>No AI request, roll or saved decision. Review the evidence yourself.</small>
-    {conditions.results.length > 0 && <div>
-      Conditions met · {conditions.matchedCount} / {conditions.results.length}
-      <small> · {conditions.requiredCount} required</small>
-      {!conditions.matched && <div><em>Some required conditions are missing or cannot be checked here.</em></div>}
-    </div>}
-    <Episode entry={event} world={world} />
-    <strong>Available evidence</strong>
-    {records.length === 0 && <small>No records available here.</small>}
-    {warnings.map((warning, index) => <small key={index}>{warning}</small>)}
-    <div className="se-records">
-      {records.map(record => <details key={record.id}>
-        <summary>{record.id.startsWith("event:") ? record.date : "Current world"} · <EvidenceTitle record={record} /></summary>
-        <p data-no-translate>{record.summary}</p>
-      </details>)}
-    </div>
-    {outcomes.length > 0 && <>
-      <strong>Try different endings</strong>
-      <small>Mark outcomes you think the evidence supports to compare their odds if the event fires.</small>
-      {outcomes.map(({ entry, weight, share }, index) => <div className="se-ending" key={index}>
-        <label><input type="checkbox" checked={selected.includes(index)} disabled={!weight}
-          onChange={e => setSelected(e.target.checked ? [...selected, index] : selected.filter(i => i !== index))} />
-          Outcome {index + 1} · {share}%
-        </label>
-        <Episode entry={entry} world={world} />
-      </div>)}
-      {!selected.length && <small>Without an eligible outcome, the whole event is skipped.</small>}
-    </>}
+  if (!snapshot) return <div className="se-no-preview">
+    <strong>Set the event date first</strong>
+    <p>The preview can only show records from before the event. Enter a valid date or date range.</p>
+    <button className="se-button se-primary" type="button" onClick={()=>onEdit("event")}>Edit event</button>
   </div>;
-}
-
-export function ScriptedHistory({ event, world, rules, onChange }) {
-  const [open, setOpen] = useState(false);
-  const enabled = rules.mode === "history";
-  return <section className="se-history">
-    <label><input type="checkbox" checked={enabled} onChange={e => {
-      setOpen(false);
-      onChange({ mode: e.target.checked ? "history" : "rules" });
-    }} /> Check campaign history</label>
-    <small>Ask the AI to check the event and its outcomes against earlier campaign history before rolling. This can add requests.</small>
-    {enabled && <>
-      <small>Use Conditions for exact rules. Explain causes here. If the evidence falls short, the event is skipped. A failed check stays pending for retry.</small>
-      <small>Campaign history checks require a single-player game.</small>
-      <small>Older versions skip these events and can erase their rules when saving.</small>
-      <HistoryCriteria value={rules.criteria} onChange={criteria => onChange({criteria})} />
-      <button type="button" className="se-button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? "Close preview" : "Test against history"}
-      </button>
-      {open && <Rehearsal event={event} world={world} />}
-    </>}
-  </section>;
+  const { records, warnings, conditions } = snapshot;
+  const outcomes = previewOutcomeShares(event.outcomes, selected);
+  const available = outcomes.flatMap(({weight, entry}, i) => weight && entry.text?.trim() ? [i] : []);
+  const hasBranches = outcomes.length > 0;
+  return <div className="se-preview">
+    <div className="se-preview-head">
+      <div>
+        <h2>Test against history</h2>
+        <p>Review the starting world and try different endings. The AI checks the actual campaign during play.</p>
+      </div>
+      <span>No AI call or saved decision</span>
+    </div>
+    <div className="se-preview-columns">
+      <div>
+        <section className="se-review-block">
+          <div className="se-row"><strong>Before {event.date}</strong>
+            <button type="button" className="se-review-link" onClick={()=>onEdit("event")}>Edit event</button>
+          </div>
+          {event.endDate && <small>The preview uses the earliest possible date.</small>}
+          {event.trigger.criteria?.trim()
+            ? <p data-no-translate className="se-requirement">{event.trigger.criteria}</p>
+            : <p>The AI uses the event text to check history.</p>}
+          {hasBranches && <>
+            {event.text ? <p data-no-translate>{event.text}</p> : <em>Add event text before saving.</em>}
+            <Effects entry={event} world={world}/>
+          </>}
+          <button type="button" className="se-review-stat" onClick={()=>onEdit("conditions")}>
+            <span>Chance if eligible</span><strong>{event.trigger.percent ?? 100}%</strong>
+          </button>
+          {conditions.results.length > 0 && <>
+            <button type="button" className="se-review-stat" onClick={()=>onEdit("conditions")}>
+              <span>Conditions met</span><strong>{conditions.matchedCount} / {conditions.results.length}</strong>
+            </button>
+            <small>{conditions.requiredCount} required</small>
+            {!conditions.matched && <em>Some required conditions are missing or cannot be checked here.</em>}
+          </>}
+        </section>
+        <section className="se-review-block">
+          <div className="se-row"><strong>Available evidence</strong><small>{records.length}</small></div>
+          {!records.length && !warnings.length && <small>No records available here.</small>}
+          {warnings.map((warning, index) => <small key={index}>{warning}</small>)}
+          <div className="se-records">
+            {records.map(record => <details key={record.id}>
+              <summary>{record.id.startsWith("event:") ? record.date : "Current world"} &middot; <EvidenceTitle record={record}/></summary>
+              <p data-no-translate>{record.summary}</p>
+            </details>)}
+          </div>
+        </section>
+      </div>
+      <section className="se-review-block">
+        <div className="se-row"><strong>{hasBranches ? "Try different endings" : "When the event happens"}</strong>
+          <button type="button" className="se-review-link" onClick={()=>onEdit("outcomes")}>{hasBranches ? "Edit outcomes" : "Add outcomes"}</button>
+        </div>
+        {hasBranches ? <>
+          <p>Choose the outcomes the evidence supports. The percentages show their odds if the event happens.</p>
+          <div className="se-row">
+            <small role="status">{selected.length} of {outcomes.length} selected</small>
+            <button type="button" className="se-review-link" disabled={!available.length}
+              onClick={()=>setSelected(selected.length === available.length ? [] : available)}>
+              {available.length && selected.length === available.length ? "Clear selection" : "Select all"}
+            </button>
+          </div>
+          {outcomes.map(({ entry, weight, share }, index) => {
+            const active = selected.includes(index);
+            return <div key={index} className="se-ending" data-selected={active}>
+              <label>
+                <input type="checkbox" checked={active} disabled={!weight || !entry.text?.trim()}
+                  onChange={e => setSelected(e.target.checked ? [...selected, index] : selected.filter(i => i !== index))} />
+                <span data-no-translate>{entry.title || entry.text || "Untitled outcome"}</span>
+                <strong>{share}%</strong>
+              </label>
+              <div className="se-share"><div style={{width:share+"%"}}/></div>
+              {entry.title && entry.title !== entry.text && <p data-no-translate>{entry.text}</p>}
+              {!entry.text?.trim() && <small>Add outcome text before saving.</small>}
+              {entry.criteria && <p data-no-translate>{entry.criteria}</p>}
+              {!weight && <small>Zero weight excludes this outcome.</small>}
+              <Effects entry={entry} world={world}/>
+            </div>;
+          })}
+          {!selected.length && <small>Without an eligible outcome, the whole event is skipped.</small>}
+        </> : <>
+          <p>This event has one ending. Its impacts apply when the history check, conditions and chance roll all pass.</p>
+          {event.text ? <p data-no-translate className="se-requirement">{event.text}</p> : <em>Add event text before saving.</em>}
+          <Effects entry={event} world={world}/>
+          <button type="button" className="se-button" onClick={()=>onEdit("impacts")}>Review impacts</button>
+        </>}
+      </section>
+    </div>
+  </div>;
 }

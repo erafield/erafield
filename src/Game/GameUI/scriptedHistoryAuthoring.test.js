@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SCRIPTED_EVENT_TRIGGER_MODES, initializeScriptedDates, normalizeFeatureSettings, normalizeScriptedEvents, resolveFeatures } from "../../../server/gameFeatures.js";
-import { rehearseHistory, scriptedIncumbent, scriptedSaveIssue, matchesScriptedEvent, patchScenarioFeatureDraft } from "./scriptedEventAuthoring.js";
+import { previewOutcomeShares, rehearseHistory, scriptedIncumbent, scriptedSaveIssue, matchesScriptedEvent, patchScenarioFeatureDraft } from "./scriptedEventAuthoring.js";
 
 const vacancy = { type: "vacate_office", polity: "LVA", office: "headOfGovernment", expectedIncumbent: "pm-1" };
 const event = {
@@ -89,4 +89,14 @@ test("rehearsal screens evidence, compares only selected weights and leaves draf
   assert.deepEqual(rehearseHistory(event, world).outcomes.map(o => o.share), [0, 0, 0, 0]);
   assert.equal(rehearseHistory({ ...event, date: "" }, world), null);
   assert.deepEqual({ event, world }, before);
+});
+
+test("preview redistributes odds only among selected endings without editing the draft", () => {
+  const entries = [60, 25, 15, 0].map(weight => Object.freeze({ weight }));
+  const odds = selected => previewOutcomeShares(Object.freeze(entries), selected).map(row => row.share);
+  assert.deepEqual(odds([]), [0, 0, 0, 0]);
+  assert.deepEqual(odds([3]), [0, 0, 0, 0]);
+  assert.deepEqual(odds([0, 1]), [70.6, 29.4, 0, 0]);
+  assert.deepEqual(odds([2]), [0, 0, 100, 0]);
+  assert.deepEqual(odds([0, 1, 2, 3]), [60, 25, 15, 0]);
 });

@@ -80,11 +80,11 @@ const CleanupCard = ({ state, onStop }) => {
             }}
           />
           <div>
-            <div style={{ fontSize: 17, fontWeight: 800 }}>Cleaning up the borders</div>
-            <div style={{ fontSize: 12.5, color: "rgba(255,255,255,0.7)" }}>{headline}…</div>
+            <div style={{ fontSize: 17, fontWeight: 800 }}>{state.skipped ? "Saving the map" : "Cleaning up the borders"}</div>
+            <div style={{ fontSize: 12.5, color: "rgba(255,255,255,0.7)" }}>{state.skipped ? "Border cleanup skipped." : headline + "…"}</div>
           </div>
         </div>
-        <div style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,0.12)", overflow: "hidden" }}>
+        <div hidden={state.skipped} style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,0.12)", overflow: "hidden" }}>
           <div
             style={{
               width: `${Math.round(fraction * 100)}%`,
@@ -103,7 +103,7 @@ const CleanupCard = ({ state, onStop }) => {
             {line}
           </div>
         ))}
-        <div style={{ fontSize: 12, lineHeight: 1.5, color: "rgba(255,255,255,0.55)" }}>
+        <div hidden={state.skipped} style={{ fontSize: 12, lineHeight: 1.5, color: "rgba(255,255,255,0.55)" }}>
           The Workshop is not frozen. Before the map is saved it checks every region for cracks and slivers between {BORDER_CLEANUP.minWidth} m and {maxWidthKm} km wide and repairs them as one undo step, then looks again around each repair until nothing is left. A whole world takes about ten seconds; a very detailed map stops after {Math.round(BORDER_CLEANUP.maxMillis / 1000)} s, keeps what it repaired, and says so.
         </div>
         {canStop ? (

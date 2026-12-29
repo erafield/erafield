@@ -4261,7 +4261,6 @@ const runJsonTask = async (taskKey, {
   const { statSheetDefinition, customFullStatSheet, customStatRows, statIndexRows, statIndexKeys, customStatIndices } = statContract;
   const scopedStandard = Boolean(statContract.standardAssessment);
   const scopedAssessment = scopedStandard || Boolean(statContract.customAssessment);
-  const scopedWireOptions = { targets: variables?.statsAssessmentTargets || [], allowIntelligence: variables?.statsRateIntelligence === true, customAssessment: statContract.customAssessment };
 
   // Batch routing (see the parameter): a deferred task leaves here with no
   // answer and no attempt loop; its result arrives through pollPendingBatches.
@@ -4326,6 +4325,12 @@ const runJsonTask = async (taskKey, {
   // Reshaped for this call when asked (toolTransform above).
   const defaultTool = typeof toolTransform === "function" ? toolTransform(ratedTool) : ratedTool;
   const tool = toolOverride !== undefined ? toolOverride : defaultTool;
+  const scopedWireOptions = {
+    targets: variables?.statsAssessmentTargets || [],
+    allowIntelligence: variables?.statsRateIntelligence === true,
+    customAssessment: statContract.customAssessment,
+    compositionSchema: statContract.customAssessment ? tool?.schema : null,
+  };
   if (JUMP_TASK_KEYS.has(taskKey) && tool?.schema?.properties?.institutionAgenda) {
     logDebugEvent("ai", "[Council agenda] Provider contract offered.", {
       task: taskKey, required: normalizeArray(tool.schema.required).includes("institutionAgenda"),

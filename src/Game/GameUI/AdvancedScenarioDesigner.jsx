@@ -15,7 +15,7 @@ import DesignerModeBar from "./DesignerModeBar.jsx";
 import PoliticalWorldAuthoringPanel from "./PoliticalWorldAuthoringPanel.jsx";
 import InstitutionAuthoringPanel from "./InstitutionAuthoringPanel.jsx";
 import DiplomaticRelationsAuthoringPanel from "./DiplomaticRelationsAuthoringPanel.jsx";
-import { patchScenarioFeatureDraft } from "./scriptedEventAuthoring.js";
+import { patchScenarioFeatureDraft, scriptedSaveIssue } from "./scriptedEventAuthoring.js";
 import { normalizeFeatureSettings, normalizeScriptedEvents } from "../../runtime/gameFeatures.js";
 import { POLITICAL_WORLD_CAPABILITY,politicalWorldCapability } from "../../runtime/politicalWorldCapability.js";
 import { pendingStartingHistoryContext } from "./designerWorldContext.js";
@@ -268,7 +268,7 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const politicsStatus=worldCapability.status===POLITICAL_WORLD_CAPABILITY.ABSENT?"No world":worldCapability.status===POLITICAL_WORLD_CAPABILITY.SPARSE?"Partial":null;
   const scripted = form.features?.worldDirection?.scriptedEvents;
   const statsSaveIssue = Array.isArray(scripted) && scripted.some(invalidScriptedRange)
-    ? "Check scripted event date ranges before saving." : hasBaselineScratch ? "Review invalid baseline readings before saving." : statsFailed ? "" : statsDraftSaveIssue(statsValue)||startingStatBaselineIssue(form.startingStatBaselines,details?.data?.world??{},statsValue);
+    ? "Check scripted event date ranges before saving." : scriptedSaveIssue(scripted,details?.data?.world??{}) || (hasBaselineScratch ? "Review invalid baseline readings before saving." : statsFailed ? "" : statsDraftSaveIssue(statsValue)||startingStatBaselineIssue(form.startingStatBaselines,details?.data?.world??{},statsValue));
   const militarySaveDisabled=operationBusy||saveBlocked||Boolean(statsSaveIssue)||!dirty;
   const statsCount = statsFailed ? null : (statsValue?.sections ?? []).reduce((n, section) => n + (section.stats?.length ?? 0), 0);
   const contextFocused=(page.key==="world"&&worldTab==="context"||page.key==="prompts")&&contextFocus;

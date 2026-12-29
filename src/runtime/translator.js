@@ -1441,6 +1441,14 @@ const restartIn = (code) => {
   window.dispatchEvent(new CustomEvent("oh:ui-language-changed", { detail: { language } }));
 };
 
+// Settings imports can apply a bundled pack without enrolling the player
+// in a translation-model download. Keep the existing device/server sync.
+export function applyImportedLanguage(code) {
+  if (code !== DEFAULT_LANGUAGE && !hasShippedPack(code)) return;
+  void setStoredLanguage(code);
+  if (code !== language) restartIn(code);
+}
+
 // The interface language, changed where the player is: no reload, so a game
 // on screen stays as it was. A language with a translation model is asked
 // about first, and its model downloaded on a yes; on a no the game keeps the

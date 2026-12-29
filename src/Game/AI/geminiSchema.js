@@ -98,6 +98,12 @@ const dynamicShares = node => {
         && Number.isInteger(shares.maxProperties) ? shares : null;
 };
 
+// Both the tool description and the generated assessment instructions
+// contain this example. A retry can carry the same example in its error.
+const mapExample = "Dynamic composition {kind: composition, mode: dynamic, shares: {category name: integer basis points}}";
+const groupExample = "Dynamic composition {kind: composition, mode: dynamic, shares: {groups: [{name, basisPoints}], Other: integer basis points}}";
+const describeNamedGroups = text => typeof text === "string" ? text.replaceAll(mapExample, groupExample) : text;
+
 function withNamedGroups(node, shares) {
     const groups = {
         type: "array", minItems: 1, maxItems: shares.maxProperties - 1,
@@ -105,16 +111,55 @@ function withNamedGroups(node, shares) {
         items: {
             type: "object",
             properties: { name: { type: "string" }, basisPoints: shares.additionalProperties },
-            required: ["name", "basisPoints"],
+            required: ["name", "basisPoints"], additionalProperties: false,
         },
     };
     return {
         ...node,
-        description: describe(node).replace("shares: {category name: integer basis points}",
-            "shares: {groups: [{name, basisPoints}], Other: integer basis points}"),
+        description: describeNamedGroups(describe(node)),
         properties: { ...node.properties, shares: {
-            type: "object", properties: { groups, Other: shares.properties.Other }, required: ["groups", "Other"],
+            type: "object", properties: { groups, Other: shares.properties.Other }, required: ["groups", "Other"], additionalProperties: false,
         } },
+    };
+}
+
+// OpenRouter can serve Gemini through the OpenAI-compatible API. A gateway
+// translating the original shares map to Gemini can lose every key except
+// Other. Name the groups explicitly, but keep the gateway's JSON Schema
+// dialect, constraints and all other fields. Never mutate a shared tool:
+// a subsequent attempt can use another provider.
+export function geminiCompatibleStatTool(model, tool) {
+    if (tool?.name !== "submit_country_stat_sheet" || !/(?:^|\/)gemini(?:[-.:]|$)/i.test(model)) return tool;
+    const schema = tool.schema;
+    const stats = schema?.properties?.customStats;
+    if (!stats?.properties) return tool;
+    let properties = stats.properties;
+    for (const [key, node] of Object.entries(stats.properties)) {
+        const shares = dynamicShares(node);
+        if (!shares) continue;
+        if (properties === stats.properties) properties = { ...properties };
+        properties[key] = withNamedGroups(node, shares);
+    }
+    if (properties === stats.properties) return tool;
+    return { ...tool, schema: { ...schema, properties: {
+        ...schema.properties, customStats: { ...stats, properties },
+    } } };
+}
+
+// Keep the generated instructions consistent with the outgoing schema.
+// Prior model answers and lookup results are evidence, never rewrite them.
+export function geminiCompatibleStatRequest(model, tool, systemPrompt, history) {
+    const adapted = geminiCompatibleStatTool(model, tool);
+    if (adapted === tool) return { tool, systemPrompt, history };
+    return {
+        tool: adapted,
+        systemPrompt: describeNamedGroups(systemPrompt),
+        history: Array.isArray(history) ? history.map(message => {
+            if (message?.role !== "user" || !Array.isArray(message.parts)) return message;
+            return { ...message, parts: message.parts.map(part =>
+                typeof part?.text === "string" && part.text.includes(mapExample)
+                    ? { ...part, text: describeNamedGroups(part.text) } : part) };
+        }) : history,
     };
 }
 

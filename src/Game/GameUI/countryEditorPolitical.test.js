@@ -293,11 +293,13 @@ test("freeform ideology and political position save without erasing legacy taxon
   assert.equal(actor.parties[0].politicalPosition, undefined);
   const roundtrip = politicalActorToEditorState(saved);
   assert.equal(roundtrip.parties[0].politicalPosition, "Right-wing");
+  assert.equal(roundtrip.parties[0].ideologyFamily, "authoritarianDemocracy");
   roundtrip.parties[0].politicalPosition = "";
   const cleared = applyPoliticalEditorStateToWorld(
     { politicalActors: { byPolity: { "Test Empire": saved } } }, "Test Empire", roundtrip);
   assert.equal(cleared.parties[0].politicalPosition, undefined);
   assert.equal(cleared.parties[0].subideology, "Kleptocracy");
+  assert.equal(cleared.parties[0].ideologyFamily, "authoritarianDemocracy");
 });
 
 test("clearing an influence percentage or label does not restore stale saved values", () => {

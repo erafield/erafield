@@ -8,8 +8,10 @@ test("scripted events use a dedicated manager instead of expanding every event i
   assert.match(source, /Manage scripted events/);
   assert.match(source, /role="dialog"/);
   assert.match(source, /aria-label="Scripted Events manager"/);
-  assert.match(source, /aria-expanded=\{expanded\}/);
-  assert.match(source, /setExpandedKey\(expanded \? "" : key\)/);
+  assert.match(source, /aria-pressed=\{selected\?\.key===key\}/);
+  assert.match(source, /renderEventEditor\(selected.event,selected.index\)/);
+  assert.match(source, /aria-pressed=\{panel===key\}/);
+  assert.match(source, /if \(inline\) return workspace/);
   assert.match(source, /Search scripted events/);
   assert.match(source, /Sort scripted events/);
   assert.match(source, /Duplicate/);
@@ -22,7 +24,7 @@ test("scripted event rule authoring exposes no-conditions and independent writab
   assert.match(source, /aria-label="Event chance percent"/);
   assert.match(source, /aria-label="Event chance slider"/);
   assert.match(source, /type="range"/);
-  assert.match(source, /No conditions \+ 100% is the old Always behavior/);
+  assert.match(source, /With no conditions and a 100% chance, the event always fires/);
 });
 
 test("all native select options in the manager retain explicit dark popup colors", () => {
@@ -46,7 +48,7 @@ test("scripted event branching authoring explains dependencies and relative outc
   assert.match(source, /aria-label="Referenced scripted outcome"/);
   assert.match(source, /data-scripted-event-outcomes="true"/);
   assert.match(source, /Possible outcomes - choose one/);
-  assert.match(source, /Weight is relative, not a percentage/);
+  assert.match(source, /Weights set the odds/);
   assert.match(source, /3 \/ 1 \/ 1 means 60% \/ 20% \/ 20%/);
   assert.match(source, /Outcome ID/);
   assert.match(source, /aria-label="Outcome weight"/);
@@ -62,5 +64,5 @@ test("scripted events let authors choose AI-written or exact visible wording", (
   assert.match(source, /value="generated">Let the AI write it<\/option>/);
   assert.match(source, /value="exact">Use my exact wording<\/option>/);
   assert.match(source, /The timeline body uses these exact words/);
-  assert.match(source, /Outcomes inherit the event wording mode above/);
+  assert.match(source, /Outcomes inherit the event wording mode/);
 });

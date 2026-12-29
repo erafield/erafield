@@ -102,6 +102,24 @@ test("a turn fights the period's sea battles in the run that fights its land war
   assert.deepEqual(quiet.unitChanges, []);
 });
 
+test("a peacetime screen runs shipping without starting a war and respects the naval switch", async () => {
+  const map = sheet();
+  const patrol = fleet("u1", "Grand Fleet", "Albion", 4, 52);
+  const mission = { unit: "u1", owner: "Albion", mission: "screen", date: "1914-08-01", lng: 5, lat: 52 };
+  const peace = worldOn(map, { wars: [], units: [patrol], maritimeOrders: [mission] });
+  const options = { toDate: "1914-08-03" };
+  const active = await turn(map, peace, options);
+  assert.deepEqual(active.sea.maritimeUnits, ["u1"]);
+  assert.equal(active.sea.trafficDays.length, 2);
+  assert.deepEqual(active.sea.battles, []);
+  assert.deepEqual(active.sea.commissioned, []);
+  const off = await turn(map, peace, { ...options, naval: false });
+  assert.equal(off.sea ?? null, null);
+  assert.deepEqual(off.unitChanges, []);
+  const sameDate = await turn(map, peace, { toDate: "1914-08-01" });
+  assert.equal(sameDate.sea ?? null, null);
+});
+
 test("where the lab's own staff leads the land war, an admiral chooses the postures of the fleets nobody plays", async () => {
   // (runtime/naval/admiral.js: "make it also be able to control and understand ... fleets and blockades", the owner.)
   const map = sheet();
@@ -145,7 +163,7 @@ test("a change to a formation carries a posture, and a formation the land war to
   const source = read("frontTurn.js");
   // (Nor one an air strike wore: runtime/fronts/airStrike.js.)
   assert.ok(source.includes("...asArray(sea?.unitChanges).filter((change) => ![...asArray(result.unitChanges), ...sorties.unitChanges].some((entry) => clean(entry?.unitId) === clean(change?.unitId)))"));
-  assert.ok(source.includes("if (naval !== false && atWar && days > 0) {"));
+  assert.ok(source.includes("if (naval !== false && (atWar || missions.length) && days > 0) {"));
   assert.ok(source.includes("console.warn(\"[naval] the war at sea could not be fought this turn; the fleets stand as they were.\", error);"), "a sea that cannot be fought never stops the turn");
 });
 

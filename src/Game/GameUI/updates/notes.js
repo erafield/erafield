@@ -56,22 +56,6 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // The updates since the notice existed, newest first (new ones at the top); with the past (notesPast.js) they
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
-  {
-    id: "2026-12-world-designer-and-settings",
-    kind: "minor",
-    date: "2026-12-29",
-    channel: "stable",
-    banners: [{
-      title: "World Designer and settings",
-      items: [
-        "In Political World, describe each party's ideology and political position directly. The ideology family dropdown is gone.",
-        "Script a war with several sides, choose allies and set which sides fight each other.",
-        "Hold Shift when clicking Save or Save & Exit in the map editor to skip gap fixing for that save.",
-        "Import settings from OpenHistoria Main or Beta during setup or from General settings.",
-        "Fixed a National Statistics error when Gemini via OpenRouter returned only the Other category for a population breakdown.",
-      ],
-    }],
-  },
   ...(CONNECTED_WEB ? [{
     id: BROWSER_NOTICE_ID,
     kind: "major",
@@ -104,11 +88,11 @@ const NEW_UPDATES = [
     }],
   }] : []),
   {
-    id: "2026-12-warfare-qa-40",
+    id: "2026-12-warfare-beta-030",
     kind: "major",
     date: "2026-12-29",
     channel: "beta",
-    edition: { label: "Warfare QA", number: "40" },
+    edition: { label: "Private beta", number: "0.3.0" },
     banners: [{
       theme:"deployment",
       title:"Beyond the front line",
@@ -132,6 +116,22 @@ const NEW_UPDATES = [
           "Create unit types and icons, place airfields, set aircraft numbers and station fleets. Give a fleet carrier capacity and assign its wings in Air.",
           "Define sea passages for your scenario to shape where shipping can be disrupted.",
         ]},
+      ],
+    }],
+  },
+  {
+    id: "2026-12-world-designer-and-settings",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "World Designer and settings",
+      items: [
+        "In Political World, describe each party's ideology and political position directly. The ideology family dropdown is gone.",
+        "Script a war with several sides, choose allies and set which sides fight each other.",
+        "Hold Shift when clicking Save or Save & Exit in the map editor to skip gap fixing for that save.",
+        "Import settings from OpenHistoria Main or Beta during setup or from General settings.",
+        "Fixed a National Statistics error when Gemini via OpenRouter returned only the Other category for a population breakdown.",
       ],
     }],
   },

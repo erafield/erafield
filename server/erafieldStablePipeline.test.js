@@ -1,3 +1,4 @@
+import {stableTestRoot} from "../scripts/stable/release-test-root.mjs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import fs from "node:fs";
@@ -59,9 +60,9 @@ test("stable release runs the complete build and test path on every dispatch and
   for(const s of steps("windows").filter(s=>s.uses?.startsWith("azure/")))assert.equal(s.if,"needs.resolve.outputs.version != '1.0.0'");
 });
 
-test("the landing page cannot offer stale releases",()=>{
+test("the landing page cannot offer stale releases",t=>{
   const html=fs.readFileSync(new URL("../erafield-site/index.html",import.meta.url),"utf8");
-  const {gameVersion}=readGameVersion();
+  const {gameVersion}=readGameVersion(stableTestRoot(t));
   checkLanding(html,gameVersion);
   assert.throws(()=>checkLanding(html.replace("-setup.run","-setup.wrong"),gameVersion));
   assert.throws(()=>checkLanding(html,"999.0.0"));

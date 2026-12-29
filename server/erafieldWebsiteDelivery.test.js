@@ -1,3 +1,5 @@
+import {stableTestRoot} from "../scripts/stable/release-test-root.mjs";
+import {readGameVersion} from "../scripts/erafield-version.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,9 +13,9 @@ import {prepareWebCandidate,selectWebRelease,verifyReleaseMetadata,packStableWeb
 const sha=b=>createHash("sha256").update(b).digest("hex"),enc=x=>Buffer.from(JSON.stringify(x));
 const {publicKey,privateKey}=generateKeyPairSync("ed25519"); // Ephemeral test key only.
 
-test("the desktop picker exposes the stable installer, three beta platforms and the exact map set",()=>{
+test("the desktop picker exposes the stable installer, three beta platforms and the exact map set",t=>{
  const source=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
- const {version,erafieldChannel}=JSON.parse(source("package.json"));
+ const {gameVersion:version,channel:erafieldChannel}=readGameVersion(stableTestRoot(t));
  assert.equal(erafieldChannel,"stable");
  const page=source("erafield-site/index.html");
  const dialog=page.match(/<dialog [^>]*id="preview"[^>]*>([\s\S]+?)<\/dialog>/)?.[1];

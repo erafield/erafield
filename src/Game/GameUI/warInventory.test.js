@@ -48,11 +48,16 @@ test("contact detail shows both combatants' measured losses and replacements, le
 });
 
 test("archived overview renders the chosen date, distinguishes unknown from zero and separates spending", () => {
-  const frame = (date, materials) => ({ warId: war.id, date, status: war.status, sides:
+  const frame = (date, materials) => ({ warId: war.id, date, status: war.status, fronts: [{ name: "Coast" }], sides:
     [war.sideA, war.sideB].map((members, i) => ({ members, current: 1245, casualties: 73, materiel: materials[i] })) });
   const world = { wars: [war], warArchive: [{ id: war.id, frames: [frame(start, []), frame(end, [one, two])] }] };
   const show = date => render(WarOverview, { wars: [war], world, country: "Aland", selectedWar: war.id, date });
   assert.doesNotMatch(show(start), /Replacements|Equipment lost|4,310/);
+  const seaOnly = { ...frame(end, [one, two]), fronts: [] };
+  const operations = render(WarOverview, { wars: [war], country: "Aland", selectedWar: war.id, date: end,
+    world: { ...world, warArchive: [{ id: war.id, frames: [seaOnly] }] } });
+  assert.match(operations, /data-ef-operations-only/);
+  assert.doesNotMatch(operations, /data-ef-war-totals|Replacements|Equipment lost|4,310/);
   const html = show(end);
   assert.match(html, /Replacements.*?>4,310<.*?>300</);
   assert.match(html, /Armour.*?>5<.*?>0</);

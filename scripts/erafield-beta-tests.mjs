@@ -1,5 +1,5 @@
 // Release regressions stay explicit. Retain the broader historical suite in npm test.
-import {spawnSync} from "node:child_process";
+import {execFileSync,spawnSync} from "node:child_process";
 import {existsSync,readdirSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -94,5 +94,9 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
  const pr=process.argv[2]!==undefined||process.env.GITHUB_EVENT_NAME==="pull_request";
  const additional=pr?selectPrTests(changedFiles(process.argv[2])):null;
  runSuite(pr?"Core checks":"Beta checks",files);
- if(additional)runSuite("Additional PR checks",additional);
+ if(additional){
+  // The portable save and editor tests import the browser defaults on a clean checkout.
+  execFileSync(process.execPath,["scripts/seed-web-defaults.mjs"],{cwd:root,stdio:"inherit"});
+  runSuite("Additional PR checks",additional);
+ }
 }

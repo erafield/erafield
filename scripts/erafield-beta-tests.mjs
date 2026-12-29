@@ -45,7 +45,11 @@ for(const dir of ["server","src/runtime","src/Game/GameUI"]){
 // Keep the release budget independent of the size of a PR. Each file runs
 // once, even if a changed source file also selects a release regression.
 export function selectPrTests(changed) {
- const additional=new Set(["src/Game/GameUI/browserSource.test.js"]);
+ const additional=new Set([
+  "src/Game/GameUI/browserSource.test.js",
+  // These cross-cutting tests live outside the changed-file search roots.
+  "tests/communityAdministrationUI.test.mjs","tests/communityStaff.test.mjs","tests/communityDiscordBot.test.mjs"
+ ]);
  for(const name of readdirSync(path.join(root,"community-services/browser")).sort()){
   if(name.endsWith(".test.mjs"))additional.add("community-services/browser/"+name);
  }

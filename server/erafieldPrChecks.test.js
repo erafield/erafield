@@ -39,6 +39,8 @@ test("PR coverage always includes the browser and adds changed and companion tes
   const fixed=selectPrTests([]);
   assert(fixed.has("community-services/browser/release.test.mjs"));
   assert(fixed.has("src/Game/GameUI/browserSource.test.js"));
+  for(const name of ["communityAdministrationUI","communityStaff","communityDiscordBot"])
+    assert(fixed.has("tests/"+name+".test.mjs"));
   const extra=[
     "src/Editor/builtInFlags.test.js","server/agentConnection.test.js",
     "electron/erafieldAccountLayer.test.mjs","community-services/tests/accountSessionClient.test.mjs",

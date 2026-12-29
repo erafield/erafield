@@ -1,4 +1,5 @@
 import test from "node:test";
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {createHash,createPublicKey,generateKeyPairSync,sign,verify} from "node:crypto";
 import {audience,authorize,checkDocument,handle} from "../tools/stable-signing/worker.mjs";
@@ -15,7 +16,14 @@ const metadata=x=>Buffer.from(JSON.stringify(x));
 const digest=x=>createHash("sha256").update(x).digest("hex");
 const commit="a".repeat(40),build="1798400000000",run="13545",actor="29899";
 const stamp=Math.floor(Date.now()/1000);
-const admission=workshopPins.find(r=>r.path.endsWith("/admission.json"));
+// A beta-only runtime update does not approve an equivalent change on stable.
+// Stable checkouts must keep using the real release plan for all positive cases.
+const beta=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8")).erafieldChannel==="beta";
+const currentAdmission=workshopPins.find(r=>r.path.endsWith("/admission.json"));
+const admission=beta ? {
+  path:"resources/erafield-connected-admission/admission.json",bytes:1564,
+  sha256:"461c7ec5573a705c1fb452825dac7bbe5070968e72d0af7d471b9e6465ff5332"
+} : currentAdmission;
 const row=(path,sha256="2".repeat(64))=>({path,bytes:1024,sha256});
 const desktop={schemaVersion:1,gameVersion:"1.0.0",channel:"stable",stage:"stable",platform:"desktop",
   build,sourceState:"clean",sourceCommit:commit,baseCommit:commit};
@@ -80,6 +88,10 @@ test("stable signing denies other repositories, workflows, ref types, runners, a
 });
 
 test("the stable authority rejects beta schemas, changed pins and partial desktop or web evidence",()=>{
+  if (currentAdmission.sha256!==admission.sha256) {
+    const substituted={...plan,admissionSha256:currentAdmission.sha256,image:[currentAdmission,row("resources/app.asar")]};
+    assert.throws(()=>checkDocument(substituted,commit),e=>e.message==="foundation");
+  }
   for (const doc of [
     {...plan,schema:"erafield-windows-build/2"},{...plan,cscSha256:"a".repeat(64)},
     {...plan,admissionSha256:"3".repeat(64)}, {...plan,image:[row("resources/app.asar")]},

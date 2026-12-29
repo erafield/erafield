@@ -5,6 +5,7 @@ import {EventEmitter} from "node:events";
 import {readFileSync,mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {fileURLToPath} from "node:url";
 import {createRequire} from "node:module";
 import {CATALOGUE_SERVICE_ORIGIN,parsePublicCatalogueTarget,projectPublicCatalogue,readPublicCatalogueResponse} from "./erafieldPublicCatalogueContract.js";
 import {createPublicCatalogueGateway,loadPublicCatalogueReview,PUBLIC_CATALOGUE_RECORD} from "./erafieldPublicCatalogueGateway.js";
@@ -134,17 +135,24 @@ test("normal native and web application entry use the same public view without e
  // installer. Leave only the build-generated geography imports unresolved here.
  const external=["react","react-dom","react/jsx-runtime","./generated/fallbackColors.js",
    "./generated/defaultScenarioMeta.js","./generated/defaultScenario.js"];
- const output=buildSync({entryPoints:[new URL("../src/Game/GameUI/ErafieldCommunityDiscovery.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1")],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",external}).outputFiles[0].text;
+ // Compile imported styles in memory alongside the JS used for server rendering.
+ function buildComponent(file,define={}){
+  const entry=fileURLToPath(new URL("../src/Game/GameUI/"+file,import.meta.url));
+  const {outputFiles}=buildSync({entryPoints:[entry],bundle:true,write:false,outdir:".",
+   platform:"node",format:"cjs",jsx:"automatic",define,external});
+  return outputFiles.find(file=>file.path.endsWith(".js")).text;
+ }
+ const output=buildComponent("ErafieldCommunityDiscovery.jsx");
  const module={exports:{}};new Function("require","module","exports",output)(require,module,module.exports);
  const c=createPublicCatalogueController({origin,desktop:true,request:async r=>mock(r)});await c.search();
  const markup=renderToStaticMarkup(React.createElement(module.exports.default,{state:c.getSnapshot(),controller:c,shellHosted:true,catalogueOnly:true}));
  assert.match(markup,/Fixture world/);assert.match(markup,/Browse Workshop/);assert.doesNotMatch(markup,/Install world|Check your library|Refresh library|Saved scenarios|My Workshop|Staff administration|Rate this version/);
  // Render the actual capability-gated download component with synthetic window state.
- const entry=new URL("../src/Game/GameUI/ErafieldConnectedContent.jsx",import.meta.url).pathname.replace(/^\/([A-Z]:)/,"$1");
+ const entry="ErafieldConnectedContent.jsx";
  const priorWindow=Object.getOwnPropertyDescriptor(globalThis,"window");
  try {
   for(const [desktop,webEnabled,location,capability,enabled] of [[true,false,origin,null,false],[true,false,origin,{downloadWorkshop(){},cloudList(){},downloadCloud(){}},true],[true,false,"https://other.invalid",{downloadWorkshop(){},cloudList(){},downloadCloud(){}},false],[false,true,web,null,true],[false,true,"https://other.invalid",null,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:webEnabled,VITE_OH_NATIVE:false})},external}).outputFiles[0].text;
+   const built=buildComponent(entry,{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:webEnabled,VITE_OH_NATIVE:false})});
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},...(capability?{erafieldConnectedContent:capability}:{})}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row}));
@@ -154,9 +162,8 @@ test("normal native and web application entry use the same public view without e
   }
   // A connected private preview may offer installation only on its own origin.
   for(const [site,connected,allowed] of [[web,true,true],[web,false,false],["https://erafield.net",true,false],["https://other.invalid",true,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",
-    define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_WEB:true,VITE_ERAFIELD_CONNECTED_PREVIEW:connected}),
-      "globalThis.location":JSON.stringify({origin:site})},external}).outputFiles[0].text;
+   const built=buildComponent(entry,{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_WEB:true,VITE_ERAFIELD_CONNECTED_PREVIEW:connected}),
+      "globalThis.location":JSON.stringify({origin:site})});
    const mod={exports:{}};
    new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:site}}});
@@ -168,7 +175,7 @@ test("normal native and web application entry use the same public view without e
   const ordinary=Object.fromEntries(["install","chooseFile","chooseScenario","publish","pending","retry","check"].map(k=>[k,()=>{}]));
   const ordinaryRow={...row,sha256:"a".repeat(64),mediaType:"application/zip"};
   for(const [desktop,location,capability,exactRow,expected] of [[true,origin,{...ordinary,inspect(){}},true,true],[true,origin,{...ordinary,inspect:1},true,false],[true,origin,{...ordinary,inspect(){},extra(){}},true,false],[true,origin,ordinary,true,true],[true,origin,ordinary,false,false],[true,origin,{...ordinary,extra(){}},true,false],[true,"https://other.invalid",ordinary,true,false],[false,origin,ordinary,true,false]]){
-   const built=buildSync({entryPoints:[entry],bundle:true,write:false,platform:"node",format:"cjs",jsx:"automatic",define:{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:false,VITE_OH_NATIVE:false})},external}).outputFiles[0].text;
+   const built=buildComponent(entry,{"import.meta.env":JSON.stringify({VITE_ERAFIELD_PRIVATE_DESKTOP:desktop,VITE_ERAFIELD_PRIVATE_WEB:false,VITE_OH_NATIVE:false})});
    const mod={exports:{}};new Function("require","module","exports",built)(require,mod,mod.exports);
    Object.defineProperty(globalThis,"window",{configurable:true,writable:true,value:{location:{origin:location},erafieldOrdinaryWorkshop:capability}});
    const html=renderToStaticMarkup(React.createElement(mod.exports.WorkshopArchiveDownload,{row:exactRow?ordinaryRow:row}));

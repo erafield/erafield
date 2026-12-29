@@ -321,4 +321,58 @@ test('staff curate five slots and verify only the reviewed version through the m
  assert.equal((await list())[0].version_id,updated.versionId);
  assert.equal((await list())[0].is_verified,false);
  await assert.rejects(act(command('verify',worlds[5])),/STALE_SCENARIO/);
+ // Upgrade over a populated Community database. A moderator cannot curate
+ // their own work, even if a client tries to call the staff bridge directly.
+ const own=await publish(actor);
+ const adminUpgrade=await read('../database/access/community_editorial_admin.sql');
+ const before=await list();
+ await db.exec('RESET ROLE;');
+ await assert.rejects(db.exec(adminUpgrade.replace(/^COMMIT;$/m,'SELECT 1/0; COMMIT;')),/division by zero/);
+ await db.exec('ROLLBACK;');
+ await db.exec(adminUpgrade);
+ await assert.rejects(db.exec(adminUpgrade),/predecessor/);
+ await db.exec('ROLLBACK; SET ROLE erafield_migration_owner;');
+ assert.deepEqual(await list(),before);
+ const details={operation:'editorial',target:own};
+ const add=command('feature',own),verify=command('verify',own);
+ for(const p of [details,add,verify])await assert.rejects(act(p),/CONFLICT_OF_INTEREST/);
+ await assert.rejects(one(`SELECT erafield_private.schedule_featured($1,$2,$3,$4,1,now(),now()+interval '1 day','Review')`,
+  [actor,uuid(),own.scenarioId,own.versionId]),/SELF_FEATURE_DENIED/);
+ const role=async name=>one('UPDATE erafield_private.accounts SET role=$1 WHERE account_id=$2 RETURNING governance_revision::text',[name,actor]);
+ const adminRev=await role('administrator');
+ const asAdmin=async payload=>{
+  await db.exec('RESET ROLE; BEGIN; SET LOCAL SESSION AUTHORIZATION erafield_community_login;');
+  try{
+   const result=await one('SELECT erafield_community_bridge.perform_action($1,$2,$3,$4,$5,$6,$7,$8)',
+    [issuer,subject,session,actor,adminRev,true,Math.floor(Date.now()/1000)+180,payload]);
+   await db.exec('COMMIT;');
+   return actionProjection(result,{operation:'community',payload});
+  }catch(error){await db.exec('ROLLBACK;');throw error;}
+  finally{await db.exec('SET ROLE erafield_migration_owner;');}
+ };
+ assert.deepEqual(await asAdmin(details),{featuredId:null,verifiedId:null,featuredUntil:null});
+ for(const p of [add,verify])await assert.rejects(act(p,false,actor,adminRev),/FORBIDDEN/);
+ await assert.rejects(asAdmin(add),/FEATURED_CONFLICT/);
+ const other=worlds[1];
+ await asAdmin(command('unfeature',other,(await asAdmin({operation:'editorial',target:other})).featuredId));
+ const placementId=(await asAdmin(add)).eventId;
+ assert.equal((await asAdmin(add)).eventId,placementId);
+ const verifiedId=(await asAdmin(verify)).eventId;
+ assert.equal((await asAdmin(verify)).eventId,verifiedId);
+ assert.equal((await list()).length,5);
+ assert.equal((await list()).find(r=>r.version_id===own.versionId).is_verified,true);
+ const remove=command('unfeature',own,placementId),revoke=command('unverify',own,verifiedId);
+ await asAdmin(remove);
+ await asAdmin(revoke);
+ assert.deepEqual(await asAdmin(details),{featuredId:null,verifiedId:null,featuredUntil:null});
+ // The exception must disappear immediately on demotion.
+ const replacement=(await asAdmin(command('feature',own))).eventId;
+ const review=(await asAdmin(command('verify',own))).eventId;
+ await query("UPDATE erafield_private.accounts SET role='administrator' WHERE account_id=$1",[author]);
+ const modRev=await role('moderator');
+ await assert.rejects(asAdmin(details),/SESSION_INVALID|CONFLICT_OF_INTEREST/);
+ for(const p of [details,command('feature',own),command('verify',own),command('unfeature',own,replacement),command('unverify',own,review)]){
+  await assert.rejects(act(p,true,actor,modRev),/CONFLICT_OF_INTEREST/);
+ }
+ assert.equal((await act({operation:'editorial',target:other},true,actor,modRev)).featuredId,null);
 });

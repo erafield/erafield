@@ -455,9 +455,9 @@ test('editorial changes log once to private decisions without exposing reasons o
  await db.exec('ROLLBACK;');
  const {staff,creator,write,scenario,version}=await ordinaryFixture();
  const target={kind:'scenario',scenarioId:scenario,versionId:version};
- const change=async(operation,expectedId=null)=>{
+ const change=async(operation,expectedId=null,who=staff)=>{
   const payload={operation,target,requestId:uuid(),reason:privateText,expectedId};
-  const apply=()=>write('SELECT erafield_private.community_dispatch(account_id,governance_revision,true,false,$2::jsonb) FROM erafield_private.accounts WHERE account_id=$1',[staff,payload]);
+  const apply=()=>write('SELECT erafield_private.community_dispatch(account_id,governance_revision,true,false,$2::jsonb) FROM erafield_private.accounts WHERE account_id=$1',[who,payload]);
   const receipt=await apply();
   assert.deepEqual(await apply(),receipt);
   return receipt.eventId;
@@ -472,7 +472,15 @@ test('editorial changes log once to private decisions without exposing reasons o
   assert.equal(row.category,'scenario');
   assert.equal(row.caseId,version);
  }
- for(const secret of [privateText,creator,staff,alice.discordId,mod.discordId])assert.ok(!JSON.stringify(rows).includes(secret));
+ await db.exec(await read('../database/access/community_editorial_admin.sql'));
+ await actAs(owner,()=>run("UPDATE erafield_private.accounts SET role='administrator' WHERE account_id=$1",[creator]));
+ const from=(await getFeed()).at(-1).id;
+ await change('feature',null,creator);
+ await change('verify',null,creator);
+ const own=await getFeed(from);
+ assert.deepEqual(own.map(x=>x.type),['feature','verify']);
+ for(const row of own)checkLabels(row,'PlayerQA','PlayerQA');
+ for(const secret of [privateText,creator,staff,alice.discordId,mod.discordId])assert.ok(!JSON.stringify([...rows,...own]).includes(secret));
 });
 
 test('direct moderation of an ordinary scenario, private appeal and independent restoration',async t=>{

@@ -64,6 +64,7 @@ const NEW_UPDATES = [
         "Community opens with up to five scenarios picked by the erafield team.",
         "Each launch gives one pick the large cover. Open Browse to jump straight to all scenarios.",
         "A Verified shield means staff reviewed that version. A new version needs a fresh review.",
+        "Administrators can feature and verify their own scenarios. Moderators can only do this for other creators.",
       ],
     }],
   },

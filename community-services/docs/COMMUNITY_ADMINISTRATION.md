@@ -71,7 +71,7 @@ The two staff insignia reflect the current administrator or moderator role. They
 
 Community opens on Featured. One of up to five eligible scenarios gets the large card for this launch. The other cards keep their slot order. Browse and filtered results still show the official labels. An empty selection leaves the full catalogue available.
 
-An administrator or moderator with MFA can open another creator's published scenario and choose **Manage scenario tags**. Pick the action, enter a private reason, review the target and confirm. Staff cannot curate their own scenarios. The server checks the current publication and staff role again at submission.
+With MFA, open a published scenario and choose **Manage scenario tags**. Administrators can manage Featured and Verified on any eligible scenario, including their own. Moderators can only manage other creators' scenarios. Pick the action, enter a private reason, review the target and confirm. The server checks the current publication and staff role again at submission.
 
 - **Featured** uses the first free slot for 30 days. It follows the scenario across published versions. Remove a placement to free its slot immediately. A sixth pick is refused without replacing an earlier one.
 - **Verified** records review of the exact published version. New versions need fresh review. Verification is independent of placement and of the creator's Verified Designer badge.
@@ -79,10 +79,10 @@ An administrator or moderator with MFA can open another creator's published scen
 
 ### Upgrade order
 
-1. After approval, back up and check the ordinary Workshop discovery and presentation migrations, Community /13 and `database/access/community_badge_catalog.sql`. Run `database/access/community_editorial.sql` once as the managed database operator. This preserves current placements.
+1. After approval, back up and check the ordinary Workshop discovery and presentation migrations, Community /13 and `database/access/community_badge_catalog.sql`. Run `database/access/community_editorial.sql` once as the managed database operator. Then apply `database/access/community_editorial_admin.sql` once to allow administrators to manage their own scenarios. Both migrations preserve existing placements.
 2. For the optional private Discord log, update the worker first. Apply `database/access/community_discord_editorial.sql` once after both the editorial upgrade and `database/access/community_discord_badges.sql`. The trigger queues only future decisions with their public version ID, creator and staff usernames. It sends no reasons and makes no role changes. The worker can be offline during moderation.
 3. Deploy the matching API and gateway before the web and desktop clients. Verify the trusted runtime and authorize the reviewed beta signer separately. Requests with `editorial=1` return the two flags. Existing clients retain their original response shape. A typed unsupported-query response permits fallback to the old catalogue.
-4. In a private test, fill five slots, try a sixth, remove one and refill it. Verify a scenario, publish a new version, then confirm that the placement remains while verification clears. Check guests, a staff session without MFA, the creator and a second staff member. Confirm retries produce a single receipt and optional log entry. Preserve all history during rollback.
+4. In a private test, fill five slots, try a sixth, remove one and refill it. Verify a scenario, publish a new version, then confirm that the placement remains while verification clears. Check that an administrator can manage both labels on their own work and a moderator cannot. Check guests, a staff session without MFA and a non-staff creator. Confirm retries produce a single receipt and optional log entry. Preserve all history during rollback.
 
 ## Private acceptance
 

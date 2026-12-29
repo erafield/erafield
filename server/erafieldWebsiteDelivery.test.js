@@ -13,14 +13,31 @@ import {prepareWebCandidate,selectWebRelease,verifyReleaseMetadata,packStableWeb
 const sha=b=>createHash("sha256").update(b).digest("hex"),enc=x=>Buffer.from(JSON.stringify(x));
 const {publicKey,privateKey}=generateKeyPairSync("ed25519"); // Ephemeral test key only.
 
-test("the desktop picker exposes the stable installer, three beta platforms and the exact map set",t=>{
- const source=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
+const source=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
+
+test("the homepage links directly to the game, latest stable release and community",()=>{
+ const page=source("erafield-site/index.html");
+ const links=html=>[...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(m=>m[1]);
+ const header=links(page.match(/<header\b[^>]*>([\s\S]+?)<\/header>/)?.[1]??"");
+ const community=links(page.match(/<section\b[^>]*id="community"[^>]*>([\s\S]+?)<\/section>/)?.[1]??"");
+ const all=links(page);
+ for(const href of ["/play","https://github.com/erafield/erafield/releases/latest"]){
+  assert.ok(header.includes(href),href);
+  assert.equal(all.filter(link=>link===href).length,3,href);
+ }
+ for(const href of ["https://discord.com/invite/fwAy3sdKQy","https://old.reddit.com/r/erafield/"]){
+  assert.ok(header.includes(href)&&community.includes(href),href);
+ }
+ checkSourceOffer(page,sourceOffer(old),old);
+});
+
+test("the separate desktop picker exposes all stable and beta installers and the exact map set",t=>{
  const {gameVersion:version,channel:erafieldChannel}=readGameVersion(stableTestRoot(t));
  assert.equal(erafieldChannel,"stable");
  const page=source("erafield-site/index.html");
- const dialog=page.match(/<dialog [^>]*id="preview"[^>]*>([\s\S]+?)<\/dialog>/)?.[1];
+ const dialog=page.match(/<dialog [^>]*id="downloads"[^>]*>([\s\S]+?)<\/dialog>/)?.[1];
  assert.ok(dialog);
- assert.equal([...page.matchAll(/<button [^>]*data-preview="download"/g)].length,3);
+ assert.ok(/<button [^>]*aria-controls="downloads"/.test(page));
  const parts=new Set();
  for(const {bytes,sha256} of JSON.parse(source("scripts/map-assets.json")).assets){
   for(let i=0;i*1073741824<bytes;i++)parts.add("erafield-geo-"+sha256+"-"+String(i).padStart(4,"0")+".part");
@@ -74,15 +91,16 @@ test("the release inventory and later landing edits retain the matching source o
  await f.pack();
  await assert.rejects(f.stage({reviewedLanding:Buffer.from("<html>no links</html>")}),/Landing page/);
 });
-test("actual ZIP roundtrip retains every released game and alias byte while replacing only landing",async t=>{
+test("a website update stages the current homepage and preserves every archived game and alias byte",async t=>{
  const f=fixture(t);
  assert.deepEqual(await f.pack(),["erafield-web-site-0001.zip"]);
- const r=await f.stage();
+ const reviewedLanding=fs.readFileSync(new URL("../erafield-site/index.html",import.meta.url));
+ const r=await f.stage({reviewedLanding});
  assert.equal(r.gameCommit,old);assert.equal(r.reviewedCommit,next);assert.equal(r.deployed,false);
- assert.deepEqual(fs.readFileSync(path.join(f.output,"site/index.html")),f.newLanding);
+ assert.deepEqual(fs.readFileSync(path.join(f.output,"site/index.html")),reviewedLanding);
  for(const row of f.m.web.files.filter(r=>r.path!=="index.html"))assert.equal(sha(fs.readFileSync(path.join(f.output,"site",row.path))),row.sha256);
  await checkWebsiteDeployment(f.output,"website-update",identity);
- assert.equal(verifyLiveWebsite(f.output,identity,f.newLanding).gameVersion,version);
+ assert.equal(verifyLiveWebsite(f.output,identity,reviewedLanding).gameVersion,version);
  assert.throws(()=>verifyLiveWebsite(f.output,identity,f.landing),/Live landing page mismatch/);
  await assert.rejects(checkWebsiteDeployment(f.output,"website-update",{...identity,build:"456"}),/Live game changed/);
  fs.writeFileSync(path.join(f.output,"site/play/assets/game.js"),"tampered");

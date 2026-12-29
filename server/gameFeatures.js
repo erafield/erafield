@@ -254,7 +254,7 @@ const readBoolean = (value) => {
   return null;
 };
 
-export const SCRIPTED_EVENT_TRIGGER_MODES = Object.freeze(["rules", "always", "chance", "conditional"]);
+export const SCRIPTED_EVENT_TRIGGER_MODES = Object.freeze(["rules", "always", "chance", "conditional", "history"]);
 export const SCRIPTED_EVENT_CONDITION_OPERATORS = Object.freeze(["all", "any", "at_least"]);
 // These are the predicates the authoring UI exposes today because their native
 // ledgers are already dependable enough to be scenario-writing contracts.
@@ -359,13 +359,21 @@ const normalizeScriptedRuleGroup = (source) => {
   };
 };
 
+// Keep history opt-in explicit. Clients that only know "rules" must never
+// turn a gated event into an ordinary roll. Blank notes need no stored field.
+const historyCriteria = (value) => {
+  const criteria = typeof value === "string" ? value.replace(/\r\n/g, "\n").trim().slice(0, 1000) : "";
+  return criteria ? { criteria } : {};
+};
+
 const normalizeScriptedTrigger = (value) => {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const mode = String(source.mode ?? "always").trim().toLowerCase();
 
-  if (mode === "rules") {
+  if (mode === "rules" || mode === "history") {
     return {
-      mode: "rules",
+      mode,
+      ...(mode === "history" ? historyCriteria(source.criteria) : {}),
       ...normalizeScriptedRuleGroup(source),
       percent: scriptedEventPercent(source.percent ?? source.chancePercent, 100),
     };
@@ -407,7 +415,7 @@ const normalizeScriptedTextMode = (value) => (
   String(value ?? "").trim().toLowerCase() === "exact" ? "exact" : "generated"
 );
 
-const normalizeScriptedOutcomes = (value, parentId) => {
+const normalizeScriptedOutcomes = (value, parentId, history) => {
   if (!Array.isArray(value)) return [];
   const ids = new Map();
   const outcomes = [];
@@ -421,7 +429,8 @@ const normalizeScriptedOutcomes = (value, parentId) => {
     ids.set(baseId, seen + 1);
     const id = seen ? `${baseId}-${seen + 1}`.slice(0, 160) : baseId;
     const title = String(entry.title ?? "").replace(/\s+/g, " ").trim().slice(0, 140) || scriptedEventTitle(body);
-    outcomes.push({ id, title, text: body, weight: normalizeScriptedOutcomeWeight(entry.weight, 1), ...scriptedImpactFields(entry) });
+    outcomes.push({ id, title, text: body, weight: normalizeScriptedOutcomeWeight(entry.weight, 1),
+      ...(history ? historyCriteria(entry.criteria) : {}), ...scriptedImpactFields(entry) });
   }
   return outcomes;
 };
@@ -505,7 +514,8 @@ export const normalizeScriptedEvents = (value) => {
     ids.set(baseId, seen + 1);
     const id = seen ? `${baseId}-${seen + 1}`.slice(0, 160) : baseId;
     const title = String(entry.title ?? "").replace(/\s+/g, " ").trim().slice(0, 140) || scriptedEventTitle(body);
-    const outcomes = normalizeScriptedOutcomes(entry.outcomes, id);
+    const trigger = normalizeScriptedTrigger(entry.trigger);
+    const outcomes = normalizeScriptedOutcomes(entry.outcomes, id, trigger.mode === "history");
     events.push({
       id,
       date,
@@ -513,7 +523,7 @@ export const normalizeScriptedEvents = (value) => {
       title,
       text: body,
       textMode: normalizeScriptedTextMode(entry.textMode ?? entry.wordingMode ?? entry.presentationMode),
-      trigger: normalizeScriptedTrigger(entry.trigger),
+      trigger,
       ...(outcomes.length ? { outcomes } : {}),
       ...scriptedImpactFields(entry),
     });

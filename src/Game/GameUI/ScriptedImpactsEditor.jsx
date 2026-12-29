@@ -3,6 +3,7 @@ import ScriptedWarEditor from "./ScriptedWarEditor.jsx";
 import { normalizeMilitaryModifiers } from "../../runtime/militaryModifiers.js";
 import { EFFECT_LABELS, effectText } from "./MilitaryModifierLabels.jsx";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
+import { ExpectedIncumbent } from "./ScriptedHistory.jsx";
 import React, {useEffect,useState} from "react";
 import { downloadScenarioJsonAsset } from "../../runtime/library.js";
 import { capitalCityOptions } from "../../runtime/capitalSeats.js";
@@ -170,7 +171,7 @@ function ScriptedModifier({ row, world, polityOptions, onChange }) {
   </>;
 }
 
-const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false, polityOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
+const ScriptedImpactsEditor = ({ idPrefix, history = false, rows: rowsInput, inheritedWar = false, polityOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
   const rows = array(rowsInput);
   const needsCities = rows.some((row) => row.type === "relocate_capital");
   const { scenarioId = "", renames } = citySource;
@@ -204,7 +205,13 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false
     </optgroup>
   ));
   const listId = `${idPrefix}-impact-polities`;
-  const patchRow = (index, patch) => onChange(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  const patchRow = (index, patch) => onChange(rows.map((row, at) => {
+    if (at !== index) return row;
+    const updated = { ...row, ...patch };
+    if (row.type === "vacate_office" && (row.polity !== updated.polity || row.office !== updated.office))
+      delete updated.expectedIncumbent;
+    return updated;
+  }));
   const setType = (index, type) => {
     const definition = scriptedImpactType(type);
     if (!definition) return;
@@ -340,6 +347,8 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, inheritedWar = false
                 );
               })}
             </div>}
+            {history && definition.type === "vacate_office" && <ExpectedIncumbent
+              row={row} world={world} onChange={expectedIncumbent => patchRow(index, { expectedIncumbent })} />}
             {missing.length > 0 && !["start_war", "join_war", "military_modifier"].includes(definition.type) && (
               <div style={{ color: "#fbbf24", fontSize: "0.62rem", lineHeight: 1.35, marginTop: "0.25rem" }}>
                 {isNativeScriptedImpact(definition.type)

@@ -1,12 +1,12 @@
 /*! Open Historia — Intervene tests © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // Run: node --test src/Game/AI/intervene.test.js
 //
-// Runs without node_modules: intervene.js imports only runtime/gameDates.js.
+// The optional history path also checks retained references and effects.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { closingDateAfterIntervene, describeIntervention, journalTurn, truncateTurn } from "./intervene.js";
+import { closingDateAfterIntervene, describeIntervention, journalTurn, remapIntervenedHistory, truncateTurn } from "./intervene.js";
 
 const event = (id, date, title) => ({ id, date, title, description: `${title}.`, impacts: {} });
 const turn = () => journalTurn({
@@ -121,4 +121,55 @@ test("the receipt names where the player stopped and what never happened", () =>
     assert.match(text, /"Kharkiv falls", "Ceasefire talks open"/);
     assert.match(text, /stands at 2014-05-03/);
     assert.equal(describeIntervention({ kept, dropped: [], closingDate }), "", "nothing to say when nothing was dropped");
+});
+
+test("Intervene remaps checked event and branch citations, never silently accepts a changed source", async () => {
+    const source = event("old-source", "2027-09-05", "Incursion");
+    source.impacts = { regionControlOps: [{ op: "control", regionId: "pass", fromCode: "Northland", toCode: "Southland" }] };
+    const decision = event("pm", "2027-09-15", "Cabinet change");
+    const verdict = { verdict: "justified", refs: ["event:old-source"] };
+    const script = { mode: "history", outcome: "fired", date: decision.date, history: {
+        ...verdict, key: "cache", disposition: "fired", outcomes: { selected: verdict },
+    } };
+    const journal = journalTurn({ events: [source, decision, event("later", "2027-09-18", "Later")],
+        scriptedEventState: { pm: script } });
+    const { result, kept } = truncateTurn(journal, 2);
+    assert.ok(result.intervenedHistory);
+    const idMap = new Map([["old-source", "new-source"], ["pm", "new-pm"]]);
+    const after = kept.map(row => ({ ...row, id: idMap.get(row.id) }));
+    const options = { state: result.scriptedEventState, kept, before: kept, after, idMap, campaignId: "test" };
+    const next = await remapIntervenedHistory(options);
+    assert.deepEqual(next.pm.history.refs, ["event:new-source"]);
+    assert.deepEqual(next.pm.history.outcomes.selected.refs, ["event:new-source"]);
+    assert.deepEqual(script.history.refs, ["event:old-source"]);
+    await assert.rejects(remapIntervenedHistory({ ...options, after: after.slice(1) }), /no longer retained/);
+    await assert.rejects(remapIntervenedHistory({ ...options, after: [{ ...after[0], impacts: {} }, after[1]] }), /projected facts/);
+    await assert.rejects(remapIntervenedHistory({ ...options, after: after.slice(0, 1) }), /lost a history-checked event/);
+    const changed = { ...options, after: [...after, event("new-op", "2027-09-09", "Amended")] };
+    changed.after[2].impacts = source.impacts;
+    changed.idMap = new Map([...idMap, ["new", "new-op"]]);
+    await assert.rejects(remapIntervenedHistory(changed), /backdated effects/);
+});
+
+test("Intervene cannot drop an earlier event behind a kept decision", () => {
+    const journal = journalTurn({
+        events: [event("later", "2027-09-16", "Later"), event("earlier", "2027-09-05", "Earlier")],
+        scriptedEventState: { pm: { mode: "history", outcome: "skipped", date: "2027-09-15" } },
+    });
+    assert.throws(() => truncateTurn(journal, 1), /cannot split/);
+});
+
+test("Intervene before a decision restores the bounded base receipts displaced by future decisions", async () => {
+    const base = Object.fromEntries(Array.from({ length: 4096 }, (_, index) =>
+        ["base" + index, { date: "2027-08-01", outcome: "skipped", mode: "rules" }]));
+    const scriptedEventState = { ...base, future: { mode: "history", outcome: "fired", date: "2027-09-15" } };
+    delete scriptedEventState.base0;
+    const journal = journalTurn({ events: [event("opening", "2027-09-04", "Opening"), event("pm", "2027-09-15", "Resign")],
+        scriptedEventState });
+    const { result } = truncateTurn(journal, 1);
+    assert.equal(result.intervenedHistory, true);
+    const next = await remapIntervenedHistory({ base, state: result.scriptedEventState });
+    assert.equal(Object.keys(next).length, 4096);
+    assert.equal(next.base0.outcome, "skipped");
+    assert.equal(next.future, undefined);
 });

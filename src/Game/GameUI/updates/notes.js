@@ -57,6 +57,29 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-campaign-history", kind: "major", date: "2026-12-29",
+    banners: [{
+      theme: "campaignHistory",
+      title: "A crisis you can prevent",
+      lead: "A border incident could cost the prime minister a coalition partner. Keep the peace and the cabinet might survive September.",
+      sections: [
+        { heading: "Set the cause", icon: "book", items: [
+          "In World, open Scripted events and turn on Check campaign history for one event.",
+          "Describe why the coalition must break up. The AI checks earlier campaign records before the game rolls the chance.",
+          "History checks can add AI requests. Existing events keep their rules unless you turn this on.",
+        ] },
+        { heading: "Write the endings", icon: "people", items: [
+          "Give each outcome its own requirements. Only outcomes that fit the campaign share the odds.",
+          "Name the incumbent when a resignation leaves an office vacant, so a replacement keeps the job.",
+        ] },
+        { heading: "Try it first", icon: "eye", items: [
+          "Choose Test against history to review the starting evidence and see which officeholder is in place.",
+          "Mark possible endings to compare their odds without spending a request or rolling the event.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-community-reports",
     kind: "minor",
     date: "2026-12-29",

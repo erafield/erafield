@@ -6,7 +6,7 @@ import { applyPoliticalActorOperation, validatePoliticalActorOperationShape } fr
 import { getPoliticalProfile, resolvePoliticalParty } from "../../runtime/politicalActors.js";
 import { advancePoliticalActorPreview, previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
 import { settleGeneratedPoliticalEvent } from "./politicalClaimRepair.js";
-import { exactScriptedParty, scriptedPoliticalOperation, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, sameScriptedPoliticalReceipt } from "../../runtime/scriptedPoliticalOutcomes.js";
+import { scriptedIncumbentMatches, exactScriptedParty, scriptedPoliticalOperation, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, sameScriptedPoliticalReceipt } from "../../runtime/scriptedPoliticalOutcomes.js";
 import { resolveScriptedPolityIdentity } from "./scriptedEventResolution.js";
 import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
 import { beatIsWritten, firstSkipIncludesScriptedOrigin } from "./worldDirection.js";
@@ -93,6 +93,7 @@ export const verifyNativeScriptedCoverage = (beats, requirements) => {
       && (type !== "military_modifier" || (req.authoredPolity === row.polity && req.modifierId === row.modifierId && req.operation === row.operation))
       && (!isScriptedPoliticalImpact(type) || (req.office === row.office && req.authoredPolity === row.polity
         && req.leader === (type === "appoint_officeholder" ? row.leader : undefined)
+        && req.expectedIncumbent === (type === "vacate_office" && beat.trigger?.mode === "history" ? row.expectedIncumbent : undefined)
         && req.partyId === row.partyId
         && req.seats === (type === "set_party_seats" ? Number(row.seats) : undefined)
         && req.percent === (type === "set_party_support" ? Number(row.percent) : undefined)))).length !== 1) {
@@ -331,7 +332,13 @@ const prepareSingleBeatOutcomes = (beat, startPreview, priorRequirements, { regi
       if (isScriptedPartyImpact(row.type) && !exactScriptedParty(preview, a, row.partyId)) {
         holdPoliticalOutcome(beat, `No exact party ID "${row.partyId}" exists in ${a}.`);
       }
+      const guarded = row.type === "vacate_office" && beat.trigger?.mode === "history";
+      if (guarded && !row.expectedIncumbent) holdPoliticalOutcome(beat, "The expected officeholder is missing.");
+      if (guarded && !scriptedIncumbentMatches(preview, a, row.office, row.expectedIncumbent)) {
+        fail(beat, "The expected officeholder is no longer in office.");
+      }
       const req = {type: row.type, beatId: beat.id, title: beat.title, date: beat.date, key, a,
+        ...(guarded ? {expectedIncumbent: row.expectedIncumbent} : {}),
         authoredPolity: row.polity,
         ...(isScriptedOfficeImpact(row.type) ? {office: row.office} : {partyId: row.partyId}),
         ...(row.type === "appoint_officeholder" ? {leader: row.leader} : {}),

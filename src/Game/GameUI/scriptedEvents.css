@@ -147,6 +147,26 @@
   .se-list h3 { display:none; }
   .se-list button { flex:0 0 14rem; padding:.45rem; }
 }
+.se-history, .se-rehearsal, .se-criteria, .se-episode, .se-ending {
+  display:grid; gap:.5rem; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere;
+}
+.se-history {
+  padding:.75rem; background:var(--se-panel); border:1px solid var(--se-line);
+  border-radius:.7rem; margin-top:.65rem; font-size:.8rem;
+}
+.se-history:has(input:checked) { border-color:var(--se-gold); }
+.se-history button { justify-self:start; max-width:100%; white-space:normal; }
+.se-history input:not([type=checkbox]), .se-criteria textarea {
+  display:block; margin-top:.35rem; width:100%; box-sizing:border-box; resize:vertical;
+}
+.se-criteria small { text-align:end; }
+.se-rehearsal { border-top:1px solid var(--se-line); padding-top:.7rem; }
+.se-rehearsal p { margin:0; white-space:pre-wrap; }
+.se-episode { border-left:2px solid var(--se-gold); padding-left:.65rem; }
+.se-ending, .se-records details { padding:.65rem; background:var(--se-well); border-radius:.45rem; }
+.se-records { display:grid; gap:.35rem; }
+.se-records summary { cursor:pointer; }
+
 @container (max-width:27rem) {
   .se-timeline h2, .se-tabs small { display:none; }
   .se-tabs { gap:0; justify-content:space-between; }

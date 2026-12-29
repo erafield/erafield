@@ -1,6 +1,7 @@
 /*! Open Historia — structured scenario scripted-event authoring © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import "./scriptedEvents.css";
+import { ScriptedHistory, HistoryCriteria } from "./ScriptedHistory.jsx";
 import { createPortal } from "react-dom";
 import { invalidScriptedRange } from "../../../server/gameFeatures.js";
 import { gameDateDayNumber } from "../../runtime/gameDates.js";
@@ -95,9 +96,10 @@ const titleCase = (value) => clean(value).replace(/_/g, " ").replace(/\b\w/g, (c
 const rulesFromTrigger = (triggerInput) => {
   const trigger = triggerInput && typeof triggerInput === "object" && !Array.isArray(triggerInput) ? triggerInput : {};
   const mode = clean(trigger.mode).toLowerCase() || "always";
-  if (mode === "rules") {
+  if (mode === "rules" || mode === "history") {
     return {
-      mode: "rules",
+      mode,
+      ...(typeof trigger.criteria === "string" ? { criteria: trigger.criteria } : {}),
       operator: ["all", "any", "at_least"].includes(trigger.operator) ? trigger.operator : "all",
       requiredCount: Number.isFinite(Number(trigger.requiredCount)) ? Math.trunc(Number(trigger.requiredCount)) : 1,
       conditions: array(trigger.conditions),
@@ -149,7 +151,7 @@ const eventRuleSummary = event => {
   const rules = rulesFromTrigger(event?.trigger);
   const count = array(rules.conditions).length;
   return [count ? count + (count===1 ? " condition" : " conditions") : "No conditions",
-    rules.percent + "%", textModeOf(event)==="exact" && "Exact wording"].filter(Boolean).join(" \u00b7 ");
+    rules.percent + "%", rules.mode === "history" && "History check", textModeOf(event)==="exact" && "Exact wording"].filter(Boolean).join(" \u00b7 ");
 };
 
 const hasWar = event => [event,...array(event?.outcomes)].some(item=>array(item?.impactRows).some(row=>isScriptedWarImpact(row.type)));
@@ -275,7 +277,7 @@ const ScriptedEventsEditor = ({
   const patchEvent = (index, patch) => replaceAt(index, { ...events[index], ...patch });
   const patchRules = (index, patch) => {
     const rules = rulesFromTrigger(events[index]?.trigger);
-    patchEvent(index, { trigger: { ...rules, ...patch, mode: "rules" } });
+    patchEvent(index, { trigger: { ...rules, ...patch } });
   };
   const patchCondition = (eventIndex, conditionIndex, patch) => {
     const rules = rulesFromTrigger(events[eventIndex]?.trigger);
@@ -386,7 +388,8 @@ const ScriptedEventsEditor = ({
   const visibleEvents = sortedEvents.filter(({event,issues})=>{
     const rules = rulesFromTrigger(event?.trigger);
     const conditions = array(rules.conditions);
-    if (filterMode === "unconditional" && conditions.length) return false;
+    if (filterMode === "history" && rules.mode !== "history") return false;
+    if (filterMode === "unconditional" && (conditions.length || rules.mode === "history")) return false;
     if (filterMode === "conditional" && !conditions.length) return false;
     if (filterMode === "chance" && Number(rules.percent) >= 100) return false;
     if (filterMode === "war" && !hasWar(event)) return false;
@@ -454,6 +457,7 @@ const ScriptedEventsEditor = ({
           <ScriptedImpactsEditor
             idPrefix={`scripted-${event?.id || index}`}
             rows={event?.impactRows}
+            history={event?.trigger?.mode === "history"}
             polityOptions={polityOptions}
             world={world}
             citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
@@ -537,9 +541,12 @@ const ScriptedEventsEditor = ({
           <div style={{ color: "var(--se-muted)", fontSize: "0.7rem", lineHeight: 1.45, marginTop: "0.4rem" }}>
             {textModeOf(event) === "exact"
               ? "The timeline body uses these exact words. The AI can still supply canonical consequences such as Political World, map, institution, unit or Stats changes."
+              : rules.mode === "history" ? "If history supports this event and the roll succeeds, the AI writes it in the campaign's context."
               : "This text tells the simulation what must happen. The AI writes the final timeline event in the campaign's context."}
           </div>
         </section>
+        <ScriptedHistory key={index} event={event} world={world} rules={rules}
+          onChange={patch => patchRules(index, patch)} />
         </div>}
         {panel==="conditions" && <>
           {renderChance(event,index)}
@@ -594,7 +601,7 @@ const ScriptedEventsEditor = ({
 
           {conditionMode === "none" ? (
             <div style={{ color: "var(--se-muted)", fontSize: "0.72rem", lineHeight: 1.45, marginTop: "0.35rem" }}>
-              With no conditions and a 100% chance, the event always fires.
+              {rules.mode === "history" ? "History must support the event even at 100% chance." : "With no conditions and a 100% chance, the event always fires."}
             </div>
           ) : (
             <div style={{ display: "grid", gap: "0.42rem", marginTop: "0.5rem", minWidth: 0 }}>
@@ -690,7 +697,8 @@ const ScriptedEventsEditor = ({
             <div style={{flex:"1 1 22rem"}}>
               <strong>Possible outcomes - choose one</strong>
               <div className="se-help">
-                If you add outcomes, the game selects one when this event fires. Outcomes inherit the event wording mode. <strong>Weights set the odds.</strong> 3 / 1 / 1 means 60% / 20% / 20%.
+                {rules.mode === "history" ? "Only supported outcomes share the odds. If none qualify, the event is skipped." :
+                  <>If you add outcomes, the game selects one when this event fires. Outcomes inherit the event wording mode. <strong>Weights set the odds.</strong> 3 / 1 / 1 means 60% / 20% / 20%.</>}
               </div>
             </div>
             <button type="button" className="oh-tap-row" style={buttonStyle(styles)} disabled={array(event.outcomes).length>=24} onClick={() => patchEvent(index, { outcomes: [...array(event?.outcomes), makeOutcome()] })}>+ Add outcome</button>
@@ -705,7 +713,7 @@ const ScriptedEventsEditor = ({
               return (
                 <div key={outcomeIndex} className="se-outcome">
                   <div className="se-row">
-                    <strong>Outcome {outcomeIndex+1} <span>{chance}</span></strong>
+                    <strong>Outcome {outcomeIndex+1} <span>{rules.mode === "history" ? null : chance}</span></strong>
                     <label>Weight <input aria-label="Outcome weight" title="Relative chance compared with the other outcomes. 0 means this outcome can never be selected."
                       type="number" min="0" step="0.1" value={outcome.weight ?? 1}
                       onChange={e=>patchOutcome(index,outcomeIndex,{weight:Number(e.target.value)})}/></label>
@@ -725,11 +733,14 @@ const ScriptedEventsEditor = ({
                     <textarea ref={(node) => { textAreas.current[`outcome-${index}-${outcomeIndex}`] = node; }} aria-label="Outcome text" rows={3} style={{...styles.inputStyle,resize:"vertical",width:"100%"}} value={outcome.text || ""} onChange={e=>patchOutcome(index,outcomeIndex,{text:e.target.value})} placeholder="What happens if this outcome is selected?" />
                   </div>
                   {!hasText && <small>Blank outcomes are discarded.</small>}
+                  {rules.mode === "history" && <HistoryCriteria outcome value={outcome.criteria}
+                    onChange={criteria => patchOutcome(index, outcomeIndex, {criteria})} />}
                   <div style={{ marginTop: "0.45rem" }}>
                     <label style={styles.fieldLabelStyle}>Impacts of this outcome</label>
                     <ScriptedImpactsEditor
                       idPrefix={`scripted-${event?.id || index}-${outcome.id || outcomeIndex}`}
                       rows={outcome?.impactRows}
+                      history={rules.mode === "history"}
                       inheritedWar={array(event.impactRows).some(row=>isScriptedWarImpact(row.type))}
                       polityOptions={polityOptions}
                       world={world}
@@ -773,6 +784,7 @@ const ScriptedEventsEditor = ({
         <select aria-label="Filter scripted events" value={filterMode} onChange={e=>{setFilterMode(e.target.value); choose("");}}>
           <option style={optionStyle} value="all">All events</option>
           <option style={optionStyle} value="review">Needs review</option>
+          <option style={optionStyle} value="history">History check</option>
           <option style={optionStyle} value="war">Wars</option>
           <option style={optionStyle} value="unconditional">No conditions</option>
           <option style={optionStyle} value="conditional">Has conditions</option>

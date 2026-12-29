@@ -58,7 +58,14 @@ const DEPLOYMENT_CHROME=Object.freeze({
   arrow:{background:"#1b383b",color:"#edd8a3",border:"1px solid #496566"},
   dot:{on:"#e2c482",off:"#465e5e",radius:"1px"},skip:{color:"#c8dcd8"},
 });
+const HISTORY_CHROME = Object.freeze({
+  button: { background: "#ffd295", color: "#122927", borderRadius: "5px", fontWeight: 700 },
+  arrow: { background: "#143632", color: "#ffe0ae", border: "1px solid #649584", borderRadius: "5px" },
+  dot: { on: "#ffd295", off: "#588176", radius: "50%" },
+  skip: { color: "#cee1dc" },
+});
 export const THEMES = Object.freeze({
+  campaignHistory: { Page: lazy(() => import("./History.jsx")), chrome: HISTORY_CHROME },
   deployment: { Page: lazy(() => import("./Deployment.jsx")), chrome: DEPLOYMENT_CHROME },
   warDispatch: { Page: lazy(() => import("./WarDispatch.jsx")), chrome: DISPATCH_CHROME },
   browser: { Page: lazy(() => import("./Browser.jsx")), chrome: BROWSER_CHROME },

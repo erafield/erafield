@@ -355,6 +355,7 @@ export const difficultyPriorityBlock = (value) => {
 //   politicalWorldVerification   and its check
 //   scenarioTranslation          a scenario's own text in other languages, in the Workshop
 export const TASKS_WITHOUT_DIFFICULTY = Object.freeze(new Set([
+  "scriptedHistoryCheck",
   "translation",
   "eventConsolidator",
   "timelineCurator",

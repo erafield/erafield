@@ -20,6 +20,7 @@ export default function ErafieldAbout() {
       <p className="ef-caption">
         Based on Open Historia by Nicholas Krol and contributors. Source code is licensed under AGPL-3.0-or-later; other materials retain their own licenses.
       </p>
+      <p className="ef-caption">Google, Gemini and the Gemini logo are trademarks of Google LLC.</p>
     </section>
   );
 }

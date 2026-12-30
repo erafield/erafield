@@ -48,7 +48,8 @@ test("static candidates include translated packs and offline visual sets, not re
   assert.equal(staticCandidatePath("public/assets/colors.json"),"dist/assets/colors.json");
   assert.equal(staticCandidatePath("public/fonts/OFL-Cinzel.txt"),"dist/fonts/OFL-Cinzel.txt");
   assert.equal(staticCandidatePath("build-erafield/icon.png"),"dist/logo.png");
-  for(const name of ["gemini.png","commandcode.svg","README.md"]) assert.equal(staticCandidatePath("public/brands/"+name),"dist/brands/"+name);
+  assert.equal(staticCandidatePath("public/brands/gemini.png"),null);
+  for(const name of ["erafield-twins.svg","commandcode.svg","README.md"]) assert.equal(staticCandidatePath("public/brands/"+name),"dist/brands/"+name);
   assert.equal(staticCandidatePath("public/brands/unreviewed.png"),null);
   for(const name of ["manifest.json","icon-16.png","icon-32.png","icon-48.png","icon-192.png","icon-512.png"]) assert.equal(staticCandidatePath("public/"+name),"dist/"+name);
   for(const p of ["public/flags/fr.svg","public/flags/w160/fr.png","public/flags/README.md","public/offline-relief/0/0/0.jpg","public/offline-relief/SOURCE.txt"]) assert.equal(staticCandidatePath(p),"dist/"+p.slice(7),p);

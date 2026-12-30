@@ -137,7 +137,7 @@ test("Mac and Linux instructions agree with the launcher for duplicate and multi
   {path:"erafield-geo-"+sha("short")+"-0000.part",bytes:11},
  ];
  const installers=["command","run"].map(ext=>({path:"erafield-beta-0.2.0-setup."+ext}));
- const notes=manualInstallNotes("0.2.0",[...installers,...parts,{path:"desktop-index.json"}]);
+ const notes=manualInstallNotes("0.2.0",[...installers,...parts,{path:"erafield-beta-0.2.0-setup.exe",sha256:sha("exe")}],"private",false,"a".repeat(40));
  assert.match(notes,/all 3 map files/);
  assert.doesNotMatch(notes,/desktop-index/);
  for(const {path:name} of installers)assert.ok(notes.includes('/bin/bash "$HOME/Downloads/'+name+'"'));

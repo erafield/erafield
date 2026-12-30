@@ -45,6 +45,12 @@ test("beta publication requires an unchanged visibility, source, tag and complet
    if(args[0]==="release"){
     assert.ok(args.includes("--draft")&&args.includes("--prerelease"));
     const notes=args[args.indexOf("--notes")+1];
+    assert.ok(notes.startsWith("## Download erafield"));
+    const links=[...notes.matchAll(/\]\((https:\/\/github\.com\/[^)]+)\)/g)].map(m=>m[1]);
+    assert.deepEqual(links,["exe","command","run"].map(ext=>
+     "https://github.com/erafield/erafield/releases/download/beta-v"+version+"/erafield-beta-"+version+"-setup."+ext));
+    assert.ok(notes.includes("Windows installer (.exe)")&&notes.indexOf("Windows installer (.exe)")<notes.indexOf("Setup is unsigned"));
+    assert.ok(notes.includes("e".repeat(64))&&notes.includes(commit));
     assert.equal(notes.includes("Private beta"),visibility==="private");
     assert.equal(notes.includes("Sign in to GitHub"),visibility==="private");
     assert.equal(notes.includes("https://github.com/login/device"),visibility==="private");

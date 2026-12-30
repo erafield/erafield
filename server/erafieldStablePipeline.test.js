@@ -6,7 +6,7 @@ import yaml from "js-yaml";
 import os from "node:os";
 import path from "node:path";
 import {dispatch,latest,checkLanding,priorState,assembleWebMaps,requireUnsignedWindows} from "../scripts/stable/inputs.mjs";
-import {checkSmoke,checkLegacyDraft} from "../scripts/stable/delivery.mjs";
+import {checkSmoke,checkLegacyDraft,stableInstallNotes} from "../scripts/stable/delivery.mjs";
 import {requireStableAccess,verifySiteSource} from "../scripts/stable/site-access.mjs";
 import {verifyHead} from "../scripts/erafield-stable-release.mjs";
 import {hash,encode} from "../scripts/desktop/policy.mjs";
@@ -206,4 +206,21 @@ test("web geography rejoins split parts in order, preserves shared inputs and re
     assert.deepEqual(fs.readdirSync(maps),[]);
     for(const f of files)assert.equal(fs.readFileSync(path.join(root,"cache",f.path),"utf8"),"startmiddleend");
   }
+});
+
+test("stable release notes lead with final installer URLs and retain map and publisher guidance",()=>{
+  const html=fs.readFileSync(new URL("../erafield-site/index.html",import.meta.url),"utf8");
+  const files=["run","command","exe"].map(ext=>"erafield-stable-1.2.3-setup."+ext);
+  const manifest={gameVersion:"1.2.3",web:{identity:{build:"42",sourceCommit:"e".repeat(40)}}};
+  const notes=stableInstallNotes(manifest,files,html);
+  assert.ok(notes.startsWith("## Download erafield"));
+  assert.match(notes,/Windows installer \(\.exe\)/);
+  const links=[...notes.matchAll(/\]\(([^)]+)\)/g)].map(m=>m[1]);
+  assert.deepEqual(links.slice(0,3),[...files].reverse().map(file=>
+    "https://github.com/erafield/erafield/releases/download/v1.2.3/"+file));
+  assert.equal(links.filter(link=>link.endsWith(".part")).length,9);
+  assert.ok(notes.includes("The Windows 1.2.3 installer is unsigned.")&&notes.includes("not notarized"));
+  assert.throws(()=>stableInstallNotes(manifest,files.slice(0,2),html),/Missing or duplicate installer/);
+  assert.throws(()=>stableInstallNotes(manifest,[...files,files[2]],html),/Missing or duplicate installer/);
+  assert.throws(()=>stableInstallNotes(manifest,files,html.replace("erafield-geo-","wrong-")),/map files/);
 });

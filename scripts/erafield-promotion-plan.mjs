@@ -47,6 +47,9 @@ export function landing(html, stable, beta) {
   assert(keep.length===9 && new Set(keep).size===9 && keep.every(url=>url.startsWith(base+"download/beta-v0.2.3/erafield-geo-")), "Unexpected map link inventory");
   if (html.includes(oldCopy)) html = once(html, oldCopy, publicCopy);
   assert(html.includes(publicCopy) && html.includes('href="/play"'), "Review the public play link and copy");
+  if (html.includes('<section id="stable-install" hidden>'))
+    html = once(html, '<section id="stable-install" hidden>', '<section id="stable-install">');
+  assert(html.includes('<section id="stable-install">'), "Missing stable installer section");
   for (const [label, channel, version, tag] of [["Stable","stable",stable,"v"],["Beta","beta",beta,"beta-v"]]) {
     const old = html.match(new RegExp("<h3>" + label + " ([0-9.]+)</h3>"))?.[1];
     assert(numeric(old), "Review " + label + " download heading");

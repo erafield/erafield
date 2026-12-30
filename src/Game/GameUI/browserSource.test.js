@@ -91,27 +91,28 @@ test("the header, hero and closing Play controls link directly to the browser ga
     landing.match(/<section\b[^>]*aria-labelledby="hero-title"[^>]*>[\s\S]*?<\/section>/)?.[0],
     landing.match(/<section\b[^>]*aria-labelledby="start-title"[^>]*>[\s\S]*?<\/section>/)?.[0],
   ];
-  const latest = repository + "/releases/latest";
+  const fallback = repository + "/releases";
   const anchors = [...landing.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match => match[1]);
-  for (const target of ["/play", latest]) {
+  for (const target of ["/play", fallback]) {
     assert.equal(anchors.filter(href => href === target).length, 3, target);
   }
   for (const area of areas) {
     assert.ok(area);
     const links = area.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? [];
     const play = links.find(link => link.includes('href="/play"'));
-    const download = links.find(link => link.includes('href="' + latest + '"'));
+    const download = links.find(link => link.includes('href="' + fallback + '"'));
     assert.ok(play && download);
     assert.match(play, /aria-label="Play in browser"|>Play in browser<\/a>/);
     assert.match(download, /aria-label="Download for desktop"|>Download for desktop<\/a>/);
-    assert.match(download, /target="_blank" rel="noopener noreferrer"/);
+    assert.match(download, /aria-haspopup="dialog" aria-controls="downloads"/);
     for (const link of [play, download]) {
       assert.doesNotMatch(link.split(">")[0], /aria-(?:disabled|hidden)="true"|\shidden\b|data-preview=/);
     }
   }
   assert.doesNotMatch(landing, /data-preview="play"|The browser edition is still in development|Browser and desktop editions are planned/);
-  assert.match(landing, /<button [^>]*aria-controls="downloads"[^>]*>Installers and map files<\/button>/);
-  assert.match(landing, /installers\.addEventListener\('click', \(\) => downloads\.showModal\(\)\)/);
+  assert.match(landing, /<dialog [^>]*id="downloads"/);
+  assert.match(landing, /downloads\.showModal\(\)/);
+  assert.ok(!landing.includes("/releases/latest"));
 });
 
 test("the browser edition shows once after presentation and previews only its own notice", () => {

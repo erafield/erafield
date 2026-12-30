@@ -40,7 +40,9 @@ test("only reviewed clean stable renderer can enable release connections",()=>{
     if(game.CONNECTED_WEB){
       assert.ok(game.playEndpointAllowed("gemini"));
       assert.ok(game.playEndpointAllowed("openai-compatible","https://api.commandcode.ai/provider/v1"));
-      assert.equal(game.playEndpointAllowed("openai-compatible","https://custom.example/v1"),false);
+      assert.ok(game.playEndpointAllowed("openai-compatible","https://custom.example/v1"));
+      assert.ok(game.playEndpointAllowed("openai-compatible","http://localhost:11434/v1"));
+      assert.equal(game.playEndpointAllowed("openai-compatible","http://custom.example/v1"),false);
     }
   }
   assert.doesNotMatch(playPolicy("restricted"),/https: http:/);

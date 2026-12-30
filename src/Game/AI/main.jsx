@@ -1,5 +1,5 @@
 /*! Open Historia — portions (server relay for OpenAI-style APIs + reasoning toggle) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { PLAY_BROWSER, playProviderFetch } from "../../runtime/web/playProviders.js";
+import { PLAY_BROWSER, playProviderFetch, playNeedsKey } from "../../runtime/web/playProviders.js";
 import { fastFlashXTurnsEnabled, isCommandFlashX, refusedFlashXEffort, shouldUseLowFlashXEffort } from "./flashX.js";
 
 const fetchAI = (url, init, geminiKey) => PLAY_BROWSER
@@ -9,6 +9,11 @@ import {
     AGENT_PROVIDER,
     GEMINI_DEFAULT_CHAIN,
     OPENAI_DEFAULT_MODEL,
+    OPENAI_API_ENDPOINT,
+    ANTHROPIC_API_ENDPOINT,
+    modelCatalogIds,
+    normalizePlayEndpoint,
+    playConnectionRevision,
     entryServesCall,
     fallbackStateStore,
     getConnections,
@@ -269,34 +274,6 @@ const koboldCppChunkNoter = (endpoint) => {
         noteKoboldCpp(endpoint, chunk);
     };
 };
-const OPENAI_API_ENDPOINT = "https://api.openai.com/v1";
-const ANTHROPIC_API_ENDPOINT = "https://api.anthropic.com/v1";
-
-const CHAT_MODEL_HINTS = [
-    /^gpt/i,
-    /^o\d/i,
-    /claude/i,
-    /gemini/i,
-    /llama/i,
-    /mistral/i,
-    /mixtral/i,
-    /qwen/i,
-    /deepseek/i,
-    /command/i,
-    /phi/i,
-];
-
-const NON_CHAT_MODEL_HINTS = [
-    /embedding/i,
-    /moderation/i,
-    /whisper/i,
-    /tts/i,
-    /transcribe/i,
-    /speech/i,
-    /image/i,
-    /rerank/i,
-];
-
 function sleep(ms, signal) {
     if (signal?.aborted) {
         return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
@@ -414,25 +391,6 @@ function parseCustomParams(raw, providerLabel) {
     }
 
     return {};
-}
-
-function pickLikelyChatModel(models) {
-    const modelIds = models
-    .map((entry) => entry?.id)
-    .filter((id) => typeof id === "string" && id.trim());
-
-    const preferredModel = modelIds.find((id) => (
-        CHAT_MODEL_HINTS.some((pattern) => pattern.test(id))
-        && !NON_CHAT_MODEL_HINTS.some((pattern) => pattern.test(id))
-    ));
-
-    if (preferredModel) return preferredModel;
-
-    const safeFallbackModel = modelIds.find((id) => (
-        !NON_CHAT_MODEL_HINTS.some((pattern) => pattern.test(id))
-    ));
-
-    return safeFallbackModel ?? modelIds[0] ?? "";
 }
 
 // What the model thought, where the provider returns it apart from the answer:
@@ -622,12 +580,8 @@ function endpointOrigin(url) {
     }
 }
 
-// True when the endpoint lives on the player's own machine or LAN (Ollama, LM
-// Studio, a home gateway). Such a backend IS reachable from a hosted https page —
-// the fetch starts in the player's own browser, and neither mixed content nor
-// Private Network Access blocks it — but the browser discards the reply unless the
-// backend echoes an Access-Control-Allow-Origin for this site. Stock Ollama does
-// not, which is the whole reason a local model appears "broken" on the website.
+// Browser access to a local backend depends on the page's connection
+// policy, the browser's local network permission and the server's CORS.
 function isLocalEndpoint(url) {
     try {
         return isLocalHostname(new URL(url, typeof window !== "undefined" ? window.location.href : undefined).hostname);
@@ -719,7 +673,7 @@ async function providerFetch(url, options = {}) {
         // Hosted page, local backend, and the browser rejected the reply: this is
         // almost always the backend not allowing this origin, and "Failed to fetch"
         // is indistinguishable from the network being down. Say what to actually do.
-        if (!PAGE_IS_LOCAL && !aborted && error instanceof TypeError && isLocalEndpoint(url)) {
+        if (!PLAY_BROWSER && !PAGE_IS_LOCAL && !aborted && error instanceof TypeError && isLocalEndpoint(url)) {
             const site = typeof window !== "undefined" ? window.location.origin : "this site";
             throw new Error(
                 `${origin} refused the browser's request. A local AI server has to allow this site's ` +
@@ -1046,7 +1000,7 @@ async function resolveModel(provider, options = {}) {
 // A model discovered from a server's /models list, per entry, for the session.
 // Never written into the entry: a blank model means "whatever the server
 // serves", and should keep meaning that when the server's list changes.
-const discoveredModels = new Map(); // entry id -> model id
+const discoveredModels = new Map(); // entry id -> destination, connection revision and model
 
 async function resolveConfiguredModel(provider, { entrySettings, endpoint = "", headers = {}, fallbackModel = "", providerLabel, signal } = {}) {
     const configuredModel = String(entrySettings?.model ?? "").trim();
@@ -1071,7 +1025,8 @@ async function resolveConfiguredModel(provider, { entrySettings, endpoint = "", 
     }
 
     const cached = entrySettings?.id ? discoveredModels.get(entrySettings.id) : "";
-    if (cached) return cached;
+    const revision = playConnectionRevision();
+    if (cached && cached.endpoint === normalizedEndpoint && cached.revision === revision) return cached.model;
 
     try {
         const response = await providerFetch(`${normalizedEndpoint}/models`, { method: "GET", headers, signal });
@@ -1082,17 +1037,20 @@ async function resolveConfiguredModel(provider, { entrySettings, endpoint = "", 
         }
 
         const data = await response.json();
-        const discoveredModel = pickLikelyChatModel(data?.data ?? []);
+        const [discoveredModel] = modelCatalogIds(data?.data);
 
         if (!discoveredModel) {
             throw new Error(`No models were returned by ${providerLabel}.`);
         }
 
         console.log(`Auto-detected ${providerLabel} model:`, discoveredModel);
-        if (entrySettings?.id) discoveredModels.set(entrySettings.id, discoveredModel);
+        if (entrySettings?.id) discoveredModels.set(entrySettings.id, { endpoint: normalizedEndpoint, revision, model: discoveredModel });
         return discoveredModel;
     } catch (error) {
         if (signal?.aborted) throw signal.reason ?? error;
+        // Preserve the browser's sanitized connection hint (including
+        // Ollama origin permissions) when the catalogue is unreachable.
+        if (PLAY_BROWSER && isUnreachableError(error)) throw error;
         console.warn(`Could not auto-detect model for ${providerLabel}:`, error);
         // A server that cannot be reached may come back; one that answers
         // with no models needs the player.
@@ -1125,15 +1083,19 @@ const warnServedModelOnce = (key, message) => {
 };
 
 async function listServedModelIds(endpoint, headers, signal) {
+    const revision = playConnectionRevision();
     const cached = servedModelsCache.get(endpoint);
-    if (cached && Date.now() - cached.at < SERVED_MODELS_TTL_MS) return cached.ids;
+    if (cached && cached.revision === revision && Date.now() - cached.at < SERVED_MODELS_TTL_MS) return cached.ids;
     const response = await providerFetch(`${endpoint}/models`, { method: "GET", headers, signal });
-    if (!response.ok) return null;
+    if (!response.ok) {
+        if (PLAY_BROWSER) await response.body?.cancel();
+        return null;
+    }
     const data = await response.json();
     const ids = (data?.data ?? [])
         .map((entry) => entry?.id)
         .filter((id) => typeof id === "string" && id.trim());
-    servedModelsCache.set(endpoint, { at: Date.now(), ids });
+    servedModelsCache.set(endpoint, { at: Date.now(), revision, ids });
     return ids;
 }
 
@@ -1431,6 +1393,18 @@ const forcedToolChoiceRefusals = new Set();
 // The models that refused a thinking budget this session (anthropicThinking.js):
 // asked to think "adaptive" from then on.
 const adaptiveThinkingLearned = new Set();
+
+// Some compatible models (e.g. Ollama's Qwen 2.5) reject thinking outright.
+// Learn that precise refusal per server and model in this tab. The player's
+// own settings always win and never trigger a retry with a different value.
+const browserReasoningRefusals = new Set();
+const reasoningOptions = ["reasoning_effort", "reasoning", "thinking", "enable_thinking", "thinking_budget", "think"];
+const customReasoning = params => reasoningOptions.some(name => Object.hasOwn(params, name));
+function refusesReasoning(payload, message) {
+    const param = errorParamOf(payload);
+    if (param) return reasoningOptions.includes(param);
+    return /(?:does not support|unsupported|not supported|unrecognized|unknown|unexpected|invalid)\b[^.\n]{0,50}\b(?:thinking|enable_thinking|reasoning_effort|reasoning)\b|\b(?:thinking|enable_thinking|reasoning_effort|reasoning)\b[^.\n]{0,50}(?:unsupported|not supported|not allowed|not available)/i.test(message);
+}
 const forcesToolChoice = (model, refusalKey) => !refusesForcedToolChoice(model) && !forcedToolChoiceRefusals.has(refusalKey);
 // Custom parameters that turn thinking on ({"thinking": {"type": "adaptive"}}):
 // the Messages API then refuses any temperature but 1, so none is sent.
@@ -1550,7 +1524,10 @@ async function callOpenAIStyleChatCompletions({
     const providerManagesEffort = isCommandFlashX(endpoint, customParams?.model ?? model);
     let flashXTurnEffort = providerManagesEffort && allowFastTurn && fastFlashXTurnsEnabled()
         && shouldUseLowFlashXEffort({ taskKey, tool, wantsReasoning, customParams });
-    const sendDefaultEffort = wantsReasoning && !providerManagesEffort;
+    const reasoningKey = JSON.stringify([providerLabel, endpoint, customParams.model ?? model]);
+    const explicitEffort = PLAY_BROWSER && customReasoning(customParams);
+    let sendDefaultEffort = wantsReasoning && !providerManagesEffort && !explicitEffort
+        && !browserReasoningRefusals.has(reasoningKey);
     const politicalFactTask = tool?.name === "submit_political_facts" && taskKey === "politicalWorldGeneration";
     const factReasoningOff = politicalFactReasoningOff({endpoint,enabled:wantsReasoning,taskKey:politicalFactTask?taskKey:""});
 
@@ -1629,7 +1606,7 @@ async function callOpenAIStyleChatCompletions({
                 // fields. Local endpoints only: strict cloud APIs reject
                 // unknown parameters. Sent only when the toggle is ON so a
                 // server-side --enable-thinking default is never overridden.
-                ...(streamLocalEndpoint && wantsReasoning && !disableToolReasoning ? { enable_thinking: true } : {}),
+                ...(streamLocalEndpoint && sendDefaultEffort && !disableToolReasoning ? { enable_thinking: true } : {}),
                 // No cap unless a caller asked for a specific budget: omit the field so
                 // the provider uses the model's own maximum (long turns aren't truncated).
                 //
@@ -1715,6 +1692,14 @@ async function callOpenAIStyleChatCompletions({
             if (flashXTurnEffort && refusedFlashXEffort(payload, errorMessage)) {
                 if (signal?.aborted || !canRetryBeforeDeadline(deadline, 0)) throw providerFailureError(errorMessage, failure);
                 flashXTurnEffort = false;
+                continue;
+            }
+
+            if (PLAY_BROWSER && !providerManagesEffort && refusesReasoning(payload, errorMessage)) {
+                if (!sendDefaultEffort || signal?.aborted || !canRetryBeforeDeadline(deadline, 0))
+                    throw providerFailureError(errorMessage, failure);
+                sendDefaultEffort = false;
+                browserReasoningRefusals.add(reasoningKey);
                 continue;
             }
 
@@ -2117,13 +2102,14 @@ async function callOpenAI(systemPrompt, history, opts = {}) {
 async function callOpenAICompatible(systemPrompt, history, opts = {}) {
     const { entrySettings, ...rest } = opts;
     const settings = entrySettings;
-    const endpoint = normalizeEndpoint(settings.endpoint);
+    const endpoint = PLAY_BROWSER ? normalizePlayEndpoint("openai-compatible", settings.endpoint)
+        : normalizeEndpoint(settings.endpoint);
 
     if (!endpoint) {
         throw missingSetupError("Go to **settings** and enter the OpenAI Compatible endpoint (for example http://localhost:11434/v1).", "no endpoint set");
     }
 
-    if (PLAY_BROWSER && entrySettings.playKeyRequired && !settings.apiKey.trim())
+    if (PLAY_BROWSER && !settings.apiKey.trim() && (entrySettings.playKeyRequired || playNeedsKey("openai-compatible", endpoint)))
         throw missingSetupError("Re-enter the API key for this tab in Settings.", "no API key");
     const headers = {
         "Content-Type": "application/json",
@@ -2282,10 +2268,11 @@ async function callAnthropicTransport(systemPrompt, history, {
     // Tool calls stream; this flips if the endpoint refuses to, so the call retries buffered.
     let streamingDisabled = false;
     const settings = entrySettings;
-    const endpoint = compatible ? normalizeEndpoint(settings.endpoint) : ANTHROPIC_API_ENDPOINT;
+    const endpoint = !compatible ? ANTHROPIC_API_ENDPOINT
+        : PLAY_BROWSER ? normalizePlayEndpoint(providerId, settings.endpoint) : normalizeEndpoint(settings.endpoint);
     const apiKey = settings.apiKey.trim();
 
-    if (PLAY_BROWSER && entrySettings.playKeyRequired && !apiKey)
+    if (PLAY_BROWSER && !apiKey && (entrySettings.playKeyRequired || playNeedsKey(providerId, endpoint)))
         throw missingSetupError("Re-enter the API key for this tab in Settings.", "no API key");
     if (compatible) {
         if (!endpoint) {
@@ -2311,6 +2298,7 @@ async function callAnthropicTransport(systemPrompt, history, {
             "Content-Type": "application/json",
             "anthropic-version": "2023-06-01",
             ...(apiKey ? { "x-api-key": apiKey } : {}),
+            ...(PLAY_BROWSER && endpoint === ANTHROPIC_API_ENDPOINT ? { "anthropic-dangerous-direct-browser-access": "true" } : {}),
         }
         : {
             "Content-Type": "application/json",
@@ -2321,6 +2309,7 @@ async function callAnthropicTransport(systemPrompt, history, {
 
     const reasoning = typeof reasoningEnabled === "boolean" ? reasoningEnabled : getReasoningEnabled();
     const customParams = parseCustomParams(settings.customParams, providerName);
+    const reasoningKey = JSON.stringify([providerName, endpoint, customParams.model ?? model]);
     let requestedMaxTokens = Number(maxTokens) > 0
         ? Number(maxTokens)
         : Number(customParams.max_tokens) > 0
@@ -2345,7 +2334,8 @@ async function callAnthropicTransport(systemPrompt, history, {
         const useToolChannel = Boolean(tool) && (!compatible || structuredMode === "tool");
         const streamThisRequest = !streamingDisabled;
         const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
-        const thinks = reasoning && !tool && !chatTools.length;
+        const thinks = reasoning && !tool && !chatTools.length
+            && !(PLAY_BROWSER && compatible && (customReasoning(customParams) || browserReasoningRefusals.has(reasoningKey)));
         const requestSystemPrompt = compatible && tool && structuredMode === "text_json"
             ? `${systemPrompt}\n\nReturn only one JSON object matching this JSON Schema. Do not use markdown or prose outside the object.\n${JSON.stringify(tool.schema)}\n\n${ANSWER_SENTINEL_DIRECTIVE}`
             : systemPrompt;
@@ -2415,6 +2405,14 @@ async function callAnthropicTransport(systemPrompt, history, {
             if (waitingCannotFix(failure)) throw providerFailureError(message, failure);
             if (failure?.kind === "tooBig") throw refusedRequestError(retryLabel, message, failure, requestChars);
             const concessionStatus = response.status === 400 || (compatible && response.status === 422);
+            if (PLAY_BROWSER && compatible && concessionStatus && refusesReasoning(payload, message)) {
+                if (!thinks || !canConcede() || signal?.aborted || !canRetryBeforeDeadline(deadline, 0))
+                    throw providerFailureError(message, failure);
+                browserReasoningRefusals.add(reasoningKey);
+                concessions += 1;
+                attempt -= 1;
+                continue;
+            }
             const capMatch = /max_tokens:\s*\d+\s*>\s*(\d+)/i.exec(message);
             if (concessionStatus && capMatch && Number(capMatch[1]) > 0
                 && Number(capMatch[1]) < requestedMaxTokens && canConcede()) {
@@ -4845,14 +4843,12 @@ export async function retrieveAIBatch(customId) {
     if (!batchId || !apiKey) return { status: "failed", payload: null, rawText: "" };
     const headers = anthropicBatchHeaders(apiKey);
 
+    const batchEndpoint = ANTHROPIC_API_ENDPOINT + "/messages/batches/" + encodeURIComponent(batchId);
     let batch;
     try {
-        const response = await fetchAI(`${ANTHROPIC_API_ENDPOINT}/messages/batches/${encodeURIComponent(batchId)}`, { headers });
-        if (response.status === 404) {
-            pendingBatchIds.delete(customId);
-            return { status: "failed", payload: null, rawText: "" };
-        }
+        const response = await fetchAI(batchEndpoint, { headers });
         if (!response.ok) {
+            if (PLAY_BROWSER) await response.body?.cancel();
             if (response.status === 429 || response.status >= 500) return { status: "pending", payload: null, rawText: "" };
             pendingBatchIds.delete(customId);
             return { status: "failed", payload: null, rawText: "" };
@@ -4865,10 +4861,13 @@ export async function retrieveAIBatch(customId) {
     if (batch?.processing_status !== "ended") return { status: "pending", payload: null, rawText: "" };
 
     try {
-        if (PLAY_BROWSER && new URL(batch.results_url).origin !== "https://api.anthropic.com")
-            throw new Error("Unexpected batch results address.");
+        if (PLAY_BROWSER && batch.results_url !== batchEndpoint + "/results") {
+            pendingBatchIds.delete(customId);
+            return { status: "failed", payload: null, rawText: "" };
+        }
         const resultsResponse = await fetchAI(batch.results_url, { headers });
         if (!resultsResponse.ok) {
+            if (PLAY_BROWSER) await resultsResponse.body?.cancel();
             if (resultsResponse.status === 429 || resultsResponse.status >= 500) {
                 return { status: "pending", payload: null, rawText: "" };
             }

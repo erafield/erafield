@@ -51,11 +51,12 @@ if (!hadWindow) {
 
 // One bundle for the prompt and the engine, so both read and write the same
 // Connections and Fallback list.
-const loadSetup = (privateBuild = false) => {
+const loadSetup = (privateBuild = false, web = false) => {
   const { outputFiles } = buildSync({
     stdin: {
       contents: [
         'export * from "./src/Game/GameUI/apiSetupPrompt.jsx";',
+        'export { webConnectionPatch } from "./src/Game/GameUI/WebProviderControls.jsx";',
         'export { callAI } from "./src/Game/AI/main.jsx";',
         'export { COMMANDCODE_TEMPLATE, COMMANDCODE_BASE_URL, COMMANDCODE_MODEL, COMMANDCODE_KEYS_URL, COMMANDCODE_PRICING_URL, CONNECTION_TEMPLATES, GEMINI_DEFAULT_CHAIN, getResolvedFallbackList, getConnections } from "./src/Game/AI/providerConfig.js";',
       ].join("\n"),
@@ -68,7 +69,7 @@ const loadSetup = (privateBuild = false) => {
     write: false,
     loader: { ".js": "jsx", ".jsx": "jsx" },
     jsx: "automatic",
-    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test", VITE_ERAFIELD_PRIVATE_DESKTOP: privateBuild ? "1" : "0" }) },
+    define: { "import.meta.env": JSON.stringify({ BASE_URL: "/", MODE: "test", VITE_ERAFIELD_PRIVATE_DESKTOP: privateBuild ? "1" : "0", VITE_ERAFIELD_PRIVATE_WEB: web ? "1" : "0", VITE_ERAFIELD_CONNECTED_RELEASE: web }) },
     external: ["react", "react-dom"],
     logLevel: "error",
   });
@@ -106,6 +107,48 @@ test("private setup retains provider configuration without claiming network appr
   local.saveSetupChoice("custom",{provider:"openai-compatible",endpoint:"http://localhost:11434/v1",model:"qa"});
   assert.equal(store.get("ai_no_request_limit"),"0");
   assert.equal(local.getResolvedFallbackList()[0].model,"qa");
+});
+
+test("connected browser setup offers local and hosted presets without sending drafts or persisting keys", () => {
+  const before = globalThis.location, fetch = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.location = new URL("https://erafield.net/play/");
+    globalThis.fetch = () => { calls++; throw Error("Unexpected request"); };
+    const web = loadSetup(false, true);
+    const html = renderToStaticMarkup(h(web.ApiSetupPrompt, { initialChoice: "custom" }));
+    for (const name of ["OpenRouter", "Local Ollama", "LM Studio", "Groq"]) {
+      assert.ok(html.includes(">" + name + "</button>"), name);
+    }
+    assert.match(words(html), /OLLAMA_ORIGINS=https:\/\/erafield\.net/);
+    assert.match(words(html), /API key \(optional\)/);
+    assert.match(words(html), /Load models/);
+    assert.doesNotMatch(html, /Browser play supports Gemini and Command Code/);
+    const save = values => web.saveSetupChoice("custom", { provider: "openai-compatible", ...values });
+    save({ endpoint: "http://localhost:11434/v1", model: "test-local:latest" });
+    const [local] = web.getResolvedFallbackList();
+    assert.equal(local.model, "test-local:latest");
+    assert.equal(local.apiKey, "");
+    const endpoint = "https://openrouter.ai/api/v1";
+    assert.throws(() => save({ endpoint }), /API key/i);
+    save({ endpoint, apiKey: "test-only-tab-key", model: "example/model" });
+    const [hosted, prior] = web.getResolvedFallbackList();
+    assert.equal(hosted.apiKey, "test-only-tab-key");
+    assert.equal(hosted.model, "example/model");
+    assert.equal(prior.connectionId, local.connectionId);
+    assert.equal(prior.apiKey, "");
+    const [remote, offline] = [hosted, local].map(entry => web.getConnections().find(c => c.id === entry.connectionId));
+    assert.equal(remote.name, "OpenRouter");
+    assert.equal(offline.name, "Local Ollama");
+    assert.equal(web.webConnectionPatch(remote, offline).model, "test-local:latest");
+    assert.deepEqual(web.webConnectionPatch(remote, { ...remote, id: "another" }), { connectionId: "another" });
+    assert(!JSON.stringify([...store]).includes("test-only-tab-key"));
+    assert.equal(calls, 0);
+  } finally {
+    if (before === undefined) delete globalThis.location;
+    else globalThis.location = before;
+    globalThis.fetch = fetch;
+  }
 });
 
 test("the prompt opens on three cards: Gemini, Command Code, Custom", () => {

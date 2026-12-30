@@ -2,6 +2,7 @@
 // process arguments or static files. Public access requires explicit opt-in
 // on both sides and public source. A visibility change alone opens nothing.
 import fs from "node:fs";
+import {providerWorkerPath,providerWorkerSource,providerWorkerPolicy} from "./erafield-play-gate.mjs";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 const origin="https://erafield.net";
@@ -72,7 +73,7 @@ export async function checkGameDelivery(site,password,send=fetch,env=process.env
   const read=(route,headers={})=>send(origin+route,{headers:{"Cache-Control":"no-cache",...headers},redirect:"error",signal:AbortSignal.timeout(30000)});
   const map="/play/assets/regions.pmtiles";
   if(auth.Authorization){
-    for(const name of ["/play",map,"/logo.png","/play/_ai/command-code/models","/play-services/callback","/v1/workshop"]){
+    for(const name of ["/play",map,"/logo.png",providerWorkerPath,"/play/_ai/command-code/models","/play-services/callback","/v1/workshop"]){
       const res=await read(name);
       await res.body?.cancel();
       if(res.status!==401||!/^Basic /i.test(res.headers.get("www-authenticate")??""))throw Error("Expected private game challenge");
@@ -95,6 +96,9 @@ export async function checkGameDelivery(site,password,send=fetch,env=process.env
   await compare("/play/",{},html,200,h=>/^text\/html\b/i.test(h.get("content-type")??"")&&
     (h.get("content-security-policy")??"").includes("frame-ancestors 'none'")&&
     (h.get("content-security-policy")??"").includes("connect-src 'self' https://generativelanguage.googleapis.com/v1beta/models/ blob: data:;"));
+  await compare(providerWorkerPath,{"Sec-Fetch-Dest":"worker","Sec-Fetch-Site":"same-origin"},
+    Buffer.from(providerWorkerSource),200,h=>/^text\/javascript\b/i.test(h.get("content-type")??"")&&
+      h.get("content-security-policy")===providerWorkerPolicy);
   const file=fs.openSync(path.join(site,map.slice(1)),"r");
   try{
     const size=fs.fstatSync(file).size;

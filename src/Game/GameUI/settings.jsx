@@ -12,6 +12,7 @@ import {
     AGENT_PROVIDER,
     AI_TASK_ROUTING,
     CONNECTION_TEMPLATES,
+    normalizePlayEndpoint,
     DEFAULT_PROVIDER,
     GEMINI_DEFAULT_CHAIN,
     OPENAI_DEFAULT_MODEL,
@@ -130,6 +131,7 @@ import CartographyFields from "./CartographyFields.jsx";
 import { scenarioAtlas } from "../../runtime/scenarioAtlases.js";
 import { PHYSICAL_ATLAS_STYLES, MAP_RENDER_QUALITIES, normalizePhysicalAtlas, normalizeMapRenderQuality } from "../Map/physicalAtlas.js";
 import AtlasIcon from "./AtlasIcon.jsx";
+import { WebEndpointHelp, WebModelPicker, webConnectionPatch } from "./WebProviderControls.jsx";
 import { createConnectionDraft, changeConnectionDraft, changeDraftProvider, connectionDraftDirty, connectionDraftHasProviderData, planConnectionSave, commitConnectionDraft } from "./connectionDraft.js";
 import ErafieldAbout from "./ErafieldAbout.jsx";
 import { ErafieldVersionStamp } from "./ErafieldVersion.jsx";
@@ -1308,13 +1310,17 @@ const EntryEditor = ({ entry, connections, entries }) => {
     const sharedBy = entries.filter((other) => other.connectionId === entry.connectionId).length;
     const suggestions = [...new Set([connection?.suggestedModel, ...getRecentModels(provider)].filter(Boolean))];
     const set = (field) => (value) => updateEntry(entry.id, { [field]: value });
+    const chooseConnection = id => {
+        const next = connections.find(c => c.id === id);
+        if (next) updateEntry(entry.id, PLAY_BROWSER ? webConnectionPatch(connection, next) : { connectionId: id });
+    };
     const touch = useTouchPrimary();
     return (
         <div>
         {connections.length > 1 && (
             <div style={fieldGroupStyle}>
             <label style={labelStyle}>Connection</label>
-            <select data-no-translate value={entry.connectionId} onChange={(event) => set("connectionId")(event.target.value)} style={{ ...inputStyle, cursor: "pointer" }}>
+            <select data-no-translate value={entry.connectionId} onChange={(event) => chooseConnection(event.target.value)} style={{ ...inputStyle, cursor: "pointer" }}>
             {connections.map((candidate) => (
                 <option key={candidate.id} value={candidate.id} style={{ color: "black" }}>
                 {connectionDisplayName(candidate)} - {getProviderMeta(candidate.provider).label}
@@ -1336,6 +1342,10 @@ const EntryEditor = ({ entry, connections, entries }) => {
             ? "Leave blank to auto-pick a chat-capable model from the server's /models."
             : "Leave blank to use the built-in default."}
         />
+        {PLAY_BROWSER && connection && <WebModelPicker
+            connection={connection} model={entry.model} onSelect={set("model")}
+            buttonStyle={smallButtonStyle} inputStyle={inputStyle} helperStyle={helperStyle}
+        />}
         <details style={{ marginBottom: "0.4rem" }}>
         <summary style={{ cursor: "pointer", fontSize: "0.74rem", color: "rgba(255,255,255,0.62)", marginBottom: "0.6rem", ...(touch ? TOUCH_SUMMARY : null) }}>This model only</summary>
         <SettingsInput
@@ -1538,7 +1548,17 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
         if(!discardDraft())return;
         setSelectedId(c.id);setError("");setNotice("");
     };
-    const change=(field,value)=>{setDraft(previous=>changeConnectionDraft(previous,field,value));setError("");};
+    const change=(field,value)=>{
+        setDraft(previous=>{
+            const next=changeConnectionDraft(previous,field,value);
+            if(PLAY_BROWSER && field==="endpoint" && value!==previous.fields.endpoint){
+                // Never send a credential from the previous host during discovery.
+                return {...next,fields:{...next.fields,apiKey:"",suggestedModel:""}};
+            }
+            return next;
+        });
+        setError("");
+    };
     const chooseProvider=provider=>{
         if(provider===draft.fields.provider)return;
         if(connectionDraftHasProviderData(draft)&&!window.confirm(uiString("Changing provider clears provider-specific fields in this draft. Continue?")))return;
@@ -1550,7 +1570,7 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
     };
     const save=another=>{
         // Check the fresh canonical connection, not the periodically refreshed view.
-        if (PLAY_BROWSER && !playEndpointAllowed(draft.fields.provider,draft.fields.endpoint)) {
+        if (PLAY_BROWSER && !playEndpointAllowed(draft.fields.provider,normalizePlayEndpoint(draft.fields.provider,draft.fields.endpoint))) {
             setError(playEndpointNotice);
             return;
         }
@@ -1561,7 +1581,7 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
         try {
             const result=commitConnectionDraft(draft,{getConnections,addConnection,updateConnection},allowed);
             if(!result.ok){setError("This connection changed elsewhere. Cancel and reopen it before saving.");return;}
-            setSelectedId(result.id);setQuery("");setError("");setNotice("Connection saved locally.");
+            setSelectedId(result.id);setQuery("");setError("");setNotice(PLAY_BROWSER && !draft.id ? "Connection saved. Select it under Models to use it." : "Connection saved locally.");
             setDraft(another?createConnectionDraft():null);
             setEditorSession(n=>n+1);
         } catch {setError("Unable to save the connection. Review the saved list before trying again.");}
@@ -1585,6 +1605,7 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
     const fields=draft?.fields;
     const selfHosted=fields&&providerSetupRequirement(fields.provider)==="endpoint";
     const provider=fields&&getProviderMeta(fields.provider);
+    const optionalKey=selfHosted&&(!PLAY_BROWSER||!playNeedsKey(fields.provider,normalizePlayEndpoint(fields.provider,fields.endpoint)));
     return <SettingsSection title="Connections" description="Save a provider connection once and reuse it across models. Saving a connection does not send a test request.">
         <div className="ef-control-toolbar">
             <input type="search" aria-label="Search connections" placeholder="Search connections" value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -1619,12 +1640,12 @@ const PrivateConnectionsSection = ({ draft, setDraft, discardDraft }) => {
                         </button>)}</div>
                     </div>)}
                 </div>
-                {!draft.id&&<details className="ef-connection-templates"><summary>Connection templates</summary><div className="ef-control-toolbar">{CONNECTION_TEMPLATES.filter(t=>allowed.includes(t.provider)).map(t=><button key={t.name} type="button" className="ef-control-button" onClick={()=>begin(null,t)}>{t.name}</button>)}</div></details>}
+                {!draft.id&&<details className="ef-connection-templates" open={PLAY_BROWSER || undefined}><summary>Connection templates</summary><div className="ef-control-toolbar">{CONNECTION_TEMPLATES.filter(t=>allowed.includes(t.provider)).map(t=><button key={t.name} type="button" className="ef-control-button" onClick={()=>begin(null,t)}>{t.name}</button>)}</div></details>}
                 <SettingsInput label="Connection name" value={fields.name} onChange={v=>change("name",v)} placeholder={provider.label}/>
                 {selfHosted&&<SettingsInput label="API endpoint" value={fields.endpoint} onChange={v=>change("endpoint",v)}
                     placeholder={PLAY_BROWSER ? "https://openrouter.ai/api/v1" : fields.provider==="openai-compatible"?"http://localhost:11434/v1":"https://my-proxy.example/v1"}
-                    helperText={PLAY_BROWSER ? playEndpointNotice : fields.provider==="openai-compatible"?"Base URL that exposes /chat/completions and /models.":"Base URL of a self-hosted proxy that speaks the Anthropic Messages API (POST /messages)."}/>}
-                <SettingsInput key={fields.provider} label={selfHosted&&(!PLAY_BROWSER||!playNeedsKey(fields.provider,fields.endpoint))?"API key (optional)":"API key"} type="password" value={fields.apiKey} onChange={v=>change("apiKey",v)} placeholder={selfHosted&&(!PLAY_BROWSER||!playNeedsKey(fields.provider,fields.endpoint))?"Leave empty if your server needs none":"Paste API key"} helperText={PLAY_BROWSER ? playKeyNotice : "Stored only in this browser."}/>
+                    helperText={PLAY_BROWSER ? <WebEndpointHelp provider={fields.provider} endpoint={fields.endpoint}/> : fields.provider==="openai-compatible"?"Base URL that exposes /chat/completions and /models.":"Base URL of a self-hosted proxy that speaks the Anthropic Messages API (POST /messages)."}/>}
+                <SettingsInput key={fields.provider} label={optionalKey?"API key (optional)":"API key"} type="password" value={fields.apiKey} onChange={v=>change("apiKey",v)} placeholder={optionalKey?"Leave empty if your server needs none":"Paste API key"} helperText={PLAY_BROWSER ? playKeyNotice : "Stored only in this browser."}/>
                 <details className="ef-connection-advanced">
                     <summary>Advanced parameters</summary>
                     <SettingsInput label="Custom parameters (JSON)" multiline value={fields.customParams} onChange={v=>change("customParams",v)} placeholder={fields.provider==="gemini"?'{"generationConfig":{"topP":0.9}}':'{"top_p":0.9}'} helperText="Optional JSON object merged into requests from this connection. Individual models can override it."/>

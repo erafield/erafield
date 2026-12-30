@@ -20,7 +20,7 @@ const TOOLS = [
   {
     name: "list_requests",
     description:
-      "What the Open Historia game is waiting on. status is 'waiting' (answer the listed requests), 'running' (the time skip is still going: call again) or 'idle' (no time skip is pending: stop).",
+      "What the erafield game is waiting on. status is 'waiting' (answer the listed requests), 'running' (the time skip is still going: call again) or 'idle' (no time skip is pending: stop).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -110,7 +110,7 @@ export const handleMcpMessage = async (queue, message, { signal } = {}) => {
       protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
       capabilities: { tools: {} },
       serverInfo: { name: AGENT_MCP_SERVER_NAME, version: "1" },
-      instructions: "Open Historia's Agent queue. Use it only when the player types /skip; see AGENTS.md in this folder.",
+      instructions: "erafield's Agent queue. Use it only when the player types /skip; see AGENTS.md in this folder.",
     });
   }
   if (isNotification) return null;

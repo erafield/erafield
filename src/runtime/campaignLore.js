@@ -241,7 +241,7 @@ export const campaignLoreMarkdown = (lore) => {
   const { campaign, coverage } = lore;
   const out = [
     `# Campaign record: ${escapeMarkdown(campaign.name || "Unnamed campaign")}`,
-    "Deterministic export of retained Open Historia records. Not an AI-generated chronicle or a reloadable save.",
+    "Exported directly from erafield's campaign records without AI summarization. This file cannot be loaded as a save.",
     [
       namedLine("Scenario", campaign.scenario),
       namedLine("Player polity", campaign.country),

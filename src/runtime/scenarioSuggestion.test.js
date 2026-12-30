@@ -16,6 +16,8 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { unzipBundle } from "./bundleZip.js";
+import { SCENARIO_LICENSE_TEXT, scenarioLicense } from "./scenarioLicense.js";
 
 import { parsePost, parseSuggestionComment, refreshPublishedRecord } from "./hubPosts.js";
 import {
@@ -263,14 +265,26 @@ test("the suggestion file carries only the changes and reads back exactly", asyn
   assert.equal(suggestion.schema, SUGGESTION_SCHEMA);
   assert.deepEqual(suggestion.changes.map((change) => change.id), ["meta:name", "cover", "map:background"], "an unknown kind is dropped");
   const zip = await buildSuggestionZip(suggestion);
-  const back = await readSuggestionFile(new Uint8Array(await zip.arrayBuffer()));
+  const bytes = new Uint8Array(await zip.arrayBuffer());
+  const archive = await unzipBundle(bytes);
+  assert.equal(await archive.text("LICENSE.txt"), SCENARIO_LICENSE_TEXT);
+  assert.deepEqual(JSON.parse(await archive.text("suggestion.json")).license, scenarioLicense());
+  const back = await readSuggestionFile(bytes);
   assert.deepEqual(back, suggestion);
   assert.equal(suggestionFileName("Old World: Redux!"), "old-world-redux-suggestion.zip");
   await assert.rejects(readSuggestionFile(new TextEncoder().encode("{}")), /not a scenario suggestion/);
 
   const comment = buildSuggestionComment(suggestion, { fileName: "old-world-suggestion.zip" });
+  assert.match(comment, /^\*\*Suggested changes\*\* [^\n]*exported from erafield\./);
   assert.match(comment, /Fixed a few things\./);
   assert.match(comment, /- Name changed/);
+  assert.doesNotMatch(comment.replace(/<!--[\s\S]*?-->/g, ""), /Open-Historia-Suggestion/);
+  // A generic filename forces the existing parser to use the marker.
+  const link = "https://github.com/user-attachments/files/123/changes.zip";
+  const parsed = parseSuggestionComment({ id: 556, body: comment + "\n\n" + link }, 12);
+  assert.equal(parsed.zipUrl, link);
+  assert.match(parsed.note, /exported from erafield/);
+  assert.doesNotMatch(parsed.note, /<!--|-->|Open-Historia-Suggestion/);
   assert.match(comment, /old-world-suggestion\.zip/);
   assert.match(comment, new RegExp(`^Open-Historia-Suggestion: ${suggestion.id}$`, "m"));
   assert.throws(() => normalizeSuggestion({ schema: "something-else" }), /not a scenario suggestion/);

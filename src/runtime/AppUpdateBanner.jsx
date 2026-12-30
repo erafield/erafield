@@ -170,6 +170,7 @@ export default function AppUpdateBanner() {
   // to the window for this: a preload on the game window is what broke the app
   // before.
   const [desktop, setDesktop] = useState(null);
+  // Only the inherited Android client installs Open Historia APKs.
   const isWeb = !isApp && WEB_BUILD !== "";
   const supported = isApp || isWeb || Boolean(desktop);
   const [latest, setLatest] = useState(null);
@@ -475,7 +476,7 @@ export default function AppUpdateBanner() {
     return (
       <div style={cover} role="dialog" aria-modal="true" aria-live="polite">
         <div style={coverCard}>
-          <h2 style={coverTitle}>Updating Open Historia</h2>
+          <h2 style={coverTitle}>{isApp ? "Updating Open Historia" : "Updating erafield"}</h2>
           {launch.stage === "reloading" ? (
             <p style={coverText}>Loading the new version…</p>
           ) : launch.stage === "installing" ? (
@@ -615,7 +616,7 @@ export default function AppUpdateBanner() {
   return (
     <div style={bar} role="status" aria-live="polite">
       <div style={text}>
-        A new version of Open Historia is ready.
+        {isApp ? "A new version of Open Historia is ready." : "A new version of erafield is ready."}
         <span style={sub} title={(desktop && progress?.state === "error") || appProgress?.stage === "error" ? (desktop ? desktopStatus() : appStatus()) : undefined}>
           {desktop
             ? desktopStatus()

@@ -26,7 +26,7 @@ test("a mangled token says what is wrong with it", () => {
   const { token } = createInvite(createIdentity().publicKey);
   const flip = (text, index) => text.slice(0, index) + (text[index] === "A" ? "B" : "A") + text.slice(index + 1);
   for (const [bad, pattern] of [
-    ["", /should start with/],
+    ["", /erafield invite should start with "oh1-"/],
     ["https://example.com/join", /should start with/],
     [token.slice(0, -5), /wrong length/],
     [`${token}AAAA`, /wrong length/],

@@ -52,7 +52,7 @@ const openDb = () => {
         resolve(db);
       };
       request.onerror = () => {dbPromise=null;reject(request.error);};
-      request.onblocked = () => {blocked=true;dbPromise=null;reject(new Error("Close other OpenHistoria tabs to update saved-run storage."));};
+      request.onblocked = () => {blocked=true;dbPromise=null;reject(new Error("Close other erafield tabs to update saved-run storage."));};
     });
   }
   return dbPromise;

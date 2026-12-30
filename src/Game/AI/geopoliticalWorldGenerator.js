@@ -368,11 +368,11 @@ const buildCatalogPrompt = ({
   acceptedCatalog = [],
   completenessPass = false,
 }) => ({
-  systemPrompt: `You build OpenHistoria's GLOBAL FORMAL-INSTITUTION CATALOG at Round Zero.
+  systemPrompt: `You build erafield's GLOBAL FORMAL-INSTITUTION CATALOG at Round Zero.
 
 ${geopoliticalHistoryAuthorityBlock(historyAuthority, scenarioDate)} Include only strategically relevant formal institutions/blocs active on the TARGET WORLD DATE. Never project a current institution name backward onto a predecessor era or otherwise project an external/reference institution identity across the permitted reference boundary. Structured scenario-authored institutions are authoritative.
 
-UNIVERSE RULE: infer institutions from THIS scenario's canon. Do not assume modern Earth if the scenario is alternate, fictional, future, or otherwise divergent. Core OpenHistoria logic is universe-agnostic; your catalog must describe the institutions that actually exist in this world.
+UNIVERSE RULE: infer institutions from THIS scenario's canon. Do not assume modern Earth if the scenario is alternate, fictional, future, or otherwise divergent. Core erafield logic is universe-agnostic; your catalog must describe the institutions that actually exist in this world.
 
 ${completenessPass ? "COMPLETENESS PASS: an initial catalog already exists. Return ONLY materially relevant active institutions missing from that catalog. Do not repeat an existing identity or alias. Return an empty array if nothing material is missing." : "This is the initial catalog pass. Return each institution exactly once."}
 
@@ -402,7 +402,7 @@ Return institutionsJson as a JSON array of {"id":"canonical institution id","nam
 });
 
 const buildPowerPrompt = ({ scenarioDate, historyAuthority = null, world, scenarioContext, requestedPolities, allPolityKeys, accepted = [], singleton = false, baseCountryTags = null }) => ({
-  systemPrompt: `You provide ERA-RELATIVE STRATEGIC BASELINE EVIDENCE for OpenHistoria. Native code owns and computes the final major-power/regional-power/minor-power tier; you MUST NOT return a tier.\n\n${geopoliticalHistoryAuthorityBlock(historyAuthority, scenarioDate)} Compare actors against the other active polities in THIS scenario and THIS era, not thresholds remembered from another canon. strategicWeight is an integer 0-100 estimate of underlying sovereign capacity/reach at Round Zero, before bonuses from formal-institution leadership or campaign events. Native score boundaries are ${POWER_MAJOR_SCORE_MIN}+ for major-power candidacy and ${POWER_REGIONAL_SCORE_MIN}-${POWER_MAJOR_SCORE_MIN - 1} for regional-power candidacy, so calibrate the evidence to those boundaries rather than using a conflicting prose scale. Reserve ${POWER_MAJOR_SCORE_MIN}+ for actors with genuinely major, independently system-shaping or sustained cross-regional/global sovereign reach; ordinary regional importance, alliance membership, diplomatic activism, or being a strong local state is NOT enough by itself. Roughly 85-100 should remain the tiny handful of exceptional system-shaping powers. Use ${POWER_REGIONAL_SCORE_MIN}-${POWER_MAJOR_SCORE_MIN - 1} for meaningful regional powers and below ${POWER_REGIONAL_SCORE_MIN} for smaller/local actors. Do not make every country cluster around the middle.\n\nUse political/military/economic/diplomatic capacity appropriate to the era. This is an approximate Round-Zero prior, not a permanent truth. No prose outside the tool.`,
+  systemPrompt: `You provide ERA-RELATIVE STRATEGIC BASELINE EVIDENCE for erafield. Native code owns and computes the final major-power/regional-power/minor-power tier; you MUST NOT return a tier.\n\n${geopoliticalHistoryAuthorityBlock(historyAuthority, scenarioDate)} Compare actors against the other active polities in THIS scenario and THIS era, not thresholds remembered from another canon. strategicWeight is an integer 0-100 estimate of underlying sovereign capacity/reach at Round Zero, before bonuses from formal-institution leadership or campaign events. Native score boundaries are ${POWER_MAJOR_SCORE_MIN}+ for major-power candidacy and ${POWER_REGIONAL_SCORE_MIN}-${POWER_MAJOR_SCORE_MIN - 1} for regional-power candidacy, so calibrate the evidence to those boundaries rather than using a conflicting prose scale. Reserve ${POWER_MAJOR_SCORE_MIN}+ for actors with genuinely major, independently system-shaping or sustained cross-regional/global sovereign reach; ordinary regional importance, alliance membership, diplomatic activism, or being a strong local state is NOT enough by itself. Roughly 85-100 should remain the tiny handful of exceptional system-shaping powers. Use ${POWER_REGIONAL_SCORE_MIN}-${POWER_MAJOR_SCORE_MIN - 1} for meaningful regional powers and below ${POWER_REGIONAL_SCORE_MIN} for smaller/local actors. Do not make every country cluster around the middle.\n\nUse political/military/economic/diplomatic capacity appropriate to the era. This is an approximate Round-Zero prior, not a permanent truth. No prose outside the tool.`,
   userMessage: `Scenario context:\n${clean(scenarioContext).slice(0, 5000) || "(none)"}\n\nFull active polity vocabulary for relative comparison:\n${allPolityKeys.join(" | ").slice(0, 16000)}\n\n${accepted.length ? `Already accepted calibration anchors from earlier accepted batches:\n${accepted.map((entry) => `${entry.polityKey}:${entry.strategicWeight}`).join(" | ").slice(0, 8000)}\n\n` : ""}Return exactly one record for each requested polity below:\n${requestedPolities.map((polity) => `- ${actorSummary(world, polity, baseCountryTags)}`).join("\n")}\n\n${singleton ? "This is a ONE-POLITY recovery. Submit the direct tool fields polityKey, strategicWeight, and note. Do not serialize them into powerJson and do not wrap them in an array." : 'powerJson = [{"polityKey":"exact key","strategicWeight":0-100,"note":"brief basis"}].'}`,
 });
 
@@ -413,7 +413,7 @@ const existingInstitutionMembers = (institution) => array(institution?.members)
   .map((member) => `${clean(member.polity)}${member.status && member.status !== "member" ? `:${member.status}` : ""}`);
 
 const buildInstitutionMembersPrompt = ({ scenarioDate, historyAuthority = null, institution, world, scenarioContext, allPolityKeys }) => ({
-  systemPrompt: `You resolve the COMPLETE positive formal membership set for exactly ONE canonical institution in OpenHistoria.
+  systemPrompt: `You resolve the COMPLETE positive formal membership set for exactly ONE canonical institution in erafield.
 
 ${geopoliticalHistoryAuthorityBlock(historyAuthority, scenarioDate)} Structured scenario canon outranks external/reference material.
 
@@ -441,7 +441,7 @@ const institutionMembersLine = (institution) => `[${institution.id}] ${instituti
 Already staged positive members (preserve these unless scenario canon itself says otherwise): ${existingInstitutionMembers(institution).join(" | ") || "(none)"}`;
 
 const buildInstitutionMembersBatchPrompt = ({ scenarioDate, historyAuthority = null, institutions, scenarioContext, allPolityKeys }) => ({
-  systemPrompt: `You resolve the COMPLETE positive formal membership set for EACH of the ${institutions.length} canonical institutions listed below in OpenHistoria.
+  systemPrompt: `You resolve the COMPLETE positive formal membership set for EACH of the ${institutions.length} canonical institutions listed below in erafield.
 
 ${geopoliticalHistoryAuthorityBlock(historyAuthority, scenarioDate)} Structured scenario canon outranks external/reference material.
 
@@ -471,7 +471,7 @@ const governanceInstitutionSummary = (institution) => {
 };
 
 const buildInstitutionGovernancePrompt = ({ scenarioDate, historyAuthority = null, scenarioContext, institutions }) => ({
-  systemPrompt: `You resolve the exact-date FORMAL DECISION PROCESS for a closed set of canonical OpenHistoria institutions.
+  systemPrompt: `You resolve the exact-date FORMAL DECISION PROCESS for a closed set of canonical erafield institutions.
 
 ${geopoliticalHistoryAuthorityBlock(historyAuthority, scenarioDate)} Structured scenario canon outranks external/reference material.
 
@@ -498,7 +498,7 @@ governanceJson = [{"institutionId":"EXACT id","votingRule":{"type":"unspecified|
 });
 
 const buildAgreementsPrompt = ({ scenarioDate, historyAuthority = null, scenarioContext, allPolityKeys, catalog }) => ({
-  systemPrompt: `You initialize strategically important ACTIVE FORMAL AGREEMENTS at OpenHistoria Round Zero.\n\n${geopoliticalHistoryAuthorityBlock(historyAuthority, scenarioDate)} Do not include agreements not yet effective or already ended on the TARGET WORLD DATE. Do not duplicate anything represented by formal institution membership in the fixed institution catalog. Include only agreements that materially constrain defense, military access, guarantees, non-aggression, peace, or major economic/strategic behavior; omit routine low-impact treaties.\n\nEvery agreement requires exact YYYY-MM-DD startedDate (a year before AD 1 takes a leading minus, as the target world date does). endedDate is blank if still active. Use exact canonical polity keys. No prose outside the tool.`,
+  systemPrompt: `You initialize strategically important ACTIVE FORMAL AGREEMENTS at erafield Round Zero.\n\n${geopoliticalHistoryAuthorityBlock(historyAuthority, scenarioDate)} Do not include agreements not yet effective or already ended on the TARGET WORLD DATE. Do not duplicate anything represented by formal institution membership in the fixed institution catalog. Include only agreements that materially constrain defense, military access, guarantees, non-aggression, peace, or major economic/strategic behavior; omit routine low-impact treaties.\n\nEvery agreement requires exact YYYY-MM-DD startedDate (a year before AD 1 takes a leading minus, as the target world date does). endedDate is blank if still active. Use exact canonical polity keys. No prose outside the tool.`,
   userMessage: `Scenario context:\n${clean(scenarioContext).slice(0, 5000) || "(none)"}\n\nFixed formal institutions (do not duplicate as agreements):\n${catalogSummary(catalog) || "(none)"}\n\nCanonical polity keys:\n${allPolityKeys.join(" | ").slice(0, 16000)}\n\nagreementsJson = [{"id":"stable id","type":"alliance|mutual_defense|guarantee|non_aggression|friendship_consultation|trade_economic|military_cooperation|military_access|neutrality|peace_settlement|other","parties":["exact keys"],"title":"","terms":"","startedDate":"YYYY-MM-DD","endedDate":""}]. Use [] if none qualify.`,
 });
 

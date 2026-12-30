@@ -92,7 +92,7 @@ export const createHostSession = ({
   if (host?.id !== invite?.hostKey) throw new Error("The invite token was made for another host key.");
   const limits = { ...DEFAULT_LIMITS, ...limitOverrides };
   const schema = createMessageSchema(appMessages);
-  const roomInfo = { name: String(room?.name ?? "Open Historia"), seats: Math.max(1, Math.min(64, Number(room?.seats) || 8)), version: String(room?.version ?? "") };
+  const roomInfo = { name: String(room?.name ?? "erafield"), seats: Math.max(1, Math.min(64, Number(room?.seats) || 8)), version: String(room?.version ?? "") };
 
   let currentInvite = invite;
   let keys = deriveRoomKeys(invite);

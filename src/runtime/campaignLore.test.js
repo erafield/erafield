@@ -84,6 +84,8 @@ test("N034: old wrapped ledgers and long exports preserve available records and 
   assert.equal(lore.events.at(-1).title,"Legacy event");
   assert.equal(lore.events.at(-1).id,undefined);
   const md=campaignLoreMarkdown(lore);
+  assert.match(md,/Exported directly from erafield's campaign records/);
+  assert.doesNotMatch(md,/Open Historia records/);
   assert.match(md,/Event 999/);
   assert.ok(md.includes("\\<script\\>"));
   assert.ok(md.includes(tick+"`text\nFirst\n"+tick+"\nLast"));

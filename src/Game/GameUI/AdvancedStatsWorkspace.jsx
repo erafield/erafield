@@ -332,7 +332,7 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
     </DesignerModeBar>
     {transfer&&<p role={transfer.error?"alert":"status"} className={transfer.error?"oh-ad-error":"oh-ad-note"}>{transfer.text}</p>}
     {mode==="baselines"&&<StatsBaselinesWorkspace value={baselines} world={baselineWorld} definition={value} onChange={onBaselinesChange} busy={busy||failed||transferring} scenarioId={baselineScenarioId} scenarioCountry={baselineCountry} scratch={baselineScratch} onScratchChange={onBaselineScratchChange}/>}
-    {!custom&&mode!=="readings"&&mode!=="baselines"&&<div className="oh-ads-standard"><div><h2>Built-in dashboard</h2><p>This scenario uses OpenHistoria's built-in dashboard.</p><p>Choose Edit custom statistics to design your own.</p></div></div>}
+    {!custom&&mode!=="readings"&&mode!=="baselines"&&<div className="oh-ads-standard"><div><h2>Built-in dashboard</h2><p>This scenario uses erafield's built-in dashboard.</p><p>Choose Edit custom statistics to design your own.</p></div></div>}
     {deletion&&<StatsDeletionReview label={deletion.label} section={deletion.item.type==="section"} dependencies={deletion.dependencies}
       onClose={()=>setDeletion(null)} onApply={resolutions=>{if(deletion.base!==value||!editingAllowed){setDeletion(null);return false;}return finishRemoval(deletion.item,resolutions);}}/>}
     {error&&<div role="alert" className="oh-ad-error">{error}</div>}
@@ -355,7 +355,7 @@ export default function AdvancedStatsWorkspace({value,onChange,failed,busy,edito
           {repeated.length>0&&<div className="oh-ads-repeat-warning" role="status"><strong>Some statistics show the same game value.</strong><p>Keep both if you want different displays, or remove an unnecessary copy.</p></div>}
           <div className="oh-ads-connection-list">{rows.filter(row=>row.nativeMetric).map(row=><div key={row.key} className="oh-ads-connected-row"><span aria-hidden="true" className={repeatedIds.has(row.nativeMetric)?"oh-ads-repeat-icon":undefined}>{repeatedIds.has(row.nativeMetric)?"⚠":"✓"}</span><div><strong>{row.label}</strong><small>{nativeName(row.nativeMetric)}{repeatedIds.has(row.nativeMetric)&&<span className="oh-ads-repeat-icon"> · {uiString("Shared reading")}</span>}</small></div><button className="oh-ads-quiet" type="button" onClick={()=>{setSelected(itemOf("metric",row.key));setMode("metrics");}}>View statistic</button></div>)}</div>
           {custom&&!rows.some(row=>row.nativeMetric)&&<p>No statistics connected yet.</p>}
-          {!custom&&<p>{uiString("This scenario uses OpenHistoria's built-in dashboard.")}</p>}
+          {!custom&&<p>{uiString("This scenario uses erafield's built-in dashboard.")}</p>}
         </section>
         <details className="oh-ads-connection-section"><summary>{uiString("Custom statistics")} <span data-no-translate>{rows.filter(r=>!r.nativeMetric).length}</span></summary>
           <p>These have their own values and are not connected to built-in readings.</p>

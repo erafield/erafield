@@ -258,7 +258,7 @@ const ScenarioCard = ({ post, onSelect, status, fillWidth = false }) => (
 const FeaturedShelf = ({posts,onSelect,libraryOf}) => (
   <section className="oh-hub-spotlight-section">
     <div className="oh-hub-section-kicker">Featured scenarios</div>
-    <header className="oh-hub-section-heading"><h2>Explore a different history</h2><span>Curated by the OpenHistoria team</span></header>
+    <header className="oh-hub-section-heading"><h2>Explore a different history</h2><span>Featured scenarios</span></header>
     <div className="oh-hub-featured" data-featured-count={posts.length}>
       {posts.map((post,index) => (
         <button type="button" key={post.id} data-post-id={String(post.id)} className={`oh-hub-cover-button oh-featured-tile ${index===0?"oh-featured-hero":"oh-featured-secondary"}`} onClick={()=>onSelect(post)} aria-label={post.title}>
@@ -443,7 +443,7 @@ const describeScenarioTiledBasemap = (bundle) => {
     : " Players installing it are offered its detailed maps from the official list, with their sizes, as part of the install.";
   if (!unlisted.length) return offered;
   const names = unlisted.map((map) => map.name).join(", ");
-  const notListed = ` Not on the official Open Historia list: ${names}. Players see the drawn map it is shown over instead. To get one added, use ⤴ on it in the Map Editor's Maps window (My Maps → Your detailed maps): the Open Historia team reviews it and adds it to the list.`;
+  const notListed = ` The following maps are unavailable for download: ${names}. Players will see the underlying basemap instead.`;
   return (unlisted.length < detailed.length ? offered : "") + notListed;
 };
 
@@ -858,7 +858,7 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
               controls together on the right: beside the main menu's rail the
               row is narrower, and the controls must not be pushed apart. */}
           <div className="oh-hub-toolbar" style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem 1rem", marginBottom: "0.9rem" }}>
-            <div className="oh-hub-intro">Discover worlds made by the OpenHistoria community.</div>
+            <div className="oh-hub-intro">Discover worlds made by other players.</div>
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "flex-end", marginLeft: "auto" }}>
             <button type="button" className="oh-tap-row" onClick={() => load(true)} style={touchFit(pillButton, touch)}>Refresh</button>
             <button

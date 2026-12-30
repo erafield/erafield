@@ -134,10 +134,14 @@ describe("Agent folder", () => {
     const first = await startServer(dataDir);
     const folder = path.join(dataDir, "agent");
 
-    assert.ok(existsSync(path.join(folder, "AGENTS.md")), "AGENTS.md");
+    const instructions = readFileSync(path.join(folder, "AGENTS.md"), "utf8");
+    assert.match(instructions, /\berafield\b/);
+    assert.doesNotMatch(instructions, /\bOpen ?Historia\b/i);
     assert.match(readFileSync(path.join(folder, "CLAUDE.md"), "utf8"), /@AGENTS\.md/);
-    assert.ok(existsSync(path.join(folder, ".claude", "skills", "skip", "SKILL.md")), "the /skip skill");
-    // Until the player picks models for Open Historia, both sub-agents inherit
+    const skill = readFileSync(path.join(folder, ".claude", "skills", "skip", "SKILL.md"), "utf8");
+    assert.match(skill, /\berafield\b/);
+    assert.doesNotMatch(skill, /\bOpen ?Historia\b/i);
+    // Until the player picks models for erafield, both sub-agents inherit
     // the player's own model and effort: the definitions set neither.
     for (const name of ["skip-writer", "skip-quick", "chat-writer"]) {
       const subAgent = readFileSync(path.join(folder, ".claude", "agents", `${name}.md`), "utf8");
@@ -174,7 +178,7 @@ describe("Agent folder", () => {
     assert.notEqual(secondServer.headers.Authorization, firstToken);
   });
 
-  test("the models the player picked for Open Historia go into the sub-agents, and the game never overwrites the choice", async () => {
+  test("the models the player picked for erafield go into the sub-agents, and the game never overwrites the choice", async () => {
     const dataDir = newDataDir();
     const folder = path.join(dataDir, "agent");
     mkdirSync(folder, { recursive: true });
@@ -249,6 +253,7 @@ describe("Agent MCP server", () => {
     const current = await agent(mcpSettings(dataDir)).rpc("tools/list", {});
     assert.equal(current.status, 200);
     assert.deepEqual(current.result.tools.map((entry) => entry.name).sort(), ["answer_request", "list_requests", "lookup", "read_request"]);
+    assert.match(current.result.tools.find((entry) => entry.name === "list_requests").description, /\berafield\b/);
   });
 
   test("speaks the MCP handshake", async () => {
@@ -257,7 +262,9 @@ describe("Agent MCP server", () => {
     const client = agent(mcpSettings(dataDir));
     const hello = await client.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     assert.equal(hello.status, 200);
+    // Existing clients keep the protocol name. The instructions identify the game.
     assert.equal(hello.result.serverInfo.name, "open-historia");
+    assert.match(hello.result.instructions, /\berafield\b/);
     assert.ok(hello.result.capabilities.tools);
   });
 

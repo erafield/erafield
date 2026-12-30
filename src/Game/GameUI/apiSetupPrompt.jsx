@@ -4,6 +4,8 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { usePresenceLeaving } from "./presence.jsx";
 import {
+  CONNECTION_TEMPLATES,
+  normalizePlayEndpoint,
   COMMANDCODE_KEYS_URL,
   COMMANDCODE_PRICING_URL,
   COMMANDCODE_TEMPLATE,
@@ -20,7 +22,8 @@ import { endpointIsLocal } from "../AI/localEndpoint.js";
 import { setNoRequestLimit } from "../AI/requestBudget.js";
 import { useBrowserOnline } from "../../runtime/networkStatus.js";
 import { PRIVATE_BUILD } from "../../runtime/privateBuild.js";
-import { PLAY_BROWSER, playKeyNotice, playEndpointNotice, playNeedsKey } from "../../runtime/web/playProviders.js";
+import { WebEndpointHelp, WebModelPicker } from "./WebProviderControls.jsx";
+import { PLAY_BROWSER, playKeyNotice, playEndpointAllowed, playEndpointNotice, playNeedsKey } from "../../runtime/web/playProviders.js";
 
 // Shown when a game starts and the selected AI provider has nothing to call
 // with — no key for a hosted provider, no endpoint for a self-hosted one. The
@@ -66,6 +69,7 @@ export const SETUP_CHOICES = Object.freeze(["gemini", "commandcode", "custom"]);
 // What the Custom card starts on: a server of the player's own (a local model,
 // a gateway); the list holds every other provider.
 const CUSTOM_START_PROVIDER = "openai-compatible";
+const customPresets = CONNECTION_TEMPLATES.filter(template => template !== COMMANDCODE_TEMPLATE);
 const providerFor = (choice) => (choice === "custom" ? CUSTOM_START_PROVIDER : choice === "commandcode" ? COMMANDCODE_TEMPLATE.provider : "gemini");
 
 const MODEL_PLACEHOLDERS = {
@@ -313,7 +317,10 @@ export const saveSetupChoice = (choice, { provider, apiKey = "", endpoint = "", 
     ? applyTemplateAiSetup(COMMANDCODE_TEMPLATE, apiKey)
     : choice === "gemini"
     ? applyQuickAiSetup({ provider: "gemini", apiKey, model })
-    : applyQuickAiSetup({ provider, apiKey, endpoint, model });
+    : applyQuickAiSetup({
+        provider, apiKey, endpoint, model,
+        name: PLAY_BROWSER ? customPresets.find(t => t.provider === provider && t.endpoint === normalizePlayEndpoint(provider, endpoint))?.name : undefined,
+      });
   const noLimit = noRequestLimitFor(choice, { provider, endpoint });
   // Private setup never infers unlimited generation from a provider or plan.
   if (!PRIVATE_BUILD && noLimit !== null) setNoRequestLimit(noLimit);
@@ -392,8 +399,10 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
   const meta = getProviderMeta(provider);
   const commandCode = { label: COMMANDCODE_TEMPLATE.name };
   const recentModels = useMemo(() => getRecentModels(provider), [provider]);
-  const optionalKey = selfHosted && (!PLAY_BROWSER || !playNeedsKey(provider,endpoint));
-  const canSave = (!selfHosted || endpoint.trim().length > 0) && (optionalKey || apiKey.trim().length > 0);
+  const base = PLAY_BROWSER && selfHosted ? normalizePlayEndpoint(provider, endpoint) : endpoint;
+  const optionalKey = selfHosted && (!PLAY_BROWSER || !playNeedsKey(provider, base));
+  const invalidEndpoint = selfHosted && (!endpoint.trim() || (PLAY_BROWSER && !playEndpointAllowed(provider, base)));
+  const canSave = !invalidEndpoint && (optionalKey || apiKey.trim().length > 0);
   const isMobile = useIsMobile();
   const isTouch = useTouchPrimary();
   const leaving = usePresenceLeaving();
@@ -402,10 +411,14 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
   const phone = isMobile || isTouch;
   useBackToClose(!leaving, onDismiss);
 
-  const chooseProvider = (next) => {
+  const chooseProvider = (next, template) => {
+    if (PLAY_BROWSER) {
+      setApiKey("");
+      setModel(template?.suggestedModel || "");
+    }
     setProvider(next);
     setError("");
-    setEndpoint(ENDPOINT_PLACEHOLDERS[next] && providerSetupRequirement(next) === "endpoint" ? ENDPOINT_PLACEHOLDERS[next] : "");
+    setEndpoint(template?.endpoint ?? (providerSetupRequirement(next) === "endpoint" ? ENDPOINT_PLACEHOLDERS[next] || "" : ""));
   };
 
   const open = (next) => {
@@ -430,7 +443,9 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
 
   const chooser = (
     <>
-      {PRIVATE_BUILD ? (
+      {PLAY_BROWSER ? (
+        <div style={{ ...helperStyle, marginTop: "0.5rem" }}>{playKeyNotice}</div>
+      ) : PRIVATE_BUILD ? (
         <div style={{ ...helperStyle, marginTop: "0.5rem" }} data-private-provider-notice="">Provider connections can be configured locally. Requests require a separately reviewed provider origin; saving a connection does not authorize network access.</div>
       ) : lead ? (
         <>
@@ -453,7 +468,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
       >
         <ChoiceCard choice="gemini" stacked={isMobile} onChoose={open} mark={<BrandMark file="gemini.png" />} name="Gemini" brand label={PRIVATE_BUILD ? "Gemini connection" : "Best free option"} />
         <ChoiceCard choice="commandcode" stacked={isMobile} onChoose={open} mark={<BrandMark file="commandcode.svg" />} name={COMMANDCODE_TEMPLATE.name} brand label={PRIVATE_BUILD ? "Command Code connection" : "Best quality option"} />
-        <ChoiceCard choice="custom" stacked={isMobile} onChoose={open} mark={<MoreMark />} name="Custom" label={PRIVATE_BUILD ? "Configure a model and endpoint" : "Configure any provider and any model, or a local model"} />
+        <ChoiceCard choice="custom" stacked={isMobile} onChoose={open} mark={<MoreMark />} name="Custom" label={PLAY_BROWSER ? "OpenRouter, Ollama, OpenAI, Anthropic" : PRIVATE_BUILD ? "Configure a model and endpoint" : "Configure any provider and any model, or a local model"} />
       </div>
     </>
   );
@@ -486,6 +501,10 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
           {recentModels.map((entry) => <option key={entry} value={entry} />)}
         </datalist>
       )}
+      {PLAY_BROWSER && choice === "custom" && <WebModelPicker
+        connection={{ provider, endpoint, apiKey }} model={model} onSelect={setModel}
+        buttonStyle={quietButtonStyle} inputStyle={inputStyle} helperStyle={helperStyle}
+      />}
       <div style={helperStyle}>Leave blank for the default. You can add more models and backup providers later under the game menu, Settings, AI.</div>
     </div>
   );
@@ -594,6 +613,16 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
             ))}
           </select>
         </div>
+        {PLAY_BROWSER && <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+          {customPresets.map(template => {
+            const active = template.provider === provider && template.endpoint === base;
+            return <button key={template.name} type="button" className="oh-tap-row" data-no-translate=""
+              style={active ? primaryButtonStyle : quietButtonStyle} aria-pressed={active}
+              onClick={() => { if (!active) chooseProvider(template.provider, template); }}>
+              {template.name}
+            </button>;
+          })}
+        </div>}
         {selfHosted && (
           <div>
             <label htmlFor={`${modelListId}-endpoint`} style={labelStyle}>API endpoint</label>
@@ -601,14 +630,21 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
               id={`${modelListId}-endpoint`}
               type="text"
               value={endpoint}
-              onChange={(event) => setEndpoint(event.target.value)}
+              onChange={(event) => {
+                if (PLAY_BROWSER) {
+                  setApiKey("");
+                  setModel("");
+                  setError("");
+                }
+                setEndpoint(event.target.value);
+              }}
               placeholder={PLAY_BROWSER ? "https://openrouter.ai/api/v1" : ENDPOINT_PLACEHOLDERS[provider] || "https://…"}
               autoComplete="off"
               spellCheck={false}
               style={inputStyle}
             />
             <div style={helperStyle}>
-              {PLAY_BROWSER ? playEndpointNotice : provider === "openai-compatible"
+              {PLAY_BROWSER ? <WebEndpointHelp provider={provider} endpoint={endpoint} /> : provider === "openai-compatible"
                 ? "Base URL that exposes /chat/completions and /models (Ollama, LM Studio, OpenRouter, a gateway)."
                 : "Base URL of a self-hosted proxy that speaks the Anthropic Messages API."}
             </div>
@@ -708,7 +744,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
               onClick={save}
               disabled={!canSave}
               style={{ ...primaryButtonStyle, cursor: canSave ? "pointer" : "not-allowed", opacity: canSave ? 1 : 0.5 }}
-              title={canSave ? (PRIVATE_BUILD ? "Save local connection settings" : "Save these settings and start playing") : selfHosted ? "Enter the server endpoint first" : "Paste an API key first"}
+              title={canSave ? (PRIVATE_BUILD ? "Save local connection settings" : "Save these settings and start playing") : invalidEndpoint ? (endpoint.trim() ? playEndpointNotice : "Enter the server endpoint first") : "Paste an API key first"}
             >
               {PRIVATE_BUILD ? "Save connection" : "Save and play"}
             </button>

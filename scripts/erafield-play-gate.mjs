@@ -24,6 +24,65 @@ async function matches(header,password){
   return different===0;
 }
 
+
+// The page keeps its narrow connect-src. Only this dedicated browser worker
+// can reach a compatible provider. Pages serves identical code to every user,
+// never taking a destination, credential or request body for this operation.
+export const providerWorkerPath="/play/_ai/provider.js";
+export const providerWorkerPolicy="default-src 'none'; connect-src https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'";
+export const providerWorkerSource=String.raw`"use strict";
+let reader, started=false;
+self.onmessage=async({data})=>{
+  try {
+    if(data.next && reader){
+      const {done,value}=await reader.read();
+      if(done){ self.postMessage({done:true}); self.close(); }
+      else self.postMessage({chunk:value},[value.buffer]);
+      return;
+    }
+    if(started)throw Error();
+    started=true;
+    const {address,method,headers,body}=data;
+    const url=new URL(address), host=url.hostname.replace(/\.$/,"");
+    const local=host==="localhost"||host==="127.0.0.1";
+    if(url.protocol!=="https:"&&!(local&&url.protocol==="http:"))throw Error();
+    if(url.hostname.endsWith(".")||url.origin===self.location.origin||host==="erafield.net"||host.endsWith(".erafield.net")||
+      host==="api.commandcode.ai"||host==="generativelanguage.googleapis.com"||
+      url.username||url.password||/[?#]/.test(url.href))throw Error();
+    const batches=url.origin==="https://api.anthropic.com";
+    const get=method==="GET"&&body==null&&(/\/models$/.test(url.pathname)||
+      (batches&&/^\/v1\/messages\/batches\/[a-zA-Z0-9_-]+(?:\/results)?$/.test(url.pathname)));
+    const post=method==="POST"&&typeof body==="string"&&(/\/(?:messages|chat\/completions)$/.test(url.pathname)||
+      (batches&&url.pathname==="/v1/messages/batches"));
+    if(!(get||post))throw Error();
+    const requestHeaders=new Headers(headers);
+    const auth=requestHeaders.get("authorization");
+    if(auth!==null&&(!/^Bearer [^\s]+$/i.test(auth)||requestHeaders.has("x-api-key")))throw Error();
+    if(post&&!/^application\/json(?:\s*;|$)/i.test(requestHeaders.get("content-type")||""))throw Error();
+    for(const name of requestHeaders.keys()){
+      if(!["authorization","content-type","x-api-key","anthropic-version","anthropic-dangerous-direct-browser-access","accept"].includes(name))throw Error();
+    }
+    const response=await fetch(url.href,{method,headers:requestHeaders,body,
+      mode:"cors",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",cache:"no-store"});
+    reader=response.body?.getReader();
+    self.postMessage({status:response.status,headers:Array.from(response.headers),done:!reader});
+    if(!reader)self.close();
+  } catch { self.postMessage({failed:true}); self.close(); }
+};
+`;
+// Do not expose a worker response as a navigation, shared worker or service worker.
+export function playProviderRoute(request,send) {
+  const url=new URL(request.url);
+  if(url.pathname!==providerWorkerPath)return playCommandCode(request,send);
+  if(request.method!=="GET"||url.href.includes("?")||request.headers.get("Sec-Fetch-Dest")!=="worker"||
+      request.headers.get("Sec-Fetch-Site")!=="same-origin")return denied(403);
+  return new Response(providerWorkerSource,{headers:{
+    "Content-Type":"text/javascript; charset=utf-8","Cache-Control":"private, no-store",
+    "Content-Security-Policy":providerWorkerPolicy,"Cross-Origin-Resource-Policy":"same-origin",
+    "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+  }});
+}
+
 // Content is forwarded only to these fixed operations. No origin, URL or
 // authentication header for the website can be supplied as an upstream target.
 const commandRoutes = new Map([
@@ -169,7 +228,7 @@ export function createPlayGate(send) {
       // Public access removes only the outer challenge. Account sessions,
       // provider credentials, route allowlists and CSP are unchanged.
       if(serviceRoute) return browserService(request,url,env,send);
-      if(providerRoute) return ["restricted","direct"].includes(env.ERAFIELD_PLAY_PROVIDERS) ? playCommandCode(request,send) : denied(404);
+      if(providerRoute) return ["restricted","direct"].includes(env.ERAFIELD_PLAY_PROVIDERS) ? playProviderRoute(request,send) : denied(404);
       if(url.pathname==="/play")return denied(308,{Location:"/play/"+url.search});
       if(!url.pathname.startsWith("/play/")&&!/^\/(?:logo\.png|icon-(?:16|32|48|192|512)\.png|manifest\.json|assets\/colors\.json|offline-relief\/(?:SOURCE\.txt|[0-3]\/[0-7]\/[0-7]\.jpg))$/.test(url.pathname))
         return denied(404);

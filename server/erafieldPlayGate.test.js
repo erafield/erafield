@@ -220,6 +220,8 @@ test("both access modes check the game shell, restricted CSP, exact first map ra
         assert.equal(options.headers.Authorization,policy===released?undefined:auth().Authorization);
         return Response.json({phase:fault==="api"?"unavailable":"signed_out"},{status:401,headers:{"Cache-Control":"no-store"}});
       }
+      if(fault==="worker"&&url.endsWith("/play/_ai/provider.js")&&options.headers["Sec-Fetch-Dest"])
+        return new Response("stale worker");
       if(fault==="public"&&url.endsWith("/logo.png"))return new Response("logo");
       return gate.fetch(new Request(url,options),env);
     },policy);
@@ -227,7 +229,7 @@ test("both access modes check the game shell, restricted CSP, exact first map ra
   await assert.rejects(check("public"),/challenge/);
   for(const policy of [{},released]){
     await check(undefined,policy);
-    for(const fault of ["shell","bytes","range","length","offline","api"])
+    for(const fault of ["shell","bytes","range","length","offline","api","worker"])
       await assert.rejects(check(fault,policy),/challenge|response|bytes/);
   }
 });

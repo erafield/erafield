@@ -321,7 +321,7 @@ export const buildPoliticalClaimRepairRequest = ({ candidate, world, claimContex
   }
 
   const systemPrompt = [
-    "You are OpenHistoria's BOUNDED POLITICAL WORLD CLAIM REPAIR.",
+    "You are erafield's BOUNDED POLITICAL WORLD CLAIM REPAIR.",
     "The timeline events below are already authored by the simulator. DO NOT rewrite, replace, soften, delete, or add events. Your only job is to return Political Actor operations that make their declared political outcome canonical.",
     "",
     "CREATIVE AUTHORITY: you ARE allowed to complete a plausible political outcome when the fixed event establishes that a transition happened but omits the exact coalition, cabinet composition, or successor. Use the supplied CURRENT Political World - party support/influence, leaders, blocs, pressures, system and government - to make that political choice. A democracy may form a plausible coalition from its real canonical parties. A succession may introduce a newly chosen/named officeholder when the event establishes that someone takes office. This is still AI simulation; native code will validate what you decide.",

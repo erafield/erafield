@@ -57,6 +57,17 @@ export const BROWSER_NOTICE_ID = "2026-12-web-play-preview";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-export-credits", kind: "minor", channel: "beta", date: "2026-12-30",
+    banners: [{
+      title: "Clearer export credits",
+      items: [
+        "Scenario exports and suggested changes now name erafield as the export tool.",
+        "Campaign records name erafield when you copy them or save them as Markdown.",
+        "The editor now describes the built-in dashboard and country flags more clearly.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-discord-presence", kind: "minor", channel: "beta", date: "2026-12-30",
     banners: [{
       title: "Discord Rich Presence",

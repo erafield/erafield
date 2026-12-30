@@ -44,14 +44,14 @@ export const createInvite = (hostPublicKey) => {
 // a player can act on.
 export const parseInvite = (input) => {
   const token = String(input ?? "").trim();
-  if (!token.startsWith(PREFIX)) throw new InviteError("That is not an Open Historia invite: it should start with \"oh1-\".");
+  if (!token.startsWith(PREFIX)) throw new InviteError("An erafield invite should start with \"oh1-\".");
   const encoded = token.slice(PREFIX.length);
   if (!/^[A-Za-z0-9_-]*$/.test(encoded)) throw new InviteError("That invite has characters that do not belong in one. Copy it again.");
   if (encoded.length !== ENCODED_LENGTH) throw new InviteError("That invite is the wrong length: part of it may be missing. Copy it again.");
   const bytes = fromBase64Url(encoded);
   const body = bytes.slice(0, BODY);
   if (!equalBytes(checkOf(body), bytes.slice(BODY))) throw new InviteError("That invite does not check out: a character was changed in copying. Copy it again.");
-  if (body[0] !== VERSION) throw new InviteError("That invite is from another version of Open Historia.");
+  if (body[0] !== VERSION) throw new InviteError("That invite is from another version of erafield.");
   return {
     token,
     roomId: toHex(body.slice(1, 17)),

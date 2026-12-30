@@ -73,7 +73,7 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
     ? `{"countries":[{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40,"customStats":{"${clean(sheet.keys[0])}":${exampleReading}}${militaryExample}}]}`
     : `{"countries":[{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40${militaryExample}}]}`;
   const systemPrompt = [
-    "You are Open Historia's national-statistics estimator. For each polity you are given, estimate four figures the game's own arithmetic needs and no player sees:",
+    "You are erafield's national-statistics estimator. For each polity you are given, estimate four figures the game's own arithmetic needs and no player sees:",
     "population: its people, as a plain count.",
     STATS_CORE_DOCTRINE,
     "Go by the era, the world as described, and each polity's size and place in it. They are estimates for the game date given, not modern figures unless the game is modern. A polity whose scenario gives its people is given that figure: keep it.",

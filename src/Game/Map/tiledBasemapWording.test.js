@@ -41,12 +41,13 @@ test("a map that cannot be downloaded offers no download", () => {
     assert.equal(words.accept, null);
     assert.equal(words.decline, "OK");
     assert.match(words.body, /basemap/);
+    assert.match(words.body, /detailed map catalog/);
   }
 });
 
 test("a withdrawn map says it is no longer available, and offers nothing", () => {
   const words = tiledBasemapWording({ name: "Game of Thrones world map", unavailable: true, withdrawn: true });
   assert.equal(words.title, "This scenario's detailed map is no longer available");
-  assert.match(words.body, /withdrawn from the official Open Historia list, so you're seeing the basemap/);
+  assert.match(words.body, /withdrawn from the detailed map catalog, so you're seeing the basemap/);
   assert.equal(words.accept, null);
 });

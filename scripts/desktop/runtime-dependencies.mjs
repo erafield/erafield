@@ -15,7 +15,7 @@ const fingerprint=rows=>sha(JSON.stringify(rows));
 // These are the sorted {path,bytes,sha256} rows from readRuntimeTarball for
 // the five changed entries of runtimePlan. Keep all licences and notices.
 const replacementPin="7c67c79b1695bcdc8e43893c7f8829b8ea5d908abd3244041894b59d3edc07c4";
-const lockPin="664f70898ff158ab8ec46eee790361ff89cd74f2da526cff60ef9468fbd5375b";
+const lockPin="35fecc8b15e67cdc5e4595532780ab22902027492f04dd18714516ecf25cf338";
 
 export function checkRuntimeLock(lock){
   const copy=structuredClone(lock);

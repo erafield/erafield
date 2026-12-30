@@ -3,7 +3,7 @@ import fs from "node:fs";
 import {addRuntimeDependencies,checkRuntimeLock,replacedDependency,reviewRuntimeDependencies} from "./runtime-dependencies.mjs";
 import {basePlan} from "./policy.mjs";
 import {prepareWorkshopRuntime} from "./workshop-runtime.mjs";
-import {workshopPlan} from "./workshop-pins.mjs";
+import {desktopPlan,provisionWindowsElectron} from "./electron.mjs";
 import {hostedCscHash,provisionCompiler} from "./compiler.mjs";
 import path from "node:path";
 import {createRequire} from "node:module";
@@ -46,7 +46,7 @@ const map=read("scripts/map-assets.json");
 assert.equal(sha(map),"c3f4905a49eba2ae6cf17683e7e3c56064d55233477df2d22541bfaace8876c4");
 const historic=json(join(base,"plan.json")),adm=join(temp,"workshop-admission");
 const {launch}=prepareWorkshopRuntime({base,plan:historic,service:"community-services",output:adm});
-const reviewed=workshopPlan(historic);
+const reviewed=desktopPlan(historic);
 const admission=readConnectedAdmission({file:join(adm,"admission.json"),expectedSha256:reviewed.admissionSha256});
 assert.equal(admission.schema,"erafield-connected-desktop-admission/12");
 verifyWorkshopEvidence(adm,admission);
@@ -133,7 +133,7 @@ if(mode==="propose"){
   process.env.ERAFIELD_RELEASE_KEY_SHA256=fingerprint;
   const output=join(temp,"setup");
   const receipt=await assembleAndBuildReviewedWindows({channel:"beta",reviewedCommit:commit,planFile:join(proposal,"plan.json"),
-   signatureFile:join(temp,"approved/plan.sig"),keyFile,electronRoot:join(base,"electron"),approvedArchive:archive,
+   signatureFile:join(temp,"approved/plan.sig"),keyFile,electronRoot:provisionWindowsElectron(temp),approvedArchive:archive,
    admissionRoot:adm,nsisRoot:join(base,"nsis"),transport:read(join(base,"manifest.json")),output});
   fs.copyFileSync(join(output,"compiled",receipt.installer.path),file,fs.constants.COPYFILE_EXCL);
   put(join(out,"windows.json"),enc(receipt));

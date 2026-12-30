@@ -11,6 +11,7 @@ import worker,{authorize} from "../tools/beta-signing/worker.mjs";
 import {signMetadata} from "../scripts/desktop/sign.mjs";
 import {addRuntimeDependencies,reviewRuntimeDependencies} from "../scripts/desktop/runtime-dependencies.mjs";
 import {review,gate,checkProduct,hash,game} from "../scripts/desktop/policy.mjs";
+import {desktopPlan} from "../scripts/desktop/electron.mjs";
 import {workshopPlan,workshopPins,closureSha256} from "../scripts/desktop/workshop-pins.mjs";
 const ref="refs/heads/beta",sha="b".repeat(40);
 const workflow=game+"/.github/workflows/erafield-beta-release.yml@"+ref;
@@ -257,7 +258,7 @@ test("plan review rejects stale Workshop runtime, launch and admission bytes",()
   admissionSha256:hash("old admission"),archiveInventory:[old(launch)],evidence:{runtimeSha256:sha,geographyRightsSha256:sha}};
  const state={windows:[{id:1},{id:2}]};
  const expected={commit:sha,build:"321",version:"0.1.7",tree:sha};
- const pinned=workshopPlan(base),encode=x=>Buffer.from(JSON.stringify(x,null,2)+"\n");
+ const pinned=desktopPlan(base),encode=x=>Buffer.from(JSON.stringify(x,null,2)+"\n");
  addRuntimeDependencies(process.cwd(),(path,bytes)=>pinned.archiveInventory.push({path,bytes:bytes.length,sha256:hash(bytes)}));
  const runtimeSha256=reviewRuntimeDependencies(pinned.archiveInventory,base.archiveInventory);
  const p={...pinned,schema:"erafield-windows-build/2",identity:{schemaVersion:1,gameVersion:expected.version,channel:"beta",stage:"beta",platform:"desktop",
@@ -271,7 +272,9 @@ test("plan review rejects stale Workshop runtime, launch and admission bytes",()
  assert.throws(()=>accept({...p,archiveInventory:stale,
   evidence:{...p.evidence,packagingReviewSha256:hash(encode(stale))}}),/Unreviewed desktop dependency/);
  assert.throws(()=>accept({...p,admissionSha256:base.admissionSha256}));
- for(const row of p.image.slice(1)){
+ const staleElectron=p.electronDistribution.map(row=>row.path==="electron.exe"?old(row.path):row);
+ assert.throws(()=>accept({...p,electronDistribution:staleElectron}));
+ for(const row of p.image.filter(r=>r.path!=="resources/app.asar")){
   assert.throws(()=>accept({...p,image:p.image.map(x=>x===row?old(x.path):x)}),row.path);
  }
  assert.throws(()=>accept({...p,archiveInventory:base.archiveInventory,

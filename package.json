@@ -90,7 +90,7 @@
     "vite": "^7.3.8"
   },
   "optionalDependencies": {
-    "electron": "^44.0.0",
+    "electron": "^44.13.3",
     "electron-builder": "^26.15.3"
   },
   "main": "electron/erafieldDesktopMain.cjs",

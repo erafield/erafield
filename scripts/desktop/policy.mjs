@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import fs from "node:fs";
 import {reviewRuntimeDependencies} from "./runtime-dependencies.mjs";
-import {workshopPlan} from "./workshop-pins.mjs";
+import {desktopPlan} from "./electron.mjs";
 import {hostedCscHash} from "./compiler.mjs";
 export const foundation="801bbd197d2e7916c231a487a87e8daabb2ce4345978675167902e77f460dec3";
 export const basePlan="0533c56ab73b6cef67907880082d0850103b2124db047957cd5185d3b904a164";
@@ -25,7 +25,7 @@ export function gate(env,repo,head){
 export function review(a,base,state,{commit,build,version,tree}){
  assert(Buffer.isBuffer(a)&&a.length<=16*1024*1024,"Unexpected build plan");
  const p=JSON.parse(a);
- base=workshopPlan(base);
+ base=desktopPlan(base);
  assert.equal(p.schema,"erafield-windows-build/2");
  assert.deepEqual(p.identity,{schemaVersion:1,gameVersion:version,channel:"beta",stage:"beta",platform:"desktop",
   build,sourceState:"clean",sourceCommit:commit,baseCommit:commit});

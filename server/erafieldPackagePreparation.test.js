@@ -18,7 +18,7 @@ const pkg = JSON.parse(read("package.json"));
 const historic = JSON.parse(read("docs/upstream-packaging/package.json"));
 const lock = JSON.parse(read("package-lock.json"));
 
-test("desktop identity retains the upstream declarations except the reviewed Vite security floor", () => {
+test("desktop identity retains the upstream declarations except the reviewed Vite and Electron security floors", () => {
   assert.equal(pkg.name, profile.APP_NAME);
   assert.equal(pkg.build.appId, profile.APP_ID);
   assert.equal(pkg.build.productName, "erafield");
@@ -28,7 +28,8 @@ test("desktop identity retains the upstream declarations except the reviewed Vit
   assert.equal(pkg.license, historic.license);
   for (const key of ["dependencies", "devDependencies", "optionalDependencies", "overrides"]) {
     const tools = key === "dependencies" || key === "devDependencies";
-    const expected = tools ? { ...historic[key], vite: "^7.3.8" } : historic[key];
+    const expected = tools ? { ...historic[key], vite: "^7.3.8" } :
+      key === "optionalDependencies" ? { ...historic[key], electron: "^44.13.3" } : historic[key];
     assert.deepEqual(pkg[key], expected);
     if (tools) assert.deepEqual(lock.packages[""][key], expected);
   }

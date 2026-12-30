@@ -156,8 +156,8 @@ test("the prompt opens on three cards: Gemini, Command Code, Custom", () => {
   const html = render();
   const [gemini, commandCode, custom] = cards(html);
   assert.deepEqual(cards(html).map((card) => card.choice), ["gemini", "commandcode", "custom"]);
-  // Each with its mark: the two providers' own logos, Custom's three dots.
-  assert.match(gemini.inner, /<img src="\/brands\/gemini\.png" alt="" width="40" height="40"/);
+  // Each card shows its own icon beside the provider name.
+  assert.match(gemini.inner, /<img src="\/brands\/erafield-twins\.svg" alt="" width="40" height="40"/);
   assert.match(commandCode.inner, /<img src="\/brands\/commandcode\.svg" alt="" width="40" height="40"/);
   assert.equal(count(custom.inner, "<circle "), 3);
   assert.match(custom.inner, /<svg width="40" height="40"/);
@@ -194,6 +194,7 @@ test("side by side on a wide screen, one under another on a phone", () => {
 
 test("the Gemini card leads into the free-key steps as they were", () => {
   const html = render({ initialChoice: "gemini" });
+  assert.match(html, /<img src="\/brands\/erafield-twins\.svg" alt="" width="28" height="28"/);
   assert.match(html, /href="https:\/\/aistudio\.google\.com\/app\/apikey" target="_blank" rel="noopener noreferrer"/);
   assert.match(html, /Get a key at Google AI Studio ↗/);
   assert.match(html, /Play the video \(loads YouTube\)/);
@@ -327,10 +328,12 @@ test("saving the Custom choice writes what was typed", () => {
   assert.deepEqual([top.provider, top.endpoint, top.model], ["openai-compatible", "http://localhost:11434/v1", "llama3.3"]);
 });
 
-test("the logos ship with the game, and their sizes match", () => {
-  const png = fs.readFileSync(new URL("../../../public/brands/gemini.png", import.meta.url));
-  assert.equal(png.readUInt32BE(16), 96, "Gemini's mark is 96 px wide");
-  assert.equal(png.readUInt32BE(20), 96, "and 96 px high");
+test("AI setup ships the original twin stars and the Command Code symbol", () => {
+  const twins = fs.readFileSync(new URL("../../../public/brands/erafield-twins.svg", import.meta.url), "utf8");
+  assert.match(twins, /viewBox="0 0 40 40"/);
+  assert.match(twins, /<title>erafield twin stars<\/title>/);
+  assert.doesNotMatch(twins, /<(?:script|image|foreignObject)\b|href\s*=|url\s*\(/i);
+  assert.equal(fs.existsSync(new URL("../../../public/brands/gemini.png", import.meta.url)), false);
   const svg = fs.readFileSync(new URL("../../../public/brands/commandcode.svg", import.meta.url), "utf8");
   assert.match(svg, /^<svg fill="none" height="137" viewBox="0 0 137 137" width="137"/, "Command Code's logomark, square");
 });

@@ -86,9 +86,8 @@ const ENDPOINT_PLACEHOLDERS = {
   "anthropic-compatible": "https://my-proxy.example/v1",
 };
 
-// The providers' own marks, from their own sites, as published: Gemini's
-// sparkle (gemini.google.com's icon, scaled to 96 px) and Command Code's
-// logomark (its brand page's symbol.svg, unchanged). public/brands/.
+// An original twin-star symbol identifies Gemini. Command Code's symbol
+// comes from its brand page. See public/brands/README.md.
 const BRAND_BASE = `${import.meta.env?.BASE_URL ?? "/"}brands/`;
 const LOGO_SIZE = 40;
 
@@ -466,7 +465,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
           marginTop: isMobile ? "1.2rem" : "1.4rem",
         }}
       >
-        <ChoiceCard choice="gemini" stacked={isMobile} onChoose={open} mark={<BrandMark file="gemini.png" />} name="Gemini" brand label={PRIVATE_BUILD ? "Gemini connection" : "Best free option"} />
+        <ChoiceCard choice="gemini" stacked={isMobile} onChoose={open} mark={<BrandMark file="erafield-twins.svg" />} name="Gemini" brand label={PRIVATE_BUILD ? "Gemini connection" : "Best free option"} />
         <ChoiceCard choice="commandcode" stacked={isMobile} onChoose={open} mark={<BrandMark file="commandcode.svg" />} name={COMMANDCODE_TEMPLATE.name} brand label={PRIVATE_BUILD ? "Command Code connection" : "Best quality option"} />
         <ChoiceCard choice="custom" stacked={isMobile} onChoose={open} mark={<MoreMark />} name="Custom" label={PLAY_BROWSER ? "OpenRouter, Ollama, OpenAI, Anthropic" : PRIVATE_BUILD ? "Configure a model and endpoint" : "Configure any provider and any model, or a local model"} />
       </div>
@@ -515,7 +514,7 @@ export const ApiSetupPrompt = ({ providerLabel = "the selected provider", missin
 
   const geminiSteps = (
     <>
-      {stepHeading(<BrandMark file="gemini.png" size={28} />, "Gemini")}
+      {stepHeading(<BrandMark file="erafield-twins.svg" size={28} />, "Gemini")}
       {!PRIVATE_BUILD && <div style={panelStyle}>
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
           <div>

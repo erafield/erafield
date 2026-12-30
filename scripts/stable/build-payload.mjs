@@ -9,10 +9,10 @@ import {MODERN_DAY_REGIONS} from "../../server/modernDaySeed.js";
 import {packedRegions,packRegions} from "../desktop/packed-map.mjs";
 import {digest,requiredPayloadSourcePaths,safeRelative,validateInventory,verifyPayloadTree} from "../erafield-payload-stage.mjs";
 import {staticCandidatePath} from "../erafield-runtime-inputs.mjs";
+import {addRuntimeDependencies,checkRuntimeLock,replacedDependency,reviewRuntimeDependencies} from "../desktop/runtime-dependencies.mjs";
 import {runtimePlan} from "../erafield-runtime-manifest.mjs";
 
 const mapPin="c3f4905a49eba2ae6cf17683e7e3c56064d55233477df2d22541bfaace8876c4";
-const lockPin="6351845898a1980a135f71e81d604f17f3c94359f2b6d439b4706ddbc03761a0";
 const launchName="electron/erafield-connected-launch.json";
 const geographyName="electron/erafield-desktop-geography.json";
 const notices="THIRD_PARTY_NOTICES.txt";
@@ -24,9 +24,7 @@ export function stableManifest(root){
   const pkg=JSON.parse(read(join(root,"package.json")));
   const lock=JSON.parse(read(join(root,"package-lock.json")));
   const {manifest}=runtimePlan(pkg,lock);
-  delete lock.version;
-  delete lock.packages[""].version;
-  assert.equal(digest(JSON.stringify(lock)),lockPin,"Review the changed runtime dependency lock");
+  checkRuntimeLock(lock);
   assert.equal(digest(read(join(root,"scripts/map-assets.json"))),mapPin,"Review changed map inputs");
   assert.equal(manifest.erafieldChannel,"stable");
   return {...manifest,main:"electron/erafieldConnectedMain.mjs"};
@@ -99,7 +97,9 @@ export function stablePayload({root,base,historic,launch,workspace,identity,writ
     assert.deepEqual(row(item.path,bytes),item);
     add(item.path,bytes);
   }
+  addRuntimeDependencies(root,add);
   for(const name of foundation.keys()){
+    if(replacedDependency(name))continue;
     if(/^(?:node_modules|fmg\/dist|dist\/audio)\//.test(name))add(name,held(name));
   }
   add(notices,Buffer.concat([
@@ -108,5 +108,6 @@ export function stablePayload({root,base,historic,launch,workspace,identity,writ
   ]));
   add("package.json",encode(manifest));
   validateInventory(inventory);
+  reviewRuntimeDependencies(inventory,historic.archiveInventory);
   return inventory.sort((a,b)=>a.path<b.path?-1:1);
 }

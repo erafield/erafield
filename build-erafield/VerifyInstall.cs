@@ -204,7 +204,12 @@ internal static partial class VerifyInstall {
         long left=e.Bytes;
         for(int i=0;left>0;i++){
             long size=Math.Min(left,PartSize);
-            string file=Path.Combine(folder,"erafield-geo-"+e.Hash+"-"+i.ToString("D4",System.Globalization.CultureInfo.InvariantCulture)+".part");
+            string name="erafield-geo-"+e.Hash+"-"+i.ToString("D4",System.Globalization.CultureInfo.InvariantCulture)+".part";
+            string source=folder;
+#if STABLE_SETUP_MAPS
+            if(RemoteParts.Contains(name)){CheckProfileParent(Downloads);source=Downloads;}
+#endif
+            string file=Path.Combine(source,name);
             Require((File.GetAttributes(file)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"Invalid map part");
             using(var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
                 Require(input.Length==size,"Wrong map part size");
@@ -292,6 +297,12 @@ internal static partial class VerifyInstall {
         check=Refusal.Parts;
         Require(AcceptsMapParts()&&folder!=null&&Path.IsPathRooted(folder)&&Same(Path.GetFullPath(folder),folder),"Missing verified geography");
         Chain(folder);
+#if STABLE_SETUP_MAPS
+        // Preflight must not write or use the network. Begin rechecks the target
+        // and profile before resolving any downloads in its own process.
+        if(!install&&!offline)return;
+        StableParts(folder);
+#endif
         foreach(var e in Geography){
 #if ATLAS_BOOTSTRAP
             if(Reusable.ContainsKey(e.Rel))continue;
@@ -316,6 +327,9 @@ internal static partial class VerifyInstall {
         dirs.Push(stage);
         try{
             BuildMaps(folder,stage,files,dirs);
+#if STABLE_SETUP_MAPS
+            if(RemoteParts.Count>0)ReleaseParts(Downloads);
+#endif
         }catch{
             // Never enumerate old staging trees or recursively delete a directory.
             foreach(var pair in files){
@@ -523,6 +537,11 @@ internal static partial class VerifyInstall {
             if(args.Length==3&&args[0]=="rollback"&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target)){
                 RollbackRegistration(args[2]);return 0;
             }
+#if STABLE_SETUP_MAPS
+            if(args.Length==4&&args[3]=="/OFFLINE"&&(args[0]=="begin"||args[0]=="preflight")){
+                offline=true;args=args.Take(3).ToArray();
+            }
+#endif
             bool parts=args.Length==3&&AcceptsMapParts()&&(args[0]=="preflight"||args[0]=="begin");
             string folder=parts?args[2]:null;
             Require((args.Length==2||parts)&&Same(args[1],Target)&&Same(Path.GetFullPath(args[1]),Target),"Incorrect fixed target");

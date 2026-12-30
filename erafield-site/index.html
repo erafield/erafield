@@ -600,8 +600,9 @@ html:has(#gallery[open]){overflow:hidden}
 <a href="https://github.com/erafield/erafield/releases/download/v1.0.0/erafield-stable-1.0.0-setup.command">macOS installer<span>Apple silicon &middot; .command</span><svg aria-hidden="true"><use href="#download"></use></svg></a>
 <a href="https://github.com/erafield/erafield/releases/download/v1.0.0/erafield-stable-1.0.0-setup.run">Linux installer<span>x64 &middot; .run</span><svg aria-hidden="true"><use href="#download"></use></svg></a>
 </div>
-<details class="map-downloads"><summary>First install? Get the nine map files</summary>
-<p>Save all nine files (3.4 GB) beside the installer. Keep their original names, then run setup. You can skip this step if you already have the matching maps.</p>
+<p>Choose just one installer. Setup downloads missing maps (up to 3.4 GB) and reuses verified maps. Reopen Setup to resume a download.</p>
+<details class="map-downloads"><summary>Optional offline installation</summary>
+<p>Save all nine map files beside the installer with their original names. For a fully offline install, use /OFFLINE on Windows or add --offline to the command on macOS and Linux.</p>
 <div><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-6395855c7ed12858c361436e5f6ab7c1022c847b370da378478167c09536f191-0000.part">Regions</a><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-00f85d2b30b1697cee12afbbfaec7b6558e0670291307db813c86a45430cb427-0000.part">Countries</a><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-41edf847114a0c1b04c9a11e9501fc97e680a105b2ec618f5caffca3df61e87a-0000.part">Cities</a><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-2138650914b87fa7036b065a9d18bd88cbb97ec6c67e9ec22f2be1a9f8bff101-0000.part">City data</a><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-34ce5561b5a9a8de69619b98ce8ada89c39457cf3ae7a65b8a28121e19a27c4a-0000.part">Region data</a><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-28c6ab7bee3fbbef0dcf900b2163d9817532f0be1908da24fec427643349f804-0000.part">Relief</a><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-c32b384f6c7e2c29c32070b408c425ddad531d682e227a60007caa5731f2ae68-0000.part">Terrain 1/3</a><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-c32b384f6c7e2c29c32070b408c425ddad531d682e227a60007caa5731f2ae68-0001.part">Terrain 2/3</a><a href="https://github.com/erafield/erafield/releases/download/beta-v0.2.3/erafield-geo-c32b384f6c7e2c29c32070b408c425ddad531d682e227a60007caa5731f2ae68-0002.part">Terrain 3/3</a></div></details>
 <p>The Windows 1.0.0 installer is unsigned. Windows may show an unknown publisher or a SmartScreen warning.</p>
 <details class="install-help"><summary>How to install</summary>
@@ -775,8 +776,7 @@ return i.size=function(n){return arguments.length?(l=n,i):l},i.padding=function(
       extra.append(beta);
     }
     for (const link of all('a[aria-controls="downloads"]')) {
-      // Only offer the one-click shortcut when Setup can fetch the maps itself.
-      if (stable.hidden && ext === 'exe' && link.closest('.hero-pitch')) {
+      if (ext === 'exe' && link.closest('.hero-pitch')) {
         const group = document.createElement('span');
         group.className = 'quick-install';
         const more = document.createElement('button');
@@ -791,8 +791,8 @@ return i.size=function(n){return arguments.length?(l=n,i):l},i.padding=function(
         group.append(link, more);
         link.removeAttribute('aria-controls');
         link.removeAttribute('aria-haspopup');
-        link.href = beta.querySelector('a[href$=".exe"]').href;
-        link.lastChild.textContent = 'Windows installer (beta)';
+        link.href = (stable.hidden ? beta : stable).querySelector('a[href$=".exe"]').href;
+        link.lastChild.textContent = stable.hidden ? 'Windows installer (beta)' : 'Windows installer';
         link.title = 'Download for Windows x64. Setup is unsigned and downloads missing maps.';
       } else {
         link.addEventListener('click', openDownloads);

@@ -1,6 +1,7 @@
 // Compile an already admitted, independently reviewed exact image.
 // This is a separate release assembly entry, not a way to turn a quarantined
 // payload or a local test fixture into an accepted production installer.
+import {geographyPin,geographyTag,mapParts} from "./stable/map-downloads.mjs";
 import {cityTable,parseCities} from "../electron/erafieldCities.mjs";
 import fs from "node:fs";
 import {MODERN_DAY_REGIONS} from "../server/modernDaySeed.js";
@@ -99,9 +100,26 @@ export function requireGuiHelper(bytes){
   bytes.readUInt16LE(pe+20)>=70&&[0x10b,0x20b].includes(bytes.readUInt16LE(pe+24))&&
   bytes.readUInt16LE(pe+24+68)===2,"Installer verifier must use the Windows GUI subsystem");
 }
-export function compileInstallerHelper(csc,digest,output,cs,helper){
+export function stableSetupPins(map){
+ need(sha(map)===geographyPin,"Unknown stable geography delivery");
+ const parts=new Map();
+ for(const asset of JSON.parse(map).assets)
+  for(const row of mapParts(asset))parts.set(row.path,row);
+ need(parts.size===9,"Incomplete stable geography");
+ return "internal static partial class VerifyInstall {\n"+
+  'const string MapTag="'+geographyTag+'";\nstatic readonly Entry[] Parts={'+
+  [...parts.values()].map(r=>'new Entry('+JSON.stringify(r.path)+','+r.bytes+'L,"'+r.sha256+'")').join(",\n")+"};\n}\n";
+}
+export function compileInstallerHelper(csc,digest,output,cs,helper,stable){
  checkInstallerCompiler(csc,digest);
- put(path.join(output,"csc.log"),execFileSync(csc,["/nologo","/target:winexe","/optimize+","/out:"+helper,cs],{cwd:output,windowsHide:true,maxBuffer:4*1024*1024}));
+ const args=["/nologo","/target:winexe","/optimize+","/out:"+helper,cs];
+ if(stable){
+  const pins=path.join(output,"StableMaps.cs"),downloads=path.join(output,"AtlasDownloads.cs");
+  put(pins,stableSetupPins(stable.map));
+  put(downloads,stable.downloads);
+  args.push("/define:STABLE_SETUP_MAPS","/reference:System.Net.Http.dll",pins,downloads);
+ }
+ put(path.join(output,"csc.log"),execFileSync(csc,args,{cwd:output,windowsHide:true,maxBuffer:4*1024*1024}));
  checkInstallerCompiler(csc,digest);
  requireGuiHelper(small(helper));
 }
@@ -280,7 +298,8 @@ export async function buildReviewedWindows({channel,reviewedCommit,planFile,sign
    read:file=>sourceBytes(file,reviewedCommit),icon:ico,logo:readOwnedIcons(ROOT,"stable").find(row=>row.size===256).bytes});
   shell=setup;
  }else{
- compileInstallerHelper(csc,plan.cscSha256,output,cs,helper);
+ compileInstallerHelper(csc,plan.cscSha256,output,cs,helper,channel==="stable"?
+  {map,downloads:sourceBytes("build-erafield/AtlasDownloads.cs",reviewedCommit)}:null);
  shell=compileAtlasSetup({csc,digest:plan.cscSha256,output,read:file=>sourceBytes(file,reviewedCommit),
   logo:readOwnedIcons(ROOT,"stable").find(row=>row.size===256).bytes,icon:ico});
  put(nsi,renderInstallerScript({p:plan,image,helper,icon:ico,shell,output:setup,rows}));

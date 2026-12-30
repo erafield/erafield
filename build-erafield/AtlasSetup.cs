@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Threading;
@@ -194,9 +195,20 @@ internal sealed partial class AtlasSetup : Window {
         Place(pane,new Border{Background=Paint(Gold),Width=178,Height=1,Opacity=.65},16,187);
         var diamond=Text(pane,"✦",96,175,16,Gold);diamond.Background=Paint(Sea);diamond.Padding=new Thickness(3,0,3,0);
         Text(pane,"Close erafield before installing.",16,221,19,Muted);
-        Text(pane,beta?"Keep all .part files beside Setup for a first install.":"Setup will check your existing installation.",16,251,18,Muted);
+        Text(pane,beta?"Keep all .part files beside Setup for a first install.":"Setup downloads missing maps (up to 3.4 GB).",16,251,18,Muted);
         ActionButton(pane,"Install erafield","Install erafield",16,324,true,StartInstall);
         Text(pane,"Windows x64     ·     Saves and settings preserved",16,403,16,"#9DB8B3");
+    }
+    MemoryMappedFile display;
+    MemoryMappedViewAccessor progress;
+    void OpenProgress(){
+        // Silent installs have no window. The verifier may always proceed without a display.
+        try{
+            string folder=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory).Name;
+            display=MemoryMappedFile.CreateNew(@"Local\erafield.maps."+folder,4);
+            Closed+=delegate{if(progress!=null)progress.Dispose();display.Dispose();};
+            progress=display.CreateViewAccessor(0,4);
+        }catch(IOException){}catch(UnauthorizedAccessException){}
     }
     void StartInstall(){
         if(working||step!=-1)return;
@@ -213,12 +225,13 @@ internal sealed partial class AtlasSetup : Window {
             bar.BeginAnimation(OpacityProperty,pulse);
         }
         ShowStep(0);
+        if(!beta)OpenProgress();
         events[0].Set();
     }
     void ShowStep(int current){
         step=current;status.Text=Steps[step];stage.Text=(step+1)+" / 5";
-        bar.Width=394*(step+1)/5.0;
-        hint.Text=step<2?"Checking the maps can take a few minutes.":"Keep Setup open until installation finishes.";
+        bar.Width=394*(step+(!beta&&step==1?0:1))/5.0;
+        hint.Text=!beta&&step==1?"Downloading and verifying missing maps.":step<2?"Checking the maps can take a few minutes.":"Keep Setup open until installation finishes.";
     }
 #endif
     static string StopMessage(string signal){
@@ -229,7 +242,7 @@ internal sealed partial class AtlasSetup : Window {
             case "blockedFiles": return "E13  The installed game files differ from the expected build. Keep the installation intact and contact support.";
             case "blockedProfile": return "E14  Setup could not verify the game profile. Use the Windows account you normally play on. Keep your saves.";
             case "blockedCache": return "E15  Setup could not verify the existing maps. Keep the map cache and contact support.";
-            case "blockedParts": return "E16  Setup could not read the required .part files. Check their original names and sizes beside Setup.";
+            case "blockedParts": return "E16  Check your connection and reopen Setup to resume. For offline setup, keep all matching .part files beside Setup.";
             case "blockedStorage": return "E17  Setup could not prepare the map cache. Check free space and write access on your Windows drive.";
             case "blockedMapDigest": return "E18  The combined maps failed verification. Check that every .part file came from this release.";
             case "blockedLocation": return "E19  Setup could not prepare the install folder. Check free space and access for your Windows account.";
@@ -260,6 +273,13 @@ internal sealed partial class AtlasSetup : Window {
             if(!events[i].WaitOne(0))continue;
             if(i>=5){Finish(i);return;}
             if(i>step)ShowStep(i);
+        }
+        if(step==1&&progress!=null){
+            int percent=progress.ReadInt32(0)-1;
+            if(percent<0||percent>100)return;
+            bar.Width=394*(1+percent/100.0)/5.0;
+            hint.Text=percent==100?"Verifying maps. Keep Setup open.":
+                "Downloading maps ("+percent+"%). Keep Setup open.";
         }
     }
 #endif

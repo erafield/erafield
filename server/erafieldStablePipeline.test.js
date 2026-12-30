@@ -213,6 +213,9 @@ test("stable release notes lead with final installer URLs and retain map and pub
   const files=["run","command","exe"].map(ext=>"erafield-stable-1.2.3-setup."+ext);
   const manifest={gameVersion:"1.2.3",web:{identity:{build:"42",sourceCommit:"e".repeat(40)}}};
   const notes=stableInstallNotes(manifest,files,html);
+  assert.ok(notes.includes("Setup downloads missing maps")&&notes.includes("/OFFLINE")&&notes.includes("--offline"));
+  assert.ok(html.includes("Optional offline installation")&&!html.includes("First install? Get the nine map files"));
+  assert.ok(html.includes("(stable.hidden ? beta : stable).querySelector")&&html.includes(" : 'Windows installer';"));
   assert.ok(notes.startsWith("## Download erafield"));
   assert.match(notes,/Windows installer \(\.exe\)/);
   const links=[...notes.matchAll(/\]\(([^)]+)\)/g)].map(m=>m[1]);

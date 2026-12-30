@@ -84,8 +84,8 @@ export function stableInstallNotes(m,files,landing){
   const maps=[...landing.matchAll(/href="(https:\/\/github\.com\/erafield\/erafield\/releases\/download\/beta-v0\.2\.3\/erafield-geo-[a-f0-9]{64}-\d{4}\.part)"/g)];
   assert.equal(maps.length,9,"Missing stable map files");
   assert.equal(new Set(maps.map(m=>m[1])).size,9,"Missing stable map files");
-  return [table,"**First install** - Save the nine map files below in the same folder as your installer. Keep their original names. If you already have the matching maps, skip this step.",
-    "<details>\n<summary>Download map files (3.4 GB)</summary>\n\n"+maps.map(([,url],i)=>"- [Map file "+(i+1)+" of 9]("+url+")").join("\n")+"\n\n</details>",
+  return [table,"Download just the installer for your system. Setup downloads missing maps (up to 3.4 GB) and reuses verified maps. Reopen Setup to resume an interrupted download.",
+    "<details>\n<summary>Optional offline installation and map files</summary>\n\nSave all nine files beside the installer with their original names. Use `/OFFLINE` on Windows or add `--offline` to the command on macOS and Linux.\n\n"+maps.map(([,url],i)=>"- [Map file "+(i+1)+" of 9]("+url+")").join("\n")+"\n\n</details>",
     "**Windows** - Close erafield and open the `.exe`. "+windowsUnsignedWarning(m.gameVersion),
     "The macOS app is not notarized.",terminal,"[Play in browser](https://erafield.net/play/)",
     "Desktop and browser build "+m.web.identity.build+". Source "+m.web.identity.sourceCommit

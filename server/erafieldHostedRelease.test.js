@@ -9,6 +9,7 @@ import {waitForDesktop} from "../scripts/desktop/launch.mjs";
 import {hostedCscHash,hostedCompilerPath,provisionCompiler,checkHostedCompiler} from "../scripts/desktop/compiler.mjs";
 import worker,{authorize} from "../tools/beta-signing/worker.mjs";
 import {signMetadata} from "../scripts/desktop/sign.mjs";
+import {addRuntimeDependencies,reviewRuntimeDependencies} from "../scripts/desktop/runtime-dependencies.mjs";
 import {review,gate,checkProduct,hash,game} from "../scripts/desktop/policy.mjs";
 import {workshopPlan,workshopPins,closureSha256} from "../scripts/desktop/workshop-pins.mjs";
 const ref="refs/heads/beta",sha="b".repeat(40);
@@ -257,12 +258,18 @@ test("plan review rejects stale Workshop runtime, launch and admission bytes",()
  const state={windows:[{id:1},{id:2}]};
  const expected={commit:sha,build:"321",version:"0.1.7",tree:sha};
  const pinned=workshopPlan(base),encode=x=>Buffer.from(JSON.stringify(x,null,2)+"\n");
+ addRuntimeDependencies(process.cwd(),(path,bytes)=>pinned.archiveInventory.push({path,bytes:bytes.length,sha256:hash(bytes)}));
+ const runtimeSha256=reviewRuntimeDependencies(pinned.archiveInventory,base.archiveInventory);
  const p={...pinned,schema:"erafield-windows-build/2",identity:{schemaVersion:1,gameVersion:expected.version,channel:"beta",stage:"beta",platform:"desktop",
   build:expected.build,sourceState:"clean",sourceCommit:sha,baseCommit:sha},sourceTree:sha,cscSha256:hostedCscHash,
   predecessor:state.windows[0],additionalPredecessors:state.windows.slice(1),
-  evidence:{...base.evidence,packagingReviewSha256:hash(encode(pinned.archiveInventory)),profileCompatibilitySha256:hash(encode(state.windows))}};
+  evidence:{...base.evidence,runtimeSha256,packagingReviewSha256:hash(encode(pinned.archiveInventory)),profileCompatibilitySha256:hash(encode(state.windows))}};
  const accept=candidate=>review(encode(candidate),base,state,expected);
  assert.doesNotThrow(()=>accept(p));
+ assert.throws(()=>accept({...p,evidence:{...p.evidence,runtimeSha256:sha}}));
+ const stale=p.archiveInventory.map(r=>r.path==="node_modules/proxy-addr/index.js"?old(r.path):r);
+ assert.throws(()=>accept({...p,archiveInventory:stale,
+  evidence:{...p.evidence,packagingReviewSha256:hash(encode(stale))}}),/Unreviewed desktop dependency/);
  assert.throws(()=>accept({...p,admissionSha256:base.admissionSha256}));
  for(const row of p.image.slice(1)){
   assert.throws(()=>accept({...p,image:p.image.map(x=>x===row?old(x.path):x)}),row.path);

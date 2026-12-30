@@ -1,5 +1,6 @@
 // Read-only game jobs. Never import this file on a runner holding signing or publishing credentials.
 import fs from "node:fs";
+import {addRuntimeDependencies,checkRuntimeLock,replacedDependency,reviewRuntimeDependencies} from "./runtime-dependencies.mjs";
 import {basePlan} from "./policy.mjs";
 import {prepareWorkshopRuntime} from "./workshop-runtime.mjs";
 import {workshopPlan} from "./workshop-pins.mjs";
@@ -39,8 +40,7 @@ assert.match(client,/^[\w.-]{8,64}$/);
 assert.match(build,/^[1-9]\d{0,19}$/);
 const locked=json("package-lock.json"),pkg=json("package.json");
 const {manifest}=runtimePlan(pkg,locked);
-delete locked.version;delete locked.packages[""].version;
-assert.equal(sha(JSON.stringify(locked)),"6351845898a1980a135f71e81d604f17f3c94359f2b6d439b4706ddbc03761a0","Review changed runtime lock before refreshing the foundation");
+checkRuntimeLock(locked);
 assert.equal(sha(read(join(base,"plan.json"))),basePlan);
 const map=read("scripts/map-assets.json");
 assert.equal(sha(map),"c3f4905a49eba2ae6cf17683e7e3c56064d55233477df2d22541bfaace8876c4");
@@ -79,7 +79,7 @@ if(mode==="propose"){
  };
  for(const r of historic.archiveInventory){
   const n=r.path;
-  if(oldOutputs.has(n))continue;
+  if(oldOutputs.has(n)||replacedDependency(n))continue;
   let b=read(join(base,"payload",n));
   assert.equal(sha(b),r.sha256,n);
   if(n==="electron/erafield-connected-launch.json")b=launch;
@@ -89,6 +89,7 @@ if(mode==="propose"){
   else if(tracked.has(n)&&!fixed.has(n))b=read(n);
   add(n,b);
  }
+ addRuntimeDependencies(process.cwd(),add);
  const have=new Set(archiveInventory.map(r=>r.path));
  for(const n of required)if(!have.has(n===MODERN_DAY_REGIONS?packedRegions:n)){assert(tracked.has(n),n);add(n,read(n));}
  for(const r of receipt.entries){
@@ -102,7 +103,8 @@ if(mode==="propose"){
  verifyPayloadArchive(asar,archive,archiveInventory);
  verifyUpdater(archive);
  const image=reviewed.image.map(r=>r.path==="resources/app.asar"?row(r.path,read(archive)):r);
- const evidence={...historic.evidence,packagingReviewSha256:sha(enc(archiveInventory)),
+ const runtimeSha256=reviewRuntimeDependencies(archiveInventory,historic.archiveInventory);
+ const evidence={...historic.evidence,runtimeSha256,packagingReviewSha256:sha(enc(archiveInventory)),
   profileCompatibilitySha256:sha(enc(state.windows)),toolchainReviewSha256:sha(read("scripts/erafield-build-windows-release.mjs"))};
  const plan={...reviewed,cscSha256:hostedCscHash,schema:"erafield-windows-build/2",identity,sourceTree:tree,image,archiveInventory,
   predecessor:state.windows[0],additionalPredecessors:state.windows.slice(1),evidence};

@@ -12,6 +12,7 @@ import {validateInventory,validateInstallImageInventory} from "../erafield-paylo
 import {deriveReviewedImageRows,verifyWindowsBuildPlan} from "../erafield-windows-install-plan.mjs";
 import {basePlan,hash,encode} from "../desktop/policy.mjs";
 import {hostedCscHash} from "../desktop/compiler.mjs";
+import {reviewRuntimeDependencies} from "../desktop/runtime-dependencies.mjs";
 import {workshopPlan} from "../desktop/workshop-pins.mjs";
 import {audience,checkDocument} from "../../tools/stable-signing/worker.mjs";
 import {stableEvidence} from "./build-evidence.mjs";
@@ -43,7 +44,8 @@ export function reviewFoundation(plan,base,prior,tree) {
   assert.deepEqual(staticImage(plan),staticImage(foundation),"Unreviewed native runtime change");
   deriveReviewedImageRows(plan);
   validateInventory(plan.archiveInventory);
-  const held=r=>/^(?:node_modules|fmg\/dist|dist\/audio)\//.test(r.path);
+  reviewRuntimeDependencies(plan.archiveInventory,foundation.archiveInventory);
+  const held=r=>/^(?:fmg\/dist|dist\/audio)\//.test(r.path);
   assert.deepEqual(plan.archiveInventory.filter(held),foundation.archiveInventory.filter(held),
     "Unreviewed bundled runtime change");
   const fixed=r=>r.path.endsWith(".geojson") ||

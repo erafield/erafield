@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import fs from "node:fs";
+import {reviewRuntimeDependencies} from "./runtime-dependencies.mjs";
 import {workshopPlan} from "./workshop-pins.mjs";
 import {hostedCscHash} from "./compiler.mjs";
 export const foundation="801bbd197d2e7916c231a487a87e8daabb2ce4345978675167902e77f460dec3";
@@ -37,12 +38,12 @@ export function review(a,base,state,{commit,build,version,tree}){
  assert.deepEqual(same(p),same(base));
  const archive=p.image.filter(r=>r.path==="resources/app.asar");
  assert.equal(archive.length,1);assert.match(archive[0].sha256,/^[a-f0-9]{64}$/);
- assert.equal(p.evidence.runtimeSha256,base.evidence.runtimeSha256);
+ assert.equal(p.evidence.runtimeSha256,reviewRuntimeDependencies(p.archiveInventory,base.archiveInventory));
  assert.equal(p.evidence.packagingReviewSha256,hash(JSON.stringify(p.archiveInventory,null,2)+"\n"));
  assert.equal(p.evidence.profileCompatibilitySha256,hash(JSON.stringify(state.windows,null,2)+"\n"));
  const inventory=new Map(p.archiveInventory.map(r=>[r.path,r]));
  assert.equal(inventory.size,p.archiveInventory.length);
- for(const r of base.archiveInventory)if(r.path.startsWith("node_modules/")||r.path.endsWith(".geojson")||
+ for(const r of base.archiveInventory)if(r.path.endsWith(".geojson")||
    ["scripts/map-assets.json","electron/erafield-connected-launch.json","electron/erafield-desktop-geography.json"].includes(r.path))
   assert.deepEqual(inventory.get(r.path),r);
  assert.equal(p.evidence.geographyRightsSha256,base.evidence.geographyRightsSha256);

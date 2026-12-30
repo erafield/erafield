@@ -148,6 +148,10 @@ Copyright (C) 2026 Open Historia
 Portions of the original project and documentation are also copyright (C) 2026 Nicholas Krol, as identified in the relevant source notices.
 
 
+**Provider trademarks**
+
+Google, Gemini and the Gemini logo are trademarks of Google LLC. See [provider artwork and credits](public/brands/README.md) for sources and usage.
+
 ## Scenarios Are Released Under CC BY 4.0
 
 Scenarios posted or shared in any way are released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This does not grant rights to third-party maps, music, images or other material included in or referenced by a scenario. Those materials retain their own licences. Geographic data and redistribution rights require separate review.

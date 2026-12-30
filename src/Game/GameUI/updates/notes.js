@@ -64,6 +64,7 @@ const NEW_UPDATES = [
         "Scenario exports and suggested changes now name erafield as the export tool.",
         "Campaign records name erafield when you copy them or save them as Markdown.",
         "The editor now describes the built-in dashboard and country flags more clearly.",
+        "The About panel now credits Google for the Gemini name and logo.",
       ],
     }],
   },

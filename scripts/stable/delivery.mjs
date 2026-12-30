@@ -14,6 +14,8 @@ import {hash,encode} from "../desktop/policy.mjs";
 import {dispatch,priorState,checkLanding,requireUnsignedWindows} from "./inputs.mjs";
 import {requireStableAccess} from "./site-access.mjs";
 
+import {installerLinks} from "../desktop/installer-links.mjs";
+
 const env=process.env;
 const targets={"win32-x64":"exe","darwin-arm64":"command","linux-x64":"run"};
 const installer=(version,target)=>"erafield-stable-"+version+"-setup."+targets[target];
@@ -77,6 +79,19 @@ export async function assemble({at,site,expected,landingBytes,expectedKeySha256}
   fs.writeFileSync(at("metadata/release-manifest.json"),encode(manifest),{flag:"wx"});
 }
 
+export function stableInstallNotes(m,files,landing){
+  const {table,terminal}=installerLinks("stable",m.gameVersion,files);
+  const maps=[...landing.matchAll(/href="(https:\/\/github\.com\/erafield\/erafield\/releases\/download\/beta-v0\.2\.3\/erafield-geo-[a-f0-9]{64}-\d{4}\.part)"/g)];
+  assert.equal(maps.length,9,"Missing stable map files");
+  assert.equal(new Set(maps.map(m=>m[1])).size,9,"Missing stable map files");
+  return [table,"Download just the installer for your system. Setup downloads missing maps (up to 3.4 GB) and reuses verified maps. Reopen Setup to resume an interrupted download.",
+    "<details>\n<summary>Optional offline installation and map files</summary>\n\nSave all nine files beside the installer with their original names. Use `/OFFLINE` on Windows or add `--offline` to the command on macOS and Linux.\n\n"+maps.map(([,url],i)=>"- [Map file "+(i+1)+" of 9]("+url+")").join("\n")+"\n\n</details>",
+    "**Windows** - Close erafield and open the `.exe`. "+windowsUnsignedWarning(m.gameVersion),
+    "The macOS app is not notarized.",terminal,"[Play in browser](https://erafield.net/play/)",
+    "Desktop and browser build "+m.web.identity.build+". Source "+m.web.identity.sourceCommit
+  ].join("\n\n");
+}
+
 export function checkLegacyDraft(releases,version){
   const old=releases.filter(r=>r.draft&&r.tag_name==="v"+version);
   if(!old.length)return null;
@@ -107,9 +122,7 @@ async function publish({at,expected,expectedPrivate,landingBytes,expectedKeySha2
   priorState(m,small(path.join(bundle,reviewName),1024**2));
   assert.match(env.GITHUB_RUN_ID,/^[1-9]\d+$/);
   const stagingTag="stable-staging-"+env.GITHUB_RUN_ID;
-  const notes=["Desktop and browser build "+m.web.identity.build+".","Source "+expected.sourceCommit+".",
-    "Play at https://erafield.net/play/ or download the installer for your platform. The macOS build is not notarized.",
-    windowsUnsignedWarning(m.gameVersion)].join("\n\n");
+  const notes=stableInstallNotes(m,fs.readdirSync(bundle),landingBytes.toString("utf8"));
   const draft=api.create(stagingTag,expected,notes);
   assert(draft.draft&&draft.tag_name===stagingTag&&draft.target_commitish===expected.sourceCommit&&draft.assets.length===0);
   console.log("Created staging draft",draft.id);

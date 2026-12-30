@@ -79,16 +79,75 @@ if [[ -e "$cache" || -L "$cache" ]]; then verify_cache; fi
 if [[ -e "$geo" || -L "$geo" ]]; then
   verify_geo
 else
+  offline=0
+  case "${1:-}" in
+    --offline) offline=1 ;;
+    '') ;;
+    *) fail 'Use --offline for a local installation.' ;;
+  esac
   bad_parts=0
+  part_number=0
   part_names=()
+  part_files=()
+  downloads="$data/erafield-stable-map-downloads"
+  matches_part() {
+    regular_file "$1" && [[ -r "$1" && "$(wc -c < "$1")" -eq "$2" && "$(hash_file "$1")" == "$3" ]]
+  }
+  download_part() {
+    local name="$1" size="$2" digest="$3" attempt status
+    local output="$downloads/$1" partial="$downloads/$1.partial"
+    private_dir "$data"
+    private_dir "$downloads"
+    if [[ "$machine" == Darwin-* ]]; then
+      [[ "$(stat -f '%Lp' "$downloads")" == 700 ]] || fail 'Unsafe map download directory.'
+    else
+      [[ "$(stat -c '%a' "$downloads")" == 700 ]] || fail 'Unsafe map download directory.'
+    fi
+    if [[ -e "$output" || -L "$output" ]]; then
+      regular_file "$output" && [[ -O "$output" ]] || fail 'Unsafe downloaded map file.'
+      if matches_part "$output" "$size" "$digest"; then return; fi
+      rm "$output"
+    fi
+    command -v curl >/dev/null || fail 'Install curl or save all map files beside the installer and run with --offline.'
+    printf 'Downloading map file %s of __COUNT__ (%s MB).\n' "$part_number" "$(((size + 999999) / 1000000))"
+    for attempt in 1 2 3; do
+      if [[ ! -e "$partial" && ! -L "$partial" ]]; then
+        (set -o noclobber; : > "$partial")
+      fi
+      regular_file "$partial" && [[ -O "$partial" ]] || fail 'Unsafe partial map download.'
+      status=0
+      if [[ "$(wc -c < "$partial")" -lt "$size" ]]; then
+        curl -q --fail --location --proto '=https' --proto-redir '=https' --max-redirs 3 \
+          --connect-timeout 30 --speed-limit 1 --speed-time 60 --max-filesize "$size" \
+          --progress-bar --continue-at - --output "$partial" \
+          "https://github.com/erafield/erafield/releases/download/__TAG__/$name" || status=$?
+      fi
+      if matches_part "$partial" "$size" "$digest"; then
+        mv -n "$partial" "$output"
+        [[ ! -e "$partial" ]] && matches_part "$output" "$size" "$digest" || fail 'Another installer is using the maps.'
+        return
+      fi
+      # Keep a short prefix across interruptions. Restart only a corrupt or unresumable transfer.
+      regular_file "$partial" && [[ -O "$partial" ]] || fail 'Unsafe partial map download.'
+      if [[ "$(wc -c < "$partial")" -ge "$size" || "$status" == 33 ]]; then rm "$partial"; fi
+      if (( attempt < 3 )); then sleep "$attempt"; fi
+    done
+    fail 'Map download failed. Reopen Setup to resume or place matching files beside the installer and use --offline.'
+  }
   check_part() {
     local file="$parts/$1"
-    if regular_file "$file" && [[ "$(wc -c < "$file")" -eq "$2" ]]; then
-      part_names+=("$1")
-      return 0
+    part_number=$((part_number + 1))
+    if ! matches_part "$file" "$2" "$3"; then
+      if (( offline )); then
+        printf 'Missing or invalid: %s\n  https://github.com/erafield/erafield/releases/download/__TAG__/%s\n' "$1" "$1" >&2
+        bad_parts=$((bad_parts + 1))
+        return 0
+      fi
+      download_part "$1" "$2" "$3"
+      file="$downloads/$1"
     fi
-    printf 'Missing or invalid: %s\n  https://github.com/erafield/erafield/releases/download/__TAG__/%s\n' "$1" "$1" >&2
-    bad_parts=$((bad_parts + 1))
+    part_names+=("$1")
+    part_files+=("$file")
   }
   __PREFLIGHT__
   if (( bad_parts )); then
@@ -104,7 +163,8 @@ else
       fail "Invalid geography parts: erafield-geo-$expected"
   }
   expected=''
-  for name in "${part_names[@]}"; do
+  for index in "${!part_names[@]}"; do
+    name="${part_names[index]}"
     hash=${name#erafield-geo-}
     hash=${hash%-*.part}
     if [[ "$hash" != "$expected" ]]; then
@@ -112,7 +172,7 @@ else
       expected=$hash
       files=()
     fi
-    files+=("$parts/$name")
+    files+=("${part_files[index]}")
   done
   verify_parts
   private_dir "$data"
@@ -131,6 +191,12 @@ else
   mv -n "$geo" "$cache/"
   [[ ! -e "$geo" ]] || fail "Another installer supplied geography. Inspect $pending before retrying."
   rmdir "$pending"
+  # Only discard our own verified scratch files after the complete cache is in place.
+  for file in "${part_files[@]}"; do
+    if [[ "$file" == "$downloads/"* && ! -L "$downloads" ]] && regular_file "$file"; then
+      rm "$file" || printf 'Could not remove temporary map file %s.\n' "$file" >&2
+    fi
+  done
 fi
 
 if [[ "$machine" == Linux-* ]]; then private_dir "$HOME/.local"; fi

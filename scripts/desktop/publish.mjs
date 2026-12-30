@@ -3,31 +3,33 @@ import {execFileSync} from "node:child_process";
 import {installerName,requireUpdate as check} from "../../electron/erafieldDesktopIndex.mjs";
 import {exactAssets,betaVersion,releaseTag} from "../../electron/erafieldReleaseVerification.mjs";
 import {versionOrder} from "../../src/runtime/erafieldVersion.js";
-import {privateRepository,clientRepository,betaRepositoryMatches} from "../erafield-private-repository.mjs";
+import {privateRepository,betaRepositoryMatches} from "../erafield-private-repository.mjs";
+import {installerLinks} from "./installer-links.mjs";
 const repo=privateRepository();
 const api="repos/"+repo;
 const gh=args=>execFileSync("gh",args,{encoding:"utf8",timeout:1800000,maxBuffer:32*1024*1024,
  env:{...process.env,GH_HOST:"github.com",GH_PROMPT_DISABLED:"1"}});
 // Release links come from the same verified rows as the uploaded assets.
-export function manualInstallNotes(version,rows,visibility="private"){
- const mac=installerName(version,"darwin-arm64"),linux=installerName(version,"linux-x64");
+export function manualInstallNotes(version,rows,visibility="private",privateCertificate=false,commit){
+ const {base,table,terminal}=installerLinks("beta",version,rows.map(r=>r.path));
+ const windows=rows.find(r=>r.path===installerName(version,"win32-x64"));
  const parts=rows.filter(r=>/^erafield-geo-[a-f0-9]{64}-[0-9]{4}\.part$/.test(r.path));
- const base="https://github.com/"+clientRepository+"/releases/download/"+releaseTag("beta",version)+"/";
- const signIn=visibility==="private"?" Sign in at https://github.com/login/device with the code shown by Setup if prompted.":"";
  const size=(parts.reduce((sum,r)=>sum+r.bytes,0)/1e9).toFixed(2);
- const lines=["","## Mac (Apple silicon) and Linux (x64)","",
-  "Close erafield. Download just your installer to Downloads and run it in Terminal. Setup reuses verified maps and downloads missing files (up to "+size+" GB)."+signIn+" Reopen the installer to resume an interrupted transfer.",""];
- for(const [name,label] of [[mac,"Mac"],[linux,"Linux"]]){
-  if(!rows.some(r=>r.path===name))continue;
-  lines.push("["+label+" installer]("+base+name+")","",
-   "Run in Terminal. No chmod needed.","",
-   "```bash",'/bin/bash "$HOME/Downloads/'+name+'"',"```","");
-  if(name===mac)lines.push("Setup prints the exact path to erafield Beta in /Applications or your home Applications folder.","");
+ const lines=[table,"",visibility==="private"?"**Private beta "+version+"**":"**Beta "+version+"**","",
+  privateCertificate?"For a fresh Windows install, save all matching map files beside Setup before opening it.":
+  "Download just the installer for your system. Setup downloads missing maps"+(parts.length?" (up to "+size+" GB)":"")+" and reuses verified maps.","",
+  "**Windows** - Close erafield, open the `.exe` and choose an install folder. "+
+  (privateCertificate?"This build uses a private test certificate.":"Setup is unsigned. Windows may show an unknown publisher or SmartScreen warning."),""];
+ if(visibility==="private")lines.push("Sign in to GitHub only if prompted by Setup at https://github.com/login/device.","");
+ lines.push("The macOS app has an ad-hoc signature and is not notarized.","",terminal,"");
+ if(parts.length){
+  lines.push("<details>","<summary>Offline installation and map files</summary>","",
+   "Save **all "+parts.length+" map files** beside the installer. Keep their original names. On macOS and Linux, add `--offline` to the command above.","");
+  for(const [i,row] of parts.entries())
+   lines.push("- [Map file "+(i+1)+" of "+parts.length+"]("+base+row.path+") ("+Math.ceil(row.bytes/1e6)+" MB)");
+  lines.push("","</details>","");
  }
- lines.push("### Optional offline installation","","Place **all "+parts.length+" map files** below beside the installer with their original filenames. Add `--offline` to the command to prevent network access during setup.","");
- for(const [i,row] of parts.entries()){
-  lines.push("- [Map file "+(i+1)+" of "+parts.length+"]("+base+row.path+") ("+Math.ceil(row.bytes/1e6)+" MB)");
- }
+ lines.push("<details>","<summary>Verify this build</summary>","","Windows Setup SHA-256 `"+windows.sha256+"`","","Source "+commit,"","</details>");
  return lines.join("\n");
 }
 export function publishVerified({commit,version,privateCertificate=true,visibility="private"},{rows,files},run=gh){
@@ -48,12 +50,7 @@ export function publishVerified({commit,version,privateCertificate=true,visibili
  check(Array.isArray(refs)&&!refs.some(r=>r.ref==="refs/tags/"+tag),"Tag already exists");
  const windows=rows.find(r=>r.path===installerName(version,"win32-x64"));
  check(windows,"Missing Windows verification");
- const signIn=visibility==="private"?" Sign in to GitHub if prompted.":"";
- const notes=(visibility==="private"?"Private beta ":"Beta ")+version+". Windows Setup SHA-256 "+windows.sha256+". "+
-  (privateCertificate?"The Windows build uses the private test certificate.":"Windows Setup is unsigned. The macOS application has an ad-hoc signature and is not notarized.")+
-  " Close erafield first. "+(privateCertificate?"For a fresh installation download all matching .part files beside Setup.":
-  "Windows x64 needs just Setup. Choose a folder."+signIn+" Setup downloads missing maps and keeps verified maps.")+" Source "+commit+"."+
-  (rows.some(r=>r.path===installerName(version,"darwin-arm64"))?"\n"+manualInstallNotes(version,rows,visibility):"");
+ const notes=manualInstallNotes(version,rows,visibility,privateCertificate,commit);
  run(["release","create",tag,"--repo",repo,"--target",commit,"--draft","--prerelease","--title","erafield Beta "+version,"--notes",notes,...files]);
  const after=releases(),draft=after.find(r=>r.tag_name===tag);
  const valid=r=>r?.prerelease===true&&r.tag_name===tag&&r.target_commitish===commit&&exactAssets(r.assets,rows);

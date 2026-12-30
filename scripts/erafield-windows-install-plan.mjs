@@ -103,9 +103,10 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
  normalizedRows(rows,{image:true});
  const sourceNames=new Set(rows.map(r=>r.path));need(sourceNames.has("erafield.exe"),"Missing executable");
  const beta=c.channel==="beta";
+ const offline=beta?"":" $R8";
  const verify=(mode,error)=>[
   '  SetDetailsPrint none','  ClearErrors',
-  '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" '+mode+' "$INSTDIR"'+(['begin','preflight'].includes(mode)?' "$EXEDIR"':'')+'\' $0',
+  '  ExecWait \'"$PLUGINSDIR\\verify-install.exe" '+mode+' "$INSTDIR"'+(['begin','preflight'].includes(mode)?' "$EXEDIR"'+offline:'')+'\' $0',
   '  SetDetailsPrint textonly','  IfErrors '+error,
   '  StrCmp $0 0 +2','  Goto '+(error==='refused'?'checkRefusal':error)
  ];
@@ -121,6 +122,10 @@ export function renderInstallerScript({p,image,helper,icon,output,rows,shell=pat
   '  ClearErrors','  File '+Q(helper),'  IfErrors refused',
   '  SetDetailsPrint textonly',
   '  DetailPrint "Checking your installation and maps..."',
+  ...(beta?[]:[
+   '  ${GetParameters} $0','  StrCpy $R8 ""','  ClearErrors',
+   '  ${GetOptions} $0 "/OFFLINE" $1','  IfErrors +2','  StrCpy $R8 "/OFFLINE"'
+  ]),
   ...verify('preflight','refused'),
   ...notifyAtlas('maps'),
   ...verify('begin','refused'),

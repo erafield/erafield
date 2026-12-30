@@ -149,6 +149,10 @@ for(const channel of ["beta","stable"])test(channel+" accepts offline map parts 
  if(channel==="stable")p.identity=id("1.0.0");
  const script=renderInstallerScript({p,image:root,helper:path.join(root,"verify-install.exe"),icon:path.join(root,"installer.ico"),output:path.join(root,installerPlan(p).artifactName),rows:p.image});
  const partCalls=script.split(/\r?\n/).filter(line=>line.includes("$EXEDIR"));
+ if(channel==="stable"){
+  assert.ok(script.includes('${GetOptions} $0 "/OFFLINE" $1'));
+  assert.ok(partCalls.every(line=>line.includes('"$EXEDIR" $R8')));
+ }else assert.ok(!script.includes("/OFFLINE"));
  assert.deepEqual(partCalls.map(line=>line.match(/verify-install\.exe" (\w+) "\$INSTDIR" "\$EXEDIR"/)?.[1]),["preflight","begin"]);
 });
 
@@ -521,4 +525,112 @@ for(const [version,unsigned,previous] of [["0.2.0",false,null],["1.0.0",true,nul
  await assert.rejects(makeStableManifest({...args,planOptions:{...planOptions,signature:Buffer.alloc(64)}}),/signature/);
  fs.writeFileSync(path.join(site,"play/new.js"),"changed");
  await assert.rejects(makeStableManifest(args),/inventory changed/);
+});
+
+test("stable Windows setup downloads only missing public parts and resumes safely",{skip:process.platform!=="win32"},t=>{
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"ef-public-maps-")));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const {p}=fixture(false);
+ p.identity=id("1.0.0");
+ const assets=["local","remote"].map((body,i)=>({path:"maps/item"+i,bytes:body.length,sha256:h(body)}));
+ const read=file=>fs.readFileSync(new URL("../build-erafield/"+file,import.meta.url),"utf8");
+ const isolate=text=>text.replace(/Environment\.GetFolderPath\(Environment\.SpecialFolder\.\w+\)/g,'Path.GetFullPath("data")')
+  .replace(/Registry\.CurrentUser\.OpenSubKey\(RegistryKey(?:,true)?\)/g,"((RegistryKey)null)");
+ const verifier=isolate(renderInstallVerifier(read("VerifyInstall.cs"),p,p.image,assets,d));
+ const downloads=isolate(read("AtlasDownloads.cs")).replace(/new HttpClientHandler\{[^}]+\}/,"new TestDownload()");
+ assert.doesNotMatch(verifier+downloads,/Registry\.CurrentUser|Environment\.GetFolderPath|new HttpClientHandler/);
+ assert.ok(downloads.includes("new HttpClient(new TestDownload())"));
+ const part=a=>"erafield-geo-"+a.sha256+"-0000.part";
+ const pins=`internal static partial class VerifyInstall {
+   const string MapTag="beta-v0.2.3";
+   static readonly Entry[] Parts={${assets.map(a=>'new Entry("'+part(a)+'",'+a.bytes+',"'+a.sha256+'")').join(",")}};
+ }`;
+ const handler=String.raw`
+internal static partial class VerifyInstall {
+ public static int RunTest(string[] args){return Main(args);}
+}
+class TestHost {
+ static int Main(string[] args){
+    var mode=File.ReadAllText("mode");
+    if(mode!="short"&&mode!="resume")return VerifyInstall.RunTest(args);
+    var folder=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory).Name;
+    using(var shared=MemoryMappedFile.CreateNew(@"Local\erafield.maps."+folder,4))
+    using(var view=shared.CreateViewAccessor(0,4)){
+        int result=VerifyInstall.RunTest(args);
+        Console.WriteLine(view.ReadInt32(0)-1);
+        return result;
+    }
+ }
+}
+class TestDownload : HttpMessageHandler {
+ protected override System.Threading.Tasks.Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken cancel){
+    var uri=req.RequestUri;
+    var start=req.Headers.Range==null?0:(int)req.Headers.Range.Ranges.Single().From.Value;
+    File.AppendAllText("requests",uri.Host+" "+uri.AbsolutePath+" "+start+"\n");
+    if(req.Method!=HttpMethod.Get||uri.Scheme!="https"||req.Headers.Authorization!=null)throw new IOException();
+    var mode=File.ReadAllText("mode");
+    if(uri.Host=="github.com"&&uri.AbsolutePath=="/erafield/erafield/releases/download/beta-v0.2.3/${part(assets[1])}"){
+        var redirect=new HttpResponseMessage(HttpStatusCode.Redirect);
+        redirect.Headers.Location=new Uri(mode=="unsafe"?"https://unexpected.invalid/bad":"https://release-assets.githubusercontent.com/asset");
+        return System.Threading.Tasks.Task.FromResult(redirect);
+    }
+    if(uri.Host!="release-assets.githubusercontent.com"||uri.AbsolutePath!="/asset")throw new IOException();
+    if(mode=="ignore")start=0;
+    var data=System.Text.Encoding.ASCII.GetBytes(mode=="bad"?"forged":mode=="short"?"rem":"remote");
+    var response=new HttpResponseMessage(start==0?HttpStatusCode.OK:HttpStatusCode.PartialContent);
+    response.Content=new ByteArrayContent(data.Skip(start).ToArray());
+    response.Content.Headers.ContentLength=6-start;
+    if(start>0)response.Content.Headers.ContentRange=new ContentRangeHeaderValue(mode=="range"?1:start,5,6);
+    return System.Threading.Tasks.Task.FromResult(response);
+ }
+}`;
+ const cs=path.join(root,"VerifyInstall.cs"),source=path.join(root,"AtlasDownloads.cs"),exe=path.join(root,"verify-install.exe");
+ fs.writeFileSync(cs,verifier+pins);
+ fs.writeFileSync(source,downloads+handler);
+ const run=(cmd,args,cwd=root)=>spawnSync(cmd,args,{cwd,encoding:"utf8",windowsHide:true,timeout:30000});
+ const compiler=path.join(process.env.WINDIR,"Microsoft.NET","Framework64","v4.0.30319","csc.exe");
+ const compiled=run(compiler,["/nologo","/main:TestHost","/define:STABLE_SETUP_MAPS","/reference:System.Net.Http.dll","/out:"+exe,cs,source]);
+ assert.equal(compiled.status,0,compiled.stdout||compiled.stderr||compiled.error?.message);
+ for(const scenario of ["resume","ignore","local-only","cache"]){
+  const cwd=path.join(root,scenario),data=path.join(cwd,"data"),parts=path.join(cwd,"Downloads");
+  fs.mkdirSync(data,{recursive:true});fs.mkdirSync(parts);
+  const target=path.join(data,"Programs","erafield"),cache=path.join(data,"erafield-geography-cache",d);
+  const pathFor=(i)=>path.join(parts,part(assets[i]));
+  const inbox=path.join(data,"erafield-stable-map-downloads"),partial=path.join(inbox,part(assets[1])+".partial");
+  const calls=path.join(cwd,"requests");
+  const verify=(code,mode,verb="begin",offline=false)=>{
+   fs.writeFileSync(path.join(cwd,"mode"),mode);
+   const r=run(exe,[verb,target,parts,...(offline?["/OFFLINE"]:[])],cwd);
+   assert.equal(r.status,code,[scenario,mode,r.stderr,r.error].join(" "));
+   if(mode==="short"||mode==="resume")assert.equal(r.stdout.trim(),mode==="short"?"50":"100");
+  };
+  if(scenario==="cache"){
+   fs.mkdirSync(path.join(cache,"maps"),{recursive:true});
+   fs.writeFileSync(path.join(path.dirname(cache),".erafield-geography-cache.json"),'{"schema":"erafield-geography-cache/1","purpose":"verified-geography-only"}\n');
+   for(const [i,a] of assets.entries())fs.writeFileSync(path.join(cache,a.path),i?"remote":"local");
+   verify(0,"never");assert(!fs.existsSync(calls));continue;
+  }
+  fs.writeFileSync(pathFor(0),"local");
+  verify(0,"never","preflight");
+  verify(16,"never","begin",true);
+  assert(!fs.existsSync(calls)&&!fs.existsSync(inbox));
+  if(scenario==="local-only"){
+   fs.writeFileSync(pathFor(1),"remote");verify(0,"never","begin",true);
+   assert(!fs.existsSync(calls)&&!fs.existsSync(inbox));
+  }else{
+   fs.writeFileSync(pathFor(1),"old!!!");
+   verify(16,"unsafe");assert.equal(fs.readFileSync(calls,"utf8").trim().split("\n").length,1);
+   verify(16,"bad");assert.equal(fs.statSync(partial).size,0);
+   verify(16,"short");assert.equal(fs.readFileSync(partial,"utf8"),"rem");
+   verify(16,"range");assert.equal(fs.statSync(partial).size,3);
+   assert(!fs.existsSync(cache)&&!fs.existsSync(target));
+   verify(0,scenario);
+   const log=fs.readFileSync(calls,"utf8");
+   assert.ok(log.includes("release-assets.githubusercontent.com /asset 3\n")&&!log.includes(part(assets[0])));
+   assert.equal(fs.readFileSync(pathFor(1),"utf8"),"old!!!");
+   assert.deepEqual(fs.readdirSync(inbox),[]);
+  }
+  assert.equal(fs.readFileSync(pathFor(0),"utf8"),"local");
+  for(const [i,a] of assets.entries())assert.equal(h(fs.readFileSync(path.join(cache,a.path))),a.sha256);
+ }
 });

@@ -15,13 +15,13 @@ const {publicKey,privateKey}=generateKeyPairSync("ed25519"); // Ephemeral test k
 
 const source=p=>fs.readFileSync(new URL("../"+p,import.meta.url),"utf8");
 
-test("the homepage links directly to the game, latest stable release and community",()=>{
+test("the homepage offers the installer picker with a release fallback, play and community links",()=>{
  const page=source("erafield-site/index.html");
  const links=html=>[...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(m=>m[1]);
  const header=links(page.match(/<header\b[^>]*>([\s\S]+?)<\/header>/)?.[1]??"");
  const community=links(page.match(/<section\b[^>]*id="community"[^>]*>([\s\S]+?)<\/section>/)?.[1]??"");
  const all=links(page);
- for(const href of ["/play","https://github.com/erafield/erafield/releases/latest"]){
+ for(const href of ["/play","https://github.com/erafield/erafield/releases"]){
   assert.ok(header.includes(href),href);
   assert.equal(all.filter(link=>link===href).length,3,href);
  }
@@ -37,7 +37,12 @@ test("the separate desktop picker exposes all stable and beta installers and the
  const page=source("erafield-site/index.html");
  const dialog=page.match(/<dialog [^>]*id="downloads"[^>]*>([\s\S]+?)<\/dialog>/)?.[1];
  assert.ok(dialog);
- assert.ok(/<button [^>]*aria-controls="downloads"/.test(page));
+ assert.equal((page.match(/<a [^>]*aria-controls="downloads"/g)??[]).length,3);
+ assert.equal((dialog.match(/Windows installer<span>x64 &middot; \.exe/g)??[]).length,2);
+ assert.equal((dialog.match(/macOS installer<span>Apple silicon &middot; \.command/g)??[]).length,2);
+ assert.equal((dialog.match(/Linux installer<span>x64 &middot; \.run/g)??[]).length,2);
+ assert.ok(dialog.includes('<section id="beta-install">'));
+ assert.ok(!page.includes("/releases/latest"));
  const parts=new Set();
  for(const {bytes,sha256} of JSON.parse(source("scripts/map-assets.json")).assets){
   for(let i=0;i*1073741824<bytes;i++)parts.add("erafield-geo-"+sha256+"-"+String(i).padStart(4,"0")+".part");
@@ -52,7 +57,7 @@ test("the separate desktop picker exposes all stable and beta installers and the
   ...["exe","command","run"].map(ext=>base+"/download/beta-v"+beta+"/erafield-beta-"+beta+"-setup."+ext),
   base+"/tag/v"+version,base+"/tag/beta-v"+beta
  ];
- assert.deepEqual([...dialog.matchAll(/href="([^"]+)"/g)].map(m=>m[1]).sort(),expected.sort());
+ assert.deepEqual([...dialog.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(m=>m[1]).sort(),expected.sort());
 });
 const old="a".repeat(40),next="b".repeat(40),version="0.1.0",identity={schemaVersion:1,gameVersion:version,channel:"stable",stage:"stable",platform:"web",build:"123",sourceState:"clean",sourceCommit:old,baseCommit:old};
 const expected={channel:"stable",gameVersion:version,sourceCommit:old};

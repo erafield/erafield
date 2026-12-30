@@ -36,6 +36,9 @@ test("first promotion reads source from beta but advertises only published insta
   assert.equal(identity(result,"stable"),"1.0.0");
   assert.equal(JSON.parse(result[files[1]]).packages["node_modules/lib"].version,"1.2.3");
   const html=result[files[2]];
+  if (page.includes("Browser access is password-protected"))
+    assert(page.includes('<section id="stable-install" hidden>'));
+  assert(html.includes('<section id="stable-install">') && html.includes('<section id="beta-install">'));
   assert(html.includes(windows100Warning) && !html.includes("Browser access is password-protected"));
   assert.equal((html.match(/beta-v0\.2\.3\/erafield-geo-/g)||[]).length,9);
   assert.equal((html.match(/beta-v0\.3\.0\/erafield-beta-0\.3\.0-setup/g)||[]).length,3);

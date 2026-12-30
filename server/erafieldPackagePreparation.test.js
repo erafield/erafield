@@ -18,7 +18,7 @@ const pkg = JSON.parse(read("package.json"));
 const historic = JSON.parse(read("docs/upstream-packaging/package.json"));
 const lock = JSON.parse(read("package-lock.json"));
 
-test("active package identity matches the isolated desktop, without changing locked dependencies", () => {
+test("desktop identity retains the upstream declarations except the reviewed Vite security floor", () => {
   assert.equal(pkg.name, profile.APP_NAME);
   assert.equal(pkg.build.appId, profile.APP_ID);
   assert.equal(pkg.build.productName, "erafield");
@@ -27,7 +27,10 @@ test("active package identity matches the isolated desktop, without changing loc
   assert.equal(pkg.private, true);
   assert.equal(pkg.license, historic.license);
   for (const key of ["dependencies", "devDependencies", "optionalDependencies", "overrides"]) {
-    assert.deepEqual(pkg[key], historic[key]);
+    const tools = key === "dependencies" || key === "devDependencies";
+    const expected = tools ? { ...historic[key], vite: "^7.3.8" } : historic[key];
+    assert.deepEqual(pkg[key], expected);
+    if (tools) assert.deepEqual(lock.packages[""][key], expected);
   }
   assert.equal(lock.name, pkg.name);
   assert.equal(lock.packages[""].name, pkg.name);

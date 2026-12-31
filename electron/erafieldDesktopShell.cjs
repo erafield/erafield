@@ -175,7 +175,7 @@ function attachEditingMenu(win, Menu) {
 
 // Never automatically reload, restart the app or reopen a different origin.
 // Bound manual recovery to two reloads in a rolling minute.
-function attachRecovery(win, { app, dialog, log, isQuitting = () => false, now = Date.now }) {
+function attachRecovery(win, { app, dialog, log, isQuitting = () => false, now = Date.now, beforeReload = () => {} }) {
   let pending = false;
   let reloads = [];
   win.webContents.on("render-process-gone", (_event, details) => {
@@ -193,8 +193,12 @@ function attachRecovery(win, { app, dialog, log, isQuitting = () => false, now =
       cancelId: canReload ? 1 : 0, noLink: true,
     })).then(({ response }) => {
       if (!alive(win) || isQuitting()) return;
-      if (canReload && response === 0) { reloads.push(now()); win.webContents.reload(); }
-      else app.quit();
+      if (canReload && response === 0) {
+        // Register synchronously before the replacement page can run its preload.
+        beforeReload();
+        reloads.push(now());
+        win.webContents.reload();
+      } else app.quit();
     }).catch(() => { if (!isQuitting()) app.quit(); }).finally(() => { pending = false; });
   });
 }

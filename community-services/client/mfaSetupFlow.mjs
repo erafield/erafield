@@ -1,6 +1,9 @@
 // Trusted host-only first TOTP enrollment. No removal or recovery bypass.
 // Host must exclusively fence ordinary access, clear remembered state and
 // provide independent fresh-password eligibility and canonical AAL2 checks.
+import {randomUUID} from 'node:crypto';
+import {createAccountSessionClient} from './accountSessionClient.mjs';
+import {createMfaSetupAdmission} from './mfaSetupAdmission.mjs';
 import {uuid} from '../api/contentWriterContracts.mjs';
 import {mfaCode} from './mfaChallengeAdmission.mjs';
 const phase=p=>Object.freeze({phase:p}),token=v=>typeof v==='string'&&v.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v);
@@ -30,7 +33,7 @@ export function createMfaSetupFlow({auth,admission,assertExclusive,authorizeFres
    check(!r?.error&&uuid(v?.id)&&v.type==='totp'&&typeof v.totp?.secret==='string'&&/^[A-Z2-7]{16,128}$/.test(v.totp.secret)&&await session()===access);
    factor=v.id;
    const after=await user(access);check(after.subject===subject&&after.factors.length===1&&after.factors[0].id===factor&&after.factors[0].type==='totp'&&after.factors[0].status==='unverified'&&await session()===access);
-   // Manual key only; never render provider SVG/URI or return the key in IPC.
+   // Only the trusted host may present the key. Never render provider markup.
    check(presentSetupKey(v.totp.secret)===true);
    const c=await permitted('challenge',{authorization:'Bearer '+access,factorId:factor},()=>auth.mfa.challenge({factorId:factor})),d=c?.data,now=clock();
    check(!c?.error&&uuid(d?.id)&&d.type==='totp'&&Number.isSafeInteger(d.expires_at)&&d.expires_at>now&&d.expires_at<=now+600&&await session()===access);
@@ -50,4 +53,82 @@ export function createMfaSetupFlow({auth,admission,assertExclusive,authorizeFres
   }catch{return terminal('verification_unconfirmed');}finally{busy=false;}
  }
  return Object.freeze({start,verify,dispose(){closed=true;terminal('closed');admission.close();}});
+}
+
+// A setup uses its own in-memory SDK and a single-use admission. The password
+// session and the upgraded session are never available to normal gameplay.
+export function createAuthenticatorSetupSession({origin,provider,publishableKey,createClient,fetchImpl,mfaTransportFactory,assertExclusive,presentSetupKey}){
+ const admission=createMfaSetupAdmission();
+ const transport=mfaTransportFactory({publishableKey,lifecycleMode:'mfa-setup',authorizeLifecycle:admission.consume});
+ let mode='login',flow=null,auth=null,issued=false,logoutAck=false,cancelled=false;
+ const active=()=>!cancelled&&assertExclusive()===true;
+ function check(ok){if(!ok)throw Error('MFA_SETUP_UNAVAILABLE');}
+ async function fetch(input,init){
+  const req=new Request(input,{...init,credentials:'omit',cache:'no-store',redirect:'error'});
+  check(assertExclusive()===true&&!req.headers.has('cookie'));
+  if(mode==='logout'&&req.method==='POST'&&req.url===provider+'/auth/v1/logout?scope=local'){
+   mode='closing';
+   const response=await fetchImpl(req);logoutAck=response.status===204;
+   return response;
+  }
+  check(active());
+  if(mode==='login'&&req.method==='POST'&&req.url===provider+'/auth/v1/token?grant_type=password'){
+   mode='authenticating';
+   const response=await fetchImpl(req);issued=response.status===200;
+   return response;
+  }
+  check(mode==='pairing');
+  // The trusted transport checks the exact route, bearer, method and body
+  // against the flow's single-use permit. No refresh or recovery access.
+  return transport.request(req);
+ }
+ async function canonical(access){
+  check(active());
+  const client=createAccountSessionClient({origin,getSession:async()=>({data:{session:{access_token:access}}}),request:fetchImpl});
+  try{const state=await client.verifyFresh();check(active());return state;}
+  finally{client.invalidate();}
+ }
+ async function start(email,password,captchaToken){
+  check(active()&&mode==='login');
+  const sdk=createClient(provider,publishableKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,debug:false,storageKey:randomUUID()},global:{fetch}});
+  auth=sdk.auth;
+  const {data,error}=await auth.signInWithPassword({email,password,options:{captchaToken}});
+  password=null;captchaToken=null;
+  if(error&&!issued){
+   if(error.code==='email_not_confirmed')return phase('email_verification_required');
+   return phase(['invalid_credentials','captcha_failed','over_request_rate_limit'].includes(error.code)?'sign_in_denied':'unavailable');
+  }
+  const access=data?.session?.access_token,subject=data?.user?.id;
+  check(active()&&issued&&!error&&token(access)&&uuid(subject));
+  if(data.user.factors?.length)return phase('existing_factor_requires_review');
+  const claims=JSON.parse(Buffer.from(access.split('.')[1],'base64url').toString('utf8'));
+  const fresh=()=>claims.sub===subject&&claims.iss===provider+'/auth/v1'&&claims.aal==='aal1'&&
+   Array.isArray(claims.amr)&&claims.amr.some(a=>a?.method==='password'&&Number.isSafeInteger(a.timestamp)&&Math.abs(Date.now()/1000-a.timestamp)<120);
+  check(fresh());
+  mode='pairing';
+  let refusal=null;
+  flow=createMfaSetupFlow({auth,admission,assertExclusive:active,presentSetupKey,verifyCanonical:canonical,
+   async authorizeFreshPassword(bearer,id){
+    check(active()&&access===bearer&&subject===id);
+    const v=await canonical(bearer);
+    check(v.phase==='verified'&&fresh());
+    if(!v.account.emailVerified)refusal='email_verification_required';
+    else if(!v.account.profileComplete)refusal='profile_required';
+    check(!refusal);
+    return {phase:v.phase,accountId:v.account.accountId,freshPassword:true,mfaSatisfied:v.account.mfaSatisfied};
+   }
+  });
+  const result=await flow.start();
+  return refusal?phase(refusal):result;
+ }
+ function cancel(){if(cancelled)return;cancelled=true;flow?.dispose();admission.close();transport.dispose();}
+ async function close(){
+  cancel();
+  if(!issued)return true;
+  mode='logout';
+  try{const result=await auth.signOut({scope:'local'});return !result?.error&&logoutAck;}
+  catch{return false;}
+  finally{mode='closed';auth=null;flow=null;}
+ }
+ return Object.freeze({start,verify:code=>flow.verify(code),cancel,close});
 }

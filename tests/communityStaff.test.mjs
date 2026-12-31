@@ -29,6 +29,7 @@ const id=n=>"10000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const me=id(1),target=id(2),otherAdmin=id(3);
 const receipts=[],writes=[],visited=[];
 let actor="administrator",role="player",revision=1,stale=true,assured=true,sequence=0;
+let holdSelf=false,resumeSelf,holdQuiet=false,resumeQuiet,epoch="a".repeat(32);
 const check=(ok,what)=>{if(!ok)throw Error(what);};
 function record(action,value){
   receipts.push({action,value});
@@ -39,8 +40,10 @@ const workshop={
   async action(action){
     if(action.operation!=="community")return {phase:"unavailable"};
     const p=action.payload;
+    if(p.operation==="self" && holdSelf)await new Promise(resolve=>{resumeSelf=resolve;});
     if(p.operation==="self")return record(action,{accountId:me,role:actor,badges:["closed_beta_tester"],
       displayed:["closed_beta_tester"],badgeRevision:"1",notices:[],sanctions:[]});
+    if(p.operation==="notices")return record(action,{items:[],nextId:null});
     if(!actor||!assured)return {phase:"rejected",code:"COMMUNITY_FORBIDDEN"};
     if(p.operation==="queue")return record(action,{items:[],nextId:null});
     if(p.operation==="account"){
@@ -59,7 +62,7 @@ const workshop={
     return {phase:"unavailable"};
   }
 };
-const session=()=>({phase:"verified",presentationEpoch:"a".repeat(32),
+const session=()=>({phase:"verified",presentationEpoch:epoch,
   assurance:{emailVerified:true,profileComplete:true,mfaSatisfied:assured,username:"AtlasChief"}});
 const read=async()=>({sequence:++sequence,view:{...session(),securityEpoch:String(sequence).padStart(32,"0"),
   displayName:"AtlasChief",activity:"idle",persistence:"session_only"}});
@@ -106,7 +109,7 @@ async function exercise(){
   check(PRIVATE_DESKTOP_BUILD!==CONNECTED_WEB,"invalid build registration");
   const controller=PRIVATE_DESKTOP_BUILD
     ?createErafieldEventAssuranceController({read,verify:read,subscribeSessionChange})
-    :createErafieldAssuranceController({sessionClient:{verify:async()=>session(),invalidate(){}},subscribeSessionChange});
+    :createErafieldAssuranceController({sessionClient:{verify:async()=>{if(holdQuiet)await new Promise(resolve=>{resumeQuiet=resolve;});return session();},invalidate(){}},subscribeSessionChange});
   await controller.verify();
   const api=PRIVATE_DESKTOP_BUILD
     ?registerNativeWorkshopPresentation({controller,desktop:true,currentOrigin:location.origin,workshop})
@@ -122,6 +125,33 @@ async function exercise(){
   mark("self-protected");
   await lookup(target);
   await manage("appoint_moderator");
+  const draft=document.querySelector("textarea"),confirm=button("Confirm");
+  const intact=()=>document.querySelector("textarea")===draft&&draft.value==="Independent local role check"
+    &&button("Confirm")===confirm&&button("Accounts")?.getAttribute("aria-pressed")==="true";
+  const count=op=>receipts.filter(item=>item.action.payload.operation===op).length;
+  const previousSelf=count("self"),previousLookup=count("account");
+  holdSelf=true;
+  window.dispatchEvent(new Event("focus"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  await wait(()=>resumeSelf,"focus lookup");
+  check(intact()&&confirm.disabled,"draft or lock lost during lookup");
+  draft.form.requestSubmit();
+  check(writes.length===0,"wrote while access was unknown");
+  holdSelf=false;resumeSelf();
+  await wait(()=>intact()&&!confirm.disabled,"restored staff access");
+  check(count("self")===previousSelf+1&&count("account")===previousLookup,"unnecessary focus reads");
+  mark("focus-preserved");
+  holdQuiet=true;
+  const checking=controller.verify({quiet:true});
+  if(!PRIVATE_DESKTOP_BUILD){
+    await wait(()=>resumeQuiet&&document.querySelector(".ef-com-desk")?.hidden,"concealed quiet account check");
+    check(intact()&&confirm.disabled&&!button("Staff"),"unverified staff authority");
+    holdQuiet=false;resumeQuiet();
+  }
+  await checking;
+  await wait(()=>count("self")===previousSelf+2&&intact()&&!confirm.disabled,"revalidated same actor");
+  check(count("account")===previousLookup&&writes.length===0,"repeated private operation");
+  mark("recheck-preserved");
   await click("Confirm");
   await wait(()=>document.querySelector("[role=alert]")?.textContent.includes("changed"),"stale response");
   check(role==="player"&&writes.length===1,"stale applied");
@@ -139,9 +169,13 @@ async function exercise(){
   await wait(()=>document.querySelector(".ef-com-case")?.textContent.includes("Player"),"moderator revocation");
   check(role==="player","revocation");
   mark("role-reloaded");
+  await click("Manage badges");
+  await fill("textarea","Do not transfer to another account");
   actor="moderator";
-  await controller.verify();
-  await click("Staff");await click("Accounts");await lookup(target);
+  window.dispatchEvent(new Event("focus"));
+  await wait(()=>button("Reports")?.getAttribute("aria-pressed")==="true"&&!document.querySelector("textarea"),"lost admin draft");
+  mark("downgrade-cleared");
+  await click("Accounts");await lookup(target);
   await click("Manage access");
   check(!button("Manage badges")&&document.querySelectorAll("select option").length===1
     &&document.querySelector("select").value==="restrict_publishing","moderator privilege escalation");
@@ -152,16 +186,30 @@ async function exercise(){
   mark("revoked");
   await click("Notices & badges");
   await wait(()=>button("Save display choice"),"ordinary player");
-  check(!button("Staff"),"cosmetic escalation");
+  check(!button("Staff")&&!document.body.innerText.includes("Set up authenticator"),"cosmetic escalation");
   mark("player");
-  actor="administrator";assured=false;
+  actor="moderator";assured=false;
   await controller.verify();
   await wait(()=>button("Notices & badges"),"no MFA");
-  check(!button("Staff"),"missing assurance");
+  await wait(()=>document.body.innerText.includes("Set up authenticator"),"staff pairing instructions");
+  check(!button("Staff")&&!button("Manage access"),"missing assurance");
   mark("no-MFA");
   actor="administrator";assured=true;await controller.verify();
   await click("Staff");await click("Accounts");await lookup(target);
   await manage("appoint_moderator");
+  epoch="b".repeat(32);
+  await controller.verify();
+  await wait(()=>button("Reports")?.getAttribute("aria-pressed")==="true"&&!document.querySelector("textarea"),"new session");
+  check(writes.length===3,"stale submit after reauthentication");
+  mark("session-cleared");
+  await click("Accounts");await lookup(target);await manage("appoint_moderator");
+  assured=false;
+  await controller.verify({quiet:true});
+  await wait(()=>button("Notices & badges")&&!button("Staff")&&!document.querySelector("textarea"),"lost assurance clears pending decision");
+  await click("Notices & badges");
+  await wait(()=>document.body.innerText.includes("Set up authenticator"),"administrator setup hint");
+  check(writes.length===3,"stale submit after lost MFA");
+  mark("assurance-cleared");
   const out=window.parent.document.body.dataset;
   out.evidence=btoa(JSON.stringify({visited,receipts,writes,width:innerWidth,desktop:PRIVATE_DESKTOP_BUILD}));
   out.result="pass";

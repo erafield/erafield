@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {validSessionVault,refreshTokenShape,encodeRememberedSession,decodeRememberedSession} from './rememberedSessionRecord.mjs';
 import {createMfaChallengeAdmission,mfaChallengeMethod} from './mfaChallengeAdmission.mjs';
 import {createMfaChallengeFlow} from './mfaChallengeFlow.mjs';
+import {createAuthenticatorSetupSession} from './mfaSetupFlow.mjs';
 import {createSessionControlClient} from './sessionControlClient.mjs';
 import {createAccountManagementClient} from './accountManagementClient.mjs';
 import {createAccountSessionClient} from './accountSessionClient.mjs';
@@ -502,6 +503,68 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   try{const r=await recovery.cancel();if(!disposed)syncRecovery();return phase(r?.phase??'unavailable');}catch{return phase('unavailable');}
  }
 
+ // Hold the normal signed-in lifecycle behind one exclusive operation until
+ // the isolated setup session has been revoked, including on timeout.
+ let setupAttempt=null;
+ async function settleSetup(tx,result){
+  clearTimeout(tx.timer);
+  let revoked=true;
+  try{if(tx.session)revoked=await tx.session.close();}catch{revoked=false;}
+  if(disposed||setupAttempt!==tx)return phase('unavailable');
+  setupAttempt=null;busy=false;
+  mode=revoked?'signed_out':'revocation_unconfirmed';
+  invalidate();
+  publish({phase:revoked?'signed_out':'unavailable',activity:'idle',persistence:persistence()});
+  return !revoked?phase('revocation_unconfirmed'):tx.cancelled?phase('cancelled'):result;
+ }
+ async function runSetup(tx,action,fallback){
+  let result;
+  try{result=await action();}catch{result=phase(fallback);}
+  if(disposed||setupAttempt!==tx)return phase('unavailable');
+  if(!tx.cancelled&&result.phase==='challenge_ready'){
+   tx.timer=setTimeout(()=>{if(setupAttempt===tx)void cancelAuthenticatorSetup();},Math.max(1,result.expiresEpoch*1000-Date.now()));
+   tx.timer.unref?.();
+   tx.flight=null;
+   return result;
+  }
+  if(!tx.cancelled&&result.phase==='invalid_input'){tx.flight=null;return result;}
+  return settleSetup(tx,result);
+ }
+ function setupStep(tx,action,fallback){
+  tx.flight=Promise.resolve().then(()=>runSetup(tx,action,fallback));
+  return tx.flight;
+ }
+ async function beginAuthenticatorSetup(email,password,captchaToken,presentSetupKey){
+  if(disposed||!initialized||initializeFlight||restoreRetryFlight||restoreDeferred)return phase('unavailable');
+  if(busy||chosenOperation||socialAttempt)return phase('busy');
+  syncRecovery();
+  if(mode!=='signed_out'||snapshot.phase!=='signed_out'||recovery||social)return phase('sign_out_required');
+  if(!emailValid(email)||!bounded(password,1024)||password.includes('\0')||!captchaValid(captchaToken)||typeof presentSetupKey!=='function')return phase('invalid_input');
+  const tx={session:null,flight:null,timer:null,cancelled:false};
+  busy=true;mode='mfa_setup';setupAttempt=tx;
+  beginLife('signed_out');invalidate();
+  return setupStep(tx,async()=>{
+   if(!await discardRemembered())return phase('storage_unavailable');
+   if(disposed||tx.cancelled)return phase('cancelled');
+   tx.session=createAuthenticatorSetupSession({origin,provider,publishableKey,createClient,fetchImpl,mfaTransportFactory,presentSetupKey,
+    assertExclusive:()=>!disposed&&setupAttempt===tx&&busy&&mode==='mfa_setup'});
+   return tx.session.start(email,password,captchaToken);
+  },'setup_unconfirmed');
+ }
+ async function verifyAuthenticatorSetup(code){
+  const tx=setupAttempt;
+  if(disposed||!tx)return phase('unavailable');
+  if(tx.flight||tx.cancelled)return phase('busy');
+  return setupStep(tx,()=>tx.session.verify(code),'verification_unconfirmed');
+ }
+ async function cancelAuthenticatorSetup(){
+  const tx=setupAttempt;
+  if(!tx)return phase('cancelled');
+  tx.cancelled=true;
+  tx.session?.cancel();
+  if(!tx.flight)tx.flight=settleSetup(tx,phase('cancelled'));
+  return tx.flight;
+ }
  async function signIn(email,password,captchaToken,authenticator){
   if(authenticator!==undefined&&(!mfaTransport||typeof authenticator!=='string'||authenticator.length!==6||!/^[0-9]{6}$/.test(authenticator)))return phase('invalid_input');
   if(disposed)return phase('unavailable');
@@ -669,6 +732,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
  }
  function dispose(){
   if(disposed)return vaultTail;
+  if(setupAttempt){clearTimeout(setupAttempt.timer);setupAttempt.session?.cancel();setupAttempt=null;}
   disposed=true;mode='uncertain';clearTimer();beginLife('unavailable');lifecycleListeners.clear();lifetime.abort();clearMfa();mfaAdmission?.close();try{mfaTransport?.dispose();}catch{}invalidate();contentWriter?.dispose();contentReader?.dispose();management?.dispose();sessionControls?.dispose();staff?.dispose();listeners.clear();
   try{social?.dispose();}catch{}social=null;try{void Promise.resolve(recovery?.dispose()).catch(()=>{});}catch{}recovery=null;
   const oldSubscription=subscription;subscription=null;auth=null;
@@ -913,6 +977,7 @@ export function createAlphaPlayerSessionRuntime({origin,publishableKey,createCli
   detailCache=null;const mine=life,r=await manageAccount('rename',[value]);if(!disposed&&mine===life&&r.phase==='complete')publish({username:r.username});return r;
  }
  return Object.freeze({sessionClient:sessionVault||accountManagement?Object.freeze({getState:()=>hiddenVerification()||chosenOperation?publicUnavailable():sessionClient.getState(),verify:()=>chosenOperation?Promise.resolve(publicUnavailable()):verifyAccount(),invalidate:sessionClient.invalidate}):sessionClient,signIn:(...args)=>interactiveSignIn(signIn,args),signOut:explicitSignOut,dispose,...(sessionVault?{rememberSession:explicitRemember,restoreRememberedSession:explicitRestore,forgetRememberedSession:explicitForget}:{}),...(accountManagement?{accountStatus:()=>manageAccount('status',[]),renameAccount:explicitRename}:{}),...(mfaTransport?{discoverMfa:()=>mfaAction('discover',[]),startMfaChallenge:handle=>mfaAction('start',[handle]),verifyMfaChallenge:code=>mfaAction('verify',[code])}:{}),...(sessionControls?{listSessions:(...args)=>manageSessions('list',args),revokeSession:id=>manageSessions('revokeSession',[id]),revokeOtherSessions:()=>manageSessions('revokeOthers',[]),sessionControlAttempt:id=>manageSessions('attempt',[id])}:{}),...(socialFactory?{signInSocial:(...args)=>interactiveSignIn(signInSocial,args),cancelSocial}:{}),...(recoveryFactory?{requestRecovery:(...args)=>recoveryAction('requestReset',args),verifyRecoveryCode:(...args)=>recoveryAction('verifyCode',args),setRecoveredPassword:(...args)=>recoveryAction('setPassword',args),cancelRecovery,recoveryStatus:()=>disposed?phase('unavailable'):syncRecovery()}:{}),...(productionAccounts?{signUp,verifySignupEmail,profileStatus:()=>profile(null),completeProfile:explicitProfile}:{}),...(portableSaves?{portable,publishFlag}:{}),...(contentWriter===null?{}:{contentWriter}),...(contentReader===null?{}:{contentReader}),...(workshop?{workshopAction:v=>disposed?Promise.resolve(phase('unavailable')):workshop.action(v),workshopReviews:v=>disposed?Promise.resolve(phase('unavailable')):workshop.reviews(v),invalidateCommunityLifecycle(){workshop.invalidate();staff?.invalidate();}}:{}),...(staff?{staffModeration:v=>disposed?Promise.resolve(phase('unavailable')):staff.run(v)}:{}),
+  ...(lifecycleCapable&&ordinaryWorkshop&&mfaTransport?{beginAuthenticatorSetup,verifyAuthenticatorSetup,cancelAuthenticatorSetup}:{}),
   ...(lifecycleCapable?{signInChosen:(email,password,captcha,remember,authenticator)=>typeof remember==='boolean'?interactiveSignIn(signIn,[email,password,captcha,authenticator],remember):Promise.resolve(phase('invalid_input')),...(socialFactory?{signInSocialChosen:(provider,remember,cancelRequested=null)=>typeof remember==='boolean'?interactiveSignIn(signInSocial,[provider],remember,cancelRequested):Promise.resolve(phase('invalid_input'))}:{}),finishChosenSignIn,initializePersistence,reconcilePresentation,getLifecycleSnapshot:()=>snapshot,readPresentationDetails,subscribeLifecycleChange(listener){if(disposed||typeof listener!=="function")return ()=>{};lifecycleListeners.add(listener);return ()=>lifecycleListeners.delete(listener);}}:{}),
   subscribeSessionChange(listener){
    if(disposed||typeof listener!=='function')return ()=>{};

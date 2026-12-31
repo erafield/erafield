@@ -8,8 +8,11 @@ const name=v=>typeof v==="string"&&/^[A-Za-z0-9][A-Za-z0-9_]{1,22}[A-Za-z0-9]$/.
 const noargs=new Set(["verify","profileStatus","finishChosenSignIn","getRememberPreference","signOut","cancelSocial","cancelRecovery","recoveryStatus","rememberSession","restoreRememberedSession","forgetRememberedSession","invalidateCommunityLifecycle","assertCustody","startPersistence","shutdown"]);
 const recovery=new Set(["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"]);
 const bounded=(v,max=16384)=>{try{return Buffer.byteLength(JSON.stringify(v))<=max;}catch{return false;}};
-export function validLaneCall(method,args,flags){
+export function validLaneCall(method,args,flags,allowSetup=false){
  if(!Array.isArray(args)||!bounded(args,method==="workshopAction"&&args.length===1&&args[0]?.operation==="editListing"?128002:16384)||recovery.has(method)&&flags.recoveryEnabled!==true)return false;
+ if(method==="beginAuthenticatorSetup")return allowSetup===true&&args.length===3&&email(args[0])&&password(args[1])&&captcha(args[2]);
+ if(method==="verifyAuthenticatorSetup")return allowSetup===true&&args.length===1&&typeof args[0]==="string"&&/^[0-9]{6}$/.test(args[0]);
+ if(method==="cancelAuthenticatorSetup")return allowSetup===true&&args.length===0;
  if(noargs.has(method))return args.length===0;
  if(method==="signIn"||method==="signUp")return args.length===3&&email(args[0])&&password(args[1])&&captcha(args[2]);
  if(method==="signInChosen")return (args.length===4||args.length===5&&typeof args[4]==="string"&&args[4].length===6&&/^[0-9]{6}$/.test(args[4]))&&email(args[0])&&password(args[1])&&captcha(args[2])&&typeof args[3]==="boolean";
@@ -27,7 +30,19 @@ export function validLaneCall(method,args,flags){
  return false;
 }
 const chosenReplies=new Set(["signed_in_unverified","signed_in_session_only","profile_required","profile_unconfirmed","sign_out_required","sign_in_denied","email_verification_required","invalid_input","busy","recovery_in_progress","storage_unavailable","cancelled","denied","expired","revocation_unconfirmed","outcome_unknown","unavailable"]);
+const setupFailures=new Set(["invalid_input","busy","sign_out_required","sign_in_denied","email_verification_required","profile_required","existing_factor_requires_review","setup_unconfirmed","verification_unconfirmed","challenge_expired","unavailable","storage_unavailable","revocation_unconfirmed"]);
+function setupReply(method,v){
+ if(exact(v,["phase"]))return setupFailures.has(v.phase)||
+  method==="verifyAuthenticatorSetup"&&v.phase==="verified"||method==="cancelAuthenticatorSetup"&&v.phase==="cancelled";
+ if(method!=="beginAuthenticatorSetup"||!exact(v,["phase","expiresEpoch","qr"])||v.phase!=="challenge_ready"||
+    !Number.isSafeInteger(v.expiresEpoch)||v.expiresEpoch<=0||v.expiresEpoch>Math.floor(Date.now()/1000)+300)return false;
+ const qr=v.qr;
+ return Array.isArray(qr)&&qr.length>=21&&qr.length<=177&&qr.length%4===1&&Object.keys(qr).length===qr.length&&
+  Array.from(qr).every(row=>typeof row==="string"&&row.length===qr.length&&/^[01]+$/.test(row));
+}
 export function validLaneReply(method,v){
+ if(method!=="beginAuthenticatorSetup"&&v&&Object.hasOwn(v,"qr"))return false;
+ if(["beginAuthenticatorSetup","verifyAuthenticatorSetup","cancelAuthenticatorSetup"].includes(method))return setupReply(method,v);
  if(["signInChosen","signInSocialChosen","finishChosenSignIn","cancelSocial"].includes(method))return exact(v,["phase"])&&(chosenReplies.has(v.phase)||method!=="cancelSocial"&&v.phase==="session_invalid");
  if(method==="getRememberPreference")return exact(v,["phase"])&&v.phase==="unavailable"||exact(v,["phase","remember"])&&typeof v.remember==="boolean"&&(v.phase==="known"||v.phase==="missing"&&v.remember===true);
  if(method==="assertCustody"||method==="startPersistence"||method==="shutdown")return typeof v==="boolean";

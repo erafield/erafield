@@ -9,7 +9,8 @@ const hash=b=>createHash("sha256").update(b).digest("hex");
 const encode=v=>Buffer.from(JSON.stringify(v,null,2)+"\n");
 const prefix="resources/erafield-connected-admission/";
 const launchPath="electron/erafield-connected-launch.json";
-const changes=["api/workshopLifecycleContract.mjs","client/connectedContentRuntime.mjs","client/workshopLifecycleClient.mjs","api/contentReadRoutes.mjs","api/contentWriteRoutes.mjs","client/alphaPlayerSessionRuntime.mjs","client/connectedContentTransport.mjs","validation/cloudSaveManifest.mjs","validation/zipEnvelope.mjs"];
+const changes=["api/workshopLifecycleContract.mjs","client/connectedContentRuntime.mjs","client/workshopLifecycleClient.mjs","api/contentReadRoutes.mjs","api/contentWriteRoutes.mjs","client/alphaPlayerSessionRuntime.mjs","client/connectedContentTransport.mjs","validation/cloudSaveManifest.mjs","validation/zipEnvelope.mjs","client/connectedAuthTransport.mjs"];
+const setupFlow="client/mfaSetupFlow.mjs";
 
 // Rebuild only the reviewed Workshop delta. Keep the original foundation
 // immutable, including its SDK files, account settings and geography.
@@ -39,6 +40,16 @@ export function prepareWorkshopRuntime({base,plan,service,output}){
   row.bytes=content.length;row.sha256=hash(content);
   replacements.set("trusted-runtime-stage/"+file,content);
  }
+ // This module was tested in the service tree but was absent from the original installer.
+ const setupBytes=fs.readFileSync(path.join(service,setupFlow));
+ const setupPath="trusted-runtime-stage/"+setupFlow;
+ assert(!rows.has(setupPath)&&!receipt.rows.some(r=>r.path===setupFlow));
+ const after=receipt.rows.findIndex(r=>r.path==="client/mfaSetupAdmission.mjs");
+ assert(after>=0);
+ receipt.rows.splice(after+1,0,{path:setupFlow,bytes:setupBytes.length,sha256:hash(setupBytes),source:"service",stagedTo:"trusted-runtime"});
+ receipt.sourceBytes+=setupBytes.length;
+ receipt.runtimeFiles++;
+ replacements.set(setupPath,setupBytes);
  assert.deepEqual(receipt.rows,closure.rows);
  receipt.sourceClosureSha256=hash(source);
  receipt.sourceClosureInventory=closure.sourceClosureInventory;
@@ -46,7 +57,7 @@ export function prepareWorkshopRuntime({base,plan,service,output}){
  replacements.set("trusted-stage-receipt.json",bytes);
  const stage={verifiedFiles:receipt.runtimeFiles,inventorySha256:receipt.sourceClosureInventory,receiptSha256:hash(bytes)};
  const evidence=encode({
-  scope:"Private Workshop client with opt-in Community reports, administration and badges",
+  scope:"Private Workshop client with opt-in Community reports, administration, badges and first authenticator setup",
   previousEvidenceSha256:ad.ordinaryWorkshopEvidenceSha256,
   previousAdmissionSha256:plan.admissionSha256,
   hostEvidenceSha256:ad.hostEvidenceSha256,
@@ -76,5 +87,6 @@ export function prepareWorkshopRuntime({base,plan,service,output}){
   fs.mkdirSync(path.dirname(dest),{recursive:true});
   fs.writeFileSync(dest,replacements.get(file)??originalBytes,{flag:"wx"});
  }
+ fs.writeFileSync(path.join(output,setupPath),setupBytes,{flag:"wx"});
  return {launch,delta};
 }

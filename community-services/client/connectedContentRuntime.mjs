@@ -36,7 +36,11 @@ export async function createConnectedContentRuntime({publishableKey,createClient
   journal=await createContentOperationJournal({root:journalRoot,ordinaryWorkshop});
   if(restrictedAuth)authTransport=createConnectedAuthTransport({publishableKey,productionAccounts,diagnosticSink});
   const sendAuth=authTransport?.request??authRequest;
-  runtime=createAlphaPlayerSessionRuntime({origin,mfaTransportFactory:passwordAuthenticator?createConnectedAuthTransport:null,publishableKey,createClient,productionAccounts,accountManagement,sessionVault,diagnosticSink,socialFactory:providers===null?null:({beforeRefresh})=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink,beforeRefresh}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):owned(sendAuth,r),contentRequest:sends,contentReadRequest:sends,distributionPolicy,ordinaryWorkshop,portableSaves,savedScenarios,workshopRequest:workshopLifecycle?sends:null,staffRequest:staffModeration?sends:null});
+  const mfaTransportFactory=passwordAuthenticator?options=>{
+   const channel=createConnectedAuthTransport(options);
+   return Object.freeze({request:r=>owned(channel.request,r),dispose:channel.dispose});
+  }:null;
+  runtime=createAlphaPlayerSessionRuntime({origin,mfaTransportFactory,publishableKey,createClient,productionAccounts,accountManagement,sessionVault,diagnosticSink,socialFactory:providers===null?null:({beforeRefresh})=>createDesktopOAuthRuntime({publishableKey,createClient,assertCustody:current,openBrowser,providers,diagnosticSink,beforeRefresh}),recoveryFactory:recoveryEnabled?()=>createRecoveryRuntime({publishableKey,createClient,assertCustody:current,diagnosticSink}):null,fetchImpl:r=>new URL(r.url).origin===origin?sends(r):owned(sendAuth,r),contentRequest:sends,contentReadRequest:sends,distributionPolicy,ordinaryWorkshop,portableSaves,savedScenarios,workshopRequest:workshopLifecycle?sends:null,staffRequest:staffModeration?sends:null});
   check(current());
   durable=createDurableContentClient({journal,client:runtime.contentWriter,workshopOnly,ordinaryWorkshop,getAccountState:()=>current()?runtime.sessionClient.getState():Object.freeze({phase:'unavailable',account:null})});
  }catch(e){try{await runtime?.dispose();}finally{try{authTransport?.dispose();}finally{try{ownTransport.dispose();}finally{await journal?.close();}}}throw e;}
@@ -110,6 +114,13 @@ export async function createConnectedContentRuntime({publishableKey,createClient
  async function community(method,v,mutation){if(!current())return phase('unavailable');const r=await runtime[method](v);return current()?r:phase(mutation?'outcome_unknown':'unavailable');}
  const lifecycleMethods=typeof runtime.initializePersistence==='function'?{
   signInChosen:(email,password,captcha,remember,authenticator)=>lifecycle('signInChosen',[email,password,captcha,remember,authenticator]),
+  ...(passwordAuthenticator?{
+   beginAuthenticatorSetup:(email,password,captcha,present)=>typeof present==='function'
+    ?lifecycle('beginAuthenticatorSetup',[email,password,captcha,key=>current()&&present(key)===true])
+    :Promise.resolve(phase('invalid_input')),
+   verifyAuthenticatorSetup:code=>lifecycle('verifyAuthenticatorSetup',[code]),
+   cancelAuthenticatorSetup:()=>lifecycle('cancelAuthenticatorSetup',[])
+  }:{}),
   ...(providers?{signInSocialChosen:(provider,remember,cancelRequested=null)=>lifecycle('signInSocialChosen',[provider,remember,cancelRequested])}:{}),
   finishChosenSignIn:()=>lifecycle('finishChosenSignIn',[]),
   initializePersistence:async v=>{if(!current())return;await runtime.initializePersistence(v);current();},

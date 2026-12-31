@@ -13,9 +13,17 @@ const name=v=>typeof v==="string"&&v.length>=3&&v.length<=24&&/^[A-Za-z0-9][A-Za
 const phaseOnly=v=>exact(v,["phase"])&&typeof v.phase==="string"?v.phase:"unavailable";
 const phase=p=>Object.freeze({phase:p});
 const navigation=new Set(["sign_in","sign_up","verify_signup","recover_request"]);
+const setupCode=v=>typeof v==="string"&&v.length===6&&/^[0-9]{6}$/.test(v);
+function validSetup(v){
+ if(!exact(v,["phase","expiresEpoch","qr"])||v.phase!=="challenge_ready"||!Number.isSafeInteger(v.expiresEpoch))return false;
+ const {qr,expiresEpoch}=v,now=Math.floor(Date.now()/1000);
+ return expiresEpoch>now&&expiresEpoch<=now+300&&Array.isArray(qr)&&qr.length>=21&&qr.length<=177&&qr.length%4===1&&
+  Object.keys(qr).length===qr.length&&Array.from(qr).every(row=>typeof row==="string"&&row.length===qr.length&&!/[^01]/.test(row));
+}
+const setupFailures=new Set(["existing_factor_requires_review","profile_required","email_verification_required","setup_unconfirmed","verification_unconfirmed","challenge_expired","sign_out_required","storage_unavailable"]);
 const recoveryTerminal=new Set(["cancelled","expired","request_unconfirmed","verification_unconfirmed","reset_unconfirmed","password_reset_sign_in_required","revocation_unconfirmed","unavailable"]);
 const uncertain=new Set(["verification_unconfirmed","reset_unconfirmed","revocation_unconfirmed","unavailable","outcome_unknown"]);
-export function createAccountLifecycleActions({runtime,acquireChallenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,onComplete=()=>{}}={}){
+export function createAccountLifecycleActions({runtime,acquireChallenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,authenticatorSetupEnabled=false,onComplete=()=>{}}={}){
  if(!["signIn","signUp","verifySignupEmail","profileStatus","completeProfile","signOut"].every(k=>typeof runtime?.[k]==="function")||
  typeof runtime?.sessionClient?.verify!=="function"||typeof acquireChallenge!=="function"||typeof validateNewPassword!=="function"||typeof onComplete!=="function"||
  !Array.isArray(socialProviders)||socialProviders.length>2||new Set(socialProviders).size!==socialProviders.length||socialProviders.some(p=>!["google","discord"].includes(p))||
@@ -23,6 +31,8 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
  recoveryEnabled&&!["requestRecovery","verifyRecoveryCode","setRecoveredPassword","cancelRecovery","recoveryStatus"].every(k=>typeof runtime[k]==="function"))throw Error("Invalid production account dialog composition.");
  const providers=Object.freeze([...socialProviders]),rememberEnabled=typeof runtime.rememberSession==="function";
  const chosenEnabled=rememberEnabled&&typeof runtime.signInChosen==="function"&&typeof runtime.finishChosenSignIn==="function"&&(!providers.length||typeof runtime.signInSocialChosen==="function");
+ if(typeof authenticatorSetupEnabled!=="boolean"||authenticatorSetupEnabled&&(!chosenEnabled||
+  !["beginAuthenticatorSetup","verifyAuthenticatorSetup","cancelAuthenticatorSetup"].every(k=>typeof runtime[k]==="function")))throw Error("Invalid authenticator setup composition.");
  let keepSignedIn=false,rememberKnown=true,chosenPending=false,socialCancellationRequested=false,socialTerminal=null,fencedOutcome=null;
  const signInArgs=(args,keys)=>rememberEnabled?exact(args,[...keys,"remember"])&&typeof args.remember==="boolean":exact(args,keys);
  let screen="sign_in",pending=null,closed=false,initialized=false,challengeAbort=null,recoveryActive=false,socialActive=false,closePromise=null;
@@ -87,14 +97,74 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
   }else if(!["invalid_input","busy","recovery_in_progress"].includes(p))return fence("unavailable");
   return result(p);
  }
+ // Only a new password sign-in in this isolated dialog may begin setup.
+ // The QR goes directly to its requesting frame, never into account status.
+ let setupActive=false,setupUntil=0,setupTimer=null,setupExpiry=null;
+ function clearSetup(){
+  clearTimeout(setupTimer);setupTimer=null;setupActive=false;setupUntil=0;
+ }
+ async function cancelSetup(){
+  clearSetup();
+  try{return phaseOnly(await runtime.cancelAuthenticatorSetup())==="cancelled";}
+  catch{return false;}
+ }
+ async function stopSetup(reason){
+  if(!await cancelSetup())return fence("outcome_unknown");
+  screen="sign_in";return result(reason);
+ }
+ async function beginSetup(args){
+  if(!exact(args,["email","password"])||!email(args.email)||!password(args.password))return result("invalid_input");
+  return challenge(async captcha=>{
+   setupActive=true;
+   const reply=await runtime.beginAuthenticatorSetup(args.email,args.password,captcha);
+   if(closed)return result("outcome_unknown");
+   if(validSetup(reply)){
+    screen="setup_verify";setupUntil=reply.expiresEpoch;
+    // The host expires the temporary session even if the page timer is suspended.
+    setupTimer=setTimeout(()=>{
+     if(!closed&&setupActive&&!pending)setupExpiry=dispatch("cancel_setup",{});
+    },setupUntil*1000-Date.now());
+    setupTimer.unref?.();
+    return Object.freeze({...result("challenge_ready"),expiresEpoch:setupUntil,qr:reply.qr});
+   }
+   const p=phaseOnly(reply);
+   if(p==="unavailable"||p==="outcome_unknown")return stopSetup("setup_unconfirmed");
+   clearSetup();
+   if(["invalid_input","busy","sign_in_denied"].includes(p))return result(p);
+   if(setupFailures.has(p)){screen="sign_in";return result(p);}
+   return fence(p==="revocation_unconfirmed"?p:"unavailable");
+  });
+ }
+ async function verifySetup(args){
+  if(Date.now()>=setupUntil*1000)return stopSetup("setup_expired");
+  if(!exact(args,["code"])||!setupCode(args.code))return result("invalid_input");
+  const p=phaseOnly(await runtime.verifyAuthenticatorSetup(args.code));
+  if(closed)return result("outcome_unknown");
+  if(["invalid_input","busy","unavailable","outcome_unknown"].includes(p))return stopSetup("setup_unconfirmed");
+  clearSetup();
+  if(p==="revocation_unconfirmed")return fence(p);
+  screen="sign_in";
+  return result(p==="verified"?"authenticator_added":p==="challenge_expired"?"setup_expired":"setup_unconfirmed");
+ }
  async function work(action,args){
   if(action==="init"&&exact(args,[])&&!initialized){
    initialized=true;const r=await checkProfile({initial:true});
    let rememberDefault;
    if(rememberEnabled&&typeof runtime.getRememberPreference==="function"){let p;try{p=await runtime.getRememberPreference();}catch{}rememberKnown=(p?.phase==="known"||p?.phase==="missing")&&typeof p.remember==="boolean";rememberDefault=rememberKnown?p.remember:null;}
-   return Object.freeze({...r,providers,recoveryEnabled,...(rememberEnabled?{rememberedSession:true,...(rememberDefault!==undefined?{rememberDefault}:{})}:{})});
+   return Object.freeze({...r,providers,recoveryEnabled,...(authenticatorSetupEnabled&&rememberKnown?{authenticatorSetupEnabled:true}:{}),...(rememberEnabled?{rememberedSession:true,...(rememberDefault!==undefined?{rememberDefault}:{})}:{})});
   }
   if(!initialized)return result("unavailable");
+  if(authenticatorSetupEnabled&&rememberKnown&&action==="open_setup"&&screen==="sign_in"&&exact(args,[])){
+   screen="setup_start";return result("ready");
+  }
+  if(authenticatorSetupEnabled&&screen==="setup_start"){
+   if(action==="setup_start")return beginSetup(args);
+   if(action==="cancel_setup"&&exact(args,[])){screen="sign_in";return result("ready");}
+  }
+  if(authenticatorSetupEnabled&&screen==="setup_verify"&&setupActive){
+   if(action==="setup_verify")return verifySetup(args);
+   if(action==="cancel_setup"&&exact(args,[]))return stopSetup(Date.now()>=setupUntil*1000?"setup_expired":"setup_cancelled");
+  }
   if(!rememberKnown&&(action==="sign_in"||action==="social"))return result("unavailable");
   if(action==="navigate"&&exact(args,["screen"])&&navigation.has(args.screen)&&navigation.has(screen)&&(!recoveryActive)&&!(args.screen==="recover_request"&&!recoveryEnabled)){
    screen=args.screen;return result("ready");
@@ -187,9 +257,13 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
    if(recoveryActive){try{await runtime.cancelRecovery();}catch{}return result("cancel_requested");}
    return result("busy");
   }
+  // The host timer may beat the page timer or a last-second submit.
+  // Both should see the same cancellation, even while sign-out is in flight.
+  if(setupExpiry&&(action==="cancel_setup"&&exact(args,[])||action==="setup_verify"&&exact(args,["code"])&&setupCode(args.code)))return setupExpiry;
   if(pending)return result("busy");
+  setupExpiry=null;
   if(["sign_in","sign_up","verify_signup","recover_request","navigate","sign_out"].includes(action)){socialCancellationRequested=false;socialTerminal=null;}
-  const p=Promise.resolve().then(()=>work(action,args)).catch(()=>fence("unavailable")).finally(()=>{if(pending===p)pending=null;});
+  const p=Promise.resolve().then(()=>closed?result("unavailable"):work(action,args)).catch(()=>setupActive?stopSetup("setup_unconfirmed"):fence("unavailable")).finally(()=>{if(pending===p)pending=null;});
   pending=p;return p;
  }
  function close({drain=true}={}){
@@ -201,13 +275,14 @@ export function createAccountLifecycleActions({runtime,acquireChallenge,validate
     try{if(recoveryActive){const r=await runtime.cancelRecovery();if(!["cancelled","expired","password_reset_sign_in_required"].includes(r?.phase))ok=false;}}catch{ok=false;}
    }
    if(pending)await pending;
+   if(setupActive&&!await cancelSetup())ok=false;
    return ok;
   });
   return closePromise;
  }
  return Object.freeze({dispatch,close,isPending:()=>pending!==null,closeOutcome:()=>fencedOutcome??(chosenEnabled&&socialCancellationRequested?(["cancelled","denied","expired"].includes(socialTerminal)?"cancelled":socialTerminal==="revocation_unconfirmed"?"revocation_unconfirmed":"outcome_unknown"):null)});
 }
-export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,session,parent,runtime,challenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,brandChannel="stable",icon}={}){
+export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,session,parent,runtime,challenge,validateNewPassword,socialProviders=[],recoveryEnabled=false,authenticatorSetupEnabled=false,brandChannel="stable",icon}={}){
  if(brandChannel!=="stable"&&brandChannel!=="beta")throw Error("Invalid account dialog brand.");
  const documentUrl=accountDocument(brandChannel);
  if(typeof BrowserWindow!=="function"||typeof ipcMain?.handle!=="function"||typeof ipcMain?.removeHandler!=="function"||typeof session?.fromPartition!=="function"||typeof parent?.isDestroyed!=="function"||typeof challenge?.acquire!=="function")throw Error("Invalid production account dialog.");
@@ -232,13 +307,19 @@ export function createNativeAccountLifecycleDialog({BrowserWindow,ipcMain,sessio
    const closeWith=v=>{final=v;state.close();};
    const valid=event=>{try{return !disposed&&!finished&&win&&!win.isDestroyed()&&event?.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame&&event.senderFrame.url===documentUrl;}catch{return false;}};
    try{
-    actions=createAccountLifecycleActions({runtime,acquireChallenge:signal=>challenge.acquire({parent:win,signal}),validateNewPassword,socialProviders,recoveryEnabled,onComplete:v=>{final=v;queueMicrotask(()=>state.close());}});
+    actions=createAccountLifecycleActions({runtime,acquireChallenge:signal=>challenge.acquire({parent:win,signal}),validateNewPassword,socialProviders,recoveryEnabled,authenticatorSetupEnabled,onComplete:v=>{final=v;queueMicrotask(()=>state.close());}});
     win=new BrowserWindow({parent,modal:false,title:brandChannel==="beta"?"erafield Beta | Account":"erafield | Account",...(icon?{icon}:{}),width:520,height:730,minWidth:380,minHeight:420,resizable:true,show:false,autoHideMenuBar:true,backgroundColor:"#101D20",
      webPreferences:{session:isolated,preload,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,spellcheck:false,devTools:false}});
+    if(authenticatorSetupEnabled)win.setContentProtection?.(true);
     win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
     for(const n of ["will-navigate","will-redirect","will-attach-webview"])win.webContents.on(n,e=>e.preventDefault());
     win.webContents.once("render-process-gone",()=>closeWith(phase("unavailable")));win.once("closed",finish);parent.once("closed",state.close);
-    ipcMain.handle(channel,(event,...args)=>valid(event)&&args.length===2?actions.dispatch(args[0],args[1]):Object.freeze({phase:"unavailable",screen:"fenced"}));registered=true;
+    ipcMain.handle(channel,async(event,...args)=>{
+     const unavailable=Object.freeze({phase:"unavailable",screen:"fenced"});
+     if(!valid(event)||args.length!==2)return unavailable;
+     const reply=await actions.dispatch(args[0],args[1]);
+     return reply?.phase==="challenge_ready"&&!valid(event)?unavailable:reply;
+    });registered=true;
     Promise.resolve(win.loadURL(documentUrl)).then(()=>{if(!finished&&!win.isDestroyed())win.show();},()=>closeWith(phase("unavailable")));
    }catch{closeWith(phase("unavailable"));}
   });

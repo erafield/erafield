@@ -14,6 +14,7 @@ import {verifyTrustedRuntime} from "./erafieldConnectedRuntimeVerification.mjs";
 import {installConnectedMainProcessGuard,createConnectedRequestClassifier} from "./erafieldConnectedMainGuard.mjs";
 import {createRememberedSessionVault} from "./erafieldRememberedSessionVault.mjs";
 import {createAuthPreference} from "./erafieldAuthPreference.mjs";
+import {beginPrivateSetup} from "./erafieldAuthenticatorSetup.mjs";
 import {validLaneCall,validLaneReply,laneUnavailable} from "./erafieldAuthLaneProtocol.mjs";
 import {isFlagImagePath} from "../server/erafieldPublicCatalogueContract.js";
 import {createNativePublicCatalogueTransport} from "../server/erafieldNativePublicCatalogueTransport.js";
@@ -64,6 +65,7 @@ async function shutdown(){
   const a=runtime?.accountRuntime;
   if(a&&owns()){
    if(flags.recoveryEnabled){const s=a.recoveryStatus();if(["verification_unconfirmed","reset_unconfirmed","revocation_unconfirmed"].includes(s?.phase))confirmed=false;else if(["requesting","check_email","verifying","recovery_ready","updating","revoking"].includes(s?.phase)){const v=await a.cancelRecovery();if(!["cancelled","expired","password_reset_sign_in_required"].includes(v?.phase))confirmed=false;}}
+   if(ordinaryWorkshopPort!==null&&(await a.cancelAuthenticatorSetup())?.phase==="revocation_unconfirmed")confirmed=false;
    const v=await a.cancelSocial();if(v?.phase==="revocation_unconfirmed")confirmed=false;
   }else if(a)confirmed=false;
  }catch{confirmed=false;}
@@ -97,7 +99,7 @@ async function chosen(a,method,args,remember,marker=null,authenticator=undefined
 // Cancellation, shutdown and read-only custody remain independently routable.
 let exclusiveOperation=null;
 const exclusiveMethods=new Set(["signInChosen","signIn","signInSocialChosen","signInSocial","signUp","verifySignupEmail","completeProfile","signOut","rememberSession","forgetRememberedSession","restoreRememberedSession","renameAccount","finishChosenSignIn","profileStatus","requestRecovery","verifyRecoveryCode","setRecoveredPassword"]);
-if(ordinaryWorkshopPort!==null){exclusiveMethods.add("workshopAction");exclusiveMethods.add("workshopReviews");}
+if(ordinaryWorkshopPort!==null){exclusiveMethods.add("beginAuthenticatorSetup");exclusiveMethods.add("verifyAuthenticatorSetup");exclusiveMethods.add("workshopAction");exclusiveMethods.add("workshopReviews");}
 async function run(id,method,args){
  if(!exclusiveMethods.has(method)){
   if((exclusiveOperation!==null||ordinaryControl?.isMutationBusy())&&method==="reconcilePresentation")return null;
@@ -138,6 +140,12 @@ async function runOperation(id,method,args){
  if(method==="assertCustody")return true;
  if(method==="startPersistence")return await initialize();
  if(method==="getRememberPreference")return pref.read();
+ if(method==="beginAuthenticatorSetup"){
+  return beginPrivateSetup(a,args,()=>!closing&&owns()&&exclusiveOperation?.id===id);
+ }
+ // Cancellation is deliberately allowed to interrupt an outstanding setup.
+ if(method==="cancelAuthenticatorSetup")return a.cancelAuthenticatorSetup();
+ if(method==="verifyAuthenticatorSetup")return a.verifyAuthenticatorSetup(args[0]);
  if(method==="verify")return await a.sessionClient.verify();
  if(method==="readPresentationDetails"){const r=await a.readPresentationDetails(args[0]),s=a.getLifecycleSnapshot();return r.lifecycleGeneration===s.lifecycleGeneration&&r.credentialGeneration===s.credentialGeneration?r:{lifecycleGeneration:s.lifecycleGeneration,credentialGeneration:s.credentialGeneration,detail:laneUnavailable()};}
  if(method==="invalidateCommunityLifecycle"){a.invalidateCommunityLifecycle();return null;}
@@ -175,6 +183,7 @@ async function boot(){
  const {communityLifecycleRoute}=await imp("api/nativeLifecycleRoutePolicy.mjs");
  const routes=workshopInstall===null&&ordinaryWorkshopPort===null?{}:{...(await imp("api/contentReadRoutes.mjs")),...(await imp("api/contentWriteRoutes.mjs"))};
  classification=createConnectedRequestClassifier({
+  authenticatorSetupOperation:ordinaryWorkshopPort!==null?()=>exclusiveOperation?.method:null,
   passwordAuthenticatorActive:ordinaryWorkshopPort!==null?()=>exclusiveOperation?.passwordAuthenticator===true:null,
   portableSaves:flags.portableSaves===true,mode:ordinaryWorkshopPort!==null?"workshop-ordinary":workshopInstall===null?"community-read":"workshop-distribution",publishableKey,productionAccounts:true,recoveryEnabled:flags.recoveryEnabled,socialEnabled:true,accountManagement:true,lifecycleRoute:communityLifecycleRoute,staffModeration:false,...(workshopInstall===null&&ordinaryWorkshopPort===null?{}:{contentReadRoute:routes.contentReadRoute,contentWriteRoute:routes.contentWriteRoute})});
  workshopContract=await imp("api/workshopLifecycleContract.mjs");
@@ -204,7 +213,7 @@ parentPort.on("message",m=>{
   const p=opening;opening=null;clearTimeout(p.timer);if(m.ok&&activeSocial&&!socialCancelled(activeSocial)&&owns()&&!socialCancelled(activeSocial))p.resolve();else p.reject(Error("AUTH_BROWSER_UNAVAILABLE"));return;
  }
  if(m.type==="cancelCatalogue"&&exact(m,["ownerEpoch","type","id"])&&Number.isSafeInteger(m.id)){catalogueSignals.get(m.id)?.abort();return;}
- if(!ready||closing||!exact(m,["ownerEpoch","type","id","method","args"])||m.type!=="call"||!Number.isSafeInteger(m.id)||m.id!==last+1||pending.size>=16||!validLaneCall(m.method,m.args,flags)){void stop();return;}
+ if(!ready||closing||!exact(m,["ownerEpoch","type","id","method","args"])||m.type!=="call"||!Number.isSafeInteger(m.id)||m.id!==last+1||pending.size>=16||!validLaneCall(m.method,m.args,flags,ordinaryWorkshopPort!==null)){void stop();return;}
  last=m.id;const {id,method,args}=m;pending.set(id,method);
  void (async()=>{
   let v;try{v=await run(id,method,args);if(v===undefined)v=null;}catch{v=method==="assertCustody"||method==="startPersistence"||method==="shutdown"?false:method==="catalogue"?null:laneUnavailable();}

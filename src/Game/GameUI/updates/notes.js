@@ -62,8 +62,10 @@ const NEW_UPDATES = [
       title: "Authenticator sign-in on desktop",
       items: [
         "Desktop sign-in now checks the six-digit code from your authenticator app.",
+        "Choose Set up authenticator in the desktop sign-in window to pair your phone.",
         "If you already paired your phone, keep the same erafield entry.",
         "To open Staff, sign in with your email, password and a fresh code, then open Community.",
+        "Switching back to the game keeps your Community drafts open while erafield checks your access.",
       ],
     }],
   },
